@@ -79,7 +79,7 @@ def github(monkeypatch):
     fake = FakeGitHub()
     client = httpx.AsyncClient
     monkeypatch.setattr(
-        github_ssh.httpx, "AsyncClient", lambda **kwargs: client(transport=httpx.MockTransport(fake), **kwargs)
+        github_ssh.httpx, "AsyncClient", lambda **kwargs: client(**{"transport": httpx.MockTransport(fake), **kwargs})
     )
     fake.lookups = []
 
