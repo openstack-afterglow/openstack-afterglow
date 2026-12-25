@@ -61,6 +61,7 @@ export const ADMIN_ALLOWED_PATHS = [
 	'/admin/chat/models',
 	'/admin/chat/tools',
 	'/admin/chat/settings',
+	'/dashboard/compute/gpu-reservations',
 	'/dashboard/chat/tools',
 	'/dashboard/chat/settings',
 ] as const;

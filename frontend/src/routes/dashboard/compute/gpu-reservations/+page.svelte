@@ -13,11 +13,11 @@
 	import GpuResidentReservationForm from '$lib/components/gpu-reservation/GpuResidentReservationForm.svelte';
 	import GpuResidentTimeline from '$lib/components/gpu-reservation/GpuResidentTimeline.svelte';
 	import GpuSshKeysDialog from '$lib/components/gpu-reservation/GpuSshKeysDialog.svelte';
+	import GpuTutorialStart from '$lib/components/gpu-reservation/GpuTutorialStart.svelte';
 	import ReservationVpn, { type VpnRelevance } from '$lib/components/gpu-reservation/ReservationVpn.svelte';
 	import { GPU_SSH_KEYS_PATH } from '$lib/components/gpu-reservation/gpuSshKeys';
 	import { Alert, Button, DateTimePicker, Field, Modal, PageHeader, PageShell, Pill, SelectInput, Tabs, TextInput } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
-	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t as to } from '$lib/i18n/ns/gpu-operations';
 	import { t as td } from '$lib/i18n/ns/gpu-resident';
@@ -726,7 +726,7 @@
 				{#if !resident && $auth.token && $auth.projectId}
 					<Button variant="secondary" onclick={openPersonalKeys}>{tr('keys.title')}</Button>
 				{/if}
-				{#if resident && tab !== 'manage'}<TutorialStartButton tour="gpu-reservation" />{/if}
+				{#if resident && tab !== 'manage'}<GpuTutorialStart tour="gpu-reservation" />{/if}
 			{/snippet}
 		</PageHeader>
 		{#if tabItems.length > 1}

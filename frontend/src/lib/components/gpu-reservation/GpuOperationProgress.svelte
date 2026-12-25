@@ -41,7 +41,7 @@
 </section>
 <p class="mb-4 text-sm text-ink-2">{t('progress.background')}</p>
 <div class="flex flex-wrap gap-2">
-	<Button variant="primary" onclick={onclose}>{t('progress.close')}</Button>
+	<span data-tour="gpu-create-close"><Button variant="primary" onclick={onclose}>{t('progress.close')}</Button></span>
 	{#if operation.state !== 'gone'}<Button variant="secondary" onclick={ondetail}>{tr('detail.action')}</Button>{/if}
 	<Button variant="secondary" onclick={onanother}>{t('progress.another')}</Button>
 </div>

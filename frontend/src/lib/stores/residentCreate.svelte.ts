@@ -143,7 +143,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	const linkChoices = $derived.by((): LinkChoice[] => {
 		const registered = new Set(options.residents().map((resident) => resident.instance_id));
 		const external = new Set(networks.filter((entry) => entry.is_external).map((entry) => entry.name));
-		return instances.flatMap((instance) => {
+		return instances.flatMap((instance): LinkChoice[] => {
 			if (instance.status !== 'ACTIVE' || instance.task_state || registered.has(instance.id)) return [];
 			const address = instance.ip_addresses.find((ip) => ip.type === 'floating')?.addr
 				|| instance.ip_addresses.find((ip) => ip.type === 'fixed' && external.has(ip.network_name))?.addr;

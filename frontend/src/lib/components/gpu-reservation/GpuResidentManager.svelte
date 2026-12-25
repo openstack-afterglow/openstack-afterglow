@@ -3,7 +3,6 @@
 	import { api } from '$lib/api/client';
 	import { apiMut } from '$lib/api/mutations';
 	import { Alert, Button } from '$lib/components/ui';
-	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t as to } from '$lib/i18n/ns/gpu-operations';
 	import { t } from '$lib/i18n/ns/gpu-resident';
@@ -18,6 +17,7 @@
 	import { residentRemovalLabel } from '$lib/utils/residentStatus';
 	import ResidentCreatePanel from './create/ResidentCreatePanel.svelte';
 	import GpuResidentList from './GpuResidentList.svelte';
+	import GpuTutorialStart from './GpuTutorialStart.svelte';
 
 	interface Props {
 		residents: ResidentInstance[];
@@ -152,7 +152,7 @@
 				<p class="mt-1 max-w-3xl text-sm text-ink-2">{tr('resident.description')}</p>
 			</div>
 			<div class="flex flex-wrap items-start gap-2">
-				<TutorialStartButton tour="gpu-resident-create" />
+				<GpuTutorialStart tour="gpu-resident-create" />
 				<span data-tour="gpu-resident-open"><Button variant="primary" disabled={!authorized || !projects.length} onclick={() => { creating = true; }}>{to('list.create')}</Button></span>
 			</div>
 		</div>

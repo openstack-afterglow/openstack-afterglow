@@ -323,8 +323,8 @@
 					{#if finishable || (editable && editing)}
 						<Button variant="danger-outline" disabled={blocked} onclick={() => (confirming = finishable ? 'finish' : 'cancel')}>{t(finishable ? 'reserve.finishNow' : 'reserve.cancelBooking')}</Button>
 					{/if}
-					<Button variant="secondary" disabled={saving} onclick={oncancel}>{editable ? tc('actions.cancel') : t('access.close')}</Button>
-					{#if editable}<Button type="submit" disabled={!canSubmit} ariaBusy={saving}>{t('reserve.save')}</Button>{/if}
+					<span data-tour="gpu-booking-cancel"><Button variant="secondary" disabled={saving} onclick={oncancel}>{editable ? tc('actions.cancel') : t('access.close')}</Button></span>
+					{#if editable}<span data-tour="gpu-booking-submit"><Button type="submit" disabled={!canSubmit} ariaBusy={saving}>{t('reserve.save')}</Button></span>{/if}
 				{/if}
 			</div>
 		</form>

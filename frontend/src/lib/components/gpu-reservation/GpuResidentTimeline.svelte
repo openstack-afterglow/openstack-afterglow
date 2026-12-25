@@ -273,7 +273,7 @@
 		</div>
 		<div class="ms-auto flex flex-wrap items-center gap-2">
 			{#if canRegister}
-				<Button size="sm" class="register-pill" ariaLabel={t('reserve.title')} disabled={!firstBookableLane} onclick={() => { selectionError = ''; onregister(firstBookableLane?.resident_id); }}>+ {t('reserve.title')}</Button>
+				<span data-tour="gpu-booking-open"><Button size="sm" class="register-pill" ariaLabel={t('reserve.title')} disabled={!firstBookableLane} onclick={() => { selectionError = ''; onregister(firstBookableLane?.resident_id); }}>+ {t('reserve.title')}</Button></span>
 			{/if}
 			{#if refresh}{@render refresh()}{/if}
 			{#if onopenkeys}<Button variant="link" size="sm" onclick={onopenkeys}>{t('keys.title')}</Button>{/if}
