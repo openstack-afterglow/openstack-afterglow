@@ -2,6 +2,8 @@
 
 ## Overview
 
+**Drover 애플리케이션 템플릿 (source/local):** 프로젝트 k3s 생성과 상세 개요는 기존 `/api/v1/k3s` BFF 및 Drover 0.4.21 카탈로그·설치 상태를 사용한다. 권한과 설치 실행은 Drover가 소유하고, Afterglow에는 입력 저장소를 두지 않는다. BFF는 입력을 담은 요청의 upstream HTTP 오류를 고정 코드로 제한하며 활동 기록은 구조적 상태만 남긴다. 기존 템플릿 없는 생성 본문과 Magnum Containers API는 변경하지 않는다.
+
 **Kolla backend file descriptors — source/local:** Afterglow의 실제 `community.docker.docker_container` 시작 루프는 `afterglow-backend`에만 Docker `ulimits`의 `nofile:65536:65536`을 전달하고 나머지 서비스에는 옵션을 생략한다. deploy·reconfigure·upgrade가 같은 시작 태스크를 사용하며, 기존 컨테이너의 불일치는 재생성과 연결 중단을 수반할 수 있다. 운영 반영은 별도 승인과 설치된 역할 갱신·호스트별 프로세스 검증이 필요하다.
 
 Afterglow는 OpenStack 프로젝트를 관리하는 대시보드이자, 독립 배포된 Drover·Lumen·Waygate·Palimpsest 서비스로 가는 인증된 BFF(gateway)이다. 브라우저 UI는 SvelteKit이 제공하지만 OpenStack 자원 생성과 권한 검사는 FastAPI 백엔드가 소유한다. 저장소 URL은 <https://github.com/openstack-afterglow/openstack-afterglow>이다.
@@ -2551,9 +2553,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "162ca041321f13a1112f201acc2258e986e8851a57bbd40705f96ec5cf1b3de1",
-  "reviewed_at": "2026-12-24T18:29:21Z",
-  "summary": "Resident GPU detail slide-over: shared GpuResidentDetail, shallow ?resident= history entry tied to the session owner"
+  "source_sha256": "78cca7a157d047c385b7eb691b2895cfe85011b9e821c11134a213ec1dbc866e",
+  "reviewed_at": "2026-12-25T05:57:44Z",
+  "summary": "Resident GPU detail slide-over; k3s recovery notice for ERROR clusters; merged with the application template UI"
 }
 ```
 <!-- architecture-review:end -->

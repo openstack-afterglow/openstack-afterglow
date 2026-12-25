@@ -40,7 +40,7 @@ export interface K3sSseProgressMessage {
 
 export async function* streamK3sProgress(
   path: string,
-  init: { method: 'POST'; body?: unknown; token?: string; projectId?: string; experience?: ExperienceContext },
+  init: { method: 'POST'; body?: unknown; token?: string; projectId?: string; experience?: ExperienceContext; sensitive?: boolean },
 ): AsyncGenerator<K3sSseProgressMessage> {
   const fence = beginMutationCacheFence(init.token, init.projectId);
   try {
@@ -49,16 +49,23 @@ export async function* streamK3sProgress(
       yield* mockStream;
       return;
     }
+    const body = init.body != null ? JSON.stringify(init.body) : undefined;
+    if (init.sensitive) {
+      const payload = init.body as { application_template?: unknown } | undefined;
+      if (payload) delete payload.application_template;
+      init.body = undefined;
+    }
     const res = await fetchWithAuth(path, {
       method: init.method,
       headers: {
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
       },
-      body: init.body != null ? JSON.stringify(init.body) : undefined,
-    }, init.token, init.projectId, { baseUrl: fence.baseUrl, experience: init.experience });
+      body,
+    }, init.token, init.projectId, { baseUrl: fence.baseUrl, experience: init.experience, ...(init.sensitive ? { replayOnUnauthorized: false } : {}) });
 
     if (!res.ok || !res.body) {
+      if (init.sensitive) throw new ApiError(res.status, `HTTP ${res.status}`);
       const text = await res.text().catch(() => '');
       let refusal: K3sAdmissionRefused | undefined;
       try {
