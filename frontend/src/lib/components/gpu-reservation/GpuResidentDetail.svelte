@@ -6,6 +6,7 @@
 	import ResidentProtection from './ResidentProtection.svelte';
 	import ResidentResize from './ResidentResize.svelte';
 	import ResidentVolumeLoans from './ResidentVolumeLoans.svelte';
+	import ResidentSharedVolumes from './ResidentSharedVolumes.svelte';
 	import ResidentVolumes from './ResidentVolumes.svelte';
 	import { residentDetailHref } from './residentDetailLink';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -186,6 +187,7 @@
 				<ResidentVolumes residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
 				<ResidentVolumeLoans residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId}
 					instanceProjectId={resident.project_id} projects={$auth.availableProjects} />
+				<ResidentSharedVolumes residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
 			{/key}
 		{/if}
 		<section aria-labelledby="resident-bookings-title">

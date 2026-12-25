@@ -459,7 +459,9 @@ def test_the_guard_stops_dpkg_itself(box):
     refused = box.run(apt + "install nvidia-ag-driver", check=False)
     assert refused.returncode and "protected package: nvidia-ag-driver" in refused.stderr
     assert box.version("ag-old") == "1.0" and box.version("nvidia-ag-driver") == "550.1"
+    assert box.run("cat /tmp/guard/ours", check=False).stdout == "", "a refused change is not noted"
     box.run(apt + "install ag-new")
+    assert "ag-new -\n" in box.run("cat /tmp/guard/ours").stdout
 
 
 LOCK = """python3 -c 'import fcntl, time
@@ -482,6 +484,24 @@ def test_waits_for_the_package_lock_for_a_bounded_time(box):
     report = box.perform(update="all", lock_wait=5)
     assert (report["outcome"], report["code"], report["changed"]) == ("failed", "locked", [])
     assert box.run("apt-mark showhold").stdout == "", "the temporary holds must not outlive the operation"
+
+
+OTHER_PROGRAM = """python3 -c 'import fcntl, os, subprocess, time
+f = open("/var/lib/dpkg/lock-frontend", "w"); fcntl.lockf(f, fcntl.LOCK_EX); time.sleep(6)
+subprocess.run(["dpkg", "-r", "ag-old"], check=True, env=dict(os.environ, DPKG_FRONTEND_LOCKED="1"))
+time.sleep({})'"""
+
+
+def test_changes_of_other_programs_are_not_reported_as_its_own(box):
+    """unattended-upgrades holds the lock and changes packages while the operation waits."""
+    subprocess.run(["docker", "exec", "-d", box.name, "bash", "-c", OTHER_PROGRAM.format(30)], check=True)
+    time.sleep(1)
+    report = box.perform(update="all", lock_wait=10)
+    assert box.version("ag-old") is None, "the other program did its change while the operation waited"
+    assert (report["outcome"], report["code"], report["changed"]) == ("failed", "locked", [])
+    report = box.perform(packages=["ag-new"])
+    assert report["outcome"] == "succeeded", box.log
+    assert {name for _, name in rows(report)} >= {"ag-new"} and ("removed", "ag-old") not in rows(report)
 
 
 def test_an_operation_runs_once_and_a_cancellation_lets_dpkg_finish(box):

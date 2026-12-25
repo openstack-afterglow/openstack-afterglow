@@ -22,6 +22,7 @@ from app.models.gpu_resident_package import GpuResidentPackageOperation as Opera
 from app.models.gpu_resident_resize import GpuResidentResize as Resize
 from app.models.gpu_resident_volume import GpuResidentVolume as Volume
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
+from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember, GpuSharedVolumeNode
 from app.services import gpu_reservations as base
 from app.services import gpu_resident, gpu_resident_resize, gpu_resident_ssh, gpu_resident_volumes, mail_delivery
 from app.services import gpu_resident_package_guest as guest
@@ -97,6 +98,9 @@ MODELS = (
     GpuResidentInstance,
     Volume,
     Loan,
+    GpuSharedVolumeNode,
+    GpuSharedVolume,
+    GpuSharedVolumeMember,
     Resize,
     Operation,
     ActivityLog,

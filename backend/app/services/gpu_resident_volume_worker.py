@@ -6,9 +6,9 @@ from datetime import timedelta
 from uuid import UUID
 
 from openstack.exceptions import HttpException, ResourceNotFound
-from sqlalchemy import select
+from sqlalchemy import and_, select
 
-from app.models.db import GpuResidentInstance
+from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_volume import GpuResidentVolume as Volume
 from app.services import gpu_reservations as base
 from app.services import gpu_resident, gpu_resident_ssh, gpu_resident_volume_guest, nova
@@ -19,6 +19,7 @@ LOG = logging.getLogger(__name__)
 TAG = "afterglow_gpu_resident_volume_id"
 SETTLE = timedelta(minutes=2)
 TIMEOUT = timedelta(minutes=35)
+_linked: set[str] = set()  # Bookings whose links this process has made or tried; a repeated try changes nothing.
 
 
 class Stop(Exception):
@@ -154,6 +155,10 @@ async def _guest(resident, row, now, action, size, next_step, **kwargs):
         raise Stop("busy")
     if rc in {76, 78}:
         await _wait(row, now)
+    elif rc == 74 and next_step in {"mounted", "restored"}:
+        # Mounted and usable; only the link in the home directory could not be made.
+        kwargs.setdefault("error", PREFIX + "home_blocked")
+        await _save(row, now, next_step, **kwargs)
     elif rc != 0:
         raise Stop("guest_failed")
     else:
@@ -317,8 +322,50 @@ async def _one(row, resident, now):
         await _wait(row, now)
 
 
+async def _link_existing(now) -> None:
+    """Show volumes from before ~/data existed in the home directory of the current booking.
+
+    The volumes also work without the links, so a failure is not repeated until the next booking or restart.
+    """
+    at = base._db_time(now)
+    async with base._storage() as session:
+        rows = await session.execute(
+            select(GpuReservation.reservation_id, Volume.access_user, GpuResidentInstance)
+            .join(GpuResidentInstance, GpuResidentInstance.resident_id == Volume.resident_id)
+            .join(
+                GpuReservation,
+                and_(
+                    GpuReservation.resident_id == Volume.resident_id,
+                    GpuReservation.user_id == Volume.user_id,
+                    GpuReservation.access_user == Volume.access_user,
+                ),
+            )
+            .where(
+                Volume.step.in_(("mounted", "restored")),
+                GpuResidentInstance.status == "ready",
+                GpuReservation.status == "active",
+                GpuReservation.instance_id.is_not(None),
+                GpuReservation.starts_at <= at,
+                GpuReservation.ends_at > at,
+            )
+        )
+        bookings = {booking: (user, resident) for booking, user, resident in rows}
+    _linked.intersection_update(bookings)
+    for booking in sorted(bookings.keys() - _linked)[:4]:
+        _linked.add(booking)
+        user, resident = bookings[booking]
+        try:
+            await checkpoint()
+            result = await gpu_resident_volume_guest.link_home(resident, user)
+        except gpu_resident_ssh.ManagementSshError as exc:
+            result = str(exc)
+        if result:
+            LOG.warning("Volume links were not made (reservation=%s, result=%s)", booking, result)
+
+
 async def tick(*, now=None) -> int:
     now = base._clock(now)
+    await _link_existing(now)
     async with base._storage() as session:
         work = (
             await session.execute(

@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_volume import GpuResidentVolume as Volume
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
+from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember
 from app.services import cinder, domain_scope, gpu_resident
 from app.services import gpu_reservations as base
 from app.services.work_dispatcher import run_native
@@ -22,6 +23,13 @@ def error(status: int, code: str) -> HTTPException:
     return HTTPException(status, PREFIX + code)
 
 
+def home_path(row) -> str | None:
+    """The link that the guest makes in the user's home, unless something else has that name."""
+    if row.last_error_code and row.last_error_code.endswith("_home_blocked"):
+        return None
+    return "~/data/" + row.mount_path.rsplit("/", 1)[1]
+
+
 def dto(row: Volume, user: str) -> dict:
     return {
         "id": row.id,
@@ -31,6 +39,7 @@ def dto(row: Volume, user: str) -> dict:
         "access_user": row.access_user,
         "is_owner": row.user_id == user,
         "mount_path": row.mount_path,
+        "home_path": home_path(row),
         "operation": row.operation,
         "step": row.step,
         "status": row.status,
@@ -46,6 +55,9 @@ async def assert_empty(session, resident_id: str) -> None:
         select(Loan.id).where(Loan.resident_id == resident_id, Loan.active_volume_id.is_not(None)).limit(1)
     ):
         raise HTTPException(409, "gpu_resident_has_volumes")
+    from app.services.gpu_shared_volumes import assert_unused
+
+    await assert_unused(session, resident_id)
 
 
 async def _resident(session, domain: str, resident_id: str, *, lock: bool = False) -> GpuResidentInstance:
@@ -87,15 +99,24 @@ async def list_volumes(principal: dict, resident_id: str) -> dict:
         return {"volumes": [dto(row, user) for row in rows], "can_write": can_write}
 
 
-async def _check_limits(session, resident, user: str, size: int, *, replacing: Volume | None = None) -> None:
+async def _check_limits(
+    session, resident, user: str, size: int, *, replacing: Volume | None = None, shared: bool = False
+) -> None:
     rows = list(
         await session.scalars(select(Volume).where(Volume.domain_id == resident.domain_id, Volume.user_id == user))
     )
     used = sum(max(row.size_gb, row.target_size_gb or 0) for row in rows if row is not replacing)
+    used += sum(
+        await session.scalars(
+            select(GpuSharedVolume.size_gb).where(
+                GpuSharedVolume.domain_id == resident.domain_id, GpuSharedVolume.user_id == user
+            )
+        )
+    )
     limit = get_settings().gpu_resident_volume_user_gb_limit
     if limit and used + size > limit:
         raise error(409, "limit")
-    if replacing is None:
+    if replacing is None and not shared:
         if sum(row.resident_id == resident.resident_id for row in rows) >= MAX_USER_VOLUMES:
             raise error(409, "count_limit")
         ids = await session.scalars(select(Volume.id).where(Volume.resident_id == resident.resident_id))
@@ -131,6 +152,13 @@ async def _check_quota(session, resident, size: int, *, replacing: Volume | None
     for loan in loans:
         count += 1
         space += loan.size_gb
+    for space_gb in await session.scalars(
+        select(GpuSharedVolume.size_gb).where(
+            GpuSharedVolume.project_id == resident.project_id, GpuSharedVolume.volume_id.is_(None)
+        )
+    ):
+        count += 1
+        space += space_gb
     if any(
         quota[k]["limit"] >= 0 and quota[k]["in_use"] + n > quota[k]["limit"]
         for k, n in (("volumes", count), ("gigabytes", space))
@@ -181,7 +209,18 @@ async def request(
             existing = await session.scalar(
                 select(Volume.id).where(Volume.resident_id == resident_id, Volume.user_id == user, Volume.name == name)
             )
-            if existing:
+            # A borrowed or shared volume may already use this name in the same ~/data directory.
+            borrowed = await session.scalars(
+                select(Loan.mount_path).where(
+                    Loan.resident_id == resident_id, Loan.user_id == user, Loan.active_volume_id.is_not(None)
+                )
+            )
+            shared = await session.scalars(
+                select(GpuSharedVolumeMember.mount_path).where(
+                    GpuSharedVolumeMember.resident_id == resident_id, GpuSharedVolumeMember.access_user == access_user
+                )
+            )
+            if existing or any(path.endswith(f"/{name}") for path in [*borrowed, *shared]):
                 raise error(409, "name_taken")
             assert size is not None and access_user is not None
             await _check_limits(session, resident, user, size)

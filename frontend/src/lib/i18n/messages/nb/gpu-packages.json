@@ -111,6 +111,7 @@
 	"error.notReady": "Instansen er ikke klar.",
 	"error.volumeBusy": "En volumoperasjon pågår. Prøv igjen når den er ferdig.",
 	"error.borrowed": "Et lånt prosjektvolum er koblet til, så instansen kan ikke startes på nytt. Lever tilbake volumet først.",
+	"error.shared": "Koble de delte volumene fra denne instansen først. Hvis den klargjøres for delte volumer, prøver du igjen når det er ferdig.",
 	"error.unreachable": "Instansen svarer ikke. Operasjonen kan fortsatt pågå; statusen kontrolleres automatisk igjen.",
 	"error.slow": "Dette har tatt mer enn 2 timer. Se i loggen.",
 	"error.cancelled": "Avbrutt. De gjenstående trinnene ble ikke kjørt.",

@@ -61,8 +61,60 @@ for alias in /dev/disk/by-id/{virtio-,scsi-0QEMU_QEMU_HARDDISK_}{"$serial","${se
 done
 """
 
+# The volume stays mounted below /mnt/afterglow, where only root can change a path
+# component. The home directory belongs to the user, who can swap any component at
+# any time, so root never mounts, creates or removes anything there: the user's own
+# account makes and removes a link, and an existing file is never replaced.
+HOME_LINK = r"""home_link() { # action, link name, target; 74 = the name is taken in the home directory
+    local home
+    home=$(getent passwd "$user" | cut -d: -f6)
+    [[ $home == /* ]] || return 74
+    runuser -u "$user" -- timeout -k 5 20 /bin/bash -c '
+        set -eu
+        umask 077
+        cd -- "$1"
+        if [ "$2" = remove ]; then
+            if [ -L data ] || [ ! -d data ]; then exit 0; fi
+            cd -- data
+            if [ -L "$3" ] && [ "$(readlink -- "$3")" = "$4" ]; then rm -f -- "$3"; fi
+            exit 0
+        fi
+        [ ! -L data ]
+        mkdir -p -- data
+        cd -- data
+        if [ -L "$3" ]; then
+            # Only a link that Afterglow made for this account may be replaced.
+            old=$(readlink -- "$3")
+            [ "$old" != "$4" ] || exit 0
+            case $old in "/mnt/afterglow/$5/"*) rm -f -- "$3" ;; esac
+        fi
+        ln -sT -- "$4" "$3"
+    ' bash "$home" "$1" "$2" "$3" "$user" </dev/null || return 74
+}
+"""
+
+# Volumes made before ~/data existed get their links during a booking; nothing is mounted or changed.
+LINK_SCRIPT = (
+    r"""set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+user=$1
+[[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]
+marker=/var/lib/afterglow-resident-access/$user.uid
+[[ -f $marker && ! -L $marker && $(cat -- "$marker") == "$(id -u -- "$user")" ]]
+exec 9>/run/afterglow-resident-volumes.lock
+flock -w 5 9
+"""
+    + HOME_LINK
+    + r"""
+for path in "/mnt/afterglow/$user"/*; do
+    if [[ ! -L $path ]] && mountpoint -q -- "$path"; then home_link add "${path##*/}" "$path" || :; fi
+done
+"""
+)
+
 SCRIPT += (
-    FIND_DISK
+    HOME_LINK
+    + FIND_DISK
     + r"""if (( ${#disks[@]} == 0 )); then exit 76; fi
 [[ ${#disks[@]} == 1 ]] || exit 77
 for disk in "${!disks[@]}"; do [[ -b $disk ]]; done
@@ -108,7 +160,10 @@ if [[ $action == unmount || $action == cleanup ]]; then
     fi
     # Also suspend automatic mounting while an extension is in flight.
     edit_fstab remove
-    if [[ $action == cleanup && -d $path ]]; then rmdir -- "$path"; fi
+    if [[ $action == cleanup ]]; then
+        if [[ -d $path ]]; then rmdir -- "$path"; fi
+        home_link remove "$name" "$path" || :
+    fi
     exit 0
 fi
 
@@ -148,6 +203,7 @@ fi
 chmod 0700 -- "$path"
 chown -- "$uid" "$path"
 edit_fstab add
+home_link add "$name" "$path" || exit 74
 """
 )
 
@@ -155,9 +211,10 @@ BORROW_SCRIPT = (
     r"""set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 umask 077
-action=$1 user=$2 name=$3 serial=$4 unused=$5 size=$6
+action=$1 user=$2 name=$3 serial=$4 leaf=$5 size=$6
 [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ && $name =~ ^loan-[a-f0-9-]{36}$ ]]
 [[ $serial =~ ^[a-f0-9-]{36}$ && $size =~ ^[0-9]+$ ]]
+[[ $leaf =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,37}$ ]]
 root_dir() {
     [[ ! -L $1 && -d $1 && $(stat -c %u -- "$1") == 0 ]]
     local mode
@@ -169,7 +226,7 @@ exec 9>/run/afterglow-resident-volumes.lock
 flock -x 9
 parent=/mnt/afterglow/$user
 wrapper=$parent/$name
-path=$wrapper/data
+path=$wrapper/$leaf
 root_dir /mnt
 for p in /mnt/afterglow "$parent"; do
     if [[ ! -e $p && ! -L $p ]]; then mkdir -m 0711 -- "$p"; fi
@@ -186,8 +243,10 @@ cleanup() {
     # mounted (after a guest reboot) stay, and must not hold the volume back.
     if [[ -d $path ]]; then rmdir -- "$path" || :; fi
     if [[ -d $wrapper ]]; then rmdir -- "$wrapper" || :; fi
+    home_link remove "$leaf" "$path" || :
 }
 """
+    + HOME_LINK
     + FIND_DISK
     + r"""
 if (( ${#disks[@]} == 0 )); then
@@ -251,7 +310,11 @@ grant() {
         chmod 0710 -- "$wrapper"
     fi
 }
-if [[ $actual ]]; then grant; exit 0; fi
+if [[ $actual ]]; then
+    grant
+    home_link add "$leaf" "$path" || exit 74
+    exit 0
+fi
 [[ $(blockdev --getsize64 "$disk") -eq $((size * 1073741824)) ]]
 if [[ ! -e $wrapper ]]; then mkdir -m 0700 -- "$wrapper"; fi
 root_dir "$wrapper"
@@ -283,6 +346,7 @@ if [[ $owner =~ ^([0-9]+):([0-9]+)$ && ${BASH_REMATCH[1]} != 0 && ${BASH_REMATCH
 fi
 [[ $(findmnt -rn -M "$path" -o MAJ:MIN,FSTYPE) == "$dev $fs" ]]
 grant
+home_link add "$leaf" "$path" || exit 74
 """
 )
 
@@ -347,8 +411,15 @@ async def run(resident, row, volume_id: str, action: str, size: int) -> int:
             row.access_user,
             f"loan-{row.id}" if borrowed else row.name,
             str(UUID(volume_id)),
-            "-" if borrowed else str(UUID(row.fs_uuid)),
+            row.mount_path.rsplit("/", 1)[1] if borrowed else str(UUID(row.fs_uuid)),
             str(size),
         ]
     )
+    return await gpu_resident_ssh.run_status(resident, resident.floating_ip, command)
+
+
+async def link_home(resident, user: str) -> int:
+    if gpu_access.is_protected_linux_username(user) or user == resident.ssh_user:
+        raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
+    command = shlex.join(["sudo", "-n", "/bin/bash", "-c", LINK_SCRIPT, "bash", user])
     return await gpu_resident_ssh.run_status(resident, resident.floating_ip, command)

@@ -838,6 +838,10 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
     lines.append("[gpu]")
     if "resident_volume_user_gb_limit" in gpu:
         lines.append(f"resident_volume_user_gb_limit = {int(gpu['resident_volume_user_gb_limit'])}")
+    if "resident_shared_volumes_enabled" in gpu:
+        lines.append(f"resident_shared_volumes_enabled = {_toml_bool(gpu['resident_shared_volumes_enabled'])}")
+    if "resident_shared_volume_type" in gpu:
+        lines.append(f"resident_shared_volume_type = {_toml_str(gpu['resident_shared_volume_type'])}")
     for key in ("resident_protection_snapshot_daily", "resident_protection_backup_weekly"):
         if key in gpu:
             lines.append(f"{key} = {int(gpu[key])}")

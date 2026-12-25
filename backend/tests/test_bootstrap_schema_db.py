@@ -19,6 +19,7 @@ from scripts.bootstrap_schema import (
     load_sql108,
     load_sql131,
     load_sql132,
+    load_sql134,
     model_metadata,
     verify_database,
 )
@@ -282,4 +283,38 @@ async def test_sql132_uses_the_database_character_set_on_both_creation_paths(can
     with pytest.raises(MigrationLedgerError, match="missing"):
         await verify_database(url)
     await bootstrap_database(url)  # The upgrade of a release that already has loans.
+    await verify_database(url)
+
+
+async def test_sql134_uses_the_database_character_set_on_both_creation_paths(canonical_schema):
+    url, engine, _ = canonical_schema
+    tables = ("gpu_shared_volume_members", "gpu_shared_volumes", "gpu_shared_volume_nodes")
+
+    async def drop():
+        async with engine.begin() as conn:
+            for table in tables:
+                await conn.exec_driver_sql(f"DROP TABLE `{table}`")
+
+    async def ddl():
+        found = {}
+        async with engine.connect() as conn:
+            default = (await conn.execute(text("SELECT @@character_set_database"))).scalar_one()
+            for table in tables:
+                created = (await conn.exec_driver_sql(f"SHOW CREATE TABLE `{table}`")).one()[1]
+                assert f"DEFAULT CHARSET={default} " in created + " "
+                found[table] = sorted(created.replace(",", "").splitlines())
+        return found
+
+    await bootstrap_database(url)
+    from_models = await ddl()
+    await drop()
+    with pytest.raises(MigrationLedgerError, match="missing"):
+        await verify_database(url)
+    async with engine.begin() as conn:
+        for statement in load_sql134():
+            await conn.exec_driver_sql(statement)
+    assert await ddl() == from_models
+    await drop()
+    await bootstrap_database(url)  # The upgrade of a release without shared volumes.
+    await bootstrap_database(url)
     await verify_database(url)

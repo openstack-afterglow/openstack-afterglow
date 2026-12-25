@@ -15,6 +15,8 @@
 		is_owner: boolean;
 		access_user: string;
 		mount_path: string;
+		/** The link in the user's home, or null when that name is taken there. */
+		home_path?: string | null;
 		operation: 'create' | 'extend' | 'remove';
 		step: string;
 		status: 'working' | 'ready' | 'error';
@@ -88,6 +90,7 @@
 	function errorText(code: string | null) {
 		switch (code) {
 			case 'gpu_resident_resize_in_progress': return t('resize.inProgress');
+			case 'gpu_resident_volume_home_blocked': return t('volumes.homeBlocked');
 			case 'gpu_resident_volume_busy': return t('volumes.busy');
 			case 'gpu_resident_volume_quota': return t('volumes.quota');
 			case 'gpu_resident_volume_quota_unavailable': return t('volumes.quotaUnavailable');
@@ -163,7 +166,7 @@
 	async function copy(row: Volume) {
 		const scope = active;
 		try {
-			await navigator.clipboard.writeText(row.mount_path);
+			await navigator.clipboard.writeText(row.home_path ?? row.mount_path);
 			if (!scope?.controller.signal.aborted) copied = row.id;
 		} catch {
 			if (!scope?.controller.signal.aborted) feedback = t('volumes.copyFailed');
@@ -206,9 +209,9 @@
 						{#if row.status !== 'ready'}
 							<p class="text-sm text-ink-2" role="status">{stepText(row.step)}</p>
 						{/if}
-						{#if row.last_error_code}<Alert tone="danger">{errorText(row.last_error_code)}</Alert>{/if}
+						{#if row.last_error_code}<Alert tone={row.status === 'ready' ? 'warning' : 'danger'}>{errorText(row.last_error_code)}</Alert>{/if}
 						<div class="flex min-w-0 flex-wrap items-center gap-2">
-							<code class="min-w-0 break-all text-sm">{row.mount_path}</code>
+							<code class="min-w-0 break-all text-sm">{row.home_path ?? row.mount_path}</code>
 							<Button size="sm" variant="secondary" onclick={() => copy(row)}>{copied === row.id ? t('volumes.copied') : t('volumes.copy')}</Button>
 						</div>
 						<div class="flex flex-wrap gap-2">

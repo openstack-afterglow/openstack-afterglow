@@ -1577,10 +1577,12 @@ async def resident_tick(*, now: datetime | None = None) -> int:
     from app.services.gpu_resident_package_worker import tick as package_tick
     from app.services.gpu_resident_volume_loan_worker import tick as loan_tick
     from app.services.gpu_resident_volume_worker import tick as volume_tick
+    from app.services.gpu_shared_volume_worker import tick as shared_tick
 
     processed += await package_tick(now=now)
     processed += await volume_tick(now=clock)
     processed += await loan_tick(now=clock)
+    processed += await shared_tick(now=clock)
     # Open access for the bookings granted above without waiting for the next tick.
     processed += await _vpn_tick(now)
     return processed

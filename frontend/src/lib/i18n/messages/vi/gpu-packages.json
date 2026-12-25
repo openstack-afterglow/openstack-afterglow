@@ -111,6 +111,7 @@
 	"error.notReady": "Máy chưa sẵn sàng.",
 	"error.volumeBusy": "Một thao tác ổ đĩa đang chạy. Hãy thử lại khi hoàn tất.",
 	"error.borrowed": "Máy đang gắn một ổ đĩa mượn của dự án nên không thể khởi động lại. Hãy trả ổ đĩa trước.",
+	"error.shared": "Hãy tháo ổ đĩa dùng chung khỏi máy ảo này trước. Nếu đang chuẩn bị cho ổ đĩa dùng chung, hãy thử lại khi hoàn tất.",
 	"error.unreachable": "Máy không trả lời. Thao tác có thể vẫn đang chạy; trạng thái sẽ tự động được kiểm tra lại.",
 	"error.slow": "Việc này đã kéo dài hơn 2 giờ. Hãy xem nhật ký.",
 	"error.cancelled": "Đã hủy. Các bước còn lại không được chạy.",

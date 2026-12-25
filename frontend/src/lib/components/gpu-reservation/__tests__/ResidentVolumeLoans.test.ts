@@ -130,14 +130,33 @@ it('keeps the reason of a finished loan and offers no action', async () => {
 	expect(button('retryNow')).toBeNull();
 });
 
-it('explains why nothing can be borrowed', async () => {
+it('asks for a reservation before anything can be attached', async () => {
 	answer([], { can_borrow: false, same_project: true });
-	const instance = view();
-	await screen.findByText(t('loans.switchProject'));
-	expect(button('borrow')!.disabled).toBe(true);
-	answer([], { can_borrow: false });
-	await instance.rerender({ residentId: 'next' });
+	view();
 	await screen.findByText(t('loans.booking'));
+	expect(button('borrow')!.disabled).toBe(true);
+});
+
+it('attaches a volume of the instance’s own project directly, with one picker and no quota warning', async () => {
+	answer([{ ...loan, direct: true, home_path: '~/data/dataset' }], { same_project: true });
+	view({ projectId: 'lab' });
+	await screen.findByText('~/data/dataset');
+	expect(screen.queryByText(loan.mount_path)).toBeNull();
+	expect(screen.getByText(t('loans.directNotice'))).toBeTruthy();
+	expect(screen.queryByText(t('loans.quotaNotice', { project: 'GPU lab' }))).toBeNull();
+	expect(screen.getByRole('button', { name: t('loans.detach') })).toBeTruthy();
+	expect(button('release')).toBeNull();
+	const dialog = await openDialog('free');
+	expect(within(dialog).getByText(t('loans.chooseHelpDirect'))).toBeTruthy();
+	await fireEvent.click(button('borrow', dialog)!);
+	expect(api.post).toHaveBeenCalledWith(path, { volume_id: 'free' }, 'test', 'lab', expect.any(Object));
+});
+
+it('shows the real path and the reason when the name is taken in the home directory', async () => {
+	answer([{ ...loan, home_path: null, last_error_code: 'gpu_volume_loan_home_blocked' }]);
+	view();
+	await screen.findByText(loan.mount_path);
+	expect(screen.getByText(t('volumes.homeBlocked'))).toBeTruthy();
 });
 
 it('polls quickly while moving and slowly while mounted, and stops after leaving', async () => {

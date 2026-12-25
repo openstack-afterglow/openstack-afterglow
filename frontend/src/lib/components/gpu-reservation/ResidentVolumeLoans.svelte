@@ -16,6 +16,10 @@
 		size_gb: number;
 		source_project_id: string;
 		mount_path: string | null;
+		/** The link in the user's home, or null when that name is taken there. */
+		home_path?: string | null;
+		/** The instance's own project holds the volume, so it never changes hands. */
+		direct?: boolean;
 		step: string;
 		release_requested: boolean;
 		last_error_code: string | null;
@@ -50,7 +54,7 @@
 	const ended = (row: Loan) => row.step === 'returned' || row.step === 'refused';
 	const inUse = (row: Loan) => row.step === 'mounted' && !row.release_requested;
 	const instanceProjectName = $derived(projects.find(item => item.id === instanceProjectId)?.name);
-	const quotaNotice = $derived(instanceProjectName
+	const quotaNotice = $derived(sameProject ? t('loans.directNotice') : instanceProjectName
 		? t('loans.quotaNotice', { project: instanceProjectName }) : t('loans.quotaNoticeGeneric'));
 	const projectName = (project: string | null) => projects.find(item => item.id === project)?.name ?? project ?? '';
 
@@ -104,13 +108,13 @@
 		switch (code) {
 			case 'gpu_volume_loan_attached': return t('loans.attached');
 			case 'gpu_volume_loan_permission': return t('loans.permission');
+			case 'gpu_volume_loan_multiattach': return t('loans.multiattach');
 			case 'gpu_volume_loan_bootable':
-			case 'gpu_volume_loan_multiattach':
 			case 'gpu_volume_loan_encrypted':
 			case 'gpu_volume_loan_snapshots': return t('loans.unsupported');
 			case 'gpu_volume_loan_pending_transfer': return t('loans.pendingTransfer');
 			case 'gpu_volume_loan_managed': return t('loans.managed');
-			case 'gpu_volume_loan_same_project': return t('loans.switchProject');
+			case 'gpu_volume_loan_home_blocked': return t('volumes.homeBlocked');
 			case 'gpu_volume_loan_already_borrowed': return t('loans.alreadyBorrowed');
 			case 'gpu_volume_loan_count_limit': return t('loans.countLimit');
 			case 'gpu_volume_loan_not_found':
@@ -202,9 +206,10 @@
 
 	async function copy(row: Loan) {
 		const scope = active;
-		if (!row.mount_path) return;
+		const path = row.home_path ?? row.mount_path;
+		if (!path) return;
 		try {
-			await navigator.clipboard.writeText(row.mount_path);
+			await navigator.clipboard.writeText(path);
 			if (!scope?.controller.signal.aborted) copied = row.id;
 		} catch {
 			if (!scope?.controller.signal.aborted) feedback = t('volumes.copyFailed');
@@ -223,7 +228,7 @@
 			<Button size="sm" disabled={!canBorrow || sending} onclick={choose}>{t('loans.borrow')}</Button>
 		</div>
 		{#if !loading && !canBorrow && !loadError}
-			<p class="mt-2 text-sm text-ink-2">{sameProject ? t('loans.switchProject') : t('loans.booking')}</p>
+			<p class="mt-2 text-sm text-ink-2">{t('loans.booking')}</p>
 		{/if}
 		{#if loadError}
 			<Alert tone="warning">
@@ -250,13 +255,13 @@
 						{#if row.last_error_code}<Alert tone={ended(row) ? 'danger' : 'warning'}>{errorText(row.last_error_code)}</Alert>{/if}
 						{#if row.mount_path}
 							<div class="flex min-w-0 flex-wrap items-center gap-2">
-								<code class="min-w-0 break-all text-sm">{row.mount_path}</code>
+								<code class="min-w-0 break-all text-sm">{row.home_path ?? row.mount_path}</code>
 								<Button size="sm" variant="secondary" onclick={() => copy(row)}>{copied === row.id ? t('volumes.copied') : t('volumes.copy')}</Button>
 							</div>
 						{/if}
 						{#if !ended(row)}
 							{#if !going(row)}
-								<Button size="sm" variant="secondary" disabled={sending} onclick={() => send(row)}>{t('loans.release')}</Button>
+								<Button size="sm" variant="secondary" disabled={sending} onclick={() => send(row)}>{row.direct ? t('loans.detach') : t('loans.release')}</Button>
 							{:else if row.last_error_code}
 								<Button size="sm" variant="secondary" disabled={sending} onclick={() => send(row)}>{t('loans.retryNow')}</Button>
 							{/if}
@@ -270,7 +275,7 @@
 
 <FormModal bind:open title={t('loans.borrow')} submitting={sending}>
 	<div class="space-y-3">
-		<Alert tone="warning">{quotaNotice}</Alert>
+		<Alert tone={sameProject ? 'info' : 'warning'}>{quotaNotice}</Alert>
 		{#if choicesError}
 			<Alert tone="danger">{t('loans.choicesFailed')}</Alert>
 		{:else if !choices}
@@ -278,7 +283,7 @@
 		{:else if !choices.length}
 			<p class="text-sm text-ink-2">{t('loans.noChoices')}</p>
 		{:else}
-			<Field label={t('loans.choose', { project: projectName(projectId) })} for={`${id}-volume`} help={t('loans.chooseHelp')}>
+			<Field label={t('loans.choose', { project: projectName(projectId) })} for={`${id}-volume`} help={sameProject ? t('loans.chooseHelpDirect') : t('loans.chooseHelp')}>
 				<SelectInput id={`${id}-volume`} bind:value={chosen} disabled={sending}>
 					<option value="" disabled></option>
 					{#each choices as volume (volume.id)}
