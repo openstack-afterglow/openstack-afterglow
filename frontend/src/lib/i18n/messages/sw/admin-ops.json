@@ -186,6 +186,7 @@
 	"overview.notices.clusters": "Vikundi vinavyosubiri au vilivyoshindwa: {count}",
 	"overview.notices.clustersUnavailable": "Hali ya vikundi haikupakiwa.",
 	"overview.notices.network": "Hifadhi za IP zinazoelea zenye mgao angalau90%: {count}",
+	"overview.notices.volumeLoans": "Volumu zilizoazimwa na instansi za kudumu ambazo zimechelewa kurudishwa: {count}",
 	"overview.availability.disabled": "Imezimwa",
 	"overview.availability.unknown": "Haipatikani",
 	"overview.availability.partial": "Baadhi ya vyanzo vya orodha havikusomwa:",

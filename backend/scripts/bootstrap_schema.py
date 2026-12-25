@@ -67,6 +67,10 @@ _SQL126_ID = "126-gpu-resident-volumes"
 _SQL126_PATH = "backend/migrations/126_gpu_resident_volumes.sql"
 _SQL126_SHA256 = "98e050f6336f31b8b34c04c7b1daf9f6912c8136617b9276b709e37aba09ce6d"
 _SQL126_TABLE = "gpu_resident_volumes"
+_SQL127_ID = "127-gpu-resident-volume-loans"
+_SQL127_PATH = "backend/migrations/127_gpu_resident_volume_loans.sql"
+_SQL127_SHA256 = "6c77eaf5f4e74473e33f5c9dc281396d2bf87fbe29fee18cccb34a453e696ccd"
+_SQL127_TABLE = "gpu_resident_volume_loans"
 _SQL129_ID = "129-gpu-resident-vpn"
 _SQL129_PATH = "backend/migrations/129_gpu_resident_vpn.sql"
 _SQL129_SHA256 = "4be09ab3ea0e4779613b72a50494abdb60c12301deb7162809ba88b8bc3bd5a9"
@@ -394,6 +398,49 @@ def _verify_sql126(sync) -> None:
 async def ensure_sql126(conn: AsyncConnection) -> None:
     await conn.exec_driver_sql(load_sql126())
     await conn.run_sync(_verify_sql126)
+
+
+def load_sql127() -> str:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL127_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL127_PATH, _SQL127_SHA256):
+        raise MigrationLedgerError("SQL127 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "127_gpu_resident_volume_loans.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL127_SHA256:
+        raise MigrationLedgerError("SQL127 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--")).strip()
+    if not sql.startswith(f"CREATE TABLE IF NOT EXISTS {_SQL127_TABLE} (") or sql.count(";") != 1:
+        raise MigrationLedgerError("SQL127 contains unsupported DDL")
+    return sql.removesuffix(";")
+
+
+def _verify_sql127(sync) -> None:
+    from app.models.gpu_resident_volume import GpuResidentVolumeLoan
+
+    schema = inspect(sync)
+    table = GpuResidentVolumeLoan.__table__
+    if not schema.has_table(table.name):
+        raise MigrationLedgerError("SQL127 table is missing")
+    actual = {column["name"]: column for column in schema.get_columns(table.name)}
+    columns_ok = all(name in actual and actual[name]["nullable"] == col.nullable for name, col in table.columns.items())
+    keys = {tuple(key["column_names"]) for key in schema.get_unique_constraints(table.name)}
+    foreign = schema.get_foreign_keys(table.name)
+    if (
+        not columns_ok
+        or schema.get_pk_constraint(table.name)["constrained_columns"] != ["id"]
+        or not {("active_volume_id",)} <= keys
+        or not any(
+            key["referred_table"] == "gpu_resident_instances"
+            and key.get("options", {}).get("ondelete", "").upper() == "CASCADE"
+            and key["constrained_columns"] == key["referred_columns"] == ["resident_id"]
+            for key in foreign
+        )
+    ):
+        raise MigrationLedgerError("SQL127 schema verification failed: columns or constraints differ")
+
+
+async def ensure_sql127(conn: AsyncConnection) -> None:
+    await conn.exec_driver_sql(load_sql127())
+    await conn.run_sync(_verify_sql127)
 
 
 def load_sql129() -> list[str]:
@@ -1020,6 +1067,7 @@ async def bootstrap_database(
         load_sql124()
         load_sql125()
         load_sql126()
+        load_sql127()
         load_sql129()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
@@ -1043,6 +1091,7 @@ async def bootstrap_database(
                 await ensure_sql124(conn)
                 await ensure_sql125(conn)
                 await ensure_sql126(conn)
+                await ensure_sql127(conn)
                 await ensure_sql129(conn)
             return changed
     finally:
@@ -1062,6 +1111,7 @@ async def verify_database(database_url: str) -> None:
     load_sql124()
     load_sql125()
     load_sql126()
+    load_sql127()
     load_sql129()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
@@ -1088,6 +1138,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql124)
             await conn.run_sync(_verify_sql125)
             await conn.run_sync(_verify_sql126)
+            await conn.run_sync(_verify_sql127)
             await conn.run_sync(_verify_sql129)
     finally:
         await engine.dispose()

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { Alert, Button, Pill, SelectInput, TextInput, ToggleGroup } from '$lib/components/ui';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
@@ -30,6 +31,7 @@
 		username?: string | null;
 		list?: Snippet;
 		refresh?: Snippet;
+		onopendetail?: (id: string) => void;
 		onopenkeys?: () => void;
 		metrics: ResidentLaneMetrics[];
 		metricsError?: boolean;
@@ -55,6 +57,7 @@
 		list,
 		refresh,
 		onopenkeys,
+		onopendetail,
 		metrics,
 		metricsError = false,
 		stepSeconds = 60,
@@ -83,11 +86,13 @@
 	let drag = $state<{ id: number; residentId: string; gpuIndex?: number; anchorX: number; anchor: number; selection: ReservationSelection | null } | null>(null);
 	let suppressClick = false;
 
+	// A refresh replaces the array; only a changed row count may move the scroll.
+	const laneCount = $derived(lanes.length);
 	// Start with "now" in view; a phone shows only a slice of the axis. Later refreshes never move the scroll.
 	$effect(() => {
 		range;
 		offset;
-		lanes.length;
+		laneCount;
 		const element = scroller;
 		if (!element) return;
 		void tick().then(() => {
@@ -344,7 +349,7 @@
 					<div class="timeline-label lane-label">
 						<div class="lane-card">
 							<div class="flex items-baseline justify-between gap-2">
-								<a class="truncate text-sm font-semibold text-accent underline underline-offset-2" href={`/dashboard/compute/gpu-reservations/resident/${encodeURIComponent(lane.resident_id)}`} title={lane.name}>{lane.name}</a>
+								<a class="truncate text-sm font-semibold text-accent underline underline-offset-2" href={residentDetailHref(lane.resident_id)} title={lane.name} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
 								{#if suffix}<span class="text-xs tabular-nums text-ink-2" title={lane.floating_ip ?? undefined}>{suffix}</span>{/if}
 							</div>
 							<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>

@@ -157,6 +157,8 @@ export interface K3sClusterCredential {
 export interface K3sClusterAuthorization {
 	cluster_id: string;
 	authorized: boolean;
+	/** Whether Drover would admit a reauthorization now; absent before Drover 0.4.22. */
+	can_reauthorize?: boolean;
 	active_generation: number | null;
 	staged_generations: number[];
 	owner_revocation_required: K3sClusterCredential[];

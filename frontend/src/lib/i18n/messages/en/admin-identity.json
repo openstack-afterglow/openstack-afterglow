@@ -195,6 +195,7 @@
 	"projectDelete.resources.instances": "Instances",
 	"projectDelete.resources.server_groups": "Server groups",
 	"projectDelete.resources.volumes": "Volumes",
+	"projectDelete.resources.lent_volumes": "Volumes lent to a GPU resident instance",
 	"projectDelete.resources.volume_snapshots": "Volume snapshots",
 	"projectDelete.resources.volume_backups": "Volume backups",
 	"projectDelete.resources.networks": "Networks",

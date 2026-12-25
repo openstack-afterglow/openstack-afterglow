@@ -8,6 +8,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_volume import GpuResidentVolume as Volume
+from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
 from app.services import cinder, domain_scope, gpu_resident
 from app.services import gpu_reservations as base
 from app.services.work_dispatcher import run_native
@@ -40,6 +41,10 @@ def dto(row: Volume, user: str) -> dict:
 
 async def assert_empty(session, resident_id: str) -> None:
     if await session.scalar(select(Volume.id).where(Volume.resident_id == resident_id).limit(1)):
+        raise HTTPException(409, "gpu_resident_has_volumes")
+    if await session.scalar(
+        select(Loan.id).where(Loan.resident_id == resident_id, Loan.active_volume_id.is_not(None)).limit(1)
+    ):
         raise HTTPException(409, "gpu_resident_has_volumes")
 
 
@@ -116,6 +121,16 @@ async def _check_quota(session, resident, size: int, *, replacing: Volume | None
             count += 1
             space += row.size_gb
         space += max(0, (row.target_size_gb or 0) - row.size_gb)
+    loans = await session.scalars(
+        select(Loan).where(
+            Loan.project_id == resident.project_id,
+            Loan.active_volume_id.is_not(None),
+            Loan.step.like("out_%"),
+        )
+    )
+    for loan in loans:
+        count += 1
+        space += loan.size_gb
     if any(
         quota[k]["limit"] >= 0 and quota[k]["in_use"] + n > quota[k]["limit"]
         for k, n in (("volumes", count), ("gigabytes", space))

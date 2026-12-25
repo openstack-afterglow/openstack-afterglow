@@ -1,0 +1,315 @@
+"""Borrow intents. The request project comes from authenticated scope, never the body."""
+
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+from fastapi import HTTPException
+from openstack.exceptions import ResourceNotFound
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+
+from app.database import get_session_factory
+from app.models.db import GpuReservation
+from app.models.gpu_resident_volume import GpuResidentVolume as OwnedVolume
+from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
+from app.services import cinder, domain_scope, gpu_resident, keystone, project_service, volume_transfers
+from app.services import gpu_reservations as base
+from app.services import gpu_resident_volumes as owned
+from app.services.service_permissions import PROJECT_WRITE_ROLE_NAMES
+from app.services.work_dispatcher import close_connection, open_connection, run_native
+
+PREFIX = "gpu_volume_loan_"
+MAX_USER_LOANS = 4
+RETURN_PROBLEMS = ("busy", "return_quota", "return_blocked", "unmount_blocked", "volume_missing")
+
+
+class Refused(Exception):
+    """Only static, local codes may enter this boundary."""
+
+
+def error(status, code):
+    return HTTPException(status, PREFIX + code)
+
+
+def dto(row):
+    return {
+        "id": row.id,
+        "volume_id": row.volume_id,
+        "name": row.name,
+        "size_gb": row.size_gb,
+        "source_project_id": row.source_project_id,
+        "mount_path": row.mount_path if row.step == "mounted" and not row.release_requested else None,
+        "step": row.step,
+        "release_requested": row.release_requested,
+        "last_error_code": row.last_error_code,
+    }
+
+
+@asynccontextmanager
+async def connection(factory, *args):
+    conn = await open_connection(factory, *args)
+    try:
+        yield conn
+    finally:
+        await close_connection(conn)  # Unfenced, like the resident connection.
+
+
+async def source_write(domain_id, project_id, user_id):
+    await run_native(domain_scope.assert_project_domain, domain_id, project_id)
+    access = await project_service.get_project_access(project_id, user_id)
+    if not PROJECT_WRITE_ROLE_NAMES.intersection(access["roles"]):
+        raise Refused("permission")
+
+
+def prove_scope(conn, project_id, domain_id):
+    # Authenticate the actual SDK session, not just the requested constructor scope.
+    access = conn.session.auth.get_access(conn.session)
+    if access.project_id != project_id or access.project_domain_id != domain_id:
+        raise Refused("identity")
+
+
+def scoped_volume(conn, volume_id, project_id):
+    volume = conn.block_storage.get_volume(volume_id)
+    field = volume_transfers.field
+    if field(volume, "id") != volume_id:
+        raise Refused("identity")
+    explicit = [field(volume, name) for name in ("project_id", "os-vol-tenant-attr:tenant_id")]
+    if any(owner is not None and owner != project_id for owner in explicit):
+        raise Refused("not_found")
+    if not any(explicit) and not any(
+        field(candidate, "id") == volume_id for candidate in conn.block_storage.volumes(all_projects=False)
+    ):
+        raise Refused("not_found")
+    return volume
+
+
+def eligibility(conn, volume):
+    field = volume_transfers.field
+    if field(volume, "status") == "awaiting-transfer":
+        raise Refused("pending_transfer")
+    if field(volume, "attachments") != []:
+        raise Refused("attached")
+    if field(volume, "status") != "available":
+        raise Refused("unavailable")
+    for prop, code in (("is_bootable", "bootable"), ("is_multiattach", "multiattach"), ("is_encrypted", "encrypted")):
+        if field(volume, prop) is not False:
+            raise Refused(code)
+    if any(item["volume_id"] == volume.id for item in cinder.list_volume_transfers(conn)):
+        raise Refused("pending_transfer")
+    # Exclude snapshots, rather than depending on negotiated transfer microversion
+    # or accidentally moving snapshot ownership. Never request no_snapshots=True.
+    if any(True for _ in conn.block_storage.snapshots(all_projects=False, volume_id=volume.id)):
+        raise Refused("snapshots")
+    if type(volume.size) is not int or not 1 <= volume.size <= 2_147_483_647:
+        raise Refused("unavailable")
+
+
+async def list_loans(principal, resident_id):
+    source, domain, user = gpu_resident._scope(principal)
+    manager = await domain_scope.principal_is_domain_manager(principal)
+    async with base._storage() as session:
+        resident = await owned._resident(session, domain, resident_id)
+        query = select(Loan).where(Loan.resident_id == resident_id, Loan.domain_id == domain)
+        if not manager:
+            # Show a loan whichever project is selected; it left its source project.
+            query = query.where(Loan.user_id == user)
+        rows = list(await session.scalars(query.order_by(Loan.created_at.desc()).limit(40)))
+        # Never hide an unresolved return, even if there are many historical rows.
+        active_query = query.where(Loan.active_volume_id.is_not(None)).order_by(Loan.created_at.desc())
+        active = list(await session.scalars(active_query))
+        can_borrow = (
+            source != resident.project_id
+            and resident.status == "ready"
+            and bool(await owned._booking(session, resident, user, base._db_time(base._clock())))
+        )
+        return {
+            "loans": [
+                dict(dto(row), is_owner=row.user_id == user)
+                for row in active + [row for row in rows if not row.active_volume_id][:5]
+            ],
+            "can_borrow": can_borrow,
+            # Lets the page explain why; the project itself is named to managers only.
+            "same_project": source == resident.project_id,
+        }
+
+
+async def borrow(principal, resident_id, volume_id):
+    source, domain, user = gpu_resident._scope(principal)
+    try:
+        await source_write(domain, source, user)
+
+        # The caller must see this exact volume themselves, even if a credential
+        # with wider operator visibility later executes the durable journal.
+        def inspect_caller():
+            with volume_transfers.caller_connection(principal) as conn:
+                prove_scope(conn, source, domain)
+                volume = scoped_volume(conn, volume_id, source)
+                eligibility(conn, volume)
+                return volume
+
+        volume = await run_native(inspect_caller)
+        await volume_transfers.assert_unmanaged(volume, source)
+        async with connection(keystone.get_admin_connection_for_project, source) as conn:
+            await run_native(prove_scope, conn, source, domain)
+    except Refused as exc:
+        raise error(403 if str(exc) == "permission" else 404 if str(exc) == "not_found" else 409, str(exc)) from None
+    except ResourceNotFound:
+        raise error(404, "not_found") from None
+    except volume_transfers.TransferError as exc:
+        raise error(exc.status_code, "managed" if exc.status_code == 409 else "source_unavailable") from None
+    except HTTPException as exc:
+        raise error(403 if exc.status_code in (403, 404) else 503, "source_unavailable") from None
+    except Exception:
+        raise error(503, "source_unavailable") from None
+
+    async with base._storage() as session:
+        await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
+        resident = await owned._resident(session, domain, resident_id, lock=True)
+        if source == resident.project_id:
+            raise error(409, "same_project")
+        if resident.status != "ready" or not resident.trust_id or not resident.ssh_host_key:
+            raise owned.error(409, "resident_unavailable")
+        await base._lock_profiles(session, domain, {f"volume-project:{resident.project_id}"})
+        now = base._db_time(base._clock())
+        booking = await session.scalar(
+            select(GpuReservation)
+            .where(
+                GpuReservation.resident_id == resident_id,
+                GpuReservation.domain_id == domain,
+                GpuReservation.user_id == user,
+                GpuReservation.status == "active",
+                GpuReservation.mode == "resident",
+                GpuReservation.starts_at <= now,
+                GpuReservation.ends_at > now,
+                GpuReservation.access_user.is_not(None),
+            )
+            .order_by(GpuReservation.ends_at.desc(), GpuReservation.reservation_id)
+            .limit(1)
+            .with_for_update()
+        )
+        if not booking:
+            raise owned.error(409, "active_booking_required")
+        if await session.scalar(select(OwnedVolume.id).where(OwnedVolume.volume_id == volume_id)):
+            raise error(409, "managed")
+        if await session.scalar(select(Loan.id).where(Loan.active_volume_id == volume_id)):
+            raise error(409, "already_borrowed")
+        held = await session.scalars(
+            select(Loan.id).where(
+                Loan.resident_id == resident_id, Loan.user_id == user, Loan.active_volume_id.is_not(None)
+            )
+        )
+        if len(list(held)) >= MAX_USER_LOANS:
+            raise error(409, "count_limit")
+        await owned._check_quota(session, resident, volume.size)
+        identifier = str(uuid4())
+        row = Loan(
+            id=identifier,
+            resident_id=resident_id,
+            reservation_id=booking.reservation_id,
+            domain_id=domain,
+            project_id=resident.project_id,
+            source_project_id=source,
+            user_id=user,
+            access_user=booking.access_user,
+            name=(volume.name or volume_id)[:255],
+            size_gb=volume.size,
+            volume_id=volume_id,
+            active_volume_id=volume_id,
+            mount_path=f"/mnt/afterglow/{booking.access_user}/loan-{identifier}/data",
+            step="out_create",
+            created_at=now,
+            step_at=now,
+            next_at=now,
+        )
+        session.add(row)
+        try:
+            await session.commit()
+        except IntegrityError:
+            raise error(409, "already_borrowed") from None
+        return dict(dto(row), is_owner=True)
+
+
+async def release(principal, resident_id, loan_id):
+    """Give the volume back; repeating it retries a delayed return immediately."""
+    _, domain, user = gpu_resident._scope(principal)
+    manager = await domain_scope.principal_is_domain_manager(principal)
+    async with base._storage() as session:
+        row = await session.get(Loan, loan_id, with_for_update=True)
+        if (
+            not row
+            or (row.resident_id, row.domain_id) != (resident_id, domain)
+            or (row.user_id != user and not manager)
+        ):
+            raise error(404, "not_found")
+        if row.active_volume_id:
+            row.release_requested = True
+            row.next_at = base._db_time(base._clock())
+            await session.commit()
+        return dict(dto(row), is_owner=row.user_id == user)
+
+
+async def assert_not_borrowed(volume_id):
+    """Block Afterglow's other volume changes while a loan is unresolved.
+
+    These callers are the general volume and instance screens, which show the
+    server's sentence as it is, so this is not a code like the loan API's.
+    """
+    factory = get_session_factory()
+    if factory is None:
+        return  # Loans cannot exist without the database.
+    try:
+        async with factory() as session:
+            active = await session.scalar(select(Loan.id).where(Loan.active_volume_id == volume_id).limit(1))
+    except Exception:
+        raise HTTPException(503, "볼륨 대여 상태를 확인할 수 없습니다. 잠시 후 다시 시도하세요") from None
+    if active:
+        raise HTTPException(409, "GPU 상주 인스턴스가 빌려 쓰는 볼륨입니다. 반환이 끝난 뒤 다시 시도하세요")
+
+
+async def borrowed_volume_ids(project_id):
+    """Volumes this project only holds on loan; a ledger failure stops the caller."""
+    factory = get_session_factory()
+    if factory is None:
+        return set()
+    async with factory() as session:
+        query = select(Loan.active_volume_id).where(Loan.project_id == project_id, Loan.active_volume_id.is_not(None))
+        return set(await session.scalars(query))
+
+
+async def lent_volumes(project_id):
+    """Extra rows for a project deletion report.
+
+    A project that lent a volume looks empty, but deleting it would leave the
+    volume without a project to return to. Any row here blocks the deletion.
+    """
+    factory = get_session_factory()
+    if factory is None:
+        return []
+    row = {"kind": "lent_volumes", "service": "volume", "samples": []}
+    try:
+        async with factory() as session:
+            query = select(Loan.volume_id, Loan.name).where(
+                Loan.source_project_id == project_id, Loan.active_volume_id.is_not(None)
+            )
+            lent = (await session.execute(query.order_by(Loan.created_at))).all()
+    except Exception:
+        return [dict(row, status="unavailable", count=None, reason="ledger_unavailable")]
+    if not lent:
+        return []
+    samples = [{"id": volume_id, "name": name} for volume_id, name in lent[:5]]
+    return [dict(row, status="ok", count=len(lent), samples=samples, reason=None)]
+
+
+async def delayed_returns():
+    factory = get_session_factory()
+    if factory is None:
+        return 0
+    async with factory() as session:
+        return await session.scalar(
+            select(func.count())
+            .select_from(Loan)
+            .where(
+                Loan.active_volume_id.is_not(None),
+                Loan.last_error_code.in_([PREFIX + code for code in RETURN_PROBLEMS]),
+            )
+        )
