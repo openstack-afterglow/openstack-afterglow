@@ -27,6 +27,14 @@ disk() { # sets $image $loop $serial $name $path
 connect() {
     loop=$(losetup --show -fP "$image")
     loops+=("$loop")
+    # udev may hold the new device while losetup reads its partitions; then they are missing until read again.
+    local wanted
+    wanted=$({ partx --show --noheadings --output NR "$image" 2>/dev/null || :; } | wc -l)
+    for _ in $(seq 50); do
+        [[ $(lsblk -nro TYPE "$loop" | grep -c part) != "$wanted" ]] || break
+        partx --update "$loop" 2>/dev/null || :
+        sleep 0.1
+    done
     ln -sfn "$loop" "/dev/disk/by-id/virtio-${serial:0:20}"
 }
 run() { # expected exit status, action
