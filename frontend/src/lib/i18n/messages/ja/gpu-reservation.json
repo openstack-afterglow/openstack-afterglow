@@ -1,5 +1,5 @@
 {
-	"intro.resident": "常駐インスタンスは常に起動しています。予約時刻になるとあなたのアカウントと SSH キーがインスタンスに登録され、予約が終わると新しいログインが遮断されます。実行中の作業は停止されず、ディスクもそのまま保持されます。",
+	"intro.resident": "常駐インスタンスは常に起動しています。予約時刻になるとあなたのアカウントと SSH キーがインスタンスに登録されます。予約が終わるとログインできなくなり、実行中のプログラムはすべて終了します。ファイルは保持されます。",
 	"mode.title": "予約方式",
 	"mode.description": "ドメインマネージャーが、このドメインの GPU 予約の提供方式を選びます。",
 	"mode.onDemand.name": "非常駐型",
@@ -27,9 +27,7 @@
 	"resident.status.removing": "削除中",
 	"resident.floatingIp": "Floating IP",
 	"resident.remove": "削除",
-	"resident.removeConfirm": "インスタンス {name} を削除します。インスタンス内のデータは復元できません。続行しますか？",
 	"resident.added": "常駐インスタンスを追加しました。作成と起動には数分かかります。",
-	"resident.removed": "常駐インスタンスの削除を開始しました。",
 	"resident.needsAttention": "エラー状態のインスタンスは自動で復旧も再作成もしません。原因を確認してから削除し、再度追加してください。",
 	"timeline.title": "常駐インスタンスの利用スケジュール",
 	"timeline.description": "予約を選ぶと登録内容と接続情報を確認できます。",
@@ -225,5 +223,10 @@
 	"error.gpu_resident_no_reachable_address": "接続可能な IP アドレスがありません。Floating IP または外部ネットワークの固定 IP が必要です。",
 	"error.gpu_resident_management_account_invalid": "このドメインの管理アカウントを使用してください。",
 	"error.gpu_resident_management_ssh_unavailable": "管理用 SSH に接続できません。アドレス、アカウント、公開鍵、パスワードなしの sudo を確認してください。",
-	"error.gpu_resident_host_key_mismatch": "インスタンスの SSH ホスト鍵が変更されました。インスタンスの識別情報とホスト鍵を確認してください。"
+	"error.gpu_resident_host_key_mismatch": "インスタンスの SSH ホスト鍵が変更されました。インスタンスの識別情報とホスト鍵を確認してください。",
+	"reserve.residentRules": "使えるのは予約時に選んだ SSH キーだけです。インスタンスに自分で追加したキーは使えません。予約が終わると、バックグラウンドや定期実行のジョブを含め、実行中のプログラムはすべて終了します。ファイルは保持されます。",
+	"access.residentEnded": "予約が終了したためログインできません。実行中だったプログラムは終了しました。ファイルは保持されます。",
+	"error.gpu_resident_ssh_config_unsupported": "インスタンスの SSH サーバー設定が安全な予約アクセスに対応していません。/etc/ssh/sshd_config で、Match ブロックより前に /etc/ssh/sshd_config.d/*.conf を Include してください。",
+	"error.gpu_resident_ssh_config_invalid": "インスタンスの SSH サーバー設定が無効か、適用できませんでした。以前の設定を維持しています。「sshd -t」で確認してください。",
+	"error.gpu_resident_processes_remain": "アカウントは遮断されましたが、一部のプログラムがまだ終了していません。引き続き再試行します。"
 }

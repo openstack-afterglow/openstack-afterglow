@@ -3,6 +3,8 @@ import type {
 	GpuGithubKeys, GpuReservation, GpuReservationSettings, OwnGpuReservation, ResidentInstance, ResidentLaneMetrics, ResidentPhase, ResidentStatus,
 } from '$lib/types/gpuReservation';
 import type { VpnOverview } from '$lib/types/gpuVpn';
+import type { ProtectionEntry, ProtectionOptions, ProtectionPlan, QuotaRow, RemovalPreview } from '$lib/types/residentProtection';
+import type { PackageView } from '$lib/utils/gpuPackages';
 import type { MockupProfileId } from './contracts';
 import { getMockupRevision, getMockupState } from './state';
 
@@ -19,9 +21,10 @@ const STEPS: readonly { phase: ResidentPhase; status: string; until: number }[] 
 	{ phase: 'ssh', status: 'starting', until: 21_000 },
 ];
 
+interface Kept { snapshots: number; backups: number }
 interface Example {
 	id: string; name: string; created: number; ip: string | null; inside: string; vpn: boolean; linked: boolean;
-	state: 'ready' | 'creating' | 'stuck' | 'failed'; project: string; disk: number;
+	state: 'ready' | 'creating' | 'stuck' | 'failed'; project: string; disk: number; kept: Kept | null;
 }
 interface Booking { id: string; resident: string; user: string; start: number; end: number; mine: boolean; status?: string; note: string | null }
 interface Store { revision: number; examples: Example[]; bookings: Booking[]; downloaded: boolean }
@@ -34,12 +37,12 @@ function data(): Store {
 	const slot = Math.floor(now / (15 * MINUTE)) * 15 * MINUTE;
 	const example = (id: string, over: Partial<Example>): Example => ({
 		id: `mock-resident-${id}`, name: `gpu-lab-${id}`, created: now - 72 * HOUR, ip: null, inside: `10.0.0.${40 + Number(id)}`, vpn: false,
-		linked: false, state: 'ready', project: 'mock-admin-project', disk: 160, ...over,
+		linked: false, state: 'ready', project: 'mock-admin-project', disk: 160, kept: null, ...over,
 	});
 	store = {
 		revision: getMockupRevision(), downloaded: false,
 		examples: [
-			example('1', { ip: '203.0.113.21' }),
+			example('1', { ip: '203.0.113.21', kept: { snapshots: 3, backups: 2 } }),
 			example('2', { vpn: true }),
 			example('3', { ip: '203.0.113.23', created: now - 40 * MINUTE, state: 'stuck' }),
 			example('4', { ip: '203.0.113.24', linked: true, state: 'failed' }),
@@ -65,6 +68,62 @@ function progress(example: Example, now: number): { phase: ResidentPhase; status
 				: { phase: 'ready', status: 'ready', code: null };
 		}
 	}
+}
+
+const PROTECTION: ProtectionOptions = {
+	defaults: { snapshot_daily: 3, backup_weekly: 2 }, window: { start: '07:00', end: '23:00', timezone: 'Asia/Seoul' },
+};
+
+function kept(value: unknown): Kept {
+	const raw = (value ?? {}) as Record<string, unknown>;
+	const count = (key: string): number => typeof raw[key] === 'number' ? raw[key] : 0;
+	return { snapshots: count('snapshot_daily'), backups: count('backup_weekly') };
+}
+
+function protection(example: Example, now: number): ProtectionEntry {
+	const lane = (count: number, hours: number) => count ? {
+		enabled: true, keep_daily: count, keep_weekly: 0, keep_monthly: 0, next_run_at: new Date(now + hours * HOUR).toISOString(),
+		waiting: false, running: false, last_run_at: null, last_status: null, last_error_code: null,
+	} : null;
+	return {
+		resident_id: example.id, name: example.name, project_id: example.project, status: progress(example, now).status,
+		state: example.kept ? 'on' : 'off', error_code: null,
+		snapshot: lane(example.kept?.snapshots ?? 0, 20), backup: lane(example.kept?.backups ?? 0, 70),
+	};
+}
+
+/** The example project always has room, so that the tutorial can be finished. */
+function protectionPlan(payload: Record<string, unknown>): ProtectionPlan {
+	const { snapshots, backups } = kept(payload);
+	const disk = typeof payload.new_disk_gb === 'number' ? payload.new_disk_gb : 160;
+	const row = (resource: QuotaRow['resource'], limit: number, needed: number): QuotaRow => ({ resource, limit, used: 0, other_policies: 0, needed, spare: 0, fits: true });
+	return {
+		projects: [{ project_id: 'mock-admin-project', fits: true, rows: [
+			row('snapshots', 80, snapshots), row('gigabytes', 50_000, snapshots * disk), row('backups', 40, backups), row('backup_gigabytes', 150_000, backups * disk),
+		] }],
+		refused: [], fits: true,
+	};
+}
+
+function removalPreview(example: Example): RemovalPreview {
+	return {
+		project_id: example.project, confirmation_name: example.name, can_delete_disk: !example.linked,
+		kept_name: `${example.name}-boot-removed`, boot_volume: { id: `${example.id}-boot`, name: `${example.name}-boot`, size_gb: example.disk },
+		snapshots: [], backups: [],
+	};
+}
+
+function packages(now: number): PackageView {
+	return {
+		max_packages: 32,
+		instances: data().examples.map((example) => {
+			const { status } = progress(example, now);
+			return {
+				resident_id: example.id, name: example.name, gpu_count: 1, status, blocker: example.linked ? 'account' : status === 'ready' ? null : 'not_ready',
+				operation: null, reported: null, check_id: null, removals: [], affected: [],
+			};
+		}),
+	};
 }
 
 function opensSsh(group: ReturnType<typeof getMockupState>['securityGroups'][number]): boolean {
@@ -229,6 +288,24 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 		const open = getMockupState().securityGroups.some((group) => chosen.includes(group.name) && opensSsh(group));
 		return { checked: true, refusal: open ? 'gpu_vpn_security_group_open' : null };
 	}
+	if (path === `${BASE}/resident-protection` && method === 'GET') {
+		requireManager();
+		return { ...PROTECTION, residents: current.examples.filter((example) => !example.linked).map((example) => protection(example, now)) };
+	}
+	if (path === `${BASE}/resident-protection/plan` && method === 'POST') {
+		requireManager();
+		return protectionPlan(payload);
+	}
+	if (path === `${BASE}/resident-packages` && method === 'GET') {
+		requireManager();
+		return packages(now);
+	}
+	const removalId = path.match(/^\/api\/v1\/gpu-reservations\/resident-instances\/([^/]+)\/removal$/)?.[1];
+	const leaving = removalId && current.examples.find((example) => example.id === decodeURIComponent(removalId));
+	if (leaving && method === 'GET') {
+		requireManager();
+		return removalPreview(leaving);
+	}
 	if (method === 'POST' && path === `${BASE}/resident-instances`) {
 		requireManager();
 		const id = text('resident_id');
@@ -242,6 +319,7 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 			current.examples.push({
 				id, name, created: now, ip: inside ? null : `203.0.113.${suffix}`, inside: `10.0.0.${suffix}`, vpn: inside, linked, state: 'creating',
 				project: 'mock-admin-project', disk: typeof payload.boot_volume_size_gb === 'number' ? payload.boot_volume_size_gb : 160,
+				kept: payload.protection ? kept(payload.protection) : null,
 			});
 		}
 		return instance(current.examples.find((example) => example.id === id)!, now);
@@ -249,8 +327,13 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 	const residentId = path.match(/^\/api\/v1\/gpu-reservations\/resident-instances\/([^/]+)$/)?.[1];
 	if (method === 'DELETE' && residentId) {
 		requireManager();
-		current.examples = current.examples.filter((example) => example.id !== decodeURIComponent(residentId));
-		return null;
+		const removed = current.examples.find((example) => example.id === decodeURIComponent(residentId));
+		if (!removed) throw new ApiError(404, 'gpu_resident_not_found');
+		current.examples = current.examples.filter((example) => example !== removed);
+		return {
+			...instance(removed, now), status: 'removing', ready: false,
+			removal: { delete_boot_disk: payload.delete_boot_disk === true, boot_volume_id: `${removed.id}-boot`, requested_at: new Date(now).toISOString() },
+		} satisfies ResidentInstance;
 	}
 	if (method === 'POST' && path === `${BASE}/resident`) {
 		const id = text('reservation_id');

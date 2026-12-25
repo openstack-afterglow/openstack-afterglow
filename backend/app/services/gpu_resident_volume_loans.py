@@ -12,7 +12,15 @@ from app.database import get_session_factory
 from app.models.db import GpuReservation
 from app.models.gpu_resident_volume import GpuResidentVolume as OwnedVolume
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
-from app.services import cinder, domain_scope, gpu_resident, identity_roles, project_service, volume_transfers
+from app.services import (
+    cinder,
+    domain_scope,
+    gpu_resident,
+    gpu_resident_packages,
+    identity_roles,
+    project_service,
+    volume_transfers,
+)
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_volume_loan_access as source_access
 from app.services import gpu_resident_volumes as owned
@@ -184,6 +192,7 @@ async def _record(resident_id, source, domain, user, volume_id, volume, identifi
             raise error(409, "same_project")
         if resident.status != "ready" or not resident.trust_id or not resident.ssh_host_key:
             raise owned.error(409, "resident_unavailable")
+        await gpu_resident_packages.assert_idle(session, resident_id)
         await base._lock_profiles(session, domain, {f"volume-project:{resident.project_id}"})
         now = base._db_time(base._clock())
         booking = await session.scalar(

@@ -43,6 +43,7 @@ Afterglow는 현재 [DMS Cloud 연구 클라우드 제공 콘솔](https://cloud.
 | [시작하기](deployment.md) | Docker Compose / Kubernetes 배포 |
 | [kolla-ansible 배포](deployment.md#kolla-ansible-배포) | OpenStack 환경 내 단일 플레이북 배포 |
 | [k3s 클러스터](k3s.md) | k3s 프로비저닝 및 노드 관리 |
+| [상주 인스턴스 패키지 관리](resident-packages.md) | 상주 GPU 인스턴스의 apt 업데이트·설치 조건, 중단된 작업 복구, 한계 |
 | [예약 VPN](reservation-vpn.md) | 사설 IP 상주 GPU 인스턴스의 VPN 접속 조건과 문제 해결 |
 | [Palimpsest (레이어드 VM)](palimpsest.md) | 레이어 도메인 정의·용어·digest 규칙 — 레이어 작업의 1차 참조 |
 | [Palimpsest 레이어 API](api/union.md) | squashfs 레이어 빌드/소비, digest 검색, 부모 체인 |

@@ -158,7 +158,9 @@
 		{:else if phase === 'waiting'}
 			<p class="mt-2 text-sm text-ink-2">{t('access.waiting')}</p>
 		{:else if phase !== 'terminal'}
-			<p class="mt-2 text-sm text-ink-2">{t(phase === 'scheduled' ? 'access.scheduled' : phase === 'active' ? 'access.active' : 'access.ended')}</p>
+			<p class="mt-2 text-sm text-ink-2">{t(phase === 'scheduled' ? 'access.scheduled' : phase === 'active' ? 'access.active' : reservation.mode === 'resident' ? 'access.residentEnded' : 'access.ended')}
+				{#if reservation.mode === 'resident' && phase !== 'ended'}{t('reserve.residentRules')}{/if}
+			</p>
 		{/if}
 		{#if phase !== 'terminal' && !access?.host}<Alert tone="info" class="mt-2">{t('access.noHost')}</Alert>{/if}
 		{#if onopenvpn && phase !== 'terminal' && phase !== 'ended'}

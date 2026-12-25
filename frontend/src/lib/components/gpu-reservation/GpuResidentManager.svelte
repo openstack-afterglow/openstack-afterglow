@@ -18,6 +18,9 @@
 	import ResidentCreatePanel from './create/ResidentCreatePanel.svelte';
 	import GpuResidentList from './GpuResidentList.svelte';
 	import GpuTutorialStart from './GpuTutorialStart.svelte';
+	import ResidentPackages from './ResidentPackages.svelte';
+	import ResidentProtectionOverview from './ResidentProtectionOverview.svelte';
+	import ResidentRemoval from './ResidentRemoval.svelte';
 
 	interface Props {
 		residents: ResidentInstance[];
@@ -52,6 +55,7 @@
 	let now = $state(Date.now());
 	let creating = $state(false);
 	let removing = $state<string | null>(null);
+	let removal = $state<ResidentInstance | null>(null);
 	let removeError = $state('');
 	interface Session { controller: AbortController; read: number; timer?: ReturnType<typeof setTimeout> }
 	let current: Session | undefined;
@@ -69,6 +73,7 @@
 		readAt = null;
 		readFailed = false;
 		creating = false;
+		removal = null;
 		removeError = '';
 		untrack(() => void refresh());
 		const clock = setInterval(() => { now = Date.now(); }, 5000);
@@ -124,18 +129,20 @@
 	async function remove(resident: ResidentStatus): Promise<void> {
 		const { token, projectId } = $auth;
 		const owner = scope;
-		if (!authorized || !token || !projectId || removing || resident.status === 'removing') return;
+		if (!authorized || !token || !projectId || removing) return;
+		if (resident.management !== 'linked') {
+			removal = resident;
+			return;
+		}
+		if (resident.status === 'removing') return;
 		removing = resident.resident_id;
 		try {
-			const text = resident.management === 'linked'
-				? t('management.unlinkConfirm', { name: resident.name })
-				: tr('resident.removeConfirm', { name: resident.name });
-			if (!(await confirmDialog(text, { requiredText: resident.name }))) return;
+			if (!(await confirmDialog(t('management.unlinkConfirm', { name: resident.name }), { requiredText: resident.name }))) return;
 			if (!authorized || scope !== owner || !$auth.token) return;
 			removeError = '';
 			await apiMut(residentRemovalLabel(resident.management), () => withLocalizedReservationErrors(() => api.delete(
 				`${BASE}/resident-instances/${encodeURIComponent(resident.resident_id)}`, $auth.token!, projectId,
-			)), { successMessage: resident.management === 'linked' ? t('management.unlinked') : tr('resident.removed') });
+			)), { successMessage: t('management.unlinked') });
 			if (scope === owner) await changed();
 		} catch (caught) {
 			if (scope === owner) removeError = reservationErrorText(caught, tr('error.generic'));
@@ -158,6 +165,7 @@
 			</div>
 		</div>
 		{#if removeError}<Alert flat tone="danger">{removeError}</Alert>{/if}
+		<ResidentRemoval bind:resident={removal} {projects} onchanged={changed} />
 		{#if readFailed}
 			<Alert tone="warning">
 				{readAt === null ? to('list.readFailed') : to('list.readStale', { time: time.format(readAt) })}
@@ -175,7 +183,9 @@
 				<Button variant="subtle" size="sm" disabled={reading} onclick={() => void refresh()}>{tc('autoRefresh.refreshNow')}</Button>
 			</div>
 		{/if}
+		{#if authorized && $auth.token && $auth.projectId}<ResidentProtectionOverview residents={rows ?? residents} {projects} token={$auth.token} projectId={$auth.projectId} />{/if}
 	</section>
+	{#if authorized && residents.length && $auth.token && $auth.projectId}{#key scope}<ResidentPackages token={$auth.token} projectId={$auth.projectId} />{/key}{/if}
 {/if}
 
 {#if creating && authorized}

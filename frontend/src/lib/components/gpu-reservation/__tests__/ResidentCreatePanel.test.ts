@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 import { t as tc } from '$lib/i18n/ns/common';
 import { t as tp } from '$lib/i18n/ns/gpu-create';
+import { t as td } from '$lib/i18n/ns/gpu-protection';
 import { t } from '$lib/i18n/ns/gpu-resident';
 import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 import { t as tv } from '$lib/i18n/ns/gpu-vpn';
@@ -65,11 +66,17 @@ let quotas: Record<string, unknown>;
 let composerProfiles: boolean;
 let saved: FlavorOption[];
 let betaWrite: boolean;
+let protectionReadable: boolean;
+let planFits: boolean;
 function options(path: string, _token: string, project: string) {
 	if (path.includes('/preflight/private-only')) return privateOnly;
 	if (path.includes('/preflight')) {
 		if (!preflight) throw new Error('offline');
 		return { ...preflight, instance_ssh: path.includes('instance_id=') ? preflight.instance_ssh : null };
+	}
+	if (path.endsWith('/resident-protection')) {
+		if (!protectionReadable) throw new Error('offline');
+		return { defaults: { snapshot_daily: 3, backup_weekly: 2 }, window: { start: '07:00', end: '23:00', timezone: 'Asia/Seoul' }, residents: [] };
 	}
 	if (path.endsWith('/capacity')) {
 		if (!capacity) throw new Error('offline');
@@ -107,6 +114,8 @@ function options(path: string, _token: string, project: string) {
 beforeEach(() => {
 	saved = [];
 	betaWrite = true;
+	protectionReadable = true;
+	planFits = true;
 	hooks.leave = undefined;
 	composerProfiles = true;
 	preflight = { limit_reached: false, limit: 32, default_always_attached: false, instance_ssh: 'open', security_groups: [group('default', 'closed'), group('ssh', 'open'), group('office', 'limited')] };
@@ -116,6 +125,7 @@ beforeEach(() => {
 	mocks.get.mockReset().mockImplementation(async (...args: [string, string, string]) => options(...args));
 	mocks.post.mockReset().mockImplementation(async (path, body, _token, _project, opts) => {
 		if (path === endpoint) return {};
+		if (path.endsWith('/resident-protection/plan')) return { projects: [{ project_id: 'alpha', fits: planFits, rows: [] }], refused: [], fits: planFits };
 		opts.beforeDispatch();
 		const result = flavor('managed-native', body);
 		saved = [result];
@@ -148,6 +158,10 @@ async function next(to: string) {
 	await waitFor(() => expect(nextButton().disabled).toBe(false));
 	await fireEvent.click(nextButton());
 	await waitFor(() => expect(stepName()).toBe(to));
+}
+/** Creates without a schedule for the boot disk. */
+async function unprotected() {
+	await fireEvent.click(await screen.findByRole('checkbox', { name: td('create.enable') }));
 }
 async function back(to: string) {
 	await fireEvent.click(inside('[data-tour="wizard-prev"]'));
@@ -187,6 +201,7 @@ async function toReview(project = 'alpha', name = 'Render station') {
 	await fireEvent.click(screen.getByRole('checkbox', { name: /^ssh/ }));
 	await next('disk');
 	await fireEvent.input(screen.getByRole('textbox', { name: tr('resident.name') }), { target: { value: name } });
+	await unprotected();
 	await next('review');
 }
 
@@ -210,6 +225,7 @@ describe('resident instance wizard', () => {
 		await next('disk');
 		await fireEvent.input(screen.getByRole('textbox', { name: tr('resident.name') }), { target: { value: 'Render station' } });
 		await fireEvent.input(screen.getByRole('spinbutton', { name: t('create.disk') }), { target: { value: '96' } });
+		await unprotected();
 		await next('review');
 		const review = document.querySelector('[data-tour="gpu-create-body"]')!.textContent;
 		for (const text of ['Rendering', 'beta-linux:v1', 'beta network', 'Render station', '96 GB', 'ssh']) expect(review).toContain(text);
@@ -362,6 +378,7 @@ describe('resident instance wizard', () => {
 		await next('disk');
 		expect(screen.queryByText(tp('block.sshClosed'))).toBeNull();
 		await fireEvent.input(screen.getByRole('textbox', { name: tr('resident.name') }), { target: { value: 'Private station' } });
+		await unprotected();
 		await next('review');
 		await fireEvent.click(nextButton());
 		await waitFor(() => expect(callbacks.onaccepted).toHaveBeenCalledOnce());
@@ -378,12 +395,66 @@ describe('resident instance wizard', () => {
 		await fireEvent.input(name, { target: { value: resident.name } });
 		expect(hint()).toBe(tp('missing.nameTaken'));
 		await fireEvent.input(name, { target: { value: 'Another' } });
+		await unprotected();
 		const disk = screen.getByRole('spinbutton');
 		await fireEvent.input(disk, { target: { value: '8' } });
 		expect(hint()).toBe(tp('missing.disk'));
 		await fireEvent.input(disk, { target: { value: '460' } });
 		expect(hint()).toBe(tp('missing.diskQuota'));
 		expect(nextButton().disabled).toBe(true);
+	});
+
+	it('proposes protection for the boot disk, sends it only after the consent and remembers it', async () => {
+		open();
+		await toNetwork();
+		await fireEvent.click(screen.getByRole('checkbox', { name: /^ssh/ }));
+		await next('disk');
+		await fireEvent.input(screen.getByRole('textbox', { name: tr('resident.name') }), { target: { value: 'Protected station' } });
+		await fireEvent.input(screen.getByRole('spinbutton', { name: t('create.disk') }), { target: { value: '96' } });
+		expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: td('create.enable') })).checked).toBe(true);
+		await screen.findByText(td('plan.fits'));
+		expect(nextButton().disabled).toBe(true);
+		expect(hint()).toBe(tp('missing.protection'));
+		await fireEvent.input(screen.getByRole('spinbutton', { name: new RegExp(td('form.snapshotDaily')) }), { target: { value: '5' } });
+		await fireEvent.click(screen.getByRole('checkbox', { name: td('form.consent') }));
+		await next('review');
+		expect(screen.getByText(`${td('form.snapshotDaily')}: 5 · ${td('form.backupWeekly')}: 2`)).toBeTruthy();
+		await back('disk');
+		expect((await screen.findByRole<HTMLInputElement>('spinbutton', { name: new RegExp(td('form.snapshotDaily')) })).value).toBe('5');
+		expect(screen.getByRole<HTMLInputElement>('checkbox', { name: td('form.consent') }).checked).toBe(true);
+		await next('review');
+		await fireEvent.click(nextButton());
+		await waitFor(() => expect(callbacks.onaccepted).toHaveBeenCalledOnce());
+		expect(mocks.post.mock.calls.filter(([url]) => url.endsWith('/plan')).at(-1)?.[1]).toEqual({ snapshot_daily: 5, backup_weekly: 2, resident_ids: [], new_disk_gb: 96 });
+		expect(mocks.post.mock.calls.find(([url]) => url === endpoint)?.[1].protection).toEqual({ snapshot_daily: 5, backup_weekly: 2, force: true });
+	});
+
+	it('does not go on with protection that the quota cannot hold', async () => {
+		planFits = false;
+		open();
+		await toNetwork();
+		await fireEvent.click(screen.getByRole('checkbox', { name: /^ssh/ }));
+		await next('disk');
+		await fireEvent.input(screen.getByRole('textbox', { name: tr('resident.name') }), { target: { value: 'Too large' } });
+		await fireEvent.click(await screen.findByRole('checkbox', { name: td('form.consent') }));
+		expect(await screen.findByText(td('error.quota'))).toBeTruthy();
+		expect(nextButton().disabled).toBe(true);
+		await unprotected();
+		await next('review');
+	});
+
+	it('can create without protection when its settings cannot be read, and says so', async () => {
+		protectionReadable = false;
+		open();
+		await toNetwork();
+		await fireEvent.click(screen.getByRole('checkbox', { name: /^ssh/ }));
+		await next('disk');
+		await fireEvent.input(screen.getByRole('textbox', { name: tr('resident.name') }), { target: { value: 'Unprotected' } });
+		expect(await screen.findByText(td('create.unavailable'))).toBeTruthy();
+		await next('review');
+		await fireEvent.click(nextButton());
+		await waitFor(() => expect(callbacks.onaccepted).toHaveBeenCalledOnce());
+		expect(mocks.post.mock.calls.find(([url]) => url === endpoint)?.[1]).not.toHaveProperty('protection');
 	});
 
 	it('keeps the request id when a lost answer is retried', async () => {

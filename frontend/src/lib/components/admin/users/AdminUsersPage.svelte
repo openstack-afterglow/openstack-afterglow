@@ -1,7 +1,9 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { isSystemAccount } from '$lib/utils/systemAccount';
-	import { createTableView } from '$lib/utils/tableView.svelte';
+	import { createTableView, type TableViewState } from '$lib/utils/tableView.svelte';
+	import { domainColumn, domainLabeler, filteredDomain, linkDomainFilter, showDomain } from '$lib/utils/domainFilter.svelte';
+	import { ROLE_SCOPES, ROLE_SCOPE_LABELS, creationDateColumn, creationPathColumn, creationPathLabel, roleColumn } from '$lib/utils/userDirectory';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -10,22 +12,23 @@
 	import { derived } from 'svelte/store';
 	import { api, ApiError } from '$lib/api/client';
 	import type { User } from '$lib/types/common';
+	import type { DirectoryDomain, DirectoryUser, RoleScope, UserDirectory } from '$lib/types/adminDirectory';
 	import type { DomainAccountResult } from '$lib/types/auth';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import AdminUsersTable from '$lib/components/admin/users/AdminUsersTable.svelte';
-	import AdminUserCreateModal from '$lib/components/admin/users/AdminUserCreateModal.svelte';
+	import AdminUserCreateModal, { type NewUser } from '$lib/components/admin/users/AdminUserCreateModal.svelte';
 	import AdminUserEditModal from '$lib/components/admin/users/AdminUserEditModal.svelte';
 	import AdminUserDeleteModal from '$lib/components/admin/users/AdminUserDeleteModal.svelte';
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import { isTourActive } from '$lib/tutorial/engine';
 	import { t } from '$lib/i18n/ns/admin-identity';
+	import { t as tt } from '$lib/i18n/ns/tutorial';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { domainPath } from '$lib/api/domains';
 	import { t as td } from '$lib/i18n/ns/domain-admin';
-	let { domainId, domainName }: { domainId: string; domainName: string } = $props();
 	let alive = true;
 	let loadGeneration = 0;
 	let activityGeneration = 0;
@@ -45,23 +48,27 @@
 	let activityError = $state('');
 	onDestroy(() => { alive = false; loadGeneration += 1; activityGeneration += 1; creationRevision++; unsubscribeCreation(); });
 
-	let allUsers = $state<User[]>([]);
+	// The answer holds every user of every domain, so search, filters, order and counts are never partial.
+	let allUsers = $state.raw<DirectoryUser[]>([]);
+	let domains = $state.raw<DirectoryDomain[]>([]);
+	let rolesUnchecked = $state.raw<RoleScope[]>([]);
+	let creationUnchecked = $state(false);
+	let listComplete = $state(true);
+	let domainsComplete = $state(true);
+	const domainName = $derived(domainLabeler(domains));
+	const tableState = $state<TableViewState>({ sort: { key: 'created', direction: 'desc' }, filters: {} });
+	linkDomainFilter(tableState);
+	const selectedDomain = $derived(filteredDomain(tableState));
 	let loading = $state(true);
 	let refreshing = $state(false);
 	let showCreate = $state(false);
 	let editUser = $state<User | null>(null);
-	let deleteSelection = $state<{ user: User; revision: number; domain: string } | null>(null);
+	let deleteSelection = $state<{ user: DirectoryUser; revision: number; domain: string } | null>(null);
 	let preparingDelete = $state(false);
 	let deleting = $state(false);
 	let deletePreparation = 0;
 	// Only the user this page just created during a running tour carries the tutorial delete anchor.
 	let tourCreatedId = $state<string | null>(null);
-	$effect.pre(() => {
-		// eslint-disable-next-line @typescript-eslint/no-unused-expressions
-		domainId;
-		untrack(() => { creationRevision++; deleteSelection = null; deletePreparation++; preparingDelete = false; tourCreatedId = null; });
-	});
-
 	// 검색·정렬·필터 (auto-refresh 갱신 시에도 유지됨)
 	let search = $state('');
 
@@ -84,7 +91,7 @@
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 
-	// 집계 통계 (client-side, 전체 로드 데이터 재사용)
+	// 집계 통계: 필터와 무관한 전체 도메인 합계
 	const stats = $derived({
 		total: allUsers.length,
 		enabled: allUsers.filter((u) => u.enabled).length,
@@ -92,12 +99,16 @@
 	});
 
 	// 검색 + 필터 + 정렬
-	const tableView = createTableView<User>({ rows: () => allUsers, locale: () => intlLocale(), search: () => search, searchable: row => [row.name, row.email, row.id, row.domain_id].map(value => String(value ?? '')), columns: () => [
-		{ key: 'name', label: t('userTable.name'), value: row => row.name },
-		{ key: 'email', label: t('userTable.email'), value: row => row.email },
+	const tableView = createTableView<DirectoryUser>({ rows: () => allUsers, state: tableState, locale: () => intlLocale(), search: () => search, searchable: row => [row.name, row.email, row.id, row.domain_id, domainName(row.domain_id), creationPathLabel(row), ...ROLE_SCOPES.flatMap(scope => row.roles[scope].map(role => role.name))].map(value => String(value ?? '')), columns: () => [
+		// Names, addresses and IDs are unique per row: search finds them, a checkbox per user would not.
+		{ key: 'name', label: t('userTable.name'), value: row => row.name, filterable: false },
+		{ key: 'email', label: t('userTable.email'), value: row => row.email || null, filterable: false },
+		domainColumn<DirectoryUser>(t('directory.domain'), domains),
 		{ key: 'status', label: t('userTable.status'), value: row => row.enabled, format: (_, row) => t(row.enabled ? 'userTable.enabled' : 'userTable.disabled') },
-		{ key: 'id', label: t('userTable.id'), value: row => row.id },
-		{ key: 'firstActivity', label: t('userTable.firstActivity'), value: row => row.first_seen ?? row.created_at }
+		...ROLE_SCOPES.map(scope => roleColumn(scope, rolesUnchecked)),
+		creationPathColumn(),
+		creationDateColumn(),
+		{ key: 'id', label: t('userTable.id'), value: row => row.id, filterable: false }
 	] });
 	// While a tour runs, keep the user it just created on page 1 so the delete step can anchor on it.
 	const filteredUsers = $derived.by(() => {
@@ -132,33 +143,22 @@
 	async function loadAll(fresh = false): Promise<boolean> {
 		if (!alive) return false;
 		const generation = ++loadGeneration;
+		const boundary = creationRevision;
 		const requestToken = token;
 		const requestProject = projectId;
-		const requestDomain = domainId;
-		const boundary = creationRevision;
-		const owns = () => alive && generation === loadGeneration && requestToken === token && requestProject === projectId && requestDomain === domainId && boundary === creationRevision;
+		const owns = () => alive && generation === loadGeneration && requestProject === projectId && boundary === creationRevision;
 		loadError = '';
 		if (allUsers.length === 0) loading = true;
 		else refreshing = true;
 		try {
-			let marker: string | null = null;
-			const collected: User[] = [];
-			do {
-				let url = domainPath('/api/v1/admin/users?limit=100', requestDomain);
-				if (marker) url += `&marker=${encodeURIComponent(marker)}`;
-				const res = await api.get<{ items: User[]; next_marker: string | null }>(
-					url,
-					requestToken,
-					requestProject,
-					{ refresh: fresh }
-				);
-				if (!owns()) return false;
-				if (res.items.some(user => user.domain_id !== requestDomain)) throw new Error(td('scope.invalid'));
-				collected.push(...(res.items ?? []));
-				marker = res.next_marker ?? null;
-			} while (marker);
+			const res = await api.get<UserDirectory>('/api/v1/admin/users/directory', requestToken, requestProject, { refresh: fresh });
 			if (!owns()) return false;
-			allUsers = collected;
+			allUsers = res.items;
+			domains = res.domains;
+			rolesUnchecked = res.roles_unchecked;
+			creationUnchecked = res.creation_unchecked;
+			listComplete = res.complete;
+			domainsComplete = res.domains_complete;
 			return true;
 		} catch (e) {
 			if (owns()) { allUsers = []; loadError = e instanceof ApiError ? e.message : td('users.loadFailed'); }
@@ -172,11 +172,11 @@
 	async function loadActivity(fresh = false) {
 		if (!alive) return;
 		const generation = ++activityGeneration;
+		const boundary = creationRevision;
 		const requestToken = token;
 		const requestProject = projectId;
-		const requestDomain = domainId;
-		const boundary = creationRevision;
-		const owns = () => alive && generation === activityGeneration && requestToken === token && requestProject === projectId && requestDomain === domainId && boundary === creationRevision;
+		const requestDomain = selectedDomain;
+		const owns = () => alive && generation === activityGeneration && requestProject === projectId && requestDomain === selectedDomain && boundary === creationRevision;
 		activityError = '';
 		const activityScope = `${requestDomain}:${requestProject}:${boundary}`;
 		// Only a refresh of the same scope keeps its rows; another domain/project starts from the loader.
@@ -184,12 +184,8 @@
 		shownActivityScope = activityScope;
 		loadingActivity = true;
 		try {
-			const data = await api.get<ActivityEvent[]>(
-				domainPath('/api/v1/admin/users/activity?limit=10', requestDomain),
-				requestToken,
-				requestProject,
-				{ refresh: fresh }
-			);
+			const path = '/api/v1/admin/users/activity?limit=10';
+			const data = await api.get<ActivityEvent[]>(requestDomain ? domainPath(path, requestDomain) : path, requestToken, requestProject, { refresh: fresh });
 			if (owns()) activityLog = Array.isArray(data) ? data : [];
 		} catch (e) {
 			if (owns()) { activityLog = []; activityError = e instanceof ApiError ? e.message : td('users.activityFailed'); }
@@ -198,27 +194,22 @@
 		}
 	}
 
-	async function create(form: {
-		name: string;
-		email: string;
-		password: string;
-		enabled: boolean;
-	}): Promise<string | DomainAccountResult> {
+	async function create(form: NewUser): Promise<string | DomainAccountResult> {
 		if (!alive || !creationAllowed) return td('scope.invalid');
 		const boundary = creationRevision;
-		const target = domainId;
-		const owns = () => alive && creationAllowed && boundary === creationRevision && target === domainId;
+		const owns = () => alive && creationAllowed && boundary === creationRevision;
 		try {
 			const result = await api.post<DomainAccountResult>(
 				'/api/v1/admin/users',
-				{ domain_id: target, name: form.name, email: form.email, password: form.password, enabled: form.enabled },
+				{ domain_id: form.domain_id, name: form.name, email: form.email, password: form.password, enabled: form.enabled },
 				creationToken,
 				creationProject,
 				{ replayOnUnauthorized: false }
 			);
 			if (!owns()) return td('scope.invalid');
 			if (isTourActive()) tourCreatedId = result.user_id;
-			await loadAll();
+			showDomain(tableState, form.domain_id);
+			await loadAll(true);
 			return owns() ? result : td('scope.invalid');
 		} catch (e) {
 			if (!owns()) return td('scope.invalid');
@@ -230,10 +221,12 @@
 		id: string,
 		form: { name: string; email: string; password: string; enabled: boolean }
 	): Promise<string | true> {
-		if (!alive || !allUsers.some(user => user.id === id && user.domain_id === domainId && !isSystemAccount(user))) return td('scope.invalid');
+		const target = allUsers.find(user => user.id === id);
+		// The request names the row's own domain; the server compares it with Keystone again.
+		if (!alive || !target || isSystemAccount(target) || editUser?.id !== id || editUser.domain_id !== target.domain_id) return td('scope.invalid');
 		try {
 			await api.patch(
-				domainPath(`/api/v1/admin/users/${encodeURIComponent(id)}`, domainId),
+				domainPath(`/api/v1/admin/users/${encodeURIComponent(id)}`, target.domain_id),
 				{
 					name: form.name,
 					email: form.email || null,
@@ -243,31 +236,31 @@
 				token,
 				projectId
 			);
-			await loadAll();
+			await loadAll(true);
 			return true;
 		} catch (e) {
 			return e instanceof ApiError ? e.message : t('userPage.updateFailed');
 		}
 	}
-	async function openDelete(user: User) {
-		if (!alive || !creationAllowed || deleting || preparingDelete || isSystemAccount(user) || user.id === $auth.userId || user.domain_id !== domainId) return;
+	async function openDelete(user: DirectoryUser) {
+		if (!alive || !creationAllowed || deleting || preparingDelete || isSystemAccount(user) || user.id === $auth.userId) return;
 		const boundary = creationRevision;
-		const targetDomain = domainId;
+		const targetDomain = user.domain_id;
 		const request = ++deletePreparation;
 		preparingDelete = true;
 		// Every new confirmation rereads native inventory, including after an uncertain write.
 		const loaded = await loadAll(true);
 		if (!alive || request !== deletePreparation) return;
 		preparingDelete = false;
-		if (!loaded || !creationAllowed || boundary !== creationRevision || targetDomain !== domainId) return;
+		if (!loaded || !creationAllowed || boundary !== creationRevision) return;
 		const target = allUsers.find(item => item.id === user.id && item.domain_id === targetDomain);
 		if (target && !isSystemAccount(target)) deleteSelection = { user: { ...target }, revision: boundary, domain: targetDomain };
 	}
 
 	async function deleteUser(id: string, confirmation: string): Promise<true | { error: string; rereadRequired: boolean }> {
 		const selected = deleteSelection;
-		const owns = () => alive && creationAllowed && selected !== null && deleteSelection === selected && selected.revision === creationRevision && selected.domain === domainId;
-		if (!owns() || !selected || deleting || isSystemAccount(selected.user) || confirmation !== id || selected.user.id !== id || selected.user.domain_id !== domainId || id === $auth.userId || !allUsers.some(user => user.id === id && user.domain_id === selected.domain && !isSystemAccount(user))) {
+		const owns = () => alive && creationAllowed && selected !== null && deleteSelection === selected && selected.revision === creationRevision;
+		if (!owns() || !selected || deleting || isSystemAccount(selected.user) || confirmation !== id || selected.user.id !== id || selected.user.domain_id !== selected.domain || id === $auth.userId || !allUsers.some(user => user.id === id && user.domain_id === selected.domain && !isSystemAccount(user))) {
 			return { error: td('scope.invalid'), rereadRequired: true };
 		}
 		deleting = true;
@@ -307,23 +300,26 @@
 		}
 	);
 
-	onMount(() => {
-		loadAll();
-		loadActivity();
+	onMount(() => { void loadAll(); });
+	// The change log follows the table's domain filter; without one it covers every domain.
+	$effect(() => {
+		void selectedDomain;
+		untrack(() => { void loadActivity(); });
 	});
 </script>
 
-{#if creationAllowed}{#key `${creationRevision}:${domainId}`}<AdminUserCreateModal bind:open={showCreate} {domainId} onCreate={create} />{/key}{/if}
-<AdminUserEditModal bind:user={editUser} {domainId} onUpdate={update} />
-{#each creationAllowed && deleteSelection && deleteSelection.revision === creationRevision && deleteSelection.domain === domainId ? [deleteSelection] : [] as selected (selected)}
-	<AdminUserDeleteModal user={selected.user} domainId={selected.domain} {domainName} onDelete={deleteUser} onClose={() => { if (deleteSelection === selected) deleteSelection = null; }} />
+{#if creationAllowed}{#key creationRevision}<AdminUserCreateModal bind:open={showCreate} {domains} initialDomainId={selectedDomain} onCreate={create} />{/key}{/if}
+<AdminUserEditModal bind:user={editUser} domainId={editUser?.domain_id ?? ''} onUpdate={update} onAccessChanged={() => { void loadAll(true); }} />
+{#each creationAllowed && deleteSelection && deleteSelection.revision === creationRevision ? [deleteSelection] : [] as target (target)}
+	<AdminUserDeleteModal user={target.user} domainId={target.domain} domainName={domainName(target.domain)} onDelete={deleteUser} onClose={() => { if (deleteSelection === target) deleteSelection = null; }} />
 {/each}
 
 <PageShell>
 	<div data-tour="admin-identity-header">
 		<PageHeader breadcrumb={t('userPage.breadcrumb')} title={t('userPage.title')}>
 		{#snippet actions()}
-			<!-- The route's create/delete tour button owns the invite bubble; this view tour starts on demand only. -->
+			<!-- The create/delete tour owns the invite bubble; the view tour starts on demand only. -->
+			<TutorialStartButton tour="admin-users" label={tt('tours.adminUsers.startLabel')} compactOnMobile />
 			<TutorialStartButton tour="admin-identity" compactOnMobile invite={false} />
 			<button
 				data-tour="admin-users-create-open"
@@ -340,8 +336,8 @@
 				intervalOptions={ar.intervalOptions}
 				refreshing={loading || refreshing}
 				onManualRefresh={() => {
-					loadAll();
-					loadActivity();
+					loadAll(true);
+					loadActivity(true);
 				}}
 			/>
 		{/snippet}
@@ -349,6 +345,12 @@
 	</div>
 	{#if loadError}<Alert class="mb-4">{loadError}</Alert>{/if}
 	{#if activityError}<Alert class="mb-4">{activityError}</Alert>{/if}
+	{#if !loading && !loadError}
+		{#if !listComplete}<Alert tone="warning" class="mb-4">{t('directory.incomplete')}</Alert>{/if}
+		{#if !domainsComplete}<Alert tone="warning" class="mb-4">{t('directory.domainsIncomplete')}</Alert>{/if}
+		{#if rolesUnchecked.length}<Alert tone="warning" class="mb-4">{t('userRoles.uncheckedNotice', { scopes: rolesUnchecked.map(scope => t(ROLE_SCOPE_LABELS[scope])).join(', ') })}</Alert>{/if}
+		{#if creationUnchecked}<Alert tone="warning" class="mb-4">{t('userOrigin.uncheckedNotice')}</Alert>{/if}
+	{/if}
 
 	{#if loading}
 		<LoadingState variant="surface" label={t('userPage.loading')} />
@@ -404,6 +406,7 @@
 		<!-- 검색 · 정렬 · 필터 바 -->
 		<div class="flex flex-wrap gap-2 mb-3" data-tour="admin-identity-filters">
 			<TableControls view={tableView} id="admin-users-search" bind:search placeholder={t('userPage.searchPlaceholder')} class="lg:hidden" />
+			{#if !loading && !loadError}<p class="w-full text-xs text-ink-2" aria-live="polite" data-testid="admin-users-results">{t('directory.userResults', { count: tableView.rows.length.toLocaleString(intlLocale()), total: allUsers.length.toLocaleString(intlLocale()) })}</p>{/if}
 		</div>
 
 		<div class="bg-surface-base border border-line rounded-lg p-5" data-tour="admin-identity-list">
@@ -413,6 +416,9 @@
 					embedded
 					users={pagedUsers}
 					view={tableView}
+					{domainName}
+					{rolesUnchecked}
+					{totalPages}
 					{refreshing}
 					page={currentPage}
 					hasPrev={currentPage > 1}

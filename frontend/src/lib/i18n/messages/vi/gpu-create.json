@@ -51,6 +51,7 @@
 	"missing.nameTaken": "Đã có máy ảo thường trực dùng tên này. Hãy nhập tên khác.",
 	"missing.disk": "Hãy kiểm tra dung lượng ổ đĩa.",
 	"missing.diskQuota": "Hạn mức ổ đĩa của dự án không đủ. Hãy giảm dung lượng hoặc tăng hạn mức.",
+	"missing.protection": "Hoàn tất cài đặt snapshot và bản sao lưu, hoặc tắt chúng.",
 	"missing.instance": "Hãy chọn máy ảo cần liên kết.",
 	"missing.sshUser": "Hãy kiểm tra tên người dùng SSH quản trị.",
 	"missing.checking": "Đang kiểm tra điều kiện.",

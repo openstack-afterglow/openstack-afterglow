@@ -51,6 +51,7 @@
 	"missing.nameTaken": "En fast instans har allerede dette navnet. Skriv inn et annet.",
 	"missing.disk": "Kontroller diskstørrelsen.",
 	"missing.diskQuota": "Volumkvoten til prosjektet er for liten. Gjør disken mindre eller øk kvoten.",
+	"missing.protection": "Fullfør innstillingene for øyeblikksbilder og sikkerhetskopier, eller slå dem av.",
 	"missing.instance": "Velg instansen som skal kobles til.",
 	"missing.sshUser": "Kontroller brukernavnet for administrasjons-SSH.",
 	"missing.checking": "Kontrollerer forholdene.",

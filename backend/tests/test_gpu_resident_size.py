@@ -16,6 +16,7 @@ from app.services import (
     flavor_capacity,
     flavor_composition,
     flavor_eligibility,
+    gpu_audio,
     managed_flavors,
     nova,
 )
@@ -235,6 +236,14 @@ async def test_a_host_limit_is_refused_and_publishes_nothing(sizes):
     await untouched(sizes)
 
 
+async def test_no_size_is_published_while_a_disk_is_being_copied(sizes, monkeypatch):
+    monkeypatch.setattr(resize.auto_backup, "in_flight", AsyncMock(return_value=True))
+    refused = await ask(sizes, 18, 65 * GIB)
+    assert (refused.status_code, refused.json()["detail"]) == (409, CODE + "backup_running")
+    assert sizes.managed.compute.rows == {}
+    await untouched(sizes)
+
+
 async def test_an_unknown_host_state_offers_and_accepts_nothing(sizes):
     sizes.placement.failures["/placement/allocation_candidates"] = (503, b"down")
     sizes.placement.failures[f"/placement/allocations/{OLD}"] = (503, b"down")
@@ -437,3 +446,31 @@ async def test_a_new_size_needs_a_role_in_the_project(sizes, monkeypatch, status
     assert (refused.status_code, refused.json()["detail"]) == expected
     assert sizes.managed.compute.rows == {}
     await untouched(sizes)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_a_resident_with_audio_gets_a_new_size_after_its_model_lost_the_audio_function(sizes, fails):
+    """The server and its Placement allocation still have the audio function; the policy and new flavors do not."""
+    sizes.managed.policy["gpu_profiles"] = [gpu_audio.detach(profile("h100"))]
+    result = await options(sizes)
+    assert offers(result, 20, 80 * GIB)
+    response = await ask(sizes, 20, 80 * GIB)
+    assert response.status_code == 202, response.text
+    (published,) = sizes.env.cloud.published()
+    assert (published.vcpus, published.ram) == (20, 80 * GIB)
+    assert published.extra_specs[gpu_audio.ALIAS_SPEC] == "h100:1"
+    if fails:
+        sizes.env.cloud.outcomes = {published.id: "reject"}
+    row = await drive(sizes.env)
+    assert row.result == ("restored" if fails else "succeeded")
+    expected = sizes.current.id if fails else published.id
+    assert next(iter(sizes.env.cloud.live.values())).flavor_id == expected
+
+
+@pytest.mark.parametrize("migrated", [False, True])
+async def test_a_leftover_flavor_with_audio_is_the_last_choice_after_the_model_lost_it(sizes, migrated):
+    specs = sizes.current.extra_specs
+    plain = {**specs, gpu_audio.ALIAS_SPEC: "h100:1"}
+    leftover, clean = flavor("a", 16, 64 * GIB, specs=specs), flavor("b", 16, 64 * GIB, specs=plain)
+    found = resize._of_size([leftover, clean], sizes.current, 16, 64 * GIB, audio=not migrated)
+    assert found.id == ("b" if migrated else "a")

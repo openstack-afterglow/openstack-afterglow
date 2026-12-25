@@ -51,6 +51,7 @@
 	"missing.nameTaken": "Instansi ya kudumu tayari ina jina hili. Weka jingine.",
 	"missing.disk": "Kagua ukubwa wa diski.",
 	"missing.diskQuota": "Mgao wa volyumu wa mradi hautoshi. Punguza diski au ongeza mgao.",
+	"missing.protection": "Kamilisha mipangilio ya snapshot na nakala rudufu, au uizime.",
 	"missing.instance": "Chagua instansi ya kuunganisha.",
 	"missing.sshUser": "Kagua jina la mtumiaji wa SSH ya usimamizi.",
 	"missing.checking": "Masharti yanakaguliwa.",

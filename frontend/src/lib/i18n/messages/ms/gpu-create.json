@@ -51,6 +51,7 @@
 	"missing.nameTaken": "Instans tetap sudah mempunyai nama ini. Masukkan nama lain.",
 	"missing.disk": "Semak saiz cakera.",
 	"missing.diskQuota": "Kuota volum projek tidak mencukupi. Kecilkan cakera atau naikkan kuota.",
+	"missing.protection": "Lengkapkan tetapan snapshot dan sandaran, atau matikannya.",
 	"missing.instance": "Pilih instans untuk dipautkan.",
 	"missing.sshUser": "Semak nama pengguna SSH pengurusan.",
 	"missing.checking": "Syarat sedang disemak.",

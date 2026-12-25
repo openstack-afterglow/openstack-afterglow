@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Alert, Button, Card } from '$lib/components/ui';
 	import { t } from '$lib/i18n/ns/gpu-create';
+	import { t as tp } from '$lib/i18n/ns/gpu-protection';
 	import { t as tr } from '$lib/i18n/ns/gpu-resident';
 	import { t as tn } from '$lib/i18n/ns/gpu-reservation';
 	import { t as tv } from '$lib/i18n/ns/gpu-vpn';
@@ -22,6 +23,7 @@
 		}
 		const flavor = draft.flavor;
 		const aliases = flavor?.gpu_primary_aliases ?? [];
+		const kept = draft.protection.body;
 		return [
 			first,
 			{ step: 'image', label: tw('review.image'), value: draft.image?.name || draft.image?.id || '—' },
@@ -32,6 +34,10 @@
 			},
 			{ step: 'disk', label: tn('resident.name'), value: draft.name.trim() },
 			{ step: 'disk', label: tr('create.disk'), value: `${draft.disk} GB` },
+			{
+				step: 'disk', label: tp('title'), value: kept ? tp('state.on') : tp('state.off'),
+				detail: kept ? `${tp('form.snapshotDaily')}: ${kept.snapshot_daily} · ${tp('form.backupWeekly')}: ${kept.backup_weekly}` : undefined,
+			},
 		];
 	});
 </script>

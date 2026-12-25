@@ -2,7 +2,8 @@ import type { DesignTone } from '$lib/design/tokens';
 import { t } from '$lib/i18n/ns/gpu-operations';
 import type { ResidentManagement, ResidentPhase, ResidentStatus } from '$lib/types/gpuReservation';
 import { gpuProblem } from './gpuProblems';
-import { residentShownStatus, residentStatusLabel } from './residentStatus';
+import { reservationErrorCodeText } from './gpuReservationErrors';
+import { residentRemovalStuck, residentShownStatus, residentStatusLabel } from './residentStatus';
 
 export type OperationStep = 'queued' | 'creating' | 'booting' | 'connecting' | 'ready' | 'accepted' | 'waiting' | 'preparing';
 
@@ -56,7 +57,9 @@ export function residentStateView(row: ResidentStatus, now: number, fresh: boole
 	const stalled = residentStalled(row, now);
 	const code = row.last_error_code;
 	const settling = row.ssh === 'failed' && !stalled && row.status !== 'error' && row.status !== 'ready';
-	const problem = code && !settling ? gpuProblem(code) : null;
+	// Advice for a new instance, such as removing it, is of no use while it is being removed.
+	const removal = code && (row.removal || row.status === 'removing') ? reservationErrorCodeText(code) : undefined;
+	const problem = removal ? { reason: removal, action: null } : code && !settling ? gpuProblem(code) : null;
 	const view = (tone: DesignTone, label: string, extra: Partial<ResidentStateView> = {}): ResidentStateView => ({
 		tone, label, step: null, reason: problem?.reason ?? null, action: problem?.action ?? null, healthy: false, ...extra,
 	});
@@ -71,7 +74,7 @@ export function residentStateView(row: ResidentStatus, now: number, fresh: boole
 		}
 		return problem ? view('warning', residentStatusLabel('ready')) : view('success', residentStatusLabel('ready'), { healthy: true });
 	}
-	if (row.status === 'removing') return view('neutral', residentStatusLabel('removing'));
+	if (row.status === 'removing') return view(residentRemovalStuck(row) ? 'danger' : 'neutral', residentStatusLabel('removing'));
 	if (row.status === 'resizing') return view('info', residentStatusLabel('resizing'));
 	if (!['pending', 'provisioning', 'starting'].includes(row.status)) return view('neutral', residentStatusLabel(row.status));
 	const steps = row.management === 'linked' ? LINK_STEPS : CREATE_STEPS;

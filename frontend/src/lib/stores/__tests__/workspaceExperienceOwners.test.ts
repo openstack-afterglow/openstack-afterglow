@@ -34,11 +34,10 @@ beforeEach(() => {
   monitoring.mockResolvedValue(directory);
   topologyRead.mockImplementation(async () => makeSnapshot());
   topologySubmit.mockResolvedValue(makeTrace('queued'));
-  credentials.mockImplementation(async (path: string, _domain, _authority, method) => {
-    if (path.includes('/users?')) return { items: [{ id: authority.userId, domain_id: 'private-domain', name: 'Private actor name' }], next_marker: null };
+  credentials.mockImplementation(async (path: string, _authority, method) => {
     if (path.endsWith('/context')) return { domain_id: 'private-domain', user_id: authority.userId, project_id: authority.projectId, roles: app.roles };
     if (method === 'POST') return { ...app, secret: 'one-time-private-secret' };
-    return { items: [] };
+    return { items: [], managed: {}, failures: [], next: null };
   });
 });
 afterEach(() => { for (const dispose of disposals.splice(0)) dispose(); });
@@ -51,9 +50,9 @@ async function selectedMonitoring() {
 }
 
 async function credentialCreation() {
-  const controller = createAdminCredentialsController('application', 'private-domain'); disposals.push(controller.dispose);
+  const controller = createAdminCredentialsController('application'); disposals.push(controller.dispose);
   controller.setAuthority(authority);
-  await vi.waitFor(() => expect(controller.directoryLoading || controller.loading).toBe(false));
+  await vi.waitFor(() => expect(controller.loading).toBe(false));
   await controller.open('create');
   controller.draft.name = 'private-input-name'; controller.draft.role_ids = ['private-role'];
   return controller;
@@ -140,18 +139,6 @@ describe('workspace-family replay state ownership', () => {
     expect(monitoring).toHaveBeenCalledTimes(reads);
   });
 
-  it('publishes the cleared application-credential selection without dispatching an invented empty-user query', async () => {
-    const controller = await credentialCreation();
-    const reads = credentials.mock.calls.length;
-    await controller.selectUser('');
-    const context = replay.begin.mock.results.at(-1)!.value;
-    expect(controller.items).toEqual([]);
-    expect(controller.mode).toBeNull();
-    expect(replay.state).toHaveBeenCalledWith(context, 'disabled');
-    expect(replay.applied).toHaveBeenCalledWith(context);
-    expect(credentials).toHaveBeenCalledTimes(reads);
-  });
-
   it.each(['scopeABA', 'selection', 'unmounted'] as const)('does not claim a late selected-user response was applied after %s', async boundary => {
     const controller = await selectedMonitoring();
     const pending = Promise.withResolvers<LoginMonitoring>(); monitoring.mockReturnValueOnce(pending.promise);
@@ -178,25 +165,26 @@ describe('workspace-family replay state ownership', () => {
     for (const sensitive of ['private-error-body', 'private-selected', authority.token, authority.userId, authority.projectId]) expect(observations).not.toContain(sensitive);
   });
 
-  it('links credential creation and the followup list without collecting issued secrets, names, roles or scope', async () => {
+  it('links credential creation and the shown row without collecting issued secrets, names, roles or scope', async () => {
     const controller = await credentialCreation();
     await controller.submit();
-    const mutation = credentials.mock.calls.find(([, , , method]) => method === 'POST')!;
-    const context = mutation[5];
+    const mutation = credentials.mock.calls.find(([, , method]) => method === 'POST')!;
+    const context = mutation[4];
     expect(context).toMatchObject({ feature: 'admin', action: 'create', component: 'resource.detail' });
     expect(controller.issued?.secret).toBe('one-time-private-secret');
-    expect(credentials.mock.calls.some(([path, , , method, , value]) => method === 'GET' && !path.includes('/users?') && !path.endsWith('/context') && value === context)).toBe(true);
+    // The verified row is shown at once; the long list is not read again.
+    expect(controller.items[0]?.id).toBe(app.id);
     expect(replay.applied.mock.calls.some(([value]) => value === context)).toBe(true);
     const observations = JSON.stringify([...replay.state.mock.calls, ...replay.applied.mock.calls, ...replay.discarded.mock.calls]);
     for (const sensitive of ['one-time-private-secret', 'private-input-name', 'private-credential', 'private-role', 'private-domain', authority.token, authority.userId, authority.projectId]) expect(observations).not.toContain(sensitive);
   });
 
-  it('discards a late credential mutation after domain ABA without treating receipt as issued state', async () => {
+  it('discards a late credential mutation after project ABA without treating receipt as issued state', async () => {
     const controller = await credentialCreation();
     const pending = Promise.withResolvers<unknown>(); credentials.mockReturnValueOnce(pending.promise);
     const submitting = controller.submit();
-    const context = credentials.mock.calls.at(-1)![5];
-    controller.setScope('other-private-domain'); controller.setScope('private-domain');
+    const context = credentials.mock.calls.at(-1)![4];
+    controller.setAuthority({ ...authority, projectId: 'other-private-project' }); controller.setAuthority(authority);
     pending.resolve({ ...app, secret: 'late-private-secret' }); await submitting;
     expect(controller.issued).toBeNull();
     expect(replay.applied.mock.calls.some(([value]) => value === context)).toBe(false);

@@ -4,7 +4,9 @@
 	import { t as tr } from '$lib/i18n/ns/gpu-resident';
 	import { t as tn } from '$lib/i18n/ns/gpu-reservation';
 	import { t as tw } from '$lib/i18n/ns/vm-wizard';
+	import { auth } from '$lib/stores/auth';
 	import { MAX_DISK_GB, type ResidentDraft } from '$lib/stores/residentCreate.svelte';
+	import ResidentProtectionCreate from '../ResidentProtectionCreate.svelte';
 
 	let { draft }: { draft: ResidentDraft } = $props();
 	const id = $props.id();
@@ -22,4 +24,9 @@
 		}} />
 	</Field>
 	{#if draft.missing === 'diskQuota'}<Alert flat tone="warning">{t('missing.diskQuota')}</Alert>{/if}
+	{#if $auth.token}
+		<div class="border-t border-line pt-5" data-tour="gpu-create-protection">
+			<ResidentProtectionCreate bind:value={draft.protection} bind:enabled={draft.protectionOn} bind:choice={draft.protectionChoice} diskGb={draft.diskValid ? draft.disk : undefined} token={$auth.token} projectId={draft.projectId} />
+		</div>
+	{/if}
 </div>

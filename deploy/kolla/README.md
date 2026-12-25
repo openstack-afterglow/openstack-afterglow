@@ -1104,8 +1104,8 @@ A flavor that requests both a GPU alias and its HDMI-audio alias (for example `G
      --backup ~/gpu-alias-$(date +%Y%m%d).json
    ```
 
-   Afterglow-managed flavors are never edited in Nova. Open Admin > Flavor automation, save the profile without the audio entry (the panel removes it from legacy profiles) and let reconciliation publish the GPU-only flavor. When the old flavor name is taken, the new flavor gets a short suffix, and the old flavor is retired (unpublished, never deleted).
-5. Rollback for manual flavors: `python3 <role>/files/gpu_flavor_audio_alias.py restore --backup <file>`. Existing VMs keep the flavor copy they were created with; only new launches use the edited flavor. A managed profile cannot go back to an audio alias because the policy rejects audio companions.
+   This tool never edits Afterglow-managed flavors. Remove the audio function of that GPU model in Admin > Flavors > Host inventory and GPU approval > GPU audio function: it shows the changes first, edits the managed flavors in place (names, IDs and access stay) and can also change the manual flavors you select. See [deployment.md](../../docs/deployment.md#gpu-오디오-요청-제거).
+5. Rollback for manual flavors changed by this tool: `python3 <role>/files/gpu_flavor_audio_alias.py restore --backup <file>`. Restore managed flavors, and manual flavors changed in the admin page, with **Check restore** on the same page. Existing VMs keep the flavor copy they were created with; only new launches and resizes use the edited flavor.
 
 ### Post-Installer Standard Kolla Commands
 

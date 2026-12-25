@@ -67,6 +67,8 @@ CALLER_TRANSPORTS = {
     ("GET", "/api/v1/admin/monitoring/summary"),
     ("GET", "/api/v1/admin/application-credentials/context"),
     ("POST", "/api/v1/admin/application-credentials"),
+    ("GET", "/api/v1/admin/application-credentials/all/context"),
+    ("POST", "/api/v1/admin/application-credentials/all"),
     ("POST", "/api/v1/admin/libraries/imports/dockerfile"),
     ("POST", "/api/v1/admin/libraries/build"),
     ("POST", "/api/v1/admin/libraries/consume"),

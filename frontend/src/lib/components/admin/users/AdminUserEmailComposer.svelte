@@ -26,7 +26,7 @@
 		attemptedId = crypto.randomUUID(); const operationId = attemptedId, sentSubject = subject.trim(), sentBody = body;
 		busy = true; error = ''; onbusy(true);
 		try {
-			const result = await emailApi.message(operationId, [id], sentSubject, sentBody, scope);
+			const result = await emailApi.message(operationId, [id], sentSubject, sentBody, scope, home);
 			if (current()) { operation = result; subject = ''; body = ''; }
 		} catch (e) {
 			if (current()) {

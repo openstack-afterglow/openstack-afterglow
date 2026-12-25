@@ -2,14 +2,16 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildMockAuth } from '$lib/mockup/auth';
+import type { MockupProfileId } from '$lib/mockup/contracts';
 import { mockGpuReservations } from '$lib/mockup/gpuReservations';
 import type { OwnGpuReservation, ResidentStatus } from '$lib/types/gpuReservation';
+import type { ProtectionOverview, ProtectionPlan } from '$lib/types/residentProtection';
 import { enterMockAuth, exitMockAuth } from '$lib/stores/auth';
 import { canStartTour } from '../access';
 import { gpuReservationSteps, gpuResidentCreateSteps } from '../steps/gpu-reservations';
 
 const BASE = '/api/v1/gpu-reservations';
-const call = <T>(method: string, path: string, body: unknown = null, profile: 'admin' | 'user' = 'admin', query = ''): T =>
+const call = <T>(method: string, path: string, body: unknown = null, profile: MockupProfileId = 'admin', query = ''): T =>
 	mockGpuReservations(method, path, new URLSearchParams(query), body, profile) as T;
 
 function sources(folder: string): string {
@@ -42,7 +44,7 @@ describe('GPU reservation tours', () => {
 		exitMockAuth();
 		expect(canStartTour('gpu-reservation')).toBe(false);
 		expect(canStartTour('gpu-resident-create')).toBe(false);
-		enterMockAuth(buildMockAuth('user', '/dashboard'), 'user');
+		enterMockAuth(buildMockAuth('on', '/dashboard'), 'on');
 		expect(canStartTour('gpu-reservation')).toBe(true);
 		expect(canStartTour('gpu-resident-create')).toBe(false);
 		enterMockAuth(buildMockAuth('admin', '/dashboard'), 'admin');
@@ -58,9 +60,9 @@ describe('example data of the GPU reservation tours', () => {
 
 	it('refuses the manager interface to an ordinary user', () => {
 		for (const path of ['status', 'preflight', 'preflight/private-only']) {
-			expect(() => call('GET', `${BASE}/resident-instances/${path}`, null, 'user')).toThrow('domain_manager_required');
+			expect(() => call('GET', `${BASE}/resident-instances/${path}`, null, 'on')).toThrow('domain_manager_required');
 		}
-		expect(call<{ can_manage: boolean }>('GET', `${BASE}/settings`, null, 'user').can_manage).toBe(false);
+		expect(call<{ can_manage: boolean }>('GET', `${BASE}/settings`, null, 'on').can_manage).toBe(false);
 	});
 
 	it('shows working, stuck and failed instances', () => {
@@ -79,6 +81,15 @@ describe('example data of the GPU reservation tours', () => {
 		expect(seen).toEqual(['queued', 'creating', 'booting', 'ssh', 'ready']);
 	});
 
+	it('lets the disk step be finished and keeps the chosen protection', () => {
+		const plan = call<ProtectionPlan>('POST', `${BASE}/resident-protection/plan`, { snapshot_daily: 3, backup_weekly: 2, resident_ids: [], new_disk_gb: 20 });
+		expect(plan.fits).toBe(true);
+		call('POST', `${BASE}/resident-instances`, { resident_id: 'kept', name: 'kept-lab', management: 'managed', boot_volume_size_gb: 20, protection: { snapshot_daily: 4, backup_weekly: 0, force: true } });
+		const row = call<ProtectionOverview>('GET', `${BASE}/resident-protection`).residents.find((entry) => entry.resident_id === 'kept');
+		expect(row).toMatchObject({ state: 'on', snapshot: { keep_daily: 4 }, backup: null });
+		expect(() => call('GET', `${BASE}/resident-protection`, null, 'on')).toThrow('domain_manager_required');
+	});
+
 	it('refuses SSH from outside for a private-only instance', () => {
 		const answer = call<{ refusal: string | null }>('GET', `${BASE}/resident-instances/preflight/private-only`, null, 'admin', '');
 		expect(answer.refusal).toBeNull();
@@ -89,8 +100,8 @@ describe('example data of the GPU reservation tours', () => {
 	it('keeps a booking to its own example person', () => {
 		const resident = rows().find((row) => row.status === 'ready')!.resident_id;
 		const start = Date.now() + 40 * 3_600_000;
-		call('POST', `${BASE}/resident`, { reservation_id: 'mine', resident_id: resident, starts_at: new Date(start).toISOString(), ends_at: new Date(start + 3_600_000).toISOString() }, 'user');
-		expect(call<OwnGpuReservation>('GET', `${BASE}/mine`, null, 'user')).toMatchObject({ status: 'scheduled', can_manage: true });
-		expect(() => call('GET', `${BASE}/unknown`, null, 'user')).toThrow('gpu_reservation_not_found');
+		call('POST', `${BASE}/resident`, { reservation_id: 'mine', resident_id: resident, starts_at: new Date(start).toISOString(), ends_at: new Date(start + 3_600_000).toISOString() }, 'on');
+		expect(call<OwnGpuReservation>('GET', `${BASE}/mine`, null, 'on')).toMatchObject({ status: 'scheduled', can_manage: true });
+		expect(() => call('GET', `${BASE}/unknown`, null, 'on')).toThrow('gpu_reservation_not_found');
 	});
 });

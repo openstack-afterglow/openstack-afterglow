@@ -19,7 +19,7 @@ const CONTEXT_ROLES: CredentialRole[] = [
 ];
 const IDENTIFIER = /^[A-Za-z0-9_.-]{1,128}$/;
 const APPLICATION_FIELDS = ['name', 'description', 'role_ids', 'expires_at'];
-const CREDENTIALS = '/api/v1/admin/application-credentials';
+const CREDENTIALS = '/api/v1/admin/application-credentials/all';
 const TOKENS = '/api/v1/auth/mcp-tokens';
 
 type PersonalToken = ReturnType<typeof getMockupState>['mcpAccess']['personalTokens'][number];
@@ -138,25 +138,24 @@ function issuePersonalToken(body: unknown, requestProjectId?: string): PersonalT
 
 function mockApplicationCredentials(method: string, path: string, params: URLSearchParams, body: unknown): unknown | undefined {
 	if (path !== CREDENTIALS && !path.startsWith(`${CREDENTIALS}/`)) return undefined;
-	const item = path.slice(CREDENTIALS.length + 1);
-	const supported = (path === CREDENTIALS && (method === 'GET' || method === 'POST'))
-		|| (item === 'context' && method === 'GET')
-		|| (item && item !== 'context' && !item.includes('/') && (method === 'GET' || method === 'DELETE'));
-	if (!supported) return undefined;
-	requireDomain(params.get('domain_id'));
-	if (item === 'context') return creationContext();
-	if (path === CREDENTIALS && method === 'POST') return createApplication(body);
-
 	const state = getMockupState();
-	const userId = params.get('user_id') || ADMIN_USER_ID;
-	if (!IDENTIFIER.test(userId)) throw credentialError(422, 'credential_invalid_input');
-	if (!state.admin.users.some((user) => user.id === userId && user.domain_id === DOMAIN_ID)) throw credentialError(403, 'credential_scope_denied');
-	if (path === CREDENTIALS) return { items: state.adminApplicationCredentials.filter((entry) => entry.user_id === userId) };
+	if (path === CREDENTIALS) {
+		if (method === 'POST') return createApplication(body);
+		if (method !== 'GET') return undefined;
+		const total = state.admin.users.length;
+		return { items: state.adminApplicationCredentials.map((entry) => ({ ...entry })), managed: {}, failures: [], scanned: total, total, next: null };
+	}
+	const item = path.slice(CREDENTIALS.length + 1);
+	if (item === 'context') return method === 'GET' ? creationContext() : undefined;
+	if (item.includes('/') || (method !== 'GET' && method !== 'DELETE')) return undefined;
 
-	const id = decodeURIComponent(item);
-	if (!IDENTIFIER.test(id)) throw credentialError(422, 'credential_invalid_input');
-	const existing = state.adminApplicationCredentials.find((entry) => entry.id === id && entry.user_id === userId);
+	const id = decodeURIComponent(item), userId = params.get('user_id');
+	if (!IDENTIFIER.test(id) || !userId || !IDENTIFIER.test(userId)) throw credentialError(422, 'credential_invalid_input');
+	const existing = state.adminApplicationCredentials.find((entry) => entry.id === id);
 	if (!existing) throw credentialError(404, 'credential_not_found');
+	// The whole owner must match the row, as the backend proves before it touches anything.
+	if (existing.user_id !== userId || existing.user_domain_id !== params.get('user_domain_id')
+		|| existing.project_id !== params.get('project_id') || existing.project_domain_id !== params.get('project_domain_id')) throw credentialError(403, 'credential_scope_denied');
 	if (method === 'DELETE') {
 		state.adminApplicationCredentials = state.adminApplicationCredentials.filter((entry) => entry !== existing);
 		return {};
@@ -164,16 +163,11 @@ function mockApplicationCredentials(method: string, path: string, params: URLSea
 	return existing;
 }
 
-function requireDomain(domainId: string | null) {
-	if (!domainId || !IDENTIFIER.test(domainId)) throw credentialError(422, 'credential_invalid_input');
-	if (domainId !== DOMAIN_ID) throw credentialError(404, 'credential_not_found');
-}
-
 function creationContext() {
 	const state = getMockupState();
 	// Keystone issues application credentials only to the signed-in user and its token project.
 	if (!state.admin.users.some((user) => user.id === ADMIN_USER_ID && user.domain_id === DOMAIN_ID)) throw credentialError(403, 'credential_scope_denied');
-	return { domain_id: DOMAIN_ID, user_id: ADMIN_USER_ID, project_id: ADMIN_PROJECT_ID, roles: CONTEXT_ROLES.map((role) => ({ ...role })) };
+	return { domain_id: DOMAIN_ID, user_id: ADMIN_USER_ID, project_id: ADMIN_PROJECT_ID, project_domain_id: DOMAIN_ID, roles: CONTEXT_ROLES.map((role) => ({ ...role })) };
 }
 
 function createApplication(body: unknown): ApplicationCredentialIssued {
@@ -200,10 +194,10 @@ function createApplication(body: unknown): ApplicationCredentialIssued {
 	const created: ApplicationCredential = {
 		id,
 		domain_id: DOMAIN_ID,
-		user_id: context.user_id,
+		user_id: context.user_id, user_name: 'demo-admin', user_domain_id: DOMAIN_ID, user_domain_name: 'Default', user_state: 'ok',
 		name,
 		description,
-		project_id: context.project_id,
+		project_id: context.project_id, project_name: 'admin', project_domain_id: DOMAIN_ID, project_domain_name: 'Default', project_state: 'ok',
 		expires_at: expiresAt === null ? null : new Date(Date.parse(expiresAt)).toISOString(),
 		unrestricted: false,
 		roles: requested.map((roleId) => ({ ...context.roles.find((role) => role.id === roleId)! })),

@@ -1,5 +1,5 @@
 {
-	"intro.resident": "常驻实例始终保持运行。预约开始时，你的账户和 SSH 密钥会配置到实例上；预约结束后将阻止新的登录。正在运行的任务不会被终止，磁盘也会保留。",
+	"intro.resident": "常驻实例始终保持运行。预约开始时，你的账户和 SSH 密钥会配置到实例上。预约结束后将无法再登录，所有正在运行的程序都会被终止。文件会保留。",
 	"mode.title": "预约方式",
 	"mode.description": "域管理员选择本域 GPU 预约的提供方式。",
 	"mode.onDemand.name": "按需型",
@@ -27,9 +27,7 @@
 	"resident.status.removing": "移除中",
 	"resident.floatingIp": "Floating IP",
 	"resident.remove": "移除",
-	"resident.removeConfirm": "将删除实例 {name}，实例内的数据无法恢复。要继续吗？",
 	"resident.added": "已添加常驻实例，创建和启动需要几分钟。",
-	"resident.removed": "已开始移除常驻实例。",
 	"resident.needsAttention": "处于错误状态的实例不会自动修复或重建。请确认原因后移除并重新添加。",
 	"timeline.title": "常驻实例使用日程",
 	"timeline.description": "选择预约可查看登记与连接信息。",
@@ -225,5 +223,10 @@
 	"error.gpu_resident_no_reachable_address": "此实例没有可达的 IP 地址。需要浮动 IP 或外部网络上的固定 IP。",
 	"error.gpu_resident_management_account_invalid": "请使用此域的管理账号。",
 	"error.gpu_resident_management_ssh_unavailable": "管理 SSH 无法连接。请检查地址、账号、公钥和免密码 sudo 权限。",
-	"error.gpu_resident_host_key_mismatch": "实例的 SSH 主机密钥已更改。请核实实例身份和主机密钥。"
+	"error.gpu_resident_host_key_mismatch": "实例的 SSH 主机密钥已更改。请核实实例身份和主机密钥。",
+	"reserve.residentRules": "只有预约时选择的 SSH 密钥有效，你自行在实例上添加的密钥无效。预约结束时，所有正在运行的程序（包括后台任务和计划任务）都会被终止。文件会保留。",
+	"access.residentEnded": "预约已结束，无法再登录，之前运行的程序已被终止。文件会保留。",
+	"error.gpu_resident_ssh_config_unsupported": "实例的 SSH 服务器配置不支持安全的预约访问。/etc/ssh/sshd_config 必须在任何 Match 块之前包含 (Include) /etc/ssh/sshd_config.d/*.conf。",
+	"error.gpu_resident_ssh_config_invalid": "实例的 SSH 服务器配置无效或未能生效，已保留原有配置。请用“sshd -t”检查。",
+	"error.gpu_resident_processes_remain": "账户已被阻止登录，但部分程序尚未结束。系统会继续重试。"
 }

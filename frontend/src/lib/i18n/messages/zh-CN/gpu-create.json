@@ -51,6 +51,7 @@
 	"missing.nameTaken": "已有同名常驻实例。请输入其他名称。",
 	"missing.disk": "请检查磁盘大小。",
 	"missing.diskQuota": "项目的卷配额不足。请减小磁盘或提高配额。",
+	"missing.protection": "请完成快照和备份设置，或将其关闭。",
 	"missing.instance": "请选择要关联的实例。",
 	"missing.sshUser": "请检查管理 SSH 用户名。",
 	"missing.checking": "正在检查创建条件。",

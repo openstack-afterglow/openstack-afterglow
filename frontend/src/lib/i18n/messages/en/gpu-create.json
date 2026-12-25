@@ -51,6 +51,7 @@
 	"missing.nameTaken": "A resident instance already has this name. Enter another one.",
 	"missing.disk": "Check the disk size.",
 	"missing.diskQuota": "The volume quota of the project is too small. Make the disk smaller or raise the quota.",
+	"missing.protection": "Finish the snapshot and backup settings, or turn them off.",
 	"missing.instance": "Choose the instance to link.",
 	"missing.sshUser": "Check the management SSH user name.",
 	"missing.checking": "Checking the conditions.",

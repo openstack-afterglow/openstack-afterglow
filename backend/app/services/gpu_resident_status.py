@@ -31,6 +31,8 @@ _SSH_ERRORS = frozenset(
     {
         gpu_resident_ssh.UNAVAILABLE,
         gpu_resident_ssh.HOST_KEY_MISMATCH,
+        gpu_resident_ssh.CONFIG_UNSUPPORTED,
+        gpu_resident_ssh.CONFIG_INVALID,
         gpu_management.ADDRESS_UNREACHABLE,
         gpu_management.UNCONFIGURED,
         "gpu_resident_private_address_unreachable",

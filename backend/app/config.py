@@ -114,6 +114,8 @@ def _load_toml() -> dict:
     flat["os_cacert"] = ost.get("cacert", "")
     flat["os_manila_endpoint"] = ost.get("manila_endpoint", "")
     flat["os_swift_endpoint"] = ost.get("swift_endpoint", "")
+    flat["os_public_auth_url"] = ost.get("public_auth_url", "")
+    flat["os_public_s3_endpoint"] = ost.get("public_s3_endpoint", "")
     flat["os_swift_upload_timeout"] = ost.get("swift_upload_timeout", 1800)
     flat["os_trash_retention_days"] = ost.get("trash_retention_days", 30)
     flat["os_manila_share_network_id"] = ost.get("manila_share_network_id", "")
@@ -268,6 +270,14 @@ def _load_toml() -> dict:
 
     gpu = data.get("gpu", {})
     flat["gpu_resident_volume_user_gb_limit"] = gpu.get("resident_volume_user_gb_limit", 1024)
+    for key, default in (
+        ("snapshot_daily", 3),
+        ("backup_weekly", 2),
+        ("window_start", "07:00"),
+        ("window_end", "23:00"),
+        ("timezone", "Asia/Seoul"),
+    ):
+        flat[f"gpu_resident_protection_{key}"] = gpu.get(f"resident_protection_{key}", default)
     flat["gpu_available_visible"] = gpu.get("available_visible", False)
 
     sess = data.get("session", {})
@@ -533,6 +543,9 @@ class Settings(BaseSettings):
     os_trash_retention_days: int = 30  # 휴지통 보관 기간 (일). 만료 후 자동 영구 삭제.
     # S3 Direct Upload 설정 (Ceph RGW S3 endpoint 대상)
     os_s3_endpoint: str = "https://s3.dmslab.re.kr"
+    # 사용자가 내려받는 설정 파일에 넣을 공개 주소. 비우면 공개 카탈로그/S3 주소가 외부용일 때만 사용한다.
+    os_public_auth_url: str = ""
+    os_public_s3_endpoint: str = ""
     upload_part_size_mb: int = 50
     upload_url_expires_sec: int = 3600
     upload_tx_ttl_sec: int = 86400
@@ -780,6 +793,13 @@ class Settings(BaseSettings):
 
     # GPU
     gpu_resident_volume_user_gb_limit: int = Field(default=1024, ge=0)
+    # Proposed boot disk protection of resident instances; each manager's choice is stored with the volume.
+    gpu_resident_protection_snapshot_daily: int = Field(default=3, ge=0, le=30)
+    gpu_resident_protection_backup_weekly: int = Field(default=2, ge=0, le=30)
+    # Snapshots and backups start only in this window; the last backup starts four hours before its end.
+    gpu_resident_protection_window_start: str = Field(default="07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    gpu_resident_protection_window_end: str = Field(default="23:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    gpu_resident_protection_timezone: str = "Asia/Seoul"
     gpu_available_visible: bool = False  # true 시 사용자에게 GPU 가용량 API 노출
 
     # 세션 관리
@@ -871,6 +891,8 @@ class Settings(BaseSettings):
     @field_validator(
         "os_manila_endpoint",
         "os_swift_endpoint",
+        "os_public_auth_url",
+        "os_public_s3_endpoint",
         "service_waygate_internal_url",
         "service_drover_internal_url",
         "service_lumen_internal_url",

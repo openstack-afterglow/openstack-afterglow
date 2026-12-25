@@ -11,6 +11,7 @@ import type { ImageInfo, Instance } from '$lib/types/compute';
 import { flavorCreateBlock, type FlavorOption } from '$lib/types/flavor';
 import type { ResidentInstance, ResidentManagement, ResidentPreflight, SshReach } from '$lib/types/gpuReservation';
 import type { NetworkInfo } from '$lib/types/networks';
+import type { ProtectionChoice, ProtectionCreation } from '$lib/types/residentProtection';
 import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
 import { isWindowsImageMetadata } from '$lib/utils/instanceCreate';
 
@@ -24,7 +25,7 @@ export type ResidentBlock = 'readOnly' | 'limit' | 'noGpu' | 'gpuInUse' | 'noFla
 /** Conditions that cannot be proven either way. They are shown and do not stop anyone. */
 export type ResidentWarning = 'gpuUnknown' | 'quotaUnknown' | 'sshLimited' | 'sshUnknown' | 'privateUnknown';
 /** What is still missing in the current step. */
-export type ResidentMissing = 'project' | 'image' | 'windowsImage' | 'gpu' | 'flavor' | 'name' | 'nameTaken' | 'disk' | 'diskQuota' | 'instance' | 'sshUser' | 'checking';
+export type ResidentMissing = 'project' | 'image' | 'windowsImage' | 'gpu' | 'flavor' | 'name' | 'nameTaken' | 'disk' | 'diskQuota' | 'protection' | 'instance' | 'sshUser' | 'checking';
 
 interface QuotaPair { limit: number; in_use: number }
 interface Quotas {
@@ -99,6 +100,10 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	let securityGroups = $state.raw<readonly string[]>([]);
 	let name = $state('');
 	let disk = $state(DEFAULT_DISK_GB);
+	/** Snapshots and backups of the boot disk: what was set, and what of it may be sent. */
+	let protectionOn = $state(true);
+	let protectionChoice = $state.raw<ProtectionChoice | null>(null);
+	let protection = $state.raw<ProtectionCreation>({ ready: false });
 	let instanceId = $state('');
 	let sshUserOverride = $state<string | null>(null);
 
@@ -218,7 +223,8 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 				if (!name.trim()) return 'name';
 				if (options.residents().some((resident) => resident.name === name.trim())) return 'nameTaken';
 				if (!Number.isInteger(disk) || disk < minDisk || disk > MAX_DISK_GB) return 'disk';
-				return quota.gigabytes != null && quota.gigabytes.limit >= 0 && disk > quota.gigabytes.limit - quota.gigabytes.in_use ? 'diskQuota' : null;
+				if (quota.gigabytes != null && quota.gigabytes.limit >= 0 && disk > quota.gigabytes.limit - quota.gigabytes.in_use) return 'diskQuota';
+				return protection.ready ? null : 'protection';
 			case 'instance': return !linkChoice ? 'instance' : !SSH_USER_PATTERN.test(sshUser) ? 'sshUser' : null;
 			case 'review':
 				for (const earlier of steps) {
@@ -338,6 +344,9 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		instanceReach = null;
 		privateCheck = null;
 		refreshError = null;
+		// The consent was given for the quota of one project.
+		protectionChoice = null;
+		protection = { ready: false };
 		// The next project must never be judged by the limits of the previous one.
 		capacity = null;
 		quotas = null;
@@ -387,6 +396,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			management, name: label, image_id: imageId, flavor_id: admitted.id, network_id: networkId || null,
 			availability_zone: null, security_groups: [...securityGroups], boot_volume_size_gb: disk,
 			...(privateOnly ? { vpn_only: true } : {}),
+			...(protection.body ? { protection: protection.body } : {}),
 		} };
 	}
 
@@ -471,6 +481,13 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		get disk() { return disk; },
 		set disk(value: number) { disk = value; },
 		get minDisk() { return minDisk; },
+		get diskValid() { return Number.isInteger(disk) && disk >= minDisk && disk <= MAX_DISK_GB; },
+		get protectionOn() { return protectionOn; },
+		set protectionOn(value: boolean) { protectionOn = value; },
+		get protectionChoice() { return protectionChoice; },
+		set protectionChoice(value: ProtectionChoice | null) { protectionChoice = value; },
+		get protection() { return protection; },
+		set protection(value: ProtectionCreation) { protection = value; },
 		get quota() { return quota; },
 		get linkChoices() { return linkChoices; },
 		get linkChoice() { return linkChoice; },
@@ -537,6 +554,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			vpnOnly = false;
 			name = '';
 			disk = DEFAULT_DISK_GB;
+			protectionOn = true;
 			sshUserOverride = null;
 			composer.setMode('compose');
 			composer.edit({ vcpus: 2, ram_mb: 1024, gpu_profile_id: null, gpu_count: 0 });

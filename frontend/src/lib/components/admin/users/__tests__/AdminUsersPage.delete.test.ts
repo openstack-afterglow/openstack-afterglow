@@ -3,7 +3,7 @@ import { tick } from 'svelte';
 import { get, writable } from 'svelte/store';
 import type * as Reactivity from 'svelte/reactivity';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { User } from '$lib/types/common';
+import type { DirectoryUser as User, UserDirectory } from '$lib/types/adminDirectory';
 
 const viewport = vi.hoisted(() => ({ desktop: true }));
 vi.mock('svelte/reactivity', async original => ({ ...await original<typeof Reactivity>(), MediaQuery: class { get current() { return viewport.desktop; } } }));
@@ -22,12 +22,15 @@ import { t } from '$lib/i18n/ns/admin-identity';
 import AdminUsersPage from '../AdminUsersPage.svelte';
 
 const initialAuth = get(auth);
-const alice: User & { domain_id: string } = { id: 'a718fbcb-a609-4d3a-986a-9e7d50840b69', name: 'Alice', email: 'alice@example.test', enabled: true, domain_id: 'native-home', default_project_id: null, created_at: null };
+const alice: User = { id: 'a718fbcb-a609-4d3a-986a-9e7d50840b69', name: 'Alice', email: 'alice@example.test', enabled: true, domain_id: 'native-home', default_project_id: null, created_at: null, created_at_source: null, created_after: null, creation_path: 'unknown', creation_provider: null, roles: { system: [], domain: [], project: [] } };
 const bob: User = { ...alice, id: 'bob-native-id', name: 'Bob', email: 'bob@example.test' };
 const self: User = { ...alice, id: 'admin', name: 'Current administrator', email: 'admin@example.test' };
 let inventory: User[];
-const userPath = '/api/v1/admin/users?limit=100&domain_id=native-home';
-const activityPath = '/api/v1/admin/users/activity?limit=10&domain_id=native-home';
+function directory(items: User[]): UserDirectory {
+  return { items, total: items.length, complete: true, roles_unchecked: [], creation_unchecked: false, domains: [{ id: 'native-home', name: 'Native home', enabled: true }, { id: 'foreign-home', name: 'Foreign', enabled: true }], domains_complete: true };
+}
+const userPath = '/api/v1/admin/users/directory';
+const activityPath = '/api/v1/admin/users/activity?limit=10';
 const deletePath = `/api/v1/admin/users/${alice.id}?domain_id=native-home`;
 const readOptions = { refresh: true };
 const modal = () => screen.queryByRole('dialog', { name: t('userDelete.title') });
@@ -39,7 +42,7 @@ async function confirm(id = alice.id) {
   await fireEvent.input(dialog.getByRole('textbox', { name: t('userDelete.confirmId') }), { target: { value: id } });
   await fireEvent.click(dialog.getByRole('button', { name: 'Delete' }));
 }
-function renderPage() { return render(AdminUsersPage, { domainId: alice.domain_id, domainName: 'Native home' }); }
+function renderPage() { return render(AdminUsersPage); }
 beforeEach(() => {
   vi.resetAllMocks(); initLocale('en'); viewport.desktop = true; inventory = [alice, bob, self];
   auth.set({ ...initialAuth }); authReady.set(true); projectSwitching.set(false); logoutInProgress.set(false);
@@ -48,7 +51,7 @@ beforeEach(() => {
     if (path.includes('/sessions?')) return { sessions: [], count: 0 };
     if (path.includes('/permissions?')) return { items: [], count: 0 };
     if (path.includes('/managers')) return { items: [], roles: [] };
-    return { items: [...inventory], next_marker: null };
+    return directory([...inventory]);
   });
   mocks.delete.mockImplementation(async () => { inventory = inventory.filter(user => user.id !== alice.id); });
 });
@@ -122,12 +125,11 @@ describe('AdminUsersPage deletion ownership and failure fences', () => {
     expect(screen.queryByRole('button', { name: t('userDelete.actionLabel', { name: alice.name }) })).toBeNull();
   });
 
-  it('preserves the exact domain inventory guard before offering confirmation', async () => {
+  it('offers no confirmation when the reread account belongs to another domain', async () => {
     renderPage(); await loaded();
-    mocks.get.mockResolvedValueOnce({ items: [{ ...alice, domain_id: 'foreign-home' }], next_marker: null });
+    mocks.get.mockResolvedValueOnce(directory([{ ...alice, domain_id: 'foreign-home' }]));
     await fireEvent.click(deleteAction()); await tick();
     expect(modal()).toBeNull(); expect(mocks.delete).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toBeTruthy();
   });
 
   it('closes the same account editor on a previously captured delete action', async () => {
@@ -139,14 +141,16 @@ describe('AdminUsersPage deletion ownership and failure fences', () => {
     expect(screen.queryByRole('heading', { name: t('userEdit.title') })).toBeNull();
   });
 
-  it('invalidates typed confirmation before submission when the selected native domain changes away and back', async () => {
-    const view = renderPage(); await loaded(); await open();
-    const input = within(modal()!).getByRole('textbox');
-    await fireEvent.input(input, { target: { value: alice.id } });
-    const form = input.closest('form')!;
-    await view.rerender({ domainId: 'foreign-home', domainName: 'Foreign' });
-    await view.rerender({ domainId: alice.domain_id, domainName: 'Native home' });
-    await fireEvent.submit(form); expect(modal()).toBeNull(); expect(mocks.delete).not.toHaveBeenCalled();
+  it('names the own domain of each of two accounts with the same name', async () => {
+    const twin: User = { ...alice, id: 'twin-id', domain_id: 'foreign-home' };
+    inventory = [alice, twin, self]; renderPage();
+    const actions = await screen.findAllByRole('button', { name: t('userDelete.actionLabel', { name: 'Alice' }) });
+    const row = actions.map(action => action.closest('tr')!).find(item => within(item).queryByText('Foreign'))!;
+    await fireEvent.click(within(row).getByRole('button', { name: t('userDelete.actionLabel', { name: 'Alice' }) }));
+    await screen.findByRole('dialog', { name: t('userDelete.title') });
+    expect(within(modal()!).getByText('Foreign')).toBeTruthy();
+    await confirm(twin.id);
+    await waitFor(() => expect(mocks.delete).toHaveBeenCalledExactlyOnceWith('/api/v1/admin/users/twin-id?domain_id=foreign-home', expect.anything(), 'personal-project', { replayOnUnauthorized: false }));
   });
 
   it('never opens deletion after administrator authority is lost', async () => {
@@ -181,21 +185,12 @@ describe('AdminUsersPage deletion ownership and failure fences', () => {
     expect(deleteAction()).toBeTruthy();
   });
 
-  it('fences the selected native domain and its ABA transitions', async () => {
-    const pending = Promise.withResolvers<void>(); mocks.delete.mockReturnValueOnce(pending.promise);
-    const view = renderPage(); await loaded(); await open(); await confirm();
-    const reads = mocks.get.mock.calls.length;
-    await view.rerender({ domainId: 'foreign-home', domainName: 'Foreign' });
-    await view.rerender({ domainId: alice.domain_id, domainName: 'Native home' });
-    pending.resolve(); await tick(); expect(modal()).toBeNull(); expect(mocks.get).toHaveBeenCalledTimes(reads);
-  });
-
   it('drops a stale directory reread after owner ABA rather than opening a confirmation', async () => {
     renderPage(); await loaded();
-    const pending = Promise.withResolvers<{ items: User[]; next_marker: null }>();
+    const pending = Promise.withResolvers<UserDirectory>();
     mocks.get.mockReturnValueOnce(pending.promise);
     await fireEvent.click(deleteAction()); crossBoundary('sessionId');
-    pending.resolve({ items: [alice], next_marker: null }); await tick();
+    pending.resolve(directory([alice])); await tick();
     expect(modal()).toBeNull(); expect(mocks.delete).not.toHaveBeenCalled();
   });
 

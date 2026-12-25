@@ -686,6 +686,9 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
     lines.append("")
     lines.append("# Swift 설정")
     lines.append(f"swift_endpoint = {_toml_str(os_cfg.get('swift_endpoint', ''))}")
+    for key in ("public_auth_url", "public_s3_endpoint"):
+        if os_cfg.get(key):
+            lines.append(f"{key} = {_toml_str(os_cfg[key])}")
     lines.append(f"swift_upload_timeout = {os_cfg.get('swift_upload_timeout', 600)}")
     lines.append(f"trash_retention_days = {os_cfg.get('trash_retention_days', 30)}")
     lines.append("")
@@ -835,6 +838,16 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
     lines.append("[gpu]")
     if "resident_volume_user_gb_limit" in gpu:
         lines.append(f"resident_volume_user_gb_limit = {int(gpu['resident_volume_user_gb_limit'])}")
+    for key in ("resident_protection_snapshot_daily", "resident_protection_backup_weekly"):
+        if key in gpu:
+            lines.append(f"{key} = {int(gpu[key])}")
+    for key in (
+        "resident_protection_window_start",
+        "resident_protection_window_end",
+        "resident_protection_timezone",
+    ):
+        if key in gpu:
+            lines.append(f"{key} = {_toml_str(gpu[key])}")
     if "available_visible" in gpu:
         lines.append(f"available_visible = {_toml_bool(gpu['available_visible'])}")
     lines.append("# GPU 디바이스 맵은 config.gpu.toml에서 관리됩니다")

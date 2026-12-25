@@ -232,7 +232,7 @@ def service_for_resource(resource_type: str) -> str:
         return "manila"
     if resource_type == "load_balancer" or resource_type.startswith("lb_"):
         return "octavia"
-    if resource_type in {"user", "project", "auth"}:
+    if resource_type in {"user", "project", "auth", "application_credential", "access_key"}:
         return "keystone"
     if resource_type in {"palimpsest_package", "palimpsest_package_key"}:
         return "palimpsest"

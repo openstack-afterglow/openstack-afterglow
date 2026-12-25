@@ -226,7 +226,7 @@ describe('admin hypervisor reviewed removal safety', () => {
 		expect(removeCalls()).toHaveLength(0);
 		expect(screen.getByRole('heading', { name: 'compute-1' })).toBeTruthy();
 		expect(screen.queryByRole('heading', { name: 'compute-2' })).toBeNull();
-		expect(within(screen.getByRole('button', { name: 'compute-1' }).closest('tr')!).getByRole('cell', { name: '중단 (down)' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'compute-1' }).closest('tr')!.textContent).toMatch(/Nova\s*장애/);
 		expect(screen.queryByRole('group', { name: '호스트 작업 확인' })).toBeNull();
 		pending.resolve(inspection());
 		await within(review()).findByText('reviewed-retained-workload', { exact: false });
@@ -251,7 +251,7 @@ describe('admin hypervisor reviewed removal safety', () => {
 		expect(checkCalls()).toHaveLength(1);
 		expect(api.put).not.toHaveBeenCalled();
 		expect(screen.getByRole('heading', { name: 'compute-1' })).toBeTruthy();
-		expect(within(screen.getByRole('button', { name: 'compute-1' }).closest('tr')!).getByRole('cell', { name: '중단 (down)' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'compute-1' }).closest('tr')!.textContent).toMatch(/Nova\s*장애/);
 		expect(screen.queryByRole('group', { name: '호스트 작업 확인' })).toBeNull();
 		expectCannotRemove();
 		pending.resolve(removalResult());
@@ -318,7 +318,7 @@ describe('admin hypervisor reviewed removal safety', () => {
 		const inventory = serve(); await openHost(); await checkHost(); await approve();
 		inventory.first = { ...inventory.first, state: 'up', service_state: 'up' };
 		await fireEvent.click(screen.getByTitle('지금 새로고침'));
-		await waitFor(() => expect(screen.getByRole('cell', { name: '정상 (up)' })).toBeTruthy());
+		await waitFor(() => expect(screen.getByRole('button', { name: 'compute-1' }).closest('tr')!.textContent).toMatch(/Nova\s*정상/));
 		expectApprovalReset();
 		expect(screen.getByRole('heading', { name: 'compute-1' })).toBeTruthy();
 		expect(removeCalls()).toHaveLength(0);

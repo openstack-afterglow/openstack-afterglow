@@ -8,7 +8,7 @@ export interface FlavorAutomationStatus {
 	status: 'disabled' | 'idle' | 'running' | 'complete' | 'unavailable';
 	error: string | null;
 	readiness: { verified: boolean; reason: string };
-	items: Array<{ id: string; name: string; display_name?: string | null; origin?: 'managed' | 'adopted_cpu' | 'native'; enforcement?: 'native_private_acl' | 'afterglow_only'; control_state?: 'controlled' | 'unknown' | 'public_external_bypass' | 'excluded' | 'unqualified' | 'foreign_marker'; vcpus: number; ram: number; disk: number; gpu_resource_class: string | null; gpu_count: number | null; status: 'created' | 'unchanged' | 'retained' | 'retired' | 'conflict'; projects: number; reason?: string }>;
+	items: Array<{ id: string; name: string; display_name?: string | null; origin?: 'managed' | 'adopted_cpu' | 'native'; enforcement?: 'native_private_acl' | 'afterglow_only'; control_state?: 'controlled' | 'unknown' | 'public_external_bypass' | 'excluded' | 'unqualified' | 'foreign_marker'; vcpus: number; ram: number; disk: number; gpu_resource_class: string | null; gpu_count: number | null; status: 'created' | 'updated' | 'unchanged' | 'retained' | 'retired' | 'conflict'; projects: number; reason?: string }>;
 	diagnostics: Array<{ code: string; message: string }>;
 }
 
@@ -20,6 +20,21 @@ export interface GpuAutomationProfile {
 	resource_requirements: Record<string, number>;
 	extra_specs: Record<string, string>;
 	alias_resource_classes?: Record<string, string>;
+	/** The earlier PCI request of a profile that lost its audio function; written by the server only. */
+	detached_audio?: { alias: string; alias_resource_classes: Record<string, string> };
+}
+export interface AudioFlavor { id: string; name: string; vcpus: number; ram: number; before: string; after: string; status: 'change' | 'done' | 'conflict' }
+export interface AudioPlan {
+	profile: string;
+	display_name: string;
+	revision: number;
+	attach: boolean;
+	audio: 'attached' | 'detached' | 'none';
+	request: { before: string; after: string };
+	policy_change: boolean;
+	managed: AudioFlavor[];
+	manual: AudioFlavor[];
+	failed?: string[];
 }
 export interface PciAlias {
 	name: string;
@@ -158,6 +173,8 @@ export function flavorAutomation(authority: ComputeAuthority) {
 		pciDevices: () => dispatch(() => api.get<PciDevicesSnapshot>(root + '/pci-devices', authority.token(), authority.projectId(), { cache: 'no-store' })),
 		saveProfiles: (revision: number, gpu_profiles: GpuAutomationProfile[]) => dispatch(() => api.put<FlavorAutomationPolicy>(root + '/policy', { revision, gpu_profiles }, authority.token(), authority.projectId(), { replayOnUnauthorized: false, beforeDispatch }), true),
 		discover: () => dispatch(() => api.post<FlavorAutomationPolicy>(root + '/discover', {}, authority.token(), authority.projectId(), { replayOnUnauthorized: false, beforeDispatch }), true),
+		audioPlan: (name: string, attach: boolean) => dispatch(() => api.get<AudioPlan>(`${root}/profiles/${encodeURIComponent(name)}/audio?attach=${attach}`, authority.token(), authority.projectId(), { cache: 'no-store' })),
+		changeAudio: (name: string, revision: number, attach: boolean, flavors: Record<string, string>) => dispatch(() => api.post<AudioPlan>(`${root}/profiles/${encodeURIComponent(name)}/audio`, { revision, attach, flavors }, authority.token(), authority.projectId(), { replayOnUnauthorized: false, beforeDispatch }), true),
 		host: (id: string, revision: number, removed: boolean) => dispatch(() => api.put<FlavorAutomationPolicy>(`${root}/hosts/${encodeURIComponent(id)}`, { revision, removed }, authority.token(), authority.projectId(), { replayOnUnauthorized: false, beforeDispatch }), true)
 	};
 }

@@ -177,5 +177,6 @@
 	"search.noServices": "Tiada perkhidmatan yang sepadan.",
 	"search.resultCount": "{count} hasil",
 	"items.userStats": "Statistik pengguna",
-	"items.domainStats": "Statistik domain"
+	"items.domainStats": "Statistik domain",
+	"items.accountApiAccess": "Kelayakan API"
 }

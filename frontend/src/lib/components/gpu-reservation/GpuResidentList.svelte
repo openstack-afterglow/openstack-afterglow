@@ -13,7 +13,7 @@
 	import { formatPercent, latestValue } from '$lib/utils/gpuTimeline';
 	import { vpnErrorText } from '$lib/utils/gpuVpnErrors';
 	import { residentOriginLabel, residentStateView, type ResidentStateView } from '$lib/utils/residentState';
-	import { residentRemovalLabel, residentResizeErrorText, residentResizeUnfinished } from '$lib/utils/residentStatus';
+	import { residentRemovalLabel, residentRemovalStuck, residentResizeErrorText, residentResizeUnfinished } from '$lib/utils/residentStatus';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
 
@@ -132,7 +132,7 @@
 	{@const label = residentRemovalLabel(resident.management)}
 	<div class="flex flex-wrap items-center gap-2 lg:flex-col lg:items-stretch">
 		<Button variant="secondary" size="sm" href={residentDetailHref(resident.resident_id)} onclick={(event) => interceptResidentDetail(event, resident.resident_id, onopendetail)} ariaLabel={`${tg('detail.action')}: ${resident.name}`}>{tg('detail.action')}</Button>
-		<Button variant="danger-outline" size="sm" ariaLabel={`${label} ${resident.name}`} disabled={removing !== null || resident.status === 'removing' || residentResizeUnfinished(resident)} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{label}</Button>
+		<Button variant="danger-outline" size="sm" ariaLabel={`${label} ${resident.name}`} disabled={removing !== null || (resident.status === 'removing' && !residentRemovalStuck(resident)) || residentResizeUnfinished(resident)} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{label}</Button>
 	</div>
 {/snippet}
 

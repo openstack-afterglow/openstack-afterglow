@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 import { t as tc } from '$lib/i18n/ns/common';
 import { t as to } from '$lib/i18n/ns/gpu-operations';
+import { t as tp } from '$lib/i18n/ns/gpu-protection';
 import { t } from '$lib/i18n/ns/gpu-resident';
 import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 import { t as tv } from '$lib/i18n/ns/gpu-vpn';
@@ -42,6 +43,12 @@ beforeEach(() => {
 			return { observed_at: at(0), residents: rows };
 		}
 		if (path.includes('/resident-metrics')) return { lanes: [{ resident_id: 'resident-one', metrics: { gpu_util: { series: [{ ts: Date.now() / 1000, value: 42 }] } } }] };
+		if (path.endsWith('/resident-protection')) return { defaults: { snapshot_daily: 3, backup_weekly: 2 }, window: { start: '07:00', end: '23:00', timezone: 'Asia/Seoul' }, residents: [] };
+		if (path.endsWith('/resident-packages')) return { instances: [], max_packages: 32 };
+		if (path.endsWith('/removal')) return {
+			project_id: 'alpha', confirmation_name: 'Lab station', can_delete_disk: true, kept_name: 'Lab station-boot-removed-20261225-disk',
+			boot_volume: { id: 'disk', name: 'Lab station-boot-3f2a', size_gb: 1000 }, snapshots: [], backups: [],
+		};
 		throw new Error(`Unexpected path ${path}`);
 	});
 	mocks.delete.mockReset().mockResolvedValue({});
@@ -159,20 +166,35 @@ describe('resident GPU manager', () => {
 		await waitFor(() => expect(document.querySelector('[data-tour="gpu-create-body"]')).toBeTruthy());
 	});
 
-	it('requires the exact instance name before calling remove', async () => {
+	it('requires the exact instance name before calling remove, and keeps the boot disk', async () => {
 		const onchanged = vi.fn();
-		render(ConfirmDialog);
 		open({ onchanged });
 		await fireEvent.click((await rowOf('Lab station')).getByRole('button', { name: `${tr('resident.remove')} Lab station` }));
-		const input = await screen.findByRole('textbox', { name: tc('confirmText.label') });
-		const confirm = screen.getByRole<HTMLButtonElement>('button', { name: tc('actions.confirm') });
+		const dialog = within(await screen.findByRole('dialog', { name: tp('removal.title', { name: 'Lab station' }) }));
+		await dialog.findByText(tp('removal.kept', { disk: 'Lab station-boot-3f2a', size: '1,000', project: 'Research' }));
+		const input = dialog.getByRole('textbox');
+		const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: tp('removal.submitKeep') });
 		await fireEvent.input(input, { target: { value: 'Lab' } });
 		expect(confirm.disabled).toBe(true);
 		expect(mocks.delete).not.toHaveBeenCalled();
 		await fireEvent.input(input, { target: { value: 'Lab station' } });
 		await fireEvent.click(confirm);
 		await waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
-		expect(mocks.delete).toHaveBeenCalledWith(`${endpoint}/resident-one`, 'access', 'alpha');
+		expect(mocks.delete).toHaveBeenCalledExactlyOnceWith(`${endpoint}/resident-one`, 'access', 'alpha', { jsonBody: { delete_boot_disk: false } });
+	});
+
+	it('lets the choice about a boot disk that could not be deleted be changed', async () => {
+		const removal = { delete_boot_disk: true, boot_volume_id: 'disk', requested_at: at(-HOUR) };
+		rows = [lane({ status: 'removing', ready: false, removal, last_error_code: 'gpu_resident_disk_delete_failed' }),
+			lane({ resident_id: 'resident-two', name: 'Leaving station', status: 'removing', ready: false, removal, last_error_code: 'gpu_resident_disk_delete_pending' })];
+		open();
+		const stuck = await rowOf('Lab station');
+		expect(stuck.getByText(tp('error.diskDeleteFailed'))).toBeTruthy();
+		expect(stuck.getByRole<HTMLButtonElement>('button', { name: `${tr('resident.remove')} Lab station` }).disabled).toBe(false);
+		const leaving = await rowOf('Leaving station');
+		expect(leaving.getByText(tp('error.diskDeletePending'))).toBeTruthy();
+		expect(leaving.queryByText(to('action.recreate'))).toBeNull();
+		expect(leaving.getByRole<HTMLButtonElement>('button', { name: `${tr('resident.remove')} Leaving station` }).disabled).toBe(true);
 	});
 
 	it('confirms unlinking without saying that the instance is deleted', async () => {
@@ -181,7 +203,8 @@ describe('resident GPU manager', () => {
 		open();
 		await fireEvent.click((await rowOf('Lab station')).getByRole('button', { name: `${t('management.unlink')} Lab station` }));
 		expect(await screen.findByText(t('management.unlinkConfirm', { name: 'Lab station' }))).toBeTruthy();
-		expect(screen.queryByText(tr('resident.removeConfirm', { name: 'Lab station' }))).toBeNull();
+		expect(screen.queryByRole('dialog', { name: tp('removal.title', { name: 'Lab station' }) })).toBeNull();
+		expect(screen.queryByText(tp('removal.deleteOption'))).toBeNull();
 	});
 
 	it('forgets the rows of another person or project at once', async () => {
