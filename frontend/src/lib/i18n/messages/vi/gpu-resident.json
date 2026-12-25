@@ -117,6 +117,8 @@
 	"loans.countLimit": "Bạn đã đạt giới hạn số ổ đĩa mượn trên máy này. Hãy trả lại một ổ đĩa rồi thử lại.",
 	"loans.permission": "Bạn không có quyền quản lý ổ đĩa trong dự án chứa ổ đĩa này.",
 	"loans.unavailable": "Hiện không thể mượn ổ đĩa này. Hãy kiểm tra trạng thái ổ đĩa rồi thử lại.",
+	"loans.returnUnavailable": "Ổ đĩa chưa được mượn vì Afterglow không thể xác nhận rằng có thể trả lại. Ổ đĩa vẫn ở dự án gốc. Hãy thử lại sau ít phút. Nếu vẫn gặp lỗi, hãy nhờ quản trị viên kiểm tra quyền truy cập được ủy quyền của Afterglow vào dự án đó.",
+	"loans.sourceQuota": "Dự án gốc đã vượt hạn mức ổ đĩa nên không thể nhận lại ổ đĩa này. Hãy xóa các ổ đĩa không còn dùng hoặc yêu cầu tăng hạn mức rồi thử lại.",
 	"loans.transferWait": "Đang chờ Cinder hoặc máy phản hồi. Hệ thống sẽ tự động thử lại.",
 	"loans.transferRefused": "Dự án của máy không nhận được ổ đĩa. Ổ đĩa vẫn ở dự án gốc.",
 	"loans.mountFailed": "Không kết nối hoặc gắn được ổ đĩa. Dữ liệu không thay đổi và ổ đĩa đang được chuyển về dự án gốc.",

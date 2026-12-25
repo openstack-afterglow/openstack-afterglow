@@ -228,6 +228,13 @@ afterglow_service_swift_enabled: false
 afterglow_service_trove_enabled: false
 afterglow_service_magnum_enabled: false
 afterglow_service_barbican_enabled: false
+
+# Management SSH of private-only (vpn_only) resident GPU instances. Both are required to register one.
+# UUID of the external network the controllers can reach; it is never chosen automatically.
+# afterglow_reservation_vpn_management_network_id: "<external network UUID>"
+# Source addresses of the controllers as they arrive on that network, comma separated.
+# afterglow_reservation_vpn_management_source_cidrs: "192.0.2.11/32,192.0.2.12/32,192.0.2.13/32"
+
 # ── 8. Log Directory Ownership ────────────────────────────────────────────────
 # Optional log directory ownership override for custom images (default: 1000)
 # afterglow_log_owner_uid: 1000

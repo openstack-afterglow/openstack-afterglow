@@ -45,6 +45,7 @@
 	"floatingIpCard.empty": "Floating IP가 없습니다",
 	"floatingIpCard.select": "{address} 선택",
 	"floatingIpCard.unassigned": "미할당",
+	"floatingIpCard.managementOnly": "Afterglow 관리 전용이며 접속 주소가 아닙니다",
 	"networks.loadFailed": "조회 실패 ({status})",
 	"networks.serverError": "서버 오류",
 	"networks.onlyOwnedDefault": "현재 프로젝트가 소유한 네트워크만 기본 네트워크로 설정할 수 있습니다.",

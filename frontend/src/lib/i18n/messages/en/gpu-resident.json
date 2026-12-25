@@ -117,6 +117,8 @@
 	"loans.countLimit": "You have reached the limit of borrowed volumes on this instance. Return one and try again.",
 	"loans.permission": "You do not have permission to manage volumes in the project that holds this volume.",
 	"loans.unavailable": "This volume cannot be borrowed right now. Check its status and try again.",
+	"loans.returnUnavailable": "The volume was not borrowed because Afterglow could not confirm that it can be returned. It is still in its own project. Try again shortly. If this continues, ask your administrator to check Afterglow’s delegated access to that project.",
+	"loans.sourceQuota": "The project that holds this volume is already over its volume quota, so it could not take the volume back. Delete volumes you no longer need or request more quota, then try again.",
 	"loans.transferWait": "Waiting for Cinder or the instance. This is retried automatically.",
 	"loans.transferRefused": "The instance’s project could not accept the volume. It stays in its own project.",
 	"loans.mountFailed": "The volume could not be attached or mounted. Its data is unchanged and it is going back to its own project.",
