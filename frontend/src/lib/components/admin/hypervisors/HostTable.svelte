@@ -83,6 +83,11 @@
 	const loading = $derived(sources.allocation === 'loading' || sources.observation === 'loading');
 	const narrowed = $derived(Boolean(search || Object.keys(view.filters).length));
 	const placeholders = $derived(loading && !narrowed ? Math.max(expectedRows - rows.length, rows.length ? 0 : 1) : 0);
+	/** Keyed by their place in the table: hosts that arrive replace the first ones and leave the rest where they are. */
+	const placeholderSlots = $derived(Array.from({ length: placeholders }, (_, index) => rows.length + index));
+	/** Fills the real card, so a card that is still loading is exactly as tall as the one that replaces it. */
+	const PENDING_ROW: HostRow = { key: '', ids: [], name: '', roles: [], address: null, allocation: null, observations: [], observation: null, gap: null };
+	const awaits = (row: HostRow, source: 'allocation' | 'observation') => row === PENDING_ROW || sources[source] === 'loading';
 
 	/** Why a cell has no allocated value. Never blank and never zero. */
 	function allocationGap(row: HostRow): string {
@@ -113,9 +118,12 @@
 		{#if row.observations.length}
 			{@render signal(t('hostTable.signal.node'), t(`hostHealth.connection.${reach}`), DOT[reach])}
 			{@render signal(t('hostTable.signal.service'), serviceText(row), DOT[beat])}
-		{:else if sources.observation === 'loading'}
+		{:else if awaits(row, 'observation')}
 			<li><HostCellPending label={t('hostTable.pendingObservation')} /></li><li><HostCellPending label="" offset={3} /></li>
-		{:else}{@render signal(t('hostTable.signal.node'), observationGap(row), 'neutral')}{/if}
+		{:else}
+			{@render signal(t('hostTable.signal.node'), observationGap(row), 'neutral')}
+			{@render signal(t('hostTable.signal.service'), t('hostTable.overall.unknown'), 'neutral')}
+		{/if}
 		{#if row.allocation}
 			{@const up = row.allocation.state === 'up'}
 			{@const allowed = row.allocation.status === 'enabled'}
@@ -124,14 +132,14 @@
 			{@const scheduleText = t(allowed ? 'hostTable.signal.allowed' : 'hostTable.signal.blocked')}
 			{@render signal(t('hostTable.signal.nova'), current ? novaText : t('hostTable.lastKnownState', { state: novaText }), !current ? 'neutral' : up ? 'success' : 'danger')}
 			{@render signal(t('hostTable.signal.scheduling'), current ? scheduleText : t('hostTable.lastKnownState', { state: scheduleText }), !current ? 'neutral' : allowed ? 'success' : 'warning')}
-		{:else if sources.allocation === 'loading'}
+		{:else if awaits(row, 'allocation')}
 			<li><HostCellPending label={t('hostTable.pendingAllocation')} offset={5} /></li><li><HostCellPending label="" offset={7} /></li>
-		{/if}
+		{:else if row.roles.includes('compute')}{@render signal(t('hostTable.signal.nova'), allocationGap(row), 'neutral')}{/if}
 	</ul>
 {/snippet}
 
 {#snippet noAllocation(row: HostRow, offset: number)}
-	{#if sources.allocation === 'loading'}<HostCellPending label={t('hostTable.pendingAllocation')} {offset} />
+	{#if awaits(row, 'allocation')}<HostCellPending label={t('hostTable.pendingAllocation')} {offset} />
 	{:else}<span class="block text-xs text-ink-2">{allocationGap(row)}</span>{/if}
 {/snippet}
 
@@ -157,16 +165,36 @@
 {/snippet}
 {#snippet metricCell(row: HostRow, key: HostMetricKey, offset: number)}
 	{#if row.observation}<HostMetricCell compact metric={row.observation.metrics[key]} verified={metricReady(row)} label={t(`hostTable.column.${key}`)} />
-	{:else if sources.observation === 'loading'}<HostCellPending label={t('hostTable.pendingObservation')} {offset} />
+	{:else if awaits(row, 'observation')}<HostCellPending label={t('hostTable.pendingObservation')} {offset} />
 	{:else}<span class="block text-xs text-ink-2">{observationGap(row)}</span>{/if}
 {/snippet}
 {#snippet hostName(row: HostRow)}
-	{#if row.allocation}<button type="button" class="host-name" title={row.name} onclick={() => onSelect(row.allocation!.id)}>{row.name}</button>
+	{#if row === PENDING_ROW}<span class="host-name"><HostCellPending label="" /></span>
+	{:else if row.allocation}<button type="button" class="host-name" title={row.name} onclick={() => onSelect(row.allocation!.id)}>{row.name}</button>
 	{:else}<span class="host-name" title={row.name}>{row.name}</span>{/if}
 {/snippet}
 {#snippet identity(row: HostRow)}
-	<span class="host-role">{row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}</span>
-	{#if row.gap}<span class="host-gap">{t(`hostTable.gap.${row.gap}`)}</span>{:else}<span class="host-address">{row.address ?? '—'}</span>{/if}
+	{#if row === PENDING_ROW}<span class="host-role w-full"><HostCellPending label="" offset={2} /></span>
+	{:else}<span class="host-role">{row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}</span>
+	{#if row.gap}<span class="host-gap">{t(`hostTable.gap.${row.gap}`)}</span>{:else}<span class="host-address">{row.address ?? '—'}</span>{/if}{/if}
+{/snippet}
+{#snippet card(row: HostRow)}
+	<CompactResourceCard selected={selectedId !== null && selectedId === row.allocation?.id}>
+		<div class="min-w-0">{@render hostName(row)}<div class="flex flex-wrap gap-x-2">{@render identity(row)}</div></div>
+		{@render signals(row)}
+		<div class="host-card-values">
+			<section><h3>{t('hostTable.section.allocation')}</h3>
+				<p>{t('hostTable.column.vms')}</p><div class="text-xs tabular-nums text-ink-0">{#if row.allocation}{formatNumber(row.allocation.running_vms)}{:else}{@render noAllocation(row, 0)}{/if}</div>
+				<p>{t('hostTable.column.vcpu')}</p><div class="host-card-value">{@render vcpuCell(row)}</div>
+				<p>{t('hostTable.column.ram')}</p><div class="host-card-value">{@render ramCell(row)}</div>
+				<p>{t('hostTable.column.gpu')}</p><div class="host-card-value">{@render gpuCell(row)}</div>
+			</section>
+			<section><h3>{t('hostTable.section.observation')}</h3>
+				{#each rowMetrics as key, index (key)}<p>{t(`hostTable.column.${key}`)}</p><div class="host-card-value">{@render metricCell(row, key, index + 4)}</div>{/each}
+			</section>
+		</div>
+		{#snippet details()}{#if row !== PENDING_ROW}<HostRowDetail {row} {sources} {onSelect} />{/if}{/snippet}
+	</CompactResourceCard>
 {/snippet}
 
 <TableControls {view} compact persistent id={`${uid}-search`} bind:search />
@@ -174,25 +202,10 @@
 <ResponsiveTable>
 	{#snippet cards()}
 		{#each view.rows as row (row.key)}
-			<CompactResourceCard selected={selectedId !== null && selectedId === row.allocation?.id}>
-				<div class="min-w-0">{@render hostName(row)}<div class="flex flex-wrap gap-x-2">{@render identity(row)}</div></div>
-				{@render signals(row)}
-				<div class="host-card-values">
-					<section><h3>{t('hostTable.section.allocation')}</h3>
-						<p>{t('hostTable.column.vms')}</p><div class="text-xs tabular-nums text-ink-0">{#if row.allocation}{formatNumber(row.allocation.running_vms)}{:else}{@render noAllocation(row, 0)}{/if}</div>
-						<p>{t('hostTable.column.vcpu')}</p>{@render vcpuCell(row)}
-						<p>{t('hostTable.column.ram')}</p>{@render ramCell(row)}
-						<p>{t('hostTable.column.gpu')}</p>{@render gpuCell(row)}
-					</section>
-					<section><h3>{t('hostTable.section.observation')}</h3>
-						{#each rowMetrics as key, index (key)}<p>{t(`hostTable.column.${key}`)}</p>{@render metricCell(row, key, index + 4)}{/each}
-					</section>
-				</div>
-				{#snippet details()}<HostRowDetail {row} {sources} {onSelect} />{/snippet}
-			</CompactResourceCard>
+			{@render card(row)}
 		{/each}
-		{#each { length: placeholders } as _, index (index)}
-			<div class="host-card-pending" data-host-placeholder aria-hidden="true"><HostCellPending label="" offset={index} /></div>
+		{#each placeholderSlots as slot (slot)}
+			<div data-host-placeholder aria-hidden="true" inert>{@render card(PENDING_ROW)}</div>
 		{/each}
 		{#if !view.rows.length && !placeholders}<p class="py-4 text-sm text-ink-2">{emptyText}</p>{/if}
 	{/snippet}
@@ -222,8 +235,8 @@
 					</tr>
 					{#if open}<tr class="host-detail" id={`${uid}-${row.key}`}><td colspan={COLUMN_COUNT}><HostRowDetail {row} {sources} {onSelect} /></td></tr>{/if}
 				{/each}
-				{#each { length: placeholders } as _, index (index)}
-					<tr class="host-row" data-host-placeholder aria-hidden="true">{#each { length: COLUMN_COUNT } as _, column (column)}<td><HostCellPending label="" offset={index * COLUMN_COUNT + column} /></td>{/each}</tr>
+				{#each placeholderSlots as slot (slot)}
+					<tr class="host-row" data-host-placeholder aria-hidden="true">{#each { length: COLUMN_COUNT } as _, column (column)}<td><HostCellPending label="" offset={slot * COLUMN_COUNT + column} /></td>{/each}</tr>
 				{/each}
 				{#if !view.rows.length && !placeholders}
 					<TablePlaceholderRow colspan={COLUMN_COUNT}><p class="p-4 text-sm text-ink-2">{emptyText}</p></TablePlaceholderRow>
@@ -235,8 +248,8 @@
 </div>
 
 <style>
-	/* Four text lines plus padding: a row has the same height while loading, loaded and failed. */
-	.host-table .host-row.host-row > td { height: 4.75rem; padding: 0.375rem 0.5rem; vertical-align: top; }
+	/* Four text lines, padding and the divider: a row has the same height while loading, loaded and failed. */
+	.host-table .host-row.host-row > td { height: 4.8125rem; padding: 0.375rem 0.5rem; vertical-align: top; }
 	.host-table .host-detail.host-detail > td { height: auto; padding: 0.75rem 1rem 1rem 2.75rem; background: var(--color-surface-sunken); vertical-align: top; }
 	.host-table :global(thead th) { padding-inline: 0.25rem; vertical-align: bottom; }
 	.host-table .measured-start { border-left: 1px solid var(--color-line); }
@@ -259,11 +272,12 @@
 	.signal-danger::before, .signal-danger .signal-text { color: var(--color-state-danger-text); }
 	.signal-neutral::before, .signal-neutral .signal-text { color: var(--color-ink-2); }
 	.host-card-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
-	.host-card-values section { min-width: 0; min-height: 14rem; }
+	.host-card-values section { min-width: 0; }
+	/* Value, bar or trend, and note: every state of a value takes the same place. */
+	.host-card-value { min-height: 3rem; }
 	.host-card-values h3 { margin: 0 0 0.25rem; font-size: 0.75rem; font-weight: 500; color: var(--color-ink-0); }
 	.host-card-values p { margin-top: 0.375rem; font-size: 0.75rem; color: var(--color-ink-2); }
-	.host-card-pending { min-height: 25rem; padding: 0.75rem; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-base); }
-	@media (max-width: 1023px) { button.host-name { display: block; min-height: 2.75rem; } }
+	@media (max-width: 1023px) { .host-name { display: block; min-height: 2.75rem; } .signals { min-height: 4rem; } }
 	@media (pointer: coarse) { .host-toggle { width: 2.75rem; height: 2.75rem; margin-top: 0; } }
 	@media (forced-colors: active) { .host-toggle:focus-visible, .host-name:focus-visible { outline: 2px solid CanvasText; } .signals li[class]::before { background: CanvasText; } }
 </style>

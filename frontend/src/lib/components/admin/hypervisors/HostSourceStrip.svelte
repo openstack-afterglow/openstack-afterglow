@@ -7,8 +7,8 @@
 	import type { HostSources, SourceState } from './hostInventory';
 
 	/**
-	 * One collection time and one state per source. The message area is always as tall as its resting text, so
-	 * a source that fails, recovers or answers late replaces words here instead of moving the table.
+	 * One collection time and one state per source. The message area always holds the height of its resting text
+	 * and of three failed sources, so a source that fails, recovers or answers late never moves the table.
 	 */
 	let { sources, times, snapshot, paused }: {
 		sources: HostSources;
@@ -39,6 +39,7 @@
 		else if (sources.observation === 'current' && snapshot && !snapshot.hosts.length) list.push({ key: 'collector', text: t('hostHealth.noHosts') });
 		return list;
 	});
+	const reserve = $derived([t('hypervisors.page.listRefreshFailed'), t('hostTable.allocationKept'), t('hostTable.gpuFailed'), t('hostHealth.loadFailed')].join(' '));
 </script>
 
 <section class="host-sources" aria-label={t('hostTable.sources')}>
@@ -49,16 +50,17 @@
 				<li data-source={entry.key} data-state={entry.state}>
 					<span>{t(`hostTable.source.${entry.key}`)}</span>
 					<Pill dot tone={tone(entry.state)}>{t(`hostTable.sourceState.${entry.state}`)}</Pill>
-					{#if entry.state !== 'current' && valid(entry.time)}<span class="tabular-nums">{observationTime(entry.time)}</span>{/if}
+					{#if entry.state !== 'current' && valid(entry.time)}<span class="tabular-nums" title={observationTime(entry.time)}>{observationTime(entry.time)}</span>{/if}
 				</li>
 			{/each}
 		</ul>
 		<Button variant="outline" size="sm" href="/admin/infrastructure-topology">{t('hostHealth.topology')}</Button>
 	</div>
 	<div class="host-sources-message">
+		<p class="reserve" aria-hidden="true" data-text={reserve}></p>
 		<p class:covered={problems.length > 0} aria-hidden={problems.length > 0}>{t('hostTable.explain')}</p>
 		<div aria-live="polite">
-			{#each problems as problem (problem.key)}<p class="problem">{problem.text}{#if problem.code}{' '}<code>{problem.code}</code>{/if}</p>{/each}
+			{#each problems as problem (problem.key)}<span class="problem">{problem.text}{#if problem.code}{' '}<code>{problem.code}</code>{/if}</span>{' '}{/each}
 		</div>
 	</div>
 </section>
@@ -66,16 +68,19 @@
 <style>
 	.host-sources { margin-bottom: 0.75rem; font-size: 0.75rem; line-height: 1.125rem; color: var(--color-ink-2); }
 	.host-sources-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; min-height: var(--control-height); }
-	.host-sources-line ul { display: flex; flex-wrap: wrap; flex: 1 1 auto; gap: 0.25rem 1.25rem; margin: 0; padding: 0; list-style: none; }
-	.host-sources-line li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; min-height: 1.5rem; }
+	/* Equal columns: a state word that changes length moves nothing beside it. */
+	.host-sources-line ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1 1 32rem; gap: 0.25rem 1.25rem; margin: 0; padding: 0; list-style: none; }
+	.host-sources-line li { display: flex; align-items: center; gap: 0.5rem; min-width: 0; min-height: 1.5rem; white-space: nowrap; }
+	.host-sources-line li > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	.host-sources-line li :global(.pill) { font-size: 0.75rem; }
-	.host-sources-time { margin: 0; color: var(--color-ink-1); }
+	.host-sources-time { flex: none; min-width: 13.5rem; margin: 0; color: var(--color-ink-1); }
 	/* Both texts share one cell: the resting text keeps reserving its height while a problem is shown. */
 	.host-sources-message { display: grid; margin-top: 0.5rem; }
 	.host-sources-message > * { grid-area: 1 / 1; margin: 0; min-width: 0; }
-	.host-sources-message .covered { visibility: hidden; }
-	.host-sources-message .problem { margin: 0; color: var(--color-ink-0); overflow-wrap: anywhere; }
+	.host-sources-message .covered, .host-sources-message .reserve { visibility: hidden; }
+	.host-sources-message .reserve::before { content: attr(data-text); }
+	.host-sources-message .problem { color: var(--color-ink-0); overflow-wrap: anywhere; }
 	@media (max-width: 767px) {
-		.host-sources-line ul { flex-direction: column; flex-basis: 100%; }
+		.host-sources-line ul { grid-template-columns: minmax(0, 1fr); flex-basis: 100%; }
 	}
 </style>
