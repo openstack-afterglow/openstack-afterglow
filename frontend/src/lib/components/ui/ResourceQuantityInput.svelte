@@ -15,26 +15,30 @@
 		disabled?: boolean;
 		invalid?: boolean;
 		unavailable: string;
+		/** Shown for a number outside the range or steps; `unavailable` when omitted. */
+		malformedText?: string;
+		/** A value in use already. It is kept and accepted even when it is outside the range or steps. */
+		current?: number;
 		resetKey: unknown;
 		pending?: boolean;
 		onvalue: (value: number) => void;
 	}
-	let { id, label, unit, value, values, min, max, step = 1, disabled = false, invalid = false, unavailable, resetKey, pending = $bindable(false), onvalue }: Props = $props();
+	let { id, label, unit, value, values, min, max, step = 1, disabled = false, invalid = false, unavailable, malformedText, current, resetKey, pending = $bindable(false), onvalue }: Props = $props();
 	let draft = $state('');
 	let malformed = $state(false);
 	let renderedValue = Number.NaN;
 	let renderedReset: unknown = Symbol();
-	const steps = $derived(values ?? []);
+	const steps = $derived(current === undefined || !values?.length || values.includes(current) ? values ?? [] : [...values, current].sort((a, b) => a - b));
 	const sliderIndex = $derived.by(() => {
 		const number = Number(draft);
 		return steps.reduce((best, candidate, index) => Math.abs(candidate - number) < Math.abs(steps[best] - number) ? index : best, 0);
 	});
 	const hasChoices = $derived(Boolean(values?.length));
-	const error = $derived(malformed || invalid ? unavailable : undefined);
+	const error = $derived(malformed ? malformedText ?? unavailable : invalid ? unavailable : undefined);
 	$effect(() => {
 		if (Object.is(value, renderedValue) && resetKey === renderedReset) return;
 		renderedValue = value; renderedReset = resetKey;
-		const offStep = value % step !== 0;
+		const offStep = value % step !== 0 && value !== current;
 		draft = String(value); malformed = offStep; pending = offStep;
 	});
 	onDestroy(() => { pending = false; });
@@ -42,8 +46,9 @@
 	function enter(event: Event) {
 		draft = (event.currentTarget as HTMLInputElement).value;
 		const number = Number(draft);
-		const malformedNumber = draft.trim() === '' || !Number.isInteger(number) || number < min || number > max;
-		malformed = malformedNumber || number % step !== 0;
+		const kept = draft.trim() !== '' && number === current;
+		const malformedNumber = !kept && (draft.trim() === '' || !Number.isInteger(number) || number < min || number > max);
+		malformed = malformedNumber || (!kept && number % step !== 0);
 		pending = malformed;
 		// Keep representable off-step coordinates visible when another resource changes.
 		onvalue(malformedNumber ? Number.NaN : number);
@@ -60,7 +65,7 @@
 <Field {label} for={id} {error}>
 	<div class="quantity-controls">
 		<div class="quantity-slider">
-			<div class="quantity-bounds" aria-hidden="true"><span>{hasChoices ? values![0] : '—'}</span><span>{hasChoices ? values![values!.length - 1] : '—'}</span></div>
+			<div class="quantity-bounds" aria-hidden="true"><span>{hasChoices ? steps[0] : '—'}</span><span>{hasChoices ? steps[steps.length - 1] : '—'}</span></div>
 			<input id={`${id}-slider`} type="range" min="0" max={Math.max(1, steps.length - 1)} step="1" value={sliderIndex} disabled={disabled || !hasChoices || steps.length < 2} aria-label={label} aria-valuetext={`${draft} ${unit}`} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-message` : undefined} oninput={event => slide(event, false)} onchange={event => slide(event, true)} />
 		</div>
 		<div class="quantity-number">

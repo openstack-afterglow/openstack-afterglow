@@ -197,6 +197,10 @@ def _load_toml() -> dict:
     flat["service_lumen_ingress_secret"] = svc.get("lumen_ingress_secret", "")
     flat["service_palimpsest_internal_url"] = svc.get("palimpsest_internal_url", "")
 
+    reservation_vpn = data.get("reservation_vpn", {})
+    flat["reservation_vpn_management_network_id"] = reservation_vpn.get("management_network_id", "")
+    flat["reservation_vpn_management_source_cidrs"] = reservation_vpn.get("management_source_cidrs", "")
+
     mcp = data.get("mcp", {})
     flat["mcp_public_url"] = mcp.get("public_url", "")
     flat["mcp_oauth_consent_url"] = mcp.get("oauth_consent_url", "")
@@ -642,6 +646,11 @@ class Settings(BaseSettings):
     # Public base for the CLI installers, not an internal BFF override.
     service_lumen_external_url: str = ""
 
+    # Management SSH of private-only resident GPU instances; both values are needed before one can be registered.
+    # The external network is never guessed: another one may be public, or have no path from the controllers.
+    reservation_vpn_management_network_id: str = ""
+    reservation_vpn_management_source_cidrs: str = ""
+
     # Generic instance health-report callback.
     instance_health_callback_base_url: str = ""
 
@@ -877,6 +886,31 @@ class Settings(BaseSettings):
         from app.services._endpoint import normalize_endpoint
 
         return normalize_endpoint(v)
+
+    @field_validator("reservation_vpn_management_network_id")
+    @classmethod
+    def _validate_reservation_vpn_network(cls, value: str) -> str:
+        value = value.strip()
+        if value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}", value):
+            raise ValueError("[reservation_vpn] management_network_id must be one network ID")
+        return value
+
+    @field_validator("reservation_vpn_management_source_cidrs")
+    @classmethod
+    def _validate_reservation_vpn_sources(cls, value: str) -> str:
+        # Canonical, because Neutron stores and returns rules in this form.
+        sources = [item.strip() for item in value.split(",") if item.strip()]
+        try:
+            networks = [ipaddress.IPv4Network(item) for item in sources]
+        except ValueError:
+            raise ValueError("[reservation_vpn] management_source_cidrs must be IPv4 addresses or CIDRs") from None
+        if any(network.prefixlen == 0 for network in networks):
+            raise ValueError("[reservation_vpn] management_source_cidrs must not admit every address")
+        return ",".join(sorted({str(network) for network in networks}))
+
+    @property
+    def reservation_vpn_management_sources(self) -> tuple[str, ...]:
+        return tuple(filter(None, self.reservation_vpn_management_source_cidrs.split(",")))
 
     @field_validator("service_lumen_ingress_secret")
     @classmethod

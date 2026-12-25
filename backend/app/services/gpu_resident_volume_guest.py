@@ -352,12 +352,20 @@ fi
 case $(systemctl show --property=ActiveState --value "$unit" 2>/dev/null) in
     activating|active|deactivating|reloading|refreshing) exit 78 ;;
 esac
+# systemd expands $NAME and ${NAME} in a unit's command line, which would destroy
+# the scripts below. So the unit only gets a path; bash quotes the command itself.
+job=$dir/$id.job
+{ printf 'revision=%q state=%q\nset --' "$revision" "$state"; printf ' %q' "$@"; cat <<'JOB'; } > "$job.new"
+
+rc=0; "$@" || rc=$?
+if [ "$rc" -ne 76 ]; then
+    printf "%s %s\n" "$revision" "$rc" > "$state.new"; mv -fT -- "$state.new" "$state"
+fi
+JOB
+mv -fT -- "$job.new" "$job"
 systemd-run --quiet --collect --no-block --unit "$unit" --property=Type=oneshot \
     --property=StandardOutput=null --property=StandardError=null --property=TimeoutStartSec=30min \
-    /bin/bash -c 'state=$1 revision=$2; shift 2; rc=0; "$@" || rc=$?;
-        if [ "$rc" -ne 76 ]; then
-            printf "%s %s\n" "$revision" "$rc" > "$state.new"; mv -fT -- "$state.new" "$state";
-        fi' bash "$state" "$revision" "$@"
+    /bin/bash "$job"
 exit 78
 """
 

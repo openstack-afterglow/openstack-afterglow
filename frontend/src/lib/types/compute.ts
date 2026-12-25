@@ -17,6 +17,7 @@ export interface Instance {
   created_at: string | null;
   last_boot_at?: string | null;
   usage_expires_at?: string | null;
+  usage_never_expires?: boolean;
   union_libraries: string[];
   union_strategy: string | null;
   union_upper_volume_id?: string | null;

@@ -5,6 +5,7 @@
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { api, ApiError } from '$lib/api/client';
+	import { quotaProblem } from '$lib/components/iam/quotaMessages';
 	import FormModal from '$lib/components/ui/FormModal.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
 	import TextInput from '$lib/components/ui/TextInput.svelte';
@@ -23,6 +24,8 @@
 	let allowed = $state(false);
 	let authorizedDomain = $state('');
 	let error = $state<'loadFailed' | 'createRejected' | 'createUncertain' | ''>('');
+	/** Why the domain limits refused the project; empty for every other rejection. */
+	let quotaReason = $state('');
 	let uncertain = $state(false);
 	let active = false;
 	let epoch = 0;
@@ -66,7 +69,7 @@
 		if (!canSubmit) return;
 		const version = epoch; const target = domainId;
 		request = new AbortController(); const signal = request.signal;
-		submitting = true; error = '';
+		submitting = true; error = ''; quotaReason = '';
 		try {
 			const result = onCreate
 				? await onCreate(name.trim(), description.trim())
@@ -79,6 +82,7 @@
 			if (active && version === epoch && !signal.aborted) {
 				uncertain = !(cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408);
 				error = uncertain ? 'createUncertain' : 'createRejected';
+				if (!uncertain) quotaReason = quotaProblem((cause as ApiError).message) ?? '';
 			}
 		} finally { if (active && version === epoch) submitting = false; }
 	}
@@ -88,7 +92,7 @@
 <FormModal bind:open title={t('newProject')} {onClose} {submitting}>
 	<form class="space-y-4" onsubmit={submit} data-tour="project-create-form">
 		<p class="break-all text-sm text-ink-2">{domainName} · {domainId}</p>
-		{#if error}<Alert tone="warning">{t(error)}</Alert>{/if}
+		{#if error}<Alert tone="warning">{quotaReason || t(error)}</Alert>{/if}
 		{#if !checking && !allowed && !error}<Alert tone="neutral">{t('createDenied')}</Alert>{/if}
 		{#if personal}<p class="text-sm text-ink-2">{t('personalProjectNameHelp')}</p>
 		{:else}<Field label={t('projectName')} for={`${componentId}-name`} required><TextInput id={`${componentId}-name`} bind:value={name} required maxlength={64} disabled={submitting || uncertain || !allowed} /></Field>{/if}

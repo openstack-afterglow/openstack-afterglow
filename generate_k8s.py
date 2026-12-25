@@ -623,6 +623,7 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
     gpu = cfg.get("gpu", {})
     svc = cfg.get("services", {})
     instance_health = cfg.get("instance_health", {})
+    reservation_vpn = cfg.get("reservation_vpn", {})
     builder = cfg.get("builder", {})
     palimpsest = cfg.get("palimpsest", {})
     mcp = cfg.get("mcp", {})
@@ -896,6 +897,14 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
         ):
             if key in mcp:
                 lines.append(f"{key} = {int(mcp[key])}")
+        lines.append("")
+
+    # [reservation_vpn]
+    if reservation_vpn:
+        lines.append("[reservation_vpn]")
+        for key in ("management_network_id", "management_source_cidrs"):
+            if key in reservation_vpn:
+                lines.append(f"{key} = {_toml_str(reservation_vpn[key])}")
         lines.append("")
 
     # [instance_health]

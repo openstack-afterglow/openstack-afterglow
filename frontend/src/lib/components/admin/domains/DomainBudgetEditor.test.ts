@@ -7,8 +7,10 @@ import { t } from '$lib/i18n/ns/workspace-iam';
 import { t as td } from '$lib/i18n/ns/domain-admin';
 import { page } from '$app/state';
 import { goto } from '$app/navigation';
-const mocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }));
+import { confirmDialog } from '$lib/stores/confirm.svelte';
+const mocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }));
 vi.mock('$lib/api/client', () => ({ api: mocks, ApiError: class ApiError extends Error {} }));
+vi.mock('$lib/stores/confirm.svelte', () => ({ confirmDialog: vi.fn() }));
 vi.mock('$app/state', () => ({ page: { params: { id: 'domain-a' }, url: new URL('http://localhost/admin/domains/domain-a') } }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 import DomainBudgetEditor from './DomainBudgetEditor.svelte';
@@ -78,4 +80,32 @@ it('requires a fresh native snapshot after losing administrator authority', asyn
 	await screen.findByText(t('denied'));
 	expect(screen.queryByRole('button', { name: t('save') })).toBeNull();
 	expect(mocks.put).not.toHaveBeenCalled();
+});
+const allocated: DomainBudgets = { ...budgets, ceilings: { backups: 30, gigabytes: 100 }, allocations: { backups: { limit: 20, status: 'ready', within_budget: true }, gigabytes: { limit: -1, status: 'unlimited', within_budget: false } } };
+it.each([false, true])('saves a limit below the current allocation only after confirmation (%s)', async accepted => {
+	mocks.get.mockResolvedValue(allocated);
+	vi.mocked(confirmDialog).mockResolvedValue(accepted);
+	render(DomainBudgetEditor, { domainId: 'domain-a' });
+	await fireEvent.input(await screen.findByLabelText(t('field.backups')), { target: { value: '10' } });
+	await fireEvent.click(screen.getByRole('button', { name: t('save') }));
+	await waitFor(() => expect(confirmDialog).toHaveBeenCalledExactlyOnceWith(t('confirmLower', { fields: t('field.backups') }), { confirmLabel: t('confirmLowerAction') }));
+	if (!accepted) { await Promise.resolve(); expect(mocks.put).not.toHaveBeenCalled(); return; }
+	await waitFor(() => expect(mocks.put.mock.calls[0]?.[1]).toEqual({ revision: 1, ceilings: { backups: 10, gigabytes: 100 }, confirm_over_allocation: true }));
+});
+it('names a cleared backup limit so that the server does not keep it', async () => {
+	mocks.get.mockResolvedValue(allocated);
+	render(DomainBudgetEditor, { domainId: 'domain-a' });
+	await fireEvent.input(await screen.findByLabelText(t('field.backups')), { target: { value: '' } });
+	await fireEvent.click(screen.getByRole('button', { name: t('save') }));
+	await waitFor(() => expect(mocks.put.mock.calls[0]?.[1]).toEqual({ revision: 1, ceilings: { gigabytes: 100 }, cleared: ['backups'] }));
+	expect(confirmDialog).not.toHaveBeenCalled();
+});
+it('repeats a partly refused operation and lists the services that are still open', async () => {
+	mocks.get.mockResolvedValue({ ...budgets, operations: [{ id: 'op-1', project_id: 'project-a', status: 'partial', requested: { backups: 5 }, created_at: '2026-12-26T00:00:00Z', sections: { volume: { status: 'failed', error: 'native_request_refused' } }, retryable: true, retry_after_seconds: 0 }] });
+	mocks.post.mockResolvedValue({ domain_id: 'domain-a', project_id: 'project-a', operation_id: 'op-2', status: 'partial', updated: [], errors: { volume: 'native_request_refused' } });
+	render(DomainBudgetEditor, { domainId: 'domain-a' });
+	await fireEvent.click(await screen.findByRole('button', { name: t('retry'), hidden: true }));
+	await waitFor(() => expect(mocks.post.mock.calls[0]?.[0]).toBe('/api/v1/admin/domains/domain-a/quotas/operations/op-1/retry'));
+	await screen.findByText(t('partialOutcome'));
+	expect(screen.getByText(`${t('service.volume')}: ${t('problem.native_request_refused', { field: '' })}`)).toBeTruthy();
 });

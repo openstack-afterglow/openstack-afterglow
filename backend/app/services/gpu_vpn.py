@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+import time
 from datetime import datetime
 from ipaddress import ip_network
 from uuid import uuid4
@@ -14,7 +16,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
-from app.services import domain_scope, gpu_access
+from app.services import domain_scope, gpu_access, gpu_management
 from app.services import gpu_reservations as base
 from app.services import gpu_vpn_reconcile as reconcile
 from app.services.gpu_vpn_waygate import Rejected, Unknown, Waygate, supports_policy
@@ -22,6 +24,12 @@ from app.services.work_dispatcher import run_native
 
 LOG = logging.getLogger(__name__)
 MAX_EXTRA_PORTS = 10
+# A new gateway boots for minutes and only a person's own token may then connect it to the network.
+PREPARE_INTERVAL = 15.0
+PREPARE_LIMIT = 900.0
+_UNFINISHED = {"create_pending", "provisioning", "attach", "attach_pending"}
+_REFUSED = {"gpu_vpn_gateway_forbidden", "gpu_vpn_gateway_rejected"}
+_preparing: dict[tuple[str, str], asyncio.Task] = {}
 
 
 def error(status: int, code: str) -> HTTPException:
@@ -301,6 +309,7 @@ async def overview(principal: dict) -> dict:
     ]
     return {
         "available": await _available(gateways),
+        "private_only_available": gpu_management.configured(),
         "can_manage": manager,
         "residents": items,
         "gateways": [
@@ -390,17 +399,51 @@ async def ensure_gateway(principal: dict, resident_id: str) -> dict:
 
 async def prepare(principal: dict, resident_id: str) -> None:
     """Start the gateway for a new booking. Best effort: a booking never depends on the VPN."""
-    if not enabled():
+    if not enabled() or not await _prepare_once(principal, resident_id):
         return
+    # Not part of the request: its background tasks would hold up a shutdown. A restart leaves the committed step,
+    # which the page offers to continue.
+    key = (str(principal.get("user_id")), resident_id)
+    if key not in _preparing:
+        task = _preparing[key] = asyncio.create_task(_prepare_rest(principal, resident_id))
+        task.add_done_callback(lambda _: _preparing.pop(key, None))
+
+
+async def _prepare_rest(principal: dict, resident_id: str) -> None:
+    deadline = time.monotonic() + PREPARE_LIMIT
+    while time.monotonic() < deadline:
+        await asyncio.sleep(PREPARE_INTERVAL)
+        if not await _prepare_once(principal, resident_id):
+            return
+
+
+async def _prepare_once(principal: dict, resident_id: str) -> bool:
+    """One pass with the caller's token, which checks the booking and membership again. True: look again later."""
     try:
         vpn = await resident_settings(resident_id)
-        if vpn is not None and vpn.private_only and vpn.network_id:
-            await ensure_gateway(principal, resident_id)
+        if vpn is None or not vpn.private_only or not vpn.network_id:
+            return False
+        before = await _network_gateway(vpn)
+        if before is not None and before.step not in _UNFINISHED | {"create"}:
+            return False  # Ready, being deleted, or failed: replacing a failed gateway is a person's decision.
+        await ensure_gateway(principal, resident_id)
+        after = await _network_gateway(vpn)
+        return after is not None and after.step in _UNFINISHED and after.last_error_code not in _REFUSED
     except HTTPException as exc:
         LOG.info("GPU VPN gateway not prepared (resident=%s, reason=%s)", resident_id, exc.detail)
     except Exception as exc:
         # The exception may hold a request with a token; its type is enough to investigate.
         LOG.warning("GPU VPN gateway preparation failed (resident=%s, error=%s)", resident_id, type(exc).__name__)
+    return False
+
+
+async def _network_gateway(vpn: GpuResidentVpn) -> GpuVpnGateway | None:
+    async with base._storage() as session:
+        return await session.scalar(
+            select(GpuVpnGateway).where(
+                GpuVpnGateway.project_id == vpn.project_id, GpuVpnGateway.network_id == vpn.network_id
+            )
+        )
 
 
 async def _gateway(session, domain: str, gateway_id: str) -> GpuVpnGateway:

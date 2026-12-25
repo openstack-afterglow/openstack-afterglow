@@ -4,6 +4,7 @@ import { t } from '$lib/i18n/ns/gpu-reservation';
 import type { GpuSshKey } from '$lib/types/gpuReservation';
 
 export const GPU_SSH_KEYS_PATH = '/api/v1/gpu-reservations/keys';
+export const GPU_GITHUB_PATH = '/api/v1/gpu-reservations/github-accounts';
 
 export async function registerGpuSshKey(publicKey: string, token: string, projectId: string, comment?: string): Promise<GpuSshKey> {
 	try {

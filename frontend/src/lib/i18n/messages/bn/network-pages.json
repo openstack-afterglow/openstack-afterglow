@@ -45,6 +45,7 @@
 	"floatingIpCard.empty": "কোনো Floating IP নেই",
 	"floatingIpCard.select": "{address} নির্বাচন করুন",
 	"floatingIpCard.unassigned": "অবরাদ্দকৃত",
+	"floatingIpCard.managementOnly": "শুধু Afterglow-এর পরিচালনার জন্য, সংযোগের ঠিকানা নয়",
 	"networks.loadFailed": "নেটওয়ার্ক লোড করা যায়নি ({status})",
 	"networks.serverError": "সার্ভার ত্রুটি",
 	"networks.onlyOwnedDefault": "কেবল বর্তমান প্রকল্পের মালিকানাধীন নেটওয়ার্কই ডিফল্ট নেটওয়ার্ক হিসেবে সেট করা যাবে।",

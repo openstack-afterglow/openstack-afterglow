@@ -226,6 +226,7 @@ class InstanceInfo(BaseModel):
     created_at: str | None = None
     last_boot_at: str | None = None
     usage_expires_at: str | None = None
+    usage_never_expires: bool = False
     metadata: dict = {}
     # Union 전용 메타데이터
     union_libraries: list[str] = []

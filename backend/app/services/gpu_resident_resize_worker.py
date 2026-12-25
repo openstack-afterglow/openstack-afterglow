@@ -302,7 +302,15 @@ async def _server(conn, server_id):
 
 async def _preflight(conn, resident, row, now):
     """The request may be minutes old: prove everything again right before the first change."""
-    observed = await resize.inspect(conn, resident, row.facts, row.facts["target_flavor"])
+    try:
+        observed = await resize.inspect(conn, resident, row.facts, row.facts["target_flavor"])
+    except HTTPException as exc:
+        # A flavor published moments ago may not be readable everywhere yet. Nothing has been changed.
+        new = row.facts.get("composed") and _elapsed(row, now) < SETTLE
+        if not new or exc.detail != _code("flavor_unavailable"):
+            raise
+        await _wait(row, now)
+        return
     if any(observed[key] != row.facts[key] for key in observed):
         raise Stop("changed")
     target = row.facts["target"]
