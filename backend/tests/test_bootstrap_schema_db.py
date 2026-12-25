@@ -14,7 +14,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from scripts.baseline_migrations import MigrationLedgerError
-from scripts.bootstrap_schema import bootstrap_database, load_sql108, model_metadata, verify_database
+from scripts.bootstrap_schema import bootstrap_database, load_sql108, load_sql132, model_metadata, verify_database
 from tests.db_target_safety import assert_isolated_test_database
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -214,3 +214,31 @@ async def test_canonical_bootstrap_refuses_incompatible_sql108_without_repairing
     # CREATE IF NOT EXISTS must not disguise an incompatible existing schema;
     # rejection must leave the original rows and incompatible DDL intact.
     assert await _governance_snapshot(engine) == before
+
+
+async def test_sql132_uses_the_database_character_set_on_both_creation_paths(canonical_schema):
+    url, engine, _ = canonical_schema
+    table = "gpu_volume_loan_access"
+
+    async def ddl():
+        async with engine.connect() as conn:
+            default = (await conn.execute(text("SELECT @@character_set_database"))).scalar_one()
+            created = (await conn.exec_driver_sql(f"SHOW CREATE TABLE `{table}`")).one()[1]
+        assert f"DEFAULT CHARSET={default} " in created + " "
+        return created
+
+    await bootstrap_database(url)
+    from_model = await ddl()
+    async with engine.begin() as conn:
+        await conn.exec_driver_sql(f"DROP TABLE `{table}`")
+        await conn.exec_driver_sql(load_sql132())
+    # Secondary index order is the only difference between the two sources.
+    assert sorted(from_model.replace(",", "").splitlines()) == sorted((await ddl()).replace(",", "").splitlines())
+    await bootstrap_database(url)
+    await verify_database(url)
+    async with engine.begin() as conn:
+        await conn.exec_driver_sql(f"DROP TABLE `{table}`")
+    with pytest.raises(MigrationLedgerError, match="missing"):
+        await verify_database(url)
+    await bootstrap_database(url)  # The upgrade of a release that already has loans.
+    await verify_database(url)
