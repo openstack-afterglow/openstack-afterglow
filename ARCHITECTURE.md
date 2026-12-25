@@ -2551,9 +2551,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "46995cfce856dcafd53e1f1a512a8988669dc0820a10a74fc6be9c3163929bff",
-  "reviewed_at": "2026-12-24T15:42:03Z",
-  "summary": "Drover 애플리케이션 템플릿: 기존 k3s BFF 경로 허용 목록·오류 제한, 스키마 기반 생성/상세 UI"
+  "source_sha256": "5f3d3a497ebeeb17b3ca391da7c94c64e96f32e5e8b213b8b1120b68901aee71",
+  "reviewed_at": "2026-12-25T06:07:40Z",
+  "summary": "Drover 추가 애플리케이션 템플릿 UI, 데이터 삭제 확인, delete_data 쿼리 제한과 신규 오류 코드 허용 목록 검토"
 }
 ```
 <!-- architecture-review:end -->

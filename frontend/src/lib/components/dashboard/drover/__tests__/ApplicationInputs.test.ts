@@ -46,7 +46,7 @@ describe('application template copy', () => {
     expect(seen.size).toBe(LOCALES.length);
   });
   it('falls back to the schema for unknown templates', () => {
-    const template = make('future-app', { worker_memory: { ...memory, title: 'Heap', description: 'From the schema' }, constructor: { type: 'string' } });
+    const template = make('future-app', { worker_memory: { ...memory, title: 'Heap', description: 'From the schema' }, constructor: { type: 'string' as const } });
     const { container } = render(ApplicationInputs, { template });
     expect(applicationTitle(template)).toBe('future-app');
     expect(screen.getByLabelText(/Heap/)).toBeTruthy();
