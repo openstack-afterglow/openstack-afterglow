@@ -1121,3 +1121,41 @@ async def test_an_inventory_outage_is_unavailable_with_or_without_prefetch(cloud
 
     assert [concurrent[key].status for key in ("gpu", "cpu")] == ["unavailable", "unavailable"]
     assert _comparable(concurrent) == _comparable(serial)
+
+
+@pytest.mark.parametrize("held", ["audio", "gpu", None])
+@pytest.mark.parametrize("card", ["same", "other"])
+async def test_a_card_whose_other_function_is_held_is_not_free(cloud, held, card):
+    """Placement lists the free function; the functions share an IOMMU group, so a server with it cannot start."""
+    cloud.add_host(ROOT_A)
+    cloud.add_device(ROOT_A, GPU_A1, GPU_RC, int(held == "gpu"))
+    cloud.add_device(ROOT_A, AUDIO_A1, AUDIO_RC, int(held == "audio"))
+    slot = "02" if card == "same" else "03"
+    names = {ROOT_A: "gpu-node-a", GPU_A1: "gpu-node-a_0000:02:00.0", AUDIO_A1: f"gpu-node-a_0000:{slot}:00.1"}
+    for provider in cloud.providers:
+        provider["name"] = names[provider["uuid"]]
+    free, resource, alias = (AUDIO_A1, AUDIO_RC, "GA102-audio:1") if held == "gpu" else (GPU_A1, GPU_RC, "rtx3090ti:1")
+    cloud.answers[shape("VCPU:1,MEMORY_MB:1", resource)] = [allocation({ROOT_A: ONE, free: {resource: 1}})]
+    result = await evaluate(flavor("one", specs={"pci_passthrough:alias": alias}, name="probe"))
+    blocked = held is not None and card == "same"
+    assert result["one"].status == ("insufficient" if blocked else "available")
+    if not blocked:
+        return
+    # Another free card on the host still counts.
+    cloud.add_device(ROOT_A, GPU_A2, GPU_RC)
+    cloud.providers[-1]["name"] = "gpu-node-a_0000:05:00.0"
+    cloud.answers[GPU_SHAPE] = [allocation({ROOT_A: ONE, card: {GPU_RC: 1}}) for card in (GPU_A1, GPU_A2)]
+    if held == "audio":
+        assert (await evaluate(flavor("one", specs=GPU_SPECS)))["one"].status == "available"
+
+
+async def test_ports_of_one_network_card_are_used_separately(cloud, monkeypatch):
+    nic = "CUSTOM_PCI_15B3_1017"
+    cloud.add_host(ROOT_A)
+    for index, (provider, used) in enumerate(((GPU_A1, 0), (GPU_A2, 1))):
+        cloud.add_device(ROOT_A, provider, nic, used)
+        cloud.providers[-1]["name"] = f"gpu-node-a_0000:02:00.{index}"
+    cloud.answers[shape("VCPU:1,MEMORY_MB:1", nic)] = [allocation({ROOT_A: ONE, GPU_A1: {nic: 1}})]
+    monkeypatch.setattr(flavor_capacity._AliasCatalog, "resource_class", lambda self, alias: nic)
+    result = await evaluate(flavor("nic", specs={"pci_passthrough:alias": "nic:1"}))
+    assert result["nic"].status == "available"

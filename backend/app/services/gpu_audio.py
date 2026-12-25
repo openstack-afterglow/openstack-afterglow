@@ -40,8 +40,9 @@ def known(profile) -> dict[str, str]:
 
 
 def without(alias: str, names) -> str:
-    """``alias`` without ``names``. The rest of the text is kept, because Nova and flavor IDs compare text."""
-    return ",".join(entry for entry in alias.split(",") if entry.strip().rpartition(":")[0] not in names)
+    """``alias`` without ``names``; order and counts of the other entries stay."""
+    entries = [entry.strip() for entry in alias.split(",")]
+    return ",".join(entry for entry in entries if entry.rpartition(":")[0] not in names)
 
 
 def scaled(alias: str, count: int) -> str:

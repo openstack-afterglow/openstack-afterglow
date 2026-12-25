@@ -73,7 +73,8 @@ def _wanted(profile, attach):
 
 def _counts(request):
     try:
-        return alias_counts({gpu_audio.ALIAS_SPEC: request}) if isinstance(request, str) else {}
+        # Nova ignores spaces around an entry; a flavor made by hand may have them.
+        return alias_counts({gpu_audio.ALIAS_SPEC: gpu_audio.without(request, ())}) if request else {}
     except ValueError:
         return None
 
