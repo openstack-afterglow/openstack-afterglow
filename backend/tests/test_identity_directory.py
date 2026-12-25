@@ -339,6 +339,7 @@ async def test_creation_path_and_date_come_from_records(app, native, store, firs
     # The row may lack the ID after an interrupted signup; the native marker still proves it.
     native.user("marked", afterglow_enrollment_id="m-marked")
     await add(store, enrollment("registration", None, "m-marked"))
+    first_seen["marked"] = "2026-12-02T00:00:00"
     native.user("approved", afterglow_enrollment_id="m-approved")
     await add(
         store,
@@ -366,7 +367,11 @@ async def test_creation_path_and_date_come_from_records(app, native, store, firs
     assert users["joined-later"]["creation_path"] == "unknown"
     assert users["approved"]["creation_path"] == "oidc"
     # The link was issued earlier; when the account followed is not known.
-    assert (users["marked"]["creation_path"], users["marked"]["created_at"]) == ("email_signup", None)
+    assert (users["marked"]["creation_path"], users["marked"]["created_at"], users["marked"]["created_at_source"]) == (
+        "email_signup",
+        "2026-12-02T00:00:00+00:00",
+        "first_activity",
+    )
 
 
 async def test_federation_service_accounts_and_no_guessing(app, native, store, first_seen):

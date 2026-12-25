@@ -502,7 +502,11 @@ async def user_directory(conn, *, refresh: bool = False) -> dict:
     def record_of(user):
         return records.get(user["id"]) or (markers.get(user["marker"]) if user["marker"] else None)
 
-    first_activity = await _first_activity([user["id"] for user in listing["items"] if not record_of(user)])
+    def dated(user):
+        record = record_of(user)
+        return bool(record and record["at"])
+
+    first_activity = await _first_activity([user["id"] for user in listing["items"] if not dated(user)])
     settings = get_settings()
     domain_names = {domain["id"]: domain["name"] for domain in domains["items"]}
     items = []
