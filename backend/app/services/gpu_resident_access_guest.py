@@ -20,7 +20,7 @@ state=/var/lib/afterglow-resident-access
 sshd_config=/etc/ssh/sshd_config
 config_dir=/etc/ssh/sshd_config.d
 keys=/etc/ssh/afterglow-resident-keys
-[ ! -L "$state" ] && [ ! -L "$keys" ]
+if [ -L "$state" ] || [ -L "$keys" ]; then exit 1; fi
 install -d -m 0700 -- "$state"
 exec 9>"$state/lock"
 flock -w 30 9
@@ -285,8 +285,9 @@ case $action in
 grant)
     select_user "$1"
     reservation=$2 expires=$3 devices=${4-}
-    IFS= read -r key
-    [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $devices =~ ^([0-9]+(,[0-9]+)*)?$ && $key ]]
+    public_keys=$(cat)  # one on each line
+    [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $public_keys ]] || exit 1
+    [[ $devices =~ ^([0-9]+(,[0-9]+)*)?$ ]] || exit 1
     if [ -f "$active" ]; then [ "$(cat -- "$active")" = "$reservation" ]; fi
     config_supported || exit 64
     created=
@@ -310,7 +311,8 @@ grant)
     printf '%s\n' "$expires" | put "$ends" 0600
     install -d -m 0711 -o root -g root -- "$keys"
     until=$(key_expiry "$expires")
-    printf 'expiry-time="%s" %s\n' "$until" "$key" | put "$key_file" 0644
+    while IFS= read -r key; do printf 'expiry-time="%s" %s\n' "$until" "$key"; done <<< "$public_keys" |
+        put "$key_file" 0644
     rc=0
     install_config "$devices" || rc=$?
     if [ "$rc" != 0 ]; then

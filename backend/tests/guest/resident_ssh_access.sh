@@ -56,6 +56,12 @@ echo "# during the booking"
 check "grant alice" grant alice "$A" alice "$later" 0,2
 check "grant bob" grant bob "$B" bob "$later" 1
 check "the booking key works" login alice alice true
+cat alice.pub admin.pub > both.pub
+check "a grant with two keys" grant alice "$A" both "$later" 0,2
+check "the first key works" login alice alice true
+check "the second key works" login alice admin true
+check "granting one key again" grant alice "$A" alice "$later" 0,2
+check "removes the other" not login alice admin true
 check "GPU selection is set" status 0 login alice alice 'test "$CUDA_DEVICE_ORDER:$CUDA_VISIBLE_DEVICES:$NVIDIA_VISIBLE_DEVICES" = PCI_BUS_ID:0,2:0,2'
 login alice alice 'mkdir -p -m 700 ~/.ssh; echo kept > ~/data'
 su alice -c 'cat > ~/.ssh/authorized_keys2; cat ~/.ssh/authorized_keys2 >> ~/.ssh/authorized_keys; chmod 600 ~/.ssh/*' < /w/extra.pub

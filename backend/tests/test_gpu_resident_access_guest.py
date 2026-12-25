@@ -94,6 +94,16 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     config = guest / "conf.d" / "00-afterglow-resident-alice.conf"
     assert f"AuthorizedKeysFile {alice_key}\n" in config.read_text()
     assert run(*grant, stdin=key + "\n") == (0, ["expire= key=yes"])
+    assert run(*grant, stdin=f"{key}\nssh-ed25519 BBBB\n")[0] == 0
+    assert alice_key.read_text().splitlines() == [
+        f'expiry-time="20990101000000Z" {item}' for item in (key, "ssh-ed25519 BBBB")
+    ]
+    assert run(*grant, stdin="")[0] == 1
+    (tmp_path / "keys").rename(tmp_path / "moved")
+    (tmp_path / "keys").symlink_to(tmp_path / "moved")
+    assert run(*grant, stdin=key + "\n") == (1, [])
+    (tmp_path / "keys").unlink()
+    (tmp_path / "moved").rename(tmp_path / "keys")
     (tmp_path / "version").write_text("8.9")
     assert run(*grant, stdin=key + "\n")[0] == 0
     assert alice_key.read_text() == f'expiry-time="local<20990101 00:00:00 UTC>" {key}\n'
@@ -133,7 +143,20 @@ def test_script_with_real_logins(tmp_path):
     docker("build", "-q", "-t", name, "-f", str(dockerfile), str(tmp_path))
     try:
         docker(
-            *("run", "-d", "--name", name, "--label", "purpose=AgentOS test", "--network", "none", "--cgroupns", "private", "--cap-add", "SYS_ADMIN"),
+            *(
+                "run",
+                "-d",
+                "--name",
+                name,
+                "--label",
+                "purpose=AgentOS test",
+                "--network",
+                "none",
+                "--cgroupns",
+                "private",
+                "--cap-add",
+                "SYS_ADMIN",
+            ),
             *("--security-opt", "apparmor=unconfined", "--security-opt", "seccomp=unconfined"),
             *("--tmpfs", "/run", "--tmpfs", "/run/lock", "-v", f"{tmp_path}:/t:ro", name),
         )
