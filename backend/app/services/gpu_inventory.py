@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import logging
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 from app.config import load_raw_toml
@@ -198,7 +199,7 @@ def _find_root_uuid(uuid: str, rp_map: dict) -> str:
     return current
 
 
-def collect_placement_gpu_hosts(conn, *, strict: bool = False) -> list[dict]:
+def collect_placement_gpu_hosts(conn, *, strict: bool = False, unread: set[str] | None = None) -> list[dict]:
     """Collect root Placement providers and their physical GPU inventories."""
     placement_ep = conn.placement.get_endpoint()
 
@@ -285,6 +286,8 @@ def collect_placement_gpu_hosts(conn, *, strict: bool = False) -> list[dict]:
                 host_map[root_uuid]["gpu_used"] += gpu_info["used"]
         except Exception:
             _logger.warning("RP %s 인벤토리 조회 실패", rp.get("uuid"), exc_info=True)
+            if unread is not None:
+                unread.add(host_map[root_uuid]["name"])
             if strict:
                 raise
     # 3) 자식 RP에서 GPU를 찾지 못한 호스트: 루트 RP 인벤토리도 확인
@@ -332,6 +335,8 @@ def collect_placement_gpu_hosts(conn, *, strict: bool = False) -> list[dict]:
                 host_info["gpu_used"] += gpu_info["used"]
         except Exception:
             _logger.warning("루트 RP %s 인벤토리 조회 실패", host_uuid, exc_info=True)
+            if unread is not None:
+                unread.add(host_info["name"])
             if strict:
                 raise
     # GPU가 있는 호스트만 필터링하여 정렬
@@ -345,11 +350,13 @@ def collect_placement_gpu_hosts(conn, *, strict: bool = False) -> list[dict]:
 def _collect_gpu_hosts(conn) -> dict:
     """Placement API로 호스트별 GPU 정보를 수집한다 (동기 함수).
 
-    반환값: {hosts, aggregated_hosts, summary, gpu_types}
+    반환값: {collected_at, unread_hosts, hosts, aggregated_hosts, summary, gpu_types}
     aggregated_hosts 각 항목: {name, gpus, gpu_groups, gpu_total, gpu_used}
     gpu_groups 각 항목: {device_name, vendor_name, total, used}
     """
-    gpu_hosts = collect_placement_gpu_hosts(conn)
+    collected_at = datetime.now(UTC).isoformat()  # Read time of a response that is cached afterwards.
+    unread: set[str] = set()
+    gpu_hosts = collect_placement_gpu_hosts(conn, unread=unread)
 
     total_gpus = sum(h["gpu_total"] for h in gpu_hosts)
     used_gpus = sum(h["gpu_used"] for h in gpu_hosts)
@@ -457,6 +464,9 @@ def _collect_gpu_hosts(conn) -> dict:
     aggregated_hosts = sorted(agg.values(), key=lambda h: h["name"])
 
     return {
+        "collected_at": collected_at,
+        # A host whose Placement read failed has an unknown GPU count, not zero GPUs.
+        "unread_hosts": sorted({_extract_hostname(name) for name in unread}),
         "hosts": gpu_hosts,
         "aggregated_hosts": aggregated_hosts,
         "summary": {

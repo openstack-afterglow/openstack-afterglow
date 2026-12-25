@@ -113,6 +113,7 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
     gpu = cfg.get("gpu", {})
     svc = cfg.get("services", {})
     mcp = cfg.get("mcp", {})
+    reservation_vpn = cfg.get("reservation_vpn", {})
     k3s = cfg.get("k3s", {})
     db = cfg.get("database", {})
     cors = cfg.get("cors", {})
@@ -300,6 +301,15 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
             nova_out[_s(k)] = nova[k]
     if nova_out:
         out["nova"] = nova_out
+
+    # ── reservation VPN ────────────────────────────────────────────────────
+    reservation_vpn_out = {
+        _s(k): reservation_vpn[k]
+        for k in ("management_network_id", "management_source_cidrs")
+        if k in reservation_vpn
+    }
+    if reservation_vpn_out:
+        out["reservationVpn"] = reservation_vpn_out
 
     # ── builder ────────────────────────────────────────────────────────────
     builder_out: dict = {}

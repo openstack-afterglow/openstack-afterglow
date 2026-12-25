@@ -125,5 +125,10 @@
 	"dateTimePicker.nextMonth": "Bulan seterusnya",
 	"dateTimePicker.calendar": "Tarikh",
 	"dateTimePicker.hour": "Jam",
-	"dateTimePicker.minute": "Minit"
+	"dateTimePicker.minute": "Minit",
+	"confirmText.label": "Taip teks di bawah dengan tepat",
+	"confirmText.copy": "Salin",
+	"confirmText.copyLabel": "Salin teks pengesahan",
+	"confirmText.copied": "Disalin",
+	"confirmText.copyFailed": "Tidak dapat menyalin. Salin sendiri teks yang diserlahkan atau taip teks itu."
 }

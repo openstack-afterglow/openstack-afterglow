@@ -98,7 +98,7 @@
 			size="sm"
 			class="max-w-full !whitespace-normal"
 		>
-			{@render refreshGlyph()}
+			<span class="refresh-glyph">{@render refreshGlyph()}</span>
 			<span class="refresh-label">{t('autoRefresh.refresh')}</span>
 		</Button>
 	</div>
@@ -121,6 +121,8 @@
 		height: 0.875rem;
 	}
 	.auto-refresh-control.mobile .refresh-icon { width: 1.125rem; height: 1.125rem; }
+	/* The moving status glyph is wider than the icon; one box for both keeps the controls beside it still. */
+	.refresh-glyph { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 2.6em; }
 	.refresh-frequency { min-width: 0; max-width: 100%; }
 	.refresh-frequency :global(.field) { flex-direction: row; align-items: center; }
 	.refresh-frequency :global(select) { width: auto; max-width: 100%; }

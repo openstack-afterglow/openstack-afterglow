@@ -146,7 +146,7 @@
 						<Alert flat tone={schedule.expiry_action === 'warn' ? 'warning' : urgency === 'expired' || urgency === 'attention' ? 'danger' : 'warning'} title={t(urgency!)}>
 							<p class="font-medium break-words">{schedule.instance_name || schedule.server_name || schedule.instance_id}</p>
 							<p class="text-xs break-all">{schedule.instance_id}</p>
-							<p class="mt-1 tabular-nums break-words">{t('expires')}: <time datetime={schedule.expires_at} title={schedule.expires_at}>{formatExpiry(schedule.expires_at)}</time></p>
+							<p class="mt-1 tabular-nums break-words">{t('expires')}: {#if schedule.expires_at}<time datetime={schedule.expires_at} title={schedule.expires_at}>{formatExpiry(schedule.expires_at)}</time>{:else}{t('never')}{/if}</p>
 							<p class="break-words">{stateLabel(schedule.state)} · {t(schedule.expiry_action === 'delete' ? 'delete' : schedule.expiry_action === 'warn' ? 'warn' : 'shelve')}</p>
 							{#if schedule.last_error}<p class="mt-1 break-words">{schedule.last_error}</p>{/if}
 							<Button href={detailLink(schedule.instance_id)} variant="link" size="sm" class="mt-2 min-h-11 whitespace-normal text-left">{t('manage')}</Button>

@@ -1,0 +1,262 @@
+#!/bin/bash
+# Runs the real booking account script against a real sshd, through real SSH logins. Root in a disposable
+# container that has systemd as PID 1; see test_gpu_resident_access_guest.py. $1 = the script.
+# Every check is reported, so that the script of an earlier release shows what it does not do.
+set -uo pipefail
+script=$(cat "$1")
+failed=0
+A=77badba3-a55d-4209-9055-e5ca55605a81
+B=77badba3-a55d-4209-9055-e5ca55605a82
+C=77badba3-a55d-4209-9055-e5ca55605a83
+D=77badba3-a55d-4209-9055-e5ca55605a84
+later=20990101000000Z
+state=/var/lib/afterglow-resident-access
+cd /w || exit 1
+echo "127.0.0.1 $(hostname)" >> /etc/hosts
+
+check() { # name, command...
+    local name=$1
+    shift
+    if "$@" >/w/log 2>&1; then echo "ok   $name"; else echo "FAIL $name"; sed 's/^/     | /' /w/log | tail -n 5; failed=1; fi
+}
+not() { ! "$@"; }
+retry() { local i; for i in $(seq 40); do if "$@"; then return 0; fi; sleep 0.25; done; return 1; }
+status() { local want=$1 rc=0; shift; "$@" || rc=$?; echo "exit $rc, wanted $want"; [ "$rc" = "$want" ]; }
+options=(-F none -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
+    -o ConnectTimeout=5 -o IdentitiesOnly=yes)
+login() { local user=$1 key=$2; shift 2; ssh "${options[@]}" -i "/w/$key" "$user@127.0.0.1" "$@" </dev/null; }
+manage() { # the way the service calls it: the management account, sudo and one command line
+    local user=agm_test
+    if [ "${MANAGER-}" ]; then user=$MANAGER; fi
+    ssh "${options[@]}" -i /w/manager "$user@127.0.0.1" "$(printf '%q ' sudo -n /bin/bash -c "$script" bash "$@")"
+}
+grant() { manage grant "$1" "$2" "${4:-$later}" "${5-}" < "/w/$3.pub"; }
+revoke() { manage revoke "$1" "$2" "" </dev/null; }
+sync() { manage sync "$@" </dev/null; }
+processes() { ps -eo pid=,ruid=,euid=,stat=,args= | awk -v uid="$(id -u "$1")" '($2 == uid || $3 == uid) && $4 !~ /^Z/ { print; n++ } END { exit !n }'; }
+others_work() {
+    login agm_test manager sudo -n true && login ubuntu admin true && login root admin true && login bob bob true
+}
+
+for key in manager admin alice bob extra; do ssh-keygen -q -t ed25519 -N '' -C '' -f "/w/$key"; done
+useradd --create-home --shell /bin/bash agm_test
+id ubuntu >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ubuntu
+echo 'agm_test ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/agm
+for user in agm_test:manager ubuntu:admin root:admin; do
+    home=$(getent passwd "${user%:*}" | cut -d: -f6)
+    install -d -m 0700 -o "${user%:*}" "$home/.ssh"
+    install -m 0600 -o "${user%:*}" "/w/${user#*:}.pub" "$home/.ssh/authorized_keys"
+done
+# As on cloud images, and the settings an administrator may have made for everyone.
+printf 'Pass''wordAuthentication yes\nHostbasedAuthentication yes\n' > /etc/ssh/sshd_config.d/50-cloud-init.conf
+systemctl restart ssh.service
+retry login agm_test manager true || { echo "FAIL: sshd does not run"; exit 1; }
+
+echo "# during the booking"
+check "grant alice" grant alice "$A" alice "$later" 0,2
+check "grant bob" grant bob "$B" bob "$later" 1
+check "the booking key works" login alice alice true
+cat alice.pub admin.pub > both.pub
+check "a grant with two keys" grant alice "$A" both "$later" 0,2
+check "the first key works" login alice alice true
+check "the second key works" login alice admin true
+check "granting one key again" grant alice "$A" alice "$later" 0,2
+check "removes the other" not login alice admin true
+check "GPU selection is set" status 0 login alice alice 'test "$CUDA_DEVICE_ORDER:$CUDA_VISIBLE_DEVICES:$NVIDIA_VISIBLE_DEVICES" = PCI_BUS_ID:0,2:0,2'
+login alice alice 'mkdir -p -m 700 ~/.ssh; echo kept > ~/data'
+su alice -c 'cat > ~/.ssh/authorized_keys2; cat ~/.ssh/authorized_keys2 >> ~/.ssh/authorized_keys; chmod 600 ~/.ssh/*' < /w/extra.pub
+check "the added key is really in both files" su alice -c "grep -qF '$(cut -d' ' -f2 extra.pub)' ~/.ssh/authorized_keys && grep -qF '$(cut -d' ' -f2 extra.pub)' ~/.ssh/authorized_keys2"
+check "an added key does not work during the booking" not login alice extra true
+check "the account has only key logins" bash -c '
+    ssh -F none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o PreferredAuthentications=none -v alice@127.0.0.1 true 2>&1 | tr -d "\r" |
+        grep "Authentications that can continue" | sort -u | grep -Ex ".*continue: publickey"'
+check "the user cannot change the key file" not su alice -c 'echo x >> /etc/ssh/afterglow-resident-keys/alice || mv /etc/ssh/afterglow-resident-keys/alice /tmp/ || touch /etc/ssh/afterglow-resident-keys/x'
+check "another booking, management, ubuntu and root work" others_work
+
+# Everything that may outlive the booking, started through a real login.
+login alice alice 'nohup sleep 7101 >/dev/null 2>&1 & setsid -f sleep 7102 >/dev/null 2>&1; (sleep 7103 >/dev/null 2>&1 &) ; true'
+su alice -c 'printf "#!/bin/bash\ntrap : TERM HUP INT\nwhile :; do sleep 1 & wait; done\n" > ~/stubborn; chmod +x ~/stubborn'
+login alice alice 'setsid -f ~/stubborn >/dev/null 2>&1'
+login alice alice '(echo "* * * * * sleep 7104"; echo "@reboot sleep 7104") | crontab -'
+login alice alice 'echo "sleep 7105" | at now + 1 minute'
+login alice alice 'echo "sleep 7106" | at now + 3 days'
+loginctl enable-linger alice
+login alice alice 'export XDG_RUNTIME_DIR=/run/user/$(id -u); systemd-run --user --unit survivor --property=Restart=always sleep 7107
+    mkdir -p ~/.config/systemd/user; printf "[Service]\nExecStart=/bin/sleep 7108\nRestart=always\n[Install]\nWantedBy=default.target\n" > ~/.config/systemd/user/back.service
+    systemctl --user daemon-reload; systemctl --user enable --now back.service'
+ssh "${options[@]}" -i /w/alice -M -S /w/mux -f -N -L 127.0.0.1:7201:127.0.0.1:22 alice@127.0.0.1
+ssh "${options[@]}" -i /w/alice -f -N -R 127.0.0.1:7202:127.0.0.1:22 alice@127.0.0.1
+ssh "${options[@]}" -i /w/alice alice@127.0.0.1 'sleep 7109; echo survived > /tmp/session' </dev/null &
+login bob bob 'setsid -f sleep 7301 >/dev/null 2>&1; crontab - <<< "0 0 1 1 * true"'
+# Rootless containers use the account's subordinate UIDs. The capability only gets past a kernel that restricts
+# unprivileged user namespaces; the namespace belongs to alice all the same.
+setsid -f setpriv --reuid alice --regid alice --init-groups --inh-caps=+sys_admin --ambient-caps=+sys_admin \
+    unshare --user --map-root-user --map-auto setpriv --reuid 33 --regid 33 --clear-groups sleep 7110 >/w/unshare 2>&1
+check "a process with a subordinate UID runs" retry bash -c 'ps -o uid=,args= -C sleep | grep 7110 | grep -vw "$(id -u alice)"'
+login alice alice 'cp /bin/sleep /tmp/alice-sleep; chmod 4755 /tmp/alice-sleep'
+# Volumes that alice and bob work on.
+for user in alice bob; do
+    install -d "/mnt/afterglow/$user/data"
+    mount -t tmpfs -o nosuid,nodev,mode=0700,uid="$(id -u "$user")" tmpfs "/mnt/afterglow/$user/data"
+    login "$user" "$user" "cd /mnt/afterglow/$user/data && echo kept > result && setsid -f sleep 7302 >/dev/null 2>&1 3>>result"
+done
+check "a volume in use is not unmounted" bash -c '! umount /mnt/afterglow/alice/data && mountpoint -q /mnt/afterglow/alice/data'
+check "a multiplexed session works" ssh -S /w/mux "${options[@]}" alice@127.0.0.1 true
+check "a repeated grant ends nothing" grant alice "$A" alice "$later" 0,2
+check "the user services run" retry pgrep -u alice -f 'sleep 710[78]'
+echo "# waiting for cron and at to start their jobs"
+for i in $(seq 100); do pgrep -u alice -f 'sleep 7104' >/dev/null && pgrep -u alice -f 'sleep 7105' >/dev/null && break; sleep 1; done
+check "cron and at jobs run" bash -c "pgrep -u alice -f 'sleep 7104' && pgrep -u alice -f 'sleep 7105'"
+
+echo "# withdrawal"
+check "a withdrawal for another booking changes nothing" revoke alice "$C"
+check "the booking key still works" login alice alice true
+check "revoke" revoke alice "$A"
+check "no process of the account is left" not processes alice
+check "no process with a subordinate UID is left" not pgrep -f 'sleep 7110'
+check "the booking key does not work" not login alice alice true
+check "the added key does not work after the booking" not login alice extra true
+check "the multiplexed session is gone" not ssh -S /w/mux -O check "${options[@]}" alice@127.0.0.1
+check "the forwarded port is closed" not timeout 3 bash -c 'read -r -n 3 x < /dev/tcp/127.0.0.1/7202 && [ "$x" ]'
+check "no cron or at job is left" bash -c '[ -z "$(find /var/spool/cron -type f -user alice)" ] && [ ! -e /var/spool/cron/crontabs/alice ]'
+check "lingering is off" not test -e /var/lib/systemd/linger/alice
+check "files are kept" grep -q kept /home/alice/data
+check "files on the volume are kept" grep -q kept /mnt/afterglow/alice/data/result
+check "an ordinary unmount works after the withdrawal" umount /mnt/afterglow/alice/data
+check "a volume another user works on stays mounted" bash -c '! umount /mnt/afterglow/bob/data && grep -q kept /mnt/afterglow/bob/data/result'
+check "home files are kept" grep -q ExecStart /home/alice/.config/systemd/user/back.service
+check "another booking, management, ubuntu and root work" others_work
+check "the other booking's process and cron job are kept" bash -c "pgrep -u bob -f 'sleep 7301' && crontab -u bob -l"
+systemctl restart cron
+sleep 65
+check "nothing came back after more than a minute" not processes alice
+check "revoke again" revoke alice "$A"
+check "sync agrees" sync "active:bob:$B"
+check "files of sync are only root's" bash -c "[ -z \"\$(find $state /etc/ssh ! -user root)\" ]"
+
+echo "# the next booking of the same account"
+check "grant again" grant alice "$C" alice
+check "the booking key works again" login alice alice true
+check "the added key still does not work" not login alice extra true
+check "no process of the earlier booking came back" not pgrep -u alice -f 'sleep 710[1-7]'
+check "a late withdrawal of the earlier booking changes nothing" revoke alice "$A"
+check "the booking key still works" login alice alice true
+
+echo "# interrupted withdrawals"
+for step in usermod rm mv timeout systemctl sleep sshd; do
+    grant alice "$C" alice "$later" 0  # Its removal changes the sshd configuration again.
+    login alice alice 'setsid -f sleep 7401 >/dev/null 2>&1'
+    full=$script
+    # The process that runs the script dies when it first calls this command.
+    script="$step() { kill -KILL \$\$; }
+$full"
+    check "interrupted at $step" not revoke alice "$C"
+    script=$full
+    check "management works" login agm_test manager sudo -n true
+    check "revoke after an interruption at $step" revoke alice "$C"
+    check "no process and no login" not eval 'processes alice || login alice alice true'
+    grant alice "$C" alice || echo "FAIL grant after $step"
+    check "the booking key works" login alice alice true
+done
+script=$full
+
+echo "# sshd configuration"
+cp /etc/ssh/sshd_config.d/00-afterglow-resident-bob.conf /w/bob.conf 2>/dev/null
+echo 'Nonsense yes' > /etc/ssh/sshd_config.d/99-broken.conf
+snapshot() { (cd /etc/ssh/sshd_config.d && sha256sum ./*.conf); }
+snapshot > /w/before
+check "grant reports an invalid configuration" status 66 grant bob "$B" bob "$later" 7
+snapshot > /w/after
+check "the configuration is unchanged" cmp /w/before /w/after
+check "bob still has access" login bob bob true
+check "revoke reports it too" status 66 revoke alice "$C"
+check "but the account is closed" not eval 'processes alice || login alice alice true'
+check "management, ubuntu, root and bob work" others_work
+rm /etc/ssh/sshd_config.d/99-broken.conf
+check "the withdrawal ends after the repair" revoke alice "$C"
+full=$script
+script="systemctl() { [[ \$1 != reload ]] && command systemctl \"\$@\"; }
+$full"
+snapshot > /w/before
+check "a failed reload is reported" status 66 grant bob "$B" bob "$later" 7
+script=$full
+snapshot > /w/after
+check "the configuration is restored" cmp /w/before /w/after
+check "bob still has access" login bob bob true
+check "sync finds the change to reapply" status 65 sync "active:bob:$B"
+check "grant after the repair" grant bob "$B" bob "$later" 1
+check "sync agrees" sync "active:bob:$B"
+printf 'Match User bob\n    AuthorizedKeysFile .ssh/authorized_keys\n' > /etc/ssh/sshd_config.d/00-aaa.conf
+check "a Match block that would win is reported" status 64 grant alice "$D" alice
+check "and gives no access" not login alice alice true
+rm /etc/ssh/sshd_config.d/00-aaa.conf
+cp /etc/ssh/sshd_config /w/sshd_config
+sed -i '/^Include/d' /etc/ssh/sshd_config
+check "a layout without the directory is reported" status 64 sync "active:bob:$B"
+check "and refuses a grant" status 64 grant alice "$D" alice
+check "without access" not login alice alice true
+cp /w/sshd_config /etc/ssh/sshd_config
+sed -i '1i Match User nobody\n    X11Forwarding no\nMatch all' /etc/ssh/sshd_config
+check "a Match block before the directory is reported" status 64 grant alice "$D" alice
+cp /w/sshd_config /etc/ssh/sshd_config
+check "an expired key is refused" bash -c "$(declare -f grant manage login); $(declare -p options script later); grant alice $D alice 20200101000000Z && ! login alice alice true"
+check "a key that is still valid for a minute works" grant alice "$D" alice "$(date -u -d '+60 seconds' +%Y%m%d%H%M%SZ)"
+check "with its login" login alice alice true
+ln -sf /usr/share/zoneinfo/Asia/Seoul /etc/localtime
+check "the end of a booking does not depend on the time zone" bash -c "$(declare -f grant manage login); $(declare -p options script later)
+    grant alice $D alice $(date -u -d '+60 seconds' +%Y%m%d%H%M%SZ) && login alice alice true &&
+    grant alice $D alice $(date -u -d '-60 seconds' +%Y%m%d%H%M%SZ) && ! login alice alice true"
+ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+check "revoke" revoke alice "$D"
+
+echo "# accounts that are not ours"
+useradd --create-home stranger
+check "an existing account is refused" not grant stranger "$D" alice
+check "and stays as it was" bash -c '[ -z "$(getent shadow stranger | cut -d: -f8)" ] && [ ! -e /etc/ssh/afterglow-resident-keys/stranger ]'
+su stranger -s /bin/bash -c 'setsid -f sleep 7501 >/dev/null 2>&1'
+id -u stranger > $state/other.uid
+id -u agm_test > $state/agm_test.uid
+echo 0 > $state/root.uid
+check "sync leaves unrelated accounts alone" sync "active:bob:$B"
+check "management, ubuntu, root and bob work" others_work
+check "its process runs" pgrep -f 'sleep 7501'
+rm -f $state/{other,agm_test,root}.uid
+
+echo "# from the previous release"
+old_account() { # user key reservation
+    useradd --create-home --shell /bin/bash "$1"
+    usermod --lock "$1"
+    install -d -m 0700 -o "$1" "/home/$1/.ssh"
+    printf 'expiry-time="%s" %s\n' "${later%Z}" "$(cat "/w/$2.pub")" > "/home/$1/.ssh/authorized_keys"
+    cp /w/extra.pub "/home/$1/.ssh/authorized_keys2"
+    chown "$1" "/home/$1/.ssh/"*
+    id -u "$1" > "$state/$1.uid"
+    if [ "$3" ]; then echo "$3" > "$state/$1.reservation"; fi
+}
+old_account carol alice "$D"
+old_account past alice ""
+: > /home/past/.ssh/authorized_keys
+printf 'Match User carol\n    SetEnv CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=3 NVIDIA_VISIBLE_DEVICES=3\n' > /etc/ssh/sshd_config.d/90-afterglow-resident-carol.conf
+systemctl reload ssh.service
+sleep 0.5
+ssh "${options[@]}" -i /w/alice carol@127.0.0.1 'sleep 25; echo done > ~/finished' </dev/null &
+ssh "${options[@]}" -i /w/extra -f -N past@127.0.0.1
+check "the past account is open before" login past extra true
+check "sync asks for the active booking" status 65 sync "active:bob:$B" "active:carol:$D"
+check "the past account has no login and no process" not eval 'processes past || login past extra true'
+check "the active booking still works in between" login carol alice true
+check "grant moves the active booking" grant carol "$D" alice "$later" 3
+check "its key works" login carol alice 'test "$CUDA_VISIBLE_DEVICES" = 3'
+check "its added key does not" not login carol extra true
+check "sync agrees" sync "active:bob:$B" "active:carol:$D"
+check "its session was not interrupted" bash -c 'for i in $(seq 40); do [ -e /home/carol/finished ] && exit 0; sleep 1; done; exit 1'
+check "a booking waiting for its withdrawal is left to it" sync "active:bob:$B" "held:carol:$D"
+check "an unknown booking keeps access until its end" sync "active:bob:$B"
+check "its key works" login carol alice true
+echo 20200101000000Z > $state/carol.expires
+check "and is closed afterwards" sync "active:bob:$B"
+check "no process and no login" not eval 'processes carol || login carol alice true'
+check "management, ubuntu, root and bob work" others_work
+
+[ "$failed" = 0 ] && echo ALL-OK
+exit "$failed"

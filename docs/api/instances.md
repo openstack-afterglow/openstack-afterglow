@@ -77,6 +77,7 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 | `ip_addresses` | array | `{addr, type("fixed"\|"floating"), network_name}` |
 | `created_at` | string \| null | 생성 일시 (ISO 8601) |
 | `usage_expires_at` | string \| null | 적용 중인 유효한 사용 일정의 만료 시각(UTC ISO 8601). 미등록·비활성·검증 실패는 null이며 승인 대기 요청의 날짜는 포함하지 않음 |
+| `usage_never_expires` | boolean | 만료되지 않는 상주 GPU 인스턴스이면 `true`. 이때 `usage_expires_at`은 null |
 | `last_boot_at` | string \| null | 상세 조회에서만 관측하는 게스트의 마지막 부팅 시각(UTC ISO 8601). 수집 불가 시 null |
 | `metadata` | object | Nova 서버 메타데이터 |
 | `union_libraries` | array[string] | Union Mount 라이브러리 목록 |
@@ -872,6 +873,12 @@ GitHub 공개키 SSH 접근을 선택한 VM 생성 전에 GitHub 사용자 존�
 
 도메인 정책은 `GET`/`PUT /api/v1/instances/usage-extension-policy`, 요청 목록은 `GET /api/v1/instances/usage-extension-requests`, 결정은 `POST /api/v1/instances/usage-extension-requests/{id}/review`입니다. 정책 변경은 해당 도메인의 현재 manager, 검토는 해당 도메인 manager 또는 해당 프로젝트의 현재 admin/owner 권한을 검증합니다. 목록은 `limit`/`cursor`와 `next_cursor`를 사용합니다. 정책·요청 revision과 현재 native 일정을 다시 확인하며, `applying`/`uncertain` 결과는 성공으로 간주하거나 자동 재전송하지 않습니다. SQL 정책·요청 저장소 장애는 자동 승인으로 대체하지 않습니다. 승인 시 대상 인스턴스가 이미 삭제되었으면(Nova 404) 요청을 종료 상태 `instance_deleted`로 닫고 `410`을 반환합니다(거절은 그대로 가능). Afterglow에서 인스턴스를 삭제하면 해당 인스턴스의 `pending`/`deferred` 요청도 `instance_deleted`로 닫힙니다. `503`은 실제 SQL 저장소 장애에만 쓰입니다.
 
+### 만료되지 않는 상주 GPU 인스턴스
+
+Afterglow가 만든 상주 GPU 인스턴스의 일정은 `expires_at: null`, `expiry_action: "warn"`, `source: "gpu-reservation"`입니다. 만료 처리, 경고, 메일의 대상이 아닙니다. 연장 요청은 `409`이며, 만료일을 함께 정하지 않고 `expiry_action`만 바꾸면 `422`입니다. 관리자는 `PUT /api/v1/admin/instances/{instance_id}/usage-schedule`에 `expires_at`을 보내 만료일을 정할 수 있고, Afterglow는 이 날짜를 바꾸지 않습니다.
+
+1.58.10까지 자동으로 들어간 한 달 만료일은 상주 등록 정보와 서버 ID·프로젝트가 모두 일치하는 인스턴스에서 한 번만 제거합니다. 연결한 기존 인스턴스는 사용자의 인스턴스이므로 일반 규칙을 따릅니다.
+
 ### 만료 동작과 데이터 경계
 
 Scheduler는 운영자가 명시적으로 활성화한 환경에서 약60초 간격으로 native census를 수행하며 재시작 후에도 metadata에서 연체 일정을 발견합니다. 기본은 비활성이고 metadata API/UI 자체는 사용할 수 있습니다. 정각 실행 SLA는 아니며 서비스·coordination·native 장애가 있으면 늦어질 수 있습니다. 기본 만료 동작은 shelve 후 `SHELVED`를 확인하고 offload하여 `SHELVED_OFFLOADED`를 확인하는 순서입니다. 단순 shelve/stop만으로 compute 자원이 반환되었다고 간주하지 않습니다. 선택한 삭제는 실행 중이면 먼저 stop하고 정지 상태·소유권·attachment를 확인한 뒤 일반 Nova DELETE를 한 번 제출합니다. Force 삭제나 불명 요청의 자동 replay는 하지 않습니다.
@@ -929,6 +936,49 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 | `internal_ip` | string \| null | 인스턴스 NIC의 고정 IPv4. 조회할 수 없거나 아직 기록되지 않은 경우 `null` |
 | `command` | string \| null | `host`로 접속하는 SSH 명령. `internal_ip`는 이 명령에 사용하지 않습니다. |
 
+### 상주 예약의 SSH 키와 GitHub 계정
+
+`POST /api/v1/gpu-reservations/resident`와 `PUT /api/v1/gpu-reservations/resident/{reservation_id}`는 다음 중 정확히 하나를 받습니다.
+
+| 필드 | 설명 |
+|---|---|
+| `key_id` | **내 SSH 키**에 등록한 공개 키 |
+| `key_name` | OpenStack 키페어 이름 |
+| `ssh_public_key` | 공개 키 한 줄 |
+| `github_username` | GitHub 개인 계정. 지원되는 공개 키가 모두 접속할 수 있습니다. |
+
+GitHub 계정의 키는 예약을 저장할 때 확인하고, 접속이 시작될 때 한 번 더 읽습니다. 그 뒤에 GitHub에서 바꾼 키는 진행 중인 예약에 반영되지 않습니다. 더 이상 쓰면 안 되는 키가 있으면 예약을 끝내세요. 같은 계정으로 예약을 수정할 때 GitHub에 연결할 수 없으면 이미 확인한 키를 유지합니다.
+
+상주 예약 응답의 `ssh_access`는 예약한 본인에게만 제공되며 다른 사용자에게는 `null`입니다. 키 본문은 포함하지 않습니다.
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `method` | string | `key` 또는 `github` |
+| `keys` | array | `{key_type, fingerprint}` 목록 |
+| `github_login` | string | GitHub 계정 이름 (`github`만) |
+| `skipped` | array | 지원하지 않아 제외한 키 형식 (`github`만) |
+| `source` | string | `booking`(예약할 때 확인), `start`(시작할 때 확인), `fallback`(시작할 때 GitHub에 연결할 수 없어 예약할 때의 키 사용) (`github`만) |
+
+확인한 GitHub 계정은 VM 생성 화면과 같은 목록(사용자별 최근 20개)에 저장됩니다.
+
+| 메서드 | 경로 | 입력·응답 |
+|---|---|---|
+| `GET` | `/api/v1/gpu-reservations/github-accounts` | `{accounts: [{id, login, verified_at}]}` |
+| `POST` | `/api/v1/gpu-reservations/github-accounts` | `{username}` → `{id, login, keys: [{key_type, fingerprint, comment}], skipped, saved}`. 분당 10회. `saved=false`이면 키는 확인했지만 목록에 저장하지 못했습니다. |
+| `DELETE` | `/api/v1/gpu-reservations/github-accounts/{id}` | `204`. 이미 만든 예약에는 영향이 없습니다. |
+
+| 코드 (`gpu_ssh_key_github_` 접두사) | 상태 | 의미 |
+|---|---|---|
+| `rate_limited` | 429 | GitHub 요청 한도. 가능하면 `Retry-After`를 함께 보냅니다. |
+| `unavailable` | 503 | GitHub에 연결할 수 없거나 응답이 올바르지 않음 |
+| `not_found` | 422 | 이 이름의 개인 계정이 없거나 이름이 바뀜 |
+| `no_keys` | 422 | 공개 SSH 키가 없음 |
+| `unsupported` | 422 | 지원하는 형식의 키가 없음 |
+| `too_many` | 422 | 공개 키가 30개를 넘음 |
+| `account_changed` | 예약 상태 | 같은 이름이 예약할 때와 다른 계정의 것이 됨 |
+
+시작할 때 계정이나 키를 확인할 수 없으면 접속을 열지 않습니다. 예약의 `last_error_code`에 위 코드가 표시되고 5분마다 다시 확인합니다. 단, `rate_limited`와 `unavailable`이면 예약할 때 확인한 키로 접속을 엽니다.
+
 ### 상주 인스턴스의 GPU 선택과 타임라인
 
 `POST /api/v1/gpu-reservations/resident`와 `PUT /api/v1/gpu-reservations/resident/{reservation_id}`는 선택적으로 `gpu_indices`(예: `[0, 2]`)를 받습니다. 인덱스는 `0`부터 `gpu_count - 1`까지의 정수이며, 비어 있거나 범위를 벗어나면 `422 gpu_resident_gpu_indices_invalid`입니다. 서버는 중복을 제거하고 정렬합니다. 선택을 생략하거나 `null`을 보내면 모든 GPU를 예약합니다. SQL 124의 nullable JSON 열은 기존 예약을 바꾸지 않으며 `NULL`은 전체 GPU를 뜻합니다. 예약 응답과 목록에 `gpu_indices`가 추가되고 `gpu_count`는 인스턴스의 총 장수로 유지됩니다.
@@ -937,9 +987,33 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 
 `GET /api/v1/gpu-reservations/resident-metrics`의 `lanes[].metrics`에는 기존 CPU·RAM과 GPU 사용률·VRAM 집계가 유지됩니다. 다중 GPU 인스턴스의 `lanes[].gpu_metrics`는 DCGM `gpu` 라벨(문자열 인덱스)을 키로 하며 각 값에 `gpu_util`, `gpu_mem`이 있습니다. 두 항목 모두 `series: [{ts, value}]`, `unit: "%"`, `status` 형식입니다. 수집되지 않은 장치/항목은 `status: "unavailable"`, `series: []`이며 0으로 채우지 않습니다. 단일 GPU의 `gpu_metrics`는 빈 객체입니다.
 
-다중 GPU VM은 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 연결형 VM은 `/etc/ssh/sshd_config.d/*.conf` 포함, `Match`에서 `SetEnv` 지원, `ssh.service` 또는 `sshd.service` 재로드가 필요합니다. 회수 시 해당 계정의 키와 조각만 제거하며 기존 로그인이나 프로세스는 종료하지 않습니다. **이는 권고용 설정이지 장치 접근 제한이나 사용자 간 보안 격리가 아닙니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
+GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 게스트의 요구 사항과 예약이 끝날 때의 동작은 [예약 계정의 접속과 종료](#예약-계정의-접속과-종료)를 참조하세요. **이는 권고용 설정이지 장치 접근 제한이나 사용자 간 보안 격리가 아닙니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
 
 예약 인덱스는 DCGM exporter의 물리 GPU 인덱스가 게스트의 CUDA PCI 버스 순서와 동일하다는 가정에 의존합니다. DCGM/NVML 인덱스 순서는 PCI 순서와의 일치가 보장되지 않으며, MIG·장치 필터링·재부팅 등으로 달라질 수 있습니다. 공유 등록 전에 관리자 계정에서 `nvidia-smi --query-gpu=index,pci.bus_id,uuid --format=csv`로 인덱스/PCI 순서를 확인하고, DCGM의 `gpu`→GPU UUID 및 CUDA(`CUDA_DEVICE_ORDER=PCI_BUS_ID`) 장치 순서와 비교하세요. 일치하지 않는 VM에는 이 매핑을 신뢰하지 마세요.
+
+### 예약 계정의 접속과 종료
+
+상주 인스턴스의 예약 계정에는 예약에 지정한 키만 작동합니다. 키는 root만 바꿀 수 있는 `/etc/ssh/afterglow-resident-keys/<계정>`에 만료 시각과 함께 기록되고, `/etc/ssh/sshd_config.d/00-afterglow-resident-<계정>.conf`가 이 파일만 읽게 합니다. 사용자가 홈에 추가한 `authorized_keys`·`authorized_keys2`와 비밀번호, keyboard-interactive, 호스트 기반, GSSAPI, 인증서 로그인은 이 계정에서 작동하지 않습니다. 관리 계정, `ubuntu`, `root`와 매니저가 직접 만든 계정의 설정은 바꾸지 않습니다.
+
+예약이 끝나면 워커가 다음 순서로 처리하며, 중간에 실패하거나 재시작되면 처음부터 다시 시도합니다.
+
+1. 계정을 만료시키고 키 파일을 지워 새 로그인을 막습니다.
+2. 그 계정의 UID로 실행 중인 프로세스에 `SIGTERM`을 보내고 최대 5초 뒤 `SIGKILL`로 끝냅니다. SSH 세션·포트 전달, 백그라운드 프로세스, 사용자 systemd 유닛, 사용자 네임스페이스의 하위 UID 프로세스가 포함됩니다. linger 설정과 cron·at 작업은 삭제합니다.
+3. 예약을 회수 완료로 기록합니다. 홈과 볼륨의 파일은 유지합니다.
+
+빌린 볼륨은 이 회수가 끝난 뒤 마운트를 해제합니다. 회수가 끝나지 않으면 예약 종료 2분 뒤부터 해제를 시도합니다. 어느 경우에도 강제로 해제하지 않으며, 다른 사용자가 쓰고 있으면 마운트를 유지한 채 다시 시도합니다. 본인의 데이터 볼륨은 예약이 끝나도 마운트된 채로 남습니다.
+
+연결형 VM의 게스트에는 systemd와 OpenSSH가 필요하며(Ubuntu 22.04의 8.9와 24.04의 9.6에서 확인), `/etc/ssh/sshd_config`가 `Match` 블록보다 먼저 `/etc/ssh/sshd_config.d/*.conf`를 `Include`해야 합니다. `00-afterglow-resident-`보다 이름이 앞서는 조각에 `Match`나 `Include`가 있어도 안 됩니다. Ubuntu 22.04와 24.04의 기본 설정은 이 조건을 만족합니다. 설정은 `sshd -t`와 `sshd -T`로 확인한 뒤 적용하고, 실패하면 이전 파일로 되돌립니다.
+
+| 코드 | 의미 |
+|---|---|
+| `gpu_resident_ssh_config_unsupported` | sshd 설정 구조가 위 조건을 만족하지 않아 새 예약의 접속을 열지 않습니다. 인스턴스는 `starting`으로 표시됩니다. |
+| `gpu_resident_ssh_config_invalid` | sshd 설정이 잘못되었거나 적용을 확인하지 못해 이전 설정을 유지했습니다. 끝난 예약의 계정은 이 경우에도 만료되고 프로세스가 종료됩니다. |
+| `gpu_resident_processes_remain` | 계정은 닫혔지만 끝나지 않는 프로세스가 있어 다시 시도합니다. 인스턴스 상태는 바꾸지 않습니다. |
+
+이전 릴리스에서 만든 계정은 상주 인스턴스 점검에서 자동으로 바뀝니다. 진행 중인 예약은 세션과 프로세스를 끊지 않고 새 키 파일로 옮기며, 예약이 없는 계정은 접속을 막고 남은 프로세스를 끝냅니다.
+
+**막을 수 없는 것.** 예약 중 사용자가 다른 사용자의 계정이나 root 권한을 얻는 데 악용한 취약점, 예약 중 인스턴스 밖으로 복사한 데이터, 예약 중 다른 사용자가 실행하도록 `/tmp`나 공유 디렉터리에 남긴 파일은 이 절차로 되돌릴 수 없습니다. 매니저가 예약 계정에 sudo·`docker` 그룹 권한을 주거나 다른 계정으로 프로그램을 실행하게 하면 그 프로그램은 종료 대상이 아닙니다. 커널에서 멈춘(`D` 상태) 프로세스는 신호로 끝낼 수 없어 `gpu_resident_processes_remain`으로 남습니다.
 
 ### 상주 인스턴스 데이터 볼륨
 
@@ -967,9 +1041,12 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 
 쓰기는 `202`와 대여 행(`id`, `volume_id`, `name`, `size_gb`, `source_project_id`, `mount_path`, `step`, `release_requested`, `last_error_code`, `is_owner`)을 반환합니다. `step`은 `out_*` → `attach` → `mount` → `mounted` → `unmount` → `detach` → `back_*` → `returned` 순서이며, 빌리지 못하면 `refused`로 끝납니다. `mount_path`는 `mounted`이고 반환 요청이 없을 때만 있습니다.
 
-`gpu_volume_loan_` 접두사의 거부 코드는 `permission`, `not_found`, `attached`, `unavailable`, `bootable`, `multiattach`, `encrypted`, `snapshots`, `pending_transfer`, `managed`, `same_project`, `already_borrowed`, `count_limit`, `source_unavailable`입니다. 준비 중에는 `transfer_wait`, `transfer_refused`, `attach_failed`, `mount_failed`, `filesystem`, 반환 중에는 `busy`, `return_quota`, `return_blocked`, `unmount_blocked`, `volume_missing`이 표시될 수 있습니다. 반환 오류는 볼륨을 보존한 채 최대 30분 간격으로 계속 다시 시도합니다. 할당량과 예약 오류는 위의 `gpu_resident_volume_` 코드를 사용합니다.
+`gpu_volume_loan_` 접두사의 거부 코드는 `permission`, `not_found`, `attached`, `unavailable`, `bootable`, `multiattach`, `encrypted`, `snapshots`, `pending_transfer`, `managed`, `same_project`, `already_borrowed`, `count_limit`, `source_unavailable`, `return_unavailable`, `source_quota`입니다. `return_unavailable`(`503`)은 볼륨을 원래 프로젝트로 돌려보낼 경로를 확인하지 못했다는 뜻이고, `source_quota`는 원래 프로젝트가 이미 할당량을 넘어 볼륨을 다시 받을 수 없다는 뜻입니다. 두 경우 모두 볼륨은 이동하지 않으며, 요청 뒤 이동 직전에 발견되면 대여가 `refused`로 끝나고 `last_error_code`에 표시됩니다. 준비 중에는 `transfer_wait`, `transfer_refused`, `attach_failed`, `mount_failed`, `filesystem`, 반환 중에는 `busy`, `return_quota`, `return_blocked`, `unmount_blocked`, `volume_missing`이 표시될 수 있습니다. 반환 오류는 볼륨을 보존한 채 최대 30분 간격으로 계속 다시 시도합니다. 할당량과 예약 오류는 위의 `gpu_resident_volume_` 코드를 사용합니다.
 
 반환이 끝나지 않은 볼륨을 일반 볼륨·인스턴스 API로 삭제·확장·연결·분리·이전하면 `409`를 반환합니다. 볼륨을 빌려준 프로젝트의 삭제와 상주 VM 제거도 거부됩니다.
+
+대여를 요청하면 요청자가 원래 프로젝트의 `member` 역할(없으면 `admin`)을 Keystone trust로 Afterglow 서비스 계정에 위임합니다. trust는 볼륨이 돌아온 뒤 삭제합니다. 요청자가 역할이나 계정을 잃어 trust를 쓸 수 없으면, 서비스 계정에 원래 프로젝트의 `member` 역할을 작업 한 단계 동안만 부여하고 바로 회수해 볼륨을 돌려보냅니다. 이때 서비스 계정이 프로젝트 구성원 목록에 잠시 보일 수 있습니다.
+
 ### 상주 인스턴스 CPU·메모리 변경
 
 기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/resize`. 모든 요청에 도메인 매니저 권한이 필요하며 Afterglow가 만든(`managed`) 상주 인스턴스에만 사용할 수 있습니다. GPU 종류와 개수는 바꿀 수 없습니다.
@@ -978,14 +1055,28 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 |---|---|---|
 | GET | 기본 경로 | `{operation, can_start, confirmation_name, affected}`. DB만 읽으므로 서버가 없는 동안에도 조회할 수 있습니다. |
 | GET | `/flavors` | `{current, flavors}`. 같은 GPU 구성의 사양만 반환합니다. `selectable: false`이면 `blockers`에 이유가 있습니다. |
-| POST | 기본 경로 | `{"flavor_id":"…","confirmation":"인스턴스 이름","affected_ids":["예약 ID"]}`. `202`와 작업을 반환합니다. |
+| GET | `/composer-options` | 선택할 수 있는 vCPU·메모리 범위. 아래 [vCPU와 메모리로 지정](#vcpu와-메모리로-지정)을 참고하세요. |
+| POST | 기본 경로 | `{"vcpus":16,"ram_mb":98304,"confirmation":"인스턴스 이름","affected_ids":["예약 ID"]}`. `202`와 작업을 반환합니다. |
 | POST | `/retry` | `attention` 상태의 작업을 현재 남아 있는 서버·디스크·포트를 확인한 뒤 이어서 진행합니다. `202`. |
 
 `affected`는 진행 중인 예약과 2시간 안에 시작할 예약입니다. `affected_ids`는 이 목록과 정확히 같아야 하며, 그사이 목록이 바뀌면 `409 gpu_resident_resize_confirmation`입니다. 작업의 `status`는 `working`, `succeeded`, `restored`(기존 사양으로 다시 만듦), `failed`(삭제 전에 중단하고 기존 서버 유지), `attention`(담당자 확인 필요, 디스크와 포트는 모두 보존)입니다.
 
+#### vCPU와 메모리로 지정
+
+`vcpus`와 `ram_mb`(MiB)는 함께 보내야 합니다. 이전 클라이언트가 쓰는 `{"flavor_id":"…", …}`도 그대로 동작하지만, 두 방식을 섞으면 `422`입니다. `/flavors` 응답도 바뀌지 않았습니다.
+
+`/composer-options`는 VM 생성의 사양 구성과 같은 형식(`gpu_profiles`, `variants[].regions[].{vcpus,ram_mb}.{min,max,step}`, `status`)에 다음 값을 더합니다. `variants`에는 이 인스턴스의 GPU 종류와 개수만 있습니다.
+
+- `current`: 인스턴스의 실제 값 `{vcpus, ram_mb, gpu_profile_id, gpu_count}`. 새로 구성할 수 없는 값(예: 홀수 vCPU)도 그대로 반환합니다.
+- `quota`: 프로젝트 할당량으로 가능한 최댓값 `{vcpus, ram_mb}`. 개별 값이 `null`이면 무제한이고, `quota` 자체가 `null`이면 확인하지 못했다는 뜻입니다.
+
+범위와 할당량에는 이 인스턴스가 지금 쓰는 양을 여유로 포함합니다. 자동 구성이 꺼져 있거나 현재 정책의 GPU 요청이 이 인스턴스와 다르면, 이미 있는 사양의 값만 반환합니다. 호스트 상태를 확인하지 못하면 `status`가 `unavailable`이며 아무 값도 허용하지 않습니다.
+
+서버는 GPU 요청이 정확히 같은 사양을 찾고, 없으면 VM 생성과 같은 방식으로 관리형 사양을 만들어 프로젝트에 공개합니다. 만들기 전에 GPU·할당량·호스트 여유를 확인하며, 준비되는 동안 인스턴스는 계속 실행됩니다. 요청 한 번은 약 30초까지 기다립니다. 그때까지 프로젝트에서 쓸 수 없으면 `409 gpu_resident_resize_preparing`을 반환하므로 같은 요청을 다시 보내세요. 새로 만든 사양은 작업이 끝난 뒤에도 남습니다. 새 사양을 만들려면 인스턴스가 있는 프로젝트의 쓰기 권한이 필요하고, 없으면 `403 gpu_resident_resize_project_role`입니다. 이미 있는 사양으로 바꿀 때는 필요하지 않습니다.
+
 워커는 다음 순서로 진행하며 각 단계를 요청 전에 SQL 128 `gpu_resident_resizes`에 저장합니다.
 
-1. `preflight`: 디스크·포트·사양·할당량·호스트 여유를 다시 확인하고 예약자에게 알립니다.
+1. `preflight`: 디스크·포트·사양·할당량·호스트 여유를 다시 확인하고 예약자에게 알립니다. 방금 만든 사양이 아직 보이지 않으면 서버를 건드리지 않고 최대 3분 기다립니다.
 2. `prepare`: 다시 만든 서버에서 cloud-init이 호스트 키와 계정을 바꾸지 않도록 게스트의 cloud-init을 끕니다. 변경이 끝난 뒤에도 꺼진 상태로 남습니다.
 3. `stop`: 기존 서버를 정상 종료합니다.
 4. `release`: Nova가 서버와 함께 포트를 지우지 않도록 포트의 연결 정보를 비웁니다.
@@ -999,7 +1090,7 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 
 변경 중이거나 `attention`이면 상주 인스턴스 제거, 데이터 볼륨 작업과 새 대여, 접속 권한 부여를 막습니다. 관련 서버·디스크·포트·유동 IP의 ID가 경로, 쿼리, JSON 본문에 들어간 인스턴스·볼륨·네트워크·관리자 쓰기도 `409 gpu_resident_resize_in_progress`로 거부합니다. MCP 변경은 미리 보기와 승인 뒤 실행할 때 모두 확인해 거부하고, 만료 일정과 자동 백업은 끝날 때까지 미룹니다. Horizon이나 OpenStack CLI의 직접 변경은 막을 수 없습니다.
 
-`gpu_resident_resize_` 접두사의 주요 오류는 `linked`, `not_ready`, `in_progress`, `confirmation`, `changed`, `flavor_unavailable`, `quota`, `quota_unavailable`, `capacity`, `capacity_unavailable`, `volume_busy`, `volumes_borrowed`, `grant_busy`, `storage_attached`, `local_disk`, `delete_on_termination`, `guest_unsupported`, `old_flavor_missing`, `old_flavor_changed`, `network_unsupported`, `nothing_to_retry`입니다. 할당량과 호스트 여유는 예약이 아니라 `preflight` 시점의 확인입니다. 이후 다른 요청이 자원을 차지하면 생성이 실패할 수 있습니다.
+`gpu_resident_resize_` 접두사의 주요 오류는 `linked`, `not_ready`, `in_progress`, `confirmation`, `changed`, `unchanged`, `flavor_unavailable`, `size_unsupported`, `preparing`, `project_role`, `quota`, `quota_unavailable`, `capacity`, `capacity_unavailable`, `volume_busy`, `volumes_borrowed`, `grant_busy`, `storage_attached`, `local_disk`, `delete_on_termination`, `guest_unsupported`, `old_flavor_missing`, `old_flavor_changed`, `network_unsupported`, `nothing_to_retry`입니다. 할당량과 호스트 여유는 예약이 아니라 `preflight` 시점의 확인입니다. 이후 다른 요청이 자원을 차지하면 생성이 실패할 수 있습니다.
 
 ### 예약 VPN
 
@@ -1015,8 +1106,17 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 | POST | `/vpn/gateways/{gateway_id}/profile/reissue` | 이전 키를 폐기하고 새 키를 준비합니다(`202`). |
 | PUT | `/resident-instances/{resident_id}/vpn` | `{"enabled":true,"ports":[8888]}`. 도메인 매니저가 공인 IP 인스턴스에도 VPN을 허용하거나 TCP 포트를 최대 10개 추가합니다. SSH(22)는 항상 포함됩니다. |
 
-GET 응답은 `{available, can_manage, residents, gateways}`입니다. `available=false`이면 Waygate가 꺼져 있거나 목적지 제한을 지원하지 않는 것이며, 예약 기능은 영향을 받지 않습니다. 게이트웨이 `state`는 `working`, `action`, `ready`, `unsupported`, `failed`, `deleting`, 프로필 `state`는 `working`, `ready`, `blocked`입니다. `residents[].required=false`이고 `enabled=false`이면 VPN 없이 접속합니다.
+GET 응답은 `{available, private_only_available, can_manage, residents, gateways}`입니다. `private_only_available=false`이면 관리 네트워크가 설정되지 않아 `vpn_only` 등록을 받지 않습니다. `available=false`이면 Waygate가 꺼져 있거나 목적지 제한을 지원하지 않는 것이며, 예약 기능은 영향을 받지 않습니다. 게이트웨이 `state`는 `working`, `action`, `ready`, `unsupported`, `failed`, `deleting`, 프로필 `state`는 `working`, `ready`, `blocked`입니다. `residents[].required=false`이고 `enabled=false`이면 VPN 없이 접속합니다.
 
-상주 인스턴스 추가 요청에 `"vpn_only": true`를 넣으면 floating IP를 할당하지 않습니다. 연결형(`linked`)에는 쓸 수 없습니다.
+상주 인스턴스 추가 요청에 `"vpn_only": true`를 넣으면 예약 VPN으로만 접속하는 인스턴스를 만듭니다. 연결형(`linked`)에는 쓸 수 없습니다. Afterglow는 관리 SSH에만 쓰는 floating IP를 따로 만들며 어떤 예약 응답에도 넣지 않습니다. 이런 인스턴스의 `resident_instances[].floating_ip`는 접속할 사설 IP이고 `private_only`가 `true`입니다. 등록은 다음 경우에 거부합니다.
+
+| 응답 | 이유 |
+|---|---|
+| `409 gpu_vpn_management_unconfigured` | 관리 네트워크 또는 출발지 주소가 설정되지 않음 |
+| `409 gpu_vpn_management_network_unrouted` | 네트워크의 라우터가 관리 네트워크에 연결되지 않음 |
+| `422 gpu_vpn_private_network_required` | 외부 네트워크를 골랐거나 네트워크를 찾을 수 없음 |
+| `422 gpu_vpn_security_group_open` | 고른 보안 그룹이 VPN 밖에 SSH를 엶 |
+
+`GET /api/v1/instances`의 주소와 프로젝트 토폴로지에서는 관리용 floating IP를 뺍니다. `GET /api/v1/networks/floating-ips`에는 남기고 `management_only: true`로 표시합니다.
 
 `gpu_vpn_` 접두사의 주요 오류는 `waygate_disabled`, `waygate_too_old`, `waygate_unavailable`, `project_membership_required`, `reservation_required`, `network_pending`, `gateway_in_use`, `destination_policy_unsupported`, `enforcement_unconfirmed`, `profile_not_ready`, `already_issued`, `changed`입니다. 상태에만 나오는 코드는 `withdrawal_unconfirmed`, `destination_refused`, `owner_not_eligible`, `delegation_unavailable`입니다. 동작과 한계는 [예약 VPN](../reservation-vpn.md)을 참고하세요.

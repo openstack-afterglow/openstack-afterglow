@@ -27,6 +27,7 @@ import { mockPhysicalPaths } from '$lib/mockup/physicalPaths';
 import { mockAdminUsers } from '$lib/mockup/adminUsers';
 import { mockAdminSystemAdmins } from '$lib/mockup/adminSystemAdmins';
 import { mockAdminGroups } from '$lib/mockup/adminGroups';
+import { mockAdminHosts } from '$lib/mockup/adminHosts';
 import { mockAdminRolesDomains } from '$lib/mockup/adminRolesDomains';
 import { mockAdminObjectStorage } from '$lib/mockup/adminObjectStorage';
 import { mockStorageFiles } from '$lib/mockup/storageFiles';
@@ -809,6 +810,8 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	if (adminUsers !== undefined) return adminUsers;
 	const adminSystemAdmins = mockAdminSystemAdmins(method, pathname, body, profile);
 	if (adminSystemAdmins !== undefined) return adminSystemAdmins;
+	const adminHosts = mockAdminHosts(method, pathname, profile);
+	if (adminHosts !== undefined) return adminHosts;
 	const adminGroups = mockAdminGroups(method, pathname, params, body, profile);
 	if (adminGroups !== undefined) return adminGroups;
 	const adminRolesDomains = mockAdminRolesDomains(method, pathname, body, profile);
@@ -1024,7 +1027,6 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 		if (!item) throw new ApiError(404, 'Instance not found.', 'instance_not_found');
 		return { id, project_id: item.project_id, status: item.status, task_state: item.task_state ?? null };
 	}
-	if (profile === 'admin' && pathname === '/api/v1/admin/hypervisors') return state.admin.hypervisors;
 	if (profile === 'admin' && pathname === '/api/v1/admin/usage-extension-requests') {
 		// Synthetic system-approval queue: one pending long-period request and one decided one.
 		const base = { domain_id: 'mock-domain', project_id: 'mock-project', requested_by: 'demo-user', schedule_revision: 'a'.repeat(32),
@@ -1171,7 +1173,9 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 		if (!category || !(category in state.admin.services)) mockUnsupported();
 		return { [category]: state.admin.services[category as keyof typeof state.admin.services] };
 	}
-	if (profile === 'admin' && ['/api/v1/admin/users', '/api/v1/admin/users/activity', '/api/v1/admin/users/stats'].includes(pathname)) {
+	if (profile === 'admin' && ['/api/v1/admin/users', '/api/v1/admin/users/activity', '/api/v1/admin/users/stats'].includes(pathname)
+		// Only the change log also answers for every domain at once.
+		&& (params.has('domain_id') || pathname !== '/api/v1/admin/users/activity')) {
 		if (!params.get('domain_id')) throw new ApiError(422, 'Select a domain');
 		if (params.get('domain_id') !== 'mock-domain') throw new ApiError(404, 'Domain not found');
 	}

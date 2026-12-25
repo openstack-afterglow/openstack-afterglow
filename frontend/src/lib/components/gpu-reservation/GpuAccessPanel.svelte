@@ -5,6 +5,7 @@
 	import { t as ti } from '$lib/i18n/ns/instance';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import type { GpuReservation } from '$lib/types/gpuReservation';
+	import { reservationErrorCodeText } from '$lib/utils/gpuReservationErrors';
 	import { bookingResizeNotice } from '$lib/utils/residentStatus';
 
 	interface Props {
@@ -37,6 +38,10 @@
 		return 'waiting';
 	});
 	const resizeNotice = $derived(phase === 'ended' || phase === 'terminal' ? undefined : bookingResizeNotice(reservation));
+	const login = $derived(reservation.ssh_access);
+	// Nothing is opened while the booked GitHub account has no keys that work.
+	const githubProblem = $derived(phase === 'waiting' && reservation.last_error_code?.startsWith('gpu_ssh_key_github_')
+		? reservationErrorCodeText(reservation.last_error_code) : undefined);
 	const phaseLabel = $derived(
 		phase === 'ended' ? t('access.phaseEnded')
 			: phase === 'scheduled' ? t('access.phaseScheduled')
@@ -117,7 +122,16 @@
 					<div class="grid gap-x-3 gap-y-1 border-b border-line py-2 text-sm sm:grid-cols-[8rem_1fr]">
 						<dt class="text-ink-2">{ti('gpuReservation.sshKey')}</dt>
 						<dd class="flex flex-wrap items-center justify-between gap-2 text-ink-0">
-							<span>{reservation.instance_request?.key_name ?? t('access.registeredKey')}</span>
+							<div class="min-w-0 flex-1">
+								<span>{login?.method === 'github' ? `GitHub @${login.github_login}` : reservation.instance_request?.key_name ?? t('access.registeredKey')}</span>
+								{#if login?.keys.length}
+									<ul class="mt-1 max-h-32 overflow-auto">
+										{#each login.keys as key (key.fingerprint)}<li><code class="break-all font-mono text-xs text-ink-2">{key.key_type} {key.fingerprint}</code></li>{/each}
+									</ul>
+								{/if}
+								{#if login?.skipped?.length}<p class="mt-1 text-xs text-ink-2">{t('github.skipped', { types: login.skipped.join(', ') })}</p>{/if}
+								{#if login?.source === 'fallback'}<p class="mt-1 text-xs text-ink-2">{t('github.fallback')}</p>{/if}
+							</div>
 							{#if onopenkeys}<Button variant="secondary" size="sm" onclick={onopenkeys}>{t('keys.manage')}</Button>{/if}
 						</dd>
 					</div>
@@ -136,10 +150,14 @@
 			<Alert tone="warning" class="mt-2">{t('access.failed')}</Alert>
 		{:else if resizeNotice}
 			<Alert tone="warning" class="mt-2">{resizeNotice}</Alert>
+		{:else if githubProblem}
+			<Alert tone="warning" class="mt-2">{t('github.waiting', { reason: githubProblem })}</Alert>
 		{:else if phase === 'waiting'}
 			<p class="mt-2 text-sm text-ink-2">{t('access.waiting')}</p>
 		{:else if phase !== 'terminal'}
-			<p class="mt-2 text-sm text-ink-2">{t(phase === 'scheduled' ? 'access.scheduled' : phase === 'active' ? 'access.active' : 'access.ended')}</p>
+			<p class="mt-2 text-sm text-ink-2">{t(phase === 'scheduled' ? 'access.scheduled' : phase === 'active' ? 'access.active' : reservation.mode === 'resident' ? 'access.residentEnded' : 'access.ended')}
+				{#if reservation.mode === 'resident' && phase !== 'ended'}{t('reserve.residentRules')}{/if}
+			</p>
 		{/if}
 		{#if phase !== 'terminal' && !access?.host}<Alert tone="info" class="mt-2">{t('access.noHost')}</Alert>{/if}
 		{#if reservation.mode === 'on_demand' && access}

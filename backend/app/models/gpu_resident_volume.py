@@ -87,3 +87,23 @@ class GpuResidentVolumeLoan(Base):
         Index("idx_gpu_volume_loan_resident", "resident_id", "user_id", "source_project_id"),
         Index("idx_gpu_volume_loan_work", "next_at", "step"),
     )
+
+
+class GpuVolumeLoanAccess(Base):
+    """Trust and temporary role a loan holds on its source project.
+
+    No foreign key: the row must outlive a deleted resident until both are removed.
+    """
+
+    __tablename__ = "gpu_volume_loan_access"
+
+    loan_id: Mapped[str] = mapped_column(CHAR(36), primary_key=True)
+    source_project_id: Mapped[str] = mapped_column(VARCHAR(64))
+    trust_id: Mapped[str | None] = mapped_column(VARCHAR(64))
+    role_id: Mapped[str | None] = mapped_column(VARCHAR(64))
+    next_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
+
+    __table_args__ = (
+        Index("idx_gpu_volume_loan_access_project", "source_project_id"),
+        Index("idx_gpu_volume_loan_access_work", "next_at"),
+    )

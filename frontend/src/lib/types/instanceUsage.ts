@@ -13,7 +13,8 @@ export interface UsageScheduleRequest {
 
 export interface UsageScheduleInfo extends UsageScheduleRequest {
 	instance_id: string;
-	expires_at: string;
+	/** null: the instance never expires (resident GPU instances). */
+	expires_at: string | null;
 	starts_at: string;
 	revision: string;
 	state: UsageState;

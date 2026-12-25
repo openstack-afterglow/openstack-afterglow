@@ -144,7 +144,7 @@ async def test_unknown_or_unlimited_peer_allocation_fails_closed(budget, other):
     await policy(budget)
     budget.limits["b"]["instances"] = other
     with pytest.raises(HTTPException) as error:
-        await service.update_project(budget.conn, "a", {"instances": 1})
+        await service.update_project(budget.conn, "a", {"instances": 5})
     assert error.value.status_code == 409
     assert not budget.writes
 
@@ -951,10 +951,9 @@ async def test_admin_volume_quota_endpoint_uses_derived_journaled_writer(budget,
         {"gigabytes": 20, "backup_gigabytes": 123},
         {"gigabytes_fast": 7},
         {"gigabytes": 20, "gigabytes_fast": 7},
-        {"backups": 4},
     ],
 )
-def test_quota_models_do_not_allow_independent_backup_capacity_count_or_typed_overrides(values):
+def test_quota_models_do_not_allow_independent_backup_capacity_or_typed_overrides(values):
     from app.api.identity.admin_identity import QuotaUpdateRequest
     from app.models.domain_quotas import DefaultsUpdate
     from app.models.enrollment_policy import EnrollmentPolicyUpdate

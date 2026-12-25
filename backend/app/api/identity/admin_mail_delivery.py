@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.deps import require_admin
 from app.api.identity.account_recovery import RecoveryRoute
 from app.api.identity.iam import StrictBody
-from app.services import mail_delivery
+from app.services import identity_directory, mail_delivery
 
 router = APIRouter(route_class=RecoveryRoute, dependencies=[Depends(require_admin)])
 
@@ -22,6 +22,8 @@ class IndividualMessage(StrictBody):
     )
     subject: str = Field(min_length=1, max_length=200)
     body: str = Field(min_length=1, max_length=10000, repr=False)
+    # When given, every recipient must belong to this identity domain.
+    domain_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class TestMessage(StrictBody):
@@ -46,6 +48,8 @@ async def _call(awaitable):
 
 @router.post("/email/messages", status_code=202)
 async def send_message(payload: IndividualMessage, actor: dict = Depends(require_admin)):
+    if payload.domain_id is not None:
+        await identity_directory.assert_home_domain(payload.user_ids, payload.domain_id)
     return await _call(
         mail_delivery.send_individual(
             actor_id=actor["user_id"],

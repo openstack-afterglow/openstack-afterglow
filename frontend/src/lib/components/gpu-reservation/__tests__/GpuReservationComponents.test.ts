@@ -13,7 +13,7 @@ vi.mock('$env/dynamic/public', () => ({ env: { PUBLIC_API_BASE: 'http://localhos
 
 const { mockPut, mockPost, mockDelete } = vi.hoisted(() => ({ mockPut: vi.fn(), mockPost: vi.fn(), mockDelete: vi.fn() }));
 vi.mock('$lib/api/client', () => ({
-	api: { put: mockPut, post: mockPost, delete: mockDelete },
+	api: { get: vi.fn(async () => ({ accounts: [] })), put: mockPut, post: mockPost, delete: mockDelete },
 	ApiError: class ApiError extends Error {},
 }));
 vi.mock('$lib/stores/auth', () => ({
@@ -578,7 +578,7 @@ describe('GpuAccessPanel', () => {
 		writeText.mockResolvedValue(undefined);
 		render(GpuAccessPanel, { props: { reservation: reservation(), statusLabel: label } });
 		expect(screen.getByText('ssh alice@203.0.113.7')).toBeTruthy();
-		expect(screen.getByText(t('access.active'))).toBeTruthy();
+		expect(screen.getByText(`${t('access.active')} ${t('reserve.residentRules')}`)).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: t('access.copy') }));
 		expect(writeText).toHaveBeenCalledWith('ssh alice@203.0.113.7');
 		await waitFor(() => expect(screen.getByRole('status').textContent).toContain(t('access.copied')));
@@ -602,6 +602,15 @@ describe('GpuAccessPanel', () => {
 		expect(screen.getByText(tResident(key))).toBeTruthy();
 	});
 
+	it.each([
+		['resident', 'access.residentEnded'],
+		['on_demand', 'access.ended'],
+	] as const)('tells the owner what happens to running programs after a %s booking', (mode, key) => {
+		render(GpuAccessPanel, { props: { reservation: reservation({ mode, status: 'completed' }), statusLabel: label } });
+		expect(screen.getByText(t(key))).toBeTruthy();
+		expect(screen.queryByText(t('reserve.residentRules'), { exact: false })).toBeNull();
+	});
+
 	it('tells the owner to copy by hand when the clipboard is refused', async () => {
 		writeText.mockRejectedValue(new Error('denied'));
 		render(GpuAccessPanel, { props: { reservation: reservation(), statusLabel: label } });
@@ -614,7 +623,7 @@ describe('GpuAccessPanel', () => {
 			props: { reservation: reservation({ status: 'scheduled', starts_at: iso(HOUR), ends_at: iso(3 * HOUR), access: null }), statusLabel: label },
 		});
 		expect(screen.getByText(t('access.phaseScheduled'))).toBeTruthy();
-		expect(screen.getByText(t('access.scheduled'))).toBeTruthy();
+		expect(screen.getByText(`${t('access.scheduled')} ${t('reserve.residentRules')}`)).toBeTruthy();
 		expect(screen.getByText(t('access.noHost'))).toBeTruthy();
 	});
 });

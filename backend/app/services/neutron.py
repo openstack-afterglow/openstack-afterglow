@@ -32,6 +32,7 @@ from app.models.storage import (
     TopologyNetwork,
     TopologyRouter,
 )
+from app.services.managed_address import is_management_floating_ip
 from app.services.parallel import run_parallel
 from app.services.waygate_managed import is_waygate_managed_security_group
 
@@ -1141,6 +1142,9 @@ def _collect_topology(
         else:
             topo_networks.append(TopologyNetwork(**base_fields))
 
+    if not include_provider:
+        # The project map shows how instances are reached; an address only for Afterglow's own SSH is not a way in.
+        floating_ips = [item for item in floating_ips if not item.management_only]
     topology_type = AdminTopologyData if include_provider else TopologyData
     return (
         topology_type(
@@ -1742,6 +1746,7 @@ def _fip_to_info(f) -> FloatingIpInfo:
         port_id=f.port_id,
         floating_network_id=f.floating_network_id,
         project_id=getattr(f, "project_id", None),
+        management_only=is_management_floating_ip(getattr(f, "description", None)),
     )
 
 

@@ -184,6 +184,10 @@ data:
     public_url = {{ .Values.mcp.publicUrl | quote }}
     oauth_consent_url = {{ .Values.mcp.oauthConsentUrl | quote }}
 
+    [reservation_vpn]
+    management_network_id = {{ .Values.reservationVpn.managementNetworkId | quote }}
+    management_source_cidrs = {{ .Values.reservationVpn.managementSourceCidrs | quote }}
+
     [k3s]
     {{- if .Values.k3s.version }}
     version = {{ .Values.k3s.version | quote }}

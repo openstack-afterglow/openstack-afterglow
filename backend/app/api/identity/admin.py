@@ -85,6 +85,7 @@ from app.services.cache import invalidation as cache_invalidation
 from app.services.flavor_presentation import canonical_cpu_display_name
 from app.services.gpu_resident_volume_loans import assert_not_borrowed
 from app.services.keystone import get_drover_proxy
+from app.services.managed_address import user_addresses
 from app.services.octavia import TopologyLoadBalancersUnavailable, get_topology_lbs
 
 # FastAPI-free 인벤토리 유틸리티로 이동됨 — admin.py 내부 호출 + 하위 호환 재export.
@@ -701,6 +702,8 @@ async def get_monitoring_summary(
 
 def _collect_hypervisors(conn) -> list[dict]:
     data = _fetch_hypervisors_raw(conn)
+    # The rows are cached, so the page can only tell their real age from the read time stored with them.
+    collected_at = datetime.now(UTC).isoformat()
     # Placement API에서 allocation_ratio 수집 (root RP만)
     ratios: dict[str, dict] = {}
     try:
@@ -721,6 +724,11 @@ def _collect_hypervisors(conn) -> list[dict]:
         {
             "id": h.get("id", ""),
             "name": h.get("hypervisor_hostname", ""),
+            # host-health names compute nodes by this Nova service host and probes this host_ip;
+            # hypervisor_hostname may be the full name while the service host is the short one.
+            "service_host": (h.get("service") or {}).get("host"),
+            "host_ip": h.get("host_ip"),
+            "collected_at": collected_at,
             "state": h.get("state", ""),
             "status": h.get("status", ""),
             "disabled_reason": (h.get("service") or {}).get("disabled_reason"),
@@ -1468,7 +1476,7 @@ def _sort_resource_items(items: list[dict], sort: ResourceSort) -> list[dict]:
 
 def _server_ips(server: dict) -> dict[str, list[IPv4Address | IPv6Address]] | None:
     """Only a valid Nova addresses map can establish that an instance has no IPs."""
-    networks = server.get("addresses")
+    networks = user_addresses(server.get("addresses"), server.get("metadata"))
     if not isinstance(networks, dict):
         return None
     ips: dict[str, list[IPv4Address | IPv6Address]] = {"fixed": [], "floating": []}
@@ -1575,6 +1583,7 @@ async def list_all_instances(
                         "host": server_host,
                         "created_at": s.get("created"),
                         "usage_expires_at": instance_usage.inventory_expiry(s),
+                        "usage_never_expires": instance_usage.inventory_never_expires(s),
                         "fault": fault_info,
                         "fixed_ips": list(dict.fromkeys(map(str, ips["fixed"]))) if ips is not None else None,
                         "floating_ips": list(dict.fromkeys(map(str, ips["floating"]))) if ips is not None else None,
@@ -1852,7 +1861,7 @@ async def admin_topology(
 
         instances = []
         for s in servers:
-            addresses = getattr(s, "addresses", {}) or {}
+            addresses = user_addresses(getattr(s, "addresses", None), getattr(s, "metadata", None)) or {}
             flavor = getattr(s, "flavor", None)
             image = getattr(s, "image", None)
             ip_entries = [_ip_entry(s.id, net_name, addr) for net_name, addrs in addresses.items() for addr in addrs]

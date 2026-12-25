@@ -25,6 +25,8 @@
 	"refresh": "Sasisha muda",
 	"openExtend": "Ongeza muda",
 	"expiryDate": "Tarehe ya kuisha",
+	"never": "Haina mwisho",
+	"neverHelp": "Mashine hii ya kudumu ya GPU huendelea kufanya kazi kwa ajili ya uhifadhi na haiishi muda. Msimamizi anaweza kuweka tarehe ya mwisho.",
 	"close": "Funga",
 	"loading": "Inapakia muda wa matumizi…",
 	"loadFailed": "Muda haukuweza kupakiwa. Sasisha kabla ya kubadilisha.",

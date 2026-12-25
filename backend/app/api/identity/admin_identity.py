@@ -29,6 +29,7 @@ from app.services import (
     domain_owner,
     domain_projects,
     domain_quotas,
+    identity_directory,
     identity_roles,
     keystone,
     project_cleanup,
@@ -239,8 +240,24 @@ async def list_users(
         u["last_seen"] = b.get("last_seen")
         # 하위호환: created_at → first_seen 값으로 매핑 (프론트 기존 참조 동작)
         u["created_at"] = u["first_seen"]
+        u["created_at_source"] = "first_activity" if u["first_seen"] else None
 
     return result
+
+
+@router.get("/users/directory", dependencies=[Depends(require_admin)])
+async def list_user_directory(
+    response: Response,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+):
+    """Every user of every domain with roles, creation date and creation path, newest first.
+
+    The whole listing is returned so that search, filters, order and counts cover every user.
+    ``roles_unchecked`` and ``creation_unchecked`` name what could not be read.
+    """
+    response.headers["Cache-Control"] = "no-store, private"
+    return await identity_directory.user_directory(conn, refresh=cm.refresh)
 
 
 @router.get("/users/stats", dependencies=[Depends(require_admin), Depends(_selected_objects)])
@@ -273,10 +290,12 @@ async def get_users_stats(
 async def get_users_activity(
     limit: int = Query(50, ge=1, le=200),
     before_id: int | None = Query(None),
-    domain_id: str = Query(..., min_length=1),
+    domain_id: str | None = Query(None, min_length=1),
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
-    """사용자 변경 로그 (생성·수정·삭제, 시간 역순). 변경 로그 카드용."""
+    """사용자 변경 로그 (생성·수정·삭제, 시간 역순). 변경 로그 카드용. Without a domain it covers all domains."""
+    if domain_id is None:
+        return await activity.list_user_management_events(limit=limit, before_id=before_id)
 
     def users():
 
@@ -674,6 +693,23 @@ async def _identity_creation_dates(items: list[dict], resource_type: str) -> lis
                 item["created_at"] = _identity_created_at(dates.get(item["id"]))
     result.sort(key=lambda item: (item["created_at"] or "", item["id"]), reverse=True)
     return result
+
+
+@router.get("/projects/directory", dependencies=[Depends(require_admin)])
+async def list_project_directory(
+    response: Response,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+):
+    """Every project of every domain, newest first, in one answer."""
+    response.headers["Cache-Control"] = "no-store, private"
+    result = await identity_directory.project_directory(conn, refresh=cm.refresh)
+    items = []
+    # One IN clause per thousand projects.
+    for start in range(0, len(result["items"]), 1000):
+        items += await _identity_creation_dates(result["items"][start : start + 1000], "project")
+    items.sort(key=lambda item: (item["created_at"] or "", item["id"]), reverse=True)
+    return {**result, "items": items}
 
 
 @router.get("/projects", dependencies=[Depends(require_admin), Depends(_selected_objects)])
@@ -1277,7 +1313,9 @@ class QuotaUpdateRequest(ComputeQuotaRequest):
     metadata_items: QuotaLimit | None = None
     volumes: QuotaLimit | None = None
     snapshots: QuotaLimit | None = None
+    backups: QuotaLimit | None = None
     gigabytes: QuotaLimit | None = None
+    per_volume_gigabytes: QuotaLimit | None = None
     network: QuotaLimit | None = None
     subnet: QuotaLimit | None = None
     port: QuotaLimit | None = None
@@ -1304,6 +1342,7 @@ async def update_project_compute_policy(
     project_id: str,
     req: ComputePolicyUpdateRequest,
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    token_info: dict = Depends(require_admin),
 ):
     """Apply compute and GPU quotas without changing native flavor access."""
     from app.services.gpu_quota import (
@@ -1320,11 +1359,13 @@ async def update_project_compute_policy(
         }.items()
         if value is not None
     }
+    from app.api.identity.domain_quotas import record_project_change
     from app.services import domain_quotas
 
     native_quotas = None
     if compute_kwargs:
         native_quotas = await domain_quotas.update_project(conn, project_id, compute_kwargs)
+        await record_project_change(token_info, project_id, native_quotas, compute_kwargs, exception=True)
         if native_quotas["status"] != "updated":
             # Native services and the GPU ledger are not one transaction. Do
             # not continue subsequent policy effects after uncertain Nova.
@@ -1372,12 +1413,20 @@ async def update_project_quotas(
     project_id: str,
     req: QuotaUpdateRequest,
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    token_info: dict = Depends(require_admin),
 ):
-    """All first-party native quota writers share the domain allocation fence."""
+    """Administrator exception for one project, inside the same domain allocation fence.
+
+    Distribution normally belongs to the domain manager, so every use of this
+    route is recorded with the old and new limits.
+    """
+    from app.api.identity.domain_quotas import record_project_change
     from app.services import domain_quotas
 
     supplied = req.model_dump(exclude_unset=True)
-    return await domain_quotas.update_project(conn, project_id, supplied)
+    result = await domain_quotas.update_project(conn, project_id, supplied)
+    await record_project_change(token_info, project_id, result, supplied, exception=True)
+    return result
 
 
 # ============================================================================

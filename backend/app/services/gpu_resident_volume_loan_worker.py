@@ -23,6 +23,7 @@ from app.services import (
     volume_transfers,
 )
 from app.services import gpu_reservations as base
+from app.services import gpu_resident_volume_loan_access as source_access
 from app.services import gpu_resident_volume_loans as loans
 from app.services.cache import invalidate
 from app.services.gpu_resident_volume_worker import _observe
@@ -222,8 +223,8 @@ async def _transfer(resident, row, now, releasing, volume, owner):
         return
     # Re-prove the scoped executor before each mutation. There is no human token
     # on disk. Outbound needs live human write; cleanup uses only the journal.
-    async with loans.connection(keystone.get_admin_connection_for_project, row.source_project_id) as source:
-        await run_native(loans.prove_scope, source, row.source_project_id, row.domain_id)
+    unsent = not returning and step == "create"
+    async with source_access.source_connection(row, fallback=not unsent) as source:  # noqa: SIM117
         async with gpu_resident._resident_connection(resident) as dest:
             await run_native(loans.prove_scope, dest, row.project_id, row.domain_id)
             sender, recipient = (dest, source) if returning else (source, dest)
@@ -245,6 +246,7 @@ async def _transfer(resident, row, now, releasing, volume, owner):
                     else:
                         try:
                             await run_native(loans.eligibility, sender, volume)
+                            await run_native(loans.return_quota, sender, origin)
                             if volume.size != row.size_gb:
                                 raise loans.Refused("unavailable")
                             await volume_transfers.assert_unmanaged(volume, origin)
@@ -406,15 +408,39 @@ async def _advance(row, resident, now, releasing):
                 await _wait(row, now, "return_blocked")
 
 
+def _access_closing(row, booking, now):
+    """The booking ended, but its account is not withdrawn yet.
+
+    Withdrawing ends the user's processes, which closes their files. The unmount after it is an ordinary one: a volume
+    that something else still uses stays mounted and is tried again. A withdrawal that does not finish only delays the
+    unmount for a while, because an ordinary unmount is safe without it too.
+    """
+    return (
+        row.step in ("mounted", "unmount")
+        and not row.release_requested
+        and booking is not None
+        and booking.instance_id is not None
+        and booking.resource_released_at is None
+        and base._db_time(now) < booking.ends_at + SETTLE
+    )
+
+
 async def _one(row, resident, booking, now):
     releasing = (
         row.release_requested or not booking or booking.status != "active" or booking.ends_at <= base._db_time(now)
     )
     try:
+        if releasing and _access_closing(row, booking, now):
+            await _save(row, now)
+            return
         await _advance(row, resident, now, releasing)
     except DispatcherUnavailable:
         raise
-    except Exception:
+    except Exception as exc:
+        if isinstance(exc, source_access.Unavailable) and row.step == "out_create":
+            # Nothing was sent, and it could not be brought back.
+            await _terminal(row, now, "refused", "return_unavailable")
+            return
         code = "return_blocked" if releasing or row.step.startswith(("back_", "unmount", "detach")) else "transfer_wait"
         await _attention(row, now, code)
 
@@ -451,4 +477,10 @@ async def tick(*, now=None):
                 raise result
             if isinstance(result, BaseException):
                 LOG.warning("Could not checkpoint resident volume loan (type=%s)", type(result).__name__)
+    try:
+        await source_access.cleanup(now)
+    except DispatcherUnavailable:
+        raise
+    except Exception as exc:
+        LOG.warning("Resident volume loan access cleanup failed (type=%s)", type(exc).__name__)
     return len(work)

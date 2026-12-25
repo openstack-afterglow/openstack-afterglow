@@ -10,7 +10,7 @@
 - `frontend/src/lib/components/admin/ActivityLogTable.svelte`
 - `frontend/src/lib/components/admin/AdminLoginBrandingPanel.svelte`
 - `frontend/src/lib/components/admin/hypervisors/HypervisorDetailPanel.svelte`
-- `frontend/src/lib/components/admin/hypervisors/HypervisorTable.svelte`
+- `frontend/src/lib/components/admin/hypervisors/hostInventory.ts`
 - `frontend/src/lib/components/admin/notion/NotionTargetCard.svelte`
 - `frontend/src/lib/components/admin/notion/NotionTargetFormFields.svelte`
 - `frontend/src/lib/components/admin/orphans/OrphanCleanupModal.svelte`
@@ -92,8 +92,8 @@ class T_frontend_src_lib_components_admin_hypervisors_HypervisorDetailPanel_svel
   +vcpus: number
   +vcpus_used: number
 }
-%% source-type: frontend/src/lib/components/admin/hypervisors/HypervisorTable.svelte::HypervisorRow
-class T_frontend_src_lib_components_admin_hypervisors_HypervisorTable_svelte_HypervisorRow_975f1426045b["HypervisorRow (frontend/src/lib/components/admin/hypervisors/HypervisorTable.svelte)"] {
+%% source-type: frontend/src/lib/components/admin/hypervisors/hostInventory.ts::HypervisorRow
+class T_frontend_src_lib_components_admin_hypervisors_hostInventory_ts_HypervisorRow_975f1426045b["HypervisorRow (frontend/src/lib/components/admin/hypervisors/hostInventory.ts)"] {
   <<interface>>
   +id: string
   +name: string

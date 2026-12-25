@@ -23,8 +23,10 @@
 </script>
 
 {#snippet expiry(schedule: UsageScheduleInfo)}
-	<time datetime={schedule.expires_at}>{s.formatDate(schedule.expires_at)}</time>
-	<span class="block text-xs text-ink-2">{tu('action')}: {tu(schedule.expiry_action === 'delete' ? 'delete' : 'shelve')}</span>
+	{#if schedule.expires_at}
+		<time datetime={schedule.expires_at}>{s.formatDate(schedule.expires_at)}</time>
+		<span class="block text-xs text-ink-2">{tu('action')}: {tu(schedule.expiry_action)}</span>
+	{:else}{tu('never')}{/if}
 {/snippet}
 
 {#snippet lastBoot()}

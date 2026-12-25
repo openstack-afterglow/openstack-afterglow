@@ -290,6 +290,8 @@ Nova `nova-compute`와 hypervisor의 정확한 `host_ip`를 매핑하고, schedu
 
 30초보다 오래된 snapshot/probe는 현재 값과 NIC 관측을 비우고 exporter 상태를 `unknown`으로 바꾸며 과거 history는 과거 관측으로 남깁니다. Nova inventory 관측이 오래되면 heartbeat도 `unknown`입니다. `not_collected`, `redis_unavailable`, `snapshot_invalid`, `snapshot_stale`, `discovery_failed`, `target_limit` 등은 `error`로 표시하며 **빈 응답·null은 건강함의 증거가 아닙니다**. Exporter HTTP 200이어도 metrics parsing/완전성은 별도입니다. Nova heartbeat와 Afterglow→exporter reachability는 서로 다른 관측이며 실제 ping, host 간 통신, 데이터 plane 정상 또는 물리 장비 생존을 보장하지 않습니다.
 
+하이퍼바이저 화면은 이 실측을 `hypervisors`·`gpu-hosts`의 할당과 호스트별 한 행으로 합칩니다. 대응 순서는 (1) `service_host`와 관측된 compute 이름, (2) 하이퍼바이저 이름, (3) `host_ip`와 관측 주소이며 대소문자만 무시합니다. 짧은 이름과 전체 도메인 이름을 추측으로 잇지 않고, 여러 하이퍼바이저가 공유하는 값은 어느 쪽에도 대응하지 않습니다. 대응하지 않는 compute 호스트는 이유와 함께 별도 행으로 남습니다. 스토리지 노드는 Nova heartbeat가 없으므로 "보고 없음"으로 표시합니다.
+
 ---
 
 ## 인프라 토폴로지와 호스트 관측
@@ -523,7 +525,7 @@ UI: [로그인 모니터링](/admin/monitoring/logins).
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
-| `GET` | `/api/v1/admin/hypervisors` | 컴퓨트 하이퍼바이저 상세 목록(호스트별 vCPU/RAM/디스크/VM 수) |
+| `GET` | `/api/v1/admin/hypervisors` | 컴퓨트 하이퍼바이저 상세 목록(호스트별 vCPU/RAM/디스크/VM 수). `service_host`(Nova `service.host`)와 `host_ip`는 [`host-health`](#호스트-건강-관측-host-health)의 compute 이름·주소와 대응하고, `collected_at`은 캐시된 응답이라도 Nova를 실제로 읽은 UTC 시각 |
 | `GET` | `/api/v1/admin/hypervisors/{hypervisor_id}` | 특정 하이퍼바이저 상세 |
 | `GET` | `/api/v1/admin/compute-hosts` | 마이그레이션 대상 선택용 컴퓨트 호스트 목록 |
 | `PUT` | `/api/v1/admin/hypervisors/{hypervisor_id}/service` | 연결 상태와 별개로 해당 호스트의 `nova-compute` 스케줄링 변경. 본문 `{ "status": "enabled" }` 또는 `{ "status": "disabled", "reason": "점검 사유" }`; 비활성화 사유 필수 |
@@ -1007,7 +1009,11 @@ IAM monitoring 응답은 `{domain,projects,users,resources,inventory,coverage}`�
 
 | 경로·메서드 (`/api/v1/admin` 기준) | `domain_id` 계약 |
 |---|---|
-| `GET /users`, `/users/stats`, `/users/activity`, `/projects`, `/groups` | non-empty query 필수; 생략/빈 값422 |
+| `GET /users/directory`, `/projects/directory` | domain 선택 없음; 시스템 관리자 전용으로 모든 도메인을 한 번에 반환 |
+| `GET /users/activity` | 선택 non-empty query; 생략하면 모든 도메인 |
+| `GET /users`, `/users/stats`, `/projects`, `/groups` | non-empty query 필수; 생략/빈 값422 |
+| `POST /users/{user_id}/second-factor/reset`, `POST /users/{user_id}/password/reset-email` | 선택 non-empty query; 지정하면 Keystone에서 새로 읽은 사용자의 native home과 비교 |
+| `POST /email/messages` | 선택 body `domain_id`; 지정하면 모든 수신자의 native home과 비교 |
 | `GET /users/lock-status` | `username` 및 non-empty domain_id query 필수 |
 | `POST /users`, `/projects`, `/groups` | non-empty body domain_id 필수 |
 | `POST /users/unlock-account` | `{username,domain_id}` 필수 |
@@ -1027,9 +1033,10 @@ Project/group member 관계는 다른 home의 principal을 목록에서 숨기�
 
 | 메서드 | 경로 | 설명 | 요청 본문 |
 |--------|------|------|-----------|
+| `GET` | `/api/v1/admin/users/directory` | 모든 도메인의 사용자, 범위별 역할, 생성 경로와 생성일. 최신 생성순, 날짜를 모르는 사용자는 마지막 | - |
 | `GET` | `/api/v1/admin/users` | 선택 domain **native home** 사용자 목록 (페이지네이션; joined 외부 사용자 목록 아님) | 필수 query `domain_id` |
 | `GET` | `/api/v1/admin/users/stats` | 선택 native home domain 사용자 통계 `{total,enabled,disabled}` | 필수 query `domain_id` |
-| `GET` | `/api/v1/admin/users/activity` | 선택 native home domain 사용자 변경 로그; limit 기본50·1–200, before_id 선택 | 필수 query `domain_id` |
+| `GET` | `/api/v1/admin/users/activity` | 사용자 변경 로그; `domain_id`를 지정하면 그 native home domain만, 생략하면 모든 도메인. limit 기본50·1–200, before_id 선택 | 선택 query `domain_id` |
 | `POST` | `/api/v1/admin/users` | Accounts identity 생성; personal member primary는 첫 성공 로그인까지 deferred, 관측 domain 자동 admission 없음 (`201`) | `name`, `email`, `password`, `domain_id` 필수; `enabled` 기본true |
 | `PATCH` | `/api/v1/admin/users/{user_id}` | 사용자 수정 | `name`, `email`, `enabled`, `password` (선택) |
 | `DELETE` | `/api/v1/admin/users/{user_id}` | 단일 native 계정 영구 삭제 (`204`), 세션 폐기·inventory 무효화; 프로젝트/자원 cascade 없음 | 필수 query `domain_id` |
@@ -1044,6 +1051,45 @@ Project/group member 관계는 다른 home의 principal을 목록에서 숨기�
 생성 body는 extra field 금지이며 name1–255자, email3–255자, password12–1024자, domain_id non-empty입니다. domain_id는 관측 context로 존재만 확인하고 home/admission target으로 사용하지 않습니다. 요청 enabled 값의 Accounts identity와 accepted managed_create enrollment·같은 token/name·동결 quota의 deferred personal intent를 함께 commit하며 이 요청은 프로젝트/grant를 만들지 않습니다. 응답은 id/name/email/enabled/protected:true·user_id, **Accounts domain_id/domain_name**과 identity_domain_id/identity_domain_name, personal_domain_id, personal_project_deferred:true, personal_project_id:null 및 **예약된 personal_project_name**입니다. enabled:false는 명시 활성화 뒤 실제 로그인 proof가 필요합니다. 첫 로그인은 Personal disabled staging에 본인 직접 member 하나·동결 quota·native provenance를 확인한 뒤 활성화합니다. 기존 ID/home/credentials/grants·리소스 및 관측 domain의 Default는 변경하지 않습니다. Journal의 관측 domain_id는null이고 unknown 작업은 system-only settlement 전 재전송하지 않습니다. 조직 참여는 별도 초대/신뢰된 OIDC admission입니다.
 
 마지막 enabled effective system admin을 비활성화하는 PATCH는 공유 role-graph lease 아래 재검증해 `422`로 거부합니다. 권한 회수와 동시 비활성화도 같은 보호를 사용합니다. 현재 project owner는 먼저 소유권을 이전해야 하며 비활성화는 `409`입니다. 관련 unresolved ownership operation이 있어도 user/domain disable을 차단합니다. 이는 단순한 마지막 manager 보호와 별도입니다.
+
+### 모든 도메인의 사용자 목록
+
+`GET /api/v1/admin/users/directory`는 시스템 관리자만 호출할 수 있고 `Cache-Control: no-store, private`로 응답합니다. 도메인 매니저의 IAM 경로와 권한은 바뀌지 않습니다.
+
+```
+{items, total, complete, roles_unchecked, creation_unchecked, domains, domains_complete}
+```
+
+- `items[]`: `id, name, email, enabled, domain_id, default_project_id, system_account, roles, creation_path, creation_provider, created_at, created_at_source, created_after`
+- `roles`: `{system, domain, project}`이며 각 항목은 `{name, targets, direct, group, inherited}`입니다. `targets`는 역할이 부여된 도메인·프로젝트 수이고 상속으로 닿는 프로젝트는 세지 않습니다. 상속 할당은 하위 프로젝트에만 적용되므로 `project`에 `inherited:true`로 표시합니다. 역할 암시(implied role)는 펼치지 않습니다. 암시까지 포함한 유효 역할은 `/users/{user_id}/permissions`에서 확인합니다.
+- `roles_unchecked`: 완전히 읽지 못한 범위 이름입니다. 이 범위의 빈 목록은 "역할 없음"이 아니라 "확인하지 못함"입니다.
+- `complete`, `domains_complete`: Keystone이 목록을 자르거나 도메인 이름을 모두 읽지 못하면 `false`입니다. 사용자 목록 자체를 읽지 못하면 503 `identity_unavailable`입니다.
+
+**조회 비용.** 전체 목록을 한 번에 반환하고 브라우저가 검색·필터·정렬·개수를 계산하므로 결과가 페이지 일부에 한정되지 않습니다. Keystone 호출은 사용자·도메인·역할·역할 할당(일반, `scope.system=all`) 목록, 역할을 가진 그룹마다 구성원 1회, ID 공급자마다 1회입니다. 사용자 수에는 비례하지 않습니다. 결과는 60초 동안 캐시하며 사용자·역할·그룹·도메인 변경이 캐시를 지웁니다. 새로고침 버튼은 캐시를 건너뜁니다. Horizon이나 CLI에서 바꾼 내용과 사용자가 직접 바꾼 본인 이름은 최대 60초 뒤에 보입니다. 불완전한 결과는 캐시하지 않습니다.
+
+**생성 경로** (`creation_path`)는 근거가 있을 때만 값을 갖습니다.
+
+| 값 | 근거 |
+|---|---|
+| `email_signup`, `invitation`, `administrator`, `oidc` | Afterglow의 가입·초대·관리자 생성·OIDC 가입 기록 |
+| `federation` | Keystone에 federated identity가 있고, 나중에 연결했다는 기록과 로컬 로그인이 없음 |
+| `service_account` | 자동 백업 시스템 계정, Afterglow 운영 계정, `service` 역할을 가진 계정 |
+| `keystone` | 두 번의 완전한 목록 사이에 나타났고 Afterglow 기록과 외부 인증 정보가 없음 |
+| `unknown` | 모든 근거를 읽었지만 알 수 없음 |
+| `unchecked` | 근거 일부를 읽지 못함 |
+
+**생성일.** Keystone은 사용자의 생성 시각을 저장하지 않습니다. `created_at_source`가 날짜의 근거를 알려 줍니다.
+
+| 값 | 뜻 |
+|---|---|
+| `record` | 계정을 만든 Afterglow 기록의 시각 |
+| `observed` | `created_after`와 `created_at` 사이에 생성됨. `created_after`가 `null`이면 `created_at` 이전에 생성됨 |
+| `first_activity` | 첫 활동 시각으로 추정. 화면에 추정이라고 표시함 |
+| `null` | 알 수 없음 |
+
+관측 시각은 SQL 135 `identity_user_observations`에 기록합니다. 백그라운드 역할 `identity-user-observation`이 10분마다, 그리고 목록을 새로 읽을 때마다 완전한 목록만 근거로 사용합니다. 첫 관측에 있던 기존 계정은 새 계정으로 보지 않으므로, 기능을 켜기 전에 Afterglow 밖에서 만든 계정의 생성일은 계속 추정값이거나 알 수 없음입니다.
+
+화면은 `domain_id` query가 있는 기존 링크를 도메인 필터로 바꾸고, 필터가 도메인 하나일 때 주소에 반영합니다. 수정·삭제·세션 폐기·비밀번호 메일·2단계 인증 초기화·메일 발송은 모두 해당 행의 도메인을 함께 보내며 서버가 Keystone에서 다시 확인합니다. 다르면 403 `identity_domain_mismatch`입니다.
 
 ### 명시적 사용자 계정 삭제
 
@@ -1075,6 +1121,7 @@ Native 삭제는 `ignore_missing=False`입니다. 대상 부재404를 성공으�
 | 메서드 | 경로 | 설명 | 요청 본문 |
 |--------|------|------|-----------|
 | `GET` | `/api/v1/admin/projects` | 선택 domain inventory 검색·필터·최신 생성순 후 marker 페이지네이션 | 필수 query `domain_id` |
+| `GET` | `/api/v1/admin/projects/directory` | 모든 도메인의 프로젝트, 최신 생성순. `{items,total,complete,domains,domains_complete}`; 시스템 관리자 전용, `no-store, private` | - |
 | `GET` | `/api/v1/admin/projects/names` | project id/name picker (페이지네이션 없음) | 선택 query `domain_id` |
 | `POST` | `/api/v1/admin/projects` | 프로젝트 생성 (`201`) | `name`, `domain_id` 필수; `description`, `enabled` 선택 |
 | `GET` | `/api/v1/admin/projects/{project_id}` | 프로젝트 상세 | - |
@@ -1091,7 +1138,7 @@ Native 삭제는 `ignore_missing=False`입니다. 대상 부재404를 성공으�
 
 프로젝트·그룹 `created_at`은 Keystone의 유효한 시각을 우선하고, 없으면 해당 resource ID의 성공한 `project.create`/`project_create`/`identity.project.created` 또는 대응 group 생성 이벤트의 가장 이른 UTC 시각을 사용합니다. 수정·실패·단순 최초 활동 시각은 생성일로 사용하지 않습니다. UTC 마이크로초를 보존해 생성일 내림차순, 동률은 ID 내림차순으로 정렬하며 기록이 없거나 activity DB를 읽을 수 없으면 `null` 항목을 마지막에 둡니다. Afterglow 이전 또는 외부에서 생성된 항목, 수집되지 않았거나 보존기간 밖의 생성 이벤트는 생성 순서를 복원할 수 없습니다.
 
-관리자 생성은 새 resource ID를 포함한 성공 이벤트를 기록합니다. 프로젝트 생성·수정·삭제와 셀프서비스 생성은 프로젝트 inventory 및 이름 cache를 무효화합니다. UI의 검색·상태·도메인 변경은 첫 페이지로 돌아가고, 백그라운드 갱신과 다음 페이지 prefetch는 현재 조건을 유지합니다.
+관리자 생성은 새 resource ID를 포함한 성공 이벤트를 기록합니다. 프로젝트 생성·수정·삭제와 셀프서비스 생성은 프로젝트 inventory 및 이름 cache를 무효화합니다. 관리자 프로젝트 화면은 `/projects/directory`의 전체 목록을 한 번 읽고 검색·상태·도메인 필터·정렬·개수를 브라우저에서 계산합니다. 조건을 바꾸면 첫 페이지로 돌아가고 백그라운드 갱신은 현재 조건을 유지합니다.
 
 같은 backend 프로세스·event loop에서는 mutation의 cache 무효화가 이전 조회 flight를 분리하고 늦은 snapshot의 cache 재저장을 막습니다. 무효화 이전 호출자는 이전 결과를 받을 수 있으나 이후 목록 조회는 그 작업에 합류하지 않습니다. 정상 cache I/O에 대한 국소 순서 보장이며 다른 worker의 진행 중 조회까지 fence하는 분산 보장은 아닙니다.
 
@@ -1190,14 +1237,14 @@ DELETE는 GET 결과의 시각이나 UI 확인 여부에 의존하지 않고 같
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
 | `GET` | `/api/v1/admin/quotas/{project_id}` | 대상 프로젝트의 Nova·Cinder·Neutron·선택적 Manila 쿼터 한도와 사용량 조회 |
-| `PUT` | `/api/v1/admin/quotas/{project_id}` | 요청 본문에 포함된 쿼터만 대상 프로젝트에 적용 |
+| `PUT` | `/api/v1/admin/quotas/{project_id}` | 요청 본문에 포함된 쿼터만 대상 프로젝트에 적용. 도메인 관리자의 배분에 대한 **관리자 예외**이며 활동 기록 `project.quota_exception`에 이전·요청 한도를 남김 |
 
 `GET` 응답의 `compute`, `volume`, `network`, `file_storage`는 각 서비스의 `{필드명: {limit, in_use, reserved?}}` 객체입니다. `limit: -1`은 무제한, 0은 실제 0 한도이며 사용량·예약량과 다릅니다. `reserved`는 공급자가 유효한 비음수 정수로 제공할 때만 포함하며 누락을 0으로 채우지 않습니다. 상세 사용량을 조회하지 못한 서비스는 **`null`**이며 `availability[서비스] = false`, `errors[서비스] = "quota_unavailable"`입니다. Manila가 비활성화되었으면 `file_storage: null`과 `errors.file_storage = "service_disabled"`입니다. 배포 환경이 노출하지 않는 개별 필드는 생략하므로 해당 항목을 조정할 수 없습니다. 다른 서비스 조회 실패가 정상 서비스의 쿼터를 숨기지는 않습니다.
 
 | 서비스 | `GET` 필드 (프로바이더 이름) | `PUT` 필드 (변경할 항목만 전송) |
 |--------|------------------------------|-----------------------------------|
 | `compute` (Nova) | `instances`, `cores`, `ram` (MB), `metadata_items`, `key_pairs`, `server_groups`, `server_group_members`, `injected_files`, `injected_file_content_bytes`, `injected_file_path_bytes` | 동일 |
-| `volume` (Cinder) | `volumes`, `snapshots`, `gigabytes` (볼륨·스냅샷의 총 GiB) | 동일 |
+| `volume` (Cinder) | `volumes`, `snapshots`, `backups`, `gigabytes`, `per_volume_gigabytes`, 읽기 전용 `backup_gigabytes`(GiB, `gigabytes`의 3배) | `volumes`, `snapshots`, `backups`, `gigabytes`, `per_volume_gigabytes` |
 | `network` (Neutron) | `network`, `subnet`, `port`, `router`, `floatingip`, `security_group`, `security_group_rule` | 동일 |
 | `file_storage` (Manila) | `shares`, `gigabytes`, `snapshots`, `snapshot_gigabytes`, `share_networks`, `share_groups`, `share_group_snapshots` | `shares`, `share_gigabytes`, `share_snapshots`, `share_snapshot_gigabytes`, `share_networks`, `share_groups`, `share_group_snapshots` |
 
@@ -1215,9 +1262,9 @@ DELETE는 GET 결과의 시각이나 UI 확인 여부에 의존하지 않고 같
 
 `PUT`은 최상위 JSON **strict 정수** 필드로 한도 `-1` 이상을 받습니다. 빈 본문·`null`·미지원 필드는 `422`이며 생략한 필드는 변경하지 않습니다. 이 route, `/api/v1/admin/compute-policy/{project_id}`의 Nova 변경, manager project quota 변경, 일반/Default/개인-domain 프로젝트 생성의 defaults 적용은 **공통 `domain_quotas` orchestration과 `quota_native` transport**를 사용합니다. 관리자 직접 수정도 domain budget를 우회하지 않습니다. GPU DB 한도/flavor access는 별도 정책이며 compute-policy는 Nova 결과가 verified updated가 아니면 후속 GPU/access 효과를 진행하지 않습니다.
 
-공유 renewable role-graph lease를 바깥 경계로 두고 SQL policy/journal을 사용합니다. 쿼터 PUT은 lease 대기자로 등록되어 백그라운드 reconcile이 보유 중이어도 최대 15초 기다리며, 그 뒤에도 점유 중이면 `409 Another role change is in progress`입니다. 변경 전 disabled 프로젝트를 포함한 **모든 domain 프로젝트의 native limit**을 읽어 대상 값만 치환해 합산합니다. 지정 finite ceiling에서 unknown/unlimited는 `409 quota_budget_unverifiable:<field>`, 초과는 `409 quota_budget_exceeded:<field>`이며 대상 필드 native 조회 불가는 쓰기 전 `503 quota_native_preflight_unavailable`입니다. 외부 관리자 drift는 증가를 허용하지 않되 검증 가능한 strictly decreasing repair를 허용할 수 있습니다. SQL/lease 장애에서는 fail-closed이며 서로 독립적인 서비스들을 원자적 transaction으로 주장하지 않습니다. 관리자 화면은 예산 초과·검증 불가·미정산 작업·lease 점유 409 detail을 한국어를 포함한 지원 언어별 메시지로 표시합니다.
+공유 renewable role-graph lease를 바깥 경계로 두고 SQL policy/journal을 사용합니다. 쿼터 PUT은 lease 대기자로 등록되어 백그라운드 reconcile이 보유 중이어도 최대 15초 기다리며, 그 뒤에도 점유 중이면 `409 Another role change is in progress`입니다. 변경 전 disabled 프로젝트를 포함한 **모든 domain 프로젝트의 native limit**을 읽어 대상 값만 치환해 합산합니다. 지정 finite ceiling에서 unknown/unlimited는 `409 quota_budget_unverifiable:<field>`, 초과는 `409 quota_budget_exceeded:<field>`, 무제한으로 올리는 값은 `409 quota_unlimited_not_allowed:<field>`이며 대상 필드 native 조회 불가는 쓰기 전 `503 quota_native_preflight_unavailable`입니다. 증가만 검사하므로 감소와 같은 값은 도메인이 초과 상태여도 허용합니다. SQL/lease 장애에서는 fail-closed이며 서로 독립적인 서비스들을 원자적 transaction으로 주장하지 않습니다. 관리자 화면은 예산 초과·검증 불가·미정산 작업·lease 점유 409 detail을 한국어를 포함한 지원 언어별 메시지로 표시합니다.
 
-각 서비스의 `writing` intent를 durable 저장한 후 native PUT을 재시도 없이 한 번 보내고 성공/예외 모두 readback합니다. 값 일치만 verified updated에 포함합니다. 예외 뒤 readback이 일치해도 원 호출 종료 증거가 아니므로 `unknown`이며 뒤 서비스는 pending/not_attempted로 멈춥니다. 정상 응답 뒤 불일치는 `partial`입니다. `status`는 `updated/partial/unknown`, `updated`는 검증된 서비스 목록, `errors`는 `native_outcome_unknown`, `native_readback_mismatch`, `native_readback_unavailable`, `not_attempted` 등입니다. HTTP 성공만으로 전체 완료를 판단하지 말고 operation 상태와 새 quota GET을 확인하세요.
+각 서비스의 `writing` intent를 durable 저장한 후 native PUT을 재시도 없이 한 번 보내고 성공/예외 모두 readback합니다. 값 일치만 verified updated에 포함합니다. 예외 뒤 readback이 일치해도 원 호출 종료 증거가 아니므로 `unknown`이며 뒤 서비스는 pending/not_attempted로 멈춥니다. 정상 응답 뒤 불일치와 서비스의 명확한 거부(4xx, `native_request_refused`)는 `partial`이며 나머지 서비스는 계속 적용합니다. `status`는 `updated/partial/unknown`, `updated`는 검증된 서비스 목록, `errors`는 `native_outcome_unknown`, `native_readback_mismatch`, `native_readback_unavailable`, `not_attempted` 등입니다. HTTP 성공만으로 전체 완료를 판단하지 말고 operation 상태와 새 quota GET을 확인하세요.
 
 ```json
 {"status":"updated","project_id":"project-uuid","domain_id":"domain-uuid","operation_id":"operation-uuid","updated":["network"],"errors":{}}
@@ -1228,16 +1275,17 @@ DELETE는 GET 결과의 시각이나 UI 확인 여부에 의존하지 않고 같
 | 메서드·경로 | 권한·입력 | 응답/효과 |
 |---|---|---|
 | `GET /api/v1/admin/domains/{domain_id}/quotas` | verified system admin, exact domain ID | domain allocation snapshot |
-| `PUT /api/v1/admin/domains/{domain_id}/quotas` | system admin; `{revision,ceilings:{quota_key:limit}}` | ceiling map 전체 교체·revision 증가 후 snapshot |
+| `PUT /api/v1/admin/domains/{domain_id}/quotas` | system admin; `{revision,ceilings:{quota_key:limit},confirm_over_allocation?,cleared?}` | ceiling map 전체 교체·revision 증가 후 snapshot |
+| `POST /api/v1/admin/domains/{domain_id}/quotas/operations/{operation_id}/retry` | system admin | 끝나지 않은 서비스만 다시 적용; 계약은 [IAM API](iam.md#quotawriteoperations와-recovery)와 같음 |
 | `POST /api/v1/admin/domains/{domain_id}/quotas/operations/{operation_id}/reconcile` | system admin; `{native_calls_settled:true}` strict boolean | 원 호출 종료 확인 후 native readback으로 journal 정산·snapshot |
 | `GET /api/v1/iam/quotas` | 현재 working-domain manager | 같은 domain allocation snapshot |
 | `PUT /api/v1/iam/quotas/defaults` | manager; `{revision,defaults:{quota_key:limit}}` | 미래-project default map 전체 교체; 기존 project 변경 없음 |
 | `GET /api/v1/iam/projects/{project_id}/quotas` | manager; project가 현재 domain에 속해야 함 | 위 공통 native quota DTO |
 | `PUT /api/v1/iam/projects/{project_id}/quotas` | manager; flat quota patch | 위 durable operation 응답 |
 
-Ceilings/defaults key는 위 PUT 필드와 같은 **API 이름**(예: Manila `share_gigabytes`)이고 값은 strict integer ≥ -1입니다. Revision은 strict integer ≥ 0이며 stale revision은 `409 quota_policy_revision_conflict`입니다. 두 policy body는 extra field를 거부합니다. 전체 map 교체이므로 빈 map은 해당 정책을 비우며 누락 key는 별도 ceiling/default가 없다는 뜻입니다. Ceiling `-1` 또는 미설정은 Afterglow allocation 제한 없음이지 공급자의 프로젝트 quota가 무제한이라는 뜻이 아닙니다. Defaults의 finite ceiling 초과/무제한은 `409 quota_default_exceeds_ceiling:<field>`이고 ceiling 축소도 기존 allocation·defaults를 확인합니다. Defaults를 저장할 때 남은 전체 budget를 예약하지 않으므로 실제 생성 시 allocation이 안 맞으면 생성을 활성화하지 않습니다. 새 disabled 프로젝트에 defaults를 적용하되 생략 필드는 native 기본 한도로 남고 그 실제 한도도 ceiling 계산에 포함합니다.
+Ceilings/defaults key는 위 PUT 필드와 같은 **API 이름**(예: Manila `share_gigabytes`)이고 값은 strict integer ≥ -1입니다. Revision은 strict integer ≥ 0이며 stale revision은 `409 quota_policy_revision_conflict`입니다. 두 policy body는 extra field를 거부합니다. 전체 map 교체이므로 빈 map은 해당 정책을 비우며 누락 key는 별도 ceiling/default가 없다는 뜻입니다. Ceiling `-1` 또는 미설정은 Afterglow allocation 제한 없음이지 공급자의 프로젝트 quota가 무제한이라는 뜻이 아닙니다. Defaults의 finite ceiling 초과/무제한은 `409 quota_default_exceeds_ceiling:<field>`입니다. 바뀐 ceiling이 현재 배분 합계보다 낮거나 무제한 프로젝트가 있으면 `409 quota_budget_exceeded:<field>`/`quota_budget_unlimited:<field>`이며, `confirm_over_allocation:true`(strict boolean)로만 저장합니다. 이 저장은 native 한도와 기존 defaults를 바꾸지 않습니다. 배분을 측정할 수 없으면 확인해도 `409 quota_budget_unverifiable:<field>`입니다. 바뀌지 않은 ceiling은 다시 검사하지 않습니다. Defaults를 저장할 때 남은 전체 budget를 예약하지 않으므로 실제 생성 시 allocation이 안 맞으면 생성을 활성화하지 않습니다. 새 disabled 프로젝트에 defaults를 적용하되 생략 필드는 native 기본 한도로 남고 그 실제 한도도 ceiling 계산에 포함합니다.
 
-Snapshot은 `{domain_id,revision,ceilings,defaults,enforcement_scope,allocations,projects,operations,allocation_blocked,blocking_operation_id,drift,defaults_future_only}`입니다. 기본 policy는 revision0/빈 map이고 `enforcement_scope="afterglow_project_allocations"`, `defaults_future_only=true`입니다. `allocations[quota_key]={limit,status,error?,within_budget}`는 **limit 합계**이며 사용량 합계가 아닙니다. `status=ready/unlimited/unavailable`, limit은 유한 합계/-1/null, within_budget은 true/false/null을 구분합니다. Drift는 현재 관측에서 false인 항목이 있을 때 true이므로 drift=false가 unknown 항목의 정상 증거는 아닙니다. `projects`는 enabled/disabled를 모두 포함한 `{id,name,enabled}` 목록입니다. 외부 native 관리자의 쓰기는 이 lease를 따르지 않으므로 universal native domain usage cap이나 cloud 전체 enforcement를 보장하지 않습니다.
+Snapshot은 `{domain_id,revision,ceilings,defaults,enforcement_scope,allocations,usage,over_allocated,derived,project_allocations,projects,operations,allocation_blocked,blocking_operation_id,drift,defaults_future_only}`입니다. 추가 필드의 뜻은 [IAM API](iam.md#domainquotasnapshot)를 참고하세요. 기본 policy는 revision0/빈 map이고 `enforcement_scope="afterglow_project_allocations"`, `defaults_future_only=true`입니다. `allocations[quota_key]={limit,status,error?,within_budget}`는 **limit 합계**이며 사용량 합계가 아닙니다. `status=ready/unlimited/unavailable`, limit은 유한 합계/-1/null, within_budget은 true/false/null을 구분합니다. Drift는 현재 관측에서 false인 항목이 있을 때 true이므로 drift=false가 unknown 항목의 정상 증거는 아닙니다. `projects`는 enabled/disabled를 모두 포함한 `{id,name,enabled}` 목록입니다. 외부 native 관리자의 쓰기는 이 lease를 따르지 않으므로 universal native domain usage cap이나 cloud 전체 enforcement를 보장하지 않습니다.
 
 `operations`는 unresolved 우선·최신순 최대50개 `{id,project_id,status,requested,sections,created_at}`이며 원 요청의 secret은 없습니다. `applying/unknown` 하나라도 있으면 해당 domain의 다음 quota/default/ceiling 변경과 생성 allocation 검증은 `409 quota_native_operation_unresolved`로 막힙니다. `partial`의 verified 효과는 자동 rollback하지 않습니다. 정산은 운영자가 원 native 호출 종료를 확인한 뒤 실행하며 **재전송/재시도/원 요청값 강제 적용이 아닙니다**. 실제 관측값을 `observed`로 수용하고 pending은 `not_attempted`, 보상 삭제된 프로젝트는 native GET 404와 domain inventory 부재를 함께 확인해 `project_deleted`로 기록합니다. Readback 불가는 `503 quota_native_readback_unavailable`로 fence를 유지하고 성공은 `reconciled`로 해제하되 drift는 계속 표시합니다. 정산 뒤 snapshot과 프로젝트 quota GET으로 현재 한도를 읽고 필요한 후속 변경을 새 요청으로 결정하세요.
 
@@ -1351,9 +1399,9 @@ Snapshot은 `{domain_id,revision,ceilings,defaults,enforcement_scope,allocations
 | `GET` | `/api/v1/admin/gpu-hosts` | Placement 기반 호스트별 GPU 집계(개별/병합/요약/타입) |
 | `GET` | `/api/v1/admin/gpu-hosts/raw` | Placement 원본 데이터(디버깅용) |
 
-`gpu-hosts` 응답은 `hosts`(PCI 주소 단위) · `aggregated_hosts`(호스트명 병합) · `summary`(total/used/available) · `gpu_types`(모델별 집계)로 구성됩니다.
+`gpu-hosts` 응답은 `hosts`(PCI 주소 단위) · `aggregated_hosts`(호스트명 병합) · `summary`(total/used/available) · `gpu_types`(모델별 집계)로 구성됩니다. `collected_at`은 Placement를 읽은 UTC 시각이고, `unread_hosts`는 inventory 조회에 실패한 호스트 이름입니다. 이 호스트의 GPU 수는 0이 아니라 **알 수 없음**입니다.
 
-`gpu-hosts`와 `hypervisors`(`GET /api/v1/admin/hypervisors`)는 모든 관리자가 같은 snapshot을 보므로 `?cache=true`(클라이언트 기본값) 조회에서 캐시 TTL(`ttl_normal`)이 지난 뒤에도 같은 길이의 유예 시간 동안 직전 snapshot을 즉시 응답하고, 갱신은 서비스 계정 연결로 백그라운드에서 한 번만 수행합니다. 따라서 TTL 직후 폴링이 Nova/Placement 조회를 기다리지 않으며, 응답 데이터의 나이는 최대 TTL의 두 배입니다. `?refresh=true`와 호스트 변경 작업(서비스 활성/비활성 등)의 캐시 무효화 뒤에는 오래된 snapshot을 응답하지 않고 새로 조회합니다. 응답 형식은 바뀌지 않았습니다.
+`gpu-hosts`와 `hypervisors`(`GET /api/v1/admin/hypervisors`)는 모든 관리자가 같은 snapshot을 보므로 `?cache=true`(클라이언트 기본값) 조회에서 캐시 TTL(`ttl_normal`)이 지난 뒤에도 같은 길이의 유예 시간 동안 직전 snapshot을 즉시 응답하고, 갱신은 서비스 계정 연결로 백그라운드에서 한 번만 수행합니다. 따라서 TTL 직후 폴링이 Nova/Placement 조회를 기다리지 않으며, 응답 데이터의 나이는 최대 TTL의 두 배입니다. `?refresh=true`와 호스트 변경 작업(서비스 활성/비활성 등)의 캐시 무효화 뒤에는 오래된 snapshot을 응답하지 않고 새로 조회합니다.
 
 ### GPU 디바이스 카탈로그
 

@@ -122,7 +122,6 @@ interface MockupState {
 		instances: AdminInstance[];
 		instanceHealth: { total: number; active: number; error: number; with_alerts: number; gpu_count: number };
 		instanceTimeseries: TsPoint[];
-		hypervisors: { id: string; name: string }[];
 		volumes: AdminVolume[];
 		volumeTimeseries: TsPoint[];
 		volumeDetails: Record<string, AdminVolumeDetail>;
@@ -454,11 +453,6 @@ function seedState(): MockupState {
 				{ ts: 1783382400, total: 56, active: 45, shutoff: 8, error: 2, shelved: 1 },
 				{ ts: 1783468800, total: 57, active: 45, shutoff: 9, error: 2, shelved: 1 },
 				{ ts: 1783555200, total: 58, active: 46, shutoff: 9, error: 3, shelved: 0 },
-			],
-			hypervisors: [
-				{ id: 'mock-hypervisor-a', name: 'sample-hypervisor-a' },
-				{ id: 'mock-hypervisor-b', name: 'sample-hypervisor-b' },
-				{ id: 'mock-hypervisor-gpu', name: 'sample-hypervisor-gpu' },
 			],
 			volumes: adminVolumes,
 			volumeTimeseries: [

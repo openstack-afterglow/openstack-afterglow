@@ -373,7 +373,7 @@ describe('explicit administrator randomized password email', () => {
 		const confirm = screen.getByRole('button', { name: action });
 		await fireEvent.click(confirm); await fireEvent.click(confirm);
 		expect(mocks.post).toHaveBeenCalledOnce();
-		expect(mocks.post).toHaveBeenCalledWith(`/api/v1/admin/users/${alice.id}/password/reset-email`, {}, 'admin-token', 'admin-project', { cache: 'no-store', suppressAuthRedirect: true, replayOnUnauthorized: false });
+		expect(mocks.post).toHaveBeenCalledWith(`/api/v1/admin/users/${alice.id}/password/reset-email?domain_id=default`, {}, 'admin-token', 'admin-project', { cache: 'no-store', suppressAuthRedirect: true, replayOnUnauthorized: false });
 		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 		expect(screen.getByRole('dialog')).toBeTruthy();
 		pending.resolve({ status: 'changed', delivered: true });
@@ -491,7 +491,7 @@ describe('administrator second-factor controls', () => {
 		await fireEvent.click(trigger);
 		dialogState.accept();
 		expect(await screen.findByText('Not enrolled')).toBeTruthy();
-		expect(mocks.post).toHaveBeenCalledWith(`${path}/reset`, {}, 'admin-token', undefined, expect.objectContaining({ replayOnUnauthorized: false }));
+		expect(mocks.post).toHaveBeenCalledWith(`${path}/reset?domain_id=default`, {}, 'admin-token', undefined, expect.objectContaining({ replayOnUnauthorized: false }));
 		expect(screen.queryByRole('button', { name: 'Reset two-factor authentication' })).toBeNull();
 	});
 	it('omits status and reset when the API disables the feature', async () => {

@@ -1265,6 +1265,21 @@ async def _signup_expiry_loop() -> None:
         await asyncio.sleep(3600)
 
 
+async def _identity_observation_loop() -> None:
+    """Keep the creation window of accounts made outside Afterglow at about ten minutes."""
+    await asyncio.sleep(90)
+    while True:
+        try:
+            from app.api.deps import run_with_admin_connection
+            from app.services.identity_directory import read_and_observe_users
+
+            await _background_checkpoint()
+            await read_and_observe_users(run_with_admin_connection)
+        except Exception as exc:
+            _logger.warning("User directory observation failed (%s)", type(exc).__name__)
+        await asyncio.sleep(600)
+
+
 async def _trash_cleanup_loop() -> None:
     """1시간 간격으로 만료된 휴지통 오브젝트·버킷을 영구 삭제.
 
@@ -1612,6 +1627,7 @@ async def start_background_workers():
     if _db_cfg.database_url:
         # Requests are also erased lazily on every read; this bounds how long ciphertext can linger.
         roles["signup-request-expiry"] = _signup_expiry_loop
+        roles["identity-user-observation"] = _identity_observation_loop
     if _db_cfg.database_url:
         from app.services.library_builder import build_worker_loop
 

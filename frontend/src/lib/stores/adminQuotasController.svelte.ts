@@ -6,6 +6,7 @@ import { t as td } from '$lib/i18n/ns/domain-admin';
 import { api, ApiError } from '$lib/api/client';
 import type { Quotas, QuotaUpdateResponse } from '$lib/types/quotas';
 import { t } from '$lib/i18n/ns/admin-identity';
+import { quotaProblem } from '$lib/components/iam/quotaMessages';
 import { beginExperienceAction, beginExperienceLoad, experienceState, experienceApplied, experienceDiscarded, type ExperienceContext } from '$lib/utils/experience';
 
 export interface AdminQuotasControllerOpts {
@@ -58,7 +59,7 @@ function quotaSaveErrorMessage(e: unknown): string {
     if (code === 'quota_native_operation_unresolved') return t('quotaController.operationUnresolved');
     if (Object.hasOwn(GRAPH_LEASE_CONFLICTS, e.message)) return t('quotaController.graphBusy');
   }
-  return e.message;
+  return quotaProblem(e.message) ?? e.message;
 }
 
 
@@ -288,7 +289,7 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
         void experienceApplied(experience, {}, validContext);
         return { ...res, success: true, refreshed: false, refreshError };
       }
-      const errMsg = sectionErr || Object.values(res.errors ?? {}).join(', ') || t('quotaController.partialSaveFailed');
+      const errMsg = (sectionErr && (quotaProblem(sectionErr) ?? sectionErr)) || Object.values(res.errors ?? {}).map(error => quotaProblem(error) ?? error).join(', ') || t('quotaController.partialSaveFailed');
       sectionErrors = { ...sectionErrors, [section]: errMsg };
       saveError = errMsg;
       experienceState(experience, 'error');
