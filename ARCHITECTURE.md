@@ -2588,8 +2588,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "529718533c202b301c862407c7449b08c8393d0e08f6fa9ca557c8e6037aa929",
-  "reviewed_at": "2026-12-25T18:56:08Z",
+  "source_sha256": "e1c24d723707018cfad6c8006c9f50ea3f6eb500779d54f20337dc9875d133af",
+  "reviewed_at": "2026-12-25T19:36:16Z",
   "summary": "Resident booking accounts use only root-owned keys and are closed with all their processes when a booking ends; loans wait for that before the ordinary unmount"
 }
 ```
