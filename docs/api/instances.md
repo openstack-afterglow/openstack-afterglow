@@ -1047,6 +1047,46 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 대여를 요청하면 요청자가 원래 프로젝트의 `member` 역할(없으면 `admin`)을 Keystone trust로 Afterglow 서비스 계정에 위임합니다. trust는 볼륨이 돌아온 뒤 삭제합니다. 요청자가 역할이나 계정을 잃어 trust를 쓸 수 없으면, 서비스 계정에 원래 프로젝트의 `member` 역할을 작업 한 단계 동안만 부여하고 바로 회수해 볼륨을 돌려보냅니다. 이때 서비스 계정이 프로젝트 구성원 목록에 잠시 보일 수 있습니다.
 
+### 상주 인스턴스 제거와 부팅 디스크
+
+모든 요청에 도메인 매니저 권한이 필요합니다. 경로는 `/api/v1/gpu-reservations/resident-instances/{resident_id}`를 기준으로 합니다.
+
+| 메서드 | 상대 경로 | 요청 본문 및 응답 |
+|---|---|---|
+| GET | `/removal` | 변경 없이 `{project_id, confirmation_name, can_delete_disk, kept_name, boot_volume, snapshots, backups}`를 반환합니다. 부팅 디스크를 증명하지 못했거나 연결한 인스턴스이면 `can_delete_disk=false`입니다. |
+| DELETE | 기본 경로 | 본문이 없거나 `{"delete_boot_disk":false}`이면 디스크를 남깁니다. 이전 클라이언트도 디스크를 남깁니다. |
+| DELETE | 기본 경로 | `{"delete_boot_disk":true,"confirmation":"인스턴스 이름","boot_volume_id":"…","snapshot_ids":["…"]}`. 디스크와 스냅샷 목록은 미리 보기와 정확히 같아야 합니다. 다르면 `409 gpu_resident_removal_changed`입니다. |
+
+응답은 상주 인스턴스이며 매니저에게는 `removal: {delete_boot_disk, boot_volume_id, requested_at}`가 포함됩니다. 응답은 접수를 뜻합니다. `status=removing`인 행이 목록에서 사라져야 서버와 삭제하기로 한 디스크가 모두 없어진 것입니다.
+
+워커는 자동 정책을 끄고, 살아 있는 서버의 Nova 연결과 Cinder 볼륨에서 부팅 디스크 하나를 증명해 ID를 저장한 뒤, 모든 디스크의 `delete_on_termination`을 `false`로 만들고 서버를 삭제합니다. 증명은 프로젝트, 서버, 루트 장치, `bootable`, 단독 연결, 이미지 출처를 확인하며 데이터 볼륨과 빌린 볼륨은 항상 제외합니다. 남기는 디스크는 `<이름>-boot-removed-<YYYYMMDD>-<볼륨 ID 앞 8자>`로 바꾸고 볼륨 메타데이터에 `afterglow_former_instance`, `afterglow_former_instance_id`, `afterglow_former_resident_id`, `afterglow_removed_at`을 기록합니다. 삭제를 선택했으면 확인한 스냅샷과 이 볼륨의 자동 스냅샷만 지운 뒤 디스크를 삭제합니다. 백업은 지우지 않습니다.
+
+진행 상태는 `last_error_code`에 나타납니다. `gpu_resident_removal_retrying`(서버 제거 재시도), `gpu_resident_disk_busy`(스냅샷·백업이 끝나기를 기다림), `gpu_resident_disk_delete_pending`, `gpu_resident_disk_delete_failed`는 20초부터 최대 30분 간격으로 자동 재시도합니다. `gpu_resident_disk_unproven`, `gpu_resident_disk_snapshots_changed`, `gpu_resident_disk_not_protected`, `gpu_resident_instance_identity_unverified`는 `status=error`로 멈추므로 다시 제거를 요청해 선택해야 합니다. Cinder에 디스크 삭제를 보내기 전에는 다시 DELETE를 보내 남기기로 바꿀 수 있고, 보낸 뒤에는 되돌릴 수 없습니다.
+
+### 상주 인스턴스 부팅 디스크 자동 스냅샷·백업
+
+기본 경로는 `/api/v1/gpu-reservations`이며 도메인 매니저 권한이 필요합니다. 정책은 기존 `auto_snapshot`·`auto_backup` 정책으로 저장되고 같은 스케줄러가 실행합니다. [볼륨 API](volumes.md)의 자동 정책 화면에서도 보입니다.
+
+| 메서드 | 상대 경로 | 요청 본문 및 응답 |
+|---|---|---|
+| GET | `/resident-protection` | `{defaults, window, residents}`. 모든 상주 인스턴스의 상태, 보관 개수, 다음 실행과 마지막 결과입니다. |
+| POST | `/resident-protection/plan` | `{"snapshot_daily":3,"backup_weekly":2,"resident_ids":["…"]}` 또는 새 인스턴스용 `new_disk_gb`. 변경 없이 프로젝트별 `rows[{resource, limit, used, other_policies, needed, spare, fits}]`를 계산합니다. |
+| PUT | `/resident-protection` | `{"resident_ids":["…"],"snapshot_daily":3,"backup_weekly":2,"force":true,"enabled":true}`. 1~64개에 같은 정책을 켜거나 바꿉니다. `enabled=false`는 일시 중지입니다. 인스턴스별 `results[{resident_id, name, error_code}]`를 반환합니다. |
+| GET | `/resident-instances/{resident_id}/protection` | 정책 상태와 Cinder에서 읽은 `boot_volume`, `snapshots`, `backups`. Cinder를 읽지 못하면 `points_available=false`입니다. |
+| DELETE | `/resident-instances/{resident_id}/protection` | 정책만 제거하며 복구 지점은 남깁니다. |
+
+`force=true`는 사용 중인 디스크를 복사하는 데 동의한다는 뜻이며 빠지거나 `false`이면 `422`입니다. 생성 요청 `POST /resident-instances`는 선택적으로 `protection: {snapshot_daily, backup_weekly, force}`를 받습니다. 생략하면 아무것도 예약하지 않습니다. 값이 있으면 생성 전에 할당량을 확인하고, 인스턴스가 준비되어 부팅 디스크가 증명된 뒤 정책을 등록합니다.
+
+하나라도 디스크를 증명하지 못하거나 할당량이 부족하면 아무것도 저장하지 않습니다(`409 gpu_resident_protection_disk_unproven`, `409 gpu_resident_protection_quota`). 할당량을 읽지 못하면 `503 gpu_resident_protection_quota_unavailable`이며 무제한으로 간주하지 않습니다. 자동 실행에는 [자동 백업 시스템 계정](../deployment.md#자동-백업-시스템-계정-활성화-계획)이 필요하며, `[backup_system_account].enabled=false`이면 `503 gpu_resident_protection_account`로 켜기를 거부합니다. 계산은 이 정책이 채울 개수, 같은 프로젝트의 다른 정책이 아직 채우지 않은 개수, 교체용 여유 1개를 더합니다. 이전 복구 지점은 새 복구 지점이 완료된 뒤 삭제하기 때문입니다.
+
+시작 시각은 다른 모든 정책에서 가장 먼 시각으로 자동 배정합니다. 실행은 설정한 시간대 안에서만 시작하고, 백업은 시간대가 끝나기 4시간 전까지만 시작합니다. 이미 시작한 복사는 시간대가 끝나도 중단하지 않습니다. 상주 인스턴스 백업은 전체에서 한 번에 하나, 스냅샷도 한 번에 하나만 실행합니다. 매주 백업은 항상 전체 백업으로 요청합니다. 증분 백업은 매일 백업 정책에서만 사용하며 이 정책에는 없습니다.
+
+마지막 실행의 `last_error_code`는 `quota`, `rejected`, `source`(복사할 수 없는 상태), `instance_changing`(CPU·메모리 변경 중), `account`(시스템 계정이 꺼져 있거나 프로젝트 권한이 없음), `failed`입니다. CPU·메모리 변경은 스냅샷이 있어도 가능합니다. 디스크를 복사하는 중이면 `backup_running`으로 거부하며, 변경 중에 돌아온 실행은 건너뜁니다.
+
+기본값과 시간대는 `afterglow.conf`의 `[gpu]`에서 바꿉니다: `resident_protection_snapshot_daily`(3), `resident_protection_backup_weekly`(2), `resident_protection_window_start`(`07:00`), `resident_protection_window_end`(`23:00`), `resident_protection_timezone`(`Asia/Seoul`). 시간대는 6시간보다 길어야 합니다.
+
+복원은 [백업 복원 API](volumes.md#post-apiv1volumesbackupsbackup_idrestore)로 새 볼륨을 만듭니다. 스냅샷에서 볼륨을 만드는 Afterglow API는 없으며 `openstack volume create --snapshot <스냅샷 ID> <이름>`을 사용합니다. 인스턴스의 디스크를 제자리에서 되돌리는 기능은 없습니다.
+
 ### 상주 인스턴스 CPU·메모리 변경
 
 기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/resize`. 모든 요청에 도메인 매니저 권한이 필요하며 Afterglow가 만든(`managed`) 상주 인스턴스에만 사용할 수 있습니다. GPU 종류와 개수는 바꿀 수 없습니다.
@@ -1091,6 +1131,44 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 변경 중이거나 `attention`이면 상주 인스턴스 제거, 데이터 볼륨 작업과 새 대여, 접속 권한 부여를 막습니다. 관련 서버·디스크·포트·유동 IP의 ID가 경로, 쿼리, JSON 본문에 들어간 인스턴스·볼륨·네트워크·관리자 쓰기도 `409 gpu_resident_resize_in_progress`로 거부합니다. MCP 변경은 미리 보기와 승인 뒤 실행할 때 모두 확인해 거부하고, 만료 일정과 자동 백업은 끝날 때까지 미룹니다. Horizon이나 OpenStack CLI의 직접 변경은 막을 수 없습니다.
 
 `gpu_resident_resize_` 접두사의 주요 오류는 `linked`, `not_ready`, `in_progress`, `confirmation`, `changed`, `unchanged`, `flavor_unavailable`, `size_unsupported`, `preparing`, `project_role`, `quota`, `quota_unavailable`, `capacity`, `capacity_unavailable`, `volume_busy`, `volumes_borrowed`, `grant_busy`, `storage_attached`, `local_disk`, `delete_on_termination`, `guest_unsupported`, `old_flavor_missing`, `old_flavor_changed`, `network_unsupported`, `nothing_to_retry`입니다. 할당량과 호스트 여유는 예약이 아니라 `preflight` 시점의 확인입니다. 이후 다른 요청이 자원을 차지하면 생성이 실패할 수 있습니다.
+
+### 상주 인스턴스 패키지
+
+기본 경로: `/api/v1/gpu-reservations/resident-packages`. 모든 요청에 도메인 매니저 권한이 필요하고 자기 도메인의 인스턴스만 다룹니다. 응답은 `Cache-Control: no-store`입니다. 운영 조건과 복구 방법은 [상주 인스턴스 패키지 관리](../resident-packages.md)를 참고하세요.
+
+| 메서드 | 상대 경로 | 요청 본문 및 동작 |
+|---|---|---|
+| GET | (기본 경로) | `{instances, max_packages}`. DB의 상태만 읽고 게스트에 접속하지 않습니다. |
+| GET | `/{operation_id}` | 작업 하나의 상세, 패키지 목록과 로그 마지막 부분 |
+| POST | `/check` | `{"resident_ids":["…"],"update":"security","packages":["htop"],"include_gpu":false}` |
+| POST | `/run` | `{"instances":[{"resident_id":"…","check_id":"…","affected_ids":["…"],"removals":[]}]}` |
+| POST | `/reboot` | `{"instances":[{"resident_id":"…","affected_ids":["…"]}]}` |
+| POST | `/{operation_id}/cancel` | 본문 없음. 다음 단계 전에 멈추도록 요청합니다. |
+
+`POST`는 `202`를 반환합니다. `/check`, `/run`, `/reboot`의 응답은 `{"items":[{"resident_id","operation","error_code"}]}`이며 인스턴스마다 따로 접수합니다. **일부가 거부되어도 `202`이므로 각 항목의 `error_code`를 확인하세요.** 같은 인스턴스를 `/run`이나 `/reboot`에 두 번 넣으면 `422`입니다. 한 번에 최대 32대까지 보낼 수 있습니다.
+
+**확인.** `update`는 `none`(기본), `all`, `security`입니다. `packages`는 최대 32개의 `이름[:아키텍처][=버전]`이며 파일, URL, apt 옵션은 `422`로 거부합니다. 커널이나 GPU 패키지를 적으려면 `include_gpu`가 `true`여야 합니다. `update: "none"`이고 `packages`가 비어 있으면 상태만 확인하며, 이 확인으로는 실행할 수 없습니다.
+
+**실행.** `check_id`는 그 인스턴스의 가장 최근 보고여야 하고, 끝난 지 2시간이 지나지 않은 `succeeded` 또는 `partial` 확인이어야 합니다. GET 목록의 `check_id`가 `null`이 아니면 쓸 수 있습니다. 실행 내용은 확인할 때의 `update`, `packages`, `include_gpu`를 그대로 쓰며 다시 보내지 않습니다.
+
+- `affected_ids`는 GET의 `affected`에 있는 예약 ID 전체와 정확히 같아야 합니다. 진행 중인 예약과 2시간 안에 시작할 예약이 들어갑니다. 다르면 `confirmation`입니다.
+- `removals`는 비우거나 GET의 `removals` 전체와 정확히 같아야 합니다. 비우면 패키지를 제거하지 않습니다. 제거 없이는 실행할 수 없는 계획이면 `removal_required`, 목록이 다르면 `removals_changed`입니다.
+
+**다시 시작.** 마지막 보고의 `reboot_required`가 `true`일 때만 받습니다. 실행이 끝나도 자동으로 다시 시작하지 않습니다.
+
+**작업.** `operation`은 `id`, `resident_id`, `kind`(`check`/`run`/`reboot`), `status`(`working`/`succeeded`/`partial`/`failed`/`cancelled`), `step`(`queued`/`starting`/`running`), `phase`, `error_code`, `cancel_requested`, `request`, `actor`, `created_at`, `started_at`, `finished_at`, `report`를 포함합니다. `report`는 끝난 뒤에 채워지며 `os`, `kernel`, `totals`, `steps`, `warnings`, `gpu`, `gpu_before`, `reboot_required`를 담습니다. 상세 응답은 여기에 `pending`, `changed`, `plan`, `removals`, `blocked`, `unknown`, `space_kib`, `log`를 더합니다. 목록은 종류별로 최대 1,000개이고 전체 개수는 `totals`에 있습니다. `log`는 마지막 16 KiB이며 제어 문자와 저장소 URL의 로그인 정보를 지웁니다.
+
+`phase`는 `queued`, `prepare`, `refresh`, `waiting_lock`, `plan`, `download`, `upgrade`, `install`, `finish`, `reboot`입니다. `status`가 `working`인 동안 GET으로 진행을 확인하세요. `working`이면서 `error_code`가 있으면 게스트와 연결하지 못했거나 오래 걸리는 것이며, 워커가 계속 다시 확인합니다.
+
+| 시점 | `gpu_resident_packages_` 접두사의 코드 |
+|---|---|
+| 접수 거부 | `account`, `not_ready`, `in_progress`, `volume_busy`, `volumes_borrowed`, `confirmation`, `check_required`, `nothing_requested`, `removal_required`, `removals_changed`, `reboot_not_required` |
+| 진행 중 | `unreachable`, `reply_invalid`, `slow` |
+| 결과 | `cancelled`, `interrupted`, `state_lost`, `dpkg_interrupted`, `dpkg_failed`, `locked`, `disk_space`, `download_failed`, `refresh_incomplete`, `unauthenticated`, `dependencies`, `held_changed`, `downgrade`, `package_unknown`, `version_unknown`, `protected_package`, `protected_dependency`, `plan_changed`, `gpu_broken`, `reboot_failed`, `unsupported_os`, `unsupported_guest`, `request_invalid`, `apt_failed` |
+
+CPU·메모리 변경 중이면 `gpu_resident_resize_in_progress`, SSH 호스트 키가 다르면 `gpu_resident_host_key_mismatch`가 나옵니다. 다른 도메인의 작업이나 없는 작업은 `404 gpu_resident_packages_not_found`입니다.
+
+실행이나 다시 시작이 진행되는 동안 영향을 받는 예약의 `last_error_code`는 `gpu_resident_packages_running` 또는 `gpu_resident_packages_rebooting`입니다. 예약의 다른 오류를 덮어쓰지 않으며 작업이 끝나면 지웁니다.
 
 ### 예약 VPN
 

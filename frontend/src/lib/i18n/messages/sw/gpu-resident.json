@@ -180,6 +180,7 @@
 	"resize.errorCapacity": "Hakuna seva mwenyeji yenye nafasi ya kutosha kwa ukubwa uliochaguliwa.",
 	"resize.errorUnchecked": "Imeshindwa kuthibitisha kiwango cha mradi au nafasi ya seva mwenyeji. Jaribu tena baadaye.",
 	"resize.errorVolumeBusy": "Jaribu tena operesheni ya volumu ya data itakapokamilika.",
+	"resize.errorCopying": "Nakala ya muda au nakala rudufu ya diski inatengenezwa. Jaribu tena itakapokamilika.",
 	"resize.errorBorrowed": "Kwanza rudisha volumu zilizoazimwa kutoka miradi mingine. Jaribu tena baada ya urejeshaji kukamilika.",
 	"resize.errorGrantBusy": "Ufikiaji wa nafasi iliyohifadhiwa unashughulikiwa. Jaribu tena baada ya muda mfupi.",
 	"resize.errorShares": "Kwanza tenganisha hifadhi ya faili na instansi hii.",

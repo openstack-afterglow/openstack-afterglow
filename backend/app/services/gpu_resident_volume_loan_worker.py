@@ -23,6 +23,7 @@ from app.services import (
     volume_transfers,
 )
 from app.services import gpu_reservations as base
+from app.services import gpu_resident_packages as packages
 from app.services import gpu_resident_volume_loan_access as source_access
 from app.services import gpu_resident_volume_loans as loans
 from app.services.cache import invalidate
@@ -456,6 +457,8 @@ async def tick(*, now=None):
                 .where(
                     Loan.active_volume_id.is_not(None),
                     Loan.next_at <= base._db_time(now),
+                    # Mounting, returning and package work take turns; a return waits until the packages are done.
+                    ~packages.changing(Loan.resident_id),
                     or_(
                         Loan.step != "mounted",
                         Loan.release_requested.is_(True),

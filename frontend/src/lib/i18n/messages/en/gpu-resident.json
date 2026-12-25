@@ -180,6 +180,7 @@
 	"resize.errorCapacity": "No host has enough room for the selected size.",
 	"resize.errorUnchecked": "Could not verify the quota or host capacity. Try again later.",
 	"resize.errorVolumeBusy": "Try again when the data volume operation has finished.",
+	"resize.errorCopying": "A snapshot or backup of a disk is being made. Try again when it has finished.",
 	"resize.errorBorrowed": "Return the volumes borrowed from other projects first. Try again when the return is complete.",
 	"resize.errorGrantBusy": "Access for a reservation is being processed. Try again shortly.",
 	"resize.errorShares": "Disconnect the file storage from this instance first.",

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.api.compute import gpu_resident_resize as routes
 from app.models.activity import ActivityLog
 from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResidentInstance
+from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize as Resize
 from app.models.gpu_resident_volume import GpuResidentVolume as Volume
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
@@ -80,6 +81,7 @@ async def env(monkeypatch, tmp_path):
             Volume,
             Loan,
             Resize,
+            GpuResidentPackageOperation,
             ActivityLog,
             Extension,
         ):
@@ -996,6 +998,7 @@ async def test_only_flavors_with_the_same_gpus_and_room_for_the_disk_are_offered
         ("multiattach", "volume_identity"),
         ("foreign_disk", "volume_identity"),
         ("detached_disk", "volume_identity"),
+        ("copied_disk", "backup_running"),
         ("other_image", "boot_identity"),
         ("image_boot", "boot_identity"),
         ("foreign_server", "server_identity"),
@@ -1025,6 +1028,8 @@ async def test_refuses_before_anything_changes(env, fault, code):
         cloud.disks[DATA].project_id = "foreign"
     elif fault == "detached_disk":
         cloud.disks[DATA].attachments = []
+    elif fault == "copied_disk":  # A manual backup, which no schedule knows about.
+        cloud.disks[ROOT].status = "backing-up"
     elif fault == "other_image":
         cloud.disks[ROOT].volume_image_metadata = {"image_id": "image-2"}
     elif fault == "image_boot":

@@ -53,6 +53,11 @@ async def list_auto_snapshot_configs(project_id: str) -> list[dict]:
         return await engine.list_auto_backup_configs(project_id)
 
 
+async def list_policies() -> list[dict]:
+    with _binding():
+        return await engine.list_policies()
+
+
 async def run_snapshot_cycle(conn, project_id: str, volume_id: str, *, now: datetime | None = None) -> None:
     with _binding():
         await engine.run_backup_cycle(conn, project_id, volume_id, now=now)

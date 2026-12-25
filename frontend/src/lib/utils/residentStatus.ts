@@ -1,6 +1,7 @@
 import { t } from '$lib/i18n/ns/gpu-reservation';
 import { t as tr } from '$lib/i18n/ns/gpu-resident';
 import { t as ti } from '$lib/i18n/ns/instance';
+import { t as tp } from '$lib/i18n/ns/gpu-packages';
 import type { ResidentInstance, ResidentManagement } from '$lib/types/gpuReservation';
 import { t as tv } from '$lib/i18n/ns/gpu-vpn';
 import { reservationErrorCodeText } from './gpuReservationErrors';
@@ -22,13 +23,20 @@ export function residentResizeUnfinished(resident: { status: string; last_error_
 	return resident.status === 'resizing' || resident.last_error_code === 'gpu_resident_resize_attention';
 }
 
-/** For the person who booked: why the instance is not available although the booking runs. */
+/** The boot disk that was to be deleted is still there. The choice can be changed while Cinder has not been asked. */
+export function residentRemovalStuck(resident: { status: string; last_error_code?: string | null }): boolean {
+	return resident.status === 'removing' && resident.last_error_code === 'gpu_resident_disk_delete_failed';
+}
+
+/** For the person who booked: what a manager is doing to the instance while the booking runs. */
 export function bookingResizeNotice(booking: { status: string; last_error_code?: string | null }): string | undefined {
 	const code = booking.last_error_code;
 	// An ended booking can wait for its key to be withdrawn: nobody will connect with it again.
 	if (['completed', 'cancelled', 'failed', 'closed'].includes(booking.status)) return;
 	if (code === 'gpu_resident_resizing') return tr('resize.bookingWorking');
 	if (code === 'gpu_resident_resize_attention') return tr('resize.bookingAttention');
+	if (code === 'gpu_resident_packages_running') return tp('booking.running');
+	if (code === 'gpu_resident_packages_rebooting') return tp('booking.rebooting');
 }
 
 /** Why a CPU and memory change was refused, or went back. Internal codes are never shown. */
@@ -46,6 +54,7 @@ export function residentResizeErrorText(code: string | null): string {
 		case 'capacity': return tr('resize.errorCapacity');
 		case 'quota_unavailable': case 'capacity_unavailable': return tr('resize.errorUnchecked');
 		case 'volume_busy': return tr('resize.errorVolumeBusy');
+		case 'backup_running': return tr('resize.errorCopying');
 		case 'volumes_borrowed': return tr('resize.errorBorrowed');
 		case 'grant_busy': return tr('resize.errorGrantBusy');
 		case 'storage_attached': return tr('resize.errorShares');

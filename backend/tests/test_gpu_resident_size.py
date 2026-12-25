@@ -235,6 +235,14 @@ async def test_a_host_limit_is_refused_and_publishes_nothing(sizes):
     await untouched(sizes)
 
 
+async def test_no_size_is_published_while_a_disk_is_being_copied(sizes, monkeypatch):
+    monkeypatch.setattr(resize.auto_backup, "in_flight", AsyncMock(return_value=True))
+    refused = await ask(sizes, 18, 65 * GIB)
+    assert (refused.status_code, refused.json()["detail"]) == (409, CODE + "backup_running")
+    assert sizes.managed.compute.rows == {}
+    await untouched(sizes)
+
+
 async def test_an_unknown_host_state_offers_and_accepts_nothing(sizes):
     sizes.placement.failures["/placement/allocation_candidates"] = (503, b"down")
     sizes.placement.failures[f"/placement/allocations/{OLD}"] = (503, b"down")
