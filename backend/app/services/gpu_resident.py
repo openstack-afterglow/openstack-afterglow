@@ -1462,9 +1462,6 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
         floating_ip=gpu_management.user_address(resident, await gpu_vpn.resident_settings(resident.resident_id)),
         fixed_ip=resident.fixed_ip,
     )
-    from app.services.gpu_resident_volumes import link_existing
-
-    await link_existing(resident, row)
 
 
 async def resident_tick(*, now: datetime | None = None) -> int:

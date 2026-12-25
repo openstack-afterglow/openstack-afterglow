@@ -52,9 +52,11 @@ while read -r candidate; do
 done < <(apt-cache --names-only search "^linux-modules-extra-$series-[0-9]+-$flavour\$" | awk '{print $1}' | sed 's/^linux-modules-extra-//' | sort -V)
 [[ $target && $(printf '%s\n%s\n' "$running" "$target" | sort -V | tail -n 1) == "$target" ]] || exit 84
 packages=("linux-image-$target" "linux-modules-extra-$target" "linux-headers-$target")
-while read -r package; do
-    [[ $package ]] && packages+=("${package%"$running"}$target")
-done < <(dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' "linux-*nvidia*-$running" 2>/dev/null | awk '$1 == "ii" {print $2}')
+if modinfo -k "$running" nvidia >/dev/null 2>&1; then # Remains of a removed driver do not matter.
+    while read -r package; do
+        [[ $package ]] && packages+=("${package%"$running"}$target")
+    done < <(dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' "linux-*nvidia*-$running" 2>/dev/null | awk '$1 == "ii" {print $2}')
+fi
 new=()
 for package in "${packages[@]}" "linux-modules-$target"; do
     [[ $(dpkg-query -W -f '${db:Status-Abbrev}' "$package" 2>/dev/null) == ii* ]] || new+=("$package")
@@ -78,7 +80,7 @@ exit 80
 REBOOT = r"""set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [ "$(cat /var/lib/afterglow-shared-volumes/boot 2>/dev/null)" = "$(cat /proc/sys/kernel/random/boot_id)" ] || exit 0
-if findmnt -rn -t ocfs2 >/dev/null; then exit 75; fi
+if [ -n "$(findmnt -rn -t ocfs2)" ]; then exit 75; fi
 systemd-run --quiet --collect --on-active=2 systemctl reboot
 """
 

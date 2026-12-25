@@ -903,7 +903,7 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 게스트의 `BORROW_SCRIPT`는 단일 ext4/XFS만 `nosuid,nodev`로 마운트한다. 포맷·fsck·크기 변경·소유권 변경·강제 또는 지연 umount는 하지 않는다. 비 root 소유자가 하나면 가능한 커널에서 idmapped mount로 예약 계정에 대응시킨다. fstab을 쓰지 않으므로 게스트 재부팅 뒤에는 자동으로 다시 마운트되지 않으며, 반환은 정상 진행한다. `assert_not_borrowed`는 일반·관리자·MCP의 볼륨 삭제·확장·연결·분리·이전을 막고, 사용 만료 삭제는 대여 볼륨을 보호 목록에 넣는다. 빌려준 볼륨이 있는 프로젝트의 삭제도 막는다. 관리자의 볼륨 상태 초기화는 복구용으로 남겨 둔다.
 
-**홈 디렉터리 링크와 같은 프로젝트 연결.** 마운트 위치는 root만 바꿀 수 있는 `/mnt/afterglow` 아래 그대로이고, `~/data/<이름>`은 예약 계정 권한(`runuser`)으로 만드는 심볼릭 링크다. root는 사용자가 바꿀 수 있는 경로에서 마운트·생성·삭제를 하지 않으므로 링크 바꿔치기로 root 동작을 유도할 수 없다. `~/data`가 링크이거나 같은 이름이 있으면 덮어쓰지 않고 종료 코드 74로 알리며 볼륨은 계속 사용할 수 있다. 이전 버전에서 만든 볼륨은 다음 예약이 시작된 직후 `link_existing`이 `LINK_SCRIPT`로 링크를 만든다. 계정 스크립트(`ACCESS_SCRIPT`)는 홈 디렉터리를 건드리지 않으며, 링크 실패는 예약 시작을 막지 않는다. 인스턴스와 같은 프로젝트의 볼륨은 대여 원장의 같은 행으로 `attach`부터 시작하고 `detach` 뒤 바로 끝나며, transfer·trust·할당량 이동이 없다(`source_project_id == project_id`).
+**홈 디렉터리 링크와 같은 프로젝트 연결.** 마운트 위치는 root만 바꿀 수 있는 `/mnt/afterglow` 아래 그대로이고, `~/data/<이름>`은 예약 계정 권한(`runuser`)으로 만드는 심볼릭 링크다. root는 사용자가 바꿀 수 있는 경로에서 마운트·생성·삭제를 하지 않으므로 링크 바꿔치기로 root 동작을 유도할 수 없다. `~/data`가 링크이거나 같은 이름이 있으면 덮어쓰지 않고 종료 코드 74로 알리며 볼륨은 계속 사용할 수 있다. 이전 버전에서 만든 볼륨은 볼륨 worker의 `_link_existing`이 진행 중인 예약마다 한 번 `LINK_SCRIPT`로 링크를 만든다. 업그레이드 때 진행 중이던 예약도 포함한다. 계정 스크립트(`ACCESS_SCRIPT`)는 홈 디렉터리를 건드리지 않으며, 링크 실패는 예약에 영향을 주지 않는다. 인스턴스와 같은 프로젝트의 볼륨은 대여 원장의 같은 행으로 `attach`부터 시작하고 `detach` 뒤 바로 끝나며, transfer·trust·할당량 이동이 없다(`source_project_id == project_id`).
 
 **공유 볼륨(기본 꺼짐).** 여러 상주 인스턴스가 Cinder `multiattach` 볼륨 하나를 OCFS2로 동시에 마운트한다. 파일시스템 선택, 10분 저장소 정지 시험, 없앨 수 없는 재시작 위험은 [ADR 0002](docs/adr/0002-shared-volume-file-system.md)에 있다. SQL134는 `gpu_shared_volume_nodes`(준비한 인스턴스와 다시 쓰지 않는 노드 번호), `gpu_shared_volumes`, `gpu_shared_volume_members`를 더한다. `gpu_shared_volumes`가 요청을, `gpu_shared_volume_worker`가 상주 tick에서 행마다 한 단계씩, `gpu_shared_volume_guest`가 게스트 스크립트를, `gpu_shared_volume_network`가 프로젝트 전용 보안 그룹을 맡는다. 기능을 꺼도 worker는 계속 돌아 기존 구성원이 나갈 수 있다.
 
@@ -2642,9 +2642,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "bed08de58e734939f59ddc141eac14837d5b4f8df8f535a798082565d8e52e6d",
-  "reviewed_at": "2026-12-25T21:52:16Z",
-  "summary": "Shared OCFS2 volumes (SQL134, off by default), ~/data links and direct attachment on 1.58.15: account withdrawal before unmount, package work and shared volumes take turns"
+  "source_sha256": "5e07f5c71824117a3e1f80f501c2c588e71f1edd178047cf73ca91928d1e6717",
+  "reviewed_at": "2026-12-25T21:55:19Z",
+  "summary": "Links for volumes of earlier releases move to the volume worker; the account script stays as released. Shared volumes (SQL134, off by default) take turns with package work and unmount after the account withdrawal"
 }
 ```
 <!-- architecture-review:end -->

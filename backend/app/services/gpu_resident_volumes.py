@@ -1,6 +1,5 @@
 """Resident volume intents. Only the worker may change Cinder, Nova or the guest."""
 
-import logging
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -15,7 +14,6 @@ from app.services import cinder, domain_scope, gpu_resident
 from app.services import gpu_reservations as base
 from app.services.work_dispatcher import run_native
 
-LOG = logging.getLogger(__name__)
 MAX_USER_VOLUMES = 4
 MAX_RESIDENT_VOLUMES = 16
 PREFIX = "gpu_resident_volume_"
@@ -67,28 +65,6 @@ async def _resident(session, domain: str, resident_id: str, *, lock: bool = Fals
     if not row or row.domain_id != domain or row.status == "removing":
         raise HTTPException(404, "gpu_resident_not_found")
     return row
-
-
-async def link_existing(resident, booking) -> None:
-    """Show the volumes of earlier bookings in ~/data. They also work without it, so a failure delays nobody."""
-    from app.services import gpu_resident_volume_guest
-
-    try:
-        async with base._storage() as session:
-            mounted = await session.scalar(
-                select(Volume.id)
-                .where(
-                    Volume.resident_id == resident.resident_id,
-                    Volume.user_id == booking.user_id,
-                    Volume.access_user == booking.access_user,
-                    Volume.step == "mounted",
-                )
-                .limit(1)
-            )
-        if mounted and await gpu_resident_volume_guest.link_home(resident, booking.access_user) != 0:
-            LOG.warning("Volume links were not made (resident=%s)", resident.resident_id)
-    except Exception as exc:
-        LOG.warning("Volume links were not made (resident=%s, type=%s)", resident.resident_id, type(exc).__name__)
 
 
 async def _booking(session, resident, user: str, now) -> str | None:

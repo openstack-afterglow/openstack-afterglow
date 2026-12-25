@@ -93,7 +93,7 @@ HOME_LINK = r"""home_link() { # action, link name, target; 74 = the name is take
 }
 """
 
-# Volumes made before ~/data existed. Their next booking gets the links; nothing is mounted or changed.
+# Volumes made before ~/data existed get their links during a booking; nothing is mounted or changed.
 LINK_SCRIPT = (
     r"""set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C

@@ -11,6 +11,7 @@ import pytest_asyncio
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 from openstack.exceptions import BadRequestException, ResourceNotFound
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.compute import gpu_resident_volumes as routes
@@ -287,6 +288,44 @@ async def test_lifecycle(environment):
     assert await drive(env, ident) is None
     assert env.cloud.writes == ["create", "attach", "detach", "extend", "attach", "detach", "delete"]
     assert env.cloud.guest_calls == ["create", "unmount", "grow", "cleanup"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("result", [0, 1, "unreachable"])
+async def test_volumes_of_an_earlier_release_are_linked_once_for_each_booking(environment, monkeypatch, result):
+    env, linked = environment, []
+
+    async def link(resident, user):
+        linked.append((resident.resident_id, user))
+        if result == "unreachable":
+            raise worker.gpu_resident_ssh.ManagementSshError(worker.gpu_resident_ssh.UNAVAILABLE)
+        return result
+
+    monkeypatch.setattr(gpu_resident_volume_guest, "link_home", link)
+    monkeypatch.setattr(worker, "_linked", set())
+    ident = await create()
+    await worker.tick(now=NOW)
+    assert not linked  # Nothing is mounted yet.
+    assert (await drive(env, ident)).status == "ready"
+    await worker.tick(now=NOW)
+    assert not linked  # The access is not granted yet.
+
+    async def change(**values):
+        async with env.factory() as session:
+            for row in await session.scalars(select(GpuReservation)):
+                for name, value in values.items():
+                    setattr(row, name, value)
+            await session.commit()
+
+    await change(instance_id=SERVER)
+    for _ in range(3):
+        await worker.tick(now=NOW)
+    assert linked == [(RID, "resident_owner")]
+    await change(status="completed")
+    await worker.tick(now=NOW)
+    await change(status="active", reservation_id=str(uuid4()))
+    await worker.tick(now=NOW)
+    assert len(linked) == 2
 
 
 @pytest.mark.asyncio

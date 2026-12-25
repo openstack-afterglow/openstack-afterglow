@@ -54,7 +54,7 @@ echo "ok hostile home directory"
 runuser -u booker -- bash -c 'mkdir -p ~/data; ln -s /mnt/afterglow/booker/gone ~/data/results'
 run 0 mount 2
 [[ $(readlink "$link") == "$path" ]]
-# A volume from an earlier release has no link; the start of the next booking adds it, and never over a file.
+# A volume from an earlier release has no link; the worker adds it during a booking, and never over a file.
 rm -r /home/booker/data
 links() { bash -c "$(cat "$link_script")" bash booker; }
 links; links
