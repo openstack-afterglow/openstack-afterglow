@@ -2581,9 +2581,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b307edd8b950098180105fa58f97f5ecf459e8b7c2272c18b65ed0b03cafbac1",
-  "reviewed_at": "2026-12-25T17:36:10Z",
-  "summary": "Release 1.58.10; guest volume scripts run from a root-only file"
+  "source_sha256": "e1aa831611868f0083c31a5d125237366727578011eeca8ec23f6fcd8f1a6be7",
+  "reviewed_at": "2026-12-25T20:04:00Z",
+  "summary": "GPU 오디오 요청을 모델마다 제거·복원하는 이전과 같은 카드 점유 판정을 검토하고 기록함"
 }
 ```
 <!-- architecture-review:end -->
