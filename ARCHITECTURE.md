@@ -2591,9 +2591,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b307edd8b950098180105fa58f97f5ecf459e8b7c2272c18b65ed0b03cafbac1",
-  "reviewed_at": "2026-12-25T17:36:10Z",
-  "summary": "Release 1.58.10; guest volume scripts run from a root-only file"
+  "source_sha256": "5c4c466b19b7b1ae71b7e41244185401ed36d279f695b3da5439d11d6d2a2053",
+  "reviewed_at": "2026-12-25T18:51:02Z",
+  "summary": "GitHub accounts as resident booking access (keys resolved on the server) and managed resident instances without expiry; no migration"
 }
 ```
 <!-- architecture-review:end -->
