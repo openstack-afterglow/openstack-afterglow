@@ -1,7 +1,7 @@
 """Resident (always-on) mode for domain GPU reservations.
 
 A domain manager creates or links always-on GPU VMs. The worker grants and revokes booking keys over SSH.
-Running processes are never stopped; only new logins are removed.
+Withdrawing a booking closes its account and ends everything that still runs as its user; files are kept.
 """
 
 from __future__ import annotations
@@ -981,6 +981,54 @@ def _server_matches(row: GpuResidentInstance, server: Any) -> bool:
     return isinstance(metadata, dict) and metadata.get("afterglow_gpu_resident_id") == row.resident_id
 
 
+def _chosen_gpus(row: GpuReservation, resident: GpuResidentInstance) -> list[int] | None:
+    # A whole-VM booking needs no device hint, so it must not depend on the guest's sshd supporting one.
+    chosen = _gpu_set(row.gpu_indices, resident.gpu_count)
+    return sorted(chosen) if len(chosen) < resident.gpu_count else None
+
+
+async def _sync_accounts(row: GpuResidentInstance, address: str, host_key: str, now: datetime) -> None:
+    """Bring every booking account on the guest in line with the bookings.
+
+    Moves accounts of earlier releases to root-owned keys, and closes any account that has no booking any more.
+    """
+    row.ssh_host_key = row.ssh_host_key or host_key  # Pinned by this probe; stored together with the result.
+    async with base._storage() as session:
+        bookings = (
+            await session.scalars(
+                select(GpuReservation).where(
+                    GpuReservation.resident_id == row.resident_id,
+                    GpuReservation.instance_id.is_not(None),
+                    GpuReservation.resource_released_at.is_(None),
+                    GpuReservation.status.in_((*base._EDITABLE, "active", "completed")),
+                    GpuReservation.access_user.is_not(None),
+                )
+            )
+        ).all()
+    current = [item for item in bookings if item.status == "active" and item.ends_at > base._db_time(now)]
+    try:
+        again = await gpu_resident_ssh.sync(
+            row, address, [(item.access_user, item.reservation_id, item in current) for item in bookings]
+        )
+    except gpu_resident_ssh.ManagementSshError as exc:
+        if str(exc) != gpu_resident_ssh.PROCESSES_REMAIN:
+            raise
+        # The account is closed; only its last processes do not end. That must not take the instance from others.
+        _logger.warning("Processes of an ended GPU booking remain (resident=%s)", row.resident_id)
+        return
+    if again:
+        for item in current:
+            await gpu_resident_ssh.grant(
+                row,
+                address,
+                item.reservation_id,
+                item.access_user,
+                item.ssh_public_key,
+                item.ends_at,
+                _chosen_gpus(item, row),
+            )
+
+
 async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
     """Keep the registered VM running and reachable; never replace it silently."""
     async with _resident_connection(row) as conn:
@@ -1047,6 +1095,7 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
                 fixed_ip = await gpu_access.fixed_ipv4(conn, row.instance_id)
             try:
                 host_key = await gpu_resident_ssh.probe(row, address)
+                await _sync_accounts(row, address, host_key, now)
             except gpu_resident_ssh.ManagementSshError as exc:
                 # The worker connects to the address directly, so a network it has no route to stays not ready.
                 code = str(exc)
@@ -1184,7 +1233,8 @@ async def _revoke(row: GpuReservation, now: datetime) -> None:
         )
     except gpu_resident_ssh.ManagementSshError as exc:
         await _mark_revocation_pending(row, now, str(exc))
-        if resident is not None and resident.status not in {"removing", "error"}:
+        demote = str(exc) != gpu_resident_ssh.PROCESSES_REMAIN  # Says nothing about the instance itself.
+        if demote and resident is not None and resident.status not in {"removing", "error"}:
             await _set_resident(resident.resident_id, {resident.status}, "starting", now=now, error_code=str(exc))
     except DispatcherUnavailable:
         raise
@@ -1297,13 +1347,11 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
                 row.access_user,
                 row.ssh_public_key,
                 row.ends_at,
-                # A whole-VM booking needs no device hint, so it must not depend on the guest's sshd supporting one.
-                sorted(chosen)
-                if len(chosen := _gpu_set(row.gpu_indices, resident.gpu_count)) < resident.gpu_count
-                else None,
+                _chosen_gpus(row, resident),
             )
     except gpu_resident_ssh.ManagementSshError as exc:
-        await _set_resident(resident.resident_id, {resident.status}, "starting", now=now, error_code=str(exc))
+        if str(exc) != gpu_resident_ssh.PROCESSES_REMAIN:
+            await _set_resident(resident.resident_id, {resident.status}, "starting", now=now, error_code=str(exc))
         await base._transition(row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code=str(exc))
         return
     except Exception:

@@ -297,7 +297,7 @@
 					{/if}
 				</fieldset>
 				<div class="flex flex-wrap items-center justify-between gap-2">
-					<p class="flex-1 text-xs text-ink-2">{t('reserve.noOverlap')} {t('reserve.noteVisibility')} {t('reserve.accountNote')}</p>
+					<p class="flex-1 text-xs text-ink-2">{t('reserve.noOverlap')} {t('reserve.noteVisibility')} {t('reserve.accountNote')} {t('reserve.residentRules')}</p>
 					<Button variant="subtle" size="sm" disabled={saving} onclick={onopenkeys}>{t('keys.manage')}</Button>
 				</div>
 			{:else}

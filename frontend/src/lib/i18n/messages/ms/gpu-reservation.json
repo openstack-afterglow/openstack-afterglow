@@ -1,5 +1,5 @@
 {
-	"intro.resident": "Instans sentiasa hidup terus berjalan. Apabila tempahan anda bermula, akaun dan kunci SSH anda disediakan pada instans; apabila tamat, log masuk baharu disekat. Kerja yang sedang berjalan tidak dihentikan dan cakera dikekalkan.",
+	"intro.resident": "Tika sentiasa hidup terus berjalan. Apabila tempahan anda bermula, akaun dan kunci SSH anda disediakan pada tika. Apabila tamat, anda tidak boleh log masuk lagi dan semua program anda yang sedang berjalan ditamatkan. Fail anda dikekalkan.",
 	"mode.title": "Mod tempahan",
 	"mode.description": "Pengurus domain memilih cara tempahan GPU dalam domain ini dilayan.",
 	"mode.onDemand.name": "Atas permintaan",
@@ -207,5 +207,10 @@
 	"error.gpu_resident_no_reachable_address": "Tika ini tiada alamat IP yang boleh dicapai. Ia memerlukan IP terapung atau IP tetap pada rangkaian luaran.",
 	"error.gpu_resident_management_account_invalid": "Gunakan akaun pengurusan domain ini.",
 	"error.gpu_resident_management_ssh_unavailable": "SSH pengurusan tidak dapat dicapai. Semak alamat, akaun, kunci awam dan sudo tanpa kata laluan.",
-	"error.gpu_resident_host_key_mismatch": "Kunci hos SSH tika telah berubah. Sahkan identiti tika dan kunci hos."
+	"error.gpu_resident_host_key_mismatch": "Kunci hos SSH tika telah berubah. Sahkan identiti tika dan kunci hos.",
+	"reserve.residentRules": "Hanya kunci SSH yang dipilih untuk tempahan berfungsi; kunci yang anda tambah sendiri pada tika tidak berfungsi. Semua program yang sedang berjalan, termasuk kerja latar belakang dan kerja berjadual, ditamatkan bersama tempahan. Fail dikekalkan.",
+	"access.residentEnded": "Tempahan telah tamat. Anda tidak boleh log masuk lagi dan program anda yang sedang berjalan telah ditamatkan. Fail anda dikekalkan.",
+	"error.gpu_resident_ssh_config_unsupported": "Tetapan pelayan SSH tika tidak menyokong akses tempahan yang selamat. /etc/ssh/sshd_config mesti menyertakan (Include) /etc/ssh/sshd_config.d/*.conf sebelum sebarang blok Match.",
+	"error.gpu_resident_ssh_config_invalid": "Tetapan pelayan SSH pada tika tidak sah atau tidak dapat digunakan. Tetapan terdahulu dikekalkan. Semak dengan “sshd -t”.",
+	"error.gpu_resident_processes_remain": "Akaun telah ditutup, tetapi sebahagian programnya belum tamat. Percubaan akan diteruskan."
 }

@@ -406,11 +406,31 @@ async def _advance(row, resident, now, releasing):
                 await _wait(row, now, "return_blocked")
 
 
+def _access_closing(row, booking, now):
+    """The booking ended, but its account is not withdrawn yet.
+
+    Withdrawing ends the user's processes, which closes their files. The unmount after it is an ordinary one: a volume
+    that something else still uses stays mounted and is tried again. A withdrawal that does not finish only delays the
+    unmount for a while, because an ordinary unmount is safe without it too.
+    """
+    return (
+        row.step in ("mounted", "unmount")
+        and not row.release_requested
+        and booking is not None
+        and booking.instance_id is not None
+        and booking.resource_released_at is None
+        and base._db_time(now) < booking.ends_at + SETTLE
+    )
+
+
 async def _one(row, resident, booking, now):
     releasing = (
         row.release_requested or not booking or booking.status != "active" or booking.ends_at <= base._db_time(now)
     )
     try:
+        if releasing and _access_closing(row, booking, now):
+            await _save(row, now)
+            return
         await _advance(row, resident, now, releasing)
     except DispatcherUnavailable:
         raise

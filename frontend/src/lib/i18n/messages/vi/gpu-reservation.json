@@ -1,5 +1,5 @@
 {
-	"intro.resident": "Máy ảo thường trú luôn chạy. Khi lượt đặt của bạn bắt đầu, tài khoản và khóa SSH của bạn được thiết lập trên máy ảo; khi kết thúc, đăng nhập mới bị chặn. Tác vụ đang chạy không bị dừng và đĩa được giữ nguyên.",
+	"intro.resident": "Máy ảo thường trú luôn chạy. Khi lượt đặt của bạn bắt đầu, tài khoản và khóa SSH của bạn được thiết lập trên máy ảo. Khi kết thúc, bạn không thể đăng nhập nữa và mọi chương trình đang chạy của bạn đều bị dừng. Tệp của bạn được giữ nguyên.",
 	"mode.title": "Chế độ đặt chỗ",
 	"mode.description": "Quản lý miền chọn cách phục vụ các lượt đặt GPU trong miền này.",
 	"mode.onDemand.name": "Theo yêu cầu",
@@ -207,5 +207,10 @@
 	"error.gpu_resident_no_reachable_address": "Máy ảo không có địa chỉ IP có thể truy cập. Cần IP nổi hoặc IP cố định trên mạng ngoài.",
 	"error.gpu_resident_management_account_invalid": "Hãy sử dụng tài khoản quản lý của miền này.",
 	"error.gpu_resident_management_ssh_unavailable": "Không thể kết nối SSH quản lý. Hãy kiểm tra địa chỉ, tài khoản, khóa công khai và quyền sudo không cần mật khẩu.",
-	"error.gpu_resident_host_key_mismatch": "Khóa máy chủ SSH của máy ảo đã thay đổi. Hãy xác minh danh tính máy ảo và khóa máy chủ."
+	"error.gpu_resident_host_key_mismatch": "Khóa máy chủ SSH của máy ảo đã thay đổi. Hãy xác minh danh tính máy ảo và khóa máy chủ.",
+	"reserve.residentRules": "Chỉ khóa SSH đã chọn khi đặt mới dùng được; khóa bạn tự thêm trên máy ảo không có tác dụng. Khi lượt đặt kết thúc, mọi chương trình đang chạy, kể cả tác vụ nền và tác vụ theo lịch, đều bị dừng. Tệp được giữ nguyên.",
+	"access.residentEnded": "Lượt đặt đã kết thúc. Bạn không thể đăng nhập nữa và các chương trình đang chạy đã bị dừng. Tệp của bạn được giữ nguyên.",
+	"error.gpu_resident_ssh_config_unsupported": "Cấu hình máy chủ SSH của máy ảo không hỗ trợ truy cập đặt chỗ an toàn. /etc/ssh/sshd_config phải Include /etc/ssh/sshd_config.d/*.conf trước mọi khối Match.",
+	"error.gpu_resident_ssh_config_invalid": "Cấu hình máy chủ SSH trên máy ảo không hợp lệ hoặc không áp dụng được. Cấu hình trước đó được giữ lại. Hãy kiểm tra bằng “sshd -t”.",
+	"error.gpu_resident_processes_remain": "Tài khoản đã bị khóa nhưng một số chương trình chưa kết thúc. Hệ thống tiếp tục thử lại."
 }

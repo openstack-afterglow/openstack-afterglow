@@ -1,0 +1,376 @@
+"""The root script that opens, closes and audits booking accounts on a resident instance.
+
+Root-owned state in /var/lib/afterglow-resident-access binds an account to its UID and a booking to its account.
+sshd reads the keys of these accounts only from a root-owned file; nothing below a home directory is a login.
+
+Exit status: 0 done, 64 the sshd layout cannot be secured, 65 (sync) an active booking has to be granted again,
+66 the sshd configuration is invalid or not effective and the previous files are back, 75 processes remain,
+anything else: failed. Every action may be repeated after a failure or an interruption at any point.
+"""
+
+ACCESS_SCRIPT = r"""set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+umask 077
+# A user at their process limit must not keep the helper that ends their processes from starting.
+ulimit -u unlimited 2>/dev/null || :
+action=$1
+shift
+state=/var/lib/afterglow-resident-access
+sshd_config=/etc/ssh/sshd_config
+config_dir=/etc/ssh/sshd_config.d
+keys=/etc/ssh/afterglow-resident-keys
+[ ! -L "$state" ] && [ ! -L "$keys" ]
+install -d -m 0700 -- "$state"
+exec 9>"$state/lock"
+flock -w 30 9
+
+put() { # path mode; content on stdin
+    local tmp
+    tmp=$(mktemp -- "${1%/*}/.afterglow.XXXXXXXX") || return 1
+    if cat > "$tmp" && chmod "$2" "$tmp" && mv -fT -- "$tmp" "$1"; then return 0; fi
+    rm -f -- "$tmp"
+    return 1
+}
+
+select_user() {
+    user=$1
+    [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || exit 1
+    managed=$state/$user.uid
+    active=$state/$user.reservation
+    ends=$state/$user.expires
+    creating=$state/$user.creating
+    pending=$state/$user.sshd-pending
+    key_file=$keys/$user
+    config=$config_dir/00-afterglow-resident-$user.conf
+    legacy=$config_dir/90-afterglow-resident-$user.conf
+}
+
+# Only the UID that root recorded when it created the account, and only while nothing else uses it.
+bind_account() { # 1: not an account of ours, 2: no such account
+    local entry name
+    entry=$(getent passwd "$user") || return 2
+    IFS=: read -r name _ uid gid _ <<< "$entry"
+    [[ $name == "$user" && $uid =~ ^[0-9]+$ && $gid =~ ^[0-9]+$ ]] || return 1
+    (( uid >= 1000 && uid < 65534 )) || return 1
+    [[ -f $managed && ! -L $managed && $(cat -- "$managed") == "$uid" ]] || return 1
+    [[ $user != "${SUDO_USER:-root}" && $uid != "${SUDO_UID:-0}" ]] || return 1
+    [[ $(getent passwd | awk -F: -v uid="$uid" '$3 == uid { n++ } END { print n + 0 }') == 1 ]]
+}
+
+# --- sshd -----------------------------------------------------------------
+
+# In sshd the first matching Match block wins, so nothing conditional may be read before our files.
+config_supported() {
+    local file name
+    [ -f "$sshd_config" ] && [ -d "$config_dir" ] || return 1
+    awk '
+        { line = tolower($0); gsub(/["=\t]/, " ", line); $0 = line }
+        $1 == "match" { exit }
+        $1 == "include" {
+            found = ($2 == "/etc/ssh/sshd_config.d/*.conf" || $2 == "sshd_config.d/*.conf")
+            exit
+        }
+        END { exit !found }
+    ' "$sshd_config" || return 1
+    for file in "$config_dir"/*.conf; do
+        name=${file##*/}
+        if [[ $name < 00-afterglow-resident- ]] &&
+            grep -Eiqs '^[[:space:]]*"?(match|include)' "$file"; then return 1; fi
+    done
+}
+
+config_text() { # devices
+    printf '%s\n' "# Written by Afterglow. Keys in the home directory of this account do not work." \
+        "Match User $user" \
+        "    AuthorizedKeysFile $key_file" \
+        "    AuthenticationMethods publickey" \
+        "    PubkeyAuthentication yes" \
+        "    PasswordAuthentication no" \
+        "    KbdInteractiveAuthentication no" \
+        "    HostbasedAuthentication no" \
+        "    GSSAPIAuthentication no" \
+        "    AuthorizedKeysCommand none" \
+        "    TrustedUserCAKeys none" \
+        "    AuthorizedPrincipalsCommand none" \
+        "    AuthorizedPrincipalsFile none"
+    # SetEnv applies to all SSH session types, without a user-writable shell profile.
+    if [ -n "$1" ]; then
+        printf '    SetEnv CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=%s NVIDIA_VISIBLE_DEVICES=%s\n' "$1" "$1"
+    fi
+}
+
+effective() { sshd -T -C "user=$1,host=localhost,addr=127.0.0.1" 2>/dev/null; }
+
+config_effective() { # devices
+    effective "$user" | awk -v keys="$key_file" -v devices="$1" '
+        { name = tolower($1); $1 = ""; sub(/^ /, ""); got[name] = got[name] $0 ";" }
+        END {
+            want["authorizedkeysfile"] = keys
+            want["authenticationmethods"] = "publickey"
+            want["pubkeyauthentication"] = "yes"
+            want["passwordauthentication"] = want["kbdinteractiveauthentication"] = "no"
+            want["hostbasedauthentication"] = "no"
+            want["authorizedkeyscommand"] = want["trustedusercakeys"] = "none"
+            want["authorizedprincipalscommand"] = want["authorizedprincipalsfile"] = "none"
+            for (name in want) if (got[name] != want[name] ";") exit 1
+            if (devices != "") {
+                env = " " got["setenv"]
+                gsub(/;/, " ", env)
+                if (!index(env, " CUDA_DEVICE_ORDER=PCI_BUS_ID ") || !index(env, " CUDA_VISIBLE_DEVICES=" devices " ") ||
+                    !index(env, " NVIDIA_VISIBLE_DEVICES=" devices " ")) exit 1
+            }
+        }'
+}
+
+other_accounts() { effective root && effective "${SUDO_USER:-root}"; }
+
+reload_sshd() {
+    local unit
+    sshd -t 2>/dev/null || return 1
+    for unit in ssh.service sshd.service; do
+        if systemctl --quiet is-active "$unit"; then
+            systemctl reload "$unit" >/dev/null 2>&1 || return 1
+            # sshd ignores a second signal while it restarts itself for the first one.
+            sleep 0.3
+            return 0
+        fi
+    done
+    # Socket activation with one sshd for each connection reads the files every time.
+    systemctl --quiet is-active ssh.socket || systemctl --quiet is-active sshd.socket
+}
+
+install_config() { # devices
+    local others file staged
+    config_supported || return 64
+    if [[ ! -e $pending && ! -e $legacy && ! -e $state/$user.env-removed && -f $config ]] &&
+        [[ $(cat -- "$config") == "$(config_text "$1")" ]]; then
+        config_effective "$1" || return 66
+        return 0
+    fi
+    others=$(other_accounts) || return 66
+    # Parse the new block with the current file first: what is installed below is always a file sshd accepts.
+    staged=$(mktemp -- "$state/.config.XXXXXXXX") || return 1
+    if ! { cat -- "$sshd_config" && echo && config_text "$1"; } > "$staged" || ! sshd -t -f "$staged" 2>/dev/null; then
+        rm -f -- "$staged"
+        return 66
+    fi
+    rm -f -- "$staged"
+    # Remains until sshd has loaded the files, so that a retry after an interruption reloads.
+    : > "$pending" || return 1
+    for file in "$config" "$legacy"; do
+        rm -f -- "$state/${file##*/}.old" || return 1
+        if [ -f "$file" ]; then cp -p -- "$file" "$state/${file##*/}.old" || return 1; fi
+    done
+    if config_text "$1" | put "$config" 0600 && rm -f -- "$legacy" && config_effective "$1" &&
+        [[ $(other_accounts) == "$others" ]] && reload_sshd; then
+        rm -f -- "$state/${config##*/}.old" "$state/${legacy##*/}.old" "$state/$user.env-removed" "$pending"
+        return 0
+    fi
+    for file in "$config" "$legacy"; do
+        if [ -f "$state/${file##*/}.old" ]; then
+            put "$file" 0600 < "$state/${file##*/}.old" || :
+        else
+            rm -f -- "$file"
+        fi
+    done
+    reload_sshd || :
+    return 66
+}
+
+# --- processes ------------------------------------------------------------
+
+# The kernel limits this signal to what the UID itself may signal: its own processes, setuid programs it started and
+# everything in user namespaces it owns. No PID is looked up first, so none can be reused in between.
+signal_user() {
+    timeout -s KILL 5 setpriv --reuid="$uid" --regid="$gid" --clear-groups --inh-caps=-all \
+        /bin/bash -c '[[ $1 -ge 1000 && $UID == "$1" && $EUID == "$1" ]] && kill -s "$2" -- -1' \
+        bash "$uid" "$1" 9>&- </dev/null >/dev/null 2>&1 || :
+}
+
+running() {
+    local slice
+    # A finished process that only waits for its parent does not count, one with remaining threads does.
+    if cat /proc/[0-9]*/status 2>/dev/null | awk -v uid="$uid" '
+        $1 == "State:" { state = $2 }
+        $1 == "Uid:" { ours = $2 == uid || ($2 != 0 && ($3 == uid || $4 == uid)) }
+        $1 == "Threads:" && ours && (state !~ /^[ZX]/ || $2 > 1) { found = 1 }
+        END { exit !found }
+    '; then return 0; fi
+    for slice in /sys/fs/cgroup/{,systemd/}user.slice/"user-$uid.slice"; do
+        if [ -d "$slice" ] && [ -n "$(find "$slice" -name cgroup.procs -exec cat {} + 2>/dev/null)" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+spools() { # find action
+    local path
+    for path in /var/lib/systemd/linger /var/spool/cron/crontabs /var/spool/cron; do
+        if [ -f "$path/$user" ]; then find "$path/$user" -maxdepth 0 "$1"; fi
+    done
+    for path in /var/spool/cron /var/spool/at; do
+        if [ -d "$path" ]; then find "$path" -xdev -type f -uid "$uid" "$1"; fi
+    done
+}
+
+end_processes() {
+    local round quiet=0
+    if running; then
+        signal_user TERM
+        for (( round = 0; round < 25; round++ )); do
+            running || break
+            sleep 0.2
+        done
+    fi
+    for (( round = 0; round < 40; round++ )); do
+        spools -delete 2>/dev/null || :
+        if running || [ -n "$(spools -print)" ]; then
+            quiet=0
+            timeout 10 systemctl stop --no-block "user@$uid.service" >/dev/null 2>&1 || :
+            timeout 10 systemctl kill --signal=KILL "user-$uid.slice" >/dev/null 2>&1 || :
+        else
+            quiet=$((quiet + 1))
+        fi
+        signal_user KILL
+        # Stay for a moment: a login accepted just before it was blocked may still be starting its session.
+        if (( quiet == 4 )); then return 0; fi
+        sleep 0.25
+    done
+    return 75
+}
+
+# --- accounts -------------------------------------------------------------
+
+expired() { [[ $(getent shadow "$user" | cut -d: -f8) == 1 ]]; }
+
+is_closed() {
+    [[ ! -e $key_file && ! -e $pending && ! -e $legacy && -f $config ]] && expired &&
+        [[ $(cat -- "$config") == "$(config_text "")" ]] && config_effective "" &&
+        [[ -z $(spools -print) ]] && ! running
+}
+
+is_open() {
+    [[ -f $key_file && ! -e $pending && ! -e $legacy && -f $config && -f $ends ]] && ! expired &&
+        [[ $(grep -v '^    SetEnv ' "$config") == "$(config_text "")" ]] && config_effective ""
+}
+
+# First no new login, then the end of everything that runs. Each step is tried even when an earlier one failed.
+close_account() {
+    local rc=0
+    # An expired account is refused by sshd itself as well as by PAM, for cron, at and the user manager too.
+    usermod --lock --expiredate 1 -- "$user" >/dev/null 2>&1 && expired || rc=1
+    rm -f -- "$key_file" || rc=1
+    install_config "" || rc=$?
+    end_processes || { [ "$rc" != 0 ] || rc=75; }
+    return "$rc"
+}
+
+forget_booking() { rm -f -- "$ends" "$active"; }
+
+case $action in
+grant)
+    select_user "$1"
+    reservation=$2 expires=$3 devices=${4-}
+    IFS= read -r key
+    [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $devices =~ ^([0-9]+(,[0-9]+)*)?$ && $key ]]
+    if [ -f "$active" ]; then [ "$(cat -- "$active")" = "$reservation" ]; fi
+    config_supported || exit 64
+    created=
+    if ! getent passwd "$user" >/dev/null; then
+        # Root's note that the account is new, in case this ends before its UID is recorded.
+        : > "$creating"
+        useradd --create-home --shell /bin/bash -- "$user"
+    fi
+    if [ -f "$creating" ]; then
+        id -u -- "$user" | put "$managed" 0600
+        rm -f -- "$creating"
+        created=1
+    fi
+    bind_account
+    if [ ! -f "$active" ]; then
+        # Nothing an earlier booking left behind may run on in this one.
+        if [ "$created" ]; then usermod --lock --expiredate 1 -- "$user"; else close_account; fi
+        printf '%s\n' "$expires" | put "$ends" 0600
+        printf '%s\n' "$reservation" | put "$active" 0600
+    fi
+    printf '%s\n' "$expires" | put "$ends" 0600
+    install -d -m 0711 -o root -g root -- "$keys"
+    printf 'expiry-time="%s" %s\n' "$expires" "$key" | put "$key_file" 0644
+    rc=0
+    install_config "$devices" || rc=$?
+    if [ "$rc" != 0 ]; then
+        # A booking that was already open keeps its access; a new one stays closed.
+        if expired; then rm -f -- "$key_file"; fi
+        exit "$rc"
+    fi
+    usermod --lock --expiredate '' -- "$user"
+    ! expired
+    ;;
+revoke)
+    select_user "$1"
+    reservation=$2
+    if [ -f "$active" ]; then
+        # Another booking of the same account is not ours to end.
+        [ "$(cat -- "$active")" = "$reservation" ] || exit 0
+    elif [ ! -f "$managed" ] && [ ! -f "$creating" ]; then
+        exit 0
+    fi
+    if [ -f "$creating" ] && getent passwd "$user" >/dev/null; then
+        id -u -- "$user" | put "$managed" 0600
+        rm -f -- "$creating"
+    fi
+    rc=0
+    bind_account || rc=$?
+    if [ "$rc" = 0 ]; then
+        close_account
+    elif [ "$rc" = 1 ] && [ -f "$active" ]; then
+        exit 1
+    else
+        rm -f -- "$key_file" "$creating"
+    fi
+    forget_booking
+    ;;
+sync)
+    # Arguments: active:USER:BOOKING or held:USER:BOOKING for every booking whose access is not withdrawn yet.
+    result=0 again=0
+    config_supported || result=64
+    now=$(date -u +%Y%m%d%H%M%SZ)
+    for file in "$state"/*.uid; do
+        [ -e "$file" ] || continue
+        file=${file##*/}
+        select_user "${file%.uid}"
+        if ! bind_account; then
+            # Deleted or replaced by an administrator: no longer an account of ours.
+            rm -f -- "$key_file"
+            continue
+        fi
+        if [ -f "$active" ]; then
+            booking=$user:$(cat -- "$active")
+            case " $* " in
+            *" active:$booking "*)
+                is_open || again=1
+                continue
+                ;;
+            *" held:$booking "*) continue ;;
+            esac
+            # A booking the service does not know. Before its recorded end it may belong to a newer worker.
+            if [ -f "$ends" ] && [[ ! $(cat -- "$ends") < $now ]]; then continue; fi
+        fi
+        rc=0
+        is_closed || close_account || rc=$?
+        if [ "$rc" = 0 ]; then forget_booking; elif [ "$result" = 0 ]; then result=$rc; fi
+    done
+    for booking; do
+        [[ $booking == active:* ]] || continue
+        IFS=: read -r _ name reservation <<< "$booking"
+        select_user "$name"
+        [[ -f $active && $(cat -- "$active") == "$reservation" ]] || again=1
+    done
+    if [ "$again" = 1 ] && { [ "$result" = 0 ] || [ "$result" = 75 ]; }; then exit 65; fi
+    exit "$result"
+    ;;
+*) exit 1 ;;
+esac
+"""

@@ -397,6 +397,30 @@ async def test_busy_files_are_never_forced_and_back_off(env):
 
 
 @pytest.mark.asyncio
+async def test_unmount_follows_the_end_of_the_users_processes_but_not_forever(env):
+    async def booking(**values):
+        async with env.factory() as session:
+            row = await session.scalar(select(GpuReservation))
+            for key, value in values.items():
+                setattr(row, key, value)
+            await session.commit()
+
+    at = worker.base._db_time
+    ident = await borrow(env)
+    await drive(env, ident, "mounted")
+    ended = NOW + timedelta(minutes=env.minutes)
+    await booking(ends_at=at(ended), status="completed", instance_id="server", resource_released_at=None)
+    assert (await step(env, ident, minutes=0)).step == "mounted"
+    assert (await step(env, ident, minutes=1)).step == "mounted"
+    await booking(resource_released_at=at(ended))
+    assert (await step(env, ident, minutes=0)).step == "unmount"
+    # A withdrawal that cannot finish does not hold the volume: the unmount is an ordinary one either way.
+    await booking(resource_released_at=None)
+    assert (await step(env, ident, minutes=0)).step == "unmount"
+    env.cloud.guest_status = None
+    assert (await step(env, ident, minutes=1)).step != "unmount"
+
+
 @pytest.mark.parametrize("change", ["ended", "completed", "deleted"])
 async def test_reservation_end_and_early_completion_return_the_volume(env, change):
     ident = await borrow(env)
