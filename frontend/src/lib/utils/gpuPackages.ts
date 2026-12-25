@@ -1,6 +1,8 @@
 import { t } from '$lib/i18n/ns/gpu-packages';
 import { t as tg } from '$lib/i18n/ns/gpu-reservation';
 
+export const PACKAGES_PATH = '/api/v1/gpu-reservations/resident-packages';
+
 export type UpdateMode = 'none' | 'all' | 'security';
 
 export interface PackageRequest { update: UpdateMode; packages: string[]; include_gpu: boolean; removals: string[] }
@@ -70,6 +72,16 @@ export function parsePackages(text: string): { names: string[]; invalid: string[
 		const match = SPEC.exec(name);
 		return !match || /(\.deb|[-.])$/.test(match[1]);
 	}) };
+}
+
+/** A confirmation is for exactly these bookings. */
+export function bookingsKey(bookings: PackageBooking[]): string {
+	return bookings.map((row) => row.id).join();
+}
+
+export function packageOsText(os: { id: string; version: string }): string {
+	const name = os.id === 'ubuntu' ? 'Ubuntu' : os.id === 'debian' ? 'Debian' : os.id;
+	return os.version === '-' ? name : `${name} ${os.version}`;
 }
 
 export function packagePhaseText(operation: PackageOperation): string {
