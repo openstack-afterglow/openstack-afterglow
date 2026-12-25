@@ -2630,9 +2630,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "63e2e6d7dce47d6e1cca4dcda6f07cfc2b1b668f57faab559865d0a8a75b5399",
-  "reviewed_at": "2026-12-25T21:23:34Z",
-  "summary": "Release 1.58.15: API access lists and self-service issuing"
+  "source_sha256": "ab9be6fa93d7280c6c47c592b5b003ea8a12a7543fc9887c9489a3ccc643bf74",
+  "reviewed_at": "2026-12-25T22:10:41Z",
+  "summary": "Package guard works with GNU awk"
 }
 ```
 <!-- architecture-review:end -->
