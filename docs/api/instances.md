@@ -77,6 +77,7 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 | `ip_addresses` | array | `{addr, type("fixed"\|"floating"), network_name}` |
 | `created_at` | string \| null | 생성 일시 (ISO 8601) |
 | `usage_expires_at` | string \| null | 적용 중인 유효한 사용 일정의 만료 시각(UTC ISO 8601). 미등록·비활성·검증 실패는 null이며 승인 대기 요청의 날짜는 포함하지 않음 |
+| `usage_never_expires` | boolean | 만료되지 않는 상주 GPU 인스턴스이면 `true`. 이때 `usage_expires_at`은 null |
 | `last_boot_at` | string \| null | 상세 조회에서만 관측하는 게스트의 마지막 부팅 시각(UTC ISO 8601). 수집 불가 시 null |
 | `metadata` | object | Nova 서버 메타데이터 |
 | `union_libraries` | array[string] | Union Mount 라이브러리 목록 |
@@ -872,6 +873,12 @@ GitHub 공개키 SSH 접근을 선택한 VM 생성 전에 GitHub 사용자 존�
 
 도메인 정책은 `GET`/`PUT /api/v1/instances/usage-extension-policy`, 요청 목록은 `GET /api/v1/instances/usage-extension-requests`, 결정은 `POST /api/v1/instances/usage-extension-requests/{id}/review`입니다. 정책 변경은 해당 도메인의 현재 manager, 검토는 해당 도메인 manager 또는 해당 프로젝트의 현재 admin/owner 권한을 검증합니다. 목록은 `limit`/`cursor`와 `next_cursor`를 사용합니다. 정책·요청 revision과 현재 native 일정을 다시 확인하며, `applying`/`uncertain` 결과는 성공으로 간주하거나 자동 재전송하지 않습니다. SQL 정책·요청 저장소 장애는 자동 승인으로 대체하지 않습니다. 승인 시 대상 인스턴스가 이미 삭제되었으면(Nova 404) 요청을 종료 상태 `instance_deleted`로 닫고 `410`을 반환합니다(거절은 그대로 가능). Afterglow에서 인스턴스를 삭제하면 해당 인스턴스의 `pending`/`deferred` 요청도 `instance_deleted`로 닫힙니다. `503`은 실제 SQL 저장소 장애에만 쓰입니다.
 
+### 만료되지 않는 상주 GPU 인스턴스
+
+Afterglow가 만든 상주 GPU 인스턴스의 일정은 `expires_at: null`, `expiry_action: "warn"`, `source: "gpu-reservation"`입니다. 만료 처리, 경고, 메일의 대상이 아닙니다. 연장 요청은 `409`이며, 만료일을 함께 정하지 않고 `expiry_action`만 바꾸면 `422`입니다. 관리자는 `PUT /api/v1/admin/instances/{instance_id}/usage-schedule`에 `expires_at`을 보내 만료일을 정할 수 있고, Afterglow는 이 날짜를 바꾸지 않습니다.
+
+1.58.9까지 자동으로 들어간 한 달 만료일은 상주 등록 정보와 서버 ID·프로젝트가 모두 일치하는 인스턴스에서 한 번만 제거합니다. 연결한 기존 인스턴스는 사용자의 인스턴스이므로 일반 규칙을 따릅니다.
+
 ### 만료 동작과 데이터 경계
 
 Scheduler는 운영자가 명시적으로 활성화한 환경에서 약60초 간격으로 native census를 수행하며 재시작 후에도 metadata에서 연체 일정을 발견합니다. 기본은 비활성이고 metadata API/UI 자체는 사용할 수 있습니다. 정각 실행 SLA는 아니며 서비스·coordination·native 장애가 있으면 늦어질 수 있습니다. 기본 만료 동작은 shelve 후 `SHELVED`를 확인하고 offload하여 `SHELVED_OFFLOADED`를 확인하는 순서입니다. 단순 shelve/stop만으로 compute 자원이 반환되었다고 간주하지 않습니다. 선택한 삭제는 실행 중이면 먼저 stop하고 정지 상태·소유권·attachment를 확인한 뒤 일반 Nova DELETE를 한 번 제출합니다. Force 삭제나 불명 요청의 자동 replay는 하지 않습니다.
@@ -928,6 +935,49 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 | `host` | string | SSH 접속 대상: floating IP 또는 외부 네트워크에서 직접 연결 가능한 고정 IP |
 | `internal_ip` | string \| null | 인스턴스 NIC의 고정 IPv4. 조회할 수 없거나 아직 기록되지 않은 경우 `null` |
 | `command` | string \| null | `host`로 접속하는 SSH 명령. `internal_ip`는 이 명령에 사용하지 않습니다. |
+
+### 상주 예약의 SSH 키와 GitHub 계정
+
+`POST /api/v1/gpu-reservations/resident`와 `PUT /api/v1/gpu-reservations/resident/{reservation_id}`는 다음 중 정확히 하나를 받습니다.
+
+| 필드 | 설명 |
+|---|---|
+| `key_id` | **내 SSH 키**에 등록한 공개 키 |
+| `key_name` | OpenStack 키페어 이름 |
+| `ssh_public_key` | 공개 키 한 줄 |
+| `github_username` | GitHub 개인 계정. 지원되는 공개 키가 모두 접속할 수 있습니다. |
+
+GitHub 계정의 키는 예약을 저장할 때 확인하고, 접속이 시작될 때 한 번 더 읽습니다. 그 뒤에 GitHub에서 바꾼 키는 진행 중인 예약에 반영되지 않습니다. 더 이상 쓰면 안 되는 키가 있으면 예약을 끝내세요. 같은 계정으로 예약을 수정할 때 GitHub에 연결할 수 없으면 이미 확인한 키를 유지합니다.
+
+상주 예약 응답의 `ssh_access`는 예약한 본인에게만 제공되며 다른 사용자에게는 `null`입니다. 키 본문은 포함하지 않습니다.
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `method` | string | `key` 또는 `github` |
+| `keys` | array | `{key_type, fingerprint}` 목록 |
+| `github_login` | string | GitHub 계정 이름 (`github`만) |
+| `skipped` | array | 지원하지 않아 제외한 키 형식 (`github`만) |
+| `source` | string | `booking`(예약할 때 확인), `start`(시작할 때 확인), `fallback`(시작할 때 GitHub에 연결할 수 없어 예약할 때의 키 사용) (`github`만) |
+
+확인한 GitHub 계정은 VM 생성 화면과 같은 목록(사용자별 최근 20개)에 저장됩니다.
+
+| 메서드 | 경로 | 입력·응답 |
+|---|---|---|
+| `GET` | `/api/v1/gpu-reservations/github-accounts` | `{accounts: [{id, login, verified_at}]}` |
+| `POST` | `/api/v1/gpu-reservations/github-accounts` | `{username}` → `{id, login, keys: [{key_type, fingerprint, comment}], skipped, saved}`. 분당 10회. `saved=false`이면 키는 확인했지만 목록에 저장하지 못했습니다. |
+| `DELETE` | `/api/v1/gpu-reservations/github-accounts/{id}` | `204`. 이미 만든 예약에는 영향이 없습니다. |
+
+| 코드 (`gpu_ssh_key_github_` 접두사) | 상태 | 의미 |
+|---|---|---|
+| `rate_limited` | 429 | GitHub 요청 한도. 가능하면 `Retry-After`를 함께 보냅니다. |
+| `unavailable` | 503 | GitHub에 연결할 수 없거나 응답이 올바르지 않음 |
+| `not_found` | 422 | 이 이름의 개인 계정이 없거나 이름이 바뀜 |
+| `no_keys` | 422 | 공개 SSH 키가 없음 |
+| `unsupported` | 422 | 지원하는 형식의 키가 없음 |
+| `too_many` | 422 | 공개 키가 30개를 넘음 |
+| `account_changed` | 예약 상태 | 같은 이름이 예약할 때와 다른 계정의 것이 됨 |
+
+시작할 때 계정이나 키를 확인할 수 없으면 접속을 열지 않습니다. 예약의 `last_error_code`에 위 코드가 표시되고 5분마다 다시 확인합니다. 단, `rate_limited`와 `unavailable`이면 예약할 때 확인한 키로 접속을 엽니다.
 
 ### 상주 인스턴스의 GPU 선택과 타임라인
 
