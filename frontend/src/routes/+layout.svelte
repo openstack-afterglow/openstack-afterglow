@@ -29,6 +29,7 @@
 	import ConsoleEntryTransition from '$lib/components/auth/ConsoleEntryTransition.svelte';
 	import { runRouteScene } from '$lib/utils/routeScene';
 	import K3sOperationDock from '$lib/components/dashboard/drover/K3sOperationDock.svelte';
+	import GpuOperationDock from '$lib/components/gpu-reservation/GpuOperationDock.svelte';
 	import UploadDock from '$lib/components/UploadDock.svelte';
 	import CmdPalette from '$lib/components/CmdPalette.svelte';
 	import { palette } from '$lib/stores/palette';
@@ -509,6 +510,7 @@
 <ConsoleEntryTransition />
 <div data-background-operation-stack class="fixed bottom-4 right-4 z-[var(--z-toast)] flex max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-2rem)] flex-col items-end gap-2 overflow-y-auto">
 	<K3sOperationDock inline />
+	<GpuOperationDock />
 	{#if showAppChrome && !mockup.active}
 		<UploadDock inline />
 	{/if}

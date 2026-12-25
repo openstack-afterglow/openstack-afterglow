@@ -6,12 +6,13 @@ const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('$lib/api/client', () => ({
 	api: { get: mocks.get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), withExperience() { return this; } },
 	ApiError: class extends Error { status = 500; },
+	getBaseUrl: () => 'http://localhost:8000',
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), pushState: vi.fn(), replaceState: vi.fn() }));
 vi.mock('$lib/api/mutations', () => ({ apiMut: (_label: string, dispatch: () => Promise<unknown>) => dispatch() }));
 vi.mock('$lib/stores/auth', () => {
 	const auth = writable({ token: 'token-a', projectId: 'project-a', userId: 'user-a', username: 'pieroot', canWrite: true });
-	return { auth, authReady: writable(true), projectSwitching: writable(false), canWrite: derived(auth, ($auth) => $auth.canWrite) };
+	return { auth, authReady: writable(true), projectSwitching: writable(false), logoutInProgress: writable(false), isMockAuthActive: () => false, canWrite: derived(auth, ($auth) => $auth.canWrite) };
 });
 
 import { t } from '$lib/i18n/ns/instance';
@@ -54,7 +55,7 @@ describe('GPU reservation page initial load', () => {
 		expect(screen.queryByRole('heading', { name: t('gpuReservation.reservations') })).toBeNull();
 
 		pending.resolve(settings('resident'));
-		expect(await screen.findByRole('heading', { level: 1, name: tr('timeline.title') })).toBeTruthy();
+		expect(await screen.findByRole('heading', { level: 2, name: tr('timeline.title') })).toBeTruthy();
 		expect(screen.queryByText(t('gpuReservation.intro'))).toBeNull();
 		expect(screen.queryByRole('heading', { name: t('gpuReservation.reservations') })).toBeNull();
 	});

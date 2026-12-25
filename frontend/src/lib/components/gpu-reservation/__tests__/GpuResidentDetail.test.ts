@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { t as tc } from '$lib/i18n/ns/common';
+import { t as to } from '$lib/i18n/ns/gpu-operations';
 import { t } from '$lib/i18n/ns/gpu-resident';
 import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 import { t as ti } from '$lib/i18n/ns/instance';
@@ -68,7 +69,7 @@ afterEach(() => { cleanup(); authReady.set(false); auth.set(initialAuth); vi.res
 it('shows exact project metadata and current and upcoming bookings across cursors', async () => {
 	render(Detail);
 	await screen.findByRole('heading', { name: 'Lab station' });
-	for (const text of ['Research', 'H100 × 2', 'Lab Linux', 'Lab network', '203.0.113.4', 'gpu_resident_instance_missing', tr('resident.status.error'), t('row.disk', { value: '128' })]) {
+	for (const text of ['Research', 'H100 × 2', 'Lab Linux', 'Lab network', '203.0.113.4', to('reason.missing'), tr('resident.status.error'), t('row.disk', { value: '128' })]) {
 		expect(screen.getByText(text)).toBeTruthy();
 	}
 	expect(screen.getAllByText('GPU 1')).toHaveLength(2);
@@ -97,7 +98,7 @@ it('shows linked metadata and translates the management error before readiness',
 		}],
 	}));
 	render(Detail);
-	expect(await screen.findByText(t('management.linked'))).toBeTruthy();
+	expect(await screen.findByText(to('origin.linked'))).toBeTruthy();
 	expect(screen.getByText(tr('resident.status.starting'))).toBeTruthy();
 	expect(screen.getByText('Existing GPU')).toBeTruthy();
 	expect(screen.getByText('agm_1a2b3c4d5e')).toBeTruthy();

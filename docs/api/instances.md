@@ -1134,6 +1134,26 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 `gpu_resident_resize_` 접두사의 주요 오류는 `linked`, `not_ready`, `in_progress`, `confirmation`, `changed`, `unchanged`, `flavor_unavailable`, `size_unsupported`, `preparing`, `project_role`, `quota`, `quota_unavailable`, `capacity`, `capacity_unavailable`, `volume_busy`, `volumes_borrowed`, `grant_busy`, `storage_attached`, `local_disk`, `delete_on_termination`, `guest_unsupported`, `old_flavor_missing`, `old_flavor_changed`, `network_unsupported`, `nothing_to_retry`입니다. 할당량과 호스트 여유는 예약이 아니라 `preflight` 시점의 확인입니다. 이후 다른 요청이 자원을 차지하면 생성이 실패할 수 있습니다.
 
+### 상주 인스턴스 상태와 사전 점검
+
+기본 경로: `/api/v1/gpu-reservations`. 응답은 `Cache-Control: no-store`입니다.
+
+| 메서드 | 상대 경로 | 설명 및 권한 |
+|---|---|---|
+| GET | `/resident-instances/status` | 도메인 매니저 전용. 도메인의 상주 인스턴스마다 관측한 상태를 반환합니다. |
+| GET | `/resident-instances/preflight?instance_id=` | 도메인 매니저 전용. 토큰의 프로젝트에서 등록을 막을 조건을 읽기만 합니다. |
+| GET | `/resident-instances/preflight/private-only?network_id=&security_group=` | 도메인 매니저 전용. 이 선택으로 `vpn_only` 등록을 하면 거부되는지 미리 확인합니다. |
+| GET | `/{reservation_id}` | 예약한 본인의 예약 한 건. 다른 사용자·프로젝트·도메인의 예약은 `404`입니다. |
+
+상태 응답은 `{observed_at, residents}`입니다. 각 항목은 상주 인스턴스 필드에 다음을 더합니다.
+
+- `phase`: `queued`, `creating`, `booting`, `address`, `ssh`, `ready`, `removing`, `resizing` 중 현재 단계.
+- `check`: 워커가 마지막으로 점검을 마친 시각 `checked_at`과 `state`(`current`, 5분이 지난 `stale`, 기록이 없는 `unknown`, 워커가 더 보지 않는 오류 상태 `stopped`). 기록은 캐시에 있으므로 캐시가 비면 `unknown`입니다.
+- `ssh`: 관리 SSH의 `ok`, `failed`, `waiting`, `unknown`. `ok`는 `check.state`가 `current`일 때만 나옵니다.
+- `access_mode`(`public`, `private`), `fixed_ip`, `bookings`(`current`, `next`, `count`), `resize`, `volumes`(`total`, `working`, `failed`), `vpn`(`enabled`, `gateway`, `last_error_code`), `created_at`, `changed_at`.
+
+사전 점검 응답은 `limit_reached`, `limit`, `security_groups[]`(`id`, `name`, `ssh`), `default_always_attached`, `instance_ssh`입니다. `ssh`는 IPv4 TCP 22를 모두 허용하면 `open`, 일부 주소만 허용하면 `limited`, 허용하지 않으면 `closed`입니다. Neutron을 읽지 못하면 `security_groups`가 `null`입니다. `private-only`는 `{checked, refusal}`을 반환하며 `refusal`은 등록 요청이 돌려줄 오류 코드입니다. `checked=false`는 확인하지 못했다는 뜻이며 허용을 뜻하지 않습니다.
+
 ### 상주 인스턴스 패키지
 
 기본 경로: `/api/v1/gpu-reservations/resident-packages`. 모든 요청에 도메인 매니저 권한이 필요하고 자기 도메인의 인스턴스만 다룹니다. 응답은 `Cache-Control: no-store`입니다. 운영 조건과 복구 방법은 [상주 인스턴스 패키지 관리](../resident-packages.md)를 참고하세요.

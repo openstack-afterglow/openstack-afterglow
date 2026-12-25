@@ -1467,7 +1467,7 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
 async def resident_tick(*, now: datetime | None = None) -> int:
     """Advance resident VMs, then withdraw finished grants before issuing the next ones on the same VM."""
     clock = base._clock(now)
-    from app.services import gpu_resident_protection
+    from app.services import gpu_resident_protection, gpu_resident_status
     from app.services.gpu_resident_resize_worker import tick as resize_tick
 
     # First, so that bookings waiting for a resized server can start in the same pass.
@@ -1550,14 +1550,18 @@ async def resident_tick(*, now: datetime | None = None) -> int:
     # Close expired VPN access first: guest SSH below can wait on unreachable instances.
     processed += await _vpn_tick(now)
     for resident in residents:
+        completed = False
         try:
             await _advance_resident(resident, clock)
+            # The instance was looked at; a problem with its schedule below does not change that.
+            completed = True
             if resident.status == "ready":
                 await gpu_resident_protection.settle(resident, clock)
         except DispatcherUnavailable:
             raise
         except Exception:
             _logger.warning("GPU resident worker failed (resident=%s)", resident.resident_id, exc_info=True)
+        await gpu_resident_status.record_check(resident.resident_id, completed=completed)
         processed += 1
     for reservation in revokes:
         await _revoke(reservation, clock)

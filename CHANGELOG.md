@@ -7,6 +7,25 @@
 
 ## [Unreleased]
 
+## [1.58.16] - 2026-12-25 (UTC)
+
+### Added
+
+- GPU 예약 화면에 도메인 매니저용 **인스턴스 관리** 탭과 단계별 상주 인스턴스 생성 마법사를 추가했습니다. VM 생성과 같은 방식으로 프로젝트와 방식, 이미지, GPU와 크기, 네트워크와 접속, 이름과 디스크를 차례로 고릅니다. GPU 할당이 없거나 쿼터가 찼거나 보안 그룹이 관리 SSH를 막으면 만들기 전에 이유를 알려 줍니다.
+- 상주 인스턴스 생성과 GPU 예약의 진행 상황을 오른쪽 아래의 작은 카드로 보여 줍니다. 실제 서버 상태로 단계를 표시하고, 다른 화면으로 옮기거나 새로고침해도 유지되며, 접속할 수 있게 되면 SSH 명령을 복사할 수 있습니다.
+- GPU 예약과 접속, 상주 인스턴스 생성 튜토리얼을 추가했습니다. 예시 데이터로만 진행되어 실제 자원을 만들지 않습니다.
+- A resident GPU instance is now created in a step-by-step wizard like a VM, conditions that would stop it are shown before you create it, and a small card at the bottom right follows creations and bookings with the real server state. Two tutorials with example data show how to book and how to create an instance.
+
+### Changed
+
+- GPU 예약 화면을 **예약**, **접속 VPN**, **인스턴스 관리** 탭으로 나눴습니다. 접속 VPN 탭은 필요한 사용자에게만 보이고, VPN이 필요한 예약에서 바로 열 수 있습니다.
+- 상주 인스턴스 목록이 실제 상태를 보여 줍니다. 진행 단계, 문제의 이유와 해결 방법, 관리 SSH 접속 여부, 주소, 지금과 다음 예약, 사용량, 볼륨·VPN 상태와 마지막 점검 시각이 표시되며, 오래되었거나 확인하지 못한 상태는 정상으로 표시하지 않습니다.
+- The GPU reservation page is split into tabs, and the resident instance list shows the observed state of every instance. Old or unread states are never shown as healthy.
+
+### Fixed
+
+- 튜토리얼 중에 GPU 종류 같은 선택 메뉴를 마우스로 고를 수 없던 문제를 고쳤습니다.
+
 ## [1.58.15] - 2026-12-25 (UTC)
 
 ### Added

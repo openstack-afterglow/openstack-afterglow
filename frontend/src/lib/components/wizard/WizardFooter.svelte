@@ -6,7 +6,7 @@
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import type { FlavorComposerController } from '$lib/stores/flavorComposer';
 
-	let { imageDisplay, flavorDisplay, step, totalSteps, canPrev, canNext, composer, windowsUnsupported = false,
+	let { imageDisplay, flavorDisplay, step, totalSteps, canPrev, canNext, composer, windowsUnsupported = false, createLabel, busy = false,
 		onCancel, onPrev, onNext, onDeploy }: {
 		imageDisplay?: string | null;
 		flavorDisplay?: string | null;
@@ -16,6 +16,10 @@
 		canNext: boolean;
 		composer?: FlavorComposerController;
 		windowsUnsupported?: boolean;
+		/** Defaults to the VM creation action. */
+		createLabel?: string;
+		/** The last step has been sent and is waiting for an answer. */
+		busy?: boolean;
 		onCancel: () => void;
 		onPrev: () => void;
 		onNext: () => void;
@@ -65,7 +69,7 @@
 				{/if}
 			</span>
 		{:else}
-			<span class="order-3 md:order-none" data-tour="wizard-next"><Button onclick={onDeploy} disabled={!canNext}>{t('footer.create')}</Button></span>
+			<span class="order-3 md:order-none" data-tour="wizard-next"><Button onclick={onDeploy} disabled={!canNext} ariaBusy={busy}>{createLabel ?? t('footer.create')}</Button></span>
 		{/if}
 	</div>
 </div>

@@ -14,6 +14,7 @@ import { t } from '$lib/i18n/ns/tutorial';
 import { sortResources, type ResourceSort } from '$lib/utils/resourceSort';
 import { mockComputePolicy } from '$lib/mockup/computePools';
 import { mockObjectStorage } from '$lib/mockup/objectStorage';
+import { mockGpuReservations } from '$lib/mockup/gpuReservations';
 import { mockComputeNetwork } from '$lib/mockup/computeNetwork';
 import { mockStorageSecrets } from '$lib/mockup/storageSecrets';
 import { mockIdentity } from '$lib/mockup/identity';
@@ -356,23 +357,27 @@ function userInventoryFixture(profile: MockupProfileId, projectId?: string): Use
 }
 
 /** Eligible, quota- and capacity-clean flavor the tutorial composer previews and "saves"; no real Nova host is consulted. */
+const MOCK_GPU_ALIAS = { name: 'A10', count: 1, resource_class: 'CUSTOM_A10', profile_name: 'A10' };
+
 function mockComposedFlavor(composition: { vcpus: number; ram_mb: number; gpu_profile_id: string | null; gpu_count: number }, id: string) {
+	const gpus = composition.gpu_count;
 	return {
 		id,
-		name: `cpu.${composition.vcpus}c_${composition.ram_mb / 1024}g`,
+		name: `${gpus ? 'gpu' : 'cpu'}.${composition.vcpus}c_${composition.ram_mb / 1024}g${gpus ? '_a10' : ''}`,
 		display_name: null,
 		vcpus: composition.vcpus,
 		ram: composition.ram_mb,
 		disk: 80,
 		is_public: true,
 		extra_specs: {},
-		is_gpu: false,
-		gpu_count: 0,
+		is_gpu: gpus > 0,
+		gpu_count: gpus,
+		...(gpus ? { gpu_primary_aliases: [MOCK_GPU_ALIAS] } : {}),
 		composition: { ...composition },
 		eligibility: {
 			selectable: true,
-			requirements: { instances: 1, cores: composition.vcpus, ram_mb: composition.ram_mb, gpus: {} },
-			remaining: { instances: 8, cores: 56, ram_mb: 196608, gpus: {} },
+			requirements: { instances: 1, cores: composition.vcpus, ram_mb: composition.ram_mb, gpus: gpus ? { A10: gpus } : {} },
+			remaining: { instances: 8, cores: 56, ram_mb: 196608, gpus: gpus ? { A10: 4 } : {} },
 			blockers: [],
 			capacity: {
 				status: 'available' as const, checked_at: NOW_ISO, candidate_hosts: 1,
@@ -957,13 +962,17 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	}
 	const adminAnnouncements = profile === 'admin' ? mockAdminAnnouncements(method, pathname, body) : undefined;
 	if (adminAnnouncements !== undefined) return adminAnnouncements;
+	const gpuReservations = mockGpuReservations(method, pathname, params, body, profile);
+	if (gpuReservations !== undefined) return gpuReservations;
 	if (profile === 'admin' && method !== 'GET') {
 		const dockerfileFixture = method === 'POST' && [
 			'/api/v1/palimpsest/builds/dockerfile/fetch-url',
 			'/api/v1/palimpsest/builds/dockerfile/plan',
 			'/api/v1/palimpsest/builds/dockerfile',
 		].includes(pathname);
-		if (!dockerfileFixture) mockUnsupported();
+		// The resident instance wizard composes a size like the VM wizard; only example data changes.
+		const compositionFixture = method === 'POST' && pathname === '/api/v1/flavors/compositions';
+		if (!dockerfileFixture && !compositionFixture) mockUnsupported();
 	}
 
 	if (profile === 'admin' && pathname === '/api/v1/admin/projects/names') {
@@ -1656,6 +1665,11 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 					// Without a preview the composer has no selection and keeps its Continue action disabled.
 					preview: mockComposedFlavor({ vcpus: 2, ram_mb: 2048, gpu_profile_id: null, gpu_count: 0 }, 'composer-preview'),
 				},
+				{
+					gpu_profile_id: 'mock-gpu-a10', gpu_count: 1, status: 'available',
+					regions: [{ vcpus: { min: 2, max: 16, step: 2 }, ram_mb: { min: 1024, max: 65536, step: 1024 } }],
+					preview: mockComposedFlavor({ vcpus: 2, ram_mb: 2048, gpu_profile_id: 'mock-gpu-a10', gpu_count: 1 }, 'composer-preview'),
+				},
 			],
 		};
 	}
@@ -1663,19 +1677,20 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	if (method === 'POST' && pathname === '/api/v1/flavors/compositions') {
 		const composition = body as { vcpus?: unknown; ram_mb?: unknown; gpu_profile_id?: unknown; gpu_count?: unknown } | null;
 		const { vcpus, ram_mb } = composition ?? {};
-		// Only the non-GPU variant the options fixture offers can be composed.
-		if (!Number.isInteger(vcpus) || !Number.isInteger(ram_mb) || composition?.gpu_profile_id !== null || composition?.gpu_count !== 0) return mockUnsupported();
+		// Only the variants the options fixture offers can be composed.
+		const gpu = composition?.gpu_profile_id === 'mock-gpu-a10' && composition.gpu_count === 1;
+		if (!Number.isInteger(vcpus) || !Number.isInteger(ram_mb) || !gpu && (composition?.gpu_profile_id !== null || composition?.gpu_count !== 0)) return mockUnsupported();
 		const cores = vcpus as number;
 		const ramMb = ram_mb as number;
-		if (cores < 2 || cores > 8 || cores % 2 !== 0 || ramMb < 1024 || ramMb > 65536 || ramMb % 1024 !== 0) return mockUnsupported();
-		const flavor = mockComposedFlavor({ vcpus: cores, ram_mb: ramMb, gpu_profile_id: null, gpu_count: 0 }, `mock-flavor-composed-${cores}c-${ramMb}m`);
+		if (cores < 2 || cores > (gpu ? 16 : 8) || cores % 2 !== 0 || ramMb < 1024 || ramMb > 65536 || ramMb % 1024 !== 0) return mockUnsupported();
+		const flavor = mockComposedFlavor({ vcpus: cores, ram_mb: ramMb, gpu_profile_id: gpu ? 'mock-gpu-a10' : null, gpu_count: gpu ? 1 : 0 }, `mock-flavor-composed-${cores}c-${ramMb}m${gpu ? '-a10' : ''}`);
 		state.composedFlavors = [flavor as FlavorOption, ...state.composedFlavors.filter(item => item.id !== flavor.id)];
 		return flavor;
 	}
 	if (method === 'GET' && (pathname === '/api/v1/flavors' || pathname === '/api/v1/admin/instances/flavors-for-project')) {
 		return [
 			{ id: 'mock-flavor-cpu4', name: 'cpu.4c_8g', vcpus: 4, ram: 8192, disk: 80, is_public: true, extra_specs: {} },
-			{ id: 'mock-flavor-gpu', name: 'gpu.8c_64g_a10', vcpus: 8, ram: 65536, disk: 160, is_public: true, extra_specs: { 'pci_passthrough:alias': 'A10:1' } },
+			{ id: 'mock-flavor-gpu', name: 'gpu.8c_64g_a10', vcpus: 8, ram: 65536, disk: 160, is_public: true, extra_specs: { 'pci_passthrough:alias': 'A10:1' }, gpu_primary_aliases: [MOCK_GPU_ALIAS] },
 		].map(flavor => ({
 			...flavor,
 			eligibility: {

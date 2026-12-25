@@ -18,6 +18,8 @@ from app.models.db import UserTutorialStatus
 TOUR_IDS: tuple[str, ...] = (
     "vm-create",
     "instance-detail-delete",
+    "gpu-reservation",
+    "gpu-resident-create",
     "volume",
     "buckets",
     "secrets",
