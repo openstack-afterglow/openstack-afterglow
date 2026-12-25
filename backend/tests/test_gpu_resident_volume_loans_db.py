@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan, GpuVolumeLoanAccess
+from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember, GpuSharedVolumeNode
 from tests import test_gpu_resident_volume_loans as scenarios
 from tests import test_gpu_resident_volumes as owned
 
@@ -20,6 +21,9 @@ TABLES = (
     GpuResidentVolume,
     GpuResidentVolumeLoan,
     GpuVolumeLoanAccess,
+    GpuSharedVolumeNode,
+    GpuSharedVolume,
+    GpuSharedVolumeMember,
 )
 
 
