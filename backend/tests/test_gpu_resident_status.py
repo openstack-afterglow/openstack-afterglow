@@ -105,6 +105,10 @@ async def test_ready_is_only_shown_as_reachable_after_a_recent_check(store, note
         ("starting", "srv", SSH, "ssh", "failed"),
         ("error", "srv", "gpu_resident_instance_build_failed", "booting", "unknown"),
         ("removing", "srv", None, "removing", "unknown"),
+        ("starting", "srv", "gpu_resident_ssh_port_closed", "ssh", "failed"),
+        ("starting", "srv", "gpu_resident_management_address_unreachable", "ssh", "failed"),
+        ("starting", "srv", "gpu_vpn_security_group_open", "address", "waiting"),
+        ("pending", None, "gpu_vpn_management_unconfigured", "queued", "waiting"),
     ],
 )
 async def test_the_step_comes_from_the_stored_state(store, notes, status, instance_id, code, phase, ssh):  # noqa: F811
@@ -303,10 +307,35 @@ async def test_preflight_reports_who_lets_management_ssh_in(store, network, monk
     assert (await gpu_resident_preflight.check(None, TOKEN))["limit_reached"] is True
 
 
+async def test_preflight_tells_why_a_private_only_instance_would_be_refused(monkeypatch):
+    seen = []
+
+    async def answer(conn, project_id, network_id, names):
+        seen.append((project_id, network_id, names))
+        if error:
+            raise error
+
+    monkeypatch.setattr(gpu_resident_preflight.gpu_management, "check_request", answer)
+    for error, expected in (
+        (None, {"checked": True, "refusal": None}),
+        (
+            HTTPException(422, "gpu_vpn_security_group_open"),
+            {"checked": True, "refusal": "gpu_vpn_security_group_open"},
+        ),
+        (HTTPException(503, "busy"), {"checked": False, "refusal": None}),
+        (OSError("Neutron is away"), {"checked": False, "refusal": None}),
+    ):
+        assert await gpu_resident_preflight.private_only(None, TOKEN, "net-1", ["ssh"]) == expected
+    assert seen[0] == (PROJECT, "net-1", ["ssh"])
+
+
 async def test_only_managers_reach_the_state_and_the_preflight(store, notes, network, monkeypatch):  # noqa: F811
     from app.api.deps import get_os_conn
 
-    paths = [f"/api/v1/gpu-reservations/resident-instances/{name}" for name in ("status", "preflight")]
+    paths = [
+        f"/api/v1/gpu-reservations/resident-instances/{name}"
+        for name in ("status", "preflight", "preflight/private-only")
+    ]
     for manager, expected in ((False, 403), (True, 200)):
         app = _api(monkeypatch, manager=manager)
         app.dependency_overrides[get_os_conn] = lambda: object()

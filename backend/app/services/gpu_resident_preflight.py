@@ -14,11 +14,11 @@ from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.models.db import GpuResidentInstance
+from app.services import gpu_management, gpu_resident, neutron, nova
 from app.services import gpu_reservations as base
-from app.services import gpu_resident, neutron, nova
 from app.services.work_dispatcher import run_native
 
-SSH_PORT = 22
+SSH_PORT = gpu_management.SSH_PORT
 _OPEN = frozenset({None, "", "0.0.0.0/0"})
 _RANK = {"closed": 0, "limited": 1, "open": 2}
 
@@ -30,20 +30,10 @@ def ssh_access(rules: list[dict]) -> str:
     """
     found = "closed"
     for rule in rules:
-        if rule.get("direction") != "ingress" or rule.get("ethertype") not in {None, "IPv4"}:
+        if rule.get("ethertype") not in {None, "IPv4"} or not gpu_management._from_addresses(rule):
             continue
-        protocol = str(rule.get("protocol") or "any").lower()
-        if protocol not in {"any", "tcp", "6", "0"}:
+        if not gpu_management._admits(rule, SSH_PORT):
             continue
-        low, high = rule.get("port_range_min"), rule.get("port_range_max")
-        if (
-            protocol in {"tcp", "6"}
-            and not (low is None and high is None)
-            and not (low or 0) <= SSH_PORT <= (high or 65535)
-        ):
-            continue
-        if rule.get("remote_group_id"):
-            continue  # Only members of that group get in, and the worker is never one of them.
         if rule.get("remote_ip_prefix") in _OPEN:
             return "open"
         found = "limited"
@@ -100,3 +90,20 @@ async def check(conn, principal: dict, instance_id: str | None = None) -> dict[s
         best = _best([states[key] for key in attached if key in states])
         result["instance_ssh"] = best if known or best == "open" else "unknown"
     return result
+
+
+async def private_only(conn, principal: dict, network_id: str | None, security_groups: list[str]) -> dict[str, Any]:
+    """Whether the registration of a private-only instance with these choices would be refused, and why.
+
+    ``checked`` is false when the network could not be read: that is neither an acceptance nor a refusal.
+    """
+    project_id, _, _ = gpu_resident._scope(principal)
+    try:
+        await gpu_management.check_request(conn, project_id, network_id, security_groups)
+    except HTTPException as exc:
+        if exc.status_code < 500:
+            return {"checked": True, "refusal": exc.detail}
+        return {"checked": False, "refusal": None}
+    except Exception:
+        return {"checked": False, "refusal": None}
+    return {"checked": True, "refusal": None}

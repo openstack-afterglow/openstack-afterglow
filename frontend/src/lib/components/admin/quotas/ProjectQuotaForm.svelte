@@ -3,6 +3,7 @@
 	import { tick, untrack } from 'svelte';
 	import { t } from '$lib/i18n/ns/admin-identity';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import { derivedBackupGigabytes } from '$lib/api/workspaceIam';
 	import type { Quotas } from '$lib/types/quotas';
 	import Alert from '$lib/components/ui/Alert.svelte';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -25,6 +26,8 @@
 		unit?: string;
 		putKey?: string;
 		formatUsage?: (val: number) => string;
+		/** A bound of one object; the provider reports no use for it. */
+		limitOnly?: boolean;
 	}
 
 	interface SectionDef {
@@ -59,7 +62,9 @@
 			fields: [
 				{ key: 'volumes', get label() { return t('quotaForm.volume.volumes.label'); }, get help() { return t('quotaForm.volume.volumes.help'); } },
 				{ key: 'snapshots', get label() { return t('quotaForm.volume.snapshots.label'); }, get help() { return t('quotaForm.volume.snapshots.help'); } },
+				{ key: 'backups', get label() { return t('quotaForm.volume.backups.label'); }, get help() { return t('quotaForm.volume.backups.help'); } },
 				{ key: 'gigabytes', get label() { return t('quotaForm.volume.gigabytes.label'); }, get help() { return t('quotaForm.volume.gigabytes.help'); }, unit: 'GB' },
+				{ key: 'per_volume_gigabytes', get label() { return t('quotaForm.volume.perVolumeGigabytes.label'); }, get help() { return t('quotaForm.volume.perVolumeGigabytes.help'); }, unit: 'GB', limitOnly: true },
 			],
 		},
 		{
@@ -155,6 +160,16 @@
 				drafts[sec.id] = nextDraft;
 			}
 		});
+	});
+
+	const amount = (value: number) => value === -1 ? t('quotaForm.unlimited') : value.toLocaleString(intlLocale());
+	/** The server writes backup capacity together with the volume capacity; an edit previews the new value. */
+	const backupCapacity = $derived.by(() => {
+		const gigabytes = drafts.volume.gigabytes, actual = quotas?.volume?.backup_gigabytes;
+		const limit = actual && gigabytes === baselines.volume.gigabytes ? actual.limit
+			: typeof gigabytes === 'number' && Number.isInteger(gigabytes) && gigabytes >= -1 ? derivedBackupGigabytes(gigabytes) : null;
+		if (limit === null) return '';
+		return actual ? t('quotaForm.volume.backupCapacityUse', { limit: amount(limit), used: amount(actual.in_use) }) : t('quotaForm.volume.backupCapacity', { limit: amount(limit) });
 	});
 
 	function hasChanges(secId: SectionId): boolean {
@@ -290,7 +305,7 @@
               </div>
               {#if isSupported}
                 {@const inUse = quotaItem.in_use}
-                <div class="flex flex-wrap justify-between gap-2 text-xs text-ink-2"><span>{t('quotaForm.usage', { usage: inUse == null ? '-' : field.formatUsage ? field.formatUsage(inUse) : field.unit ? `${inUse} ${field.unit}` : inUse })}</span>{#if drafts[sec.id]?.[field.key] !== baselines[sec.id]?.[field.key]}<span class="text-warm-text">{t('quotaForm.editing')}</span>{/if}</div>
+                <div class="flex flex-wrap justify-between gap-2 text-xs text-ink-2"><span>{#if !field.limitOnly}{t('quotaForm.usage', { usage: inUse == null ? '-' : field.formatUsage ? field.formatUsage(inUse) : field.unit ? `${inUse} ${field.unit}` : inUse })}{/if}</span>{#if drafts[sec.id]?.[field.key] !== baselines[sec.id]?.[field.key]}<span class="text-warm-text">{t('quotaForm.editing')}</span>{/if}</div>
                 <input id={`field-${sec.id}-${field.key}`} data-testid={`quota-${sec.id}-${field.key}`} type="number" min="-1" bind:value={drafts[sec.id][field.key]} class="min-h-11 w-full rounded-lg border border-line-2 bg-surface-sunken px-3 py-2 text-sm text-ink-0" />
               {:else}
                 <p class="text-xs text-ink-2">{t('quotaForm.usage', { usage: '-' })}</p>
@@ -320,7 +335,7 @@
 							{@const inUse = quotaItem.in_use}
 							<div class="text-sm text-ink-2 mb-1 flex items-center justify-between">
 								<span>
-									{t('quotaForm.usage', { usage: inUse === undefined || inUse === null ? '-' : (field.formatUsage ? field.formatUsage(inUse) : (field.unit ? `${inUse} ${field.unit}` : inUse)) })}
+									{#if !field.limitOnly}{t('quotaForm.usage', { usage: inUse === undefined || inUse === null ? '-' : (field.formatUsage ? field.formatUsage(inUse) : (field.unit ? `${inUse} ${field.unit}` : inUse)) })}{/if}
 								</span>
 								{#if drafts[sec.id]?.[field.key] !== baselines[sec.id]?.[field.key]}
 									<span class="text-xs text-action-warm">{t('quotaForm.editing')}</span>
@@ -353,6 +368,7 @@
 			</div>
       </ResponsiveTable>
 
+			{#if sec.id === 'volume' && backupCapacity}<p class="mt-4 text-sm text-ink-2" data-testid="derived-backup-capacity">{backupCapacity}</p>{/if}
 			{#if displayError}
 				<Alert flat tone="danger" class="mt-4">{displayError}</Alert>
 			{/if}

@@ -51,6 +51,22 @@ export function vpnErrorText(code: string): string {
 			return t('error.delegation');
 		case 'gpu_resident_private_address_unreachable':
 			return t('error.privateUnreachable');
+		case 'gpu_vpn_management_unconfigured':
+			return t('error.managementSetup');
+		case 'gpu_vpn_management_network_unrouted':
+			return t('error.managementRoute');
+		case 'gpu_resident_management_address_unreachable':
+			return t('error.managementUnreachable');
+		case 'gpu_resident_floating_ip_unavailable':
+			return t('error.floatingIp');
+		case 'gpu_vpn_security_group_open':
+			return t('error.groupOpen');
+		case 'gpu_vpn_private_network_required':
+			return t('error.privateNetwork');
+		case 'gpu_resident_ssh_port_closed':
+			return t('error.sshClosed');
+		case 'gpu_resident_security_group_in_use':
+			return t('error.groupInUse');
 		case 'gpu_resident_vpn_release_pending':
 			return t('error.releasePending');
 		default:
@@ -58,8 +74,16 @@ export function vpnErrorText(code: string): string {
 	}
 }
 
+/** Resident codes about how the instance is reached; their texts live with the VPN ones. */
+const RESIDENT_CODES: ReadonlySet<string> = new Set([
+	'gpu_resident_private_address_unreachable',
+	'gpu_resident_management_address_unreachable',
+	'gpu_resident_floating_ip_unavailable',
+	'gpu_resident_ssh_port_closed',
+	'gpu_resident_security_group_in_use',
+	'gpu_resident_vpn_release_pending',
+]);
+
 export function isVpnErrorCode(code: string): boolean {
-	return /^gpu_vpn_[a-z_]+$/.test(code)
-		|| code === 'gpu_resident_private_address_unreachable'
-		|| code === 'gpu_resident_vpn_release_pending';
+	return /^gpu_vpn_[a-z_]+$/.test(code) || RESIDENT_CODES.has(code);
 }

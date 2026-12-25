@@ -187,6 +187,13 @@ afterglow_share_metadata_store_id: ""
 # ── Instance health ───────────────────────────────────────────────────────────
 afterglow_instance_health_callback_base_url: "{{ afterglow_public_endpoint_url }}"
 
+# ── 예약 VPN 관리 SSH ─────────────────────────────────────────────────────────
+# 사설 IP 전용 상주 GPU 인스턴스에 필요하다. 비어 있으면 등록을 거부한다.
+# 컨트롤러가 접속할 수 있는 외부 네트워크 UUID. 여러 외부 네트워크 중 하나를 자동으로 고르지 않는다.
+afterglow_reservation_vpn_management_network_id: ""
+# 그 네트워크에 도착할 때의 컨트롤러 IPv4 주소 또는 CIDR (쉼표 구분).
+afterglow_reservation_vpn_management_source_cidrs: ""
+
 # ── 통합 서비스 토글 (DMSLab 기본: k3s, waygate, chat, mcp 활성화) ────────────
 afterglow_service_manila_enabled: false
 afterglow_service_swift_enabled: false

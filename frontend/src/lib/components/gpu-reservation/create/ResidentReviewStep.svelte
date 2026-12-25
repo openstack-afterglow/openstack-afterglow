@@ -28,7 +28,7 @@
 			{ step: 'flavor', label: t('step.flavor'), value: consumerFlavorLabel(flavor ?? undefined), detail: aliases.length ? tr('row.gpu', { profile: aliases[0].profile_name ?? '—', count: aliases.reduce((sum, alias) => sum + alias.count, 0) }) : undefined },
 			{
 				step: 'network', label: t('step.network'), value: draft.network?.name || tw('config.network.default'),
-				detail: `${draft.vpnOnly ? tv('create.vpnOnly') : t('review.publicAddress')} · ${tw('config.securityGroup.label')}: ${draft.securityGroups.join(', ') || tw('config.securityGroup.default')}`,
+				detail: `${draft.privateOnly ? tv('create.vpnOnly') : t('review.publicAddress')} · ${tw('config.securityGroup.label')}: ${draft.securityGroups.join(', ') || tw('config.securityGroup.default')}`,
 			},
 			{ step: 'disk', label: tn('resident.name'), value: draft.name.trim() },
 			{ step: 'disk', label: tr('create.disk'), value: `${draft.disk} GB` },

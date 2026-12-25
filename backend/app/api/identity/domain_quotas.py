@@ -5,9 +5,44 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.api.deps import get_admin_os_conn, require_admin, require_domain_manager
 from app.api.identity.iam import IamRoute
 from app.models.domain_quotas import DefaultsUpdate, OperationReconcile, PolicyUpdate, ProjectQuotaUpdate
-from app.services import domain_monitoring, domain_quotas, quota_native
+from app.services import activity, domain_monitoring, domain_quotas, quota_native
 
 router = APIRouter(route_class=IamRoute)
+
+
+async def _record(token_info, action, *, resource_type, resource_id, status="success", extra):
+    """Record who changed which limit. The request middleware records refusals."""
+    await activity.record(
+        project_id=token_info.get("project_id") or "",
+        user_id=token_info.get("user_id") or "",
+        username=token_info.get("username") or "",
+        resource_type=resource_type,
+        action=action,
+        status=status,
+        resource_id=resource_id,
+        service="afterglow",
+        extra=extra,
+    )
+
+
+async def record_project_change(token_info, project_id, result, requested, *, exception):
+    """``exception`` marks an administrator edit of one project."""
+    await _record(
+        token_info,
+        "project.quota_exception" if exception else "project.quota_update",
+        resource_type="project",
+        resource_id=project_id,
+        status="success" if result["status"] == "updated" else "failed",
+        extra={
+            "administrator_exception": exception,
+            "domain_id": result.get("domain_id"),
+            "operation_id": result.get("operation_id"),
+            "outcome": result["status"],
+            "previous_limits": result.get("previous", {}),
+            "requested_limits": requested,
+            "service_errors": result.get("errors", {}),
+        },
+    )
 
 
 @router.get("/iam/quotas")
@@ -19,9 +54,23 @@ async def domain_quotas_snapshot(token_info: dict = Depends(require_domain_manag
 @router.put("/iam/quotas/defaults")
 async def set_project_defaults(req: DefaultsUpdate, token_info: dict = Depends(require_domain_manager)):
     async with domain_quotas.manager_connection(token_info) as (conn, domain_id):
-        return await domain_quotas.update_policy(
-            conn, domain_id, req.revision, req.defaults, defaults=True, token_info=token_info
+        result = await domain_quotas.update_policy(
+            conn,
+            domain_id,
+            req.revision,
+            req.defaults,
+            defaults=True,
+            token_info=token_info,
+            cleared=req.cleared,
         )
+        await _record(
+            token_info,
+            "domain.quota_defaults",
+            resource_type="domain",
+            resource_id=domain_id,
+            extra={"defaults": result["defaults"], "revision": result["revision"]},
+        )
+        return result
 
 
 async def _exact_project(conn, domain_id, project_id):
@@ -41,9 +90,22 @@ async def set_project_quotas(
     project_id: str, req: ProjectQuotaUpdate, token_info: dict = Depends(require_domain_manager)
 ):
     async with domain_quotas.manager_connection(token_info) as (conn, domain_id):
-        return await domain_quotas.update_project(
+        result = await domain_quotas.update_project(
             conn, project_id, req.limits(), domain_id=domain_id, token_info=token_info
         )
+        await record_project_change(token_info, project_id, result, req.limits(), exception=False)
+        return result
+
+
+@router.post("/iam/quotas/operations/{operation_id}/retry")
+async def retry_project_quotas(operation_id: str, token_info: dict = Depends(require_domain_manager)):
+    """Repeat the unfinished services of an operation in the manager's own domain."""
+    async with domain_quotas.manager_connection(token_info) as (conn, domain_id):
+        result = await domain_quotas.retry_operation(conn, domain_id, operation_id, token_info=token_info)
+        await record_project_change(
+            token_info, result["project_id"], result, {"retry_of": operation_id}, exception=False
+        )
+        return result
 
 
 @router.get("/iam/monitoring")
@@ -63,9 +125,40 @@ async def admin_domain_quotas(domain_id: str, conn=Depends(get_admin_os_conn)):
     return await domain_quotas.snapshot(conn, domain_id)
 
 
-@router.put("/admin/domains/{domain_id}/quotas", dependencies=[Depends(require_admin)])
-async def set_domain_ceiling(domain_id: str, req: PolicyUpdate, conn=Depends(get_admin_os_conn)):
-    return await domain_quotas.update_policy(conn, domain_id, req.revision, req.ceilings)
+@router.put("/admin/domains/{domain_id}/quotas")
+async def set_domain_ceiling(
+    domain_id: str, req: PolicyUpdate, token_info: dict = Depends(require_admin), conn=Depends(get_admin_os_conn)
+):
+    result = await domain_quotas.update_policy(
+        conn,
+        domain_id,
+        req.revision,
+        req.ceilings,
+        confirm_over_allocation=req.confirm_over_allocation,
+        cleared=req.cleared,
+    )
+    await _record(
+        token_info,
+        "domain.quota_limit",
+        resource_type="domain",
+        resource_id=domain_id,
+        extra={
+            "limits": result["ceilings"],
+            "revision": result["revision"],
+            "confirmed_over_allocation": req.confirm_over_allocation,
+            "over_allocated": result["over_allocated"],
+        },
+    )
+    return result
+
+
+@router.post("/admin/domains/{domain_id}/quotas/operations/{operation_id}/retry")
+async def retry_native_operation(
+    domain_id: str, operation_id: str, token_info: dict = Depends(require_admin), conn=Depends(get_admin_os_conn)
+):
+    result = await domain_quotas.retry_operation(conn, domain_id, operation_id)
+    await record_project_change(token_info, result["project_id"], result, {"retry_of": operation_id}, exception=True)
+    return result
 
 
 @router.post(

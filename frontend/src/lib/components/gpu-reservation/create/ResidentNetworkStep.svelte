@@ -8,9 +8,10 @@
 	import ManagementKey from '../ManagementKey.svelte';
 	import ResidentChecks from './ResidentChecks.svelte';
 
-	let { draft, vpnAvailable, managementAccount, managementPublicKey }: {
+	let { draft, vpnAvailable, vpnOnlyAvailable, managementAccount, managementPublicKey }: {
 		draft: ResidentDraft;
 		vpnAvailable: boolean;
+		vpnOnlyAvailable: boolean;
 		managementAccount?: string | null;
 		managementPublicKey?: string | null;
 	} = $props();
@@ -30,25 +31,25 @@
 	{#if vpnAvailable}
 		<div>
 			<label class="inline-flex min-h-11 items-center gap-2 text-sm text-ink-0">
-				<input type="checkbox" name="vpn_only" class="accent-accent" bind:checked={draft.vpnOnly} aria-describedby={`${id}-vpn-help`} />{tv('create.vpnOnly')}
+				<input type="checkbox" name="vpn_only" class="accent-accent" bind:checked={draft.vpnOnly} disabled={!vpnOnlyAvailable} aria-describedby={`${id}-vpn-help`} />{tv('create.vpnOnly')}
 			</label>
-			<p id={`${id}-vpn-help`} class="max-w-3xl text-sm text-ink-2">{tv('create.vpnOnlyHelp')}</p>
+			<p id={`${id}-vpn-help`} class="max-w-3xl text-sm text-ink-2">{vpnOnlyAvailable ? tv('create.vpnOnlyHelp') : tv('create.vpnOnlyNeedsSetup')}</p>
 		</div>
 	{/if}
 	<fieldset class="min-w-0" data-tour="gpu-create-groups" aria-describedby={`${id}-groups-help`}>
 		<legend class="text-sm font-medium text-ink-0">{tw('config.securityGroup.label')}</legend>
-		<p id={`${id}-groups-help`} class="mb-2 max-w-3xl text-sm text-ink-2">{t('groups.help')}</p>
+		<p id={`${id}-groups-help`} class="mb-2 max-w-3xl text-sm text-ink-2">{draft.privateOnly ? t('groups.privateHelp') : t('groups.help')}</p>
 		{#if draft.groups === null}
 			<p class="text-sm text-ink-2">{t('groups.unread')}</p>
 		{:else}
 			<ul class="divide-y divide-line rounded-lg border border-line">
 				{#each draft.groups as group (group.id)}
-					{@const attached = group.name === 'default' && (draft.defaultAttached || draft.securityGroups.length === 0)}
+					{@const attached = group.name === 'default' && !draft.privateOnly && (draft.defaultAttached || draft.securityGroups.length === 0)}
 					<li>
 						<label class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm text-ink-0">
 							<input type="checkbox" name="security_groups" value={group.name} class="accent-accent" checked={attached || draft.securityGroups.includes(group.name)} disabled={attached && !draft.securityGroups.includes(group.name)} onchange={() => draft.toggleGroup(group.name)} />
 							<span class="min-w-0 flex-1 break-all">{group.name}{#if attached}<span class="ml-2 text-xs text-ink-2">{t('groups.attached')}</span>{/if}</span>
-							<Pill tone={TONES[group.ssh]}>{t(`reach.${group.ssh}`)}</Pill>
+							{#if !draft.privateOnly}<Pill tone={TONES[group.ssh]}>{t(`reach.${group.ssh}`)}</Pill>{/if}
 						</label>
 					</li>
 				{/each}

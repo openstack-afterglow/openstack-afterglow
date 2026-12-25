@@ -26,10 +26,12 @@
 	const IDLE_POLL_MS = 30_000;
 	const id = $props.id();
 
-	let { refreshKey = '', available = $bindable(false), relevance = $bindable(null) }: {
+	let { refreshKey = '', available = $bindable(false), privateOnlyAvailable = $bindable(false), relevance = $bindable(null) }: {
 		/** Changes whenever the viewer's bookings change, so new or ended access shows without waiting for the timer. */
 		refreshKey?: string;
 		available?: boolean;
+		/** Whether a manager may register an instance that has a private IP only. */
+		privateOnlyAvailable?: boolean;
 		/** What the page may say about the VPN before this panel is opened; null until the first answer. */
 		relevance?: VpnRelevance | null;
 	} = $props();
@@ -54,7 +56,7 @@
 		active = scope;
 		// Another person or project must never see what was loaded before.
 		view = null;
-		available = false;
+		available = privateOnlyAvailable = false;
 		relevance = null;
 		stale = sending = editOpen = false;
 		error = '';
@@ -115,6 +117,7 @@
 		// Waygate is off or cannot enforce destinations: hide everything.
 		view = next.available ? next : null;
 		available = Boolean(next.available);
+		privateOnlyAvailable = available && Boolean(next.private_only_available);
 		relevance = {
 			// Bookings that are reachable directly need no VPN, so they alone do not open the tab.
 			shown: Boolean(view) && (unprepared.length > 0 || gateways.length > 0 || next.can_manage && (next.residents.length > 0 || managed.length > 0)),

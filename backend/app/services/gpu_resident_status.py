@@ -19,7 +19,7 @@ from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway
-from app.services import cache, gpu_resident_ssh, gpu_vpn
+from app.services import cache, gpu_management, gpu_resident_ssh, gpu_vpn
 from app.services import gpu_reservations as base
 
 _logger = logging.getLogger(__name__)
@@ -31,10 +31,20 @@ _SSH_ERRORS = frozenset(
     {
         gpu_resident_ssh.UNAVAILABLE,
         gpu_resident_ssh.HOST_KEY_MISMATCH,
+        gpu_management.ADDRESS_UNREACHABLE,
+        gpu_management.UNCONFIGURED,
         "gpu_resident_private_address_unreachable",
+        "gpu_resident_ssh_port_closed",
     }
 )
-_ADDRESS_ERRORS = frozenset({"gpu_resident_no_reachable_address", "gpu_resident_floating_ip_unavailable"})
+_ADDRESS_ERRORS = frozenset(
+    {
+        gpu_management.ADDRESS_UNAVAILABLE,
+        gpu_management.GROUP_OPEN,
+        gpu_management.UNROUTED,
+        "gpu_resident_no_reachable_address",
+    }
+)
 _LOAN_DONE = frozenset({"returned", "refused"})
 
 
@@ -80,18 +90,17 @@ def phase(row: GpuResidentInstance) -> str:
     """The step this instance is at, derived from the stored state only."""
     if row.status in {"ready", "removing", "resizing"}:
         return row.status
-    code = row.last_error_code
-    if code in _SSH_ERRORS:
-        return "ssh"
-    if code in _ADDRESS_ERRORS:
-        return "address"
     if not row.instance_id:
         return "queued" if row.status == "pending" else "creating"
+    if row.last_error_code in _SSH_ERRORS:
+        return "ssh"
+    if row.last_error_code in _ADDRESS_ERRORS:
+        return "address"
     return "booting"
 
 
 def _ssh_state(row: GpuResidentInstance, check: dict[str, Any]) -> str:
-    if row.last_error_code in _SSH_ERRORS:
+    if row.instance_id and row.last_error_code in _SSH_ERRORS:
         return "failed"
     if row.status == "ready":
         # Readiness always follows a successful login, but only a recent check says it still works.
@@ -164,7 +173,7 @@ async def manager_status(principal: dict) -> dict[str, Any]:
         vpn = next(iter(vpns.get(row.resident_id, [])), None)
         gateway = gateways.get((vpn.project_id, vpn.network_id)) if vpn is not None and vpn.enabled else None
         return {
-            **gpu_resident._resident_dto(row, manager=True),
+            **gpu_resident._resident_dto(row, manager=True, vpn=vpn),
             "phase": phase(row),
             "created_at": base._iso(row.created_at),
             "changed_at": base._iso(row.updated_at),

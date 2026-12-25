@@ -45,6 +45,7 @@
 	"floatingIpCard.empty": "Tiada IP terapung",
 	"floatingIpCard.select": "Pilih {address}",
 	"floatingIpCard.unassigned": "Belum ditetapkan",
+	"floatingIpCard.managementOnly": "Untuk pengurusan Afterglow sahaja, bukan alamat sambungan",
 	"networks.loadFailed": "Tidak dapat memuatkan rangkaian ({status})",
 	"networks.serverError": "Ralat pelayan",
 	"networks.onlyOwnedDefault": "Hanya rangkaian milik projek semasa boleh ditetapkan sebagai rangkaian lalai.",

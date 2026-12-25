@@ -28,11 +28,12 @@
 	import ResidentNetworkStep from './ResidentNetworkStep.svelte';
 	import ResidentReviewStep from './ResidentReviewStep.svelte';
 
-	let { projects, projectId, residents, vpnAvailable = false, managementAccount, managementPublicKey, onclose, onaccepted, ondetail }: {
+	let { projects, projectId, residents, vpnAvailable = false, vpnOnlyAvailable = false, managementAccount, managementPublicKey, onclose, onaccepted, ondetail }: {
 		projects: Project[];
 		projectId: string;
 		residents: ResidentInstance[];
 		vpnAvailable?: boolean;
+		vpnOnlyAvailable?: boolean;
 		managementAccount?: string | null;
 		managementPublicKey?: string | null;
 		onclose: () => void;
@@ -48,6 +49,7 @@
 		managementAccount: () => managementAccount,
 		residents: () => residents,
 		vpnAvailable: () => vpnAvailable,
+		vpnOnlyAvailable: () => vpnOnlyAvailable,
 		onaccepted: () => onaccepted(),
 	});
 	const operation = $derived(draft.submitted ? gpuOperations.find(draft.submitted) : null);
@@ -160,7 +162,7 @@
 										refreshing={draft.refreshing} refreshError={draft.refreshError} onRefresh={draft.refreshFlavors} />
 								</div>
 							{:else if draft.step === 'network'}
-								<ResidentNetworkStep {draft} {vpnAvailable} {managementAccount} {managementPublicKey} />
+								<ResidentNetworkStep {draft} {vpnAvailable} {vpnOnlyAvailable} {managementAccount} {managementPublicKey} />
 							{:else if draft.step === 'disk'}
 								<ResidentDiskStep {draft} />
 							{:else if draft.step === 'instance'}

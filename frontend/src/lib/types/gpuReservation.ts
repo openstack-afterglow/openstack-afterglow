@@ -32,6 +32,34 @@ export interface GpuSshKeyRegistry {
 	limit: number;
 }
 
+/** A GitHub account whose public keys were verified before. */
+export interface GpuGithubAccount {
+	id: number;
+	login: string;
+	verified_at: string;
+}
+
+/** The public keys of a GitHub account: what a person needs to recognise them, never more. */
+export interface GpuGithubKeys {
+	id: number;
+	login: string;
+	keys: Pick<GpuSshKey, 'key_type' | 'fingerprint' | 'comment'>[];
+	/** Key types that Afterglow does not support. */
+	skipped: string[];
+	/** Whether the account is in the list of verified accounts now. */
+	saved: boolean;
+}
+
+/** How the owner of a resident booking logs in. */
+export interface ReservationSshAccess {
+	method: 'key' | 'github';
+	github_login?: string;
+	keys: Pick<GpuSshKey, 'key_type' | 'fingerprint'>[];
+	skipped?: string[];
+	/** When the keys were read; `fallback`: GitHub could not be reached at the start. */
+	source?: 'booking' | 'start' | 'fallback';
+}
+
 export interface GpuReservation {
 	reservation_id: string;
 	mode: GpuReservationMode;
@@ -53,6 +81,7 @@ export interface GpuReservation {
 	running_after_end: boolean;
 	can_manage: boolean;
 	access: ReservationAccess | null;
+	ssh_access?: ReservationSshAccess | null;
 }
 
 export type ResidentManagement = 'managed' | 'linked';
@@ -69,7 +98,9 @@ export interface ResidentInstance {
 	management?: ResidentManagement;
 	ssh_user?: string;
 	instance_name?: string | null;
+	/** The address people connect to: public, or private when ``private_only``. */
 	floating_ip?: string | null;
+	private_only?: boolean;
 	flavor_id?: string | null;
 	image_id?: string | null;
 	network_id?: string | null;

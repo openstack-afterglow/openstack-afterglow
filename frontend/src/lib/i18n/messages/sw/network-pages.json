@@ -45,6 +45,7 @@
 	"floatingIpCard.empty": "Hakuna Floating IP",
 	"floatingIpCard.select": "Chagua {address}",
 	"floatingIpCard.unassigned": "Haijakabidhiwa",
+	"floatingIpCard.managementOnly": "Kwa usimamizi wa Afterglow pekee, si anwani ya kuunganisha",
 	"networks.loadFailed": "Imeshindwa kupakia mitandao ({status})",
 	"networks.serverError": "Hitilafu ya seva",
 	"networks.onlyOwnedDefault": "Ni mitandao inayomilikiwa na mradi wa sasa pekee inayoweza kuwekwa kuwa mtandao chaguomsingi.",

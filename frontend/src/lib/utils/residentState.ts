@@ -2,7 +2,7 @@ import type { DesignTone } from '$lib/design/tokens';
 import { t } from '$lib/i18n/ns/gpu-operations';
 import type { ResidentManagement, ResidentPhase, ResidentStatus } from '$lib/types/gpuReservation';
 import { gpuProblem } from './gpuProblems';
-import { residentStatusLabel } from './residentStatus';
+import { residentShownStatus, residentStatusLabel } from './residentStatus';
 
 export type OperationStep = 'queued' | 'creating' | 'booting' | 'connecting' | 'ready' | 'accepted' | 'waiting' | 'preparing';
 
@@ -31,9 +31,14 @@ export function residentStep(phase: ResidentPhase, linked: boolean): OperationSt
 	return phase === 'queued' || phase === 'creating' ? phase : 'booting';
 }
 
-/** Management SSH fails although the instance had time to boot: nothing moves on until someone acts. */
+/** A cause that only a person can remove, as far as the server can tell. It needs no time to boot. */
+function blocked(row: ResidentStatus): boolean {
+	return row.status !== 'error' && residentShownStatus(row) === 'error';
+}
+
+/** Nothing moves on until someone acts: a known cause, or management SSH that still fails after the time to boot. */
 export function residentStalled(row: ResidentStatus, now: number): boolean {
-	return row.status !== 'error' && row.ssh === 'failed'
+	return blocked(row) || row.status !== 'error' && row.ssh === 'failed'
 		&& (row.last_error_code === 'gpu_resident_host_key_mismatch' || now - Date.parse(row.created_at) > SSH_GRACE_MS);
 }
 
@@ -73,7 +78,7 @@ export function residentStateView(row: ResidentStatus, now: number, fresh: boole
 	const step = residentStep(row.phase, row.management === 'linked');
 	const position = { label: operationStepLabel(step), index: steps.indexOf(step) + 1, total: steps.length };
 	const unwatched = row.check.state === 'stale' ? t('check.staleHelp') : null;
-	return view(stalled || unwatched ? 'warning' : 'info', stalled ? t('state.needsAction') : residentStatusLabel(row.status), {
+	return view(blocked(row) ? 'danger' : stalled || unwatched ? 'warning' : 'info', blocked(row) ? residentStatusLabel('error') : stalled ? t('state.needsAction') : residentStatusLabel(row.status), {
 		step: position, reason: problem?.reason ?? unwatched,
 	});
 }

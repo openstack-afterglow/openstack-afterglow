@@ -441,7 +441,8 @@ Waygate 게이트웨이 VM의 endpoint일 수 있는 Floating IP는 Waygate만 �
     "floating_network_id": "uuid-string",
     "project_id": "uuid-string",
     "instance_id": "uuid-string",
-    "instance_name": "web-01"
+    "instance_name": "web-01",
+    "management_only": false
   }
 ]
 ```
@@ -457,6 +458,7 @@ Waygate 게이트웨이 VM의 endpoint일 수 있는 Floating IP는 Waygate만 �
 | `project_id` | string\|null | 프로젝트 UUID |
 | `instance_id` | string\|null | 연결된 인스턴스 UUID |
 | `instance_name` | string\|null | 연결된 인스턴스 이름 |
+| `management_only` | boolean | Afterglow가 사설 IP 전용 GPU 인스턴스의 관리 SSH에만 쓰는 주소. 접속 주소로 안내하지 않습니다. |
 
 ### POST /api/v1/networks/floating-ips
 

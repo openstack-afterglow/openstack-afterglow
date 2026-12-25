@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request, Response
 from pydantic import AwareDatetime
 
 from app.api.compute import gpu_resident_resize, gpu_resident_status, gpu_resident_volumes, gpu_vpn
@@ -20,12 +20,14 @@ from app.models.gpu_reservations import (
     AddGpuSshKeyRequest,
     CreateGpuReservationRequest,
     CreateResidentReservationRequest,
+    GpuGithubAccountRequest,
     GpuResidentInstanceRequest,
     UpdateGpuReservationRequest,
     UpdateGpuReservationSettingsRequest,
     UpdateResidentReservationRequest,
 )
-from app.services import gpu_keys, gpu_reservations, gpu_resident
+from app.rate_limit import limiter
+from app.services import gpu_github_keys, gpu_keys, gpu_reservations, gpu_resident
 from app.services import gpu_resident_status as resident_status_service
 from app.services import gpu_vpn as gpu_vpn_service
 
@@ -180,6 +182,30 @@ async def delete_gpu_ssh_key(
     token_info: dict = Depends(get_token_info),
 ):
     return await gpu_keys.delete_key(token_info, key_id)
+
+
+@router.get("/gpu-reservations/github-accounts")
+async def list_gpu_github_accounts(token_info: dict = Depends(get_token_info)):
+    return {"accounts": await gpu_github_keys.list_accounts(token_info)}
+
+
+@router.post("/gpu-reservations/github-accounts")
+@limiter.limit("10/minute")
+async def verify_gpu_github_account(
+    request: Request,
+    account: GpuGithubAccountRequest,
+    token_info: dict = Depends(get_token_info),
+):
+    """Show the public keys of a GitHub account and keep the account in the caller's list."""
+    return await gpu_github_keys.lookup(token_info, account.username)
+
+
+@router.delete("/gpu-reservations/github-accounts/{github_user_id}", status_code=204)
+async def delete_gpu_github_account(
+    github_user_id: int = Path(ge=1),
+    token_info: dict = Depends(get_token_info),
+):
+    await gpu_github_keys.forget_account(token_info, github_user_id)
 
 
 # Registered last: a path parameter must not shadow the static /settings route.

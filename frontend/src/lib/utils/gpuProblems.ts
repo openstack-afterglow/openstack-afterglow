@@ -15,7 +15,6 @@ const CAUSES: Record<string, Cause> = {
 	private_address_unreachable: 'privateAddress',
 	host_key_mismatch: 'hostKey',
 	no_reachable_address: 'address',
-	floating_ip_unavailable: 'address',
 	waiting_for_capacity: 'capacity',
 	capacity_exceeded: 'capacity',
 	capacity_in_use: 'capacity',
@@ -49,6 +48,9 @@ const CAUSES: Record<string, Cause> = {
 	key_invalid: 'key',
 };
 
+/** About the instance itself: the person who booked it cannot follow the advice in the text. */
+const OF_INSTANCE = /^gpu_(resident|vpn_(security_group|management|private))_/;
+
 /** Afterglow keeps retrying these on its own. */
 const RETRIED: ReadonlySet<Cause> = new Set(['capacity', 'temporary', 'outcome', 'vpnRelease']);
 
@@ -77,7 +79,7 @@ export function gpuProblem(code: string, audience: 'manager' | 'booker' = 'manag
 		return {
 			reason: known ?? t('reason.other', { code }),
 			// Known texts already say what to do.
-			action: known ? null : audience === 'booker' ? t('action.askManager') : t('action.inspect'),
+			action: audience === 'booker' && (!known || OF_INSTANCE.test(code)) ? t('action.askManager') : known ? null : t('action.inspect'),
 		};
 	}
 	return {

@@ -18,7 +18,9 @@
 	import { fromLocalDateTime, toLocalDateTime } from '$lib/utils/instanceUsage';
 	import { bookingGpuLabels, gpuIndexes, residentIpSuffix } from '$lib/utils/gpuTimeline';
 	import { gpuOperations } from '$lib/stores/gpuOperations.svelte';
+	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
 	import GpuAccessPanel from './GpuAccessPanel.svelte';
+	import GpuGithubKeys from './GpuGithubKeys.svelte';
 	import { registerGpuSshKey } from './gpuSshKeys';
 
 	interface Props {
@@ -56,7 +58,9 @@
 	let startsLocal = $state(toLocalDateTime(initial.start));
 	let endsLocal = $state(toLocalDateTime(initial.end));
 	let note = $state(initial.note);
-	let chosenKeySource = $state<'mine' | 'paste' | null>(null);
+	let chosenKeySource = $state<'mine' | 'paste' | 'github' | null>(untrack(() => editing?.ssh_access?.method === 'github' ? 'github' : null));
+	// Editing a booking of a GitHub account keeps that account unless another key is picked.
+	let githubUsername = $state(untrack(() => editing?.ssh_access?.github_login ?? ''));
 	// One list for both kinds: OpenStack key pairs are linked automatically, extra keys come from My SSH keys.
 	let selectedKey = $state<string | null>(null);
 	let savePastedKey = $state(true);
@@ -93,7 +97,7 @@
 	const cleanNote = $derived(note.trim());
 	const noteInvalid = $derived(/[\u0000-\u001f\u007f]/.test(cleanNote));
 	const canSubmit = $derived(editable && !blocked && !confirming && laneAvailable && !validationKey && !noteInvalid
-		&& (keySource === 'mine' ? Boolean(myKey) : Boolean(publicKey.trim())));
+		&& (keySource === 'mine' ? Boolean(myKey) : keySource === 'github' ? isValidGithubUsername(githubUsername) : Boolean(publicKey.trim())));
 	let lastCreate: { body: string; id: string } | undefined;
 
 	$effect(() => {
@@ -165,7 +169,8 @@
 		const row = editing;
 		const lane = residentId;
 		const userId = $auth.userId;
-		const key = source === 'paste' ? { ssh_public_key: pasted }
+		const key = source === 'github' ? { github_username: githubUsername.trim() }
+			: source === 'paste' ? { ssh_public_key: pasted }
 			: myKey.startsWith('kp:') ? { key_name: myKey.slice(3) } : { key_id: myKey.slice(4) };
 		void mutate(async (token, projectId) => {
 			let bookingKey = key;
@@ -274,6 +279,7 @@
 					<div class="flex flex-wrap gap-x-4">
 						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'mine'} onchange={() => (chosenKeySource = 'mine')} />{t('keys.title')}</label>
 						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'paste'} onchange={() => (chosenKeySource = 'paste')} />{t('reserve.pastedKey')}</label>
+						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'github'} onchange={() => (chosenKeySource = 'github')} />{ti('gpuReservation.github')}</label>
 					</div>
 					{#if keySource === 'mine'}
 						<Field label={t('reserve.sshKeyField')} for="gpu-resident-key-id" required help={keypairs.length ? t('reserve.keypairLinked') : undefined}>
@@ -294,6 +300,8 @@
 								{/if}
 							</SelectInput>
 						</Field>
+					{:else if keySource === 'github'}
+						<GpuGithubKeys id="gpu-resident-github" bind:username={githubUsername} disabled={blocked} />
 					{:else}
 						<Field label={t('reserve.publicKey')} for="gpu-resident-public-key" required help={t('reserve.publicKeyHint')} error={publicKeyError}>
 							<TextareaInput id="gpu-resident-public-key" bind:value={publicKey} rows={3} maxlength={1400} required ariaInvalid={Boolean(publicKeyError)} />

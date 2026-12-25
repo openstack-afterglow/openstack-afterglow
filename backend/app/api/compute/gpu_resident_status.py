@@ -22,3 +22,15 @@ async def get_resident_preflight(
     principal: dict = Depends(require_domain_manager),
 ):
     return await gpu_resident_preflight.check(conn, principal, str(instance_id) if instance_id else None)
+
+
+@router.get("/preflight/private-only")
+async def get_private_only_preflight(
+    network_id: UUID | None = Query(default=None),
+    security_group: list[str] = Query(default=[], max_length=8),
+    conn=Depends(get_os_conn),
+    principal: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident_preflight.private_only(
+        conn, principal, str(network_id) if network_id else None, security_group
+    )

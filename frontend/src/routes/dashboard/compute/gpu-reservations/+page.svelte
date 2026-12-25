@@ -134,6 +134,7 @@
 	const mode = $derived(settings?.mode ?? 'on_demand');
 	const residents = $derived(settings?.resident_instances ?? []);
 	let vpnAvailable = $state(false);
+	let vpnOnlyAvailable = $state(false);
 	let vpnRelevance = $state<VpnRelevance | null>(null);
 	type PageTab = 'reservations' | 'vpn' | 'manage';
 	const canManage = $derived(Boolean(settings?.can_manage));
@@ -751,13 +752,13 @@
 	{#if resident}
 		<!-- Mounted in every tab: it is what knows whether a VPN tab is needed at all. -->
 		<div id="gpu-panel-vpn" role="tabpanel" aria-labelledby="gpu-tabs-vpn" tabindex="0" hidden={tab !== 'vpn'} data-tour="gpu-vpn-panel">
-			<ReservationVpn refreshKey={vpnBookings} bind:available={vpnAvailable} bind:relevance={vpnRelevance} />
+			<ReservationVpn refreshKey={vpnBookings} bind:available={vpnAvailable} bind:privateOnlyAvailable={vpnOnlyAvailable} bind:relevance={vpnRelevance} />
 		</div>
 	{/if}
 	{#if canManage && tab === 'manage'}
 		<div id="gpu-panel-manage" role="tabpanel" aria-labelledby="gpu-tabs-manage" tabindex="0" class="space-y-5">
 			{#if resident}
-				<GpuResidentManager {residents} {vpnAvailable} {canManage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} onchanged={() => refreshBookings()} onopendetail={$authReady ? openResidentDetail : undefined} />
+				<GpuResidentManager {residents} {vpnAvailable} {vpnOnlyAvailable} {canManage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} onchanged={() => refreshBookings()} onopendetail={$authReady ? openResidentDetail : undefined} />
 			{/if}
 			<GpuModeSettings mode={settings.mode} onchanged={loadData} />
 		</div>

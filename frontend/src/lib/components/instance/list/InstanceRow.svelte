@@ -73,7 +73,7 @@
 		</div>
 		{#if !mobileViewport.current}<ResourceIdentifier id={instance.id} />{/if}
 		{@render waygateBadge()}
-		{#if instance.usage_expires_at}<UsageExpiryNotice expiresAt={instance.usage_expires_at} />{/if}
+		{#if instance.usage_expires_at || instance.usage_never_expires}<UsageExpiryNotice expiresAt={instance.usage_expires_at ?? null} />{/if}
 		{#if acting}<LoadingState variant="control" label={t('rowActions.processing')} />{/if}
 		{#if !mobileViewport.current}
 			<div class="line-clamp-2 text-xs text-ink-2 break-words" title={instance.image_name ?? t('row.bootFromVolume')}>{instance.image_name ?? t('row.bootFromVolume')}</div>
@@ -104,7 +104,7 @@
 		</button>
 		<ResourceIdentifier id={instance.id} />
 		{@render waygateBadge()}
-		{#if instance.usage_expires_at}<UsageExpiryNotice expiresAt={instance.usage_expires_at} />{/if}
+		{#if instance.usage_expires_at || instance.usage_never_expires}<UsageExpiryNotice expiresAt={instance.usage_expires_at ?? null} />{/if}
 	</td>
 	<td>
 		<StatusChip status={instance.status} kind="server" class="max-w-full truncate" />

@@ -1,6 +1,6 @@
 import { ApiError } from '$lib/api/errors';
 import type {
-	GpuReservation, GpuReservationSettings, OwnGpuReservation, ResidentInstance, ResidentLaneMetrics, ResidentPhase, ResidentStatus,
+	GpuGithubKeys, GpuReservation, GpuReservationSettings, OwnGpuReservation, ResidentInstance, ResidentLaneMetrics, ResidentPhase, ResidentStatus,
 } from '$lib/types/gpuReservation';
 import type { VpnOverview } from '$lib/types/gpuVpn';
 import type { MockupProfileId } from './contracts';
@@ -67,12 +67,17 @@ function progress(example: Example, now: number): { phase: ResidentPhase; status
 	}
 }
 
+function opensSsh(group: ReturnType<typeof getMockupState>['securityGroups'][number]): boolean {
+	return group.rules.some((rule) => rule.direction === 'ingress' && rule.protocol === 'tcp' && rule.port_range_min === 22);
+}
+
 function instance(example: Example, now: number): ResidentInstance {
 	const state = progress(example, now);
 	return {
 		resident_id: example.id, name: example.name, gpu_profile: PROFILE, gpu_count: 1, status: state.status, ready: state.status === 'ready',
 		project_id: example.project, instance_id: state.phase === 'queued' || state.phase === 'creating' ? null : `${example.id}-server`,
-		management: example.linked ? 'linked' : 'managed', ssh_user: 'afterglow-admin', instance_name: example.name, floating_ip: example.ip,
+		management: example.linked ? 'linked' : 'managed', ssh_user: 'afterglow-admin', instance_name: example.name,
+		floating_ip: example.ip ?? example.inside, private_only: example.ip === null,
 		flavor_id: 'mock-flavor-gpu', image_id: 'fixture-image-ubuntu', network_id: 'mock-net-private', boot_volume_size_gb: example.disk,
 		last_error_code: state.code,
 	};
@@ -134,7 +139,7 @@ function vpn(profile: MockupProfileId, now: number): VpnOverview {
 	});
 	const chosen = residents.filter((row) => row.enabled && row.access).map((row) => row.resident_id);
 	return {
-		available: true, can_manage: profile === 'admin', residents,
+		available: true, private_only_available: true, can_manage: profile === 'admin', residents,
 		gateways: [{
 			gateway_id: 'mock-vpn-gateway', state: 'ready', last_error_code: null, unused: false,
 			profile: chosen.length
@@ -190,6 +195,13 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 		};
 	}
 	if (method === 'GET' && path === `${BASE}/keys`) return { keys: [], limit: 10 };
+	if (method === 'GET' && path === `${BASE}/github-accounts`) return { accounts: [] };
+	if (method === 'POST' && path === `${BASE}/github-accounts`) {
+		return {
+			id: 1, login: text('username'), skipped: [], saved: true,
+			keys: [{ key_type: 'ssh-ed25519', fingerprint: 'SHA256:EXAMPLEafterglowTutorialKey', comment: null }],
+		} satisfies GpuGithubKeys;
+	}
 	if (method === 'GET' && path === `${BASE}/vpn`) return vpn(profile, now);
 	if (method === 'GET' && path === `${BASE}/resident-metrics`) return metrics(params, now);
 	if (method === 'GET' && path === BASE) {
@@ -207,9 +219,15 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 			limit_reached: false, limit: 32, default_always_attached: false, instance_ssh: params.get('instance_id') ? 'open' : null,
 			security_groups: getMockupState().securityGroups.map((group) => ({
 				id: group.id, name: group.name,
-				ssh: group.rules.some((rule) => rule.direction === 'ingress' && rule.protocol === 'tcp' && rule.port_range_min === 22) ? 'open' : 'closed',
+				ssh: opensSsh(group) ? 'open' : 'closed',
 			})),
 		};
+	}
+	if (method === 'GET' && path === `${BASE}/resident-instances/preflight/private-only`) {
+		requireManager();
+		const chosen = params.getAll('security_group');
+		const open = getMockupState().securityGroups.some((group) => chosen.includes(group.name) && opensSsh(group));
+		return { checked: true, refusal: open ? 'gpu_vpn_security_group_open' : null };
 	}
 	if (method === 'POST' && path === `${BASE}/resident-instances`) {
 		requireManager();

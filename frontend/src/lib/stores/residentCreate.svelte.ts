@@ -20,9 +20,9 @@ const MANAGED_STEPS: readonly ResidentStep[] = ['method', 'image', 'flavor', 'ne
 const LINKED_STEPS: readonly ResidentStep[] = ['method', 'instance', 'review'];
 
 /** Conditions the server can already tell. They stop the wizard instead of leaving an instance that never becomes ready. */
-export type ResidentBlock = 'readOnly' | 'limit' | 'noGpu' | 'gpuInUse' | 'noFlavor' | 'instanceQuota' | 'sshClosed' | 'instanceSshClosed';
+export type ResidentBlock = 'readOnly' | 'limit' | 'noGpu' | 'gpuInUse' | 'noFlavor' | 'instanceQuota' | 'sshClosed' | 'instanceSshClosed' | 'privateOnly';
 /** Conditions that cannot be proven either way. They are shown and do not stop anyone. */
-export type ResidentWarning = 'gpuUnknown' | 'quotaUnknown' | 'sshLimited' | 'sshUnknown';
+export type ResidentWarning = 'gpuUnknown' | 'quotaUnknown' | 'sshLimited' | 'sshUnknown' | 'privateUnknown';
 /** What is still missing in the current step. */
 export type ResidentMissing = 'project' | 'image' | 'windowsImage' | 'gpu' | 'flavor' | 'name' | 'nameTaken' | 'disk' | 'diskQuota' | 'instance' | 'sshUser' | 'checking';
 
@@ -76,6 +76,8 @@ export interface ResidentCreateOptions {
 	managementAccount: () => string | null | undefined;
 	residents: () => readonly ResidentInstance[];
 	vpnAvailable: () => boolean;
+	/** Whether the management network that private-only instances need is set up. */
+	vpnOnlyAvailable: () => boolean;
 	onaccepted?: () => void;
 }
 
@@ -107,6 +109,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	let quotas = $state.raw<Quotas | null>(null);
 	let capacity = $state.raw<Capacity | null>(null);
 	let preflight = $state.raw<ResidentPreflight | null>(null);
+	let privateCheck = $state.raw<{ key: string; checked: boolean; refusal: string | null } | null>(null);
 	let instanceReach = $state.raw<{ id: string; reach: SshReach } | null>(null);
 	let canWrite = $state(false);
 	let loading = $state(true);
@@ -156,6 +159,11 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	const sshReach = $derived(management === 'managed' ? managementSshReach(preflight, securityGroups)
 		: instanceReach?.id === instanceId ? instanceReach.reach : 'unknown');
 
+	/** Afterglow gives such an instance its own group for management SSH, so other rules apply to the chosen groups. */
+	const privateOnly = $derived(management === 'managed' && vpnOnly && options.vpnAvailable() && options.vpnOnlyAvailable());
+	const privateKey = $derived(privateOnly ? JSON.stringify([projectId, networkId, securityGroups]) : null);
+	const privateAnswer = $derived(privateCheck?.key === privateKey ? privateCheck : null);
+
 	const domainBlocks = $derived.by((): ResidentBlock[] => {
 		if (loading || failed) return [];
 		const found: ResidentBlock[] = [];
@@ -174,7 +182,9 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		return found;
 	});
 	const sshBlocks = $derived.by((): ResidentBlock[] => {
-		if (sshReach !== 'closed' || loading || failed) return [];
+		if (loading || failed) return [];
+		if (privateOnly) return privateAnswer?.refusal ? ['privateOnly'] : [];
+		if (sshReach !== 'closed') return [];
 		return management === 'linked' ? ['instanceSshClosed'] : ['sshClosed'];
 	});
 	const blocks = $derived(step === 'review' ? [...domainBlocks, ...sshBlocks]
@@ -187,7 +197,9 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			if (!quotas?.native_compute) found.push('quotaUnknown');
 		}
 		if (step === 'network' || step === 'review' || step === 'instance' && linkChoice) {
-			if (sshReach === 'limited') found.push('sshLimited');
+			if (privateOnly) {
+				if (privateAnswer && !privateAnswer.checked) found.push('privateUnknown');
+			} else if (sshReach === 'limited') found.push('sshLimited');
 			else if (sshReach === 'unknown') found.push('sshUnknown');
 		}
 		return found;
@@ -201,7 +213,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 				if (refreshing || refreshError || !size.ready || size.saving || size.unknown) return 'checking';
 				if (needsGpu && !flavor) return 'gpu';
 				return flavor && isGpuFlavor(flavor) && flavorCreateBlock(flavor) === null ? null : 'flavor';
-			case 'network': return null;
+			case 'network': return privateOnly && !privateAnswer ? 'checking' : null;
 			case 'disk':
 				if (!name.trim()) return 'name';
 				if (options.residents().some((resident) => resident.name === name.trim())) return 'nameTaken';
@@ -226,6 +238,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		if (saving || submitted) return;
 		error = '';
 		step = target;
+		if ((target === 'network' || target === 'review') && !privateAnswer) void checkPrivate();
 	}
 
 	/** Optional checks: a failed read is reported as unknown and never taken as good news. */
@@ -292,6 +305,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			capacity = gpus;
 			if (rights) canWrite = rights.can_write;
 			if (linked) instanceReach = { id: linked, reach: check?.instance_ssh ?? 'unknown' };
+			await checkPrivate();
 		} finally {
 			rechecking = false;
 		}
@@ -303,6 +317,16 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		if (instanceId === id && !lifetime.signal.aborted) instanceReach = { id, reach: check?.instance_ssh ?? 'unknown' };
 	}
 
+	/** Asks the server whether it would refuse a private-only instance with the present network and groups. */
+	async function checkPrivate(): Promise<void> {
+		const key = privateKey;
+		if (!key || !projectId) return;
+		const params = new URLSearchParams(networkId ? { network_id: networkId } : {});
+		for (const group of securityGroups) params.append('security_group', group);
+		const answer = await readOptional<{ checked: boolean; refusal: string | null }>(`${RESIDENTS}/preflight/private-only?${params}`, lifetime.signal);
+		if (key === privateKey && !lifetime.signal.aborted) privateCheck = { key, checked: answer?.checked ?? false, refusal: answer?.refusal ?? null };
+	}
+
 	function clearProjectInput(): void {
 		imageId = null;
 		flavorId = null;
@@ -312,6 +336,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		instanceId = '';
 		instances = [];
 		instanceReach = null;
+		privateCheck = null;
 		refreshError = null;
 		// The next project must never be judged by the limits of the previous one.
 		capacity = null;
@@ -361,7 +386,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		return { label, body: {
 			management, name: label, image_id: imageId, flavor_id: admitted.id, network_id: networkId || null,
 			availability_zone: null, security_groups: [...securityGroups], boot_volume_size_gb: disk,
-			...(options.vpnAvailable() && vpnOnly ? { vpn_only: true } : {}),
+			...(privateOnly ? { vpn_only: true } : {}),
 		} };
 	}
 
@@ -419,9 +444,18 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		get networks() { return networks; },
 		get network() { return networks.find((entry) => entry.id === networkId) ?? null; },
 		get networkId() { return networkId; },
-		set networkId(value: string) { networkId = value; },
+		set networkId(value: string) {
+			networkId = value;
+			void checkPrivate();
+		},
 		get vpnOnly() { return vpnOnly; },
-		set vpnOnly(value: boolean) { vpnOnly = value; },
+		set vpnOnly(value: boolean) {
+			vpnOnly = value;
+			void checkPrivate();
+		},
+		get privateOnly() { return privateOnly; },
+		/** The server's reason against a private-only instance with these choices. */
+		get privateRefusal() { return privateAnswer?.refusal ?? null; },
 		/** Null when the groups could not be read. */
 		get groups() { return preflight?.security_groups ?? null; },
 		get defaultAttached() { return preflight?.default_always_attached ?? false; },
@@ -429,6 +463,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		get securityGroups() { return securityGroups; },
 		toggleGroup(group: string) {
 			securityGroups = securityGroups.includes(group) ? securityGroups.filter((entry) => entry !== group) : [...securityGroups, group];
+			void checkPrivate();
 		},
 		get sshReach() { return sshReach; },
 		get name() { return name; },
