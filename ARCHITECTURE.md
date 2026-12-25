@@ -2,7 +2,7 @@
 
 ## Overview
 
-**Drover 애플리케이션 템플릿 (source/local):** 프로젝트 k3s 생성과 상세 개요는 기존 `/api/v1/k3s` BFF 및 Drover 0.4.21 카탈로그·설치 상태를 사용한다. 권한과 설치 실행은 Drover가 소유하고, Afterglow에는 입력 저장소를 두지 않는다. BFF는 입력을 담은 요청의 upstream HTTP 오류를 고정 코드로 제한하며 활동 기록은 구조적 상태만 남긴다. 기존 템플릿 없는 생성 본문과 Magnum Containers API는 변경하지 않는다.
+**Drover 애플리케이션 템플릿 (source/local):** 프로젝트 k3s 생성과 상세 개요는 기존 `/api/v1/k3s` BFF 및 Drover 0.4.21 카탈로그·설치 상태를 사용한다. 권한과 설치 실행은 Drover가 소유하고, Afterglow에는 입력 저장소를 두지 않는다. BFF는 입력을 담은 요청의 upstream HTTP 오류를 고정 코드로 제한하며 활동 기록은 구조적 상태만 남긴다. 애플리케이션 경로의 쿼리는 제거 요청의 `delete_data=true|false`만 전달하고 나머지는 거부한다. 데이터 삭제는 템플릿 이름을 입력한 별도 확인 뒤에만 요청한다. 기존 템플릿 없는 생성 본문과 Magnum Containers API는 변경하지 않는다.
 
 **Kolla backend file descriptors — source/local:** Afterglow의 실제 `community.docker.docker_container` 시작 루프는 `afterglow-backend`에만 Docker `ulimits`의 `nofile:65536:65536`을 전달하고 나머지 서비스에는 옵션을 생략한다. deploy·reconfigure·upgrade가 같은 시작 태스크를 사용하며, 기존 컨테이너의 불일치는 재생성과 연결 중단을 수반할 수 있다. 운영 반영은 별도 승인과 설치된 역할 갱신·호스트별 프로세스 검증이 필요하다.
 

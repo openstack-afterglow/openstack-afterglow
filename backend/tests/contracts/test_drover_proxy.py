@@ -188,3 +188,73 @@ async def test_application_allowlist_rejects_unknown_browser_operations(api_clie
         response = await getattr(api_client, method)(f"/api/v1/k3s{path}")
     assert response.status_code == 404
     discover.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["", "?delete_data=true", "?delete_data=false"])
+async def test_application_removal_forwards_only_the_data_confirmation(api_client, query):
+    app.dependency_overrides[get_token_info] = _member
+    seen = []
+
+    def upstream(outgoing):
+        seen.append((outgoing.method, outgoing.url.path, outgoing.url.query.decode()))
+        return Response(202, json={"state": "REMOVING", "step": "queued", "error_code": None})
+
+    with (
+        patch("app.services.service_authorization.current_service_principal", new=AsyncMock(return_value={})),
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="https://drover.test"),
+        patch(
+            "app.services.service_proxy.httpx.AsyncClient", return_value=AsyncClient(transport=MockTransport(upstream))
+        ),
+    ):
+        response = await api_client.delete(f"/api/v1/k3s/clusters/c/applications/slurm{query}")
+    assert response.status_code == 202
+    assert seen == [("DELETE", "/v1/clusters/c/applications/slurm", query.removeprefix("?"))]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("delete", "/clusters/c/applications/app?delete_data=1"),
+        ("delete", "/clusters/c/applications/app?delete_data=false&delete_data=true"),
+        ("delete", "/clusters/c/applications/app?delete_data=true&force=true"),
+        ("get", "/clusters/c/applications/app?delete_data=true"),
+        ("post", "/clusters/c/applications/app/retry?delete_data=true"),
+        ("get", "/application-templates?all=true"),
+    ],
+)
+async def test_application_routes_reject_other_queries(api_client, method, path):
+    app.dependency_overrides[get_token_info] = _member
+    with (
+        patch("app.services.service_authorization.current_service_principal", new=AsyncMock(return_value={})),
+        patch("app.services.service_proxy._get_internal_endpoint") as discover,
+    ):
+        response = await getattr(api_client, method)(f"/api/v1/k3s{path}")
+    assert response.status_code == 400
+    discover.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "code",
+    [
+        "application_data_present",
+        "application_external_custom_resources",
+        "chart_checksum_mismatch",
+        "chart_download_failed",
+    ],
+)
+async def test_application_status_keeps_worker_error_codes(api_client, code):
+    app.dependency_overrides[get_token_info] = _member
+    body = {"state": "FAILED", "step": "check_user_data", "error_code": code}
+    transport = MockTransport(lambda _: Response(200, json=body))
+    with (
+        patch("app.services.service_authorization.current_service_principal", new=AsyncMock(return_value={})),
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="https://drover.test"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=AsyncClient(transport=transport)),
+    ):
+        response = await api_client.get("/api/v1/k3s/clusters/c/applications/app")
+    assert response.status_code == 200
+    assert response.json() == body
+    assert response.headers["cache-control"] == "no-store"
