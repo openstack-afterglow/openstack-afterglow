@@ -83,7 +83,6 @@
 	"removal.deleteSnapshots": "随磁盘一起删除的快照（{count} 个）：",
 	"removal.backupsKept": "备份不会被删除（{count} 个）。",
 	"removal.noBackups": "此磁盘没有备份。",
-	"removal.confirmName": "输入 {name} 以确认",
 	"removal.submitKeep": "移除并保留磁盘",
 	"removal.submitDelete": "移除并删除磁盘",
 	"removal.startedKeep": "已开始移除 {name}。其启动盘将保留为“{disk}”。",

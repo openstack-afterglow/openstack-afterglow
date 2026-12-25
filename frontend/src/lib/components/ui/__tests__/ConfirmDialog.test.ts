@@ -31,7 +31,10 @@ describe('ConfirmDialog typed gate', () => {
 		await tick();
 		const input = typedInput();
 		expect(input.value).toBe('');
-		expect(input.getAttribute('aria-describedby')).toBe('confirm-dialog-message');
+		expect(input.getAttribute('aria-describedby')?.split(' ')).toEqual(
+			expect.arrayContaining(['confirm-dialog-message', 'confirm-dialog-required-text-expected']));
+		expect(document.querySelector('code')?.textContent).toBe('제거');
+		expect(document.activeElement).toBe(input);
 		expect(confirmButton().disabled).toBe(true);
 
 		for (const value of ['삭제', ' 제거', '제거 ', '제거'.normalize('NFD')]) {
@@ -136,11 +139,12 @@ describe('ConfirmDialog typed gate', () => {
 		await expect(result).resolves.toBe(true);
 	});
 
-	it('uses the required text as the visible field label when no label is supplied', async () => {
+	it('shows the required text and a general field label when no label is supplied', async () => {
 		render(ConfirmDialog);
 		const result = confirmDialog('Delete', { requiredText: '제거', confirmLabel: 'Remove' });
 		await tick();
-		const input = screen.getByRole('textbox', { name: '제거' });
+		const input = screen.getByRole('textbox', { name: t('confirmText.label') });
+		expect(screen.getByText('제거').tagName).toBe('CODE');
 		await fireEvent.input(input, { target: { value: '제거' } });
 		await fireEvent.click(confirmButton());
 		await expect(result).resolves.toBe(true);

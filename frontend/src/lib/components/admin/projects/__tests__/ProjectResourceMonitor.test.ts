@@ -36,7 +36,7 @@ async function confirm() {
 	await screen.findByText(resource.name);
 	await fireEvent.click(rowButton());
 	const dialog = screen.getByRole('dialog');
-	await fireEvent.input(within(dialog).getByLabelText(t('resourceMonitor.confirmId')), { target: { value: resource.id } });
+	await fireEvent.input(within(dialog).getByRole('textbox', { name: t('resourceMonitor.confirmId') }), { target: { value: resource.id } });
 	await fireEvent.click(within(dialog).getByRole('button', { name: t('resourceMonitor.remove') }));
 }
 beforeEach(() => {
@@ -104,8 +104,8 @@ describe('ProjectResourceMonitor scoped normal deletion', () => {
 		expect(within(dialog).getByText(resource.name)).toBeTruthy(); expect(within(dialog).getByText(resource.id)).toBeTruthy();
 		const remove = within(dialog).getByRole('button', { name: t('resourceMonitor.remove') }) as HTMLButtonElement;
 		expect(remove.disabled).toBe(true);
-		await fireEvent.input(within(dialog).getByLabelText(t('resourceMonitor.confirmId')), { target: { value: resource.id.slice(0, 8) } }); expect(remove.disabled).toBe(true);
-		await fireEvent.input(within(dialog).getByLabelText(t('resourceMonitor.confirmId')), { target: { value: resource.id } });
+		await fireEvent.input(within(dialog).getByRole('textbox', { name: t('resourceMonitor.confirmId') }), { target: { value: resource.id.slice(0, 8) } }); expect(remove.disabled).toBe(true);
+		await fireEvent.input(within(dialog).getByRole('textbox', { name: t('resourceMonitor.confirmId') }), { target: { value: resource.id } });
 		await fireEvent.click(remove); await screen.findByText(t('resourceMonitor.pending'));
 		expect(mocks.delete).toHaveBeenCalledExactlyOnceWith(removePath, 'admin-token', 'observation-project', { replayOnUnauthorized: false });
 		expect(mocks.get).toHaveBeenCalledTimes(3);
@@ -162,7 +162,7 @@ describe('ProjectResourceMonitor scoped normal deletion', () => {
 		// confirmation is masked, then returns after the continuation is verified.
 		expect(screen.queryByRole('dialog')).toBeNull();
 		authReady.set(true); await tick();
-		const dialog = screen.getByRole('dialog'); await fireEvent.input(within(dialog).getByLabelText(t('resourceMonitor.confirmId')), { target: { value: resource.id } });
+		const dialog = screen.getByRole('dialog'); await fireEvent.input(within(dialog).getByRole('textbox', { name: t('resourceMonitor.confirmId') }), { target: { value: resource.id } });
 		await fireEvent.click(within(dialog).getByRole('button', { name: t('resourceMonitor.remove') }));
 		await waitFor(() => expect(mocks.delete).toHaveBeenCalledOnce());
 		expect(mocks.delete.mock.calls[0][1]).toBe('rotated-token');
@@ -173,7 +173,7 @@ describe('ProjectResourceMonitor scoped normal deletion', () => {
 		render(ProjectResourceMonitor, defaults);
 		await screen.findByText(resource.name); await fireEvent.click(rowButton());
 		const dialog = screen.getByRole('dialog');
-		await fireEvent.input(within(dialog).getByLabelText(t('resourceMonitor.confirmId')), { target: { value: resource.id } });
+		await fireEvent.input(within(dialog).getByRole('textbox', { name: t('resourceMonitor.confirmId') }), { target: { value: resource.id } });
 		const current = get(auth);
 		setAuth(refreshAuthState({ token: 'rotated-token', user_id: current.userId!, username: 'admin',
 			project_id: current.projectId!, project_name: 'Observation', expires_at: null,
@@ -183,7 +183,7 @@ describe('ProjectResourceMonitor scoped normal deletion', () => {
 		expect(get(authReady)).toBe(true);
 		await tick();
 		expect(screen.getByRole('dialog')).toBe(dialog);
-		expect((within(dialog).getByLabelText(t('resourceMonitor.confirmId')) as HTMLInputElement).value).toBe(resource.id);
+		expect((within(dialog).getByRole('textbox', { name: t('resourceMonitor.confirmId') }) as HTMLInputElement).value).toBe(resource.id);
 		await fireEvent.click(within(dialog).getByRole('button', { name: t('resourceMonitor.remove') }));
 		await waitFor(() => expect(mocks.delete).toHaveBeenCalledOnce());
 		expect(mocks.delete.mock.calls[0][1]).toBe('rotated-token');
@@ -194,7 +194,7 @@ describe('ProjectResourceMonitor scoped normal deletion', () => {
 		render(ProjectResourceMonitor, { ...defaults, kind: 'object_containers' });
 		await screen.findByRole('button', { name: t('resourceMonitor.removeLabel', { id: longId }) });
 		await fireEvent.click(screen.getByRole('button', { name: t('resourceMonitor.removeLabel', { id: longId }) }));
-		const dialog = screen.getByRole('dialog'); await fireEvent.input(within(dialog).getByLabelText(t('resourceMonitor.confirmId')), { target: { value: longId } });
+		const dialog = screen.getByRole('dialog'); await fireEvent.input(within(dialog).getByRole('textbox', { name: t('resourceMonitor.confirmId') }), { target: { value: longId } });
 		await fireEvent.click(within(dialog).getByRole('button', { name: t('resourceMonitor.remove') }));
 		await waitFor(() => expect(mocks.delete).toHaveBeenCalledOnce()); expect(mocks.delete.mock.calls[0][0]).toContain(`/object_containers/${longId}?`);
 	});
@@ -206,7 +206,7 @@ describe('ProjectResourceMonitor scoped normal deletion', () => {
 		expect(screen.queryByText(t('resourceMonitor.unknownStatus'))).toBeNull();
 		await fireEvent.click(button);
 		const dialog = screen.getByRole('dialog');
-		await fireEvent.input(within(dialog).getByLabelText(t('resourceMonitor.confirmId')), { target: { value: name } });
+		await fireEvent.input(within(dialog).getByRole('textbox', { name: t('resourceMonitor.confirmId') }), { target: { value: name } });
 		await fireEvent.click(within(dialog).getByRole('button', { name: t('resourceMonitor.remove') }));
 		await waitFor(() => expect(mocks.delete).toHaveBeenCalledOnce());
 		expect(mocks.delete.mock.calls[0][0]).toContain(`/object_containers/${name}?`);

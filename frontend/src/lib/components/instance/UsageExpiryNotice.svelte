@@ -19,16 +19,19 @@
 	import { expiryUrgency } from '$lib/utils/instanceUsage';
 
 	let { expiresAt, action, onExtend }: {
-		expiresAt: string;
+		/** null: the instance never expires. */
+		expiresAt: string | null;
 		action?: 'shelve' | 'delete' | 'warn';
 		onExtend?: () => void;
 	} = $props();
-	const urgency = $derived($now ? expiryUrgency(expiresAt, $now) : null);
+	const urgency = $derived($now && expiresAt ? expiryUrgency(expiresAt, $now) : null);
 	const tone = $derived(action === 'warn' ? 'warning' : urgency === 'expired' ? 'danger' : 'warning');
 
 </script>
 
-{#if urgency && urgency !== 'attention'}
+{#if !expiresAt}
+	{#if !action}<p class="text-xs text-ink-2">{t('never')}</p>{/if}
+{:else if urgency && urgency !== 'attention'}
 	{#if action}
 		<Alert {tone} title={t(urgency)} class="mb-4">
 			<p>{t('expiryDate')}: <time datetime={expiresAt}>{new Date(expiresAt).toLocaleString(intlLocale())}</time></p>

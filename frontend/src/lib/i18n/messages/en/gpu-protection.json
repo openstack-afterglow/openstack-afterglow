@@ -83,7 +83,6 @@
 	"removal.deleteSnapshots": "Snapshots deleted with the disk ({count}):",
 	"removal.backupsKept": "Backups are not deleted ({count}).",
 	"removal.noBackups": "This disk has no backups.",
-	"removal.confirmName": "Type {name} to confirm",
 	"removal.submitKeep": "Remove and keep the disk",
 	"removal.submitDelete": "Remove and delete the disk",
 	"removal.startedKeep": "The removal of {name} has started. Its boot disk is kept as “{disk}”.",

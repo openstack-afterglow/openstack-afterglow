@@ -83,7 +83,6 @@
 	"removal.deleteSnapshots": "Nakala za muda zitakazofutwa pamoja na diski ({count}):",
 	"removal.backupsKept": "Nakala rudufu hazifutwi ({count}).",
 	"removal.noBackups": "Diski hii haina nakala rudufu.",
-	"removal.confirmName": "Andika {name} ili kuthibitisha",
 	"removal.submitKeep": "Ondoa na ubakize diski",
 	"removal.submitDelete": "Ondoa na ufute diski",
 	"removal.startedKeep": "Kuondoa {name} kumeanza. Diski yake ya kuwasha itabaki kwa jina “{disk}”.",

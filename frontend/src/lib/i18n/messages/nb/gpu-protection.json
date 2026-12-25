@@ -83,7 +83,6 @@
 	"removal.deleteSnapshots": "Øyeblikksbilder som slettes sammen med disken ({count}):",
 	"removal.backupsKept": "Sikkerhetskopier slettes ikke ({count}).",
 	"removal.noBackups": "Denne disken har ingen sikkerhetskopier.",
-	"removal.confirmName": "Skriv {name} for å bekrefte",
 	"removal.submitKeep": "Fjern og behold disken",
 	"removal.submitDelete": "Fjern og slett disken",
 	"removal.startedKeep": "Fjerningen av {name} har startet. Oppstartsdisken beholdes som «{disk}».",

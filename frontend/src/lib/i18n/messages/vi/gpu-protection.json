@@ -83,7 +83,6 @@
 	"removal.deleteSnapshots": "Các bản chụp nhanh bị xóa cùng ổ đĩa ({count}):",
 	"removal.backupsKept": "Các bản sao lưu không bị xóa ({count}).",
 	"removal.noBackups": "Ổ đĩa này không có bản sao lưu.",
-	"removal.confirmName": "Nhập {name} để xác nhận",
 	"removal.submitKeep": "Gỡ và giữ lại ổ đĩa",
 	"removal.submitDelete": "Gỡ và xóa ổ đĩa",
 	"removal.startedKeep": "Đã bắt đầu gỡ {name}. Ổ đĩa khởi động được giữ lại với tên “{disk}”.",

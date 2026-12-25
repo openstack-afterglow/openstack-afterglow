@@ -125,5 +125,10 @@
 	"dateTimePicker.nextMonth": "다음 달",
 	"dateTimePicker.calendar": "날짜",
 	"dateTimePicker.hour": "시",
-	"dateTimePicker.minute": "분"
+	"dateTimePicker.minute": "분",
+	"confirmText.label": "아래 문구를 그대로 입력하세요",
+	"confirmText.copy": "복사",
+	"confirmText.copyLabel": "확인 문구 복사",
+	"confirmText.copied": "복사됨",
+	"confirmText.copyFailed": "복사하지 못했습니다. 선택된 문구를 직접 복사하거나 입력하세요."
 }

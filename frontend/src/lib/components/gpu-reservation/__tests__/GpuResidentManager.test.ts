@@ -334,7 +334,7 @@ describe('resident GPU manager', () => {
 		expect(screen.getByText(t('management.unlinkConfirm', { name: resident.name }))).toBeTruthy();
 		expect(screen.queryByRole('dialog', { name: tp('removal.title', { name: resident.name }) })).toBeNull();
 		expect(screen.queryByText(tp('removal.deleteOption'))).toBeNull();
-		await fireEvent.input(screen.getByRole('textbox', { name: /Lab station/ }), { target: { value: resident.name } });
+		await fireEvent.input(screen.getByRole('textbox', { name: tc('confirmText.label') }), { target: { value: resident.name } });
 		await fireEvent.click(screen.getByRole('button', { name: tc('actions.confirm') }));
 		await waitFor(() => expect(mocks.delete).toHaveBeenCalledExactlyOnceWith(`${endpoint}/resident-one`, 'access', 'alpha'));
 	});

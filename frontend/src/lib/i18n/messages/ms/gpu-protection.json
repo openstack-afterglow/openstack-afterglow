@@ -83,7 +83,6 @@
 	"removal.deleteSnapshots": "Petikan yang dipadam bersama cakera ({count}):",
 	"removal.backupsKept": "Sandaran tidak dipadam ({count}).",
 	"removal.noBackups": "Cakera ini tiada sandaran.",
-	"removal.confirmName": "Taip {name} untuk mengesahkan",
 	"removal.submitKeep": "Buang dan simpan cakera",
 	"removal.submitDelete": "Buang dan padam cakera",
 	"removal.startedKeep": "Pembuangan {name} telah bermula. Cakera butnya disimpan sebagai “{disk}”.",

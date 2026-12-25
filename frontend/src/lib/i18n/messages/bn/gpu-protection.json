@@ -83,7 +83,6 @@
 	"removal.deleteSnapshots": "ডিস্কের সঙ্গে মোছা হবে এমন স্ন্যাপশট ({count}):",
 	"removal.backupsKept": "ব্যাকআপ মোছা হবে না ({count})।",
 	"removal.noBackups": "এই ডিস্কের কোনো ব্যাকআপ নেই।",
-	"removal.confirmName": "নিশ্চিত করতে {name} লিখুন",
 	"removal.submitKeep": "ডিস্ক রেখে সরান",
 	"removal.submitDelete": "ডিস্কসহ মুছে ফেলুন",
 	"removal.startedKeep": "{name} সরানো শুরু হয়েছে। এর বুট ডিস্ক “{disk}” নামে থাকবে।",

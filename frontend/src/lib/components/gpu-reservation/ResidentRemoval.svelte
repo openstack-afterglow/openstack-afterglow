@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { api } from '$lib/api/client';
-	import { Alert, Button, Field, FormModal, TextInput } from '$lib/components/ui';
+	import { Alert, Button, ConfirmTextField, FormModal } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/gpu-protection';
@@ -165,9 +165,7 @@
 			{:else}
 				<Alert tone="warning">{t('removal.unknownDisk')}</Alert>
 			{/if}
-			<Field label={t('removal.confirmName', { name: resident.name })} for={`${id}-name`} required>
-				<TextInput id={`${id}-name`} bind:value={name} maxlength={255} autocomplete="off" disabled={sending} />
-			</Field>
+			<ConfirmTextField id={`${id}-name`} expected={resident.name} bind:value={name} disabled={sending} />
 		</div>
 		{#snippet actions()}
 			<Button variant="secondary" disabled={sending} onclick={() => { resident = null; }}>{tc('actions.cancel')}</Button>

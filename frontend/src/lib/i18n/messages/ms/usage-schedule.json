@@ -25,6 +25,8 @@
 	"refresh": "Muat semula tempoh",
 	"openExtend": "Lanjutkan tempoh",
 	"expiryDate": "Tarikh tamat",
+	"never": "Tiada tamat tempoh",
+	"neverHelp": "Tika GPU residen untuk tempahan terus berjalan dan tidak tamat tempoh. Pentadbir boleh menetapkan tarikh tamat.",
 	"close": "Tutup",
 	"loading": "Memuatkan tempoh penggunaan…",
 	"loadFailed": "Tempoh tidak dapat dimuatkan. Muat semula sebelum mengubah.",

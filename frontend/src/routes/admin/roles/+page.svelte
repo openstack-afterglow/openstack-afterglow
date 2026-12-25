@@ -9,7 +9,7 @@
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Card from '$lib/components/ui/Card.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
-	import TextInput from '$lib/components/ui/TextInput.svelte';
+	import ConfirmTextField from '$lib/components/ui/ConfirmTextField.svelte';
 	import ToggleGroup from '$lib/components/ui/ToggleGroup.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -19,7 +19,6 @@
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import FormModal from '$lib/components/ui/FormModal.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
@@ -365,7 +364,7 @@
 				<Alert tone="warning">{t('rolePage.delete.warning')}</Alert>
 				{#if actionError || loadError}<Alert tone="danger">{actionError || loadError}</Alert>{/if}
 				{#if deleteDisabledReason(deleteRole)}<Alert tone="warning">{deleteDisabledReason(deleteRole)}</Alert>{/if}
-				<div data-tour={deleteRole.id === createdRoleId ? 'admin-roles-delete-name' : undefined}><Field label={t('rolePage.delete.confirmLabel')} for="role-delete-name" help={t('rolePage.delete.confirmHelp')}><TextInput id="role-delete-name" bind:value={confirmation} disabled={!canMutate} /></Field></div>
+				<div data-tour={deleteRole.id === createdRoleId ? 'admin-roles-delete-name' : undefined}><ConfirmTextField id="role-delete-name" expected={deleteRole.name} bind:value={confirmation} label={t('rolePage.delete.confirmLabel')} help={t('rolePage.delete.confirmHelp')} disabled={!canMutate} /></div>
 			</div>
 			{#snippet actions()}
 				<Button variant="secondary" disabled={busy} onclick={() => { deleteId = null; confirmation = ''; actionError = ''; }}>{t('rolePage.delete.cancel')}</Button>

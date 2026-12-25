@@ -125,5 +125,10 @@
 	"dateTimePicker.nextMonth": "下个月",
 	"dateTimePicker.calendar": "日期",
 	"dateTimePicker.hour": "时",
-	"dateTimePicker.minute": "分"
+	"dateTimePicker.minute": "分",
+	"confirmText.label": "请准确输入下方文本",
+	"confirmText.copy": "复制",
+	"confirmText.copyLabel": "复制确认文本",
+	"confirmText.copied": "已复制",
+	"confirmText.copyFailed": "无法复制。请手动复制已选中的文本，或直接输入。"
 }

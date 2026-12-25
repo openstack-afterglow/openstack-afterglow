@@ -515,8 +515,9 @@ async def change_schedule(
             expiry = usage.validate_schedule_update(
                 schedule, update, extension_only=extension_only, allow_beyond_month=True
             )
-            previous_expiry = aware_timestamp(schedule.expires_at)
-            extending = expiry > previous_expiry
+            # Without an expiry there is nothing to extend: setting one only restricts the instance.
+            previous_expiry = None if schedule.expires_at is None else aware_timestamp(schedule.expires_at)
+            extending = previous_expiry is not None and expiry > previous_expiry
             beyond_month = extending and expiry > usage.calendar_month_after(previous_expiry)
             async with session_scope() as session:
                 cloud = await cloud_id(conn)
@@ -824,8 +825,10 @@ async def review_request(conn, token_info, request_id, req, *, system_admin=Fals
             await usage.sdk_call(target.close)
 
 
-async def close_deleted_instance_requests(conn, project_id, instance_id) -> int:
+async def close_deleted_instance_requests(conn, project_id, instance_id, *, status=INSTANCE_DELETED) -> int:
     """Best-effort: close waiting extension intents after Afterglow deleted their instance.
+
+    ``status="stale"`` closes them for an instance that stays but no longer has an expiry to extend.
 
     Only ``pending`` and ``deferred`` rows are closed; ``applying``/``uncertain`` keep
     their operator reconciliation fence. The mapped revision column fences a racing
@@ -849,7 +852,7 @@ async def close_deleted_instance_requests(conn, project_id, instance_id) -> int:
                 return 0
             closed_at = datetime.now(UTC)
             for row in rows:
-                row.status, row.revision = INSTANCE_DELETED, secrets.token_hex(16)
+                row.status, row.revision = status, secrets.token_hex(16)
                 row.reviewed_at = closed_at
             await _commit_request(session)
             return len(rows)

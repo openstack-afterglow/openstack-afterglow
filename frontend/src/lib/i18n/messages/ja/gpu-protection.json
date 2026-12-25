@@ -83,7 +83,6 @@
 	"removal.deleteSnapshots": "ディスクと一緒に削除するスナップショット（{count} 件）:",
 	"removal.backupsKept": "バックアップは削除しません（{count} 件）。",
 	"removal.noBackups": "このディスクにはバックアップがありません。",
-	"removal.confirmName": "確認のため {name} と入力",
 	"removal.submitKeep": "ディスクを残して削除",
 	"removal.submitDelete": "ディスクも含めて削除",
 	"removal.startedKeep": "{name} の削除を開始しました。ブートディスクは「{disk}」として残ります。",

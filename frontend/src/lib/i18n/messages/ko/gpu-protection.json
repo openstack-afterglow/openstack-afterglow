@@ -83,7 +83,6 @@
 	"removal.deleteSnapshots": "디스크와 함께 삭제할 스냅샷 {count}개:",
 	"removal.backupsKept": "백업 {count}개는 삭제하지 않습니다.",
 	"removal.noBackups": "이 디스크의 백업은 없습니다.",
-	"removal.confirmName": "확인을 위해 {name} 입력",
 	"removal.submitKeep": "디스크를 남기고 제거",
 	"removal.submitDelete": "디스크까지 삭제",
 	"removal.startedKeep": "{name} 제거를 시작했습니다. 부팅 디스크는 “{disk}” 이름으로 남습니다.",
