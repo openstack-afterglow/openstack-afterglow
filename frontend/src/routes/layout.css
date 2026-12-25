@@ -818,6 +818,10 @@ body {
 /* ============================================================
    튜토리얼 투어 팝오버 (driver.js) — 디자인 토큰 정합
    ============================================================ */
+/* Menus of the highlighted controls are drawn in <body>, where the tour switches pointer input off and dims them. */
+body.driver-active > :is(.search-select-popover, .table-column-popover) { z-index: 10001; }
+body.driver-active > :is(.search-select-popover, .table-column-popover),
+body.driver-active > :is(.search-select-popover, .table-column-popover) * { pointer-events: auto; }
 .driver-popover.afterglow-tour {
 	background: var(--color-surface-raised);
 	color: var(--color-ink-0);
