@@ -25,6 +25,7 @@ from app.models.db import (
 from app.models.gpu_reservations import CreateResidentReservationRequest, GpuResidentInstanceRequest
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
+from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember, GpuSharedVolumeNode
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
 from app.services import (
     domain_scope,
@@ -71,6 +72,9 @@ TABLES = [
         GpuResidentInstance,
         GpuResidentVolume,
         GpuResidentVolumeLoan,
+        GpuSharedVolumeNode,
+        GpuSharedVolume,
+        GpuSharedVolumeMember,
         GpuResidentResize,
         GpuResidentVpn,
         GpuVpnGateway,
