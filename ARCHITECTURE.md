@@ -2573,9 +2573,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a188977927f5d56fe99f0339cf1e6f91b2380bfed1da7203a050fc026adfa0a1",
-  "reviewed_at": "2026-12-25T09:13:40Z",
-  "summary": "Lumen rate and limit view, refusal messages; no topology change"
+  "source_sha256": "f42818da170442268bf99a89939a1e9296a9c459229c775c410ce516e55dc552",
+  "reviewed_at": "2026-12-25T10:16:56Z",
+  "summary": "Release 1.58.8: resident CPU and memory change, reservation VPN, Lumen rate view"
 }
 ```
 <!-- architecture-review:end -->
