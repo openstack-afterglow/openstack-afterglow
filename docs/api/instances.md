@@ -981,14 +981,28 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 |---|---|---|
 | GET | 기본 경로 | `{operation, can_start, confirmation_name, affected}`. DB만 읽으므로 서버가 없는 동안에도 조회할 수 있습니다. |
 | GET | `/flavors` | `{current, flavors}`. 같은 GPU 구성의 사양만 반환합니다. `selectable: false`이면 `blockers`에 이유가 있습니다. |
-| POST | 기본 경로 | `{"flavor_id":"…","confirmation":"인스턴스 이름","affected_ids":["예약 ID"]}`. `202`와 작업을 반환합니다. |
+| GET | `/composer-options` | 선택할 수 있는 vCPU·메모리 범위. 아래 [vCPU와 메모리로 지정](#vcpu와-메모리로-지정)을 참고하세요. |
+| POST | 기본 경로 | `{"vcpus":16,"ram_mb":98304,"confirmation":"인스턴스 이름","affected_ids":["예약 ID"]}`. `202`와 작업을 반환합니다. |
 | POST | `/retry` | `attention` 상태의 작업을 현재 남아 있는 서버·디스크·포트를 확인한 뒤 이어서 진행합니다. `202`. |
 
 `affected`는 진행 중인 예약과 2시간 안에 시작할 예약입니다. `affected_ids`는 이 목록과 정확히 같아야 하며, 그사이 목록이 바뀌면 `409 gpu_resident_resize_confirmation`입니다. 작업의 `status`는 `working`, `succeeded`, `restored`(기존 사양으로 다시 만듦), `failed`(삭제 전에 중단하고 기존 서버 유지), `attention`(담당자 확인 필요, 디스크와 포트는 모두 보존)입니다.
 
+#### vCPU와 메모리로 지정
+
+`vcpus`와 `ram_mb`(MiB)는 함께 보내야 합니다. 이전 클라이언트가 쓰는 `{"flavor_id":"…", …}`도 그대로 동작하지만, 두 방식을 섞으면 `422`입니다. `/flavors` 응답도 바뀌지 않았습니다.
+
+`/composer-options`는 VM 생성의 사양 구성과 같은 형식(`gpu_profiles`, `variants[].regions[].{vcpus,ram_mb}.{min,max,step}`, `status`)에 다음 값을 더합니다. `variants`에는 이 인스턴스의 GPU 종류와 개수만 있습니다.
+
+- `current`: 인스턴스의 실제 값 `{vcpus, ram_mb, gpu_profile_id, gpu_count}`. 새로 구성할 수 없는 값(예: 홀수 vCPU)도 그대로 반환합니다.
+- `quota`: 프로젝트 할당량으로 가능한 최댓값 `{vcpus, ram_mb}`. 개별 값이 `null`이면 무제한이고, `quota` 자체가 `null`이면 확인하지 못했다는 뜻입니다.
+
+범위와 할당량에는 이 인스턴스가 지금 쓰는 양을 여유로 포함합니다. 자동 구성이 꺼져 있거나 현재 정책의 GPU 요청이 이 인스턴스와 다르면, 이미 있는 사양의 값만 반환합니다. 호스트 상태를 확인하지 못하면 `status`가 `unavailable`이며 아무 값도 허용하지 않습니다.
+
+서버는 GPU 요청이 정확히 같은 사양을 찾고, 없으면 VM 생성과 같은 방식으로 관리형 사양을 만들어 프로젝트에 공개합니다. 만들기 전에 GPU·할당량·호스트 여유를 확인하며, 준비되는 동안 인스턴스는 계속 실행됩니다. 요청 한 번은 약 30초까지 기다립니다. 그때까지 프로젝트에서 쓸 수 없으면 `409 gpu_resident_resize_preparing`을 반환하므로 같은 요청을 다시 보내세요. 새로 만든 사양은 작업이 끝난 뒤에도 남습니다. 새 사양을 만들려면 인스턴스가 있는 프로젝트의 쓰기 권한이 필요하고, 없으면 `403 gpu_resident_resize_project_role`입니다. 이미 있는 사양으로 바꿀 때는 필요하지 않습니다.
+
 워커는 다음 순서로 진행하며 각 단계를 요청 전에 SQL 128 `gpu_resident_resizes`에 저장합니다.
 
-1. `preflight`: 디스크·포트·사양·할당량·호스트 여유를 다시 확인하고 예약자에게 알립니다.
+1. `preflight`: 디스크·포트·사양·할당량·호스트 여유를 다시 확인하고 예약자에게 알립니다. 방금 만든 사양이 아직 보이지 않으면 서버를 건드리지 않고 최대 3분 기다립니다.
 2. `prepare`: 다시 만든 서버에서 cloud-init이 호스트 키와 계정을 바꾸지 않도록 게스트의 cloud-init을 끕니다. 변경이 끝난 뒤에도 꺼진 상태로 남습니다.
 3. `stop`: 기존 서버를 정상 종료합니다.
 4. `release`: Nova가 서버와 함께 포트를 지우지 않도록 포트의 연결 정보를 비웁니다.
@@ -1002,7 +1016,7 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 
 변경 중이거나 `attention`이면 상주 인스턴스 제거, 데이터 볼륨 작업과 새 대여, 접속 권한 부여를 막습니다. 관련 서버·디스크·포트·유동 IP의 ID가 경로, 쿼리, JSON 본문에 들어간 인스턴스·볼륨·네트워크·관리자 쓰기도 `409 gpu_resident_resize_in_progress`로 거부합니다. MCP 변경은 미리 보기와 승인 뒤 실행할 때 모두 확인해 거부하고, 만료 일정과 자동 백업은 끝날 때까지 미룹니다. Horizon이나 OpenStack CLI의 직접 변경은 막을 수 없습니다.
 
-`gpu_resident_resize_` 접두사의 주요 오류는 `linked`, `not_ready`, `in_progress`, `confirmation`, `changed`, `flavor_unavailable`, `quota`, `quota_unavailable`, `capacity`, `capacity_unavailable`, `volume_busy`, `volumes_borrowed`, `grant_busy`, `storage_attached`, `local_disk`, `delete_on_termination`, `guest_unsupported`, `old_flavor_missing`, `old_flavor_changed`, `network_unsupported`, `nothing_to_retry`입니다. 할당량과 호스트 여유는 예약이 아니라 `preflight` 시점의 확인입니다. 이후 다른 요청이 자원을 차지하면 생성이 실패할 수 있습니다.
+`gpu_resident_resize_` 접두사의 주요 오류는 `linked`, `not_ready`, `in_progress`, `confirmation`, `changed`, `unchanged`, `flavor_unavailable`, `size_unsupported`, `preparing`, `project_role`, `quota`, `quota_unavailable`, `capacity`, `capacity_unavailable`, `volume_busy`, `volumes_borrowed`, `grant_busy`, `storage_attached`, `local_disk`, `delete_on_termination`, `guest_unsupported`, `old_flavor_missing`, `old_flavor_changed`, `network_unsupported`, `nothing_to_retry`입니다. 할당량과 호스트 여유는 예약이 아니라 `preflight` 시점의 확인입니다. 이후 다른 요청이 자원을 차지하면 생성이 실패할 수 있습니다.
 
 ### 예약 VPN
 

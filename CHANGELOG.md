@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 상주 GPU 인스턴스의 CPU·메모리 변경에서 사양 목록 대신 vCPU와 메모리를 따로 고릅니다. 현재 값에서 시작하고 현재 값과 변경할 값을 나란히 보여 주며, 할당량과 호스트 여유로 가능한 값만 고를 수 있습니다. 선택할 수 없는 값에는 이유를 표시합니다. 없는 조합은 자동으로 준비하고 기다립니다. API는 `vcpus`와 `ram_mb`를 받으며 기존 `flavor_id` 요청도 그대로 동작합니다.
+- 이름이나 문구를 입력해 확인하는 모든 창에서 입력할 문구를 코드 상자로 보여 주고 **복사** 버튼을 제공합니다. 붙여 넣을 때 딸려 온 앞뒤 공백은 자동으로 뺍니다.
+
+### Changed (English)
+
+- Changing the CPU and memory of a resident GPU instance now has separate vCPU and memory choices instead of a list of sizes. They start at the current values, current and new values are shown side by side, and only values that the quota and the hosts can provide are offered; other values explain why they are not possible. A new combination is prepared automatically. The API accepts `vcpus` and `ram_mb`; existing `flavor_id` requests keep working.
+- Every dialog that asks you to type a name or phrase now shows it in a code box with a **Copy** button. Whitespace that a paste adds around the text is dropped.
+
 ## [1.58.9] - 2026-12-25 (UTC)
 
 ### Added
