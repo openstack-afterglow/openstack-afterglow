@@ -956,13 +956,17 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	}
 	const adminAnnouncements = profile === 'admin' ? mockAdminAnnouncements(method, pathname, body) : undefined;
 	if (adminAnnouncements !== undefined) return adminAnnouncements;
+	const gpuReservations = mockGpuReservations(method, pathname, params, body, profile);
+	if (gpuReservations !== undefined) return gpuReservations;
 	if (profile === 'admin' && method !== 'GET') {
 		const dockerfileFixture = method === 'POST' && [
 			'/api/v1/palimpsest/builds/dockerfile/fetch-url',
 			'/api/v1/palimpsest/builds/dockerfile/plan',
 			'/api/v1/palimpsest/builds/dockerfile',
 		].includes(pathname);
-		if (!dockerfileFixture) mockUnsupported();
+		// The resident instance wizard composes a size like the VM wizard; only example data changes.
+		const compositionFixture = method === 'POST' && pathname === '/api/v1/flavors/compositions';
+		if (!dockerfileFixture && !compositionFixture) mockUnsupported();
 	}
 
 	if (profile === 'admin' && pathname === '/api/v1/admin/projects/names') {
@@ -1332,8 +1336,6 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 
 	if (method === 'GET' && pathname === '/api/v1/images') return MOCK_IMAGES;
 	if (method === 'GET' && pathname === '/api/v1/libraries') return [];
-	const gpuReservations = mockGpuReservations(method, pathname, params, body, profile);
-	if (gpuReservations !== undefined) return gpuReservations;
 	const computeNetwork = mockComputeNetwork(method, pathname, body);
 	if (computeNetwork !== undefined) return computeNetwork;
 	const networkLbRouter = mockNetworkLbRouter(method, pathname, body);

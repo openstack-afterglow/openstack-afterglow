@@ -24,24 +24,26 @@
 	<h1 class="text-xl font-bold text-ink-0">{view.title}</h1>
 	<p class="mt-1 break-words text-sm text-ink-2">{operation.name}</p>
 </div>
-<section class="motion-enter mb-6 rounded-xl border border-line-2 bg-surface-base p-4 md:p-6" data-tour="gpu-create-progress">
-	<ProvisionPipeline {stages} current={operation.step} {status} label={t('dock.steps')} decorative class="mb-5" />
-	<div class="mt-2 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-2">
-		<span>{t('dock.position', { current: view.position, total: view.total })}</span>
-		<span class="tabular-nums">{view.elapsed}</span>
+<div data-tour="gpu-create-progress">
+	<section class="motion-enter mb-6 rounded-xl border border-line-2 bg-surface-base p-4 md:p-6">
+		<ProvisionPipeline {stages} current={operation.step} {status} label={t('dock.steps')} decorative class="mb-5" />
+		<div class="mt-2 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-2">
+			<span>{t('dock.position', { current: view.position, total: view.total })}</span>
+			<span class="tabular-nums">{view.elapsed}</span>
+		</div>
+		<p class="mt-3 text-sm font-medium text-ink-0" role="status" aria-live="polite" aria-atomic="true">{view.headline}</p>
+		{#if view.message}
+			<Alert class="mt-3" flat tone={view.alert}>
+				<p>{view.message}</p>
+				{#if view.action}<p class="mt-1">{view.action}</p>{/if}
+			</Alert>
+		{/if}
+		<StepProgress steps={stages} current={operation.step} {status} label={t('dock.steps')} class="mt-5" />
+	</section>
+	<p class="mb-4 text-sm text-ink-2">{t('progress.background')}</p>
+	<div class="flex flex-wrap gap-2">
+		<span data-tour="gpu-create-close"><Button variant="primary" onclick={onclose}>{t('progress.close')}</Button></span>
+		{#if operation.state !== 'gone'}<Button variant="secondary" onclick={ondetail}>{tr('detail.action')}</Button>{/if}
+		<Button variant="secondary" onclick={onanother}>{t('progress.another')}</Button>
 	</div>
-	<p class="mt-3 text-sm font-medium text-ink-0" role="status" aria-live="polite" aria-atomic="true">{view.headline}</p>
-	{#if view.message}
-		<Alert class="mt-3" flat tone={view.alert}>
-			<p>{view.message}</p>
-			{#if view.action}<p class="mt-1">{view.action}</p>{/if}
-		</Alert>
-	{/if}
-	<StepProgress steps={stages} current={operation.step} {status} label={t('dock.steps')} class="mt-5" />
-</section>
-<p class="mb-4 text-sm text-ink-2">{t('progress.background')}</p>
-<div class="flex flex-wrap gap-2">
-	<span data-tour="gpu-create-close"><Button variant="primary" onclick={onclose}>{t('progress.close')}</Button></span>
-	{#if operation.state !== 'gone'}<Button variant="secondary" onclick={ondetail}>{tr('detail.action')}</Button>{/if}
-	<Button variant="secondary" onclick={onanother}>{t('progress.another')}</Button>
 </div>
