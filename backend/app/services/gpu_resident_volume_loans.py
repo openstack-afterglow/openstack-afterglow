@@ -14,6 +14,7 @@ from app.models.gpu_resident_volume import GpuResidentVolume as OwnedVolume
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
 from app.services import cinder, domain_scope, gpu_resident, keystone, project_service, volume_transfers
 from app.services import gpu_reservations as base
+from app.services import gpu_resident_packages
 from app.services import gpu_resident_volumes as owned
 from app.services.service_permissions import PROJECT_WRITE_ROLE_NAMES
 from app.services.work_dispatcher import close_connection, open_connection, run_native
@@ -169,6 +170,7 @@ async def borrow(principal, resident_id, volume_id):
             raise error(409, "same_project")
         if resident.status != "ready" or not resident.trust_id or not resident.ssh_host_key:
             raise owned.error(409, "resident_unavailable")
+        await gpu_resident_packages.assert_idle(session, resident_id)
         await base._lock_profiles(session, domain, {f"volume-project:{resident.project_id}"})
         now = base._db_time(base._clock())
         booking = await session.scalar(

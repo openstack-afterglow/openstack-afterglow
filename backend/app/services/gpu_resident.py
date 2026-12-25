@@ -413,10 +413,12 @@ async def remove_resident(token_info: dict, resident_id: str) -> dict[str, Any]:
         ).scalar_one_or_none()
         if row is None:
             raise HTTPException(404, "gpu_resident_not_found")
+        from app.services import gpu_resident_packages
         from app.services.gpu_resident_resize import assert_idle
         from app.services.gpu_resident_volumes import assert_empty
 
         await assert_idle(session, resident_id)
+        await gpu_resident_packages.release_for_removal(session, resident_id, base._db_time(now))
         await assert_empty(session, resident_id)
         held_status = GpuReservation.status.in_(base._HELD)
         if row.management == "linked":
@@ -1111,7 +1113,9 @@ async def _remove_resident_resources(row: GpuResidentInstance, now: datetime) ->
             stored = await session.get(GpuResidentInstance, row.resident_id)
             if stored is not None and stored.status == "removing":
                 from app.models.gpu_resident_resize import GpuResidentResize
+                from app.services import gpu_resident_packages
 
+                await gpu_resident_packages.forget(session, row.resident_id)
                 await session.execute(delete(GpuResidentResize).where(GpuResidentResize.resident_id == row.resident_id))
                 await session.execute(delete(GpuResidentVpn).where(GpuResidentVpn.resident_id == row.resident_id))
                 await session.delete(stored)
@@ -1430,9 +1434,11 @@ async def resident_tick(*, now: datetime | None = None) -> int:
         except Exception:
             _logger.warning("GPU resident grant failed (reservation=%s)", reservation.reservation_id, exc_info=True)
         processed += 1
+    from app.services.gpu_resident_package_worker import tick as package_tick
     from app.services.gpu_resident_volume_loan_worker import tick as loan_tick
     from app.services.gpu_resident_volume_worker import tick as volume_tick
 
+    processed += await package_tick(now=now)
     processed += await volume_tick(now=clock)
     processed += await loan_tick(now=clock)
     # Open access for the bookings granted above without waiting for the next tick.

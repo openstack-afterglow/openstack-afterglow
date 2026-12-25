@@ -366,7 +366,10 @@ transaction() {
         fi
     done <"$dir/plan"
     if [[ $kind == check ]]; then sed "s/^/plan $label /" "$dir/plan" >>"$dir/report"; fi
-    if [[ $refused ]]; then step "$label" failed "$refused"; return; fi
+    if [[ $refused && ! ( $kind == check && $refused == removal_required ) ]]; then
+        step "$label" failed "$refused"
+        return
+    fi
     download=$(apt-get "${apt_options[@]}" "${plan_options[@]}" --print-uris "$@" 2>/dev/null |
         awk "/^'/ { sum += \$3 } END { printf \"%d\", sum / 1024 + 1 }")
     new=$(awk '$1 != "remove" { print $2 "=" $4 }' "$dir/plan" | xargs -r apt-cache show 2>/dev/null |
@@ -380,7 +383,7 @@ transaction() {
         step "$label" failed disk_space
         return
     fi
-    if [[ $kind == check ]]; then step "$label" planned; return; fi
+    if [[ $kind == check ]]; then step "$label" planned "${refused:--}"; return; fi
     phase download
     if cancelled; then step "$label" failed cancelled; return; fi
     locked -c apt-get "${apt_options[@]}" --download-only "$@"; rc=$?

@@ -260,6 +260,9 @@ async def options(principal, resident_id) -> dict:
 async def _admit(session, resident, request: ResizeRequest, now):
     """Database conditions; evaluated again under the resident lock when the change is recorded."""
     _check_ready(resident)
+    from app.services import gpu_resident_packages
+
+    await gpu_resident_packages.assert_idle(session, resident.resident_id)
     affected = await affected_reservations(session, resident.resident_id, now)
     if request.confirmation != display_name(resident) or {str(item) for item in request.affected_ids} != {
         row.reservation_id for row in affected

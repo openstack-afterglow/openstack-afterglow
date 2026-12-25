@@ -1,0 +1,499 @@
+"""Admission, view and guards for package updates and installations in resident guests.
+
+A run repeats exactly what a finished check of the same instance showed: the caller names the check, the bookings and the
+packages that may be removed, and nothing else. The guest is only contacted by ``gpu_resident_package_worker``.
+"""
+
+from datetime import timedelta
+from typing import Literal
+from uuid import UUID, uuid4
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.orm import defer
+
+from app.models.activity import ActivityLog
+from app.models.db import GpuReservation, GpuResidentInstance
+from app.models.gpu_resident_package import GpuResidentPackageOperation as Operation
+from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
+from app.services import gpu_reservations as base
+from app.services import (
+    gpu_resident,
+    gpu_resident_package_guest,
+    gpu_resident_resize,
+    gpu_resident_ssh,
+    identity_roles,
+)
+
+PREFIX = "gpu_resident_packages_"
+BOOKING_NOTICE = PREFIX + "running"
+REBOOT_NOTICE = PREFIX + "rebooting"
+UNREACHABLE = PREFIX + "unreachable"
+MAX_PACKAGES = 32
+# A check older than this says too little about the guest.
+CHECK_VALID = timedelta(hours=2)
+# Without contact for this long, a dead instance may still be removed.
+ABANDONED = timedelta(hours=1)
+KEEP = 20
+# Loan steps in which nothing in the guest or in Nova is changing.
+RESTING_LOANS = ("mounted",)
+
+
+def error(code: str, status: int = 409) -> HTTPException:
+    return HTTPException(status, PREFIX + code)
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class CheckRequest(_Strict):
+    resident_ids: list[UUID] = Field(min_length=1, max_length=gpu_resident.MAX_RESIDENT_INSTANCES)
+    update: Literal["none", "all", "security"] = "none"
+    packages: list[str] = Field(default_factory=list, max_length=MAX_PACKAGES)
+    include_gpu: bool = False
+
+    @field_validator("resident_ids")
+    @classmethod
+    def _distinct(cls, value):
+        return list(dict.fromkeys(value))
+
+    @field_validator("packages")
+    @classmethod
+    def _names(cls, value):
+        if not all(map(gpu_resident_package_guest.valid_spec, value)):
+            raise ValueError("invalid package name")
+        names = [item.partition("=")[0] for item in value]
+        if len(set(names)) != len(names):
+            raise ValueError("a package is named twice")
+        return value
+
+    @model_validator(mode="after")
+    def _gpu_is_a_separate_choice(self):
+        if not self.include_gpu and any(map(gpu_resident_package_guest.protected, self.packages)):
+            raise ValueError("GPU and kernel packages must be included explicitly")
+        return self
+
+
+class RunItem(_Strict):
+    resident_id: UUID
+    check_id: UUID
+    affected_ids: set[UUID] = Field(max_length=64)
+    removals: list[str] = Field(default_factory=list, max_length=gpu_resident_package_guest.MAX_ROWS)
+
+
+class RunRequest(_Strict):
+    instances: list[RunItem] = Field(min_length=1, max_length=gpu_resident.MAX_RESIDENT_INSTANCES)
+
+    @field_validator("instances")
+    @classmethod
+    def _distinct(cls, value):
+        if len({item.resident_id for item in value}) != len(value):
+            raise ValueError("an instance is named twice")
+        return value
+
+
+class RebootItem(_Strict):
+    resident_id: UUID
+    affected_ids: set[UUID] = Field(max_length=64)
+
+
+class RebootRequest(_Strict):
+    instances: list[RebootItem] = Field(min_length=1, max_length=gpu_resident.MAX_RESIDENT_INSTANCES)
+
+    @field_validator("instances")
+    @classmethod
+    def _distinct(cls, value):
+        if len({item.resident_id for item in value}) != len(value):
+            raise ValueError("an instance is named twice")
+        return value
+
+
+def _iso(value) -> str | None:
+    return base._iso(value) if value else None
+
+
+def dto(row: Operation) -> dict:
+    """Without the package lists and the log, which only the detail returns."""
+    report = row.report or {}
+    return {
+        "id": row.id,
+        "resident_id": row.resident_id,
+        "kind": row.kind,
+        "status": row.outcome or "working",
+        "step": row.step,
+        "phase": row.phase,
+        "error_code": row.error_code,
+        "cancel_requested": row.cancel_requested,
+        "request": {
+            "update": row.request.get("update", "none"),
+            "packages": row.request.get("packages", []),
+            "include_gpu": bool(row.request.get("include_gpu")),
+            "removals": row.request.get("removals", []),
+        },
+        "actor": row.request.get("actor") or row.actor_id,
+        "created_at": _iso(row.created_at),
+        "started_at": _iso(row.started_at),
+        "finished_at": _iso(row.finished_at),
+        "report": {
+            key: report.get(key)
+            for key in ("os", "kernel", "totals", "steps", "warnings", "gpu", "gpu_before", "reboot_required")
+        }
+        if report
+        else None,
+    }
+
+
+def detail(row: Operation) -> dict:
+    report = row.report or {}
+    keys = ("pending", "changed", "plan", "removals", "blocked", "unknown", "space_kib")
+    return {**dto(row), **{key: report.get(key) for key in keys}, "log": row.log or ""}
+
+
+# ---------------------------------------------------------------------------
+# Guards
+# ---------------------------------------------------------------------------
+
+
+async def active(session, resident_id: str) -> Operation | None:
+    return await session.scalar(select(Operation).where(Operation.active_resident_id == resident_id))
+
+
+async def assert_idle(session, resident_id: str) -> None:
+    if await active(session, resident_id) is not None:
+        raise error("in_progress")
+
+
+async def release_for_removal(session, resident_id: str, now) -> None:
+    """Removal waits for the guest, unless nobody has reached it for a while: then nothing can be waited for."""
+    row = await active(session, resident_id)
+    if row is None:
+        return
+    if row.error_code != UNREACHABLE or (row.contact_at or row.created_at) > now - ABANDONED:
+        raise error("in_progress")
+
+
+async def forget(session, resident_id: str) -> None:
+    await session.execute(delete(Operation).where(Operation.resident_id == resident_id))
+
+
+def changing(resident_id):
+    """SQL condition: an accepted operation may be changing this guest, so volume steps wait."""
+    return (
+        select(Operation.id)
+        .where(
+            Operation.active_resident_id == resident_id,
+            Operation.kind != "check",
+            Operation.step != "queued",
+            or_(Operation.error_code.is_(None), Operation.error_code != UNREACHABLE),
+        )
+        .exists()
+    )
+
+
+async def volumes_blocker(session, resident_id: str, *, reboot: bool) -> str | None:
+    if await session.scalar(
+        select(GpuResidentVolume.id)
+        .where(GpuResidentVolume.resident_id == resident_id, GpuResidentVolume.status == "working")
+        .limit(1)
+    ):
+        return "volume_busy"
+    loans = select(GpuResidentVolumeLoan.id).where(
+        GpuResidentVolumeLoan.resident_id == resident_id, GpuResidentVolumeLoan.active_volume_id.is_not(None)
+    )
+    if await session.scalar(loans.where(GpuResidentVolumeLoan.step.not_in(RESTING_LOANS)).limit(1)):
+        return "volume_busy"
+    # A borrowed volume is not mounted again after a boot.
+    if reboot and await session.scalar(loans.limit(1)):
+        return "volumes_borrowed"
+    return None
+
+
+def resident_blocker(resident: GpuResidentInstance) -> str | None:
+    if resident.ssh_user != gpu_resident_ssh.management_account(resident.domain_id):
+        return "account"
+    if resident.status != "ready" or not resident.instance_id or not resident.floating_ip or not resident.ssh_host_key:
+        return "not_ready"
+    return None
+
+
+async def _admit(session, resident, now, *, kind: str) -> list[GpuReservation]:
+    """Evaluated under the resident lock."""
+    await gpu_resident_resize.assert_idle(session, resident.resident_id)
+    await assert_idle(session, resident.resident_id)
+    blocker = resident_blocker(resident)
+    if blocker is None and kind != "check":
+        blocker = await volumes_blocker(session, resident.resident_id, reboot=kind == "reboot")
+    if blocker:
+        raise error(blocker)
+    return await gpu_resident_resize.affected_reservations(session, resident.resident_id, now)
+
+
+async def _latest(session, resident_id: str, *, finished: bool = True) -> Operation | None:
+    query = select(Operation).where(Operation.resident_id == resident_id)
+    if finished:
+        query = query.where(Operation.outcome.is_not(None), Operation.report.is_not(None))
+    return await session.scalar(query.order_by(Operation.created_at.desc(), Operation.id.desc()).limit(1))
+
+
+# ---------------------------------------------------------------------------
+# Requests
+# ---------------------------------------------------------------------------
+
+
+def _actor(principal: dict) -> str:
+    # Shown to managers and stored as JSON, which escapes anything outside of ASCII.
+    return str(principal.get("username") or principal["user_id"])[:255]
+
+
+def activity(row: Operation, resident, *, status: str, server_id=None, result=None) -> ActivityLog:
+    """Who ran what. Only the validated request and stable codes, never guest output."""
+    return ActivityLog(
+        project_id=resident.project_id,
+        user_id=row.actor_id,
+        username=row.actor_id,
+        resource_type="instance",
+        resource_id=server_id or resident.instance_id or row.resident_id,
+        resource_name=gpu_resident_resize.display_name(resident)[:255],
+        action="instance.resident_packages",
+        status=status,
+        error_message=row.error_code,
+        service="nova",
+        source="afterglow",
+        extra={
+            "operation_id": row.id,
+            "resident_id": row.resident_id,
+            "kind": row.kind,
+            "update": row.request.get("update", "none"),
+            "packages": row.request.get("packages", []),
+            "include_gpu": bool(row.request.get("include_gpu")),
+            "removals": row.request.get("removals", []),
+            **({"result": result, "changed": (row.report or {}).get("totals", {}).get("changed")} if result else {}),
+        },
+    )
+
+
+async def _accept(principal, resident_id: str, kind: str, prepare) -> dict:
+    """One instance in its own transaction. ``prepare`` returns the request after checking its preconditions."""
+    _, domain, user = gpu_resident._scope(principal)
+    now = base._db_time(base._clock())
+    async with base._storage() as session:
+        await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
+        resident = await gpu_resident_resize._resident(session, domain, resident_id, lock=True)
+        affected = await _admit(session, resident, now, kind=kind)
+        request = await prepare(session, now, {item.reservation_id for item in affected})
+        row = Operation(
+            id=str(uuid4()),
+            resident_id=resident_id,
+            active_resident_id=resident_id,
+            domain_id=domain,
+            actor_id=user,
+            kind=kind,
+            step="queued",
+            phase=None,
+            outcome=None,
+            error_code=None,
+            cancel_requested=False,
+            revision=1,
+            request={**request, "actor": _actor(principal)},
+            affected=[
+                {"reservation": item.reservation_id, "user": item.user_id, "project": item.project_id}
+                for item in affected
+            ]
+            if kind != "check"
+            else [],
+            created_at=now,
+            due_at=now,
+        )
+        session.add(row)
+        session.add(activity(row, resident, status="started"))
+        old = (
+            await session.scalars(
+                select(Operation.id)
+                .where(Operation.resident_id == resident_id, Operation.outcome.is_not(None))
+                .order_by(Operation.created_at.desc(), Operation.id.desc())
+                .offset(KEEP - 1)
+            )
+        ).all()
+        if old:
+            await session.execute(delete(Operation).where(Operation.id.in_(old)))
+        result = dto(row)
+        await session.commit()
+        return result
+
+
+async def _each(resident_ids, accept) -> dict:
+    """Every instance gets its own answer; one that is refused does not stop or hide the others."""
+    items = []
+    for resident_id in resident_ids:
+        operation = code = None
+        try:
+            operation = await accept(resident_id)
+        except HTTPException as exc:
+            code = exc.detail if isinstance(exc.detail, str) else PREFIX + "failed"
+        items.append({"resident_id": resident_id, "operation": operation, "error_code": code})
+    return {"items": items}
+
+
+@identity_roles._complete_mutation
+async def check(principal, request: CheckRequest) -> dict:
+    async def prepare(session, now, affected):
+        return {"update": request.update, "packages": request.packages, "include_gpu": request.include_gpu}
+
+    async def accept(resident_id):
+        return await _accept(principal, resident_id, "check", prepare)
+
+    return await _each([str(item) for item in request.resident_ids], accept)
+
+
+@identity_roles._complete_mutation
+async def run(principal, request: RunRequest) -> dict:
+    items = {str(item.resident_id): item for item in request.instances}
+
+    async def accept(resident_id):
+        item = items[resident_id]
+
+        async def prepare(session, now, affected):
+            if {str(value) for value in item.affected_ids} != affected:
+                raise error("confirmation")
+            checked = await _latest(session, resident_id)
+            if (
+                checked is None
+                or checked.id != str(item.check_id)
+                or checked.kind != "check"
+                or checked.outcome not in {"succeeded", "partial"}
+                or checked.finished_at <= now - CHECK_VALID
+            ):
+                raise error("check_required")
+            planned = {key: checked.request[key] for key in ("update", "packages", "include_gpu")}
+            if planned["update"] == "none" and not planned["packages"]:
+                raise error("nothing_requested")
+            removals = sorted(set(item.removals))
+            if not removals and any(
+                step["code"] == "removal_required" for step in checked.report["steps"].values()
+            ):
+                raise error("removal_required")
+            if removals and removals != sorted({row["name"] for row in checked.report["removals"]}):
+                raise error("removals_changed")
+            return {**planned, "removals": removals}
+
+        return await _accept(principal, resident_id, "run", prepare)
+
+    return await _each(items, accept)
+
+
+@identity_roles._complete_mutation
+async def reboot(principal, request: RebootRequest) -> dict:
+    items = {str(item.resident_id): item for item in request.instances}
+
+    async def accept(resident_id):
+        async def prepare(session, now, affected):
+            if {str(value) for value in items[resident_id].affected_ids} != affected:
+                raise error("confirmation")
+            latest = await _latest(session, resident_id)
+            if latest is None or not latest.report.get("reboot_required"):
+                raise error("reboot_not_required")
+            return {}
+
+        return await _accept(principal, resident_id, "reboot", prepare)
+
+    return await _each(items, accept)
+
+
+async def _owned(session, domain: str, operation_id: str, *, lock: bool = False) -> Operation:
+    row = await session.get(Operation, operation_id, with_for_update=lock, populate_existing=lock)
+    if row is None or row.domain_id != domain:
+        raise error("not_found", 404)
+    return row
+
+
+@identity_roles._complete_mutation
+async def cancel(principal, operation_id: str) -> dict:
+    """Nothing is interrupted: the guest stops before its next step, and dpkg always finishes."""
+    _, domain, _ = gpu_resident._scope(principal)
+    async with base._storage() as session:
+        row = await _owned(session, domain, operation_id, lock=True)
+        if row.outcome is None and not row.cancel_requested:
+            row.cancel_requested = True
+            row.revision += 1
+            row.due_at = base._db_time(base._clock())
+        result = dto(row)
+        await session.commit()
+        return result
+
+
+async def read(principal, operation_id: str) -> dict:
+    _, domain, _ = gpu_resident._scope(principal)
+    async with base._storage() as session:
+        return detail(await _owned(session, domain, operation_id))
+
+
+async def view(principal) -> dict:
+    """Database state only; the page polls it."""
+    _, domain, _ = gpu_resident._scope(principal)
+    now = base._db_time(base._clock())
+    async with base._storage() as session:
+        residents = (
+            await session.scalars(
+                select(GpuResidentInstance)
+                .where(GpuResidentInstance.domain_id == domain, GpuResidentInstance.status != "removing")
+                .order_by(GpuResidentInstance.name)
+            )
+        ).all()
+        # The two newest operations per instance: the running one, and the last one that reported the guest's state.
+        rank = (
+            func.row_number()
+            .over(partition_by=Operation.resident_id, order_by=(Operation.created_at.desc(), Operation.id.desc()))
+            .label("rank")
+        )
+        ranked = select(Operation.id, rank).where(Operation.domain_id == domain).subquery()
+        history: dict[str, list[Operation]] = {}
+        for row in await session.scalars(
+            select(Operation)
+            .join(ranked, ranked.c.id == Operation.id)
+            .where(ranked.c.rank <= 5)
+            .options(defer(Operation.log))
+            .order_by(Operation.created_at.desc(), Operation.id.desc())
+        ):
+            history.setdefault(row.resident_id, []).append(row)
+        instances = []
+        for resident in residents:
+            rows = history.get(resident.resident_id, [])
+            current = rows[0] if rows else None
+            reported = next((row for row in rows if row.outcome and row.report), None)
+            affected = await gpu_resident_resize.affected_reservations(session, resident.resident_id, now)
+            blocker = resident_blocker(resident)
+            if blocker is None and current is not None and current.outcome is None:
+                blocker = "in_progress"
+            usable = (
+                reported is not None
+                and reported is current
+                and reported.kind == "check"
+                and reported.outcome in {"succeeded", "partial"}
+                and reported.finished_at > now - CHECK_VALID
+            )
+            instances.append(
+                {
+                    "resident_id": resident.resident_id,
+                    "name": resident.name,
+                    "gpu_count": resident.gpu_count,
+                    "status": resident.status,
+                    "blocker": PREFIX + blocker if blocker else None,
+                    "operation": dto(current) if current else None,
+                    "reported": dto(reported) if reported else None,
+                    "check_id": reported.id if usable else None,
+                    "removals": [row["name"] for row in reported.report["removals"]] if usable else [],
+                    "affected": [
+                        {
+                            "id": row.reservation_id,
+                            "user": row.access_user,
+                            "status": row.status,
+                            "starts_at": base._iso(row.starts_at),
+                            "ends_at": base._iso(row.ends_at),
+                        }
+                        for row in affected
+                    ],
+                }
+            )
+        return {"instances": instances, "max_packages": MAX_PACKAGES}
