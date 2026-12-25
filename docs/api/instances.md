@@ -987,9 +987,33 @@ GitHub 계정의 키는 예약을 저장할 때 확인하고, 접속이 시작�
 
 `GET /api/v1/gpu-reservations/resident-metrics`의 `lanes[].metrics`에는 기존 CPU·RAM과 GPU 사용률·VRAM 집계가 유지됩니다. 다중 GPU 인스턴스의 `lanes[].gpu_metrics`는 DCGM `gpu` 라벨(문자열 인덱스)을 키로 하며 각 값에 `gpu_util`, `gpu_mem`이 있습니다. 두 항목 모두 `series: [{ts, value}]`, `unit: "%"`, `status` 형식입니다. 수집되지 않은 장치/항목은 `status: "unavailable"`, `series: []`이며 0으로 채우지 않습니다. 단일 GPU의 `gpu_metrics`는 빈 객체입니다.
 
-다중 GPU VM은 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 연결형 VM은 `/etc/ssh/sshd_config.d/*.conf` 포함, `Match`에서 `SetEnv` 지원, `ssh.service` 또는 `sshd.service` 재로드가 필요합니다. 회수 시 해당 계정의 키와 조각만 제거하며 기존 로그인이나 프로세스는 종료하지 않습니다. **이는 권고용 설정이지 장치 접근 제한이나 사용자 간 보안 격리가 아닙니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
+GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 게스트의 요구 사항과 예약이 끝날 때의 동작은 [예약 계정의 접속과 종료](#예약-계정의-접속과-종료)를 참조하세요. **이는 권고용 설정이지 장치 접근 제한이나 사용자 간 보안 격리가 아닙니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
 
 예약 인덱스는 DCGM exporter의 물리 GPU 인덱스가 게스트의 CUDA PCI 버스 순서와 동일하다는 가정에 의존합니다. DCGM/NVML 인덱스 순서는 PCI 순서와의 일치가 보장되지 않으며, MIG·장치 필터링·재부팅 등으로 달라질 수 있습니다. 공유 등록 전에 관리자 계정에서 `nvidia-smi --query-gpu=index,pci.bus_id,uuid --format=csv`로 인덱스/PCI 순서를 확인하고, DCGM의 `gpu`→GPU UUID 및 CUDA(`CUDA_DEVICE_ORDER=PCI_BUS_ID`) 장치 순서와 비교하세요. 일치하지 않는 VM에는 이 매핑을 신뢰하지 마세요.
+
+### 예약 계정의 접속과 종료
+
+상주 인스턴스의 예약 계정에는 예약에 지정한 키만 작동합니다. 키는 root만 바꿀 수 있는 `/etc/ssh/afterglow-resident-keys/<계정>`에 만료 시각과 함께 기록되고, `/etc/ssh/sshd_config.d/00-afterglow-resident-<계정>.conf`가 이 파일만 읽게 합니다. 사용자가 홈에 추가한 `authorized_keys`·`authorized_keys2`와 비밀번호, keyboard-interactive, 호스트 기반, GSSAPI, 인증서 로그인은 이 계정에서 작동하지 않습니다. 관리 계정, `ubuntu`, `root`와 매니저가 직접 만든 계정의 설정은 바꾸지 않습니다.
+
+예약이 끝나면 워커가 다음 순서로 처리하며, 중간에 실패하거나 재시작되면 처음부터 다시 시도합니다.
+
+1. 계정을 만료시키고 키 파일을 지워 새 로그인을 막습니다.
+2. 그 계정의 UID로 실행 중인 프로세스에 `SIGTERM`을 보내고 최대 5초 뒤 `SIGKILL`로 끝냅니다. SSH 세션·포트 전달, 백그라운드 프로세스, 사용자 systemd 유닛, 사용자 네임스페이스의 하위 UID 프로세스가 포함됩니다. linger 설정과 cron·at 작업은 삭제합니다.
+3. 예약을 회수 완료로 기록합니다. 홈과 볼륨의 파일은 유지합니다.
+
+빌린 볼륨은 이 회수가 끝난 뒤 마운트를 해제합니다. 회수가 끝나지 않으면 예약 종료 2분 뒤부터 해제를 시도합니다. 어느 경우에도 강제로 해제하지 않으며, 다른 사용자가 쓰고 있으면 마운트를 유지한 채 다시 시도합니다. 본인의 데이터 볼륨은 예약이 끝나도 마운트된 채로 남습니다.
+
+연결형 VM의 게스트에는 systemd와 OpenSSH가 필요하며(Ubuntu 22.04의 8.9와 24.04의 9.6에서 확인), `/etc/ssh/sshd_config`가 `Match` 블록보다 먼저 `/etc/ssh/sshd_config.d/*.conf`를 `Include`해야 합니다. `00-afterglow-resident-`보다 이름이 앞서는 조각에 `Match`나 `Include`가 있어도 안 됩니다. Ubuntu 22.04와 24.04의 기본 설정은 이 조건을 만족합니다. 설정은 `sshd -t`와 `sshd -T`로 확인한 뒤 적용하고, 실패하면 이전 파일로 되돌립니다.
+
+| 코드 | 의미 |
+|---|---|
+| `gpu_resident_ssh_config_unsupported` | sshd 설정 구조가 위 조건을 만족하지 않아 새 예약의 접속을 열지 않습니다. 인스턴스는 `starting`으로 표시됩니다. |
+| `gpu_resident_ssh_config_invalid` | sshd 설정이 잘못되었거나 적용을 확인하지 못해 이전 설정을 유지했습니다. 끝난 예약의 계정은 이 경우에도 만료되고 프로세스가 종료됩니다. |
+| `gpu_resident_processes_remain` | 계정은 닫혔지만 끝나지 않는 프로세스가 있어 다시 시도합니다. 인스턴스 상태는 바꾸지 않습니다. |
+
+이전 릴리스에서 만든 계정은 상주 인스턴스 점검에서 자동으로 바뀝니다. 진행 중인 예약은 세션과 프로세스를 끊지 않고 새 키 파일로 옮기며, 예약이 없는 계정은 접속을 막고 남은 프로세스를 끝냅니다.
+
+**막을 수 없는 것.** 예약 중 사용자가 다른 사용자의 계정이나 root 권한을 얻는 데 악용한 취약점, 예약 중 인스턴스 밖으로 복사한 데이터, 예약 중 다른 사용자가 실행하도록 `/tmp`나 공유 디렉터리에 남긴 파일은 이 절차로 되돌릴 수 없습니다. 매니저가 예약 계정에 sudo·`docker` 그룹 권한을 주거나 다른 계정으로 프로그램을 실행하게 하면 그 프로그램은 종료 대상이 아닙니다. 커널에서 멈춘(`D` 상태) 프로세스는 신호로 끝낼 수 없어 `gpu_resident_processes_remain`으로 남습니다.
 
 ### 상주 인스턴스 데이터 볼륨
 

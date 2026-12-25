@@ -1030,6 +1030,7 @@ describe('mockup transport', () => {
 		expect(await maybeMockJson('GET', '/api/v1/admin/services?category=storage_pools')).toMatchObject({ storage_pools: [expect.any(Object)] });
 		expect(await maybeMockJson('GET', '/api/v1/admin/users?domain_id=mock-domain')).toMatchObject({ count: 4, items: expect.any(Array) });
 		expect(await maybeMockJson<Array<unknown>>('GET', '/api/v1/admin/users/activity?domain_id=mock-domain')).toHaveLength(2);
+		expect(await maybeMockJson<Array<unknown>>('GET', '/api/v1/admin/users/activity?limit=10')).toHaveLength(2);
 		expect(await maybeMockJson<Array<unknown>>('GET', '/api/v1/admin/projects/names')).toHaveLength(3);
 		expect(fetchMock).not.toHaveBeenCalled();
 	});

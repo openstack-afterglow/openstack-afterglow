@@ -32,9 +32,12 @@
     user = $bindable<User | null>(),
     onUpdate,
     domainId,
+    onAccessChanged = () => {},
   }: {
     user: User | null;
     domainId: string;
+    /** Domain access is written inside this dialog, so the list behind it must reread the roles. */
+    onAccessChanged?: () => void;
     onUpdate: (id: string, form: { name: string; email: string; password: string; enabled: boolean }) => Promise<string | true>;
   } = $props();
 
@@ -254,7 +257,7 @@
     resettingPassword = true; resetAttempted = true; resetMessage = ''; resetSucceeded = false; password = '';
     try {
       const result = await api.post<{ status: string; delivered: boolean }>(
-        `/api/v1/admin/users/${encodeURIComponent(requestScope.userId)}/password/reset-email`, {}, get(auth).token ?? undefined, requestScope.projectId,
+        domainPath(`/api/v1/admin/users/${encodeURIComponent(requestScope.userId)}/password/reset-email`, requestScope.domainId), {}, get(auth).token ?? undefined, requestScope.projectId,
         { cache: 'no-store', suppressAuthRedirect: true, replayOnUnauthorized: false },
       );
       if (!current(requestScope)) return;
@@ -360,7 +363,7 @@
       </section>
 
       {#each scope && $auth.isSystemAdmin ? [scope] : [] as factorScope (factorScope)}
-        <AdminUserSecondFactor userId={factorScope.userId} owns={() => current(factorScope)} disabled={writeBusy} />
+        <AdminUserSecondFactor userId={factorScope.userId} domainId={factorScope.domainId} owns={() => current(factorScope)} disabled={writeBusy} />
       {/each}
 
       <div data-testid="admin-user-access-grid" class="mt-5 pt-4 border-t border-line grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -450,7 +453,7 @@
 
       {#if !isSystemAccount(user) && user.domain_id === domainId && $auth.isSystemAdmin}
         {#key `${domainId}:${user.id}`}
-          <UserDomainManagers userId={user.id} {domainId} onChanged={() => { if (scope) { void loadUserPermissions(scope); void loadUserSessions(scope); } }} />
+          <UserDomainManagers userId={user.id} {domainId} onChanged={() => { if (scope) { void loadUserPermissions(scope); void loadUserSessions(scope); } onAccessChanged(); }} />
         {/key}
       {/if}
 

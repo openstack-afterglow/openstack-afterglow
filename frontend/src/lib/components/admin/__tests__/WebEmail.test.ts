@@ -164,7 +164,7 @@ describe('registered-user compose and account preferences', () => {
 		await fireEvent.input(element('user-email-subject'), { target: { value: 'Private subject' } });
 		await fireEvent.input(element('user-email-body'), { target: { value: '<b>Plain text only</b>' } });
 		await submit('user-email-subject');
-		expect(mocks.message).toHaveBeenCalledWith(operationId, [user.id], 'Private subject', '<b>Plain text only</b>', expect.objectContaining({ token: 'admin-token' }));
+		expect(mocks.message).toHaveBeenCalledWith(operationId, [user.id], 'Private subject', '<b>Plain text only</b>', expect.objectContaining({ token: 'admin-token' }), 'home');
 		expect(element<HTMLInputElement>('user-email-subject').value).toBe('Private subject'); expect(element<HTMLTextAreaElement>('user-email-body').value).toBe('<b>Plain text only</b>');
 		await submit('user-email-subject'); expect(mocks.message).toHaveBeenCalledTimes(1);
 		pending.resolve({ ...operation, kind: 'individual' }); await screen.findByText(en.queued);

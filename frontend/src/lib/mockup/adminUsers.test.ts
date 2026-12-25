@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ApiError } from '$lib/api/errors';
 import type { DomainAccountResult } from '$lib/types/auth';
+import type { UserDirectory } from '$lib/types/adminDirectory';
 import { mockAdminUsers } from './adminUsers';
 import { getMockupState, resetMockupState } from './state';
 
@@ -49,5 +50,15 @@ describe('mockAdminUsers', () => {
 		expect(getMockupState().admin.users).toHaveLength(before);
 		expect(mockAdminUsers('POST', '/api/v1/admin/users', none, form(), 'on')).toBeUndefined();
 		expect(admin('GET', '/api/v1/admin/users')).toBeUndefined();
+	});
+
+	it('answers the cross-domain directory with evidence for every seed and lists a created user', () => {
+		const read = () => admin('GET', '/api/v1/admin/users/directory') as UserDirectory;
+		const before = read();
+		expect(before).toMatchObject({ total: 4, complete: true, roles_unchecked: [], creation_unchecked: false, domains: [{ id: 'mock-domain', name: 'Demo' }] });
+		expect(new Set(before.items.map((user) => user.creation_path))).toEqual(new Set(['email_signup', 'oidc', 'unknown', 'administrator']));
+		const { user_id } = admin('POST', '/api/v1/admin/users', form()) as DomainAccountResult;
+		expect(read().items.find((user) => user.id === user_id)).toMatchObject({ creation_path: 'administrator', created_at_source: 'record', domain_id: 'mock-domain' });
+		expect(mockAdminUsers('GET', '/api/v1/admin/users/directory', none, null, 'on')).toBeUndefined();
 	});
 });

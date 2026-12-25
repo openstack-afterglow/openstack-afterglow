@@ -59,9 +59,9 @@ describe('admin hypervisor host controls', () => {
 			: path === '/api/v1/admin/hypervisors' ? [{ ...detail, name: 'compute-1' }] : detail);
 		api.put.mockImplementation(async () => { detail = host('up', 'enabled'); return { status: 'enabled', service_host: 'compute-1' }; });
 		const section = await openHost();
-		expect(screen.getByRole('cell', { name: '정상 (up)' })).toBeTruthy();
-		expect(screen.getByRole('cell', { name: '차단 (disabled)' })).toBeTruthy();
-		expect(screen.queryByText('중단 (down)')).toBeNull();
+		const row = screen.getByRole('button', { name: 'compute-1' }).closest('tr')!;
+		expect(row.textContent).toMatch(/Nova\s*정상/);
+		expect(row.textContent).toMatch(/스케줄링\s*차단/);
 		expect(api.put).not.toHaveBeenCalled();
 		await fireEvent.click(within(section).getByRole('button', { name: '스케줄링 활성화' }));
 		expect(api.put).not.toHaveBeenCalled();
@@ -69,7 +69,7 @@ describe('admin hypervisor host controls', () => {
 		expect(api.put).not.toHaveBeenCalled();
 		await fireEvent.click(within(section).getByRole('button', { name: '스케줄링 활성화' }));
 		await fireEvent.click(within(section).getByRole('button', { name: '스케줄링 활성화 확인' }));
-		await waitFor(() => expect(screen.getByRole('cell', { name: '허용 (enabled)' })).toBeTruthy());
+		await waitFor(() => expect(row.textContent).toMatch(/스케줄링\s*허용/));
 		expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/v1/admin/hypervisors/hv-1/service', { status: 'enabled' }, 'admin-token', 'admin-project');
 		expect(api.post).not.toHaveBeenCalled();
 		expect(within(section).queryByRole('button', { name: '호스트 비우기' })).toBeNull();

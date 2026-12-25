@@ -1,5 +1,6 @@
 import { ApiError } from '$lib/api/errors';
 import type { Project } from '$lib/types/project';
+import type { DirectoryProject, ProjectDirectory } from '$lib/types/adminDirectory';
 import type { Flavor } from '$lib/types/flavor';
 import type { AdminNetwork, AdminRouter } from '$lib/types/networks';
 import type { TopologyRouter } from '$lib/types/topology';
@@ -32,12 +33,16 @@ function requireDomain(params: URLSearchParams): void {
 	if (domain !== DOMAIN_ID) throw new ApiError(404, 'Domain not found');
 }
 
-function projectView(project: { id: string; name: string; description?: string; enabled?: boolean }): Project {
+function projectView(project: { id: string; name: string; description?: string; enabled?: boolean }): DirectoryProject {
 	return { id: project.id, name: project.name, description: project.description ?? '', enabled: project.enabled ?? true, domain_id: DOMAIN_ID, created_at: CREATED_AT };
 }
 
 function mockProjects(method: string, path: string, params: URLSearchParams, body: unknown): unknown | undefined {
 	const state = getMockupState();
+	if (path === `${PROJECTS}/directory` && method === 'GET') {
+		const items = state.projects.map(projectView);
+		return { items, total: items.length, complete: true, domains: [{ id: DOMAIN_ID, name: 'Demo', enabled: true, kind: 'organization' }], domains_complete: true } satisfies ProjectDirectory;
+	}
 	if (path === PROJECTS && method === 'GET') {
 		requireDomain(params);
 		const search = (params.get('search') ?? '').trim().toLowerCase();

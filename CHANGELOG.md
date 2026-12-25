@@ -17,6 +17,23 @@
 - 오디오를 함께 요청해 만든 상주 GPU 인스턴스도 오디오 요청이 없는 사양으로 CPU와 메모리를 바꾸고, 실패하면 되돌릴 수 있습니다. 같은 크기의 플레이버가 여러 개면 오디오를 제거한 모델에서는 오디오 요청이 없는 것을 먼저 씁니다.
 - 같은 카드의 오디오나 GPU를 다른 서버가 쓰고 있으면 그 카드를 여유 용량으로 세지 않습니다. 이런 카드로는 서버를 시작할 수 없습니다.
 
+## [1.58.12] - 2026-12-25 (UTC)
+
+### Added
+
+- 관리자 하이퍼바이저 화면의 할당 표와 실측 표를 호스트당 한 행인 표 하나로 합쳤습니다. 할당(vCPU·RAM·GPU)과 실측(CPU·메모리·파일시스템)을 이름으로 구분하고, 컨트롤·스토리지 노드도 함께 표시하며 역할로 거를 수 있습니다. 네트워크, 추이와 최소·최대, 점검 시각은 행을 펼치면 나옵니다. 새로고침 버튼과 마지막 수집 시각은 하나입니다.
+- 불러오는 동안 표의 자리를 미리 잡아 화면이 밀리지 않습니다. 먼저 온 정보부터 표시하고, 실패하거나 오래된 출처는 출처별로 알리며 0이나 정상으로 표시하지 않습니다. 한쪽 출처에만 있는 호스트는 이유와 함께 남습니다.
+- 관리자 API `GET /api/v1/admin/hypervisors`에 `service_host`·`host_ip`·`collected_at`을, `GET /api/v1/admin/gpu-hosts`에 `collected_at`·`unread_hosts`를 추가했습니다. 기존 필드는 그대로입니다.
+- 상주 GPU 인스턴스의 예약이 끝나면 실행 중이던 프로그램이 모두 종료됩니다. SSH 세션, 백그라운드 작업, 사용자 systemd 서비스와 cron·at 작업이 포함되며 홈과 볼륨의 파일은 유지됩니다. 이전에는 새 로그인만 막았습니다.
+- 상주 GPU 인스턴스의 예약 계정에는 예약할 때 고른 SSH 키만 작동합니다. 사용자가 인스턴스에 직접 추가한 키는 예약 중에도, 끝난 뒤에도 쓸 수 없습니다. 기존 인스턴스에는 자동으로 적용되며 진행 중인 예약은 끊기지 않습니다. 지난 예약의 계정은 접속이 막히고 남은 프로그램이 종료됩니다. `/etc/ssh/sshd_config`가 `sshd_config.d`를 포함하지 않는 연결형 인스턴스는 `gpu_resident_ssh_config_unsupported`로 표시되고 새 예약의 접속을 열지 않습니다.
+- 관리자 사용자 목록에서 시스템·도메인·프로젝트 역할과 생성 경로(이메일 가입, 초대, 관리자 생성, OIDC, 외부 인증 연동, 서비스 계정, Keystone 직접 생성)를 확인하고 필터링할 수 있습니다. 그룹이나 상속으로 받은 역할을 구분해 표시하며, 조회하지 못한 역할은 "역할 없음"이 아니라 "확인하지 못함"으로 표시합니다.
+- 새 계정이 처음 확인된 시점을 기록해 Afterglow 밖에서 만든 사용자의 생성 시기도 표시합니다(SQL 135).
+- 관리자 사용자·프로젝트 페이지가 도메인을 먼저 고르지 않아도 모든 도메인의 목록을 최신 생성순으로 보여 줍니다. 도메인은 표의 필터로 고르며 검색·필터·정렬·개수는 전체 목록에 적용됩니다. 도메인이 들어 있는 기존 링크는 해당 도메인으로 필터링된 상태로 열립니다.
+- 사용자와 프로젝트를 만들 때 생성 창에서 대상 도메인을 선택합니다.
+- 사용자 목록이 첫 활동일을 근거 표시 없이 생성일 대신 사용하던 문제를 고쳤습니다. 이제 추정한 날짜에는 추정이라고 표시합니다.
+- The administrator users and projects pages list every domain, newest first, without choosing a domain first. The domain is a table filter, and search, filters, order and counts cover the whole list.
+- Users can be filtered by system, domain and project role and by creation path. Roles from groups and inheritance are marked, and roles that could not be read are shown as "could not be checked". Estimated creation dates are marked (SQL 135).
+
 ## [1.58.11] - 2026-12-25 (UTC)
 
 ### Changed
