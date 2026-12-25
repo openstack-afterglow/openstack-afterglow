@@ -20,7 +20,8 @@ disk() { # sets $image $loop $serial $name $path
     image=/w/$n.img
     serial=$(cat /proc/sys/kernel/random/uuid)
     name=loan-$serial
-    path=/mnt/afterglow/booker/$name/data
+    leaf=set-$n
+    path=/mnt/afterglow/booker/$name/$leaf
     truncate -s 1G "$image"
 }
 connect() {
@@ -30,7 +31,7 @@ connect() {
 }
 run() { # expected exit status, action
     local rc=0
-    bash -c "$(cat "$script")" bash "$2" booker "$name" "$serial" - "${3:-1}" 2>/w/log || rc=$?
+    bash -c "$(cat "$script")" bash "$2" booker "$name" "$serial" "$leaf" "${3:-1}" 2>/w/log || rc=$?
     if [[ $rc != "$1" ]]; then echo "FAIL: $2 returned $rc, wanted $1"; cat /w/log; exit 1; fi
 }
 sum() { sha256sum < "$loop"; }
@@ -70,12 +71,13 @@ for fs in ext4 xfs; do
         [[ $opts == *,nosuid,* && $opts == *,nodev,* ]]
         run 0 borrow_mount # A lost answer repeats the step.
         # The only non-root owner is presented as the reservation user.
-        [[ $(runuser -u booker -- cat "$path/project/file") == data ]]
+        [[ $(runuser -u booker -- cat "/home/booker/data/$leaf/project/file") == data ]]
+        [[ $(stat -c %U "/home/booker/data" "/home/booker/data/$leaf" | sort -u) == booker ]]
         runuser -u booker -- bash -c 'echo new > "$1/project/new"' _ "$path"
         ! runuser -u nobody -- ls "$path" 2>/dev/null
         run 0 borrow_unmount
         run 0 borrow_unmount
-        [[ ! -e /mnt/afterglow/booker/$name ]]
+        [[ ! -e /mnt/afterglow/booker/$name && ! -L /home/booker/data/$leaf ]]
         after=$(listing "$device")
         [[ $(grep -v project/new <<< "$after" | sed -E 's#(\./project) (.*) d [0-9]+$#\1 \2 d#') == \
             $(sed -E 's#(\./project) (.*) d [0-9]+$#\1 \2 d#' <<< "$before") ]]
@@ -117,7 +119,7 @@ disk; mkfs.xfs -q "$image"; head -c 512 "$image" > /w/xfs-superblock
 disk; mkfs.ext4 -q "$image"; dd if=/w/xfs-superblock of="$image" conv=notrunc status=none
 [[ $(wipefs --noheadings --output TYPE "$image" | sort -u | wc -l) == 2 ]]
 connect; before=$(sum); rc=0
-bash -c "$(cat "$script")" bash borrow_mount booker "$name" "$serial" - 1 2>/dev/null || rc=$?
+bash -c "$(cat "$script")" bash borrow_mount booker "$name" "$serial" "$leaf" 1 2>/dev/null || rc=$?
 [[ $rc != 0 && $(sum) == "$before" ]]; run 0 borrow_unmount
 echo "ok refused ambiguous signatures"
 
@@ -152,4 +154,16 @@ run 0 borrow_mount
 [[ $(runuser -u booker -- cat "$path/project/file") == data ]]
 run 0 borrow_unmount
 echo "ok without setfacl"
+# The user owns the home directory: a taken name or a planted link never makes root write there.
+disk; mkfs.ext4 -q "$image"; connect; seed "$loop" 1500:1500 1500:1500
+runuser -u booker -- bash -c 'echo mine > ~/data/'"$leaf"
+run 74 borrow_mount
+[[ $(cat "/home/booker/data/$leaf") == mine && $(cat "$path/project/file") == data ]]
+run 0 borrow_unmount
+[[ $(cat "/home/booker/data/$leaf") == mine ]]
+runuser -u booker -- bash -c 'mv ~/data ~/kept; ln -s /etc ~/data'
+run 74 borrow_mount
+run 0 borrow_unmount
+[[ ! -e /etc/$leaf && ! -L /etc/$leaf ]]
+echo "ok hostile home directory"
 echo ALL-OK

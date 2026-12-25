@@ -115,6 +115,22 @@ printf '%s' "$line" | runuser -u "$user" -- /bin/bash -c '
     if [ -s "$tmp" ]; then printf "\n" >> "$tmp"; fi
     mv -fT -- "$tmp" authorized_keys
 ' bash "$home" "$action"
+if [ "$action" = grant ]; then
+    # Volumes made before ~/data existed: link them as the user, never as root and never over a file.
+    for path in "/mnt/afterglow/$user"/*; do
+        if [ ! -L "$path" ] && mountpoint -q -- "$path"; then
+            runuser -u "$user" -- timeout -k 5 10 /bin/bash -c '
+                set -eu
+                umask 077
+                cd -- "$1"
+                [ ! -L data ]
+                mkdir -p -- data
+                cd -- data
+                if [ ! -e "${2##*/}" ] && [ ! -L "${2##*/}" ]; then ln -sT -- "$2" "${2##*/}"; fi
+            ' bash "$home" "$path" </dev/null >/dev/null 2>&1 || :
+        fi
+    done
+fi
 if [ "$action" = revoke ]; then
     clear_environment
     rm -f -- "$active"

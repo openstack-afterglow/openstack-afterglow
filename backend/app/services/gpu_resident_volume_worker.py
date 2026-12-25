@@ -154,6 +154,10 @@ async def _guest(resident, row, now, action, size, next_step, **kwargs):
         raise Stop("busy")
     if rc in {76, 78}:
         await _wait(row, now)
+    elif rc == 74 and next_step in {"mounted", "restored"}:
+        # Mounted and usable; only the link in the home directory could not be made.
+        kwargs.setdefault("error", PREFIX + "home_blocked")
+        await _save(row, now, next_step, **kwargs)
     elif rc != 0:
         raise Stop("guest_failed")
     else:

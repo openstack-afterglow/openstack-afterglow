@@ -1,6 +1,8 @@
-"""Borrow intents. The request project comes from authenticated scope, never the body."""
+"""Use a volume of the caller's current project. One of another project is borrowed, one of
+the instance's own project is attached directly. The request project comes from authenticated scope, never the body."""
 
 import logging
+import re
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -30,14 +32,26 @@ def error(status, code):
     return HTTPException(status, PREFIX + code)
 
 
+def link_name(name, volume_id, taken):
+    """The volume's name as a file name in ~/data; /mnt paths and shells need plain ASCII."""
+    base = re.sub(r"[^A-Za-z0-9._-]+", "-", name or "").strip("-._")[:38].rstrip("-._")
+    if base and base not in taken:
+        return base
+    return f"{(base or 'volume')[:29]}-{volume_id[:8]}"
+
+
 def dto(row):
+    in_use = row.step == "mounted" and not row.release_requested
     return {
         "id": row.id,
         "volume_id": row.volume_id,
         "name": row.name,
         "size_gb": row.size_gb,
         "source_project_id": row.source_project_id,
-        "mount_path": row.mount_path if row.step == "mounted" and not row.release_requested else None,
+        "mount_path": row.mount_path if in_use else None,
+        "home_path": owned.home_path(row) if in_use else None,
+        # The volume already belongs to the instance's project and never changes hands.
+        "direct": row.source_project_id == row.project_id,
         "step": row.step,
         "release_requested": row.release_requested,
         "last_error_code": row.last_error_code,
@@ -67,7 +81,8 @@ def scoped_volume(conn, volume_id, project_id):
     return volume
 
 
-def eligibility(conn, volume):
+def eligibility(conn, volume, *, moves=True):
+    """Refuse an unsuitable volume. Encryption and snapshots only stand in the way of a transfer."""
     field = volume_transfers.field
     if field(volume, "status") == "awaiting-transfer":
         raise Refused("pending_transfer")
@@ -75,14 +90,17 @@ def eligibility(conn, volume):
         raise Refused("attached")
     if field(volume, "status") != "available":
         raise Refused("unavailable")
-    for prop, code in (("is_bootable", "bootable"), ("is_multiattach", "multiattach"), ("is_encrypted", "encrypted")):
+    checks = [("is_bootable", "bootable"), ("is_multiattach", "multiattach")]
+    if moves:
+        checks.append(("is_encrypted", "encrypted"))
+    for prop, code in checks:
         if field(volume, prop) is not False:
             raise Refused(code)
     if any(item["volume_id"] == volume.id for item in cinder.list_volume_transfers(conn)):
         raise Refused("pending_transfer")
     # Exclude snapshots, rather than depending on negotiated transfer microversion
     # or accidentally moving snapshot ownership. Never request no_snapshots=True.
-    if any(True for _ in conn.block_storage.snapshots(all_projects=False, volume_id=volume.id)):
+    if moves and any(True for _ in conn.block_storage.snapshots(all_projects=False, volume_id=volume.id)):
         raise Refused("snapshots")
     if type(volume.size) is not int or not 1 <= volume.size <= 2_147_483_647:
         raise Refused("unavailable")
@@ -109,8 +127,7 @@ async def list_loans(principal, resident_id):
         active_query = query.where(Loan.active_volume_id.is_not(None)).order_by(Loan.created_at.desc())
         active = list(await session.scalars(active_query))
         can_borrow = (
-            source != resident.project_id
-            and resident.status == "ready"
+            resident.status == "ready"
             and bool(await owned._booking(session, resident, user, base._db_time(base._clock())))
         )
         return {
@@ -119,7 +136,7 @@ async def list_loans(principal, resident_id):
                 for row in active + [row for row in rows if not row.active_volume_id][:5]
             ],
             "can_borrow": can_borrow,
-            # Lets the page explain why; the project itself is named to managers only.
+            # Attach directly or borrow; the project itself is named to managers only.
             "same_project": source == resident.project_id,
         }
 
@@ -127,6 +144,9 @@ async def list_loans(principal, resident_id):
 @identity_roles._complete_mutation
 async def borrow(principal, resident_id, volume_id):
     source, domain, user = gpu_resident._scope(principal)
+    async with base._storage() as session:
+        resident = await owned._resident(session, domain, resident_id)
+        moves = resident.project_id != source
     try:
         roles = await source_write(domain, source, user)
 
@@ -136,8 +156,9 @@ async def borrow(principal, resident_id, volume_id):
             with volume_transfers.caller_connection(principal) as conn:
                 prove_scope(conn, source, domain)
                 volume = scoped_volume(conn, volume_id, source)
-                eligibility(conn, volume)
-                return_quota(conn, source)
+                eligibility(conn, volume, moves=moves)
+                if moves:
+                    return_quota(conn, source)
                 return volume
 
         volume = await run_native(inspect_caller)
@@ -154,6 +175,8 @@ async def borrow(principal, resident_id, volume_id):
         raise error(503, "source_unavailable") from None
 
     identifier = str(uuid4())
+    if not moves:
+        return await _record(resident_id, source, domain, user, volume_id, volume, identifier, moves)
     try:
         # Prove the way back while the volume is still at home.
         await source_access.delegate(
@@ -170,18 +193,18 @@ async def borrow(principal, resident_id, volume_id):
         await source_access.forget(identifier)
         raise error(503, "return_unavailable") from None
     try:
-        return await _record(resident_id, source, domain, user, volume_id, volume, identifier)
+        return await _record(resident_id, source, domain, user, volume_id, volume, identifier, moves)
     except BaseException:
         await source_access.forget(identifier)
         raise
 
 
-async def _record(resident_id, source, domain, user, volume_id, volume, identifier):
+async def _record(resident_id, source, domain, user, volume_id, volume, identifier, moves):
     async with base._storage() as session:
         await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
         resident = await owned._resident(session, domain, resident_id, lock=True)
-        if source == resident.project_id:
-            raise error(409, "same_project")
+        if moves == (source == resident.project_id):
+            raise owned.error(409, "resident_unavailable")
         if resident.status != "ready" or not resident.trust_id or not resident.ssh_host_key:
             raise owned.error(409, "resident_unavailable")
         await base._lock_profiles(session, domain, {f"volume-project:{resident.project_id}"})
@@ -208,14 +231,20 @@ async def _record(resident_id, source, domain, user, volume_id, volume, identifi
             raise error(409, "managed")
         if await session.scalar(select(Loan.id).where(Loan.active_volume_id == volume_id)):
             raise error(409, "already_borrowed")
-        held = await session.scalars(
-            select(Loan.id).where(
-                Loan.resident_id == resident_id, Loan.user_id == user, Loan.active_volume_id.is_not(None)
+        paths = list(
+            await session.scalars(
+                select(Loan.mount_path).where(
+                    Loan.resident_id == resident_id, Loan.user_id == user, Loan.active_volume_id.is_not(None)
+                )
             )
         )
-        if len(list(held)) >= MAX_USER_LOANS:
+        if len(paths) >= MAX_USER_LOANS:
             raise error(409, "count_limit")
-        await owned._check_quota(session, resident, volume.size)
+        if moves:
+            await owned._check_quota(session, resident, volume.size)
+        names = select(OwnedVolume.name).where(OwnedVolume.resident_id == resident_id, OwnedVolume.user_id == user)
+        taken = {path.rsplit("/", 1)[1] for path in paths} | set(await session.scalars(names))
+        leaf = link_name(volume.name, volume_id, taken)
         row = Loan(
             id=identifier,
             resident_id=resident_id,
@@ -229,8 +258,8 @@ async def _record(resident_id, source, domain, user, volume_id, volume, identifi
             size_gb=volume.size,
             volume_id=volume_id,
             active_volume_id=volume_id,
-            mount_path=f"/mnt/afterglow/{booking.access_user}/loan-{identifier}/data",
-            step="out_create",
+            mount_path=f"/mnt/afterglow/{booking.access_user}/loan-{identifier}/{leaf}",
+            step="out_create" if moves else "attach",
             created_at=now,
             step_at=now,
             next_at=now,

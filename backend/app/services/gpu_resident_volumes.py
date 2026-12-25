@@ -22,6 +22,13 @@ def error(status: int, code: str) -> HTTPException:
     return HTTPException(status, PREFIX + code)
 
 
+def home_path(row) -> str | None:
+    """The link that the guest makes in the user's home, unless something else has that name."""
+    if row.last_error_code and row.last_error_code.endswith("_home_blocked"):
+        return None
+    return "~/data/" + row.mount_path.rsplit("/", 1)[1]
+
+
 def dto(row: Volume, user: str) -> dict:
     return {
         "id": row.id,
@@ -31,6 +38,7 @@ def dto(row: Volume, user: str) -> dict:
         "access_user": row.access_user,
         "is_owner": row.user_id == user,
         "mount_path": row.mount_path,
+        "home_path": home_path(row),
         "operation": row.operation,
         "step": row.step,
         "status": row.status,
@@ -179,7 +187,13 @@ async def request(
             existing = await session.scalar(
                 select(Volume.id).where(Volume.resident_id == resident_id, Volume.user_id == user, Volume.name == name)
             )
-            if existing:
+            # A borrowed volume may already use this name in the same ~/data directory.
+            borrowed = await session.scalars(
+                select(Loan.mount_path).where(
+                    Loan.resident_id == resident_id, Loan.user_id == user, Loan.active_volume_id.is_not(None)
+                )
+            )
+            if existing or any(path.endswith(f"/{name}") for path in borrowed):
                 raise error(409, "name_taken")
             assert size is not None and access_user is not None
             await _check_limits(session, resident, user, size)
