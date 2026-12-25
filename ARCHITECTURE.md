@@ -857,7 +857,7 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 **상주 인스턴스의 만료 없음.** 워커가 만드는(`managed`) 상주 인스턴스의 일정은 `source=gpu-reservation`, `action=warn`, `expires_at=9999-12-31T00:00:00+00:00`으로 Nova metadata에 저장하고 API에서는 `expires_at: null`로 읽는다. 이 세 값이 모두 맞을 때만 만료 없음이며 다른 일정의 같은 날짜는 평범한 날짜다. 일정 metadata를 비우지 않는 이유는 두 가지다. 일정이 없는 GPU 서버는 scheduler가 한 달 일정으로 다시 등록하고, rolling update나 rollback 중의 이전 버전도 이 값을 유효한 날짜로 읽어야 한다. 1.58.10까지는 `_creation_schedule`이 `expires_at=None`을 일반 요청의 "기본 한 달"로 해석해 상주 인스턴스에도 한 달을 채웠다.
 
-`gpu_resident_expiry`가 이전 버전이 채운 기본값을 고친다. 대상은 SQL registry의 행이 `managed`이고 서버 ID·프로젝트·marker가 모두 그 행과 같은 서버이며, 일정이 이전 기본값과 정확히 같을 때(`gpu-reservation`, `warn`, 기본 사유, 연장 기록 없음, 시작일의 정확히 한 달 뒤) 또는 일정이 없을 때뿐이다. 사용 일정과 같은 usage lease 아래에서 서버를 다시 읽고 쓴다. 고친 뒤에는 조건이 맞지 않으므로 인스턴스마다 한 번만 바뀌고, 실패하면 다음 tick이 다시 시도한다. CPU·메모리 변경 중에는 건너뛰며 새 서버는 이전 서버의 metadata를 그대로 받는다. 진입점은 상주 워커의 유지 tick과 만료를 처리하는 scheduler 두 곳이다. 열려 있던 연장 요청은 `stale`로 닫는다.
+`gpu_resident_expiry`가 이전 버전이 채운 기본값을 고친다. 대상은 SQL registry의 행이 `managed`이고 서버 ID·프로젝트·marker가 모두 그 행과 같은 서버이며, 일정이 이전 기본값과 정확히 같을 때(`gpu-reservation`, `warn`, 기본 사유, 연장 기록 없음, 시작일의 정확히 한 달 뒤) 또는 일정이 없을 때뿐이다. 사용 일정과 같은 usage lease 아래에서 서버를 다시 읽고 쓴다. 고친 뒤에는 조건이 맞지 않으므로 인스턴스마다 한 번만 바뀌고, 실패하면 다음 tick이 다시 시도한다. CPU·메모리 변경 중에는 건너뛰며 새 서버는 이전 서버의 metadata를 그대로 받는다. 진입점은 상주 워커의 유지 tick과 만료를 처리하는 scheduler 두 곳이다. 유지 tick은 `error` 상태의 행을 건너뛰므로 그 인스턴스의 기본값은 만료일이 되었을 때 scheduler가 고친다. 열려 있던 연장 요청은 `stale`로 닫는다.
 
 관리자가 정한 만료일은 날짜·사유나 `extended_at/by` 기록이 기본값과 달라 덮어쓰지 않는다. 만료 없는 일정에는 연장 요청이 409이고, 만료일 없이 만료 동작만 바꾸는 요청은 422다. 연결한(`linked`) 인스턴스는 사용자 소유이며 상주 등록은 예약 일정만 빌려 쓰므로 일반 인스턴스의 일정 규칙을 그대로 따른다. 연결을 해제한 뒤 만료 없는 서버가 사용자에게 남는 일도 막는다.
 
