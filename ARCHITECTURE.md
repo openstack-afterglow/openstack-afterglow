@@ -2624,9 +2624,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "0fa3fcbab796f98df80e7a60cb71c0940aa15cc4a1107968b360436f0499e64e",
-  "reviewed_at": "2026-12-25T19:42:14Z",
-  "summary": "Resident package operations (SQL 131): admission, worker, guest unit, exclusions and operations guide"
+  "source_sha256": "36f88a5779712fe65f277a1cc179e47865d110e66830bdecb8ad72a842003f15",
+  "reviewed_at": "2026-12-25T20:34:55Z",
+  "summary": "Resident disk protection and package operations merged with 1.58.12"
 }
 ```
 <!-- architecture-review:end -->
