@@ -730,7 +730,7 @@ async def test_other_screens_and_volumes_leave_a_shared_volume_alone(env, monkey
 @pytest.mark.asyncio
 async def test_a_refused_create_can_be_cleaned_up_and_made_again(env):
     await prepare(env, A)
-    env.cloud.reject["create"] = BadRequestException()
+    env.cloud.reject["create"] = BadRequestException(http_status=400)
     volume = (await api.create(OWNER, RID[A], "sets", 10))["id"]
     with refuses("name_taken"):
         await api.create(OWNER, RID[A], "sets", 10)

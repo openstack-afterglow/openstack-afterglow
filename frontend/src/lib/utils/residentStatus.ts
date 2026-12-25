@@ -42,6 +42,7 @@ export function residentResizeErrorText(code: string | null): string {
 		case 'quota_unavailable': case 'capacity_unavailable': return tr('resize.errorUnchecked');
 		case 'volume_busy': return tr('resize.errorVolumeBusy');
 		case 'volumes_borrowed': return tr('resize.errorBorrowed');
+		case 'volumes_shared': return tr('resize.errorShared');
 		case 'grant_busy': return tr('resize.errorGrantBusy');
 		case 'storage_attached': return tr('resize.errorShares');
 		case 'local_disk': return tr('resize.errorLocalDisk');

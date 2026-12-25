@@ -108,8 +108,8 @@
 		switch (code) {
 			case 'gpu_volume_loan_attached': return t('loans.attached');
 			case 'gpu_volume_loan_permission': return t('loans.permission');
+			case 'gpu_volume_loan_multiattach': return t('loans.multiattach');
 			case 'gpu_volume_loan_bootable':
-			case 'gpu_volume_loan_multiattach':
 			case 'gpu_volume_loan_encrypted':
 			case 'gpu_volume_loan_snapshots': return t('loans.unsupported');
 			case 'gpu_volume_loan_pending_transfer': return t('loans.pendingTransfer');
