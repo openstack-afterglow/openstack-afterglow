@@ -106,8 +106,10 @@
 	let scrollerWidth = $state(0);
 	let labelWidth = $state(0);
 	const trackWidth = $derived(Math.max(0, scrollerWidth - labelWidth));
-	const hourWidth = $derived(timelineHourWidth(trackWidth));
-	const scale = $derived(hourWidth / HOUR_MS);
+	// Choose the scale once, before placing the scroll position. Sidebar and data changes may resize the
+	// visible portion, but never the axis itself. Allow space for the desktop sidebar, labels and gutters.
+	const hourWidth = timelineHourWidth(typeof window === 'undefined' ? 0 : window.innerWidth - 570);
+	const scale = hourWidth / HOUR_MS;
 	const viewSpan = $derived(trackWidth ? trackWidth / scale : DAY_MS);
 	const axisWidth = $derived((axisEnd - axisStart) * scale + 2 * EDGE);
 	const x = $derived.by(() => {
@@ -138,7 +140,6 @@
 	}
 
 	let placedWidth = 0;
-	let placedScale = 0;
 	let projecting = false;
 	let placement = 0;
 	$effect(() => {
@@ -149,10 +150,9 @@
 		untrack(() => {
 			cancelAnimationFrame(frame);
 			frame = 0;
-			const at = placedWidth ? viewStart + placedWidth / (2 * placedScale) - width / (2 * factor) : homeStart();
+			const at = placedWidth ? viewStart + (placedWidth - width) / (2 * factor) : homeStart();
 			viewStart = Math.max(axisStart, Math.min(axisEnd - viewSpan, at));
 			placedWidth = width;
-			placedScale = factor;
 			const left = EDGE + (viewStart - axisStart) * factor;
 			const ticket = ++placement;
 			projecting = true;

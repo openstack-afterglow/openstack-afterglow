@@ -2677,9 +2677,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "eca2d621198aee3979b13adf5157e18431b64e7b4891e53975144eac2c3bbbe7",
-  "reviewed_at": "2026-12-26T18:34:58Z",
-  "summary": "상주 지표 응답과 결측 샘플, 고정 축 앵커 및 문서 검토"
+  "source_sha256": "239d5923e13a0cb4147767734be969ea6a205630d03b27c5fa23fef2a1682f04",
+  "reviewed_at": "2026-12-26T18:48:54Z",
+  "summary": "상주 캘린더 열기 시 고정 배율과 가시 폭 변화 경계 검토"
 }
 ```
 <!-- architecture-review:end -->
