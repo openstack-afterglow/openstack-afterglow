@@ -1,3 +1,4 @@
+import { t as external } from '$lib/i18n/ns/gpu-external';
 import { t } from '$lib/i18n/ns/gpu-reservation';
 import { t as tr } from '$lib/i18n/ns/gpu-resident';
 import { t as ti } from '$lib/i18n/ns/instance';
@@ -8,11 +9,11 @@ import { gpuProblem } from './gpuProblems';
 import { reservationErrorCodeText } from './gpuReservationErrors';
 
 export function residentManagementLabel(management: ResidentManagement = 'managed'): string {
-	return management === 'linked' ? tr('management.linked') : tr('management.managed');
+	return management === 'linked' ? tr('management.linked') : management === 'external' ? external('name') : tr('management.managed');
 }
 
 export function residentRemovalLabel(management?: ResidentManagement): string {
-	return management === 'linked' ? tr('management.unlink') : t('resident.remove');
+	return management === 'linked' ? tr('management.unlink') : management === 'external' ? external('removal.action') : t('resident.remove');
 }
 
 export function residentErrorText(code: string): string {

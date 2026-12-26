@@ -28,6 +28,7 @@ from app.services import (
     gpu_access,
     gpu_management,
     gpu_resident,
+    gpu_resident_capabilities,
     gpu_vpn,
     nova,
 )
@@ -212,6 +213,7 @@ async def confirm(principal, resident_id, request: RemoveResidentRequest | None)
     if request is None or not request.delete_boot_disk:
         return None
     resident = await read_resident(principal, resident_id)
+    gpu_resident_capabilities.require(resident, "delete_disk")
     if resident.management != "managed":
         raise HTTPException(422, "gpu_resident_disk_linked")
     if request.confirmation != resident.name:

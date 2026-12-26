@@ -9,6 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, Path, Query, Requ
 from pydantic import AwareDatetime
 
 from app.api.compute import (
+    gpu_external_servers,
     gpu_resident_packages,
     gpu_resident_protection,
     gpu_resident_resize,
@@ -60,6 +61,7 @@ router.include_router(gpu_resident_status.router)
 router.include_router(gpu_resident_protection.router)
 router.include_router(gpu_resident_packages.router)
 router.include_router(gpu_vpn.router)
+router.include_router(gpu_external_servers.router)
 
 
 @router.get("/gpu-reservations/capacity")

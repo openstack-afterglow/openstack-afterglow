@@ -16,7 +16,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
-from app.services import domain_scope, gpu_access, gpu_management
+from app.services import domain_scope, gpu_access, gpu_management, gpu_resident_capabilities
 from app.services import gpu_reservations as base
 from app.services import gpu_vpn_reconcile as reconcile
 from app.services.gpu_vpn_waygate import Rejected, Unknown, Waygate, supports_policy
@@ -162,6 +162,7 @@ async def update_resident(principal: dict, resident_id: str, enabled: bool, port
         resident = await session.get(GpuResidentInstance, resident_id, with_for_update=True)
         if resident is None or resident.domain_id != domain or resident.status == "removing":
             raise HTTPException(404, "gpu_resident_not_found")
+        gpu_resident_capabilities.require(resident, "vpn")
         row = await session.get(GpuResidentVpn, resident_id, with_for_update=True)
         if row is None:
             row = new_settings(resident, now)
@@ -243,7 +244,11 @@ async def overview(principal: dict) -> dict:
         residents = (
             await session.scalars(
                 select(GpuResidentInstance)
-                .where(GpuResidentInstance.domain_id == domain, GpuResidentInstance.status != "removing")
+                .where(
+                    GpuResidentInstance.domain_id == domain,
+                    GpuResidentInstance.status != "removing",
+                    GpuResidentInstance.management != gpu_resident_capabilities.EXTERNAL,
+                )
                 .order_by(GpuResidentInstance.name)
             )
         ).all()

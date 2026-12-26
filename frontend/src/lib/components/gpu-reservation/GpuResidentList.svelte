@@ -4,6 +4,7 @@
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t } from '$lib/i18n/ns/gpu-operations';
+	import { t as te } from '$lib/i18n/ns/gpu-external';
 	import { t as tg } from '$lib/i18n/ns/gpu-resident';
 	import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -13,6 +14,7 @@
 	import { formatPercent, latestValue } from '$lib/utils/gpuTimeline';
 	import { vpnErrorText } from '$lib/utils/gpuVpnErrors';
 	import { residentOriginLabel, residentStateView, type ResidentStateView } from '$lib/utils/residentState';
+	import { gpuLabel } from '$lib/utils/residentGpu';
 	import { residentRemovalLabel, residentRemovalStuck, residentResizeErrorText, residentResizeUnfinished } from '$lib/utils/residentStatus';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
@@ -40,15 +42,18 @@
 	const columns = $derived.by((): TableColumn<Row>[] => [
 		{ key: 'name', label: tr('resident.name'), value: (row) => row.resident.name, filterable: false },
 		{ key: 'project', label: tg('column.project'), value: (row) => row.project },
-		{ key: 'gpu', label: 'GPU', value: (row) => row.resident.gpu_profile },
+		{ key: 'gpu', label: 'GPU', value: (row) => row.resident.gpu_profile || gpuLabel(row.resident) },
 		{ key: 'state', label: tg('column.status'), value: (row) => row.state.label },
 		{ key: 'access', label: t('list.address'), value: (row) => accessLabel(row.resident) },
 	]);
 	const view = createTableView<Row>({
 		rows: () => rows, columns: () => columns, search: () => search, locale: intlLocale,
-		searchable: ({ resident, project, state }) => [resident.name, project, state.label, resident.gpu_profile, resident.floating_ip ?? '', resident.fixed_ip ?? ''],
+		searchable: ({ resident, project, state }) => [resident.name, project, state.label, gpuLabel(resident), resident.floating_ip ?? '', resident.fixed_ip ?? ''],
 	});
 
+	function gpuText(resident: ResidentStatus): string {
+		return resident.gpu_profile ? tg('row.gpu', { profile: resident.gpu_profile, count: resident.gpu_count }) : gpuLabel(resident);
+	}
 	function accessLabel(resident: ResidentStatus): string {
 		return resident.access_mode === 'private' ? t('access.private') : t('access.public');
 	}
@@ -107,7 +112,7 @@
 {/snippet}
 
 {#snippet address({ resident }: Row)}
-	<span class="font-mono">{resident.floating_ip ?? resident.fixed_ip ?? '—'}</span>
+	<span class="font-mono">{resident.floating_ip ?? resident.fixed_ip ?? '—'}{resident.external && resident.external.ssh_port !== 22 ? ` · ${te('port')} ${resident.external.ssh_port}` : ''}</span>
 	<p class="text-xs text-ink-2">{accessLabel(resident)}</p>
 {/snippet}
 
@@ -132,7 +137,7 @@
 	{@const label = residentRemovalLabel(resident.management)}
 	<div class="flex flex-wrap items-center gap-2 lg:flex-col lg:items-stretch">
 		<Button variant="secondary" size="sm" href={residentDetailHref(resident.resident_id)} onclick={(event) => interceptResidentDetail(event, resident.resident_id, onopendetail)} ariaLabel={`${tg('detail.action')}: ${resident.name}`}>{tg('detail.action')}</Button>
-		<Button variant="danger-outline" size="sm" ariaLabel={`${label} ${resident.name}`} disabled={removing !== null || (resident.status === 'removing' && !residentRemovalStuck(resident)) || residentResizeUnfinished(resident)} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{label}</Button>
+		<Button variant="danger-outline" size="sm" ariaLabel={`${label} ${resident.name}`} disabled={removing !== null || (resident.status === 'removing' && !residentRemovalStuck(resident) && !(resident.management === 'external' && resident.last_error_code)) || residentResizeUnfinished(resident)} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{label}</Button>
 	</div>
 {/snippet}
 
@@ -151,7 +156,7 @@
 				{#snippet details()}
 					<dl>
 						<div><dt>{tg('column.project')}</dt><dd>{row.project}</dd></div>
-						<div><dt>GPU</dt><dd>{tg('row.gpu', { profile: row.resident.gpu_profile, count: row.resident.gpu_count })}</dd></div>
+						<div><dt>GPU</dt><dd>{gpuText(row.resident)}</dd></div>
 						<div><dt>{t('list.usage')}</dt><dd>{@render load(row)}</dd></div>
 						<div><dt>{t('list.work')}</dt><dd>{@render extras(row)}</dd></div>
 					</dl>
@@ -177,7 +182,7 @@
 				{#each view.rows as row (row.resident.resident_id)}
 					<tr>
 						<th scope="row" class="min-w-32 max-w-44 whitespace-normal">{@render instanceName(row)}<span class="block break-words text-xs font-normal text-ink-2">{tg('column.project')}: {row.project}</span></th>
-						<td class="whitespace-nowrap"><p>{tg('row.gpu', { profile: row.resident.gpu_profile, count: row.resident.gpu_count })}</p>{@render load(row)}</td>
+						<td class="max-w-56 whitespace-normal break-words"><p>{gpuText(row.resident)}</p>{@render load(row)}</td>
 						<td class="min-w-56 max-w-64 whitespace-normal">{@render status(row)}{#if work(row.resident).length}<div class="mt-1 text-xs">{@render extras(row)}</div>{/if}</td>
 						<td class="min-w-44 max-w-52 whitespace-normal">{@render address(row)}<div class="mt-1 text-xs">{@render connection(row)}</div></td>
 						<td class="min-w-36 max-w-44 whitespace-normal">{@render bookings(row)}</td>

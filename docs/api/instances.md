@@ -1119,6 +1119,37 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 복원은 [백업 복원 API](volumes.md#post-apiv1volumesbackupsbackup_idrestore)로 새 볼륨을 만듭니다. 스냅샷에서 볼륨을 만드는 Afterglow API는 없으며 `openstack volume create --snapshot <스냅샷 ID> <이름>`을 사용합니다. 인스턴스의 디스크를 제자리에서 되돌리는 기능은 없습니다.
 
+### 외부 서버
+
+기본 경로: `/api/v1/gpu-reservations/external-servers`. OpenStack이 모르는 서버를 상주 인스턴스로 관리합니다. 모든 요청에 도메인 매니저 권한이 필요하고 자기 도메인의 서버만 다룹니다. `[gpu] resident_external_networks`가 비어 있으면(기본값) `409 gpu_external_disabled`입니다. 설정과 정책은 [외부 서버](../external-servers.md)를 참고하세요.
+
+| 메서드 | 상대 경로 | 요청 본문과 동작 |
+|---|---|---|
+| POST | `/host-key` | `{"address":"10.20.0.5","ssh_port":22}`. 로그인하지 않고 호스트 키를 읽어 `{address, ssh_port, key_type, fingerprint}`를 반환합니다. |
+| POST | `/check` | 위 값과 `ssh_user`(생략하면 도메인 관리 계정), 매니저가 확인한 `host_key_fingerprint`. 로그인해 `{os, gpus, gpu_count, gpu_source, packages, problems, warnings}`를 반환하며 아무것도 저장하지 않습니다. |
+| POST | 기본 경로 | `/check`의 값과 `name`, `accept_root: true`, 선택 `resident_id`(재시도용 UUID). 모든 조건을 다시 확인한 뒤 `201`로 추가합니다. |
+| POST | `/{resident_id}/check` | 등록한 서버를 고정된 호스트 키로 다시 점검하고, 문제가 없으면 멈춘 관리를 이어 갑니다. |
+| GET | `/{resident_id}/removal` | 지금 접속해 `{reachable, error_code, management_account, cleanup_command, accounts, bookings}`를 반환합니다. |
+| POST | `/{resident_id}/abandon` | `{"confirmation":"서버 이름","booking_ids":["…"]}`. 접속할 수 없는 서버만 제거합니다. 예약 목록은 미리 보기와 같아야 합니다. |
+
+접속할 수 있는 서버의 관리는 `DELETE /resident-instances/{resident_id}`로 종료합니다. 워커가 예약 계정을 닫은 뒤 항목을 삭제합니다.
+
+`GET /settings`는 매니저에게 `external_servers_enabled`와 `external_setup_command`를 반환합니다. 상주 인스턴스 응답에는 모두에게 `capabilities`(`gpu_selection`, `packages`, `reboot`, `resize`, `disk_protection`, `delete_disk`, `volumes`, `shared_volumes`, `vpn`)와 외부 서버의 `gpus`가 있고, 매니저에게만 `external: {address, ssh_port, os, host_key_fingerprint}`가 있습니다. 외부 서버의 `management`는 `external`, `gpu_profile`은 빈 문자열, `instance_id`는 `null`입니다. 지원하지 않는 작업은 `409 gpu_resident_external_unsupported`로 거부합니다. 예약의 `access.command`와 `access.port`에 SSH 포트가 들어갑니다.
+
+| 코드 | 의미 |
+|---|---|
+| `gpu_external_address_refused` (`422`) | 정책이 허용하지 않는 주소입니다. 어떤 규칙인지는 알리지 않습니다. |
+| `gpu_external_address_openstack` (`422`) | 이 클라우드의 인스턴스나 floating IP입니다. 기존 인스턴스를 연결하세요. |
+| `gpu_external_address_unverified` (`503`) | 인프라 주소를 확인하지 못해 접속하지 않았습니다. |
+| `gpu_external_unreachable` | SSH에 접속할 수 없습니다. |
+| `gpu_external_login_failed` | 관리 계정의 로그인이 거부되었습니다. |
+| `gpu_resident_host_key_mismatch` | 확인한 호스트 키와 다릅니다. 서버는 `error`가 되고 다시 접속하지 않습니다. |
+| `gpu_external_sudo`, `_systemd`, `_tools`, `_sshd_layout`, `_sshd_allow_list`, `_reply_invalid` | 로그인한 뒤 확인한 조건이 부족합니다. |
+| `gpu_external_already_registered` | 같은 주소·포트나 호스트 키가 이미 등록되어 있습니다. 다른 도메인의 서버인지는 알리지 않습니다. |
+| `gpu_external_too_many_checks` (`429`) | 한 사용자의 점검이 1분에 6번 또는 1시간에 40번을 넘었습니다. |
+| `gpu_external_still_reachable`, `gpu_external_removal_changed`, `gpu_external_removal_confirmation` | 접속할 수 있는 서버이거나 미리 본 내용과 다릅니다. |
+| `gpu_resident_account_refused` | 서버에 같은 이름의 다른 계정이 있거나 계정을 만들 수 없습니다. 이 예약만 기다립니다. 모든 상주 인스턴스에 적용됩니다. |
+
 ### 상주 인스턴스 공유 볼륨
 
 기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/shared-volumes`. `[gpu] resident_shared_volumes_enabled`가 꺼져 있으면(기본값) 만들기·연결·준비를 `409 gpu_shared_volume_disabled`로 거부합니다. 조회·연결 해제·삭제는 계속 사용할 수 있습니다. 재시작 위험과 파일 쓰기 제한은 [평가 문서](../adr/0002-shared-volume-file-system.md)를 참고하세요.

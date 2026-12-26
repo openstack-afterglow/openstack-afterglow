@@ -1,6 +1,7 @@
 import { ApiError } from '$lib/api/errors';
 import { t } from '$lib/i18n/ns/gpu-reservation';
 import { t as resident } from '$lib/i18n/ns/gpu-resident';
+import { t as external } from '$lib/i18n/ns/gpu-external';
 import { packageErrorText } from './gpuPackages';
 import { isVpnErrorCode, vpnErrorText } from './gpuVpnErrors';
 import { residentDiskErrorText } from './residentProtection';
@@ -59,7 +60,23 @@ const KNOWN: ReadonlySet<string> = new Set([
 	'gpu_ssh_key_github_account_changed',
 ]);
 
+type ExternalKey = Parameters<typeof external>[0];
+const EXTERNAL: ReadonlySet<string> = new Set([
+	'address_refused', 'address_openstack', 'address_unverified', 'unreachable', 'login_failed', 'sudo', 'systemd', 'sshd_layout',
+	'sshd_allow_list', 'tools', 'reply_invalid', 'too_many_checks', 'already_registered', 'still_reachable', 'server_removed',
+]);
+
+function externalErrorText(code: string): string {
+	const key = code.slice('gpu_external_'.length);
+	if (key === 'disabled') return external('disabled');
+	if (key === 'removal_changed' || key === 'removal_confirmation') return external('error.changed');
+	return external(EXTERNAL.has(key) ? `error.${key}` as ExternalKey : 'error.other');
+}
+
 export function reservationErrorCodeText(code: string): string | undefined {
+	if (code === 'gpu_resident_external_unsupported') return external('error.unsupported');
+	if (code === 'gpu_resident_account_refused') return external('error.account');
+	if (code.startsWith('gpu_external_')) return externalErrorText(code);
 	if (code === 'gpu_resident_has_volumes') return resident('volumes.hasVolumes');
 	if (code === 'gpu_resident_resizing' || code === 'gpu_resident_resize_in_progress') return resident('resize.inProgress');
 	if (code === 'gpu_resident_resize_attention') return resident('resize.attention');

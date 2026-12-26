@@ -272,6 +272,8 @@ def _load_toml() -> dict:
     flat["gpu_resident_volume_user_gb_limit"] = gpu.get("resident_volume_user_gb_limit", 1024)
     flat["gpu_resident_shared_volumes_enabled"] = gpu.get("resident_shared_volumes_enabled", False)
     flat["gpu_resident_shared_volume_type"] = gpu.get("resident_shared_volume_type", "multiattach")
+    flat["gpu_resident_external_networks"] = gpu.get("resident_external_networks", "")
+    flat["gpu_resident_external_denied_networks"] = gpu.get("resident_external_denied_networks", "")
     for key, default in (
         ("snapshot_daily", 3),
         ("backup_weekly", 2),
@@ -798,6 +800,10 @@ class Settings(BaseSettings):
     # Off by default: a member restarts itself after 30 minutes without storage or contact to the others.
     gpu_resident_shared_volumes_enabled: bool = False
     gpu_resident_shared_volume_type: str = "multiattach"
+    # Networks in which domain managers may add servers that OpenStack does not know. Empty: the feature is off.
+    gpu_resident_external_networks: str = ""
+    # Never contacted, also inside a network allowed above.
+    gpu_resident_external_denied_networks: str = ""
     # Proposed boot disk protection of resident instances; each manager's choice is stored with the volume.
     gpu_resident_protection_snapshot_daily: int = Field(default=3, ge=0, le=30)
     gpu_resident_protection_backup_weekly: int = Field(default=2, ge=0, le=30)
@@ -929,6 +935,16 @@ class Settings(BaseSettings):
         if any(network.prefixlen == 0 for network in networks):
             raise ValueError("[reservation_vpn] management_source_cidrs must not admit every address")
         return ",".join(sorted({str(network) for network in networks}))
+
+    @field_validator("gpu_resident_external_networks", "gpu_resident_external_denied_networks")
+    @classmethod
+    def _validate_external_networks(cls, value: str, info) -> str:
+        try:
+            networks = {ipaddress.ip_network(item.strip()) for item in value.split(",") if item.strip()}
+        except ValueError:
+            name = info.field_name.removeprefix("gpu_")
+            raise ValueError(f"[gpu] {name} must be comma-separated IP addresses or CIDRs") from None
+        return ",".join(sorted(map(str, networks)))
 
     @property
     def reservation_vpn_management_sources(self) -> tuple[str, ...]:

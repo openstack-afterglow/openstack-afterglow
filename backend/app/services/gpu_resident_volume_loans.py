@@ -19,6 +19,7 @@ from app.services import (
     cinder,
     domain_scope,
     gpu_resident,
+    gpu_resident_capabilities,
     gpu_resident_packages,
     identity_roles,
     project_service,
@@ -154,6 +155,7 @@ async def borrow(principal, resident_id, volume_id):
     source, domain, user = gpu_resident._scope(principal)
     async with base._storage() as session:
         resident = await owned._resident(session, domain, resident_id)
+        gpu_resident_capabilities.require(resident, "volumes")
         moves = resident.project_id != source
     try:
         roles = await source_write(domain, source, user)
