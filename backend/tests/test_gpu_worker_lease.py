@@ -73,6 +73,52 @@ async def test_scheduler_loop_ends_on_lease_loss_instead_of_retrying(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_volume_and_package_steps_go_on_between_full_passes(monkeypatch):
+    events, running = [], []
+
+    async def step(name):
+        assert not running, "a full pass and the short steps must never overlap"
+        running.append(name)
+        await asyncio.sleep(0.002)
+        running.pop()
+        events.append(name)
+
+    async def full(*_args, **_kwargs):
+        await step("pass")
+        if events.count("pass") == 3:
+            raise DispatcherUnavailable("stop")
+
+    async def short(*_args, **_kwargs):
+        await step("step")
+        if events.count("step") == 1:
+            raise RuntimeError("one failed step must not end the loop")
+
+    async def idle(*_args, **_kwargs):
+        return 0
+
+    monkeypatch.setattr(gpu_reservations, "scheduler_tick", idle)
+    monkeypatch.setattr(gpu_resident, "resident_tick", full)
+    monkeypatch.setattr(gpu_resident, "resident_work_tick", short)
+    monkeypatch.setattr(gpu_reservations, "_PASS_SECONDS", 0.2)
+    monkeypatch.setattr(gpu_reservations, "_STEP_SECONDS", 0.02)
+    with pytest.raises(DispatcherUnavailable):
+        await asyncio.wait_for(gpu_reservations.scheduler_loop(), timeout=5)
+    first, second = (index for index, name in enumerate(events) if name == "pass" and index < len(events) - 1)
+    assert second - first > 2, events
+
+
+@pytest.mark.asyncio
+async def test_lease_loss_during_the_short_steps_ends_the_loop(monkeypatch):
+    async def lost(*_args, **_kwargs):
+        raise DispatcherUnavailable("Background work ownership is unavailable")
+
+    monkeypatch.setattr(gpu_resident, "resident_work_tick", lost)
+    monkeypatch.setattr(gpu_reservations, "_STEP_SECONDS", 0.01)
+    with pytest.raises(DispatcherUnavailable):
+        await asyncio.wait_for(gpu_reservations._between_passes(), timeout=2)
+
+
+@pytest.mark.asyncio
 async def test_resident_tick_stops_at_lease_loss_but_survives_one_resident_failure(monkeypatch):
     residents = [SimpleNamespace(resident_id=f"r{index}") for index in range(3)]
     seen = []

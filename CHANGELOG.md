@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 상주 GPU 인스턴스의 볼륨 연결·해제·대여와 패키지 작업이 단계 사이에서 기다리는 시간을 줄였습니다. 전체 점검 사이의 30초 동안에도 5초마다 다음 단계를 진행합니다.
+- Volume and package work on resident GPU instances waits less between its steps: it goes on every 5 seconds during the 30 seconds between full checks.
+
 ## [1.58.17] - 2026-12-25 (UTC)
 
 ### Added

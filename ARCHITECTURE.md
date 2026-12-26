@@ -2648,9 +2648,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "4e85e30236778829bf251166ac77893054461029171646f80e2fdbe76ad60d1a",
-  "reviewed_at": "2026-12-25T23:43:26Z",
-  "summary": "Package operations report only their own changes"
+  "source_sha256": "cb951a2d8fb055f9b9ea99892584b0bca2d7cd1988b647d7104419a512ec91ea",
+  "reviewed_at": "2026-12-26T05:50:56Z",
+  "summary": "Volume and package steps between full scheduler passes"
 }
 ```
 <!-- architecture-review:end -->
