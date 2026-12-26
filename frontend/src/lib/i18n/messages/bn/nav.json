@@ -178,5 +178,6 @@
 	"search.resultCount": "{count}টি ফলাফল",
 	"items.userStats": "ব্যবহারকারীর পরিসংখ্যান",
 	"items.domainStats": "ডোমেইন পরিসংখ্যান",
-	"items.accountApiAccess": "API ক্রেডেনশিয়াল"
+	"items.accountApiAccess": "API ক্রেডেনশিয়াল",
+	"items.gpuReservationsSearch": "জিপিইউ সংরক্ষণ GPU reservations HPC"
 }

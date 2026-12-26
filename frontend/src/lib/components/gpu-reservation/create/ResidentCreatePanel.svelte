@@ -162,7 +162,7 @@
 								<div class="space-y-4">
 									<ResidentChecks {draft} />
 									<p class="text-sm text-ink-2">{tr('create.gpuRequired')}</p>
-									<FlavorComposer controller={draft.composer} gpuOnly flavors={draft.gpuFlavors} selectedId={draft.flavor?.id ?? null} selectedName={draft.flavor?.name}
+									<FlavorComposer controller={draft.composer} flavors={draft.gpuFlavors} selectedId={draft.flavor?.id ?? null} selectedName={draft.flavor?.name}
 										onSelect={(id) => draft.selectFlavor(id)} quota={draft.quota} bootVolumeSizeGb={draft.disk || 0}
 										refreshing={draft.refreshing} refreshError={draft.refreshError} onRefresh={draft.refreshFlavors} />
 								</div>

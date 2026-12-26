@@ -178,5 +178,6 @@
 	"search.resultCount": "{count} results",
 	"items.userStats": "User statistics",
 	"items.domainStats": "Domain statistics",
-	"items.accountApiAccess": "API credentials"
+	"items.accountApiAccess": "API credentials",
+	"items.gpuReservationsSearch": "GPU reservations HPC"
 }

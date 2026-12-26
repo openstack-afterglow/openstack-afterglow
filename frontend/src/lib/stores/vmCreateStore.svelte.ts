@@ -19,6 +19,7 @@ import type { SecurityGroup as SecurityGroupInfo } from '$lib/types/securityGrou
 import type { Volume } from '$lib/types/volume';
 import type { Keypair } from '$lib/types/keypair';
 import { flavorCreateBlock, type FlavorCreateBlock, type FlavorOption } from '$lib/types/flavor';
+import { MIN_REASON_LENGTH, reservationHref } from '$lib/utils/highPerformance';
 import type { ImageInfo } from '$lib/types/compute';
 import { defaultUsageDraft, requiresUsageSchedule, usageDraftError, usagePayload } from '$lib/utils/instanceUsage';
 import { flavorGpuRequests } from '$lib/utils/flavorGpu';
@@ -539,6 +540,10 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 		if (!selectedFlavor) return 'missing';
 		return flavorCreateBlock(selectedFlavor);
 	});
+	/** Why a system administrator creates a size that others have to book. Sent, and stored, with the request. */
+	let reservationReason = $state('');
+	const reservationException = $derived(actorAdmin && reservationReason.trim().length >= MIN_REASON_LENGTH);
+	const reservationBlocked = $derived(Boolean(selectedFlavor?.reservation_required) && !reservationException);
 	const flavorAdmissionReady = $derived(
 		Boolean(wizardState.flavorId)
 			&& rootAuthReady
@@ -547,6 +552,7 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 			&& !flavorRefreshing
 			&& !flavorRefreshError
 			&& selectedFlavorBlock === null
+			&& !reservationBlocked
 	);
 
 	const canNext = $derived((() => {
@@ -1258,7 +1264,16 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 		if (!selected || flavorCreateBlock(selected) !== null) return;
 		wizard.update(w => ({ ...w, flavorId: id, flavorName: name, usageSchedule: w.flavorId === id ? w.usageSchedule : requiresUsageSchedule(selected) ? defaultUsageDraft() : null }));
 		composer.rememberSelection(id);
-		nextStep();
+		// The step stays open for a size that is better booked, so that the reason and the way there can be read.
+		if (!selected.high_performance && !selected.reservation_required) nextStep();
+	}
+
+	/** To the reservation page, with what was chosen here. The draft stays for a later instance. */
+	function reserveInstead() {
+		const { flavorId, imageId, networkId, instanceName } = get(wizard);
+		if (!flavorId) return;
+		closeWizard();
+		void goto(reservationHref({ flavor: flavorId, image: imageId, network: networkId, name: instanceName.trim() }));
 	}
 
 
@@ -1358,6 +1373,10 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 			reject('capacity', 2);
 			return;
 		}
+		if (admitted.reservation_required && !reservationException) {
+			reject('policy', 2);
+			return;
+		}
 		if (!bootMetadataReady(get(wizard))) {
 			reject('required', 1);
 			return;
@@ -1436,6 +1455,7 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 					volume_protection_force: (w.autoSnapshot || w.autoBackup) && w.volumeProtectionForce,
 				}),
 			flavor_id: w.flavorId,
+			...(admitted.reservation_required ? { high_performance_reason: reservationReason.trim() } : {}),
 			...(requiresUsageSchedule(admitted) && w.usageSchedule ? { usage_schedule: usagePayload(w.usageSchedule) } : {}),
 			network_id: w.networkId,
 			key_name: keyName,
@@ -1666,6 +1686,10 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 		get flavorBackgroundRefreshError() { return flavorBackgroundRefreshError; },
 		get selectedFlavor() { return selectedFlavor; },
 		get selectedFlavorBlock() { return selectedFlavorBlock; },
+		get canExcept() { return actorAdmin; },
+		get reservationReason() { return reservationReason; },
+		set reservationReason(value: string) { reservationReason = value; },
+		reserveInstead,
 		get optionStatus() { return optionStatus; },
 		get optionErrors() { return optionErrors; },
 		// UI state

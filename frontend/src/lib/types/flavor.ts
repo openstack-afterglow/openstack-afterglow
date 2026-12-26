@@ -137,6 +137,10 @@ export type FlavorOption = Pick<Flavor, 'id' | 'name' | 'display_name' | 'cpu_au
 	usage_schedule_required?: boolean;
 	eligibility?: FlavorEligibility | null;
 	composition?: FlavorComposition | null;
+	/** Decided by the server: a system without a GPU that counts as high-performance computing. */
+	high_performance?: boolean;
+	/** The ordinary way to create it, or to resize to it, is closed. */
+	reservation_required?: boolean;
 };
 
 export interface PagedResponse<T> {

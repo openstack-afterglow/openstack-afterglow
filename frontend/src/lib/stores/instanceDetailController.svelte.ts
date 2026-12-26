@@ -873,7 +873,7 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 		}
 	}
 
-	async function doResize(flavorId: string, composed: FlavorOption | null = null): Promise<boolean> {
+	async function doResize(flavorId: string, composed: FlavorOption | null = null, reservationReason?: string): Promise<boolean> {
 		const context = resizeFlavorContext;
 		if (!context || !RESIZABLE_STATUSES.has(context.status) || !ownsMutationContext(context)
 			|| resizeFlavorsLoading || mutationBusy() || isWaygateLocked() || !selectableResizeFlavor(flavorId, composed)) return false;
@@ -888,7 +888,7 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 		resizeError = '';
 		const experience = beginExperienceAction('compute', 'update', 'resource.detail');
 		try {
-			await api.withExperience(experience).post(resizePath(context, 'resize'), { flavor_id: flavorId }, context.token, resizeProjectId(context));
+			await api.withExperience(experience).post(resizePath(context, 'resize'), { flavor_id: flavorId, ...(reservationReason ? { high_performance_reason: reservationReason } : {}) }, context.token, resizeProjectId(context));
 			// Nova accepted the resize: report success even if the access token rotated
 			// meanwhile, so the dialog never invites a duplicate submission. The status
 			// refresh runs in the background and cannot hold the dialog open.

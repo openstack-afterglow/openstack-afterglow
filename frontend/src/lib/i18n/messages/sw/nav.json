@@ -178,5 +178,6 @@
 	"search.resultCount": "Matokeo {count}",
 	"items.userStats": "Takwimu za watumiaji",
 	"items.domainStats": "Takwimu za vikoa",
-	"items.accountApiAccess": "Vitambulisho vya API"
+	"items.accountApiAccess": "Vitambulisho vya API",
+	"items.gpuReservationsSearch": "Nafasi za GPU GPU reservations HPC"
 }
