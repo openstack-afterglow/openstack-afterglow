@@ -106,6 +106,7 @@ const SERVER_GOAL: Partial<Record<ReadContext['action'], RegExp>> = {
 
 /** After a request with a lost answer only the unique name is known. */
 async function byName(context: ReadContext): Promise<Observation | null> {
+	if (!context.name) return { state: 'unknown', reason: 'lost' };
 	const rows = await context.get<unknown>(`${root(context)}${context.target.admin ? 'all-instances' : 'instances'}`);
 	const list = Array.isArray(rows) ? rows : isRow(rows) && Array.isArray(rows.items) ? rows.items : null;
 	if (!list) return null;

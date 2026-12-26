@@ -1462,6 +1462,7 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 		});
 		const card = creationCard;
 		const followCard = (data: ProgressMessage) => {
+			if (data.instance_id) card.update({ resourceId: data.instance_id });
 			if (data.step === 'completed') card.finish({ state: 'done', status: 'ACTIVE' });
 			else if (data.step === 'failed') card.finish({ state: 'failed', detail: data.error || data.message });
 			else card.update({ step: data.step });
@@ -1475,7 +1476,11 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 					buffer = lines.pop() || '';
 					for (const line of lines) {
 						if (!line.startsWith('data: ')) continue;
-						try { followCard(JSON.parse(line.slice(6)) as ProgressMessage); } catch { /* keepalive or broken line */ }
+						try {
+							const data = JSON.parse(line.slice(6)) as ProgressMessage;
+							followCard(data);
+							if (data.step === 'completed') announceUsageRequest(data);
+						} catch { /* keepalive or broken line */ }
 					}
 					const { done, value } = await reader.read();
 					if (done) break;
@@ -1589,8 +1594,11 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 			}
 		} catch (e) {
 			if (e instanceof ApiError) {
-				if (destroyed) card.finish({ state: 'failed', detail: e.message });
-				else operations.dismiss(card.id);
+				// After a gateway error or a timeout nobody knows whether the instance is being created: ask the provider.
+				const refused = e.status < 500 && e.status !== 408 && e.status !== 499;
+				if (!destroyed) operations.dismiss(card.id);
+				else if (refused) card.finish({ state: 'failed', detail: e.message });
+				else card.lose();
 			} else { card.lose(); card.release(); }
 			if (destroyed) { discardDeployment(); return; }
 			if (!ownsDeployment()) discardDeployment();
