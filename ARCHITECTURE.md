@@ -2675,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "dc7e0a0f243759afe0cade550f14f1692938811a599145118edcc7b50f8fff19",
-  "reviewed_at": "2026-12-26T20:12:12Z",
-  "summary": "Drover detail installation progress and ready-only application access; retain API and permissions"
+  "source_sha256": "249cc4738d5348a09f58dd6621bbe2cc71ad59255c5156f977dfa6729f29e1c3",
+  "reviewed_at": "2026-12-26T20:17:36Z",
+  "summary": "Drover detail application snippet explicitly checks current cluster"
 }
 ```
 <!-- architecture-review:end -->

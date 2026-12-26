@@ -159,7 +159,7 @@
       {#if s.activeTab === 'main'}
         <K3sClusterMainPanel>
           {#snippet applications()}
-            {#if !adminMode && $authReady && !$projectSwitching && $k3sPermissions.inventory}
+            {#if s.cluster && !adminMode && $authReady && !$projectSwitching && $k3sPermissions.inventory}
               {#key [scopeProjectId, clusterId, authorityGeneration]}
                 <K3sApplications cluster={s.cluster} token={$auth.token ?? undefined} projectId={$auth.projectId ?? undefined} editable={$k3sPermissions.editClusters} />
               {/key}
