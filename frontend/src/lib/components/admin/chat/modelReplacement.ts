@@ -117,15 +117,13 @@ export function planReplacement({ config, models }: ModelSettings, oldId: number
 export interface AccountLimit {
 	account: string;
 	key: string | null;
-	allowsSuccessor: boolean;
 }
 
-export function accountLimits(accounts: readonly ProviderAccount[], oldId: number, newId: number | null): AccountLimit[] {
+export function accountLimits(accounts: readonly ProviderAccount[], oldId: number): AccountLimit[] {
 	const names = (entry: { allowed_model_ids: number[] | null }): boolean => entry.allowed_model_ids?.includes(oldId) ?? false;
-	const allows = (entry: { allowed_model_ids: number[] | null }): boolean => newId !== null && (entry.allowed_model_ids?.includes(newId) ?? true);
 	return accounts.flatMap((account) => [
-		...(names(account) ? [{ account: account.name, key: null, allowsSuccessor: allows(account) }] : []),
-		...account.credentials.filter(names).map((key) => ({ account: account.name, key: key.name, allowsSuccessor: allows(key) }))
+		...(names(account) ? [{ account: account.name, key: null }] : []),
+		...account.credentials.filter(names).map((key) => ({ account: account.name, key: key.name }))
 	]);
 }
 
@@ -159,7 +157,7 @@ export type ReplacementResult =
 	| { status: 'changed'; settings: ModelSettings }
 	| { status: 'stopped'; step: ReplacementStep | 'read'; error: unknown };
 
-export function replacementSteps({ confirmed, oldId, newId, deactivate }: ReplacementRequest): ReplacementStep[] {
+export function stepsFor({ confirmed, oldId, newId, deactivate }: ReplacementRequest): ReplacementStep[] {
 	const plan = planReplacement(confirmed, oldId, newId);
 	return [
 		...(plan.changes.some((change) => (change.place === 'tier' || change.place === 'role') && change.outcome !== 'keep') ? ['tiers' as const] : []),
@@ -182,7 +180,7 @@ export function outcomeOfError(error: unknown): 'failed' | 'unknown' {
  */
 export async function runReplacement(io: ReplacementIo, request: ReplacementRequest, onStep: (step: ReplacementStep, state: StepState) => void): Promise<ReplacementResult> {
 	const { confirmed, oldId, newId } = request;
-	const steps = replacementSteps(request);
+	const steps = stepsFor(request);
 	const before = normalizeTiersConfig(confirmed.config);
 	const target = planReplacement(confirmed, oldId, newId).nextConfig;
 

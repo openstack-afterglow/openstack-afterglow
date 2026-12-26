@@ -174,10 +174,10 @@ describe('outcomeOfError', () => {
 describe('provider account limits', () => {
 	const key = (over: object) => ({ name: 'Key', is_active: true, allowed_model_ids: null, ...over });
 	const account = (keys: object[], over: object = {}) => ({ name: 'Team', is_active: true, allowed_model_ids: null, credentials: keys, ...over }) as unknown as ProviderAccount;
-	it('names the limits that hold the old model and whether they allow the successor', () => {
+	it('names the limits that hold the old model', () => {
 		const accounts = [account([key({ allowed_model_ids: [1] }), key({ name: 'Open' })], { allowed_model_ids: [1, 2] })];
-		expect(accountLimits(accounts, 1, 2)).toEqual([
-			{ account: 'Team', key: null, allowsSuccessor: true }, { account: 'Team', key: 'Key', allowsSuccessor: false }
+		expect(accountLimits(accounts, 1)).toEqual([
+			{ account: 'Team', key: null }, { account: 'Team', key: 'Key' }
 		]);
 	});
 	it('refuses a successor that no active key may use', () => {
