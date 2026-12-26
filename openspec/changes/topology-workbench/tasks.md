@@ -1,0 +1,3 @@
+- [x] Document workbench and live-capture boundary.
+- [ ] Implement shared workbench and configuration check without changing authorization.
+- [ ] Verify regressions, nine locales, and browser evidence with mock data.
