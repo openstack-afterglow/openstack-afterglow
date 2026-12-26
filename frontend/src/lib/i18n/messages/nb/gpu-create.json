@@ -11,6 +11,7 @@
 	"step.review": "Gjennomgang",
 	"method.title": "Hvordan den legges til",
 	"method.projectHelp": "Instansen tilhører dette prosjektet og bruker kvoten til prosjektet.",
+	"method.projectLinkedHelp": "Du kobler til en instans som allerede kjører i dette prosjektet.",
 	"method.managedHelp": "Velg avbildning, GPU og nettverk, og opprett en ny.",
 	"method.linkedHelp": "Bruk en GPU-instans som allerede kjører, til reservasjoner. Selve instansen endres ikke.",
 	"groups.help": "Afterglow må nå instansen med administrasjons-SSH (TCP 22) før den kan reserveres. Uten valg brukes gruppen default.",
@@ -56,6 +57,6 @@
 	"missing.sshUser": "Kontroller brukernavnet for administrasjons-SSH.",
 	"missing.checking": "Kontrollerer forholdene.",
 	"leave.confirm": "Det du har fylt ut, er ikke lagret. Går du ut, må du begynne på nytt.",
-	"leave.saving": "Forespørselen sendes. Instansen kan bli opprettet selv om du går ut nå. Kontroller listen etterpå.",
+	"leave.saving": "Forespørselen sendes. Den kan bli utført selv om du går ut nå. Kontroller listen etterpå.",
 	"leave.action": "Gå ut"
 }

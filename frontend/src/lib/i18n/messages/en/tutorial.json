@@ -688,7 +688,7 @@
 	"tours.gpuResidentCreate.wizard6.title": "Review and create",
 	"tours.gpuResidentCreate.wizard6.description": "Check the summary and create the instance. This is example data, so nothing real is created.",
 	"tours.gpuResidentCreate.progress.title": "Live progress",
-	"tours.gpuResidentCreate.progress.description": "The steps come from the state that the server reports. If it gets stuck, the reason and next step appear. Press \"Close and continue\".",
+	"tours.gpuResidentCreate.progress.description": "The steps come from the state that the server reports. If it gets stuck, the reason and next step appear. Press the close button below.",
 	"tours.gpuResidentCreate.card.title": "The card at the bottom right",
 	"tours.gpuResidentCreate.card.description": "It keeps showing the creation on every page. Collapse or dismiss it, or open the instance with View details.",
 	"tours.accountApiAccess.label": "Create and delete an API credential",

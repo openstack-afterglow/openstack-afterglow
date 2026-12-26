@@ -11,6 +11,7 @@
 	"step.review": "Kagua",
 	"method.title": "Jinsi ya kuiongeza",
 	"method.projectHelp": "Instansi ni ya mradi huu na hutumia mgao wake.",
+	"method.projectLinkedHelp": "Unaunganisha instansi inayofanya kazi tayari katika mradi huu.",
 	"method.managedHelp": "Chagua picha, GPU na mtandao kisha unda mpya.",
 	"method.linkedHelp": "Tumia instansi ya GPU inayoendeshwa tayari kwa uhifadhi. Instansi yenyewe haibadiliki.",
 	"groups.help": "Afterglow lazima iifikie instansi kwa SSH ya usimamizi (TCP 22) kabla ya kuhifadhiwa. Usipochagua, kikundi cha default hutumika.",
@@ -56,6 +57,6 @@
 	"missing.sshUser": "Kagua jina la mtumiaji wa SSH ya usimamizi.",
 	"missing.checking": "Masharti yanakaguliwa.",
 	"leave.confirm": "Ulichoingiza hakijahifadhiwa. Ukiondoka utaanza upya.",
-	"leave.saving": "Ombi linatumwa. Instansi inaweza kuundwa hata ukiondoka sasa. Kagua orodha baadaye.",
+	"leave.saving": "Ombi linatumwa. Linaweza kutekelezwa hata ukiondoka sasa. Kagua orodha baadaye.",
 	"leave.action": "Ondoka"
 }

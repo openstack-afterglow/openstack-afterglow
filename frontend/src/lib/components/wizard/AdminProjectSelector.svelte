@@ -8,14 +8,6 @@
 	const s = useVmCreate();
 </script>
 
-<div class="flex items-start justify-between mb-6">
-	<div>
-		<h1 class="text-xl font-bold text-ink-0">{t('adminProject.title')} <span class="text-sm font-normal text-warm-text ml-1">{t('adminProject.admin')}</span></h1>
-		<p class="text-sm text-ink-2 mt-0.5">{t('adminProject.subtitle')}</p>
-	</div>
-	<!-- 닫기는 SlidePanel(`[data-slide-panel-close]`)과 하단 취소 버튼이 담당한다. -->
-</div>
-
 <p class="text-sm text-ink-2 mb-4">{t('adminProject.hint')}</p>
 
 {#if s.adminProjectsLoading}
