@@ -331,7 +331,9 @@ async def assert_not_borrowed(volume_id):
     if active:
         raise HTTPException(409, "상주 인스턴스가 빌려 쓰는 볼륨입니다. 반환이 끝난 뒤 다시 시도하세요")
     if shared:
-        raise HTTPException(409, "여러 상주 인스턴스가 함께 쓰는 공유 볼륨입니다. 고성능 컴퓨팅 예약 화면에서 관리하세요")
+        raise HTTPException(
+            409, "여러 상주 인스턴스가 함께 쓰는 공유 볼륨입니다. 고성능 컴퓨팅 예약 화면에서 관리하세요"
+        )
 
 
 async def borrowed_volume_ids(project_id):
