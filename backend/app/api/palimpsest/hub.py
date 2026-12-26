@@ -191,7 +191,9 @@ async def proxy_palimpsest_hub(path: str = "", *, request: Request) -> Response:
     private = root in {"instance-options", "instances", "image-jobs", "published-images"}
     upstream_path = "/v1/" if not path else f"/v1/{path}"
     try:
-        identity = await resolve_token_info(request, authorization=authorization, x_project_id=request.headers.get("x-project-id"))
+        identity = await resolve_token_info(
+            request, authorization=authorization, x_project_id=request.headers.get("x-project-id")
+        )
         if root == "published-images" and (
             identity.get("connection_project_id", identity.get("project_id")) != identity.get("project_id")
         ):

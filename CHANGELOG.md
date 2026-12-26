@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Palimpsest Hub 대시보드에서 같은 프로젝트의 본인이 만든 게시 이미지와 종료된 빌드 작업을 삭제할 수 있습니다. 사용 중인 이미지는 거부 사유를 표시하며 레이어 파일은 Hub에 남아 저장 공간이 줄지 않습니다.
+- The Palimpsest Hub dashboard can delete eligible own published images and finished build jobs. In-use images are refused with a reason; layer files remain on the Hub and storage does not shrink.
+
 ## [1.58.26] - 2026-12-26 (UTC)
 
 ### Added

@@ -175,6 +175,8 @@ Dockerfile import 응답·상세의 `artifact_ids`는 `dockerfile-root`에서 �
 | `GET /builds` | 현재 호출자의 최근 build 관측, UI 최대20개. Build capability 별도 필요 |
 | `GET /image-exports` | 최근 export 상태·제공된 progress/error/timestamp, UI 최대20개 |
 
+게시 이미지 정리에는 `GET /published-images?limit=&offset=`과 `DELETE /published-images/{id}`를 사용한다. `DELETE /image-jobs/{id}`는 종료된 빌드 작업을 정리한다. 호출자의 프로젝트와 연결 프로젝트가 다르면 전달하지 않으며, Hub는 동일 프로젝트의 생성자와 쓰기 권한, 사용 중 여부를 다시 검증한다. 이미지가 작업에 속하거나 사용 중인 경우 409의 허용된 사유를 표시하고, 404는 부재와 소유권 거부를 구분하지 않는다. 응답 유실은 성공이 아닌 미확정 상태다. 이미지나 작업을 삭제해도 레이어 파일과 저장 바이트는 남는다.
+
 성공 빈 목록은 건강 상태가 아니며403·dependency 장애·미측정 값을0으로 치환하지 않는다. Shared/public artifact는 다른 project 소유라는 이유로 숨기지 않는다. `/me` 추가는 native `/projects/*`, `/auth/me`, key/cache control을 browser catch-all에 개방하지 않는다. 네이티브 패키지의 원본 subject·namespace·owner 검사와 별도 `/api/v1/palimpsest/packages`, `/api/v1/palimpsest/package-keys` 계약은 [도메인 문서](../palimpsest.md#46-프로젝트-패키지와-내-접근-키-palimpsestpackages)를 따른다.
 
 ## 상세 — Union 레이어 (`/api/v1/union`)

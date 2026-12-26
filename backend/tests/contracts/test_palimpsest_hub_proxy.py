@@ -685,7 +685,7 @@ async def test_image_deletion_refusals_have_stable_codes(
 
 
 async def test_published_image_deletion_passes_an_empty_success(api_client, monkeypatch, browser_hub):
-    _use_transport(monkeypatch, httpx.MockTransport(lambda _request: httpx.Response(204)))
+    _use_transport(monkeypatch, httpx.MockTransport(lambda _request: httpx.Response(204, stream=_UnreadStream(b""))))
     response = await api_client.delete(f"{BASE}/published-images/{RESOURCE_ID}", headers=browser_hub)
     assert (response.status_code, response.content) == (204, b"")
     assert response.headers["cache-control"] == "private, no-store"
