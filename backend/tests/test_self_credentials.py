@@ -500,6 +500,19 @@ async def test_browser_uploads_never_depend_on_a_key_that_a_person_can_delete(wo
     assert shown == {"agw" + "1" * 29: True, issued["access"]: True, first["access"]: False}
 
 
+async def test_a_key_of_another_project_is_neither_used_for_uploads_nor_unlocked_by_its_record(world, upload_key):
+    store = getattr(world, "credential")
+    store(hashlib.sha256(b"0e0e").hexdigest(), "kim-default", "lab-tenant", "ec2", '{"access":"0e0e","secret":"M"}')
+    assert (await upload_key())["access"] != "0e0e"
+    # The record names another project than the key that Keystone shows.
+    moved = hashlib.sha256(b"0d0d").hexdigest()
+    store(moved, "kim-default", "lab-default", "ec2", '{"access":"0d0d","secret":"M"}')
+    await world.key_records(**{"access_key": "0d0d"}, user_id="kim-default", project_id="lab-tenant", name="moved")
+    shown = {row["access"]: (row["name"], row["deletable"]) for row in (await world.client.get(KEYS)).json()["items"]}
+    assert shown["0d0d"] == ("", False) and "0e0e" not in shown
+    assert (await world.client.delete(f"{KEYS}/{moved}")).status_code == 409
+
+
 async def test_uploads_choose_nothing_while_the_records_are_unreadable(world, upload_key, monkeypatch, caplog):
     issued = (await world.client.post(KEYS, json={"name": "mine"})).json()
     monkeypatch.setattr(own_access_keys, "is_db_available", lambda: False)

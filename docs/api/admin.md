@@ -219,7 +219,7 @@ Explicit owner/project native lookup는404를 반환할 수 있고 목록의 소
 | `GET` | `/api/v1/admin/application-credentials/all/context` | 본인 발급 화면용 사용자·프로젝트·역할(`implies` 포함) |
 | `POST` | `/api/v1/admin/application-credentials/all` | 로그인한 본인의 현재 프로젝트용 발급. 아래 단일 도메인 발급과 같은 규칙 |
 | `GET` · `DELETE` | `/api/v1/admin/application-credentials/all/{id}` | 행의 정확한 소유자 query 필요 |
-| `GET` · `POST` | `/api/v1/admin/user-credentials/all` | 전체 목록 `{items,managed,failures,next:null}` · 등록 |
+| `GET` · `POST` | `/api/v1/admin/user-credentials/all` | 전체 목록 `{items,managed,failures,next:null}` · 등록. 웹에서 발급한 S3 키는 `key_name`에 이름이 있고, 나머지는 빈 문자열입니다. 이름을 읽지 못해도 목록은 나옵니다 |
 | `GET` | `/api/v1/admin/user-credentials/all/owners` | 등록 화면의 사용자·프로젝트 이름과 도메인 |
 | `GET` · `PATCH` · `DELETE` | `/api/v1/admin/user-credentials/all/{id}` | 행의 정확한 소유자 query 필요. `GET`은 `sensitive=true`일 때만 `blob` 포함 |
 

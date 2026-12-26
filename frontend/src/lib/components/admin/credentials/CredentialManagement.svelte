@@ -102,6 +102,8 @@
   /** Names repeat across domains, so a filter value also shows its domain; a lost name leaves the ID. */
   const ownerLabel = (id: string, name?: string, domain?: string) => name ? (domain ? `${name} · ${domain}` : name) : id;
   const rowTitle = (row: Row) => 'name' in row ? row.name : row.type;
+  /** An S3 key that was issued on the web has a name; its type stays the value to sort and filter by. */
+  const rowLabel = (row: Row) => 'key_name' in row && row.key_name ? `${row.type} · ${row.key_name}` : rowTitle(row);
 
   const columns = $derived<TableColumn<Row>[]>([
     ...(application
@@ -120,7 +122,7 @@
   ]);
   const tableView = createTableView<Row>({
     rows: () => ctrl.items as Row[], state: tableState, locale: () => intlLocale(), search: () => search, columns: () => columns,
-    searchable: row => [row.id, rowTitle(row), 'description' in row ? row.description : '', row.user_id, row.user_name, row.user_domain_name, row.project_id, row.project_name, row.project_domain_name].map(value => String(value ?? '')),
+    searchable: row => [row.id, rowLabel(row), 'description' in row ? row.description : '', row.user_id, row.user_name, row.user_domain_name, row.project_id, row.project_name, row.project_domain_name].map(value => String(value ?? '')),
   });
   // While a tour runs, keep the row it just created on the first page so the delete step can find it.
   const filtered = $derived.by(() => {
@@ -236,7 +238,7 @@
           {#if shown.length === 0}{@render placeholder()}{/if}
           {#each shown as item (item.id)}
             <CompactResourceCard>
-              <strong class="break-words text-sm">{rowTitle(item)}</strong>
+              <strong class="break-words text-sm">{rowLabel(item)}</strong>
               <dl class="space-y-1 text-xs">
                 <div><dt class="text-ink-2">{t('credentials.userName')}</dt><dd>{@render owner(item.user_id, item.user_name, item.user_state)}{#if item.user_domain_name} · {item.user_domain_name}{/if}</dd></div>
                 <div><dt class="text-ink-2">{t('credentials.projectName')}</dt><dd>{@render owner(item.project_id, item.project_name, item.project_state)}{#if item.project_domain_name} · {item.project_domain_name}{/if}</dd></div>
@@ -252,7 +254,7 @@
           <tbody>
             {#if shown.length === 0}<TablePlaceholderRow colspan={columns.length + 1}>{@render placeholder()}</TablePlaceholderRow>{/if}
             {#each shown as item (item.id)}<tr>
-              <td class="break-words" title={item.id}>{rowTitle(item)}</td>
+              <td class="break-words" title={item.id}>{rowLabel(item)}</td>
               <td>{@render owner(item.user_id, item.user_name, item.user_state)}</td>
               <td title={item.user_domain_id ?? undefined}>{item.user_domain_name || item.user_domain_id || t('credentials.none')}</td>
               <td>{@render owner(item.project_id, item.project_name, item.project_state)}</td>
@@ -319,7 +321,7 @@
           <div><dt class="text-ink-2">{t('credentials.expiry')}</dt><dd>{@render expiry(ctrl.detail.expires_at)}</dd></div>
           <div><dt class="text-ink-2">{t('credentials.restricted')}</dt><dd>{ctrl.detail.unrestricted ? t('credentials.no') : t('credentials.yes')}</dd></div>
         {:else}
-          <div><dt class="text-ink-2">{t('credentials.type')}</dt><dd>{ctrl.detail.type}</dd></div>
+          <div><dt class="text-ink-2">{t('credentials.type')}</dt><dd class="break-words">{rowLabel(ctrl.detail)}</dd></div>
           {#if ctrl.detail.blob !== undefined}<Alert tone="warning">{t('credentials.sensitive')}</Alert><pre class="whitespace-pre-wrap break-all font-mono">{ctrl.detail.blob}</pre>{/if}
         {/if}
       </dl>

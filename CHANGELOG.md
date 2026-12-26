@@ -7,6 +7,17 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 일반 사용자가 계정 화면에서 S3 액세스 키를 발급하거나 볼 때 403으로 거부되던 문제를 고쳤습니다. 관리자 전용으로 유지해야 하는 Keystone 일반 자격 증명 경로 대신 본인 EC2 키 경로를 사용합니다. 키 이름과 만든 시각은 Afterglow가 저장하며(SQL 142 `own_access_keys`, 추가만 하는 migration) 비밀 값은 저장하지 않습니다. Keystone 정책은 바꾸지 마세요.
+- 브라우저 업로드는 웹에서 발급해 사용자가 삭제할 수 있는 키를 쓰지 않습니다. 이를 확인할 데이터베이스를 읽을 수 없으면 업로드를 503으로 거부합니다.
+- People without an administrator role can issue, see and delete their own S3 access keys again. Afterglow now uses Keystone's path for a person's own EC2 keys and keeps the name and time of each key itself (SQL 142, additive, never the secret). No Keystone policy changes. Browser uploads never use such a key, and answer 503 while the records cannot be read.
+
+### Changed
+
+- 관리자의 사용자 자격 증명 목록에 웹에서 발급한 S3 키의 이름이 나옵니다.
+- The administrator list of user credentials shows the names of S3 keys that were issued on the web.
+
 ## [1.58.18] - 2026-12-26 (UTC)
 
 ### Added

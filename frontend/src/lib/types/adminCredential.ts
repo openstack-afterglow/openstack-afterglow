@@ -10,7 +10,8 @@ export interface ApplicationCredential extends CredentialOwner {
   expires_at: string | null; unrestricted: boolean; roles: CredentialRole[];
 }
 export interface ApplicationCredentialIssued extends ApplicationCredential { secret: string }
-export interface UserCredential extends CredentialOwner { id: string; domain_id: string | null; type: string }
+/** `key_name` is set for an S3 access key that its owner issued on the web. */
+export interface UserCredential extends CredentialOwner { id: string; domain_id: string | null; type: string; key_name?: string }
 export interface UserCredentialDetail extends UserCredential { blob?: string }
 export interface CredentialCreationContext {
   domain_id: string; domain_name?: string; user_id: string; user_name?: string;
