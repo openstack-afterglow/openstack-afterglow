@@ -13,6 +13,8 @@ import { auth, authReady, canWrite, logoutInProgress, projectSwitching } from '$
 import { createFlavorComposer } from '$lib/stores/flavorComposer';
 import { flavorComposerApi } from '$lib/api/flavorComposer';
 import { toast } from '$lib/stores/toast';
+import { operations, type StreamHandle } from '$lib/stores/operations.svelte';
+import { sessionScopeKey } from '$lib/utils/authSession';
 import { siteConfig } from '$lib/config/site';
 import type { NetworkInfo } from '$lib/types/networks';
 import type { SecurityGroup as SecurityGroupInfo } from '$lib/types/securityGroup';
@@ -240,6 +242,7 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 	let destroyed = false;
 
 	let deployController: AbortController | null = null;
+	let creationCard: StreamHandle | null = null;
 	let deployContext: ExperienceContext | undefined;
 	// The server admits the flavor again when the VM is created, so a capacity snapshot this young is trusted at submit.
 	const SUBMIT_SNAPSHOT_MAX_AGE_MS = 20_000;
@@ -1398,6 +1401,7 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 			observing = false;
 		};
 		const observeProgress = async (data: ProgressMessage) => {
+			followCard(data);
 			if (!ownsDeployment()) discardDeployment();
 			if (observing) recordExperience(context, 'result.received', { stage: 'state' });
 			reportProgress(data);
@@ -1452,6 +1456,40 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 			body.project_id = adminSelectedProjectId;
 		}
 		const requestBody = JSON.stringify(body);
+		creationCard = operations.stream({
+			type: 'instance', action: 'create', name: requestedName ?? '', admin: opts.adminMode(), reader: 'instance', attended: true,
+			steps: progressSteps.filter(step => step.id !== 'failed').map(step => step.id),
+		});
+		const card = creationCard;
+		const followCard = (data: ProgressMessage) => {
+			if (data.instance_id) card.update({ resourceId: data.instance_id });
+			if (data.step === 'completed') card.finish({ state: 'done', status: 'ACTIVE' });
+			else if (data.step === 'failed') card.finish({ state: 'failed', detail: data.error || data.message });
+			else card.update({ step: data.step });
+		};
+		/** The person closed the wizard, not the creation: keep the connection, on which the server works, for the card. */
+		const followInBackground = async (reader: ReadableStreamDefaultReader<Uint8Array>, decoder: TextDecoder, buffer: string) => {
+			const owner = sessionScopeKey(authState);
+			try {
+				while (true) {
+					const lines = buffer.split('\n');
+					buffer = lines.pop() || '';
+					for (const line of lines) {
+						if (!line.startsWith('data: ')) continue;
+						try {
+							const data = JSON.parse(line.slice(6)) as ProgressMessage;
+							followCard(data);
+							if (data.step === 'completed') announceUsageRequest(data);
+						} catch { /* keepalive or broken line */ }
+					}
+					const { done, value } = await reader.read();
+					if (done) break;
+					if (!get(auth).token || sessionScopeKey(get(auth)) !== owner) { await reader.cancel(); break; }
+					buffer += decoder.decode(value, { stream: true });
+				}
+			} catch { /* The provider is asked instead. */ }
+			card.lose();
+		};
 		delete body.admin_pass;
 		clearWizardPassword();
 
@@ -1462,12 +1500,15 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 		);
 		if (mockStream) {
 			for await (const data of mockStream) {
-				if (destroyed) return;
+				followCard(data);
+				if (destroyed) continue;
 				reportProgress(data);
 				if (data.step === 'completed' && data.instance_id) createdInstance.id = data.instance_id;
 			}
+			if (destroyed) return;
 			stopDeploymentClock();
 			deployContext = undefined;
+			card.release();
 			toast.success(t('toast.created'));
 			// 완료 보고는 root layout 의 Toast 가 이어받는다. 타이머로 사용자를 이동시키지 않는다 (WCAG 2.2.1).
 			if (!destroyed) {
@@ -1488,7 +1529,7 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 				body: requestBody,
 				signal: controller.signal,
 			}, authState.token ?? undefined, authState.projectId ?? undefined, { baseUrl, experience: context });
-			if (destroyed) { discardDeployment(); return; }
+			if (destroyed) discardDeployment();
 			if (!ownsDeployment()) discardDeployment();
 			if (!response.ok) {
 				const text = await response.text();
@@ -1498,15 +1539,16 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 			if (!reader) throw new Error(t('deploy.noResponseBody'));
 			const decoder = new TextDecoder();
 			let buffer = '';
+			if (destroyed) { await followInBackground(reader, decoder, buffer); return; }
 			while (true) {
 				const { done, value } = await reader.read();
 				if (destroyed) {
 					discardDeployment();
-					// Cancels only this browser read; native outcome and cancellation drain remain unknown.
-					await reader.cancel();
+					if (done) card.lose();
+					else await followInBackground(reader, decoder, buffer + decoder.decode(value, { stream: true }));
 					return;
 				}
-				if (done) { experienceDiscarded(observing ? context : undefined, 'unknown'); break; }
+				if (done) { experienceDiscarded(observing ? context : undefined, 'unknown'); card.lose(); card.release(); break; }
 				buffer += decoder.decode(value, { stream: true });
 				const lines = buffer.split('\n');
 				buffer = lines.pop() || '';
@@ -1518,6 +1560,7 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 							if (destroyed) { discardDeployment(); return; }
 							if (data.step === 'completed') {
 								if (data.instance_id) createdInstance.id = data.instance_id;
+								card.release();
 								toast.success(t('toast.created'));
 								announceUsageRequest(data);
 								experienceMessage(observing ? context : undefined, { ...resolveExperienceMessage('vm-wizard', 'toast.created'), tone: 'success' });
@@ -1535,6 +1578,8 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 								return;
 							}
 							if (data.step === 'failed') {
+								// The wizard and its message explain the failure; a card would repeat them.
+								operations.dismiss(card.id);
 								deployError = data.error || data.message;
 								toast.error(t('toast.createFailed', { error: deployError }));
 								deploying = false;
@@ -1548,6 +1593,13 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 				}
 			}
 		} catch (e) {
+			if (e instanceof ApiError) {
+				// After a gateway error or a timeout nobody knows whether the instance is being created: ask the provider.
+				const refused = e.status < 500 && e.status !== 408 && e.status !== 499;
+				if (!destroyed) operations.dismiss(card.id);
+				else if (refused) card.finish({ state: 'failed', detail: e.message });
+				else card.lose();
+			} else { card.lose(); card.release(); }
 			if (destroyed) { discardDeployment(); return; }
 			if (!ownsDeployment()) discardDeployment();
 			if (e instanceof ApiError && e.status === 422) {
@@ -1601,7 +1653,9 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 		initialized = false;
 		projectLoadController.abort();
 		stopDeploymentClock();
-		deployController?.abort();
+		// The server creates the instance while this connection is open. Closing the wizard must not end it.
+		if (deploying && creationCard) creationCard.release();
+		else deployController?.abort();
 		deployController = null;
 		loadGeneration += 1;
 		resetFlavorRefresh();

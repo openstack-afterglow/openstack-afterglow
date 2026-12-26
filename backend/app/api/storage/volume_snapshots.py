@@ -11,7 +11,7 @@ from openstack.exceptions import HttpException, ResourceNotFound
 from pydantic import BaseModel
 
 from app.api.common.activity_recorder import rec
-from app.api.common.owner_check import assert_resource_owner
+from app.api.common.owner_check import assert_resource_owner, native_resource_read_failure
 from app.api.deps import CacheMode, cache_mode, get_os_conn, get_os_conn_write, get_token_info
 from app.services import auto_snapshot, cinder
 from app.services.cache import cached_call, invalidate, invalidation, keys, ttl_normal
@@ -22,8 +22,10 @@ router = APIRouter()
 async def _assert_snapshot_owner(conn, snapshot_id: str, token_info: dict):
     try:
         s = await asyncio.to_thread(conn.block_storage.get_snapshot, snapshot_id)
-    except Exception:
-        raise HTTPException(status_code=404, detail="스냅샷을 찾을 수 없습니다")
+    except Exception as exc:
+        raise native_resource_read_failure(
+            exc, not_found_detail="스냅샷을 찾을 수 없습니다", unavailable_detail="스냅샷 상태를 확인할 수 없습니다"
+        ) from exc
     assert_resource_owner(s, conn, token_info, not_found_detail="스냅샷을 찾을 수 없습니다")
 
 
@@ -283,8 +285,10 @@ async def get_snapshot(
         return await cached_call(
             key, ttl_normal(), lambda: cinder.get_snapshot(conn, snapshot_id), enabled=cm.enabled, refresh=cm.refresh
         )
-    except Exception:
-        raise HTTPException(status_code=404, detail="스냅샷을 찾을 수 없습니다")
+    except Exception as exc:
+        raise native_resource_read_failure(
+            exc, not_found_detail="스냅샷을 찾을 수 없습니다", unavailable_detail="스냅샷 상태를 확인할 수 없습니다"
+        ) from exc
 
 
 @router.delete("/{snapshot_id}", status_code=204)

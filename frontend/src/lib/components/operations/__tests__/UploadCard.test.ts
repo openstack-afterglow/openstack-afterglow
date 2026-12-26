@@ -9,7 +9,7 @@ const jobs = writable<UploadJob[]>([]);
 vi.mock('$lib/stores/uploadQueue', () => ({
 	uploadQueue: { subscribe: (run: (jobs: UploadJob[]) => void) => jobs.subscribe(run), ...actions }
 }));
-import UploadDock from '$lib/components/UploadDock.svelte';
+import OperationDock from '../OperationDock.svelte';
 
 const job: UploadJob = {
 	id: 'upload-1', name: 'report.csv', kind: 'object', containerName: 'bucket', prefix: '',
@@ -21,14 +21,14 @@ beforeEach(() => {
 	vi.clearAllMocks();
 });
 
-describe('UploadDock transfer state', () => {
+describe('upload card', () => {
 	it('is indeterminate before bytes move and stops active motion on each terminal outcome', async () => {
-		render(UploadDock);
+		render(OperationDock);
 		await tick();
 		const track = screen.getByRole('progressbar', { name: 'report.csv 업로드 진행률' });
 		expect(track.getAttribute('aria-valuenow')).toBeNull();
 		expect(track.getAttribute('aria-valuetext')).toBe('업로드 준비 중');
-		expect(screen.getByText('1개 업로드 중')).toBeTruthy();
+		expect(screen.getByRole('status').textContent).toBe('1개 업로드 중');
 
 		jobs.set([{ ...job, loaded: 40 }]);
 		await tick();
@@ -46,14 +46,15 @@ describe('UploadDock transfer state', () => {
 	});
 
 	it('preserves job rows while collapsed and retains cancel/remove actions and unload protection', async () => {
-		render(UploadDock);
+		render(OperationDock);
 		await tick();
-		const track = screen.getByRole('progressbar');
-		const header = screen.getByRole('button', { name: /1개 업로드 중/ });
-		await fireEvent.click(header);
-		expect(header.getAttribute('aria-expanded')).toBe('false');
-		await fireEvent.click(header);
-		expect(screen.getByRole('progressbar')).toBe(track);
+		await fireEvent.click(screen.getByRole('button', { name: '접기' }));
+		expect(screen.queryByRole('progressbar')).toBeNull();
+		expect(screen.getByText(/report\.csv · 0 B/)).toBeTruthy();
+		expect(screen.getByRole('status').textContent).toBe('1개 업로드 중');
+		// A running upload can be cancelled but not put away.
+		expect(screen.queryByRole('button', { name: /^닫기/ })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: '펼치기' }));
 		await fireEvent.click(screen.getByRole('button', { name: 'report.csv 업로드 취소' }));
 		expect(actions.cancel).toHaveBeenCalledWith('upload-1');
 		const unloading = new Event('beforeunload', { cancelable: true });
@@ -68,12 +69,19 @@ describe('UploadDock transfer state', () => {
 		expect(completedUnload.defaultPrevented).toBe(false);
 	});
 
-	it('uses normal stack flow without changing upload controls when embedded in the shared dock', async () => {
-		const { container } = render(UploadDock, { inline: true });
+	it('shows nothing where uploads do not belong', async () => {
+		const { container } = render(OperationDock, { uploads: false });
 		await tick();
-		expect(container.firstElementChild?.classList.contains('fixed')).toBe(false);
-		expect(container.firstElementChild?.classList.contains('relative')).toBe(true);
-		await fireEvent.click(screen.getByRole('button', { name: 'report.csv 업로드 취소' }));
-		expect(actions.cancel).toHaveBeenCalledWith('upload-1');
+		expect(container.querySelector('article')).toBeNull();
+	});
+
+	it('puts several files into one card and closes the finished ones together', async () => {
+		jobs.set([{ ...job, status: 'success', loaded: 100 }, { ...job, id: 'upload-2', name: 'second.csv', status: 'error', error: 'quota exceeded' }]);
+		render(OperationDock);
+		await tick();
+		expect(screen.getAllByRole('article')).toHaveLength(1);
+		expect(screen.getByText('quota exceeded')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: /^닫기/ }));
+		expect(actions.remove.mock.calls.map(([id]) => id)).toEqual(['upload-1', 'upload-2']);
 	});
 });

@@ -2667,9 +2667,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "83f13a97284e8adbc13d45afcef208cbe747e872042729d96998c34bf166204e",
-  "reviewed_at": "2026-12-26T13:38:21Z",
-  "summary": "Release 1.58.25"
+  "source_sha256": "d8c104b49e37fd346b624060bb7e50c610a1a7672968386c830e7aa3801dc99c",
+  "reviewed_at": "2026-12-26T14:51:38Z",
+  "summary": "Merge the operation cards"
 }
 ```
 <!-- architecture-review:end -->
