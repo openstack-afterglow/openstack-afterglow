@@ -12,3 +12,8 @@ Allow a signed-in user to find and remove eligible Hub publications, without imp
 
 ## Boundaries
 No real Hub requests, deployment, push, or production resource changes. Use mocked tests. Present only actions justified by current identity and server-provided fields; the server remains authoritative. Do not infer permission merely from visibility.
+
+## Response details and implementation risks
+The list endpoint returns an object with `items`, not a bare array, and uses offset/limit pagination (maximum 200). Authenticated item projections contain `id`, `name`, `project_id`, and `created_by` only when the caller is the creator; absent `created_by` must not be interpreted as ownership. `image_value` includes manifest and nodes, so validate and bound response handling. The image-job receipt exposes `published_image_id`, but the job listing is bounded to 100; absence from that list is not proof an image has no associated job. A 409 remains authoritative.
+
+The existing job controller forgets a job on any 404, without distinguishing an absent job from a foreign one, and checks upload capability rather than a separate delete flag. Review these behaviors against current Hub permission semantics and requested refusal reporting rather than presenting 404 as proof of successful deletion.
