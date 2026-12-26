@@ -2652,9 +2652,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ab48ba47f779bdc9705c43bb4efaffa8e4fa16df254e729949e867281f0f66eb",
-  "reviewed_at": "2026-12-26T05:59:00Z",
-  "summary": "Booking extension and quicker volume steps"
+  "source_sha256": "e12a4dc5de5a0db28dce25ca84a8a7698513c93a2bf213cd7ef583f3faa16d34",
+  "reviewed_at": "2026-12-26T05:59:44Z",
+  "summary": "Release 1.58.18"
 }
 ```
 <!-- architecture-review:end -->
