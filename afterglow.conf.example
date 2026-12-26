@@ -663,7 +663,7 @@ resident_shared_volume_type = "multiattach"
 resident_external_networks = ""
 # Networks and addresses that are never contacted, also inside a network allowed above. Always name the hosts of this
 # cloud here: deployment host, storage, switches and everything else that Afterglow cannot find in Keystone and Nova.
-# Read "External servers" in docs/deployment.md first.
+# Read docs/external-servers.md first.
 resident_external_denied_networks = ""
 # Proposed protection of resident GPU instance boot disks: daily snapshots and weekly full backups to keep.
 # Managers confirm or change it per instance. Check the project's backup and gigabyte quota first: every
