@@ -881,8 +881,12 @@ async def test_managed_provision_passes_domain_cloud_config_and_waits_for_ssh(st
     monkeypatch.setattr(flavor_eligibility, "require_flavor_eligible", AsyncMock())
     create = AsyncMock(return_value={"id": "native-instance"})
     monkeypatch.setattr(instances, "create_instance_for_gpu_reservation", create)
-    request = GpuResidentInstanceRequest(name="Managed lane", image_id="image-1", flavor_id="flavor-1")
-    await gpu_resident.add_resident(object(), TOKEN, request)
+    request = GpuResidentInstanceRequest(
+        name="Managed lane", image_id="image-1", flavor_id="flavor-1", power_mode="on_demand"
+    )
+    added = await gpu_resident.add_resident(object(), TOKEN, request)
+    assert added["power"]["mode"] == "on_demand"
+    assert await gpu_resident.add_resident(object(), TOKEN, request) == added  # A retry is not a conflict.
     await gpu_resident.resident_tick(now=NOW)
     (creation, *_), kw = create.call_args
     account = gpu_resident_ssh.management_account(DOMAIN)
@@ -1739,13 +1743,16 @@ async def test_disk_work_and_unreadable_disks_keep_it_on(store, vm, guest, monke
 async def test_only_a_non_resident_booking_has_to_start_a_lead_time_ahead(store, vm):
     await _seed_mode(store)
     resident = await _seed_resident(store, name="always-on")
-    sleeping = await _non_resident(store, name="sleeping")
+    sleeping = await _non_resident(store, name="sleeping", status="off")
     soon = datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=20)
     await gpu_resident.create_resident_reservation(object(), TOKEN, _request(resident.resident_id, start=soon))
     with pytest.raises(HTTPException, match="gpu_reservation_start_too_soon"):
         await gpu_resident.create_resident_reservation(object(), TOKEN, _request(sleeping.resident_id, start=soon))
     later = soon + timedelta(minutes=15)
-    await gpu_resident.create_resident_reservation(object(), TOKEN, _request(sleeping.resident_id, start=later))
+    booked = await gpu_resident.create_resident_reservation(
+        object(), TOKEN, _request(sleeping.resident_id, start=later)
+    )
+    assert booked["status"] == "scheduled"  # An instance that is switched off can be booked.
 
 
 async def test_back_to_resident_switches_a_stopped_instance_on_again(store, vm, guest):

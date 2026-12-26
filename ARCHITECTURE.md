@@ -2675,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "1416531b617d820681764f4ce91338a95d5b289d55038d7b7ff7e949ae84ce50",
-  "reviewed_at": "2026-12-26T16:34:20Z",
-  "summary": "Document booking power control for registered instances"
+  "source_sha256": "ccc184e5dcae586d85e83e837bcc62e312c02ea151add693adb6fd3f7a57a7a7",
+  "reviewed_at": "2026-12-26T16:42:17Z",
+  "summary": "Tests for lead time, switched-off bookings and saved power mode"
 }
 ```
 <!-- architecture-review:end -->
