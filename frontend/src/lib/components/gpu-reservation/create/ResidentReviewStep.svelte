@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Alert, Button, Card } from '$lib/components/ui';
 	import { t } from '$lib/i18n/ns/gpu-create';
+	import { t as te } from '$lib/i18n/ns/gpu-external';
 	import { t as tp } from '$lib/i18n/ns/gpu-protection';
 	import { t as tr } from '$lib/i18n/ns/gpu-resident';
 	import { t as tn } from '$lib/i18n/ns/gpu-reservation';
@@ -9,6 +10,7 @@
 	import type { Project } from '$lib/stores/auth';
 	import type { ResidentDraft, ResidentStep } from '$lib/stores/residentCreate.svelte';
 	import { consumerFlavorLabel } from '$lib/utils/flavorDisplay';
+	import { gpuLabel } from '$lib/utils/residentGpu';
 	import { residentManagementLabel } from '$lib/utils/residentStatus';
 	import ResidentChecks from './ResidentChecks.svelte';
 
@@ -20,6 +22,15 @@
 		const first: Row = { step: 'method', label: tr('management.label'), value: residentManagementLabel(draft.management), detail: `${tr('column.project')}: ${project}` };
 		if (draft.management === 'linked') {
 			return [first, { step: 'instance', label: tr('management.instance'), value: draft.linkChoice?.instance.name ?? '—', detail: `${draft.linkChoice?.address ?? '—'} · ${tr('management.sshUser')}: ${draft.sshUser}` }];
+		}
+		if (draft.management === 'external') {
+			const { address, port, user, facts, key } = draft.external;
+			return [
+				first,
+				{ step: 'server', label: tn('resident.name'), value: draft.name.trim() },
+				{ step: 'server', label: t('step.network'), value: `${address.trim()} · ${te('port')} ${port}`, detail: `${tr('management.sshUser')}: ${user} · ${te('hostKey')}: ${key?.fingerprint ?? '—'}` },
+				{ step: 'server', label: 'GPU', value: gpuLabel({ gpu_profile: '', gpu_count: facts?.gpu_count ?? 0, gpus: facts?.gpus }), detail: facts?.os || undefined },
+			];
 		}
 		const flavor = draft.flavor;
 		const aliases = flavor?.gpu_primary_aliases ?? [];
@@ -60,5 +71,5 @@
 			{/each}
 		</dl>
 	</Card>
-	<p class="text-sm text-ink-2">{draft.management === 'linked' ? t('review.linkedHelp') : t('review.managedHelp')}</p>
+	<p class="text-sm text-ink-2">{draft.management === 'linked' ? t('review.linkedHelp') : draft.management === 'external' ? te('review.help') : t('review.managedHelp')}</p>
 </div>

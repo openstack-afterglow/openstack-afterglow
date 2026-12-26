@@ -17,7 +17,7 @@ from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeL
 from app.models.gpu_shared_volume import GpuSharedVolume as Volume
 from app.models.gpu_shared_volume import GpuSharedVolumeMember as Member
 from app.models.gpu_shared_volume import GpuSharedVolumeNode as Node
-from app.services import domain_scope, gpu_resident
+from app.services import domain_scope, gpu_resident, gpu_resident_capabilities
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_volumes as owned
 from app.services.gpu_shared_volume_guest import MAX_MEMBERS
@@ -154,6 +154,7 @@ async def _open(session, domain: str, resident_id: str, user: str) -> GpuResiden
 
     await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
     resident = await owned._resident(session, domain, resident_id, lock=True)
+    gpu_resident_capabilities.require(resident, "shared_volumes")
     await assert_idle(session, resident_id)
     await gpu_resident_packages.assert_idle(session, resident_id)
     await base._lock_profiles(session, domain, {f"volume-project:{resident.project_id}", f"volume-user:{user}"})

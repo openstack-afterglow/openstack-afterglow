@@ -10,6 +10,7 @@
 	"tutorial.openHelp": "Open the tutorial in a new tab (uses example data)",
 	"origin.managed": "Created by Afterglow",
 	"origin.linked": "Linked existing instance",
+	"origin.external": "External server",
 	"step.queued": "Waiting in the queue",
 	"step.creating": "Creating the instance",
 	"step.booting": "Starting up",

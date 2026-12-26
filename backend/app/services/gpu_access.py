@@ -70,8 +70,8 @@ def linux_username(username: str | None, user_id: str) -> str:
     return f"{cleaned[:23]}_{suffix}"
 
 
-def ssh_command(user: str, host: str | None) -> str | None:
-    return f"ssh {user}@{host}" if host else None
+def ssh_command(user: str, host: str | None, port: int = 22) -> str | None:
+    return f"ssh {'' if port == 22 else f'-p {port} '}{user}@{host}" if host else None
 
 
 async def resolve_public_key(conn, key_name: str) -> str:

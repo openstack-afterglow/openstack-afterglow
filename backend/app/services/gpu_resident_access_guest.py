@@ -4,11 +4,36 @@ Root-owned state in /var/lib/afterglow-resident-access binds an account to its U
 sshd reads the keys of these accounts only from a root-owned file; nothing below a home directory is a login.
 
 Exit status: 0 done, 64 the sshd layout cannot be secured, 65 (sync, extend) the booking has to be granted again,
-66 the sshd configuration is invalid or not effective and the previous files are back, 75 processes remain,
-anything else: failed. Every action may be repeated after a failure or an interruption at any point.
+66 the sshd configuration is invalid or not effective and the previous files are back, 67 the account cannot be created
+or belongs to somebody else, 75 processes remain, anything else: failed. Every action may be repeated after a failure or
+an interruption at any point.
 """
 
-ACCESS_SCRIPT = r"""set -eu
+# Also used on its own to check a server before it is added.
+CONFIG_SUPPORTED = r"""# In sshd the first matching Match block wins, so nothing conditional may be read before our files.
+config_supported() {
+    local file name
+    [ -f "$sshd_config" ] && [ -d "$config_dir" ] || return 1
+    awk '
+        { line = tolower($0); gsub(/["=\t]/, " ", line); $0 = line }
+        $1 == "match" { exit }
+        $1 == "include" {
+            found = ($2 == "/etc/ssh/sshd_config.d/*.conf" || $2 == "sshd_config.d/*.conf")
+            exit
+        }
+        END { exit !found }
+    ' "$sshd_config" || return 1
+    for file in "$config_dir"/*.conf; do
+        name=${file##*/}
+        if [[ $name < 00-afterglow-resident- ]] &&
+            grep -Eiqs '^[[:space:]]*"?(match|include)' "$file"; then return 1; fi
+    done
+}
+
+"""
+
+ACCESS_SCRIPT = (
+    r"""set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
 umask 077
@@ -60,27 +85,9 @@ bind_account() { # 1: not an account of ours, 2: no such account
 
 # --- sshd -----------------------------------------------------------------
 
-# In sshd the first matching Match block wins, so nothing conditional may be read before our files.
-config_supported() {
-    local file name
-    [ -f "$sshd_config" ] && [ -d "$config_dir" ] || return 1
-    awk '
-        { line = tolower($0); gsub(/["=\t]/, " ", line); $0 = line }
-        $1 == "match" { exit }
-        $1 == "include" {
-            found = ($2 == "/etc/ssh/sshd_config.d/*.conf" || $2 == "sshd_config.d/*.conf")
-            exit
-        }
-        END { exit !found }
-    ' "$sshd_config" || return 1
-    for file in "$config_dir"/*.conf; do
-        name=${file##*/}
-        if [[ $name < 00-afterglow-resident- ]] &&
-            grep -Eiqs '^[[:space:]]*"?(match|include)' "$file"; then return 1; fi
-    done
-}
-
-config_text() { # devices
+"""
+    + CONFIG_SUPPORTED
+    + r"""config_text() { # devices
     printf '%s\n' "# Written by Afterglow. Keys in the home directory of this account do not work." \
         "Match User $user" \
         "    AuthorizedKeysFile $key_file" \
@@ -308,14 +315,18 @@ grant)
     if ! getent passwd "$user" >/dev/null; then
         # Root's note that the account is new, in case this ends before its UID is recorded.
         : > "$creating"
-        useradd --create-home --shell /bin/bash -- "$user"
+        if ! useradd --create-home --shell /bin/bash -- "$user"; then
+            rm -f -- "$creating"
+            exit 67
+        fi
     fi
     if [ -f "$creating" ]; then
         id -u -- "$user" | put "$managed" 0600
         rm -f -- "$creating"
         created=1
     fi
-    bind_account
+    # An account of the same name that is not ours, such as one of the administrator of the server, stays untouched.
+    bind_account || exit 67
     if [ ! -f "$active" ]; then
         # Nothing an earlier booking left behind may run on in this one.
         if [ "$created" ]; then usermod --lock --expiredate 1 -- "$user"; else close_account; fi
@@ -416,3 +427,4 @@ sync)
 *) exit 1 ;;
 esac
 """
+)

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { gpuLabel } from '$lib/utils/residentGpu';
 	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { Alert, Button, Pill, SelectInput, TextInput, ToggleGroup } from '$lib/components/ui';
@@ -126,7 +127,7 @@
 			if (bookedOnly && !bookingCounts.has(lane.resident_id)) return false;
 			if (!query) return true;
 			const flavor = flavorById.get(lane.flavor_id ?? '');
-			return `${lane.name} ${lane.gpu_profile} ${lane.gpu_count} ${lane.floating_ip ?? ''} ${flavor ? `${flavor.vcpus} vCPU ${ramLabel(flavor.ram)}` : ''}`
+			return `${lane.name} ${gpuLabel(lane)} ${lane.floating_ip ?? ''} ${flavor ? `${flavor.vcpus} vCPU ${ramLabel(flavor.ram)}` : ''}`
 				.toLocaleLowerCase(intlLocale()).includes(query);
 		});
 		const collator = new Intl.Collator(intlLocale(), { numeric: true });
@@ -362,7 +363,7 @@
 								{/if}
 							{/if}
 							<div class="mt-1 flex flex-wrap gap-1">
-								<Pill size="xs">{lane.gpu_profile} ×{lane.gpu_count}</Pill>
+								<Pill size="xs">{gpuLabel(lane)}</Pill>
 								{#if !compact && flavor}
 									<Pill size="xs">{t('timeline.vcpu', { count: flavor.vcpus })}</Pill>
 									<Pill size="xs">{ramLabel(flavor.ram)}</Pill>

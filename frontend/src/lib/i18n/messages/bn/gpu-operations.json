@@ -10,6 +10,7 @@
 	"tutorial.openHelp": "নতুন ট্যাবে টিউটোরিয়াল খুলুন (উদাহরণ তথ্য ব্যবহার করে)",
 	"origin.managed": "Afterglow তৈরি করেছে",
 	"origin.linked": "যুক্ত করা বিদ্যমান ইনস্ট্যান্স",
+	"origin.external": "বাহ্যিক সার্ভার",
 	"step.queued": "সারিতে অপেক্ষা",
 	"step.creating": "ইনস্ট্যান্স তৈরি",
 	"step.booting": "চালু হচ্ছে",

@@ -19,7 +19,15 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.models.db import GpuResidentInstance
 from app.models.gpu_reservations import ResidentProtectionChoice
-from app.services import activity, auto_backup, auto_snapshot, cinder, gpu_resident, volume_protection
+from app.services import (
+    activity,
+    auto_backup,
+    auto_snapshot,
+    cinder,
+    gpu_resident,
+    gpu_resident_capabilities,
+    volume_protection,
+)
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_removal as removal
 from app.services import gpu_resident_resize as resize
@@ -356,6 +364,7 @@ async def overview(principal) -> dict:
 async def detail(principal, resident_id: str) -> dict:
     """One resident with its existing recovery points, read from Cinder."""
     row = await removal.read_resident(principal, resident_id)
+    gpu_resident_capabilities.require(row, "disk_protection")
     if row.management != "managed":
         raise HTTPException(422, "gpu_resident_disk_linked")
     points = {"boot_volume": None, "snapshots": [], "backups": [], "points_available": False}
@@ -415,6 +424,7 @@ async def _prove(principal, resident_ids) -> tuple[dict[str, list], list[dict]]:
     projects, refused = {}, []
     for resident_id in dict.fromkeys(map(str, resident_ids)):
         row = await removal.read_resident(principal, resident_id)
+        gpu_resident_capabilities.require(row, "disk_protection")
         if row.management != "managed":
             raise HTTPException(422, "gpu_resident_disk_linked")
         code = "disk_unproven"
@@ -546,6 +556,7 @@ async def turn_off(principal, resident_id: str) -> dict:
     """Remove the policies. Existing snapshots and backups stay and are no longer deleted by age."""
     _, _, user_id = gpu_resident._scope(principal)
     row = await removal.read_resident(principal, resident_id)
+    gpu_resident_capabilities.require(row, "disk_protection")
     if row.management != "managed":
         raise HTTPException(422, "gpu_resident_disk_linked")
     await base._verify_project_writer(row.project_id, user_id)

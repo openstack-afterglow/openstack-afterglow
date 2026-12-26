@@ -16,6 +16,7 @@
 	import { READ_STALE_MS } from '$lib/utils/residentState';
 	import { residentRemovalLabel } from '$lib/utils/residentStatus';
 	import ResidentCreatePanel from './create/ResidentCreatePanel.svelte';
+	import ExternalServerRemoval from './ExternalServerRemoval.svelte';
 	import GpuResidentList from './GpuResidentList.svelte';
 	import GpuTutorialStart from './GpuTutorialStart.svelte';
 	import ResidentPackages from './ResidentPackages.svelte';
@@ -31,8 +32,10 @@
 		managementPublicKey?: string | null;
 		vpnAvailable?: boolean;
 		vpnOnlyAvailable?: boolean;
+		externalEnabled?: boolean;
+		externalSetupCommand?: string | null;
 	}
-	let { residents, canManage, onchanged, onopendetail, managementAccount, managementPublicKey, vpnAvailable = false, vpnOnlyAvailable = false }: Props = $props();
+	let { residents, canManage, onchanged, onopendetail, managementAccount, managementPublicKey, vpnAvailable = false, vpnOnlyAvailable = false, externalEnabled = false, externalSetupCommand }: Props = $props();
 
 	const BASE = '/api/v1/gpu-reservations';
 	const BUSY_POLL_MS = 5000;
@@ -56,6 +59,7 @@
 	let creating = $state(false);
 	let removing = $state<string | null>(null);
 	let removal = $state<ResidentInstance | null>(null);
+	let externalRemoval = $state<ResidentInstance | null>(null);
 	let removeError = $state('');
 	interface Session { controller: AbortController; read: number; timer?: ReturnType<typeof setTimeout> }
 	let current: Session | undefined;
@@ -74,6 +78,7 @@
 		readFailed = false;
 		creating = false;
 		removal = null;
+		externalRemoval = null;
 		removeError = '';
 		untrack(() => void refresh());
 		const clock = setInterval(() => { now = Date.now(); }, 5000);
@@ -130,6 +135,10 @@
 		const { token, projectId } = $auth;
 		const owner = scope;
 		if (!authorized || !token || !projectId || removing) return;
+		if (resident.management === 'external') {
+			externalRemoval = resident;
+			return;
+		}
 		if (resident.management !== 'linked') {
 			removal = resident;
 			return;
@@ -166,6 +175,7 @@
 		</div>
 		{#if removeError}<Alert flat tone="danger">{removeError}</Alert>{/if}
 		<ResidentRemoval bind:resident={removal} {projects} onchanged={changed} />
+		<ExternalServerRemoval bind:resident={externalRemoval} onchanged={changed} />
 		{#if readFailed}
 			<Alert tone="warning">
 				{readAt === null ? to('list.readFailed') : to('list.readStale', { time: time.format(readAt) })}
@@ -190,7 +200,7 @@
 
 {#if creating && authorized}
 	{#key scope}
-		<ResidentCreatePanel {projects} projectId={$auth.projectId ?? projects[0]?.id ?? ''} residents={rows ?? residents} {vpnAvailable} {vpnOnlyAvailable} {managementAccount} {managementPublicKey}
+		<ResidentCreatePanel {projects} projectId={$auth.projectId ?? projects[0]?.id ?? ''} residents={rows ?? residents} {vpnAvailable} {vpnOnlyAvailable} {managementAccount} {managementPublicKey} {externalEnabled} {externalSetupCommand}
 			onclose={() => { creating = false; }} onaccepted={() => void changed()} ondetail={(residentId) => { creating = false; onopendetail?.(residentId); }} />
 	{/key}
 {/if}

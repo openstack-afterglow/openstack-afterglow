@@ -10,6 +10,7 @@
 	"tutorial.openHelp": "Mở hướng dẫn trong thẻ mới (dùng dữ liệu mẫu)",
 	"origin.managed": "Do Afterglow tạo",
 	"origin.linked": "Máy ảo có sẵn đã liên kết",
+	"origin.external": "Máy chủ bên ngoài",
 	"step.queued": "Đang chờ trong hàng đợi",
 	"step.creating": "Đang tạo máy ảo",
 	"step.booting": "Đang khởi động",

@@ -10,6 +10,7 @@
 	"tutorial.openHelp": "Åpne veiledningen i en ny fane (bruker eksempeldata)",
 	"origin.managed": "Opprettet av Afterglow",
 	"origin.linked": "Tilkoblet eksisterende instans",
+	"origin.external": "Ekstern server",
 	"step.queued": "Venter i kø",
 	"step.creating": "Oppretter instansen",
 	"step.booting": "Starter opp",

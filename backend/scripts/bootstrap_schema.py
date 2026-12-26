@@ -91,6 +91,10 @@ _SQL134_ID = "134-gpu-shared-volumes"
 _SQL134_PATH = "backend/migrations/134_gpu_shared_volumes.sql"
 _SQL134_SHA256 = "1ab69881aac7acd0b6b7ec190f4d20242f7f92b5ec90f0bde846274f3e961684"
 _SQL134_TABLES = ("gpu_shared_volume_nodes", "gpu_shared_volumes", "gpu_shared_volume_members")
+_SQL140_ID = "140-gpu-external-servers"
+_SQL140_PATH = "backend/migrations/140_gpu_external_servers.sql"
+_SQL140_SHA256 = "106eeca622adebd5fc0f06791dbee83514e29e2ce434ddbb029c9b280eed6345"
+_SQL140_TABLE = "gpu_external_servers"
 _SQL135_ID = "135-identity-user-observations"
 _SQL135_PATH = "backend/migrations/135_identity_user_observations.sql"
 _SQL135_SHA256 = "e71f2174091b66d8c357fc33ff2ebc4133a4eb18e7fa8527c972324f15ce4901"
@@ -719,6 +723,45 @@ async def ensure_sql135(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql135)
 
 
+def load_sql140() -> str:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL140_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL140_PATH, _SQL140_SHA256):
+        raise MigrationLedgerError("SQL140 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "140_gpu_external_servers.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL140_SHA256:
+        raise MigrationLedgerError("SQL140 immutable payload checksum does not match")
+    statement = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--")).strip()
+    if not statement.startswith(f"CREATE TABLE IF NOT EXISTS {_SQL140_TABLE} (") or statement.count(";") != 1:
+        raise MigrationLedgerError("SQL140 contains unsupported DDL")
+    return statement
+
+
+def _verify_sql140(sync) -> None:
+    from app.models.gpu_external_server import GpuExternalServer
+
+    schema = inspect(sync)
+    if not schema.has_table(_SQL140_TABLE):
+        raise MigrationLedgerError("SQL140 table is missing")
+    actual = {column["name"]: column for column in schema.get_columns(_SQL140_TABLE)}
+    uniques = {tuple(key["column_names"]) for key in schema.get_unique_constraints(_SQL140_TABLE)}
+    parents = {key["referred_table"] for key in schema.get_foreign_keys(_SQL140_TABLE)}
+    if (
+        any(
+            name not in actual or actual[name]["nullable"] != column.nullable
+            for name, column in GpuExternalServer.__table__.columns.items()
+        )
+        or schema.get_pk_constraint(_SQL140_TABLE)["constrained_columns"] != ["resident_id"]
+        or not {("address", "ssh_port"), ("host_key_fingerprint",)} <= uniques
+        or parents != {"gpu_resident_instances"}
+    ):
+        raise MigrationLedgerError("SQL140 schema verification failed: gpu_external_servers differs")
+
+
+async def ensure_sql140(conn: AsyncConnection) -> None:
+    await conn.exec_driver_sql(load_sql140())
+    await conn.run_sync(_verify_sql140)
+
+
 def _check_signature(expression: str) -> tuple:
     """Preserve grouping, accepting only known server spelling differences."""
     # Tokenize SQL, not a lowercased/unescaped string: literal content is part
@@ -1075,6 +1118,7 @@ def model_metadata() -> MetaData:
         email_delivery,
         enrollment_policy,
         experience,
+        gpu_external_server,
         gpu_quota_requests,
         gpu_resident_package,
         gpu_resident_resize,
@@ -1306,6 +1350,7 @@ async def bootstrap_database(
         load_sql132()
         load_sql134()
         load_sql135()
+        load_sql140()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -1335,6 +1380,7 @@ async def bootstrap_database(
                 await ensure_sql132(conn)
                 await ensure_sql134(conn)
                 await ensure_sql135(conn)
+                await ensure_sql140(conn)
             return changed
     finally:
         await engine.dispose()
@@ -1360,6 +1406,7 @@ async def verify_database(database_url: str) -> None:
     load_sql132()
     load_sql134()
     load_sql135()
+    load_sql140()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -1392,6 +1439,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql132)
             await conn.run_sync(_verify_sql134)
             await conn.run_sync(_verify_sql135)
+            await conn.run_sync(_verify_sql140)
     finally:
         await engine.dispose()
 

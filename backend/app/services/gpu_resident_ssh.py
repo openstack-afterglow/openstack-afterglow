@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import re
 import shlex
+from contextlib import suppress
 from datetime import UTC, datetime
 from ipaddress import ip_address
 from uuid import UUID
@@ -19,8 +20,10 @@ from sqlalchemy.exc import IntegrityError
 from app.models.db import GpuResidentInstance, GpuResidentManagementKey
 from app.models.gpu_reservations import normalize_ssh_public_keys
 from app.services import gpu_access, k3s_crypto
+from app.services import gpu_external_policy as external_policy
 from app.services import gpu_reservations as base
 from app.services.gpu_resident_access_guest import ACCESS_SCRIPT
+from app.services.gpu_resident_capabilities import is_external
 
 UNAVAILABLE = "gpu_resident_management_ssh_unavailable"
 HOST_KEY_MISMATCH = "gpu_resident_host_key_mismatch"
@@ -28,7 +31,14 @@ HOST_KEY_MISMATCH = "gpu_resident_host_key_mismatch"
 CONFIG_UNSUPPORTED = "gpu_resident_ssh_config_unsupported"
 CONFIG_INVALID = "gpu_resident_ssh_config_invalid"
 PROCESSES_REMAIN = "gpu_resident_processes_remain"
-_ACCESS_FAILURES = {64: CONFIG_UNSUPPORTED, 66: CONFIG_INVALID, 75: PROCESSES_REMAIN}
+ACCOUNT_REFUSED = "gpu_resident_account_refused"
+# These concern one booking and say nothing about the instance itself.
+BOOKING_FAILURES = frozenset({PROCESSES_REMAIN, ACCOUNT_REFUSED})
+# Only for a server outside of OpenStack, whose manager set the login up by hand.
+UNREACHABLE = "gpu_external_unreachable"
+LOGIN_FAILED = "gpu_external_login_failed"
+SUDO_REFUSED = "gpu_external_sudo"
+_ACCESS_FAILURES = {64: CONFIG_UNSUPPORTED, 66: CONFIG_INVALID, 67: ACCOUNT_REFUSED, 75: PROCESSES_REMAIN}
 _GRANT_AGAIN = 65
 # Ending a booking gives its programs five seconds and may wait for another change of accounts on the same guest.
 _ACCESS_TIMEOUT = 75
@@ -111,6 +121,41 @@ class _HostKeyPolicy(asyncssh.SSHClient):
         return True
 
 
+def _host_key_algorithms(host_key: str) -> list[str]:
+    """Ask for the pinned key, so that another key type that the server gains later is not taken for a change."""
+    kind = host_key.split(" ", 1)[0]
+    return ["rsa-sha2-512", "rsa-sha2-256"] if kind == "ssh-rsa" else [kind]
+
+
+async def _external_target(resident: GpuResidentInstance, address: str) -> tuple[str, int]:
+    """The one way to an external server. The policy is asked before every connection, also of registered servers."""
+    if not resident.ssh_host_key or resident.last_error_code == HOST_KEY_MISMATCH:
+        # Nobody may have confirmed the key that this server presents.
+        raise ManagementSshError(HOST_KEY_MISMATCH)
+    try:
+        host = await external_policy.require(address)
+    except external_policy.Refused as exc:
+        raise ManagementSshError(str(exc)) from None
+    return host, int(resident.instance_request["ssh_port"])
+
+
+async def read_host_key(address: str, port: int) -> str:
+    """The key an external server presents, for its manager to confirm. Nothing is sent that could identify us."""
+    try:
+        host = await external_policy.require(address, registering=True)
+    except external_policy.Refused as exc:
+        raise ManagementSshError(str(exc)) from None
+    try:
+        async with asyncio.timeout(12):
+            key = await asyncssh.get_server_host_key(host, port, config=None, server_host_key_algs="default")
+        presented = key.export_public_key().decode().strip() if key is not None else ""
+    except (asyncssh.Error, ValueError, OSError):
+        presented = ""
+    if not presented or len(presented) > 1024:
+        raise ManagementSshError(UNREACHABLE)
+    return " ".join(presented.split(" ")[:2])
+
+
 async def _run(
     resident: GpuResidentInstance,
     address: str,
@@ -122,21 +167,30 @@ async def _run(
     capture: int = 0,
 ) -> str | int | tuple[int, bytes]:
     policy = _HostKeyPolicy(resident.ssh_host_key)
+    external = is_external(resident)
+    port, algorithms = 22, "default"
+    if external:
+        address, port = await _external_target(resident, address)
+        algorithms = _host_key_algorithms(resident.ssh_host_key)
+    failure = UNREACHABLE if external else UNAVAILABLE
     try:
         host = str(ip_address(address))
         async with asyncio.timeout(12) as deadline:
             key = await _private_key(resident.domain_id)
             async with asyncssh.connect(
                 host,
+                port=port,
                 username=resident.ssh_user,
                 client_keys=[key],
                 client_factory=lambda: policy,
                 known_hosts=([], [], []),
-                server_host_key_algs="default",
+                server_host_key_algs=algorithms,
                 preferred_auth="publickey",
                 agent_path=None,
                 config=None,
             ) as connection:
+                if external and str(ip_address(connection.get_extra_info("peername")[0])) != host:
+                    raise ValueError("another address answered")
                 # An unreachable guest fails early; only the command itself may take longer.
                 deadline.reschedule(asyncio.get_running_loop().time() + limit)
                 if capture:
@@ -151,16 +205,25 @@ async def _run(
                 return result.exit_status
             if not return_status:
                 return policy.accepted
+    except asyncssh.PermissionDenied:
+        failure = LOGIN_FAILED if external else UNAVAILABLE
+    except asyncssh.ProcessError:
+        # The login worked. Only ``probe`` checks its exit status, and it asks for nothing but sudo.
+        failure = SUDO_REFUSED if external else UNAVAILABLE
+    except asyncssh.KeyExchangeFailed:
+        # The pinned key type is the only one we ask an external server for: without it, this is another server.
+        failure = HOST_KEY_MISMATCH if external else UNAVAILABLE
     except (asyncssh.Error, ValueError, OSError, HTTPException):
         pass
-    raise ManagementSshError(HOST_KEY_MISMATCH if policy.mismatch else UNAVAILABLE)
+    raise ManagementSshError(HOST_KEY_MISMATCH if policy.mismatch else failure)
 
 
 async def _capture(connection, command: str, stdin: str, limit: int) -> tuple[int, bytes]:
     """Read at most ``limit`` bytes; a guest that prints more is refused instead of filling our memory."""
     async with connection.create_process(command, encoding=None, stderr=asyncssh.DEVNULL) as process:
-        process.stdin.write(stdin.encode())
-        process.stdin.write_eof()
+        with suppress(BrokenPipeError):  # A command that needs no input may be done before it is sent.
+            process.stdin.write(stdin.encode())
+            process.stdin.write_eof()
         output = bytearray()
         while chunk := await process.stdout.read(65536):
             output += chunk
@@ -170,6 +233,10 @@ async def _capture(connection, command: str, stdin: str, limit: int) -> tuple[in
         if process.exit_status is None or process.exit_status < 0:
             raise ValueError("guest command has no exit status")
         return process.exit_status, bytes(output)
+
+
+def root_script(script: str, *arguments: str) -> str:
+    return shlex.join(["sudo", "-n", "/bin/bash", "-c", script, "bash", *arguments])
 
 
 async def probe(resident: GpuResidentInstance, address: str) -> str:
@@ -200,7 +267,7 @@ async def _access(resident: GpuResidentInstance, address: str, *arguments: str, 
     """Run the account script; a failure has a stable code and never carries guest output."""
     if not resident.ssh_host_key:
         raise ManagementSshError(UNAVAILABLE)
-    command = shlex.join(["sudo", "-n", "/bin/bash", "-c", ACCESS_SCRIPT, "bash", *arguments])
+    command = root_script(ACCESS_SCRIPT, *arguments)
     status = await _run(resident, address, command, stdin=stdin, return_status=True, limit=_ACCESS_TIMEOUT)
     if status not in (0, _GRANT_AGAIN):
         raise ManagementSshError(_ACCESS_FAILURES.get(status, UNAVAILABLE))

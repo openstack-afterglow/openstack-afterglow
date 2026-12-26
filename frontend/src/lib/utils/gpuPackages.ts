@@ -163,7 +163,7 @@ export function packageErrorText(code: string | null): string {
 		case 'version_unknown': return t('error.version');
 		case 'protected_dependency': case 'protected_package': return t('error.protected');
 		case 'reboot_failed': return t('error.reboot');
-		case 'unsupported_os': case 'unsupported_guest': return t('error.unsupported');
+		case 'unsupported': case 'unsupported_os': case 'unsupported_guest': return t('error.unsupported');
 		case 'gpu_resident_resize_in_progress': case 'gpu_resident_resizing': return t('error.resizing');
 		case 'gpu_resident_host_key_mismatch': return tg('error.gpu_resident_host_key_mismatch');
 		default: return t('error.other');

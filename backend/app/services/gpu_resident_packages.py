@@ -20,6 +20,7 @@ from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeL
 from app.services import gpu_reservations as base
 from app.services import (
     gpu_resident,
+    gpu_resident_capabilities,
     gpu_resident_package_guest,
     gpu_resident_resize,
     gpu_resident_ssh,
@@ -214,6 +215,8 @@ async def volumes_blocker(session, resident_id: str, *, reboot: bool) -> str | N
 
 
 def resident_blocker(resident: GpuResidentInstance) -> str | None:
+    if not gpu_resident_capabilities.capabilities(resident)["packages"]:
+        return "unsupported"
     if resident.ssh_user != gpu_resident_ssh.management_account(resident.domain_id):
         return "account"
     if resident.status != "ready" or not resident.instance_id or not resident.floating_ip or not resident.ssh_host_key:
