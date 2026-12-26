@@ -7,6 +7,9 @@
 	import { realRun } from './run';
 	import { getTour, tours } from './tours';
 
+	/** Distance to the window edges in px; the top leaves the app header free. The style below uses the same values. */
+	const INSET = { left: 16, right: 16, bottom: 16, top: 64 };
+
 	// Always on screen while a guide runs, in both modes: a frame around the window and this label. A note replaces
 	// the highlight when a step cannot point at anything, and leaves the page usable.
 	const view = $derived($tourView);
@@ -16,6 +19,37 @@
 	const kind = $derived(view ? TOUR_POLICY[view.tourId].kind : undefined);
 	const left = $derived($realRun?.resources.filter((row) => !row.deleted) ?? []);
 	const last = $derived(view ? view.index >= view.total - 1 : false);
+	const CORNERS = ['bottom-left', 'bottom-right', 'top-right', 'top-left'] as const;
+	let corner = $state<(typeof CORNERS)[number]>('bottom-left');
+	let sign = $state<HTMLElement>();
+
+	// The bubble goes wherever its target is, so the sign moves out of its way: never over the bubble, and over a
+	// control of the target only when no corner is free. It stays put as long as its place is free.
+	function place(): void {
+		if (!sign) return;
+		const { width, height } = sign.getBoundingClientRect();
+		const { left, top, right, bottom } = INSET;
+		const covers = (at: (typeof CORNERS)[number], box: DOMRect) => {
+			const x = at.endsWith('left') ? left : innerWidth - right - width;
+			const y = at.startsWith('top') ? top : innerHeight - bottom - height;
+			return box.width > 0 && x < box.right + 4 && x + width > box.left - 4 && y < box.bottom + 4 && y + height > box.top - 4;
+		};
+		const bubble = document.querySelector('.driver-popover')?.getBoundingClientRect();
+		const target = document.querySelector('.driver-active-element');
+		const controls = target ? [target, ...target.querySelectorAll('button, a, input, select, textarea')]
+			.filter((node) => node.matches('button, a, input, select, textarea')).map((node) => node.getBoundingClientRect()) : [];
+		const cost = (at: (typeof CORNERS)[number]) => (bubble && covers(at, bubble) ? 1000 : 0) + controls.filter((box) => covers(at, box)).length;
+		let best = corner;
+		for (const at of CORNERS) if (cost(at) < cost(best)) best = at;
+		if (best !== corner) corner = best;
+	}
+
+	$effect(() => {
+		if (!view) { corner = 'bottom-left'; return; }
+		const timer = setInterval(place, 150);
+		return () => clearInterval(timer);
+	});
+
 	const noteText = $derived.by(() => {
 		const note = view?.note;
 		if (!note) return '';
@@ -27,7 +61,7 @@
 
 {#if view}
 	<div class="frame frame--{view.mode}" aria-hidden="true" data-tour-ui></div>
-	<section class="sign sign--{view.mode}" aria-label={t('mode.sign')} data-tour-ui data-testid="tour-mode-sign" data-mode={view.mode}>
+	<section bind:this={sign} class="sign sign--{view.mode} sign--{corner}" aria-label={t('mode.sign')} data-tour-ui data-testid="tour-mode-sign" data-mode={view.mode}>
 		<div class="head">
 			<span class="badge badge--{view.mode}">{t(real ? 'mode.real' : 'mode.practice')}</span>
 			<span class="label">{label} · {view.index + 1}/{view.total}</span>
@@ -74,8 +108,6 @@
 	.frame--practice { border-color: var(--color-state-info); border-style: dashed; }
 	.sign {
 		position: fixed;
-		left: 1rem;
-		bottom: calc(1rem + env(safe-area-inset-bottom));
 		z-index: 10002;
 		width: min(24rem, calc(100vw - 2rem));
 		max-height: min(28rem, calc(100dvh - 5rem));
@@ -89,6 +121,10 @@
 		font-size: var(--type-support);
 		line-height: 1.5;
 	}
+	.sign--bottom-left { left: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom)); }
+	.sign--bottom-right { right: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom)); }
+	.sign--top-left { left: 1rem; top: 4rem; }
+	.sign--top-right { right: 1rem; top: 4rem; }
 	.sign--practice { border-color: var(--color-state-info); }
 	:global(body.driver-active) .sign, :global(body.driver-active) .sign :global(*) { pointer-events: auto; }
 	.head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }

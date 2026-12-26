@@ -39,12 +39,15 @@
 
 	function start() {
 		if (!tour || refusals[mode]) return;
-		const id = tour;
-		rememberMode(mode);
-		close();
-		if (!href) void startTour(id);
+		// Closing clears the tour these values derive from, so they are read first: practice must never start a real run.
+		const [id, chosen, elsewhere] = [tour, mode, href !== undefined];
+		rememberMode(chosen);
+		// The browser still follows the link after this handler: keep it in the page until then.
+		if (elsewhere) setTimeout(close);
+		else close();
+		if (!elsewhere) void startTour(id);
 		// The real account has no record of a practice run in another tab; the invitation has done its job here.
-		else if (mode === 'practice') void recordTutorialStatus(id, 'dismissed');
+		else if (chosen === 'practice') void recordTutorialStatus(id, 'dismissed');
 	}
 </script>
 

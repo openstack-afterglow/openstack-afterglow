@@ -863,6 +863,13 @@ function explain(index: number, reason: NoteReason, detail = '', returnTo: strin
 			void showStep(index);
 		} else if (follows) {
 			const next = read();
+			// The form or wizard is gone (a reload closed it): back to the step that opens it, which is on screen.
+			const opener = next.reason === 'absent' && index <= createStepIndex(tour.steps) ? presentPreviousStep(tour, index) : -1;
+			if (opener >= 0) {
+				clearInterval(watch);
+				void showStep(opener, -1);
+				return;
+			}
 			if (next.reason === shown.reason && next.detail === shown.detail && next.returnTo === shown.returnTo) return;
 			shown = next;
 			setView(index, next);
@@ -953,8 +960,11 @@ function bubbleNotes(tour: TourDefinition, index: number): BubbleNote[] {
 	if (effect === 'create' && kind) notes.push({ tone: 'create', text: t('real.willCreate', { kind: kindLabel(kind) }) });
 	if (effect === 'stop' && resource) notes.push({ tone: 'danger', text: t('real.willStop', { name: resource.name }) });
 	if (effect === 'delete' && resource) notes.push({ tone: 'danger', text: t('real.willDelete', { name: resource.name }) });
-	if (step.advanceOn === 'click' && !step.advanceElement && blockedControl(document.querySelector(step.element))) {
-		notes.push({ tone: 'warning', text: t(get(canWrite) ? 'real.blocked' : 'real.blockedPermission') });
+	// Without the permission the server refuses the request, also where the page still offers the button.
+	if (!get(canWrite) && index <= createStepIndex(tour.steps)) {
+		notes.push({ tone: 'warning', text: t('real.blockedPermission') });
+	} else if (step.advanceOn === 'click' && !step.advanceElement && blockedControl(document.querySelector(step.element))) {
+		notes.push({ tone: 'warning', text: t('real.blocked') });
 	}
 	if (settlingStep && !step.waitAllowsInput) notes.push({ tone: 'info', text: t('note.waiting') });
 	if (resource?.status && !effect) notes.push({ tone: 'info', text: t('real.status', { name: resource.name, status: resource.status }) });
