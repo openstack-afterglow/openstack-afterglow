@@ -79,7 +79,7 @@ async def get_high_performance_rule(
     token_info: dict = Depends(get_token_info),
 ):
     """The rule for systems without a GPU, so that no client has to know it."""
-    return await gpu_reservations.high_performance_rule(principal, vcpus, ram_mb)
+    return await gpu_reservations.high_performance_rule(token_info, vcpus, ram_mb)
 
 
 @router.get("/gpu-reservations")

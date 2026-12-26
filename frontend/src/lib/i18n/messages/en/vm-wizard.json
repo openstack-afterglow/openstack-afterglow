@@ -360,5 +360,18 @@
 	"image.empty": "No images match the criteria",
 	"toast.usageRequestSubmitted": "The requested usage period was sent to system administrators for approval. The default one-month schedule applies until it is approved.",
 	"toast.usageRequestFailed": "The instance was created, but the approval request for the usage period beyond one month could not be sent. The default one-month schedule applies now; request it again from Extend period.",
-	"toast.usageRequestRetry": "Request again"
+	"toast.usageRequestRetry": "Request again",
+	"hpc.badge": "High-performance",
+	"hpc.required": "This size is used with a reservation",
+	"hpc.recommended": "A high-performance computing reservation is recommended",
+	"hpc.rule": "{size}: without a GPU, a system from {vcpus} vCPUs and with more than {ram} GiB of memory is high-performance computing. It is shared by booking it, for up to {hours} hours at a time.",
+	"hpc.onDemand": "The reservation page opens with the size you chose already in the booking form.",
+	"hpc.resident": "In this domain, always-on instances are booked by the hour. If none fits, ask the domain manager to add one.",
+	"hpc.permanent": "For a service that must run permanently, ask the domain manager for a resident instance, or choose fewer than {vcpus} vCPUs or at most {ram} GiB of memory.",
+	"hpc.optional": "A reservation is not required at the moment, so an ordinary instance is possible too.",
+	"hpc.reserve": "Go to reservations",
+	"hpc.reasonLabel": "Reason for creating it without a reservation (system administrator)",
+	"hpc.reasonHelp": "Enter at least 5 characters to continue. The reason is stored in the activity log.",
+	"hpc.resize": "An ordinary instance cannot be changed to this size",
+	"hpc.unavailable": "The limits could not be loaded."
 }

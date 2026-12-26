@@ -411,5 +411,11 @@
 	"secondFactorPolicy.setupFirst": "বাধ্যতামূলক করার পরিধি বাড়ানোর আগে নিজের অ্যাকাউন্টে দুই-ধাপ যাচাইকরণ সেট আপ করুন।",
 	"secondFactorPolicy.saved": "দুই-ধাপ যাচাইকরণ নীতি সংরক্ষিত হয়েছে।",
 	"secondFactorPolicy.confirmTitle": "বাধ্যতামূলক করার পরিধি বাড়াবেন?",
-	"secondFactorPolicy.confirmRaise": "পরিধি “{scope}” করবেন? নতুনভাবে আওতাভুক্ত ব্যবহারকারীদের পরবর্তী সাইন-ইনে দুই-ধাপ যাচাইকরণ সেট আপ করতে হবে।"
+	"secondFactorPolicy.confirmRaise": "পরিধি “{scope}” করবেন? নতুনভাবে আওতাভুক্ত ব্যবহারকারীদের পরবর্তী সাইন-ইনে দুই-ধাপ যাচাইকরণ সেট আপ করতে হবে।",
+	"policies.runtime.hpcVcpusTitle": "উচ্চ-ক্ষমতার কম্পিউটিং: vCPU",
+	"policies.runtime.hpcVcpusHelp": "GPU ছাড়া ফ্লেভারের vCPU এই সংখ্যা বা বেশি এবং মেমরিও সীমার ওপরে হলে তা উচ্চ-ক্ষমতার। ডিফল্ট ১২।",
+	"policies.runtime.hpcRamTitle": "উচ্চ-ক্ষমতার কম্পিউটিং: মেমরি (GiB)",
+	"policies.runtime.hpcRamHelp": "মেমরি এই মানের বেশি এবং vCPU-ও যথেষ্ট হতে হবে। ঠিক এই মান হলে সাধারণ ইনস্ট্যান্স। ডিফল্ট ৩২।",
+	"policies.runtime.hpcRequireTitle": "উচ্চ-ক্ষমতার কম্পিউটিংয়ে রিজার্ভেশন বাধ্যতামূলক",
+	"policies.runtime.hpcRequireHelp": "চালু: এমন আকার সাধারণ ইনস্ট্যান্স হিসেবে তৈরি বা বদলানো যায় না। বন্ধ: শুধু পরামর্শ দেখানো হয়। বিদ্যমান ইনস্ট্যান্সে প্রভাব নেই।"
 }

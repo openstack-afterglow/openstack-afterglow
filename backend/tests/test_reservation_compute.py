@@ -535,3 +535,15 @@ async def test_the_capacity_shows_the_shared_cpu_and_memory(cloud):
     assert (shown["vcpus"]["domain_limit"], shown["vcpus"]["domain_available"]) == (32, 20)
     cloud.pool = {"state": "unmanaged", "domain_id": DOMAIN, "enabled": False}
     assert (await base.capacity_snapshot(None, TOKEN))["compute"] is None
+
+
+async def test_the_rule_is_readable_over_http(store, cloud, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+
+    from app.services import domain_scope
+    from tests.test_gpu_reservations import _api_app
+
+    monkeypatch.setattr(domain_scope, "principal_is_domain_manager", AsyncMock(return_value=False))
+    async with AsyncClient(transport=ASGITransport(app=_api_app()), base_url="http://test") as client:
+        answer = await client.get("/api/v1/gpu-reservations/high-performance?vcpus=16&ram_mb=65536")
+    assert (answer.status_code, answer.json().get("qualifies")) == (200, True)

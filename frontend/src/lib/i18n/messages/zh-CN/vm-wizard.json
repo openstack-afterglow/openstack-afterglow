@@ -360,5 +360,18 @@
 	"image.empty": "没有符合条件的镜像",
 	"toast.usageRequestSubmitted": "已将所请求的使用期限作为系统管理员审批请求提交。批准前适用默认的一个月计划。",
 	"toast.usageRequestFailed": "实例已创建，但未能提交超过一个月的使用期限审批请求。当前适用默认的一个月计划，请在“延长期限”中重新申请。",
-	"toast.usageRequestRetry": "重新申请"
+	"toast.usageRequestRetry": "重新申请",
+	"hpc.badge": "高性能",
+	"hpc.required": "此规格需预约使用",
+	"hpc.recommended": "建议使用高性能计算预约",
+	"hpc.rule": "{size}：即使没有 GPU，至少 {vcpus} vCPU 且内存超过 {ram} GiB 的系统也属于高性能计算。为便于大家共享，需预约使用，每次最长 {hours} 小时。",
+	"hpc.onDemand": "前往预约页面后，所选规格会自动填入预约表单。",
+	"hpc.resident": "此域按时段预约常开实例。如没有合适的实例，请让域管理员添加。",
+	"hpc.permanent": "如需长期运行服务，请向域管理员申请常驻实例，或选择少于 {vcpus} vCPU 或内存不超过 {ram} GiB 的规格。",
+	"hpc.optional": "目前不强制预约，因此也可以创建普通实例。",
+	"hpc.reserve": "前往预约页面",
+	"hpc.reasonLabel": "不经预约直接创建的理由（系统管理员）",
+	"hpc.reasonHelp": "输入至少 5 个字符即可继续。理由会记录在活动日志中。",
+	"hpc.resize": "普通实例无法更改为此规格",
+	"hpc.unavailable": "无法加载标准值。"
 }
