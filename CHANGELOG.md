@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.58.24] - 2026-12-26 (UTC)
+
 ### Changed
 
 - 관리자 모니터링의 Grafana 화면 아래에 새 창으로 여는 링크와 로그인 안내를 넣었습니다. Grafana의 GitLab 자동 로그인(`auto_login`)을 켜면 같은 GitLab 로그인을 그대로 사용합니다.
