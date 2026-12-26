@@ -39,6 +39,7 @@ _SSH_ERRORS = frozenset(
         "gpu_resident_ssh_port_closed",
         gpu_resident_ssh.UNREACHABLE,
         gpu_resident_ssh.LOGIN_FAILED,
+        gpu_resident_ssh.SUDO_REFUSED,
         *gpu_external_policy.CODES,
     }
 )

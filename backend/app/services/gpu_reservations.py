@@ -195,7 +195,6 @@ def _access_dto(row: GpuReservation) -> dict[str, Any] | None:
         "host": row.floating_ip,
         "internal_ip": row.fixed_ip,
         "command": gpu_access.ssh_command(row.access_user, row.floating_ip, port),
-        "port": port,
     }
 
 

@@ -58,7 +58,7 @@ function available(): boolean {
 
 export function observeResident(row: ResidentStatus | undefined, now: number): Partial<Entry> {
 	if (!row || row.status === 'removing') return { state: 'gone', finishedAt: now, code: null };
-	const step = residentStep(row.phase, row.management === 'linked');
+	const step = residentStep(row.phase, Boolean(row.management && row.management !== 'managed'));
 	const base = { step, code: row.last_error_code ?? null, instanceId: row.instance_id ?? null };
 	if (row.status === 'ready') return { ...base, step: 'ready', state: 'done', code: null, finishedAt: now };
 	if (row.status === 'error') return { ...base, state: 'failed', finishedAt: now };

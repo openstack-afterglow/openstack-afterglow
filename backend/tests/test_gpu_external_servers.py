@@ -499,6 +499,14 @@ async def test_a_silent_server_is_not_tried_on_every_pass(lab):
     assert (await read(lab.env, row.resident_id)).last_error_code == "gpu_external_unreachable"
 
 
+async def test_a_lost_sudo_rule_is_named_as_such(lab):
+    row = await ready(lab)
+    lab.server.status["sudo"] = 1
+    await tick()
+    row = await read(lab.env, row.resident_id)
+    assert (row.status, row.last_error_code) == ("starting", "gpu_external_sudo")
+
+
 async def test_a_row_that_an_earlier_release_gave_up_on_is_managed_again(lab):
     row = await ready(lab)
     async with lab.factory() as session:

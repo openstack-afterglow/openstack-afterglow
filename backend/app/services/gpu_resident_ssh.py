@@ -37,6 +37,7 @@ BOOKING_FAILURES = frozenset({PROCESSES_REMAIN, ACCOUNT_REFUSED})
 # Only for a server outside of OpenStack, whose manager set the login up by hand.
 UNREACHABLE = "gpu_external_unreachable"
 LOGIN_FAILED = "gpu_external_login_failed"
+SUDO_REFUSED = "gpu_external_sudo"
 _ACCESS_FAILURES = {64: CONFIG_UNSUPPORTED, 66: CONFIG_INVALID, 67: ACCOUNT_REFUSED, 75: PROCESSES_REMAIN}
 _GRANT_AGAIN = 65
 # Ending a booking gives its programs five seconds and may wait for another change of accounts on the same guest.
@@ -206,6 +207,9 @@ async def _run(
                 return policy.accepted
     except asyncssh.PermissionDenied:
         failure = LOGIN_FAILED if external else UNAVAILABLE
+    except asyncssh.ProcessError:
+        # The login worked. Only ``probe`` checks its exit status, and it asks for nothing but sudo.
+        failure = SUDO_REFUSED if external else UNAVAILABLE
     except asyncssh.KeyExchangeFailed:
         # The pinned key type is the only one we ask an external server for: without it, this is another server.
         failure = HOST_KEY_MISMATCH if external else UNAVAILABLE
