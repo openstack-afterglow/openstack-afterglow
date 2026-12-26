@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 사용 중인 GPU 예약을 연장할 수 있습니다. 이어지는 시간에 같은 GPU를 쓰는 다른 예약이 없을 때만 가능하며, 연장할 수 있는 최대 시각과 그 이유를 보여 줍니다. 열려 있는 세션과 실행 중인 프로그램, 볼륨, 접속 VPN은 그대로 유지됩니다. 종료 한 시간 전부터 예약 화면에서 연장을 안내합니다. 인스턴스에 아직 적용되지 않은 연장은 완료로 표시하지 않고 자동으로 다시 시도합니다.
+- The owner of a GPU booking in use can extend it while the time after it is free. The latest possible end and the reason for it are shown, open sessions and programs keep running, and an extension that the instance has not applied yet is shown as such and retried.
+
 ## [1.58.17] - 2026-12-25 (UTC)
 
 ### Added

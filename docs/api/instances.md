@@ -979,6 +979,38 @@ GitHub 계정의 키는 예약을 저장할 때 확인하고, 접속이 시작�
 
 시작할 때 계정이나 키를 확인할 수 없으면 접속을 열지 않습니다. 예약의 `last_error_code`에 위 코드가 표시되고 5분마다 다시 확인합니다. 단, `rate_limited`와 `unavailable`이면 예약할 때 확인한 키로 접속을 엽니다.
 
+### 사용 중인 예약 연장
+
+`GET /api/v1/gpu-reservations/{reservation_id}/extension`은 연장할 수 있는 범위를, 같은 경로의 `POST`는 연장을 처리합니다. 상주 예약과 필요할 때 만드는 예약 모두에 쓰며, 프로젝트 쓰기 권한이 있는 **예약한 본인**만 사용할 수 있습니다. 다른 사람의 예약은 매니저에게도 `404 gpu_reservation_not_found`입니다. 시작 전 예약은 `PUT`으로 수정하세요.
+
+| 필드(GET) | 의미 |
+|---|---|
+| `starts_at`, `ends_at` | 현재 예약 시간 |
+| `latest_ends_at` | 연장할 수 있는 가장 늦은 종료 시각 |
+| `limit` | 그 시각을 정하는 조건: `max_length`, `next_booking`, `own_booking`, `domain_capacity`, `project_capacity`. 다음 예약자의 정보는 포함하지 않습니다. |
+| `max_hours` | 예약 하나의 최대 길이(시간) |
+| `extendable`, `blocked_code` | 지금 연장할 수 있는지와 불가능한 이유 |
+| `extension` | 아래의 적용 상태. 연장한 적이 없으면 `null` |
+
+`POST` 본문은 `{"ends_at": "2026-01-01T18:00:00Z"}`입니다. 늘릴 시간이 아니라 새 종료 시각을 보내므로, 응답을 받지 못해 같은 요청을 다시 보내도 한 번만 연장됩니다. 응답은 예약 객체이며 `extension`이 함께 옵니다.
+
+| `extension` 필드 | 의미 |
+|---|---|
+| `state` | `pending`: 새 종료 시각은 저장되었고 예약은 이전 시각에 끝나지 않지만, 아직 인스턴스에 적용되지 않았습니다. `applied`: 모두 적용되었습니다. |
+| `access_until` | 새로 로그인할 수 있다고 확인된 시각. 상주 예약에서 `pending`이면 이 시각 뒤의 새 로그인은 적용될 때까지 실패합니다. 이미 열린 세션과 프로그램은 계속됩니다. 필요할 때 만드는 예약의 키에는 만료가 없으므로, 이 값은 인스턴스 사용 일정에 적힌 시각입니다. |
+| `error_code` | 마지막 적용 시도가 실패한 이유. 워커가 5~15초 간격으로 계속 다시 시도합니다. |
+
+| 거부 | 이유 |
+|---|---|
+| `409 gpu_resident_window_taken` | 추가할 시간에 같은 GPU를 쓰는 다른 예약이 있음 |
+| `409 gpu_resident_user_window_taken` | 같은 인스턴스에 본인의 다른 예약이 있음 |
+| `409 gpu_reservation_domain_window_full`, `409 gpu_reservation_project_window_full` | 추가할 시간에 도메인 또는 프로젝트의 GPU 한도가 참 |
+| `422 gpu_reservation_extension_too_long` | 처음 시작 시각부터 48시간을 넘음 |
+| `409 gpu_reservation_extension_not_later` | 현재 종료 시각보다 이름 |
+| `409 gpu_reservation_extension_ended` | 이미 끝남. 이전 종료 시각의 약 3초 전부터 거부합니다. |
+| `409 gpu_reservation_not_active` | 아직 사용 중이 아님 |
+| `409 gpu_resident_resize_in_progress`, `409 gpu_reservation_pool_inactive` | 인스턴스 크기 변경 중이거나 관리자가 예약을 중지함 |
+
 ### 상주 인스턴스의 GPU 선택과 타임라인
 
 `POST /api/v1/gpu-reservations/resident`와 `PUT /api/v1/gpu-reservations/resident/{reservation_id}`는 선택적으로 `gpu_indices`(예: `[0, 2]`)를 받습니다. 인덱스는 `0`부터 `gpu_count - 1`까지의 정수이며, 비어 있거나 범위를 벗어나면 `422 gpu_resident_gpu_indices_invalid`입니다. 서버는 중복을 제거하고 정렬합니다. 선택을 생략하거나 `null`을 보내면 모든 GPU를 예약합니다. SQL 124의 nullable JSON 열은 기존 예약을 바꾸지 않으며 `NULL`은 전체 GPU를 뜻합니다. 예약 응답과 목록에 `gpu_indices`가 추가되고 `gpu_count`는 인스턴스의 총 장수로 유지됩니다.
