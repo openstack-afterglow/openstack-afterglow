@@ -1,4 +1,5 @@
 {
+	"metric.cpuAverage": "CPU ব্যবহার: সব কোরের গড়",
 	"navigation.interval": "আগের / পরের ধাপের ব্যবধান",
 	"graph.label": "গ্রাফ",
 	"graph.gpu": "GPU",

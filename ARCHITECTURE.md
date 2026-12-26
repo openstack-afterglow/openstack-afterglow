@@ -2675,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a4c1e276d7cfcb2add7b54f3297dd11da36dcc3ffad684ac75141b55c426ea43",
-  "reviewed_at": "2026-12-26T17:50:27Z",
-  "summary": "예약 can_manage 소유권과 색상·체크마크·범례 표시 검토"
+  "source_sha256": "0baca2572b2a59237c9a04ba2dbc34e5878ac59f3180e4043c34785f3d2982fa",
+  "reviewed_at": "2026-12-26T17:51:12Z",
+  "summary": "CPU 전체 코어 평균, RAM 사용률, 결측값의 예약 레인 표시 검토"
 }
 ```
 <!-- architecture-review:end -->

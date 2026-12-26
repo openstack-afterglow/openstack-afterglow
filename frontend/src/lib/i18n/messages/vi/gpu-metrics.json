@@ -1,4 +1,5 @@
 {
+	"metric.cpuAverage": "Mức sử dụng CPU: trung bình của tất cả lõi",
 	"navigation.interval": "Bước lùi / tiến",
 	"graph.label": "Biểu đồ",
 	"graph.gpu": "GPU",

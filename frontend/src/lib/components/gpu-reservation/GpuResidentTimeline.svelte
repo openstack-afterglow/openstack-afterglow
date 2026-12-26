@@ -558,14 +558,8 @@
 								{#if suffix}<span class="text-xs tabular-nums text-ink-2" title={lane.floating_ip ?? undefined}>{suffix}</span>{/if}
 							</div>
 							<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>
-							{#if !compact}
-								{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'))}
-								{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'))}
-								{#if lane.gpu_count > 0}
-									{@render meter('GPU', reading(lane.resident_id, 'gpu_util'))}
-									{@render meter(t('timeline.gpuMem'), reading(lane.resident_id, 'gpu_mem'))}
-								{/if}
-							{/if}
+							{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'), tm('metric.cpuAverage'))}
+							{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'))}
 
 						</div>
 					</div>
@@ -667,10 +661,10 @@
 	</div>
 {/snippet}
 
-{#snippet meter(label: string, value: number | null)}
-	<div class="mini-meter">
+{#snippet meter(label: string, value: number | null, explanation?: string)}
+	<div class="mini-meter" title={explanation}>
 		<span>{label}</span>
-		{#if value !== null}<meter aria-label={label} min="0" max="100" value={Math.max(0, Math.min(value, 100))}></meter>{:else}<span></span>{/if}
+		{#if value !== null}<meter aria-label={explanation ?? label} min="0" max="100" value={Math.max(0, Math.min(value, 100))}></meter>{:else}<span></span>{/if}
 		<span>{formatPercent(value)}</span>
 	</div>
 {/snippet}

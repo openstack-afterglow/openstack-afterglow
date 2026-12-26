@@ -1,4 +1,5 @@
 {
+	"metric.cpuAverage": "CPU使用率：全コアの平均",
 	"navigation.interval": "前後の移動間隔",
 	"graph.label": "グラフ",
 	"graph.gpu": "GPU",

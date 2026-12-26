@@ -1,4 +1,5 @@
 {
+	"metric.cpuAverage": "Penggunaan CPU: purata semua teras",
 	"navigation.interval": "Selang sebelumnya / seterusnya",
 	"graph.label": "Graf",
 	"graph.gpu": "GPU",

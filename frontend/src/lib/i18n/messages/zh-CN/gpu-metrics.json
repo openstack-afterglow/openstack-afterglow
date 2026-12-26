@@ -1,4 +1,5 @@
 {
+	"metric.cpuAverage": "CPU 使用率：所有核心的平均值",
 	"navigation.interval": "上一段／下一段的间隔",
 	"graph.label": "图表",
 	"graph.gpu": "GPU",
