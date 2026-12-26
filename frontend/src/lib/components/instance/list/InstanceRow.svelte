@@ -41,8 +41,8 @@
 		onAction: (kind: 'console' | 'shelve' | 'unshelve' | 'delete' | 'start' | 'stop', instance: Instance) => Promise<void>;
 		onToggleSelect: () => void;
 	} = $props();
-	// Tutorial anchor only on the tut- instance the instance-detail-delete tour just created.
-	const tourCreated = $derived(createdInstance.id === instance.id && instance.name.startsWith('tut-') ? 'instance-created-row' : undefined);
+	// Tutorial anchor only on the instance the instance-detail-delete tour just created.
+	const tourCreated = $derived(createdInstance.id === instance.id ? 'instance-created-row' : undefined);
 </script>
 
 {#snippet waygateBadge()}

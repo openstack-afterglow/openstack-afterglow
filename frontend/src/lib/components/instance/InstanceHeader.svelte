@@ -71,8 +71,8 @@
 		}
 	});
 	const lockTitle = $derived(s.waygateLocked ? t('waygate.managedNote') : undefined);
-	// Tutorial anchors exist only on the tut- instance the instance-detail-delete tour just created.
-	const tourCreated = $derived(!!s.instance && createdInstance.id === s.instance.id && s.instance.name.startsWith('tut-'));
+	// Tutorial anchors exist only on the instance the instance-detail-delete tour just created.
+	const tourCreated = $derived(!!s.instance && createdInstance.id === s.instance.id);
 
 	// Mobile (<768px): the header keeps only the lifecycle primaries inline; every other action
 	// moves into one overflow menu with the same guards as the tablet/desktop buttons.

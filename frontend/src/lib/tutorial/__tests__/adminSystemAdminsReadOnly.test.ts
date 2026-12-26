@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authReady, exitMockAuth, setLoginAuth } from '$lib/stores/auth';
 import { startTour, stopTour } from '../engine';
 import { getTour } from '../tours';
-import { REAL_ADMIN_TOUR_IDS } from '../access';
+import { TOUR_POLICY } from '../policy';
 
 const originalGetClientRects = HTMLElement.prototype.getClientRects;
 
@@ -37,7 +37,7 @@ afterEach(() => {
 describe('system administrator tour is read-only in use', () => {
 	it('marks every step readOnly, with no click-driven advance', () => {
 		const tour = getTour('admin-system-admins')!;
-		expect(Object.hasOwn(REAL_ADMIN_TOUR_IDS, tour.id)).toBe(true);
+		expect(TOUR_POLICY[tour.id]).toEqual({ real: 'admin', practice: null });
 		for (const step of tour.steps) {
 			expect(step.readOnly).toBe(true);
 			expect(step.advanceOn).toBeUndefined();

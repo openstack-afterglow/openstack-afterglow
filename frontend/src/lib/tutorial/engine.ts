@@ -1,15 +1,40 @@
 import { goto } from '$app/navigation';
 import type { Driver, PopoverDOM, State } from 'driver.js';
 import { tick } from 'svelte';
+import { get, writable } from 'svelte/store';
 import { getTour, TOUR_STORAGE_KEY, type TourDefinition, type TourId } from './tours';
-import { canStartTour } from './access';
+import { canStartTour, isPracticeSession } from './access';
 import { tutorialViewport } from './viewport';
+import { createdInstance } from './createdInstance.svelte';
+import { createdLoadBalancer } from './createdLoadBalancer.svelte';
+import { blockedControl, diagnoseScreen, kindLabel, type NoteReason } from './notes';
+import { createStepIndex, isConfirmStep, stepEffect, stepNeeds, TOUR_POLICY } from './policy';
+import {
+	anyResource, beginRun, createFailureSince, createPending, currentOwner, endRun, liveResource, onRunChange, realRun,
+} from './run';
+import { auth, canWrite, logoutInProgress } from '$lib/stores/auth';
+import { toast } from '$lib/stores/toast';
 import { t } from '$lib/i18n/ns/tutorial';
 
 export interface PersistedTourState {
 	tourId: TourId;
 	stepIndex: number;
+	/** Present for a run on real resources; `run.ts` keeps the record of the run itself. */
+	real?: true;
 }
+
+export type TourMode = 'real' | 'practice';
+
+/** What the mode sign shows. A note replaces the highlight and leaves the whole page usable. */
+export interface TourView {
+	mode: TourMode;
+	tourId: TourId;
+	index: number;
+	total: number;
+	note: { reason: NoteReason; detail: string; returnTo: string | null } | null;
+}
+
+export const tourView = writable<TourView | null>(null);
 
 export function readPersistedTour(): PersistedTourState | null {
 	if (typeof sessionStorage === 'undefined') return null;
@@ -33,7 +58,7 @@ export function clearPersistedTour(): void {
 
 function persistTour(tourId: TourId, stepIndex: number): void {
 	if (typeof sessionStorage === 'undefined') return;
-	sessionStorage.setItem(TOUR_STORAGE_KEY, JSON.stringify({ tourId, stepIndex }));
+	sessionStorage.setItem(TOUR_STORAGE_KEY, JSON.stringify({ tourId, stepIndex, ...(mode === 'real' ? { real: true } : {}) }));
 }
 
 export async function waitForElement(
@@ -57,6 +82,22 @@ let stopping = false;
 let clickCleanup: (() => void) | null = null;
 let wizardStepCleanup: (() => void) | null = null;
 let resizeCleanup: (() => void) | null = null;
+let mode: TourMode = 'practice';
+/** Real mode only: when the person pressed the create button, and whether they opened this stop or delete dialog. */
+let createClickedAt: number | null = null;
+let armed = false;
+let createdCount = 0;
+/** One sentence for the next bubble, about the request that failed or was never sent. */
+let notice: (() => string) | null = null;
+let skippedSteps: number[] = [];
+let settlingStep = false;
+let shownPath: string | null = null;
+let routing = false;
+let scopeCleanup: (() => void) | null = null;
+/** A target that is not on screen within this time gets a visible note instead of silence. */
+const APPEAR_MS = 700;
+/** A form that has sent nothing this long after the create click refused the input. */
+const REQUEST_START_MS = 4000;
 // 동시에 여러 showStep이 진행되지 않도록 최신 호출만 유효화한다.
 let showSerial = 0;
 
@@ -91,16 +132,19 @@ function fireTourComplete(tourId: TourId): void {
 	window.dispatchEvent(new CustomEvent('afterglow:tour-complete', { detail: { tourId } }));
 }
 
-export async function startTour(tourId: TourId, fromStep = 0): Promise<boolean> {
+export async function startTour(tourId: TourId, fromStep = 0, resume = false): Promise<boolean> {
 	if (typeof window === 'undefined') return false;
 	// Mobile has no tutorials; this also stops saved-tour resume and ?tour= deep links.
 	if (!tutorialViewport.current) return false;
-	// Real-administrator tours never start for the synthetic tutorial admin or an unverified session.
+	// The session decides the mode: example data runs practice, a verified real session runs on real resources.
 	if (!canStartTour(tourId)) return false;
 	const tour = getTour(tourId);
 	if (!tour) return false;
 	stopTour();
 	const { driver } = await import('driver.js');
+	// The session may have changed while the driver loaded.
+	if (!canStartTour(tourId)) return false;
+	mode = isPracticeSession() ? 'practice' : 'real';
 	currentTour = tour;
 	driverInstance = driver({
 		animate: true,
@@ -115,12 +159,13 @@ export async function startTour(tourId: TourId, fromStep = 0): Promise<boolean> 
 		nextBtnText: t('engine.next'),
 		prevBtnText: t('engine.previous'),
 		onPopoverRender: (popover) => updatePopoverMessages(popover),
-		onNextClick: () => void moveTo(currentIndex + 1),
+		onNextClick: () => void nextFromBubble(),
 		onPrevClick: () => void moveTo(currentIndex - 1),
 		onCloseClick: () => stopTour(),
 		onDestroyStarted: () => stopTour(),
 	});
 	notifyTourActivity();
+	if (mode === 'real') openRealRun(tour, resume);
 	const startIndex = Math.min(Math.max(fromStep, 0), tour.steps.length - 1);
 	await showStep(startIndex);
 	return true;
@@ -132,6 +177,12 @@ export async function startTour(tourId: TourId, fromStep = 0): Promise<boolean> 
  */
 export function refreshTourAnchor(): void {
 	if (!driverInstance || !currentTour) return;
+	const step = currentTour.steps[currentIndex];
+	// The person left the page of this step on purpose: never pull them back, offer the way back instead.
+	if (mode === 'real' && !routing && step.route && !matchesCurrentRoute(step.route)) {
+		explain(currentIndex, 'left', '', step.route);
+		return;
+	}
 	void showStep(currentIndex);
 }
 
@@ -147,13 +198,31 @@ export function refreshTourMessages(): void {
 function updatePopoverMessages(popover: PopoverDOM): void {
 	if (!currentTour) return;
 	const step = currentTour.steps[currentIndex];
+	const real = mode === 'real';
+	let badge = popover.wrapper?.querySelector<HTMLElement>('.tour-badge');
+	if (!badge && popover.wrapper) {
+		badge = document.createElement('p');
+		popover.wrapper.prepend(badge);
+	}
+	if (badge) {
+		badge.className = `tour-badge tour-badge--${mode}`;
+		badge.textContent = t(real ? 'mode.real' : 'mode.practice');
+	}
 	popover.title.textContent = t('engine.stepTitle', {
 		title: step.title,
 		current: currentIndex + 1,
 		total: currentTour.steps.length,
 	});
-	popover.description.textContent = step.description;
-	popover.nextButton.textContent = t(currentIndex === currentTour.steps.length - 1 ? 'engine.complete' : 'engine.next');
+	popover.description.textContent = real ? step.realDescription ?? step.description : step.description;
+	if (real) {
+		for (const { tone, text } of bubbleNotes(currentTour, currentIndex)) {
+			const line = document.createElement('p');
+			line.className = `tour-note tour-note--${tone}`;
+			line.textContent = text;
+			popover.description.append(line);
+		}
+	}
+	popover.nextButton.textContent = nextLabel(currentTour, currentIndex);
 	popover.previousButton.textContent = t('engine.previous');
 	popover.closeButton.setAttribute('aria-label', t('engine.close'));
 }
@@ -161,10 +230,11 @@ function updatePopoverMessages(popover: PopoverDOM): void {
 async function moveTo(index: number): Promise<void> {
 	if (!currentTour) return;
 	if (index < 0) return;
+	// Sentences about the last attempt and skipped steps belong to the step they led to.
+	notice = null;
+	skippedSteps = [];
 	if (index >= currentTour.steps.length) {
-		const finishedId = currentTour.id;
-		stopTour();
-		fireTourComplete(finishedId);
+		completeTour();
 		return;
 	}
 	await showStep(index, index >= currentIndex ? 1 : -1);
@@ -177,6 +247,9 @@ async function showStep(index: number, direction: 1 | -1 = 1): Promise<void> {
 	const serial = ++showSerial;
 	cleanupClickListener();
 	const step = tour.steps[index];
+	const real = mode === 'real';
+	const current = () => d === driverInstance && currentTour === tour && serial === showSerial;
+	let presented = false;
 	// Elements matching `rewindOnNew` that exist right now are stale (an earlier failure still on screen: the
 	// page's own submit handler runs after the capture listener that advanced the tour). Only an element that
 	// appears later signals a failure of THIS attempt. Taken before any await, so before that handler runs.
@@ -185,18 +258,35 @@ async function showStep(index: number, direction: 1 | -1 = 1): Promise<void> {
 	currentIndex = index;
 	persistTour(tour.id, index);
 
+	if (real) {
+		// A confirmation dialog belongs to the click that opened it. After a reload, or for a dialog of another
+		// resource, the guide goes back to the step that opens it.
+		if (isConfirmStep(tour.steps, index) && !armed) {
+			void showStep(index - 1, -1);
+			return;
+		}
+		// Nothing on screen for a moment: say so beside the page instead of keeping the previous bubble.
+		const slow = setTimeout(() => { if (current() && !presented) putNote(index, 'waiting', ''); }, APPEAR_MS);
+		clickCleanup = () => clearTimeout(slow);
+		if (!await settleCreated(tour, index, current)) return;
+	} else {
+		setView(index);
+	}
+
 	if (step.route && !matchesCurrentRoute(step.route)) {
+		routing = true;
 		try {
 			await goto(step.route);
 		} catch {
 			// mockup 레이어의 beforeNavigate가 쿼리를 붙여 재시도할 수 있음 — 요소 대기로 흡수
+		} finally {
+			routing = false;
 		}
 		if (d !== driverInstance || currentTour !== tour || serial !== showSerial) return;
 	}
 
 	const timeout = step.waitTimeoutMs ?? (index === 0 ? 8000 : 3000);
 
-	const isLast = index === tour.steps.length - 1;
 	const clickDriven = step.advanceOn === 'click';
 	const wizardDriven = step.advanceOn === 'wizard';
 	// True while a readyElement settle anchor is pending: the target is highlighted but the step must not advance.
@@ -219,6 +309,11 @@ async function showStep(index: number, direction: 1 | -1 = 1): Promise<void> {
 					event.stopPropagation();
 					return;
 				}
+				if (real && !acceptEffect(tour, index)) {
+					event.preventDefault();
+					event.stopPropagation();
+					return;
+				}
 				cleanupClickListener();
 				void moveTo(index + 1);
 			} else if (backSelector && target.closest(backSelector)) {
@@ -227,7 +322,11 @@ async function showStep(index: number, direction: 1 | -1 = 1): Promise<void> {
 			}
 		};
 		document.addEventListener('click', handler, { capture: true });
-		clickCleanup = () => document.removeEventListener('click', handler, { capture: true });
+		const previousCleanup = clickCleanup;
+		clickCleanup = () => {
+			previousCleanup?.();
+			document.removeEventListener('click', handler, { capture: true });
+		};
 	}
 
 	// An information step (Next button) highlights a region that can contain the NEXT step's click target (the
@@ -309,20 +408,24 @@ async function showStep(index: number, direction: 1 | -1 = 1): Promise<void> {
 	if (step.skipIf?.()) {
 		const next = index + direction;
 		if (next < 0) return;
+		if (real && direction === 1 && !skippedSteps.includes(index)) skippedSteps = [...skippedSteps, index];
 		if (next >= tour.steps.length) {
-			const finishedId = tour.id;
-			stopTour();
-			fireTourComplete(finishedId);
+			if (real) explain(index, 'skippedEnd', skippedText(tour));
+			else completeTour();
 			return;
 		}
 		void showStep(next, direction);
 		return;
 	}
 
-	const el = await waitForElement(step.element, timeout);
+	const el = await waitForElement(step.element, real ? Math.min(timeout, APPEAR_MS) : timeout);
 	// 대기 중 사용자가 투어를 닫았거나 더 새로운 스텝 전환이 시작된 경우
 	if (d !== driverInstance || currentTour !== tour || serial !== showSerial) return;
 	const rewindOrStop = () => {
+		if (real) {
+			explain(index, 'waiting');
+			return;
+		}
 		// 요소가 사라졌으면(페이지 이동으로 모달이 닫힘 등) 이전 스텝으로 되감는다.
 		if (index > 0) {
 			void showStep(index - 1, -1);
@@ -330,9 +433,18 @@ async function showStep(index: number, direction: 1 | -1 = 1): Promise<void> {
 			stopTour();
 		}
 	};
+	if (real && (!el || el.getClientRects().length === 0)) {
+		explain(index, 'waiting', '', null, timeout);
+		return;
+	}
 	if (!el) {
 		rewindOrStop();
 		return;
+	}
+	presented = true;
+	if (real) {
+		shownPath = `${location.pathname}${location.search}`;
+		setView(index);
 	}
 	// Center the target before measuring it; instant scroll keeps the driver overlay in sync.
 	el.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
@@ -411,6 +523,10 @@ async function showStep(index: number, direction: 1 | -1 = 1): Promise<void> {
 	};
 	const highlightStep = (waiting: boolean) => {
 		const back = canGoBack();
+		settlingStep = waiting;
+		// Real resources: nothing the project refuses may hold the guide, so a step can be passed without doing it.
+		// Only an open confirmation dialog must be answered or closed first.
+		const passable = passes(tour, index) && !isConfirmStep(tour.steps, index);
 		d.highlight({
 			element: step.element,
 			popover: {
@@ -418,7 +534,11 @@ async function showStep(index: number, direction: 1 | -1 = 1): Promise<void> {
 				title: t('engine.stepTitle', { title: step.title, current: index + 1, total: tour.steps.length }),
 				description: step.description,
 				// While the settle anchor is pending Next is withheld (the step cannot advance early).
-				showButtons: waiting
+				showButtons: passable
+					? back
+						? ['next', 'previous', 'close']
+						: ['next', 'close']
+					: waiting
 					? back
 						? ['previous', 'close']
 						: ['close']
@@ -433,7 +553,7 @@ async function showStep(index: number, direction: 1 | -1 = 1): Promise<void> {
 								: back
 									? ['next', 'previous', 'close']
 									: ['next', 'close'],
-				nextBtnText: t(isLast ? 'engine.complete' : 'engine.next'),
+				nextBtnText: nextLabel(tour, index),
 				prevBtnText: t('engine.previous'),
 			},
 		});
@@ -499,13 +619,15 @@ async function showStep(index: number, direction: 1 | -1 = 1): Promise<void> {
 	const shownBack = canGoBack();
 	const readySelector = step.readyElement && step.waitAllowsInput ? step.readyElement : null;
 	highlightStep(false);
+	const blocked = () => real && clickDriven && !step.advanceElement && blockedControl(document.querySelector(step.element)) !== null;
+	const shownBlocked = blocked();
 	// Re-check on DOM mutations and on input/change events: property-only changes (a re-checked box bound with
 	// bind:checked) fire no mutation. An input that became incomplete must withdraw Next (a stale Next would
 	// continue to a step whose control is disabled); a changed Previous availability must re-render the buttons.
 	const recheck = () => {
 		if (d !== driverInstance || serial !== showSerial) return;
 		if (!el.isConnected) return;
-		if ((readySelector !== null && !document.querySelector(readySelector)) || canGoBack() !== shownBack) {
+		if ((readySelector !== null && !document.querySelector(readySelector)) || canGoBack() !== shownBack || blocked() !== shownBlocked) {
 			void showStep(index, direction);
 		}
 	};
@@ -618,10 +740,38 @@ function cleanupClickListener(): void {
 	resizeCleanup = null;
 }
 
+/** Leaving early. A run on real resources then lists what it created and still exists; it deletes nothing. */
 export function stopTour(): void {
+	closeTour('left');
+}
+
+function completeTour(): void {
+	if (!currentTour) return;
+	const finishedId = currentTour.id;
+	closeTour('completed');
+	fireTourComplete(finishedId);
+}
+
+function closeTour(reason: 'left' | 'completed' | 'scope'): void {
 	if (stopping) return;
 	stopping = true;
 	try {
+		if (driverInstance && mode === 'real') {
+			const project = get(realRun)?.project ?? '';
+			const left = endRun({ list: reason !== 'scope', always: reason === 'completed' });
+			if (reason === 'scope' && get(auth).token && !get(logoutInProgress)) {
+				toast.info(left.length > 0 ? t('real.scopeChangedLeft', { project, count: left.length }) : t('real.scopeChanged'));
+			}
+		}
+		scopeCleanup?.();
+		scopeCleanup = null;
+		createClickedAt = null;
+		armed = false;
+		notice = null;
+		skippedSteps = [];
+		settlingStep = false;
+		shownPath = null;
+		tourView.set(null);
 		showSerial += 1;
 		cleanupClickListener();
 		clearPersistedTour();
@@ -634,4 +784,230 @@ export function stopTour(): void {
 	} finally {
 		stopping = false;
 	}
+}
+
+/* ---------- Runs on real resources ---------- */
+
+function openRealRun(tour: TourDefinition, resume: boolean): void {
+	const { owner } = beginRun(tour.id, resume);
+	// These two marks live in memory; after a reload the record of the run restores them.
+	createdInstance.id = liveResource('instance')?.id ?? null;
+	createdLoadBalancer.id = liveResource('loadBalancer')?.id ?? null;
+	createdCount = countCreated();
+	const ended = () => { if (currentOwner() !== owner || !get(auth).token || get(logoutInProgress)) closeTour('scope'); };
+	const stops = [auth.subscribe(ended), logoutInProgress.subscribe(ended), onRunChange(() => followRun(tour))];
+	scopeCleanup = () => { for (const stop of stops) stop(); };
+}
+
+function countCreated(): number {
+	return get(realRun)?.resources.length ?? 0;
+}
+
+/** The page created the resource (by Enter, or on a second try): go on. Otherwise only the texts change. */
+function followRun(tour: TourDefinition): void {
+	const grew = countCreated() > createdCount;
+	createdCount = countCreated();
+	if (currentTour !== tour || !driverInstance) return;
+	const created = createStepIndex(tour.steps);
+	const { kind } = TOUR_POLICY[tour.id];
+	if (grew && kind && created >= 0 && currentIndex <= created && liveResource(kind)) {
+		void showStep(created + 1);
+		return;
+	}
+	refreshTourMessages();
+}
+
+function setView(index: number, note: TourView['note'] = null): void {
+	if (!currentTour) return;
+	tourView.set({ mode, tourId: currentTour.id, index, total: currentTour.steps.length, note });
+}
+
+/** A note beside the page: no highlight, no overlay, the whole page stays usable. */
+function putNote(index: number, reason: NoteReason, detail: string, returnTo: string | null = null): void {
+	driverInstance?.destroy();
+	setView(index, { reason, detail, returnTo });
+}
+
+/** Explains a step that cannot point at anything, and goes on by itself as soon as it can. */
+function explain(index: number, reason: NoteReason, detail = '', returnTo: string | null = null, waitMs = 0): void {
+	const tour = currentTour;
+	if (!tour) return;
+	const serial = ++showSerial;
+	cleanupClickListener();
+	settlingStep = false;
+	currentIndex = index;
+	persistTour(tour.id, index);
+	const step = tour.steps[index];
+	const started = Date.now();
+	let waiting = reason === 'waiting';
+	const diagnose = () => {
+		waiting = false;
+		const { kind } = TOUR_POLICY[tour.id];
+		const resource = kind && stepNeeds(tour.steps, index) ? liveResource(kind) : null;
+		// The target is there and the resource is still being built: its own state is the answer.
+		if (resource && isVisible(step.element)) return putNote(index, 'waiting', '');
+		if (!step.route && shownPath && shownPath.split('?')[0] !== location.pathname) return putNote(index, 'left', '', shownPath);
+		const found = diagnoseScreen({ canWrite: get(canWrite), needsWrite: index <= createStepIndex(tour.steps) });
+		if (found.reason === 'absent' && resource) return putNote(index, 'notShown', resource.name);
+		return putNote(index, found.reason, found.detail);
+	};
+	if (waiting && waitMs === 0) diagnose();
+	else putNote(index, reason, detail, returnTo);
+	const watch = setInterval(() => {
+		if (serial !== showSerial || currentTour !== tour) {
+			clearInterval(watch);
+		} else if (canPresent(tour, index)) {
+			clearInterval(watch);
+			void showStep(index);
+		} else if (waiting && Date.now() - started >= waitMs) {
+			diagnose();
+		}
+	}, 300);
+	clickCleanup = () => clearInterval(watch);
+}
+
+function isVisible(selector: string): boolean {
+	const node = document.querySelector<HTMLElement>(selector);
+	return node !== null && node.getClientRects().length > 0;
+}
+
+function needsMet(tour: TourDefinition, index: number): boolean {
+	const need = stepNeeds(tour.steps, index);
+	const { kind } = TOUR_POLICY[tour.id];
+	if (!need || !kind) return true;
+	return need === 'any' ? anyResource(kind) : liveResource(kind) !== null;
+}
+
+function canPresent(tour: TourDefinition, index: number): boolean {
+	const step = tour.steps[index];
+	if (!needsMet(tour, index) || (step.route && !matchesCurrentRoute(step.route))) return false;
+	if ((isConfirmStep(tour.steps, index) && !armed) || step.skipIf?.()) return false;
+	return isVisible(step.element) && (!step.readyElement || step.waitAllowsInput === true || document.querySelector(step.readyElement) !== null);
+}
+
+/**
+ * Steps after the create click wait for the real answer. A refused or never sent request returns to the form with
+ * the reason; without any resource of this run the step is explained and points at nothing.
+ */
+async function settleCreated(tour: TourDefinition, index: number, current: () => boolean): Promise<boolean> {
+	const { kind } = TOUR_POLICY[tour.id];
+	if (!kind) return true;
+	const since = createClickedAt;
+	while (!needsMet(tour, index)) {
+		if (!createPending(kind)) {
+			if (since === null) {
+				explain(index, 'noResource');
+				return false;
+			}
+			const failure = createFailureSince(kind, since);
+			if (failure || Date.now() - since > REQUEST_START_MS) {
+				createClickedAt = null;
+				const created = createStepIndex(tour.steps);
+				const detail = failure?.detail ?? '';
+				notice = () => failure ? t('note.createFailed', { detail }) : t('note.notSent');
+				if (isVisible(tour.steps[created].element)) void showStep(created, -1);
+				else explain(created, 'createFailed', detail);
+				return false;
+			}
+		}
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		if (!current()) return false;
+	}
+	if (index > createStepIndex(tour.steps)) createClickedAt = null;
+	return true;
+}
+
+/** Called for the person's own click. Returns false when the click would touch a resource this run did not create. */
+function acceptEffect(tour: TourDefinition, index: number): boolean {
+	const effect = stepEffect(tour.steps, index);
+	const { kind } = TOUR_POLICY[tour.id];
+	if (!effect || !kind) return true;
+	if (effect === 'create') {
+		createClickedAt = Date.now();
+		return true;
+	}
+	if (!liveResource(kind)) return false;
+	armed = !isConfirmStep(tour.steps, index);
+	return true;
+}
+
+function skippedText(tour: TourDefinition): string {
+	return skippedSteps.map((index) => tour.steps[index].title).join(', ');
+}
+
+type BubbleNote = { tone: 'info' | 'create' | 'danger' | 'warning'; text: string };
+
+function bubbleNotes(tour: TourDefinition, index: number): BubbleNote[] {
+	const notes: BubbleNote[] = [];
+	const { kind } = TOUR_POLICY[tour.id];
+	const resource = kind ? liveResource(kind) : null;
+	const effect = stepEffect(tour.steps, index);
+	const step = tour.steps[index];
+	if (notice) notes.push({ tone: 'warning', text: notice() });
+	if (skippedSteps.length > 0) notes.push({ tone: 'info', text: t('real.skipped', { steps: skippedText(tour) }) });
+	if (effect === 'create' && kind) notes.push({ tone: 'create', text: t('real.willCreate', { kind: kindLabel(kind) }) });
+	if (effect === 'stop' && resource) notes.push({ tone: 'danger', text: t('real.willStop', { name: resource.name }) });
+	if (effect === 'delete' && resource) notes.push({ tone: 'danger', text: t('real.willDelete', { name: resource.name }) });
+	if (step.advanceOn === 'click' && !step.advanceElement && blockedControl(document.querySelector(step.element))) {
+		notes.push({ tone: 'warning', text: t(get(canWrite) ? 'real.blocked' : 'real.blockedPermission') });
+	}
+	if (settlingStep && !step.waitAllowsInput) notes.push({ tone: 'info', text: t('note.waiting') });
+	if (resource?.status && !effect) notes.push({ tone: 'info', text: t('real.status', { name: resource.name, status: resource.status }) });
+	if (resource && stepNeeds(tour.steps, index) === 'any') notes.push({ tone: 'warning', text: t('real.kept', { name: resource.name }) });
+	return notes;
+}
+
+/** Real mode: a step that waits for a click, a wizard or a resource can be passed without doing it. */
+function passes(tour: TourDefinition, index: number): boolean {
+	return mode === 'real' && (tour.steps[index].advanceOn !== undefined || settlingStep);
+}
+
+function nextLabel(tour: TourDefinition, index: number): string {
+	if (passes(tour, index)) return t(stepEffect(tour.steps, index) === 'delete' ? 'real.keep' : 'real.skip');
+	return t(index === tour.steps.length - 1 ? 'engine.complete' : 'engine.next');
+}
+
+/** Where the guide goes when the person passes a step without doing it. */
+function passedIndex(tour: TourDefinition, index: number): number {
+	const created = createStepIndex(tour.steps);
+	// Without the form or wizard nothing up to the create click can be shown.
+	if (created >= 0 && index <= created && tour.steps[index].advanceOn) return created + 1;
+	let next = index + 1;
+	while (next < tour.steps.length && isConfirmStep(tour.steps, next)) next += 1;
+	return next;
+}
+
+function nextFromBubble(): Promise<void> {
+	if (!currentTour) return Promise.resolve();
+	return passes(currentTour, currentIndex) ? passStep() : moveTo(currentIndex + 1);
+}
+
+/** Passes the shown step or note without pressing anything on the page. */
+export function passStep(): Promise<void> {
+	if (!currentTour) return Promise.resolve();
+	const next = passedIndex(currentTour, currentIndex);
+	createClickedAt = null;
+	armed = false;
+	settlingStep = false;
+	return moveTo(next);
+}
+
+export function previousStep(): Promise<void> {
+	createClickedAt = null;
+	return moveTo(currentIndex - 1);
+}
+
+/** Looks at the page again for the step of the shown note. */
+export async function retryStep(): Promise<void> {
+	if (currentTour) await showStep(currentIndex);
+}
+
+/** Back to the page of the step the person left. */
+export async function returnToStep(): Promise<void> {
+	const target = get(tourView)?.note?.returnTo;
+	if (!target || !currentTour) return;
+	const index = currentIndex;
+	routing = true;
+	try { await goto(target); } finally { routing = false; }
+	if (currentTour) await showStep(index);
 }

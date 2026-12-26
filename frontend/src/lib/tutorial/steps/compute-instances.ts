@@ -3,7 +3,7 @@ import { createdInstance } from '../createdInstance.svelte';
 import type { TourStep } from '../tours';
 
 // Instance detail page delete. Step builders only; registration stays in tours.ts.
-// The tour first creates a tut- instance through the VM create wizard steps (passed in by tours.ts,
+// The tour first creates an instance through the VM create wizard steps (passed in by tours.ts,
 // whose last step waits for the wizard to close), then deletes only that instance from its detail page.
 // Stop/delete anchors exist only on the instance whose id the wizard recorded from its create stream.
 const WIZARD_TEXT = [

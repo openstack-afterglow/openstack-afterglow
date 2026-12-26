@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { get } from 'svelte/store';
 import { auth, authReady, enterMockAuth, exitMockAuth, projectSwitching, setLoginAuth } from '$lib/stores/auth';
 import { buildMockAuth } from '$lib/mockup/auth';
-import { canStartTour, isRealAdminSession } from '../access';
+import { canOfferTour, canStartTour, isRealAdminSession, practiceRefusal, realRefusal } from '../access';
 
 function signInReal(isSystemAdmin: boolean): void {
 	exitMockAuth();
@@ -48,12 +48,25 @@ describe('real administrator tour gate', () => {
 		expect(canStartTour('vm-create')).toBe(true);
 	});
 
-	it('limits every tour outside the tutorial profile to the real administrator tours', () => {
-		signInReal(true);
-		expect(canStartTour('admin-projects')).toBe(false);
-		expect(canStartTour('admin-domains')).toBe(false);
-		expect(canStartTour('admin-user-credentials')).toBe(true);
+	it('runs user tours on the real resources of any signed-in person', () => {
 		signInReal(false);
-		expect(canStartTour('vm-create')).toBe(false);
+		expect(canStartTour('vm-create')).toBe(true);
+		expect(canStartTour('gpu-reservation')).toBe(true);
+		expect(realRefusal('admin-compute')).toBe('admin');
+		expect(realRefusal('gpu-resident-create')).toBe('manager');
+		auth.update((state) => ({ ...state, isDomainManager: true }));
+		expect(realRefusal('gpu-resident-create')).toBeNull();
+	});
+
+	it('keeps platform tours practice-only, for administrators too', () => {
+		signInReal(true);
+		for (const [tour, why] of [['admin-projects', 'platform'], ['admin-networks', 'shared'], ['admin-announcements', 'announce']] as const) {
+			expect(realRefusal(tour)).toBe(why);
+			expect(practiceRefusal(tour)).toBeNull();
+			expect(canStartTour(tour)).toBe(false);
+			expect(canOfferTour(tour)).toBe(true);
+		}
+		expect(canStartTour('admin-compute')).toBe(true);
+		expect(practiceRefusal('admin-settings')).toBe('noExample');
 	});
 });

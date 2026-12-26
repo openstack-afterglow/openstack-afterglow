@@ -18,6 +18,7 @@ export function secretSteps(): TourStep[] {
 			element: '[data-tour="secrets-create-form"]',
 			get title() { return t('tours.secrets.step2.title'); },
 			get description() { return t('tours.secrets.step2.description'); },
+			get realDescription() { return t('tours.secrets.step2.realDescription'); },
 			advanceOn: 'click',
 			advanceElement: '[data-tour="secrets-create-submit"]',
 		},
