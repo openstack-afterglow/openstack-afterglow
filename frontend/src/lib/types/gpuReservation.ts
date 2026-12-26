@@ -82,6 +82,29 @@ export interface GpuReservation {
 	can_manage: boolean;
 	access: ReservationAccess | null;
 	ssh_access?: ReservationSshAccess | null;
+	/** The caller's own active booking, once it was extended. */
+	extension?: ReservationExtension | null;
+}
+
+export interface ReservationExtension {
+	/** `pending`: the new end is stored, but new logins may still work only until `access_until`. */
+	state: 'pending' | 'applied';
+	access_until: string;
+	error_code: string | null;
+}
+
+/** `GET /gpu-reservations/{id}/extension` */
+export interface ReservationExtensionOptions {
+	reservation_id: string;
+	starts_at: string;
+	ends_at: string;
+	latest_ends_at: string;
+	/** What sets the latest end. Never who has the next booking. */
+	limit: 'max_length' | 'next_booking' | 'own_booking' | 'domain_capacity' | 'project_capacity' | null;
+	max_hours: number;
+	extendable: boolean;
+	blocked_code: string | null;
+	extension: ReservationExtension | null;
 }
 
 export type ResidentManagement = 'managed' | 'linked';

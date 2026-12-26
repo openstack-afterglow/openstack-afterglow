@@ -47,7 +47,7 @@
 	import { t as tw } from '$lib/i18n/ns/vm-wizard';
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
 	import {
-		MAX_HORIZON_MS, MAX_RESERVATION_MS, defaultResidentSelection, nextQuarterHour, reservationWindowInvalid, residentMutationLevel,
+		MAX_HORIZON_MS, MAX_RESERVATION_MS, canExtend, endsSoon, defaultResidentSelection, nextQuarterHour, reservationWindowInvalid, residentMutationLevel,
 		type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
 	import { bookingGpuLabels, mergeResidentMetrics, timelineWindow, type TimelineRange } from '$lib/utils/gpuTimeline';
@@ -119,6 +119,9 @@
 	let selectedId = $state<string | null>(null);
 	let bookingDraft = $state<(ReservationSelection & { residentId?: string }) | undefined>(undefined);
 
+	/** The open booking was opened to extend it. */
+	let extending = $state(false);
+
 	let editing = $state<GpuReservation | null>(null);
 	let flavorId = $state('');
 	let imageId = $state('');
@@ -153,6 +156,8 @@
 		.map((row) => [row.reservation_id, row.status, row.starts_at, row.ends_at].join()).join(';'));
 	const residentReservations = $derived(reservations.filter((row) => row.mode === 'resident'));
 	const selected = $derived(reservations.find((row) => row.reservation_id === selectedId) ?? null);
+	/** Own bookings whose end is near; it is time to decide whether to extend them. */
+	const endingSoon = $derived($canWrite ? reservations.filter((row) => endsSoon(row, now)) : []);
 	const profileNames = $derived(new Set(
 		(capacity?.profiles ?? [])
 			.filter((profile) => profile.policy_ready && profile.domain_limit > 0 && (profile.project_limit > 0 || profile.project_limit === -1))
@@ -555,7 +560,8 @@
 		}
 	}
 
-	function selectReservation(reservationId: string): void {
+	function selectReservation(reservationId: string, extend = false): void {
+		extending = extend;
 		bookingDraft = undefined;
 		now = Date.now();
 		selectedId = reservationId;
@@ -765,6 +771,12 @@
 	{/if}
 	{#if tab === 'reservations'}
 	<div id="gpu-panel-reservations" class="space-y-5" {...(tabItems.length > 1 ? { role: 'tabpanel', 'aria-labelledby': 'gpu-tabs-reservations', tabindex: 0 } : {})}>
+	{#each endingSoon as row (row.reservation_id)}
+		<Alert tone="warning">
+			{tr('extend.soon', { name: residentName(row.resident_id) ?? row.instance_request?.name ?? row.gpu_profile, time: formatDate(row.ends_at) })}
+			{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => selectReservation(row.reservation_id, true)}>{tr('extend.action')}</Button>{/snippet}
+		</Alert>
+	{/each}
 	{#if resident}
 		{#if vpnRequired.length}
 			<div data-tour="gpu-vpn-pointer">
@@ -941,6 +953,7 @@
 								{#if row.mode === 'on_demand' && row.can_manage && row.access?.command}<p class="mt-1 break-all font-mono text-xs text-ink-2">{row.access.command}</p>{/if}
 							</div>
 							<div class="flex flex-wrap gap-2">
+								{#if $canWrite && canExtend(row, now)}<Button variant="secondary" ariaLabel={`${tr('extend.action')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id, true)}>{tr('extend.action')}</Button>{/if}
 								{#if row.mode === 'resident'}
 									<Button variant="secondary" ariaLabel={`${tr('reserve.view')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id)}>{tr('reserve.view')}</Button>
 									{#if $canWrite && residentMutationLevel(row, now) === 1}<Button variant="danger-outline" ariaLabel={`${tr('reserve.finishNow')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => void finishResident(row)}>{tr('reserve.finishNow')}</Button>{/if}
@@ -996,11 +1009,13 @@
 			oncancel={closeBooking}
 			{vpnResidents}
 			onopenvpn={openVpn}
+			onextended={() => refreshBookings()}
+			{extending}
 		/>
 	{/key}
 {:else if selected?.can_manage}
 	<Modal open={true} onClose={closeBooking} ariaLabel={tr('access.title')}>
-		<GpuAccessPanel reservation={selected} {statusLabel} {now} onclose={closeBooking} onopeninstance={openInstance} />
+		<GpuAccessPanel reservation={selected} {statusLabel} {now} onclose={closeBooking} onopeninstance={openInstance} onextended={() => refreshBookings()} {extending} />
 	</Modal>
 {/if}
 

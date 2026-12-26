@@ -40,10 +40,12 @@
 		/** Resident instances that this person can only reach through the VPN. */
 		vpnResidents?: readonly string[];
 		onopenvpn?: () => void;
+		onextended?: () => void | Promise<void>;
+		extending?: boolean;
 		oncancel: () => void;
 	}
 
-	let { residents, reservations, keypairs, registeredKeys, onopenkeys, onkeyregistered, editing, draft, loading, now, timezone, statusLabel, onsaved, oncancel, vpnResidents = [], onopenvpn }: Props = $props();
+	let { residents, reservations, keypairs, registeredKeys, onopenkeys, onkeyregistered, editing, draft, loading, now, timezone, statusLabel, onsaved, oncancel, vpnResidents = [], onopenvpn, onextended, extending = false }: Props = $props();
 
 	// The parent mounts a fresh dialog per selection; refreshes must not overwrite its draft or revision.
 	const initial = untrack(() => ({
@@ -78,6 +80,8 @@
 	const level = $derived(editing ? residentMutationLevel(editing, now) : 0);
 	const editable = $derived($canWrite && level === 0);
 	const bookerName = $derived(!editing || editing.can_manage ? ($auth.username ?? '') : (editing.booked_by ?? ''));
+	// An extension moves the end of a running booking while this dialog stays open.
+	$effect(() => { if (editing && !editable) endsLocal = toLocalDateTime(editing.ends_at); });
 	const finishable = $derived($canWrite && level === 1);
 	const start = $derived(Date.parse(fromLocalDateTime(startsLocal) ?? ''));
 	const end = $derived(Date.parse(fromLocalDateTime(endsLocal) ?? ''));
@@ -317,7 +321,7 @@
 				<p class="text-sm text-ink-2">{t(finishable ? 'reserve.finishOnly' : 'reserve.readOnly')}</p>
 			{/if}
 			{#if editing?.can_manage}
-				<GpuAccessPanel reservation={editing} onopenvpn={editing.resident_id && vpnResidents.includes(editing.resident_id) ? onopenvpn : undefined} {statusLabel} {now} onopenkeys={editable ? undefined : onopenkeys} embedded />
+				<GpuAccessPanel reservation={editing} onopenvpn={editing.resident_id && vpnResidents.includes(editing.resident_id) ? onopenvpn : undefined} {statusLabel} {now} onopenkeys={editable ? undefined : onopenkeys} {onextended} {extending} embedded />
 			{/if}
 			{#if error}<Alert tone="danger">{error}</Alert>{/if}
 			{#if confirming}

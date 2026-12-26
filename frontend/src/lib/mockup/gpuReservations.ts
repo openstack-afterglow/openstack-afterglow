@@ -1,10 +1,12 @@
 import { ApiError } from '$lib/api/errors';
 import type {
 	GpuGithubKeys, GpuReservation, GpuReservationSettings, OwnGpuReservation, ResidentInstance, ResidentLaneMetrics, ResidentPhase, ResidentStatus,
+	ReservationExtensionOptions,
 } from '$lib/types/gpuReservation';
 import type { VpnOverview } from '$lib/types/gpuVpn';
 import type { ProtectionEntry, ProtectionOptions, ProtectionPlan, QuotaRow, RemovalPreview } from '$lib/types/residentProtection';
 import type { PackageView } from '$lib/utils/gpuPackages';
+import { MAX_RESERVATION_MS } from '$lib/utils/gpuReservationWindow';
 import type { MockupProfileId } from './contracts';
 import { getMockupRevision, getMockupState } from './state';
 
@@ -348,12 +350,29 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 		}
 		return reservation(current.bookings.find((booking) => booking.id === id)!, now);
 	}
-	const [, bookingId, action] = path.match(/^\/api\/v1\/gpu-reservations\/([^/]+)(?:\/(cancel|finish))?$/) ?? [];
+	const [, bookingId, action] = path.match(/^\/api\/v1\/gpu-reservations\/([^/]+)(?:\/(cancel|finish|extension))?$/) ?? [];
 	const booking = bookingId ? current.bookings.find((row) => row.mine && row.id === decodeURIComponent(bookingId)) : undefined;
 	if (bookingId && method === 'GET' && !action) {
 		if (!booking) throw new ApiError(404, 'gpu_reservation_not_found');
 		const required = current.examples.find((example) => example.id === booking.resident)?.vpn ?? false;
 		return { ...reservation(booking, now), vpn_required: required } satisfies OwnGpuReservation;
+	}
+	if (booking && action === 'extension') {
+		const longest = booking.start + MAX_RESERVATION_MS;
+		const next = Math.min(...current.bookings.filter((row) => row.resident === booking.resident && row.start >= booking.end
+			&& bookingStatus(row, now) !== 'cancelled').map((row) => row.start), longest);
+		if (method === 'GET') {
+			return {
+				reservation_id: booking.id, starts_at: new Date(booking.start).toISOString(), ends_at: new Date(booking.end).toISOString(),
+				latest_ends_at: new Date(next).toISOString(), limit: next < longest ? 'next_booking' : 'max_length', max_hours: MAX_RESERVATION_MS / HOUR,
+				extendable: next > booking.end, blocked_code: next > booking.end ? null : 'gpu_resident_window_taken', extension: null,
+			} satisfies ReservationExtensionOptions;
+		}
+		const end = Date.parse(text('ends_at'));
+		if (!(end >= booking.end)) throw new ApiError(409, 'gpu_reservation_extension_not_later');
+		if (end > next) throw new ApiError(409, 'gpu_resident_window_taken');
+		booking.end = end;
+		return reservation(booking, now);
 	}
 	if (booking && method === 'POST' && action) {
 		booking.status = action === 'cancel' ? 'cancelled' : 'completed';
