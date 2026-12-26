@@ -650,7 +650,7 @@
 </script>
 
 
-<div class="composer">
+<div class="composer" data-bottom-bar>
 	<LumenPermissionNotice leaves={['lumen-chat_user', 'lumen-tools_user', 'lumen-assets_editor']} />
 	<PersonalWorkspaceNotice id={personalNoticeId} />
 	<input

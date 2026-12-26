@@ -176,6 +176,28 @@ describe('operation dock', () => {
 		expect(button(t('summary.all', { count: 2 }))).toBeTruthy();
 	});
 
+	it('stands over the actions for selected rows and returns to the edge', async () => {
+		await network('a');
+		const place = () => screen.getByRole('region', { name: t('label') }).style.getPropertyValue('--dock-bottom');
+		expect(place()).toBe('16px');
+		const bar = document.createElement('div');
+		bar.dataset.bottomBar = '';
+		const height = window.innerHeight;
+		bar.getBoundingClientRect = () => ({ left: 340, right: 1100, top: height - 80, bottom: height - 20, width: 760, height: 60 }) as DOMRect;
+		document.body.append(bar);
+		await settle(500);
+		expect(place()).toBe('96px');
+		expect(button(t('collapse'))).toBeTruthy();
+		// A message field in the middle of the page: only the folded card has room over it.
+		bar.getBoundingClientRect = () => ({ left: 340, right: 1100, top: height - 460, bottom: height - 100, width: 760, height: 360 }) as DOMRect;
+		window.dispatchEvent(new Event('resize'));
+		await settle(500);
+		expect(button(t('expand'))).toBeTruthy();
+		bar.remove();
+		await settle(500);
+		expect(place()).toBe('16px');
+	});
+
 	it('hides behind a wizard and comes back', async () => {
 		await volume('data', 'creating');
 		const nav = document.createElement('div');

@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { Button } from '$lib/components/ui';
 	import K3sProgressModal from '$lib/components/dashboard/drover/K3sProgressModal.svelte';
 	import { K3S_CREATE_STEPS, K3S_DELETE_STEPS } from '$lib/components/k3sSteps';
 	import { siteConfig } from '$lib/config/site';
 	import { t } from '$lib/i18n/ns/operations';
-	import { DOCK_GAP, NARROW, openDialogs, placeDock } from '$lib/operations/placement';
+	import { DOCK_GAP, liftDock, NARROW, openDialogs, placeDock } from '$lib/operations/placement';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { gpuOperations, type GpuOperation } from '$lib/stores/gpuOperations.svelte';
 	import { k3sOperations } from '$lib/stores/k3sOperations.svelte';
@@ -38,7 +38,9 @@
 	let now = $state(Date.now());
 	let jobs = $state.raw<UploadJob[]>([]);
 	let width = $state(typeof window === 'undefined' ? 1280 : window.innerWidth);
-	let place = $state<{ right: number } | null>({ right: DOCK_GAP });
+	const CORNER = { right: DOCK_GAP, bottom: DOCK_GAP };
+	let height = $state(typeof window === 'undefined' ? 720 : window.innerHeight);
+	let place = $state<{ right: number; bottom: number } | null>(CORNER);
 	let dock = $state<HTMLElement | null>(null);
 	let attention = $state(false);
 	const inView = new Map<string, number>();
@@ -76,8 +78,11 @@
 	const failed = $derived(count('failed'));
 	const finished = $derived(count('finished'));
 
-	// On a narrow screen even the newest card starts folded, because it stands over the page.
-	const isFolded = (key: string): boolean => folded[key] ?? (narrow || key !== cards.at(-1)?.key);
+	/** Height under which an open card would reach the buttons at the top of the page. */
+	const OPEN_HEIGHT = 360;
+	const low = $derived(place !== null && height - place.bottom < OPEN_HEIGHT);
+	// Where there is little room even the newest card starts folded, because it stands over the page.
+	const isFolded = (key: string): boolean => folded[key] ?? (narrow || low || key !== cards.at(-1)?.key);
 	const toggle = (key: string): void => { folded = { ...folded, [key]: !isFolded(key) }; };
 
 	function clearFinished(): void {
@@ -119,15 +124,26 @@
 
 	const present = $derived(cards.length > 0);
 	$effect(() => {
-		if (!present) { place = { right: DOCK_GAP }; return; }
+		if (!present) { place = CORNER; return; }
 		let frame = 0;
 		let late: ReturnType<typeof setTimeout> | undefined;
+		// A message field grows while somebody writes, which changes no element.
+		const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => soon());
+		let watched: Element[] = [];
 		const measure = () => {
 			width = window.innerWidth;
+			height = window.innerHeight;
 			const main = document.getElementById('main-content')?.getBoundingClientRect();
 			const wizard = document.querySelector("[data-tour='wizard-nav']") !== null;
 			const boxes = openDialogs(document).filter((element) => !dock?.contains(element)).map((element) => element.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0);
-			place = wizard ? null : placeDock(width, boxes, main?.left ?? 0);
+			const bars = [...document.querySelectorAll('[data-bottom-bar]')];
+			for (const bar of watched) if (!bars.includes(bar)) sizes?.unobserve(bar);
+			for (const bar of bars) if (!watched.includes(bar)) sizes?.observe(bar);
+			watched = bars;
+			const beside = wizard ? null : placeDock(width, boxes, main?.left ?? 0);
+			const bottom = beside && liftDock(width, height, beside.right, bars.map((bar) => bar.getBoundingClientRect()));
+			const next = beside && bottom !== null ? { right: beside.right, bottom } : null;
+			if (next?.right !== place?.right || next?.bottom !== place?.bottom) place = next;
 		};
 		const soon = () => {
 			cancelAnimationFrame(frame);
@@ -142,9 +158,10 @@
 		changes.observe(document.body, { childList: true, subtree: true });
 		window.addEventListener('resize', soon);
 		document.addEventListener('pointerup', soon);
-		measure();
+		untrack(measure);
 		return () => {
 			changes.disconnect();
+			sizes?.disconnect();
 			cancelAnimationFrame(frame);
 			clearTimeout(late);
 			window.removeEventListener('resize', soon);
@@ -161,7 +178,8 @@
 		const element = dock;
 		if (!element) return;
 		const root = document.documentElement;
-		const reserve = () => root.style.setProperty('--operation-dock-space', `${element.offsetHeight ? element.offsetHeight + 2 * DOCK_GAP : 0}px`);
+		const edge = place?.bottom ?? DOCK_GAP;
+		const reserve = () => root.style.setProperty('--operation-dock-space', `${element.offsetHeight ? element.offsetHeight + edge + DOCK_GAP : 0}px`);
 		reserve();
 		const size = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reserve);
 		size?.observe(element);
@@ -172,8 +190,8 @@
 {#if present}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<section bind:this={dock} data-operation-dock aria-label={t('label')} data-tour="gpu-operation-card"
-		class="operations fixed bottom-4 z-[var(--z-toast)] flex max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto max-md:bottom-2 max-md:w-[calc(100vw-1rem)] max-md:max-w-none max-md:max-h-[60dvh]"
-		style:right={narrow ? '0.5rem' : `${place?.right ?? DOCK_GAP}px`} style:display={place ? undefined : 'none'}
+		class="operations fixed z-[var(--z-toast)] flex max-h-[calc(100dvh-4rem-var(--dock-bottom))] w-96 max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto max-md:w-[calc(100vw-1rem)] max-md:max-w-none max-md:max-h-[min(60dvh,calc(100dvh-4rem-var(--dock-bottom)))]"
+		style:right={`${place?.right ?? DOCK_GAP}px`} style:bottom="var(--dock-bottom)" style:--dock-bottom={`${place?.bottom ?? DOCK_GAP}px`} style:display={place ? undefined : 'none'}
 		onpointerenter={() => { attention = true; }} onpointerleave={() => { attention = false; }}
 		onfocusin={() => { attention = true; }} onfocusout={(event) => { if (!dock?.contains(event.relatedTarget as Node | null)) attention = false; }}>
 		{#if cards.length > 1}
