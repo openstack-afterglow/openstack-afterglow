@@ -759,11 +759,9 @@ def _lane(row: GpuResidentInstance, metrics: dict, per_gpu: dict) -> dict[str, A
     }
 
 
-async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datetime) -> dict[str, Any]:
+async def timeline_rows(token_info: dict) -> tuple[list[GpuResidentInstance], dict[str, str]]:
+    """Instances of the caller's domain by name, and the server that each one is measured by."""
     project_id, domain_id, _ = _scope(token_info)
-    start, end = base._clock(starts_at), base._clock(ends_at)
-    if end <= start or end - start > MAX_TIMELINE_WINDOW:
-        raise HTTPException(422, "gpu_reservation_window_invalid")
     await base._verify_project_domain(project_id, domain_id)
     async with base._storage() as session:
         rows = list(
@@ -790,6 +788,14 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
             rows.append(resident)
             servers[resident.resident_id] = facts.get("new_server") or facts["old_server"]
     rows.sort(key=lambda row: row.name)
+    return rows, servers
+
+
+async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datetime) -> dict[str, Any]:
+    start, end = base._clock(starts_at), base._clock(ends_at)
+    if end <= start or end - start > MAX_TIMELINE_WINDOW:
+        raise HTTPException(422, "gpu_reservation_window_invalid")
+    rows, servers = await timeline_rows(token_info)
     step_s = max(60, math.ceil((end - start).total_seconds() / 360 / 60) * 60)
     gate = asyncio.Semaphore(_TIMELINE_CONCURRENCY)
 

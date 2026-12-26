@@ -7,6 +7,19 @@
 
 ## [Unreleased]
 
+## [1.58.27] - 2026-12-26 (UTC)
+
+### Added
+
+- 시작 한 시간 전부터 종료까지 프로필 옆 배지와 대시보드에 내 고성능 컴퓨팅 예약을 표시합니다. 프로젝트·도메인을 바꾸지 않고 예약 시간, 사양, 준비된 SSH 접속 명령을 확인하고 예약별로 알림을 닫을 수 있습니다.
+- Booking notices show your own high-performance computing bookings across projects and domains, starting one hour before each booking. The dashboard shows times, machine specs, and a copyable SSH command when access is ready.
+
+### Changed
+
+- 상주형 고성능 컴퓨팅 예약 캘린더에 최소 44px의 1시간 칸, 고정 날짜·인스턴스 열, 좌우 탐색과 터치 예약을 제공합니다. 일·주 단위 선택은 이전·다음 이동 간격만 바꿉니다.
+- 예약 화면이 콘솔 가로 폭을 사용하며 사양 검색, 내 예약 체크 표시, CPU·RAM 사용률 및 간결한 GPU 레인을 제공합니다.
+- 상주형 예약과 인스턴스 상세에서 VRAM·전력·온도 등 시간대별 지표를 실제 수집값으로 표시합니다. 미수집값을 0으로 표시하지 않습니다.
+
 ## [1.58.26] - 2026-12-26 (UTC)
 
 ### Added

@@ -126,7 +126,7 @@
 	"timeline.zoom": "সময়সূচির জুম",
 	"timeline.zoomIn": "বড় করুন",
 	"timeline.zoomOut": "ছোট করুন",
-	"timeline.search": "ইনস্ট্যান্স · স্পেসিফিকেশন খুঁজুন",
+	"timeline.search": "GPU, vCPU বা RAM-এর স্পেসিফিকেশন খুঁজুন",
 	"timeline.noMatches": "আপনার অনুসন্ধানের সঙ্গে কোনো ইনস্ট্যান্স মেলেনি।",
 	"timeline.registerLane": "{name} ব্যবহারের জন্য রিজার্ভ করুন",
 	"reserve.editTitle": "রিজার্ভেশন সম্পাদনা",
@@ -264,5 +264,12 @@
 	"hpc.manage": "স্থায়ী ইনস্ট্যান্স পরিচালনা",
 	"hpc.systems": "উচ্চ-ক্ষমতার সিস্টেম",
 	"hpc.gpus": "GPU সিস্টেম",
-	"hpc.memory": "মেমরি (GiB)"
+	"hpc.memory": "মেমরি (GiB)",
+	"notice.title": "বুকিং বিজ্ঞপ্তি",
+	"notice.badge": "বুকিং বিজ্ঞপ্তি: {count}টি",
+	"notice.gpu": "{profile} × {count}",
+	"notice.specUnavailable": "মেশিনের স্পেসিফিকেশন পাওয়া যাচ্ছে না",
+	"notice.pending": "SSH অ্যাক্সেস এখনও প্রস্তুত নয়। প্রস্তুত হলে সংযোগের কমান্ড দেখা যাবে।",
+	"notice.vpn": "এই কমান্ড চালানোর আগে বুকিংয়ের VPN-এ সংযুক্ত হন।",
+	"notice.dismiss": "বিজ্ঞপ্তি বন্ধ করুন"
 }

@@ -355,6 +355,8 @@ Email invitation entry initially asks only for email. Its send trigger opens a v
 
 One **모니터링 및 배분** tab replaces separate quota/resource destinations. Domain resource observations come first; project/user attribution and complete inventory remain in native disclosures. Forecast and budget/allocation sections load independently and stay reachable via in-page links. Forecast copy distinguishes allocation trends from actual utilization or demand prediction, explicitly discloses unsupported services and uses no invented values. Existing tokens, ResponsiveTable/card fallback, FormModal and field primitives remain authoritative.
 
+Personal booking reminders use one count link beside the profile, separate from the unread bell, and one in-flow dashboard card. The link names the count and opens the card directly. Show both local times and known machine specs; never show a copy action for an unavailable SSH command. Copy feedback is local to the row, and dismissing one row leaves the other bookings intact and restores keyboard focus. Polling does not open a popup, send a toast, or move focus.
+
 ### Project and service-role controls
 
 Role creation/rename composes `Field` and the existing inputs to preview canonical `area_grade`: lower-case each part and convert each whitespace run, including boundary whitespace, to `-`. Native protected roles and untouched legacy names remain readable. Preset preview is read-only; system-admin application uses an explicit confirmation and preserves existing IDs/assignments. The tree shows actual inference links, never a virtual default hierarchy.

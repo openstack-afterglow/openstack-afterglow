@@ -15,6 +15,7 @@
 	import { vpnErrorText } from '$lib/utils/gpuVpnErrors';
 	import { residentOriginLabel, residentStateView, type ResidentStateView } from '$lib/utils/residentState';
 	import { gpuLabel } from '$lib/utils/residentGpu';
+	import GpuSpec from './GpuSpec.svelte';
 	import { residentRemovalLabel, residentRemovalStuck, residentResizeErrorText, residentResizeUnfinished } from '$lib/utils/residentStatus';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
@@ -51,9 +52,6 @@
 		searchable: ({ resident, project, state }) => [resident.name, project, state.label, gpuLabel(resident), resident.floating_ip ?? '', resident.fixed_ip ?? ''],
 	});
 
-	function gpuText(resident: ResidentStatus): string {
-		return resident.gpu_profile && resident.gpu_count > 0 ? tg('row.gpu', { profile: resident.gpu_profile, count: resident.gpu_count }) : gpuLabel(resident);
-	}
 	function accessLabel(resident: ResidentStatus): string {
 		return resident.access_mode === 'private' ? t('access.private') : t('access.public');
 	}
@@ -157,7 +155,7 @@
 				{#snippet details()}
 					<dl>
 						<div><dt>{tg('column.project')}</dt><dd>{row.project}</dd></div>
-						<div><dt>GPU</dt><dd>{gpuText(row.resident)}</dd></div>
+						<div><dt>GPU</dt><dd><GpuSpec row={row.resident} /></dd></div>
 						<div><dt>{t('list.usage')}</dt><dd>{@render load(row)}</dd></div>
 						<div><dt>{t('list.work')}</dt><dd>{@render extras(row)}</dd></div>
 					</dl>
@@ -184,7 +182,7 @@
 				{#each view.rows as row (row.resident.resident_id)}
 					<tr>
 						<th scope="row" class="min-w-32 max-w-40 whitespace-normal">{@render instanceName(row)}<span class="block break-words text-xs font-normal text-ink-2">{tg('column.project')}: {row.project}</span></th>
-						<td class="max-w-56 whitespace-normal break-words"><p>{gpuText(row.resident)}</p>{@render load(row)}</td>
+						<td class="max-w-56 whitespace-normal break-words"><GpuSpec row={row.resident} />{@render load(row)}</td>
 						<td class="min-w-52 max-w-56 whitespace-normal">{@render status(row)}{#if work(row.resident).length}<div class="mt-1 text-xs">{@render extras(row)}</div>{/if}</td>
 						<td class="min-w-40 max-w-44 whitespace-normal">{@render address(row)}<div class="mt-1 text-xs">{@render connection(row)}</div></td>
 						<td class="min-w-32 max-w-36 whitespace-normal">{@render bookings(row)}</td>

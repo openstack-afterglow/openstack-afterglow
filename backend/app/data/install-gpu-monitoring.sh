@@ -208,6 +208,82 @@ metrics_ready() {
   return 1
 }
 
+# NVIDIA's list of counters leaves out what Afterglow draws as well: the power limit, the fan and why a clock is held
+# down. They go below a marker at the end of the list, so that they can be taken away again without a trace.
+counters_file=${AFTERGLOW_GPU_COUNTERS_FILE:-/etc/dcgm-exporter/default-counters.csv}
+counters_marker='# Added by Afterglow (install-gpu-monitoring.sh)'
+
+remove_added_counters() {
+  local kept
+  [[ -f $counters_file ]] && grep -Fqx "$counters_marker" "$counters_file" || return 0
+  kept=$(mktemp "${TMPDIR:-/tmp}/afterglow-gpu-counters.XXXXXXXX")
+  awk -v marker="$counters_marker" '$0 == marker {exit} {print}' "$counters_file" > "$kept"
+  cat "$kept" > "$counters_file"
+  rm -f "$kept"
+}
+
+add_missing_counters() {
+  local entry added=() complete=1
+  [[ -f $counters_file ]] || return 1
+  local wanted=(
+    'DCGM_FI_DEV_POWER_USAGE, gauge, Power draw (in W).'
+    'DCGM_FI_DEV_POWER_MGMT_LIMIT, gauge, Power limit (in W).'
+    'DCGM_FI_DEV_GPU_TEMP, gauge, GPU temperature (in C).'
+    'DCGM_FI_DEV_MEMORY_TEMP, gauge, Memory temperature (in C).'
+    'DCGM_FI_DEV_SM_CLOCK, gauge, SM clock frequency (in MHz).'
+    'DCGM_FI_DEV_MEM_CLOCK, gauge, Memory clock frequency (in MHz).'
+    'DCGM_FI_DEV_FAN_SPEED, gauge, Fan speed (in %).'
+    'DCGM_FI_DEV_CLOCK_THROTTLE_REASONS, gauge, Why the clock is held down (bitmask).'
+  )
+  if grep -Eq '^[[:space:]]*DCGM_FI_DEV_GPU_UTIL_RATIO[[:space:]]*,' "$counters_file"; then
+    wanted=(
+      'DCGM_FI_DEV_BOARD_POWER_WATTS, gauge, Power draw (in W).'
+      'DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS, gauge, Power limit (in W).'
+      'DCGM_FI_DEV_GPU_TEMP_CELSIUS, gauge, GPU temperature (in C).'
+      'DCGM_FI_DEV_MEMORY_TEMP_CELSIUS, gauge, Memory temperature (in C).'
+      'DCGM_FI_DEV_SM_CLOCK_HERTZ, gauge, SM clock frequency in hertz.'
+      'DCGM_FI_DEV_MEMORY_CLOCK_HERTZ, gauge, Memory clock frequency in hertz.'
+      'DCGM_FI_DEV_FAN_SPEED_RATIO, gauge, Fan speed as a ratio of its maximum speed.'
+      'DCGM_FI_DEV_CLOCKS_EVENT_REASONS, gauge, Why the clock is held down (bitmask).'
+    )
+  fi
+  for entry in "${wanted[@]}"; do
+    if ! grep -Eq "^[[:space:]]*${entry%%,*}[[:space:]]*," "$counters_file"; then
+      complete=0
+    fi
+  done
+  (( !complete )) || return 1
+  # Write the whole addition again: an older one may be shorter.
+  remove_added_counters
+  for entry in "${wanted[@]}"; do
+    grep -Eq "^[[:space:]]*${entry%%,*}[[:space:]]*," "$counters_file" || added+=("$entry")
+  done
+  printf '%s\n' "$counters_marker" "${added[@]}" >> "$counters_file"
+}
+
+wait_for_metrics() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if metrics_ready; then return 0; fi
+    if (( attempt < 5 )); then sleep 2; fi
+  done
+  return 1
+}
+
+# Monitoring that works must keep working: an exporter that refuses the longer list gets its own list back.
+extend_counters() {
+  add_missing_counters || return 0
+  systemctl restart nvidia-dcgm-exporter.service || true
+  if wait_for_metrics; then
+    printf 'Added GPU counters (power limit, fan, clock events) to %s.\n' "$counters_file"
+    return 0
+  fi
+  remove_added_counters
+  systemctl restart nvidia-dcgm-exporter.service || true
+  wait_for_metrics || true
+  printf 'Warning: the exporter did not accept the additional GPU counters; its own list was restored.\n' >&2
+}
+
 # Ask Afterglow service discovery to scrape this guest. Afterglow reads the instance IP from Nova and
 # probes the exporter itself, so nothing here is trusted beyond the instance ID. Returns 1 when the
 # registration was attempted and failed; install paths ignore that, "afterglow-gpu register" reports it.
@@ -1028,6 +1104,7 @@ if (( !upgrade_monitoring && !reinstall_monitoring )) &&
    systemctl is-active --quiet nvidia-dcgm-exporter.service && metrics_ready; then
   systemctl enable nvidia-dcgm.service nvidia-dcgm-exporter.service
   printf 'DCGM monitoring already works at http://127.0.0.1:9400/metrics.\n'
+  extend_counters
   register_with_afterglow "$afterglow_url" || true
   exit 0
 fi
@@ -1082,6 +1159,8 @@ while read -r action package _; do
       ;;
   esac
 done <<< "$plan"
+# The package may only replace a list of counters that looks like its own.
+remove_added_counters
 apt-get install -y "${install_options[@]}" "${packages[@]}"
 
 systemctl enable --now nvidia-dcgm.service
@@ -1094,6 +1173,7 @@ for attempt in 1 2 3 4 5; do
   if metrics_ready && systemctl is-active --quiet nvidia-dcgm.service &&
      systemctl is-active --quiet nvidia-dcgm-exporter.service; then
     printf 'DCGM monitoring ready at http://127.0.0.1:9400/metrics.\n'
+    extend_counters
     register_with_afterglow "$afterglow_url" || true
     exit 0
   fi

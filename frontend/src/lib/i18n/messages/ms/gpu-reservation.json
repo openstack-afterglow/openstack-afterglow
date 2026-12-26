@@ -126,7 +126,7 @@
 	"timeline.zoom": "Zum jadual",
 	"timeline.zoomIn": "Zum masuk",
 	"timeline.zoomOut": "Zum keluar",
-	"timeline.search": "Cari instans · spesifikasi",
+	"timeline.search": "Cari spesifikasi GPU, vCPU atau RAM",
 	"timeline.noMatches": "Tiada instans yang sepadan dengan carian anda.",
 	"timeline.registerLane": "Daftar penggunaan {name}",
 	"reserve.editTitle": "Edit tempahan",
@@ -264,5 +264,12 @@
 	"hpc.manage": "Urus instans residen",
 	"hpc.systems": "Sistem prestasi tinggi",
 	"hpc.gpus": "Sistem GPU",
-	"hpc.memory": "Memori (GiB)"
+	"hpc.memory": "Memori (GiB)",
+	"notice.title": "Pemberitahuan tempahan",
+	"notice.badge": "Pemberitahuan tempahan: {count}",
+	"notice.gpu": "{profile} × {count}",
+	"notice.specUnavailable": "Spesifikasi mesin tidak tersedia",
+	"notice.pending": "Akses SSH belum tersedia. Arahan akan dipaparkan apabila akses sedia.",
+	"notice.vpn": "Sambung ke VPN tempahan sebelum menjalankan arahan ini.",
+	"notice.dismiss": "Tutup pemberitahuan"
 }

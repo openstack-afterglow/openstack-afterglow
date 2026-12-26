@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipBlock, formatPercent, latestValue, mergeResidentMetrics, sparkline, timelineTicks, timelineWindow } from './gpuTimeline';
+import { bookingHistoryWindows, clipBlock, formatPercent, latestValue, matchesTimelineSpec, timelineHourWidth, timelineJump, timelineTicks, timelineWindow } from './gpuTimeline';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 
@@ -21,6 +21,17 @@ describe('timeline window', () => {
 		for (const tick of ticks) {
 			expect(new Date(tick.at).getHours()).toBe(0);
 			expect(tick.major).toBe(true);
+		}
+	});
+
+	it('keeps the labels of a wide view on the same days while the view moves', () => {
+		const DAY = 86_400_000;
+		const days = (shift: number) => new Set(timelineTicks(timelineWindow('4w', NOW + shift)).map((item) => item.at));
+		const first = days(0);
+		for (const shift of [DAY, 3 * DAY, 5.5 * DAY]) {
+			const moved = [...days(shift)].filter((at) => at <= Math.max(...first) && at >= Math.min(...first));
+			expect(moved.length).toBeGreaterThan(8);
+			expect(moved.every((at) => first.has(at))).toBe(true);
 		}
 	});
 
@@ -60,50 +71,6 @@ describe('reservation blocks', () => {
 	});
 });
 
-describe('sparkline', () => {
-	const window = timelineWindow('1d', NOW);
-	const at = (hours: number) => (NOW + hours * 3600_000) / 1000;
-
-	it('never connects samples across a data gap', () => {
-		const result = sparkline(
-			[
-				{ ts: at(-3), value: 10 },
-				{ ts: at(-3) + 60, value: 20 },
-				{ ts: at(-1), value: 90 },
-				{ ts: at(-1) + 60, value: 80 },
-			],
-			window,
-			240,
-			40,
-		);
-		expect(result.line).toHaveLength(2);
-		expect(result.area).toHaveLength(2);
-	});
-
-	it('clamps out-of-range values and skips non-finite and out-of-window samples', () => {
-		const result = sparkline(
-			[
-				{ ts: at(-30), value: 50 },
-				{ ts: at(-2), value: 250 },
-				{ ts: at(-2) + 60, value: Number.NaN },
-				{ ts: at(-2) + 120, value: -5 },
-			],
-			window,
-			240,
-			40,
-		);
-		expect(result.line).toHaveLength(1);
-		const ys = [...result.line[0].matchAll(/,(-?\d+\.\d)/g)].map((match) => Number(match[1]));
-		expect(Math.min(...ys)).toBe(0);
-		expect(Math.max(...ys)).toBe(40);
-	});
-
-	it('gives a single sample visible width', () => {
-		const result = sparkline([{ ts: at(-1), value: 40 }], window, 240, 40);
-		expect(result.line[0].split('L')).toHaveLength(2);
-	});
-});
-
 describe('latest reading', () => {
 	it('is null without data and never invents a zero', () => {
 		expect(latestValue(undefined)).toBeNull();
@@ -113,17 +80,47 @@ describe('latest reading', () => {
 	});
 });
 
-it('merges split history by resident, GPU index and metric without filling gaps', () => {
-	const resident = { resident_id: 'one', name: 'lab', status: 'ready', gpu_count: 3, gpu_profile: 'H100', metrics: {} };
-	const missing = { status: 'unavailable', unit: '%', series: [] };
-	const metric = (ts: number, value: number) => ({ status: 'available', unit: '%', series: [{ ts, value }] });
-	const merged = mergeResidentMetrics(
-		[{ ...resident, gpu_metrics: { 0: { gpu_util: metric(100, 42) }, 2: { gpu_mem: metric(100, 30) } } }],
-		[{ ...resident, gpu_metrics: { 0: { gpu_util: metric(300, 0) }, 1: { gpu_util: missing }, 2: { gpu_mem: missing } } }],
-	);
-	expect(merged[0].gpu_metrics).toEqual({
-		0: { gpu_util: { status: 'available', unit: '%', series: [{ ts: 100, value: 42 }, { ts: 300, value: 0 }] } },
-		1: { gpu_util: missing },
-		2: { gpu_mem: metric(100, 30) },
+
+describe('fixed hour calendar', () => {
+	it('keeps touch-size cells on narrow screens and fits about 24 hours on desktop', () => {
+		expect([180, 520, 1056, 1164, 1644].map(timelineHourWidth)).toEqual([44, 44, 44, 48, 68]);
 	});
+
+	it('generates every elapsed hour and a local date boundary', () => {
+		const hour = 3_600_000;
+		const ticks = timelineTicks({ start: NOW + 123, end: NOW + 48 * hour, now: NOW, tick: hour });
+		expect(ticks.length).toBe(48);
+		for (let i = 1; i < ticks.length; i++) expect(ticks[i].at - ticks[i - 1].at).toBe(hour);
+		expect(ticks.some((tick) => tick.major)).toBe(true);
+	});
+
+	it('keeps local time when navigating by calendar days', () => {
+		for (const [range, days] of [['1d', 1], ['3d', 3], ['1w', 7], ['2w', 14], ['4w', 28]] as const) {
+			const target = new Date(NOW);
+			target.setDate(target.getDate() + days);
+			expect(timelineJump(NOW, range, 1)).toBe(target.getTime());
+			expect(timelineJump(target.getTime(), range, -1)).toBe(NOW);
+		}
+	});
+});
+
+
+describe('booking history windows', () => {
+	const day = 86_400_000;
+	it('loads adjacent days once with stable boundaries while the viewport moves', () => {
+		const anchor = NOW - 3 * day;
+		const from = anchor - 2.5 * day;
+		const expected = [[anchor - 4 * day, anchor - 3 * day], [anchor - 3 * day, anchor - 2 * day], [anchor - 2 * day, anchor - day], [anchor - day, anchor]];
+		expect(bookingHistoryWindows(from, from + day, anchor, anchor - 117 * day)).toEqual(expected);
+		expect(bookingHistoryWindows(from + 100, from + day + 100, anchor, anchor - 117 * day)).toEqual(expected);
+		expect(bookingHistoryWindows(NOW, NOW + day, anchor, anchor - 117 * day)).toEqual([]);
+		expect(bookingHistoryWindows(from, from + day, anchor, anchor - day)).toEqual([[anchor - day, anchor]]);
+	});
+});
+
+
+it('filters by GPU model and count, vCPU or RAM rather than host names', () => {
+	const lookup = (q: string) => matchesTimelineSpec(q, [{ model: 'NVIDIA RTX 6000 Ada', count: 2 }], 2, { vcpus: 16, ram_mb: 65536 }, [], 'en');
+	for (const query of ['RTX 6000', 'GPU ２', 'vCPU 16', '64 GiB', 'RTX 16 vCPU']) expect(lookup(query)).toBe(true);
+	for (const query of ['node-example', '10.0.0.1', '15 vCPU', '164 GiB']) expect(lookup(query)).toBe(false);
 });

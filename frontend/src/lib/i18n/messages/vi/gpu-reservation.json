@@ -126,7 +126,7 @@
 	"timeline.zoom": "Thu phóng lịch",
 	"timeline.zoomIn": "Phóng to",
 	"timeline.zoomOut": "Thu nhỏ",
-	"timeline.search": "Tìm máy ảo · cấu hình",
+	"timeline.search": "Tìm theo thông số GPU, vCPU hoặc RAM",
 	"timeline.noMatches": "Không có máy ảo nào khớp với tìm kiếm của bạn.",
 	"timeline.registerLane": "Đăng ký sử dụng {name}",
 	"reserve.editTitle": "Sửa lượt đặt",
@@ -264,5 +264,12 @@
 	"hpc.manage": "Quản lý máy ảo thường trú",
 	"hpc.systems": "Hệ thống hiệu năng cao",
 	"hpc.gpus": "Hệ thống GPU",
-	"hpc.memory": "Bộ nhớ (GiB)"
+	"hpc.memory": "Bộ nhớ (GiB)",
+	"notice.title": "Thông báo đặt chỗ",
+	"notice.badge": "Thông báo đặt chỗ: {count}",
+	"notice.gpu": "{profile} × {count}",
+	"notice.specUnavailable": "Không có thông tin cấu hình máy",
+	"notice.pending": "Truy cập SSH chưa sẵn sàng. Lệnh kết nối sẽ xuất hiện khi có thể truy cập.",
+	"notice.vpn": "Hãy kết nối với VPN của lượt đặt chỗ trước khi chạy lệnh này.",
+	"notice.dismiss": "Ẩn thông báo"
 }

@@ -126,7 +126,7 @@
 	"timeline.zoom": "일정 확대/축소",
 	"timeline.zoomIn": "확대",
 	"timeline.zoomOut": "축소",
-	"timeline.search": "인스턴스 · 사양 검색",
+	"timeline.search": "GPU · vCPU · RAM 사양 검색",
 	"timeline.noMatches": "검색에 맞는 인스턴스가 없습니다.",
 	"timeline.registerLane": "{name} 사용 등록",
 	"reserve.editTitle": "사용 등록 수정",
@@ -264,5 +264,12 @@
 	"hpc.manage": "상주 인스턴스 관리",
 	"hpc.systems": "고성능 시스템",
 	"hpc.gpus": "GPU 시스템",
-	"hpc.memory": "메모리 (GiB)"
+	"hpc.memory": "메모리 (GiB)",
+	"notice.title": "예약 알림",
+	"notice.badge": "예약 알림 {count}건",
+	"notice.gpu": "{profile} × {count}",
+	"notice.specUnavailable": "시스템 사양을 확인할 수 없습니다",
+	"notice.pending": "아직 SSH 접속을 준비 중입니다. 준비되면 접속 명령을 표시합니다.",
+	"notice.vpn": "이 명령을 실행하기 전에 예약 VPN에 연결하세요.",
+	"notice.dismiss": "알림 닫기"
 }
