@@ -1085,6 +1085,8 @@ async def _sync_accounts(row: GpuResidentInstance, address: str, host_key: str, 
         _logger.warning("Processes of an ended GPU booking remain (resident=%s)", row.resident_id)
         return
     if again:
+        from app.services import gpu_reservation_extension
+
         for item in current:
             await gpu_resident_ssh.grant(
                 row,
@@ -1095,6 +1097,7 @@ async def _sync_accounts(row: GpuResidentInstance, address: str, host_key: str, 
                 item.ends_at,
                 _chosen_gpus(item, row),
             )
+            await gpu_reservation_extension.confirm(item.reservation_id, item.ends_at)
 
 
 async def _unreachable_code(conn, row: GpuResidentInstance, address: str, private: bool, managed_path: bool) -> str:
@@ -1547,6 +1550,15 @@ async def resident_tick(*, now: datetime | None = None) -> int:
             .scalars()
             .all()
         )
+    # An end is final from here on, before the VPN, the account or a borrowed volume is withdrawn because of it.
+    ended = [
+        claimed
+        for claimed in [
+            row if row.status == "completed" else await base._claim_end(row, clock, row.last_error_code)
+            for row in revokes
+        ]
+        if claimed is not None
+    ]
     # Close expired VPN access first: guest SSH below can wait on unreachable instances.
     processed += await _vpn_tick(now)
     for resident in residents:
@@ -1563,7 +1575,7 @@ async def resident_tick(*, now: datetime | None = None) -> int:
             _logger.warning("GPU resident worker failed (resident=%s)", resident.resident_id, exc_info=True)
         await gpu_resident_status.record_check(resident.resident_id, completed=completed)
         processed += 1
-    for reservation in revokes:
+    for reservation in ended:
         await _revoke(reservation, clock)
         processed += 1
     for reservation in grants:

@@ -28,6 +28,7 @@ from app.models.gpu_reservations import (
     AddGpuSshKeyRequest,
     CreateGpuReservationRequest,
     CreateResidentReservationRequest,
+    ExtendGpuReservationRequest,
     GpuGithubAccountRequest,
     GpuResidentInstanceRequest,
     UpdateGpuReservationRequest,
@@ -35,7 +36,14 @@ from app.models.gpu_reservations import (
     UpdateResidentReservationRequest,
 )
 from app.rate_limit import limiter
-from app.services import gpu_github_keys, gpu_keys, gpu_reservations, gpu_resident, gpu_resident_removal
+from app.services import (
+    gpu_github_keys,
+    gpu_keys,
+    gpu_reservation_extension,
+    gpu_reservations,
+    gpu_resident,
+    gpu_resident_removal,
+)
 from app.services import gpu_resident_status as resident_status_service
 from app.services import gpu_vpn as gpu_vpn_service
 
@@ -105,6 +113,27 @@ async def finish_gpu_reservation(
     token_info: dict = Depends(require_project_write),
 ):
     return await gpu_reservations.finish_reservation(conn, token_info, reservation_id)
+
+
+@router.get("/gpu-reservations/{reservation_id}/extension")
+async def get_gpu_reservation_extension(
+    reservation_id: UUID,
+    conn=Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
+):
+    """How far the caller's active booking can be extended, and what sets that limit."""
+    return await gpu_reservation_extension.options(conn, token_info, str(reservation_id))
+
+
+@router.post("/gpu-reservations/{reservation_id}/extension")
+async def extend_gpu_reservation(
+    reservation_id: UUID,
+    request: ExtendGpuReservationRequest,
+    conn=Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
+):
+    """Move the end of the caller's active booking. ``extension.state`` says whether access already lasts that long."""
+    return await gpu_reservation_extension.extend(conn, token_info, str(reservation_id), request)
 
 
 @router.get("/gpu-reservations/settings")

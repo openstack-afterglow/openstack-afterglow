@@ -121,6 +121,19 @@ class CreateGpuReservationRequest(BaseModel):
         return self
 
 
+class ExtendGpuReservationRequest(BaseModel):
+    """The new end, not a duration: a repeated request after a lost reply changes nothing more."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    ends_at: AwareDatetime
+
+    @field_validator("ends_at", mode="before")
+    @classmethod
+    def normalize_end(cls, value) -> datetime:
+        return aware_timestamp(value).replace(microsecond=0)
+
+
 class UpdateGpuReservationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 

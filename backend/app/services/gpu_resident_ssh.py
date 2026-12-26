@@ -217,6 +217,10 @@ def _booking_account(resident: GpuResidentInstance, user: str) -> str:
     return user
 
 
+def _expiry(value: datetime) -> str:
+    return (value.astimezone(UTC) if value.tzinfo else value).strftime("%Y%m%d%H%M%SZ")
+
+
 async def grant(
     resident: GpuResidentInstance,
     address: str,
@@ -230,11 +234,31 @@ async def grant(
 
     Repeating it for the same booking ends nothing that runs.
     """
-    expires = (expires_at.astimezone(UTC) if expires_at.tzinfo else expires_at).strftime("%Y%m%d%H%M%SZ")
-    arguments = ["grant", _booking_account(resident, user), str(UUID(reservation_id)), expires]
+    arguments = ["grant", _booking_account(resident, user), str(UUID(reservation_id)), _expiry(expires_at)]
     if gpu_indices:
         arguments.append(",".join(map(str, gpu_indices)))
     await _access(resident, address, *arguments, stdin=normalize_ssh_public_keys(public_keys))
+
+
+async def extend(
+    resident: GpuResidentInstance,
+    address: str,
+    reservation_id: str,
+    user: str,
+    public_keys: str,
+    expires_at: datetime,
+) -> bool:
+    """Move the end of the keys of an open account. False when the account is not open for this booking."""
+    status = await _access(
+        resident,
+        address,
+        "extend",
+        _booking_account(resident, user),
+        str(UUID(reservation_id)),
+        _expiry(expires_at),
+        stdin=normalize_ssh_public_keys(public_keys),
+    )
+    return status != _GRANT_AGAIN
 
 
 async def revoke(resident: GpuResidentInstance, address: str, reservation_id: str, user: str) -> None:

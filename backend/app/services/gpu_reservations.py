@@ -186,6 +186,29 @@ def _peak(
     return peak
 
 
+_EXTENSION = "extension"
+
+
+def _stored_extension(row: GpuReservation) -> dict[str, Any] | None:
+    """See ``gpu_reservation_extension``."""
+    value = row.instance_request.get(_EXTENSION) if isinstance(row.instance_request, dict) else None
+    return value if isinstance(value, dict) else None
+
+
+def _extension_dto(row: GpuReservation) -> dict[str, Any] | None:
+    """Whether an extension is in effect everywhere; until then new logins may work only until ``access_until``."""
+    value = _stored_extension(row)
+    if value is None:
+        return None
+    until = datetime.fromisoformat(value["access_until"])
+    waiting = until < row.ends_at
+    return {
+        "state": "pending" if waiting else "applied",
+        "access_until": _iso(min(until, row.ends_at)),
+        "error_code": value.get("error_code") if waiting else None,
+    }
+
+
 def _access_dto(row: GpuReservation) -> dict[str, Any] | None:
     if not row.access_user or not row.floating_ip:
         return None
@@ -224,6 +247,7 @@ def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | 
         ),
         "can_manage": own_reservation,
         "access": _access_dto(row) if own_reservation and row.status not in {"cancelled", "failed"} else None,
+        "extension": _extension_dto(row) if own_reservation and row.status == "active" else None,
         "ssh_access": gpu_github_keys.access_dto(row) if own_reservation and row.mode == "resident" else None,
     }
 
@@ -798,6 +822,24 @@ async def _transition(
         return row
 
 
+async def _claim_end(row: GpuReservation, now: datetime, error_code: str | None = None) -> GpuReservation | None:
+    """Make a passed end final before anything is withdrawn; None when the booking was extended just before it.
+
+    An extension holds the same row, so exactly one of the two happens.
+    """
+    async with _storage() as session:
+        stored = await session.get(GpuReservation, row.reservation_id, with_for_update=True)
+        if stored is None or stored.ends_at > _db_time(now):
+            return None
+        if stored.status == "active":
+            stored.status = "completed"
+            stored.last_error_code = error_code
+            stored.revision = secrets.token_hex(16)
+            stored.updated_at = _db_time(now)
+            await session.commit()
+        return stored
+
+
 async def _reservation_actor(row: GpuReservation) -> dict[str, Any]:
     access = await _verify_project_writer(row.project_id, row.user_id)
     return {
@@ -925,7 +967,10 @@ async def _preempt_previous_reservation(row: GpuReservation, now: datetime) -> b
         )
     if not candidates:
         return None
-    for previous in candidates:
+    for candidate in candidates:
+        previous = await _claim_end(candidate, now, "gpu_reservation_ended_instance_left_running")
+        if previous is None:
+            continue
         try:
             async with _reservation_connection(previous.project_id) as conn:
                 state = await reclaim_gpu_reservation_instance(
@@ -1213,13 +1258,7 @@ async def _advance_reservation(row: GpuReservation, now: datetime) -> None:
         )
         return
     if row.status == "active" and row.ends_at <= _db_time(now):
-        await _transition(
-            row.reservation_id,
-            {"active"},
-            "completed",
-            now=now,
-            error_code="gpu_reservation_ended_instance_left_running",
-        )
+        await _claim_end(row, now, "gpu_reservation_ended_instance_left_running")
         return
     if row.status in {"provisioning", "starting", "unknown"}:
         await _reconcile_instance(row, now)
