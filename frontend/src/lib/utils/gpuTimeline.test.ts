@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingHistoryWindows, clipBlock, formatPercent, latestValue, timelineHourWidth, timelineJump, timelineTicks, timelineWindow } from './gpuTimeline';
+import { bookingHistoryWindows, clipBlock, formatPercent, latestValue, matchesTimelineSpec, timelineHourWidth, timelineJump, timelineTicks, timelineWindow } from './gpuTimeline';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 
@@ -116,4 +116,11 @@ describe('booking history windows', () => {
 		expect(bookingHistoryWindows(NOW, NOW + day, anchor, anchor - 117 * day)).toEqual([]);
 		expect(bookingHistoryWindows(from, from + day, anchor, anchor - day)).toEqual([[anchor - day, anchor]]);
 	});
+});
+
+
+it('filters by GPU model and count, vCPU or RAM rather than host names', () => {
+	const lookup = (q: string) => matchesTimelineSpec(q, [{ model: 'NVIDIA RTX 6000 Ada', count: 2 }], 2, { vcpus: 16, ram_mb: 65536 }, [], 'en');
+	for (const query of ['RTX 6000', 'GPU ２', 'vCPU 16', '64 GiB', 'RTX 16 vCPU']) expect(lookup(query)).toBe(true);
+	for (const query of ['node-example', '10.0.0.1', '15 vCPU', '164 GiB']) expect(lookup(query)).toBe(false);
 });

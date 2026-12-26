@@ -126,7 +126,7 @@
 	"timeline.zoom": "Ukuzaji wa ratiba",
 	"timeline.zoomIn": "Kuza",
 	"timeline.zoomOut": "Punguza",
-	"timeline.search": "Tafuta mifano · vipimo",
+	"timeline.search": "Tafuta vipimo vya GPU, vCPU au RAM",
 	"timeline.noMatches": "Hakuna mifano inayolingana na utafutaji wako.",
 	"timeline.registerLane": "Sajili matumizi ya {name}",
 	"reserve.editTitle": "Hariri uhifadhi",

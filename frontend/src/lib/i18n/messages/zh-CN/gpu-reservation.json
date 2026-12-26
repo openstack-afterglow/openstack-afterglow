@@ -126,7 +126,7 @@
 	"timeline.zoom": "日程缩放",
 	"timeline.zoomIn": "放大",
 	"timeline.zoomOut": "缩小",
-	"timeline.search": "搜索实例 · 规格",
+	"timeline.search": "搜索 GPU、vCPU 或内存规格",
 	"timeline.noMatches": "没有匹配的实例。",
 	"timeline.registerLane": "登记使用 {name}",
 	"reserve.editTitle": "编辑使用登记",

@@ -126,7 +126,7 @@
 	"timeline.zoom": "Zum jadual",
 	"timeline.zoomIn": "Zum masuk",
 	"timeline.zoomOut": "Zum keluar",
-	"timeline.search": "Cari instans · spesifikasi",
+	"timeline.search": "Cari spesifikasi GPU, vCPU atau RAM",
 	"timeline.noMatches": "Tiada instans yang sepadan dengan carian anda.",
 	"timeline.registerLane": "Daftar penggunaan {name}",
 	"reserve.editTitle": "Edit tempahan",

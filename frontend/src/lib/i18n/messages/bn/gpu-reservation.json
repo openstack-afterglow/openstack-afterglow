@@ -126,7 +126,7 @@
 	"timeline.zoom": "সময়সূচির জুম",
 	"timeline.zoomIn": "বড় করুন",
 	"timeline.zoomOut": "ছোট করুন",
-	"timeline.search": "ইনস্ট্যান্স · স্পেসিফিকেশন খুঁজুন",
+	"timeline.search": "GPU, vCPU বা RAM-এর স্পেসিফিকেশন খুঁজুন",
 	"timeline.noMatches": "আপনার অনুসন্ধানের সঙ্গে কোনো ইনস্ট্যান্স মেলেনি।",
 	"timeline.registerLane": "{name} ব্যবহারের জন্য রিজার্ভ করুন",
 	"reserve.editTitle": "রিজার্ভেশন সম্পাদনা",

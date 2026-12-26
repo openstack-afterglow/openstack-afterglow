@@ -126,7 +126,7 @@
 	"timeline.zoom": "スケジュールの拡大・縮小",
 	"timeline.zoomIn": "拡大",
 	"timeline.zoomOut": "縮小",
-	"timeline.search": "インスタンス・仕様を検索",
+	"timeline.search": "GPU・vCPU・RAMの仕様を検索",
 	"timeline.noMatches": "検索条件に一致するインスタンスがありません。",
 	"timeline.registerLane": "{name} の利用を登録",
 	"reserve.editTitle": "利用登録を編集",

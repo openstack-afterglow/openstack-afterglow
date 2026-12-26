@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { gpuLabel, gpuModelAt } from '$lib/utils/residentGpu';
+	import { gpuModelAt, gpuModels } from '$lib/utils/residentGpu';
 	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
 	import GpuSpec from './GpuSpec.svelte';
 	import ResidentGraphLane from './ResidentGraphLane.svelte';
@@ -16,7 +16,7 @@
 		HOUR_MS, MAX_HORIZON_MS, QUARTER_HOUR_MS, defaultResidentSelection, residentWindowConflict, residentWindowTaken, selectResidentWindow,
 		statusHoldsResidentWindow, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
-	import { formatPercent, gpuIndexes, residentIpSuffix, timelineHourWidth, timelineJump, timelineTicks, type TimelineRange } from '$lib/utils/gpuTimeline';
+	import { formatPercent, gpuIndexes, residentIpSuffix, matchesTimelineSpec, timelineHourWidth, timelineJump, timelineTicks, type TimelineRange } from '$lib/utils/gpuTimeline';
 	import {
 		HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
 	} from '$lib/utils/residentMetrics';
@@ -255,7 +255,6 @@
 	}
 
 	const flavorById = $derived(new Map(flavors.map((flavor) => [flavor.id, flavor])));
-	const query = $derived(search.trim().toLocaleLowerCase(intlLocale()));
 	interface Block { row: GpuReservation; left: number; width: number; cutStart: boolean; cutEnd: boolean }
 	/** Bookings near the view, with their place on the axis. */
 	const blocksByLane = $derived.by(() => {
@@ -286,10 +285,11 @@
 	const visibleLanes = $derived.by(() => {
 		const visible = lanes.filter((lane) => {
 			if (bookedOnly && !bookingCounts.has(lane.resident_id)) return false;
-			if (!query) return true;
-			const flavor = flavorById.get(lane.flavor_id ?? '');
-			return `${lane.name} ${gpuLabel(lane)} ${lane.floating_ip ?? ''} ${flavor ? `${flavor.vcpus} vCPU ${ramLabel(flavor.ram)}` : ''}`
-				.toLocaleLowerCase(intlLocale()).includes(query);
+			const spec = computeSpec(lane);
+			return matchesTimelineSpec(search, gpuModels(lane), lane.gpu_count, spec, [
+				...(spec ? [ramLabel(spec.ram_mb), t('timeline.vcpu', { count: spec.vcpus })] : []),
+				...(lane.gpu_count === 0 ? [lane.gpu_profile] : []),
+			], intlLocale());
 		});
 		const collator = new Intl.Collator(intlLocale(), { numeric: true });
 		return visible.sort((a, b) => (sort === 'bookings'
@@ -310,6 +310,11 @@
 	const timeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
 	const durationFormat = $derived(new Intl.NumberFormat(intlLocale(), { style: 'unit', unit: 'hour', unitDisplay: 'short', maximumFractionDigits: 2 }));
 	const numberFormat = $derived(new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 1 }));
+
+	function computeSpec(lane: ResidentInstance) {
+		const flavor = flavorById.get(lane.flavor_id ?? '');
+		return lane.compute ?? (flavor ? { vcpus: flavor.vcpus, ram_mb: flavor.ram } : null);
+	}
 
 	function ramLabel(ram: number): string {
 		return ram >= 1024 ? t('timeline.ramGiB', { value: numberFormat.format(ram / 1024) }) : t('timeline.ramMiB', { value: numberFormat.format(ram) });
@@ -538,10 +543,17 @@
 				</div>
 
 				{#each visibleLanes as lane (lane.resident_id)}
-					{@const flavor = flavorById.get(lane.flavor_id ?? '')}
+					{@const spec = computeSpec(lane)}
 					{@const suffix = residentIpSuffix(lane.floating_ip)}
 					<div class="timeline-label lane-label">
 						<div class="lane-card">
+							<div class="mb-1 flex min-w-0 flex-wrap gap-1">
+								<GpuSpec row={lane} limit={compact ? 1 : 3} />
+								{#if spec}
+									<Pill size="xs">{t('timeline.vcpu', { count: spec.vcpus })}</Pill>
+									<Pill size="xs">{ramLabel(spec.ram_mb)}</Pill>
+								{/if}
+							</div>
 							<div class="flex items-baseline justify-between gap-2">
 								<a class="truncate text-sm font-semibold text-accent underline underline-offset-2" href={residentDetailHref(lane.resident_id)} title={lane.name} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
 								{#if suffix}<span class="text-xs tabular-nums text-ink-2" title={lane.floating_ip ?? undefined}>{suffix}</span>{/if}
@@ -555,13 +567,7 @@
 									{@render meter(t('timeline.gpuMem'), reading(lane.resident_id, 'gpu_mem'))}
 								{/if}
 							{/if}
-							<div class="mt-1 flex min-w-0 flex-wrap gap-1">
-								<GpuSpec row={lane} limit={compact ? 1 : 3} />
-								{#if !compact && flavor && lane.gpu_count > 0}
-									<Pill size="xs">{t('timeline.vcpu', { count: flavor.vcpus })}</Pill>
-									<Pill size="xs">{ramLabel(flavor.ram)}</Pill>
-								{/if}
-							</div>
+
 						</div>
 					</div>
 					{#if lane.gpu_count > 1}

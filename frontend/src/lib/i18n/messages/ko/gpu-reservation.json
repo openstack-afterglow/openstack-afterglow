@@ -126,7 +126,7 @@
 	"timeline.zoom": "일정 확대/축소",
 	"timeline.zoomIn": "확대",
 	"timeline.zoomOut": "축소",
-	"timeline.search": "인스턴스 · 사양 검색",
+	"timeline.search": "GPU · vCPU · RAM 사양 검색",
 	"timeline.noMatches": "검색에 맞는 인스턴스가 없습니다.",
 	"timeline.registerLane": "{name} 사용 등록",
 	"reserve.editTitle": "사용 등록 수정",

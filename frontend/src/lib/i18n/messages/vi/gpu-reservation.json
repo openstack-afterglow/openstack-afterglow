@@ -126,7 +126,7 @@
 	"timeline.zoom": "Thu phóng lịch",
 	"timeline.zoomIn": "Phóng to",
 	"timeline.zoomOut": "Thu nhỏ",
-	"timeline.search": "Tìm máy ảo · cấu hình",
+	"timeline.search": "Tìm theo thông số GPU, vCPU hoặc RAM",
 	"timeline.noMatches": "Không có máy ảo nào khớp với tìm kiếm của bạn.",
 	"timeline.registerLane": "Đăng ký sử dụng {name}",
 	"reserve.editTitle": "Sửa lượt đặt",

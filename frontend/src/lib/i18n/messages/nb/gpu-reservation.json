@@ -126,7 +126,7 @@
 	"timeline.zoom": "Zoom i planen",
 	"timeline.zoomIn": "Zoom inn",
 	"timeline.zoomOut": "Zoom ut",
-	"timeline.search": "Søk etter instanser · spesifikasjoner",
+	"timeline.search": "Søk etter GPU-, vCPU- eller RAM-spesifikasjoner",
 	"timeline.noMatches": "Ingen instanser samsvarer med søket.",
 	"timeline.registerLane": "Registrer bruk av {name}",
 	"reserve.editTitle": "Rediger reservasjon",

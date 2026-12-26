@@ -87,6 +87,21 @@ export function percentAt(at: number, window: TimelineWindow): number {
 	return ((at - window.start) / (window.end - window.start)) * 100;
 }
 
+/** Only searchable hardware attributes, never an instance name or address. */
+export function matchesTimelineSpec(
+	query: string, models: readonly { model: string; count: number }[], count: number,
+	compute: { vcpus: number; ram_mb: number } | null, labels: readonly string[], locale: string,
+): boolean {
+	const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase(locale).replace(/[^\p{L}\p{N}.]+/gu, ' ').trim();
+	const tokens = normalize(query).split(/\s+/).filter(Boolean);
+	const text = normalize([
+		...models.map((model) => `${model.model} ${model.count} GPU`), `${count} GPU`, ...labels,
+		...(compute ? [`${compute.vcpus} vCPU`, `${compute.ram_mb / 1024} GiB GB RAM`, `${compute.ram_mb} MiB MB`] : []),
+	].join(' '));
+	const specWords = text.split(' ');
+	return tokens.every((token) => /^\d+(?:\.\d+)?$/.test(token) ? specWords.includes(token) : text.includes(token));
+}
+
 /** Display shorthand for a reported IPv4 address, never an invented internal address. */
 export function residentIpSuffix(address?: string | null): string {
 	return address?.match(/^\d{1,3}\.\d{1,3}\.\d{1,3}(\.\d{1,3})$/)?.[1] ?? '';

@@ -126,7 +126,7 @@
 	"timeline.zoom": "Schedule zoom",
 	"timeline.zoomIn": "Zoom in",
 	"timeline.zoomOut": "Zoom out",
-	"timeline.search": "Search instances · specs",
+	"timeline.search": "Search GPU, vCPU or RAM specs",
 	"timeline.noMatches": "No instances match your search.",
 	"timeline.registerLane": "Register use of {name}",
 	"reserve.editTitle": "Edit booking",
