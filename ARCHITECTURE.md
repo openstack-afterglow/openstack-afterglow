@@ -2659,9 +2659,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "3c2c05fa9c4e029d7ae71fa9a6901ad978fbdf21a7de56cf9035fed0559b6af5",
-  "reviewed_at": "2026-12-26T07:26:19Z",
-  "summary": "S3 keys through the owner's path merged with 1.58.20"
+  "source_sha256": "88259ccfbb4f7d92e4eb702a518e9567fa92e08c89f870305a0d1e0dc938fa79",
+  "reviewed_at": "2026-12-26T07:26:20Z",
+  "summary": "Release 1.58.21"
 }
 ```
 <!-- architecture-review:end -->
