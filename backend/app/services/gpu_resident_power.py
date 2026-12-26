@@ -53,6 +53,8 @@ HOLD_BY_HAND = timedelta(hours=2)
 STOP_RETRY = timedelta(minutes=3)
 STOP_ATTEMPTS = 3
 STOP_FAILED_HOLD = timedelta(minutes=30)
+# The guest is asked again this long after it refused or could not be asked.
+GUEST_RECHECK = timedelta(minutes=5)
 START_RETRY = timedelta(minutes=2)
 MAX_START_RETRY = timedelta(minutes=15)
 START_ATTEMPTS = 4
@@ -144,7 +146,7 @@ async def _demand(session, row: GpuResidentInstance, now: datetime) -> str:
 
 
 async def in_use(session, row: GpuResidentInstance, now: datetime) -> str | None:
-    """Why the instance must stay on, in this mode if one is given.
+    """Why the instance must stay on.
 
     Decided again under the lock that every one of these uses takes.
     """
@@ -316,8 +318,10 @@ async def _stop(conn, row: GpuResidentInstance, now: datetime) -> bool:
         LOG.warning("Could not establish idle state (resident=%s)", row.resident_id, exc_info=True)
         reason = "usage_unknown"
     if reason is not None:
-        kept = None if reason in {RESIDENT, BOOKED, SOON} else reason
-        await _save(row, now, "ready", _settled(row, "on", kept_on=kept))
+        extra = {"kept_on": None if reason in {RESIDENT, BOOKED, SOON} else reason}
+        if reason in {"guest_busy", "usage_unknown"}:
+            extra |= {"hold": reason, "hold_until": (base._db_time(now) + GUEST_RECHECK).isoformat()}
+        await _save(row, now, "ready", _settled(row, "on", **extra))
         return False
     return True
 

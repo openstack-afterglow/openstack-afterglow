@@ -165,7 +165,9 @@ async def update_gpu_reservation_settings(
 
 @router.put("/gpu-reservations/resident-instances/{resident_id}/power")
 async def update_gpu_resident_power(
-    resident_id: UUID, request: UpdateResidentPowerRequest, principal: dict = Depends(require_domain_manager),
+    resident_id: UUID,
+    request: UpdateResidentPowerRequest,
+    principal: dict = Depends(require_domain_manager),
 ):
     return await gpu_resident_power.set_mode(principal, str(resident_id), request)
 

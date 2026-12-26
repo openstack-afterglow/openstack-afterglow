@@ -253,7 +253,6 @@ async def get_settings(token_info: dict) -> dict[str, Any]:
 
 @identity_roles._complete_mutation
 async def set_mode(token_info: dict, mode: GpuReservationMode) -> dict[str, Any]:
-    """Open bookings of either kind go on: the worker follows each booking and not the mode of the domain."""
     domain_id, user_id = token_info.get("domain_id"), token_info.get("user_id")
     if not isinstance(domain_id, str) or not domain_id or not isinstance(user_id, str):
         raise HTTPException(403, "gpu_reservation_project_scope_required")
@@ -269,6 +268,23 @@ async def set_mode(token_info: dict, mode: GpuReservationMode) -> dict[str, Any]
         ).scalar_one_or_none()
         current = settings.mode if settings is not None else "on_demand"
         if current != mode.value:
+            open_other = await session.scalar(
+                select(GpuReservation.reservation_id)
+                .where(
+                    GpuReservation.domain_id == domain_id,
+                    GpuReservation.mode == current,
+                    GpuReservation.status.in_(base._HELD),
+                )
+                .limit(1)
+            )
+            if open_other is not None:
+                raise HTTPException(409, "gpu_reservation_mode_has_open_reservations")
+            if current == "resident":
+                remaining = await session.scalar(
+                    select(GpuResidentInstance.resident_id).where(GpuResidentInstance.domain_id == domain_id).limit(1)
+                )
+                if remaining is not None:
+                    raise HTTPException(409, "gpu_reservation_mode_has_resident_instances")
             if settings is None:
                 settings = GpuReservationDomainSettings(domain_id=domain_id, mode=mode.value, updated_by=user_id)
                 session.add(settings)
@@ -355,6 +371,8 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
                 manifest = {}
             async with base._storage() as session:
                 await base._lock_profiles(session, domain_id, {base._MODE_LOCK})
+                if await base.domain_mode(session, domain_id) != "resident":
+                    raise HTTPException(409, "gpu_resident_mode_required")
                 existing = await session.get(GpuResidentInstance, resident_id)
                 if existing is not None:
                     if (
@@ -607,6 +625,8 @@ async def create_resident_reservation(
     reservation_id, resident_id = str(request.reservation_id), str(request.resident_id)
     async with base._storage() as session:
         await base._lock_profiles(session, domain_id, {base._MODE_LOCK, _resident_lock(resident_id)})
+        if await base.domain_mode(session, domain_id) != "resident":
+            raise HTTPException(409, "gpu_reservation_mode_on_demand")
         resident = await session.get(GpuResidentInstance, resident_id)
         if resident is None or resident.domain_id != domain_id or resident.status == "removing":
             raise HTTPException(404, "gpu_resident_not_found")
@@ -1204,6 +1224,10 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
             await _set_resident(
                 row.resident_id, {row.status}, "error", now=now, error_code="gpu_resident_instance_build_failed"
             )
+        elif state == "SHUTOFF":
+            # Only the resident policy gets here; ``advance`` has handled every switched instance.
+            await run_native(nova.start_server, conn, row.instance_id)
+            await _set_resident(row.resident_id, {row.status}, "starting", now=now)
         elif state in {"SHELVED", "SHELVED_OFFLOADED"}:
             await run_native(nova.unshelve_server, conn, row.instance_id)
             await _set_resident(row.resident_id, {row.status}, "starting", now=now)
@@ -1576,15 +1600,32 @@ async def resident_tick(*, now: datetime | None = None) -> int:
     # First, so that bookings waiting for a resized server can start in the same pass.
     processed = await resize_tick(now=now)
     async with base._storage() as session:
+        resident_domains = (
+            (
+                await session.execute(
+                    select(GpuReservationDomainSettings.domain_id).where(
+                        GpuReservationDomainSettings.mode == "resident"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
         residents = (
             (
                 await session.execute(
                     select(GpuResidentInstance)
                     .where(
                         or_(
-                            GpuResidentInstance.status != "error",
-                            # An earlier release gives up on an external server; this one looks at it again.
-                            GpuResidentInstance.management == gpu_resident_capabilities.EXTERNAL,
+                            GpuResidentInstance.status == "removing",
+                            and_(
+                                GpuResidentInstance.domain_id.in_(resident_domains or [""]),
+                                or_(
+                                    GpuResidentInstance.status != "error",
+                                    # An earlier release gives up on an external server; this one looks at it again.
+                                    GpuResidentInstance.management == gpu_resident_capabilities.EXTERNAL,
+                                ),
+                            ),
                         )
                     )
                     .order_by(GpuResidentInstance.resident_id)

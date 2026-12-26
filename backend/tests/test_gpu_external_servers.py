@@ -594,7 +594,7 @@ def test_the_capabilities_of_every_kind():
 
     everywhere = {"gpu_selection", "packages", "reboot"}
     attached = {"volumes", "shared_volumes", "vpn"}
-    assert of("managed") == everywhere | attached | {"resize", "disk_protection", "delete_disk"}
+    assert of("managed") == everywhere | attached | {"resize", "disk_protection", "delete_disk", "power"}
     assert of("linked") == everywhere | attached
     assert of("external") == set()
     server = SimpleNamespace(management="external", gpu_count=2, instance_request={"packages": True})

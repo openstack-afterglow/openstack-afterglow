@@ -2673,9 +2673,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "06eae4e886d9c5a61c9bd8cb9b83349767df97165d3b59f6f3a931f433cd58d7",
-  "reviewed_at": "2026-12-26T15:51:38Z",
-  "summary": "WIP: resident/non-resident power choice screens and translations"
+  "source_sha256": "db01d8f65cb486aa2ef4a7eec4e70b8e580ad177691c66c4f272339648539630",
+  "reviewed_at": "2026-12-26T16:09:42Z",
+  "summary": "Keep domain mode gates; detect guest use by session scope, audit UID, GPU processes and containers"
 }
 ```
 <!-- architecture-review:end -->
