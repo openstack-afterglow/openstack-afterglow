@@ -11,6 +11,7 @@
 	"step.review": "確認",
 	"method.title": "追加する方法",
 	"method.projectHelp": "インスタンスはこのプロジェクトに属し、そのクォータを使います。",
+	"method.projectLinkedHelp": "このプロジェクトで実行中のインスタンスをリンクします。",
 	"method.managedHelp": "イメージ、サイズと GPU、ネットワークを順に選んで新しく作成します。",
 	"method.linkedHelp": "すでに動作中の GPU・高性能インスタンスを予約に使えるように連携します。インスタンスはそのまま維持されます。",
 	"groups.help": "予約に使うには、Afterglow が管理 SSH（TCP 22）で接続できる必要があります。選択しない場合は default グループが適用されます。",
@@ -56,7 +57,7 @@
 	"missing.sshUser": "管理 SSH ユーザー名を確認してください。",
 	"missing.checking": "作成条件を確認しています。",
 	"leave.confirm": "入力内容は保存されていません。離れると最初から入力し直す必要があります。",
-	"leave.saving": "リクエストを送信中です。今離れてもインスタンスが作成されることがあります。後で一覧を確認してください。",
+	"leave.saving": "リクエストを送信中です。今離れても処理されることがあります。後で一覧を確認してください。",
 	"leave.action": "離れる",
 	"warning.noGpu": "GPU が割り当てられていないため、GPU のない高性能システムだけを作成できます。",
 	"warning.gpuInUse": "割り当てられた GPU はすべて使用中のため、今は GPU のない高性能システムだけを作成できます。"

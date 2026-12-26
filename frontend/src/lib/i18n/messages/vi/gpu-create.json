@@ -11,6 +11,7 @@
 	"step.review": "Xem lại",
 	"method.title": "Cách thêm",
 	"method.projectHelp": "Máy ảo thuộc dự án này và dùng hạn mức của dự án.",
+	"method.projectLinkedHelp": "Bạn liên kết một máy ảo đang chạy trong dự án này.",
 	"method.managedHelp": "Lần lượt chọn image, kích thước và GPU, rồi mạng để tạo mới.",
 	"method.linkedHelp": "Dùng một máy GPU hoặc hiệu năng cao đang chạy cho việc đặt lịch. Máy vẫn giữ nguyên.",
 	"groups.help": "Afterglow phải kết nối được qua SSH quản trị (TCP 22) thì máy ảo mới đặt lịch được. Nếu không chọn, nhóm default được áp dụng.",
@@ -56,7 +57,7 @@
 	"missing.sshUser": "Hãy kiểm tra tên người dùng SSH quản trị.",
 	"missing.checking": "Đang kiểm tra điều kiện.",
 	"leave.confirm": "Nội dung đã nhập chưa được lưu. Nếu rời đi, bạn phải nhập lại từ đầu.",
-	"leave.saving": "Đang gửi yêu cầu. Máy ảo vẫn có thể được tạo dù bạn rời đi. Hãy kiểm tra danh sách sau.",
+	"leave.saving": "Yêu cầu đang được gửi. Yêu cầu vẫn có thể được thực hiện nếu bạn rời đi bây giờ. Hãy kiểm tra danh sách sau đó.",
 	"leave.action": "Rời đi",
 	"warning.noGpu": "Chưa được cấp GPU, nên chỉ có thể tạo hệ thống hiệu năng cao không có GPU.",
 	"warning.gpuInUse": "Mọi GPU được cấp đều đang dùng, nên hiện chỉ có thể tạo hệ thống hiệu năng cao không có GPU."

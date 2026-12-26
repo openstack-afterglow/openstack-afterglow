@@ -11,6 +11,7 @@
 	"step.review": "확인",
 	"method.title": "만드는 방식",
 	"method.projectHelp": "이 프로젝트의 쿼터를 쓰고, 이 프로젝트에 인스턴스가 만들어집니다.",
+	"method.projectLinkedHelp": "이 프로젝트에서 실행 중인 인스턴스를 연결합니다.",
 	"method.managedHelp": "이미지, 크기와 GPU, 네트워크를 차례로 골라 새로 만듭니다.",
 	"method.linkedHelp": "이미 실행 중인 GPU·고성능 인스턴스를 예약에 쓰도록 연결합니다. 인스턴스는 그대로 유지됩니다.",
 	"groups.help": "Afterglow가 관리 SSH(TCP 22)로 접속해야 인스턴스를 예약에 쓸 수 있습니다. 선택하지 않으면 default 그룹이 적용됩니다.",
@@ -56,7 +57,7 @@
 	"missing.sshUser": "관리 SSH 사용자 이름을 확인하세요.",
 	"missing.checking": "생성 조건을 확인하고 있습니다.",
 	"leave.confirm": "입력한 내용이 저장되지 않았습니다. 나가면 처음부터 다시 입력해야 합니다.",
-	"leave.saving": "요청을 보내는 중입니다. 지금 나가도 인스턴스가 만들어질 수 있습니다. 나간 뒤 목록에서 확인하세요.",
+	"leave.saving": "요청을 보내는 중입니다. 지금 나가도 요청이 처리될 수 있습니다. 나간 뒤 목록에서 확인하세요.",
 	"leave.action": "나가기",
 	"warning.noGpu": "할당된 GPU가 없어 GPU가 없는 고성능 시스템만 만들 수 있습니다.",
 	"warning.gpuInUse": "할당된 GPU를 모두 쓰고 있어 지금은 GPU가 없는 고성능 시스템만 만들 수 있습니다."

@@ -688,7 +688,7 @@
 	"tours.gpuResidentCreate.wizard6.title": "দেখে তৈরি করুন",
 	"tours.gpuResidentCreate.wizard6.description": "সারাংশ দেখে তৈরি করুন। এটি উদাহরণ তথ্য, আসল কিছু তৈরি হয় না।",
 	"tours.gpuResidentCreate.progress.title": "সরাসরি অগ্রগতি",
-	"tours.gpuResidentCreate.progress.description": "ধাপগুলো সার্ভারের জানানো অবস্থা থেকে আসে। আটকে গেলে কারণ ও করণীয় দেখা যায়। \"বন্ধ করে চালিয়ে যান\" চাপুন।",
+	"tours.gpuResidentCreate.progress.description": "ধাপগুলো সার্ভারের জানানো অবস্থা থেকে আসে। আটকে গেলে কারণ ও করণীয় দেখা যায়। নিচের বন্ধ করার বোতাম চাপুন।",
 	"tours.gpuResidentCreate.card.title": "নিচে ডানের কার্ড",
 	"tours.gpuResidentCreate.card.description": "সব পাতায় তৈরির অবস্থা দেখা যায়। গুটান, বন্ধ করুন বা বিস্তারিত দেখুন চেপে খুলুন।",
 	"tours.accountApiAccess.label": "API ক্রেডেনশিয়াল তৈরি ও মুছা",

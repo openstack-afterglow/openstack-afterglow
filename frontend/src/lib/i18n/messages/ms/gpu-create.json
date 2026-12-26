@@ -11,6 +11,7 @@
 	"step.review": "Semak",
 	"method.title": "Cara menambahnya",
 	"method.projectHelp": "Instans ini milik projek ini dan menggunakan kuotanya.",
+	"method.projectLinkedHelp": "Anda memautkan instans yang sedang berjalan dalam projek ini.",
 	"method.managedHelp": "Pilih imej, saiz dengan atau tanpa GPU, dan rangkaian untuk instans baharu.",
 	"method.linkedHelp": "Gunakan instans GPU atau prestasi tinggi yang sedang berjalan untuk tempahan. Instans itu kekal seperti sedia ada.",
 	"groups.help": "Afterglow mesti dapat mencapai instans melalui SSH pengurusan (TCP 22) sebelum ia boleh ditempah. Tanpa pilihan, kumpulan default digunakan.",
@@ -56,7 +57,7 @@
 	"missing.sshUser": "Semak nama pengguna SSH pengurusan.",
 	"missing.checking": "Syarat sedang disemak.",
 	"leave.confirm": "Masukan anda belum disimpan. Jika keluar, anda perlu mula semula.",
-	"leave.saving": "Permintaan sedang dihantar. Instans mungkin dicipta walaupun anda keluar sekarang. Semak senarai kemudian.",
+	"leave.saving": "Permintaan sedang dihantar. Permintaan masih boleh dilaksanakan jika anda keluar sekarang. Semak senarai selepas itu.",
 	"leave.action": "Keluar",
 	"warning.noGpu": "Tiada GPU diperuntukkan, jadi hanya sistem prestasi tinggi tanpa GPU boleh dicipta.",
 	"warning.gpuInUse": "Semua GPU yang diperuntukkan sedang digunakan, jadi hanya sistem prestasi tinggi tanpa GPU boleh dicipta sekarang."
