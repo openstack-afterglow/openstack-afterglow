@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -17,7 +18,8 @@ from app.api.deps import get_os_conn, get_token_info, require_admin
 from app.api.identity.self_credentials import admin_router, router
 from app.models.activity import ActivityLog
 from app.models.db import RuntimeSetting
-from app.services import activity, domain_auth, keystone, mail_delivery, second_factor_login
+from app.models.own_access_key import OwnAccessKey
+from app.services import activity, domain_auth, keystone, mail_delivery, own_access_keys, second_factor_login
 from app.services import self_credentials as service
 from app.services.cache import _get_redis
 from tests.admin_gate import synthetic_verified_admin
@@ -39,10 +41,12 @@ async def world(monkeypatch):
     async with engine.begin() as connection:
         await connection.run_sync(log_table.create)
         await connection.run_sync(RuntimeSetting.__table__.create)
+        await connection.run_sync(OwnAccessKey.__table__.create)
     factory = async_sessionmaker(engine, expire_on_commit=False)
-    for module in (service, activity):
+    for module in (service, activity, own_access_keys):
         monkeypatch.setattr(module, "is_db_available", lambda: True)
         monkeypatch.setattr(module, "get_session_factory", lambda: factory)
+    monkeypatch.setattr(own_access_keys, "is_db_configured", lambda: True)
     fake.mails = []
 
     async def mail(**values):
@@ -73,7 +77,13 @@ async def world(monkeypatch):
             async with factory() as session:
                 return list((await session.execute(select(ActivityLog))).scalars())
 
-        fake.records = rows
+        async def keys(**values):
+            async with factory() as session, session.begin():
+                if values:
+                    session.add(OwnAccessKey(id=uuid.uuid4().hex, **{"created_at": datetime.now(UTC), **values}))
+                return list((await session.execute(select(OwnAccessKey))).scalars())
+
+        fake.records, fake.key_records = rows, keys
         fake.factory = factory
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             fake.client = client
@@ -94,6 +104,7 @@ def old_sign_in(world, **changes):
 
 
 def web_key(world, user="kim-default", project="lab-default", name="n", suffix="1"):
+    """An older key of the web: known by its prefix, without a record."""
     access = "agw" + suffix * 29
     row_id = hashlib.sha256(access.encode()).hexdigest()
     world.credential(row_id, user, project, "ec2", json.dumps({"access": access, "secret": "HIDDEN", "name": name}))
@@ -257,21 +268,174 @@ async def test_without_a_session_nothing_is_answered(world):
 # ── access keys ─────────────────────────────────────────────────────────────
 
 
+async def recorded_key(world, name="n", user="kim-default", project="lab-default"):
+    access = uuid.uuid4().hex
+    row_id = hashlib.sha256(access.encode()).hexdigest()
+    world.credential(row_id, user, project, "ec2", json.dumps({"access": access, "secret": "HIDDEN"}))
+    await world.key_records(access_key=access, user_id=user, project_id=project, name=name)
+    return row_id
+
+
+def generic_calls(world):
+    return [(method, path) for method, path, _ in world.calls if path.startswith("/credentials")]
+
+
 async def test_an_access_key_is_issued_listed_and_deleted(world):
+    """An ordinary member, for whom Keystone refuses the generic credential resource."""
     created = await world.client.post(KEYS, json={"name": "backup"})
     assert created.status_code == 201, created.text
     row = created.json()
     stored = json.loads(world.credentials[row["id"]]["blob"])
-    assert (stored["access"], stored["secret"]) == (row["access"], row["secret"]) and len(row["access"]) == 32
+    assert (stored["access"], stored["secret"]) == (row["access"], row["secret"])
+    [record] = await world.key_records()
+    assert (record.access_key, record.user_id, record.project_id, record.name) == (
+        row["access"],
+        "kim-default",
+        "lab-default",
+        "backup",
+    )
+    assert row["secret"] not in str(vars(record)) and row["created_at"].endswith("Z")
     listed = await world.client.get(KEYS)
     assert row["secret"] not in listed.text and "blob" not in listed.text
-    assert [(item["name"], item["deletable"]) for item in listed.json()["items"]] == [("backup", True)]
+    shown = {key: value for key, value in row.items() if key != "secret"}
+    assert listed.json()["items"] == [shown] and shown["name"] == "backup" and shown["deletable"] is True
     assert (await world.client.delete(f"{KEYS}/{row['id']}")).status_code == 204
-    assert world.credentials == {}
-    assert [(r.resource_type, r.action) for r in await world.records()] == [
-        ("access_key", "create"),
-        ("access_key", "delete"),
+    assert world.credentials == {} and await world.key_records() == []
+    assert [(r.resource_type, r.action, r.resource_name) for r in await world.records()] == [
+        ("access_key", "create", "backup"),
+        ("access_key", "delete", "backup"),
     ]
+    assert generic_calls(world) == []
+
+
+async def test_production_policies_close_the_generic_resource_to_ordinary_people(world):
+    """The guard of this file: without it, code that uses the generic resource looks correct."""
+    web_key(world)
+    for method in ("GET", "POST", "PATCH", "DELETE"):
+        assert (
+            world.conn.session.request(f"{world.endpoint}/v3/credentials", method, raise_exc=False).status_code == 403
+        )
+
+
+async def test_a_reader_is_refused_by_keystone_and_nothing_is_left(world):
+    world.tokens["kim-token"]["roles"] = ["reader-id"]
+    refused = await world.client.post(KEYS, json={"name": "k"})
+    assert (refused.status_code, refused.json()["detail"]) == (403, "credential_sign_in_refused")
+    assert world.credentials == {} and await world.key_records() == []
+
+
+async def test_a_record_that_cannot_be_stored_takes_the_key_back(world, monkeypatch, caplog):
+    real, database = own_access_keys.finish, {"up": True}
+
+    async def down(row, access):
+        monkeypatch.setattr(own_access_keys, "is_db_available", lambda: False)
+        await real(row, access)
+
+    monkeypatch.setattr(own_access_keys, "finish", down)
+    refused = await world.client.post(KEYS, json={"name": "k"})
+    assert (refused.status_code, refused.json()) == (503, {"detail": "credential_unavailable"})
+    assert database["up"] and "POST" in {method for method, _, _ in world.calls}
+    assert world.credentials == {} and await world.records() == []
+
+
+async def test_a_key_that_cannot_be_taken_back_is_recorded_and_said(world, monkeypatch, caplog):
+    real, calls = own_access_keys.finish, []
+
+    async def first_fails(row, access):
+        calls.append(access)
+        if len(calls) == 1:
+            world.fail = {"DELETE /users/kim-default/credentials/OS-EC2": 500}
+            raise service.HTTPException(503, "credential_unavailable")
+        await real(row, access)
+
+    monkeypatch.setattr(own_access_keys, "finish", first_fails)
+    refused = await world.client.post(KEYS, json={"name": "k"})
+    assert (refused.status_code, refused.json()["detail"]) == (502, "credential_rollback_failed")
+    [stored] = world.credentials.values()
+    assert "could not be taken back" in caplog.text and json.loads(stored["blob"])["secret"] not in caplog.text
+    world.fail = {}
+    [row] = (await world.client.get(KEYS)).json()["items"]
+    assert row["name"] == "k" and row["deletable"] is True
+    assert (await world.client.delete(f"{KEYS}/{row['id']}")).status_code == 204
+
+
+@pytest.mark.parametrize("change", [{"tenant_id": "lab-tenant"}, {"user_id": "kim-tenant"}, {"trust_id": "t"}])
+async def test_a_key_of_another_scope_is_taken_back(world, monkeypatch, change):
+    real = world.ec2_routes
+
+    def altered(method, *args):
+        status, body = real(method, *args)
+        if method == "POST":
+            body["credential"].update(change)
+        return status, body
+
+    monkeypatch.setattr(world, "ec2_routes", altered)
+    refused = await world.client.post(KEYS, json={"name": "k"})
+    assert (refused.status_code, refused.json()["detail"]) == (502, "credential_scope_denied")
+    assert world.credentials == {} and await world.key_records() == []
+
+
+async def test_a_record_whose_key_is_gone_is_not_shown_and_not_counted(world):
+    for index in range(service.MAX_ACCESS_KEYS):
+        await world.key_records(access_key=f"gone{index}", user_id="kim-default", project_id="lab-default", name="old")
+    assert (await world.client.get(KEYS)).json() == {"items": []}
+    old = hashlib.sha256(b"gone0").hexdigest()
+    assert (await world.client.delete(f"{KEYS}/{old}")).status_code == 404
+    assert len(await world.key_records()) == service.MAX_ACCESS_KEYS - 1
+    assert (await world.client.post(KEYS, json={"name": "new"})).status_code == 201
+    assert [row.name for row in await world.key_records()] == ["new"]
+
+
+async def test_a_key_missing_from_a_cached_list_keeps_its_record_and_counts(world):
+    ids = [await recorded_key(world, name=f"k{index}") for index in range(service.MAX_ACCESS_KEYS)]
+    world.unlisted = {row.access_key for row in await world.key_records()}
+    refused = await world.client.post(KEYS, json={"name": "more"})
+    assert (refused.status_code, refused.json()["detail"]) == (409, "credential_limit_reached")
+    assert len(await world.key_records()) == service.MAX_ACCESS_KEYS
+    assert (await world.client.delete(f"{KEYS}/{ids[0]}")).status_code == 204
+    assert ids[0] not in world.credentials
+
+
+async def test_an_interrupted_issuing_is_counted_while_open_and_removed_later(world, caplog):
+    owner = {"user_id": "kim-default", "project_id": "lab-default", "name": "x", "access_key": None}
+    for _ in range(service.MAX_ACCESS_KEYS):
+        await world.key_records(**owner)
+    assert (await world.client.get(KEYS)).json() == {"items": []}
+    refused = await world.client.post(KEYS, json={"name": "k"})
+    assert (refused.status_code, refused.json()["detail"]) == (409, "credential_limit_reached")
+    async with world.factory() as session, session.begin():
+        for row in (await session.execute(select(OwnAccessKey))).scalars():
+            row.created_at = datetime.now(UTC) - timedelta(seconds=own_access_keys.OPEN_SECONDS + 1)
+    assert (await world.client.post(KEYS, json={"name": "k"})).status_code == 201
+    assert [row.name for row in await world.key_records()] == ["k"] and "did not end properly" in caplog.text
+
+
+async def test_without_the_records_nothing_is_issued_shown_or_deleted(world, monkeypatch):
+    row_id = await recorded_key(world)
+    monkeypatch.setattr(own_access_keys, "is_db_available", lambda: False)
+    for method, path in (("GET", KEYS), ("POST", KEYS), ("DELETE", f"{KEYS}/{row_id}")):
+        response = await world.client.request(method, path, json={"name": "k"} if method == "POST" else None)
+        assert (response.status_code, response.json()) == (503, {"detail": "credential_unavailable"}), method
+    assert list(world.credentials) == [row_id]
+
+
+async def test_a_browser_that_goes_away_does_not_leave_an_unrecorded_key(world):
+    world.delay = 0.1
+    token_info = world.caller
+    from app.api.identity.self_credentials import own
+
+    task = asyncio.ensure_future(service.create_access_key(own, world.conn, token_info, "left"))
+    while not any(method == "POST" for method, _, _ in world.calls):
+        await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    for _ in range(100):
+        if [row.access_key for row in await world.key_records()] != [None]:
+            break
+        await asyncio.sleep(0.02)
+    [stored], [record] = world.credentials.values(), await world.key_records()
+    assert json.loads(stored["blob"])["access"] == record.access_key
 
 
 async def test_internal_types_and_foreign_keys_do_not_exist(world):
@@ -280,11 +444,13 @@ async def test_internal_types_and_foreign_keys_do_not_exist(world):
         world.credential(f"row-{kind}", "kim-default", "lab-default", kind, '{"access":"agwx","secret":"SEED"}')
     foreign = web_key(world, user="kim-tenant", suffix="2")
     elsewhere = web_key(world, project="lab-tenant", suffix="3")
-    # The fake ignores policies, so the refusal is this service's own.
+    await recorded_key(world, user="kim-tenant")
     listed = await world.client.get(KEYS)
     assert listed.json() == {"items": []} and "SEED" not in listed.text
     before = dict(world.credentials)
-    for item in [f"row-{kind}" for kind in internal] + [foreign, elsewhere, "absent"]:
+    recorded = [await recorded_key(world, project="lab-tenant"), next(reversed(world.credentials))]
+    before = dict(world.credentials)
+    for item in [f"row-{kind}" for kind in internal] + [foreign, elsewhere, *before, *recorded, "absent"]:
         response = await world.client.delete(f"{KEYS}/{item}")
         assert (response.status_code, response.json()) == (404, {"detail": "credential_not_found"}), item
     refused = await world.client.post(KEYS, json={"name": "x", "type": "totp"})
@@ -293,7 +459,7 @@ async def test_internal_types_and_foreign_keys_do_not_exist(world):
 
 
 async def test_keys_that_afterglow_manages_are_shown_but_never_deleted(world):
-    managed = "a" * 64
+    managed = hashlib.sha256(b"0f0f").hexdigest()
     world.credential(managed, "kim-default", "lab-default", "ec2", '{"access":"0f0f","secret":"MANAGED"}')
     listed = await world.client.get(KEYS)
     assert [(i["access"], i["deletable"]) for i in listed.json()["items"]] == [("0f0f", False)]
@@ -303,16 +469,83 @@ async def test_keys_that_afterglow_manages_are_shown_but_never_deleted(world):
     assert managed in world.credentials
 
 
-async def test_browser_uploads_never_depend_on_a_key_that_a_person_can_delete(world, monkeypatch):
+@pytest.fixture
+def upload_key(world, monkeypatch):
+    """What a browser upload does: a worker thread asks, the records are read on this loop."""
     monkeypatch.setenv("OS_AUTH_URL", world.endpoint + "/v3")
     from app.config import get_settings
 
     get_settings.cache_clear()
+    monkeypatch.setattr(keystone, "_UPLOAD_KEY_WAIT_SECONDS", 0.02)
+
+    async def choose():
+        reader = own_access_keys.reader("kim-default", "lab-default")
+        return await asyncio.to_thread(
+            keystone.ensure_ec2_credentials, "kim-token", "kim-default", "lab-default", reader
+        )
+
+    yield choose
+    get_settings.cache_clear()
+
+
+async def test_browser_uploads_never_depend_on_a_key_that_a_person_can_delete(world, upload_key):
     web_key(world)
-    first = await asyncio.to_thread(keystone.ensure_ec2_credentials, "kim-token", "kim-default", "lab-default")
-    assert not first["access"].startswith("agw") and len(world.credentials) == 2
-    again = await asyncio.to_thread(keystone.ensure_ec2_credentials, "kim-token", "kim-default", "lab-default")
-    assert again == first and len(world.credentials) == 2
+    issued = (await world.client.post(KEYS, json={"name": "mine"})).json()
+    first = await upload_key()
+    assert not first["access"].startswith("agw") and first["access"] != issued["access"]
+    assert len(world.credentials) == 3
+    assert await upload_key() == first and len(world.credentials) == 3
+    # The web shows the key of the uploads, and only that one cannot be deleted.
+    shown = {row["access"]: row["deletable"] for row in (await world.client.get(KEYS)).json()["items"]}
+    assert shown == {"agw" + "1" * 29: True, issued["access"]: True, first["access"]: False}
+
+
+async def test_uploads_choose_nothing_while_the_records_are_unreadable(world, upload_key, monkeypatch, caplog):
+    issued = (await world.client.post(KEYS, json={"name": "mine"})).json()
+    monkeypatch.setattr(own_access_keys, "is_db_available", lambda: False)
+    with pytest.raises(keystone.UploadKeyUnavailable):
+        await upload_key()
+    assert len(world.credentials) == 1 and issued["secret"] not in caplog.text
+    # An installation without any database cannot issue on the web, and its uploads go on.
+    monkeypatch.setattr(own_access_keys, "is_db_configured", lambda: False)
+    world.credentials.clear()
+    assert (await upload_key())["access"]
+
+
+async def test_uploads_make_no_further_key_when_the_list_fails(world, upload_key):
+    world.fail = {"GET /users/kim-default/credentials/OS-EC2": 503}
+    with pytest.raises(keystone.UploadKeyUnavailable):
+        await upload_key()
+    assert world.credentials == {}
+
+
+async def test_an_upload_during_an_issuing_waits_for_the_record(world, upload_key, monkeypatch):
+    """Between Keystone's answer and the record the new key looks like any other key."""
+    real, reached, go_on = own_access_keys.finish, asyncio.Event(), asyncio.Event()
+
+    async def held(row, access):
+        reached.set()
+        await go_on.wait()
+        await real(row, access)
+
+    monkeypatch.setattr(own_access_keys, "finish", held)
+    issuing = asyncio.create_task(world.client.post(KEYS, json={"name": "mine"}))
+    await reached.wait()
+    upload = asyncio.create_task(upload_key())
+    await asyncio.sleep(0.1)
+    assert not upload.done() and len(world.credentials) == 1
+    go_on.set()
+    issued, chosen = (await issuing).json(), await upload
+    assert chosen["access"] != issued["access"] and len(world.credentials) == 2
+
+
+async def test_an_upload_gives_up_when_an_issuing_stays_open(world, upload_key):
+    row = {"user_id": "kim-default", "name": "x", "access_key": None}
+    await world.key_records(**row, project_id="lab-tenant")
+    assert (await upload_key())["access"]  # Another project does not matter.
+    await world.key_records(**row, project_id="lab-default")
+    with pytest.raises(keystone.UploadKeyUnavailable):
+        await upload_key()
 
 
 # ── presence, limits, switch ────────────────────────────────────────────────
@@ -423,7 +656,11 @@ async def test_the_number_per_person_is_limited_across_projects(world):
     refused = await world.client.post(APPS, json=APP_BODY)
     assert (refused.status_code, refused.json()["detail"]) == (409, "credential_limit_reached")
     for index in range(service.MAX_ACCESS_KEYS):
-        web_key(world, project="lab-tenant", suffix="0123456789"[index])
+        # Older keys and recorded ones count together.
+        if index % 2:
+            web_key(world, project="lab-tenant", suffix="0123456789"[index])
+        else:
+            await recorded_key(world, project="lab-tenant")
     refused = await world.client.post(KEYS, json={"name": "k"})
     assert (refused.status_code, refused.json()["detail"]) == (409, "credential_limit_reached")
     # A lower limit of Keystone itself is named as such.
@@ -435,15 +672,15 @@ async def test_the_number_per_person_is_limited_across_projects(world):
 
 async def test_parallel_requests_cannot_pass_the_limit(world):
     for index in range(service.MAX_ACCESS_KEYS - 1):
-        web_key(world, suffix="0123456789"[index])
+        await recorded_key(world)
     world.delay = 0.05
     answers = await asyncio.gather(*(world.client.post(KEYS, json={"name": f"p{i}"}) for i in range(4)))
     assert sorted(answer.status_code for answer in answers) == [201, 409, 409, 409]
-    assert len(world.credentials) == service.MAX_ACCESS_KEYS
+    assert len(world.credentials) == len(await world.key_records()) == service.MAX_ACCESS_KEYS
 
 
 async def test_an_administrator_turns_issuing_off_but_never_the_deletion(world):
-    row_id = web_key(world)
+    row_id = await recorded_key(world)
     member, administrator = world.caller, {**world.caller, "is_system_admin": True}
     assert (await world.client.get(SWITCH)).status_code == 403
     world.caller = administrator
@@ -480,15 +717,13 @@ async def test_secrets_reach_no_log_record_notice_or_cache(world, caplog):
     application = (await world.client.post(APPS, json=APP_BODY)).json()
     key = (await world.client.post(KEYS, json={"name": "s3"})).json()
     await world.client.get(KEYS)
-    world.fail = {"POST /credentials": 500}
+    world.fail = {"POST /users/kim-default/credentials/OS-EC2": 500}
     assert (await world.client.post(KEYS, json={"name": "fails"})).status_code == 503
-    sent = [
-        json.loads(json.loads(raw)["credential"]["blob"])
-        for m, p, raw in world.calls
-        if (m, p) == ("POST", "/credentials")
-    ]
-    secrets = [application["secret"], key["secret"], *(blob["secret"] for blob in sent)]
-    assert len(set(secrets)) == 3
+    world.fail = {}
+    own_key = (await world.client.get(KEYS)).json()["items"][0]
+    secrets = [application["secret"], key["secret"]]
+    assert len(set(secrets)) == 2 and own_key["access"] == key["access"]
+    assert (await world.client.delete(f"{KEYS}/{own_key['id']}")).status_code == 204
     assert "keystoneauth" in {record.name.partition(".")[0] for record in caplog.records}  # The logger was on.
     redis = await _get_redis()
     cached = []
@@ -515,13 +750,44 @@ async def test_a_mail_problem_does_not_lose_the_one_time_secret(world, monkeypat
     assert "Account notice could not be queued" in caplog.text
 
 
-async def test_a_lost_answer_is_not_called_a_failure(world, monkeypatch):
-    def lost(*_args, **_kwargs):
-        raise ConnectionError("SECRET-IN-ERROR")
+@pytest.mark.parametrize("arrived", [True, False])
+@pytest.mark.parametrize("answer", ["lost", "proxy", "garbled"])
+async def test_a_lost_answer_is_not_called_a_failure(world, monkeypatch, caplog, answer, arrived):
+    """The key that appeared is shown under the chosen name, so that its owner can delete it."""
+    real = world.conn.identity.post
+
+    def lost(*args, **kwargs):
+        response = real(*args, **kwargs) if arrived else httpx.Response(200)
+        if answer == "lost":
+            raise ConnectionError("SECRET-IN-ERROR")
+        response.status_code = 504 if answer == "proxy" else 201
+        response._content = b"<html>"
+        response.headers["Content-Type"] = "text/html"
+        response.request = httpx.Request("POST", "http://keystone")
+        return response
 
     monkeypatch.setattr(world.conn.identity, "post", lost)
     response = await world.client.post(KEYS, json={"name": "k"})
     assert (response.status_code, response.json()) == (502, {"detail": "credential_outcome_unknown"})
+    assert "SECRET-IN-ERROR" not in caplog.text and await world.records() == []
+    items = (await world.client.get(KEYS)).json()["items"]
+    assert [(row["name"], row["deletable"]) for row in items] == ([("k", True)] if arrived else [])
+    assert len(await world.key_records()) == len(items)
+    for row in items:
+        assert (await world.client.delete(f"{KEYS}/{row['id']}")).status_code == 204
+
+
+async def test_an_older_unrecorded_key_is_not_taken_for_the_lost_one(world, monkeypatch):
+    world.credential(
+        hashlib.sha256(b"0f0f").hexdigest(), "kim-default", "lab-default", "ec2", '{"access":"0f0f","secret":"M"}'
+    )
+
+    def lost(*_args, **_kwargs):
+        raise ConnectionError
+
+    monkeypatch.setattr(world.conn.identity, "post", lost)
+    assert (await world.client.post(KEYS, json={"name": "k"})).status_code == 502
+    assert [row["deletable"] for row in (await world.client.get(KEYS)).json()["items"]] == [False]
 
 
 def identity(url, interface="public", region="RegionOne"):
