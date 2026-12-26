@@ -2675,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "0baca2572b2a59237c9a04ba2dbc34e5878ac59f3180e4043c34785f3d2982fa",
-  "reviewed_at": "2026-12-26T17:51:12Z",
-  "summary": "CPU 전체 코어 평균, RAM 사용률, 결측값의 예약 레인 표시 검토"
+  "source_sha256": "8ed364e8940e21e7d8a8f38ee2f8cfcceb9f2838f4c6f83459cab5d9391a2824",
+  "reviewed_at": "2026-12-26T17:52:17Z",
+  "summary": "GPU 하위 레인 밀도와 터치 예약 목표 높이 검토"
 }
 ```
 <!-- architecture-review:end -->

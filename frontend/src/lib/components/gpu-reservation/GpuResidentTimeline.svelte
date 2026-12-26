@@ -617,7 +617,7 @@
 	{@const target = { residentId: lane.resident_id, gpuIndex: index }}
 	{@const max = graph.scope === 'gpu' ? gpuMax : machineMax}
 	{@render summary(lane.resident_id, index, max)}
-	<div class="track" role="group" aria-label={t('timeline.lane', { name: trackName })}>
+	<div class="track" class:gpu-track={index !== undefined} role="group" aria-label={t('timeline.lane', { name: trackName })}>
 		{#if graph.scope === 'machine' ? index === undefined : lane.gpu_count > 0}
 			<ResidentGraphLane tiles={drawnTiles} residentId={lane.resident_id} gpu={index} {graph} {max} {now} {x} />
 			{@render missing(lane.resident_id, index)}
@@ -671,7 +671,7 @@
 
 <style>
 	/* It scrolls in both directions itself, so that the dates and both label columns can stay in view. */
-	.timeline-scroll { max-height: 70dvh; overflow: auto; overscroll-behavior-x: contain; }
+	.timeline-scroll { max-height: 70dvh; overflow: auto; overscroll-behavior-x: contain; overflow-anchor: none; }
 	.timeline-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 	.timeline-grid {
 		--lane-width: 12rem;
@@ -742,8 +742,14 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.axis-edge { position: absolute; bottom: 0.1875rem; padding-inline: 0.375rem; font-size: var(--type-identifier); line-height: 1.2; color: var(--color-ink-2); }
-	.track { position: relative; min-height: 6.5rem; border-top: 1px solid var(--color-line); overflow: clip; }
-	.compact .track { --chart-height: 1.5rem; min-height: 4.5rem; }
+	.track { position: relative; min-height: 4.5rem; border-top: 1px solid var(--color-line); overflow: clip; }
+	.compact .track { --chart-height: 1.5rem; }
+	.track.gpu-track { --chart-height: 1.125rem; min-height: 3.5rem; }
+	.gpu-track .block, .gpu-track .selection { top: 0.1875rem; }
+	@media (pointer: coarse) {
+		.track.gpu-track { --chart-height: 0.875rem; min-height: 4rem; }
+		.track .block, .track .selection { height: var(--control-touch-height); }
+	}
 	.backdrop, .foreground { position: absolute; top: 2.75rem; bottom: 0; left: var(--labels); width: var(--axis-width); pointer-events: none; }
 	.foreground { z-index: 2; }
 	.backdrop > *, .foreground > * { position: absolute; top: 0; bottom: 0; }
