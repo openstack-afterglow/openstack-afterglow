@@ -2678,8 +2678,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "239d5923e13a0cb4147767734be969ea6a205630d03b27c5fa23fef2a1682f04",
-  "reviewed_at": "2026-12-26T18:48:54Z",
-  "summary": "상주 캘린더 열기 시 고정 배율과 가시 폭 변화 경계 검토"
+  "reviewed_at": "2026-12-26T20:26:25Z",
+  "summary": "상주 캘린더·지표 소스, 사용자 문서 및 경험 카탈로그 최종 대조; 검증 기록 외 구조 변경 없음"
 }
 ```
 <!-- architecture-review:end -->
