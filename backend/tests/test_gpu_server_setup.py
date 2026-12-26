@@ -21,6 +21,7 @@ from app.main import app
 from app.models.activity import ActivityLog
 from app.models.db import GpuResidentInstance
 from app.services import (
+    gpu_external_guest,
     gpu_external_policy,
     gpu_external_servers,
     gpu_resident,
@@ -318,6 +319,12 @@ def test_a_download_that_was_cut_off_runs_nothing(tmp_path):
         ran = subprocess.run(["bash"], input=text[:cut], capture_output=True, cwd=tmp_path)
         assert ran.stdout == b"" and b"Afterglow" not in ran.stderr, cut
     assert list(tmp_path.iterdir()) == []
+
+
+def test_the_script_looks_for_every_program_that_the_check_wants():
+    text = gpu_server_script.render_setup("external", DATA, f"{BASE}/api/v1/setup/x")
+    listed = {line.split()[0] for line in text.split("<<'TOOLS'\n")[1].split("\nTOOLS\n")[0].splitlines()}
+    assert set(gpu_external_guest._TOOLS.split()) - {"systemctl"} <= listed
 
 
 # --- reports ------------------------------------------------------------------
