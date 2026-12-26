@@ -7,6 +7,7 @@ if TYPE_CHECKING:
 
 from app.models.compute import ImageDetail, ImageInfo
 from app.services.image_refs import image_reference_fields, normalize_image_reference
+from app.services.p2v_image import IMPORT_SOURCE_PROPERTY, PrivateImportError
 
 # Glance property values accepted by the typed upload/update API. Empty strings
 # clear a declaration; `none` explicitly declares no bundled GPU driver.
@@ -136,7 +137,16 @@ _ALLOWED_DISK_FORMATS: frozenset[str] = frozenset(
 )
 
 _UPLOAD_PROPERTY_WHITELIST: frozenset[str] = frozenset(
-    {"os_distro", "os_version", "hw_disk_bus", "hw_qemu_guest_agent", "gpu_vendor", "gpu_driver"}
+    {
+        "os_distro",
+        "os_version",
+        "hw_disk_bus",
+        "hw_qemu_guest_agent",
+        "gpu_vendor",
+        "gpu_driver",
+        "hw_firmware_type",
+        IMPORT_SOURCE_PROPERTY,
+    }
 )
 
 
@@ -149,6 +159,7 @@ def create_image(
     visibility: str = "private",
     data,
     properties: dict | None = None,
+    min_disk: int | None = None,
 ):
     """Glance 이미지 생성 + 바이너리 업로드 (openstacksdk 단일 PUT 스트리밍).
 
@@ -165,6 +176,7 @@ def create_image(
         visibility=visibility,
         data=data,
         allow_duplicates=True,
+        **({"min_disk": min_disk} if min_disk is not None else {}),
         **safe_props,
     )
 
@@ -277,6 +289,11 @@ def update_image_metadata(
     if min_ram is not None:
         kwargs["min_ram"] = min_ram
     if visibility is not None:
+        if visibility in {"public", "community"}:
+            # Captured server data stays private. Fail closed if the image cannot be read.
+            current = conn.image.get_image(image_id)
+            if (current.properties or {}).get(IMPORT_SOURCE_PROPERTY) == "p2v":
+                raise PrivateImportError("P2V로 가져온 이미지는 공개할 수 없습니다")
         kwargs["visibility"] = visibility
     if gpu_vendor is not None:
         kwargs["gpu_vendor"] = gpu_vendor
@@ -348,6 +365,8 @@ _RESERVED_PROPERTY_KEYS: frozenset[str] = frozenset(
         "created_at",
         "updated_at",
         "protected",
+        # Removing it would lift the P2V publication guard.
+        IMPORT_SOURCE_PROPERTY,
     }
 )
 

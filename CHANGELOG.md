@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 이미지 화면에 `서버 가져오기 (P2V)`를 추가했습니다. 꺼진 물리 서버의 전체 디스크 파일(RAW 권장, qcow2 가능)을 비공개 이미지로 올리고 BIOS/UEFI를 지정한 뒤 기존 VM 생성 화면으로 이어갑니다. 이 이미지는 Afterglow에서 public/community로 바꿀 수 없습니다. 절차와 업로드 한도는 [안내서](docs/p2v-import.md)에 있습니다.
+- Added `Import server (P2V)` to the Images page. Upload a whole-disk file of a powered-off physical server (RAW recommended, or qcow2) as a private image, choose BIOS or UEFI, and continue in the existing VM wizard. Afterglow refuses to make these images public or community.
+
 ## [1.58.26] - 2026-12-26 (UTC)
 
 ### Added

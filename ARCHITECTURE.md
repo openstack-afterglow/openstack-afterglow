@@ -1512,6 +1512,8 @@ Afterglow 부분 통합의 cleanup 순서는 exact managed-rule GET → 부재�
 
 동일 repository/tag의 현재 대상은 호출자가 볼 수 있는 전체 목록의 최대 `created_at`(마이크로초·offset 보존, 동률은 UUID 내림차순)으로 결정한다. 필터된 최신 표시 행과 필터되지 않은 현재 UUID를 분리하므로 검색·신뢰·공개 범위가 과거 업로드를 현재로 승격하지 않는다. `ImageDigest`는 Glance SHA-512/256과 UUID로 개별 업로드를 구분하고 동일 해시도 합치지 않는다. Repository 미리보기는 tag당 한 번, 사용자 상세는 이전 업로드 disclosure, 관리자·사용자 tag 표면은 모든 UUID를 유지한다. VM picker는 현재 비활성/업로드 중 이미지를 선택 불가로 표시하며 이전 active로 대체하지 않는다. Glance의 보호 플래그도 공유 `ImageInfo`를 통과해 관리자 목록이 보호된 UUID의 삭제 액션을 감춘다. 신규 API·DB·Glance 이름이나 UUID 선택 계약은 없다.
 
+**P2V 이미지 가져오기 (source/local):** 사용자 이미지 화면의 [`P2vImportModal`](frontend/src/lib/components/dashboard/images/P2vImportModal.svelte)은 새 endpoint 없이 `POST /api/v1/images`에 `import_source=p2v`와 `hw_firmware_type=bios|uefi`를 보낸다. API는 private 가시성만 허용하고 [`p2v_image.py`](backend/app/services/p2v_image.py)가 고정 크기 헤더로 RAW 전체 디스크/단일 qcow2를 확인해 가상 크기를 `min_disk`에 기록한다. `glance.update_image_metadata`는 `afterglow_import_source=p2v` 이미지의 public/community 전환을 사용자·관리자 경로 모두에서 거부하고, 표시 속성은 예약 키라 properties API로 바꿀 수 없다. 업로드 성공 뒤에는 기존 VM wizard에 이미지 UUID를 미리 선택해 Cinder 부팅 볼륨 생성으로 이어진다. URL import·원본 서버 접속/agent·live disk 캡처·드라이버 주입은 없다. 실제 Glance/Nova 부팅은 검증하지 않았다.
+
 [`image_verification.py`](backend/app/services/image_verification.py)는 Glance UUID·owner·생성 시각·SHA-256/512에 묶인 Afterglow DB 승인만 신뢰한다. 시스템 관리자 업로드는 성공한 Glance PUT 뒤 fresh detail로 자동 승인하고, 기존 이미지는 admin-only `PUT /api/v1/admin/images/{id}/verification`으로 승인/해제한다. Glance properties·public visibility·admin 프로젝트 소유는 근거가 아니다. 원본 Glance 캐시를 읽은 뒤 DB에서 일괄 enrichment하여 `verified`/`unverified`/`unavailable`을 구분한다. 검증 저장 실패가 성공한 업로드를 실패로 바꾸지는 않으며 201·UUID와 별도 verification_message를 반환한다. `081_image_verifications.sql` 및 bootstrap의 `image_verifications` 테이블은 생성/승인 시각을 `DATETIME(6)`으로 보존한다. 상세 계약은 [`docs/api/images.md`](docs/api/images.md)를 따른다.
 
 사용자·관리자 Glance 삭제 성공 후에는 같은 UUID의 승인 기록을 제거한다. 승인 DB 장애 시에는 잔여 기록 경고를 남기되 성공한 Glance 삭제를 실패로 바꾸지 않는다. 존재하지 않거나 identity가 달라진 이미지에 잔여 승인을 적용하지 않는다.
@@ -2673,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e1839d7f98f3f728a218cd32353a45ad4495aca1a52eabe96272fc68c65705fa",
-  "reviewed_at": "2026-12-26T16:22:25Z",
-  "summary": "Release 1.58.26: wait longer for an issuing that outlives its browser"
+  "source_sha256": "81349b767c285054a40eba0837ecd7f7bf82cd4035a61299e5d86214d16726f8",
+  "reviewed_at": "2026-12-26T19:29:04Z",
+  "summary": "이미지 화면의 self-service P2V 가져오기: 기존 Glance 업로드 endpoint의 private 전용 import_source/hw_firmware_type 검증, RAW/qcow2 헤더 검사와 min_disk 기록, 사용자·관리자 경로의 public/community 전환 거부, VM wizard 이미지 선택 연결을 dev 1.58.26 source에서 검토했다."
 }
 ```
 <!-- architecture-review:end -->
