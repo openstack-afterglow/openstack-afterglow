@@ -856,6 +856,10 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 분산 `gpu-reservations` worker는 예약 10분 전부터 실제 Afterglow/Placement 용량이 확인될 때만 표준 `create_instance` 경로를 호출하고, 부족하면 예약 시각까지 대기한다. 기존 Afterglow flavor eligibility는 배정 전 reservation claim을 domain/project 잔여량에서 차감한다. 예약 시작 뒤 용량이 부족하면 같은 domain·resource class의 종료된 **예약 소유 인스턴스**만 reservation marker와 usage lease로 검증해 shelve-offload한다. 기존 disk는 보존하며 unrelated VM·볼륨을 중지·삭제하지 않는다. 생성 outcome이 불명확하면 exact reservation metadata로 reconcile하고 Nova 생성을 자동 재전송하지 않는다.
 
+개인 예약 알림의 `GET /api/v1/gpu-reservations/mine`은 현재 프로젝트·도메인과 관계없이 인증된 사용자 ID로만 예약을 조회한다. 보유 상태이며 1시간 안에 시작하고 아직 끝나지 않은 예약을 시작 시각·ID 순으로 최대 16건 반환한다. 응답은 캐시하지 않고 예약 시간·사양·VPN 필요 여부 및 활성 예약의 접속 명령만 제공한다. 계정이나 주소가 없으면 명령은 `null`이며 키나 인스턴스 요청 원문은 반환하지 않는다.
+
+브라우저의 루트 레이아웃이 개인 예약 피드 하나를 프로필 배지와 대시보드 카드에 공유한다. 표시 중인 탭에서 1분 간격으로 조회하고 종료 시각에는 로컬에서 항목을 제거한다. 세션이 바뀌면 진행 중인 읽기를 취소하고 이전 응답을 버린다. 브라우저 저장소에는 계정별로 닫은 예약 ID만 보관한다. 목업에서는 요청하지 않으며 갱신은 토스트를 띄우지 않는다.
+
 예약 종료는 자동 stop/delete가 아니다. 예약 VM에는 내부 `warn` expiry를 설정해 그대로 실행하고 disk를 보존한다. 같은 GPU 자원이 필요한 후속 예약이 있을 때만 이전 reservation-owned VM을 shelve-offload하며, 후속 예약이 없으면 사용자에게 경고한다. `/api/v1/gpu-reservations`는 현재 domain의 일정과 용량을 제공하되 다른 project의 요청자·project·instance identity를 숨긴다. 첫-party Afterglow create는 unlaunched reservation을 반영하지만 native Nova CLI/API의 직접 요청은 pool policy와 예약 검사를 우회할 수 있다. 이 기능은 global Nova enforcement나 물리 GPU의 독점 예약을 주장하지 않는다.
 
 **사용 중인 예약 연장.** `gpu_reservation_extension`은 본인의 `active` 예약의 `ends_at`만 뒤로 옮긴다. 요청은 새 종료 시각을 보내므로 반복해도 한 번만 바뀐다. 새 예약과 같은 SQL lock(상주는 resident, on-demand는 graph lease와 resource class) 안에서 잠금 읽기로 추가 구간의 겹침 또는 pool의 최고 동시 수요, 시작부터 48시간, 크기 변경을 검사하고 같은 transaction에서 쓴다. 이전 종료 시각의 3초 전까지만 저장한다. 종료 처리는 `_claim_end`가 같은 행을 잠그고 끝난 시각을 다시 확인해 `completed`로 확정한 뒤에만 VPN·계정·볼륨을 거두므로 연장과 종료 가운데 하나만 일어난다. VPN, 볼륨 대여, 공유 볼륨은 종료 시각을 복사하지 않고 매번 예약 행에서 읽는다.
