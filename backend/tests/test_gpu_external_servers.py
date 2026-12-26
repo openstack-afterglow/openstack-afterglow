@@ -138,6 +138,7 @@ async def lab(env, monkeypatch):  # noqa: F811
     if engine.dialect.name == "sqlite":
         event.listen(ActivityLog, "before_insert", number)
     monkeypatch.setattr(gpu_resident_ssh, "_run", REAL_RUN)
+    monkeypatch.setenv("LOGNAME", "afterglow")  # asyncssh asks for it even when the account is named.
     monkeypatch.setitem(get_settings().__dict__, "gpu_resident_external_networks", "127.0.0.0/8")
     policy = SimpleNamespace(refusal=None, asked=[])
 
