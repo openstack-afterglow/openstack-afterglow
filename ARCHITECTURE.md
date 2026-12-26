@@ -2676,8 +2676,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "6f62ccd5024c98276feff73ad4219fb22f620095bb35de8e86598edfa63dd2eb",
-  "reviewed_at": "2026-12-26T16:26:15Z",
-  "summary": "Hub 빌드 작업 삭제 404는 부재 또는 비소유를 구분할 수 없으므로 성공으로 추정하지 않고 사유를 표시한다."
+  "reviewed_at": "2026-12-26T16:57:44Z",
+  "summary": "Hub published image and build job deletion: two BFF routes, project match, stable refusal codes, operation card rule; merged release/1.58.26"
 }
 ```
 <!-- architecture-review:end -->
