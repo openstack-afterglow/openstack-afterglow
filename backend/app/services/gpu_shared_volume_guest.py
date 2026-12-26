@@ -6,7 +6,7 @@ docs/adr/0002-shared-volume-file-system.md explains the choices and what the lab
 import shlex
 from uuid import UUID, uuid5
 
-from app.services import gpu_access, gpu_resident_ssh
+from app.services import gpu_access, gpu_resident_capabilities, gpu_resident_ssh
 from app.services.gpu_resident_volume_guest import FIND_DISK, HOME_LINK, LAUNCH
 
 # 901 intervals of 2 s: a member restarts itself only after 30 minutes without storage or contact, and the others
@@ -320,6 +320,9 @@ async def prepare(resident, node, *, replace_kernel: bool) -> int:
 
 
 async def reboot(resident) -> int:
+    can = gpu_resident_capabilities.capabilities(resident)
+    if not (can["shared_volumes"] and can["reboot"]):
+        return 75  # Like the script: not restarted.
     command = shlex.join(["sudo", "-n", "/bin/bash", "-c", REBOOT])
     return await gpu_resident_ssh.run_status(resident, resident.floating_ip, command)
 

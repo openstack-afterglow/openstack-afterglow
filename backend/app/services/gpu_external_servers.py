@@ -6,7 +6,8 @@ Such a resident has ``management="external"``, no trust and no Nova server. Its 
 the address and the host key unique across all domains.
 
 Every connection goes through ``gpu_resident_ssh``, which asks ``gpu_external_policy`` first and accepts nothing but the
-host key that the manager confirmed. Afterglow never powers off or deletes such a server.
+host key that the manager confirmed. Afterglow never powers off or deletes such a server, and restarts it only while
+its manager allows that (``gpu_resident_capabilities.REBOOT_ALLOWED``).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
@@ -35,7 +36,7 @@ from app.services import (
     identity_roles,
 )
 from app.services import gpu_reservations as base
-from app.services.gpu_resident_capabilities import EXTERNAL, is_external
+from app.services.gpu_resident_capabilities import EXTERNAL, REBOOT_ALLOWED, is_external, reboot_allowed
 from app.services.instance_names import normalize_requested_instance_name
 from app.services.work_dispatcher import checkpoint
 
@@ -85,6 +86,9 @@ class AddRequest(CheckRequest):
     name: str
     # The manager read that Afterglow gets root on this server.
     accept_root: bool = Field(strict=True)
+    # Off unless the manager chose otherwise and typed the name of the server.
+    reboot_allowed: bool = Field(default=False, strict=True)
+    reboot_confirmation: str = Field(default="", max_length=255)
 
     @field_validator("name")
     @classmethod
@@ -99,6 +103,18 @@ class AddRequest(CheckRequest):
         if not value:
             raise ValueError("management needs root on the server")
         return value
+
+    @model_validator(mode="after")
+    def _confirmed_reboot(self):
+        if self.reboot_allowed and self.reboot_confirmation != self.name:
+            raise ValueError("allowing restarts needs the name of the server")
+        return self
+
+
+class RebootSettingRequest(_Strict):
+    allowed: bool = Field(strict=True)
+    # The name of the server, only needed to allow restarts.
+    confirmation: str = Field(default="", max_length=255)
 
 
 class AbandonRequest(_Strict):
@@ -410,6 +426,7 @@ async def _store(candidate, facts: dict, project: str, user: str, request: AddRe
             instance_request={
                 "instance_name": request.name,
                 "ssh_port": request.ssh_port,
+                REBOOT_ALLOWED: request.reboot_allowed,
                 **_stored_facts(facts),
             },
             status="starting",
@@ -436,7 +453,7 @@ async def _store(candidate, facts: dict, project: str, user: str, request: AddRe
                     created_at=stamp,
                 )
             )
-            session.add(_activity(row, user, "gpu.external_add"))
+            session.add(_activity(row, user, "gpu.external_add", reboot_allowed=request.reboot_allowed))
             result = gpu_resident._resident_dto(row, manager=True)
             await session.commit()
         except IntegrityError as exc:
@@ -507,6 +524,31 @@ async def recheck(principal: dict, resident_id: str) -> dict:
         return {**result, "warnings": facts["warnings"]}
 
     return await _recorded(principal, row.floating_ip, port, "recheck", work)
+
+
+@identity_roles._complete_mutation
+async def set_reboot_allowed(principal: dict, resident_id: str, request: RebootSettingRequest) -> dict:
+    """Allow or forbid restarts of one server. Forbidding needs no confirmation and also stops what is not done yet."""
+    from app.services import gpu_resident_packages
+
+    _, domain, user = gpu_resident._scope(principal)
+    now = base._db_time(base._clock())
+    async with base._storage() as session:
+        await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
+        row = await _owned(session, domain, resident_id, lock=True)
+        if row.status == "removing":
+            raise HTTPException(404, "gpu_resident_not_found")
+        if request.allowed and request.confirmation != row.name:
+            raise error("reboot_confirmation")
+        if reboot_allowed(row) != request.allowed:
+            row.instance_request = {**row.instance_request, REBOOT_ALLOWED: request.allowed}
+            row.updated_at = now
+            session.add(_activity(row, user, "gpu.external_reboot_setting", reboot_allowed=request.allowed))
+            if not request.allowed:
+                await gpu_resident_packages.permission_withdrawn(session, resident_id, now)
+        result = gpu_resident._resident_dto(row, manager=True)
+        await session.commit()
+        return result
 
 
 # ---------------------------------------------------------------------------

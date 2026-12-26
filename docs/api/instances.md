@@ -1127,14 +1127,15 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 |---|---|---|
 | POST | `/host-key` | `{"address":"10.20.0.5","ssh_port":22}`. 로그인하지 않고 호스트 키를 읽어 `{address, ssh_port, key_type, fingerprint}`를 반환합니다. |
 | POST | `/check` | 위 값과 `ssh_user`(생략하면 도메인 관리 계정), 매니저가 확인한 `host_key_fingerprint`. 로그인해 `{os, gpus, gpu_count, gpu_source, packages, problems, warnings}`를 반환하며 아무것도 저장하지 않습니다. |
-| POST | 기본 경로 | `/check`의 값과 `name`, `accept_root: true`, 선택 `resident_id`(재시도용 UUID). 모든 조건을 다시 확인한 뒤 `201`로 추가합니다. |
+| POST | 기본 경로 | `/check`의 값과 `name`, `accept_root: true`, 선택 `resident_id`(재시도용 UUID), 선택 `reboot_allowed`(기본 `false`). `true`이면 `reboot_confirmation`이 `name`과 같아야 하며 다르면 `422`입니다. 모든 조건을 다시 확인한 뒤 `201`로 추가합니다. |
 | POST | `/{resident_id}/check` | 등록한 서버를 고정된 호스트 키로 다시 점검하고, 문제가 없으면 멈춘 관리를 이어 갑니다. |
+| PUT | `/{resident_id}/reboot-setting` | `{"allowed":true,"confirmation":"서버 이름"}` 또는 `{"allowed":false}`. Afterglow가 이 서버를 다시 시작해도 되는지 정합니다. 허용할 때만 이름이 필요합니다. 서버에 접속하지 않으며 상주 인스턴스를 반환합니다. |
 | GET | `/{resident_id}/removal` | 지금 접속해 `{reachable, error_code, management_account, cleanup_command, accounts, bookings}`를 반환합니다. |
 | POST | `/{resident_id}/abandon` | `{"confirmation":"서버 이름","booking_ids":["…"]}`. 접속할 수 없는 서버만 제거합니다. 예약 목록은 미리 보기와 같아야 합니다. |
 
 접속할 수 있는 서버의 관리는 `DELETE /resident-instances/{resident_id}`로 종료합니다. 워커가 예약 계정을 닫은 뒤 항목을 삭제합니다.
 
-`GET /settings`는 매니저에게 `external_servers_enabled`와 `external_setup_command`를 반환합니다. 상주 인스턴스 응답에는 모두에게 `capabilities`(`gpu_selection`, `packages`, `reboot`, `resize`, `disk_protection`, `delete_disk`, `volumes`, `shared_volumes`, `vpn`)와 외부 서버의 `gpus`가 있고, 매니저에게만 `external: {address, ssh_port, os, host_key_fingerprint}`가 있습니다. 외부 서버의 `management`는 `external`, `gpu_profile`은 빈 문자열, `instance_id`는 `null`입니다. 지원하지 않는 작업은 `409 gpu_resident_external_unsupported`로 거부합니다. 예약의 `access.command`와 `access.port`에 SSH 포트가 들어갑니다.
+`GET /settings`는 매니저에게 `external_servers_enabled`와 `external_setup_command`를 반환합니다. 상주 인스턴스 응답에는 모두에게 `capabilities`(`gpu_selection`, `packages`, `reboot`, `resize`, `disk_protection`, `delete_disk`, `volumes`, `shared_volumes`, `vpn`)와 외부 서버의 `gpus`가 있고, 매니저에게만 `external: {address, ssh_port, os, host_key_fingerprint, reboot_allowed}`가 있습니다. 외부 서버의 `management`는 `external`, `gpu_profile`은 빈 문자열, `instance_id`는 `null`입니다. 지원하지 않는 작업은 `409 gpu_resident_external_unsupported`로 거부합니다. 예약의 `access.command`와 `access.port`에 SSH 포트가 들어갑니다.
 
 | 코드 | 의미 |
 |---|---|
@@ -1146,6 +1147,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 | `gpu_resident_host_key_mismatch` | 확인한 호스트 키와 다릅니다. 서버는 `error`가 되고 다시 접속하지 않습니다. |
 | `gpu_external_sudo`, `_systemd`, `_tools`, `_sshd_layout`, `_sshd_allow_list`, `_reply_invalid` | 로그인한 뒤 확인한 조건이 부족합니다. |
 | `gpu_external_already_registered` | 같은 주소·포트나 호스트 키가 이미 등록되어 있습니다. 다른 도메인의 서버인지는 알리지 않습니다. |
+| `gpu_external_reboot_confirmation` | 다시 시작을 허용하려면 서버 이름을 정확히 보내야 합니다. |
 | `gpu_external_too_many_checks` (`429`) | 한 사용자의 점검이 1분에 6번 또는 1시간에 40번을 넘었습니다. |
 | `gpu_external_still_reachable`, `gpu_external_removal_changed`, `gpu_external_removal_confirmation` | 접속할 수 있는 서버이거나 미리 본 내용과 다릅니다. |
 | `gpu_resident_account_refused` | 서버에 같은 이름의 다른 계정이 있거나 계정을 만들 수 없습니다. 이 예약만 기다립니다. 모든 상주 인스턴스에 적용됩니다. |
@@ -1250,6 +1252,8 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 `POST`는 `202`를 반환합니다. `/check`, `/run`, `/reboot`의 응답은 `{"items":[{"resident_id","operation","error_code"}]}`이며 인스턴스마다 따로 접수합니다. **일부가 거부되어도 `202`이므로 각 항목의 `error_code`를 확인하세요.** 같은 인스턴스를 `/run`이나 `/reboot`에 두 번 넣으면 `422`입니다. 한 번에 최대 32대까지 보낼 수 있습니다.
 
 **확인.** `update`는 `none`(기본), `all`, `security`입니다. `packages`는 최대 32개의 `이름[:아키텍처][=버전]`이며 파일, URL, apt 옵션은 `422`로 거부합니다. 커널이나 GPU 패키지를 적으려면 `include_gpu`가 `true`여야 합니다. `update: "none"`이고 `packages`가 비어 있으면 상태만 확인하며, 이 확인으로는 실행할 수 없습니다.
+
+**재부팅이 금지된 외부 서버.** [재부팅 금지](../external-servers.md#재부팅-금지)가 켜진 서버(목록의 `reboot_allowed`가 `false`)는 `/reboot`를 `reboot_not_allowed`로, `include_gpu: true`인 `/check`와 `/run`을 `gpu_not_allowed`로 거부합니다. 접수한 뒤 설정이 바뀌면 작업이 같은 코드로 끝납니다. OpenStack의 상주 인스턴스는 항상 `reboot_allowed: true`입니다.
 
 **실행.** `check_id`는 그 인스턴스의 가장 최근 보고여야 하고, 끝난 지 2시간이 지나지 않은 `succeeded` 또는 `partial` 확인이어야 합니다. GET 목록의 `check_id`가 `null`이 아니면 쓸 수 있습니다. 실행 내용은 확인할 때의 `update`, `packages`, `include_gpu`를 그대로 쓰며 다시 보내지 않습니다.
 

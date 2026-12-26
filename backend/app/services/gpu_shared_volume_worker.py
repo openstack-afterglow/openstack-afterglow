@@ -25,6 +25,7 @@ from app.models.gpu_shared_volume import GpuSharedVolumeNode as Node
 from app.services import gpu_reservations as base
 from app.services import (
     gpu_resident,
+    gpu_resident_capabilities,
     gpu_resident_packages,
     gpu_resident_ssh,
     gpu_shared_volume_guest,
@@ -196,6 +197,9 @@ async def _tell_bookings(resident, bookings):
 
 
 async def _prepare(node, resident, work, now):
+    if not gpu_resident_capabilities.capabilities(resident)["shared_volumes"]:
+        # Requests are refused already. A preparation may install a kernel and restart, so it is refused here again.
+        raise Stop("resident_unavailable")
     if node.step == "restart":
         async with base._storage() as session:
             bookings = await shared.interrupted_bookings(session, resident.resident_id, base._db_time(now))

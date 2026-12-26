@@ -627,6 +627,32 @@ def test_reboot_is_requested_once_and_confirmed_by_the_new_boot(box):
         box.run("rm -f /usr/sbin/systemctl")
 
 
+def test_a_reboot_that_is_cancelled_while_it_waits_never_happens(box):
+    """What Afterglow sends when the manager of a server forbids restarts after the request was accepted."""
+    box.run("rm -f /tmp/reboots; cat >/usr/sbin/systemctl; chmod 755 /usr/sbin/systemctl", stdin=FAKE_SYSTEMCTL)
+    subprocess.run(["docker", "exec", "-d", box.name, "bash", "-c", LOCK.format(12)], check=True)
+    time.sleep(1)
+    operation = str(uuid4())
+    try:
+        for _ in range(100):
+            if box.sync(operation, "reboot")[0] == "waiting_lock":
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("the job did not wait for the package lock")
+        report, log = box.wait(operation, "reboot", cancel=True, started=True)
+        assert (report["outcome"], report["code"]) in {("cancelled", "cancelled"), ("failed", "cancelled")}, log
+        time.sleep(12)  # The lock is free again.
+        for _ in range(3):
+            assert box.sync(operation, "reboot", started=True)[1] == report
+        unknown = str(uuid4())
+        assert box.sync(unknown, "reboot", cancel=True)[1]["outcome"] == "cancelled"
+        assert box.sync(unknown, "reboot")[1]["outcome"] == "cancelled"
+        assert box.run("test -e /tmp/reboots", check=False).returncode != 0
+    finally:
+        box.run("rm -f /usr/sbin/systemctl")
+
+
 def test_refuses_other_systems(box):
     box.run("sed 's/^ID=.*/ID=\"rocky\"/' /usr/lib/os-release >/tmp/os; rm /etc/os-release; cp /tmp/os /etc/os-release")
     try:

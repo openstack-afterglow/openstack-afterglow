@@ -63,7 +63,7 @@ const KNOWN: ReadonlySet<string> = new Set([
 type ExternalKey = Parameters<typeof external>[0];
 const EXTERNAL: ReadonlySet<string> = new Set([
 	'address_refused', 'address_openstack', 'address_unverified', 'unreachable', 'login_failed', 'sudo', 'systemd', 'sshd_layout',
-	'sshd_allow_list', 'tools', 'reply_invalid', 'too_many_checks', 'already_registered', 'still_reachable', 'server_removed',
+	'sshd_allow_list', 'tools', 'reply_invalid', 'too_many_checks', 'already_registered', 'still_reachable', 'server_removed', 'reboot_confirmation',
 ]);
 
 function externalErrorText(code: string): string {

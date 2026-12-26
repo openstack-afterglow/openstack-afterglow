@@ -94,6 +94,7 @@
 					<h3 id={`${id}-${row.resident_id}`} class="break-words font-medium text-ink-0">{row.name}</h3>
 					{#if report.reboot_required}<Pill tone="warning">{t('row.reboot')}</Pill>{/if}
 				</div>
+				{#if report.reboot_required && row.reboot_allowed === false}<Alert flat tone="warning">{t('reboot.blocked')}</Alert>{/if}
 				<p class="text-sm text-ink-2">
 					{#if report.os}{packageOsText(report.os)} · {/if}{t('row.pending', { pending: report.totals?.pending ?? 0, security: report.totals?.security ?? 0 })}
 				</p>

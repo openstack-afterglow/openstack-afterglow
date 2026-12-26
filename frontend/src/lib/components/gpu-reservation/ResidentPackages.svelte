@@ -34,7 +34,7 @@
 	let reviewing = $state.raw<string[] | null>(null);
 	let rebooting = $state<string | null>(null);
 	let rebootAgreed = $state('');
-	let opened = $state.raw<{ id: string; name: string } | null>(null);
+	let opened = $state.raw<{ id: string; name: string; rebootAllowed: boolean } | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let read = 0;
 
@@ -44,7 +44,10 @@
 	const rows = $derived(view?.instances ?? []);
 	const usable = $derived(rows.filter(row => !row.blocker));
 	const selected = $derived(rows.filter(row => chosen.has(row.resident_id)));
-	const checkable = $derived(selected.filter(row => !row.blocker));
+	/** A new kernel or GPU driver works only after a restart, so the server refuses it where restarts are forbidden. */
+	const keepsKernel = (row: PackageInstance) => includeGpu && row.reboot_allowed === false;
+	const checkable = $derived(selected.filter(row => !row.blocker && !keepsKernel(row)));
+	const kept = $derived(selected.filter(keepsKernel));
 	const parsed = $derived(parsePackages(text));
 	const max = $derived(view?.max_packages ?? 32);
 	const packagesError = $derived(parsed.invalid.length ? t('packages.invalid', { names: parsed.invalid.join(', ') })
@@ -52,12 +55,12 @@
 	const ready = $derived(selected.filter(runnable));
 	const review = $derived(reviewing ? rows.filter(row => reviewing!.includes(row.resident_id) && runnable(row)) : []);
 	const reboot = $derived(rows.find(row => row.resident_id === rebooting) ?? null);
-	const rebootReady = $derived(Boolean(reboot && !reboot.blocker && rebootAgreed === bookingsKey(reboot.affected)));
+	const rebootReady = $derived(Boolean(reboot && !reboot.blocker && reboot.reboot_allowed !== false && rebootAgreed === bookingsKey(reboot.affected)));
 
 	/** A run repeats a check, so that check must have been made for what is chosen now. */
 	function runnable(row: PackageInstance): boolean {
 		const checked = row.reported?.request;
-		return Boolean(!row.blocker && row.check_id && checked && !packagesError && (update !== 'none' || parsed.names.length)
+		return Boolean(!row.blocker && !keepsKernel(row) && row.check_id && checked && !packagesError && (update !== 'none' || parsed.names.length)
 			&& checked.update === update && checked.include_gpu === includeGpu
 			&& [...checked.packages].sort().join() === [...parsed.names].sort().join());
 	}
@@ -182,6 +185,7 @@
 				</label>
 				<p id={`${id}-gpu`} class="max-w-3xl text-sm text-ink-2">{t('includeGpu.help')}</p>
 			</div>
+			{#if kept.length}<Alert flat tone="warning">{t('includeGpu.blocked', { names: kept.map(row => row.name).join(', ') })}</Alert>{/if}
 		</fieldset>
 
 		<div class="flex flex-wrap items-center gap-3 border-t border-line pt-4">
@@ -227,14 +231,15 @@
 						{:else if row.blocker && row.operation?.status !== 'working'}
 							<p class="text-sm text-ink-2">{packageErrorText(row.blocker)}</p>
 						{/if}
+						{#if report?.reboot_required && row.reboot_allowed === false}<Alert flat tone="warning">{t('reboot.blocked')}</Alert>{/if}
 						<div class="flex flex-wrap gap-2">
 							{#if row.operation}
-								<Button variant="secondary" size="sm" ariaLabel={`${t('details')} ${row.name}`} onclick={() => { opened = { id: row.operation!.id, name: row.name }; }}>{t('details')}</Button>
+								<Button variant="secondary" size="sm" ariaLabel={`${t('details')} ${row.name}`} onclick={() => { opened = { id: row.operation!.id, name: row.name, rebootAllowed: row.reboot_allowed !== false }; }}>{t('details')}</Button>
 								{#if row.operation.status === 'working' && !row.operation.cancel_requested}
 									<Button variant="danger-outline" size="sm" ariaLabel={`${t('cancel')} ${row.name}`} disabled={sending} onclick={() => void send(`/${encodeURIComponent(row.operation!.id)}/cancel`, {})}>{t('cancel')}</Button>
 								{/if}
 							{/if}
-							{#if report?.reboot_required && !row.blocker}
+							{#if report?.reboot_required && !row.blocker && row.reboot_allowed !== false}
 								<Button variant="danger-outline" size="sm" ariaLabel={t('reboot.title', { name: row.name })} disabled={sending}
 									onclick={() => { error = ''; rebootAgreed = ''; rebooting = row.resident_id; }}>{t('reboot.action')}</Button>
 							{/if}
@@ -268,6 +273,6 @@
 {/if}
 {#if opened}
 	{#key opened.id}
-		<ResidentPackageDetail operationId={opened.id} name={opened.name} {token} {projectId} onclose={() => { opened = null; }} />
+		<ResidentPackageDetail operationId={opened.id} name={opened.name} rebootAllowed={opened.rebootAllowed} {token} {projectId} onclose={() => { opened = null; }} />
 	{/key}
 {/if}

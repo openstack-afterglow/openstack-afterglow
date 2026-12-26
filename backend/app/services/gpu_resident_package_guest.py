@@ -9,6 +9,7 @@ Everything printed by the guest is untrusted: ``parse`` accepts known fields wit
 
 import re
 import shlex
+from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from app.services import gpu_resident_ssh
@@ -648,6 +649,10 @@ CODES = {
 }
 
 
+class NotPermitted(Exception):
+    """The manager forbade restarts of this server before the command was sent."""
+
+
 class GuestReplyInvalid(Exception):
     """The guest printed something that is not this protocol; the text itself is never kept or logged."""
 
@@ -821,14 +826,26 @@ def parse(output: bytes) -> tuple[str, dict, str]:
     return phase, report, clean_log(log) if marker else ""
 
 
-async def sync(resident, row, *, cancel: bool, started: bool) -> tuple[str, dict, str]:
-    """Create or observe the operation. Safe to repeat after a lost reply."""
+async def sync(
+    resident, row, *, cancel: bool, started: bool, permitted: Callable[[], Awaitable[bool]] | None = None
+) -> tuple[str, dict, str]:
+    """Create or observe the operation. Safe to repeat after a lost reply.
+
+    ``permitted`` is asked on the open connection, directly before the command. A cancellation is always sent: it
+    never starts anything.
+    """
+
+    async def before() -> None:
+        if permitted is not None and not cancel and not await permitted():
+            raise NotPermitted
+
     status, output = await gpu_resident_ssh.run_output(
         resident,
         resident.floating_ip,
         command(row.id, row.kind, cancel=cancel, started=started),
         stdin=request_text(row.request, row.request.get("removals", [])),
         limit=MAX_OUTPUT,
+        before=before,
     )
     if status != 0:
         raise GuestReplyInvalid

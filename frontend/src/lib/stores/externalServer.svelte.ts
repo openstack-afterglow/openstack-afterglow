@@ -29,6 +29,8 @@ export function createExternalServerDraft(options: ExternalServerOptions) {
 	let confirmed = $state(false);
 	let facts = $state.raw<ExternalServerFacts | null>(null);
 	let accepted = $state(false);
+	let noReboot = $state(true);
+	let rebootName = $state('');
 	let working = $state<'key' | 'check' | null>(null);
 	let error = $state('');
 	let request = 0;
@@ -88,6 +90,11 @@ export function createExternalServerDraft(options: ExternalServerOptions) {
 		get facts() { return facts; },
 		get accepted() { return accepted; },
 		set accepted(value: boolean) { accepted = value; },
+		/** Restarts are forbidden unless this is turned off and the name of the server is typed. */
+		get noReboot() { return noReboot; },
+		set noReboot(value: boolean) { noReboot = value; rebootName = ''; },
+		get rebootName() { return rebootName; },
+		set rebootName(value: string) { rebootName = value; },
 		get working() { return working; },
 		get error() { return error; },
 		/** The first thing on the server that has to change before it can be managed. */
@@ -97,7 +104,7 @@ export function createExternalServerDraft(options: ExternalServerOptions) {
 		get canReadKey() { return addressReady && working === null; },
 		get canCheck() { return addressReady && userReady && confirmed && working === null; },
 		get ready() { return ready; },
-		get dirty() { return Boolean(address || userOverride !== null || port !== 22 || accepted); },
+		get dirty() { return Boolean(address || userOverride !== null || port !== 22 || accepted || !noReboot); },
 		async readKey(): Promise<void> {
 			changed();
 			key = await run<ExternalServerKey>('key', '/host-key', target());
@@ -108,13 +115,15 @@ export function createExternalServerDraft(options: ExternalServerOptions) {
 			facts = await run<ExternalServerFacts>('check', '/check', login());
 		},
 		body(): Record<string, unknown> {
-			return { ...login(), accept_root: accepted };
+			return { ...login(), accept_root: accepted, reboot_allowed: !noReboot, ...(noReboot ? {} : { reboot_confirmation: rebootName }) };
 		},
 		reset(): void {
 			address = '';
 			port = 22;
 			userOverride = null;
 			accepted = false;
+			noReboot = true;
+			rebootName = '';
 			changed();
 		},
 	};

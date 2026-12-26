@@ -120,15 +120,15 @@ async def _begin(row, resident, now) -> bool:
     if row.cancel_requested:
         await _finish(row, now, "cancelled", code="cancelled")
         return False
-    refused = None
     async with base._storage() as session:
         await base._lock_profiles(session, row.domain_id, {gpu_resident._resident_lock(row.resident_id)})
         current = await _current(session, row)
         if current is None:
             return False
         fresh = await session.get(GpuResidentInstance, row.resident_id, populate_existing=True)
+        refused = packages.denied(fresh, row.kind, row.request)
         blocker = packages.resident_blocker(fresh)
-        if blocker is None and row.kind != "check":
+        if refused is None and blocker is None and row.kind != "check":
             blocker = await packages.volumes_blocker(session, row.resident_id, reboot=row.kind == "reboot")
             affected = await resize.affected_reservations(session, row.resident_id, at)
             if not {item.reservation_id for item in affected} <= {item["reservation"] for item in row.affected}:
@@ -170,6 +170,13 @@ async def _unreachable(row, now, code=None) -> None:
     await _save(row, now, **values)
 
 
+async def _denied(row) -> str | None:
+    """Why this must not go on, from the setting as it is stored now and not as this pass read it."""
+    async with base._storage() as session:
+        fresh = await session.get(GpuResidentInstance, row.resident_id, populate_existing=True)
+        return packages.denied(fresh, row.kind, row.request) if fresh is not None else packages.REBOOT_DENIED
+
+
 async def _one(row, resident, now) -> None:
     if row.step == "queued" and not await _begin(row, resident, now):
         return
@@ -180,8 +187,25 @@ async def _one(row, resident, now) -> None:
     ):
         await _unreachable(row, now)
         return
+    asks = packages.needs_permission(resident, row.kind, row.request)
+    denied = await _denied(row) if asks else None
+
+    async def permitted() -> bool:
+        return await _denied(row) is None
+
     try:
-        phase, report, log = await guest.sync(resident, row, cancel=row.cancel_requested, started=row.step == "running")
+        phase, report, log = await guest.sync(
+            resident,
+            row,
+            # A guest that already knows the operation stops it before the restart or before its next step.
+            cancel=row.cancel_requested or denied is not None,
+            started=row.step == "running",
+            permitted=permitted if asks else None,
+        )
+    except guest.NotPermitted:
+        # Turned off while the connection was made, so nothing was sent. The next pass tells the guest to stop.
+        await _save(row, now)
+        return
     except gpu_resident_ssh.ManagementSshError as exc:
         mismatch = str(exc) == gpu_resident_ssh.HOST_KEY_MISMATCH
         await _unreachable(row, now, str(exc) if mismatch else None)
@@ -192,7 +216,10 @@ async def _one(row, resident, now) -> None:
         return
     if phase == "done":
         outcome = report.pop("outcome")
-        await _finish(row, now, outcome, code=report.pop("code", None), report=report, log=log)
+        code = report.pop("code", None)
+        if denied and code == "cancelled" and not row.cancel_requested:
+            code = denied
+        await _finish(row, now, outcome, code=code, report=report, log=log)
         return
     at = base._db_time(now)
     slow = at - row.started_at >= SLOW_AFTER

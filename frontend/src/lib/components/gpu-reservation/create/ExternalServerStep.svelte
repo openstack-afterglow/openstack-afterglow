@@ -9,6 +9,7 @@
 	import { gpuLabel } from '$lib/utils/residentGpu';
 	import CommandBlock from '../CommandBlock.svelte';
 	import ManagementKey from '../ManagementKey.svelte';
+	import ExternalRebootChoice from './ExternalRebootChoice.svelte';
 
 	let { draft, managementAccount, managementPublicKey }: {
 		draft: ResidentDraft;
@@ -84,6 +85,8 @@
 			{/if}
 		</div>
 	</section>
+
+	<ExternalRebootChoice {draft} />
 
 	<Alert tone="warning" title={t('root.title')}>
 		<p>{t('root.body')}</p>

@@ -145,7 +145,7 @@ export interface ResidentInstance {
 	capabilities?: Partial<Record<ResidentCapability, boolean>>;
 	gpus?: ResidentGpu[] | null;
 	/** Managers only: a server outside of OpenStack. */
-	external?: { address: string; ssh_port: number; os: string | null; host_key_fingerprint: string | null };
+	external?: { address: string; ssh_port: number; os: string | null; host_key_fingerprint: string | null; reboot_allowed?: boolean };
 	project_id?: string;
 	instance_id?: string | null;
 	management?: ResidentManagement;

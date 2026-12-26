@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import defer
 
 from app.models.activity import ActivityLog
@@ -31,6 +31,8 @@ PREFIX = "gpu_resident_packages_"
 BOOKING_NOTICE = PREFIX + "running"
 REBOOT_NOTICE = PREFIX + "rebooting"
 UNREACHABLE = PREFIX + "unreachable"
+REBOOT_DENIED = "reboot_not_allowed"
+GPU_DENIED = "gpu_not_allowed"
 MAX_PACKAGES = 32
 # A check older than this says too little about the guest.
 CHECK_VALID = timedelta(hours=2)
@@ -224,6 +226,27 @@ def resident_blocker(resident: GpuResidentInstance) -> str | None:
     return None
 
 
+def needs_permission(resident, kind: str, request: dict) -> bool:
+    """Whether this may only happen while the manager of an external server allows restarts."""
+    return gpu_resident_capabilities.is_external(resident) and (kind == "reboot" or bool(request.get("include_gpu")))
+
+
+def denied(resident: GpuResidentInstance, kind: str, request: dict) -> str | None:
+    """Why the setting of an external server forbids this. A new kernel or GPU driver works only after a restart."""
+    if not needs_permission(resident, kind, request) or gpu_resident_capabilities.capabilities(resident)["reboot"]:
+        return None
+    return REBOOT_DENIED if kind == "reboot" else GPU_DENIED
+
+
+async def permission_withdrawn(session, resident_id: str, now) -> None:
+    """Let the worker look at an unfinished operation right away; a pass that is under way records nothing."""
+    await session.execute(
+        update(Operation)
+        .where(Operation.active_resident_id == resident_id)
+        .values(due_at=now, revision=Operation.revision + 1)
+    )
+
+
 async def _admit(session, resident, now, *, kind: str) -> list[GpuReservation]:
     """Evaluated under the resident lock."""
     await gpu_resident_resize.assert_idle(session, resident.resident_id)
@@ -288,7 +311,11 @@ async def _accept(principal, resident_id: str, kind: str, prepare) -> dict:
         await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
         resident = await gpu_resident_resize._resident(session, domain, resident_id, lock=True)
         affected = await _admit(session, resident, now, kind=kind)
+        if code := denied(resident, kind, {}):
+            raise error(code)
         request = await prepare(session, now, {item.reservation_id for item in affected})
+        if code := denied(resident, kind, request):
+            raise error(code)
         row = Operation(
             id=str(uuid4()),
             resident_id=resident_id,
@@ -476,6 +503,7 @@ async def view(principal) -> dict:
                 and reported.kind == "check"
                 and reported.outcome in {"succeeded", "partial"}
                 and reported.finished_at > now - CHECK_VALID
+                and denied(resident, "run", reported.request) is None
             )
             instances.append(
                 {
@@ -483,6 +511,8 @@ async def view(principal) -> dict:
                     "name": resident.name,
                     "gpu_count": resident.gpu_count,
                     "status": resident.status,
+                    # False only for an external server whose manager has not allowed restarts.
+                    "reboot_allowed": gpu_resident_capabilities.reboot_allowed(resident),
                     "blocker": PREFIX + blocker if blocker else None,
                     "operation": dto(current) if current else None,
                     "reported": dto(reported) if reported else None,

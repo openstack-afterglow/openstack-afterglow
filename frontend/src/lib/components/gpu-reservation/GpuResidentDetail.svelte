@@ -4,6 +4,7 @@
 	import { api } from '$lib/api/client';
 	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
 	import ExternalServerCheck from './ExternalServerCheck.svelte';
+	import ExternalServerReboot from './ExternalServerReboot.svelte';
 	import ResidentProtection from './ResidentProtection.svelte';
 	import ResidentResize from './ResidentResize.svelte';
 	import ResidentVolumeLoans from './ResidentVolumeLoans.svelte';
@@ -190,7 +191,11 @@
 		</Card>
 		{#if $auth.token && $auth.projectId}
 			{#key $scope}
-				{#if details.canManage && resident.external}<ExternalServerCheck residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />{/if}
+				{#if details.canManage && resident.external}
+					<ExternalServerCheck residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />
+					<ExternalServerReboot residentId={resident.resident_id} name={resident.name} allowed={resident.external.reboot_allowed === true}
+						token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />
+				{/if}
 				{#if details.canManage && residentCan(resident, 'resize')}
 					<ResidentResize residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />
 					<ResidentProtection residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
