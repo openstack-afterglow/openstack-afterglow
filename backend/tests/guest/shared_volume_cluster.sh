@@ -36,7 +36,10 @@ export LAB=/lab
 mkdir -p "$LAB"
 cd "$LAB"
 ssh-keygen -q -t ed25519 -N '' -f key
-uv sync -q --frozen --extra dev --no-install-project --project /backend
+mkdir -p /tree/backend
+cp -r /services /tree/
+cp /backend/pyproject.toml /backend/uv.lock /tree/backend/
+uv sync -q --frozen --extra dev --no-install-project --project /tree/backend
 machine() { # number, disk, seed, network options...
     local number=$1 disk=$2 seed=$3
     shift 3

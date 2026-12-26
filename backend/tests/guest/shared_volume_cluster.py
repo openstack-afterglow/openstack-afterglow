@@ -10,6 +10,7 @@ Runs inside the disposable container that shared_volume_cluster.sh starts. Argum
 import asyncio
 import json
 import os
+import shlex
 import socket
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4, uuid5
 
+from fastapi import HTTPException
 from openstack.exceptions import ResourceNotFound
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -46,6 +48,10 @@ USER = dict(domain_id="d", project_id="booking-project", user_id="owner")
 CAUSES = r"o2net|o2dlm|dlm_|ocfs2|o2cb|\(mount"
 
 
+class Failed(Exception):
+    pass
+
+
 def log(text):
     print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
 
@@ -56,12 +62,17 @@ def ssh(number, command, *, check=True, timeout=180):
     target = ["ssh", *options, f"ubuntu@{FIXED[number]}", command]
     result = subprocess.run(target, capture_output=True, text=True, timeout=timeout)
     if check and result.returncode:
-        raise SystemExit(f"FAIL: machine {number}: {command[:200]}\n{result.stdout}{result.stderr}")
+        raise Failed(f"FAIL: machine {number}: {command[:200]}\n{result.stdout}{result.stderr}")
     return result.returncode if check is None else result.stdout
 
 
 def root(number, script, **options):
-    return ssh(number, "sudo -n bash -c " + "'" + script.replace("'", "'\\''") + "'", **options)
+    return ssh(number, f"sudo -n bash -c {shlex.quote(script)}", **options)
+
+
+def user(number, script, **options):
+    """As the person who has the booking."""
+    return ssh(number, f"sudo -n -H -u resident_owner bash -c {shlex.quote('cd; ' + script)}", **options)
 
 
 def qmp(number, *commands):
@@ -153,7 +164,7 @@ class Cloud:
             except RuntimeError:
                 continue
         else:
-            raise SystemExit(f"FAIL: machine {number} does not release the disk")
+            raise Failed(f"FAIL: machine {number} does not release the disk")
         self.state["attached"].remove(server)
         self.save()
 
@@ -393,7 +404,7 @@ class Lab:
             log(f"machine {number}: {' '.join(self.table(number))}\n{self.kernel(number)}")
         rules = [rule["remote_ip_prefix"] for rule in self.cloud.state["rules"]]
         log(f"security group: {rules}")
-        raise SystemExit(1)
+        raise Failed
 
     def same_tables(self, *numbers):
         tables = {number: self.table(number) for number in numbers}
@@ -404,15 +415,16 @@ class Lab:
     async def write_everywhere(self, *numbers):
         """Different files at the same time, and one file under flock; every line must be there on every instance."""
         run, lines = uuid4().hex[:8], 200
-        script = f"""set -e; cd ~/data/sets
+        script = f"""set -e; cd data/sets
 for i in $(seq {lines}); do echo "$(hostname) $i" >> own-{run}-$(hostname); done &
 for i in $(seq {lines}); do flock {run}.lock sh -c "echo $(hostname) $i >> one-{run}"; done
 wait; sync"""
-        command = "sudo -n -u resident_owner -i bash -c " + "'" + script + "'"
-        await asyncio.gather(*(asyncio.to_thread(ssh, number, command, timeout=900) for number in numbers))
+        await asyncio.gather(*(asyncio.to_thread(user, number, script, timeout=900) for number in numbers))
         for number in numbers:
-            script = f"cd ~/data/sets; cat own-{run}-* | sort -u | wc -l; sort -u one-{run} | wc -l; ls own-{run}-* | wc -l"
-            counts = ssh(number, f"sudo -n -u resident_owner -i bash -c '{script}'").split()
+            script = (
+                f"cd data/sets; cat own-{run}-* | sort -u | wc -l; sort -u one-{run} | wc -l; ls own-{run}-* | wc -l"
+            )
+            counts = user(number, script).split()
             if counts != [str(lines * len(numbers))] * 2 + [str(len(numbers))]:
                 self.fail(f"lines lost on instance {number}: {counts}")
         log(f"ok {lines} lines per instance in different files and under flock in one file, on {numbers}")
@@ -420,8 +432,8 @@ wait; sync"""
     async def translated(self):
         """The machines really see each other through floating addresses: a connection from the fixed address of one to
         the floating address of another arrives with the floating address of the first."""
-        listen = "timeout 20 python3 -c \"import socket; s = socket.create_server((chr(48), 7070)); print(s.accept()[1][0])\""
-        listen = listen.replace("chr(48)", "chr(48)+chr(46)+chr(48)")
+        code = "import socket; s = socket.create_server(('0.0.0.0', 7070)); print(s.accept()[1][0])"
+        listen = f"timeout 20 python3 -c {shlex.quote(code)}"
         server = asyncio.create_task(asyncio.to_thread(ssh, 2, listen))
         await asyncio.sleep(3)
         ssh(1, f"timeout 5 bash -c ': < /dev/tcp/{FLOATING[2]}/7070'")
@@ -473,7 +485,7 @@ wait; sync"""
         if reason := await self.joined(2, volume):
             self.fail(f"the first member: {reason}")
         text = "table inet cut { chain input { type filter hook input priority -20; tcp dport 7777 drop; }; }"
-        root(1, f"nft \"{text}\"")
+        root(1, f'nft "{text}"')
         reason = await self.joined(1, volume)
         root(1, "nft delete table inet cut")
         if reason != "gpu_shared_volume_no_connection":
@@ -490,7 +502,9 @@ wait; sync"""
         if reason := await self.joined(1, volume):
             self.fail(f"the first member: {reason}")
         node = "/sys/kernel/config/cluster/afterglow/node/n9"
-        script = f"mkdir {node}; echo 7777 > {node}/ipv4_port; echo 192.168.0.99 > {node}/ipv4_address; echo 9 > {node}/num"
+        script = (
+            f"mkdir {node}; echo 7777 > {node}/ipv4_port; echo 192.168.0.99 > {node}/ipv4_address; echo 9 > {node}/num"
+        )
         root(1, script)
         reason = await self.joined(2, volume)
         root(1, f"rmdir {node}")
@@ -532,13 +546,14 @@ wait; sync"""
         await self.settled(2)
         try:
             await api.join(USER, RID[2], volume)
-            self.fail("joined next to an older list")
-        except Exception as exc:
-            if "peer_address_pending" not in str(exc):
+        except HTTPException as exc:
+            if not str(exc.detail).endswith("peer_address_pending"):
                 raise
+        else:
+            self.fail("joined next to an older list")
         if self.table(1) != before or (await self.member(1))["step"] != "mounted":
             self.fail("the list changed below a mounted volume")
-        ssh(1, "sudo -n -u resident_owner -i bash -c 'echo kept > ~/data/sets/kept; sync'")
+        user(1, "echo kept > data/sets/kept; sync")
         log(f"ok the mounted instance keeps {' '.join(before)} and says so")
         await self.leave(volume, 1)
         await self.settled(1, 2)
@@ -546,7 +561,7 @@ wait; sync"""
         for number in (2, 1):
             if reason := await self.joined(number, volume):
                 self.fail(f"instance {number} after the move: {reason}")
-        if ssh(1, "sudo -n -u resident_owner -i cat data/sets/kept").strip() != "kept":
+        if user(1, "cat data/sets/kept").strip() != "kept":
             self.fail("data lost")
         await self.write_everywhere(1, 2)
         await self.leave(volume, 1, 2)
@@ -562,4 +577,7 @@ async def main():
     log("ALL-OK")
 
 
-asyncio.run(main())
+try:
+    asyncio.run(main())
+except Failed as exc:
+    sys.exit(str(exc) or "FAIL")
