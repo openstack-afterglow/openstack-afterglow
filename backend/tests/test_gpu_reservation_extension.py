@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from app.models.db import GpuReservation
 from app.models.gpu_reservations import ExtendGpuReservationRequest
 from app.models.gpu_resident_resize import GpuResidentResize
-from app.services import compute_pools, gpu_resident, gpu_resident_ssh, identity_roles
+from app.services import compute_pools, gpu_resident, gpu_resident_ssh, identity_roles, nova, reservation_compute
 from app.services import gpu_reservation_extension as extension
 from app.services import gpu_reservations as base
 from app.services import instance_usage as usage
@@ -386,7 +386,12 @@ def pool(monkeypatch):
         "gpu_profiles": [{"enabled": True, "resource_class": "CUSTOM_PCI_10DE_2330", "name": "h100"}],
         "limits": {"CUSTOM_PCI_10DE_2330": 3},
         "project_limits": {"CUSTOM_PCI_10DE_2330": 2},
+        "usage": {},
+        "project_usage": {},
     }
+    unlimited = {"limit": -1, "in_use": 0}
+    monkeypatch.setattr(nova, "get_project_quota", lambda *_, **__: {"cores": unlimited, "ram": unlimited})
+    monkeypatch.setattr(reservation_compute, "running", AsyncMock(return_value={}))
     lease = SimpleNamespace(assert_owned=AsyncMock())
 
     @asynccontextmanager

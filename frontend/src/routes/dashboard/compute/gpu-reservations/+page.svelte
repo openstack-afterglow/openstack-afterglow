@@ -52,6 +52,7 @@
 		type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
 	import { bookingGpuLabels, mergeResidentMetrics, timelineWindow, type TimelineRange } from '$lib/utils/gpuTimeline';
+	import { HIGH_PERFORMANCE_RULE_PATH, carriedChoice, isSystem, systemSize, withoutChoice, type HighPerformanceRule } from '$lib/utils/highPerformance';
 	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
 	import { bookingResizeNotice, reservationStatusLabel as statusLabel } from '$lib/utils/residentStatus';
 
@@ -72,6 +73,8 @@
 		state: string;
 		policy_ready: boolean;
 		profiles: CapacityProfile[];
+		/** CPU and memory that all bookings share; null when the domain has no pool of its own. */
+		compute?: Record<'vcpus' | 'ram_mb', Pick<CapacityProfile, 'domain_limit' | 'domain_in_use' | 'domain_available'>> | null;
 	}
 
 	const firstStart = nextQuarterHour();
@@ -92,6 +95,9 @@
 	let reservations = $state<GpuReservation[]>([]);
 	let bookingPage = $state(1);
 	let flavors = $state<FlavorOption[]>([]);
+	let rule = $state<HighPerformanceRule | null>(null);
+	/** What the wizard for ordinary instances carried over. */
+	let carried = $state<{ size: string; gone: boolean } | null>(null);
 	let images = $state<ImageInfo[]>([]);
 	let keypairs = $state<Keypair[]>([]);
 	let keyRegistry = $state<GpuSshKeyRegistry | null>(null);
@@ -170,6 +176,8 @@
 		const profileName = aliases[0]?.profile_name;
 		return aliasProfiles.size === 1 && typeof profileName === 'string' && profileNames.has(profileName);
 	}));
+	const systemFlavors = $derived(flavors.filter(isSystem));
+	const bookable = $derived([...gpuFlavors, ...systemFlavors]);
 	const bookingPageCount = $derived(Math.max(1, Math.ceil(reservations.length / BOOKING_PAGE_SIZE)));
 	const visibleReservations = $derived(reservations.slice(
 		(bookingPage - 1) * BOOKING_PAGE_SIZE,
@@ -182,7 +190,7 @@
 	});
 	const windowInvalid = $derived(reservationWindowInvalid(startsLocal, endsLocal));
 	const missingAccess = $derived(accessMode === 'key' ? !keyName : !githubUsername.trim());
-	const canSubmit = $derived(Boolean($canWrite && !loading && !saving && gpuFlavors.length > 0 && images.length > 0));
+	const canSubmit = $derived(Boolean($canWrite && !loading && !saving && bookable.length > 0 && images.length > 0));
 
 	$effect(() => {
 		if (accessMode !== 'github') githubError = '';
@@ -196,6 +204,16 @@
 		return new Intl.DateTimeFormat(intlLocale(), {
 			year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
 		}).format(new Date(value));
+	}
+
+	function bookingName(flavor: FlavorOption | undefined): string {
+		if (!flavor) return '';
+		return flavor.gpu_primary_aliases?.[0]?.profile_name ?? systemSize(flavor.vcpus, flavor.ram);
+	}
+
+	/** Memory is counted in MiB and shown in GiB. */
+	function inGib(value: number | null): number | null {
+		return value === null || value < 0 ? value : Math.floor(value / 1024);
 	}
 
 	function capacityValue(value: number | null): string {
@@ -394,10 +412,14 @@
 			images = nextImages.filter((image) => image.status.toLowerCase() === 'active');
 			keypairs = nextKeypairs;
 			networks = nextNetworks.filter((network) => !network.is_external);
-			if (!flavorId && gpuFlavors.length) flavorId = gpuFlavors[0].id;
+			if (!flavorId && bookable.length) flavorId = bookable[0].id;
 			if (!imageId && images.length) imageId = images[0].id;
 			if (!keyName && keypairs.length) keyName = keypairs[0].name;
+			takeChoice();
 			void loadMetrics();
+			// Only for the introduction; the page works without it.
+			void api.get<HighPerformanceRule>(HIGH_PERFORMANCE_RULE_PATH, token, projectId)
+				.then((value) => { if (request === generation) rule = value; }, () => undefined);
 		} catch (caught) {
 			if (request === generation && token === $auth.token && projectId === $auth.projectId) {
 				error = reservationErrorText(caught, t('gpuReservation.loadError'));
@@ -405,6 +427,21 @@
 		} finally {
 			if (request === generation) loading = false;
 		}
+	}
+
+	/** Fills the form with what the wizard for ordinary instances carried over, once. */
+	function takeChoice(): void {
+		const choice = carriedChoice(page.url.searchParams);
+		if (!choice || carried) return;
+		const flavor = bookable.find((entry) => entry.id === choice.flavor);
+		carried = { size: flavor ? systemSize(flavor.vcpus, flavor.ram) : '', gone: !flavor };
+		if (flavor && settings?.mode !== 'resident') {
+			flavorId = flavor.id;
+			if (images.some((image) => image.id === choice.image)) imageId = choice.image;
+			if (networks.some((network) => network.id === choice.network)) networkId = choice.network;
+			instanceName = choice.name.slice(0, 64);
+		}
+		setTimeout(() => void goto(withoutChoice(window.location.href), { replaceState: true, noScroll: true, keepFocus: true }));
 	}
 
 	/** Re-reads booking and instance state in place; an open form keeps its input. */
@@ -453,7 +490,8 @@
 
 	function resetForm(): void {
 		editing = null;
-		flavorId = gpuFlavors[0]?.id ?? '';
+		carried = null;
+		flavorId = bookable[0]?.id ?? '';
 		imageId = images[0]?.id ?? '';
 		networkId = '';
 		instanceName = '';
@@ -532,7 +570,7 @@
 					projectId,
 					{ idempotencyKey: reservationId },
 				)));
-				gpuOperations.track({ id: reservationId, kind: 'booking', startsAt, name: instanceName.trim() || (flavors.find((flavor) => flavor.id === flavorId)?.gpu_primary_aliases?.[0]?.profile_name ?? '') });
+				gpuOperations.track({ id: reservationId, kind: 'booking', startsAt, name: instanceName.trim() || bookingName(flavors.find((flavor) => flavor.id === flavorId)) });
 			}
 			resetForm();
 			await loadData();
@@ -749,6 +787,15 @@
 	{#if actionError}<Alert tone="danger">{actionError}</Alert>{/if}
 
 
+	{#if settings && carried}
+		<Alert tone={carried.gone ? 'warning' : 'info'}>
+			{carried.gone ? tr('hpc.chosenGone') : tr(resident ? 'hpc.chosenResident' : 'hpc.chosen', { size: carried.size })}
+			{#snippet actions()}
+				{#if resident && canManage && tab !== 'manage'}<Button variant="secondary" size="sm" onclick={() => openTab('manage')}>{tr('hpc.manage')}</Button>{/if}
+			{/snippet}
+		</Alert>
+	{/if}
+
 	{#if !settings}
 		{#if loading}
 			<section aria-busy="true" class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
@@ -771,6 +818,7 @@
 		</div>
 	{/if}
 	{#if tab === 'reservations'}
+	{#if rule}<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{tr('hpc.rule', { vcpus: rule.min_vcpus, ram: rule.over_ram_gib, hours: rule.max_hours })}</p>{/if}
 	<div id="gpu-panel-reservations" class="space-y-5" {...(tabItems.length > 1 ? { role: 'tabpanel', 'aria-labelledby': 'gpu-tabs-reservations', tabindex: 0 } : {})}>
 	{#each endingSoon as row (row.reservation_id)}
 		<Alert tone="warning">
@@ -817,7 +865,7 @@
 			<h2 id="gpu-capacity-title" class="mb-3 text-lg font-semibold text-ink-0">{t('gpuReservation.capacity')}</h2>
 			{#if loading}
 				<LoadingState variant="surface" label={tc('state.loading')} />
-			{:else if capacity?.profiles.length}
+			{:else if capacity?.profiles.length || capacity?.compute}
 				<ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
 					{#each capacity.profiles as profile (profile.resource_class)}
 						<li class="min-w-0 rounded-md border border-line p-3">
@@ -826,8 +874,19 @@
 							<p class="text-xs text-ink-2">{t('gpuReservation.projectUsage', { used: capacityValue(profile.project_in_use), limit: capacityValue(profile.project_limit), available: capacityValue(profile.project_available) })}</p>
 						</li>
 					{/each}
+					{#if capacity.compute}
+						{@const { vcpus, ram_mb } = capacity.compute}
+						<li class="min-w-0 rounded-md border border-line p-3">
+							<p class="font-medium text-ink-0">vCPU</p>
+							<p class="mt-1 text-sm text-ink-2">{t('gpuReservation.domainUsage', { used: capacityValue(vcpus.domain_in_use), limit: capacityValue(vcpus.domain_limit), available: capacityValue(vcpus.domain_available) })}</p>
+						</li>
+						<li class="min-w-0 rounded-md border border-line p-3">
+							<p class="font-medium text-ink-0">{tr('hpc.memory')}</p>
+							<p class="mt-1 text-sm text-ink-2">{t('gpuReservation.domainUsage', { used: capacityValue(inGib(ram_mb.domain_in_use)), limit: capacityValue(inGib(ram_mb.domain_limit)), available: capacityValue(inGib(ram_mb.domain_available)) })}</p>
+						</li>
+					{/if}
 				</ul>
-			{:else}
+			{:else if !systemFlavors.length}
 				<p class="text-sm text-ink-2">{t('gpuReservation.noProfiles')}</p>
 			{/if}
 		</section>
@@ -846,14 +905,23 @@
 					<input type="hidden" name="ends_at" value={fromLocalDateTime(endsLocal) ?? ''} />
 					<div class="grid gap-4 md:grid-cols-2">
 						<Field label={t('gpuReservation.profile')} for="gpu-reservation-flavor" required>
-							<SelectInput id="gpu-reservation-flavor" name="flavor_id" bind:value={flavorId} required disabled={loading || gpuFlavors.length === 0}>
+							<SelectInput id="gpu-reservation-flavor" name="flavor_id" bind:value={flavorId} required disabled={loading || bookable.length === 0}>
 								<option value="">{t('gpuReservation.selectProfile')}</option>
-								{#each gpuFlavors as flavor (flavor.id)}
-									{@const aliases = flavor.gpu_primary_aliases ?? []}
-									{@const profileName = aliases[0]?.profile_name}
-									{@const gpuCount = aliases.reduce((count, alias) => count + alias.count, 0)}
-									<option value={flavor.id}>{profileName} ×{gpuCount} · {consumerFlavorLabel(flavor)}</option>
-								{/each}
+								{#if gpuFlavors.length}
+									<optgroup label={tr('hpc.gpus')}>
+										{#each gpuFlavors as flavor (flavor.id)}
+											{@const aliases = flavor.gpu_primary_aliases ?? []}
+											{@const profileName = aliases[0]?.profile_name}
+											{@const gpuCount = aliases.reduce((count, alias) => count + alias.count, 0)}
+											<option value={flavor.id}>{profileName} ×{gpuCount} · {consumerFlavorLabel(flavor)}</option>
+										{/each}
+									</optgroup>
+								{/if}
+								{#if systemFlavors.length}
+									<optgroup label={tr('hpc.systems')}>
+										{#each systemFlavors as flavor (flavor.id)}<option value={flavor.id}>{systemSize(flavor.vcpus, flavor.ram)} · {consumerFlavorLabel(flavor)}</option>{/each}
+									</optgroup>
+								{/if}
 							</SelectInput>
 						</Field>
 						<Field label={t('gpuReservation.image')} for="gpu-reservation-image" required>
@@ -904,7 +972,7 @@
 						</Field>
 					</div>
 					{#if windowInvalid}<p id="gpu-reservation-window-error" role="alert" class="text-sm text-state-danger-text">{t('gpuReservation.durationError')}</p>{/if}
-					{#if gpuFlavors.length === 0 && !loading}<Alert tone="warning">{t('gpuReservation.noProfiles')}</Alert>{/if}
+					{#if bookable.length === 0 && !loading}<Alert tone="warning">{t('gpuReservation.noProfiles')}</Alert>{/if}
 					{#if images.length === 0 && !loading}<Alert tone="warning">{t('gpuReservation.noImages')}</Alert>{/if}
 					<div class="flex flex-wrap gap-2">
 						<Button type="submit" disabled={!canSubmit} ariaBusy={saving}>{editing ? t('gpuReservation.save') : t('gpuReservation.reserve')}</Button>

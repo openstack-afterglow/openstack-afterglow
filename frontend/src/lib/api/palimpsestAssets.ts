@@ -1,3 +1,4 @@
+import { publishMutation } from '$lib/operations/events';
 import { get } from 'svelte/store';
 import { fetchWithAuth, ApiError } from '$lib/api/client';
 import { auth } from '$lib/stores/auth';
@@ -73,9 +74,11 @@ async function request<T>(identity: PackageIdentity, signal: AbortSignal, path: 
   const session = get(auth).sessionId;
   const stop = auth.subscribe((state) => { if (!actorIsCurrent(identity) || state.sessionId !== session) changed.abort(); });
   const bounded = AbortSignal.any([signal, changed.signal, AbortSignal.timeout(300_000)]);
+  const verb = method ?? (body === undefined ? 'GET' : 'POST');
+  const sentAt = Date.now();
   try {
     const result = await fetchWithAuth(path, {
-      method: method ?? (body === undefined ? 'GET' : 'POST'), credentials: 'include', redirect: 'error', cache: 'no-store',
+      method: verb, credentials: 'include', redirect: 'error', cache: 'no-store',
       signal: bounded,
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -88,6 +91,7 @@ async function request<T>(identity: PackageIdentity, signal: AbortSignal, path: 
     const value = await read(result, bounded);
     signal.throwIfAborted();
     if (!actorIsCurrent(identity) || changed.signal.aborted) throw new DOMException('Asset actor changed', 'AbortError');
+    if (verb !== 'GET') publishMutation({ method: verb, path, body, response: value, token: undefined, projectId: identity.projectId, sentAt, answeredAt: Date.now() });
     return value;
   } finally { stop(); }
 }

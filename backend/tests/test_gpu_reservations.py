@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from httpx import ASGITransport, AsyncClient
 
@@ -15,7 +15,7 @@ from app.api.compute.gpu_reservations import router
 from app.api.deps import get_os_conn, get_os_conn_write, get_token_info, require_project_write
 from app.main import creation_validation_exception_handler
 from app.models.gpu_reservations import CreateGpuReservationRequest, GpuReservationInstanceRequest
-from app.services import gpu_access, gpu_reservations
+from app.services import gpu_access, gpu_reservations, reservation_compute
 
 PROJECT = "project-1"
 DOMAIN = "domain-1"
@@ -87,45 +87,26 @@ def test_reservation_window_requires_aware_times_and_caps_duration():
         )
 
 
+def _shortage(rows, *, domain, project, wanted, end, start=NOW, project_id=PROJECT):
+    gpu = rows[0].resource_class
+    limit = reservation_compute.Limits({gpu: domain}, {gpu: project})
+    taken = {row.reservation_id: {gpu: row.gpu_count} for row in rows}
+    window = (start.replace(tzinfo=None), end.replace(tzinfo=None))
+    found = reservation_compute.first_shortage(rows, taken, limit, {gpu: wanted}, project_id, *window)
+    return found and found[1]
+
+
 def test_domain_and_project_overlap_limits_use_peak_concurrency():
     existing = _reservation(starts_at=(NOW + timedelta(minutes=30)).replace(tzinfo=None))
-    with pytest.raises(HTTPException) as domain_error:
-        gpu_reservations._check_window_capacity(
-            [existing],
-            domain_limit=2,
-            project_limit=4,
-            project_id="project-2",
-            start=NOW,
-            end=NOW + timedelta(hours=1),
-            amount=2,
-        )
-    assert domain_error.value.status_code == 409
-    assert domain_error.value.detail == "gpu_reservation_domain_window_full"
-
-    with pytest.raises(HTTPException) as project_error:
-        gpu_reservations._check_window_capacity(
-            [existing],
-            domain_limit=4,
-            project_limit=1,
-            project_id=PROJECT,
-            start=NOW,
-            end=NOW + timedelta(hours=1),
-            amount=1,
-        )
-    assert project_error.value.detail == "gpu_reservation_project_window_full"
+    end = NOW + timedelta(hours=1)
+    assert _shortage([existing], domain=2, project=4, wanted=2, end=end, project_id="project-2") == "domain_capacity"
+    assert _shortage([existing], domain=4, project=1, wanted=1, end=end) == "project_capacity"
 
 
 def test_adjacent_reservations_do_not_overlap_at_boundary():
     existing = _reservation(ends_at=(NOW + timedelta(hours=1)).replace(tzinfo=None))
-    gpu_reservations._check_window_capacity(
-        [existing],
-        domain_limit=1,
-        project_limit=1,
-        project_id=PROJECT,
-        start=NOW + timedelta(hours=1),
-        end=NOW + timedelta(hours=2),
-        amount=1,
-    )
+    start, end = NOW + timedelta(hours=1), NOW + timedelta(hours=2)
+    assert _shortage([existing], domain=1, project=1, wanted=1, start=start, end=end) is None
 
 
 def test_domain_calendar_hides_other_project_instance_identity():

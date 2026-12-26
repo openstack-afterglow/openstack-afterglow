@@ -1,6 +1,6 @@
 # 예약 VPN
 
-사설 IP만 있는 상주 GPU 인스턴스에 예약자가 접속하도록 Waygate 게이트웨이와 WireGuard 설정을 자동으로 준비하는 기능입니다. 사용 방법은 [사용자 가이드](user-guide.md), 요청 형식은 [인스턴스 API](api/instances.md#예약-vpn)에 있습니다.
+사설 IP만 있는 상주 인스턴스에 예약자가 접속하도록 Waygate 게이트웨이와 WireGuard 설정을 자동으로 준비하는 기능입니다. 사용 방법은 [사용자 가이드](user-guide.md), 요청 형식은 [인스턴스 API](api/instances.md#예약-vpn)에 있습니다.
 
 ## 필요한 조건
 

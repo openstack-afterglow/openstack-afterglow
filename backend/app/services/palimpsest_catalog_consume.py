@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException
 
 from app.models.db import LayerConsume
+from app.services import high_performance
 from app.services import palimpsest_catalog as catalog
 
 _logger = logging.getLogger(__name__)
@@ -100,6 +101,14 @@ async def admit(request, info, profile_id, spec):
             raise HTTPException(422, "Flavor is unavailable in the current project")
         from app.services.instance_usage import prepare_user_creation
 
+        # The person chooses the flavor of this instance, so it is not one that Palimpsest creates for itself.
+        await high_performance.require_ordinary(
+            info,
+            info["project_id"],
+            flavor,
+            reason=spec.high_performance_reason,
+            resource_name=spec.server_name,
+        )
         # Validate before capacity admission or durable allocation. This is only
         # request admission; the launcher recomputes a null default at execution.
         prepare_user_creation(flavor, spec.usage_schedule)

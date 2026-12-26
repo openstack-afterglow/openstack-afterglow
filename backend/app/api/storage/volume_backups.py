@@ -11,7 +11,7 @@ from openstack.exceptions import HttpException, ResourceNotFound
 from pydantic import BaseModel
 
 from app.api.common.activity_recorder import rec
-from app.api.common.owner_check import assert_resource_owner
+from app.api.common.owner_check import assert_resource_owner, native_resource_read_failure
 from app.api.deps import CacheMode, cache_mode, get_os_conn, get_os_conn_write, get_token_info
 from app.services import auto_backup, cinder
 from app.services.cache import cached_call, invalidate, invalidation, keys, ttl_slow
@@ -22,8 +22,10 @@ router = APIRouter()
 async def _assert_backup_owner(conn, backup_id: str, token_info: dict):
     try:
         b = await asyncio.to_thread(conn.block_storage.get_backup, backup_id)
-    except Exception:
-        raise HTTPException(status_code=404, detail="백업을 찾을 수 없습니다")
+    except Exception as exc:
+        raise native_resource_read_failure(
+            exc, not_found_detail="백업을 찾을 수 없습니다", unavailable_detail="백업 상태를 확인할 수 없습니다"
+        ) from exc
     assert_resource_owner(b, conn, token_info, not_found_detail="백업을 찾을 수 없습니다")
 
 
@@ -130,8 +132,10 @@ async def get_backup(
         return await cached_call(
             key, ttl_slow(), lambda: cinder.get_backup(conn, backup_id), enabled=cm.enabled, refresh=cm.refresh
         )
-    except Exception:
-        raise HTTPException(status_code=404, detail="백업을 찾을 수 없습니다")
+    except Exception as exc:
+        raise native_resource_read_failure(
+            exc, not_found_detail="백업을 찾을 수 없습니다", unavailable_detail="백업 상태를 확인할 수 없습니다"
+        ) from exc
 
 
 @router.delete("/{backup_id}", status_code=204)

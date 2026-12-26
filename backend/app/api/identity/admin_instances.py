@@ -36,7 +36,17 @@ from app.models.compute import (
 from app.models.flavor_composition import ComposerOptions, FlavorComposition, SavedCompositions
 from app.models.progress import ProgressMessage, ProgressStep
 from app.models.storage import ExtendVolumeRequest
-from app.services import cinder, cloudinit, instance_usage, keystone, manila, neutron, nova, vm_cloud_init_library
+from app.services import (
+    cinder,
+    cloudinit,
+    high_performance,
+    instance_usage,
+    keystone,
+    manila,
+    neutron,
+    nova,
+    vm_cloud_init_library,
+)
 from app.services import instance_orchestration as instance_orch
 from app.services.cache import invalidate
 from app.services.cache import invalidation as cache_invalidation
@@ -355,6 +365,9 @@ async def admin_create_instance_async(
         raise
 
     try:
+        await high_performance.require_ordinary(
+            token_info, req.project_id, sse_flavor, reason=req.high_performance_reason, resource_name=req.name
+        )
         usage_metadata = instance_usage.creation_metadata(sse_flavor, req.usage_schedule)
     except HTTPException:
         await close_preflight_connection()

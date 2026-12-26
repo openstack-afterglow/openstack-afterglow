@@ -41,11 +41,14 @@
 	}
 
 	interface RuntimeSetting {
-		key: 'k3s.version' | 'notion.sync_enabled';
+		key: 'k3s.version' | 'notion.sync_enabled' | 'compute.hpc_min_vcpus' | 'compute.hpc_over_ram_gib' | 'compute.hpc_require_reservation';
 		title: string;
 		help_text: string;
-		value: string | boolean | null;
-		state: 'configured' | 'missing' | 'unavailable';
+		value: string | number | boolean | null;
+		/** `default`: nobody has stored a value, and `value` is what applies. */
+		state: 'configured' | 'default' | 'missing' | 'unavailable';
+		minimum?: number | null;
+		maximum?: number | null;
 	}
 
 	interface ServiceError {
@@ -134,6 +137,9 @@
 		definePolicy('waygate.floating_network', 'network', 'policies.definition.waygateFloatingNetwork.title', 'Waygate', 'policies.definition.waygateFloatingNetwork.help', 'tenant', { external_only: true })
 	];
 
+	const SWITCHES: ReadonlySet<string> = new Set(['notion.sync_enabled', 'compute.hpc_require_reservation']);
+	const NUMBERS: ReadonlySet<string> = new Set(['compute.hpc_min_vcpus', 'compute.hpc_over_ram_gib']);
+
 	const runtimeDefinitions: RuntimeSetting[] = [
 		{
 			key: 'k3s.version',
@@ -146,6 +152,27 @@
 			key: 'notion.sync_enabled',
 			get title() { return t('policies.runtime.notionTitle'); },
 			get help_text() { return t('policies.runtime.notionHelp'); },
+			value: null,
+			state: 'unavailable'
+		},
+		{
+			key: 'compute.hpc_min_vcpus',
+			get title() { return t('policies.runtime.hpcVcpusTitle'); },
+			get help_text() { return t('policies.runtime.hpcVcpusHelp'); },
+			value: null,
+			state: 'unavailable'
+		},
+		{
+			key: 'compute.hpc_over_ram_gib',
+			get title() { return t('policies.runtime.hpcRamTitle'); },
+			get help_text() { return t('policies.runtime.hpcRamHelp'); },
+			value: null,
+			state: 'unavailable'
+		},
+		{
+			key: 'compute.hpc_require_reservation',
+			get title() { return t('policies.runtime.hpcRequireTitle'); },
+			get help_text() { return t('policies.runtime.hpcRequireHelp'); },
 			value: null,
 			state: 'unavailable'
 		}
@@ -306,8 +333,15 @@
 	}
 
 	function runtimeCanSave(setting: RuntimeSetting): boolean {
-		return runtimeAvailable(setting.key) && (setting.key !== 'notion.sync_enabled' ||
-			runtimeValues[setting.key] === 'true' || runtimeValues[setting.key] === 'false');
+		if (!runtimeAvailable(setting.key)) return false;
+		const value = runtimeValues[setting.key] ?? '';
+		if (SWITCHES.has(setting.key)) return value === 'true' || value === 'false';
+		if (!NUMBERS.has(setting.key)) return true;
+		return /^[0-9]+$/.test(value) && Number(value) >= (setting.minimum ?? 0) && Number(value) <= (setting.maximum ?? Infinity);
+	}
+
+	function runtimeValue(key: RuntimeSetting['key']): string | number | boolean {
+		return SWITCHES.has(key) ? runtimeValues[key] === 'true' : NUMBERS.has(key) ? Number(runtimeValues[key]) : runtimeValues[key];
 	}
 
 	function mergePolicyValues({ policies: loaded, errors }: PolicyResponse) {
@@ -514,7 +548,7 @@
 		try {
 			const updated = await api.put<RuntimeSetting>(
 				`/api/v1/admin/runtime-settings/${encodeURIComponent(setting.key)}`,
-				{ value: setting.key === 'notion.sync_enabled' ? runtimeValues[setting.key] === 'true' : runtimeValues[setting.key] },
+				{ value: runtimeValue(setting.key) },
 				token,
 				projectId
 			);
@@ -577,7 +611,7 @@
 					{#if setting.state === 'missing' || setting.state === 'unavailable'}<span>{t(`policies.state.${setting.state}`)}</span>{/if}
 					{#if failure}<Alert tone="danger">{serviceUnavailable(failure)}</Alert>{/if}
 				</div>
-				{#if setting.key === 'notion.sync_enabled'}
+				{#if SWITCHES.has(setting.key)}
 					<SelectInput
 						value={runtimeValues[setting.key] ?? ''}
 						disabled={!runtimeAvailable(setting.key)}
@@ -593,6 +627,7 @@
 						value={runtimeValues[setting.key] ?? ''}
 						disabled={!runtimeAvailable(setting.key)}
 						oninput={(event) => setRuntimeValue(setting.key, (event.currentTarget as HTMLInputElement).value)}
+						inputmode={NUMBERS.has(setting.key) ? 'numeric' : undefined}
 						ariaLabel={t('policies.valueLabel', { title: runtimeCopy(setting).title })}
 					/>
 				{/if}

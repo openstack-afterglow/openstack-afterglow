@@ -4,6 +4,7 @@
 	import { wizard } from '$lib/stores/wizard';
 	import { createVmCreateStore, provideVmCreate } from '$lib/stores/vmCreateStore.svelte';
 	import FlavorComposer from '$lib/components/wizard/FlavorComposer.svelte';
+	import HighPerformanceGuide from '$lib/components/instance/HighPerformanceGuide.svelte';
 	import { consumerFlavorLabel } from '$lib/utils/flavorDisplay';
 	import VmResourcePreparation from '$lib/components/wizard/VmResourcePreparation.svelte';
 	import WizardStepper from '$lib/components/wizard/WizardStepper.svelte';
@@ -130,6 +131,11 @@
 								<WizardStep1Boot />
 							{:else if $wizard.step === 2}
 								<h2 class="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold text-[var(--color-ink-0)]"><span>{t('panel.flavorTitle')}</span><span class="text-sm font-normal text-[var(--color-ink-2)]">{t('panel.flavorSubtitle')}</span></h2>
+								{#if s.selectedFlavor?.high_performance}
+									{#key s.selectedFlavor.id}
+										<div class="mb-4"><HighPerformanceGuide flavor={s.selectedFlavor} onreserve={adminMode ? undefined : s.reserveInstead} exception={s.canExcept} bind:reason={s.reservationReason} /></div>
+									{/key}
+								{/if}
 								<FlavorComposer
 									controller={s.composer}
 									{adminMode}

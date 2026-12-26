@@ -65,9 +65,35 @@ class RuntimeSettingSpec:
     key: str
     title: str
     help_text: str
+    # In effect until an administrator stores another value.
+    default: object | None = None
+    minimum: int | None = None
+    maximum: int | None = None
 
 
 RUNTIME_SETTING_SPECS = {
+    "compute.hpc_min_vcpus": RuntimeSettingSpec(
+        "compute.hpc_min_vcpus",
+        "High-performance computing: vCPUs",
+        "A flavor without a GPU is high-performance from this many vCPUs, if its memory is above the limit too.",
+        default=12,
+        minimum=1,
+        maximum=1024,
+    ),
+    "compute.hpc_over_ram_gib": RuntimeSettingSpec(
+        "compute.hpc_over_ram_gib",
+        "High-performance computing: memory (GiB)",
+        "A flavor without a GPU is high-performance with more memory than this, if it has enough vCPUs too.",
+        default=32,
+        minimum=0,
+        maximum=16384,
+    ),
+    "compute.hpc_require_reservation": RuntimeSettingSpec(
+        "compute.hpc_require_reservation",
+        "High-performance computing: reservation required",
+        "Off: the ordinary create page only recommends a reservation.",
+        default=True,
+    ),
     "notion.sync_enabled": RuntimeSettingSpec(
         "notion.sync_enabled", "Enable Notion synchronization", "Global gate for all external Notion synchronization."
     ),
@@ -117,10 +143,13 @@ def _runtime_public(row: RuntimeSetting | None, spec: RuntimeSettingSpec) -> dic
         "key": spec.key,
         "title": spec.title,
         "help_text": spec.help_text,
-        "value": row.value_json if row else None,
+        "value": row.value_json if row else spec.default,
+        "default": spec.default,
+        "minimum": spec.minimum,
+        "maximum": spec.maximum,
         "updated_by_user_id": row.updated_by_user_id if row else None,
         "updated_at": row.updated_at.isoformat() if row and row.updated_at else None,
-        "state": "missing" if row is None else "configured",
+        "state": ("missing" if spec.default is None else "default") if row is None else "configured",
     }
 
 
@@ -429,6 +458,15 @@ def _validate_runtime_value(key: str, value: object) -> object:
         if type(value) is not bool:
             raise RuntimeSettingValidationError("notion.sync_enabled must be a boolean")
         return value
+    spec = RUNTIME_SETTING_SPECS.get(key)
+    if spec is not None and type(spec.default) is bool:
+        if type(value) is not bool:
+            raise RuntimeSettingValidationError(f"{key} must be a boolean")
+        return value
+    if spec is not None and type(spec.default) is int:
+        if type(value) is not int or not spec.minimum <= value <= spec.maximum:
+            raise RuntimeSettingValidationError(f"{key} must be a whole number from {spec.minimum} to {spec.maximum}")
+        return value
     raise RuntimeSettingValidationError("unknown runtime setting")
 
 
@@ -460,6 +498,23 @@ async def get_runtime_setting(key: str) -> object | None:
         mark_db_unhealthy()
         raise ResourcePolicyStorageUnavailable("runtime setting storage failed") from exc
     return row.value_json if row is not None else None
+
+
+async def get_runtime_settings(keys: tuple[str, ...]) -> dict[str, object]:
+    """The stored values that are valid; whatever is missing here has its default."""
+    factory = _require_db()
+    try:
+        async with factory() as session:
+            rows = (await session.execute(select(RuntimeSetting).where(RuntimeSetting.setting_key.in_(keys)))).scalars()
+            stored = {row.setting_key: row.value_json for row in rows}
+    except OperationalError as exc:
+        mark_db_unhealthy()
+        raise ResourcePolicyStorageUnavailable("runtime setting storage failed") from exc
+    values = {}
+    for key, value in stored.items():
+        with suppress(RuntimeSettingValidationError):
+            values[key] = _validate_runtime_value(key, value)
+    return values
 
 
 async def get_required_runtime_setting(key: str) -> object:
