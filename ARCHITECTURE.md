@@ -901,6 +901,8 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 모든 접속은 `gpu_resident_ssh._run`과 `read_host_key`를 지나고, 이 둘은 매번 `gpu_external_policy.require`에 묻는다. 정책은 `[gpu] resident_external_networks`(기본값 빈 문자열 = 꺼짐) 안의 IP 리터럴만 받고, 항상 거부하는 대역·`resident_external_denied_networks`·자신의 주소와 게이트웨이·설정과 Keystone 카탈로그의 호스트·Nova 하이퍼바이저와 서비스 호스트·Neutron이 아는 주소를 뺀다. 조회가 실패하면 등록을 거부하고, 이미 등록한 서버에만 최대 1시간 전 결과를 쓴다. 고정한 호스트 키와 다르면 행을 `error`로 만들고 매니저가 다시 점검할 때까지 접속하지 않는다. 주소 점검은 접속 전에 `project_id=""`인 활동 기록으로 세고 남겨, 사용자별로 제한하면서 프로젝트 구성원에게 주소를 보이지 않는다. 제거는 `sync`로 예약 계정을 닫은 뒤 행만 지우며, 접속할 수 없을 때만 매니저가 남는 항목을 확인하고 `abandon`한다. 사용량은 worker가 2분마다 SSH로 읽어 공용 캐시에 15일 보관한다(`gpu_external_usage`). [관리자 안내](docs/external-servers.md).
 
+**외부 서버의 재부팅.** `instance_request.reboot_allowed`가 정확히 `true`일 때만 `gpu_resident_capabilities.capabilities()["reboot"]`가 참이며, 이것이 재부팅에 대한 유일한 판정이다. 값이 없거나 형식이 다르면 금지다. `PUT /external-servers/{id}/reboot-setting`(도메인 매니저, 허용은 이름 확인)이 바꾸고 활동 로그에 남긴다. `gpu_resident_packages.denied`가 재부팅과 `include_gpu` 작업을 접수할 때, `gpu_resident_package_worker`가 큐를 떠날 때와 매 SSH 명령 전에 거부한다. 마지막 확인은 `gpu_resident_ssh._run(before=…)`이 로그인 뒤 명령 직전에 DB에서 읽는다. 이미 보낸 작업에는 취소를 전달하고, 게스트 job이 재부팅 직전에 취소를 본다. 게스트를 재부팅하는 스크립트는 패키지 job과 공유 볼륨 준비 둘뿐이며, 공유 볼륨 경로는 설정과 무관하게 외부 서버를 거부한다(`test_gpu_external_reboot.py`). OpenStack 상주 인스턴스의 동작은 바뀌지 않는다.
+
 비상주형은 cloud-config `users:`로 요청자 계정과 키를 만들고 예약 인스턴스에 floating IP를 연결한다. 한계: Windows 이미지는 지원하지 않는다.
 
 `/api/v1/gpu-reservations`의 `settings`(GET: 도메인 구성원, PUT: 매니저)·`resident-instances`(POST/DELETE: 매니저)·`resident`(POST/PUT)·`resident-metrics`(GET)가 이를 노출한다. 예약 응답의 `access`(계정·floating IP·SSH 명령)는 요청자 본인에게만 나가며 다른 사용자·프로젝트에는 일정만 보인다. `resident-metrics`는 Prometheus의 DCGM·node_exporter 지표(GPU 사용률·VRAM·CPU·메모리)를 인스턴스별로 조회하고 미수집 값은 비워 둔다. 보존 기간은 Prometheus 설정을 따른다.
@@ -2659,9 +2661,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "88259ccfbb4f7d92e4eb702a518e9567fa92e08c89f870305a0d1e0dc938fa79",
-  "reviewed_at": "2026-12-26T07:26:20Z",
-  "summary": "Release 1.58.21"
+  "source_sha256": "747dd793f1686d2c7154b54ec08e094c60b90c614531569dafec2c9b3ba548a6",
+  "reviewed_at": "2026-12-26T07:58:58Z",
+  "summary": "External servers are not rebooted unless their manager allowed it: one capability decision, enforced on admission, on leaving the queue and directly before the SSH command; kernel and GPU changes refused meanwhile."
 }
 ```
 <!-- architecture-review:end -->
