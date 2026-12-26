@@ -26,6 +26,11 @@ from app.services.work_dispatcher import run_native
 PREFIX = "gpu_shared_volume_"
 MAX_USER_VOLUMES = 4
 MAX_NODE_NUMBER = 254  # o2cb
+# The instance is prepared, but its address keeps it from the others; the next check may already find that solved.
+ADDRESS_ERRORS = {
+    PREFIX + code: code
+    for code in ("other_network", "address_unknown", "address_in_use", "address_missing", "address_pending")
+}
 LEFT = "left"  # The member failed and holds nothing any more; the row only tells the user why.
 
 
@@ -163,7 +168,7 @@ async def _assert_can_join(session, resident, user: str, name: str) -> str:
         raise error(409, "resident_unavailable")
     node = await _node(session, resident.resident_id)
     if node is None or not node.enrolled or node.status != "ready":
-        raise error(409, "not_prepared")
+        raise error(409, ADDRESS_ERRORS.get(node and node.last_error_code, "not_prepared"))
     # The names of all volumes of one user share the ~/data directory of this instance.
     own = await session.scalar(
         select(GpuResidentVolume.id).where(
@@ -288,6 +293,12 @@ async def join(principal: dict, resident_id: str, shared_id: str) -> dict:
             raise error(409, "not_formatted")
         if len(active) >= MAX_MEMBERS:
             raise error(409, "member_limit")
+        if active and await session.scalar(
+            select(Node.id)
+            .where(Node.resident_id.in_(active), Node.last_error_code == PREFIX + "address_pending")
+            .limit(1)
+        ):
+            raise error(409, "peer_address_pending")
         servers = await session.scalars(
             select(GpuResidentInstance.instance_id).where(GpuResidentInstance.resident_id.in_([*active, resident_id]))
         )
@@ -374,7 +385,7 @@ async def prepare(principal: dict, resident_id: str, request: PrepareRequest) ->
                 domain_id=domain,
                 project_id=resident.project_id,
                 number=(highest or 0) + 1,
-                address=resident.floating_ip,
+                address="",  # The worker reads it from Neutron.
                 enrolled=False,
                 retired=False,
                 changes=0,

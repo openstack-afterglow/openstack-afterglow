@@ -107,14 +107,6 @@ flock -x 9
 config=/sys/kernel/config/cluster
 IFS=, read -r -a peers <<< "$table"
 
-own_address() { # Behind a floating IP the others see an address that this machine does not have.
-    local wanted=$1
-    if ip -4 -o addr show | awk '{sub("/.*", "", $4); print $4}' | grep -qxF -- "$wanted"; then
-        echo "$wanted"
-    else
-        ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'
-    fi
-}
 apply_nodes() {
     # A job that started late must not bring back an older list and drop a member that has joined since.
     local seen=/run/afterglow-shared-volumes.generation
@@ -127,8 +119,24 @@ apply_nodes() {
     local other
     other=$(find "$config" -mindepth 1 -maxdepth 1 -type d ! -name "$cluster" -print -quit)
     [[ ! $other ]] || exit 87
+    # The kernel compares the whole list (number, address, port) with the other members and refuses a member whose
+    # list differs, so nobody may write another address than the one it was given, not even its own.
+    local allowed='' peer number address dir entry used='' stale=''
+    if [[ $(findmnt -rn -t ocfs2) || -d $config/$cluster/heartbeat && \
+        $(find "$config/$cluster/heartbeat" -mindepth 1 -maxdepth 1 -type d -print -quit) ]]; then used=1; fi
+    for peer in "${peers[@]}"; do
+        number=${peer%%=*} address=${peer#*=} entry=$config/$cluster/node/n$number
+        if [[ $number == "$self" ]] &&
+            ! ip -4 -o addr show | awk '{sub("/.*", "", $4); print $4}' | grep -xF -- "$address" >/dev/null; then
+            [[ $used ]] || exit 92
+            stale=1
+        fi
+        # An entry without its number was interrupted; the kernel does not know it yet.
+        if [[ -d $entry && $(<"$entry/num") == "$number" && $(<"$entry/ipv4_address") != "$address" ]]; then stale=1; fi
+    done
+    # Entries may come and go while a volume is mounted here, but the address of a known member never changes.
+    if [[ $used && $stale ]]; then exit 93; fi
     # Open the port for the other members only, before anything listens on it.
-    local allowed='' peer number address dir want entry
     for peer in "${peers[@]}"; do
         if [[ ${peer%%=*} != "$self" ]]; then allowed+=${allowed:+, }${peer#*=}; fi
     done
@@ -148,7 +156,6 @@ apply_nodes() {
     {
         for peer in "${peers[@]}"; do
             number=${peer%%=*} address=${peer#*=}
-            if [[ $number == "$self" ]]; then address=$(own_address "$address"); fi
             printf 'node:\n\tip_port = 7777\n\tip_address = %s\n\tnumber = %s\n\tname = n%s\n\tcluster = %s\n\n' "$address" "$number" "$number" "$cluster"
         done
         printf 'cluster:\n\tnode_count = %s\n\theartbeat_mode = local\n\tname = %s\n' "${#peers[@]}" "$cluster"
@@ -157,21 +164,17 @@ apply_nodes() {
     mv -fT /etc/ocfs2/cluster.conf.new /etc/ocfs2/cluster.conf
     for entry in "$config/$cluster/node"/*; do
         [[ -d $entry ]] || continue
-        number=$(<"$entry/num")
-        # An instance that was removed. It has no mount, so nothing in the file system refers to it.
-        if [[ ,$table != *",$number="* ]]; then rmdir -- "$entry"; fi
+        # An instance that was removed or has another address now. It has no mount, so nothing in the file system
+        # refers to it. All of them go before anything is added, because an address can have moved to another number.
+        if [[ ,$table, != *",$(<"$entry/num")=$(<"$entry/ipv4_address"),"* ]]; then rmdir -- "$entry"; fi
     done
     for peer in "${peers[@]}"; do
-        number=${peer%%=*} want=${peer#*=} entry=$config/$cluster/node/n$number
-        if [[ $number == "$self" ]]; then want=$(own_address "$want"); fi
-        if [[ -d $entry && ( $(<"$entry/ipv4_address") != "$want" || $(<"$entry/num") != "$number" ) ]]; then
-            rmdir -- "$entry"
-        fi
+        number=${peer%%=*} address=${peer#*=} entry=$config/$cluster/node/n$number
         if [[ ! -d $entry ]]; then
             mkdir -- "$entry"
             # The kernel can look a node up by its number at once, so the number comes last.
             echo 7777 > "$entry/ipv4_port"
-            echo "$want" > "$entry/ipv4_address"
+            echo "$address" > "$entry/ipv4_address"
             echo "$number" > "$entry/num"
         fi
         if [[ $number == "$self" && $(<"$entry/local") != 1 ]]; then echo 1 > "$entry/local"; fi
@@ -275,7 +278,15 @@ if [[ ! $actual ]]; then
             timeout 5 /bin/bash -c ': < "/dev/tcp/$1/7777"' bash "$address" 2>/dev/null || exit 91
         done < <(comm -13 <(sort <<<"$before") <(beats | sort))
     fi
-    mount -t ocfs2 -o nosuid,nodev,noatime,acl -- "$disk" "$path"
+    note="afterglow-shared-volumes: mount $member $$-$RANDOM"
+    echo "$note" > /dev/kmsg
+    if ! mount -t ocfs2 -o nosuid,nodev,noatime,acl -- "$disk" "$path"; then
+        # Only the kernel knows why. Its messages stay on this machine; the exit status names the cause.
+        messages=$(dmesg | sed "1,/$note/d")
+        if grep -Eq 'node mismatch|registered in (joining|local) node' <<<"$messages"; then exit 94; fi
+        if grep -Eq 'No connection established with node|Connect attempt to .* failed|bind failed with' <<<"$messages"; then exit 91; fi
+        exit 32
+    fi
 fi
 [[ $(findmnt -rn -M "$path" -o MAJ:MIN,FSTYPE) == "$dev ocfs2" ]]
 # One person has a different UID on every member, and this file system has no idmapped mounts. The wrapper
@@ -293,6 +304,7 @@ home_link add "$leaf" "$path" || exit 74
 def table(nodes) -> tuple[int, str]:
     """The members' list with a generation that only grows, so that an older list never replaces a newer one."""
     generation = sum(node.changes for node in nodes)
+    # Every member gets exactly this text: a member whose list differs in one address cannot join (o2dlm).
     listed = sorted((node.number, node.address) for node in nodes if node.enrolled and not node.retired)
     return generation, f"{generation}:" + ",".join(f"{number}={address}" for number, address in listed)
 

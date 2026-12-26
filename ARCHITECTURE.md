@@ -918,6 +918,7 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 **공유 볼륨(기본 꺼짐).** 여러 상주 인스턴스가 Cinder `multiattach` 볼륨 하나를 OCFS2로 동시에 마운트한다. 파일시스템 선택, 10분 저장소 정지 시험, 없앨 수 없는 재시작 위험은 [ADR 0002](docs/adr/0002-shared-volume-file-system.md)에 있다. SQL134는 `gpu_shared_volume_nodes`(준비한 인스턴스와 다시 쓰지 않는 노드 번호), `gpu_shared_volumes`, `gpu_shared_volume_members`를 더한다. `gpu_shared_volumes`가 요청을, `gpu_shared_volume_worker`가 상주 tick에서 행마다 한 단계씩, `gpu_shared_volume_guest`가 게스트 스크립트를, `gpu_shared_volume_network`가 프로젝트 전용 보안 그룹을 맡는다. 기능을 꺼도 worker는 계속 돌아 기존 구성원이 나갈 수 있다.
 
 - **순서:** 구성원 목록에는 변경 횟수의 합인 세대 번호가 있고 게스트는 이전 세대를 거부한다. 볼륨을 마운트했을 수 있는 모든 구성원이 새 목록을 적용했다고 확인하거나 서버가 `SHUTOFF`인 것을 확인해야 새 구성원을 마운트한다. 커널은 모르는 노드의 박동을 무시하므로 이 순서가 깨지면 사용 중인 저널을 복구해 손상된다. 게스트도 마운트 직전에 박동과 TCP 7777 연결을 다시 확인한다.
+- **주소:** 목록은 모든 구성원에서 글자까지 같아야 한다(`o2dlm`이 비교한다). `gpu_shared_volume_nodes.address`는 Neutron 포트에서 확인한 고정 IPv4이고, 프로젝트의 모든 구성원이 같은 서브넷에 있어야 한다(`gpu_shared_volume_network.member_address`). 플로팅 IP와 게스트가 알려 준 주소는 쓰지 않는다. 다른 서브넷은 준비 단계에서, 이전 목록을 쓰는 구성원이 있으면 볼륨 연결 전에 거부한다. 마운트 중에는 이미 등록된 노드의 주소를 바꾸지 않으며 게스트가 이를 강제한다. 보안 그룹은 프로젝트에 하나이고 항상 전체 구성원의 규칙을 넣으며, 3분마다 다시 맞춘다. 1.58.17의 행(플로팅 IP)은 워커가 고정 IP로 바꾼다.
 - **포맷:** 첫 구성원 하나만 있을 때 한 번만 한다. 공유 볼륨 행의 `id`를 파일시스템 UUID로 쓰므로 반복된 단계는 완성된 파일시스템을 보고 끝낸다. 서명이 있거나 0이 아닌 내용이 있으면 거부한다. ext4·XFS 볼륨은 이 경로로 들어올 수 없고, Cinder에 구성원이 아닌 서버의 연결이 있으면 마운트를 거부한다.
 - **분리:** 게스트가 마운트 해제를 확인했거나 서버가 꺼졌을 때만 분리하며 강제 해제는 하지 않는다. 제거한 인스턴스는 한 시간 뒤 목록에서 빠지고 번호는 다시 쓰지 않는다.
 - **소유권:** OCFS2는 idmapped mount를 지원하지 않는다. 예약 계정만 통과하는 root 소유 상위 디렉터리가 접근을 막고, 볼륨 안의 새 파일은 기본 ACL로 모든 UID가 읽고 쓴다.
@@ -2652,9 +2653,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e12a4dc5de5a0db28dce25ca84a8a7698513c93a2bf213cd7ef583f3faa16d34",
-  "reviewed_at": "2026-12-26T05:59:44Z",
-  "summary": "Release 1.58.18"
+  "source_sha256": "77aa8abec2ef9205a5bf2092ced24e25c658dd0d2b6eb6d9516fe5a197b6712c",
+  "reviewed_at": "2026-12-26T06:58:15Z",
+  "summary": "Shared volume addresses merged with 1.58.18"
 }
 ```
 <!-- architecture-review:end -->

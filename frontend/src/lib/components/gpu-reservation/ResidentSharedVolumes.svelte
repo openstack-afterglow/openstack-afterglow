@@ -50,6 +50,10 @@
 	let acknowledged = $state('');
 	let sending = $state(false);
 	let dialogError = $state('');
+	// The commands of the guide use the first volume of the list, so that they can be copied as they are.
+	const folder = $derived(`~/data/${view?.volumes[0]?.name ?? 'my-volume'}`);
+	const ownFile = $derived(`python train.py > ${folder}/train-$(hostname).log`);
+	const lockedFile = $derived(`cd ${folder}\ntouch result.lock\nflock result.lock sh -c 'echo "$(hostname) done" >> result.txt'`);
 	const number = $derived(new Intl.NumberFormat(intlLocale()));
 	const date = $derived(new Intl.DateTimeFormat(intlLocale(), {
 		month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
@@ -116,6 +120,13 @@
 			case 'type': return t('shared.errorType');
 			case 'peer_unreachable': case 'unknown_member': return t('shared.errorPeer');
 			case 'no_connection': return t('shared.errorConnection');
+			case 'other_network': return t('shared.errorNetwork');
+			case 'address_unknown': return t('shared.errorAddressUnknown');
+			case 'address_in_use': return t('shared.errorAddressInUse');
+			case 'address_missing': return t('shared.errorAddressMissing');
+			case 'address_pending': return t('shared.errorAddressPending');
+			case 'peer_address_pending': return t('shared.errorPeerPending');
+			case 'address_table': return t('shared.errorAddressTable');
 			case 'in_use': return t('shared.errorInUse');
 			case 'detached_outside': return t('shared.errorDetached');
 			case 'member_limit': return t('shared.errorMemberLimit', { count: number.format(view?.max_members ?? 0) });
@@ -193,6 +204,8 @@
 <!-- Switched off by default: say nothing about it unless a volume is left from before. -->
 {#if view && (view.enabled || view.volumes.length)}
 	{@const node = view.node}
+	<!-- The person who has the volume mounted ends this state, so it is not only for managers. -->
+	{@const pending = node.last_error_code === 'gpu_shared_volume_address_pending'}
 	<section aria-labelledby={`${id}-title`}>
 		<Card surface="base">
 			<div class="flex flex-wrap items-start justify-between gap-3">
@@ -206,20 +219,34 @@
 				<li>{t('shared.files')}</li>
 				<li>{t('shared.risk')}</li>
 			</ul>
+			<details class="mt-3 text-sm">
+				<summary class="flex min-h-11 cursor-pointer items-center font-medium text-ink-0">{t('shared.guideTitle')}</summary>
+				<ol class="list-decimal space-y-2 ps-5 text-ink-1">
+					<li>{t('shared.guidePrepare', { prepare: t('shared.prepare') })}</li>
+					<li>{t('shared.guideCreate', { add: t('shared.add') })}</li>
+					<li>{t('shared.guideJoin', { join: t('shared.join') })}</li>
+					<li>{t('shared.guideUse')}
+						<pre class="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] bg-surface-sunken p-3 font-mono text-sm"><code>{ownFile}</code></pre></li>
+					<li>{t('shared.guideLock')}
+						<pre class="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] bg-surface-sunken p-3 font-mono text-sm"><code>{lockedFile}</code></pre></li>
+					<li>{t('shared.guideFinish', { leave: t('shared.leave'), join: t('shared.join') })}</li>
+					<li>{t('shared.guideRemove', { remove: t('shared.remove') })}</li>
+				</ol>
+			</details>
 			<div class="mt-3 flex flex-wrap items-center gap-2 text-sm" role="status">
-				<Pill tone={node.ready ? 'success' : node.status === 'error' ? 'danger' : 'neutral'}>
-					{node.ready ? t('volumes.ready') : node.status === 'working' ? t('volumes.working') : node.status === 'error' ? t('volumes.error') : t('shared.notReady')}
+				<Pill tone={node.ready ? 'success' : node.status === 'error' && !pending ? 'danger' : 'neutral'}>
+					{node.ready ? t('volumes.ready') : node.status === 'working' ? t('volumes.working') : node.status === 'error' && !pending ? t('volumes.error') : t('shared.notReady')}
 				</Pill>
-				<span class="min-w-0">
+				{#if !pending}<span class="min-w-0">
 					{node.ready ? t('shared.nodeReady')
 						: node.status === 'working' ? (node.step?.startsWith('restart') ? t('shared.nodeRestarting') : t('shared.nodeWorking'))
 						: view.can_prepare ? t('shared.nodeNone') : t('shared.askManager')}
-				</span>
-				{#if view.can_prepare && view.enabled && !node.ready && node.status !== 'working'}
+				</span>{/if}
+				{#if view.can_prepare && view.enabled && !pending && !node.ready && node.status !== 'working'}
 					<Button size="sm" variant="secondary" disabled={sending} onclick={() => show('prepare')}>{t('shared.prepare')}</Button>
 				{/if}
 			</div>
-			{#if node.last_error_code && view.can_prepare}<Alert tone="danger">{errorText(node.last_error_code)}</Alert>{/if}
+			{#if node.last_error_code && (view.can_prepare || pending)}<Alert tone={pending ? 'warning' : 'danger'}>{errorText(node.last_error_code)}</Alert>{/if}
 			{#if view.enabled && node.ready && !view.can_write}<p class="mt-2 text-sm text-ink-2">{t('shared.booking')}</p>{/if}
 			{#if loadError}<Alert tone="warning">{t('volumes.loadFailed')}</Alert>{/if}
 			{#if feedback}<Alert tone="danger">{feedback}</Alert>{/if}
