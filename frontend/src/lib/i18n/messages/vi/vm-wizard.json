@@ -360,5 +360,18 @@
 	"image.empty": "Không có ảnh máy nào phù hợp với tiêu chí",
 	"toast.usageRequestSubmitted": "Thời hạn sử dụng đã yêu cầu được gửi tới quản trị viên hệ thống để phê duyệt. Lịch mặc định một tháng được áp dụng cho đến khi được duyệt.",
 	"toast.usageRequestFailed": "Máy ảo đã được tạo nhưng không gửi được yêu cầu phê duyệt cho thời hạn sử dụng trên một tháng. Hiện đang áp dụng lịch mặc định một tháng; hãy yêu cầu lại tại Gia hạn.",
-	"toast.usageRequestRetry": "Yêu cầu lại"
+	"toast.usageRequestRetry": "Yêu cầu lại",
+	"hpc.badge": "Hiệu năng cao",
+	"hpc.required": "Cấu hình này cần đặt lịch để dùng",
+	"hpc.recommended": "Nên đặt lịch tính toán hiệu năng cao",
+	"hpc.rule": "{size}: dù không có GPU, hệ thống từ {vcpus} vCPU và trên {ram} GiB bộ nhớ là tính toán hiệu năng cao. Để mọi người cùng dùng, hãy đặt lịch, mỗi lần tối đa {hours} giờ.",
+	"hpc.onDemand": "Trang đặt lịch sẽ mở với cấu hình bạn chọn đã điền sẵn.",
+	"hpc.resident": "Trong miền này, các máy luôn bật được đặt theo giờ. Nếu không có máy phù hợp, hãy nhờ quản lý miền thêm.",
+	"hpc.permanent": "Với dịch vụ phải chạy liên tục, hãy nhờ quản lý miền cấp máy thường trú, hoặc chọn dưới {vcpus} vCPU hay tối đa {ram} GiB bộ nhớ.",
+	"hpc.optional": "Hiện không bắt buộc đặt lịch, nên vẫn có thể tạo máy ảo thông thường.",
+	"hpc.reserve": "Đến trang đặt lịch",
+	"hpc.reasonLabel": "Lý do tạo mà không đặt lịch (quản trị viên hệ thống)",
+	"hpc.reasonHelp": "Nhập ít nhất 5 ký tự để tiếp tục. Lý do được lưu trong nhật ký hoạt động.",
+	"hpc.resize": "Máy ảo thông thường không thể đổi sang cấu hình này",
+	"hpc.unavailable": "Không thể tải các mức giới hạn."
 }

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type * as ClientModule from '$lib/api/client';
+import { goto } from '$app/navigation';
 import { ApiError } from '$lib/api/client';
 import { auth, authReady } from '../auth';
 import { DEFAULT_BETA_FEATURES, betaFeatures } from '../betaFeatures';
@@ -120,6 +121,36 @@ describe('VM create option loading boundaries', () => {
 	});
 
 
+
+	it.each([false, true])('stops at a size that has to be booked, except for an administrator with a reason (admin=%s)', async (administrator) => {
+		auth.update(value => ({ ...value, isSystemAdmin: administrator }));
+		api.get.mockImplementation((path: string) => Promise.resolve(
+			path === '/api/v1/images' ? [image] : path.includes('flavors') ? [{ ...capacityFlavor('f1'), high_performance: true, reservation_required: true }] : [],
+		));
+		render(VmCreateStoreLoadWrapper);
+		await fireEvent.click(screen.getByTestId('init'));
+		await vi.waitFor(() => expect(screen.getByTestId('flavor').textContent).toBe('f1'));
+		await fireEvent.click(screen.getByTestId('select-first-flavor'));
+		// Chosen, so that it can be carried over, but the wizard does not go on.
+		expect(screen.getByTestId('selected-flavor').textContent).toBe('f1');
+		expect(screen.getByTestId('step').textContent).toBe('2');
+		expect(screen.getByTestId('can-next').textContent).toBe('no');
+		await fireEvent.click(screen.getByTestId('give-reason'));
+		expect(screen.getByTestId('can-next').textContent).toBe(administrator ? 'yes' : 'no');
+		await fireEvent.click(screen.getByTestId('reserve'));
+		expect(goto).toHaveBeenCalledWith('/dashboard/compute/gpu-reservations?flavor=f1');
+	});
+
+	it('only recommends a booking while it is not required', async () => {
+		api.get.mockImplementation((path: string) => Promise.resolve(path.includes('flavors') ? [{ ...capacityFlavor('f1'), high_performance: true }] : []));
+		render(VmCreateStoreLoadWrapper);
+		await fireEvent.click(screen.getByTestId('init'));
+		await vi.waitFor(() => expect(screen.getByTestId('flavor').textContent).toBe('f1'));
+		await fireEvent.click(screen.getByTestId('select-first-flavor'));
+		expect(screen.getByTestId('step').textContent).toBe('2');
+		await fireEvent.click(screen.getByTestId('next'));
+		expect(screen.getByTestId('step').textContent).toBe('1');
+	});
 
 	it('allows flavor selection while the image catalog is still loading', async () => {
 		const pendingImages = deferred<typeof image[]>();

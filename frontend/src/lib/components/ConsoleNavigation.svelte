@@ -43,7 +43,7 @@
 		? navigationPreferenceKey($auth.identityDomainId, $auth.userId, rootHref === '/admin' ? 'admin' : 'user') : '');
 	const serviceDestinations = $derived(visibleSections.flatMap(section => section.items).filter(item => !visibleOverview.some(hub => hub.href === item.href)));
 	const catalogSections = $derived(visibleSections.map(section => ({ ...section, items: section.items.filter(item => !visibleOverview.some(hub => hub.href === item.href)) })).filter(section => section.items.length));
-	const matchedDestinations = $derived(serviceDestinations.filter(item => `${item.label} ${visibleSections.find(section => section.items.some(row => row.href === item.href))?.label ?? ''}`.toLocaleLowerCase().includes(serviceQuery.trim().toLocaleLowerCase())));
+	const matchedDestinations = $derived(serviceDestinations.filter(item => `${item.label} ${item.searchTerms ?? ''} ${visibleSections.find(section => section.items.some(row => row.href === item.href))?.label ?? ''}`.toLocaleLowerCase().includes(serviceQuery.trim().toLocaleLowerCase())));
 	const pinned = $derived(preferenceOwner === preferenceKey ? preferences.pinned.flatMap(href => serviceDestinations.find(item => item.href === href) ?? []) : []);
 	const scopeLabel = $derived(rootHref === '/admin' ? ($adminInventoryScope.projectId || $adminInventoryScope.domainId ? t('scope.filtered', { id: $adminInventoryScope.projectId || $adminInventoryScope.domainId }) : t('scope.allProjects')) : t('scope.currentProject', { name: $auth.projectName || '—' }));
 
@@ -52,7 +52,7 @@
 	const mockupAdminActive = $derived($page.data.mockup?.active === true && $page.data.mockup.profile === 'admin');
 	const mobileHub = $derived(visibleOverview.filter(item => !item.mobileHidden));
 	const searchTerm = $derived(serviceQuery.trim());
-	const mobileServiceMatches = $derived(searchTerm ? [...visibleOverview, ...serviceDestinations].filter(item => `${item.label} ${visibleSections.find(section => section.items.some(row => row.href === item.href))?.label ?? rootLabel}`.toLocaleLowerCase().includes(searchTerm.toLocaleLowerCase())) : []);
+	const mobileServiceMatches = $derived(searchTerm ? [...visibleOverview, ...serviceDestinations].filter(item => `${item.label} ${item.searchTerms ?? ''} ${visibleSections.find(section => section.items.some(row => row.href === item.href))?.label ?? rootLabel}`.toLocaleLowerCase().includes(searchTerm.toLocaleLowerCase())) : []);
 	let resourceEntries = $state<ResourceSearchEntry[]>([]);
 	let resourceLoading = $state(false);
 	let resourceIndexKey = '';

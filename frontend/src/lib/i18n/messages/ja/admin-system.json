@@ -411,5 +411,11 @@
 	"secondFactorPolicy.setupFirst": "必須とする範囲を広げる前に、ご自身のアカウントで二要素認証を設定してください。",
 	"secondFactorPolicy.saved": "二要素認証ポリシーを保存しました。",
 	"secondFactorPolicy.confirmTitle": "必須とする範囲を広げますか？",
-	"secondFactorPolicy.confirmRaise": "必須とする範囲を「{scope}」に変更しますか？ 新たに対象となるユーザーは、次回のログイン時に二要素認証を設定する必要があります。"
+	"secondFactorPolicy.confirmRaise": "必須とする範囲を「{scope}」に変更しますか？ 新たに対象となるユーザーは、次回のログイン時に二要素認証を設定する必要があります。",
+	"policies.runtime.hpcVcpusTitle": "高性能コンピューティングの基準：vCPU",
+	"policies.runtime.hpcVcpusHelp": "GPU のないフレーバーは、vCPU がこの数以上でメモリの基準も超えると高性能とみなします。既定値は 12 です。",
+	"policies.runtime.hpcRamTitle": "高性能コンピューティングの基準：メモリ（GiB）",
+	"policies.runtime.hpcRamHelp": "メモリがこの値を超え、vCPU の基準も満たすと高性能です。ちょうどこの値なら通常のインスタンスです。既定値は 32 です。",
+	"policies.runtime.hpcRequireTitle": "高性能コンピューティングは予約必須",
+	"policies.runtime.hpcRequireHelp": "オン：基準を超える構成は通常のインスタンスとして作成もサイズ変更もできません。オフ：予約を勧める案内だけを表示します。既存のインスタンスには影響しません。"
 }

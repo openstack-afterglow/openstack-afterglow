@@ -153,7 +153,7 @@ async def get_admin_notifications(
                 {
                     "type": "volume_loan",
                     "severity": "warning",
-                    "message": f"반환이 지연된 GPU 상주 인스턴스 대여 볼륨 {delayed}개",
+                    "message": f"반환이 지연된 상주 인스턴스 대여 볼륨 {delayed}개",
                     "count": delayed,
                 }
             )

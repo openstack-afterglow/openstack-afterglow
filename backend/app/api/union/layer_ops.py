@@ -16,9 +16,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import desc, select
 
-from app.api.deps import get_admin_os_conn, get_os_conn, require_admin
+from app.api.deps import get_admin_os_conn, get_os_conn, get_token_info, require_admin
 from app.api.union.layer_block_sources import router as block_sources_router
 from app.database import get_session_factory
+from app.models.compute import HighPerformanceReason
 from app.models.instance_usage import UsageScheduleRequest
 from app.services.cache import invalidate
 from app.services.layer_base_images import (
@@ -302,6 +303,7 @@ class LayerConsumeRequest(BaseModel):
     ssh_public_key: str | None = None
     ssh_username: str | None = None
     usage_schedule: UsageScheduleRequest | None = None
+    high_performance_reason: HighPerformanceReason | None = None
 
     @field_validator("profile_name")
     @classmethod
@@ -403,6 +405,7 @@ class DockerfileConsumerRequest(BaseModel):
     ssh_public_key: str | None = None
     ssh_username: str | None = None
     usage_schedule: UsageScheduleRequest | None = None
+    high_performance_reason: HighPerformanceReason | None = None
 
     def require_immediate_transport(self) -> None:
         """Call after admin authorization, before planning or any provider I/O."""
@@ -583,7 +586,9 @@ async def list_layer_base_images(conn=Depends(get_admin_os_conn)) -> list[dict]:
 
 
 @router.post("/imports/dockerfile", dependencies=[Depends(require_admin)])
-async def create_dockerfile_import(req: DockerfileImportRequest, conn=Depends(get_os_conn)) -> dict:
+async def create_dockerfile_import(
+    req: DockerfileImportRequest, conn=Depends(get_os_conn), principal: dict = Depends(get_token_info)
+) -> dict:
     from app.services.dockerfile_import import (
         DockerfileImportError,
         create_import_job,
@@ -614,7 +619,9 @@ async def create_dockerfile_import(req: DockerfileImportRequest, conn=Depends(ge
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     try:
         consumer_spec = (
-            await prepare_import_consumer(conn, req.consumer, profile_name=plan.profile_name) if req.consumer else None
+            await prepare_import_consumer(conn, req.consumer, profile_name=plan.profile_name, principal=principal)
+            if req.consumer
+            else None
         )
     except (DockerfileImportError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -828,7 +835,9 @@ async def cancel_layer_build(build_id: int) -> dict:
 
 
 @router.post("/consume", dependencies=[Depends(require_admin)])
-async def trigger_layer_consume(req: LayerConsumeRequest, conn=Depends(get_os_conn)) -> dict:
+async def trigger_layer_consume(
+    req: LayerConsumeRequest, conn=Depends(get_os_conn), principal: dict = Depends(get_token_info)
+) -> dict:
     """레이어 소비 인스턴스를 생성한다.
 
     layer-store-ro NFS share를 RO 마운트하고 layer-activate.sh로
@@ -871,6 +880,9 @@ async def trigger_layer_consume(req: LayerConsumeRequest, conn=Depends(get_os_co
             flavor_ref=req.flavor_id,
             network_id=req.network_id,
             usage_schedule=req.usage_schedule,
+            principal=principal,
+            high_performance_reason=req.high_performance_reason,
+            server_name=req.server_name,
         )
         if (
             req.expected_project_id is not None

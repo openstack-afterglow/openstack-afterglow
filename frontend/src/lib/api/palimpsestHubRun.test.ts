@@ -59,7 +59,7 @@ it('sends the explicit Hub paths, verbs and immutable request bodies without wri
 });
 
 it('keeps Retry-After and structured refusal text without redispatch', async () => {
-  vi.spyOn(Date, 'now').mockReturnValueOnce(2_000);
+  vi.spyOn(Date, 'now').mockReturnValue(2_000);
   fetchWithAuth.mockResolvedValueOnce(Response.json({ detail: [{ msg: 'hold' }] }, { status: 503, headers: { 'Retry-After': '1' } }));
   const api = hubRunApi(currentHubRunOwner()!, new AbortController().signal);
   await expect(api.action(instance, 'stop')).rejects.toMatchObject({ status: 503, retryAt: 3_000, message: '[{"msg":"hold"}]' });

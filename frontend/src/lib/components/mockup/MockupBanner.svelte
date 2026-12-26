@@ -19,7 +19,7 @@
 	}
 </script>
 
-<div class="mockup-banner" class:in-tour={tourActive} role="status" aria-live="polite">
+<div class="mockup-banner" class:in-tour={tourActive} role="status" aria-live="polite" data-bottom-bar>
 	<div class="mockup-copy">
 		<Pill tone="warning" dot>{profile === 'admin' ? t('mockup.adminPreview') : t('mockup.tutorial')}</Pill>
 		<span class="mockup-message">{profile === 'admin' ? t('mockup.adminMessage') : t('mockup.tutorialMessage')}</span>

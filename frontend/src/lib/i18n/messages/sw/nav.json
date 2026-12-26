@@ -41,7 +41,7 @@
 	"items.activity": "Shughuli",
 	"items.topology": "Topolojia",
 	"items.instances": "Instansi",
-	"items.gpuReservations": "Nafasi za GPU",
+	"items.gpuReservations": "Uhifadhi wa kompyuta za utendaji wa juu",
 	"items.images": "Image",
 	"items.volumeList": "Volumu",
 	"items.volumeBackups": "Nakala rudufu za volumu",
@@ -178,5 +178,6 @@
 	"search.resultCount": "Matokeo {count}",
 	"items.userStats": "Takwimu za watumiaji",
 	"items.domainStats": "Takwimu za vikoa",
-	"items.accountApiAccess": "Vitambulisho vya API"
+	"items.accountApiAccess": "Vitambulisho vya API",
+	"items.gpuReservationsSearch": "Nafasi za GPU GPU reservations HPC"
 }

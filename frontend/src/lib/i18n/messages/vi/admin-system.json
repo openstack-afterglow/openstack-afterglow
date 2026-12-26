@@ -411,5 +411,11 @@
 	"secondFactorPolicy.setupFirst": "Hãy thiết lập xác thực hai yếu tố cho tài khoản của bạn trước khi mở rộng phạm vi bắt buộc.",
 	"secondFactorPolicy.saved": "Đã lưu chính sách xác thực hai yếu tố.",
 	"secondFactorPolicy.confirmTitle": "Mở rộng phạm vi bắt buộc?",
-	"secondFactorPolicy.confirmRaise": "Đổi phạm vi bắt buộc thành “{scope}”? Người dùng mới thuộc phạm vi phải thiết lập xác thực hai yếu tố vào lần đăng nhập tiếp theo."
+	"secondFactorPolicy.confirmRaise": "Đổi phạm vi bắt buộc thành “{scope}”? Người dùng mới thuộc phạm vi phải thiết lập xác thực hai yếu tố vào lần đăng nhập tiếp theo.",
+	"policies.runtime.hpcVcpusTitle": "Mức tính toán hiệu năng cao: vCPU",
+	"policies.runtime.hpcVcpusHelp": "Flavor không có GPU được coi là hiệu năng cao từ số vCPU này nếu cũng vượt mức bộ nhớ. Mặc định là 12.",
+	"policies.runtime.hpcRamTitle": "Mức tính toán hiệu năng cao: bộ nhớ (GiB)",
+	"policies.runtime.hpcRamHelp": "Bộ nhớ phải lớn hơn giá trị này và vCPU cũng đủ mức. Đúng bằng giá trị này vẫn là máy thông thường. Mặc định là 32.",
+	"policies.runtime.hpcRequireTitle": "Bắt buộc đặt lịch cho tính toán hiệu năng cao",
+	"policies.runtime.hpcRequireHelp": "Bật: không thể tạo hoặc đổi sang cấu hình vượt mức dưới dạng máy thông thường. Tắt: chỉ hiện khuyến nghị. Máy hiện có không bị ảnh hưởng."
 }

@@ -1298,6 +1298,11 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 		return volume;
 	}
 	const volumeId = pathname.match(/^\/api\/v1\/volumes\/([^/]+)$/)?.[1];
+	if (method === 'GET' && volumeId) {
+		const volume = state.volumes.find((item) => item.id === volumeId);
+		if (!volume) throw new ApiError(404, 'Volume not found.');
+		return volume;
+	}
 	if (method === 'DELETE' && volumeId) {
 		state.volumes = state.volumes.filter((item) => item.id !== volumeId);
 		return ok204();

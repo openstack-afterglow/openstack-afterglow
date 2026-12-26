@@ -3,12 +3,14 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { writable, type Writable } from 'svelte/store';
 import { serviceCapabilities } from '$lib/stores/servicePermissions';
 import { t } from '$lib/i18n/ns/drover';
+import { auth, authReady } from '$lib/stores/auth';
+import { operations } from '$lib/stores/operations.svelte';
 
 vi.mock('$lib/stores/servicePermissions', () => ({ serviceCapabilities: writable<(leaf: string) => boolean>(() => false) }));
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 
-vi.mock('$lib/api/client', () => ({ fetchWithAuth }));
+vi.mock('$lib/api/client', () => ({ fetchWithAuth, getBaseUrl: () => '', api: { get: vi.fn() } }));
 
 import K3sRotateProgressModal from '../K3sRotateProgressModal.svelte';
 
@@ -164,5 +166,41 @@ describe('K3sRotateProgressModal', () => {
 		expect(bar.getAttribute('data-active')).toBe('true');
 		expect(screen.getByRole('status')).toBeTruthy();
 		expect((screen.getByRole('button', { name: t('rotateProgress.running') }) as HTMLButtonElement).disabled).toBe(true);
+	});
+
+	describe('the card after the dialog has gone', () => {
+		beforeEach(() => {
+			for (const entry of operations.list) operations.dismiss(entry.id);
+			auth.update((state) => ({ ...state, token: 'token', projectId: 'p', userId: 'u' }));
+			authReady.set(true);
+		});
+		it('goes on with a rotation that still runs', async () => {
+			const more = Promise.withResolvers<{ value: Uint8Array | undefined; done: boolean }>();
+			const first = new TextEncoder().encode(`data: ${JSON.stringify({ step: 'rotate_discover', progress: 10, message: 'x' })}\n`);
+			const last = new TextEncoder().encode(`data: ${JSON.stringify({ step: 'completed', progress: 100, message: 'x' })}\n`);
+			const read = vi.fn().mockResolvedValueOnce({ value: first, done: false }).mockReturnValueOnce(more.promise).mockResolvedValue({ value: undefined, done: true });
+			fetchWithAuth.mockResolvedValue({ ok: true, status: 200, body: { getReader: () => ({ read }) } });
+			const { unmount } = render(K3sRotateProgressModal, { clusterId: 'c-1', clusterName: 'demo', onclose: vi.fn() });
+			await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+			expect(operations.list).toHaveLength(0);
+			unmount();
+			expect(operations.list[0]).toMatchObject({ type: 'k3sCluster', action: 'rotate', finishedAt: null });
+			more.resolve({ value: last, done: false });
+			await waitFor(() => expect(operations.list[0].items[0]).toMatchObject({ name: 'demo', state: 'done' }));
+		});
+		it('does not repeat a result that the dialog has shown', async () => {
+			fetchWithAuth.mockResolvedValue(sseResponse([{ step: 'completed', progress: 100, message: 'x' }]));
+			const { unmount } = render(K3sRotateProgressModal, { clusterId: 'c-1', clusterName: 'demo', onclose: vi.fn() });
+			await waitFor(() => expect(stepStates().rotate_verify).toBe('done'));
+			unmount();
+			expect(operations.list).toHaveLength(0);
+		});
+		it('says so when the stream ended without a result', async () => {
+			fetchWithAuth.mockResolvedValue(sseResponse([{ step: 'rotate_server', progress: 40, message: 'x' }]));
+			const { unmount } = render(K3sRotateProgressModal, { clusterId: 'c-1', clusterName: 'demo', onclose: vi.fn() });
+			await waitFor(() => expect(screen.queryByRole('button', { name: t('rotateProgress.running') })).toBeNull());
+			unmount();
+			expect(operations.list[0].items[0]).toMatchObject({ state: 'unknown', reason: 'lost' });
+		});
 	});
 });

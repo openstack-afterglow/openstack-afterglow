@@ -7,7 +7,7 @@ import { createK3sProgress, type K3sProgressController } from './k3sProgress.sve
 import { observedProjectPermissions } from './servicePermissions';
 
 const STORAGE = 'afterglow_drover_operations_v1';
-interface Entry { id: string; owner: string; name: string; progress: K3sProgressController; streaming: boolean; epoch: number; needsReadback: boolean; }
+interface Entry { id: string; startedAt: number; owner: string; name: string; progress: K3sProgressController; streaming: boolean; epoch: number; needsReadback: boolean; }
 interface Operation { id: string; project_id: string; cluster_id: string; kind: string; status: string; error?: string; }
 interface Event { operation_id: string; sequence: number; phase: string; message?: string; payload_json?: { step?: string; progress?: number; error?: string }; }
 
@@ -36,7 +36,7 @@ export function createK3sOperations() {
 		try {
 			sessionStorage.setItem(STORAGE, JSON.stringify(entries.map(entry => {
 				const p = entry.progress;
-				return { id: entry.id, owner: entry.owner, name: entry.name, mode: p.mode, step: p.step, pct: Number.isFinite(p.pct) ? p.pct : null,
+				return { id: entry.id, startedAt: entry.startedAt, owner: entry.owner, name: entry.name, mode: p.mode, step: p.step, pct: Number.isFinite(p.pct) ? p.pct : null,
 					clusterId: p.createdClusterId, operationId: p.operationId, sequence: p.sequence, elapsed: p.elapsedSeconds, timings: p.stepTimings, refusalSummary: p.refusalSummary };
 			})));
 		} catch { /* Observation remains available in memory when tab storage is disabled. */ }
@@ -55,7 +55,7 @@ export function createK3sOperations() {
 				progress.restore({ ...value, sequence: Number.isFinite(value.sequence) ? value.sequence : 0,
 					elapsed: Number.isFinite(value.elapsed) ? value.elapsed : 0, timings: value.timings && typeof value.timings === 'object' ? value.timings : {} });
 				progress.setObserver(save);
-				entries = [...entries, { id: value.id, owner: value.owner, name: value.name, progress, streaming: false, epoch, needsReadback: progress.isTerminal && !!progress.operationId }];
+				entries = [...entries, { id: value.id, startedAt: Number.isFinite(value.startedAt) ? value.startedAt : 0, owner: value.owner, name: value.name, progress, streaming: false, epoch, needsReadback: progress.isTerminal && !!progress.operationId }];
 			}
 		} catch { /* Invalid tab metadata cannot authorize an operation or replay a write. */ }
 	}
@@ -63,7 +63,7 @@ export function createK3sOperations() {
 		return available() && entry.owner === ownerKey() && capturedEpoch === epoch && entries.includes(entry);
 	}
 	async function poll() {
-		if (polling || !available()) return;
+		if (polling || !available() || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
 		polling = true;
 		const capturedEpoch = epoch;
 		try {
@@ -103,7 +103,7 @@ export function createK3sOperations() {
 	return {
 		get entries() { return available() ? entries.filter(entry => entry.owner === ownerKey()) : []; },
 		track(progress: K3sProgressController, name: string) {
-			const entry: Entry = { id: crypto.randomUUID(), owner: ownerKey(), name, progress, streaming: true, epoch, needsReadback: false };
+			const entry: Entry = { id: crypto.randomUUID(), startedAt: Date.now(), owner: ownerKey(), name, progress, streaming: true, epoch, needsReadback: false };
 			entries = [...entries, entry]; progress.setObserver(save); save(); return true;
 		},
 		owns(progress: K3sProgressController) { return entries.some(entry => entry.progress === progress && entry.epoch === epoch && current(entry)); },

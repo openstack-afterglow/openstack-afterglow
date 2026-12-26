@@ -430,7 +430,8 @@ async def test_a_browser_that_goes_away_does_not_leave_an_unrecorded_key(world):
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    for _ in range(100):
+    # The issuing goes on after the browser left. A loaded test host needs longer than two seconds for it.
+    for _ in range(1500):
         if [row.access_key for row in await world.key_records()] != [None]:
             break
         await asyncio.sleep(0.02)

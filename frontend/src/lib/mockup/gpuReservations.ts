@@ -7,6 +7,7 @@ import type { VpnOverview } from '$lib/types/gpuVpn';
 import type { ProtectionEntry, ProtectionOptions, ProtectionPlan, QuotaRow, RemovalPreview } from '$lib/types/residentProtection';
 import type { PackageView } from '$lib/utils/gpuPackages';
 import { MAX_RESERVATION_MS } from '$lib/utils/gpuReservationWindow';
+import type { HighPerformanceRule } from '$lib/utils/highPerformance';
 import type { MockupProfileId } from './contracts';
 import { getMockupRevision, getMockupState } from './state';
 
@@ -245,6 +246,13 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 			...(manager ? { management_account: 'afterglow-admin', management_public_key: 'ssh-ed25519 EXAMPLE afterglow-example' } : {}),
 			resident_instances: current.examples.map((example) => instance(example, now)),
 		} satisfies GpuReservationSettings;
+	}
+	if (method === 'GET' && path === `${BASE}/high-performance`) {
+		return {
+			min_vcpus: 12, over_ram_gib: 32, enforced: true, max_hours: MAX_RESERVATION_MS / HOUR, mode: 'resident', can_manage: manager,
+			// Without a GPU the examples offer ordinary sizes only.
+			...(params.has('vcpus') ? { qualifies: false } : {}),
+		} satisfies HighPerformanceRule;
 	}
 	if (method === 'GET' && path === `${BASE}/capacity`) {
 		return {

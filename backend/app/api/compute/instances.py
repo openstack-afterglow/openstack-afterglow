@@ -60,6 +60,7 @@ from app.models.compute import (
     GitHubSshLookupRequest,
     GitHubSshProfile,
     GitHubSshUserHistory,
+    HighPerformanceReason,
     InstanceInfo,
     InstanceNameRequest,
     InstanceStatus,
@@ -74,6 +75,7 @@ from app.services import (
     cloudinit,
     github_ssh,
     glance,
+    high_performance,
     instance_cleanup,
     instance_usage,
     instance_usage_governance,
@@ -498,6 +500,8 @@ async def rename_owned_instance(
 
 class InstanceResizeRequest(BaseModel):
     flavor_id: str
+    # Only a system administrator may send it; it is stored in the activity log.
+    high_performance_reason: HighPerformanceReason | None = None
 
 
 async def _owned_resize_server(conn, token_info: dict, instance_id: str):
@@ -596,6 +600,16 @@ async def resize_owned_instance(
     project_id = server.project_id or conn._afterglow_project_id
     try:
         await require_flavor_eligible(conn, project_id, target, current_flavor=current)
+        # After the checks that may refuse anyway, so that an exception is recorded only for a change that is sent.
+        await high_performance.require_ordinary(
+            token_info,
+            project_id,
+            target,
+            current=current,
+            reason=req.high_performance_reason,
+            resource_id=server.id,
+            resource_name=server.name,
+        )
     except FlavorEligibilityDenied as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FlavorEligibilityUnavailable as exc:
@@ -677,22 +691,30 @@ async def create_instance(
     flavor = await run_native(nova.find_project_flavor, conn, req.flavor_id)
     if flavor is None:
         raise HTTPException(status_code=400, detail="Invalid flavor ID")
-    usage_metadata, usage_intent = instance_usage.prepare_user_creation(flavor, req.usage_schedule)
     scope = getattr(request, "scope", None)
     request_state = scope.get("state") if isinstance(scope, dict) else None
     reservation_id = request_state.get("gpu_reservation_id") if isinstance(request_state, dict) else None
-    if reservation_id is not None:
-        try:
-            reservation_id = str(UUID(reservation_id))
-        except (TypeError, ValueError):
-            raise HTTPException(status_code=500, detail="Invalid internal GPU reservation context") from None
-        usage_metadata[instance_usage.METADATA_PREFIX + "source"] = "gpu-reservation"
     resident_id = request_state.get("gpu_resident_id") if isinstance(request_state, dict) else None
-    if resident_id is not None:
-        try:
-            resident_id = str(UUID(resident_id))
-        except (TypeError, ValueError):
-            raise HTTPException(status_code=500, detail="Invalid internal GPU resident context") from None
+    try:
+        reservation_id = str(UUID(reservation_id)) if reservation_id is not None else None
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=500, detail="Invalid internal GPU reservation context") from None
+    try:
+        resident_id = str(UUID(resident_id)) if resident_id is not None else None
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=500, detail="Invalid internal GPU resident context") from None
+    if reservation_id is None and resident_id is None:
+        # Both come from the state that ``create_instance_for_gpu_reservation`` sets in this process. No HTTP request
+        # can carry them. Checked before the schedule, so that older clients read this reason and not a missing field.
+        await high_performance.require_ordinary(
+            token_info,
+            conn._afterglow_project_id,
+            flavor,
+            reason=req.high_performance_reason,
+            resource_name=req.name,
+        )
+    usage_metadata, usage_intent = instance_usage.prepare_user_creation(flavor, req.usage_schedule)
+    if reservation_id is not None or resident_id is not None:
         usage_metadata[instance_usage.METADATA_PREFIX + "source"] = "gpu-reservation"
     # Set for a private-only resident: its server gets this security group and never a floating IP here.
     management_group = request_state.get("gpu_management_group") if isinstance(request_state, dict) else None
@@ -1031,6 +1053,13 @@ async def create_instance_async(
     sse_flavor = _unwrap_preflight(flavors_outcome)
     if sse_flavor is None:
         raise HTTPException(status_code=400, detail="Invalid flavor ID")
+    await high_performance.require_ordinary(
+        token_info,
+        conn._afterglow_project_id,
+        sse_flavor,
+        reason=req.high_performance_reason,
+        resource_name=req.name,
+    )
     usage_metadata, usage_intent = instance_usage.prepare_user_creation(sse_flavor, req.usage_schedule)
     req, compute_availability_zone, volume_availability_zone = await _resolve_create_placement(
         req,

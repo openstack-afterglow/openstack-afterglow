@@ -411,5 +411,11 @@
 	"secondFactorPolicy.setupFirst": "Konfigurer tofaktorautentisering på din egen konto før du utvider kravet.",
 	"secondFactorPolicy.saved": "Retningslinjene for tofaktorautentisering er lagret.",
 	"secondFactorPolicy.confirmTitle": "Utvide kravet?",
-	"secondFactorPolicy.confirmRaise": "Vil du endre kravet til «{scope}»? Brukere som nå omfattes, må konfigurere tofaktorautentisering ved neste innlogging."
+	"secondFactorPolicy.confirmRaise": "Vil du endre kravet til «{scope}»? Brukere som nå omfattes, må konfigurere tofaktorautentisering ved neste innlogging.",
+	"policies.runtime.hpcVcpusTitle": "Høyytelsesberegning: vCPU-er",
+	"policies.runtime.hpcVcpusHelp": "En flavor uten GPU regnes som høyytelse fra så mange vCPU-er, hvis den også er over minnegrensen. Standard er 12.",
+	"policies.runtime.hpcRamTitle": "Høyytelsesberegning: minne (GiB)",
+	"policies.runtime.hpcRamHelp": "Minnet må være over denne verdien, og det må også være nok vCPU-er. Nøyaktig denne verdien er en vanlig instans. Standard er 32.",
+	"policies.runtime.hpcRequireTitle": "Krev reservasjon for høyytelsesberegning",
+	"policies.runtime.hpcRequireHelp": "På: slike størrelser kan ikke opprettes eller endres til som vanlige instanser. Av: brukere ser bare en anbefaling. Eksisterende instanser påvirkes ikke."
 }

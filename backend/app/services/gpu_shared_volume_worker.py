@@ -184,7 +184,7 @@ async def _tell_bookings(resident, bookings):
                 user_id=booking.user_id,
                 project_id=booking.project_id,
                 event_key=f"gpu-shared-volume-restart:{booking.reservation_id}",
-                subject="GPU 상주 인스턴스 재시작",
+                subject="상주 인스턴스 재시작",
                 body=(
                     f"관리자가 공유 볼륨을 준비하려고 상주 인스턴스 '{resident.name}'를 재시작합니다.\n"
                     "실행 중인 작업은 종료됩니다. 재시작이 끝나면 같은 계정으로 다시 접속할 수 있습니다."

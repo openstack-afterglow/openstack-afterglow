@@ -436,6 +436,16 @@ describe('mockup transport', () => {
 		await expect(maybeMockJson('POST', '/api/v1/flavors/compositions', { ...composition, vcpus: 3 }, token, project)).rejects.toMatchObject({ status: 409 });
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
+	it('answers the high-performance rule, so that the reservation page explains itself', async () => {
+		const { maybeMockJson } = await import('./transport');
+		const path = '/api/v1/gpu-reservations/high-performance';
+		const args = [undefined, 'mockup-tutorial-scoped', 'mock-project-1'] as const;
+		expect(await maybeMockJson('GET', path, ...args)).toEqual({
+			min_vcpus: 12, over_ram_gib: 32, enforced: true, max_hours: 48, mode: 'resident', can_manage: expect.any(Boolean),
+		});
+		expect(await maybeMockJson('GET', `${path}?vcpus=8&ram_mb=65536`, ...args)).toMatchObject({ qualifies: false });
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
 	it('serves synthetic embedding models and vectors only in tutorial mode', async () => {
 		// resetModules must recreate the tutorial fixture singleton for this boundary test.
 		const { maybeMockJson } = await import('./transport');
