@@ -375,6 +375,7 @@ data:
     libvirt_exporter_port = {{ .Values.monitoring.libvirtExporterPort }}
     gpu_flavor_prefix = {{ .Values.monitoring.gpuFlavorPrefix | quote }}
     grafana_base_url = {{ .Values.monitoring.grafanaBaseUrl | quote }}
+    grafana_sign_in_url = {{ default "" .Values.monitoring.grafanaSignInUrl | quote }}
     # sd_token은 secret.yaml의 MONITORING_SD_TOKEN 환경변수로 주입됩니다
 
     [monitoring.dashboards]

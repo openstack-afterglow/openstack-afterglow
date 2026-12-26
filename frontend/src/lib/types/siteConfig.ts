@@ -25,6 +25,8 @@ export interface PublicSiteConfig {
 		api_base: string;
 		s3_base: string;
 		grafana_base: string;
+		/** Where Grafana sends a browser without a session. Its redirects pass through the frame too. */
+		grafana_sign_in_base?: string;
 		librechat_base: string;
 	};
 }

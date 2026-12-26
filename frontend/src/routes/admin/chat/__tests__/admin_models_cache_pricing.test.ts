@@ -58,6 +58,7 @@ vi.mock("$lib/stores/toast", () => ({
 }));
 
 import { authReady, projectSwitching } from "$lib/stores/auth";
+import { openModelEditor } from '$lib/components/admin/chat/__tests__/openModelEditor';
 import ModelPage from "../models/+page.svelte";
 
 const { get, post, patch, toastError } = mocks;
@@ -131,8 +132,7 @@ async function openManualCreation(): Promise<HTMLElement> {
 }
 
 async function openEditor(index = 0): Promise<HTMLElement> {
-  await screen.findAllByText("가격 수정");
-  await fireEvent.click(screen.getAllByText("가격 수정")[index]);
+  await openModelEditor("가격 수정", index);
   return screen.getByText("모델 가격 수정").parentElement as HTMLElement;
 }
 
