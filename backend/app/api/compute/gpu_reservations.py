@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Path, Query, Request, Response
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, BaseModel, StrictBool
 
 from app.api.compute import (
     gpu_external_servers,
@@ -159,6 +159,19 @@ async def add_gpu_resident_instance(
     _manager: dict = Depends(require_domain_manager),
 ):
     return await gpu_resident.add_resident(conn, token_info, request)
+
+
+class GpuDeviceLimitRequest(BaseModel):
+    enabled: StrictBool
+
+
+@router.put("/gpu-reservations/resident-instances/{resident_id}/gpu-device-limit")
+async def set_gpu_resident_device_limit(
+    resident_id: UUID,
+    request: GpuDeviceLimitRequest,
+    principal: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident.set_gpu_device_limit(principal, str(resident_id), request.enabled)
 
 
 @router.delete("/gpu-reservations/resident-instances/{resident_id}")

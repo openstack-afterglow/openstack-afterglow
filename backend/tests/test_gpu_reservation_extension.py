@@ -296,7 +296,7 @@ async def test_the_keys_get_the_new_end_and_only_then_it_is_complete(store, vm):
     vm.ssh_commands.clear()
     assert await extension.tick() is True
     assert _access_calls(vm, "extend") == [
-        ["extend", row.access_user, row.reservation_id, end.strftime("%Y%m%d%H%M%SZ")]
+        ["extend", row.access_user, row.reservation_id, end.strftime("%Y%m%d%H%M%SZ"), "0"]
     ]
     assert vm.ssh_commands[0][1].strip() == ED25519
     # Nothing is withdrawn or granted anew: open sessions are not touched.

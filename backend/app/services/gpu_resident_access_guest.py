@@ -298,18 +298,39 @@ last_end() { # expires
     if [[ $before =~ ^[0-9]{14}Z$ && $before > $1 ]]; then printf '%s' "$before"; else printf '%s' "$1"; fi
 }
 
-write_keys() { # expires; public keys in $public_keys
+write_keys_text() { # expires; public keys in $public_keys
     local until key
     until=$(key_expiry "$1") || return 1
-    while IFS= read -r key; do printf 'expiry-time="%s" %s\n' "$until" "$key"; done <<< "$public_keys" |
-        put "$key_file" 0644
+    while IFS= read -r key; do printf 'expiry-time="%s" %s\n' "$until" "$key"; done <<< "$public_keys"
 }
+
+write_keys() { write_keys_text "$1" | put "$key_file" 0644; }
 
 """
     + LIMIT
     + r"""forget_booking() {
-    clear_limit
+    clear_limit || return 1
     rm -f -- "$ends" "$active"
+}
+
+# Cgroup device filters do not revoke an already-open file descriptor. Shut down
+# this booking account before installing its first policy or changing its allocation.
+reconcile_limit() { # booking indices, or off
+    local booking_id=$1 indices=$2
+    if [[ $indices == off ]]; then
+        clear_limit && { limit_reason=disabled ways=''; write_state "$booking_id"; } || return 1
+    elif [[ $(record_of booking) == "$booking_id" && $(record_of indices) == "$indices" && -f $state/$user.gpu-state ]] && limit_current; then
+        watch_limit >/dev/null || return 1
+    elif limit_supported && map_gpus "$indices"; then
+        if ! expired; then
+            # Preserve only root-owned access. An interrupted transition is repaired by grant.
+            usermod --lock --expiredate 1 -- "$user" && end_processes || return 75
+        fi
+        limit_account "$booking_id" "$indices" || return 1
+    else
+        ways=''; write_state "$booking_id" || return 1
+    fi
+    print_state
 }
 
 case $action in
@@ -318,7 +339,7 @@ grant)
     reservation=$2 expires=$3 devices=${4-} gpus=${5-}
     public_keys=$(cat)  # one on each line
     [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $public_keys ]] || exit 1
-    [[ $devices =~ ^([0-9]+(,[0-9]+)*)?$ && $gpus =~ ^([0-9]+(,[0-9]+)*)?$ ]] || exit 1
+    [[ $devices =~ ^([0-9]+(,[0-9]+)*)?$ && $gpus =~ ^(off|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
     if [ -f "$active" ]; then [ "$(cat -- "$active")" = "$reservation" ]; fi
     config_supported || exit 64
     created=
@@ -344,9 +365,10 @@ grant)
         printf '%s\n' "$reservation" | put "$active" 0600
     fi
     expires=$(last_end "$expires")
-    printf '%s\n' "$expires" | put "$ends" 0600
+    if [[ $(cat -- "$ends" 2>/dev/null) != "$expires" ]]; then printf '%s\n' "$expires" | put "$ends" 0600; fi
     install -d -m 0711 -o root -g root -- "$keys"
-    write_keys "$expires"
+    if [ "$gpus" ]; then reconcile_limit "$reservation" "$gpus"; fi
+    if [[ ! -f $key_file || $(write_keys_text "$expires") != "$(cat -- "$key_file")" ]]; then write_keys "$expires"; fi
     rc=0
     install_config "$devices" || rc=$?
     if [ "$rc" != 0 ]; then
@@ -354,25 +376,25 @@ grant)
         if expired; then rm -f -- "$key_file"; fi
         exit "$rc"
     fi
-    # Before the account opens, so that nothing of a new booking ever runs without its limit.
-    if [ "$gpus" ]; then limit_account "$reservation" "$gpus"; fi
     usermod --lock --expiredate '' -- "$user"
     if expired; then exit 1; fi
-    if [ "$gpus" ]; then print_state; fi
     ;;
 extend)
     # Only the time in the key file changes. sshd reads that file for every login, so nothing is reloaded, and every open
     # session and program stays. An account that is not open for exactly this booking is never opened here.
     select_user "$1"
-    reservation=$2 expires=$3
+    reservation=$2 expires=$3 gpus=${4-}
+    [[ $gpus =~ ^(off|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
     public_keys=$(cat)
     [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $public_keys ]] || exit 1
     [[ -f $active && $(cat -- "$active") == "$reservation" ]] || exit 65
     bind_account && is_open || exit 65
     expires=$(last_end "$expires")
+    if [ "$gpus" ]; then reconcile_limit "$reservation" "$gpus"; fi
     # The keys first: the recorded end must never be later than what the keys allow.
     write_keys "$expires"
     printf '%s\n' "$expires" | put "$ends" 0600
+    if expired; then usermod --lock --expiredate '' -- "$user"; fi
     ;;
 revoke)
     select_user "$1"
@@ -410,11 +432,25 @@ sync)
         if ! bind_account; then
             # Deleted or replaced by an administrator: no longer an account of ours.
             rm -f -- "$key_file"
-            clear_limit
+            # Drop files belonging to the old UID, never change the replacement account.
+            clear_limit || result=1
             continue
         fi
         if [ -f "$active" ]; then
             booking=$user:$(cat -- "$active")
+            for entry; do
+                case $entry in
+                "active:$booking:"*)
+                    gpus=${entry##*:}
+                    [[ $gpus =~ ^(off|[0-9]+(,[0-9]+)*)$ ]] || exit 1
+                    if is_open && reconcile_limit "$(cat -- "$active")" "$gpus"; then
+                        if expired; then usermod --lock --expiredate '' -- "$user"; fi
+                    else
+                        again=1
+                    fi
+                    continue 2 ;;
+                esac
+            done
             case " $* " in
             *" active:$booking "*)
                 is_open && watch_limit || again=1
@@ -431,7 +467,7 @@ sync)
     done
     for booking; do
         [[ $booking == active:* ]] || continue
-        IFS=: read -r _ name reservation <<< "$booking"
+        IFS=: read -r _ name reservation _ <<< "$booking"
         select_user "$name"
         [[ -f $active && $(cat -- "$active") == "$reservation" ]] || again=1
     done

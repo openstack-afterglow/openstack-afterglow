@@ -18,7 +18,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 
 from app.database import get_session_factory, is_db_available, is_db_configured
-from app.models.db import GpuReservation, GpuReservationCapacityLock, GpuReservationDomainSettings
+from app.models.db import GpuReservation, GpuReservationCapacityLock, GpuReservationDomainSettings, GpuResidentInstance
 from app.models.gpu_reservations import (
     MAX_OPEN_RESERVATIONS_PER_USER,
     MAX_RESERVATION_HORIZON,
@@ -223,6 +223,46 @@ def _access_dto(row: GpuReservation) -> dict[str, Any] | None:
     }
 
 
+_GPU_DEVICE_LIMIT = "_gpu_device_limit"
+
+
+async def _record_gpu_limit(reservation_id, resident_id, user, enabled, observation, now) -> None:
+    from app.services.gpu_resident_capabilities import gpu_device_limit_enabled
+
+    async with _storage() as session:
+        resident = await session.get(GpuResidentInstance, resident_id)
+        row = await session.get(GpuReservation, reservation_id, with_for_update=True)
+        if (
+            resident is None
+            or gpu_device_limit_enabled(resident) != enabled
+            or row is None
+            or row.resident_id != resident_id
+            or row.access_user != user
+            or row.status != "active"
+        ):
+            return
+        request = dict(row.instance_request)
+        if observation is None:
+            if _GPU_DEVICE_LIMIT not in request:
+                return
+            request.pop(_GPU_DEVICE_LIMIT)
+        else:
+            request[_GPU_DEVICE_LIMIT] = {**observation, "observed_at": _iso(_db_time(now))}
+        row.instance_request = request
+        await session.commit()
+
+
+def _gpu_device_limit_dto(row: GpuReservation, now: datetime) -> dict:
+    result = row.instance_request.get(_GPU_DEVICE_LIMIT)
+    if isinstance(result, dict):
+        from contextlib import suppress
+
+        with suppress(KeyError, TypeError, ValueError):
+            if _db_time(now) - _db_time(datetime.fromisoformat(result["observed_at"])) <= timedelta(minutes=5):
+                return result
+    return {"state": "unknown", "reason": None, "ways": [], "observed_at": None}
+
+
 def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | None = None) -> dict[str, Any]:
     own_project = row.project_id == project_id
     own_reservation = own_project and row.user_id == user_id
@@ -253,6 +293,9 @@ def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | 
         "access": _access_dto(row) if own_reservation and row.status not in {"cancelled", "failed"} else None,
         "extension": _extension_dto(row) if own_reservation and row.status == "active" else None,
         "ssh_access": gpu_github_keys.access_dto(row) if own_reservation and row.mode == "resident" else None,
+        "gpu_device_limit": _gpu_device_limit_dto(row, now or datetime.now(UTC))
+        if own_reservation and row.mode == "resident" and row.status == "active" and not ended
+        else None,
     }
 
 

@@ -40,7 +40,7 @@ def test_only_exact_results_of_a_guest_are_accepted():
 
 
 def test_every_reason_of_the_script_is_known_and_nothing_is_reloaded_or_restarted():
-    assert set(re.findall(r"limit_reason=([a-z]+)", limit.LIMIT)) == limit.REASONS
+    assert set(re.findall(r"limit_reason=([a-z]+)", limit.LIMIT)) == limit.REASONS - {"disabled"}
     assert set(re.findall(r"add_way ([a-z_]+)", limit.LIMIT)) | {"disk", "libvirt"} == limit.WAYS
     assert not re.search(r"daemon-reload|systemctl (re)?start|\brevert\b|usermod|gpasswd|apt|dnf", limit.LIMIT)
     assert limit.LIMIT in ACCESS_SCRIPT
@@ -71,11 +71,28 @@ def test_limit_with_real_logins(tmp_path, release):
         return docker("exec", name, "bash", "/t/harness.sh", "/t/access.sh", step, check=False)
 
     dockerfile = GUEST / "resident_gpu_limit.Dockerfile"
-    docker("build", "-q", "--build-arg", f"RELEASE={release}", "-t", name, "-f", str(dockerfile), str(tmp_path))
+    docker(
+        "build",
+        "-q",
+        "--build-arg",
+        f"RELEASE={release}",
+        "-t",
+        name,
+        "--label",
+        "purpose=AgentOS test",
+        "-f",
+        str(dockerfile),
+        str(tmp_path),
+    )
     try:
         docker(
             *("run", "-d", "--name", name, "--label", "purpose=AgentOS test", "--network", "none"),
-            *("--cgroupns", "private", "--cap-add", "SYS_ADMIN"),
+            *("--cgroupns", "private", "--cap-add", "SYS_ADMIN", "--hostname", name),
+            *(
+                arg
+                for rule in ("c 195:* rwm", "c 226:* rwm", "c 10:200 rwm", "c 508:* rwm", "c 509:* rwm", "c 510:* rwm")
+                for arg in ("--device-cgroup-rule", rule)
+            ),
             *("--security-opt", "apparmor=unconfined", "--security-opt", "seccomp=unconfined"),
             *("--tmpfs", "/run", "--tmpfs", "/run/lock", "-v", f"{tmp_path}:/t:ro", name),
         )
@@ -87,7 +104,7 @@ def test_limit_with_real_logins(tmp_path, release):
         second = part("reboot")
         output = first.stdout + first.stderr + second.stdout + second.stderr
         print(output)
-        assert second.returncode == 0 and "ALL-OK" in second.stdout and "FAIL" not in output, output
+        assert first.returncode == second.returncode == 0 and "ALL-OK" in second.stdout and "FAIL" not in output, output
     finally:
         docker("rm", "-f", name, check=False)
         docker("rmi", "-f", name, check=False)

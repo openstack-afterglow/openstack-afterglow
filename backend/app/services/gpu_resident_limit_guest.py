@@ -5,7 +5,7 @@ the account. It is set with ``systemctl set-property``: that changes one unit, n
 ``daemon-reload`` here. It makes systemd apply the device rules of every unit again, and containers that got their GPU
 from a hook lose it. Cron and at start jobs outside of the slice, so they are refused for the account meanwhile.
 
-Everything that is not a GPU stays as open as it was. Device numbers are resolved from the PCI address each time and
+Only a small allowlist of ordinary devices is added to systemd’s closed baseline. GPU numbers are resolved from PCI and
 written as numbers, because a slice may start before the nodes exist and systemd skips paths that are missing.
 
 Files on the guest, all gone after the last booking (``STATE`` is ``/var/lib/afterglow-resident-access``)::
@@ -28,6 +28,7 @@ REASONS = frozenset(
         "apply",  # systemd refused the properties
         "bypass",  # the limit is set, but the account has a way around it
         "cgroup",  # not cgroup v2
+        "disabled",  # the manager opted out
         "driver",  # no NVIDIA driver that answers
         "jobs",  # cron or at cannot be refused for the account
         "login",  # logins do not run in the slice of their user
@@ -98,48 +99,28 @@ map_gpus() { # indices; sets $booked to "index address"
     limit_reason=''
 }
 
-mig_minors() { # minor of a GPU; the nodes of its MIG instances
-    [ -d "$nvidia/capabilities/gpu$1/mig" ] || return 0
-    find "$nvidia/capabilities/gpu$1/mig" -name access -exec cat {} + 2>/dev/null |
-        sed -n 's/^DeviceFileMinor:[[:space:]]*\([0-9][0-9]*\)$/\1/p' | sort -n
-}
-
 # What the limit was resolved from. If this changes, the limit has to be applied again.
 devices_seen() {
     local entry minor
     for entry in "${booked[@]}"; do
         minor=$(gpu_minor "${entry#* }") || minor=none
-        echo "$entry $minor" $(mig_minors "$minor")
+        echo "$entry $minor"
     done
-    sed -n '/^Character/,/^$/p' /proc/devices
+    awk '$2 == "nvidia-uvm" { print }' /proc/devices
 }
 
-limit_properties() { # for $booked; every device that is not a GPU stays as it was
-    local entry pci minor major name path caps cap
-    props=(DevicePolicy=closed DeviceAllow= 'DeviceAllow=block-* rwm' 'DeviceAllow=char-pts rwm')
-    # Numbers of these are fixed, also when their module is loaded later: tty, misc (fuse, tun, kvm), InfiniBand, ...
-    for major in 1 4 5 10 13 108 188 189 231; do props+=("DeviceAllow=char-$major rwm"); done
-    while read -r major name; do
-        [[ $major =~ ^[0-9]+$ && $name =~ ^[A-Za-z0-9_./:-]+$ ]] || continue
-        case $name in nvidia* | drm | pts | ptm) continue ;; esac
-        case $major in 1 | 4 | 5 | 10 | 13 | 108 | 188 | 189 | 195 | 226 | 231) continue ;; esac
-        if (( major < 234 )); then name=$major; fi
-        props+=("DeviceAllow=char-$name rwm")
-    done < <(sed -n '/^Character/,/^$/p' /proc/devices)
-    # nvidiactl and unified memory have no GPU of their own. nvidia-modeset reaches every GPU, so it stays closed.
-    props+=('DeviceAllow=/dev/char/195:255 rw' 'DeviceAllow=char-nvidia-uvm rw')
-    caps=$(awk '$2 == "nvidia-caps" { print $1; exit }' /proc/devices)
+limit_properties() { # for $booked; no wholesale character or block access
+    local entry minor
+    # Keep the standard pseudo-devices (systemd's closed baseline), PTYs and TUN.
+    # Never grant DRM, modeset, MIG capability nodes or arbitrary device classes.
+    props=(DevicePolicy=closed DeviceAllow= 'DeviceAllow=char-pts rw' 'DeviceAllow=/dev/char/10:200 rw'
+        'DeviceAllow=/dev/char/195:255 rw' 'DeviceAllow=char-nvidia-uvm rw')
+    # Do not declare support if UVM could not be initialized.
+    [ -c /dev/nvidia-uvm ] && [ -c /dev/nvidiactl ] && grep -q ' nvidia-uvm$' /proc/devices || return 1
     for entry in "${booked[@]}"; do
-        pci=${entry#* }
-        minor=$(gpu_minor "$pci") || return 1
+        minor=$(gpu_minor "${entry#* }") || return 1
+        [[ $minor =~ ^(0|[1-9][0-9]?)$|^1[0-9][0-9]$|^2[0-4][0-9]$|^25[0-2]$ ]] || return 1
         props+=("DeviceAllow=/dev/char/195:$minor rw")
-        for path in /sys/bus/pci/devices/"$pci"/drm/renderD*/dev; do
-            if [ -f "$path" ]; then props+=("DeviceAllow=/dev/char/$(cat -- "$path") rw"); fi
-        done
-        # MIG instances of this GPU. They are no use without its own node.
-        if [ "$caps" ]; then
-            for cap in $(mig_minors "$minor"); do props+=("DeviceAllow=/dev/char/$caps:$cap r"); done
-        fi
     done
 }
 
@@ -311,7 +292,10 @@ outside() { # a program of the account runs outside of its slice
         $1 == "Pid:" { pid = $2 }
         $1 == "Uid:" && state !~ /^[ZX]/ && ($2 == uid || $3 == uid) { print pid }'); do
         if [ -s "/proc/$pid/cgroup" ] || [ -r "/proc/$pid/cgroup" ]; then
-            case $(cat -- "/proc/$pid/cgroup" 2>/dev/null) in '' | *"/user-$uid.slice"*) ;; *) return 0 ;; esac
+            case $(cat -- "/proc/$pid/cgroup" 2>/dev/null) in
+            '' | "0::/user.slice/user-$uid.slice" | "0::/user.slice/user-$uid.slice/"*) ;;
+            *) return 0 ;;
+            esac
         fi
     done
     return 1
@@ -322,9 +306,11 @@ outside() { # a program of the account runs outside of its slice
 record_of() { sed -n "s/^$1 //p" "$state/$user.gpu-limit" 2>/dev/null; }
 
 write_state() { # booking
+    local line
     if [[ ! $limit_reason && $ways ]]; then limit_reason=bypass; fi
-    printf '%s %s %s %s\n' "$1" "$([ "$limit_reason" ] && echo not_enforced || echo enforced)" "${limit_reason:--}" \
-        "${ways:--}" | put "$state/$user.gpu-state" 0600
+    line="$1 $([ "$limit_reason" ] && echo not_enforced || echo enforced) ${limit_reason:--} ${ways:--}"
+    [[ $(cat -- "$state/$user.gpu-state" 2>/dev/null) == "$line" ]] ||
+        printf '%s\n' "$line" | put "$state/$user.gpu-state" 0600
 }
 
 print_state() {
@@ -390,7 +376,7 @@ limit_account() { # booking indices
     ways=''
     if [ "$(record_of booking)" = "$1" ] && [ "$(record_of indices)" = "$2" ]; then
         before=1
-        if [ -f "$state/$user.gpu-state" ] && limit_current; then return 0; fi
+        if [ -f "$state/$user.gpu-state" ] && limit_current; then watch_limit >/dev/null; return $?; fi
     elif running || [ -n "$(spools -print)" ]; then
         # This booking was open before there was a limit. Its programs may use what the limit would take away.
         limit_reason=running
@@ -405,6 +391,7 @@ limit_account() { # booking indices
         account_ways
         sudo_way
         host_ways
+        if outside; then limit_reason=outside; fi
     elif [ ! "$before" ]; then
         clear_limit
     fi
@@ -413,16 +400,18 @@ limit_account() { # booking indices
 
 # From the regular check: nothing here changes the limit. 1: it has to be applied again.
 watch_limit() {
-    local old was_ways
+    local old
     [ -f "$state/$user.gpu-limit" ] || { print_state; return 0; }
     [ -f "$state/$user.gpu-state" ] && limit_current || return 1
-    read -r _ _ old was_ways < "$state/$user.gpu-state" || return 1
+    read -r _ _ old _ < "$state/$user.gpu-state" || return 1
     case $old in - | bypass | outside) ;; *) print_state; return 0 ;; esac
     limit_reason='' ways=''
-    if [[ ,$was_ways, == *,sudo,* ]]; then add_way sudo; fi
+    sudo_way
     account_ways
     host_ways
-    if outside; then limit_reason=outside; fi
+    if ! job_refused crontab || ! job_refused at || [ -n "$(spools -print | grep -v '^/var/lib/systemd/linger/')" ]; then
+        limit_reason=jobs
+    elif outside; then limit_reason=outside; fi
     write_state "$(record_of booking)"
     print_state
 }
@@ -440,11 +429,12 @@ boot_limits() {
             select_user "${file%.gpu-limit}"
             bind_account || continue
             if limit_current; then continue; fi
-            left=1
-            grep -q ' nvidia-uvm$' /proc/devices || continue
+            if ! grep -q ' nvidia-uvm$' /proc/devices; then left=1; continue; fi
             entry=$(record_of booking)
-            if apply_limit "$entry" "$(record_of indices)"; then left=''; fi
-            if [ "$left" ]; then ways=''; write_state "$entry"; fi
+            if ! apply_limit "$entry" "$(record_of indices)"; then
+                left=1
+                ways=''; write_state "$entry"
+            fi
         done
         flock -u 9
         [ "$left" ] || return 0

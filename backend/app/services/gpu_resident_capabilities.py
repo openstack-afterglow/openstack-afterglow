@@ -12,6 +12,7 @@ UNSUPPORTED = "gpu_resident_external_unsupported"
 GPU_SOURCE = "gpu_source"
 PACKAGES = "packages"
 # Set by a manager, not by a check. Whatever is not exactly ``True`` means that the server must not be restarted.
+GPU_DEVICE_LIMIT = "gpu_device_limit_enabled"
 REBOOT_ALLOWED = "reboot_allowed"
 
 
@@ -21,6 +22,10 @@ def is_external(resident) -> bool:
 
 def _facts(resident) -> dict:
     return resident.instance_request if isinstance(resident.instance_request, dict) else {}
+
+
+def gpu_device_limit_enabled(resident) -> bool:
+    return _facts(resident).get(GPU_DEVICE_LIMIT) is not False
 
 
 def reboot_allowed(resident) -> bool:

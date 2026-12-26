@@ -1021,6 +1021,10 @@ Managed flavor의 관리자 목록과 사용자 생성/검토는 현재 승인 p
 IAM resource monitoring은 domain aggregate, project native quota/usage와 inventory, user membership 및 native user_id로 귀속 가능한 사용량을 분리한다. Per-user cloud quota를 만들어내지 않고 attribution 누락·지원 안 함·실패·partial과 실측0을 구분한다. UI는 현재 identity/working-domain 세대에 결과를 묶고 mutation 이후 새 quota readback 전 편집을 잠근다. Schema-before-writer·old writer drain·native/SQL 복구 경계는 [`docs/deployment.md`](docs/deployment.md), API DTO는 [`docs/api/iam.md`](docs/api/iam.md)를 따른다.
 
 
+**상주 예약 GPU 장치 제한.** `gpu_resident_access_guest`가 계정 접근 개방 전에 `gpu_resident_limit_guest`의 NVIDIA PCI→minor 매핑 및 systemd cgroup v2 정책을 확인한다. 대상은 root가 기록한 예약 UID의 `user-UID.slice`이며 PTY·기본 의사 장치·TUN과 필요한 NVIDIA 노드만 허용하고 nvidia-caps·modeset·DRM은 허용하지 않는다. cron·at의 예약 계정 등록을 차단하고, 밖에서 실행되는 프로세스와 sudo·컨테이너 서비스 등 알려진 우회를 보고한다. 워커가 활성 예약을 재조정하며 최초 제한·장치 변경 시 기존 GPU 파일 핸들을 남기지 않도록 그 계정의 프로세스만 종료한다. 정책은 영속적으로 기록하며 부팅 훅이 minor를 재검사한다. 관리자가 추가한 장치 접근/실행 위임을 완전히 탐지한다는 계약은 아니다.
+
+`GpuResidentInstance.instance_request.gpu_device_limit_enabled`는 기본 활성인 매니저 설정이고, `GpuReservation.instance_request`의 내부 관측치는 활성 예약 소유자에게만 공개한다. 정책에 동의했다는 설정과 게스트가 반환한 확인 결과는 독립적이다. 미지원은 기존 SSH 동작을 유지하고 오래되거나 누락된 관측은 알 수 없음으로 표기한다. DB 마이그레이션이나 자동 재부팅은 없다.
+
 ### 로그인·refresh·rescope
 
 1. `GET /api/v1/auth/login-options`가 현재 활성 origin 도메인의 허용된 공급자 등록 metadata만 반환하고 credential form은 도메인 없이 username/email+password를 받는다. 비밀번호 로그인은 complete native Accounts inventory 안에서만 계정을 한 번 선택하고 exact Accounts UUID의 enabled/password/email 정책 아래 한 번 증명한다. Accounts 안의 중복은 거부하며 다른 domain의 계정은 선택하거나 fallback하지 않는다. Provider origin은 state·revision·server session에 별도로 보존하고 admission/승인·필수 개인 프로젝트 enrollment를 우회하지 않는다. Native form Enter·IME229·pending·same-tick ABA·owner 교체·unmount stale-response fence와 기존 workspace chooser/continuation 경로는 유지한다. 일반 기존 세션 탐색/refresh는 chooser를 반복 강제하지 않는다. 퇴역한 login domain/project body와 domain query 힌트는 사용하지 않는다. `/domains/resolve`는 별도 metadata 조회로 유지한다.
@@ -2665,9 +2669,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c2f75bc7f987953acaf739aa4d276c65fbd928f449b654d2979a7e7eb05f3398",
-  "reviewed_at": "2026-12-26T12:15:14Z",
-  "summary": "Release 1.58.24"
+  "source_sha256": "6866267d6800e880049aeeac386a80767cea345f96f60326e58289943ed56996",
+  "reviewed_at": "2026-12-26T14:56:54Z",
+  "summary": "Describe resident GPU device policy, guest audit and API state"
 }
 ```
 <!-- architecture-review:end -->
