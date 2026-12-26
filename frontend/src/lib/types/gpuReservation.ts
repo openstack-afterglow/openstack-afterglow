@@ -126,6 +126,31 @@ export interface ExternalServerFacts {
 	warnings: ('no_gpu' | 'no_driver' | 'packages')[];
 }
 
+export type ServerSetupStage = 'setup' | 'host_key' | 'check' | 'register' | 'packages';
+
+/** One command for one server that joins, and how far that server is. */
+export interface ServerSetup {
+	id: string;
+	kind: 'external' | 'linked';
+	/** `failed`: the same command may run again. */
+	state: 'waiting' | 'checking' | 'failed' | 'done' | 'cancelled' | 'expired';
+	/** Seconds since 1970. */
+	expires_at: number;
+	account: string;
+	/** Only that a server downloaded the script, not that it worked. */
+	fetched: boolean;
+	stages: { name: ServerSetupStage; status: 'pending' | 'running' | 'done' | 'failed' | 'skipped'; error_code: string | null }[];
+	error_code: string | null;
+	ports: number[];
+	/** What the server said about itself. */
+	host_keys: { key_type: string; fingerprint: string }[];
+	/** The one of them that Afterglow then saw at the address. */
+	host_key_fingerprint: string | null;
+	facts: ExternalServerFacts | null;
+	packages: { pending: number; security: number } | null;
+	resident_id: string | null;
+}
+
 export interface ExternalServerRemovalPreview {
 	reachable: boolean;
 	error_code: string | null;
@@ -171,6 +196,8 @@ export interface GpuReservationSettings {
 	management_public_key?: string | null;
 	external_servers_enabled?: boolean;
 	external_setup_command?: string | null;
+	/** False without a public HTTPS address: there is no short command then. */
+	server_setup_available?: boolean;
 	resident_instances: ResidentInstance[];
 }
 

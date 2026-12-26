@@ -78,6 +78,7 @@ export function createExternalServerDraft(options: ExternalServerOptions) {
 		}
 	}
 
+	const permission = () => ({ accept_root: accepted, reboot_allowed: !noReboot, ...(noReboot ? {} : { reboot_confirmation: rebootName }) });
 	const target = () => ({ address: address.trim(), ssh_port: port });
 	const login = () => ({ ...target(), ssh_user: user, host_key_fingerprint: key?.fingerprint });
 
@@ -119,8 +120,12 @@ export function createExternalServerDraft(options: ExternalServerOptions) {
 			facts = null;
 			facts = await run<ExternalServerFacts>('check', '/check', login());
 		},
+		/** What the setup command needs: everything but the host key, which the server itself reports. */
+		get registration(): Record<string, unknown> | null {
+			return addressReady && userReady && accepted ? { ...target(), ssh_user: user, ...permission() } : null;
+		},
 		body(): Record<string, unknown> {
-			return { ...login(), accept_root: accepted, reboot_allowed: !noReboot, ...(noReboot ? {} : { reboot_confirmation: rebootName }) };
+			return { ...login(), ...permission() };
 		},
 		reset(): void {
 			address = '';
