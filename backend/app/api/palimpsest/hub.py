@@ -194,10 +194,11 @@ async def proxy_palimpsest_hub(path: str = "", *, request: Request) -> Response:
         identity = await resolve_token_info(
             request, authorization=authorization, x_project_id=request.headers.get("x-project-id")
         )
-        if root == "published-images" and (
+        owner_bound = root == "published-images" or (request.method == "DELETE" and root in _IMAGE_DELETE_ROOTS)
+        if owner_bound and (
             identity.get("connection_project_id", identity.get("project_id")) != identity.get("project_id")
         ):
-            # Publications belong to one creator and project; never act through another project's token.
+            # Publications and jobs belong to one creator and project; never act through another project's token.
             return native_error(403, "PROJECT_SCOPE_MISMATCH", "Sign in to the project that owns the images")
         if body_limit is None:
             response = await proxy("palimpsest", request, upstream_path)

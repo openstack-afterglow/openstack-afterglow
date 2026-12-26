@@ -718,13 +718,20 @@ async def test_lost_deletion_answer_is_unknown_and_sent_once(api_client, monkeyp
     assert client.is_closed
 
 
-@pytest.mark.parametrize(("method", "path"), [("GET", ""), ("DELETE", f"/{RESOURCE_ID}")])
-async def test_published_images_never_use_another_projects_token(
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "published-images"),
+        ("DELETE", f"published-images/{RESOURCE_ID}"),
+        ("DELETE", f"image-jobs/{RESOURCE_ID}"),
+    ],
+)
+async def test_hub_images_never_use_another_projects_token(
     api_client, monkeypatch, browser_hub, validated_identity, method, path
 ):
     validated_identity["connection_project_id"] = "foreign-project"
     monkeypatch.setattr("app.services.service_proxy._get_internal_endpoint", _unexpected_catalog)
-    response = await api_client.request(method, f"{BASE}/published-images{path}", headers=browser_hub)
+    response = await api_client.request(method, f"{BASE}/{path}", headers=browser_hub)
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "PROJECT_SCOPE_MISMATCH"
 

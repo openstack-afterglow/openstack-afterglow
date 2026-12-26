@@ -2675,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6f62ccd5024c98276feff73ad4219fb22f620095bb35de8e86598edfa63dd2eb",
-  "reviewed_at": "2026-12-26T16:57:44Z",
-  "summary": "Hub published image and build job deletion: two BFF routes, project match, stable refusal codes, operation card rule; merged release/1.58.26"
+  "source_sha256": "c0ba02c88e6b1e0dbb4610a9a23687e783d0f961b1b404bafda07f23b03f3940",
+  "reviewed_at": "2026-12-26T17:14:21Z",
+  "summary": "Project mismatch is also refused for Hub image job deletion"
 }
 ```
 <!-- architecture-review:end -->

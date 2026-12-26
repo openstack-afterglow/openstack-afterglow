@@ -272,7 +272,7 @@ Artifact와 build/export의 UTC 시각은 브라우저 시간대와 선택 언�
 
 #### 게시 이미지 목록과 삭제 거부 응답
 
-`GET /published-images?limit=&offset=`는 `{items: [...]}`를 반환한다(최대 200개씩, 오래된 것부터). `created_by`는 호출자가 만든 항목에만 포함된다. `/published-images`는 호출자의 논리 프로젝트와 연결 프로젝트가 다르면 Hub에 전달하지 않고 `403 PROJECT_SCOPE_MISMATCH`로 거부한다. 패키지 키는 `403 ACTION_DENIED`다.
+`GET /published-images?limit=&offset=`는 `{items: [...]}`를 반환한다(최대 200개씩, 오래된 것부터). `created_by`는 호출자가 만든 항목에만 포함된다. `/published-images`와 `DELETE /image-jobs/{job_id}`는 호출자의 논리 프로젝트와 연결 프로젝트가 다르면 Hub에 전달하지 않고 `403 PROJECT_SCOPE_MISMATCH`로 거부한다. 패키지 키는 `403 ACTION_DENIED`다.
 
 `published-images`·`image-jobs` 삭제의 성공은 `204`다. 실패는 Hub 상태와 `Retry-After`를 유지하고 본문을 안정된 코드로 바꾼다. Hub의 임의 문구는 전달하지 않는다.
 
