@@ -201,6 +201,7 @@ def test_the_request_is_as_strict_as_adding_by_hand(fields):
         {"public_key": f'command="id" ssh-ed25519 {KEY_BLOB}'},
         {"public_key": f"ssh-ed25519 {KEY_BLOB}'; id #"},
     ],
+    ids=range(6),
 )
 def test_no_value_can_leave_its_place_in_the_script(change):
     with pytest.raises(ValueError):
@@ -347,6 +348,8 @@ KEY_LINE = b"key ssh-ed25519 " + new_key("ssh-ed25519").export_public_key().spli
         b"\xff\n" + KEY_LINE,
         KEY_LINE + b"\n" * 40 + b"x",
     ],
+    # The key is new in every process, and all processes of a parallel run must collect the same names.
+    ids=range(10),
 )
 async def test_a_report_with_anything_unknown_is_refused(text):
     with pytest.raises(Exception) as caught:
