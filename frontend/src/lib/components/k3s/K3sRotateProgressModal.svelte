@@ -50,7 +50,11 @@
 	// Destructive POST: start once on mount. Token/prop refreshes must never re-run it.
 	onMount(() => {
 		void startRotation();
-		return () => card?.release();
+		return () => {
+			// A result that this dialog has shown needs no card.
+			if (card && done && !unreported) operations.dismiss(card.id);
+			else card?.release();
+		};
 	});
 	let card: StreamHandle | undefined;
 	const reported = (message: ProgressMsg) => {
