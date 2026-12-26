@@ -66,4 +66,28 @@ describe('SlidePanel', () => {
 		expect(screen.getByLabelText('패널 닫기 버튼')).toBeTruthy();
 	});
 
+	it('scrolls only the content, below a row with the title and the close button', () => {
+		const { container } = render(SlidePanelWrapper, { onClose: vi.fn(), title: '제목', content: '본문' });
+		flushSync();
+		const scrolling = [...container.querySelectorAll('[class*="overflow-y-auto"]')];
+		expect(scrolling).toEqual([container.querySelector('[data-slide-panel-body]')]);
+		expect(scrolling[0].textContent).toContain('본문');
+		const close = container.querySelector<HTMLElement>('[data-slide-panel-close]')!;
+		expect(scrolling[0].contains(close)).toBe(false);
+		expect(close.parentElement!.contains(screen.getByRole('heading', { name: '제목' }))).toBe(true);
+		// Out of the flow it could cover the content again.
+		expect(close.className).not.toMatch(/\b(?:sticky|absolute|fixed)\b/);
+	});
+
+	it('lays the close button over content that fills the panel only when asked to', async () => {
+		const view = render(SlidePanelWrapper, { onClose: vi.fn(), title: '제목', closePlacement: 'overlay' });
+		flushSync();
+		const close = view.container.querySelector<HTMLElement>('[data-slide-panel-close]')!;
+		expect(close.classList.contains('absolute')).toBe(true);
+		expect(screen.queryByRole('heading', { name: '제목' })).toBeNull();
+		close.focus();
+		await view.rerender({ closePlacement: 'flow' });
+		expect(screen.getByRole('heading', { name: '제목' })).toBeTruthy();
+		expect(document.activeElement).toBe(close);
+	});
 });

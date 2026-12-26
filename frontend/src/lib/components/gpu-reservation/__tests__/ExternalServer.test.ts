@@ -5,10 +5,13 @@ import { ApiError } from '$lib/api/errors';
 import { t as tcommon } from '$lib/i18n/ns/common';
 import { t as tc } from '$lib/i18n/ns/gpu-create';
 import { t } from '$lib/i18n/ns/gpu-external';
+import { t as to } from '$lib/i18n/ns/gpu-operations';
 import { t as tr } from '$lib/i18n/ns/gpu-resident';
 import { t as tn } from '$lib/i18n/ns/gpu-reservation';
 import { t as tw } from '$lib/i18n/ns/vm-wizard';
 import { auth, authReady } from '$lib/stores/auth';
+import { hostKeyName } from '$lib/stores/externalServer.svelte';
+import { gpuOperations } from '$lib/stores/gpuOperations.svelte';
 import type { ExternalServerFacts, ExternalServerRemovalPreview, ResidentInstance } from '$lib/types/gpuReservation';
 import { reservationErrorCodeText } from '$lib/utils/gpuReservationErrors';
 import { gpuLabel, residentCan } from '$lib/utils/residentGpu';
@@ -107,6 +110,46 @@ describe('external server wizard', () => {
 		await waitFor(() => expect(api.post).toHaveBeenCalledWith(servers, {
 			name: 'metal', address: '10.20.0.5', ssh_port: 22, ssh_user: account, host_key_fingerprint: fingerprint, accept_root: true, reboot_allowed: false, resident_id: expect.any(String),
 		}, 'test', 'alpha', expect.anything()));
+	});
+
+	it('shows the type of the key that has to be compared, and long or repeated data only on demand', async () => {
+		await openStep();
+		const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent?.replace(/\s+/g, ' ').trim());
+		expect(headings).toEqual([t('connect.title'), t('setup.title'), t('key.title'), t('check.title'), t('consent.title')].map((title, index) => `${index + 1} ${title}`));
+		for (const text of [`sudo useradd ${account}`, 'ssh-ed25519 AAAA']) {
+			const details = screen.getByText(text).closest('details')!;
+			expect(details.open).toBe(false);
+		}
+		expect(button(`${t('copy')}: ${t('setup.title')}`).closest('details')).toBeNull();
+		await prove();
+		expect(screen.getByText(t('key.found', { type: 'ED25519' }))).toBeTruthy();
+		expect(screen.getByText(t('key.types', { type: 'ED25519' }))).toBeTruthy();
+		expect(['ssh-rsa', 'ecdsa-sha2-nistp256', 'ssh-ed448'].map(hostKeyName)).toEqual(['RSA', 'ECDSA', 'ssh-ed448']);
+	});
+
+	it('reports the added server as such, and offers what helps once it is finished', async () => {
+		await openStep();
+		await prove();
+		await screen.findByText(t('check.ok'));
+		await fireEvent.click(box(t('root.accept')));
+		await waitFor(() => expect(button(tw('footer.next')).disabled).toBe(false));
+		await fireEvent.click(button(tw('footer.next')));
+		await screen.findByText(t('review.help'));
+		await fireEvent.click(button(t('submit')));
+		await screen.findByRole('heading', { name: to('dock.title.external') });
+		expect(screen.getByText(to('progress.background.external'))).toBeTruthy();
+		expect(screen.queryByText(to('dock.title.link'))).toBeNull();
+		expect(screen.getAllByRole('list', { name: to('dock.steps') })).toHaveLength(1);
+
+		const id = api.post.mock.calls.find(([path]) => path === servers)![1].resident_id;
+		api.get.mockImplementation(async (path: string) => path.endsWith('/resident-instances/status')
+			? { observed_at: '', residents: [{ resident_id: id, name: 'metal', management: 'external', status: 'ready', phase: 'ready', instance_id: null, check: { state: 'current' } }] } : []);
+		const unmount = gpuOperations.mount();
+		await screen.findByText(to('dock.external.ready'));
+		expect(screen.queryByText(to('progress.background.external'))).toBeNull();
+		expect(screen.queryByRole('button', { name: to('progress.close') })).toBeNull();
+		for (const name of [tcommon('actions.close'), tr('detail.action'), to('progress.anotherExternal')]) expect(button(name)).toBeTruthy();
+		unmount();
 	});
 
 	it('allows restarts only after the switch is turned off and the name is typed', async () => {
