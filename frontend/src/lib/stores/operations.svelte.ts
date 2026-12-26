@@ -1,5 +1,6 @@
 import { get } from 'svelte/store';
 import { api, getBaseUrl } from '$lib/api/client';
+import { ApiError } from '$lib/api/errors';
 import { siteConfig } from '$lib/config/site';
 import { startedBy, type Outcome } from '$lib/operations/catalog';
 import { onMutation, onRead, type MutationEvent } from '$lib/operations/events';
@@ -226,7 +227,10 @@ export function createOperations() {
 				action: entry.action, target, name: item.name, startedAt: entry.startedAt, now,
 				get: (path) => api.get(path, token, projectId, { refresh: true, signal, suppressAuthRedirect: true }),
 			});
-		} catch { /* Unreadable; the last known state stays on the card. */ }
+		} catch (error) {
+			// The tutorial has no provider behind most of its resources. Otherwise the last known state stays on the card.
+			if (error instanceof ApiError && error.code === 'mockup.unsupported') answer = { state: 'accepted' };
+		}
 		const age = now - entry.startedAt;
 		if (!answer || !isFinal(answer.state)) {
 			if (age > WATCH_LIMIT_MS) return { ...item, target, readable: true, state: 'unknown', reason: 'lost' };
