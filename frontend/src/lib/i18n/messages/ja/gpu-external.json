@@ -43,7 +43,7 @@
 	"removal.files": "予約アカウントだけに適用されるSSH設定と /var/lib/afterglow-resident-* の記録",
 	"removal.open": "次のアカウントはアクセスが開いたままの可能性があります: {accounts}。予約終了までログインでき、実行中のプログラムも続くことがあります。",
 	"removal.bookings": "同時に終了または取り消される予約: {count}件",
-	"removal.cleanup": "Afterglow自身のアクセス権もなくすには、管理の終了後にサーバーで次のコマンドを実行してください。管理アカウントのホームディレクトリも削除されます。",
+	"removal.cleanup": "Afterglow自身のアクセス権もなくすには、管理の終了後にサーバーで次のコマンドを実行してください。Afterglow専用アカウントはホームディレクトリごと削除され、元からあるアカウントは追加した鍵とsudo規則だけが削除されます。",
 	"removal.force": "アクセスを取り消せないまま一覧から削除することに同意します。",
 	"removal.done": "{name}の管理を終了しました。",
 	"removal.loadFailed": "サーバーの状態を確認できませんでした。",

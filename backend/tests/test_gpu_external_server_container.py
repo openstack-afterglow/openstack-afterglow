@@ -169,7 +169,7 @@ async def test_a_bare_metal_server_from_first_contact_to_removal(lab, server, mo
     ]
     assert docker("inspect", "-f", "{{.State.Running}}", server).stdout.strip() == "true"
     # What the page tells the manager to run after the removal.
-    shell(server, gpu_external_servers.cleanup_command(account))
+    shell(server, gpu_external_servers.cleanup_command(MANAGER["domain_id"], account, public))
     assert shell(server, f"getent passwd {account} || echo gone").strip() == "gone"
     assert re.fullmatch(r"\s*", shell(server, f"ls /etc/sudoers.d | grep {account} || :"))
 
@@ -186,3 +186,29 @@ async def test_a_server_that_was_installed_again_is_not_managed(lab, server):  #
     await tick()
     row = await read(lab.env, row_id)
     assert (row.status, row.last_error_code) == ("error", gpu_resident_ssh.HOST_KEY_MISMATCH)
+
+
+async def test_an_existing_account_keeps_its_keys_and_files(server):  # noqa: F811
+    """A manager may enter an account that somebody already uses."""
+    public = new_key("ssh-ed25519").export_public_key().decode().strip()
+    shell(
+        server,
+        """
+        useradd --create-home --home-dir /srv/ops --shell /bin/bash ops
+        install -d -m 700 -o ops /srv/ops/.ssh
+        echo 'ssh-ed25519 AAAAexisting ops' > /srv/ops/.ssh/authorized_keys
+        echo '# rule of the administrator' > /etc/sudoers.d/ops
+        """,
+    )
+    keys = "cat /srv/ops/.ssh/authorized_keys"
+    before = shell(server, keys)
+    commands = gpu_external_servers.setup_command("ops", public)
+    shell(server, commands)
+    shell(server, commands)
+    assert shell(server, keys) == before + public + "\n"
+    assert shell(server, "su ops -c 'sudo -n id -u'").strip() == "0"
+    shell(server, gpu_external_servers.cleanup_command(MANAGER["domain_id"], "ops", public))
+    assert shell(server, keys) == before
+    assert shell(server, "cat /etc/sudoers.d/ops; ls /etc/sudoers.d | grep afterglow || :").strip() == (
+        "# rule of the administrator"
+    )

@@ -45,7 +45,7 @@ resident_external_denied_networks = "172.30.0.0/24, 172.30.2.0/24"
     - Keystone 카탈로그의 모든 엔드포인트
     - Nova 하이퍼바이저와 Nova 서비스 호스트
     - 외부 네트워크와 `[reservation_vpn] management_network_id` 서브넷의 게이트웨이
-4. 이 클라우드의 floating IP와 Neutron 포트 주소. 인스턴스의 주소이면 기존 인스턴스를 연결하라고 안내하며 어느 프로젝트의 것인지는 알리지 않습니다. 장치가 없는 예약용 포트는 막지 않습니다.
+4. 이 클라우드의 floating IP와 Neutron 포트 주소. 인스턴스의 주소이면 기존 인스턴스를 연결하라고 안내하며 어느 프로젝트의 것인지는 알리지 않습니다. 장치가 없는 예약용 포트는 막지 않습니다. 테넌트 사설 네트워크가 외부 서버와 같은 대역을 쓰면 실제로는 다른 서버라도 거부될 수 있습니다.
 
 **3이나 4를 조회하지 못하면 등록을 거부합니다**(`gpu_external_address_unverified`). 원인은 백엔드 로그의 `Addresses that external servers must not use could not be determined`에 나옵니다. 흔한 원인은 Nova 서비스 호스트 이름을 백엔드에서 IP로 바꾸지 못하는 것입니다. 각 컨트롤러의 `/etc/hosts`나 DNS에 이름을 추가하세요.
 
@@ -67,15 +67,16 @@ resident_external_denied_networks = "172.30.0.0/24, 172.30.2.0/24"
 - 비밀번호 없는 sudo를 쓰는 관리 계정. 마법사가 도메인의 공개 키가 들어간 명령을 만들어 줍니다.
 - 패키지 업데이트와 재부팅까지 쓰려면 Ubuntu 또는 Debian
 
-마법사가 보여 주는 준비 명령은 다음과 같습니다. 여러 번 실행해도 됩니다.
+마법사가 보여 주는 준비 명령은 다음과 같습니다. 여러 번 실행해도 되고, 이미 있는 계정을 입력해도 그 계정의 다른 키는 남습니다.
 
 ```bash
-id -u agm_1a2b3c4d5e >/dev/null 2>&1 || sudo useradd --create-home --home-dir /home/agm_1a2b3c4d5e --shell /bin/bash agm_1a2b3c4d5e
-sudo install -d -m 700 -o agm_1a2b3c4d5e -g agm_1a2b3c4d5e /home/agm_1a2b3c4d5e/.ssh
-echo 'ssh-ed25519 AAAA…' | sudo tee /home/agm_1a2b3c4d5e/.ssh/authorized_keys >/dev/null
-sudo chown agm_1a2b3c4d5e: /home/agm_1a2b3c4d5e/.ssh/authorized_keys && sudo chmod 600 /home/agm_1a2b3c4d5e/.ssh/authorized_keys
-echo 'agm_1a2b3c4d5e ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/agm_1a2b3c4d5e >/dev/null
-sudo chmod 440 /etc/sudoers.d/agm_1a2b3c4d5e && sudo visudo -cf /etc/sudoers.d/agm_1a2b3c4d5e
+id -u agm_1a2b3c4d5e >/dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash agm_1a2b3c4d5e
+home=$(getent passwd agm_1a2b3c4d5e | cut -d: -f6); group=$(id -gn agm_1a2b3c4d5e)
+sudo install -d -m 700 -o agm_1a2b3c4d5e -g "$group" "$home/.ssh"
+sudo grep -qsF 'ssh-ed25519 AAAA…' "$home/.ssh/authorized_keys" || echo 'ssh-ed25519 AAAA…' | sudo tee -a "$home/.ssh/authorized_keys" >/dev/null
+sudo chown agm_1a2b3c4d5e:"$group" "$home/.ssh/authorized_keys" && sudo chmod 600 "$home/.ssh/authorized_keys"
+echo 'agm_1a2b3c4d5e ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/afterglow-agm_1a2b3c4d5e >/dev/null
+sudo chmod 440 /etc/sudoers.d/afterglow-agm_1a2b3c4d5e && sudo visudo -cf /etc/sudoers.d/afterglow-agm_1a2b3c4d5e
 ```
 
 서버 방화벽은 컨트롤러에서 오는 SSH와 예약자가 접속할 네트워크의 SSH를 허용해야 합니다.
@@ -106,7 +107,7 @@ GPU 이름과 개수는 `nvidia-smi`, 없으면 `lspci`가 알려 준 값입니�
 
 ## 관리 종료
 
-관리 종료는 서버를 끄거나 데이터를 지우지 않습니다. 서버의 예약 계정을 모두 닫은 뒤 목록에서 제거합니다. 관리 계정은 남으므로 화면에 나오는 정리 명령으로 지우세요.
+관리 종료는 서버를 끄거나 데이터를 지우지 않습니다. 서버의 예약 계정을 모두 닫은 뒤 목록에서 제거합니다. 관리 계정은 남으므로 화면에 나오는 정리 명령으로 접속 권한을 없애세요. 명령은 도메인 전용 계정(`agm_…`)만 홈과 함께 지우고, 원래 있던 계정을 사용했다면 등록한 키와 sudo 규칙만 지웁니다. 패키지 작업은 도메인 전용 계정에서만 동작합니다.
 
 서버에 접속할 수 없으면 무엇이 남는지 보여 주고, 매니저가 동의한 뒤에만 제거합니다. 이때 진행 중인 예약도 끝납니다. 서버가 다시 켜지면 열려 있던 계정은 키에 적힌 예약 종료 시각까지 로그인할 수 있고, 실행 중이던 프로그램은 계속될 수 있습니다.
 

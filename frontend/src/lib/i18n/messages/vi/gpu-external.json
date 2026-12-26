@@ -43,7 +43,7 @@
 	"removal.files": "Cấu hình SSH chỉ áp dụng cho tài khoản đặt lịch và bản ghi trong /var/lib/afterglow-resident-*",
 	"removal.open": "Quyền truy cập có thể vẫn mở cho {accounts}. Vẫn đăng nhập được đến hết lịch đặt và chương trình đang chạy có thể tiếp tục.",
 	"removal.bookings": "Số lịch đặt kết thúc hoặc bị hủy theo: {count}",
-	"removal.cleanup": "Để thu hồi quyền truy cập của chính Afterglow, hãy chạy lệnh này trên máy chủ sau khi kết thúc quản lý. Lệnh cũng xóa thư mục chính của tài khoản quản lý.",
+	"removal.cleanup": "Để thu hồi quyền truy cập của chính Afterglow, hãy chạy lệnh này trên máy chủ sau khi kết thúc quản lý. Tài khoản dành riêng cho Afterglow bị xóa cùng thư mục chính; tài khoản có sẵn chỉ mất khóa và quy tắc sudo đã thêm.",
 	"removal.force": "Tôi đồng ý gỡ dù không thể thu hồi quyền truy cập.",
 	"removal.done": "Đã kết thúc quản lý {name}.",
 	"removal.loadFailed": "Không đọc được trạng thái máy chủ.",

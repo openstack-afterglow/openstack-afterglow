@@ -113,28 +113,43 @@ class AbandonRequest(_Strict):
 
 
 def _sudoers(account: str) -> str:
-    return f"/etc/sudoers.d/{account}"
+    return f"/etc/sudoers.d/afterglow-{account}"
 
 
 def setup_command(account: str, public_key: str) -> str:
-    """Create the management account with this domain's key and sudo. Running it again changes nothing."""
-    home = f"/home/{account}/.ssh"
+    """Create the management account if it is missing, and give it this domain's key and sudo.
+
+    The manager may name an account that already exists, so its other keys stay. Running it again changes nothing.
+    """
     return "\n".join(
         (
-            f"id -u {account} >/dev/null 2>&1 || sudo useradd --create-home --home-dir /home/{account} "
-            f"--shell /bin/bash {account}",
-            f"sudo install -d -m 700 -o {account} -g {account} {home}",
-            f"echo '{public_key}' | sudo tee {home}/authorized_keys >/dev/null",
-            f"sudo chown {account}: {home}/authorized_keys && sudo chmod 600 {home}/authorized_keys",
+            f"id -u {account} >/dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash {account}",
+            f"home=$(getent passwd {account} | cut -d: -f6); group=$(id -gn {account})",
+            f'sudo install -d -m 700 -o {account} -g "$group" "$home/.ssh"',
+            f"sudo grep -qsF '{public_key}' \"$home/.ssh/authorized_keys\" || "
+            f"echo '{public_key}' | sudo tee -a \"$home/.ssh/authorized_keys\" >/dev/null",
+            f'sudo chown {account}:"$group" "$home/.ssh/authorized_keys" && sudo chmod 600 "$home/.ssh/authorized_keys"',
             f"echo '{account} ALL=(ALL) NOPASSWD:ALL' | sudo tee {_sudoers(account)} >/dev/null",
             f"sudo chmod 440 {_sudoers(account)} && sudo visudo -cf {_sudoers(account)}",
         )
     )
 
 
-def cleanup_command(account: str) -> str:
-    """Take Afterglow's own access away after the management ended."""
-    return f"sudo rm -f {_sudoers(account)} && sudo userdel --remove {account}"
+def cleanup_command(domain_id: str, account: str, public_key: str) -> str:
+    """Take Afterglow's own access away after the management ended.
+
+    Only the account that belongs to this domain is deleted. Any other one may be somebody's, so it loses just the key.
+    """
+    if account == gpu_resident_ssh.management_account(domain_id):
+        return f"sudo rm -f {_sudoers(account)} && sudo userdel --remove {account}"
+    blob = public_key.split(" ")[1]
+    return "\n".join(
+        (
+            f"sudo rm -f {_sudoers(account)}",
+            f"home=$(getent passwd {account} | cut -d: -f6)",
+            f"sudo sed -i '\\#{blob}#d' \"$home/.ssh/authorized_keys\"",
+        )
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -601,13 +616,14 @@ async def removal_preview(principal: dict, resident_id: str) -> dict:
             )
         ).all()
     code = await _contact(row)
+    public_key = await gpu_resident_ssh.ensure_management_key(domain)
     return {
         "resident_id": resident_id,
         "confirmation_name": row.name,
         "reachable": code is None,
         "error_code": code,
         "management_account": row.ssh_user,
-        "cleanup_command": cleanup_command(row.ssh_user),
+        "cleanup_command": cleanup_command(domain, row.ssh_user, public_key),
         "accounts": list(accounts),
         "bookings": [
             {

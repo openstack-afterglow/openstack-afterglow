@@ -43,7 +43,7 @@
 	"removal.files": "Tetapan SSH untuk akaun tempahan sahaja, dan rekod dalam /var/lib/afterglow-resident-*",
 	"removal.open": "Akses mungkin masih terbuka untuk {accounts}. Log masuk baharu berfungsi hingga tamat tempahan, dan program yang berjalan mungkin diteruskan.",
 	"removal.bookings": "Tempahan yang tamat atau dibatalkan bersamanya: {count}",
-	"removal.cleanup": "Untuk membuang akses Afterglow sendiri, jalankan ini pada pelayan selepas pengurusan tamat. Ia juga memadamkan direktori rumah akaun pengurusan.",
+	"removal.cleanup": "Untuk membuang akses Afterglow sendiri, jalankan ini pada pelayan selepas pengurusan tamat. Akaun khusus Afterglow dipadamkan bersama direktori rumahnya; akaun sedia ada hanya kehilangan kunci dan peraturan sudo yang ditambah.",
 	"removal.force": "Buang walaupun akses tidak dapat ditarik balik.",
 	"removal.done": "Pengurusan {name} telah ditamatkan.",
 	"removal.loadFailed": "Keadaan pelayan tidak dapat dibaca.",

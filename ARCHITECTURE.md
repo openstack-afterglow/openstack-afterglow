@@ -2652,8 +2652,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "23961324465218eb022568b072e98bb075561eeb0116feefa36b3dd60f2e934e",
-  "reviewed_at": "2026-12-26T06:09:17Z",
+  "source_sha256": "bb973314c88a4d070f11997911bfec396763b889c1f6e456f6cb89986ef293d9",
+  "reviewed_at": "2026-12-26T06:11:09Z",
   "summary": "Resident servers outside of OpenStack: SSH-only management behind an address policy, one capability function for backend and dashboard, SQL 140 registry, and the account refusal of the booking script were reviewed against the source."
 }
 ```

@@ -43,7 +43,7 @@
 	"removal.files": "Mipangilio ya SSH ya akaunti za uhifadhi pekee, na rekodi katika /var/lib/afterglow-resident-*",
 	"removal.open": "Ufikiaji unaweza kuwa bado wazi kwa {accounts}. Kuingia upya kunawezekana hadi uhifadhi uishe, na programu zinazoendelea zinaweza kuendelea.",
 	"removal.bookings": "Uhifadhi unaoisha au kughairiwa pamoja nayo: {count}",
-	"removal.cleanup": "Ili kuondoa ufikiaji wa Afterglow yenyewe, endesha hii kwenye seva baada ya usimamizi kuisha. Pia hufuta saraka ya nyumbani ya akaunti ya usimamizi.",
+	"removal.cleanup": "Ili kuondoa ufikiaji wa Afterglow yenyewe, endesha hii kwenye seva baada ya usimamizi kuisha. Akaunti ya Afterglow pekee hufutwa pamoja na saraka yake; akaunti iliyokuwepo hupoteza tu ufunguo na kanuni ya sudo zilizoongezwa.",
 	"removal.force": "Iondoe ingawa ufikiaji hauwezi kuondolewa.",
 	"removal.done": "Usimamizi wa {name} umeisha.",
 	"removal.loadFailed": "Hali ya seva haikuweza kusomwa.",

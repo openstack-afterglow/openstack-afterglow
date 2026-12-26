@@ -43,7 +43,7 @@
 	"removal.files": "SSH settings that apply to the booking accounts only, and records in /var/lib/afterglow-resident-*",
 	"removal.open": "Access may still be open for {accounts}. New logins work until the end of the booking, and running programs may go on.",
 	"removal.bookings": "Bookings that end or are cancelled with it: {count}",
-	"removal.cleanup": "To take away Afterglow's own access, run this on the server after management has ended. It also deletes the home directory of the management account.",
+	"removal.cleanup": "To take away Afterglow's own access, run this on the server after management has ended. An account made for Afterglow is deleted with its home directory; an account you already had loses only the added key and sudo rule.",
 	"removal.force": "Remove it although the access cannot be withdrawn.",
 	"removal.done": "Management of {name} has ended or is ending.",
 	"removal.loadFailed": "The state of the server could not be read.",

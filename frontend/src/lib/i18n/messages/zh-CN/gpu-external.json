@@ -43,7 +43,7 @@
 	"removal.files": "仅适用于预约账户的 SSH 设置，以及 /var/lib/afterglow-resident-* 中的记录",
 	"removal.open": "以下账户的访问可能仍然开放：{accounts}。在预约结束前仍可登录，正在运行的程序也可能继续。",
 	"removal.bookings": "将随之结束或取消的预约：{count}",
-	"removal.cleanup": "若要同时取消 Afterglow 自身的访问权限，请在管理结束后于服务器上运行此命令。管理账户的主目录也会被删除。",
+	"removal.cleanup": "若要同时取消 Afterglow 自身的访问权限，请在管理结束后于服务器上运行此命令。Afterglow 专用账户会连同主目录一起删除；原有账户只会删除所添加的密钥和 sudo 规则。",
 	"removal.force": "同意在无法收回访问权限的情况下移除。",
 	"removal.done": "已结束对 {name} 的管理。",
 	"removal.loadFailed": "无法读取服务器状态。",

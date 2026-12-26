@@ -43,7 +43,7 @@
 	"removal.files": "SSH-innstillinger som bare gjelder reservasjonskontoene, og oppføringer i /var/lib/afterglow-resident-*",
 	"removal.open": "Tilgangen kan fortsatt være åpen for {accounts}. Nye innlogginger virker til reservasjonen er over, og programmer kan fortsette.",
 	"removal.bookings": "Reservasjoner som avsluttes eller avbrytes samtidig: {count}",
-	"removal.cleanup": "Kjør dette på serveren etter at administrasjonen er avsluttet, for å fjerne Afterglows egen tilgang. Det sletter også administrasjonskontoens hjemmekatalog.",
+	"removal.cleanup": "Kjør dette på serveren etter at administrasjonen er avsluttet, for å fjerne Afterglows egen tilgang. En konto laget for Afterglow slettes med hjemmekatalogen; en konto du allerede hadde, mister bare nøkkelen og sudo-regelen som ble lagt til.",
 	"removal.force": "Fjern den selv om tilgangen ikke kan trekkes tilbake.",
 	"removal.done": "Administrasjonen av {name} er avsluttet.",
 	"removal.loadFailed": "Serverens tilstand kunne ikke leses.",

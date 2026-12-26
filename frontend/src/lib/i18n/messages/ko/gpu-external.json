@@ -43,7 +43,7 @@
 	"removal.files": "예약 계정에만 적용되는 SSH 설정과 /var/lib/afterglow-resident-* 의 기록",
 	"removal.open": "다음 계정은 접속이 열려 있을 수 있습니다: {accounts}. 새 로그인은 예약 종료 시각까지 가능하며 실행 중인 작업은 계속될 수 있습니다.",
 	"removal.bookings": "함께 끝나거나 취소되는 예약: {count}건",
-	"removal.cleanup": "Afterglow의 접속 권한까지 없애려면 관리가 끝난 뒤 서버에서 다음 명령을 실행하세요. 관리 계정의 홈 디렉터리도 삭제됩니다.",
+	"removal.cleanup": "Afterglow의 접속 권한까지 없애려면 관리가 끝난 뒤 서버에서 다음 명령을 실행하세요. Afterglow 전용 계정은 홈 디렉터리까지 삭제되고, 원래 있던 계정은 등록한 키와 sudo 규칙만 삭제됩니다.",
 	"removal.force": "접속을 회수하지 못한 채 목록에서 제거하는 데 동의합니다.",
 	"removal.done": "{name}의 관리를 종료했습니다.",
 	"removal.loadFailed": "서버 상태를 확인하지 못했습니다.",
