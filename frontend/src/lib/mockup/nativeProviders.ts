@@ -65,6 +65,7 @@ const nativeCatalog: NativeCatalog = {
 const providers = [
 	{ id: 7, name: 'OpenAI · Tutorial', provider_type: 'openai', provider_family: 'native', api_provider: 'openai', sort_order: 0, api_base: null, auth_mode: 'api_key', selection_policy: 'priority', has_api_key: true, has_credentials: true, auth_status: 'configured', is_active: true, margin_multiplier: 1, billing_capability: 'openai_admin_usage', has_billing_admin_key: false },
 	{ id: 8, name: 'Compatible · Tutorial', provider_type: 'openai', provider_family: 'compatible', api_provider: 'tutorial-compatible', sort_order: 1, api_base: 'https://compatible.example.invalid/v1', auth_mode: 'api_key', has_api_key: true, has_credentials: true, auth_status: 'configured', is_active: true, margin_multiplier: 1, billing_capability: null, has_billing_admin_key: false },
+	{ id: 9, name: 'Gemini · Tutorial', provider_type: 'gemini', provider_family: 'native', api_provider: 'gemini', sort_order: 2, api_base: null, auth_mode: 'api_key', selection_policy: 'priority', has_api_key: true, has_credentials: true, auth_status: 'configured', is_active: true, margin_multiplier: 1, billing_capability: null, has_billing_admin_key: false },
 ];
 const tutorialKey = (id: number, accountId: number, name: string, createdAt: string, priority: number) => ({
 	id, account_id: accountId, name, created_at: createdAt, priority, auth_mode: 'api_key', generation: 1, is_active: true, weight: 1,
@@ -84,6 +85,8 @@ const tutorialUsageRow = {
 function initialModels(): Record<string, unknown>[] {
 	return [
 		{ id: 43, provider_id: 7, provider_family: 'native', api_provider: 'openai', sort_order: 0, model_name: 'gpt-6-luna', api_model_name: 'gpt-6-luna', display_name: 'GPT-6 Luna · Tutorial', model_kind: 'text', is_active: true, is_title_model: false, is_memory_model: false, input_price_per_million: null, output_price_per_million: null, cache_read_price_per_million: null, cache_write_price_per_million: null, cache_write_1h_price_per_million: null, effective_input_price_per_million: '0.10', effective_output_price_per_million: '0.50', effective_price_source: 'native_catalog', price_source: null, price_origin: 'native_catalog', catalog_version: version, catalog_entry: { id: catalogEntry.id, status: catalogEntry.status, verified_at: version, source_urls: catalogEntry.source_urls }, media_pricing: null, capabilities: null, effective_capabilities: catalogEntry.capabilities, capability_source: null, effective_capability_source: 'native_catalog' },
+		{ id: 46, provider_id: 9, provider_family: 'native', api_provider: 'gemini', sort_order: 0, model_name: 'gemini-4-argon', api_model_name: 'gemini-4-argon', display_name: 'Gemini 4 Argon · Tutorial', model_kind: 'text', is_active: true, is_title_model: true, is_memory_model: false, input_price_per_million: null, output_price_per_million: null, cache_read_price_per_million: null, cache_write_price_per_million: null, cache_write_1h_price_per_million: null, effective_input_price_per_million: '0.10', effective_output_price_per_million: '0.50', effective_price_source: 'native_catalog', price_source: null, price_origin: 'native_catalog', catalog_version: version, catalog_entry: { id: 'gemini-4-argon', status: 'deprecated', verified_at: version, source_urls: ['https://ai.google.dev/gemini-api/docs/pricing'] }, media_pricing: null, capabilities: null, effective_capabilities: { ...catalogEntry.capabilities, decisions: false }, capability_source: null, effective_capability_source: 'native_catalog' },
+		{ id: 47, provider_id: 9, provider_family: 'native', api_provider: 'gemini', sort_order: 1, model_name: 'gemini-helium', api_model_name: 'gemini-helium', display_name: 'Gemini Helium · Tutorial', model_kind: 'text', is_active: true, is_title_model: false, is_memory_model: false, input_price_per_million: null, output_price_per_million: null, cache_read_price_per_million: null, cache_write_price_per_million: null, cache_write_1h_price_per_million: null, effective_input_price_per_million: '0.10', effective_output_price_per_million: '0.50', effective_price_source: 'native_catalog', price_source: null, price_origin: 'native_catalog', catalog_version: version, catalog_entry: { id: 'gemini-helium', status: 'active', verified_at: version, source_urls: ['https://ai.google.dev/gemini-api/docs/pricing'] }, media_pricing: null, capabilities: null, effective_capabilities: { ...catalogEntry.capabilities, decisions: false }, capability_source: null, effective_capability_source: 'native_catalog' },
 		{ id: 44, provider_id: 8, provider_family: 'compatible', api_provider: 'tutorial-compatible', sort_order: 0, model_name: 'tutorial-custom-model', api_model_name: 'tutorial-custom-model', display_name: 'Compatible model · Tutorial', model_kind: 'text', is_active: true, is_title_model: false, is_memory_model: false, input_price_per_million: '1.00', output_price_per_million: '2.00', cache_read_price_per_million: null, cache_write_price_per_million: null, cache_write_1h_price_per_million: null, effective_input_price_per_million: '1.00', effective_output_price_per_million: '2.00', effective_price_source: 'manual', price_source: 'manual', price_origin: 'manual', catalog_version: null, catalog_entry: null, media_pricing: null, capabilities: null, effective_capabilities: { tool_call: false, vision: false, decisions: false }, capability_source: null, effective_capability_source: 'default' },
 		...[{ id: 45, entry: imageEntry }, { id: 42, entry: embeddingEntry }].map(({ id, entry }, index) => ({
 			id, provider_id: 7, provider_family: 'native', api_provider: 'openai', sort_order: index + 1,
@@ -98,7 +101,7 @@ function initialModels(): Record<string, unknown>[] {
 }
 let models = initialModels();
 const initialTiers = () => ({
-	tiers: { exp: [] as number[], slow: [] as number[], default: [43], smol: [] as number[] },
+	tiers: { exp: [] as number[], slow: [] as number[], default: [43, 46], smol: [46] },
 	role_defaults: { search: null, image: null, tts: null, stt: null, realtime: null, embedding: null, decision: null } as Record<string, number | null>
 });
 let tiers = initialTiers();
@@ -112,10 +115,10 @@ export function mockNativeProviders(method: string, path: string, params: URLSea
 			return { ...nativeCatalog, providers: nativeCatalog.providers.filter(provider => !params.has('provider_type') || provider.provider_type === params.get('provider_type')) };
 		}
 		if (method === 'GET' && path === '/api/v1/chat/admin/providers') return providers;
-		if (method === 'GET' && path === '/api/v1/chat/admin/models') return models;
+		if (method === 'GET' && path === '/api/v1/chat/admin/models') return models.map(model => ({ ...model }));
 		if (method === 'GET' && path === '/api/v1/chat/admin/providers/billing') return [];
 		if (path === '/api/v1/chat/admin/model-tiers') {
-			if (method === 'GET') return tiers;
+			if (method === 'GET') return structuredClone(tiers);
 			if (method !== 'PUT') throw new ApiError(405, 'Method not allowed');
 			const next = body as { tiers?: Record<string, number[]>; role_defaults?: Record<string, number | null> } | null;
 			const known = new Set(models.filter(model => model.is_active && (model.model_kind ?? 'text') === 'text').map(model => model.id as number));
@@ -125,6 +128,15 @@ export function mockNativeProviders(method: string, path: string, params: URLSea
 			tiers = { tiers: { exp: [], slow: [], default: [], smol: [], ...next.tiers }, role_defaults: { ...initialTiers().role_defaults, ...next.role_defaults } };
 			return null;
 		}
+		if (path === '/api/v1/chat/admin/title-model' || path === '/api/v1/chat/admin/memory-model') {
+			if (method !== 'PUT') throw new ApiError(405, 'Method not allowed');
+			const target = (body as { model_id?: number | null } | null)?.model_id ?? null;
+			if (target !== null && !models.some(model => model.id === target)) throw new ApiError(404, 'Not found');
+			const flag = path.endsWith('title-model') ? 'is_title_model' : 'is_memory_model';
+			models = models.map(model => ({ ...model, [flag]: model.id === target }));
+			return null;
+		}
+		if (method === 'GET' && /^\/api\/v1\/chat\/admin\/providers\/(?:8|9)\/accounts$/.test(path)) return [];
 		const accountsPath = path.match(/^\/api\/v1\/chat\/admin\/providers\/7\/accounts(?:\/(\d+)\/usage)?$/);
 		if (method === 'GET' && accountsPath) {
 			if (accountsPath[1] === undefined) return tutorialAccounts;
