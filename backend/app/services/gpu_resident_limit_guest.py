@@ -1,7 +1,7 @@
 """The part of the booking account script that lets an account use only the GPUs of its booking.
 
 The limit is the device policy of ``user-<uid>.slice``, which holds every login, user service and lingering program of
-the account. It is set with ``systemctl set-property``: that changes one unit, now and after a restart. Never use
+the account. A persistent deny baseline and ``systemctl set-property --runtime`` change only this slice. Never use
 ``daemon-reload`` here. It makes systemd apply the device rules of every unit again, and containers that got their GPU
 from a hook lose it. Cron and at start jobs outside of the slice, so they are refused for the account meanwhile.
 
@@ -10,7 +10,8 @@ written as numbers, because a slice may start before the nodes exist and systemd
 
 Files on the guest, all gone after the last booking (``STATE`` is ``/var/lib/afterglow-resident-access``)::
 
-    /etc/systemd/system.control/user-<uid>.slice.d/50-DevicePolicy.conf, 50-DeviceAllow.conf   written by systemd
+    /etc/systemd/system/user-<uid>.slice.d/40-afterglow-gpu-limit.conf    deny GPUs until the boot check
+    /run/systemd/system.control/user-<uid>.slice.d/50-DevicePolicy.conf, 50-DeviceAllow.conf   runtime allowlist
     /etc/systemd/system/afterglow-gpu-limit.service and its link in multi-user.target.wants    resolves again at boot
     STATE/gpu-limit.sh                      this script, for that service
     STATE/<user>.gpu-limit, .gpu-state      the booked PCI addresses; the last result
@@ -46,7 +47,12 @@ _CHECK = re.compile(r"check (enforced|not_enforced) ([a-z]+|-) ([a-z_,]+|-)")
 
 def _result(state: str, reason: str, ways: str) -> dict | None:
     found = [] if ways == "-" else sorted(set(ways.split(",")))
-    if not set(found) <= WAYS or (reason != "-" and reason not in REASONS) or (state == ENFORCED) != (reason == "-"):
+    if (
+        not set(found) <= WAYS
+        or (reason != "-" and reason not in REASONS)
+        or (state == ENFORCED) != (reason == "-")
+        or (state == ENFORCED and found)
+    ):
         return None
     return {"state": state, "reason": None if reason == "-" else reason, "ways": found}
 
@@ -70,7 +76,8 @@ def parse_check(output: bytes) -> dict | None:
 LIMIT = r"""# --- GPU limit ------------------------------------------------------------
 
 nvidia=/proc/driver/nvidia
-control=/etc/systemd/system.control
+control=/run/systemd/system.control
+boot_slices=/etc/systemd/system
 boot_unit=/etc/systemd/system/afterglow-gpu-limit.service
 boot_link=/etc/systemd/system/multi-user.target.wants/afterglow-gpu-limit.service
 test_node=/dev/afterglow-gpu-limit-test
@@ -181,8 +188,11 @@ set_limit() { # options of systemctl
 free_slice() { # uid, directory, options of systemctl
     local directory=$2/user-$1.slice.d
     timeout 25 systemctl "${@:3}" set-property "user-$1.slice" DevicePolicy=auto DeviceAllow= \
-        'DeviceAllow=char-* rwm' 'DeviceAllow=block-* rwm' 9>&- >/dev/null 2>&1 || :
-    rm -f -- "$directory/50-DevicePolicy.conf" "$directory/50-DeviceAllow.conf"
+        'DeviceAllow=char-* rwm' 'DeviceAllow=block-* rwm' 9>&- >/dev/null 2>&1 || {
+            # A missing/inactive slice has no kernel rules left to relax.
+            if systemctl --quiet is-active "user-$1.slice"; then return 1; fi
+        }
+    rm -f -- "$directory/50-DevicePolicy.conf" "$directory/50-DeviceAllow.conf" || return 1
     rmdir -- "$directory" "$2" 2>/dev/null || :
 }
 
@@ -340,10 +350,14 @@ record_limit() { # booking indices
 
 apply_limit() { # booking indices; for $booked
     limit_reason=mapping
-    limit_properties || return 1
+    (( ${#booked[@]} > 0 )) && limit_properties || return 1
     limit_reason=apply
     # The record comes first: whatever is interrupted after it can be found and taken back.
-    record_limit "$1" "$2" | put "$state/$user.gpu-limit" 0600 && set_limit || return 1
+    local directory=$boot_slices/user-$uid.slice.d
+    record_limit "$1" "$2" | put "$state/$user.gpu-limit" 0600 &&
+        install -d -m 0755 -- "$directory" &&
+        printf '%s\n' '# Written by Afterglow' '[Slice]' 'DevicePolicy=closed' 'DeviceAllow=' 'DeviceAllow=char-pts rw' |
+        put "$directory/40-afterglow-gpu-limit.conf" 0644 && set_limit --runtime || return 1
     limit_reason=verify
     verify_limit || return 1
     { record_limit "$1" "$2" && printf 'seen %s\n' "$(devices_seen | sha256sum)"; } |
@@ -353,7 +367,8 @@ apply_limit() { # booking indices; for $booked
 
 limit_current() {
     local path=$control/user-$uid.slice.d
-    [[ $(record_of uid) == "$uid" && -f $path/50-DevicePolicy.conf && -f $path/50-DeviceAllow.conf ]] || return 1
+    [[ $(record_of uid) == "$uid" && -f $path/50-DevicePolicy.conf && -f $path/50-DeviceAllow.conf &&
+        -f $boot_slices/user-$uid.slice.d/40-afterglow-gpu-limit.conf ]] || return 1
     mapfile -t booked < <(record_of gpu)
     [[ $(record_of seen) == "$(devices_seen | sha256sum)" ]] &&
         [[ $(systemctl show -p DevicePolicy --value "user-$uid.slice" 2>/dev/null) == closed ]]
@@ -363,9 +378,15 @@ clear_limit() {
     local old
     if [ -f "$state/$user.gpu-limit" ]; then
         old=$(record_of uid)
-        if [[ $old =~ ^[0-9]{4,10}$ ]]; then free_slice "$old" "$control"; fi
+        if [[ $old =~ ^[0-9]{4,10}$ ]]; then
+            # A recycled UID could now be an unrelated account. Never change its live unit.
+            if ! bind_account && getent passwd "$old" >/dev/null; then return 1; fi
+            free_slice "$old" "$control" --runtime || return 1
+            rm -f -- "$boot_slices/user-$old.slice.d/40-afterglow-gpu-limit.conf" || return 1
+            rmdir -- "$boot_slices/user-$old.slice.d" 2>/dev/null || :
+        fi
     fi
-    allow_jobs || :
+    allow_jobs || return 1
     rm -f -- "$state/$user.gpu-limit" "$state/$user.gpu-state"
     remove_boot
 }
@@ -431,6 +452,7 @@ boot_limits() {
             if limit_current; then continue; fi
             if ! grep -q ' nvidia-uvm$' /proc/devices; then left=1; continue; fi
             entry=$(record_of booking)
+            mapfile -t booked < <(record_of gpu)
             if ! apply_limit "$entry" "$(record_of indices)"; then
                 left=1
                 ways=''; write_state "$entry"

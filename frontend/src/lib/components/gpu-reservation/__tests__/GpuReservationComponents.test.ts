@@ -565,6 +565,15 @@ describe('Resident booking dialog', () => {
 });
 
 describe('GpuAccessPanel', () => {
+	it('shows a recent bypass without using the clipboard status region', () => {
+		const now = Date.parse(reservation().starts_at) + 1000;
+		render(GpuAccessPanel, { props: { reservation: reservation({ gpu_device_limit: {
+			state: 'not_enforced', reason: 'bypass', ways: ['docker', 'sudo'], observed_at: new Date(now).toISOString(),
+		} }), statusLabel: (status: string) => status, now } });
+		expect(screen.getByText('(docker, sudo)')).toBeTruthy();
+		expect(screen.queryByRole('status')).toBeNull();
+	});
+
 	const writeText = vi.fn();
 	beforeEach(() => {
 		writeText.mockReset();

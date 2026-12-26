@@ -23,6 +23,7 @@ def test_only_exact_results_of_a_guest_are_accepted():
         f"limit bob {BOOKING} not_enforced bypass sudo,docker\n"
         f"limit carol {BOOKING} not_enforced running -\n"
         f"limit eve {BOOKING} enforced bypass docker\n"  # contradicts itself
+        f"limit eve {BOOKING} enforced - sudo\n"
         f"limit eve {BOOKING} not_enforced <script> -\n"
         f"limit eve {BOOKING} not_enforced bypass everything\n"
         f"limit eve {BOOKING} not_enforced - -\n"

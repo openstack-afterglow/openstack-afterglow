@@ -12,7 +12,7 @@ C=77badba3-a55d-4209-9055-e5ca55605a83
 D=77badba3-a55d-4209-9055-e5ca55605a84
 later=20990101000000Z
 state=/var/lib/afterglow-resident-access
-control=/etc/systemd/system.control
+control=/run/systemd/system.control
 cd /w || exit 1
 
 check() { # name, command...
@@ -117,17 +117,20 @@ if [ "$2" = main ]; then
 
     echo "# everything the account can start"
     want="refused passed user-$(id -u alice).slice"
+    cat > /w/run <<'EOF'
+LC_ALL=C bash /w/devices nvidia22 nvidia20 > "/tmp/ran-$1.new" && mv -f "/tmp/ran-$1.new" "/tmp/ran-$1"
+EOF
     for how in 'nohup bash /w/run nohup >/dev/null 2>&1 &' 'setsid -f bash /w/run setsid' \
         'tmux new-session -d "bash /w/run tmux"' 'script -qc "bash /w/run terminal" /dev/null' \
         'export XDG_RUNTIME_DIR=/run/user/$(id -u); systemd-run --user --quiet bash /w/run service' \
         'export XDG_RUNTIME_DIR=/run/user/$(id -u); systemd-run --user --quiet --scope bash /w/run scope' \
         'export XDG_RUNTIME_DIR=/run/user/$(id -u); systemd-run --user --quiet --on-active=1 bash /w/run timer' \
         'export XDG_RUNTIME_DIR=/run/user/$(id -u); systemd-run --user --quiet -p DevicePolicy=auto -p DeviceAllow="/dev/nvidia22 rw" bash /w/run own-policy'; do
-        printf 'LC_ALL=C bash /w/devices nvidia22 nvidia20 > /tmp/ran-$1' > /w/run
         name=$(sed 's/.*\/w\/run \([a-z-]*\).*/\1/' <<< "$how")
-        login alice "$how" >/dev/null 2>&1
-        if [[ $name != own-policy || -s /tmp/ran-own-policy ]]; then
+        if login alice "$how" >/dev/null 2>&1 || [[ $name != own-policy ]]; then
             check "$name" wrote "/tmp/ran-$name" "$want"
+        else
+            check "user manager rejected its own device policy" test ! -e /tmp/ran-own-policy
         fi
     done
     loginctl enable-linger alice
@@ -249,6 +252,10 @@ if [ "$2" = reboot ]; then
     echo "# after a restart of the guest, before the driver"
     check "the service waits" retry systemctl --quiet is-active afterglow-gpu-limit.service
     check "the limit is there at once" test "$(systemctl show -p DevicePolicy --value "user-$(id -u alice).slice")" = closed
+    check "no previous device minor is allowed before the driver" bash -c '
+        mknod -m 666 /dev/nvidia20 c 195 20
+        systemd-run --quiet --pipe --wait --collect --slice="user-$(id -u alice).slice" --uid=alice --             /bin/bash -c "LC_ALL=C bash /w/devices nvidia20 | grep -q ^refused"
+    '
     # The booked GPU has another number now.
     fake_driver '0000:01:00.0=20 0000:41:00.0=22 0000:81:00.0=21' 508
     check "it ends when the driver is there" retry not systemctl --quiet is-active afterglow-gpu-limit.service

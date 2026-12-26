@@ -130,7 +130,7 @@
 		{#if phase === 'active' && reservation.mode === 'resident'}
 			{@const limit = reservation.gpu_device_limit}
 			{@const recent = limit?.observed_at && now - Date.parse(limit.observed_at) <= 300_000}
-			<Alert class="mt-2" tone={recent && limit?.state === 'enforced' ? 'info' : 'warning'}>
+			<p class="mt-2 text-sm {recent && limit?.state === 'enforced' ? 'text-ink-2' : 'text-[var(--color-state-warning-text)]'}">
 				{#if !recent || limit?.state === 'unknown'}
 					{residentText('deviceLimit.unknown')}
 				{:else if limit?.state === 'enforced'}
@@ -142,7 +142,7 @@
 					{#if limit?.reason === 'outside'}{residentText('deviceLimit.outside')}{/if}
 					{#if limit?.ways.length}<span>({limit.ways.join(', ')})</span>{/if}
 				{/if}
-			</Alert>
+			</p>
 		{/if}
 		{#if onextended && $canWrite && canExtend(reservation, now)}
 			{#key reservation.reservation_id}<GpuBookingExtension {reservation} {now} open={extending} {onextended} />{/key}
