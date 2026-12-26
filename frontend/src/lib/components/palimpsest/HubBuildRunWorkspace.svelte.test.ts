@@ -164,7 +164,7 @@ it('deletes only a confirmed finished job and keeps it after a definite refusal'
   expect(api.deleteJob).toHaveBeenNthCalledWith(2, job.id);
 });
 
-it('keeps a readable job after 404 and forgets only a job that is really gone', async () => {
+it('keeps the job and reports an ambiguous 404 without assuming it was deleted', async () => {
   render(HubBuildRunWorkspace, { owner, active: true, canRead: true, canWrite: true });
   const remove = await screen.findByRole('button', { name: `${t('action.delete')} · ${job.name} · ${job.id}` });
   api.deleteJob.mockRejectedValue(new HubRunError(404, 0, 'refused', 'IMAGE_NOT_FOUND'));
@@ -172,11 +172,8 @@ it('keeps a readable job after 404 and forgets only a job that is really gone', 
   dialogState.accept(job.id);
   expect(await screen.findByText(imageText('images.reason.notFound'))).toBeTruthy();
   expect(screen.getByText(job.id)).toBeTruthy();
-  api.job.mockRejectedValue(new HubRunError(404, 0, 'image job not found'));
-  await waitFor(() => expect((remove as HTMLButtonElement).disabled).toBe(false));
-  await fireEvent.click(remove);
-  dialogState.accept(job.id);
-  await waitFor(() => expect(screen.queryByText(job.id)).toBeNull());
+  expect(api.job).not.toHaveBeenCalled();
+  expect(api.deleteJob).toHaveBeenCalledTimes(1);
 });
 
 it('does not offer deletion for a running job', async () => {

@@ -333,17 +333,10 @@ export function createHubRunController(owner: HubRunOwner, canRead: () => boolea
       if (current()) forgetJob(id);
     } catch (error) {
       if (!current()) return;
-      // 404 also covers a job of another user, so only an unreadable job counts as gone.
-      const missing = error instanceof HubRunError && error.status === 404;
-      const gone = missing && await api.job(id).then(() => false,
-        (failure: unknown) => failure instanceof HubRunError && failure.status === 404);
-      if (!current()) return;
-      if (gone) forgetJob(id);
-      else {
-        const reason = imageDeleteReason(error);
-        notices = { ...notices, [key]: { result: reason === 'unknown' ? 'unknown' : 'error', reason } };
-        hold(key, error);
-      }
+      // A 404 may mean absent or not owned; a second 404 cannot prove deletion.
+      const reason = imageDeleteReason(error);
+      notices = { ...notices, [key]: { result: reason === 'unknown' ? 'unknown' : 'error', reason } };
+      hold(key, error);
     } finally {
       if (!abort.signal.aborted) { busy = { ...busy, [key]: false }; schedule(); }
     }
