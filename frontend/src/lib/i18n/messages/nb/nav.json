@@ -41,7 +41,7 @@
 	"items.activity": "Aktivitet",
 	"items.topology": "Topologi",
 	"items.instances": "Instanser",
-	"items.gpuReservations": "GPU-reservasjoner",
+	"items.gpuReservations": "Reservasjon av høyytelsesberegning",
 	"items.images": "Avbilder",
 	"items.volumeList": "Volumer",
 	"items.volumeBackups": "Volumsikkerhetskopier",
@@ -178,5 +178,6 @@
 	"search.resultCount": "{count} treff",
 	"items.userStats": "Brukerstatistikk",
 	"items.domainStats": "Domenestatistikk",
-	"items.accountApiAccess": "API-legitimasjon"
+	"items.accountApiAccess": "API-legitimasjon",
+	"items.gpuReservationsSearch": "GPU-reservasjoner GPU reservations HPC"
 }

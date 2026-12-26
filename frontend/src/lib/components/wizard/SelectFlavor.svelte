@@ -197,6 +197,7 @@
 
 	function categoryBadge(f: FlavorInfo): { label: string; class: string } | null {
 		const cat = categorize(f);
+		if (f.high_performance) return { label: t('hpc.badge'), class: 'bg-surface-sunken text-ink-1 border-line' };
 		if (cat === 'gpu') return { label: 'GPU', class: 'bg-surface-sunken text-ink-1 border-line' };
 		if (cat === 'cpu') return { label: 'CPU', class: 'bg-surface-sunken text-ink-1 border-line' };
 		if (cat === 'memory') return { label: t('flavor.category.memoryBadge'), class: 'bg-surface-sunken text-ink-1 border-line' };

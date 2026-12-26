@@ -360,5 +360,18 @@
 	"image.empty": "Ingen avbilder samsvarer med kriteriene",
 	"toast.usageRequestSubmitted": "Den forespurte bruksperioden er sendt til systemadministratorer for godkjenning. Standardplanen på én måned gjelder til den er godkjent.",
 	"toast.usageRequestFailed": "Instansen ble opprettet, men godkjenningsforespørselen for bruksperioden utover én måned kunne ikke sendes. Standardplanen på én måned gjelder nå; be om det igjen fra Forleng periode.",
-	"toast.usageRequestRetry": "Be om igjen"
+	"toast.usageRequestRetry": "Be om igjen",
+	"hpc.badge": "Høyytelse",
+	"hpc.required": "Denne størrelsen brukes med reservasjon",
+	"hpc.recommended": "Reservasjon av høyytelsesberegning anbefales",
+	"hpc.rule": "{size}: Også uten GPU er et system fra {vcpus} vCPU-er og med mer enn {ram} GiB minne høyytelsesberegning. Det deles ved å reservere det, i opptil {hours} timer om gangen.",
+	"hpc.onDemand": "Reservasjonssiden åpnes med valgt størrelse allerede i skjemaet.",
+	"hpc.resident": "I dette domenet reserveres instanser som alltid er på, time for time. Be domenelederen legge til en hvis ingen passer.",
+	"hpc.permanent": "For en tjeneste som må kjøre hele tiden, be domenelederen om en fast instans, eller velg færre enn {vcpus} vCPU-er eller høyst {ram} GiB minne.",
+	"hpc.optional": "Reservasjon er ikke påkrevd nå, så en vanlig instans er også mulig.",
+	"hpc.reserve": "Gå til reservasjoner",
+	"hpc.reasonLabel": "Grunn til å opprette uten reservasjon (systemadministrator)",
+	"hpc.reasonHelp": "Skriv minst 5 tegn for å fortsette. Grunnen lagres i aktivitetsloggen.",
+	"hpc.resize": "En vanlig instans kan ikke endres til denne størrelsen",
+	"hpc.unavailable": "Grensene kunne ikke lastes."
 }

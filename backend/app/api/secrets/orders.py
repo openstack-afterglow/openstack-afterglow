@@ -9,6 +9,7 @@ if TYPE_CHECKING:
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.common.activity_recorder import rec
+from app.api.common.owner_check import native_resource_read_failure
 from app.api.deps import CacheMode, cache_mode, get_os_conn, get_token_info
 from app.models.barbican import OrderCreateRequest, OrderInfo
 from app.rate_limit import limiter
@@ -76,8 +77,10 @@ async def get_order(
 ):
     try:
         return await asyncio.to_thread(bsvc.get_order, conn, order_id)
-    except Exception:
-        raise HTTPException(status_code=404, detail="Order를 찾을 수 없습니다")
+    except Exception as exc:
+        raise native_resource_read_failure(
+            exc, not_found_detail="Order를 찾을 수 없습니다", unavailable_detail="Order 상태를 확인할 수 없습니다"
+        ) from exc
 
 
 @router.delete("/{order_id}", status_code=204)

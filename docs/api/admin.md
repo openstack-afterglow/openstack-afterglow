@@ -32,7 +32,7 @@ matching cohort로 전환해야 합니다. Native 서비스 자체의 개별 pro
 | `GET /resource-policies/catalog?keys=…` | 입력 key1–32개·중복 제거; `{catalogs:[catalog 또는 {key,error:{status,detail}}…]}`. Local key만 발견하며 remote key는 이 batch에서404·개별 경로로 읽음 |
 | `GET /resource-policies/catalog/{policy_key}` | 해당 key의 원래 local 또는 native scope에서 읽는 options |
 | `PUT /resource-policies/{policy_key}` | `{resource_id:문자열\|null}`; ID최대128자, 실제 native 검증·권위 유지 |
-| `PUT /runtime-settings/{setting_key}` | `{value:strict boolean 또는 trim된1–32자 문자열}`; key별 기존 검증 유지 |
+| `PUT /runtime-settings/{setting_key}` | `{value:strict boolean, 정수 또는 trim된1–32자 문자열}`; key별 기존 검증 유지 |
 
 예를 들어 Waygate 조회503이면 local/정상 Drover 값은 유지하고 `errors`에
 `{service:"waygate",status:503}`을 담습니다. Native401/403도 그 서비스의 실패로 남기며 native

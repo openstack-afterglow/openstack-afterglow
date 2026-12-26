@@ -23,6 +23,7 @@ import {
 } from '$lib/mockup/state';
 import type { MockupProfileId } from '$lib/mockup/contracts';
 import { beginExperienceRequest, experienceRequest, experienceRequestReference, recordExperience, type ExperienceContext } from '$lib/utils/experience';
+import { publishMutation, publishRead } from '$lib/operations/events';
 export { ApiError } from '$lib/api/errors';
 
 function stripTrailingSlash(value: string): string {
@@ -645,13 +646,16 @@ async function request<T>(
 	if (typeof options.body === 'string') {
 		try { requestBody = JSON.parse(options.body); } catch { /* non-JSON body */ }
 	}
+	const sentAt = Date.now();
+	const accepted = (response: T): T => {
+		if (method !== 'GET' && method !== 'HEAD') publishMutation({ method, path, body: requestBody, response, token, projectId, sentAt, answeredAt: Date.now() });
+		return response;
+	};
 	reqOpts?.beforeDispatch?.();
 	const mock = await maybeMockJson<T>(method, path, requestBody, token, projectId);
 	options.signal?.throwIfAborted();
 	assertReadOwner();
-	if (mock !== symbolNoMatch) {
-		return mock;
-	}
+	if (mock !== symbolNoMatch) return accepted(mock);
 
 	const res = await fetchWithAuth(path, {
 		...options,
@@ -690,10 +694,10 @@ async function request<T>(
 		throw new ApiError(res.status, detail, code, linkTicket, entryTicket, imagePricingNotReady, signupTicket, secondFactorTickets);
 	}
 
-	if (res.status === 204) return undefined as T;
+	if (res.status === 204) return accepted(undefined as T);
 	const data = await res.json();
 	assertReadOwner();
-	return data;
+	return accepted(data);
 }
 
 export interface PrefetchOptions {
@@ -1368,6 +1372,7 @@ export const api = {
 				|| scope.baseUrl !== getBaseUrl() || scope.mockRevision !== getMockupRevision())) {
 				throw new DOMException(t('client.operationAborted'), 'AbortError');
 			}
+			publishRead(value);
 			return value;
 		});
 		// Consuming reads and explicit deadlines own their transport; a shared
