@@ -657,6 +657,14 @@ resident_volume_user_gb_limit = 1024
 resident_shared_volumes_enabled = false
 # Cinder volume type with multiattach="<is> True".
 resident_shared_volume_type = "multiattach"
+# Networks (comma-separated CIDRs) in which domain managers may add servers that OpenStack does not know, such as
+# bare metal. The controllers open SSH connections to the addresses they enter. Empty: the feature is off.
+# resident_external_networks = "10.20.0.0/24, 10.30.0.0/16"
+resident_external_networks = ""
+# Networks and addresses that are never contacted, also inside a network allowed above. Always name the hosts of this
+# cloud here: deployment host, storage, switches and everything else that Afterglow cannot find in Keystone and Nova.
+# Read "External servers" in docs/deployment.md first.
+resident_external_denied_networks = ""
 # Proposed protection of resident GPU instance boot disks: daily snapshots and weekly full backups to keep.
 # Managers confirm or change it per instance. Check the project's backup and gigabyte quota first: every
 # snapshot counts with the full disk size.
