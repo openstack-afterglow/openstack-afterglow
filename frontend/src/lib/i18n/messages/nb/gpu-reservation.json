@@ -264,5 +264,12 @@
 	"hpc.manage": "Administrer faste instanser",
 	"hpc.systems": "Høyytelsessystemer",
 	"hpc.gpus": "GPU-systemer",
-	"hpc.memory": "Minne (GiB)"
+	"hpc.memory": "Minne (GiB)",
+	"notice.title": "Bestillingsvarsler",
+	"notice.badge": "Bestillingsvarsler: {count}",
+	"notice.gpu": "{profile} × {count}",
+	"notice.specUnavailable": "Maskinspesifikasjonene er ikke tilgjengelige",
+	"notice.pending": "SSH-tilgang er ikke klar ennå. Kommandoen vises når tilgangen er klar.",
+	"notice.vpn": "Koble til VPN-et for bestillingen før du kjører denne kommandoen.",
+	"notice.dismiss": "Lukk varselet"
 }

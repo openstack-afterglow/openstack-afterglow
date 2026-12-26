@@ -264,5 +264,12 @@
 	"hpc.manage": "Simamia mifano ya kudumu",
 	"hpc.systems": "Mifumo ya utendaji wa juu",
 	"hpc.gpus": "Mifumo ya GPU",
-	"hpc.memory": "Kumbukumbu (GiB)"
+	"hpc.memory": "Kumbukumbu (GiB)",
+	"notice.title": "Arifa za uhifadhi",
+	"notice.badge": "Arifa za uhifadhi: {count}",
+	"notice.gpu": "{profile} × {count}",
+	"notice.specUnavailable": "Vipimo vya mashine havipatikani",
+	"notice.pending": "Ufikiaji wa SSH bado hauko tayari. Amri itaonekana utakapokuwa tayari.",
+	"notice.vpn": "Unganisha kwenye VPN ya nafasi uliyohifadhi kabla ya kutekeleza amri hii.",
+	"notice.dismiss": "Funga arifa"
 }

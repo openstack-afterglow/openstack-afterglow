@@ -264,5 +264,12 @@
 	"hpc.manage": "常駐インスタンスの管理",
 	"hpc.systems": "高性能システム",
 	"hpc.gpus": "GPU システム",
-	"hpc.memory": "メモリ（GiB）"
+	"hpc.memory": "メモリ（GiB）",
+	"notice.title": "予約のお知らせ",
+	"notice.badge": "予約のお知らせ：{count}件",
+	"notice.gpu": "{profile} × {count}",
+	"notice.specUnavailable": "マシンの仕様を確認できません",
+	"notice.pending": "SSH 接続はまだ準備中です。準備ができるとコマンドが表示されます。",
+	"notice.vpn": "このコマンドを実行する前に、予約用 VPN に接続してください。",
+	"notice.dismiss": "通知を閉じる"
 }

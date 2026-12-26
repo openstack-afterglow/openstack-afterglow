@@ -264,5 +264,12 @@
 	"hpc.manage": "Manage resident instances",
 	"hpc.systems": "High-performance systems",
 	"hpc.gpus": "GPU systems",
-	"hpc.memory": "Memory (GiB)"
+	"hpc.memory": "Memory (GiB)",
+	"notice.title": "Booking notices",
+	"notice.badge": "Booking notices: {count}",
+	"notice.gpu": "{profile} × {count}",
+	"notice.specUnavailable": "Machine specs unavailable",
+	"notice.pending": "SSH access is not ready yet. The command will appear when it’s ready.",
+	"notice.vpn": "Connect to your booking VPN before running this command.",
+	"notice.dismiss": "Dismiss notice"
 }

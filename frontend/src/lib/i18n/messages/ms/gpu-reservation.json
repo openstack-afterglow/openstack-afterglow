@@ -264,5 +264,12 @@
 	"hpc.manage": "Urus instans residen",
 	"hpc.systems": "Sistem prestasi tinggi",
 	"hpc.gpus": "Sistem GPU",
-	"hpc.memory": "Memori (GiB)"
+	"hpc.memory": "Memori (GiB)",
+	"notice.title": "Pemberitahuan tempahan",
+	"notice.badge": "Pemberitahuan tempahan: {count}",
+	"notice.gpu": "{profile} × {count}",
+	"notice.specUnavailable": "Spesifikasi mesin tidak tersedia",
+	"notice.pending": "Akses SSH belum tersedia. Arahan akan dipaparkan apabila akses sedia.",
+	"notice.vpn": "Sambung ke VPN tempahan sebelum menjalankan arahan ini.",
+	"notice.dismiss": "Tutup pemberitahuan"
 }

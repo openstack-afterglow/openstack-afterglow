@@ -2,7 +2,9 @@
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/stores';
-	import { get } from 'svelte/store';
+	import { derived, get } from 'svelte/store';
+	import { createBookingNotices, provideBookingNotices, type BookingNotice } from '$lib/stores/bookingNotices';
+	import BookingNoticeBadge from '$lib/components/gpu-reservation/BookingNoticeBadge.svelte';
 	import { auth, authReady, authRecovery, authRestoring, AUTH_SERVICE_FAILURE_LIMIT, isLoggedIn, isAdmin, logoutInProgress, enterMockAuth, exitMockAuth, getMockupProfile, isMockAuthActive } from '$lib/stores/auth';
 	import { toast } from '$lib/stores/toast';
 	import { createAuthVerificationController } from '$lib/utils/authVerification';
@@ -272,6 +274,24 @@
 	const isOnboardingRoute = $derived($page.url.pathname.startsWith('/invitations/') || $page.url.pathname.startsWith('/registrations/') || $page.url.pathname.startsWith('/recover/'));
 	const shelllessRoutes = ['/', '/login', '/logout', '/signup', '/recover', '/auth/callback', '/select-project', '/select-domain', '/oauth/claude/authorize', '/oauth/mcp/authorize'];
 	const showAppChrome = $derived($isLoggedIn && !$logoutInProgress && !isDocumentationRoute && !shelllessRoutes.includes($page.url.pathname) && !isOnboardingRoute);
+	const bookingNotices = provideBookingNotices(createBookingNotices(async signal => {
+		const bootWait = criticalBootPending();
+		if (bootWait) await bootWait;
+		signal.throwIfAborted();
+		const { token, projectId } = get(auth);
+		return api.get<{ items: BookingNotice[] }>('/api/v1/gpu-reservations/mine', token ?? undefined, projectId ?? undefined, {
+			signal, cache: 'no-store', suppressAuthRedirect: true,
+		});
+	}));
+	const bookingOwner = derived([auth, authReady], ([state, ready]) =>
+		ready && state.token && state.userId ? { user: state.userId, session: state.sessionId } : null);
+	$effect(() => {
+		if (!showAppChrome || mockup.active || isMockAuthActive()) return;
+		const stopPolling = bookingNotices.start();
+		const unsubscribe = bookingOwner.subscribe(bookingNotices.setOwner);
+		return () => { unsubscribe(); stopPolling(); };
+	});
+
 	$effect(() => {
 		$page.url.pathname;
 		sidebarOpen.close();
@@ -479,6 +499,7 @@
 			{/if}
 
 			<LocaleSelect id="app-header-locale" />
+			<BookingNoticeBadge />
 			<HeaderAccountControls
 				username={$auth.username ?? ''}
 				title={$auth.domainName ? `${$auth.username ?? ''} @ ${$auth.domainName}` : ($auth.username ?? '')}
