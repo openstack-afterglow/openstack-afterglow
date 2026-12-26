@@ -120,6 +120,13 @@
 			case 'type': return t('shared.errorType');
 			case 'peer_unreachable': case 'unknown_member': return t('shared.errorPeer');
 			case 'no_connection': return t('shared.errorConnection');
+			case 'other_network': return t('shared.errorNetwork');
+			case 'address_unknown': return t('shared.errorAddressUnknown');
+			case 'address_in_use': return t('shared.errorAddressInUse');
+			case 'address_missing': return t('shared.errorAddressMissing');
+			case 'address_pending': return t('shared.errorAddressPending');
+			case 'peer_address_pending': return t('shared.errorPeerPending');
+			case 'address_table': return t('shared.errorAddressTable');
 			case 'in_use': return t('shared.errorInUse');
 			case 'detached_outside': return t('shared.errorDetached');
 			case 'member_limit': return t('shared.errorMemberLimit', { count: number.format(view?.max_members ?? 0) });
@@ -197,6 +204,8 @@
 <!-- Switched off by default: say nothing about it unless a volume is left from before. -->
 {#if view && (view.enabled || view.volumes.length)}
 	{@const node = view.node}
+	<!-- The person who has the volume mounted ends this state, so it is not only for managers. -->
+	{@const pending = node.last_error_code === 'gpu_shared_volume_address_pending'}
 	<section aria-labelledby={`${id}-title`}>
 		<Card surface="base">
 			<div class="flex flex-wrap items-start justify-between gap-3">
@@ -225,19 +234,19 @@
 				</ol>
 			</details>
 			<div class="mt-3 flex flex-wrap items-center gap-2 text-sm" role="status">
-				<Pill tone={node.ready ? 'success' : node.status === 'error' ? 'danger' : 'neutral'}>
-					{node.ready ? t('volumes.ready') : node.status === 'working' ? t('volumes.working') : node.status === 'error' ? t('volumes.error') : t('shared.notReady')}
+				<Pill tone={node.ready ? 'success' : node.status === 'error' && !pending ? 'danger' : 'neutral'}>
+					{node.ready ? t('volumes.ready') : node.status === 'working' ? t('volumes.working') : node.status === 'error' && !pending ? t('volumes.error') : t('shared.notReady')}
 				</Pill>
-				<span class="min-w-0">
+				{#if !pending}<span class="min-w-0">
 					{node.ready ? t('shared.nodeReady')
 						: node.status === 'working' ? (node.step?.startsWith('restart') ? t('shared.nodeRestarting') : t('shared.nodeWorking'))
 						: view.can_prepare ? t('shared.nodeNone') : t('shared.askManager')}
-				</span>
-				{#if view.can_prepare && view.enabled && !node.ready && node.status !== 'working'}
+				</span>{/if}
+				{#if view.can_prepare && view.enabled && !pending && !node.ready && node.status !== 'working'}
 					<Button size="sm" variant="secondary" disabled={sending} onclick={() => show('prepare')}>{t('shared.prepare')}</Button>
 				{/if}
 			</div>
-			{#if node.last_error_code && view.can_prepare}<Alert tone="danger">{errorText(node.last_error_code)}</Alert>{/if}
+			{#if node.last_error_code && (view.can_prepare || pending)}<Alert tone={pending ? 'warning' : 'danger'}>{errorText(node.last_error_code)}</Alert>{/if}
 			{#if view.enabled && node.ready && !view.can_write}<p class="mt-2 text-sm text-ink-2">{t('shared.booking')}</p>{/if}
 			{#if loadError}<Alert tone="warning">{t('volumes.loadFailed')}</Alert>{/if}
 			{#if feedback}<Alert tone="danger">{feedback}</Alert>{/if}

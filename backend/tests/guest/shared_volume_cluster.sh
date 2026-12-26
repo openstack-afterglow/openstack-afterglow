@@ -27,7 +27,8 @@ EOF
         --device /dev/kvm --device /dev/net/tun --cap-add NET_ADMIN --sysctl net.ipv4.ip_forward=1 \
         --sysctl net.ipv4.conf.all.send_redirects=0 --sysctl net.ipv4.conf.default.send_redirects=0 \
         -e RELEASE_ONLY -e ENFORCE_RULES -e AFTERGLOW_ALLOW_INSECURE=1 -e UV_PROJECT_ENVIRONMENT=/tmp/venv \
-        -e PYTHONDONTWRITEBYTECODE=1 -v "$here":/guest:ro -v "$backend":/backend:ro ${earlier:+-v "$earlier":/earlier:ro} \
+        -e PYTHONDONTWRITEBYTECODE=1 -v "$here":/guest:ro -v "$backend":/backend:ro -v "$backend/../services":/services:ro \
+        ${earlier:+-v "$earlier":/earlier:ro} \
         -v "$cache":/cache "$image" bash /guest/shared_volume_cluster.sh inside
 fi
 

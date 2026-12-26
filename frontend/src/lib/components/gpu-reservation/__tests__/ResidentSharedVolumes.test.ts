@@ -131,3 +131,37 @@ it('shows why an instance cannot be prepared', async () => {
 	view();
 	await screen.findByText(t('shared.errorKernel'));
 });
+
+it.each([
+	['no_connection', 'shared.errorConnection'], ['address_table', 'shared.errorAddressTable'],
+	['peer_address_pending', 'shared.errorPeerPending'], ['address_missing', 'shared.errorAddressMissing'],
+] as const)('names the cause of a failed mount and offers to attach again: %s', async (code, message) => {
+	api.get.mockResolvedValue(answer({ volumes: [volume({
+		members: [member({ step: 'left', status: 'error', home_path: null, last_error_code: `gpu_shared_volume_${code}` })],
+	})] }));
+	view();
+	await screen.findByText(t(message));
+	expect(button(t('shared.join')).disabled).toBe(false);
+});
+
+it.each([
+	['other_network', 'shared.errorNetwork'], ['address_unknown', 'shared.errorAddressUnknown'],
+	['address_in_use', 'shared.errorAddressInUse'],
+] as const)('tells the manager why the address of an instance is refused: %s', async (code, message) => {
+	api.get.mockResolvedValue(answer({
+		node: { ready: false, status: 'error', step: 'prepare', last_error_code: `gpu_shared_volume_${code}` }, can_prepare: true, volumes: [],
+	}));
+	view();
+	await screen.findByText(t(message));
+	expect(button(t('shared.prepare')).disabled).toBe(false);
+});
+
+it('tells the person who uses the volume how to end the state of an earlier address list', async () => {
+	api.get.mockResolvedValue(answer({
+		node: { ready: false, status: 'error', step: 'ready', last_error_code: 'gpu_shared_volume_address_pending' },
+	}));
+	view();
+	await screen.findByText(t('shared.errorAddressPending'));
+	expect(screen.queryByText(t('shared.askManager'))).toBeNull();
+	expect(button(t('shared.leave')).disabled).toBe(false);
+});
