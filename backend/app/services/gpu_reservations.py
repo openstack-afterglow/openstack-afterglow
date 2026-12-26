@@ -30,6 +30,8 @@ from app.services.work_dispatcher import DispatcherUnavailable, close_connection
 
 _logger = logging.getLogger(__name__)
 _STORAGE_TIMEOUT_SECONDS = 15
+_PASS_SECONDS = 30.0  # between full passes of the scheduler
+_STEP_SECONDS = 5.0  # between steps of volume and package work
 _PAGE_LIMIT = 128
 _HELD = ("scheduled", "waiting_capacity", "checking", "preempting", "provisioning", "starting", "active", "unknown")
 _EDITABLE = ("scheduled", "waiting_capacity")
@@ -1361,6 +1363,27 @@ async def scheduler_tick(*, now: datetime | None = None) -> int:
     return processed
 
 
+async def _between_passes() -> None:
+    """Wait for the next full pass. Volume and package work has many short steps and goes on meanwhile.
+
+    It stays in this one task: a full pass and these steps never run at the same time.
+    """
+    from app.services import gpu_resident
+
+    clock = asyncio.get_running_loop().time
+    deadline = clock() + _PASS_SECONDS
+    while (left := deadline - clock()) > 0:
+        await asyncio.sleep(min(_STEP_SECONDS, left))
+        if clock() >= deadline:
+            return
+        try:
+            await gpu_resident.resident_work_tick()
+        except (asyncio.CancelledError, DispatcherUnavailable):
+            raise
+        except Exception:
+            _logger.warning("GPU resident volume and package steps failed", exc_info=True)
+
+
 async def scheduler_loop() -> None:
     """Run from the distributed background-role coordinator; never mutate unrelated Nova servers."""
     while True:
@@ -1379,7 +1402,7 @@ async def scheduler_loop() -> None:
             raise
         except Exception:
             _logger.warning("GPU resident tick failed", exc_info=True)
-        await asyncio.sleep(30)
+        await _between_passes()
 
 
 async def reserve_unlaunched_gpu_capacity(

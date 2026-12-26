@@ -2652,9 +2652,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "50ba1ef15ed40a023686b984c06a2d478d8f18481be9e042ae302c5b91f9e25a",
-  "reviewed_at": "2026-12-26T05:57:49Z",
-  "summary": "사용 중인 GPU 예약 연장: 잠금 안의 겹침·용량·길이 검사, 종료 확정과의 배타성, 게스트 키 만료·사용 일정 갱신 role을 source와 대조함"
+  "source_sha256": "ab48ba47f779bdc9705c43bb4efaffa8e4fa16df254e729949e867281f0f66eb",
+  "reviewed_at": "2026-12-26T05:59:00Z",
+  "summary": "Booking extension and quicker volume steps"
 }
 ```
 <!-- architecture-review:end -->
