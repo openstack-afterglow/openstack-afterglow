@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Grafana가 GitLab 같은 공급자로 자동 로그인할 때 모니터링 화면이 "차단된 콘텐츠"로 나오던 문제를 고쳤습니다. `[monitoring].grafana_sign_in_url`에 공급자 주소를 넣으면 그 주소로의 이동을 허용합니다.
+- The monitoring pages no longer show blocked content while Grafana signs in through a provider such as GitLab. `[monitoring].grafana_sign_in_url` names the provider whose redirects the frame may follow.
+
 ## [1.58.24] - 2026-12-26 (UTC)
 
 ### Changed

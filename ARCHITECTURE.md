@@ -2665,9 +2665,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c2f75bc7f987953acaf739aa4d276c65fbd928f449b654d2979a7e7eb05f3398",
-  "reviewed_at": "2026-12-26T12:15:14Z",
-  "summary": "Release 1.58.24"
+  "source_sha256": "76a8914e31ff0a5cc246449d42796836f55651d4f1f8bd79aa616c5222bcbf9e",
+  "reviewed_at": "2026-12-26T13:21:42Z",
+  "summary": "Grafana frames may follow the redirects of the sign-in provider"
 }
 ```
 <!-- architecture-review:end -->
