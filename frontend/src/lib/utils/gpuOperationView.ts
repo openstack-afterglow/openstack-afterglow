@@ -1,23 +1,36 @@
-import { PROVISION_ICON } from '$lib/components/wizard/provisionIcons';
 import { t } from '$lib/i18n/ns/gpu-operations';
 import { intlLocale } from '$lib/i18n/runtime.svelte';
 import { operationSteps, type GpuOperation } from '$lib/stores/gpuOperations.svelte';
 import { gpuProblem } from './gpuProblems';
-import { operationStepLabel, type OperationStep } from './residentState';
+import { operationStepLabel } from './residentState';
 
-const ICONS: Record<OperationStep, string> = {
-	queued: PROVISION_ICON.clipboard,
-	creating: PROVISION_ICON.server,
-	booting: PROVISION_ICON.terminal,
-	connecting: PROVISION_ICON.key,
-	accepted: PROVISION_ICON.clipboard,
-	waiting: PROVISION_ICON.archive,
-	preparing: PROVISION_ICON.key,
-	ready: PROVISION_ICON.checkCircle,
-};
+const EXTERNAL_STORAGE = 'afterglow_gpu_external_operations_v1';
+const MAX_EXTERNAL = 20;
+let externalIds: string[] | null = null;
 
-export function operationIcon(step: OperationStep): string {
-	return ICONS[step];
+/** The store follows an added server like a linked instance. These ids tell the texts which of the two it is. */
+function knownExternal(): string[] {
+	if (externalIds) return externalIds;
+	externalIds = [];
+	try {
+		const saved: unknown = JSON.parse(sessionStorage.getItem(EXTERNAL_STORAGE) ?? '[]');
+		if (Array.isArray(saved)) externalIds = saved.filter((id): id is string => typeof id === 'string').slice(-MAX_EXTERNAL);
+	} catch { /* Without tab storage the texts are right until the page is loaded again. */ }
+	return externalIds;
+}
+
+/** Call before the operation is tracked. */
+export function noteExternalServer(id: string): void {
+	externalIds = [...knownExternal().filter((known) => known !== id), id].slice(-MAX_EXTERNAL);
+	try {
+		sessionStorage.setItem(EXTERNAL_STORAGE, JSON.stringify(externalIds));
+	} catch { /* See above. */ }
+}
+
+export type OperationSubject = GpuOperation['kind'] | 'external';
+
+export function operationSubject(operation: Pick<GpuOperation, 'id' | 'kind'>): OperationSubject {
+	return operation.kind === 'link' && knownExternal().includes(operation.id) ? 'external' : operation.kind;
 }
 
 export interface OperationView {
@@ -47,9 +60,10 @@ function duration(milliseconds: number): string {
 export function operationView(operation: GpuOperation, now: number): OperationView {
 	const steps = operationSteps(operation.kind);
 	const booking = operation.kind === 'booking';
-	const step = operationStepLabel(operation.step);
+	const subject = operationSubject(operation);
+	const step = operationStepLabel(operation.step, operation.kind === 'link');
 	const base = {
-		title: t(`dock.title.${operation.kind}`),
+		title: t(`dock.title.${subject}`),
 		position: Math.max(1, steps.indexOf(operation.step) + 1),
 		total: steps.length,
 		elapsed: duration((operation.finishedAt ?? now) - operation.startedAt),
@@ -63,11 +77,11 @@ export function operationView(operation: GpuOperation, now: number): OperationVi
 	});
 	switch (operation.state) {
 		case 'done':
-			return view('success', booking ? t('dock.booking.ready') : t('dock.create.ready'), {
+			return view('success', booking ? t('dock.booking.ready') : subject === 'external' ? t('dock.external.ready') : t('dock.create.ready'), {
 				message: booking && operation.vpnRequired ? t('dock.booking.vpn') : null,
 			});
 		case 'scheduled': return view('info', start ? t('dock.booking.scheduled', { time: start }) : step);
-		case 'gone': return view('neutral', booking ? t('dock.booking.gone') : t('dock.create.gone'));
+		case 'gone': return view('neutral', booking ? t('dock.booking.gone') : subject === 'external' ? t('dock.external.gone') : t('dock.create.gone'));
 		case 'failed':
 			return view('danger', t('dock.failed', { step }), { message: problem?.reason ?? t('reason.none'), action: problem?.action ?? (booking ? t('action.askManager') : t('action.inspect')) });
 	}

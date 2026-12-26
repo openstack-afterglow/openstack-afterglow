@@ -59,7 +59,7 @@
 <!-- One viewport-bounded workspace; main is the only content scroll owner. -->
 <div class="flex h-[100dvh] overflow-hidden">
 	<Sidebar />
-	<main bind:this={mainEl} id="main-content" tabindex="-1" class="min-w-0 flex-1 overflow-y-auto pt-[var(--app-header-height)] focus:outline-none focus-visible:shadow-[var(--focus-ring)]">
+	<main bind:this={mainEl} id="main-content" tabindex="-1" class="relative min-w-0 flex-1 overflow-y-auto pt-[var(--app-header-height)] focus:outline-none focus-visible:shadow-[var(--focus-ring)]">
 		<div class={$authReady && !$projectSwitching ? 'contents' : 'hidden'} inert={!$authReady || $projectSwitching}>
 			{#key `${pageLocaleKey}:${domainChat ? `chat:${$chatDomainScope.revision}` : `project:${$privateViewScope}`}`}
 				{#if domainChat ? $chatDomainScope.key : !$projectSwitching}{@render children()}{/if}

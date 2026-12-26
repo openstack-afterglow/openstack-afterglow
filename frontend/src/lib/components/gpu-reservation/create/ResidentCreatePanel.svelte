@@ -20,6 +20,7 @@
 	import { createResidentDraft, type ResidentStep } from '$lib/stores/residentCreate.svelte';
 	import type { ResidentInstance } from '$lib/types/gpuReservation';
 	import { consumerFlavorLabel } from '$lib/utils/flavorDisplay';
+	import { operationView } from '$lib/utils/gpuOperationView';
 	import { enter } from '$lib/utils/motion';
 	import GpuOperationProgress from '../GpuOperationProgress.svelte';
 	import ExternalServerStep from './ExternalServerStep.svelte';
@@ -58,6 +59,8 @@
 		onaccepted: () => onaccepted(),
 	});
 	const operation = $derived(draft.submitted ? gpuOperations.find(draft.submitted) : null);
+	/** Nothing is created when a server is added. The name of the panel stays, so that it is not announced again. */
+	const title = $derived(draft.management === 'external' ? te('submit') : t('title'));
 	const labels = $derived(draft.steps.map((step) => stepLabel(step)));
 	let stepDirection = $state<1 | -1>(1);
 	let previousIndex = 0;
@@ -127,80 +130,90 @@
 	onDestroy(() => draft.destroy());
 </script>
 
-<SlidePanel onClose={() => void close()} ariaLabel={t('title')} dataTour="gpu-create-panel" width="w-full md:w-[75vw] max-w-4xl">
+{#snippet header()}
+	{#if operation}
+		<h1 class="text-lg font-bold leading-tight text-ink-0">{operationView(operation, now).title}</h1>
+		<p class="mt-0.5 text-sm text-ink-2 [overflow-wrap:anywhere]">{operation.name}</p>
+	{:else}
+		<WizardHeader {title} step={draft.index + 1} totalSteps={draft.steps.length} stepName={labels[draft.index]} onReset={() => void reset()} onClose={() => void close()} />
+	{/if}
+{/snippet}
+
+<SlidePanel {header} onClose={() => void close()} ariaLabel={t('title')} dataTour="gpu-create-panel" width="w-full md:w-[75vw] max-w-4xl">
 	<div class="flex h-full min-h-0 flex-col bg-surface-canvas">
-		<div class="min-h-0 flex-1 overflow-y-auto p-4 md:p-8">
-			{#if operation}
-				<GpuOperationProgress {operation} {now} onclose={() => void close()} onanother={() => draft.reset()} ondetail={() => { if (operation) ondetail(operation.id); }} />
-			{:else if draft.submitted}
-				<Alert tone="info">
-					{tn('resident.added')}
-					{#snippet actions()}<Button variant="secondary" onclick={() => void close()}>{tw('footer.cancel')}</Button>{/snippet}
-				</Alert>
-			{:else}
-				<WizardHeader title={t('title')} step={draft.index + 1} totalSteps={draft.steps.length} stepName={labels[draft.index]} onReset={() => void reset()} onClose={() => void close()} />
-				<div data-tour="gpu-create-stepper">
-					<WizardStepper cur={draft.index + 1} totalSteps={draft.steps.length} stepLabels={labels} goTo={(step) => draft.goTo(draft.steps[step - 1])} />
-				</div>
-				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-				<div bind:this={body} class="mb-8 outline-none" role="group" aria-label={labels[draft.index]} tabindex="-1" data-tour="gpu-create-body" data-step={draft.step}>
-					{#key draft.step}
-						<div in:enter={{ x: STEP_SWAP_OFFSET_PX * stepDirection, y: 0 }}>
-							{#if draft.step === 'method'}
-								<ResidentMethodStep {draft} {projects} {externalEnabled} />
-							{/if}
-							{#if draft.loading}
-								<LoadingState variant="section" class="mt-5" label={tw('panel.loading')} />
-							{:else if draft.failed}
-								<Alert class="mt-5" tone="danger">
-									{draft.management === 'linked' ? tr('management.instancesFailed') : tr('create.optionsFailed')}
-									{#snippet actions()}<Button variant="danger-outline" size="sm" onclick={() => void draft.load()}>{tw('panel.retry')}</Button>{/snippet}
-								</Alert>
-							{:else if draft.step === 'image'}
-								<SelectImage images={draft.images} selectedId={draft.image?.id ?? null} selectedFlavor={draft.flavor} onSelect={(id) => draft.selectImage(id)} />
-							{:else if draft.step === 'flavor'}
-								<div class="space-y-4">
-									<ResidentChecks {draft} />
-									<p class="text-sm text-ink-2">{tr('create.gpuRequired')}</p>
-									<FlavorComposer controller={draft.composer} gpuOnly flavors={draft.gpuFlavors} selectedId={draft.flavor?.id ?? null} selectedName={draft.flavor?.name}
-										onSelect={(id) => draft.selectFlavor(id)} quota={draft.quota} bootVolumeSizeGb={draft.disk || 0}
-										refreshing={draft.refreshing} refreshError={draft.refreshError} onRefresh={draft.refreshFlavors} />
-								</div>
-							{:else if draft.step === 'network'}
-								<ResidentNetworkStep {draft} {vpnAvailable} {vpnOnlyAvailable} {managementAccount} {managementPublicKey} />
-							{:else if draft.step === 'disk'}
-								<ResidentDiskStep {draft} />
-							{:else if draft.step === 'instance'}
-								<ResidentInstanceStep {draft} {managementAccount} {managementPublicKey} />
-							{:else if draft.step === 'server'}
-								<ExternalServerStep {draft} {managementAccount} {managementPublicKey} />
-							{:else if draft.step === 'review'}
-								<ResidentReviewStep {draft} {projects} />
-							{/if}
-						</div>
-					{/key}
-				</div>
+		{#if operation}
+			<GpuOperationProgress {operation} {now} onclose={() => void close()} onanother={() => draft.reset()} ondetail={() => { if (operation) ondetail(operation.id); }} />
+		{:else}
+			<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-8">
+				{#if draft.submitted}
+					<Alert tone="info">
+						{tn('resident.added')}
+						{#snippet actions()}<Button variant="secondary" onclick={() => void close()}>{tw('footer.cancel')}</Button>{/snippet}
+					</Alert>
+				{:else}
+					<div data-tour="gpu-create-stepper">
+						<WizardStepper cur={draft.index + 1} totalSteps={draft.steps.length} stepLabels={labels} goTo={(step) => draft.goTo(draft.steps[step - 1])} />
+					</div>
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+					<div bind:this={body} class="mb-8 outline-none" role="group" aria-label={labels[draft.index]} tabindex="-1" data-tour="gpu-create-body" data-step={draft.step}>
+						{#key draft.step}
+							<div in:enter={{ x: STEP_SWAP_OFFSET_PX * stepDirection, y: 0 }}>
+								{#if draft.step === 'method'}
+									<ResidentMethodStep {draft} {projects} {externalEnabled} />
+								{/if}
+								{#if draft.loading}
+									<LoadingState variant="section" class="mt-5" label={tw('panel.loading')} />
+								{:else if draft.failed}
+									<Alert class="mt-5" tone="danger">
+										{draft.management === 'linked' ? tr('management.instancesFailed') : tr('create.optionsFailed')}
+										{#snippet actions()}<Button variant="danger-outline" size="sm" onclick={() => void draft.load()}>{tw('panel.retry')}</Button>{/snippet}
+									</Alert>
+								{:else if draft.step === 'image'}
+									<SelectImage images={draft.images} selectedId={draft.image?.id ?? null} selectedFlavor={draft.flavor} onSelect={(id) => draft.selectImage(id)} />
+								{:else if draft.step === 'flavor'}
+									<div class="space-y-4">
+										<ResidentChecks {draft} />
+										<p class="text-sm text-ink-2">{tr('create.gpuRequired')}</p>
+										<FlavorComposer controller={draft.composer} gpuOnly flavors={draft.gpuFlavors} selectedId={draft.flavor?.id ?? null} selectedName={draft.flavor?.name}
+											onSelect={(id) => draft.selectFlavor(id)} quota={draft.quota} bootVolumeSizeGb={draft.disk || 0}
+											refreshing={draft.refreshing} refreshError={draft.refreshError} onRefresh={draft.refreshFlavors} />
+									</div>
+								{:else if draft.step === 'network'}
+									<ResidentNetworkStep {draft} {vpnAvailable} {vpnOnlyAvailable} {managementAccount} {managementPublicKey} />
+								{:else if draft.step === 'disk'}
+									<ResidentDiskStep {draft} />
+								{:else if draft.step === 'instance'}
+									<ResidentInstanceStep {draft} {managementAccount} {managementPublicKey} />
+								{:else if draft.step === 'server'}
+									<ExternalServerStep {draft} {managementAccount} {managementPublicKey} />
+								{:else if draft.step === 'review'}
+									<ResidentReviewStep {draft} {projects} />
+								{/if}
+							</div>
+						{/key}
+					</div>
+				{/if}
+			</div>
+			{#if !draft.submitted}
+				<p class="px-4 pb-2 text-sm text-ink-2 md:px-8" role="status" aria-live="polite">
+					{#if draft.saving}{t('sending')}{:else if draft.missing && !draft.loading && !draft.failed && !draft.blocks.length}{draft.missing === 'server' ? te('missing') : draft.missing === 'rebootName' ? te('reboot.confirm') : t(`missing.${draft.missing}`)}{/if}
+				</p>
+				<WizardFooter
+					imageDisplay={draft.image?.name ?? null}
+					flavorDisplay={draft.flavor ? consumerFlavorLabel(draft.flavor) : null}
+					step={draft.index + 1}
+					totalSteps={draft.steps.length}
+					canPrev={draft.index > 0 && !draft.saving}
+					canNext={draft.canNext}
+					composer={draft.step === 'flavor' && !draft.loading && !draft.failed ? draft.composer : undefined}
+					createLabel={draft.management === 'linked' ? tr('management.link') : draft.management === 'external' ? te('submit') : t('submit')}
+					busy={draft.saving}
+					onCancel={() => void close()}
+					onPrev={() => draft.previous()}
+					onNext={() => draft.next()}
+					onDeploy={() => void draft.submit()}
+				/>
 			{/if}
-		</div>
-		{#if !draft.submitted}
-			<p class="px-4 pb-2 text-sm text-ink-2 md:px-8" role="status" aria-live="polite">
-				{#if draft.saving}{t('sending')}{:else if draft.missing && !draft.loading && !draft.failed && !draft.blocks.length}{draft.missing === 'server' ? te('missing') : draft.missing === 'rebootName' ? te('reboot.confirm') : t(`missing.${draft.missing}`)}{/if}
-			</p>
-			<WizardFooter
-				imageDisplay={draft.image?.name ?? null}
-				flavorDisplay={draft.flavor ? consumerFlavorLabel(draft.flavor) : null}
-				step={draft.index + 1}
-				totalSteps={draft.steps.length}
-				canPrev={draft.index > 0 && !draft.saving}
-				canNext={draft.canNext}
-				composer={draft.step === 'flavor' && !draft.loading && !draft.failed ? draft.composer : undefined}
-				createLabel={draft.management === 'linked' ? tr('management.link') : draft.management === 'external' ? te('submit') : t('submit')}
-				busy={draft.saving}
-				onCancel={() => void close()}
-				onPrev={() => draft.previous()}
-				onNext={() => draft.next()}
-				onDeploy={() => void draft.submit()}
-			/>
 		{/if}
 	</div>
 </SlidePanel>

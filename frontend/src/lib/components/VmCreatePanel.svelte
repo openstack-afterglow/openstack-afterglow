@@ -71,7 +71,29 @@
 	});
 </script>
 
-<SlidePanel onClose={s.close} ariaLabel={t('panel.label')} dataTour="wizard-panel" width="w-full md:w-[75vw] max-w-4xl" closePlacement={fullAreaLoading ? 'overlay' : 'flow'}>
+{#snippet panelHeader()}
+	{#if s.needsProjectSelect}
+		<h1 class="text-lg font-bold leading-tight text-ink-0">{t('adminProject.title')} <span class="ml-1 text-sm font-normal text-warm-text">{t('adminProject.admin')}</span></h1>
+		<p class="mt-0.5 text-sm text-ink-2">{t('adminProject.subtitle')}</p>
+	{:else if s.deploying}
+		<h1 class="text-lg font-bold leading-tight text-ink-0">{t('progress.title')}</h1>
+		<p class="mt-0.5 text-sm text-ink-2">{t('progress.subtitle')}</p>
+	{:else if s.loading && $wizard.step !== 2}
+		<h1 class="text-lg font-bold leading-tight text-ink-0">{t('header.title')}</h1>
+	{:else}
+		<WizardHeader
+			step={s.visibleStepIndex}
+			totalSteps={s.visibleTotalSteps}
+			stepName={s.visibleStepLabels[s.visibleStepIndex - 1]}
+			{adminMode}
+			adminProjectName={s.adminSelectedProjectName}
+			onReset={s.handleReset}
+			onClose={s.close}
+		/>
+	{/if}
+{/snippet}
+
+<SlidePanel header={panelHeader} onClose={s.close} ariaLabel={t('panel.label')} dataTour="wizard-panel" width="w-full md:w-[75vw] max-w-4xl" closePlacement={fullAreaLoading ? 'overlay' : 'flow'}>
 	<div class="h-full min-h-0 flex flex-col" class:bg-surface-canvas={!fullAreaLoading}>
 		<div data-vm-preparation-surface={fullAreaLoading ? '' : undefined} class={fullAreaLoading ? 'relative min-h-0 flex-1' : 'min-h-0 flex-1 overflow-y-auto p-4 md:p-8'}>
 			{#if s.needsProjectSelect}
@@ -83,16 +105,6 @@
 			{:else if s.deploying}
 				<VmDeployProgress />
 			{:else}
-				<WizardHeader
-					step={s.visibleStepIndex}
-					totalSteps={s.visibleTotalSteps}
-					stepName={s.visibleStepLabels[s.visibleStepIndex - 1]}
-					{adminMode}
-					adminProjectName={s.adminSelectedProjectName}
-					onReset={s.handleReset}
-					onClose={s.close}
-				/>
-
 				{#if s.hasCurrentStepError && $wizard.step !== 2}
 					<Alert tone="danger" class="mb-6">
 						{t('panel.stepError')}

@@ -11,6 +11,7 @@
 	"step.review": "确认",
 	"method.title": "添加方式",
 	"method.projectHelp": "实例属于该项目并占用其配额。",
+	"method.projectLinkedHelp": "关联该项目中正在运行的实例。",
 	"method.managedHelp": "依次选择镜像、GPU 和网络，创建新实例。",
 	"method.linkedHelp": "将正在运行的 GPU 实例用于预约。实例本身保持不变。",
 	"groups.help": "Afterglow 必须能通过管理 SSH（TCP 22）连接，实例才能用于预约。不选择时应用 default 组。",
@@ -56,6 +57,6 @@
 	"missing.sshUser": "请检查管理 SSH 用户名。",
 	"missing.checking": "正在检查创建条件。",
 	"leave.confirm": "输入内容尚未保存。离开后需要重新填写。",
-	"leave.saving": "正在发送请求。现在离开仍可能创建实例。请稍后在列表中确认。",
+	"leave.saving": "正在发送请求。现在离开后请求仍可能被执行。请稍后在列表中确认。",
 	"leave.action": "离开"
 }

@@ -688,7 +688,7 @@
 	"tours.gpuResidentCreate.wizard6.title": "Xem lại và tạo",
 	"tours.gpuResidentCreate.wizard6.description": "Kiểm tra tóm tắt rồi tạo. Đây là dữ liệu mẫu nên không tạo gì thật.",
 	"tours.gpuResidentCreate.progress.title": "Tiến độ thực tế",
-	"tours.gpuResidentCreate.progress.description": "Các bước lấy từ trạng thái máy chủ báo về. Nếu bị kẹt, lý do và việc cần làm sẽ hiện ra. Nhấn \"Đóng và tiếp tục\".",
+	"tours.gpuResidentCreate.progress.description": "Các bước lấy từ trạng thái máy chủ báo về. Nếu bị kẹt, lý do và việc cần làm sẽ hiện ra. Nhấn nút đóng bên dưới.",
 	"tours.gpuResidentCreate.card.title": "Thẻ ở góc dưới bên phải",
 	"tours.gpuResidentCreate.card.description": "Thẻ hiển thị việc tạo trên mọi trang. Bạn có thể thu gọn, đóng hoặc mở chi tiết máy ảo.",
 	"tours.accountApiAccess.label": "Tạo và xóa thông tin xác thực API",

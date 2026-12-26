@@ -367,8 +367,17 @@ body {
   height: calc(100dvh - var(--app-header-height));
 }
 
+/* A panel is rendered where it is opened, often inside a `space-y-*` stack. A fixed box keeps the margin
+   that such a parent gives its children, and would end that far above the bottom of the window. */
 .app-panel-frame {
   inset: 0;
+  margin: 0;
+}
+
+/* The panel covers the page, so the page must not scroll under it. The gutter keeps the page in place. */
+:root:has(.app-panel-frame) #main-content {
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 
 @media (min-width: 768px) {
