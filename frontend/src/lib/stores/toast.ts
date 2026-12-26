@@ -24,6 +24,15 @@ export interface Toast {
 	experience?: ToastExperience;
 }
 
+/** The operation cards take over a success message that would only repeat what a new card says. */
+type ToastCover = (show: () => void) => boolean;
+let cover: ToastCover = () => false;
+/** `next` answers true when it takes the message over; it calls `show` later if its card cannot be seen after all. */
+export function setToastCover(next: ToastCover): () => void {
+	cover = next;
+	return () => { cover = () => false; };
+}
+
 function createToastStore() {
 	const { subscribe, update } = writable<Toast[]>([]);
 
@@ -51,6 +60,11 @@ function createToastStore() {
 	}
 
 	function addToast(type: ToastType, message: string, duration = 4000, action?: ToastAction, experience?: ToastExperience): string {
+		if (type === 'success' && !action && cover(() => { append(type, message, duration, action, experience); })) return '';
+		return append(type, message, duration, action, experience);
+	}
+
+	function append(type: ToastType, message: string, duration: number, action?: ToastAction, experience?: ToastExperience): string {
 		const id = crypto.randomUUID();
 		// WCAG 2.2.1 의 "turn off": 오류는 실패한 작업과 해결 단계를 담으므로(DESIGN.md) 시간 제한을
 		// 두지 않고 사용자가 직접 닫는다. 나머지는 pause/resume 으로 "adjust" 요건을 만족한다.

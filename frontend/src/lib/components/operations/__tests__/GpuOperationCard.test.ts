@@ -7,10 +7,11 @@ vi.mock('$lib/api/client', () => ({ api: { get: mocks.get }, getBaseUrl: () => '
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
 
 import { t } from '$lib/i18n/ns/gpu-operations';
+import { t as operationText } from '$lib/i18n/ns/operations';
 import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 import { gpuOperations } from '$lib/stores/gpuOperations.svelte';
 import type { ResidentStatus } from '$lib/types/gpuReservation';
-import GpuOperationDock from '../GpuOperationDock.svelte';
+import OperationDock from '../OperationDock.svelte';
 
 const PAGE = '/dashboard/compute/gpu-reservations';
 const initialAuth = get(auth);
@@ -19,7 +20,7 @@ const status = (values: Partial<ResidentStatus>): Partial<ResidentStatus> => ({
 	created_at: new Date().toISOString(), check: { checked_at: null, state: 'unknown' }, ...values,
 });
 let answer: () => unknown;
-const stack = () => screen.queryByRole('region', { name: t('dock.label') });
+const stack = () => screen.queryByRole('region', { name: operationText('label') });
 
 beforeEach(() => {
 	sessionStorage.clear();
@@ -40,12 +41,12 @@ afterEach(() => {
 
 describe('progress card', () => {
 	it('takes no room without an operation', () => {
-		render(GpuOperationDock);
+		render(OperationDock);
 		expect(stack()).toBeNull();
 	});
 
 	it('shows name, step, count and time without a percentage and opens the instance', async () => {
-		render(GpuOperationDock);
+		render(OperationDock);
 		gpuOperations.track({ id: 'one', kind: 'create', name: 'Lab', residentId: 'one' });
 		const card = within(await screen.findByRole('article', { name: `${t('dock.title.create')}: Lab` }));
 		expect(await card.findByText(t('step.creating'))).toBeTruthy();
@@ -59,7 +60,7 @@ describe('progress card', () => {
 	});
 
 	it('collapses to the present state and can be dismissed', async () => {
-		render(GpuOperationDock);
+		render(OperationDock);
 		gpuOperations.track({ id: 'one', kind: 'create', name: 'Lab' });
 		await screen.findByText(t('step.creating'));
 		const toggle = screen.getByRole('button', { name: t('dock.collapse') });
@@ -74,7 +75,7 @@ describe('progress card', () => {
 
 	it('keeps several operations small: only the newest is open until the person decides otherwise', async () => {
 		answer = () => ({ residents: [status({}), status({ resident_id: 'two', name: 'Second' })] });
-		render(GpuOperationDock);
+		render(OperationDock);
 		gpuOperations.track({ id: 'one', kind: 'create', name: 'Lab' });
 		gpuOperations.track({ id: 'two', kind: 'create', name: 'Second' });
 		const card = async (name: string) => within(await screen.findByRole('article', { name: `${t('dock.title.create')}: ${name}` }));
@@ -88,7 +89,7 @@ describe('progress card', () => {
 
 	it('explains a failure and the next step', async () => {
 		answer = () => ({ residents: [status({ status: 'error', phase: 'booting', instance_id: 'srv', last_error_code: 'gpu_resident_instance_build_failed' })] });
-		render(GpuOperationDock);
+		render(OperationDock);
 		gpuOperations.track({ id: 'one', kind: 'create', name: 'Lab' });
 		expect(await screen.findByText(t('dock.failed', { step: t('step.booting') }))).toBeTruthy();
 		expect(screen.getByText(t('reason.build'))).toBeTruthy();
@@ -99,7 +100,7 @@ describe('progress card', () => {
 	it('explains an instance that stays in "starting" because SSH cannot connect', async () => {
 		answer = () => ({ residents: [status({ status: 'starting', phase: 'ssh', ssh: 'failed', instance_id: 'srv',
 			last_error_code: 'gpu_resident_management_ssh_unavailable', created_at: new Date(Date.now() - 10 * 60_000).toISOString() })] });
-		render(GpuOperationDock);
+		render(OperationDock);
 		gpuOperations.track({ id: 'one', kind: 'create', name: 'Lab' });
 		expect(await screen.findByText(t('dock.attention', { step: t('step.connecting') }))).toBeTruthy();
 		expect(screen.getByText(t('reason.ssh'))).toBeTruthy();
@@ -108,7 +109,7 @@ describe('progress card', () => {
 
 	it('says when the state cannot be read and stops looking active', async () => {
 		answer = () => { throw new Error('offline'); };
-		render(GpuOperationDock);
+		render(OperationDock);
 		gpuOperations.track({ id: 'one', kind: 'create', name: 'Lab' });
 		expect(await screen.findByText(t('dock.unreadable'))).toBeTruthy();
 		expect(stack()!.innerHTML).not.toContain('animate-pulse');
@@ -124,7 +125,7 @@ describe('progress card', () => {
 		Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
 		try {
 			answer = () => ({ status: 'active', mode: 'resident', starts_at: new Date(Date.now() - 1000).toISOString(), last_error_code: null, vpn_required: true, access: { command: 'ssh me@10.0.0.2' } });
-			render(GpuOperationDock);
+			render(OperationDock);
 			gpuOperations.track({ id: 'b1', kind: 'booking', name: 'Lab' });
 			expect(await screen.findByText('ssh me@10.0.0.2')).toBeTruthy();
 			await fireEvent.click(screen.getByRole('button', { name: t('dock.copy') }));
@@ -141,14 +142,14 @@ describe('progress card', () => {
 	it('says when a later booking starts instead of spinning', async () => {
 		const startsAt = new Date(Date.now() + 5 * 3_600_000).toISOString();
 		answer = () => ({ status: 'scheduled', mode: 'resident', starts_at: startsAt, last_error_code: null, vpn_required: false, access: null });
-		render(GpuOperationDock);
+		render(OperationDock);
 		gpuOperations.track({ id: 'b1', kind: 'booking', name: 'Lab', startsAt });
 		await waitFor(() => expect(document.querySelector('[data-state="scheduled"]')).toBeTruthy());
 		expect(stack()!.innerHTML).not.toContain('animate-pulse');
 	});
 
 	it('gives way to the wizard that shows the same progress, and hides with the session', async () => {
-		render(GpuOperationDock);
+		render(OperationDock);
 		gpuOperations.track({ id: 'one', kind: 'create', name: 'Lab' });
 		await screen.findByText(t('step.creating'));
 		const release = gpuOperations.hold();
