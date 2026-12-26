@@ -281,8 +281,9 @@ describe('a booking that ends soon', () => {
 			return load(path);
 		});
 		render(Page);
-		const alert = (await screen.findByText(reminder)).closest('div')!;
-		await fireEvent.click(within(alert.parentElement!).getByRole('button', { name: tr('extend.action') }));
+		await screen.findByText(reminder);
+		// The button in the list also names the booking; this is the one of the reminder.
+		await fireEvent.click(screen.getByRole('button', { name: tr('extend.action') }));
 		expect(await screen.findByText(tr('extend.limit.next_booking'))).toBeTruthy();
 	});
 
@@ -291,7 +292,7 @@ describe('a booking that ends soon', () => {
 		mocks.get.mockImplementation(async (path: string) => path.startsWith('/api/v1/gpu-reservations?')
 			? { items: [row(30, { can_manage: false, status: 'reserved' }), row(90)], next_cursor: null } : load(path));
 		render(Page);
-		await screen.findByRole('button', { name: new RegExp(`^${tr('extend.action')} H100`) });
+		await waitFor(() => expect(document.querySelectorAll('button.block')).toHaveLength(2));
 		expect(screen.queryByText(reminder)).toBeNull();
 	});
 });
