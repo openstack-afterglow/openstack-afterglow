@@ -24,6 +24,8 @@
 
 - 비상주 예약(비상주 인스턴스와 예약마다 생성하는 방식)은 지금부터 30분 뒤 이후에만 시작할 수 있습니다(`[gpu] on_demand_lead_minutes`). 상주 예약과 연장은 그대로입니다.
 - Non-resident bookings must start at least 30 minutes ahead. Resident bookings and extensions are unchanged.
+- Drover 클러스터 생성에서 워크로드를 먼저 선택하고, 앱 목록 상태·최소 사양·스키마 입력을 표시합니다.
+- Drover 관리자 프리셋에서 에이전트 플레이버를 목록으로 선택하고, 클러스터 상세 개요에서 앱 설치 단계와 준비 완료 후 접속 방법을 먼저 표시합니다.
 
 ## [1.58.27] - 2026-12-26 (UTC)
 

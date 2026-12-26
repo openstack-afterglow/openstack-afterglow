@@ -9,7 +9,9 @@ export const t = defineMessages<typeof source>(
 // Drover publishes catalogue message keys; unknown templates use their stable ID.
 export function applicationTitle(template: { id: string; title_key?: string }): string {
 	const key = template.title_key;
-	return key?.startsWith('applications.') && Object.hasOwn(source, key) ? t(key as keyof typeof source) : template.id;
+	if (key?.startsWith('applications.') && Object.hasOwn(source, key)) return t(key as keyof typeof source);
+	const canonical = `applications.${template.id.replaceAll('-', '_')}.title`;
+	return Object.hasOwn(source, canonical) ? t(canonical as keyof typeof source) : template.id;
 }
 
 /** Localised copy for a known template; undefined lets unknown templates use the generic fallback. */
