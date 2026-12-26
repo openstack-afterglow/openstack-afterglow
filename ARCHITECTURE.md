@@ -2675,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "de64838b66013aa36c6ab4042ccdd6fcef4399f058d405c61b92bb6ddb3eacfe",
-  "reviewed_at": "2026-12-26T17:46:19Z",
-  "summary": "예약 이력의 현재·예정 선조회와 가시 과거 일별 조회 검토"
+  "source_sha256": "574050cf6c72eab7f89fa498c42387d528740be5df7b50682017366588f1ab21",
+  "reviewed_at": "2026-12-26T17:47:27Z",
+  "summary": "상주형 예약 캘린더 경로의 전체 너비 페이지 셸 검토"
 }
 ```
 <!-- architecture-review:end -->

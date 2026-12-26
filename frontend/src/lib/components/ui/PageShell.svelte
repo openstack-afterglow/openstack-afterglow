@@ -2,13 +2,14 @@
 	import type { Snippet } from 'svelte';
 	interface Props {
 		class?: string;
+		wide?: boolean;
 		children: Snippet;
 	}
 
-	let { class: className = '', children }: Props = $props();
+	let { class: className = '', wide = false, children }: Props = $props();
 </script>
 
-<div class="page-shell p-4 md:p-6 {className}">
+<div class="page-shell p-4 md:p-6 {className}" class:wide>
 	{@render children()}
 </div>
 
@@ -20,6 +21,7 @@
 		max-width: var(--app-content-max-width);
 		margin-inline: auto;
 	}
+	.page-shell.wide { max-width: none; }
 	.page-shell:has(> :global(.loading-state--surface)) {
 		display: flex;
 		flex-direction: column;

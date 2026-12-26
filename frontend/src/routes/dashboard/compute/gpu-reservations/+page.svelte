@@ -788,7 +788,7 @@
 	<title>{t('gpuReservation.title')} · Afterglow</title>
 </svelte:head>
 
-<PageShell class="space-y-5 pb-24">
+<PageShell class="space-y-5 pb-24" wide={resident && tab === 'reservations'}>
 	{#if settings}
 		<PageHeader breadcrumb={t('gpuReservation.breadcrumb')} title={t('gpuReservation.title')}>
 			{#snippet actions()}
