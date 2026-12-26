@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { t } from '$lib/i18n/ns/palimpsest-hub-run';
+import { t as imageText } from '$lib/i18n/ns/palimpsest-hub';
 import { HubRunError, type HubImageJob, type HubRunInstance } from '$lib/api/palimpsestHubRun';
 import type * as HubRunModule from '$lib/api/palimpsestHubRun';
 import { confirmDialog, dialogState } from '$lib/stores/confirm.svelte';
@@ -151,16 +152,31 @@ it('deletes only a confirmed finished job and keeps it after a definite refusal'
   dialogState.reject();
   await waitFor(() => expect(dialogState.open).toBe(false));
   expect(api.deleteJob).not.toHaveBeenCalled();
-  api.deleteJob.mockRejectedValueOnce(new HubRunError(409, 0, 'image job is used by an instance'));
+  api.deleteJob.mockRejectedValueOnce(new HubRunError(409, 0, 'refused', 'IMAGE_IN_USE'));
   await fireEvent.click(remove);
   dialogState.accept(job.id);
-  expect(await screen.findByText('image job is used by an instance')).toBeTruthy();
+  expect(await screen.findByText(imageText('images.reason.inUse'))).toBeTruthy();
   expect(screen.getByText(job.id)).toBeTruthy();
   api.deleteJob.mockResolvedValueOnce(undefined);
   await fireEvent.click(remove);
   dialogState.accept(job.id);
   await waitFor(() => expect(screen.queryByText(job.id)).toBeNull());
   expect(api.deleteJob).toHaveBeenNthCalledWith(2, job.id);
+});
+
+it('keeps a readable job after 404 and forgets only a job that is really gone', async () => {
+  render(HubBuildRunWorkspace, { owner, active: true, canRead: true, canWrite: true });
+  const remove = await screen.findByRole('button', { name: `${t('action.delete')} · ${job.name} · ${job.id}` });
+  api.deleteJob.mockRejectedValue(new HubRunError(404, 0, 'refused', 'IMAGE_NOT_FOUND'));
+  await fireEvent.click(remove);
+  dialogState.accept(job.id);
+  expect(await screen.findByText(imageText('images.reason.notFound'))).toBeTruthy();
+  expect(screen.getByText(job.id)).toBeTruthy();
+  api.job.mockRejectedValue(new HubRunError(404, 0, 'image job not found'));
+  await waitFor(() => expect((remove as HTMLButtonElement).disabled).toBe(false));
+  await fireEvent.click(remove);
+  dialogState.accept(job.id);
+  await waitFor(() => expect(screen.queryByText(job.id)).toBeNull());
 });
 
 it('does not offer deletion for a running job', async () => {
