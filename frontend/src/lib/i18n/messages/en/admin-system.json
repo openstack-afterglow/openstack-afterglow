@@ -411,5 +411,11 @@
 	"secondFactorPolicy.setupFirst": "Set up two-factor authentication on your own account before increasing enforcement.",
 	"secondFactorPolicy.saved": "Two-factor authentication policy saved.",
 	"secondFactorPolicy.confirmTitle": "Increase enforcement?",
-	"secondFactorPolicy.confirmRaise": "Change enforcement to “{scope}”? Newly affected users will need to set up two-factor authentication the next time they sign in."
+	"secondFactorPolicy.confirmRaise": "Change enforcement to “{scope}”? Newly affected users will need to set up two-factor authentication the next time they sign in.",
+	"policies.runtime.hpcVcpusTitle": "High-performance computing: vCPUs",
+	"policies.runtime.hpcVcpusHelp": "A flavor without a GPU is high-performance from this many vCPUs, if it is above the memory limit too. The default is 12.",
+	"policies.runtime.hpcRamTitle": "High-performance computing: memory (GiB)",
+	"policies.runtime.hpcRamHelp": "The memory must be above this value and the vCPUs high enough too. Exactly this value is an ordinary instance. The default is 32.",
+	"policies.runtime.hpcRequireTitle": "Require a reservation for high-performance computing",
+	"policies.runtime.hpcRequireHelp": "On: such sizes cannot be created or resized to as ordinary instances. Off: people only see a recommendation. Existing instances are not affected."
 }

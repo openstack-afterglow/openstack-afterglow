@@ -17,12 +17,13 @@ export function gpuModelAt(row: GpuSpec, index: number, models?: Record<number, 
 }
 
 /**
- * The GPUs of an instance, or of a booking on it. A server outside of OpenStack has no approved profile, so its name is
+ * The GPUs of an instance, or of a booking on it, or the size of a system without a GPU. A server outside of OpenStack has no approved profile, so its name is
  * empty there and `gpus` says what the server reported.
  */
 export function gpuLabel(row: GpuSpec): string {
 	if (row.gpus?.length) return row.gpus.map(({ model, count }) => `${model} ×${count}`).join(', ');
-	if (row.gpu_profile) return `${row.gpu_profile} ×${row.gpu_count}`;
+	// Without a GPU the profile is the size of the system.
+	if (row.gpu_profile) return row.gpu_count > 0 ? `${row.gpu_profile} ×${row.gpu_count}` : row.gpu_profile;
 	return row.gpu_count > 0 ? `GPU ×${row.gpu_count}` : t('noGpu');
 }
 

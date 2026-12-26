@@ -360,5 +360,18 @@
 	"image.empty": "Hakuna image zinazolingana na vigezo",
 	"toast.usageRequestSubmitted": "Kipindi cha matumizi ulichoomba kimetumwa kwa wasimamizi wa mfumo kwa idhini. Ratiba ya kawaida ya mwezi mmoja inatumika hadi kiidhinishwe.",
 	"toast.usageRequestFailed": "Instansi imeundwa, lakini ombi la idhini la kipindi cha matumizi zaidi ya mwezi mmoja halikuweza kutumwa. Ratiba ya kawaida ya mwezi mmoja inatumika sasa; omba tena kupitia Ongeza muda.",
-	"toast.usageRequestRetry": "Omba tena"
+	"toast.usageRequestRetry": "Omba tena",
+	"hpc.badge": "Utendaji wa juu",
+	"hpc.required": "Ukubwa huu hutumika kwa kuhifadhi",
+	"hpc.recommended": "Uhifadhi wa kompyuta za utendaji wa juu unapendekezwa",
+	"hpc.rule": "{size}: hata bila GPU, mfumo wenye vCPU {vcpus} au zaidi na kumbukumbu zaidi ya GiB {ram} ni wa utendaji wa juu. Hushirikiwa kwa kuhifadhi, hadi saa {hours} kila mara.",
+	"hpc.onDemand": "Ukurasa wa uhifadhi hufunguka ukubwa uliochagua ukiwa tayari kwenye fomu.",
+	"hpc.resident": "Katika kikoa hiki, mifano inayowashwa daima huhifadhiwa kwa saa. Kama hakuna unaofaa, mwombe msimamizi wa kikoa aongeze mmoja.",
+	"hpc.permanent": "Kwa huduma inayopaswa kufanya kazi daima, omba mfano wa kudumu kwa msimamizi wa kikoa, au chagua chini ya vCPU {vcpus} au kumbukumbu isiyozidi GiB {ram}.",
+	"hpc.optional": "Uhifadhi si lazima kwa sasa, kwa hivyo mfano wa kawaida pia unawezekana.",
+	"hpc.reserve": "Nenda kwenye uhifadhi",
+	"hpc.reasonLabel": "Sababu ya kuunda bila uhifadhi (msimamizi wa mfumo)",
+	"hpc.reasonHelp": "Weka angalau herufi 5 ili kuendelea. Sababu huhifadhiwa kwenye kumbukumbu ya shughuli.",
+	"hpc.resize": "Mfano wa kawaida hauwezi kubadilishwa kuwa ukubwa huu",
+	"hpc.unavailable": "Vikomo havikuweza kupakiwa."
 }

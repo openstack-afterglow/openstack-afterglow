@@ -258,6 +258,20 @@ def _warn_db_unavailable(msg: str) -> None:
         _last_db_warn_ts = now
 
 
+class ActivityNotRecorded(RuntimeError):
+    """A record that the caller depends on could not be stored."""
+
+
+async def record_separately(**values) -> None:
+    """Store an entry of its own, or raise. The request it belongs to still gets its usual entry."""
+    holder = _audit_ctx.get()
+    token = _audit_ctx.set({**holder, "statuses": set()} if holder is not None else None)
+    try:
+        await record(**values, required=True)
+    finally:
+        _audit_ctx.reset(token)
+
+
 async def record(
     *,
     project_id: str,
@@ -275,8 +289,9 @@ async def record(
     source: str | None = None,
     page: str | None = None,
     http_status: int | None = None,
+    required: bool = False,
 ) -> None:
-    """활동 1건 기록. 실패 시 silently swallow + warning."""
+    """활동 1건 기록. 실패 시 silently swallow + warning. ``required`` 이면 ActivityNotRecorded."""
     # 자동 로깅 미들웨어에 "명시적 로그가 발생했음"을 신호 (중복 방지).
     # rec() 경유 호출 + k3s 서비스의 직접 record() 2곳 모두 여기서 신호를 세팅한다.
     _h = _audit_ctx.get()
@@ -288,10 +303,14 @@ async def record(
             _h["actor"] = {"project_id": project_id, "user_id": user_id, "username": username}
     if not is_db_available():
         _warn_db_unavailable("ActivityLog skipped: db unavailable (engine=None or circuit breaker open)")
+        if required:
+            raise ActivityNotRecorded
         return
     factory = get_session_factory()
     if factory is None:
         _warn_db_unavailable("ActivityLog skipped: session_factory is None")
+        if required:
+            raise ActivityNotRecorded
         return
     try:
         context = _audit_ctx.get() or {}
@@ -331,6 +350,8 @@ async def record(
     except Exception:
         # Database exceptions can embed bound JSON values; do not log them.
         logger.warning("activity_log write failed (action=%s resource_type=%s)", action, resource_type)
+        if required:
+            raise ActivityNotRecorded from None
 
 
 def _mask_extra(extra: dict) -> dict:

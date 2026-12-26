@@ -1,5 +1,5 @@
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -7,6 +7,7 @@ from pydantic import (
     Field,
     PrivateAttr,
     SecretStr,
+    StringConstraints,
     computed_field,
     field_serializer,
     field_validator,
@@ -17,6 +18,9 @@ from app.models.instance_usage import UsageScheduleRequest
 from app.services.waygate_managed import is_waygate_managed_server
 
 CPU_CONTROL_SPEC = "afterglow:cpu_control_token"
+
+# Why a system administrator creates a high-performance instance without a reservation; see services/high_performance.py.
+HighPerformanceReason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=500)]
 
 
 class IpAddress(BaseModel):
@@ -132,6 +136,9 @@ class FlavorInfo(BaseModel):
     gpu_primary_aliases: list[FlavorGpuPrimaryAlias] | None = None
     # Server-validated resource coordinates for explicit saved-configuration reuse.
     composition: dict[str, int | str | None] | None = None
+    # Decided by services/high_performance.py alone. Required: this project cannot create it the ordinary way.
+    high_performance: bool = False
+    reservation_required: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -286,6 +293,8 @@ class CreateInstanceRequest(BaseModel):
     new_volumes: list["NewVolumeRequest"] = []
     boot_volume_id: str | None = None  # 기존 부팅 볼륨 재사용 (image_id 와 상호 배타)
     data_mounts: list["DataMountSpec"] = []  # 기존 Manila share 직접 마운트 목록
+    # 고성능 사양을 예약 없이 만드는 사유. 시스템 관리자만 지정할 수 있고 활동 기록에 남는다.
+    high_performance_reason: HighPerformanceReason | None = None
 
     @field_validator("admin_pass", mode="before")
     @classmethod

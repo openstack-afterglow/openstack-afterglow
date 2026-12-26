@@ -41,7 +41,7 @@
 	"items.activity": "活动",
 	"items.topology": "拓扑",
 	"items.instances": "实例",
-	"items.gpuReservations": "GPU 预约",
+	"items.gpuReservations": "高性能计算预约",
 	"items.images": "镜像",
 	"items.volumeList": "卷列表",
 	"items.volumeBackups": "卷备份",
@@ -178,5 +178,6 @@
 	"search.resultCount": "{count} 个结果",
 	"items.userStats": "用户统计",
 	"items.domainStats": "域统计",
-	"items.accountApiAccess": "API 凭据"
+	"items.accountApiAccess": "API 凭据",
+	"items.gpuReservationsSearch": "GPU 预约 GPU预约 GPU reservations HPC"
 }

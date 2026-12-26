@@ -7,6 +7,63 @@
 
 ## [Unreleased]
 
+## [1.58.26] - 2026-12-26 (UTC)
+
+### Added
+
+- 오른쪽 아래 진행 카드가 GPU 예약뿐 아니라 인스턴스, 볼륨, 네트워크, 서브넷, 라우터, 로드 밸런서, 데이터베이스, 클러스터, 파일·객체 스토리지, VPN, Palimpsest 등 모든 리소스의 생성·변경·삭제에 나옵니다. 완료는 공급자가 확인했을 때만 표시하고, 실패는 이유와 함께 닫을 때까지 남으며, 읽지 못한 상태는 그렇다고 알립니다. 새로고침해도 이어지고 다른 계정이나 프로젝트에서는 보이지 않습니다. 범위는 [작업 카드 표](docs/operation-cards.md)에 있습니다.
+- The progress card at the bottom right now covers every resource type, not only GPU bookings. It says "done" only when the provider does, keeps failures with their reason until dismissed, and says so when a state cannot be read.
+- GPU가 없어도 vCPU 12개 이상이면서 메모리가 32 GiB를 초과하는 시스템(정확히 32 GiB는 일반 인스턴스)을 예약할 수 있습니다. 비상주형 예약과 상주 인스턴스 모두 지원하며, 관리자는 기준과 예약 필수 여부를 리소스 정책에서 바꿀 수 있습니다.
+- Systems without a GPU that have at least 12 vCPU and more than 32 GiB of memory can be booked, on demand or as resident instances. Administrators can change both limits and whether a reservation is required.
+
+### Changed
+
+- GPU, k3s, 업로드 카드를 하나의 카드 영역으로 합쳤습니다. 여러 작업이 겹치면 최근 카드만 펼치고 나머지는 접거나 요약하며, 대화상자, 여러 항목 선택 막대, 채팅 입력창의 버튼을 가리지 않습니다. 카드가 보이면 같은 내용의 성공 메시지는 따로 띄우지 않습니다.
+- 인스턴스를 만드는 중에 마법사를 닫아도 브라우저가 생성 연결을 끊지 않고 카드가 결과까지 이어서 알려 줍니다.
+- GPU, k3s and upload cards share one dock. Closing the creation wizard no longer ends the connection on which the instance is created; a card follows it to the end.
+- "GPU 예약"의 이름을 "고성능 컴퓨팅 예약"으로 바꿨습니다(9개 언어). 화면 주소와 API는 그대로입니다.
+- "GPU reservations" are now "High-performance computing reservations" in all nine languages. Page addresses and the API are unchanged.
+- 고성능 크기는 일반 생성과 크기 늘리기(관리자·MCP·Heat 포함)에서 `409 high_performance_reservation_required`로 거부하고 예약을 안내합니다. 기존 인스턴스와 k3s·데이터베이스·빌드처럼 서비스가 만드는 서버는 막지 않습니다. 계속 실행할 서버는 도메인 매니저가 상주 인스턴스로 만듭니다. 시스템 관리자만 사유를 남기고 예외를 둘 수 있습니다.
+- Ordinary creation and resizing up to such a size are refused and lead to the reservation. Existing instances and servers made by services are not blocked. Permanent servers of that size are made by a domain manager as resident instances. Only a system administrator may make an exception, with a recorded reason.
+
+### Fixed
+
+- 볼륨 스냅샷·백업, 파일 스토리지 스냅샷, 로드 밸런서, 컨테이너 클러스터, 시크릿 발급의 단건 조회가 공급자 장애를 404(없음)로 답하던 문제를 고쳤습니다. 이제 503으로 답합니다.
+- Single reads of volume snapshots and backups, share snapshots, load balancers, container clusters and secret orders answer 503 instead of 404 when the provider is down.
+
+## [1.58.25] - 2026-12-26 (UTC)
+
+### Added
+
+- 관리자 모델 설정의 모델 등급에서 주 모델과 fallback을 **변경** 버튼으로 바로 다른 모델로 바꿀 수 있습니다. 순서는 유지되고 같은 등급에 있는 모델은 고를 수 없습니다. 저장하지 않은 변경은 표시되고 되돌릴 수 있으며, 목록을 새로 고쳐도 유지되고, 페이지를 나갈 때 확인합니다.
+- 모델 카드의 **모든 곳에서 교체**로 등급, 역할 기본 모델, 제목 요약 모델, 메모리 추출 모델에서 쓰는 모델을 한 번에 바꿀 수 있습니다. 바뀌는 내용을 먼저 보여 주고, 도중에 실패하면 단계별 결과를 표시하며 이어서 진행할 수 있습니다. 원하면 기존 모델을 마지막에 비활성화하며 삭제하지는 않습니다. Lumen 0.6.56의 기존 API를 사용합니다.
+- 공급자가 지원 중단을 예고했거나 종료한 모델이 등급이나 역할에 남아 있으면 그 자리에 안내와 교체 버튼이 나옵니다.
+- Administrators can change the main model and every fallback of a tier in place, with unsaved changes marked, undoable and protected when leaving the page.
+- **Replace everywhere** on a model card changes a model in all tiers, role defaults, the title model and the memory model after a preview, reports each step, can continue after a failure, and optionally deactivates the old model. It never deletes it and uses the existing Lumen 0.6.56 API.
+- Tier entries and roles that still use a deprecated or retired model say so and offer the change.
+
+### Changed
+
+- 모델 카드의 작업을 같은 모양의 버튼 네 개(수정, 모든 곳에서 교체, 활성화/비활성화, 삭제)로 정리했습니다. 이름, 가격, 종류, 기능, 제목 요약 모델 지정은 **수정** 창에 모았습니다.
+- Model cards have four equal buttons: edit, replace everywhere, activate or deactivate, and delete. Name, price, kind, capabilities and the title model are grouped under edit.
+
+### Fixed
+
+- Grafana가 GitLab 같은 공급자로 자동 로그인할 때 모니터링 화면이 "차단된 콘텐츠"로 나오던 문제를 고쳤습니다. `[monitoring].grafana_sign_in_url`에 공급자 주소를 넣으면 그 주소로의 이동을 허용합니다.
+- The monitoring pages no longer show blocked content while Grafana signs in through a provider such as GitLab. `[monitoring].grafana_sign_in_url` names the provider whose redirects the frame may follow.
+
+## [1.58.24] - 2026-12-26 (UTC)
+
+### Changed
+
+- 관리자 모니터링의 Grafana 화면 아래에 새 창으로 여는 링크와 로그인 안내를 넣었습니다. Grafana의 GitLab 자동 로그인(`auto_login`)을 켜면 같은 GitLab 로그인을 그대로 사용합니다.
+- The Grafana frames of the monitoring pages have a link to a new window and a note on signing in. With `auto_login` of Grafana's GitLab sign-in they use the same GitLab session.
+
+### Fixed
+
+- 외부 접근을 제한한 환경에서 서비스 상태의 네트워크와 오케스트레이터(Heat) 목록이 비어 보이던 문제를 고쳤습니다. 공개 주소 대신 백엔드가 쓰는 내부 주소로 조회하고, 조회에 실패하면 "없음"이 아니라 조회 실패로 표시합니다.
+- The service status shows network agents and Heat services again when the public API addresses are restricted. It uses the interface of the backend, and a lookup that failed is shown as failed instead of as an empty list.
+
 ## [1.58.23] - 2026-12-26 (UTC)
 
 ### Fixed
@@ -21,6 +78,7 @@
 - 외부 서버 추가 화면을 번호가 있는 다섯 부분으로 나누었습니다. 준비 명령은 바로 복사하고 필요할 때 펼쳐 보며, 호스트 키의 종류와 비교 방법을 함께 안내합니다. 새 서버는 ED25519 호스트 키로 확인하고, 이미 등록한 서버는 확인했던 키를 그대로 사용합니다.
 - 상주 인스턴스의 진행 단계를 한 번만 표시하고, 관리 목록의 줄 간격과 부팅 디스크 보호 목록의 열을 맞췄습니다.
 - The external server form has five numbered sections, names the type of the host key, and asks new servers for their ED25519 key. Registered servers keep the key they were confirmed with. The progress of a resident instance shows its steps once.
+
 - S3 액세스 키 삭제 창과 사용자 가이드에서, 삭제한 키가 S3 서버에 반영되기까지 몇 분(보통 5분 안팎) 동안 쓰일 수 있다고 안내합니다.
 - The dialog that deletes an S3 access key and the user guide say that the deleted key may still work for a few minutes, usually about five.
 
@@ -863,7 +921,6 @@ No SQL migration or configuration change.
 
 - The operator session behind the flavor composer and the create-capacity evaluation did a new Keystone password login (about 400 ms); it now uses the same service token every authentication already renews. Same service credential and admin-project scope; the cost that the first evaluation on each worker paid serially before any read is gone (container first evaluation median 817 -> 414 ms, identical verdicts). A rejected token is renewed once and retried. No database impact.
 - The resize wizard's flavor composer (`/api/v1/flavors/composer-options?instance_id=`) spent about 0.9 s resolving the target instance before any other work. When the server carries Nova's flavor snapshot (all 63 production servers do) the project flavor catalog is no longer read, and the resolution overlaps the policy, directory and probe work and is awaited only right before the evaluation. A foreign, missing or non-resizable instance still fails with the same error (404/409), and no response is sent before the target is confirmed. The request log gains `ms_resize_wait`. No database impact.
-
 
 ## [1.49.0] - 2026-12-15 (UTC)
 

@@ -1,0 +1,370 @@
+{
+	"lib/api/chatVault.ts": [
+		"POST /api/v1/chat/vault",
+		"PATCH /api/v1/chat/vault/x",
+		"DELETE /api/v1/chat/vault/x",
+		"PUT /api/v1/chat/workspaces/x/vault"
+	],
+	"lib/api/client.ts": [],
+	"lib/api/computePools.ts": [
+		"PUT /api/v1/admin/domains/x/compute-pool",
+		"PUT /api/v1/admin/domains/x/compute-pool/projects/x",
+		"DELETE /api/v1/admin/domains/x/compute-pool/projects/x",
+		"PUT /api/v1/iam/compute-pool/projects/x",
+		"DELETE /api/v1/iam/compute-pool/projects/x"
+	],
+	"lib/api/domainIam.ts": [
+		"POST /api/v1/iam/groups",
+		"PATCH /api/v1/iam/groups/x",
+		"DELETE /api/v1/iam/groups/x",
+		"POST /api/v1/iam/invitations",
+		"PUT /api/v1/iam/login-policy",
+		"POST /api/v1/iam/providers",
+		"POST /api/v1/iam/ownership/transfer",
+		"PATCH /api/v1/iam/users/x"
+	],
+	"lib/api/email.ts": [
+		"PUT /api/v1/admin/email/settings",
+		"DELETE /api/v1/admin/email/settings",
+		"POST /api/v1/admin/email/messages",
+		"POST /api/v1/admin/email/test-message",
+		"PUT /api/v1/profile/email-notifications"
+	],
+	"lib/api/flavorAutomation.ts": [
+		"PUT /api/v1/admin/flavor-automation",
+		"POST /api/v1/admin/flavor-automation/reconcile",
+		"POST /api/v1/admin/flavor-automation/discover",
+		"PUT /api/v1/admin/flavor-automation/hosts/x"
+	],
+	"lib/api/flavorComposer.ts": [
+		"POST /api/v1/flavors/compositions",
+		"POST /api/v1/admin/instances/flavor-compositions"
+	],
+	"lib/api/gpuQuotaRequests.ts": [
+		"POST /api/v1/iam/gpu-quota-requests",
+		"POST /api/v1/admin/gpu-quota-requests/x/resolve"
+	],
+	"lib/api/imageStudio.ts": [
+		"POST /api/v1/chat/images/generations",
+		"POST /api/v1/chat/runs/x/cancel"
+	],
+	"lib/api/instanceRecovery.ts": [
+		"POST /api/v1/admin/instances/x/recover"
+	],
+	"lib/api/physicalPaths.ts": [
+		"POST /api/v1/admin/physical-paths/declared-links",
+		"PUT /api/v1/admin/physical-paths/declared-links/x",
+		"DELETE /api/v1/admin/physical-paths/declared-port-vlans/x"
+	],
+	"lib/api/projectAuthority.ts": [
+		"PUT /api/v1/projects/x/members/x/roles",
+		"POST /api/v1/projects/x/ownership-transfer",
+		"DELETE /api/v1/projects/x/members/x"
+	],
+	"lib/api/skillDirectory.ts": [
+		"POST /api/v1/chat/skills/directory/x",
+		"PUT /api/v1/chat/admin/skills/directory/x"
+	],
+	"lib/api/vpnReservedRanges.ts": [
+		"PUT /api/v1/admin/domains/x/vpn-reserved-ranges",
+		"PUT /api/v1/iam/vpn-reserved-ranges"
+	],
+	"lib/api/waygate.ts": [
+		"POST /api/v1/waygate/servers",
+		"PATCH /api/v1/waygate/servers/x",
+		"DELETE /api/v1/waygate/servers/x",
+		"POST /api/v1/waygate/servers/x/clients",
+		"PATCH /api/v1/waygate/servers/x/clients/x",
+		"DELETE /api/v1/waygate/servers/x/clients/x",
+		"POST /api/v1/waygate/servers/x/networks",
+		"PATCH /api/v1/waygate/servers/x/networks/1",
+		"DELETE /api/v1/waygate/servers/x/networks/1",
+		"POST /api/v1/waygate/servers/x/export",
+		"POST /api/v1/waygate/servers/x/import"
+	],
+	"lib/api/workspaceIam.ts": [
+		"PUT /api/v1/iam/quotas/defaults",
+		"PUT /api/v1/iam/projects/x/quotas",
+		"PUT /api/v1/admin/domains/x/quotas"
+	],
+	"lib/components/account/PersonalProjectLabelSection.svelte": [
+		"PUT /api/v1/projects/x/display-name"
+	],
+	"lib/components/account/SecondFactorSection.svelte": [
+		"POST /api/v1/profile/second-factor/x"
+	],
+	"lib/components/admin/AdminEnrollmentPolicyPanel.svelte": [
+		"PUT /api/v1/admin/enrollment-policy",
+		"POST /api/v1/admin/signup-requests/x/approve",
+		"POST /api/v1/admin/signup-requests/x/reject"
+	],
+	"lib/components/admin/AdminSecondFactorPolicyPanel.svelte": [
+		"PUT /api/v1/admin/second-factor-policy"
+	],
+	"lib/components/admin/PersonalQuotaConvergence.svelte": [
+		"POST /api/v1/admin/personal-project-quotas/x/apply"
+	],
+	"lib/components/admin/chat/AdminDomainStats.svelte": [
+		"PATCH /api/v1/chat/admin/domains/x"
+	],
+	"lib/components/admin/chat/ProviderAccountsPanel.svelte": [
+		"POST /api/v1/chat/admin/providers/x/oauth/start",
+		"PATCH /api/v1/chat/admin/providers/x"
+	],
+	"lib/components/admin/projects/AdminProjectAccessModal.svelte": [
+		"POST /api/v1/admin/roles/assign",
+		"DELETE /api/v1/admin/roles/assign",
+		"POST /api/v1/admin/roles/assign-group",
+		"PUT /api/v1/admin/projects/x/owner"
+	],
+	"lib/components/admin/projects/AdminProjectDeleteModal.svelte": [
+		"DELETE /api/v1/admin/projects/x",
+		"DELETE /api/v1/projects/x"
+	],
+	"lib/components/admin/projects/ProjectResourceMonitor.svelte": [
+		"DELETE /api/v1/admin/projects/x/resources/x/x"
+	],
+	"lib/components/admin/users/AdminUserEditModal.svelte": [
+		"POST /api/v1/admin/users/x/revoke-sessions"
+	],
+	"lib/components/admin/users/AdminUserSecondFactor.svelte": [
+		"POST /api/v1/admin/users/x/second-factor/reset"
+	],
+	"lib/components/admin/users/AdminUsersPage.svelte": [
+		"PATCH /api/v1/admin/users/x",
+		"DELETE /api/v1/admin/users/x"
+	],
+	"lib/components/auth/AccountEmailRequest.svelte": [
+		"POST /api/v1/auth/registrations",
+		"POST /api/v1/auth/recovery/x"
+	],
+	"lib/components/auth/LoginPage.svelte": [
+		"POST /api/v1/auth/login",
+		"POST /api/v1/auth/personal-project/recovery"
+	],
+	"lib/components/auth/ProviderSignupForm.svelte": [
+		"POST /api/v1/auth/providers/signup"
+	],
+	"lib/components/chat/ChatDomainCredentials.svelte": [
+		"PATCH /api/v1/chat/domains/x/pool"
+	],
+	"lib/components/chat/ChatExtensionsManager.svelte": [
+		"POST /api/v1/chat/skills",
+		"PATCH /api/v1/chat/admin/skills/x"
+	],
+	"lib/components/chat/ChatMcpGallery.svelte": [
+		"POST /api/v1/chat/mcp-servers",
+		"PATCH /api/v1/chat/mcp-servers/x",
+		"DELETE /api/v1/chat/mcp-servers/x"
+	],
+	"lib/components/chat/connections/ArchivedConnections.svelte": [
+		"POST /api/v1/chat/archived-connections/x/restore"
+	],
+	"lib/components/gpu-reservation/ExternalServerCheck.svelte": [
+		"POST /api/v1/gpu-reservations/external-servers/x/check"
+	],
+	"lib/components/gpu-reservation/ExternalServerReboot.svelte": [
+		"PUT /api/v1/gpu-reservations/external-servers/x/reboot-setting"
+	],
+	"lib/components/gpu-reservation/ExternalServerRemoval.svelte": [
+		"POST /api/v1/gpu-reservations/external-servers/x/abandon"
+	],
+	"lib/components/gpu-reservation/GpuBookingExtension.svelte": [
+		"POST /api/v1/gpu-reservations/x/extension"
+	],
+	"lib/components/gpu-reservation/GpuGithubKeys.svelte": [
+		"POST /api/v1/gpu-reservations/github-accounts"
+	],
+	"lib/components/gpu-reservation/GpuResidentManager.svelte": [
+		"DELETE /api/v1/gpu-reservations/resident-instances/x"
+	],
+	"lib/components/gpu-reservation/GpuResidentReservationForm.svelte": [
+		"POST /api/v1/gpu-reservations/x/cancel",
+		"POST /api/v1/gpu-reservations/x/finish"
+	],
+	"lib/components/gpu-reservation/GpuSshKeysDialog.svelte": [
+		"DELETE /api/v1/gpu-reservations/keys/x"
+	],
+	"lib/components/gpu-reservation/ReservationVpn.svelte": [
+		"POST /api/v1/gpu-reservations/vpn/gateways",
+		"DELETE /api/v1/gpu-reservations/vpn/gateways/x",
+		"PUT /api/v1/gpu-reservations/vpn/gateways/x/profile",
+		"POST /api/v1/gpu-reservations/vpn/gateways/x/profile/reissue",
+		"POST /api/v1/gpu-reservations/vpn/gateways/x/profile/configuration",
+		"PUT /api/v1/gpu-reservations/resident-instances/x/vpn"
+	],
+	"lib/components/gpu-reservation/ResidentProtection.svelte": [
+		"DELETE /api/v1/gpu-reservations/resident-instances/x/protection"
+	],
+	"lib/components/gpu-reservation/ResidentRemoval.svelte": [
+		"DELETE /api/v1/gpu-reservations/resident-instances/x"
+	],
+	"lib/components/gpu-reservation/ResidentSharedVolumes.svelte": [
+		"POST /api/v1/gpu-reservations/resident-instances/x/shared-volumes",
+		"POST /api/v1/gpu-reservations/resident-instances/x/shared-volumes/node",
+		"POST /api/v1/gpu-reservations/resident-instances/x/shared-volumes/x/join",
+		"POST /api/v1/gpu-reservations/resident-instances/x/shared-volumes/x/leave",
+		"DELETE /api/v1/gpu-reservations/resident-instances/x/shared-volumes/x"
+	],
+	"lib/components/gpu-reservation/ResidentVolumeLoans.svelte": [
+		"POST /api/v1/gpu-reservations/resident-instances/x/volumes/loans",
+		"POST /api/v1/gpu-reservations/resident-instances/x/volumes/loans/x/release"
+	],
+	"lib/components/gpu-reservation/ResidentVolumes.svelte": [
+		"POST /api/v1/gpu-reservations/resident-instances/x/volumes",
+		"POST /api/v1/gpu-reservations/resident-instances/x/volumes/x/extend",
+		"POST /api/v1/gpu-reservations/resident-instances/x/volumes/x/retry",
+		"DELETE /api/v1/gpu-reservations/resident-instances/x/volumes/x"
+	],
+	"lib/components/gpu-reservation/gpuSshKeys.ts": [
+		"POST /api/v1/gpu-reservations/keys"
+	],
+	"lib/components/iam/ManagerKeyInventory.svelte": [
+		"POST /api/v1/chat/manager-keys"
+	],
+	"lib/components/instance/UsageExtensionReview.svelte": [
+		"POST /api/v1/instances/usage-extension-requests/x/review"
+	],
+	"lib/components/volume/VolumeExtendModal.svelte": [
+		"POST /api/v1/volumes/x/extend",
+		"POST /api/v1/admin/instances/x/volumes/x/extend"
+	],
+	"lib/stores/adminGroupsController.svelte.ts": [
+		"POST /api/v1/admin/groups",
+		"PATCH /api/v1/admin/groups/x",
+		"DELETE /api/v1/admin/groups/x",
+		"PUT /api/v1/admin/groups/x/users/x",
+		"DELETE /api/v1/admin/groups/x/users/x"
+	],
+	"lib/stores/dbInstanceDetailController.svelte.ts": [
+		"DELETE /api/v1/database-instances/x/users/x"
+	],
+	"lib/stores/imageDetailController.svelte.ts": [
+		"PATCH /api/v1/images/x",
+		"DELETE /api/v1/images/x",
+		"POST /api/v1/images/x/members",
+		"DELETE /api/v1/images/x/members/x",
+		"PATCH /api/v1/images/x/properties",
+		"PATCH /api/v1/admin/images/x",
+		"DELETE /api/v1/admin/images/x",
+		"POST /api/v1/admin/images/x/members",
+		"DELETE /api/v1/admin/images/x/members/x",
+		"PATCH /api/v1/admin/images/x/properties"
+	],
+	"lib/stores/imagesController.svelte.ts": [
+		"POST /api/v1/images/x/deactivate",
+		"POST /api/v1/images/x/reactivate"
+	],
+	"lib/stores/instanceDetailController.svelte.ts": [
+		"DELETE /api/v1/instances/x",
+		"POST /api/v1/instances/x/start",
+		"POST /api/v1/instances/x/stop",
+		"POST /api/v1/instances/x/reboot",
+		"POST /api/v1/instances/x/shelve",
+		"POST /api/v1/instances/x/unshelve",
+		"POST /api/v1/instances/x/resize",
+		"POST /api/v1/instances/x/confirm-resize",
+		"POST /api/v1/instances/x/revert-resize",
+		"POST /api/v1/instances/x/floating-ip",
+		"POST /api/v1/instances/x/volumes",
+		"POST /api/v1/instances/x/interfaces",
+		"POST /api/v1/instances/x/ports/x/security-groups",
+		"POST /api/v1/instances/x/admin-password",
+		"DELETE /api/v1/instances/x/volumes/x",
+		"PATCH /api/v1/instances/x/volumes/x",
+		"DELETE /api/v1/instances/x/interfaces/x",
+		"DELETE /api/v1/instances/x/floating-ips/x",
+		"PUT /api/v1/instances/x/name",
+		"DELETE /api/v1/admin/instances/x",
+		"POST /api/v1/admin/instances/x/start",
+		"POST /api/v1/admin/instances/x/stop",
+		"POST /api/v1/admin/instances/x/reboot",
+		"POST /api/v1/admin/instances/x/shelve",
+		"POST /api/v1/admin/instances/x/unshelve",
+		"POST /api/v1/admin/instances/x/resize",
+		"POST /api/v1/admin/instances/x/confirm-resize",
+		"POST /api/v1/admin/instances/x/revert-resize",
+		"POST /api/v1/admin/instances/x/floating-ip",
+		"POST /api/v1/admin/instances/x/volumes",
+		"POST /api/v1/admin/instances/x/interfaces",
+		"POST /api/v1/admin/instances/x/ports/x/security-groups",
+		"POST /api/v1/admin/instances/x/admin-password",
+		"DELETE /api/v1/admin/instances/x/volumes/x",
+		"PATCH /api/v1/admin/instances/x/volumes/x",
+		"DELETE /api/v1/admin/instances/x/interfaces/x",
+		"DELETE /api/v1/admin/instances/x/floating-ips/x",
+		"PUT /api/v1/admin/instances/x/name"
+	],
+	"lib/stores/instanceUsageController.svelte.ts": [
+		"PUT /api/v1/instances/x/usage-schedule",
+		"POST /api/v1/admin/instances/x/usage-schedule/extend"
+	],
+	"lib/stores/k3sClusterDetailController.svelte.ts": [
+		"PATCH /api/v1/k3s/clusters/x/scale",
+		"PATCH /api/v1/admin/k3s-clusters/x/scale"
+	],
+	"lib/stores/networkDetailController.svelte.ts": [
+		"POST /api/v1/routers/x/interfaces",
+		"POST /api/v1/networks/x/subnets"
+	],
+	"lib/stores/residentCreate.svelte.ts": [
+		"POST /api/v1/gpu-reservations/resident-instances",
+		"POST /api/v1/gpu-reservations/external-servers"
+	],
+	"lib/stores/uploadQueue.ts": [
+		"POST /api/v1/images",
+		"POST /api/v1/object-storage/x/upload"
+	],
+	"lib/stores/volumeBackupPoliciesController.svelte.ts": [
+		"POST /api/v1/volumes/backups/auto-backup/x",
+		"POST /api/v1/volume-snapshots/auto-snapshot/x",
+		"DELETE /api/v1/volumes/backups/auto-backup/x",
+		"DELETE /api/v1/volume-snapshots/auto-snapshot/x"
+	],
+	"lib/stores/workspaceController.svelte.ts": [
+		"POST /api/v1/auth/token/domain",
+		"POST /api/v1/auth/token/workspace"
+	],
+	"lib/utils/logout.ts": [
+		"POST /api/v1/auth/logout",
+		"POST /api/v1/auth/logout-all"
+	],
+	"routes/admin/instances/+page.svelte": [
+		"DELETE /api/v1/admin/instances/x",
+		"POST /api/v1/admin/instances/x/start",
+		"POST /api/v1/admin/instances/x/stop"
+	],
+	"routes/admin/roles/+page.svelte": [
+		"PUT /api/v1/admin/roles/x/implies/x",
+		"DELETE /api/v1/admin/roles/x/implies/x",
+		"DELETE /api/v1/admin/roles/x"
+	],
+	"routes/admin/usage-requests/+page.svelte": [
+		"POST /api/v1/admin/usage-extension-requests/x/review"
+	],
+	"routes/auth/callback/+page.svelte": [
+		"POST /api/v1/auth/providers/callback"
+	],
+	"routes/dashboard/compute/gpu-reservations/+page.svelte": [
+		"POST /api/v1/gpu-reservations/x/cancel",
+		"POST /api/v1/gpu-reservations/x/finish"
+	],
+	"routes/dashboard/network/topology/+page.svelte": [
+		"POST /api/v1/instances/x/interfaces",
+		"POST /api/v1/routers/x/interfaces",
+		"POST /api/v1/routers/x/gateway",
+		"POST /api/v1/networks/floating-ips/x/associate"
+	],
+	"routes/dashboard/object-storage/buckets/+page.svelte": [
+		"DELETE /api/v1/object-storage/x",
+		"POST /api/v1/object-storage/trash/containers/x/restore",
+		"DELETE /api/v1/object-storage/trash/containers/x"
+	],
+	"routes/dashboard/volumes/+page.svelte": [
+		"DELETE /api/v1/volumes/x",
+		"DELETE /api/v1/volume-snapshots/x"
+	],
+	"routes/recover/[token]/+page.svelte": [
+		"POST /api/v1/auth/recovery/x/complete"
+	]
+}

@@ -121,10 +121,11 @@
 {/snippet}
 
 {#snippet load({ resident }: Row)}
-	{@const gpu = reading(resident, 'gpu_util')}
-	{@const memory = reading(resident, 'gpu_mem')}
+	{@const system = resident.gpu_count === 0}
+	{@const gpu = reading(resident, system ? 'cpu' : 'gpu_util')}
+	{@const memory = reading(resident, system ? 'memory' : 'gpu_mem')}
 	{#if gpu === null && memory === null}<span class="text-xs text-ink-2">{t('usage.none')}</span>
-	{:else}<p class="text-xs tabular-nums text-ink-2">GPU {formatPercent(gpu)}</p><p class="text-xs tabular-nums text-ink-2">VRAM {formatPercent(memory)}</p>{/if}
+	{:else}<p class="text-xs tabular-nums text-ink-2">{system ? tr('timeline.cpu') : 'GPU'} {formatPercent(gpu)}</p><p class="text-xs tabular-nums text-ink-2">{system ? tr('timeline.memory') : 'VRAM'} {formatPercent(memory)}</p>{/if}
 {/snippet}
 
 {#snippet extras({ resident }: Row)}

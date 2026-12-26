@@ -360,5 +360,18 @@
 	"image.empty": "조건에 맞는 이미지가 없습니다",
 	"toast.usageRequestSubmitted": "요청한 사용 기간은 시스템 관리자 승인 요청으로 보냈습니다. 승인 전까지는 기본 한 달 일정이 적용됩니다.",
 	"toast.usageRequestFailed": "인스턴스는 만들어졌지만 한 달을 넘는 사용 기간 승인 요청을 보내지 못했습니다. 지금은 기본 한 달 일정이 적용되어 있으니 기간 연장에서 다시 요청하세요.",
-	"toast.usageRequestRetry": "다시 요청"
+	"toast.usageRequestRetry": "다시 요청",
+	"hpc.badge": "고성능 컴퓨팅",
+	"hpc.required": "이 사양은 예약해서 사용합니다",
+	"hpc.recommended": "고성능 컴퓨팅 예약을 권장합니다",
+	"hpc.rule": "{size}: GPU가 없어도 {vcpus} vCPU 이상이면서 메모리가 {ram} GiB를 초과하면 고성능 컴퓨팅입니다. 여러 사람이 나누어 쓰도록 예약으로 최대 {hours}시간씩 사용합니다.",
+	"hpc.onDemand": "예약 화면으로 이동하면 지금 고른 사양이 예약 양식에 채워집니다.",
+	"hpc.resident": "이 도메인에서는 항상 켜 둔 인스턴스를 시간별로 예약합니다. 알맞은 인스턴스가 없으면 도메인 매니저에게 추가를 요청하세요.",
+	"hpc.permanent": "계속 실행해야 하는 서비스라면 도메인 매니저에게 상주 인스턴스를 요청하거나, {vcpus} vCPU 미만이거나 메모리가 {ram} GiB 이하인 사양을 선택하세요.",
+	"hpc.optional": "지금은 예약이 필수가 아니므로 일반 인스턴스로도 만들 수 있습니다.",
+	"hpc.reserve": "예약 화면으로 이동",
+	"hpc.reasonLabel": "예약 없이 만드는 사유 (시스템 관리자)",
+	"hpc.reasonHelp": "5자 이상 입력하면 계속할 수 있습니다. 사유는 활동 기록에 남습니다.",
+	"hpc.resize": "일반 인스턴스는 이 사양으로 변경할 수 없습니다",
+	"hpc.unavailable": "기준값을 불러오지 못했습니다."
 }

@@ -31,7 +31,7 @@ def test_renderer_merges_layers_and_emits_only_public_fields(tmp_path: Path) -> 
         '[app]\nsite_name = "Operator Cloud"\nlogo_dark_path = "/operator-dark.png"\n'
         'public_api_base = "https://backend-operator.example.com"\nsecret_key = "operator-secret"\n'
         '\n[openstack]\ns3_endpoint = "https://s3.example.com"\npassword = "keystone-secret"\n'
-        '\n[monitoring]\ngrafana_base_url = "https://grafana.example.com"\n'
+        '\n[monitoring]\ngrafana_base_url = "https://grafana.example.com"\ngrafana_sign_in_url = "https://gitlab.example.com"\n'
         'prometheus_password = "prometheus-secret"\n'
         '\n[chat]\nbase_url = "https://chat.example.com"\napi_key = "chat-secret"\n'
         '\n[mcp]\npublic_url = "https://cloud.example.com/api/v1/mcp"\n'
@@ -70,7 +70,10 @@ def test_renderer_merges_layers_and_emits_only_public_fields(tmp_path: Path) -> 
         },
         "services": {"k3s": False, "chat": True, "mcp": True, "manila": True},
         "openstack": {"s3_endpoint": "https://s3.example.com"},
-        "monitoring": {"grafana_base_url": "https://grafana.example.com"},
+        "monitoring": {
+            "grafana_base_url": "https://grafana.example.com",
+            "grafana_sign_in_url": "https://gitlab.example.com",
+        },
         "chat": {"base_url": "https://chat.example.com"},
         "mcp": {"public_url": "https://cloud.example.com/api/v1/mcp"},
     }

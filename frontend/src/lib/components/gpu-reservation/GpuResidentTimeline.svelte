@@ -551,7 +551,7 @@
 							{/if}
 							<div class="mt-1 flex min-w-0 flex-wrap gap-1">
 								<GpuSpec row={lane} limit={compact ? 1 : 3} />
-								{#if !compact && flavor}
+								{#if !compact && flavor && lane.gpu_count > 0}
 									<Pill size="xs">{t('timeline.vcpu', { count: flavor.vcpus })}</Pill>
 									<Pill size="xs">{ramLabel(flavor.ram)}</Pill>
 								{/if}

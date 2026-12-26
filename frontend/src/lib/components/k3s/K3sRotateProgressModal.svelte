@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { k3sPermissions } from '$lib/stores/k3sPermissions';
+	import { operations, type StreamHandle } from '$lib/stores/operations.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import ProgressTrack from '$lib/components/ui/ProgressTrack.svelte';
 	import StepProgress from '$lib/components/ui/StepProgress.svelte';
@@ -47,7 +48,20 @@
 	const rotationStatus = $derived(failed ? 'failed' : done ? 'done' : 'running');
 
 	// Destructive POST: start once on mount. Token/prop refreshes must never re-run it.
-	onMount(() => { void startRotation(); });
+	onMount(() => {
+		void startRotation();
+		return () => {
+			// A result that this dialog has shown needs no card.
+			if (card && done && !unreported) operations.dismiss(card.id);
+			else card?.release();
+		};
+	});
+	let card: StreamHandle | undefined;
+	const reported = (message: ProgressMsg) => {
+		if (message.step === 'completed') card?.finish({ state: 'done' });
+		else if (message.step === 'failed') card?.finish({ state: 'failed', detail: message.error ?? message.message });
+		else card?.update({ step: message.step });
+	};
 
 	async function startRotation() {
 		if (!get(k3sPermissions).administerClusters) { onclose(); return; }
@@ -56,6 +70,7 @@
 		failed = false;
 		unreported = false;
 		progress = 0;
+		card = operations.stream({ type: 'k3sCluster', action: 'rotate', name: clusterName, id: clusterId, attended: true });
 
 		try {
 			const resp = await fetchWithAuth(`/api/v1/k3s/clusters/${clusterId}/rotate-certs`, {
@@ -74,6 +89,7 @@
 				];
 				failed = true;
 				done = true;
+				operations.dismiss(card.id);
 				return;
 			}
 
@@ -97,6 +113,7 @@
 					try {
 						const msg: ProgressMsg = JSON.parse(line.slice(5).trim());
 						messages = [...messages, msg];
+						reported(msg);
 						progress = msg.progress;
 						if (msg.step === 'completed') {
 							done = true;
@@ -110,6 +127,7 @@
 				}
 			}
 			if (!done) {
+				card.lose();
 				unreported = true;
 				done = true;
 			}
@@ -124,6 +142,7 @@
 					error: 'network',
 				},
 			];
+			card.lose();
 			failed = true;
 			done = true;
 		}

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from app.api.common.activity_recorder import rec
-from app.api.common.owner_check import assert_resource_owner
+from app.api.common.owner_check import assert_resource_owner, native_resource_read_failure
 from app.api.deps import CacheMode, cache_mode, get_os_conn, get_token_info
 from app.rate_limit import limiter
 from app.services import octavia
@@ -28,8 +28,12 @@ async def _assert_lb_owner(
     caller-owned 라면 간접적으로 보호된다."""
     try:
         lb = await asyncio.to_thread(conn.load_balancer.get_load_balancer, lb_id)
-    except Exception:
-        raise HTTPException(status_code=404, detail="로드밸런서를 찾을 수 없습니다")
+    except Exception as exc:
+        raise native_resource_read_failure(
+            exc,
+            not_found_detail="로드밸런서를 찾을 수 없습니다",
+            unavailable_detail="로드밸런서 상태를 확인할 수 없습니다",
+        ) from exc
     assert_resource_owner(lb, conn, token_info, not_found_detail="로드밸런서를 찾을 수 없습니다")
 
 

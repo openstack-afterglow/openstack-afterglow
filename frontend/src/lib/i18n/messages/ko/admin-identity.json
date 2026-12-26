@@ -223,7 +223,7 @@
 	"projectDelete.resources.instances": "인스턴스",
 	"projectDelete.resources.server_groups": "서버 그룹",
 	"projectDelete.resources.volumes": "볼륨",
-	"projectDelete.resources.lent_volumes": "GPU 상주 인스턴스에 빌려준 볼륨",
+	"projectDelete.resources.lent_volumes": "상주 인스턴스에 빌려준 볼륨",
 	"projectDelete.resources.volume_snapshots": "볼륨 스냅샷",
 	"projectDelete.resources.volume_backups": "볼륨 백업",
 	"projectDelete.resources.networks": "네트워크",

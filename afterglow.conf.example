@@ -745,6 +745,8 @@ gpu_flavor_prefix = "gpu."      # GPU 노드 판별 flavor prefix (예: "gpu." �
 # Grafana 연동
 grafana_base_url = ""           # Grafana 외부 URL (예: https://grafana.example.com)
                                 # 이 값은 frontend 의 PUBLIC_GRAFANA_BASE 로도 주입되어 CSP frame-src 에 포함됩니다
+grafana_sign_in_url = ""        # Grafana가 자동 로그인(auto_login)에 쓰는 공급자 주소 (예: https://gitlab.example.com)
+                                # 로그인 이동이 iframe 안에서 막히지 않도록 CSP frame-src 에 포함됩니다
 
 # === Prometheus scrape 설정 참고 (K8s ConfigMap에서 자동 생성 — 직접 수정 불필요) ===
 # scrape_configs:

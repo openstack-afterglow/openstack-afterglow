@@ -11,6 +11,10 @@
 	import { t as tw } from '$lib/i18n/ns/vm-wizard';
 	import { consumerInstanceFlavorLabel } from '$lib/utils/flavorDisplay';
 	import type { FlavorOption } from '$lib/types/flavor';
+	import { goto } from '$app/navigation';
+	import HighPerformanceGuide from './HighPerformanceGuide.svelte';
+	import { auth } from '$lib/stores/auth';
+	import { MIN_REASON_LENGTH, reservationHref } from '$lib/utils/highPerformance';
 
 	interface Props {
 		onClose: () => void;
@@ -53,10 +57,15 @@
 	});
 
 	const flavors = $derived(composed ? [composed, ...s.resizeFlavors.filter(f => f.id !== composed!.id)] : s.resizeFlavors);
+	const target = $derived(flavors.find(flavor => flavor.id === selectedId) ?? null);
+	/** A system administrator may resize to a size that others have to book, with a reason that is stored. */
+	let reason = $state('');
+	const exceptionReady = $derived($auth.isSystemAdmin && reason.trim().length >= MIN_REASON_LENGTH);
 	const busy = $derived(s.resizeLoading || s.resizeFlavorsLoading || submitting || $composer.saving);
 	const canSubmit = $derived.by(() => {
 		$composer;
 		if (busy || $composer.unknown) return false;
+		if (target?.reservation_required && !exceptionReady) return false;
 		if (selectedId) return s.selectableResizeFlavor(selectedId, composed?.id === selectedId ? composed : null);
 		return $composer.mode === 'compose' && composer.canSave();
 	});
@@ -74,7 +83,9 @@
 			// Direct composition publishes (or reuses) its native shape before the resize.
 			if (!selectedId && !(await composer.save())) return;
 			if (!selectedId) return;
-			if (await s.doResize(selectedId, composed?.id === selectedId ? composed : null)) onClose();
+			// A size composed just now is only known to need a booking after it was saved; the guide explains it.
+			if (target?.reservation_required && !exceptionReady) return;
+			if (await s.doResize(selectedId, composed?.id === selectedId ? composed : null, ...(target?.reservation_required ? [reason.trim()] : []))) onClose();
 		} finally {
 			submitting = false;
 		}
@@ -91,6 +102,9 @@
 		{/if}
 		{#if s.resizeError}
 			<Alert tone="danger" class="mb-4">{s.resizeError}</Alert>
+		{/if}
+		{#if target?.reservation_required}
+			{#key target.id}<div class="mb-4"><HighPerformanceGuide flavor={target} resize exception={$auth.isSystemAdmin} bind:reason onreserve={adminMode ? undefined : () => { onClose(); void goto(reservationHref({ flavor: target.id })); }} /></div>{/key}
 		{/if}
 		<FlavorComposer
 			controller={composer}
