@@ -2661,8 +2661,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "154e6e049206fa190f3a2650c7e5d7464b94fe65142cea652ee1da35abd068c1",
-  "reviewed_at": "2026-12-26T08:07:51Z",
+  "source_sha256": "e80f0792adfa446d64eb92cc51299f3bf1e26a20d5d7e36520a1e597073236a2",
+  "reviewed_at": "2026-12-26T08:19:20Z",
   "summary": "Release 1.58.22"
 }
 ```
