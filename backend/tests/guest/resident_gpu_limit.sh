@@ -190,6 +190,22 @@ EOF
     check "revoke bob" revoke bob "$B"
     check "the last booking leaves nothing" no_trace
 
+    echo "# upgrading an active booking with no device limit setting"
+    check "legacy grant without GPU limit argument" manage grant alice "$A" "$later" 1 < /w/alice.pub
+    check "existing cron and at jobs" login alice 'echo "0 0 1 1 * true" | crontab -; echo true | at now + 1 day'
+    check "existing linger" loginctl enable-linger alice
+    login alice 'setsid -f sleep 7005 >/dev/null 2>&1'
+    jobs=$(atq -q a | grep -w alice)
+    check "an at job was queued" test -n "$jobs"
+    check "sync with the new default" says "limit alice $A not_enforced disabled -" sync "active:alice:$A:off"
+    check "existing program keeps running" pgrep -u alice -f 'sleep 7005'
+    check "cron unchanged" says "0 0 1 1 * true" crontab -u alice -l
+    check "at unchanged" test "$jobs" = "$(atq -q a | grep -w alice)"
+    check "linger unchanged" test -f /var/lib/systemd/linger/alice
+    check "no GPU policy files or deny entries written" no_trace
+    check "legacy GPU access unchanged" sees alice "passed passed passed passed passed passed passed open open"
+    check "close the legacy booking" revoke alice "$A"
+
     echo "# without support"
     touch /w/smi-broken
     check "a driver that does not answer" says "limit alice $A not_enforced driver -" grant alice "$A" 1
@@ -200,7 +216,11 @@ EOF
     check "an active booking started before support is reconciled" says "limit alice $A enforced - -" sync "active:alice:$A:1"
     check "earlier processes are gone" not pgrep -u alice -f 'sleep 7002'
     check "legacy account only sees its booked GPU" sees alice "refused passed refused passed passed refused refused open open"
+    login alice 'setsid -f sleep 7006 >/dev/null 2>&1'
     check "opt out" says "limit alice $A not_enforced disabled -" sync "active:alice:$A:off"
+    check "opt out does not stop a program" pgrep -u alice -f 'sleep 7006'
+    check "opt out removes policy files and deny entries" no_trace
+    check "cron and at can be used again" login alice 'echo "0 0 1 1 * true" | crontab - && echo true | at now + 1 day'
     check "legacy access restored" sees alice "passed passed passed passed passed passed passed open open"
     check "revoke" revoke alice "$A"
     printf '0, 00000000:81:00.0\n1, 00000000:41:00.0\n' > /w/smi

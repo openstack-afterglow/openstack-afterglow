@@ -1021,7 +1021,7 @@ Managed flavor의 관리자 목록과 사용자 생성/검토는 현재 승인 p
 IAM resource monitoring은 domain aggregate, project native quota/usage와 inventory, user membership 및 native user_id로 귀속 가능한 사용량을 분리한다. Per-user cloud quota를 만들어내지 않고 attribution 누락·지원 안 함·실패·partial과 실측0을 구분한다. UI는 현재 identity/working-domain 세대에 결과를 묶고 mutation 이후 새 quota readback 전 편집을 잠근다. Schema-before-writer·old writer drain·native/SQL 복구 경계는 [`docs/deployment.md`](docs/deployment.md), API DTO는 [`docs/api/iam.md`](docs/api/iam.md)를 따른다.
 
 
-**상주 예약 GPU 장치 제한.** `gpu_resident_access_guest`가 계정 접근 개방 전에 `gpu_resident_limit_guest`의 NVIDIA PCI→minor 매핑 및 systemd cgroup v2 정책을 확인한다. 대상은 root가 기록한 예약 UID의 `user-UID.slice`이며 PTY·기본 의사 장치·TUN과 필요한 NVIDIA 노드만 허용하고 nvidia-caps·modeset·DRM은 허용하지 않는다. cron·at의 예약 계정 등록을 차단하고, 밖에서 실행되는 프로세스와 sudo·컨테이너 서비스 등 알려진 우회를 보고한다. 워커가 활성 예약을 재조정하며 최초 제한·장치 변경 시에는 제한이 적용·검증된 뒤에만, 기존 GPU 파일 핸들을 남기지 않도록 그 계정의 프로세스와 cron·at·linger를 정리한다(적용에 실패하면 아무것도 종료하지 않는다). 재부팅 시에는 디스크에 남긴 기본 차단 규칙으로 이전 장치 번호를 거부한다. 부팅 훅이 저장된 PCI 위치의 현재 minor를 확인하고 해당 슬라이스에만 런타임 허용 목록을 적용한다. 관리자가 추가한 장치 접근/실행 위임을 완전히 탐지한다는 계약은 아니다.
+**상주 예약 GPU 장치 제한.** 관리자가 인스턴스별로 명시적으로 켜기 전에는 기존·신규 인스턴스 모두 기본 꺼짐이다. 제한을 적용한 적 없는 활성 계정의 OFF 조정은 정책이나 작업을 건드리지 않는다. 기존 제한을 끄면 장치 정책과 작업 등록 차단만 해제하며 실행 중인 프로세스는 종료하지 않는다. `gpu_resident_access_guest`가 계정 접근 개방 전에 `gpu_resident_limit_guest`의 NVIDIA PCI→minor 매핑 및 systemd cgroup v2 정책을 확인한다. 대상은 root가 기록한 예약 UID의 `user-UID.slice`이며 PTY·기본 의사 장치·TUN과 필요한 NVIDIA 노드만 허용하고 nvidia-caps·modeset·DRM은 허용하지 않는다. cron·at의 예약 계정 등록을 차단하고, 밖에서 실행되는 프로세스와 sudo·컨테이너 서비스 등 알려진 우회를 보고한다. 워커가 활성 예약을 재조정하며 최초 제한·장치 변경 시에는 제한이 적용·검증된 뒤에만, 기존 GPU 파일 핸들을 남기지 않도록 그 계정의 프로세스와 cron·at·linger를 정리한다(적용에 실패하면 아무것도 종료하지 않는다). 재부팅 시에는 디스크에 남긴 기본 차단 규칙으로 이전 장치 번호를 거부한다. 부팅 훅이 저장된 PCI 위치의 현재 minor를 확인하고 해당 슬라이스에만 런타임 허용 목록을 적용한다. 관리자가 추가한 장치 접근/실행 위임을 완전히 탐지한다는 계약은 아니다.
 
 `GpuResidentInstance.instance_request.gpu_device_limit_enabled`는 기본 활성인 매니저 설정이고, `GpuReservation.instance_request`의 내부 관측치는 활성 예약 소유자에게만 공개한다. 정책에 동의했다는 설정과 게스트가 반환한 확인 결과는 독립적이다. 미지원은 기존 SSH 동작을 유지하고 오래되거나 누락된 관측은 알 수 없음으로 표기한다. DB 마이그레이션이나 자동 재부팅은 없다.
 
@@ -2669,9 +2669,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "75661045a81ca72b63604c2f22f4bd71051f81a6c689e1a32fba6d3baeb71842",
-  "reviewed_at": "2026-12-26T17:13:30Z",
-  "summary": "Resident GPU device limits: end booking programs only after the limit is applied and verified; test fake updated"
+  "source_sha256": "b1f8c3675bf71adffe687f9b82384115cab09c5366c9c216605eddf601e18e93",
+  "reviewed_at": "2026-12-26T17:18:33Z",
+  "summary": "Resident GPU device limits default off and opt-out preserves running programs."
 }
 ```
 <!-- architecture-review:end -->

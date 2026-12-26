@@ -318,7 +318,12 @@ write_keys() { write_keys_text "$1" | put "$key_file" 0644; }
 reconcile_limit() { # booking indices, or off
     local booking_id=$1 indices=$2
     if [[ $indices == off ]]; then
-        clear_limit && { limit_reason=disabled ways=''; write_state "$booking_id"; } || return 1
+        # An existing booking with no limit must not acquire or modify any GPU policy files on upgrade.
+        if [[ -f $state/$user.gpu-limit || -f $state/$user.denied || -f $state/$user.gpu-state ]]; then
+            clear_limit || return 1
+        fi
+        printf 'limit %s %s not_enforced disabled -\n' "$user" "$booking_id"
+        return 0
     elif [[ $(record_of booking) == "$booking_id" && $(record_of indices) == "$indices" && -f $state/$user.gpu-state ]] && limit_current; then
         watch_limit >/dev/null || return 1
     elif limit_supported && map_gpus "$indices"; then

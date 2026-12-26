@@ -80,14 +80,14 @@ def test_limit_with_real_logins(tmp_path, release):
         "-t",
         name,
         "--label",
-        "purpose=AgentOS test",
+        "purpose=agentos-test",
         "-f",
         str(dockerfile),
         str(tmp_path),
     )
     try:
         docker(
-            *("run", "-d", "--name", name, "--label", "purpose=AgentOS test", "--network", "none"),
+            *("run", "-d", "--name", name, "--label", "purpose=agentos-test", "--network", "none"),
             *("--cgroupns", "private", "--cap-add", "SYS_ADMIN", "--hostname", name),
             *(
                 arg
