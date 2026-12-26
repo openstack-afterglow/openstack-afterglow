@@ -688,7 +688,7 @@
 	"tours.gpuResidentCreate.wizard6.title": "Semak dan cipta",
 	"tours.gpuResidentCreate.wizard6.description": "Semak ringkasan dan cipta. Ini data contoh, jadi tiada yang sebenar dicipta.",
 	"tours.gpuResidentCreate.progress.title": "Kemajuan langsung",
-	"tours.gpuResidentCreate.progress.description": "Langkah datang daripada keadaan yang dilaporkan pelayan. Jika tersekat, sebab dan langkah seterusnya dipaparkan. Tekan \"Tutup dan teruskan\".",
+	"tours.gpuResidentCreate.progress.description": "Langkah datang daripada keadaan yang dilaporkan pelayan. Jika tersekat, sebab dan langkah seterusnya dipaparkan. Tekan butang tutup di bawah.",
 	"tours.gpuResidentCreate.card.title": "Kad di kanan bawah",
 	"tours.gpuResidentCreate.card.description": "Ia terus menunjukkan penciptaan di setiap halaman. Runtuhkan, tutup, atau buka butiran instans.",
 	"tours.accountApiAccess.label": "Cipta dan padam kelayakan API",

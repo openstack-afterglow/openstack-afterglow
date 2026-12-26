@@ -7,8 +7,18 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 옆에서 열리는 상세·생성 패널에 스크롤바가 두세 개 겹치고, 패널이 창 아래에서 20px 위에 끝나 뒤 페이지가 보이고, 스크롤하면 닫기 버튼이 내용과 "새로 시작"을 가리던 문제를 고쳤습니다. 이제 제목 줄은 고정되고 내용 한 곳만 스크롤되며, 열려 있는 동안 뒤 페이지는 움직이지 않습니다. 콘솔 페이지에 스크롤바가 하나 더 생기던 문제도 고쳤습니다.
+- 외부 서버를 추가할 때 진행 화면과 카드가 "기존 인스턴스 연결"이라고 표시하던 문제를 고쳤습니다. 완료되면 "닫고 계속하기" 대신 상세와 닫기를 보여 줍니다.
+- 상주 인스턴스 만들기의 확인 단계에서 내용이 길면 "수정" 버튼이 왼쪽 아래로 밀리던 문제를 고쳤습니다.
+- Side panels have one scroll area below a fixed title row, reach the bottom of the window and keep the page behind them still. Console pages no longer get a second scrollbar. Adding an external server is reported as such, and the finished state offers actions that fit. "Edit" stays at the right of every review row.
+
 ### Changed
 
+- 외부 서버 추가 화면을 번호가 있는 다섯 부분으로 나누었습니다. 준비 명령은 바로 복사하고 필요할 때 펼쳐 보며, 호스트 키의 종류와 비교 방법을 함께 안내합니다. 새 서버는 ED25519 호스트 키로 확인하고, 이미 등록한 서버는 확인했던 키를 그대로 사용합니다.
+- 상주 인스턴스의 진행 단계를 한 번만 표시하고, 관리 목록의 줄 간격과 부팅 디스크 보호 목록의 열을 맞췄습니다.
+- The external server form has five numbered sections, names the type of the host key, and asks new servers for their ED25519 key. Registered servers keep the key they were confirmed with. The progress of a resident instance shows its steps once.
 - S3 액세스 키 삭제 창과 사용자 가이드에서, 삭제한 키가 S3 서버에 반영되기까지 몇 분(보통 5분 안팎) 동안 쓰일 수 있다고 안내합니다.
 - The dialog that deletes an S3 access key and the user guide say that the deleted key may still work for a few minutes, usually about five.
 

@@ -75,6 +75,8 @@ describe('SlidePanel', () => {
 		const close = container.querySelector<HTMLElement>('[data-slide-panel-close]')!;
 		expect(scrolling[0].contains(close)).toBe(false);
 		expect(close.parentElement!.contains(screen.getByRole('heading', { name: '제목' }))).toBe(true);
+		// The close button gets the focus first; the actions of the title follow with Tab.
+		expect(close.compareDocumentPosition(screen.getByRole('heading', { name: '제목' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		// Out of the flow it could cover the content again.
 		expect(close.className).not.toMatch(/\b(?:sticky|absolute|fixed)\b/);
 	});

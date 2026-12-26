@@ -688,7 +688,7 @@
 	"tours.gpuResidentCreate.wizard6.title": "Kagua na uunde",
 	"tours.gpuResidentCreate.wizard6.description": "Kagua muhtasari kisha uunde. Hii ni data ya mfano, hakuna kitu halisi kinachoundwa.",
 	"tours.gpuResidentCreate.progress.title": "Maendeleo ya moja kwa moja",
-	"tours.gpuResidentCreate.progress.description": "Hatua zinatokana na hali inayoripotiwa na seva. Ikikwama, sababu na hatua huonekana. Bonyeza \"Funga na uendelee\".",
+	"tours.gpuResidentCreate.progress.description": "Hatua zinatokana na hali inayoripotiwa na seva. Ikikwama, sababu na hatua huonekana. Bonyeza kitufe cha kufunga kilicho chini.",
 	"tours.gpuResidentCreate.card.title": "Kadi iliyo chini kulia",
 	"tours.gpuResidentCreate.card.description": "Inaendelea kuonyesha uundaji kwenye kila ukurasa. Ikunje, ifunge, au fungua maelezo ya instansi.",
 	"tours.accountApiAccess.label": "Unda na ufute kitambulisho cha API",

@@ -688,7 +688,7 @@
 	"tours.gpuResidentCreate.wizard6.title": "Se over og opprett",
 	"tours.gpuResidentCreate.wizard6.description": "Se over oppsummeringen og opprett. Dette er eksempeldata, så ingenting ekte blir opprettet.",
 	"tours.gpuResidentCreate.progress.title": "Fremdrift i sanntid",
-	"tours.gpuResidentCreate.progress.description": "Trinnene kommer fra tilstanden serveren melder. Stopper det opp, vises årsak og neste steg. Trykk «Lukk og fortsett».",
+	"tours.gpuResidentCreate.progress.description": "Trinnene kommer fra tilstanden serveren melder. Stopper det opp, vises årsak og neste steg. Trykk på lukkeknappen nederst.",
 	"tours.gpuResidentCreate.card.title": "Kortet nederst til høyre",
 	"tours.gpuResidentCreate.card.description": "Det viser opprettelsen på alle sider. Skjul eller lukk det, eller åpne instansen med Vis detaljer.",
 	"tours.accountApiAccess.label": "Opprett og slett API-legitimasjon",

@@ -901,6 +901,8 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 모든 접속은 `gpu_resident_ssh._run`과 `read_host_key`를 지나고, 이 둘은 매번 `gpu_external_policy.require`에 묻는다. 정책은 `[gpu] resident_external_networks`(기본값 빈 문자열 = 꺼짐) 안의 IP 리터럴만 받고, 항상 거부하는 대역·`resident_external_denied_networks`·자신의 주소와 게이트웨이·설정과 Keystone 카탈로그의 호스트·Nova 하이퍼바이저와 서비스 호스트·Neutron이 아는 주소를 뺀다. 조회가 실패하면 등록을 거부하고, 이미 등록한 서버에만 최대 1시간 전 결과를 쓴다. 고정한 호스트 키와 다르면 행을 `error`로 만들고 매니저가 다시 점검할 때까지 접속하지 않는다. 주소 점검은 접속 전에 `project_id=""`인 활동 기록으로 세고 남겨, 사용자별로 제한하면서 프로젝트 구성원에게 주소를 보이지 않는다. 제거는 `sync`로 예약 계정을 닫은 뒤 행만 지우며, 접속할 수 없을 때만 매니저가 남는 항목을 확인하고 `abandon`한다. 사용량은 worker가 2분마다 SSH로 읽어 공용 캐시에 15일 보관한다(`gpu_external_usage`). [관리자 안내](docs/external-servers.md).
 
+**외부 서버의 호스트 키와 화면 문구.** `gpu_resident_ssh.read_host_key`는 새 서버에 ED25519를 먼저 요청한다(`^ssh-ed25519`). 등록된 서버와의 접속은 저장된 키의 종류만 요청하므로 이 선호와 무관하다. 이전 릴리스는 라이브러리 기본 순서(RSA 우선)로 고정했으므로 `gpu_external_servers._confirmed`가 기본 순서의 키도 한 번 더 읽고 `_registered`가 두 키를 모두 비교해, 다른 주소로 같은 서버를 다시 등록하지 못하게 한다. 화면에서 작업 store의 `kind`는 연결과 추가가 모두 `link`이며, `gpuOperationView.noteExternalServer`가 접수 직후 tab storage에 남긴 id(최대 20개)로 문구만 구분한다.
+
 **외부 서버의 재부팅.** `instance_request.reboot_allowed`가 정확히 `true`일 때만 `gpu_resident_capabilities.capabilities()["reboot"]`가 참이며, 이것이 재부팅에 대한 유일한 판정이다. 값이 없거나 형식이 다르면 금지다. `PUT /external-servers/{id}/reboot-setting`(도메인 매니저, 허용은 이름 확인)이 바꾸고 활동 로그에 남긴다. `gpu_resident_packages.denied`가 재부팅과 `include_gpu` 작업을 접수할 때, `gpu_resident_package_worker`가 큐를 떠날 때와 매 SSH 명령 전에 거부한다. 마지막 확인은 `gpu_resident_ssh._run(before=…)`이 로그인 뒤 명령 직전에 DB에서 읽는다. 이미 보낸 작업에는 취소를 전달하고, 게스트 job이 재부팅 직전에 취소를 본다. 게스트를 재부팅하는 스크립트는 패키지 job과 공유 볼륨 준비 둘뿐이며, 공유 볼륨 경로는 설정과 무관하게 외부 서버를 거부한다(`test_gpu_external_reboot.py`). OpenStack 상주 인스턴스의 동작은 바뀌지 않는다.
 
 비상주형은 cloud-config `users:`로 요청자 계정과 키를 만들고 예약 인스턴스에 floating IP를 연결한다. 한계: Windows 이미지는 지원하지 않는다.
@@ -2185,6 +2187,8 @@ openstacksdk `Proxy.request`의 raw `get/put/delete` 기본값은 `raise_exc=Fal
 
 상세 패널의 닫기 버튼은 [`SlidePanel.svelte`](frontend/src/lib/components/SlidePanel.svelte)가 `[data-slide-panel-close]` 하나로만 그린다. 자식 패널이 자기 × 를 또 그리면 헤더에 닫기가 두 개 보이므로 금지하며, [`panelChrome.test.ts`](frontend/src/lib/design/__tests__/panelChrome.test.ts)가 SlidePanel 아래 컴포넌트 트리를 정적으로 스캔해 이를 고정한다(자체 크롬을 소유하는 `ui/` 프리미티브와 전면 오버레이는 제외). 튜토리얼 투어도 이 정본 셀렉터를 쓴다.
 
+`SlidePanel`은 flex 열이다. 첫 줄은 닫기 버튼과 선택적 `header` snippet(마법사의 제목·단계·다시 시작)이고, 그 아래 `[data-slide-panel-body]` 하나만 스크롤한다. 자체 footer가 있는 마법사는 이 영역을 `h-full`로 채우고 안쪽 본문 하나만 스크롤한다. `closePlacement="overlay"`(VM 자원 준비 장면)에서는 줄을 만들지 않고 같은 버튼 element를 위에 겹친다. 패널은 여는 자리에서 렌더되므로 `.app-panel-frame`이 부모 `space-y-*`의 margin을 0으로 되돌리고, `:root:has(.app-panel-frame) #main-content`가 뒤 페이지의 스크롤을 멈춘다. 콘솔 `<main>`은 `relative`여서 absolute `sr-only` label이 문서 높이를 늘리지 않는다. `SlidePanel.test.ts`와 `panelChrome.test.ts`가 이 계약을 고정한다.
+
 사용자 `/dashboard/network/topology`에서는 저장된 `topology.view`가 없을 때 등각 그리드를 표시한다. 레인 [`GlobalTopology.svelte`](frontend/src/lib/components/GlobalTopology.svelte)와 편집 [`TopologyCanvas.svelte`](frontend/src/lib/components/topology/canvas/TopologyCanvas.svelte)는 기존 선택·편집 동작을 유지하며, `/admin/topology`는 캔버스를 기본으로 `grid` 값을 지원하지 않는다. 그리드의 리소스 버튼은 기존 상세 `SlidePanel`과 인텐트 prefetch를 호출한다.
 
 [`topologyIsoScene.ts`](frontend/src/lib/components/topology/topologyIsoScene.ts)는 같은 `TopologyData`를 사용자 프로젝트의 등각 `IsoScene`으로 변환한다. 위쪽 오른편을 북쪽으로 두고 인터넷 구름(`internet`) → 외부망 tier → 라우터 행 → 테넌트망 tier 순으로 배치한다. 망마다 slab 북쪽에 스위치 노드(`switch:<networkId>`)가 있으며 인스턴스/DB/LB NIC, 라우터 gateway·interface, Floating IP 경로는 모두 해당 스위치에 연결한다. 라우터는 slab 밖에서 연결한 스위치들의 x 평균 아래에 둔다. 같은 tier의 두 망에만 연결된 워크로드는 greedy path cover로 이웃한 두 slab의 겹침 영역에 놓고, 그 밖의 다중 연결은 첫 망에 두고 모든 스위치로 연결한다. 명시적 `network_id`가 없으면 유일한 이름이나 고정 IP의 유일한 CIDR 일치만 허용한다. 모호한 주소는 연결선을 그리지 않고 배지에 남긴다. 공유망은 원 소유권을 바꾸지 않고 표현하며 인터넷 구름에는 외부망 스위치만 연결한다. 페이지는 스위치 선택을 해당 망 선택으로 처리한다.
@@ -2661,9 +2665,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "eb7968068115aa9a60dfb5e93abdb5cb2d674bad6c293ef9bf657d1ccba6f8e4",
-  "reviewed_at": "2026-12-26T08:38:36Z",
-  "summary": "S3 key deletion says that a key may work for a few more minutes"
+  "source_sha256": "36379b961d1185387050b6981486f48a13a433bfcda51b98fee32980f0ac5505",
+  "reviewed_at": "2026-12-26T10:04:43Z",
+  "summary": "SlidePanel title row and single scroll area, page scroll lock, resident wizard and external server texts, ED25519 preferred for new external servers"
 }
 ```
 <!-- architecture-review:end -->

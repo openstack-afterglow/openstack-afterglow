@@ -1,0 +1,6 @@
+- [x] Panel: header row, one scroll area, reaches the bottom, page behind it does not scroll; check all users
+- [x] Progress view and step list
+- [x] Texts for external servers in nine languages
+- [x] External server step and ED25519 host key
+- [x] Review rows; resident management page
+- [x] Tests, browser check, user guide, changelog, architecture
