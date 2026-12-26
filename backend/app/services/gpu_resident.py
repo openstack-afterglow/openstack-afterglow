@@ -1,6 +1,7 @@
-"""Resident (always-on) mode for domain GPU reservations.
+"""Registered GPU instances that bookings take turns using.
 
-A domain manager creates or links always-on GPU VMs. The worker grants and revokes booking keys over SSH.
+A domain manager creates or links GPU VMs. In the resident mode they stay on; in the non-resident mode
+``gpu_resident_power`` switches them on for bookings. The worker grants and revokes booking keys over SSH.
 Withdrawing a booking closes its account and ends everything that still runs as its user; files are kept.
 """
 
@@ -13,6 +14,7 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 from fastapi import HTTPException
 from openstack.exceptions import ResourceNotFound
@@ -40,6 +42,7 @@ from app.services import (
     gpu_management,
     gpu_resident_capabilities,
     gpu_resident_expiry,
+    gpu_resident_power,
     gpu_resident_ssh,
     gpu_vpn,
     gpu_vpn_reconcile,
@@ -84,6 +87,7 @@ def _resident_dto(row: GpuResidentInstance, *, manager: bool, vpn: GpuResidentVp
         "capabilities": gpu_resident_capabilities.capabilities(row),
         # What an external server reported about itself. It is not an approved profile.
         "gpus": row.instance_request.get("gpus") if gpu_resident_capabilities.is_external(row) else None,
+        "power": gpu_resident_power.dto(row),
     }
     if manager:
         data.update(
@@ -230,6 +234,7 @@ async def get_settings(token_info: dict) -> dict[str, Any]:
         "domain_id": domain_id,
         "mode": mode,
         "can_manage": manager,
+        "on_demand_lead_minutes": base.on_demand_lead_minutes(),
         "resident_instances": [_resident_dto(row, manager=manager, vpn=vpns.get(row.resident_id)) for row in rows],
     }
     if manager:
@@ -245,7 +250,8 @@ async def get_settings(token_info: dict) -> dict[str, Any]:
 
 
 @identity_roles._complete_mutation
-async def set_mode(token_info: dict, mode: GpuReservationMode) -> dict[str, Any]:
+async def set_mode(token_info: dict, mode: GpuReservationMode, confirmed: list[UUID] | None = None) -> dict[str, Any]:
+    """Open bookings of either kind go on: the worker follows each booking and not the mode of the domain."""
     domain_id, user_id = token_info.get("domain_id"), token_info.get("user_id")
     if not isinstance(domain_id, str) or not domain_id or not isinstance(user_id, str):
         raise HTTPException(403, "gpu_reservation_project_scope_required")
@@ -261,23 +267,8 @@ async def set_mode(token_info: dict, mode: GpuReservationMode) -> dict[str, Any]
         ).scalar_one_or_none()
         current = settings.mode if settings is not None else "on_demand"
         if current != mode.value:
-            open_other = await session.scalar(
-                select(GpuReservation.reservation_id)
-                .where(
-                    GpuReservation.domain_id == domain_id,
-                    GpuReservation.mode == current,
-                    GpuReservation.status.in_(base._HELD),
-                )
-                .limit(1)
-            )
-            if open_other is not None:
-                raise HTTPException(409, "gpu_reservation_mode_has_open_reservations")
-            if current == "resident":
-                remaining = await session.scalar(
-                    select(GpuResidentInstance.resident_id).where(GpuResidentInstance.domain_id == domain_id).limit(1)
-                )
-                if remaining is not None:
-                    raise HTTPException(409, "gpu_reservation_mode_has_resident_instances")
+            if mode is GpuReservationMode.ON_DEMAND:
+                await gpu_resident_power.require_confirmation(session, domain_id, confirmed)
             if settings is None:
                 settings = GpuReservationDomainSettings(domain_id=domain_id, mode=mode.value, updated_by=user_id)
                 session.add(settings)
@@ -323,7 +314,12 @@ def _requested_manifest(row: GpuResidentInstance) -> dict[str, Any]:
     """What was requested, without what Afterglow recorded about the instance afterwards."""
     from app.services import gpu_resident_protection, gpu_resident_removal
 
-    recorded = {gpu_resident_protection.KEY, gpu_resident_removal.BOOT, gpu_resident_removal.KEY}
+    recorded = {
+        gpu_resident_power.KEY,
+        gpu_resident_protection.KEY,
+        gpu_resident_removal.BOOT,
+        gpu_resident_removal.KEY,
+    }
     return {key: value for key, value in row.instance_request.items() if key not in recorded}
 
 
@@ -357,8 +353,6 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
                 manifest = {}
             async with base._storage() as session:
                 await base._lock_profiles(session, domain_id, {base._MODE_LOCK})
-                if await base.domain_mode(session, domain_id) != "resident":
-                    raise HTTPException(409, "gpu_resident_mode_required")
                 existing = await session.get(GpuResidentInstance, resident_id)
                 if existing is not None:
                     if (
@@ -602,8 +596,6 @@ async def create_resident_reservation(
     reservation_id, resident_id = str(request.reservation_id), str(request.resident_id)
     async with base._storage() as session:
         await base._lock_profiles(session, domain_id, {base._MODE_LOCK, _resident_lock(resident_id)})
-        if await base.domain_mode(session, domain_id) != "resident":
-            raise HTTPException(409, "gpu_reservation_mode_on_demand")
         resident = await session.get(GpuResidentInstance, resident_id)
         if resident is None or resident.domain_id != domain_id or resident.status == "removing":
             raise HTTPException(404, "gpu_resident_not_found")
@@ -624,6 +616,8 @@ async def create_resident_reservation(
             ):
                 return base._dto(existing, project_id=project_id, user_id=user_id, now=now)
             raise HTTPException(409, "gpu_reservation_idempotency_conflict")
+        if await base.domain_mode(session, domain_id) == "on_demand":
+            base.require_lead(start, now)
         await _check_lane_overlap(
             session, resident_id, start, end, user_id=user_id, access_user=access_user, indices=indices
         )
@@ -693,6 +687,8 @@ async def update_resident_reservation(
             raise HTTPException(409, "gpu_reservation_changed")
         if row.status not in base._EDITABLE or row.instance_id is not None:
             raise HTTPException(409, "gpu_reservation_not_editable")
+        if row.starts_at != base._db_time(start) and await base.domain_mode(session, domain_id) == "on_demand":
+            base.require_lead(start, now)
         resident = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True)
         if resident is None or resident.domain_id != domain_id or resident.status == "removing":
             raise HTTPException(404, "gpu_resident_not_found")
@@ -1182,6 +1178,8 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
             )
             return
         await gpu_resident_expiry.remove_default(conn, row, server)
+        if await gpu_resident_power.advance(conn, row, server, now):
+            return
         state = str(base._native_field(server, "status", "")).upper()
         if row.management == "linked" and state != "ACTIVE":
             await _set_resident(
@@ -1191,9 +1189,6 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
             await _set_resident(
                 row.resident_id, {row.status}, "error", now=now, error_code="gpu_resident_instance_build_failed"
             )
-        elif state == "SHUTOFF":
-            await run_native(nova.start_server, conn, row.instance_id)
-            await _set_resident(row.resident_id, {row.status}, "starting", now=now)
         elif state in {"SHELVED", "SHELVED_OFFLOADED"}:
             await run_native(nova.unshelve_server, conn, row.instance_id)
             await _set_resident(row.resident_id, {row.status}, "starting", now=now)
@@ -1241,10 +1236,15 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
                 fixed_ip = await gpu_access.fixed_ipv4(conn, row.instance_id)
             try:
                 host_key = await gpu_resident_ssh.probe(row, address)
+                if not await gpu_resident_power.booted(row, address, now):
+                    await _set_resident(row.resident_id, {row.status}, "starting", now=now)
+                    return
                 await _sync_accounts(row, address, host_key, now)
             except gpu_resident_ssh.ManagementSshError as exc:
-                code = str(exc)
-                if code == gpu_resident_ssh.UNAVAILABLE:
+                code: str | None = str(exc)
+                if code == gpu_resident_ssh.UNAVAILABLE and gpu_resident_power.booting(row, now):
+                    code = None  # It was switched on a moment ago.
+                elif code == gpu_resident_ssh.UNAVAILABLE:
                     code = await _unreachable_code(conn, row, address, private, managed_path)
                 await _set_resident(
                     row.resident_id,
@@ -1256,7 +1256,7 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
                     error_code=code,
                 )
                 return
-            await _set_resident(
+            ready = await _set_resident(
                 row.resident_id,
                 {row.status},
                 "ready",
@@ -1265,6 +1265,8 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
                 fixed_ip=fixed_ip,
                 ssh_host_key=host_key,
             )
+            if ready is not None and ready.status == "ready":
+                await gpu_resident_power.came_up(ready, now)
         else:
             await _set_resident(row.resident_id, {row.status}, "starting", now=now)
 
@@ -1310,6 +1312,9 @@ async def _advance_resident(row: GpuResidentInstance, now: datetime) -> None:
         )
 
 
+_MAINTAINED = frozenset({"starting", "ready", "unknown", "provisioning", *gpu_resident_power.SWITCHED})
+
+
 async def _advance_resident_state(row: GpuResidentInstance, now: datetime) -> None:
     if gpu_resident_capabilities.is_external(row):
         from app.services import gpu_external_servers
@@ -1321,7 +1326,7 @@ async def _advance_resident_state(row: GpuResidentInstance, now: datetime) -> No
         await _provision_resident(row, now)
     elif row.status in {"provisioning", "unknown"} and not row.instance_id and row.management == "managed":
         await _reconcile_unknown(row, now)
-    elif row.instance_id and row.status in {"starting", "ready", "unknown", "provisioning"}:
+    elif row.instance_id and row.status in _MAINTAINED:
         await _maintain_resident(row, now)
 
 
@@ -1353,6 +1358,10 @@ async def _revoke(row: GpuReservation, now: datetime) -> None:
             # The key is still on the boot disk; withdraw it once the server is back. sshd refuses it after its expiry.
             await _mark_revocation_pending(row, now, gpu_resident_resize.BOOKING_NOTICE)
             return
+    if resident is not None and resident.status in gpu_resident_power.SWITCHED:
+        # Nobody can log in to it. The account is closed when the instance is on again, before the next booking.
+        await _mark_revocation_pending(row, now, "gpu_resident_not_ready")
+        return
     try:
         granted = resident is not None and resident.domain_id == row.domain_id and row.access_user
         if granted and gpu_resident_capabilities.is_external(resident):
@@ -1450,9 +1459,10 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
         if row.instance_id is not None:
             await _revoke(row, now)
             return
-        await base._transition(
-            row.reservation_id, {row.status}, "failed", now=now, error_code="gpu_reservation_window_elapsed"
-        )
+        # A booking that was lost because its instance did not go on keeps saying so.
+        lost = row.last_error_code == gpu_resident_power.FAILED
+        code = gpu_resident_power.FAILED if lost else "gpu_reservation_window_elapsed"
+        await base._transition(row.reservation_id, {row.status}, "failed", now=now, error_code=code)
         return
     if not row.access_user or not row.ssh_public_key:
         await base._transition(
@@ -1468,7 +1478,7 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
         )
         return
     if resident.status != "ready" or not resident.instance_id or not resident.floating_ip:
-        code = "gpu_resident_resizing" if resident.status == "resizing" else "gpu_resident_not_ready"
+        code = "gpu_resident_resizing" if resident.status == "resizing" else gpu_resident_power.waiting_code(resident)
         if resident.status == "error" and resident.last_error_code == "gpu_resident_resize_attention":
             code = resident.last_error_code
         await base._transition(row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code=code)
@@ -1545,32 +1555,15 @@ async def resident_tick(*, now: datetime | None = None) -> int:
     # First, so that bookings waiting for a resized server can start in the same pass.
     processed = await resize_tick(now=now)
     async with base._storage() as session:
-        resident_domains = (
-            (
-                await session.execute(
-                    select(GpuReservationDomainSettings.domain_id).where(
-                        GpuReservationDomainSettings.mode == "resident"
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
         residents = (
             (
                 await session.execute(
                     select(GpuResidentInstance)
                     .where(
                         or_(
-                            GpuResidentInstance.status == "removing",
-                            and_(
-                                GpuResidentInstance.domain_id.in_(resident_domains or [""]),
-                                or_(
-                                    GpuResidentInstance.status != "error",
-                                    # An earlier release gives up on an external server; this one looks at it again.
-                                    GpuResidentInstance.management == gpu_resident_capabilities.EXTERNAL,
-                                ),
-                            ),
+                            GpuResidentInstance.status != "error",
+                            # An earlier release gives up on an external server; this one looks at it again.
+                            GpuResidentInstance.management == gpu_resident_capabilities.EXTERNAL,
                         )
                     )
                     .order_by(GpuResidentInstance.resident_id)

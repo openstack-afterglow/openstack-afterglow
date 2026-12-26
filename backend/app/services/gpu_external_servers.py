@@ -402,8 +402,6 @@ async def _store(candidate, facts: dict, keys: set[str], project: str, user: str
     domain, resident_id, stamp = candidate.domain_id, str(request.resident_id), base._db_time(base._clock())
     async with base._storage() as session:
         await base._lock_profiles(session, domain, {base._MODE_LOCK})
-        if await base.domain_mode(session, domain) != "resident":
-            raise HTTPException(409, "gpu_resident_mode_required")
         count = await session.scalar(
             select(func.count()).select_from(GpuResidentInstance).where(GpuResidentInstance.domain_id == domain)
         )

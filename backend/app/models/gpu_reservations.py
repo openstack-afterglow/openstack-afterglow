@@ -261,6 +261,8 @@ class UpdateGpuReservationSettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mode: GpuReservationMode
+    # The instances the manager saw in the preview and agreed to have switched off between bookings.
+    confirmed_power_off: list[UUID] | None = Field(default=None, max_length=64)
 
 
 class ResidentProtectionChoice(BaseModel):

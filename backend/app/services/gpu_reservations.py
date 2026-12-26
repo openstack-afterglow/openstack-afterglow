@@ -17,8 +17,14 @@ from pydantic import ValidationError
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 
+from app.config import get_settings
 from app.database import get_session_factory, is_db_available, is_db_configured
-from app.models.db import GpuReservation, GpuReservationCapacityLock, GpuReservationDomainSettings
+from app.models.db import (
+    GpuReservation,
+    GpuReservationCapacityLock,
+    GpuReservationDomainSettings,
+    GpuResidentInstance,
+)
 from app.models.gpu_reservations import (
     MAX_OPEN_RESERVATIONS_PER_USER,
     MAX_RESERVATION_HORIZON,
@@ -264,6 +270,20 @@ async def domain_mode(session, domain_id: str) -> str:
     return row.mode if row is not None else "on_demand"
 
 
+def on_demand_lead_minutes() -> int:
+    """The one setting for the shortest notice of a booking in the non-resident mode; clients read it from the API."""
+    return get_settings().gpu_on_demand_lead_minutes
+
+
+def on_demand_lead() -> timedelta:
+    return timedelta(minutes=on_demand_lead_minutes())
+
+
+def require_lead(start: datetime, now: datetime) -> None:
+    if start < now + on_demand_lead():
+        raise HTTPException(422, "gpu_reservation_start_too_soon")
+
+
 async def open_reservation_count(session, user_id: str) -> int:
     return int(
         await session.scalar(
@@ -412,6 +432,14 @@ async def create_reservation(conn, token_info: dict, request: CreateGpuReservati
                     ):
                         return _dto(locked_existing, project_id=project_id, user_id=user_id, now=now)
                     raise HTTPException(409, "gpu_reservation_idempotency_conflict")
+                if await session.scalar(
+                    select(GpuResidentInstance.resident_id)
+                    .where(GpuResidentInstance.domain_id == domain_id, GpuResidentInstance.status != "removing")
+                    .limit(1)
+                ):
+                    # Its registered instances are switched on for bookings; none is created besides them.
+                    raise HTTPException(409, "gpu_reservation_registered_instances")
+                require_lead(start, now)
                 held = (
                     (
                         await session.execute(
@@ -631,6 +659,8 @@ async def update_reservation(
                     raise HTTPException(409, "gpu_reservation_changed")
                 if row.status not in _EDITABLE or row.instance_id is not None:
                     raise HTTPException(409, "gpu_reservation_not_editable")
+                if row.starts_at != _db_time(start):
+                    require_lead(start, now)
                 await _lock_profiles(session, domain_id, {row.resource_class, resource_class})
                 held = (
                     (

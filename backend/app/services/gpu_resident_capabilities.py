@@ -39,6 +39,8 @@ def capabilities(resident) -> dict[str, bool]:
         "packages": packages,
         # The only decision about restarts. Everything that restarts a guest, or makes a restart necessary, asks here.
         "reboot": packages and reboot_allowed(resident),
+        # Switched off between bookings in the non-resident mode. Everything else always stays on.
+        "power": managed,
         "resize": managed,
         "disk_protection": managed,
         "delete_disk": managed,
