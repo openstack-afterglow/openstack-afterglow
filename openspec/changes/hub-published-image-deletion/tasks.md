@@ -6,5 +6,5 @@
 - [ ] Add API client, controller and published-image listing with accessible, localized confirmation, sequential deletion, per-image results and refresh.
 - [ ] Explain that standalone layer deletion is unavailable and bytes remain; review existing image-job deletion semantics.
 - [ ] Add client, controller and component tests covering all requested cases and keyboard/mobile behavior.
-- [ ] Update all nine locales, experience catalog, changelog, user guide, API documentation and architecture stamp.
+- [x] Update all nine locales, experience catalog, changelog, user guide, API documentation and architecture stamp.
 - [ ] Run requested checks and record exact results; archive this change only after completion.

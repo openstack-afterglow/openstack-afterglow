@@ -2131,14 +2131,14 @@ Native key gateway는 `/api/v1/palimpsest/hub/...`에서 `Authorization: Bearer 
 
 | 메서드 | Hub `/v1` 기준 상대 경로 |
 | --- | --- |
-| GET | `/instance-options`, `/image-jobs`, `/image-jobs/{job_id}` |
+| GET | `/instance-options`, `/image-jobs`, `/image-jobs/{job_id}`, `/published-images` |
 | GET | `/instances`, `/instances/{instance_id}`, `/instances/{instance_id}/connection` |
 | POST | `/registry-imports` (8 KiB), `/dockerfile-builds` (2 MiB), `/git-builds` (64 KiB), `/instances` (256 KiB) |
 | POST | `/instances/{instance_id}/advance` (1 KiB) |
 | POST | `/instances/{instance_id}/stop`, `/instances/{instance_id}/resume`, `/instances/{instance_id}/lifecycle/renew` (본문 없음) |
-| DELETE | `/instances/{instance_id}`, `/image-jobs/{job_id}` (본문 없음) |
+| DELETE | `/instances/{instance_id}`, `/image-jobs/{job_id}`, `/published-images/{image_id}` (본문 없음) |
 
-표의 바이트 상한은 Afterglow 요청 본문 제한이다. 초과하면 upstream 호출 전에 413으로 거부한다. `/image-jobs`, `/instance-options`와 허용된 `/instances` 계열(연결 정보·액션 포함)은 `Cache-Control: private, no-store`다. `/published-images` 계열, 컨텍스트 업로드 및 guest callback은 확장하지 않는다.
+표의 바이트 상한은 Afterglow 요청 본문 제한이다. 초과하면 upstream 호출 전에 413으로 거부한다. `/image-jobs`, `/instance-options`와 허용된 `/instances` 계열(연결 정보·액션 포함)은 `Cache-Control: private, no-store`다. `/published-images`는 목록과 단건 삭제만 열며 프로젝트가 일치해야 한다. 그 밖의 하위 경로, 컨텍스트 업로드 및 guest callback은 확장하지 않는다.
 
 Registry·Dockerfile·pinned Git 폼의 제출 scope는 현재 브라우저 사용자/프로젝트에 묶인다. Hub가 configured host와 fresh 권한·job/instance ownership을 판정한다. Dockerfile은 기존 컨텍스트 digest만 받을 수 있다. 행의 상태·출력 digest·publication ID·오류는 Hub projection만 사용하며 live log transport는 추가하지 않는다. 완료/실패 잡 삭제는 작업 ID 확인 뒤 Hub 0.3.47 `DELETE /v1/image-jobs/{job_id}`를 호출하고, 204 또는 이미 없는 404만 행 제거로 확정한다. 409와 5xx·timeout은 행을 유지하며 늦은 목록 응답이 삭제한 행을 되살리지 않는다. VM은 create admission으로 전용 볼륨을 준비한 뒤 volume-ready/미시도 조건에서 별도 `advance(create-server)`를 명시적으로 요청한다. In-flight 및 불확실한 결과는 ID 단건 GET으로 관측한다. 주기적 GET은 mutation을 다시 보내지 않는다. 상세 폼·replay 규칙과 Hub 상위 계약은 [`docs/palimpsest.md`](docs/palimpsest.md#build--run-hub-이미지-빌드와-vm-실행)를 따른다.
 
@@ -2675,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9a356913865062acd327a7b17acbeb98ac1f28fac994f1e843387d124744ea77",
-  "reviewed_at": "2026-12-26T15:32:58Z",
-  "summary": "Tests start without dependency overrides left by an earlier test"
+  "source_sha256": "3263d553df54227e78f4c64fa77a5aa943413a8e20de1d18e7af9d8b964d149f",
+  "reviewed_at": "2026-12-26T16:12:12Z",
+  "summary": "Hub published image and build job deletion: two BFF routes, project match, stable refusal codes, operation card rule; merged release/1.58.26"
 }
 ```
 <!-- architecture-review:end -->
