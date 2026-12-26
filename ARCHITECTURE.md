@@ -2654,9 +2654,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e12a4dc5de5a0db28dce25ca84a8a7698513c93a2bf213cd7ef583f3faa16d34",
-  "reviewed_at": "2026-12-26T05:59:44Z",
-  "summary": "Release 1.58.18"
+  "source_sha256": "57009ef5a1ed0f2999d7e3bcab1899ab1946a520a5dad5f17e7ca013e32cd8ba",
+  "reviewed_at": "2026-12-26T07:20:53Z",
+  "summary": "셀프서비스 S3 키를 본인 EC2 경로로 옮기고 SQL142 기록, 업로드 키 선택, 관리자 목록 이름을 검토"
 }
 ```
 <!-- architecture-review:end -->
