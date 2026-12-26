@@ -3,6 +3,9 @@
 It follows Keystone 2025.2 where the code under test depends on it: application
 credentials are listed per user and created only by their owner with a non-delegated
 token, implied roles are added to a chosen role, and the EC2 routes see EC2 rows only.
+The policies are those of production: the generic credential resource, which also holds
+second-factor secrets, answers administrators only, and people reach their own EC2 keys
+under /users/{id}/credentials/OS-EC2 (creating and deleting need the member role).
 """
 
 import hashlib
@@ -28,6 +31,7 @@ class FakeKeystone:
         self.tokens = {}
         self.fail = {}  # path prefix -> HTTP status
         self.truncated = set()  # collection names
+        self.unlisted = set()  # access strings that a cached list of Keystone does not show yet
         self.calls = []
         self.app_limit = None
         self.active = self.peak = 0
@@ -98,6 +102,8 @@ class FakeKeystone:
         if parts[0] == "users" and parts[2:4] == ["credentials", "OS-EC2"]:
             return self.ec2_routes(method, parts[1], parts[4:], body, token)
         if parts[0] == "credentials":
+            if not token.get("admin"):
+                return 403, {"error": {"message": "You are not resolved", "code": 403}}
             return self.cred_routes(method, parts[1:], query, body)
         for plural, singular in (("domains", "domain"), ("users", "user"), ("projects", "project")):
             if parts[0] != plural:
@@ -175,8 +181,8 @@ class FakeKeystone:
         return 200, {"application_credential": row}
 
     def ec2_routes(self, method, user_id, rest, body, token):
-        if token["user"] != user_id and not token.get("admin"):
-            return 403, {}
+        admin, member = token.get("admin"), "member-id" in token["roles"]
+        delegated = {"application_credential", "trust", "oauth1"} & set(token["methods"])
 
         def ec2(row):
             blob = json.loads(row["blob"])
@@ -186,25 +192,35 @@ class FakeKeystone:
                 "access": blob["access"],
                 "secret": blob["secret"],
                 "trust_id": blob.get("trust_id"),
+                "links": {"self": f"{self.endpoint}/v3/users/{user_id}/credentials/OS-EC2/{blob['access']}"},
             }
 
-        if not rest and method == "GET":
-            rows = [ec2(r) for r in self.credentials.values() if r["user_id"] == user_id and r["type"] == "ec2"]
-            return 200, {"credentials": rows, "links": {}}
-        if method == "POST":
-            if "application_credential" in token["methods"]:
+        if not rest:
+            if not admin and (token["user"] != user_id or (method == "POST" and not member)):
                 return 403, {}
+            if method == "GET":
+                rows = [ec2(r) for r in self.credentials.values() if r["user_id"] == user_id and r["type"] == "ec2"]
+                rows = [r for r in rows if not delegated or r["tenant_id"] == token["project"]]
+                return 200, {"credentials": [r for r in rows if r["access"] not in self.unlisted], "links": {}}
+            if "application_credential" in token["methods"] or (delegated and body["tenant_id"] != token["project"]):
+                return 403, {}
+            if body["tenant_id"] not in self.projects:
+                return 404, {}
             access = uuid.uuid4().hex
             row_id = hashlib.sha256(access.encode()).hexdigest()
-            blob = json.dumps({"access": access, "secret": "ISSUED-S3-SECRET"})
+            blob = json.dumps({"access": access, "secret": uuid.uuid4().hex, "trust_id": None})
             self.credential(row_id, user_id, body["tenant_id"], "ec2", blob)
             return 201, {"credential": ec2(self.credentials[row_id])}
-        row_id = hashlib.sha256(rest[0].encode()).hexdigest()
-        row = self.credentials.get(row_id)
-        if row is None or row["user_id"] != user_id:
+        # The row is looked up before the policy, so an unknown key is "not found" for everybody.
+        row = self.credentials.get(hashlib.sha256(rest[0].encode()).hexdigest())
+        if row is None:
             return 404, {}
+        if not admin and (row["user_id"] != token["user"] or (method == "DELETE" and not member)):
+            return 403, {}
+        if delegated and row["project_id"] != token["project"]:
+            return 403, {}
         if method == "DELETE":
-            del self.credentials[row_id]
+            del self.credentials[row["id"]]
             return 204, None
         return 200, {"credential": ec2(row)}
 

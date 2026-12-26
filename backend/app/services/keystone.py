@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import threading
+import time
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
@@ -918,8 +919,19 @@ def list_user_groups(token: str, user_id: str) -> list[dict]:
     ]
 
 
-def ensure_ec2_credentials(token: str, user_id: str, project_id: str) -> dict:
-    """Keystone EC2 credential 자동 발급 + 인메모리 캐시.
+class UploadKeyUnavailable(RuntimeError):
+    """No S3 key can be chosen for a browser upload right now."""
+
+
+_UPLOAD_KEY_WAITS, _UPLOAD_KEY_WAIT_SECONDS = 20, 0.5
+
+
+def ensure_ec2_credentials(token: str, user_id: str, project_id: str, web_issued) -> dict:
+    """The S3 key for this person's browser uploads, made on first use.
+
+    A key that the person issued on the web is theirs to delete at any time, so it is never
+    chosen. ``web_issued`` is the result of ``own_access_keys.reader``; older web keys are
+    known by their prefix. When the records cannot be read nothing is chosen or created.
 
     Returns: {"access": str, "secret": str}
     """
@@ -928,48 +940,44 @@ def ensure_ec2_credentials(token: str, user_id: str, project_id: str) -> dict:
     from app.models.self_credentials import WEB_ACCESS_KEY_PREFIX
 
     settings = get_settings()
-    base = settings.os_auth_url.rstrip("/")
-    # /v3/... 형태이면 그대로, 없으면 /v3 붙이기
-    if not base.endswith("/v3"):
-        base = base
-
-    headers = {"X-Auth-Token": token}
-    url = f"{base}/users/{user_id}/credentials/OS-EC2"
-
-    try:
-        resp = httpx.get(url, headers=headers, verify=settings.ssl_verify, timeout=15)
-        resp.raise_for_status()
-        existing = resp.json().get("credentials", [])
-    except Exception:
-        _logger.warning("EC2 credentials 조회 실패, 신규 발급 시도", exc_info=True)
-        existing = []
-
-    # A key that a person issued on the web is theirs to delete at any time; never depend on it.
-    cred = next(
-        (
-            c
-            for c in existing
-            if c.get("tenant_id") == project_id and not str(c.get("access", "")).startswith(WEB_ACCESS_KEY_PREFIX)
-        ),
-        None,
-    )
-
-    if not cred:
+    url = f"{settings.os_auth_url.rstrip('/')}/users/{user_id}/credentials/OS-EC2"
+    options = {"headers": {"X-Auth-Token": token}, "verify": settings.ssl_verify, "timeout": 15}
+    made = None
+    for _ in range(_UPLOAD_KEY_WAITS):
         try:
-            post_resp = httpx.post(
-                url,
-                json={"tenant_id": project_id},
-                headers=headers,
-                verify=settings.ssl_verify,
-                timeout=15,
-            )
-            post_resp.raise_for_status()
-            cred = post_resp.json().get("credential", {})
+            if made is None:
+                response = httpx.get(url, **options)
+                response.raise_for_status()
+                keys = response.json()["credentials"]
+            # After the keys: one that was listed while it was being issued is now recorded or still open.
+            recorded, still_issuing = web_issued()
+        except Exception as e:
+            _logger.warning("S3 key for uploads could not be chosen (%s)", type(e).__name__)
+            raise UploadKeyUnavailable("S3 keys or their records cannot be read") from None
+        if still_issuing:
+            time.sleep(_UPLOAD_KEY_WAIT_SECONDS)
+            continue
+        for key in keys:
+            access = str(key.get("access") or "")
+            if (
+                key.get("tenant_id") == project_id
+                and access
+                and access not in recorded
+                and not access.startswith(WEB_ACCESS_KEY_PREFIX)
+            ):
+                return {"access": access, "secret": key["secret"]}
+        if made is not None:
+            break
+        try:
+            response = httpx.post(url, json={"tenant_id": project_id}, **options)
+            response.raise_for_status()
+            made = response.json()["credential"]
         except Exception as e:
             _logger.exception("EC2 credential 발급 실패: user=%s project=%s", user_id, project_id)
             raise RuntimeError(f"EC2 credential 발급 실패: {e}") from e
-
-    return {"access": cred["access"], "secret": cred["secret"]}
+        # Read the records again: an issuing whose answer was lost could have taken this key for its own.
+        keys = [made]
+    raise UploadKeyUnavailable("An S3 key is being issued")
 
 
 def list_projects(token: str, domain_id: str | None = None, *, operation=None) -> list[dict]:
