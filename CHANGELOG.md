@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- AI 채팅에서 `generate_image`로 이미지를 만드는 동안(승인 뒤 이어서 실행할 때 포함) 대화에 진행 표시가 없던 문제를 고쳤습니다. 시작 대기와 생성 중을 표시하고, 실패하거나 취소되면 움직이는 표시 대신 결과 문구를 남깁니다. 진행률은 제공되지 않으므로 표시하지 않습니다.
+- AI chat now shows that `generate_image` is waiting or working, also after an approval. A failure or cancellation leaves a plain message. No percentage is shown, because none is reported.
+
 ## [1.58.26] - 2026-12-26 (UTC)
 
 ### Added

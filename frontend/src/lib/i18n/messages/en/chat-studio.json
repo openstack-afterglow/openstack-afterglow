@@ -668,5 +668,9 @@
 	"adminUserStats.requestSplit": "Web {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "Personal API key usage (no domain)",
 	"adminDomainStats.personalKeysHelp": "A personal API key belongs to its owner, not to a domain, and is charged to the owner's wallet. It is not part of any domain credit pool or of the domain totals above.",
-	"adminDomainStats.personalKeyOwners": "Users of these keys"
+	"adminDomainStats.personalKeyOwners": "Users of these keys",
+	"imageProgress.queued": "Waiting to start image generation…",
+	"imageProgress.running": "Generating image…",
+	"imageProgress.failed": "Image generation failed.",
+	"imageProgress.canceled": "Image generation was canceled."
 }

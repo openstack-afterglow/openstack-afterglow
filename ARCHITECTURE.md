@@ -1902,7 +1902,7 @@ Completed Image Studio runs report billed image count and cost for the `image_un
 
 The Image Gallery does not persist prompts or media in browser storage. It uses Lumen's opaque continuation and authenticated asset route for `shared` (organization domain) and `mine` (owner in current project). Sharing defaults to private, shares the entire completed run and its visible metadata only after opt-in, and is unavailable for Personal domains. Scope change aborts gallery and preview work and revokes image Blob URLs.
 
-Text chat renders validated canonical `image` parts from assistant output, including successful `generate_image` tool results. Image `file` fallback from that tool uses the same owned-asset download boundary. Asset IDs are deduplicated within the turn; arbitrary tool-supplied URLs do not become image sources. Native Lumen owns tool availability, model selection, admission, approvals and billing.
+Text chat renders validated canonical `image` parts from assistant output, including successful `generate_image` tool results. Image `file` fallback from that tool uses the same owned-asset download boundary. Asset IDs are deduplicated within the turn; arbitrary tool-supplied URLs do not become image sources. While that tool is unfinished, `ChatMessage` shows an image placeholder derived only from journal events: an approved `tool.approval_resolved` without a matching `tool.call.started` (waiting to start), a running `tool.call.started` (generating), and `tool.call.completed{failed}` or a `run.failed`/`run.canceled` terminal (static failure or cancellation). It claims nothing while approval is pending, after a denial, or when the follower disconnected without a terminal event, and never shows a percentage. Native Lumen owns tool availability, model selection, admission, approvals and billing.
 
 Afterglow Embedding Studio is a session-authenticated text-to-vector surface, separate from chat history. It selects only Lumen `model_kind=embedding` routes, checks current `lumen-chat_user` and model `embeddings`/pricing capability gates, limits input to 1–16 texts, and fences late results by request/user/project ownership. It displays dimensions, bounded vector preview, norm, token/cost and pairwise cosine similarity; it does not persist prompt or vector data. Public OpenAI/Gemini API-key embedding compatibility remains owned by Lumen, not the browser BFF.
 
@@ -2673,9 +2673,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e1839d7f98f3f728a218cd32353a45ad4495aca1a52eabe96272fc68c65705fa",
-  "reviewed_at": "2026-12-26T16:22:25Z",
-  "summary": "Release 1.58.26: wait longer for an issuing that outlives its browser"
+  "source_sha256": "b89c5076cbc766705e9a3d3a09c5e828dae79debe0f63ebede7e838f9dcbce06",
+  "reviewed_at": "2026-12-26T19:29:02Z",
+  "summary": "채팅 이미지 생성 대기·생성 중·실패·취소 표시를 run journal 이벤트에서만 도출하는 frontend 변경을 dev 1.58.26 source에서 검토했다. backend와 계약 변경은 없다."
 }
 ```
 <!-- architecture-review:end -->

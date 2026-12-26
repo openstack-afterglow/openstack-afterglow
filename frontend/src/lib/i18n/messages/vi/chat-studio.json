@@ -668,5 +668,9 @@
 	"adminUserStats.requestSplit": "Web {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "Mức dùng khóa API cá nhân (không có miền)",
 	"adminDomainStats.personalKeysHelp": "Khóa API cá nhân thuộc về chủ sở hữu chứ không thuộc miền nào và được trừ vào ví của chủ sở hữu. Mức dùng này không nằm trong quỹ tín dụng của miền hay tổng theo miền ở trên.",
-	"adminDomainStats.personalKeyOwners": "Người dùng các khóa này"
+	"adminDomainStats.personalKeyOwners": "Người dùng các khóa này",
+	"imageProgress.queued": "Đang chờ bắt đầu tạo ảnh…",
+	"imageProgress.running": "Đang tạo ảnh…",
+	"imageProgress.failed": "Không thể tạo ảnh.",
+	"imageProgress.canceled": "Đã hủy tạo ảnh."
 }

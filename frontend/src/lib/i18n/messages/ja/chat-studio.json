@@ -668,5 +668,9 @@
 	"adminUserStats.requestSplit": "Web {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "個人APIキーの使用量（ドメインなし）",
 	"adminDomainStats.personalKeysHelp": "個人APIキーはドメインではなくキーの所有者に属し、所有者のウォレットから差し引かれます。ドメインのクレジットプールや上記のドメイン別合計には含まれません。",
-	"adminDomainStats.personalKeyOwners": "これらのキーを使ったユーザー"
+	"adminDomainStats.personalKeyOwners": "これらのキーを使ったユーザー",
+	"imageProgress.queued": "画像生成の開始を待っています…",
+	"imageProgress.running": "画像を生成中…",
+	"imageProgress.failed": "画像を生成できませんでした。",
+	"imageProgress.canceled": "画像の生成はキャンセルされました。"
 }

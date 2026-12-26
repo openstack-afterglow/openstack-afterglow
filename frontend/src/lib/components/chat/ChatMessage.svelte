@@ -10,7 +10,8 @@
 	import ChatBubble from '$lib/components/ui/ChatBubble.svelte';
 	import type { ChatToolApproval as ApprovalRequest } from './ChatToolApproval.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
-	import { visibleActivityItems } from './chatActivityPresentation';
+	import { imageGenerationStates, visibleActivityItems } from './chatActivityPresentation';
+	import ChatImageProgress from './ChatImageProgress.svelte';
 	import type { AvailableModel, ChatMessage } from '$lib/api/chatTree';
 	import { resolveCatalogModel } from '$lib/api/modelCatalog';
 	import { formatMetrics, type StreamMetrics } from '$lib/api/chatMetrics';
@@ -105,6 +106,7 @@
 	const ttftText = $derived(ttftValue === null ? '' : t('message.ttft', { seconds: ttftValue }));
 	const ttftExplanation = $derived(ttftValue === null ? '' : t('message.ttftExplanation', { seconds: ttftValue }));
 	const visibleActivity = $derived(visibleActivityItems(activityItems, streaming));
+	const imageProgress = $derived(message.execution?.activity_status === 'unavailable' ? [] : imageGenerationStates(activityItems, streaming));
 	const imageScope = $derived(!$projectSwitching && $auth.token && $auth.projectId ? { token: $auth.token, projectId: $auth.projectId } : null);
 	const imageScopeKey = $derived(JSON.stringify([$auth.userId, $auth.projectId]));
 	const generatedImages = $derived.by(() => {
@@ -297,6 +299,9 @@
 				{/if}
 			{/if}
 			<MarkdownMessage content={message.content} {streaming} {citations} />
+			{#each imageProgress as image (image.callId)}
+				<ChatImageProgress phase={image.phase} />
+			{/each}
 			{@render generatedImageParts()}
 			{#if streaming && message.content.length === 0 && !hasProgress}
 				<LoadingState variant="inline" label={t('message.preparingResponse')} />
