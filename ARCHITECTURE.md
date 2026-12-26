@@ -395,7 +395,9 @@ Resampled counter/vCPU는 bounded native-granularity window로 내부 reset/gap/
 
 계정 설정은 `accountNavSection`의 프로필(`/dashboard/account`)·SSH 키(`/keypairs`)·API 자격 증명(`/api-access`)·Beta 기능(`/beta`)·세션(`/sessions`)·MCP(`/mcp`)·활동(`/activity`) 일곱 목적지로 나뉜다. 하위 경로는 모두 `/dashboard/account` 기준이다. 기존 `ConsoleNavigation`이 tablet/desktop의 contextual sidebar·접힌 icon rail, mobile global drawer와 command palette의 동일 목적지를 제공하며 계정 화면에는 VM 생성 action을 넣지 않는다. 계정 `+layout.svelte` 하나가 PageShell·header를 소유하고 경로별 기존 section만 mount한다. 프로필에는 비밀번호와 로그인 작업 공간 설정을 유지한다. 탐색은 workspace나 권한을 바꾸지 않으며 기존 section의 요청·권한·일회 secret 정리 경계를 재사용한다. 새 backend/API·DB/schema·설정·서비스/배포 구조 변화는 없다.
 
-셀프서비스 API 자격 증명은 `api/identity/self_credentials.py`(`/api/v1/profile/credentials`)가 맡고 `services/self_credentials.py`가 **호출자 토큰만으로** Keystone을 부른다. 사용자·프로젝트는 토큰의 access 정보에서만 정하며 관리자 identity로 대신하지 않는다. 발급 전에는 `services/recent_sign_in.py`가 10분 이내 로그인 또는 `second_factor_login`의 비밀번호·2단계 재확인을 요구하고, Redis가 시도 횟수(시간당 10)와 사용자별 단일 발급 잠금을 맡는다. 비밀 값은 발급 응답에만 있고 해당 HTTP 호출은 SDK debug log에서 제외한다. 여기서 만든 S3 키는 ID가 `agw`로 시작하며 `services/s3.py`가 만든 키와 구분해 후자는 삭제하지 않는다. 관리자 스위치는 `runtime_settings`의 `identity.self_service_credentials`(새 migration 없음), 내려받는 파일의 공개 주소는 `[openstack] public_auth_url`·`public_s3_endpoint`다.
+셀프서비스 API 자격 증명은 `api/identity/self_credentials.py`(`/api/v1/profile/credentials`)가 맡고 `services/self_credentials.py`가 **호출자 토큰만으로** Keystone을 부른다. 사용자·프로젝트는 토큰의 access 정보에서만 정하며 관리자 identity로 대신하지 않는다. 발급 전에는 `services/recent_sign_in.py`가 10분 이내 로그인 또는 `second_factor_login`의 비밀번호·2단계 재확인을 요구하고, Redis가 시도 횟수(시간당 10)와 사용자별 단일 발급 잠금을 맡는다. 비밀 값은 발급 응답에만 있고 해당 HTTP 호출은 SDK debug log에서 제외한다. S3 키는 Keystone의 본인 경로 `/v3/users/{id}/credentials/OS-EC2`로만 다룬다. 일반 `/v3/credentials`는 OTP 비밀을 보호하려고 관리자 전용이며 이 정책은 바꾸지 않는다. 관리자 스위치는 `runtime_settings`의 `identity.self_service_credentials`, 내려받는 파일의 공개 주소는 `[openstack] public_auth_url`·`public_s3_endpoint`다.
+
+**웹에서 발급한 S3 키의 기록.** 키 ID는 Keystone이 정하므로 SQL142 `own_access_keys`(`services/own_access_keys.py`)가 키 ID·사용자·프로젝트·이름·시각을 저장한다. 비밀 값 열은 없다. 발급은 Redis의 사용자별 잠금 안에서 ID가 빈 행을 먼저 커밋하고, Keystone에 만든 뒤 90초 안에 ID를 채운다. 채우지 못하면 만든 키를 삭제하고, 응답을 잃으면 전후 목록에서 새로 나타난 키가 정확히 하나일 때만 기록한다. 연결이 끊겨도 이 과정은 끝까지 진행된다. Keystone의 사용자별 목록은 캐시될 수 있으므로 기록은 키 단건 조회가 404일 때만 지운다. 삭제할 수 있는 키는 기록이 있거나 예전 접두어 `agw`로 시작하는 키뿐이다. 브라우저 업로드의 `keystone.ensure_ec2_credentials`는 Keystone 목록을 읽은 **다음** 기록을 읽어 그런 키를 제외하고, 150초 안에 시작해 아직 끝나지 않은 발급이 있으면 기다린다. 기록을 읽을 수 없으면 고르지도 만들지도 않는다(업로드 503). 데이터베이스가 아예 설정되지 않은 설치에서는 웹 발급이 불가능하므로 접두어만 본다. 관리자 목록은 이 기록에서 `key_name`만 덧붙인다.
 
 로그인 작업 공간은 기본적으로 마지막 접근 도메인·프로젝트를 기억한다. 사용자가 해제하면 fresh native 멤버십을 검증한 고정 domain/project pair를 저장해야 하며, Redis 원자 갱신은 고정 선택과 legacy opt-out을 이후 작업 공간 전환의 `record()`로 덮어쓰지 않는다. 로그인 시 저장 대상의 403/404만 개인 프로젝트로 fallback하고 native exchange 거부는 terminal로 유지한다.
 
@@ -2657,9 +2659,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c97efed8f4a93a9bef4acaa5fd3b0c3b7d17834b66c31bec84942e932877a001",
-  "reviewed_at": "2026-12-26T07:24:42Z",
-  "summary": "Release 1.58.20"
+  "source_sha256": "88259ccfbb4f7d92e4eb702a518e9567fa92e08c89f870305a0d1e0dc938fa79",
+  "reviewed_at": "2026-12-26T07:26:20Z",
+  "summary": "Release 1.58.21"
 }
 ```
 <!-- architecture-review:end -->

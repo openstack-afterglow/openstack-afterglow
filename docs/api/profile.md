@@ -51,7 +51,7 @@ nav_order: 11
 ---
 ## 셀프서비스 API 자격 증명
 
-UI: [계정 → API 자격 증명](/dashboard/account/api-access). 로그인한 모든 사용자가 **현재 프로젝트**의 자기 자격 증명을 발급·조회·삭제합니다. DB migration은 없습니다.
+UI: [계정 → API 자격 증명](/dashboard/account/api-access). 로그인한 모든 사용자가 **현재 프로젝트**의 자기 자격 증명을 발급·조회·삭제합니다. S3 액세스 키의 이름과 만든 시각은 SQL 142 `own_access_keys`에 저장합니다.
 
 - **소유자**: 사용자와 프로젝트는 요청에 쓰는 Keystone 토큰에서만 정합니다. 요청에는 사용자·프로젝트 필드가 없고, 넣으면 `422`입니다. 다른 사용자·다른 프로젝트·내부 유형의 항목은 모두 `404 credential_not_found`입니다.
 - **신원**: 모든 Keystone 호출은 본인 토큰으로 합니다. Keystone이 거부해도 관리자나 서비스 계정으로 대신하지 않습니다.
@@ -76,7 +76,18 @@ Keystone이 요청보다 넓은 결과를 돌려주면 즉시 삭제하고 `502 
 
 ### S3 액세스 키
 
-`POST …/access-keys` 본문은 `{name, confirmation?}`입니다. 여기서 만든 키는 ID가 `agw`로 시작합니다. 목록에는 현재 프로젝트의 내 `ec2` 유형 키만 나오며, Afterglow의 업로드 기능이나 다른 도구가 만든 키는 `deletable:false`로 표시하고 삭제를 `409 credential_key_in_use`로 거부합니다. TOTP 같은 다른 유형은 나타나지 않습니다.
+`POST …/access-keys` 본문은 `{name, confirmation?}`입니다. 응답은 `{id, project_id, access, name, created_at, deletable, secret}`이며 `secret`은 이 응답에만 있습니다.
+
+- **Keystone 경로**: 본인 토큰으로 `/v3/users/{user_id}/credentials/OS-EC2`만 씁니다. 일반 `/v3/credentials`는 저장된 OTP 비밀도 담고 있어 관리자에게만 열려 있어야 하므로 사용하지 않습니다. 그 정책을 풀지 마세요.
+- **필요한 역할**: Keystone 2025.2의 기본 정책에서 목록은 본인이면 되고, 발급과 삭제는 본인이면서 프로젝트의 `member` 역할이 있어야 합니다. `reader`만 있으면 `403 credential_sign_in_refused`(발급) 또는 `403 credential_native_denied`(삭제)입니다.
+- **기록**: 키 ID와 비밀 값은 Keystone이 만듭니다. Afterglow는 키 ID, 사용자, 프로젝트, 이름, 만든 시각만 저장하고 비밀 값은 저장하지 않습니다. 이 기록이 있거나, 예전에 여기서 만들어 `agw`로 시작하는 키만 `deletable:true`입니다.
+- **목록**: 현재 프로젝트의 내 `ec2` 키만 나옵니다. Afterglow의 업로드 기능이나 다른 도구가 만든 키는 `deletable:false`로 표시하고 삭제를 `409 credential_key_in_use`로 거부합니다.
+- **응답을 잃었을 때**: `502 credential_outcome_unknown`입니다. Keystone에 새 키가 하나 생긴 것이 확인되면 입력한 이름으로 기록해 목록에서 삭제할 수 있게 합니다. 새 키가 여러 개여서 구분할 수 없으면 기록하지 않습니다.
+- **기록하지 못했을 때**: 만든 키를 바로 삭제하고 `503 credential_unavailable`로 답합니다. 삭제까지 실패하면 `502 credential_rollback_failed`입니다.
+- **데이터베이스를 읽을 수 없을 때**: 목록·발급·삭제는 `503 credential_unavailable`입니다. 키가 여기서 만든 것인지 알 수 없기 때문입니다. 브라우저 업로드도 같은 이유로 키를 고르지 않고 `503`으로 답합니다.
+- **데이터베이스 문자 집합**: `utf8mb3` 데이터베이스는 이모지처럼 4바이트 문자가 든 이름을 저장할 수 없어, 키를 만들기 전에 `422`로 거부합니다.
+
+브라우저 업로드(`POST /api/v1/object-storage/{container}/upload`)는 웹에서 발급한 키를 절대 쓰지 않습니다. 같은 사용자가 같은 프로젝트에서 키를 발급하는 중이면 기록이 끝날 때까지 최대 10초 정도 기다립니다.
 
 ### 본인 확인과 한도
 

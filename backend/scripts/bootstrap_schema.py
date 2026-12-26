@@ -99,6 +99,10 @@ _SQL135_ID = "135-identity-user-observations"
 _SQL135_PATH = "backend/migrations/135_identity_user_observations.sql"
 _SQL135_SHA256 = "e71f2174091b66d8c357fc33ff2ebc4133a4eb18e7fa8527c972324f15ce4901"
 _SQL135_TABLES = ("identity_user_observations", "identity_observation_state")
+_SQL142_ID = "142-own-access-keys"
+_SQL142_PATH = "backend/migrations/142_own_access_keys.sql"
+_SQL142_SHA256 = "a9ee63c44bbe7d95bf9ac6f661931460dda3837fdc522a4d7a44d05fda51bd40"
+_SQL142_TABLE = "own_access_keys"
 _USAGE_REQUESTS = "instance_usage_extension_requests"
 _USAGE_GOVERNANCE_TABLES = frozenset({"instance_usage_policies", "instance_usage_extension_requests"})
 _EXPERIENCE_TABLES = frozenset(
@@ -762,6 +766,41 @@ async def ensure_sql140(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql140)
 
 
+def load_sql142() -> str:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL142_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL142_PATH, _SQL142_SHA256):
+        raise MigrationLedgerError("SQL142 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "142_own_access_keys.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL142_SHA256:
+        raise MigrationLedgerError("SQL142 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--")).strip()
+    if not sql.startswith(f"CREATE TABLE IF NOT EXISTS {_SQL142_TABLE} (") or sql.count(";") != 1:
+        raise MigrationLedgerError("SQL142 contains unsupported DDL")
+    return sql.removesuffix(";")
+
+
+def _verify_sql142(sync) -> None:
+    from app.models.own_access_key import OwnAccessKey
+
+    schema = inspect(sync)
+    table = OwnAccessKey.__table__
+    if not schema.has_table(table.name):
+        raise MigrationLedgerError("SQL142 table is missing")
+    actual = {column["name"]: column for column in schema.get_columns(table.name)}
+    unique = [item["column_names"] for item in schema.get_unique_constraints(table.name)]
+    if (
+        any(name not in actual or actual[name]["nullable"] != col.nullable for name, col in table.columns.items())
+        or schema.get_pk_constraint(table.name)["constrained_columns"] != ["id"]
+        or ["access_key"] not in unique
+    ):
+        raise MigrationLedgerError("SQL142 schema verification failed: columns or constraints differ")
+
+
+async def ensure_sql142(conn: AsyncConnection) -> None:
+    await conn.exec_driver_sql(load_sql142())
+    await conn.run_sync(_verify_sql142)
+
+
 def _check_signature(expression: str) -> tuple:
     """Preserve grouping, accepting only known server spelling differences."""
     # Tokenize SQL, not a lowercased/unescaped string: literal content is part
@@ -1129,6 +1168,7 @@ def model_metadata() -> MetaData:
         instance_usage_governance,
         mcp_authority,
         organization_provisioning,
+        own_access_key,
         project_ownership,
         second_factor_policy,
         totp,
@@ -1351,6 +1391,7 @@ async def bootstrap_database(
         load_sql134()
         load_sql135()
         load_sql140()
+        load_sql142()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -1381,6 +1422,7 @@ async def bootstrap_database(
                 await ensure_sql134(conn)
                 await ensure_sql135(conn)
                 await ensure_sql140(conn)
+                await ensure_sql142(conn)
             return changed
     finally:
         await engine.dispose()
@@ -1407,6 +1449,7 @@ async def verify_database(database_url: str) -> None:
     load_sql134()
     load_sql135()
     load_sql140()
+    load_sql142()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -1440,6 +1483,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql134)
             await conn.run_sync(_verify_sql135)
             await conn.run_sync(_verify_sql140)
+            await conn.run_sync(_verify_sql142)
     finally:
         await engine.dispose()
 

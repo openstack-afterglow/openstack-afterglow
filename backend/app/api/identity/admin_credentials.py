@@ -19,7 +19,7 @@ from app.models.admin_credentials import (
     UserCredentialUpdate,
 )
 from app.services import admin_credentials as svc
-from app.services import cache
+from app.services import cache, own_access_keys
 from app.services import credential_inventory as inventory
 
 NO_STORE = {"Cache-Control": "no-store, private", "Pragma": "no-cache"}
@@ -161,6 +161,15 @@ async def list_all_applications(
     return await _awaited(load())
 
 
+async def _with_key_names(rows):
+    """Add the names of S3 access keys that were issued on the web. The list works without them."""
+    try:
+        names = await own_access_keys.names() if any(row["type"] == "ec2" for row in rows) else {}
+    except HTTPException:
+        names = {}
+    return [{**row, "key_name": names.get((row["id"], row["user_id"], row["project_id"]), "")} for row in rows]
+
+
 @router.get("/user-credentials/all")
 async def list_all_user_credentials(refresh: bool = Query(False), conn=Depends(get_admin_os_conn)):
     async def load():
@@ -171,7 +180,8 @@ async def list_all_user_credentials(refresh: bool = Query(False), conn=Depends(g
             lambda: inventory.user_credentials(conn, source),
             refresh,
         )
-        return {**page, "failures": [*source["failures"], *page["failures"]], "next": None}
+        items = await _with_key_names(page["items"])
+        return {**page, "items": items, "failures": [*source["failures"], *page["failures"]], "next": None}
 
     return await _awaited(load())
 
@@ -236,7 +246,7 @@ async def get_any_user_credential(
             result["blob"] = svc.value(resource, "blob")
         return result
 
-    return await native(fetch)
+    return (await _with_key_names([await native(fetch)]))[0]
 
 
 @router.patch("/user-credentials/all/{item_id}")

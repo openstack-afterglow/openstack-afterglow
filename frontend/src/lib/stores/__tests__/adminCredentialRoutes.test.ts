@@ -100,6 +100,11 @@ describe('filters over the whole list', () => {
     expect(table.getByText('lost-user')).toBeTruthy(); expect(table.getByText(t('credentials.ownerDeleted'))).toBeTruthy();
     expect(table.getByText(t('credentials.expiringSoon'))).toBeTruthy(); expect(table.getByText(dt('credentials.expired'))).toBeTruthy(); expect(table.getByText(dt('credentials.neverExpires'))).toBeTruthy();
   });
+  it('names the S3 keys that people issued on the web', async () => {
+    request.mockResolvedValue(answer([{ ...key('k1', 'kim', 'a', 'ec2'), key_name: 'backup' }, { ...key('k2', 'kim', 'b', 'ec2'), key_name: '' }]));
+    open(UserCredentialsPage, '/admin/user-credentials');
+    await vi.waitFor(() => expect(names()).toEqual(['ec2 · backup', 'ec2']));
+  });
   it('searches rows beyond the first page', async () => {
     request.mockResolvedValue(answer(Array.from({ length: 3000 }, (_, index) => key(`k${index}`, `user${index}`, 'a', index === 2999 ? 'rare' : 'ec2'))));
     open(UserCredentialsPage, '/admin/user-credentials'); await vi.waitFor(() => expect(names()).toHaveLength(20));

@@ -4,17 +4,22 @@ Everything runs with the person's own token. The owner and the project come from
 token, never from the request, and no administrator identity steps in when Keystone
 refuses. A row of another user, another project or an internal type is "not found".
 
+S3 access keys use Keystone's path for a person's own EC2 keys. The generic credential
+resource is closed to everybody but administrators, because it also holds the stored
+second-factor secrets. Names and times of these keys are Afterglow's own records.
+
 Secrets exist only in the one answer to a creation: calls that carry them are kept out
 of the HTTP debug log, and no list, record, cache or error contains them.
 """
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
-import json
 import logging
 import secrets
-from datetime import UTC, datetime
+from contextlib import suppress
+from datetime import UTC
 from urllib.parse import quote, urlsplit
 
 from fastapi import HTTPException
@@ -25,7 +30,7 @@ from app.database import get_session_factory, is_db_available
 from app.models.db import RuntimeSetting
 from app.models.self_credentials import WEB_ACCESS_KEY_PREFIX, OwnApplicationCreate
 from app.services import admin_credentials as svc
-from app.services import domain_auth
+from app.services import domain_auth, own_access_keys
 
 _logger = logging.getLogger(__name__)
 
@@ -293,6 +298,9 @@ def _refused(exc: sdk_exc.HttpException, kind: str) -> HTTPException:
         return HTTPException(400, "credential_native_invalid")
     if status == 401:
         return HTTPException(401, "credential_sign_in_expired")
+    if status in (502, 504):
+        # A proxy answered instead of Keystone, which may still have done the work.
+        return HTTPException(502, "credential_outcome_unknown")
     return HTTPException(503, "credential_unavailable")
 
 
@@ -301,12 +309,12 @@ def _post_secret(conn, path, body, kind):
     try:
         response = conn.identity.post(path, json=body, log=False, connect_retries=0, status_code_retries=0)
         sdk_exc.raise_from_response(response)
+        return response.json()
     except sdk_exc.HttpException as exc:
         raise _refused(exc, kind) from None
     except Exception:
         # The request may have been committed before the answer was lost.
         raise HTTPException(502, "credential_outcome_unknown") from None
-    return response.json()
 
 
 def create_application(conn, token_info, body: OwnApplicationCreate) -> dict:
@@ -360,93 +368,192 @@ def _rules_in_order(rules):
 
 
 # ── S3 / EC2 access keys ────────────────────────────────────────────────────
+#
+# ``run`` calls a function in a worker thread and turns its errors into public ones.
 
 
-def _blob(resource) -> dict:
-    try:
-        blob = json.loads(resource.get("blob") or "")
-    except (TypeError, ValueError, RecursionError):
-        return {}
-    return blob if isinstance(blob, dict) else {}
+def _keys_path(user_id: str, access: str = "") -> str:
+    base = f"/users/{quote(user_id, safe='')}/credentials/OS-EC2"
+    return f"{base}/{quote(access, safe='')}" if access else base
 
 
-def _access_key(resource) -> dict:
-    """The public half only. A key that was not issued here is shown but cannot be deleted."""
-    blob = _blob(resource)
-    access = blob.get("access") if isinstance(blob.get("access"), str) else ""
-    web = access.startswith(WEB_ACCESS_KEY_PREFIX)
-    return {
-        "id": resource["id"],
-        "project_id": resource.get("project_id"),
-        "access": access,
-        "name": str(blob.get("name") or "")[:100] if web else "",
-        "created_at": str(blob.get("created_at") or "")[:40] if web else None,
-        "deletable": web,
-    }
-
-
-def _own_keys(conn, context) -> list[dict]:
-    query = {"user_id": context["user_id"], "type": "ec2"}
-    response = conn.identity.get("/credentials", params=query, log=False)
+def _own_keys(conn, context) -> dict[str, str]:
+    """Access string -> project of this person's keys. The secrets in the answer are dropped here."""
+    response = conn.identity.get(_keys_path(context["user_id"]), log=False)
     sdk_exc.raise_from_response(response)
     rows = response.json().get("credentials")
     if not isinstance(rows, list):
         raise ValueError("Native list is malformed")
-    # The filters are repeated here: a server that ignores them must not widen the list.
-    return [row for row in rows if row.get("id") and _is_own_key(row, context)]
+    # The owner is checked again: a server that ignores the path must not widen the list.
+    return {
+        row["access"]: row.get("tenant_id")
+        for row in rows
+        if row.get("user_id") == context["user_id"] and isinstance(row.get("access"), str) and row["access"]
+    }
 
 
-def _is_own_key(row, context) -> bool:
-    return row.get("user_id") == context["user_id"] and row.get("type") == "ec2"
+def _delete_key(conn, context, access) -> None:
+    sdk_exc.raise_from_response(conn.identity.delete(_keys_path(context["user_id"], access), log=False))
 
 
-def list_access_keys(conn, token_info) -> list[dict]:
-    context = caller(conn, token_info)
-    return [_access_key(row) for row in _own_keys(conn, context) if row.get("project_id") == context["project_id"]]
+def _is_gone(conn, context, access) -> bool:
+    """Only Keystone's answer about this one key proves it: its list may come from a cache."""
+    return conn.identity.get(_keys_path(context["user_id"], access), log=False).status_code == 404
 
 
-def delete_access_key(conn, token_info, item_id) -> dict:
-    context = caller(conn, token_info)
-    path = f"/credentials/{quote(item_id, safe='')}"
-    response = conn.identity.get(path, log=False)
-    if response.status_code in (403, 404):
+def _access_key(access, project_id, records) -> dict:
+    """The public half only. A key that was not issued here is shown but cannot be deleted."""
+    record = next((row for row in records if row.access_key == access and row.project_id == project_id), None)
+    return {
+        "id": own_access_keys.key_id(access),
+        "project_id": project_id,
+        "access": access,
+        "name": record.name if record else "",
+        "created_at": own_access_keys.created_text(record) if record else None,
+        # Older keys that were issued here carry the prefix instead of a record.
+        "deletable": record is not None or access.startswith(WEB_ACCESS_KEY_PREFIX),
+    }
+
+
+async def list_access_keys(run, conn, token_info) -> list[dict]:
+    context = await run(lambda: caller(conn, token_info))
+    keys = await run(lambda: _own_keys(conn, context))
+    # Read after the keys, so that a key that was just issued has its record.
+    records = await own_access_keys.load(context["user_id"])
+    return [
+        _access_key(access, project_id, records)
+        for access, project_id in keys.items()
+        if project_id == context["project_id"]
+    ]
+
+
+async def _forget(rows) -> None:
+    """A record without a key does no harm, so failing to remove it must not hide the real result."""
+    try:
+        await own_access_keys.drop(rows)
+    except HTTPException:
+        _logger.warning("Records of S3 access keys that no longer exist could not be removed (count=%s)", len(rows))
+
+
+async def delete_access_key(run, conn, token_info, item_id) -> dict:
+    context = await run(lambda: caller(conn, token_info))
+    keys = await run(lambda: _own_keys(conn, context))
+    records = await own_access_keys.load(context["user_id"])
+    # A record alone is enough to try: Keystone's list may lag behind.
+    known = {row.access_key: row.project_id for row in records if row.access_key} | keys
+    access = next(
+        (
+            access
+            for access, project_id in known.items()
+            if own_access_keys.key_id(access) == item_id and project_id == context["project_id"]
+        ),
+        None,
+    )
+    if access is None:
         raise HTTPException(404, NOT_FOUND)
-    sdk_exc.raise_from_response(response)
-    row = response.json().get("credential") or {}
-    if row.get("id") != item_id or not _is_own_key(row, context) or row.get("project_id") != context["project_id"]:
-        raise HTTPException(404, NOT_FOUND)
-    key = _access_key(row)
+    key = _access_key(access, context["project_id"], records)
     if not key["deletable"]:
         raise HTTPException(409, "credential_key_in_use")
-    sdk_exc.raise_from_response(conn.identity.delete(path, log=False))
+    record = [row for row in records if row.access_key == access]
+    try:
+        await run(lambda: _delete_key(conn, context, access))
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            await _forget(record)
+        raise
+    await _forget(record)
     return key
 
 
-def create_access_key(conn, token_info, name: str) -> dict:
-    context = caller(conn, token_info)
-    _require_direct(conn)
-    if sum(_access_key(row)["deletable"] for row in _own_keys(conn, context)) >= MAX_ACCESS_KEYS:
+async def create_access_key(run, conn, token_info, name: str) -> dict:
+    # A browser that goes away must not stop this between Keystone's answer and the record.
+    return await asyncio.shield(asyncio.ensure_future(_issue_access_key(run, conn, token_info, name)))
+
+
+async def _issue_access_key(run, conn, token_info, name) -> dict:
+    def issuer():
+        context = caller(conn, token_info)
+        _require_direct(conn)
+        return context
+
+    context = await run(issuer)
+    async with issuing(context["user_id"]):
+        records = await own_access_keys.load(context["user_id"])
+        intent = await own_access_keys.begin(context["user_id"], context["project_id"], name)
+        try:
+            before = await run(lambda: _own_keys(conn, context))
+            await _check_key_limit(run, conn, context, records, before)
+        except HTTPException:
+            await _forget([intent])
+            raise
+        try:
+            created = await run(lambda: _post_key(conn, context))
+        except HTTPException as exc:
+            if exc.status_code >= 500 and await _record_lost_key(run, conn, context, intent, before):
+                raise HTTPException(502, "credential_outcome_unknown") from None
+            await _forget([intent])
+            raise
+        access = created["access"]
+        try:
+            if created["wrong_scope"]:
+                raise HTTPException(502, "credential_scope_denied")
+            await own_access_keys.finish(intent, access)
+        except HTTPException:
+            await _take_back(run, conn, context, intent, access)
+            raise
+    intent.access_key = access
+    return {**_access_key(access, context["project_id"], [intent]), "secret": created["secret"]}
+
+
+async def _check_key_limit(run, conn, context, records, keys) -> None:
+    missing = [row for row in records if row.access_key and row.access_key not in keys]
+    gone = [row for row in missing if await run(lambda row=row: _is_gone(conn, context, row.access_key))]
+    ended = [row for row in records if row.access_key is None and not own_access_keys.is_open(row)]
+    if ended:
+        _logger.warning("An earlier S3 access key request did not end properly (count=%s)", len(ended))
+    await _forget(gone + ended)
+    left = {row.access_key or row.id for row in records if row not in gone and row not in ended}
+    if len(left | {access for access in keys if access.startswith(WEB_ACCESS_KEY_PREFIX)}) >= MAX_ACCESS_KEYS:
         raise HTTPException(409, "credential_limit_reached")
-    access = WEB_ACCESS_KEY_PREFIX + secrets.token_hex(16)[: 32 - len(WEB_ACCESS_KEY_PREFIX)]
-    secret = secrets.token_hex(20)
-    created_at = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
-    values = {
-        "type": "ec2",
-        "user_id": context["user_id"],
-        "project_id": context["project_id"],
-        "blob": json.dumps({"access": access, "secret": secret, "name": name, "created_at": created_at}),
-    }
-    created = _post_secret(conn, "/credentials", {"credential": values}, "access_key")
+
+
+def _post_key(conn, context) -> dict:
+    """Keystone makes the access string and the secret; only the project can be named."""
+    body = {"tenant_id": context["project_id"]}
+    created = _post_secret(conn, _keys_path(context["user_id"]), body, "access_key")
     row = created.get("credential") if isinstance(created, dict) else None
-    if not isinstance(row, dict) or not row.get("id"):
+    if not isinstance(row, dict) or not all(isinstance(row.get(key), str) and row[key] for key in ("access", "secret")):
         raise HTTPException(502, "credential_outcome_unknown")
-    blob = _blob(row)
-    if (
-        not _is_own_key(row, context)
-        or row.get("project_id") != context["project_id"]
-        or (blob.get("access"), blob.get("secret")) != (access, secret)
-    ):
-        path = f"/credentials/{quote(row['id'], safe='')}"
-        svc.revoke_created(lambda: sdk_exc.raise_from_response(conn.identity.delete(path, log=False)))
-        raise HTTPException(502, "credential_scope_denied")
-    return {**_access_key(row), "secret": secret}
+    owner = (row.get("user_id"), row.get("tenant_id"), row.get("trust_id"))
+    return {
+        "access": row["access"],
+        "secret": row["secret"],
+        "wrong_scope": owner != (context["user_id"], context["project_id"], None),
+    }
+
+
+async def _record_lost_key(run, conn, context, intent, before) -> bool:
+    """After a lost answer: record the one key that appeared, so that its owner sees and deletes it."""
+    try:
+        after = await run(lambda: _own_keys(conn, context))
+        found = [key for key, project in after.items() if key not in before and project == context["project_id"]]
+        if len(found) == 1:
+            await own_access_keys.finish(intent, found[0])
+            return True
+        if found:
+            _logger.warning("Several S3 access keys appeared after a lost answer (count=%s)", len(found))
+    except HTTPException:
+        _logger.warning("The result of a lost S3 access key request could not be checked")
+    return False
+
+
+async def _take_back(run, conn, context, intent, access) -> None:
+    """Delete a key that cannot be handed out. One that stays is recorded, so its owner can delete it."""
+    try:
+        await run(lambda: svc.revoke_created(lambda: _delete_key(conn, context, access)))
+    except HTTPException:
+        with suppress(HTTPException):
+            await own_access_keys.finish(intent, access)
+        _logger.error("An S3 access key could not be taken back (id=%s)", own_access_keys.key_id(access))
+        raise
+    await _forget([intent])
