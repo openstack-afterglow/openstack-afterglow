@@ -1,11 +1,26 @@
 import { t } from '$lib/i18n/ns/gpu-external';
 import type { ResidentCapability, ResidentGpu, ResidentManagement } from '$lib/types/gpuReservation';
 
+type GpuSpec = { gpu_profile: string; gpu_count: number; gpus?: ResidentGpu[] | null };
+
+/** One entry for each model, for example for labels that must fit into a column. Empty without a GPU. */
+export function gpuModels(row: GpuSpec): ResidentGpu[] {
+	if (row.gpus?.length) return row.gpus;
+	return row.gpu_count > 0 ? [{ model: row.gpu_profile || 'GPU', count: row.gpu_count }] : [];
+}
+
+/** The model of one GPU: what the machine said about it, or the only model that it has. Null when it is not known. */
+export function gpuModelAt(row: GpuSpec, index: number, models?: Record<number, string>): string | null {
+	if (models?.[index]) return models[index];
+	if (row.gpus?.length) return row.gpus.length === 1 ? row.gpus[0].model : null;
+	return row.gpu_profile || null;
+}
+
 /**
  * The GPUs of an instance, or of a booking on it. A server outside of OpenStack has no approved profile, so its name is
  * empty there and `gpus` says what the server reported.
  */
-export function gpuLabel(row: { gpu_profile: string; gpu_count: number; gpus?: ResidentGpu[] | null }): string {
+export function gpuLabel(row: GpuSpec): string {
 	if (row.gpus?.length) return row.gpus.map(({ model, count }) => `${model} ×${count}`).join(', ');
 	if (row.gpu_profile) return `${row.gpu_profile} ×${row.gpu_count}`;
 	return row.gpu_count > 0 ? `GPU ×${row.gpu_count}` : t('noGpu');

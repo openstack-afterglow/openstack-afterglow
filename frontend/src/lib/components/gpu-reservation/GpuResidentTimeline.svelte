@@ -1,30 +1,25 @@
 <script lang="ts">
-	import { gpuLabel } from '$lib/utils/residentGpu';
+	import { gpuLabel, gpuModelAt } from '$lib/utils/residentGpu';
 	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
+	import GpuSpec from './GpuSpec.svelte';
+	import ResidentGraphLane from './ResidentGraphLane.svelte';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { Alert, Button, Pill, SelectInput, TextInput, ToggleGroup } from '$lib/components/ui';
+	import { REDUCED_MOTION_QUERY } from '$lib/design/tokens';
+	import { t as tm } from '$lib/i18n/ns/gpu-metrics';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { residentStatusLabel } from '$lib/utils/residentStatus';
-	import type { GpuReservation, ResidentInstance, ResidentLaneMetrics, TimelineMetrics } from '$lib/types/gpuReservation';
+	import type { GpuReservation, HistoryLane, HistoryMetricKey, ResidentInstance } from '$lib/types/gpuReservation';
 	import type { FlavorOption } from '$lib/types/flavor';
 	import {
 		HOUR_MS, MAX_HORIZON_MS, QUARTER_HOUR_MS, defaultResidentSelection, residentWindowConflict, residentWindowTaken, selectResidentWindow,
 		statusHoldsResidentWindow, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
+	import { TIMELINE_RANGES, formatPercent, gpuIndexes, residentIpSuffix, timelineTicks, timelineWindow, type TimelineRange } from '$lib/utils/gpuTimeline';
 	import {
-		TIMELINE_RANGES,
-		clipBlock,
-		formatPercent,
-		gpuIndexes,
-		latestValue,
-		percentAt,
-		residentIpSuffix,
-		sparkline,
-		timelineTicks,
-		timelineWindow,
-		type TimelineRange,
-	} from '$lib/utils/gpuTimeline';
+		HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
+	} from '$lib/utils/residentMetrics';
 
 	interface Props {
 		lanes: ResidentInstance[];
@@ -34,19 +29,23 @@
 		refresh?: Snippet;
 		onopendetail?: (id: string) => void;
 		onopenkeys?: () => void;
-		metrics: ResidentLaneMetrics[];
+		/** Measurements of the part of the axis that is in view, and the latest ones. */
+		tiles?: ReadonlyMap<number, HistoryTile>;
+		readings?: ReadonlyMap<string, HistoryLane>;
+		readAt?: number | null;
 		metricsError?: boolean;
-		stepSeconds?: number;
 		reservations: GpuReservation[];
 		range: TimelineRange;
+		graph?: string;
 		now: number;
-		offset: number;
 		historyMs: number;
 		canRegister: boolean;
 		selectedId: string | null;
 		statusLabel: (status: string) => string;
 		onrange: (range: TimelineRange) => void;
-		onnavigate: (offset: number) => void;
+		ongraph?: (graph: string) => void;
+		/** The visible period changed. Called often while scrolling. */
+		onview?: (from: number, to: number) => void;
 		onregister: (residentId?: string, selection?: ReservationSelection) => void;
 		onselect: (reservationId: string) => void;
 	}
@@ -59,22 +58,32 @@
 		refresh,
 		onopenkeys,
 		onopendetail,
-		metrics,
+		tiles = new Map(),
+		readings = new Map(),
+		readAt = null,
 		metricsError = false,
-		stepSeconds = 60,
 		reservations,
 		range,
+		graph: graphKey = 'use',
 		now,
-		offset,
 		historyMs,
 		canRegister,
 		selectedId,
 		statusLabel,
 		onrange,
-		onnavigate,
+		ongraph,
+		onview,
 		onregister,
 		onselect,
 	}: Props = $props();
+
+	/** Room beyond the first and the last moment, where the axis says why it ends. */
+	const EDGE = 144;
+	const DAY_MS = 24 * HOUR_MS;
+	const HOLD_MS = 450;
+	const HOLD_SLIP_PX = 10;
+
+	interface Target { residentId: string; gpuIndex?: number }
 
 	let scroller = $state<HTMLDivElement>();
 	let search = $state('');
@@ -82,43 +91,184 @@
 	let bookedOnly = $state(false);
 	let compact = $state(false);
 	let viewMode = $state('grid');
-	let preview = $state<{ at: number; x: number; y: number } | null>(null);
+	let preview = $state<(Target & { at: number; x: number; y: number }) | null>(null);
 	let selectionError = $state('');
-	let drag = $state<{ id: number; residentId: string; gpuIndex?: number; anchorX: number; anchor: number; selection: ReservationSelection | null } | null>(null);
+	let drag = $state<(Target & { id: number; anchorX: number; anchor: number; selection: ReservationSelection | null }) | null>(null);
+	let hold: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
 	let suppressClick = false;
+	/** The time whose values the second column shows; null for the latest ones. */
+	let cursor = $state<number | null>(null);
 
-	// A refresh replaces the array; only a changed row count may move the scroll.
-	const laneCount = $derived(lanes.length);
-	// Start with "now" in view; a phone shows only a slice of the axis. Later refreshes never move the scroll.
+	// The axis covers everything that exists and is only drawn where it is in view. Its start never moves, so neither a
+	// refresh nor newly loaded measurements can shift what somebody is looking at.
+	const axisStart = untrack(() => Math.floor((now - historyMs) / HOUR_MS) * HOUR_MS);
+	const axisEnd = $derived(Math.ceil((now + MAX_HORIZON_MS) / HOUR_MS) * HOUR_MS);
+	let scrollerWidth = $state(0);
+	let labelWidth = $state(0);
+	const home = $derived(timelineWindow(range, now));
+	const span = $derived(timelineWindow(range, 0).end - timelineWindow(range, 0).start);
+	const trackWidth = $derived(Math.max(0, scrollerWidth - labelWidth));
+	/** Pixels per millisecond. A phone shows a part of the chosen period instead of squeezing it. */
+	const scale = $derived(Math.max(trackWidth, range === '1w' || range === '2w' ? 864 : 608) / span);
+	const viewSpan = $derived(trackWidth ? trackWidth / scale : span);
+	const axisWidth = $derived((axisEnd - axisStart) * scale + 2 * EDGE);
+	const x = $derived.by(() => {
+		const factor = scale;
+		return (at: number): number => EDGE + (at - axisStart) * factor;
+	});
+	let viewStart = $state(untrack(() => home.start));
+	const viewEnd = $derived(viewStart + viewSpan);
+	const firstShown = $derived(Math.max(axisStart, viewStart));
+	const lastShown = $derived(Math.min(axisEnd, viewEnd));
+
+	// Drawn in steps of half a view, with a view of reserve on both sides: a movement only redraws when it crosses a step.
+	const drawnStep = $derived(Math.floor(viewStart / (viewSpan / 2)));
+	const drawnFrom = $derived(Math.max(axisStart, (drawnStep - 2) * (viewSpan / 2)));
+	const drawnTo = $derived(Math.min(axisEnd, (drawnStep + 5) * (viewSpan / 2)));
+	const ticks = $derived(timelineTicks({ start: drawnFrom, end: drawnTo, now, tick: home.tick }));
+	const dates = $derived.by(() => {
+		const starts = timelineTicks({ start: Math.max(axisStart, drawnFrom - home.tick), end: drawnTo, now, tick: home.tick })
+			.filter((item) => item.major).map((item) => item.at);
+		if ((starts[0] ?? drawnTo) > drawnFrom) starts.unshift(drawnFrom);
+		return starts.map((at, index) => ({ at, end: starts[index + 1] ?? drawnTo }));
+	});
+
+	function homeStart(): number {
+		return viewSpan >= span * 0.98 ? home.start : now - viewSpan * 0.4;
+	}
+
+	let placedRange: TimelineRange | undefined;
+	let placedSpan = 0;
 	$effect(() => {
-		range;
-		offset;
-		laneCount;
 		const element = scroller;
+		const factor = scale;
+		const next = range;
 		if (!element) return;
-		void tick().then(() => {
-			const label = [...element.querySelectorAll<HTMLElement>('.axis-label')].reduce((width, cell) => width + cell.offsetWidth, 0);
-			const track = element.scrollWidth - label;
-			const target = (track * untrack(() => nowInView ? nowPercent : 5)) / 100 - (element.clientWidth - label) * 0.5;
-			element.scrollLeft = Math.max(0, target);
+		untrack(() => {
+			if (placedRange === undefined) viewStart = homeStart();
+			else if (placedRange !== next) {
+				// Another zoom level keeps the present in view, or else the middle of what was visible.
+				viewStart = now >= viewStart && now <= viewStart + placedSpan ? homeStart() : viewStart + placedSpan / 2 - viewSpan / 2;
+			}
+			viewStart = Math.max(axisStart, Math.min(axisEnd - viewSpan, viewStart));
+			placedRange = next;
+			placedSpan = viewSpan;
+			const left = EDGE + (viewStart - axisStart) * factor;
+			void tick().then(() => { if (element.isConnected) element.scrollLeft = left; });
 		});
 	});
 
-	const CHART_WIDTH = 1000;
-	const CHART_HEIGHT = 48;
-	const view = $derived(timelineWindow(range, now, offset));
-	const ticks = $derived(timelineTicks(view));
-	const nowPercent = $derived(percentAt(now, view));
-	const nowInView = $derived(nowPercent >= 0 && nowPercent <= 100);
+	$effect(() => {
+		const element = scroller;
+		if (!element) return;
+		const measure = (): void => {
+			scrollerWidth = element.clientWidth;
+			labelWidth = [...element.querySelectorAll<HTMLElement>('.axis-label')].reduce((width, cell) => width + cell.offsetWidth, 0);
+		};
+		measure();
+		// Once a booking is being drawn on a touch screen, the finger must not scroll any more.
+		const keepStill = (event: TouchEvent): void => { if (drag) event.preventDefault(); };
+		element.addEventListener('touchmove', keepStill, { passive: false });
+		const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+		observer?.observe(element);
+		return () => {
+			element.removeEventListener('touchmove', keepStill);
+			observer?.disconnect();
+		};
+	});
+
+	let frame = 0;
+	function scrolled(): void {
+		preview = null;
+		if (frame) return;
+		frame = requestAnimationFrame(() => {
+			frame = 0;
+			if (scroller) viewStart = axisStart + (scroller.scrollLeft - EDGE) / scale;
+		});
+	}
+	$effect(() => () => { cancelAnimationFrame(frame); clearTimeout(hold?.timer); });
+	$effect(() => { onview?.(viewStart, viewEnd); });
+
+	function showFrom(at: number): void {
+		const start = Math.max(axisStart, Math.min(axisEnd - viewSpan, at));
+		const near = Math.abs(start - viewStart) < 3 * viewSpan;
+		const still = window.matchMedia?.(REDUCED_MOTION_QUERY)?.matches ?? false;
+		scroller?.scrollTo?.({ left: x(start), behavior: near && !still ? 'smooth' : 'instant' });
+	}
+
+	function navigate(direction: -1 | 0 | 1): void {
+		selectionError = '';
+		showFrom(direction === 0 ? homeStart() : viewStart + direction * viewSpan * 0.8);
+	}
+
+	const graph = $derived(residentGraph(graphKey));
+	const graphStep = $derived(HISTORY_TILES[range].step * 1000);
+	const drawnTiles = $derived([...tiles.values()].filter((tile) => tile.end > drawnFrom && tile.start < drawnTo).sort((a, b) => a.start - b.start));
+	const unit = $derived.by(() => {
+		for (const lane of [...[...tiles.values()].flatMap((tile) => [...tile.lanes.values()]), ...readings.values()]) {
+			const found = graph.metrics.map((metric) => lane.metrics[metric]?.unit).find((value) => value !== undefined);
+			if (found !== undefined) return found;
+		}
+		return '';
+	});
+	const gpuMax = $derived(scaleMax(drawnTiles, graph, true, unit));
+	const machineMax = $derived(scaleMax(drawnTiles, graph, false, unit));
+
+	function measured(residentId: string, metric: HistoryMetricKey, gpu?: number): string {
+		const value = cursor === null ? lastValue(laneSeries(readings.get(residentId), metric, gpu)) : valueAt(tiles, residentId, metric, cursor, gpu);
+		return formatMeasure(value, unit, intlLocale());
+	}
+
+	function setCursor(at: number): void {
+		cursor = Math.max(axisStart, Math.min(now - 1, Math.floor(at / graphStep) * graphStep));
+	}
+
+	function clickAxis(event: MouseEvent & { currentTarget: HTMLElement }): void {
+		if (event.detail > 0) setCursor(axisStart + (event.clientX - event.currentTarget.getBoundingClientRect().left - EDGE) / scale);
+	}
+
+	function moveCursor(event: KeyboardEvent): void {
+		const from = cursor ?? Math.min(now, viewEnd);
+		const targets: Record<string, number> = {
+			ArrowLeft: from - graphStep, ArrowRight: from + graphStep, ArrowDown: from - graphStep, ArrowUp: from + graphStep,
+			PageDown: from - DAY_MS, PageUp: from + DAY_MS, Home: firstShown + graphStep, End: Math.min(now, lastShown) - 1,
+		};
+		if (event.key === 'Escape' && cursor !== null) cursor = null;
+		else if (event.key in targets) {
+			setCursor(targets[event.key]);
+			if (cursor! < viewStart || cursor! > viewEnd) showFrom(cursor! - viewSpan / 2);
+		} else return;
+		event.preventDefault();
+	}
+
+	const nowInView = $derived(now >= drawnFrom && now <= drawnTo);
 	const rangeIndex = $derived(TIMELINE_RANGES.indexOf(range));
 	const flavorById = $derived(new Map(flavors.map((flavor) => [flavor.id, flavor])));
 	const query = $derived(search.trim().toLocaleLowerCase(intlLocale()));
+	interface Block { row: GpuReservation; left: number; width: number; cutStart: boolean; cutEnd: boolean }
+	/** Bookings near the view, with their place on the axis. */
+	const blocksByLane = $derived.by(() => {
+		const found = new Map<string, Block[]>();
+		for (const row of reservations) {
+			if (!row.resident_id || !shownStatus(row.status)) continue;
+			const start = Date.parse(row.starts_at);
+			const end = Date.parse(row.ends_at);
+			if (!(end > drawnFrom && start < drawnTo && end > start)) continue;
+			const from = Math.max(axisStart, start);
+			const to = Math.min(axisEnd, end);
+			const items = found.get(row.resident_id) ?? [];
+			items.push({ row, left: x(from), width: (to - from) * scale, cutStart: from > start, cutEnd: to < end });
+			found.set(row.resident_id, items);
+		}
+		return found;
+	});
+	/** Bookings of each instance in the visible period, for the filter and the order. */
 	const bookingCounts = $derived.by(() => {
 		const counts = new Map<string, number>();
-		for (const row of reservations) {
-			if (row.resident_id && shownStatus(row.status) && Date.parse(row.starts_at) < view.end && Date.parse(row.ends_at) > view.start) {
-				counts.set(row.resident_id, (counts.get(row.resident_id) ?? 0) + 1);
-			}
+		if (!bookedOnly && sort !== 'bookings') return counts;
+		for (const [id, items] of blocksByLane) {
+			const visible = items.filter(({ row }) => Date.parse(row.starts_at) < viewEnd && Date.parse(row.ends_at) > viewStart).length;
+			if (visible) counts.set(id, visible);
 		}
 		return counts;
 	});
@@ -136,17 +286,6 @@
 			: sort === 'gpus' ? b.gpu_count - a.gpu_count : 0) || collator.compare(a.name, b.name));
 	});
 	const firstBookableLane = $derived(visibleLanes.find((lane) => lane.status !== 'removing') ?? lanes.find((lane) => lane.status !== 'removing'));
-	const metricsById = $derived(new Map(metrics.map((lane) => [lane.resident_id, lane])));
-	const latestSample = $derived.by(() => {
-		let latest: number | undefined;
-		for (const lane of metrics) {
-			for (const metric of [lane.metrics, ...Object.values(lane.gpu_metrics ?? {})].flatMap(Object.values)) {
-				const sample = metric?.series.at(-1);
-				if (sample && (latest === undefined || sample.ts > latest)) latest = sample.ts;
-			}
-		}
-		return latest;
-	});
 	const rangeOptions = $derived([
 		...(range === '6h' ? [{ value: '6h', label: t('timeline.rangeSixHours') }] : []),
 		{ value: '1d', label: t('timeline.rangeDay') },
@@ -171,36 +310,53 @@
 		return statusHoldsResidentWindow(status) || status === 'completed' || status === 'closed';
 	}
 
-	function navigate(direction: -1 | 0 | 1): void {
-		selectionError = '';
-		const home = timelineWindow(range, now);
-		const shifted = offset + direction * (view.end - view.start) * 0.8;
-		onnavigate(direction === 0 ? 0 : Math.min(now + MAX_HORIZON_MS - home.end, Math.max(now - historyMs - home.start, shifted)));
+	function trackTime(target: EventTarget | null, clientX: number): number {
+		const bounds = (target as HTMLElement).getBoundingClientRect();
+		return axisStart + (axisEnd - axisStart) * Math.min(1, Math.max(0, (clientX - bounds.left) / bounds.width));
 	}
 
-	function trackTime(target: EventTarget | null, x: number): number {
-		const bounds = (target as HTMLButtonElement).getBoundingClientRect();
-		const percent = Math.min(1, Math.max(0, (x - bounds.left) / bounds.width));
-		return view.start + (view.end - view.start) * percent;
-	}
-
-	function startDrag(event: PointerEvent, residentId: string, gpuIndex?: number): void {
+	/**
+	 * A mouse draws a booking by dragging. On a touch screen a movement scrolls, a tap opens the form, and only a finger that
+	 * was held still first draws a booking.
+	 */
+	function startDrag(event: PointerEvent, target: Target): void {
 		suppressClick = false;
 		preview = null;
-		if (event.button !== 0 || event.pointerType === 'touch' || drag) return;
-		const target = event.currentTarget as HTMLButtonElement;
-		target.setPointerCapture?.(event.pointerId);
-		drag = { id: event.pointerId, residentId, gpuIndex, anchorX: event.clientX, anchor: trackTime(target, event.clientX), selection: null };
+		endHold();
+		if (event.button !== 0 || drag) return;
+		const track = event.currentTarget as HTMLElement;
+		const { pointerId, clientX, clientY } = event;
+		const begin = (): void => {
+			track.setPointerCapture?.(pointerId);
+			drag = { ...target, id: pointerId, anchorX: clientX, anchor: trackTime(track, clientX), selection: null };
+		};
+		if (event.pointerType !== 'touch') {
+			begin();
+			return;
+		}
+		hold = { x: clientX, y: clientY, timer: setTimeout(() => {
+			hold = null;
+			begin();
+			drag!.selection = selectResidentWindow(drag!.anchor, drag!.anchor, Date.now(), true);
+			navigator.vibrate?.(15);
+		}, HOLD_MS) };
 	}
 
-	function moveDrag(event: PointerEvent): void {
+	function endHold(): void {
+		clearTimeout(hold?.timer);
+		hold = null;
+	}
+
+	function moveDrag(event: PointerEvent, target: Target): void {
+		if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > HOLD_SLIP_PX) endHold();
 		if (!drag) {
 			if (event.pointerType === 'touch') return;
 			const at = Math.floor(trackTime(event.currentTarget, event.clientX) / QUARTER_HOUR_MS) * QUARTER_HOUR_MS;
 			preview = {
+				...target,
 				at,
 				x: Math.max(4, Math.min(event.clientX + 12, window.innerWidth - 220)),
-				y: Math.max(4, Math.min(event.clientY + 12, window.innerHeight - 90)),
+				y: Math.max(4, Math.min(event.clientY + 12, window.innerHeight - 130)),
 			};
 			return;
 		}
@@ -208,14 +364,20 @@
 		drag.selection = selectResidentWindow(drag.anchor, trackTime(event.currentTarget, event.clientX), Date.now(), true);
 	}
 
-	function finishDrag(event: PointerEvent): void {
+	function finishDrag(event: PointerEvent, target: Target): void {
+		endHold();
 		if (!drag || event.pointerId !== drag.id) return;
-		moveDrag(event);
+		moveDrag(event, target);
 		const { selection, residentId, gpuIndex } = drag;
 		drag = null;
 		if (!selection) return;
 		suppressClick = true;
 		registerWindow(residentId, selection, gpuIndex);
+	}
+
+	function cancelDrag(): void {
+		endHold();
+		drag = null;
 	}
 
 	function registerWindow(residentId: string, selection: ReservationSelection, gpuIndex?: number): void {
@@ -233,7 +395,7 @@
 		}
 	}
 
-	function clickTrack(event: MouseEvent, residentId: string, gpuIndex?: number): void {
+	function clickTrack(event: MouseEvent, { residentId, gpuIndex }: Target): void {
 		if (event.detail === 0) {
 			selectionError = '';
 			if (gpuIndex === undefined) onregister(residentId);
@@ -245,16 +407,12 @@
 		suppressClick = false;
 	}
 
-	function laneBlocks(residentId: string, gpuIndex?: number) {
-		return reservations
-			.filter((row) => row.resident_id === residentId && shownStatus(row.status)
-				&& (gpuIndex === undefined || !row.gpu_indices || row.gpu_indices.includes(gpuIndex)))
-			.map((row) => ({ row, block: clipBlock(row.starts_at, row.ends_at, view) }))
-			.filter((item): item is { row: GpuReservation; block: NonNullable<ReturnType<typeof clipBlock>> } => item.block !== null);
+	function laneBlocks(residentId: string, gpuIndex?: number): Block[] {
+		return (blocksByLane.get(residentId) ?? []).filter(({ row }) => gpuIndex === undefined || !row.gpu_indices || row.gpu_indices.includes(gpuIndex));
 	}
 
-	function reading(metrics: TimelineMetrics | undefined, key: 'gpu_util' | 'gpu_mem' | 'cpu' | 'memory'): number | null {
-		return latestValue(metrics?.[key]?.series);
+	function reading(residentId: string, metric: HistoryMetricKey): number | null {
+		return lastValue(readings.get(residentId)?.metrics[metric]);
 	}
 </script>
 
@@ -262,11 +420,11 @@
 	<div class="flex flex-wrap items-center gap-2.5">
 		<h2 id="gpu-timeline-title" class="me-1 text-lg font-semibold text-ink-0">{t('timeline.title')}</h2>
 		<div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('timeline.navigation')}>
-			<Button variant="secondary" size="sm" ariaLabel={t('timeline.previous')} title={t('timeline.previous')} disabled={view.start <= now - historyMs} onclick={() => navigate(-1)}>◀</Button>
+			<Button variant="secondary" size="sm" ariaLabel={t('timeline.previous')} title={t('timeline.previous')} disabled={firstShown <= axisStart} onclick={() => navigate(-1)}>◀</Button>
 			<Button variant="secondary" size="sm" onclick={() => navigate(0)}>{t('timeline.today')}</Button>
-			<Button variant="secondary" size="sm" ariaLabel={t('timeline.next')} title={t('timeline.next')} disabled={view.end >= now + MAX_HORIZON_MS} onclick={() => navigate(1)}>▶</Button>
+			<Button variant="secondary" size="sm" ariaLabel={t('timeline.next')} title={t('timeline.next')} disabled={viewEnd >= axisEnd - 60_000} onclick={() => navigate(1)}>▶</Button>
 		</div>
-		<p class="text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(view.start)} ~ {timeFormat.format(view.end)}</p>
+		<p class="text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
 		<div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('timeline.zoom')}>
 			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomOut')} title={t('timeline.zoomOut')} disabled={rangeIndex === TIMELINE_RANGES.length - 1} onclick={() => onrange(TIMELINE_RANGES[rangeIndex + 1])}>−</Button>
 			<ToggleGroup value={range} options={rangeOptions} onchange={(value) => onrange(value as TimelineRange)} ariaLabel={t('timeline.rangeLabel')} />
@@ -285,9 +443,6 @@
 		<div><strong>{t('notice.ready')}</strong> {t('notice.prepare')}</div>
 		<div><strong>{t('notice.resources')}</strong> {t('notice.lightWork')}</div>
 	</Alert>
-	{#if latestSample !== undefined}
-		<p class="text-xs tabular-nums text-ink-2">{t('timeline.collection', { time: clockFormat.format(latestSample * 1000) })}{stepSeconds > 0 ? ` · ${t('timeline.sampleStep', { seconds: stepSeconds })}` : ''}</p>
-	{/if}
 	{#if metricsError}<Alert tone="warning">{t('timeline.metricsError')}</Alert>{/if}
 	{#if selectionError}<Alert tone="warning">{selectionError}</Alert>{/if}
 	<div class="flex flex-wrap items-center gap-x-3 gap-y-2" role="group" aria-label={t('timeline.filters')}>
@@ -300,6 +455,18 @@
 						<option value="name">{t('timeline.sortName')}</option>
 						<option value="gpus">{t('timeline.sortGpu')}</option>
 						<option value="bookings">{t('timeline.sortBookings')}</option>
+					</SelectInput>
+				</div>
+			</div>
+			<div class="flex items-center gap-2 text-sm text-ink-2">
+				<label class="shrink-0 whitespace-nowrap" for="gpu-timeline-graph">{tm('graph.label')}</label>
+				<div class="w-52">
+					<SelectInput id="gpu-timeline-graph" value={graph.key} onchange={(event) => ongraph?.((event.currentTarget as HTMLSelectElement).value)}>
+						{#each ['gpu', 'machine'] as scope (scope)}
+							<optgroup label={tm(`graph.${scope as 'gpu' | 'machine'}`)}>
+								{#each RESIDENT_GRAPHS.filter((item) => item.scope === scope) as item (item.key)}<option value={item.key}>{tm(`graph.${item.key}`)}</option>{/each}
+							</optgroup>
+						{/each}
 					</SelectInput>
 				</div>
 			</div>
@@ -322,29 +489,46 @@
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2">
 			<ul class="flex flex-wrap gap-x-3 gap-y-1">
 				<li class="flex items-center gap-1"><span class="legend-swatch legend-booking"></span>{t('timeline.bookingLegend')}</li>
-				<li class="flex items-center gap-1"><span class="legend-swatch" style:background="var(--color-chart-1)"></span>{t('timeline.utilLegend')}</li>
-				<li class="flex items-center gap-1"><span class="legend-swatch" style:background="var(--color-warm)"></span>{t('timeline.memLegend')}</li>
+				{#each graph.metrics as metric, index (metric)}
+					<li class="flex items-center gap-1"><span class="mark" class:mark-second={index === 1}></span>{tm(`metric.${metric}`)}{unit && unit !== '%' && !unit.startsWith('B') ? ` (${unit})` : ''}</li>
+				{/each}
 				<li class="flex items-center gap-1"><span class="legend-now"></span>{t('timeline.now')}</li>
 			</ul>
 			<p>{canRegister ? t('timeline.interactions') : t('timeline.description')}</p>
+			{#if readAt !== null}<p class="tabular-nums">{t('timeline.collection', { time: clockFormat.format(readAt) })} · {tm('step', { minutes: numberFormat.format(graphStep / 60_000) })}</p>{/if}
 		</div>
-		<p class="text-xs text-ink-2 md:hidden">{t('timeline.scrollHint')}</p>
+		<p class="touch-hint text-xs text-ink-2">{canRegister ? tm('hint.touch') : tm('hint.scroll')}</p>
+		<div class="flex min-h-9 flex-wrap items-center gap-x-3 text-xs text-ink-2">
+			<p role="status" class="tabular-nums">{cursor === null ? tm('cursor.hint') : tm('cursor.showing', { time: timeFormat.format(cursor) })}</p>
+			{#if cursor !== null}<Button variant="link" size="sm" onclick={() => (cursor = null)}>{tm('cursor.clear')}</Button>{/if}
+		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll the schedule independently of its booking buttons.) -->
-		<div bind:this={scroller} class="timeline-scroll overflow-auto rounded-md border border-line" role="region" aria-label={t('timeline.gridView')} tabindex="0">
-			<div class="timeline-grid" class:compact style:--axis-min={range === '1w' || range === '2w' ? '54rem' : '38rem'}>
+		<div bind:this={scroller} class="timeline-scroll rounded-md border border-line" role="region" aria-label={t('timeline.gridView')} tabindex="0" onscroll={scrolled}>
+			<div class="timeline-grid" class:compact style:--axis-width="{axisWidth}px">
 				<div class="timeline-label axis-label axis-corner">{t('reserve.lane')}</div>
-				<div class="lane-summary axis-label axis-corner"></div>
-				<div class="axis" aria-hidden="true">
-					{#if !ticks[0]?.major && range !== '4w'}<span class="axis-date first-date">{dateFormat.format(view.start)}</span>{/if}
-					{#each ticks as tick (tick.at)}
-						{#if tick.major}<span class="axis-date" style:left="{percentAt(tick.at, view)}%">{dateFormat.format(tick.at)}</span>{/if}
-						{#if range !== '4w'}<span class="axis-tick" style:left="{percentAt(tick.at, view)}%">{hourLabel(tick.at)}</span>{/if}
+				<div class="lane-summary axis-label axis-corner">{cursor === null ? tm('column.latest') : clockFormat.format(cursor)}</div>
+				<div class="axis" role="slider" tabindex="0" aria-label={tm('cursor.label')} aria-valuemin={axisStart} aria-valuemax={now} aria-valuenow={cursor ?? now}
+					aria-valuetext={cursor === null ? tm('column.latest') : timeFormat.format(cursor)} onkeydown={moveCursor} onclick={clickAxis}>
+					<span class="axis-edge" style:left="0" style:width="{EDGE}px">{tm('edge.start')}</span>
+					<span class="axis-edge" style:right="0" style:width="{EDGE}px">{tm('edge.end')}</span>
+					{#each dates as day (day.at)}
+						<span class="axis-day" style:left="{x(day.at)}px" style:width="{(day.end - day.at) * scale}px"><span class="axis-date">{dateFormat.format(day.at)}</span></span>
 					{/each}
-					{#if nowInView}<span class="axis-now" style:left="{nowPercent}%">{t('timeline.now')} {clockFormat.format(now)}</span>{/if}
+					{#if range !== '4w'}{#each ticks as item (item.at)}<span class="axis-tick" style:left="{x(item.at)}px">{hourLabel(item.at)}</span>{/each}{/if}
+					{#if nowInView}<span class="axis-now" style:left="{x(now)}px">{t('timeline.now')} {clockFormat.format(now)}</span>{/if}
+				</div>
+				<div class="backdrop" aria-hidden="true">
+					<span class="track-edge" style:left="0" style:width="{EDGE}px"></span>
+					{#each ticks as item (item.at)}<span class="track-line" class:track-major={item.major} style:left="{x(item.at)}px"></span>{/each}
+					<span class="track-future" style:left="{x(now)}px" style:right="{EDGE}px"></span>
+					<span class="track-edge" style:right="0" style:width="{EDGE}px"></span>
+				</div>
+				<div class="foreground" aria-hidden="true">
+					<span class="track-now" style:left="{x(now)}px"></span>
+					{#if cursor !== null}<span class="track-cursor" style:left="{x(cursor)}px"></span>{/if}
 				</div>
 
 				{#each visibleLanes as lane (lane.resident_id)}
-					{@const series = metricsById.get(lane.resident_id)}
 					{@const flavor = flavorById.get(lane.flavor_id ?? '')}
 					{@const suffix = residentIpSuffix(lane.floating_ip)}
 					<div class="timeline-label lane-label">
@@ -355,15 +539,15 @@
 							</div>
 							<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>
 							{#if !compact}
-								{@render meter(t('timeline.cpu'), reading(series?.metrics, 'cpu'))}
-								{@render meter(t('timeline.memory'), reading(series?.metrics, 'memory'))}
-								{#if lane.gpu_count === 1}
-									{@render meter('GPU', reading(series?.metrics, 'gpu_util'))}
-									{@render meter(t('timeline.gpuMem'), reading(series?.metrics, 'gpu_mem'))}
+								{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'))}
+								{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'))}
+								{#if lane.gpu_count > 0}
+									{@render meter('GPU', reading(lane.resident_id, 'gpu_util'))}
+									{@render meter(t('timeline.gpuMem'), reading(lane.resident_id, 'gpu_mem'))}
 								{/if}
 							{/if}
-							<div class="mt-1 flex flex-wrap gap-1">
-								<Pill size="xs">{gpuLabel(lane)}</Pill>
+							<div class="mt-1 flex min-w-0 flex-wrap gap-1">
+								<GpuSpec row={lane} limit={compact ? 1 : 3} />
 								{#if !compact && flavor}
 									<Pill size="xs">{t('timeline.vcpu', { count: flavor.vcpus })}</Pill>
 									<Pill size="xs">{ramLabel(flavor.ram)}</Pill>
@@ -372,14 +556,18 @@
 						</div>
 					</div>
 					{#if lane.gpu_count > 1}
-						<div class="lane-summary"></div>
-						<div class="track" aria-hidden="true">{@render gridlines()}</div>
+						{@render summary(lane.resident_id, undefined, machineMax)}
+						<div class="track" role="group" aria-label={tm('lane.whole', { name: lane.name })}>
+							<ResidentGraphLane tiles={drawnTiles} residentId={lane.resident_id} {graph} max={machineMax} {now} {x} />
+							{@render missing(lane.resident_id)}
+						</div>
 						{#each gpuIndexes(lane.gpu_count) as index (index)}
-							<div class="timeline-label gpu-lane-label">GPU {index}</div>
-							{@render gpuTrack(lane, series?.gpu_metrics?.[index], index)}
+							{@const model = gpuModelAt(lane, index, readings.get(lane.resident_id)?.gpu_models)}
+							<div class="timeline-label gpu-lane-label"><p>GPU {index}</p>{#if model}<p class="gpu-lane-model">{model}</p>{/if}</div>
+							{@render gpuTrack(lane, index)}
 						{/each}
 					{:else}
-						{@render gpuTrack(lane, series?.metrics)}
+						{@render gpuTrack(lane)}
 					{/if}
 				{/each}
 			</div>
@@ -387,53 +575,56 @@
 		{#if preview && !drag}
 			<div class="preview-tip" style:left="{preview.x}px" style:top="{preview.y}px" aria-hidden="true">
 				<strong>{timeFormat.format(preview.at)}–{clockFormat.format(preview.at + 2 * QUARTER_HOUR_MS)}</strong>
-				{#if preview.at >= now}<p>{t('timeline.future')}</p>{/if}
+				{#if preview.at >= now}<p>{t('timeline.future')}</p>
+				{:else if graph.scope === 'gpu' || preview.gpuIndex === undefined}
+					{#each graph.metrics as metric (metric)}
+						<p>{tm(`metric.${metric}`)}: {formatMeasure(valueAt(tiles, preview.residentId, metric, preview.at, preview.gpuIndex), unit, intlLocale())}</p>
+					{/each}
+				{/if}
 				<p>{t('timeline.dragHint')}</p>
 			</div>
 		{/if}
 	{/if}
 </section>
 
-{#snippet gridlines()}
-	{#each ticks as tick (tick.at)}<span class="track-line" class:track-major={tick.major} style:left="{percentAt(tick.at, view)}%" aria-hidden="true"></span>{/each}
-	<span class="track-future" style:left="{Math.min(Math.max(nowPercent, 0), 100)}%" aria-hidden="true"></span>
-	{#if nowInView}<span class="track-now" style:left="{nowPercent}%" aria-hidden="true"></span>{/if}
+{#snippet summary(residentId: string, gpu: number | undefined, max: number)}
+	<div class="lane-summary">
+		{#if graph.scope === 'gpu' || gpu === undefined}
+			{#each graph.metrics as metric, index (metric)}
+				<p class="summary-value" title={tm(`metric.${metric}`)}><span class="mark" class:mark-second={index === 1} aria-hidden="true"></span><span class="sr-only">{tm(`metric.${metric}`)}</span><span>{measured(residentId, metric, gpu)}</span></p>
+			{/each}
+			<p class="summary-scale">0–{formatMeasure(max, unit, intlLocale())}</p>
+		{:else}<p class="summary-scale">{tm('lane.machineOnly')}</p>{/if}
+	</div>
 {/snippet}
 
-{#snippet gpuTrack(lane: ResidentInstance, series: TimelineMetrics | undefined, index?: number)}
-	{@const gpuLabel = index === undefined ? 'GPU' : `GPU ${index}`}
-	{@const trackName = index === undefined ? lane.name : `${lane.name} · ${gpuLabel}`}
-	{@const gpu = reading(series, 'gpu_util')}
-	{@const vram = reading(series, 'gpu_mem')}
-	{@const util = sparkline(series?.gpu_util?.series ?? [], view, CHART_WIDTH, CHART_HEIGHT, { stepSeconds })}
-	{@const mem = sparkline(series?.gpu_mem?.series ?? [], view, CHART_WIDTH, CHART_HEIGHT, { stepSeconds })}
-	<div class="lane-summary flex flex-col justify-center">
-		{#if index === undefined}<strong class="text-sm text-ink-0">GPU</strong>{/if}
-		<span>{t('timeline.use')} {gpu === null && index !== undefined ? t('timeline.metricUnavailable') : formatPercent(gpu)}</span>
-		<span>{t('timeline.gpuMem')} {vram === null && index !== undefined ? t('timeline.metricUnavailable') : formatPercent(vram)}</span>
-	</div>
+{#snippet missing(residentId: string, gpu?: number)}
+	{@const inView = drawnTiles.filter((tile) => tile.end > viewStart && tile.start < Math.min(now, viewEnd))}
+	{@const reason = inView.length ? missingReason(inView, residentId, graph.metrics[0], gpu) : null}
+	{#if reason}<p class="no-data"><span>{tm(`missing.${reason}`, { metric: tm(`metric.${graph.metrics[0]}`) })}</span></p>{/if}
+{/snippet}
+
+{#snippet gpuTrack(lane: ResidentInstance, index?: number)}
+	{@const trackName = index === undefined ? lane.name : `${lane.name} · GPU ${index}`}
+	{@const target = { residentId: lane.resident_id, gpuIndex: index }}
+	{@const max = graph.scope === 'gpu' ? gpuMax : machineMax}
+	{@render summary(lane.resident_id, index, max)}
 	<div class="track" role="group" aria-label={t('timeline.lane', { name: trackName })}>
-		{@render gridlines()}
-		<svg class="chart" viewBox="0 0 {CHART_WIDTH} {CHART_HEIGHT}" preserveAspectRatio="none" aria-hidden="true">
-			{#each util.area as path}<path d={path} class="area-util" />{/each}
-			{#each mem.line as path}<path d={path} class="line-mem" vector-effect="non-scaling-stroke" />{/each}
-			{#each util.line as path}<path d={path} class="line-util" vector-effect="non-scaling-stroke" />{/each}
-		</svg>
-		{#if !series?.gpu_util?.series.length && !series?.gpu_mem?.series.length}
-			<p class="no-data">{t('timeline.noMetrics')}</p>
+		{#if graph.scope === 'machine' ? index === undefined : lane.gpu_count > 0}
+			<ResidentGraphLane tiles={drawnTiles} residentId={lane.resident_id} gpu={index} {graph} {max} {now} {x} />
+			{@render missing(lane.resident_id, index)}
 		{/if}
 		{#if canRegister && lane.status !== 'removing'}
-			<button type="button" class="track-create" aria-haspopup="dialog" aria-label={t('timeline.registerLane', { name: trackName })}
-				onpointerdown={(event) => startDrag(event, lane.resident_id, index)} onpointermove={moveDrag} onpointerup={finishDrag}
-				onpointerleave={() => (preview = null)} onpointercancel={() => (drag = null)} onlostpointercapture={() => (drag = null)}
-				onclick={(event) => clickTrack(event, lane.resident_id, index)}
+			<button type="button" class="track-create" style:left="{EDGE}px" style:right="{EDGE}px" aria-haspopup="dialog" aria-label={t('timeline.registerLane', { name: trackName })}
+				onpointerdown={(event) => startDrag(event, target)} onpointermove={(event) => moveDrag(event, target)} onpointerup={(event) => finishDrag(event, target)}
+				onpointerleave={() => (preview = null)} onpointercancel={cancelDrag} onlostpointercapture={() => (drag = null)}
+				oncontextmenu={(event) => { if (hold || drag) event.preventDefault(); }}
+				onclick={(event) => clickTrack(event, target)}
 			></button>
 		{/if}
 		{#if drag?.residentId === lane.resident_id && drag.gpuIndex === index && drag.selection}
-			{@const left = percentAt(drag.selection.start, view)}
-			{@const right = percentAt(drag.selection.end, view)}
 			<span class="selection" class:selection-taken={residentWindowTaken(reservations, lane.resident_id, drag.selection.start, drag.selection.end, undefined, index === undefined ? undefined : [index])}
-				style:left="{left}%" style:width="{right - left}%" aria-hidden="true"></span>
+				style:left="{x(drag.selection.start)}px" style:width="{(drag.selection.end - drag.selection.start) * scale}px" aria-hidden="true"></span>
 		{/if}
 		{#each laneBlocks(lane.resident_id, index) as item (item.row.reservation_id)}
 			{@const own = item.row.can_manage}
@@ -446,10 +637,10 @@
 				class="block"
 				class:block-own={own}
 				class:block-selected={selectedId === item.row.reservation_id}
-				class:block-cut-start={item.block.clippedStart}
-				class:block-cut-end={item.block.clippedEnd}
-				style:left="{item.block.left}%"
-				style:width="{item.block.width}%"
+				class:block-cut-start={item.cutStart}
+				class:block-cut-end={item.cutEnd}
+				style:left="{item.left}px"
+				style:width="{item.width}px"
 				aria-pressed={selectedId === item.row.reservation_id}
 				aria-haspopup="dialog"
 				aria-label={`${description} · ${duration}`}
@@ -471,17 +662,91 @@
 {/snippet}
 
 <style>
-	.timeline-scroll { max-height: 70dvh; }
+	/* It scrolls in both directions itself, so that the dates and both label columns can stay in view. */
+	.timeline-scroll { max-height: 70dvh; overflow: auto; overscroll-behavior-x: contain; }
+	.timeline-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 	.timeline-grid {
 		--lane-width: 12rem;
-		--summary-width: 5rem;
+		--summary-width: 5.5rem;
+		--labels: calc(var(--lane-width) + var(--summary-width));
+		position: relative;
 		display: grid;
-		grid-template-columns: var(--lane-width) var(--summary-width) minmax(var(--axis-min), 1fr);
-		min-width: calc(var(--lane-width) + var(--summary-width) + var(--axis-min));
+		grid-template-columns: var(--lane-width) var(--summary-width) var(--axis-width);
+		width: calc(var(--labels) + var(--axis-width));
 	}
 	@media (max-width: 40rem) {
-		.timeline-grid { --lane-width: 8.5rem; --summary-width: 3.625rem; }
+		.timeline-grid { --lane-width: 7.75rem; --summary-width: 4.5rem; }
 	}
+	.touch-hint { display: none; }
+	@media (pointer: coarse) { .touch-hint { display: block; } }
+	.gpu-lane-label { align-content: center; padding-inline: 1rem 0.375rem; color: var(--color-ink-1); }
+	.gpu-lane-model { color: var(--color-ink-2); font-size: var(--type-support); line-height: 1.35; overflow-wrap: anywhere; }
+	.lane-label { overflow: hidden; }
+	.lane-card { min-width: 0; }
+	.lane-summary { display: flex; flex-direction: column; justify-content: center; gap: 0.125rem; }
+	.summary-value { display: flex; align-items: center; gap: 0.25rem; color: var(--color-ink-0); overflow-wrap: anywhere; }
+	.summary-scale { color: var(--color-ink-2); font-size: var(--type-identifier); overflow-wrap: anywhere; }
+	/* A continuous and a dashed line: the colour is never the only difference. */
+	.mark { flex: none; width: 0.875rem; border-top: 0.1875rem solid var(--color-chart-1); }
+	.mark-second { border-top: 0.1875rem dashed var(--color-warm); }
+	.axis-label.axis-corner {
+		top: 0;
+		z-index: 6;
+		align-content: end;
+		justify-content: end;
+		padding: 0.375rem;
+		background: var(--color-surface-sunken);
+		color: var(--color-ink-2);
+		font-size: var(--type-support);
+	}
+	.axis {
+		position: sticky;
+		top: 0;
+		z-index: 4;
+		height: 2.75rem;
+		overflow: clip;
+		background: var(--color-surface-sunken);
+		border-bottom: 1px solid var(--color-line);
+		cursor: pointer;
+		user-select: none;
+	}
+	.axis:focus-visible { box-shadow: inset 0 0 0 2px var(--color-accent); outline: none; }
+	.axis-day { position: absolute; top: 0.25rem; white-space: nowrap; }
+	.axis-date {
+		position: sticky;
+		left: var(--labels);
+		display: inline-block;
+		max-width: 100%;
+		overflow: hidden;
+		padding-inline: 0.25rem;
+		font-size: var(--type-support);
+		font-weight: 600;
+		color: var(--color-ink-0);
+		font-variant-numeric: tabular-nums;
+	}
+	.axis-tick {
+		position: absolute;
+		bottom: 0.1875rem;
+		padding-inline-start: 0.25rem;
+		font-size: var(--type-support);
+		color: var(--color-ink-2);
+		font-variant-numeric: tabular-nums;
+	}
+	.axis-edge { position: absolute; bottom: 0.1875rem; padding-inline: 0.375rem; font-size: var(--type-identifier); line-height: 1.2; color: var(--color-ink-2); }
+	.track { position: relative; min-height: 6.5rem; border-top: 1px solid var(--color-line); overflow: clip; }
+	.compact .track { --chart-height: 1.5rem; min-height: 4.5rem; }
+	.backdrop, .foreground { position: absolute; top: 2.75rem; bottom: 0; left: var(--labels); width: var(--axis-width); pointer-events: none; }
+	.foreground { z-index: 2; }
+	.backdrop > *, .foreground > * { position: absolute; top: 0; bottom: 0; }
+	.track-line { width: 1px; background: color-mix(in oklab, var(--color-line) 70%, transparent); }
+	.track-major { background: var(--color-line-2); }
+	.track-future { background: color-mix(in oklab, var(--color-surface-sunken) 55%, transparent); }
+	.track-edge { background: repeating-linear-gradient(135deg, var(--color-surface-sunken) 0 0.375rem, var(--color-line) 0.375rem 0.4375rem); }
+	.track-now { width: 2px; margin-left: -1px; background: var(--color-state-danger); }
+	.track-cursor { width: 0; border-left: 2px dotted var(--color-ink-0); }
+	.no-data { position: absolute; inset: auto 0 0.5rem; font-size: var(--type-support); color: var(--color-ink-2); pointer-events: none; }
+	.no-data span { position: sticky; left: calc(var(--labels) + 0.5rem); display: inline-block; max-width: 24rem; padding-inline: 0.25rem; background: var(--color-surface-base); }
+	.track-create { position: absolute; top: 0; bottom: 0; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 	.timeline-label, .lane-summary {
 		position: sticky;
 		z-index: 3;
@@ -491,8 +756,6 @@
 		background: var(--color-surface-base);
 	}
 	.timeline-label { left: 0; padding: 0.25rem; }
-	.gpu-lane-label { align-content: center; padding-inline-start: 1rem; color: var(--color-ink-1); }
-	.lane-summary span { overflow-wrap: anywhere; }
 	.lane-summary {
 		left: var(--lane-width);
 		padding: 0.375rem;
@@ -517,43 +780,6 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.mini-meter meter { width: 100%; min-width: 0; height: 0.5rem; }
-	.axis-corner {
-		top: 0;
-		z-index: 5;
-		align-content: end;
-		padding: 0.375rem;
-		background: var(--color-surface-sunken);
-		color: var(--color-ink-2);
-		font-size: var(--type-support);
-	}
-	.axis {
-		position: sticky;
-		top: 0;
-		z-index: 4;
-		height: 2.5rem;
-		background: var(--color-surface-sunken);
-		border-bottom: 1px solid var(--color-line);
-		overflow: hidden;
-	}
-	.axis-tick, .axis-date {
-		position: absolute;
-		white-space: nowrap;
-		font-variant-numeric: tabular-nums;
-	}
-	.axis-tick {
-		bottom: 0.1875rem;
-		padding-inline-start: 0.25rem;
-		font-size: var(--type-support);
-		color: var(--color-ink-2);
-	}
-	.axis-date {
-		top: 0.25rem;
-		padding-inline-start: 0.25rem;
-		font-size: var(--type-support);
-		color: var(--color-ink-0);
-		font-weight: 600;
-	}
-	.first-date { left: 0; }
 	:global(.register-pill) { border-radius: 999px; }
 	:global(.schedule-notice) { padding-block: 0.5rem; }
 	.preview-tip {
@@ -578,77 +804,6 @@
 		background: var(--color-state-danger);
 		color: var(--color-surface-base);
 		white-space: nowrap;
-	}
-	.track {
-		position: relative;
-		min-height: 6.5rem;
-		border-top: 1px solid var(--color-line);
-		overflow: hidden;
-	}
-	.compact .track { min-height: 4.25rem; }
-	.compact .chart { height: 1.75rem; }
-	.track-line {
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		width: 1px;
-		background: color-mix(in oklab, var(--color-line) 70%, transparent);
-	}
-	.track-major {
-		background: var(--color-line-2);
-	}
-	.track-future {
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		right: 0;
-		background: color-mix(in oklab, var(--color-surface-sunken) 55%, transparent);
-	}
-	.track-now {
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		width: 2px;
-		margin-left: -1px;
-		background: var(--color-state-danger);
-		pointer-events: none;
-		z-index: 2;
-	}
-	.chart {
-		position: absolute;
-		left: 0;
-		right: 0;
-		bottom: 0.25rem;
-		width: 100%;
-		height: 3.25rem;
-	}
-	.area-util {
-		fill: color-mix(in oklab, var(--color-chart-1) 22%, transparent);
-	}
-	.line-util,
-	.line-mem {
-		fill: none;
-		stroke-width: 1.5;
-		stroke-linejoin: round;
-	}
-	.line-util {
-		stroke: var(--color-chart-1);
-	}
-	.line-mem {
-		stroke: var(--color-warm);
-	}
-	.no-data {
-		position: absolute;
-		left: 0.5rem;
-		bottom: 0.75rem;
-		font-size: var(--type-support);
-		color: var(--color-ink-3);
-	}
-	.track-create {
-		position: absolute;
-		inset: 0;
-		cursor: crosshair;
-		user-select: none;
 	}
 	.track-create:focus-visible {
 		outline: 2px solid var(--color-accent);

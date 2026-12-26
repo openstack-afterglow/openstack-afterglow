@@ -1,4 +1,4 @@
-import type { GpuReservation, MetricPoint, ResidentLaneMetrics, TimelineMetricKey, TimelineMetrics } from '$lib/types/gpuReservation';
+import type { GpuReservation, MetricPoint } from '$lib/types/gpuReservation';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -37,15 +37,16 @@ export interface TimelineTick {
 export function timelineTicks(window: TimelineWindow): TimelineTick[] {
 	const ticks: TimelineTick[] = [];
 	const first = new Date(window.start);
-	if (window.tick >= DAY) first.setHours(0, 0, 0, 0);
-	else first.setMinutes(0, 0, 0);
-	let at = first.getTime();
 	if (window.tick >= DAY) {
-		while (first.getTime() < window.start) first.setDate(first.getDate() + 1);
-		for (; first.getTime() <= window.end; first.setDate(first.getDate() + window.tick / DAY)) {
-			ticks.push({ at: first.getTime(), major: true });
+		first.setHours(0, 0, 0, 0);
+		// Counted from a fixed day, so that the labels stay where they are while the window moves.
+		for (; first.getTime() <= window.end; first.setDate(first.getDate() + 1)) {
+			const day = Date.UTC(first.getFullYear(), first.getMonth(), first.getDate()) / DAY;
+			if (first.getTime() >= window.start && day % (window.tick / DAY) === 0) ticks.push({ at: first.getTime(), major: true });
 		}
 	} else {
+		first.setMinutes(0, 0, 0);
+		let at = first.getTime();
 		// Walk actual hours with local labels so daylight-saving transitions retain midnight ticks.
 		for (; at <= window.end; at += HOUR) {
 			const hour = new Date(at).getHours();
@@ -86,48 +87,6 @@ export function clipBlock(startsAt: string, endsAt: string, window: TimelineWind
 	};
 }
 
-export interface Sparkline {
-	line: string[];
-	area: string[];
-}
-
-/**
- * SVG paths for a 0..max series on a viewBox of `width` x `height`.
- * A gap longer than three sample steps breaks the path so missing data is never drawn as a value.
- */
-export function sparkline(
-	series: MetricPoint[],
-	window: TimelineWindow,
-	width: number,
-	height: number,
-	options: { max?: number; stepSeconds?: number } = {},
-): Sparkline {
-	const max = options.max ?? 100;
-	const gap = (options.stepSeconds ?? 60) * 3;
-	const x = (ts: number) => ((ts * 1000 - window.start) / (window.end - window.start)) * width;
-	const y = (value: number) => height - (Math.min(Math.max(value, 0), max) / max) * height;
-	const runs: MetricPoint[][] = [];
-	for (const point of series) {
-		if (!Number.isFinite(point.ts) || !Number.isFinite(point.value)) continue;
-		if (point.ts * 1000 < window.start || point.ts * 1000 > window.end) continue;
-		const run = runs[runs.length - 1];
-		if (run && point.ts - run[run.length - 1].ts <= gap) run.push(point);
-		else runs.push([point]);
-	}
-	const line: string[] = [];
-	const area: string[] = [];
-	for (const run of runs) {
-		const points = run.map((point) => `${x(point.ts).toFixed(1)},${y(point.value).toFixed(1)}`);
-		// A lone sample still needs width to be visible.
-		const path = run.length === 1 ? [points[0], `${(x(run[0].ts) + 1).toFixed(1)},${y(run[0].value).toFixed(1)}`] : points;
-		line.push(`M${path.join(' L')}`);
-		const first = path[0].split(',')[0];
-		const last = path[path.length - 1].split(',')[0];
-		area.push(`M${first},${height} L${path.join(' L')} L${last},${height} Z`);
-	}
-	return { line, area };
-}
-
 export function latestValue(series: MetricPoint[] | undefined): number | null {
 	if (!series?.length) return null;
 	const last = series[series.length - 1];
@@ -144,36 +103,4 @@ export function gpuIndexes(count: number): number[] {
 
 export function bookingGpuLabels(row: GpuReservation): string {
 	return (row.gpu_indices ?? gpuIndexes(row.gpu_count)).map((index) => `GPU ${index}`).join(', ');
-}
-
-function mergeMetrics(earlier: TimelineMetrics, later: TimelineMetrics): TimelineMetrics {
-	const merged = { ...earlier };
-	for (const key of Object.keys(later) as TimelineMetricKey[]) {
-		const next = later[key];
-		const prior = earlier[key]?.series;
-		if (!next) continue;
-		if (!prior?.length) merged[key] = next;
-		else if (next.series.length) {
-			const last = prior[prior.length - 1].ts;
-			merged[key] = { ...next, series: [...prior, ...next.series.filter((point) => point.ts > last)] };
-		}
-	}
-	return merged;
-}
-
-export function mergeResidentMetrics(earlier: ResidentLaneMetrics[], later: ResidentLaneMetrics[]): ResidentLaneMetrics[] {
-	const byResident = new Map(earlier.map((lane) => [lane.resident_id, lane]));
-	for (const lane of later) {
-		const prior = byResident.get(lane.resident_id);
-		if (!prior) {
-			byResident.set(lane.resident_id, lane);
-			continue;
-		}
-		const gpuMetrics = { ...prior.gpu_metrics };
-		for (const [index, device] of Object.entries(lane.gpu_metrics ?? {})) {
-			gpuMetrics[Number(index)] = mergeMetrics(gpuMetrics[Number(index)] ?? {}, device);
-		}
-		byResident.set(lane.resident_id, { ...lane, metrics: mergeMetrics(prior.metrics, lane.metrics), gpu_metrics: gpuMetrics });
-	}
-	return [...byResident.values()];
 }

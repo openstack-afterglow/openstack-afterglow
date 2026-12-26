@@ -35,8 +35,7 @@
 		GpuSshKey,
 		GpuSshKeyRegistry,
 		ReservationInstance,
-		ResidentLaneMetrics,
-		ResidentMetricsResponse,
+		HistoryResponse,
 	} from '$lib/types/gpuReservation';
 	import type { Keypair } from '$lib/types/keypair';
 	import type { NetworkInfo } from '$lib/types/networks';
@@ -51,7 +50,8 @@
 		MAX_HORIZON_MS, MAX_RESERVATION_MS, canExtend, endsSoon, defaultResidentSelection, nextQuarterHour, reservationWindowInvalid, residentMutationLevel,
 		type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
-	import { bookingGpuLabels, mergeResidentMetrics, timelineWindow, type TimelineRange } from '$lib/utils/gpuTimeline';
+	import { bookingGpuLabels, type TimelineRange } from '$lib/utils/gpuTimeline';
+	import { ResidentHistory } from '$lib/utils/residentHistory.svelte';
 	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
 	import { bookingResizeNotice, reservationStatusLabel as statusLabel } from '$lib/utils/residentStatus';
 
@@ -85,7 +85,6 @@
 	const METRICS_REFRESH_MS = 60_000;
 	const DAY_MS = 86_400_000;
 	const HISTORY_MS = HISTORY_DAYS * DAY_MS;
-	const MAX_METRICS_WINDOW_MS = 14 * DAY_MS;
 
 	let settings = $state<GpuReservationSettings | null>(null);
 	let capacity = $state<CapacitySnapshot | null>(null);
@@ -109,13 +108,15 @@
 	let unsubscribeAuth: (() => void) | undefined;
 	let dataScope = '';
 	let metricsTimer: ReturnType<typeof setInterval> | undefined;
-	let metricsGeneration = 0;
 
-	let metrics = $state<ResidentLaneMetrics[]>([]);
-	let metricsError = $state(false);
-	let metricsStep = $state(60);
+	const GRAPH_KEY = 'gpu-reservations-graph';
+	const measurements = new ResidentHistory(async (params, signal) => {
+		const { token, projectId } = $auth;
+		if (!token || !projectId) throw new Error('signed out');
+		return api.get<HistoryResponse>(`/api/v1/gpu-reservations/resident-metrics/history?${params}`, token, projectId, { refresh: true, signal });
+	}, () => Date.now() - HISTORY_MS);
+	let graph = $state(typeof localStorage === 'undefined' ? 'use' : localStorage.getItem(GRAPH_KEY) ?? 'use');
 	let range = $state<TimelineRange>('1w');
-	let timelineOffset = $state(0);
 	let now = $state(Date.now());
 	let selectedId = $state<string | null>(null);
 	let bookingDraft = $state<(ReservationSelection & { residentId?: string }) | undefined>(undefined);
@@ -238,47 +239,10 @@
 		);
 	}
 
-	async function loadMetrics(): Promise<void> {
-		const token = $auth.token;
-		const projectId = $auth.projectId;
+	/** Only what is in view is read, and the view itself never moves here. */
+	function loadMetrics(): void {
 		now = Date.now();
-		if (!token || !projectId || settings?.mode !== 'resident') {
-			metrics = [];
-			metricsError = false;
-			return;
-		}
-		const request = ++metricsGeneration;
-		const view = timelineWindow(range, now, timelineOffset);
-		const end = Math.min(view.end, now);
-		if (end <= view.start) {
-			metrics = [];
-			metricsError = false;
-			return;
-		}
-		const boundaries = end - view.start > MAX_METRICS_WINDOW_MS
-			? [view.start, Math.ceil((view.start + end) / 2), end]
-			: [view.start, end];
-		try {
-			const results = await Promise.all(boundaries.slice(1).map((to, index) => {
-				const params = new URLSearchParams({
-					from: new Date(boundaries[index]).toISOString(),
-					to: new Date(to).toISOString(),
-				});
-				return api.get<ResidentMetricsResponse>(`/api/v1/gpu-reservations/resident-metrics?${params}`, token, projectId, { refresh: true });
-			}));
-			if (request !== metricsGeneration || token !== $auth.token || projectId !== $auth.projectId) return;
-			const [earlier, later] = results;
-			if (later) {
-				metrics = mergeResidentMetrics(earlier.lanes, later.lanes);
-				metricsStep = Math.max(earlier.step_s, later.step_s);
-			} else {
-				metrics = earlier.lanes;
-				metricsStep = earlier.step_s;
-			}
-			metricsError = false;
-		} catch {
-			if (request === metricsGeneration) metricsError = true;
-		}
+		if ($auth.token && $auth.projectId && settings?.mode === 'resident') measurements.refresh();
 	}
 
 	async function loadPersonalKeys(): Promise<void> {
@@ -337,13 +301,10 @@
 		keysDialogOpen = false;
 		keysGeneration += 1;
 		networks = [];
-		metrics = [];
-		metricsError = false;
+		measurements.reset();
 		selectedId = null;
 		editing = null;
 		bookingDraft = undefined;
-		timelineOffset = 0;
-		metricsGeneration += 1;
 	}
 
 	async function loadData(): Promise<void> {
@@ -397,7 +358,7 @@
 			if (!flavorId && gpuFlavors.length) flavorId = gpuFlavors[0].id;
 			if (!imageId && images.length) imageId = images[0].id;
 			if (!keyName && keypairs.length) keyName = keypairs[0].name;
-			void loadMetrics();
+			loadMetrics();
 		} catch (caught) {
 			if (request === generation && token === $auth.token && projectId === $auth.projectId) {
 				error = reservationErrorText(caught, t('gpuReservation.loadError'));
@@ -428,7 +389,7 @@
 			reservations = [...reservations.filter((row) => Date.parse(row.ends_at) <= since && !fresh.has(row.reservation_id)), ...recent];
 			now = Date.now();
 			error = '';
-			if (force) await loadMetrics();
+			if (force) loadMetrics();
 		} catch (caught) {
 			if (request === generation && token === $auth.token && projectId === $auth.projectId) {
 				error = reservationErrorText(caught, t('gpuReservation.loadError'));
@@ -580,20 +541,16 @@
 		bookingDraft = undefined;
 	}
 
-	function changeRange(next: TimelineRange): void {
-		range = next;
-		const home = timelineWindow(next, now);
-		timelineOffset = Math.min(now + MAX_HORIZON_MS - home.end, Math.max(now - HISTORY_MS - home.start, timelineOffset));
-		metrics = [];
-		metricsError = false;
-		void loadMetrics();
+	let shown = { from: 0, to: 0 };
+	function showPeriod(from: number, to: number): void {
+		shown = { from, to };
+		if (settings?.mode === 'resident') measurements.show(range, graph, from, to);
 	}
 
-	function navigateTimeline(offset: number): void {
-		timelineOffset = offset;
-		metrics = [];
-		metricsError = false;
-		void loadMetrics();
+	function changeGraph(next: string): void {
+		graph = next;
+		localStorage.setItem(GRAPH_KEY, next);
+		showPeriod(shown.from, shown.to);
 	}
 
 	function tabUrl(next: PageTab): URL {
@@ -711,12 +668,12 @@
 			void loadPersonalKeys();
 		});
 		metricsTimer = setInterval(() => {
-			if (document.visibilityState === 'visible') void loadMetrics();
+			if (document.visibilityState === 'visible') loadMetrics();
 		}, METRICS_REFRESH_MS);
 	});
 	onDestroy(() => {
 		generation += 1;
-		metricsGeneration += 1;
+		measurements.stop();
 		keysGeneration += 1;
 		unsubscribeAuth?.();
 		clearInterval(metricsTimer);
@@ -795,19 +752,21 @@
 			refresh={refreshControl}
 			onopendetail={$authReady ? openResidentDetail : undefined}
 			onopenkeys={$auth.token && $auth.projectId ? openPersonalKeys : undefined}
-			{metrics}
-			{metricsError}
-			stepSeconds={metricsStep}
+			tiles={measurements.tiles}
+			readings={measurements.readings}
+			readAt={measurements.readAt}
+			metricsError={measurements.failed}
 			reservations={residentReservations}
 			{range}
 			{now}
-			offset={timelineOffset}
+			{graph}
 			historyMs={HISTORY_MS}
 			canRegister={$canWrite && !loading}
 			{selectedId}
 			{statusLabel}
-			onrange={changeRange}
-			onnavigate={navigateTimeline}
+			onrange={(next) => (range = next)}
+			ongraph={changeGraph}
+			onview={showPeriod}
 			onregister={openRegistration}
 			onselect={selectReservation}
 		/>
@@ -1012,6 +971,7 @@
 			onopenvpn={openVpn}
 			onextended={() => refreshBookings()}
 			{extending}
+			gpuModels={(residentId) => measurements.readings.get(residentId)?.gpu_models}
 		/>
 	{/key}
 {:else if selected?.can_manage}

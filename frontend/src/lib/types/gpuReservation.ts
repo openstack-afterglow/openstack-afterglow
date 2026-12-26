@@ -207,6 +207,35 @@ export interface ResidentMetricsResponse {
 	lanes: ResidentLaneMetrics[];
 }
 
+export type HistoryMetricKey =
+	| 'gpu_util' | 'gpu_mem' | 'gpu_mem_used' | 'gpu_mem_total' | 'gpu_power' | 'gpu_power_limit' | 'gpu_temp' | 'gpu_mem_temp'
+	| 'gpu_clock' | 'gpu_mem_clock' | 'gpu_fan' | 'gpu_throttle'
+	| 'cpu' | 'memory' | 'disk_usage' | 'disk_read' | 'disk_write' | 'network_rx' | 'network_tx' | 'load' | 'cpu_temp' | 'cpu_power';
+
+/** `not_provided`: the machine or its exporter has no such value. `not_collected`: there was no measurement. */
+export type HistoryStatus = 'available' | 'not_provided' | 'not_collected' | 'unavailable';
+
+/** Averages on the time grid of the answer; null where nothing was measured, and empty when there is nothing at all. */
+export interface HistorySeries { unit: string; status: HistoryStatus; values: (number | null)[] }
+
+export interface HistoryLane {
+	resident_id: string;
+	gpu_count: number;
+	/** Only a server outside of OpenStack says which model each GPU is. */
+	gpu_models: Record<number, string>;
+	metrics: Partial<Record<HistoryMetricKey, HistorySeries>>;
+	gpu_metrics: Record<number, Partial<Record<HistoryMetricKey, HistorySeries>>>;
+}
+
+/** `GET /gpu-reservations/resident-metrics/history` */
+export interface HistoryResponse {
+	/** Epoch seconds of the first value. */
+	start: number;
+	step_s: number;
+	count: number;
+	lanes: HistoryLane[];
+}
+
 export type ResidentPhase = 'queued' | 'creating' | 'booting' | 'address' | 'ssh' | 'ready' | 'removing' | 'resizing';
 
 export interface ResidentBookingSummary {

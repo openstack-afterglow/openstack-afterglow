@@ -6,7 +6,7 @@
 	import { t as tn } from '$lib/i18n/ns/gpu-reservation';
 	import { HOST_KEY_COMMAND, hostKeyName } from '$lib/stores/externalServer.svelte';
 	import type { ResidentDraft } from '$lib/stores/residentCreate.svelte';
-	import { gpuLabel } from '$lib/utils/residentGpu';
+	import GpuSpec from '../GpuSpec.svelte';
 	import CommandBlock from '../CommandBlock.svelte';
 	import ManagementKey from '../ManagementKey.svelte';
 	import ExternalRebootChoice from './ExternalRebootChoice.svelte';
@@ -95,7 +95,7 @@
 						<dt class="text-ink-2">{t('os')}</dt>
 						<dd class="break-words">{server.facts.os || '—'}</dd>
 						<dt class="text-ink-2">GPU</dt>
-						<dd class="break-words">{gpuLabel({ gpu_profile: '', gpu_count: server.facts.gpu_count, gpus: server.facts.gpus })}</dd>
+						<dd class="min-w-0"><GpuSpec row={{ gpu_profile: '', gpu_count: server.facts.gpu_count, gpus: server.facts.gpus }} /></dd>
 					</dl>
 				</Alert>
 				{#if server.facts.warnings.length}

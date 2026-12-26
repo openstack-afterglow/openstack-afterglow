@@ -1,0 +1,148 @@
+<script lang="ts">
+	import { api } from '$lib/api/client';
+	import BklitChart from '$lib/components/charts/BklitChart.svelte';
+	import type { ChartSeries, ChartSpec } from '$lib/components/charts/types';
+	import { Alert, Card, SelectInput, ToggleGroup } from '$lib/components/ui';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { t } from '$lib/i18n/ns/gpu-metrics';
+	import { t as tr } from '$lib/i18n/ns/gpu-reservation';
+	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import type { HistoryLane, HistoryResponse, HistoryStatus, ResidentInstance } from '$lib/types/gpuReservation';
+	import { gpuModelAt } from '$lib/utils/residentGpu';
+	import { HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, laneSeries, niceMax, type ResidentGraph } from '$lib/utils/residentMetrics';
+
+	/** Every measurement of one instance, large. It reads one period at a time and only for this instance. */
+	let { resident, token, projectId }: { resident: ResidentInstance; token: string; projectId: string } = $props();
+
+	const REFRESH_MS = 60_000;
+	const PERIODS = { '1d': 1, '3d': 3, '1w': 7, '2w': 14 } as const;
+	type Period = keyof typeof PERIODS;
+	const id = $props.id();
+	let period = $state<Period>('1d');
+	let device = $state('all');
+	let answer = $state.raw<HistoryResponse | null>(null);
+	let failed = $state(false);
+	let point = $state<number | null>(null);
+
+	$effect(() => {
+		const days = PERIODS[period];
+		const step = HISTORY_TILES[period].step;
+		const path = resident.resident_id;
+		const request = new AbortController();
+		answer = null;
+		failed = false;
+		point = null;
+		const read = async (): Promise<void> => {
+			const now = Date.now();
+			const params = new URLSearchParams({
+				from: new Date(now - days * 86_400_000).toISOString(), to: new Date(now).toISOString(), step: String(step), resident_id: path,
+				metrics: RESIDENT_GRAPHS.filter((graph) => graph.scope === 'machine' || resident.gpu_count > 0).flatMap((graph) => graph.metrics).join(','),
+			});
+			try {
+				const next = await api.get<HistoryResponse>(`/api/v1/gpu-reservations/resident-metrics/history?${params}`, token, projectId, { signal: request.signal, refresh: true });
+				if (request.signal.aborted) return;
+				answer = next;
+				failed = false;
+			} catch {
+				if (!request.signal.aborted) failed = true;
+			}
+		};
+		void read();
+		const timer = setInterval(() => { if (document.visibilityState === 'visible') void read(); }, REFRESH_MS);
+		return () => { request.abort(); clearInterval(timer); };
+	});
+
+	const lane = $derived<HistoryLane | undefined>(answer?.lanes[0]);
+	const gpu = $derived(device === 'all' ? undefined : Number(device));
+	const last = $derived(Math.max(0, (answer?.count ?? 1) - 1));
+	const index = $derived(Math.min(point ?? last, last));
+	const at = $derived(answer ? (answer.start + index * answer.step_s) * 1000 : 0);
+	const timeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+	const graphs = $derived(RESIDENT_GRAPHS.filter((graph) => (graph.scope === 'gpu' ? resident.gpu_count > 0 : gpu === undefined)));
+	const scopeOf = (graph: ResidentGraph): number | undefined => (graph.scope === 'gpu' ? gpu : undefined);
+	const drawn = $derived(graphs.filter((graph) => graph.metrics.some((metric) => laneSeries(lane, metric, scopeOf(graph))?.status === 'available')));
+
+	function absent(status: HistoryStatus): string {
+		return graphs.flatMap((graph) => graph.metrics.filter((metric) => (laneSeries(lane, metric, scopeOf(graph))?.status ?? 'not_collected') === status))
+			.map((metric) => t(`metric.${metric}`)).join(', ');
+	}
+
+	function chart(graph: ResidentGraph): ChartSpec {
+		const start = answer!.start;
+		const step = answer!.step_s;
+		const found = graph.metrics.map((metric) => laneSeries(lane, metric, scopeOf(graph)));
+		const unit = found.find((series) => series)?.unit ?? '';
+		const largest = Math.max(0, ...found.flatMap((series) => series?.values.filter((value) => value !== null) ?? []));
+		const series: ChartSeries[] = graph.metrics.flatMap((metric, position) => found[position]?.status === 'available' ? [{
+			key: metric, label: t(`metric.${metric}`), color: position ? 'var(--color-warm)' : 'var(--color-chart-1)', area: position === 0, dashed: position === 1,
+		}] : []);
+		return {
+			kind: 'time-series', xKey: 'at', series, domain: [0, graph.max ?? niceMax(largest, unit)], tooltips: true,
+			data: Array.from({ length: answer!.count }, (_, slot) => ({
+				at: (start + slot * step) * 1000, ...Object.fromEntries(graph.metrics.map((metric, position) => [metric, found[position]?.values[slot] ?? null])),
+			})),
+			formatValue: (value) => formatMeasure(value, unit, intlLocale()),
+			formatTime: (time) => timeFormat.format(time),
+		};
+	}
+
+	function value(graph: ResidentGraph, position: number): string {
+		const series = laneSeries(lane, graph.metrics[position]!, scopeOf(graph));
+		return formatMeasure(series?.values[index], series?.unit ?? '', intlLocale());
+	}
+</script>
+
+<section aria-labelledby={`${id}-title`}>
+	<Card surface="base">
+		<h2 id={`${id}-title`} class="text-lg font-semibold text-ink-0">{t('detail.title')}</h2>
+		<p class="mt-1 text-sm text-ink-2">{t('detail.description')}</p>
+		<div class="my-3 flex flex-wrap items-center gap-3">
+			<ToggleGroup value={period} ariaLabel={t('detail.range')} onchange={(next) => (period = next as Period)} options={[
+				{ value: '1d', label: tr('timeline.rangeDay') }, { value: '3d', label: tr('timeline.rangeThreeDays') },
+				{ value: '1w', label: tr('timeline.rangeWeek') }, { value: '2w', label: tr('timeline.rangeTwoWeeks') },
+			]} />
+			{#if resident.gpu_count > 1}
+				<div class="w-full sm:w-72">
+					<SelectInput id={`${id}-gpu`} ariaLabel={t('detail.device')} value={device} onchange={(event) => (device = (event.currentTarget as HTMLSelectElement).value)}>
+						<option value="all">{t('detail.whole')}</option>
+						{#each { length: resident.gpu_count } as _, number (number)}
+							{@const model = gpuModelAt(resident, number, lane?.gpu_models)}
+							<option value={String(number)}>GPU {number}{model ? ` · ${model}` : ''}</option>
+						{/each}
+					</SelectInput>
+				</div>
+			{/if}
+		</div>
+		{#if failed}<Alert tone="warning">{t('detail.loadError')}</Alert>{/if}
+		{#if !answer && !failed}<LoadingState variant="section" />
+		{:else if answer && lane}
+			{#if drawn.length}
+				<label class="block text-sm text-ink-1" for={`${id}-time`}>{t('detail.time')}: <output class="tabular-nums" for={`${id}-time`}>{timeFormat.format(at)}</output></label>
+				<input id={`${id}-time`} type="range" class="h-11 w-full accent-accent" min="0" max={last} value={index} aria-valuetext={timeFormat.format(at)}
+					oninput={(event) => (point = event.currentTarget.valueAsNumber)} />
+				<div class="mt-2 grid min-w-0 gap-6 lg:grid-cols-2">
+					{#each drawn as graph (graph.key)}
+						<div class="min-w-0" data-graph={graph.key}>
+							<h3 class="text-sm font-semibold text-ink-0">{t(`graph.${graph.key}`)}</h3>
+							<ul class="mb-1 flex flex-wrap gap-x-4 text-xs text-ink-1">
+								{#each graph.metrics as metric, position (metric)}
+									<li class="flex items-center gap-1.5"><span class="mark" class:mark-second={position === 1} aria-hidden="true"></span>{t(`metric.${metric}`)} <strong class="tabular-nums">{value(graph, position)}</strong></li>
+								{/each}
+							</ul>
+							<BklitChart spec={chart(graph)} height={200} label={t(`graph.${graph.key}`)} />
+						</div>
+					{/each}
+				</div>
+			{/if}
+			{@const never = absent('not_provided')}
+			{@const nothing = [absent('not_collected'), absent('unavailable')].filter(Boolean).join(', ')}
+			{#if never}<p class="mt-4 text-sm text-ink-2">{t('detail.noProvided', { items: never })}</p>{/if}
+			{#if nothing}<p class="mt-2 text-sm text-ink-2">{t('detail.noCollected', { items: nothing })}</p>{/if}
+		{/if}
+	</Card>
+</section>
+
+<style>
+	.mark { flex: none; width: 1rem; border-top: 0.1875rem solid var(--color-chart-1); }
+	.mark-second { border-top: 0.1875rem dashed var(--color-warm); }
+</style>
