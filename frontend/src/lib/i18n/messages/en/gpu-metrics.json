@@ -1,4 +1,5 @@
 {
+	"navigation.interval": "Previous / next step",
 	"graph.label": "Graph",
 	"graph.gpu": "GPU",
 	"graph.machine": "Whole instance",

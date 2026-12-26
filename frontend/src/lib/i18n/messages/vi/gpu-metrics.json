@@ -1,4 +1,5 @@
 {
+	"navigation.interval": "Bước lùi / tiến",
 	"graph.label": "Biểu đồ",
 	"graph.gpu": "GPU",
 	"graph.machine": "Toàn bộ máy ảo",

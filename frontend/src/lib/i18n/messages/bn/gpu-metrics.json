@@ -1,4 +1,5 @@
 {
+	"navigation.interval": "আগের / পরের ধাপের ব্যবধান",
 	"graph.label": "গ্রাফ",
 	"graph.gpu": "GPU",
 	"graph.machine": "পুরো ইনস্ট্যান্স",

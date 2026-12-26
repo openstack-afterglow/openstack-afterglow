@@ -1,4 +1,5 @@
 {
+	"navigation.interval": "이전·다음 이동 간격",
 	"graph.label": "그래프",
 	"graph.gpu": "GPU",
 	"graph.machine": "인스턴스 전체",

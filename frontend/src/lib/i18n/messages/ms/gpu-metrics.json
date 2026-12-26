@@ -1,4 +1,5 @@
 {
+	"navigation.interval": "Selang sebelumnya / seterusnya",
 	"graph.label": "Graf",
 	"graph.gpu": "GPU",
 	"graph.machine": "Seluruh tika",

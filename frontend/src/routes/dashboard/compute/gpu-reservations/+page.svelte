@@ -122,7 +122,7 @@
 		return api.get<HistoryResponse>(`/api/v1/gpu-reservations/resident-metrics/history?${params}`, token, projectId, { refresh: true, signal });
 	}, () => Date.now() - HISTORY_MS);
 	let graph = $state(typeof localStorage === 'undefined' ? 'use' : localStorage.getItem(GRAPH_KEY) ?? 'use');
-	let range = $state<TimelineRange>('1w');
+	let range = $state<TimelineRange>('1d');
 	let now = $state(Date.now());
 	let selectedId = $state<string | null>(null);
 	let bookingDraft = $state<(ReservationSelection & { residentId?: string }) | undefined>(undefined);
@@ -582,7 +582,7 @@
 	let shown = { from: 0, to: 0 };
 	function showPeriod(from: number, to: number): void {
 		shown = { from, to };
-		if (settings?.mode === 'resident') measurements.show(range, graph, from, to);
+		if (settings?.mode === 'resident') measurements.show('1d', graph, from, to);
 	}
 
 	function changeGraph(next: string): void {

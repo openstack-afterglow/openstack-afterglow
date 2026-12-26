@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipBlock, formatPercent, latestValue, timelineTicks, timelineWindow } from './gpuTimeline';
+import { clipBlock, formatPercent, latestValue, timelineHourWidth, timelineJump, timelineTicks, timelineWindow } from './gpuTimeline';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 
@@ -77,5 +77,29 @@ describe('latest reading', () => {
 		expect(latestValue([])).toBeNull();
 		expect(formatPercent(null)).toBe('—');
 		expect(formatPercent(latestValue([{ ts: 1, value: 41.6 }]))).toBe('42%');
+	});
+});
+
+
+describe('fixed hour calendar', () => {
+	it('keeps touch-size cells on narrow screens and fits about 24 hours on desktop', () => {
+		expect([180, 520, 1056, 1164, 1644].map(timelineHourWidth)).toEqual([44, 44, 44, 48, 68]);
+	});
+
+	it('generates every elapsed hour and a local date boundary', () => {
+		const hour = 3_600_000;
+		const ticks = timelineTicks({ start: NOW + 123, end: NOW + 48 * hour, now: NOW, tick: hour });
+		expect(ticks.length).toBe(48);
+		for (let i = 1; i < ticks.length; i++) expect(ticks[i].at - ticks[i - 1].at).toBe(hour);
+		expect(ticks.some((tick) => tick.major)).toBe(true);
+	});
+
+	it('keeps local time when navigating by calendar days', () => {
+		for (const [range, days] of [['1d', 1], ['3d', 3], ['1w', 7], ['2w', 14], ['4w', 28]] as const) {
+			const target = new Date(NOW);
+			target.setDate(target.getDate() + days);
+			expect(timelineJump(NOW, range, 1)).toBe(target.getTime());
+			expect(timelineJump(target.getTime(), range, -1)).toBe(NOW);
+		}
 	});
 });

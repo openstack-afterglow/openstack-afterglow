@@ -16,7 +16,7 @@
 		HOUR_MS, MAX_HORIZON_MS, QUARTER_HOUR_MS, defaultResidentSelection, residentWindowConflict, residentWindowTaken, selectResidentWindow,
 		statusHoldsResidentWindow, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
-	import { TIMELINE_RANGES, formatPercent, gpuIndexes, residentIpSuffix, timelineTicks, timelineWindow, type TimelineRange } from '$lib/utils/gpuTimeline';
+	import { formatPercent, gpuIndexes, residentIpSuffix, timelineHourWidth, timelineJump, timelineTicks, type TimelineRange } from '$lib/utils/gpuTimeline';
 	import {
 		HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
 	} from '$lib/utils/residentMetrics';
@@ -105,18 +105,16 @@
 	const axisEnd = $derived(Math.ceil((now + MAX_HORIZON_MS) / HOUR_MS) * HOUR_MS);
 	let scrollerWidth = $state(0);
 	let labelWidth = $state(0);
-	const home = $derived(timelineWindow(range, now));
-	const span = $derived(timelineWindow(range, 0).end - timelineWindow(range, 0).start);
 	const trackWidth = $derived(Math.max(0, scrollerWidth - labelWidth));
-	/** Pixels per millisecond. A phone shows a part of the chosen period instead of squeezing it. */
-	const scale = $derived(Math.max(trackWidth, range === '1w' || range === '2w' ? 864 : 608) / span);
-	const viewSpan = $derived(trackWidth ? trackWidth / scale : span);
+	const hourWidth = $derived(timelineHourWidth(trackWidth));
+	const scale = $derived(hourWidth / HOUR_MS);
+	const viewSpan = $derived(trackWidth ? trackWidth / scale : DAY_MS);
 	const axisWidth = $derived((axisEnd - axisStart) * scale + 2 * EDGE);
 	const x = $derived.by(() => {
 		const factor = scale;
 		return (at: number): number => EDGE + (at - axisStart) * factor;
 	});
-	let viewStart = $state(untrack(() => home.start));
+	let viewStart = $state(untrack(() => now - DAY_MS / 2));
 	const viewEnd = $derived(viewStart + viewSpan);
 	const firstShown = $derived(Math.max(axisStart, viewStart));
 	const lastShown = $derived(Math.min(axisEnd, viewEnd));
@@ -125,37 +123,30 @@
 	const drawnStep = $derived(Math.floor(viewStart / (viewSpan / 2)));
 	const drawnFrom = $derived(Math.max(axisStart, (drawnStep - 2) * (viewSpan / 2)));
 	const drawnTo = $derived(Math.min(axisEnd, (drawnStep + 5) * (viewSpan / 2)));
-	const ticks = $derived(timelineTicks({ start: drawnFrom, end: drawnTo, now, tick: home.tick }));
+	const ticks = $derived(timelineTicks({ start: drawnFrom, end: drawnTo, now, tick: HOUR_MS }));
 	const dates = $derived.by(() => {
-		const starts = timelineTicks({ start: Math.max(axisStart, drawnFrom - home.tick), end: drawnTo, now, tick: home.tick })
+		const starts = timelineTicks({ start: Math.max(axisStart - DAY_MS, drawnFrom - 2 * DAY_MS), end: drawnTo + 2 * DAY_MS, now, tick: HOUR_MS })
 			.filter((item) => item.major).map((item) => item.at);
-		if ((starts[0] ?? drawnTo) > drawnFrom) starts.unshift(drawnFrom);
-		return starts.map((at, index) => ({ at, end: starts[index + 1] ?? drawnTo }));
+		return starts.slice(0, -1).flatMap((at, index) => {
+			const end = Math.min(axisEnd, starts[index + 1]);
+			return end > drawnFrom && at < drawnTo ? [{ at, start: Math.max(axisStart, at), end }] : [];
+		});
 	});
 
 	function homeStart(): number {
-		return viewSpan >= span * 0.98 ? home.start : now - viewSpan * 0.4;
+		return now - viewSpan / 2;
 	}
 
-	let placedRange: TimelineRange | undefined;
-	let placedSpan = 0;
 	let placedWidth = 0;
 	$effect(() => {
 		const element = scroller;
+		const width = trackWidth;
 		const factor = scale;
-		const next = range;
-		if (!element) return;
+		if (!element || !width) return;
 		untrack(() => {
-			// The first pass runs before the columns were measured.
-			if (placedRange === undefined || !placedWidth) viewStart = homeStart();
-			else if (placedRange !== next) {
-				// Another zoom level keeps the present in view, or else the middle of what was visible.
-				viewStart = now >= viewStart && now <= viewStart + placedSpan ? homeStart() : viewStart + placedSpan / 2 - viewSpan / 2;
-			}
+			if (!placedWidth) viewStart = homeStart();
 			viewStart = Math.max(axisStart, Math.min(axisEnd - viewSpan, viewStart));
-			placedRange = next;
-			placedSpan = viewSpan;
-			placedWidth = trackWidth;
+			placedWidth = width;
 			const left = EDGE + (viewStart - axisStart) * factor;
 			void tick().then(() => { if (element.isConnected) element.scrollLeft = left; });
 		});
@@ -172,10 +163,18 @@
 		// Once a booking is being drawn on a touch screen, the finger must not scroll any more.
 		const keepStill = (event: TouchEvent): void => { if (drag) event.preventDefault(); };
 		element.addEventListener('touchmove', keepStill, { passive: false });
+		const shiftWheel = (event: WheelEvent): void => {
+			if (!event.shiftKey || event.ctrlKey || event.deltaX || !event.deltaY || !event.cancelable) return;
+			const step = event.deltaMode === 1 ? hourWidth : event.deltaMode === 2 ? trackWidth : 1;
+			event.preventDefault();
+			element.scrollLeft += event.deltaY * step;
+		};
+		element.addEventListener('wheel', shiftWheel, { passive: false });
 		const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
 		observer?.observe(element);
 		return () => {
 			element.removeEventListener('touchmove', keepStill);
+			element.removeEventListener('wheel', shiftWheel);
 			observer?.disconnect();
 		};
 	});
@@ -201,11 +200,20 @@
 
 	function navigate(direction: -1 | 0 | 1): void {
 		selectionError = '';
-		showFrom(direction === 0 ? homeStart() : viewStart + direction * viewSpan * 0.8);
+		showFrom(direction === 0 ? homeStart() : timelineJump(viewStart, range, direction));
+	}
+
+	function scrollKeys(event: KeyboardEvent): void {
+		if (event.target !== scroller || event.altKey || event.ctrlKey || event.metaKey) return;
+		if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+			showFrom(viewStart + (event.key === 'ArrowLeft' ? -1 : 1) * HOUR_MS);
+		} else if (event.key === 'Home') navigate(0);
+		else return;
+		event.preventDefault();
 	}
 
 	const graph = $derived(residentGraph(graphKey));
-	const graphStep = $derived(HISTORY_TILES[range].step * 1000);
+	const graphStep = HISTORY_TILES['1d'].step * 1000;
 	const drawnTiles = $derived([...tiles.values()].filter((tile) => tile.end > drawnFrom && tile.start < drawnTo).sort((a, b) => a.start - b.start));
 	const unit = $derived.by(() => {
 		for (const lane of [...[...tiles.values()].flatMap((tile) => [...tile.lanes.values()]), ...readings.values()]) {
@@ -244,8 +252,6 @@
 		event.preventDefault();
 	}
 
-	const nowInView = $derived(now >= drawnFrom && now <= drawnTo);
-	const rangeIndex = $derived(TIMELINE_RANGES.indexOf(range));
 	const flavorById = $derived(new Map(flavors.map((flavor) => [flavor.id, flavor])));
 	const query = $derived(search.trim().toLocaleLowerCase(intlLocale()));
 	interface Block { row: GpuReservation; left: number; width: number; cutStart: boolean; cutEnd: boolean }
@@ -290,7 +296,6 @@
 	});
 	const firstBookableLane = $derived(visibleLanes.find((lane) => lane.status !== 'removing') ?? lanes.find((lane) => lane.status !== 'removing'));
 	const rangeOptions = $derived([
-		...(range === '6h' ? [{ value: '6h', label: t('timeline.rangeSixHours') }] : []),
 		{ value: '1d', label: t('timeline.rangeDay') },
 		{ value: '3d', label: t('timeline.rangeThreeDays') },
 		{ value: '1w', label: t('timeline.rangeWeek') },
@@ -299,7 +304,6 @@
 	]);
 
 	const dateFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', weekday: 'short' }));
-	const hourLabel = (at: number) => String(new Date(at).getHours()).padStart(2, '0');
 	const clockFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
 	const timeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
 	const durationFormat = $derived(new Intl.NumberFormat(intlLocale(), { style: 'unit', unit: 'hour', unitDisplay: 'short', maximumFractionDigits: 2 }));
@@ -315,7 +319,7 @@
 
 	function trackTime(target: EventTarget | null, clientX: number): number {
 		const bounds = (target as HTMLElement).getBoundingClientRect();
-		return axisStart + (axisEnd - axisStart) * Math.min(1, Math.max(0, (clientX - bounds.left) / bounds.width));
+		return axisStart + Math.min(axisEnd - axisStart, Math.max(0, (clientX - bounds.left) / scale));
 	}
 
 	/**
@@ -428,10 +432,9 @@
 			<Button variant="secondary" size="sm" ariaLabel={t('timeline.next')} title={t('timeline.next')} disabled={viewEnd >= axisEnd - 60_000} onclick={() => navigate(1)}>▶</Button>
 		</div>
 		<p class="text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
-		<div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('timeline.zoom')}>
-			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomOut')} title={t('timeline.zoomOut')} disabled={rangeIndex === TIMELINE_RANGES.length - 1} onclick={() => onrange(TIMELINE_RANGES[rangeIndex + 1])}>−</Button>
-			<ToggleGroup value={range} options={rangeOptions} onchange={(value) => onrange(value as TimelineRange)} ariaLabel={t('timeline.rangeLabel')} />
-			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomIn')} title={t('timeline.zoomIn')} disabled={rangeIndex === 0} onclick={() => onrange(TIMELINE_RANGES[rangeIndex - 1])}>+</Button>
+		<div class="flex flex-wrap items-center gap-1 text-xs text-ink-2">
+			<span>{tm('navigation.interval')}</span>
+			<ToggleGroup value={range} options={rangeOptions} onchange={(value) => onrange(value as TimelineRange)} ariaLabel={tm('navigation.interval')} />
 		</div>
 		<div class="ms-auto flex flex-wrap items-center gap-2">
 			{#if canRegister}
@@ -506,19 +509,21 @@
 			{#if cursor !== null}<Button variant="link" size="sm" onclick={() => (cursor = null)}>{tm('cursor.clear')}</Button>{/if}
 		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll the schedule independently of its booking buttons.) -->
-		<div bind:this={scroller} class="timeline-scroll rounded-md border border-line" role="region" aria-label={t('timeline.gridView')} tabindex="0" onscroll={scrolled}>
+		<div bind:this={scroller} class="timeline-scroll rounded-md border border-line" role="region" aria-label={t('timeline.gridView')} tabindex="0" onscroll={scrolled} onkeydown={scrollKeys}>
 			<div class="timeline-grid" class:compact style:--axis-width="{axisWidth}px">
-				<div class="timeline-label axis-label axis-corner">{t('reserve.lane')}</div>
+				<div class="timeline-label axis-label axis-corner"><time class="visible-date" datetime={new Date(firstShown).toISOString()}>{dateFormat.format(firstShown)}</time>{t('reserve.lane')}</div>
 				<div class="lane-summary axis-label axis-corner">{cursor === null ? tm('column.latest') : clockFormat.format(cursor)}</div>
 				<div class="axis" role="slider" tabindex="0" aria-label={tm('cursor.label')} aria-valuemin={axisStart} aria-valuemax={now} aria-valuenow={cursor ?? now}
 					aria-valuetext={cursor === null ? tm('column.latest') : timeFormat.format(cursor)} onkeydown={moveCursor} onclick={clickAxis}>
 					<span class="axis-edge" style:left="0" style:width="{EDGE}px">{tm('edge.start')}</span>
 					<span class="axis-edge" style:right="0" style:width="{EDGE}px">{tm('edge.end')}</span>
 					{#each dates as day (day.at)}
-						<span class="axis-day" style:left="{x(day.at)}px" style:width="{(day.end - day.at) * scale}px"><span class="axis-date">{dateFormat.format(day.at)}</span></span>
+						<span class="axis-day" style:left="{x(day.start)}px" style:width="{(day.end - day.start) * scale}px"><span class="axis-date">{dateFormat.format(day.at)}</span></span>
 					{/each}
-					{#if range !== '4w'}{#each ticks as item (item.at)}<span class="axis-tick" style:left="{x(item.at)}px">{hourLabel(item.at)}</span>{/each}{/if}
-					{#if nowInView}<span class="axis-now" style:left="{x(now)}px">{t('timeline.now')} {clockFormat.format(now)}</span>{/if}
+					{#each ticks as item (item.at)}
+						<time class="axis-tick" class:axis-midnight={item.major} datetime={new Date(item.at).toISOString()} style:left="{x(item.at)}px" style:width="{hourWidth}px">{clockFormat.format(item.at)}</time>
+					{/each}
+					<span class="axis-now" style:left="{x(now)}px" title="{t('timeline.now')} {clockFormat.format(now)}"></span>
 				</div>
 				<div class="backdrop" aria-hidden="true">
 					<span class="track-edge" style:left="0" style:width="{EDGE}px"></span>
@@ -731,6 +736,7 @@
 		position: absolute;
 		bottom: 0.1875rem;
 		padding-inline-start: 0.25rem;
+		border-inline-start: 1px solid var(--color-line);
 		font-size: var(--type-support);
 		color: var(--color-ink-2);
 		font-variant-numeric: tabular-nums;
@@ -797,17 +803,9 @@
 		font-size: var(--type-support);
 		pointer-events: none;
 	}
-	.axis-now {
-		position: absolute;
-		bottom: 0;
-		transform: translateX(-50%);
-		padding: 0 0.375rem;
-		border-radius: 0.25rem;
-		font-size: var(--type-identifier);
-		background: var(--color-state-danger);
-		color: var(--color-surface-base);
-		white-space: nowrap;
-	}
+	.axis-now { position: absolute; bottom: 0; width: 2px; height: 0.25rem; background: var(--color-state-danger); }
+	.visible-date { display: block; font-weight: 600; color: var(--color-ink-0); }
+	.axis-midnight { border-inline-start-color: var(--color-line-2); }
 	.track-create:focus-visible {
 		outline: 2px solid var(--color-accent);
 		outline-offset: -2px;

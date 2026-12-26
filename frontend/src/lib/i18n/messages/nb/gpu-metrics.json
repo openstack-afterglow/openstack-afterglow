@@ -1,4 +1,5 @@
 {
+	"navigation.interval": "Intervall for forrige / neste",
 	"graph.label": "Graf",
 	"graph.gpu": "GPU",
 	"graph.machine": "Hele instansen",

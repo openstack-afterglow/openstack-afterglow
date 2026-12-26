@@ -1461,6 +1461,8 @@ Nova 서버의 `hypervisor_hostname`과 마이그레이션 `source_node`가 일�
 
 ### GPU·고성능 인스턴스 사용 일정
 
+상주형 캘린더는 고정 시작 시각에 대한 경과 시간으로 예약·측정·시간 눈금의 좌표를 계산한다. 한 칸은 1시간이고 최소 44 CSS px이며, 넓은 화면에서는 약 24칸을 표시한다. 이전·다음 간격은 로컬 달력 일수이고 축 배율이나 조회 해상도에는 영향을 주지 않는다. 가시 구간 근처만 렌더링하고 측정값은 가시 구간별로 요청하므로 스크롤이나 응답 도착이 축을 재배치하지 않는다.
+
 `models/instance_usage.py`와 `services/instance_usage.py`는 Nova 서버의 `afterglow_usage_*` metadata를 일정·종료일·동작·볼륨 동의·revision·최신 연장 사유·dispatch 상태의 유일한 정본으로 사용한다. SQL108의 도메인 승인 정책·요청 이력은 일정 정본이 아니며 Redis는 조정만 소유한다. GPU 전체 및12vCPU 이상 또는65536MiB 이상, 관리자 추가 extra spec 대상의 sync/SSE·admin SSE·MCP 생성은 최초 Nova CREATE에 일정을 싣는다. 기본은 달력 한 달(UTC 월말 보정)·shelve이고 한 달 초과 초기 기간은 사유를 요구한다. MCP는 승인 fingerprint의 날짜가 흔들리지 않도록 명시적인 aware expires_at을 요구한다.
 
 Palimpsest catalog의 독립 cloud 생성, 관리자 직접 consume와 Dockerfile import의 `consumer.usage_schedule`도 동일 검증을 거쳐 첫 consumer Nova CREATE에 lineage와 일정을 함께 넣는다. 기존 비동기 작업의 불변 SQL 입력은 CREATE 요청 전달용이며 생성된 VM의 만료/연장 정본으로 읽지 않는다. 기본 한 달은 실제 consumer provisioning 시작에 계산하고, 오래 기다린 명시 종료일은 첫 POST 직전에 재확인한다.
@@ -2673,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e1839d7f98f3f728a218cd32353a45ad4495aca1a52eabe96272fc68c65705fa",
-  "reviewed_at": "2026-12-26T16:22:25Z",
-  "summary": "Release 1.58.26: wait longer for an issuing that outlives its browser"
+  "source_sha256": "5a8a6221d6ff0b46bc1b8195501ed1c35f8a8fb7385ecae866b8fa783d3a0030",
+  "reviewed_at": "2026-12-26T17:37:20Z",
+  "summary": "고성능 컴퓨팅 예약의 시간당 고정 축, 탐색 및 가시 구간 수집 검토"
 }
 ```
 <!-- architecture-review:end -->

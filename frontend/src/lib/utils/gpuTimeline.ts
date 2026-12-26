@@ -16,6 +16,20 @@ const RANGES: Record<TimelineRange, { past: number; future: number; tick: number
 	'4w': { past: 14 * DAY, future: 14 * DAY, tick: 2 * DAY },
 };
 
+/** About 24 hours on wide screens, with a readable and draggable minimum everywhere. */
+export function timelineHourWidth(availableWidth: number): number {
+	return Math.max(44, Math.floor(availableWidth / 24));
+}
+
+/** Calendar days in browser time: keep the local clock time when moving across DST. */
+export function timelineJump(at: number, range: TimelineRange, direction: -1 | 1): number {
+	const duration = RANGES[range].past + RANGES[range].future;
+	if (duration < DAY) return at + direction * duration;
+	const date = new Date(at);
+	date.setDate(date.getDate() + direction * (duration / DAY));
+	return date.getTime();
+}
+
 export interface TimelineWindow {
 	start: number;
 	end: number;
@@ -45,7 +59,8 @@ export function timelineTicks(window: TimelineWindow): TimelineTick[] {
 			if (first.getTime() >= window.start && day % (window.tick / DAY) === 0) ticks.push({ at: first.getTime(), major: true });
 		}
 	} else {
-		first.setMinutes(0, 0, 0);
+		// Subtract rather than setting the local clock: the second 01:xx in a DST fold stays the second hour.
+		first.setTime(first.getTime() - first.getMinutes() * 60_000 - first.getSeconds() * 1000 - first.getMilliseconds());
 		let at = first.getTime();
 		// Walk actual hours with local labels so daylight-saving transitions retain midnight ticks.
 		for (; at <= window.end; at += HOUR) {

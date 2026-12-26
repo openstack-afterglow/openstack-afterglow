@@ -1,4 +1,5 @@
 {
+	"navigation.interval": "上一段／下一段的间隔",
 	"graph.label": "图表",
 	"graph.gpu": "GPU",
 	"graph.machine": "整个实例",
