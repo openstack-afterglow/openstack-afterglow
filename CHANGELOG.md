@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Security
+
+- 이미지 처리 라이브러리 Pillow를 12.3.0에서 13.0.0으로, 인증서 묶음 certifi를 2026.10.19로 올려 공개된 보안 권고를 반영했습니다. Pillow의 GHSA-rr9w-vmjp-9cg9는 아직 수정 버전이 없으며, Afterglow는 해당 기능(`ImageMath`)을 쓰지 않습니다.
+- Pillow is updated from 12.3.0 to 13.0.0 and the certifi certificate bundle to 2026.10.19 for their published security advisories. GHSA-rr9w-vmjp-9cg9 has no fixed Pillow release yet; Afterglow does not use the affected `ImageMath` feature.
+
 ## [1.58.26] - 2026-12-26 (UTC)
 
 ### Added

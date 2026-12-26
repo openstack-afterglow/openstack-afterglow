@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import openstack.connection
 import pytest
 import requests
+from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from keystoneauth1 import session as ks_session
 from keystoneauth1.noauth import NoAuth
@@ -18,7 +19,7 @@ from requests.adapters import BaseAdapter
 
 from app.api.deps import get_token_info
 from app.main import app
-from app.services.profile_images import MAX_UPLOAD_BYTES
+from app.services.profile_images import MAX_UPLOAD_BYTES, normalize_upload
 from tests.conftest import make_token_info
 
 
@@ -217,6 +218,67 @@ async def test_bounds_reject_bytes_dimensions_pixels_animation_and_truncation(cl
     frames[0].save(animated, format="GIF", save_all=True, append_images=frames[1:])
     assert (await client.put("/api/v1/profile/image/upload", content=animated.getvalue())).status_code == 422
     assert not any(method == "PATCH" for method, _, _ in native_images.requests)
+
+
+def normalized(content: bytes) -> Image.Image:
+    with Image.open(io.BytesIO(normalize_upload(content))) as image:
+        assert image.format == "PNG"
+        assert image.size == (128, 128)
+        assert image.info == {}
+        return image.convert("RGB")
+
+
+def assert_close(actual, expected, tolerance=12):
+    assert all(abs(a - b) <= tolerance for a, b in zip(actual, expected, strict=True)), (actual, expected)
+
+
+@pytest.mark.parametrize("format", ["PNG", "JPEG", "WEBP"])
+def test_upload_applies_exif_orientation_and_drops_it(format):
+    source = Image.new("RGB", (200, 200), (0, 0, 255))
+    source.paste((255, 0, 0), (0, 0, 100, 200))
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Shown rotated 90 degrees clockwise: the left half becomes the top half.
+    output = io.BytesIO()
+    source.save(output, format=format, exif=exif)
+    image = normalized(output.getvalue())
+    assert_close(image.getpixel((64, 20)), (255, 0, 0))
+    assert_close(image.getpixel((64, 108)), (0, 0, 255))
+
+
+def test_upload_composites_transparency_on_the_neutral_background():
+    rgba = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    rgba.paste((255, 0, 0, 255), (32, 0, 64, 64))
+    palette = Image.new("P", (64, 64), 0)
+    palette.putpalette([0, 0, 0, 255, 0, 0])
+    palette.paste(1, (32, 0, 64, 64))
+    for source, format, options in [
+        (rgba, "PNG", {}),
+        (rgba, "WEBP", {"lossless": True}),
+        (palette, "PNG", {"transparency": 0}),
+        (palette, "GIF", {"transparency": 0}),
+    ]:
+        output = io.BytesIO()
+        source.save(output, format=format, **options)
+        image = normalized(output.getvalue())
+        assert_close(image.getpixel((16, 64)), (242, 243, 246))
+        assert_close(image.getpixel((112, 64)), (255, 0, 0))
+
+
+@pytest.mark.parametrize("format", ["PNG", "WEBP"])
+def test_upload_refuses_animated_png_and_webp(format):
+    frames = [Image.new("RGB", (8, 8), color) for color in ("red", "blue")]
+    output = io.BytesIO()
+    frames[0].save(output, format=format, save_all=True, append_images=frames[1:])
+    with pytest.raises(HTTPException) as error:
+        normalize_upload(output.getvalue())
+    assert (error.value.status_code, error.value.detail) == (422, "profile_image_animation")
+
+
+@pytest.mark.parametrize("format", ["BMP", "TIFF", "ICO"])
+def test_upload_refuses_raster_formats_outside_the_allowed_list(format):
+    with pytest.raises(HTTPException) as error:
+        normalize_upload(raster(format=format))
+    assert (error.value.status_code, error.value.detail) == (422, "profile_image_invalid")
 
 
 @pytest.mark.asyncio

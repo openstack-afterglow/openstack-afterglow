@@ -2330,7 +2330,7 @@ Kolla Afterglow `deploy`·`reconfigure`·`upgrade`는 precheck → pull → 현�
 
 2026-10-06 Palimpsest endpoint 연결 검토: Kolla의 명시적 `palimpsest_public_endpoint_url`을 `afterglow_service_palimpsest_internal_url`의 기본값으로 사용하고, 활성·nonempty일 때 base/final `[services] palimpsest_internal_url`에 함께 렌더링한다. 별도 신뢰 HTTPS BFF URL은 해당 Afterglow 변수로 지정할 수 있고, URL이 없거나 비면 key를 생략해 기존 운영자 TOML을 보존한다. 형제 Palimpsest 역할은 공개 HAProxy hostname을 같은 URL에서 유도하며 sample globals에도 동일한 유도식을 넣어 기존 pinned 역할을 지원한다. 공개 노출 토글·기존 HTTPS origin 일치 precheck·원본 subject/no-catalog 경계·DNS/TLS·reader/protected-ID·Hub volume 소유권은 유지된다. 구조 영향은 두 배포 설정 경계의 연결뿐이며 API·인증·schema·애플리케이션 이미지는 변경하지 않는다. 실제 Ansible 11개 구성/거부 조건과 stock Kolla template/map을 렌더링했고, 격리 HAProxy 3.2.25의 amd64/arm64 실제 컨테이너에서 생성 TOML URL의 검증된 HTTPS host routing 200·다른 hostname 404를 확인했다. Upstream은 합성 HTTP fixture이며 운영 rollout·실제 Hub 패키지 인증 수용·이미지 업그레이드 증거가 아니다.
 
-오브젝트 축소본 렌더링은 backend 의존성 `Pillow`와 `pypdfium2==5.13.0`을 사용한다. 두 패키지 모두 `cp312` 대상의 `manylinux_2_17_{x86_64,aarch64}` wheel을 제공하므로 amd64 CI 이미지와 arm64 dev 소스 빌드가 같은 lock으로 설치되며 시스템 rasterizer 패키지를 추가하지 않는다.
+오브젝트 축소본 렌더링은 backend 의존성 `Pillow==13.0.0`과 `pypdfium2==5.13.0`을 사용한다. 두 패키지 모두 x86_64와 aarch64의 manylinux wheel을 제공하므로(Pillow는 `cp312` 대상 glibc 2.27 이상, pypdfium2는 `py3` 대상) amd64 CI 이미지와 arm64 dev 소스 빌드가 같은 lock으로 설치되며 시스템 rasterizer 패키지를 추가하지 않는다.
 
 Afterglow 1.27.0 operator 정본은 Drover `v0.2.25`, Lumen `v0.3.0`, Waygate `v0.2.0`, Palimpsest root `palimpsest-client` `v0.2.3`의 immutable Git tag와 이를 해석한 `deploy/kolla/operator/uv.lock`이다. Backend/worker의 Drover·Waygate SDK도 같은 서비스 릴리즈의 정확한 commit(Drover `v0.2.25` merge `a18f207a`, SDK `0.2.21`; Waygate `v0.2.0` merge `5723939`, SDK `0.1.2`)으로 고정하며 SDK 자체 버전은 형제 저장소의 독립 계약을 유지한다. Operator sync는 `--locked --inexact --no-install-project`로 기존 Kolla 도구를 보존한다. Palimpsest 0.2.2는 Hub volume root의 UID1000 소유권을 bootstrap 전에 설정하는 Kolla role 수정이고, 0.2.3은 같은 role을 유지한 채 root 배포판 이름을 `palimpsest-local`에서 `palimpsest-client`로 바꾼다. 두 배포판은 같은 role 파일을 설치하고 `--inexact` sync는 퇴역 배포판을 지우지 않으므로 `install.sh`는 `palimpsest-local` metadata가 남아 있으면 거부하고, operator README의 uninstall 후 `--reinstall-package palimpsest-client` 절차를 요구한다. 이 source promotion은 운영 이미지 발행·배포 완료의 증거가 아니며, rollout은 별도로 digest와 실제 인증 업로드 경로를 검증한다.
 
@@ -2673,9 +2673,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e1839d7f98f3f728a218cd32353a45ad4495aca1a52eabe96272fc68c65705fa",
-  "reviewed_at": "2026-12-26T16:22:25Z",
-  "summary": "Release 1.58.26: wait longer for an issuing that outlives its browser"
+  "source_sha256": "6bbbc0988f139e62fb6e55e2f998b8aee7ee93f4b8ca67d9a3bb892e22173e2a",
+  "reviewed_at": "2026-12-26T20:31:25Z",
+  "summary": "Pillow 13.0.0 and certifi 2026.10.19 on top of release 1.58.26; image decoding boundaries unchanged"
 }
 ```
 <!-- architecture-review:end -->
