@@ -2667,9 +2667,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "cc73a4f8ff626425e4c7cdd08cc66fe53d4f3f8c1cb6617a1ea25c5de272cff3",
-  "reviewed_at": "2026-12-26T11:59:57Z",
-  "summary": "모든 리소스 변경을 하나의 작업 추적기와 카드로 옮기고, 카드가 읽는 단건 조회가 공급자 장애를 404로 답하지 않게 함. 스키마 변경 없음"
+  "source_sha256": "2ef32375839b7db199dd5940e6ef054d471d8a36667ad5263fc3fb297b4f3b68",
+  "reviewed_at": "2026-12-26T13:15:19Z",
+  "summary": "dev 1.58.24 병합: 모든 리소스 변경을 하나의 작업 추적기와 카드로 옮기고, 카드가 읽는 단건 조회가 공급자 장애를 404로 답하지 않게 함. 관리자 서비스 상태의 내부 주소 조회와 Grafana 안내는 dev 그대로. 스키마 변경 없음"
 }
 ```
 <!-- architecture-review:end -->

@@ -23,6 +23,18 @@
 - 볼륨 스냅샷·백업, 파일 스토리지 스냅샷, 로드 밸런서, 컨테이너 클러스터, 시크릿 발급의 단건 조회가 공급자 장애를 404(없음)로 답하던 문제를 고쳤습니다. 이제 503으로 답합니다.
 - Single reads of volume snapshots and backups, share snapshots, load balancers, container clusters and secret orders answer 503 instead of 404 when the provider is down.
 
+## [1.58.24] - 2026-12-26 (UTC)
+
+### Changed
+
+- 관리자 모니터링의 Grafana 화면 아래에 새 창으로 여는 링크와 로그인 안내를 넣었습니다. Grafana의 GitLab 자동 로그인(`auto_login`)을 켜면 같은 GitLab 로그인을 그대로 사용합니다.
+- The Grafana frames of the monitoring pages have a link to a new window and a note on signing in. With `auto_login` of Grafana's GitLab sign-in they use the same GitLab session.
+
+### Fixed
+
+- 외부 접근을 제한한 환경에서 서비스 상태의 네트워크와 오케스트레이터(Heat) 목록이 비어 보이던 문제를 고쳤습니다. 공개 주소 대신 백엔드가 쓰는 내부 주소로 조회하고, 조회에 실패하면 "없음"이 아니라 조회 실패로 표시합니다.
+- The service status shows network agents and Heat services again when the public API addresses are restricted. It uses the interface of the backend, and a lookup that failed is shown as failed instead of as an empty list.
+
 ## [1.58.23] - 2026-12-26 (UTC)
 
 ### Fixed
