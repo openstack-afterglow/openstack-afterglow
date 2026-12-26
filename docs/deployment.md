@@ -2254,3 +2254,10 @@ AFTERGLOW_ENV=production AFTERGLOW_ALLOW_INSECURE=1 \
 
 - 별도 PR 로 제공될 마이그레이션 스크립트로 모든 v1/v2 ciphertext 를 v3 로 batch re-encrypt
 - 미실행 시 v1/v2 ciphertext 가 영구 복호화 불가
+
+## 등록 인스턴스의 예약 전원 제어
+
+- 설정은 `[gpu] on_demand_lead_minutes`(기본 30, 10~720)입니다. 비상주 예약의 가장 이른 시작 시각이자 부팅 기록이 없을 때의 선행 기동 시간입니다. API와 worker에 같은 값을 주십시오. K8s 생성(`generate_k8s.py`)은 이 값을 전달합니다. Helm 차트는 이 키를 만들지 않으므로 기본값 30을 씁니다.
+- SQL migration은 없습니다. 전원 방식과 상태는 `gpu_resident_instances.instance_request`의 `power_mode`·`power`에 저장하고 `status`에 `off`·`stopping`을 추가로 씁니다.
+- 게스트 요건: systemd/logind, cgroup v2, audit login UID, 관리 계정의 `sudo -n`. 다른 환경에서는 사용 여부를 판정할 수 없어 켜 둡니다.
+- 롤백: 이전 버전은 `off`·`stopping` 상태를 모릅니다. 내리기 전에 모든 비상주 인스턴스를 상주로 바꾸고 `ready`가 된 것을 확인하십시오.

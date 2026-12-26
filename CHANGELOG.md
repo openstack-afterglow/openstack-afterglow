@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- 상주형 도메인의 등록 인스턴스에 상주·비상주 전원 방식이 생겼습니다. 비상주 인스턴스는 평소에 꺼 두고 예약 전에 켜며, 예약이 끝나고 아무도 쓰지 않을 때 정상 종료합니다. 꺼져 있어도 GPU는 계속 점유합니다. 기존 인스턴스는 모두 상주로 남습니다.
+- Registered instances can be non-resident: switched off when unused, started ahead of a booking and shut down gracefully afterwards. A switched-off instance still holds its GPU. Existing instances stay resident.
+
+### Changed
+
+- 비상주 예약(비상주 인스턴스와 예약마다 생성하는 방식)은 지금부터 30분 뒤 이후에만 시작할 수 있습니다(`[gpu] on_demand_lead_minutes`). 상주 예약과 연장은 그대로입니다.
+- Non-resident bookings must start at least 30 minutes ahead. Resident bookings and extensions are unchanged.
+
 ## [1.58.26] - 2026-12-26 (UTC)
 
 ### Added
