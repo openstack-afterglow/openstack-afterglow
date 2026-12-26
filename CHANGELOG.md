@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Stampede가 GPU 워커마다 Afterglow에서 quota 예약을 받은 뒤 Nova에 제출합니다. 일반 GPU 생성과 같은 한도를 공유하고, 제출이 불확실한 예약은 만료시키지 않습니다(SQL 143).
+- Stampede reserves GPU quota per worker before submitting to Nova. Afterglow direct GPU creation shares the same accounting, and uncertain reservations do not expire (SQL 143).
+
 ## [1.58.27] - 2026-12-26 (UTC)
 
 ### Added

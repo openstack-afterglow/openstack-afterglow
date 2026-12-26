@@ -20,7 +20,7 @@ from app.models.compute import (
     FlavorQuotaBlocker,
     FlavorRemainingInfo,
 )
-from app.services import compute_pools, gpu_quota, high_performance, nova
+from app.services import compute_pools, gpu_admission, gpu_quota, high_performance, nova
 from app.services.gpu_inventory import is_gpu_flavor
 from app.services.work_dispatcher import run_native
 from app.utils import request_phases
@@ -65,11 +65,13 @@ class FlavorDemand:
     gpus: dict[str, int]
 
 
-@dataclass(frozen=True)
+@dataclass
 class FlavorAdmission:
     eligibility: FlavorEligibility
     gpu_requested: dict[str, int]
     reservation_id: str | None
+    durable_key: str | None = None
+    dispatched: bool = False
 
 
 def parse_gpu_demand(flavor: Any) -> dict[str, int]:
@@ -591,11 +593,16 @@ async def admit_flavor(
         availability_zone=availability_zone,
         exclude_gpu_reservation_id=exclude_gpu_reservation_id,
     )
+    durable_key = None
     if eligibility.quota_scope == "domain":
-        # Pool admission already checked the exact approved resource classes.
-        # Preserve GPU initialization without writing a second, legacy quota reservation.
         requested = eligibility.requirements.gpus
         reservation_id = None
+        if requested and current_flavor is None:
+            if count != 1:
+                raise gpu_quota.GpuQuotaUnavailable("GPU creation admission is for exactly one server")
+            durable_key = await gpu_admission.reserve_direct(
+                conn, project_id, flavor, exclude_booking=exclude_gpu_reservation_id
+            )
     else:
         gpu_available = await require_gpu_quota(conn, flavor, project_id=project_id)
         requested = eligibility.requirements.gpus if gpu_available else {}
@@ -604,11 +611,25 @@ async def admit_flavor(
         eligibility=eligibility,
         gpu_requested=requested,
         reservation_id=reservation_id,
+        durable_key=durable_key,
     )
 
 
+def mark_admission_dispatched(admission: FlavorAdmission | None) -> dict[str, str]:
+    """Put the hold's marker in Nova's create body; release is no longer safe."""
+    if isinstance(admission, FlavorAdmission) and admission.durable_key:
+        if admission.dispatched:
+            raise gpu_quota.GpuQuotaUnavailable("GPU reservation was already dispatched")
+        admission.dispatched = True
+        return {gpu_admission.SERVER_MARKERS[gpu_admission.DIRECT]: admission.durable_key}
+    return {}
+
+
 async def release_admission(admission: FlavorAdmission | None) -> None:
-    if admission is not None:
+    if isinstance(admission, FlavorAdmission) and admission.durable_key:
+        if not admission.dispatched:
+            await gpu_admission.release_unsubmitted_direct(admission.durable_key)
+    elif admission is not None:
         await gpu_quota.release_gpu_reservation(admission.reservation_id)
 
 

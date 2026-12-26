@@ -213,18 +213,20 @@ async def delete_project_gpu_quota(
 
 
 async def get_effective_gpu_quotas(
-    conn: Any, project_id: str, *, session: AsyncSession | None = None
+    conn: Any, project_id: str, *, session: AsyncSession | None = None, for_update: bool = False
 ) -> dict[str, int]:
     """Get merged effective GPU quotas where project entries override default project baseline."""
 
     async def _op(sess: AsyncSession) -> dict[str, int]:
-        defaults_res = await sess.execute(select(GpuQuota).where(GpuQuota.project_id == DEFAULT_PROJECT_ID))
+        defaults_query = select(GpuQuota).where(GpuQuota.project_id == DEFAULT_PROJECT_ID)
+        defaults_res = await sess.execute(defaults_query.with_for_update() if for_update else defaults_query)
         defaults = _normalized_limits(list(defaults_res.scalars().all()))
 
         if project_id == DEFAULT_PROJECT_ID:
             return defaults
 
-        proj_res = await sess.execute(select(GpuQuota).where(GpuQuota.project_id == project_id))
+        project_query = select(GpuQuota).where(GpuQuota.project_id == project_id)
+        proj_res = await sess.execute(project_query.with_for_update() if for_update else project_query)
         project_quotas = _normalized_limits(list(proj_res.scalars().all()))
 
         effective = dict(defaults)

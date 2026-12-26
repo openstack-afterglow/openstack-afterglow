@@ -680,6 +680,7 @@ async def create_instance(
         FlavorEligibilityDenied,
         FlavorEligibilityUnavailable,
         admit_flavor,
+        mark_admission_dispatched,
         release_admission,
     )
     from app.services.gpu_quota import GpuQuotaDenied, GpuQuotaUnavailable
@@ -835,6 +836,7 @@ async def create_instance(
             meta[_DATA_SHARE_METADATA_KEY] = ",".join(dm["file_storage_id"] for dm in data_mounts_info)
 
         instance_usage.require_creation_schedule_current(meta)
+        meta.update(mark_admission_dispatched(admission))
         server = await run_native(
             nova.create_server,
             conn,
@@ -1022,6 +1024,7 @@ async def create_instance_async(
         FlavorEligibilityDenied,
         FlavorEligibilityUnavailable,
         admit_flavor,
+        mark_admission_dispatched,
         release_admission,
     )
     from app.services.gpu_quota import GpuQuotaDenied, GpuQuotaUnavailable
@@ -1174,6 +1177,7 @@ async def create_instance_async(
                 meta[_DATA_SHARE_METADATA_KEY] = ",".join(dm["file_storage_id"] for dm in data_mounts_info)
 
             instance_usage.require_creation_schedule_current(meta)
+            meta.update(mark_admission_dispatched(admission))
             server = await run_native(
                 nova.create_server,
                 conn,

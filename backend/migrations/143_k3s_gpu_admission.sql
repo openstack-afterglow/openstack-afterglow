@@ -1,5 +1,6 @@
 CREATE TABLE IF NOT EXISTS gpu_admission_lock (
-    id INT NOT NULL PRIMARY KEY
+    id INT NOT NULL PRIMARY KEY,
+    generation BIGINT NOT NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS gpu_admission_reservations (
@@ -14,5 +15,6 @@ CREATE TABLE IF NOT EXISTS gpu_admission_reservations (
     created_at DATETIME NOT NULL,
     PRIMARY KEY (source, provisioning_key),
     KEY ix_gpu_admission_domain_state (domain_id, state),
-    KEY ix_gpu_admission_project_state (project_id, state)
+    KEY ix_gpu_admission_project_state (project_id, state),
+    KEY ix_gpu_admission_server (server_id)
 ) ENGINE=InnoDB;

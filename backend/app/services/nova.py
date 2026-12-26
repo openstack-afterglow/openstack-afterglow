@@ -4,11 +4,14 @@ import json
 import logging
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from fastapi import HTTPException
+from openstack.proxy import Proxy
 from openstack.resource import Resource
 
 if TYPE_CHECKING:
@@ -278,6 +281,18 @@ def rename_server(conn: openstack.connection.Connection, server_id: str, name: s
     return server
 
 
+def submit_server(compute, **body):
+    """A durable GPU admission is valid for only one native submission."""
+    from app.services.gpu_admission import DIRECT, SERVER_MARKERS
+
+    if SERVER_MARKERS[DIRECT] in (body.get("metadata") or {}) and isinstance(compute, Proxy):
+        compute = copy(compute)
+        compute.request = partial(
+            compute.request, connect_retries=0, status_code_retries=0, allow_reauth=False, redirect=False
+        )
+    return compute.create_server(**body)
+
+
 def create_server(
     conn: openstack.connection.Connection,
     name: str,
@@ -324,7 +339,7 @@ def create_server(
     if security_groups:
         body["security_groups"] = [{"name": sg} for sg in security_groups]
 
-    s = conn.compute.create_server(**body)
+    s = submit_server(conn.compute, **body)
     s = conn.compute.wait_for_server(s, status="ACTIVE", wait=600)
     return _server_to_info(s)
 

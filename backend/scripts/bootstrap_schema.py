@@ -101,7 +101,7 @@ _SQL135_SHA256 = "e71f2174091b66d8c357fc33ff2ebc4133a4eb18e7fa8527c972324f15ce49
 _SQL135_TABLES = ("identity_user_observations", "identity_observation_state")
 _SQL143_ID = "143-k3s-gpu-admission"
 _SQL143_PATH = "backend/migrations/143_k3s_gpu_admission.sql"
-_SQL143_SHA256 = "59b6ac1073581a686c0bf95cc8104e2a71837d3be8ed909bf34e90cfc691f7b5"
+_SQL143_SHA256 = "c4a311fc16fd062485a256f4fde557ccf38570f3c26105b9f12371ad9511e309"
 _SQL143_TABLES = ("gpu_admission_lock", "gpu_admission_reservations")
 
 _SQL142_ID = "142-own-access-keys"
@@ -825,7 +825,7 @@ def load_sql143() -> list[str]:
 def _verify_sql143(sync) -> None:
     inspector = inspect(sync)
     for table, primary_key, columns in (
-        (_SQL143_TABLES[0], ["id"], {"id"}),
+        (_SQL143_TABLES[0], ["id"], {"id", "generation"}),
         (
             _SQL143_TABLES[1],
             ["source", "provisioning_key"],

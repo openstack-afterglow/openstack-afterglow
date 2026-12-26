@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, Index, Integer, String
+from sqlalchemy import JSON, BigInteger, DateTime, Index, Integer, String
 from sqlalchemy.dialects.mysql import VARCHAR
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -19,6 +19,7 @@ class GpuAdmissionLock(Base):
     __table_args__ = {"mysql_engine": "InnoDB", "mariadb_engine": "InnoDB"}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    generation: Mapped[int] = mapped_column(BigInteger)
 
 
 class GpuAdmissionReservation(Base):
@@ -26,6 +27,7 @@ class GpuAdmissionReservation(Base):
     __table_args__ = (
         Index("ix_gpu_admission_domain_state", "domain_id", "state"),
         Index("ix_gpu_admission_project_state", "project_id", "state"),
+        Index("ix_gpu_admission_server", "server_id"),
         {"mysql_engine": "InnoDB", "mariadb_engine": "InnoDB"},
     )
 

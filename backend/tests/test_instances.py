@@ -1148,9 +1148,11 @@ async def test_domain_pool_gpu_creation_keeps_gpu_initialization(client, mock_co
 
     fake_vol = MagicMock(id="vol-boot")
     attached_sgs = []
+    admission_markers = []
 
     def create_server(conn, name, flavor_id, network_id, boot_volume_id, **kwargs):
         attached_sgs.extend(kwargs.get("security_groups") or [])
+        admission_markers.append(kwargs["metadata"]["afterglow.gpu_admission_key"])
         return make_instance("srv-new")
 
     with (
@@ -1159,6 +1161,8 @@ async def test_domain_pool_gpu_creation_keeps_gpu_initialization(client, mock_co
         patch("app.services.flavor_eligibility.nova.get_project_quota", return_value=legacy_quota()),
         patch("app.services.instance_names.ensure_unique_instance_name", side_effect=lambda _conn, name: name),
         patch("app.services.gpu_quota.reserve_gpu_quota", new_callable=AsyncMock) as reserve,
+        patch("app.services.gpu_admission.reserve_direct", new_callable=AsyncMock, return_value="domain-key"),
+        patch("app.services.gpu_admission.release_unsubmitted_direct", new_callable=AsyncMock) as release,
         patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=fake_vol),
         patch("app.api.compute.instances.cinder.rename_volume"),
         patch("app.api.compute.instances.cloudinit.generate_userdata", return_value="dXNlcmRhdGE=") as generate,
@@ -1183,6 +1187,8 @@ async def test_domain_pool_gpu_creation_keeps_gpu_initialization(client, mock_co
     assert generate.call_args.kwargs["gpu_available"] is True
     assert "dcgm_exporter" in attached_sgs
     reserve.assert_not_awaited()
+    release.assert_not_awaited()
+    assert admission_markers == ["domain-key"]
 
 
 @pytest.mark.asyncio
