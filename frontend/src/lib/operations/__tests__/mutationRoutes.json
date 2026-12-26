@@ -376,6 +376,7 @@
 	"POST /api/v1/instances/{instance_id}/volumes",
 	"POST /api/v1/instances/{server_id}/admin-password",
 	"POST /api/v1/internal/k3s/gpu-admission",
+	"POST /api/v1/internal/k3s/gpu-admission/reservations",
 	"POST /api/v1/k3s/callback",
 	"POST /api/v1/keypairs",
 	"POST /api/v1/loadbalancers",

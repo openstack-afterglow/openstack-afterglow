@@ -2683,9 +2683,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "bed9d08e741712219ddd0ccaa84d7a09d820d9183cd33eb5a2f4386a0a6e63c9",
-  "reviewed_at": "2026-12-26T21:20:46Z",
-  "summary": "Verify shared GPU admission HTTP and MariaDB concurrency and preserve issued keys"
+  "source_sha256": "e2585fe6b4f938ff43f381c63144cb492bbef66d3384a021c6426c0cd08138c1",
+  "reviewed_at": "2026-12-26T21:34:09Z",
+  "summary": "Classify Stampede admission as a machine route and verify the Nova wrapper call inventory"
 }
 ```
 <!-- architecture-review:end -->
