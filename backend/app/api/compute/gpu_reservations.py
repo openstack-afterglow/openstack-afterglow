@@ -44,6 +44,7 @@ from app.services import (
     gpu_reservations,
     gpu_resident,
     gpu_resident_removal,
+    resident_telemetry,
 )
 from app.services import gpu_resident_status as resident_status_service
 from app.services import gpu_vpn as gpu_vpn_service
@@ -186,6 +187,26 @@ async def get_gpu_resident_metrics(
         token_info,
         starts_at or now - timedelta(days=1),
         ends_at or now,
+    )
+
+
+@router.get("/gpu-reservations/resident-metrics/history")
+async def get_gpu_resident_metrics_history(
+    starts_at: AwareDatetime = Query(alias="from"),
+    ends_at: AwareDatetime = Query(alias="to"),
+    step: int = Query(description="Seconds: " + ", ".join(map(str, resident_telemetry.STEPS))),
+    metrics: str = Query(max_length=400, description="Comma separated: " + ", ".join(resident_telemetry.METRICS)),
+    resident_id: UUID | None = Query(default=None),
+    principal: dict = Depends(get_token_info),
+):
+    """Averages on a fixed time grid for the graphs of the booking calendar; the same readers as resident-metrics."""
+    return await resident_telemetry.history(
+        principal,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        step=step,
+        metrics=metrics,
+        resident_id=str(resident_id) if resident_id else None,
     )
 
 
