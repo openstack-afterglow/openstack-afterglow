@@ -49,7 +49,7 @@ const CAUSES: Record<string, Cause> = {
 };
 
 /** About the instance itself: the person who booked it cannot follow the advice in the text. */
-const OF_INSTANCE = /^gpu_(resident|vpn_(security_group|management|private))_/;
+const OF_INSTANCE = /^gpu_(resident|external|vpn_(security_group|management|private))_/;
 
 /** Afterglow keeps retrying these on its own. */
 const RETRIED: ReadonlySet<Cause> = new Set(['capacity', 'temporary', 'outcome', 'vpnRelease']);

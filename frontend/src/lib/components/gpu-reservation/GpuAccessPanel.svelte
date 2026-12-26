@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { gpuLabel } from '$lib/utils/residentGpu';
 	import { onDestroy } from 'svelte';
 	import { Alert, Button, Pill } from '$lib/components/ui';
 	import { t as to } from '$lib/i18n/ns/gpu-operations';
@@ -111,7 +112,7 @@
 			{#if onclose}<Button variant="subtle" class="ms-auto" onclick={onclose}>{t('access.close')}</Button>{/if}
 		</div>
 		{#if !embedded}
-			<p class="mt-2 text-sm text-ink-2">{reservation.gpu_profile} ×{reservation.gpu_count}</p>
+			<p class="mt-2 text-sm text-ink-2">{gpuLabel(reservation)}</p>
 		{/if}
 		{#if phase === 'scheduled'}
 			<p class="mt-2 text-sm text-ink-2">{t('access.from', { time: format.format(new Date(reservation.starts_at)) })}</p>

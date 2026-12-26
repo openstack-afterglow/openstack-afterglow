@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { gpuLabel, residentCan } from '$lib/utils/residentGpu';
 	import { onDestroy, untrack } from 'svelte';
 	import { api } from '$lib/api/client';
 	import { ApiError } from '$lib/api/errors';
@@ -82,7 +83,9 @@
 	const start = $derived(Date.parse(fromLocalDateTime(startsLocal) ?? ''));
 	const end = $derived(Date.parse(fromLocalDateTime(endsLocal) ?? ''));
 	const laneAvailable = $derived(Boolean(editing || residents.some((row) => row.resident_id === residentId && row.status !== 'removing')));
-	const gpuCount = $derived(editing?.gpu_count ?? residents.find((row) => row.resident_id === residentId)?.gpu_count ?? 1);
+	const chosen = $derived(residents.find((row) => row.resident_id === (editing?.resident_id ?? residentId)));
+	/** 1 when single GPUs cannot be chosen, so that the whole instance is booked. */
+	const gpuCount = $derived(chosen && !residentCan(chosen, 'gpu_selection') ? 1 : editing?.gpu_count ?? chosen?.gpu_count ?? 1);
 	const choices = $derived(gpuIndexes(gpuCount));
 	const indices = $derived(gpuSelection ?? choices);
 	const blocked = $derived(loading || saving);
@@ -228,7 +231,7 @@
 					{#each residents as resident (resident.resident_id)}
 						{#if resident.status !== 'removing' || resident.resident_id === residentId}
 							{@const suffix = residentIpSuffix(resident.floating_ip)}
-							<option value={resident.resident_id}>{resident.name}{suffix ? ` (${suffix})` : ''} · {resident.gpu_profile} ×{resident.gpu_count}</option>
+							<option value={resident.resident_id}>{resident.name}{suffix ? ` (${suffix})` : ''} · {gpuLabel(resident)}</option>
 						{/if}
 					{/each}
 				</SelectInput>

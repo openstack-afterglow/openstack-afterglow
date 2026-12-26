@@ -84,7 +84,33 @@ export interface GpuReservation {
 	ssh_access?: ReservationSshAccess | null;
 }
 
-export type ResidentManagement = 'managed' | 'linked';
+export type ResidentManagement = 'managed' | 'linked' | 'external';
+
+/** What Afterglow can do with an instance; decided by the server. */
+export type ResidentCapability = 'gpu_selection' | 'packages' | 'reboot' | 'resize' | 'disk_protection' | 'delete_disk' | 'volumes' | 'shared_volumes' | 'vpn';
+
+/** A GPU that a server outside of OpenStack reported about itself. */
+export interface ResidentGpu { model: string; count: number }
+
+export interface ExternalServerKey { address: string; ssh_port: number; key_type: string; fingerprint: string }
+
+export interface ExternalServerFacts {
+	os: string;
+	gpus: ResidentGpu[];
+	gpu_count: number;
+	/** Why the server cannot be managed; empty when it can. */
+	problems: string[];
+	warnings: ('no_gpu' | 'no_driver' | 'packages')[];
+}
+
+export interface ExternalServerRemovalPreview {
+	reachable: boolean;
+	error_code: string | null;
+	management_account: string;
+	cleanup_command: string;
+	accounts: string[];
+	bookings: { id: string; user: string | null; status: string; starts_at: string; ends_at: string; access_open: boolean }[];
+}
 
 export interface ResidentInstance {
 	resident_id: string;
@@ -93,6 +119,10 @@ export interface ResidentInstance {
 	gpu_count: number;
 	status: string;
 	ready: boolean;
+	capabilities?: Partial<Record<ResidentCapability, boolean>>;
+	gpus?: ResidentGpu[] | null;
+	/** Managers only: a server outside of OpenStack. */
+	external?: { address: string; ssh_port: number; os: string | null; host_key_fingerprint: string | null };
 	project_id?: string;
 	instance_id?: string | null;
 	management?: ResidentManagement;
@@ -116,6 +146,8 @@ export interface GpuReservationSettings {
 	can_manage: boolean;
 	management_account?: string | null;
 	management_public_key?: string | null;
+	external_servers_enabled?: boolean;
+	external_setup_command?: string | null;
 	resident_instances: ResidentInstance[];
 }
 
@@ -140,6 +172,7 @@ export interface ResidentLaneMetrics {
 	gpu_profile: string;
 	gpu_count: number;
 	status: string;
+	gpus?: ResidentGpu[] | null;
 	metrics: TimelineMetrics;
 	gpu_metrics?: Record<number, TimelineMetrics>;
 }

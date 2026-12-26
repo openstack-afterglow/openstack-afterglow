@@ -10,6 +10,7 @@
 	import WizardHeader from '$lib/components/wizard/WizardHeader.svelte';
 	import WizardStepper from '$lib/components/wizard/WizardStepper.svelte';
 	import { t } from '$lib/i18n/ns/gpu-create';
+	import { t as te } from '$lib/i18n/ns/gpu-external';
 	import { t as tr } from '$lib/i18n/ns/gpu-resident';
 	import { t as tn } from '$lib/i18n/ns/gpu-reservation';
 	import { t as tw } from '$lib/i18n/ns/vm-wizard';
@@ -21,6 +22,7 @@
 	import { consumerFlavorLabel } from '$lib/utils/flavorDisplay';
 	import { enter } from '$lib/utils/motion';
 	import GpuOperationProgress from '../GpuOperationProgress.svelte';
+	import ExternalServerStep from './ExternalServerStep.svelte';
 	import ResidentChecks from './ResidentChecks.svelte';
 	import ResidentDiskStep from './ResidentDiskStep.svelte';
 	import ResidentInstanceStep from './ResidentInstanceStep.svelte';
@@ -28,7 +30,7 @@
 	import ResidentNetworkStep from './ResidentNetworkStep.svelte';
 	import ResidentReviewStep from './ResidentReviewStep.svelte';
 
-	let { projects, projectId, residents, vpnAvailable = false, vpnOnlyAvailable = false, managementAccount, managementPublicKey, onclose, onaccepted, ondetail }: {
+	let { projects, projectId, residents, vpnAvailable = false, vpnOnlyAvailable = false, managementAccount, managementPublicKey, externalEnabled = false, externalSetupCommand, onclose, onaccepted, ondetail }: {
 		projects: Project[];
 		projectId: string;
 		residents: ResidentInstance[];
@@ -36,6 +38,8 @@
 		vpnOnlyAvailable?: boolean;
 		managementAccount?: string | null;
 		managementPublicKey?: string | null;
+		externalEnabled?: boolean;
+		externalSetupCommand?: string | null;
 		onclose: () => void;
 		onaccepted: () => void;
 		ondetail: (id: string) => void;
@@ -50,6 +54,7 @@
 		residents: () => residents,
 		vpnAvailable: () => vpnAvailable,
 		vpnOnlyAvailable: () => vpnOnlyAvailable,
+		externalSetupCommand: () => externalSetupCommand,
 		onaccepted: () => onaccepted(),
 	});
 	const operation = $derived(draft.submitted ? gpuOperations.find(draft.submitted) : null);
@@ -61,7 +66,7 @@
 	let body = $state<HTMLElement | null>(null);
 
 	function stepLabel(step: ResidentStep): string {
-		return t(`step.${step}`);
+		return step === 'server' ? te('step') : t(`step.${step}`);
 	}
 
 	$effect.pre(() => {
@@ -142,7 +147,7 @@
 					{#key draft.step}
 						<div in:enter={{ x: STEP_SWAP_OFFSET_PX * stepDirection, y: 0 }}>
 							{#if draft.step === 'method'}
-								<ResidentMethodStep {draft} {projects} />
+								<ResidentMethodStep {draft} {projects} {externalEnabled} />
 							{/if}
 							{#if draft.loading}
 								<LoadingState variant="section" class="mt-5" label={tw('panel.loading')} />
@@ -167,6 +172,8 @@
 								<ResidentDiskStep {draft} />
 							{:else if draft.step === 'instance'}
 								<ResidentInstanceStep {draft} {managementAccount} {managementPublicKey} />
+							{:else if draft.step === 'server'}
+								<ExternalServerStep {draft} {managementAccount} {managementPublicKey} />
 							{:else if draft.step === 'review'}
 								<ResidentReviewStep {draft} {projects} />
 							{/if}
@@ -177,7 +184,7 @@
 		</div>
 		{#if !draft.submitted}
 			<p class="px-4 pb-2 text-sm text-ink-2 md:px-8" role="status" aria-live="polite">
-				{#if draft.saving}{t('sending')}{:else if draft.missing && !draft.loading && !draft.failed && !draft.blocks.length}{t(`missing.${draft.missing}`)}{/if}
+				{#if draft.saving}{t('sending')}{:else if draft.missing && !draft.loading && !draft.failed && !draft.blocks.length}{draft.missing === 'server' ? te('missing') : t(`missing.${draft.missing}`)}{/if}
 			</p>
 			<WizardFooter
 				imageDisplay={draft.image?.name ?? null}
@@ -187,7 +194,7 @@
 				canPrev={draft.index > 0 && !draft.saving}
 				canNext={draft.canNext}
 				composer={draft.step === 'flavor' && !draft.loading && !draft.failed ? draft.composer : undefined}
-				createLabel={draft.management === 'linked' ? tr('management.link') : t('submit')}
+				createLabel={draft.management === 'linked' ? tr('management.link') : draft.management === 'external' ? te('submit') : t('submit')}
 				busy={draft.saving}
 				onCancel={() => void close()}
 				onPrev={() => draft.previous()}

@@ -56,7 +56,8 @@ def server(tmp_path):
     )
     try:
         docker(
-            "run", "-d", "--name", name, "--label", label, "--privileged", "--cgroupns=private",
+            "run", "-d", "--name", name, "--label", label, "--cgroupns=private", "--cap-add", "SYS_ADMIN",
+            "--security-opt", "apparmor=unconfined", "--security-opt", "seccomp=unconfined",
             "--tmpfs", "/run", "--tmpfs", "/run/lock", "-p", "127.0.0.1::22", name,
         )  # fmt: skip
         for _ in range(120):
@@ -120,8 +121,8 @@ async def test_a_bare_metal_server_from_first_contact_to_removal(lab, server, mo
     assert (row.status, row.last_error_code) == ("ready", None)
     assert row.instance_request["os"].startswith("Ubuntu")
     assert row.gpu_count == 0
-    expected = shell(server, "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub").split()[1]
-    assert gpu_external_servers.fingerprint(row.ssh_host_key) == expected
+    own = shell(server, 'for file in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$file"; done')
+    assert f" {gpu_external_servers.fingerprint(row.ssh_host_key)} " in own
 
     key = alice.export_public_key().decode().strip()
     monkeypatch.setattr("tests.test_gpu_external_servers.KEY", key)

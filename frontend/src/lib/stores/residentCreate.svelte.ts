@@ -6,6 +6,7 @@ import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 import { t as tw } from '$lib/i18n/ns/vm-wizard';
 import { auth } from '$lib/stores/auth';
 import { createFlavorComposer, type FlavorComposerController } from '$lib/stores/flavorComposer';
+import { createExternalServerDraft, EXTERNAL_SERVERS } from '$lib/stores/externalServer.svelte';
 import { gpuOperations } from '$lib/stores/gpuOperations.svelte';
 import type { ImageInfo, Instance } from '$lib/types/compute';
 import { flavorCreateBlock, type FlavorOption } from '$lib/types/flavor';
@@ -15,17 +16,18 @@ import type { ProtectionChoice, ProtectionCreation } from '$lib/types/residentPr
 import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
 import { isWindowsImageMetadata } from '$lib/utils/instanceCreate';
 
-export type ResidentStep = 'method' | 'image' | 'flavor' | 'network' | 'disk' | 'instance' | 'review';
+export type ResidentStep = 'method' | 'image' | 'flavor' | 'network' | 'disk' | 'instance' | 'server' | 'review';
 
 const MANAGED_STEPS: readonly ResidentStep[] = ['method', 'image', 'flavor', 'network', 'disk', 'review'];
 const LINKED_STEPS: readonly ResidentStep[] = ['method', 'instance', 'review'];
+const EXTERNAL_STEPS: readonly ResidentStep[] = ['method', 'server', 'review'];
 
 /** Conditions the server can already tell. They stop the wizard instead of leaving an instance that never becomes ready. */
 export type ResidentBlock = 'readOnly' | 'limit' | 'noGpu' | 'gpuInUse' | 'noFlavor' | 'instanceQuota' | 'sshClosed' | 'instanceSshClosed' | 'privateOnly';
 /** Conditions that cannot be proven either way. They are shown and do not stop anyone. */
 export type ResidentWarning = 'gpuUnknown' | 'quotaUnknown' | 'sshLimited' | 'sshUnknown' | 'privateUnknown';
 /** What is still missing in the current step. */
-export type ResidentMissing = 'project' | 'image' | 'windowsImage' | 'gpu' | 'flavor' | 'name' | 'nameTaken' | 'disk' | 'diskQuota' | 'protection' | 'instance' | 'sshUser' | 'checking';
+export type ResidentMissing = 'project' | 'image' | 'windowsImage' | 'gpu' | 'flavor' | 'name' | 'nameTaken' | 'disk' | 'diskQuota' | 'protection' | 'instance' | 'sshUser' | 'server' | 'checking';
 
 interface QuotaPair { limit: number; in_use: number }
 interface Quotas {
@@ -79,6 +81,8 @@ export interface ResidentCreateOptions {
 	vpnAvailable: () => boolean;
 	/** Whether the management network that private-only instances need is set up. */
 	vpnOnlyAvailable: () => boolean;
+	/** Null while a system administrator has not allowed any network. */
+	externalSetupCommand?: () => string | null | undefined;
 	onaccepted?: () => void;
 }
 
@@ -139,7 +143,11 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	let size = $state.raw(get(composer));
 	const unsubscribe = composer.subscribe((value) => { size = value; });
 
-	const steps = $derived(management === 'linked' ? LINKED_STEPS : MANAGED_STEPS);
+	const external = createExternalServerDraft({
+		projectId: () => projectId, managementAccount: options.managementAccount,
+		setupCommand: () => options.externalSetupCommand?.(), signal: lifetime.signal,
+	});
+	const steps = $derived(management === 'linked' ? LINKED_STEPS : management === 'external' ? EXTERNAL_STEPS : MANAGED_STEPS);
 	const index = $derived(Math.max(0, steps.indexOf(step)));
 	const gpuFlavors = $derived(flavors.filter(isGpuFlavor));
 	const flavor = $derived(composed ?? gpuFlavors.find((entry) => entry.id === flavorId) ?? null);
@@ -174,7 +182,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		const found: ResidentBlock[] = [];
 		if (!canWrite) found.push('readOnly');
 		if (preflight?.limit_reached) found.push('limit');
-		if (management === 'linked') return found;
+		if (management !== 'managed') return found;
 		if (capacity?.policy_ready) {
 			const granted = capacity.profiles.filter((profile) => profile.domain_limit !== 0 && profile.project_limit !== 0);
 			if (!granted.length) found.push('noGpu');
@@ -187,7 +195,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		return found;
 	});
 	const sshBlocks = $derived.by((): ResidentBlock[] => {
-		if (loading || failed) return [];
+		if (loading || failed || management === 'external') return [];
 		if (privateOnly) return privateAnswer?.refusal ? ['privateOnly'] : [];
 		if (sshReach !== 'closed') return [];
 		return management === 'linked' ? ['instanceSshClosed'] : ['sshClosed'];
@@ -195,7 +203,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	const blocks = $derived(step === 'review' ? [...domainBlocks, ...sshBlocks]
 		: step === 'network' || step === 'instance' ? sshBlocks : domainBlocks);
 	const warnings = $derived.by((): ResidentWarning[] => {
-		if (loading || failed) return [];
+		if (loading || failed || management === 'external') return [];
 		const found: ResidentWarning[] = [];
 		if (management === 'managed' && (step === 'method' || step === 'review')) {
 			if (!capacity?.policy_ready) found.push('gpuUnknown');
@@ -210,6 +218,9 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		return found;
 	});
 
+	const missingName = (): ResidentMissing | null => !name.trim() ? 'name'
+		: options.residents().some((resident) => resident.name === name.trim()) ? 'nameTaken' : null;
+
 	function missingIn(target: ResidentStep): ResidentMissing | null {
 		switch (target) {
 			case 'method': return !projectId ? 'project' : loading || failed ? 'checking' : null;
@@ -219,9 +230,9 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 				if (needsGpu && !flavor) return 'gpu';
 				return flavor && isGpuFlavor(flavor) && flavorCreateBlock(flavor) === null ? null : 'flavor';
 			case 'network': return privateOnly && !privateAnswer ? 'checking' : null;
+			case 'server': return missingName() ?? (external.ready ? null : 'server');
 			case 'disk':
-				if (!name.trim()) return 'name';
-				if (options.residents().some((resident) => resident.name === name.trim())) return 'nameTaken';
+				if (missingName()) return missingName();
 				if (!Number.isInteger(disk) || disk < minDisk || disk > MAX_DISK_GB) return 'disk';
 				if (quota.gigabytes != null && quota.gigabytes.limit >= 0 && disk > quota.gigabytes.limit - quota.gigabytes.in_use) return 'diskQuota';
 				return protection.ready ? null : 'protection';
@@ -238,7 +249,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	const canNext = $derived(!saving && !rechecking && !loading && missing === null && blocks.length === 0);
 	/** True once the person has entered something that closing the wizard would lose. */
 	const dirty = $derived(submitted === null && Boolean(step !== 'method' || imageId || flavorId || name || instanceId
-		|| networkId || vpnOnly || securityGroups.length || sshUserOverride !== null));
+		|| networkId || vpnOnly || securityGroups.length || sshUserOverride !== null || external.dirty));
 
 	function go(target: ResidentStep): void {
 		if (saving || submitted) return;
@@ -268,6 +279,14 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			return;
 		}
 		const fresh = { signal, refresh: true };
+		if (management === 'external') {
+			// Nothing of the project is used: the server is outside of OpenStack.
+			preflight = await readOptional<ResidentPreflight>(`${RESIDENTS}/preflight`, signal);
+			if (signal.aborted) return;
+			canWrite = true;
+			loading = false;
+			return;
+		}
 		const linked = management === 'linked';
 		try {
 			const permissions = api.get<{ can_write: boolean }>(PERMISSIONS, token, target, fresh);
@@ -384,6 +403,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 
 	/** The request body and the name shown while it runs, or null when the size is no longer available. */
 	async function requestBody(): Promise<{ label: string; body: Record<string, unknown> } | null> {
+		if (management === 'external') return { label: name.trim(), body: { name: name.trim(), ...external.body() } };
 		if (management === 'linked') {
 			return { label: linkChoice?.instance.name ?? '', body: { management, instance_id: instanceId, ssh_user: sshUser } };
 		}
@@ -420,9 +440,9 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			const residentId = pendingRequest.id;
 			// Not tied to the wizard: once sent, closing it neither cancels nor hides the creation.
 			await apiMut(tr('resident.add'), () => withLocalizedReservationErrors(() => api.post(
-				RESIDENTS, { ...request.body, resident_id: residentId }, token, target, { idempotencyKey: residentId },
+				management === 'external' ? EXTERNAL_SERVERS : RESIDENTS, { ...request.body, resident_id: residentId }, token, target, { idempotencyKey: residentId },
 			)));
-			gpuOperations.track({ id: residentId, kind: management === 'linked' ? 'link' : 'create', name: request.label, residentId });
+			gpuOperations.track({ id: residentId, kind: management === 'managed' ? 'create' : 'link', name: request.label, residentId });
 			submitted = residentId;
 			options.onaccepted?.();
 		} catch (caught) {
@@ -444,6 +464,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		get steps() { return steps; },
 		get index() { return index; },
 		get management() { return management; },
+		external,
 		get projectId() { return projectId; },
 		get images() { return images; },
 		get image() { return image; },
@@ -556,6 +577,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			disk = DEFAULT_DISK_GB;
 			protectionOn = true;
 			sshUserOverride = null;
+			external.reset();
 			composer.setMode('compose');
 			composer.edit({ vcpus: 2, ram_mb: 1024, gpu_profile_id: null, gpu_count: 0 });
 			step = 'method';

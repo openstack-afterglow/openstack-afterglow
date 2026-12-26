@@ -10,6 +10,7 @@
 	"tutorial.openHelp": "チュートリアルを新しいタブで開く（サンプルデータを使用）",
 	"origin.managed": "Afterglow が作成",
 	"origin.linked": "リンク済みの既存インスタンス",
+	"origin.external": "外部サーバー",
 	"step.queued": "作成待ち",
 	"step.creating": "インスタンスを作成",
 	"step.booting": "起動",

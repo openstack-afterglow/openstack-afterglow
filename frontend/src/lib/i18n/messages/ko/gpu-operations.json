@@ -10,6 +10,7 @@
 	"tutorial.openHelp": "튜토리얼을 새 탭에서 열기 (예시 데이터 사용)",
 	"origin.managed": "Afterglow가 생성",
 	"origin.linked": "연결된 기존 인스턴스",
+	"origin.external": "외부 서버",
 	"step.queued": "생성 대기",
 	"step.creating": "인스턴스 생성",
 	"step.booting": "부팅",

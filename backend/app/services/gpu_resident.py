@@ -735,6 +735,7 @@ def _lane(row: GpuResidentInstance, metrics: dict, per_gpu: dict) -> dict[str, A
         "name": row.name,
         "gpu_profile": row.gpu_profile,
         "gpu_count": row.gpu_count,
+        "gpus": row.instance_request.get("gpus") if gpu_resident_capabilities.is_external(row) else None,
         "status": row.status,
         "metrics": metrics,
         "gpu_metrics": per_gpu,

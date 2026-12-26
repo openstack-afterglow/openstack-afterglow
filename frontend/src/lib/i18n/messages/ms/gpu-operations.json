@@ -10,6 +10,7 @@
 	"tutorial.openHelp": "Buka tutorial dalam tab baharu (menggunakan data contoh)",
 	"origin.managed": "Dicipta oleh Afterglow",
 	"origin.linked": "Instans sedia ada yang dipautkan",
+	"origin.external": "Pelayan luaran",
 	"step.queued": "Menunggu dalam giliran",
 	"step.creating": "Mencipta instans",
 	"step.booting": "Sedang dihidupkan",

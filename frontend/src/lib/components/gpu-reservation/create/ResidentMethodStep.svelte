@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Field, SelectInput } from '$lib/components/ui';
 	import { t } from '$lib/i18n/ns/gpu-create';
+	import { t as te } from '$lib/i18n/ns/gpu-external';
 	import { t as tr } from '$lib/i18n/ns/gpu-resident';
 	import type { Project } from '$lib/stores/auth';
 	import type { ResidentDraft } from '$lib/stores/residentCreate.svelte';
@@ -8,9 +9,11 @@
 	import { residentManagementLabel } from '$lib/utils/residentStatus';
 	import ResidentChecks from './ResidentChecks.svelte';
 
-	let { draft, projects }: { draft: ResidentDraft; projects: Project[] } = $props();
+	let { draft, projects, externalEnabled = false }: { draft: ResidentDraft; projects: Project[]; externalEnabled?: boolean } = $props();
 	const id = $props.id();
-	const choices: readonly ResidentManagement[] = ['managed', 'linked'];
+	const choices: readonly ResidentManagement[] = ['managed', 'linked', 'external'];
+	const help = (choice: ResidentManagement): string => choice === 'managed' ? t('method.managedHelp')
+		: choice === 'linked' ? t('method.linkedHelp') : externalEnabled ? te('methodHelp') : te('disabled');
 </script>
 
 <div class="space-y-5">
@@ -24,13 +27,13 @@
 	</Field>
 	<fieldset class="min-w-0" data-tour="gpu-create-method">
 		<legend class="mb-2 text-sm font-medium text-ink-0">{t('method.title')}</legend>
-		<div class="grid gap-3 md:grid-cols-2">
+		<div class="grid gap-3 md:grid-cols-3">
 			{#each choices as choice (choice)}
 				<label class="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg border p-4 {draft.management === choice ? 'border-accent bg-surface-selected' : 'border-line bg-surface-base'}">
-					<input type="radio" name={`${id}-management`} value={choice} checked={draft.management === choice} class="mt-1 accent-accent" aria-describedby={`${id}-${choice}`} onchange={() => draft.selectManagement(choice)} />
+					<input type="radio" name={`${id}-management`} value={choice} checked={draft.management === choice} disabled={choice === 'external' && !externalEnabled} class="mt-1 accent-accent" aria-describedby={`${id}-${choice}`} onchange={() => draft.selectManagement(choice)} />
 					<span class="min-w-0">
 						<span class="block text-sm font-medium text-ink-0">{residentManagementLabel(choice)}</span>
-						<span id={`${id}-${choice}`} class="mt-1 block text-sm text-ink-2">{choice === 'managed' ? t('method.managedHelp') : t('method.linkedHelp')}</span>
+						<span id={`${id}-${choice}`} class="mt-1 block text-sm text-ink-2">{help(choice)}</span>
 					</span>
 				</label>
 			{/each}

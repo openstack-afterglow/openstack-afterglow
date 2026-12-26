@@ -3,6 +3,7 @@
 	import { untrack } from 'svelte';
 	import { api } from '$lib/api/client';
 	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
+	import ExternalServerCheck from './ExternalServerCheck.svelte';
 	import ResidentProtection from './ResidentProtection.svelte';
 	import ResidentResize from './ResidentResize.svelte';
 	import ResidentVolumeLoans from './ResidentVolumeLoans.svelte';
@@ -11,6 +12,7 @@
 	import { residentDetailHref } from './residentDetailLink';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
+	import { t as te } from '$lib/i18n/ns/gpu-external';
 	import { t } from '$lib/i18n/ns/gpu-resident';
 	import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 	import { t as ti } from '$lib/i18n/ns/instance';
@@ -23,6 +25,7 @@
 	import { MAX_HORIZON_MS, statusHoldsResidentWindow } from '$lib/utils/gpuReservationWindow';
 	import { createPrivateViewScope } from '$lib/utils/privateViewScope';
 	import { bookingResizeNotice, reservationStatusLabel, residentErrorText, residentAddress, residentShownStatus, residentStatusLabel } from '$lib/utils/residentStatus';
+	import { gpuLabel, residentCan } from '$lib/utils/residentGpu';
 	import { residentOriginLabel } from '$lib/utils/residentState';
 
 	let { residentId, inPanel = false }: { residentId: string; inPanel?: boolean } = $props();
@@ -149,26 +152,33 @@
 		{@const disk = resident.boot_volume_size_gb ?? details.flavor?.disk}
 		<Card surface="base">
 			<dl class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-				{@render summaryRow(ti('gpuReservation.profile'), t('row.gpu', { profile: resident.gpu_profile, count: number.format(resident.gpu_count) }))}
+				{@render summaryRow(ti('gpuReservation.profile'), resident.gpu_profile ? t('row.gpu', { profile: resident.gpu_profile, count: number.format(resident.gpu_count) }) : gpuLabel(resident))}
 				{#if details.canManage}
 					{@render summaryRow(t('column.project'), projectName)}
 					{#if resident.management === 'linked' && resident.instance_name}
 						{@render summaryRow(t('management.instance'), resident.instance_name)}
 					{/if}
 					{#if resident.ssh_user}{@render summaryRow(t('management.sshUser'), resident.ssh_user)}{/if}
-					<div class="min-w-0">
-						<dt class="text-sm text-ink-2">{t('column.spec')}</dt>
-						{#if details.flavor}
-							<dd>{t('row.cpu', { value: number.format(details.flavor.vcpus) })} · {t('row.ram', { value: number.format(details.flavor.ram / 1024) })}</dd>
-						{:else if resident.flavor_id}
-							<dd class="break-words">{resident.flavor_id}</dd>
-						{/if}
-						{#if disk != null}<dd>{t('row.disk', { value: number.format(disk) })}</dd>
-						{:else if !details.flavor && !resident.flavor_id}<dd>—</dd>{/if}
-					</div>
-					{@render summaryRow(t('column.image'), details.image)}
-					{@render summaryRow(t('column.network'), details.network)}
-					{@render summaryRow(tr('resident.floatingIp'), residentAddress(resident))}
+					{#if resident.external}
+						{@render summaryRow(te('os'), resident.external.os)}
+						{@render summaryRow(te('address'), resident.external.address)}
+						{@render summaryRow(te('port'), String(resident.external.ssh_port))}
+						{@render summaryRow(te('hostKey'), resident.external.host_key_fingerprint)}
+					{:else}
+						<div class="min-w-0">
+							<dt class="text-sm text-ink-2">{t('column.spec')}</dt>
+							{#if details.flavor}
+								<dd>{t('row.cpu', { value: number.format(details.flavor.vcpus) })} · {t('row.ram', { value: number.format(details.flavor.ram / 1024) })}</dd>
+							{:else if resident.flavor_id}
+								<dd class="break-words">{resident.flavor_id}</dd>
+							{/if}
+							{#if disk != null}<dd>{t('row.disk', { value: number.format(disk) })}</dd>
+							{:else if !details.flavor && !resident.flavor_id}<dd>—</dd>{/if}
+						</div>
+						{@render summaryRow(t('column.image'), details.image)}
+						{@render summaryRow(t('column.network'), details.network)}
+						{@render summaryRow(tr('resident.floatingIp'), residentAddress(resident))}
+					{/if}
 					{#if resident.last_error_code}
 						{@render summaryRow(t('management.error'), residentErrorText(resident.last_error_code))}
 					{/if}
@@ -180,14 +190,17 @@
 		</Card>
 		{#if $auth.token && $auth.projectId}
 			{#key $scope}
-				{#if details.canManage && resident.management === 'managed'}
+				{#if details.canManage && resident.external}<ExternalServerCheck residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />{/if}
+				{#if details.canManage && residentCan(resident, 'resize')}
 					<ResidentResize residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />
 					<ResidentProtection residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
 				{/if}
-				<ResidentVolumes residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
-				<ResidentVolumeLoans residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId}
-					instanceProjectId={resident.project_id} projects={$auth.availableProjects} />
-				<ResidentSharedVolumes residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
+				{#if residentCan(resident, 'volumes')}
+					<ResidentVolumes residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
+					<ResidentVolumeLoans residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId}
+						instanceProjectId={resident.project_id} projects={$auth.availableProjects} />
+					<ResidentSharedVolumes residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
+				{/if}
 			{/key}
 		{/if}
 		<section aria-labelledby="resident-bookings-title">

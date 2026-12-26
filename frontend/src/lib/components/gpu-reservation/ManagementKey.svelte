@@ -17,7 +17,7 @@
 </script>
 
 <div class="min-w-0 space-y-2 border-y border-line py-3">
-	<p class="text-sm text-ink-2">{management === 'linked' ? t('management.linkedHelp', { account }) : t('management.managedHelp', { account })}</p>
+	<p class="text-sm text-ink-2">{management !== 'managed' ? t('management.linkedHelp', { account }) : t('management.managedHelp', { account })}</p>
 	<dl class="space-y-2">
 		{@render copyValue('account', t('management.account'), t('management.copyAccount'), account)}
 		{@render copyValue('publicKey', t('management.publicKey'), t('management.copyPublicKey'), publicKey)}

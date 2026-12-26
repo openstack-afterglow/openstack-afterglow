@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { gpuLabel } from '$lib/utils/residentGpu';
 	import { onDestroy, onMount } from 'svelte';
 	import { goto, pushState, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
@@ -758,7 +759,7 @@
 	{#if canManage && tab === 'manage'}
 		<div id="gpu-panel-manage" role="tabpanel" aria-labelledby="gpu-tabs-manage" tabindex="0" class="space-y-5">
 			{#if resident}
-				<GpuResidentManager {residents} {vpnAvailable} {vpnOnlyAvailable} {canManage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} onchanged={() => refreshBookings()} onopendetail={$authReady ? openResidentDetail : undefined} />
+				<GpuResidentManager {residents} {vpnAvailable} {vpnOnlyAvailable} {canManage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} externalEnabled={settings.external_servers_enabled ?? false} externalSetupCommand={settings.external_setup_command} onchanged={() => refreshBookings()} onopendetail={$authReady ? openResidentDetail : undefined} />
 			{/if}
 			<GpuModeSettings mode={settings.mode} onchanged={loadData} />
 		</div>
@@ -929,7 +930,7 @@
 					<li class="min-w-0 rounded-md border border-line p-4">
 						<div class="flex flex-wrap items-start justify-between gap-3">
 							<div class="min-w-0">
-								<div class="flex flex-wrap items-center gap-2"><Pill tone={row.status === 'active' ? 'success' : row.status === 'failed' ? 'danger' : 'neutral'}>{statusLabel(row.status)}</Pill><span class="font-medium text-ink-0">{row.gpu_profile} ×{row.gpu_count}</span>{#if residentName(row.resident_id)}<span class="text-sm text-ink-2">{residentName(row.resident_id)}</span>{/if}</div>
+								<div class="flex flex-wrap items-center gap-2"><Pill tone={row.status === 'active' ? 'success' : row.status === 'failed' ? 'danger' : 'neutral'}>{statusLabel(row.status)}</Pill><span class="font-medium text-ink-0">{gpuLabel(row)}</span>{#if residentName(row.resident_id)}<span class="text-sm text-ink-2">{residentName(row.resident_id)}</span>{/if}</div>
 								<p class="mt-2 text-sm tabular-nums text-ink-2">{formatDate(row.starts_at)} – {formatDate(row.ends_at)}</p>
 								{#if row.instance_request?.name}<p class="mt-1 text-sm text-ink-2">{row.instance_request.name}</p>{/if}
 								{#if row.mode === 'resident' && row.gpu_count > 1}
@@ -942,17 +943,17 @@
 							</div>
 							<div class="flex flex-wrap gap-2">
 								{#if row.mode === 'resident'}
-									<Button variant="secondary" ariaLabel={`${tr('reserve.view')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id)}>{tr('reserve.view')}</Button>
-									{#if $canWrite && residentMutationLevel(row, now) === 1}<Button variant="danger-outline" ariaLabel={`${tr('reserve.finishNow')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => void finishResident(row)}>{tr('reserve.finishNow')}</Button>{/if}
+									<Button variant="secondary" ariaLabel={`${tr('reserve.view')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id)}>{tr('reserve.view')}</Button>
+									{#if $canWrite && residentMutationLevel(row, now) === 1}<Button variant="danger-outline" ariaLabel={`${tr('reserve.finishNow')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => void finishResident(row)}>{tr('reserve.finishNow')}</Button>{/if}
 								{:else if row.can_manage && row.status !== 'cancelled'}
-									<Button variant="secondary" ariaLabel={`${tr('access.details')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id)}>{tr('access.details')}</Button>
+									<Button variant="secondary" ariaLabel={`${tr('access.details')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id)}>{tr('access.details')}</Button>
 								{/if}
 								{#if row.instance_id && row.mode === 'on_demand' && row.can_manage}<Button variant="secondary" ariaLabel={`${t('gpuReservation.openInstance')} ${row.instance_request?.name ?? row.instance_id}`} onclick={() => openInstance(row.instance_id!)}>{t('gpuReservation.openInstance')}</Button>{/if}
 								{#if row.mode === 'on_demand' && row.can_manage && ['scheduled', 'waiting_capacity'].includes(row.status)}
-									<Button variant="subtle" ariaLabel={`${t('gpuReservation.edit')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => editReservation(row)}>{t('gpuReservation.edit')}</Button>
-									<Button variant="danger-outline" ariaLabel={`${tc('actions.cancel')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => void updateStatus(row, 'cancel')}>{tc('actions.cancel')}</Button>
+									<Button variant="subtle" ariaLabel={`${t('gpuReservation.edit')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => editReservation(row)}>{t('gpuReservation.edit')}</Button>
+									<Button variant="danger-outline" ariaLabel={`${tc('actions.cancel')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => void updateStatus(row, 'cancel')}>{tc('actions.cancel')}</Button>
 								{:else if row.mode === 'on_demand' && row.can_manage && ['active', 'starting'].includes(row.status) && Date.parse(row.starts_at) <= Date.now()}
-									<Button variant="danger-outline" ariaLabel={`${t('gpuReservation.finish')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => void updateStatus(row, 'finish')}>{t('gpuReservation.finish')}</Button>
+									<Button variant="danger-outline" ariaLabel={`${t('gpuReservation.finish')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => void updateStatus(row, 'finish')}>{t('gpuReservation.finish')}</Button>
 								{/if}
 							</div>
 						</div>
