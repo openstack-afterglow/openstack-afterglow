@@ -115,7 +115,7 @@ export interface ReservationExtensionOptions {
 export type ResidentManagement = 'managed' | 'linked' | 'external';
 
 /** What Afterglow can do with an instance; decided by the server. */
-export type ResidentCapability = 'gpu_selection' | 'packages' | 'reboot' | 'resize' | 'disk_protection' | 'delete_disk' | 'volumes' | 'shared_volumes' | 'vpn';
+export type ResidentCapability = 'gpu_selection' | 'packages' | 'reboot' | 'resize' | 'disk_protection' | 'delete_disk' | 'volumes' | 'shared_volumes' | 'vpn' | 'power';
 
 /** A GPU that a server outside of OpenStack reported about itself. */
 export interface ResidentGpu { model: string; count: number }
@@ -140,6 +140,13 @@ export interface ExternalServerRemovalPreview {
 	bookings: { id: string; user: string | null; status: string; starts_at: string; ends_at: string; access_open: boolean }[];
 }
 
+export interface ResidentPower {
+	mode: GpuReservationMode;
+	state: 'off' | 'stopping' | 'starting' | 'on';
+	failed: boolean;
+	kept_on: string | null;
+}
+
 export interface ResidentInstance {
 	resident_id: string;
 	name: string;
@@ -147,6 +154,7 @@ export interface ResidentInstance {
 	gpu_count: number;
 	status: string;
 	ready: boolean;
+	power?: ResidentPower;
 	capabilities?: Partial<Record<ResidentCapability, boolean>>;
 	/** The size of an instance without a GPU in OpenStack. */
 	compute?: ReservedCompute | null;
@@ -174,6 +182,7 @@ export interface GpuReservationSettings {
 	domain_id: string;
 	mode: GpuReservationMode;
 	can_manage: boolean;
+	on_demand_lead_minutes?: number;
 	management_account?: string | null;
 	management_public_key?: string | null;
 	external_servers_enabled?: boolean;
@@ -215,7 +224,7 @@ export interface ResidentMetricsResponse {
 	lanes: ResidentLaneMetrics[];
 }
 
-export type ResidentPhase = 'queued' | 'creating' | 'booting' | 'address' | 'ssh' | 'ready' | 'removing' | 'resizing';
+export type ResidentPhase = 'queued' | 'creating' | 'booting' | 'address' | 'ssh' | 'ready' | 'removing' | 'resizing' | 'off' | 'stopping';
 
 export interface ResidentBookingSummary {
 	reservation_id: string;

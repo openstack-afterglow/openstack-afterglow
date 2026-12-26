@@ -251,5 +251,22 @@
 	"shared.errorNotFormatted": "卷尚未准备好。请等到它在第一个实例上可用后再挂接。",
 	"shared.errorBusy": "卷中的文件正在使用，无法分离。请关闭打开的文件并离开该目录。系统会自动重试。",
 	"loans.multiattach": "此类型的卷可以挂接到多个实例。在多个实例上使用普通文件系统会损坏数据，因此不在此处挂接。",
-	"resize.errorShared": "请先从此实例分离共享卷。如果正在为共享卷做准备，请在完成后重试。"
+	"resize.errorShared": "请先从此实例分离共享卷。如果正在为共享卷做准备，请在完成后重试。",
+	"power.title": "电源模式",
+	"power.resident": "常驻",
+	"power.onDemand": "非常驻",
+	"power.residentHelp": "预约之间也保持实例开机。",
+	"power.onDemandHelp": "平时关机，在预约开始前自动开机。",
+	"power.unsupported": "Afterglow 无法启动外部服务器和关联实例，因此它们保持常驻。",
+	"power.gpuHeld": "实例关机后不会释放已分配的 GPU。",
+	"power.lead": "非常驻预约最早可以在 {minutes} 分钟后开始。",
+	"power.tooSoon": "请选择更晚的非常驻预约开始时间。",
+	"power.confirm": "没有预约且空闲时，实例将正常关机。要切换到非常驻模式吗？",
+	"power.starting": "正在为预约启动实例。",
+	"power.failed": "实例启动失败，预约记录已保留。请联系管理员。",
+	"power.off": "已关机",
+	"power.stopping": "正在关机",
+	"power.guestBusy": "存在登录会话或用户进程，因此保持开机。",
+	"power.unknown": "无法确认空闲状态或正常关机，因此保持开机。",
+	"power.workBusy": "正在清理访问、手动使用或执行操作，因此保持开机。"
 }

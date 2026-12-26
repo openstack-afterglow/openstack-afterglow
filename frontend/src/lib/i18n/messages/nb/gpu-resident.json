@@ -251,5 +251,22 @@
 	"shared.errorNotFormatted": "Volumet er ikke klart ennå. Koble det til når det er tilgjengelig på den første instansen.",
 	"shared.errorBusy": "Volumet kan ikke kobles fra fordi filene er i bruk. Lukk åpne filer og gå ut av katalogen. Afterglow prøver igjen automatisk.",
 	"loans.multiattach": "Denne volumtypen kan kobles til flere instanser. Den kobles ikke til her fordi et vanlig filsystem som brukes på flere instanser, skader dataene.",
-	"resize.errorShared": "Koble de delte volumene fra denne instansen først. Hvis den klargjøres for delte volumer, prøver du igjen når det er ferdig."
+	"resize.errorShared": "Koble de delte volumene fra denne instansen først. Hvis den klargjøres for delte volumer, prøver du igjen når det er ferdig.",
+	"power.title": "Strømmodus",
+	"power.resident": "Alltid på",
+	"power.onDemand": "Ved behov",
+	"power.residentHelp": "Instansen står på mellom reservasjoner.",
+	"power.onDemandHelp": "Instansen er vanligvis av og starter automatisk før en reservasjon.",
+	"power.unsupported": "Eksterne servere og tilknyttede instanser står på fordi Afterglow ikke kan starte dem.",
+	"power.gpuHeld": "Tildelte GPU-er frigjøres ikke når instansen er av.",
+	"power.lead": "En reservasjon med oppstart ved behov kan tidligst starte om {minutes} minutter.",
+	"power.tooSoon": "Velg et senere starttidspunkt for denne reservasjonen.",
+	"power.confirm": "Instansen slås av på vanlig måte når den er ubrukt og ikke reservert. Bytte modus?",
+	"power.starting": "Starter instansen for reservasjonen.",
+	"power.failed": "Instansen kunne ikke starte. Reservasjonen beholdes. Kontakt en administrator.",
+	"power.off": "Av",
+	"power.stopping": "Slår av",
+	"power.guestBusy": "Instansen står på fordi det finnes en innlogging eller brukerprosess.",
+	"power.unknown": "Instansen står på fordi inaktivitet eller normal avslutning ikke kunne bekreftes.",
+	"power.workBusy": "Instansen står på på grunn av tilgangsopprydding, manuell bruk eller pågående arbeid."
 }

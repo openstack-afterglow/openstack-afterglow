@@ -251,5 +251,22 @@
 	"shared.errorNotFormatted": "Ổ đĩa chưa sẵn sàng. Hãy gắn sau khi có thể dùng trên máy ảo đầu tiên.",
 	"shared.errorBusy": "Không thể tháo ổ đĩa vì tệp đang được sử dụng. Hãy đóng các tệp đang mở và rời khỏi thư mục. Hệ thống sẽ tự động thử lại.",
 	"loans.multiattach": "Loại ổ đĩa này có thể gắn vào nhiều máy ảo. Ổ đĩa không được gắn ở đây vì dùng hệ thống tệp thông thường trên nhiều máy ảo sẽ làm hỏng dữ liệu.",
-	"resize.errorShared": "Hãy tháo ổ đĩa dùng chung khỏi máy ảo này trước. Nếu đang chuẩn bị cho ổ đĩa dùng chung, hãy thử lại khi hoàn tất."
+	"resize.errorShared": "Hãy tháo ổ đĩa dùng chung khỏi máy ảo này trước. Nếu đang chuẩn bị cho ổ đĩa dùng chung, hãy thử lại khi hoàn tất.",
+	"power.title": "Chế độ nguồn",
+	"power.resident": "Luôn bật",
+	"power.onDemand": "Bật theo lịch đặt",
+	"power.residentHelp": "Máy vẫn bật giữa các lượt đặt.",
+	"power.onDemandHelp": "Máy thường tắt và tự bật trước lượt đặt.",
+	"power.unsupported": "Máy chủ bên ngoài và máy liên kết luôn bật vì Afterglow không thể khởi động chúng.",
+	"power.gpuHeld": "GPU đã cấp phát không được giải phóng khi máy tắt.",
+	"power.lead": "Lượt đặt theo yêu cầu có thể bắt đầu sớm nhất sau {minutes} phút kể từ bây giờ.",
+	"power.tooSoon": "Hãy chọn thời gian bắt đầu muộn hơn cho lượt đặt này.",
+	"power.confirm": "Máy sẽ tắt đúng quy trình khi không sử dụng và không có lượt đặt. Chuyển chế độ?",
+	"power.starting": "Đang khởi động máy cho lượt đặt.",
+	"power.failed": "Không thể khởi động máy. Lượt đặt vẫn được giữ. Hãy liên hệ người quản lý.",
+	"power.off": "Đã tắt",
+	"power.stopping": "Đang tắt",
+	"power.guestBusy": "Máy vẫn bật vì có phiên đăng nhập hoặc tiến trình của người dùng.",
+	"power.unknown": "Máy vẫn bật vì không xác minh được trạng thái rảnh hoặc việc tắt đúng quy trình.",
+	"power.workBusy": "Máy vẫn bật để thu hồi quyền truy cập, sử dụng thủ công hoặc hoàn tất thao tác."
 }

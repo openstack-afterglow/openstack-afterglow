@@ -12,6 +12,10 @@
 	import ResidentVolumes from './ResidentVolumes.svelte';
 	import { residentDetailHref } from './residentDetailLink';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { confirmDialog } from '$lib/stores/confirm.svelte';
+	import { reservationErrorText } from '$lib/utils/gpuReservationErrors';
+	import ResidentPowerChoice from './ResidentPowerChoice.svelte';
+	import type { GpuReservationMode, ResidentPower } from '$lib/types/gpuReservation';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t as te } from '$lib/i18n/ns/gpu-external';
 	import { t } from '$lib/i18n/ns/gpu-resident';
@@ -67,6 +71,26 @@
 		void load(id, token, projectId, request.signal);
 		return () => request.abort();
 	});
+
+	let powerSaving = $state(false);
+	let powerError = $state('');
+	async function changePowerMode(mode: GpuReservationMode) {
+		const row = resident;
+		const { token, projectId } = $auth;
+		if (!row?.capabilities?.power || !details?.canManage || !token || !projectId || powerSaving || mode === (row.power?.mode ?? 'resident')) return;
+		if (mode === 'on_demand' && !(await confirmDialog(`${t('power.confirm')} ${t('power.gpuHeld')}`))) return;
+		if ($auth.projectId !== projectId || $auth.token !== token || resident?.resident_id !== row.resident_id) return;
+		powerSaving = true;
+		powerError = '';
+		try {
+			await api.put<ResidentPower>(`/api/v1/gpu-reservations/resident-instances/${encodeURIComponent(row.resident_id)}/power`, { mode, confirm_shutdown: mode === 'on_demand' }, token, projectId);
+			reload += 1;
+		} catch (error) {
+			powerError = reservationErrorText(error, tr('error.generic'));
+		} finally {
+			powerSaving = false;
+		}
+	}
 
 	async function loadBookings(id: string, token: string, projectId: string, signal: AbortSignal): Promise<GpuReservation[]> {
 		const now = Date.now();
@@ -151,6 +175,20 @@
 		<Alert tone="warning">{t('detail.notFound')}</Alert>
 	{:else if details && resident}
 		{@const disk = resident.boot_volume_size_gb ?? details.flavor?.disk}
+		{#if resident.power}
+			<Card surface="base">
+				{#if details.canManage && resident.capabilities?.power}
+					<ResidentPowerChoice mode={resident.power.mode} onselect={changePowerMode} locked={powerSaving} />
+				{:else if resident.capabilities?.power === false}
+					<p class="text-sm text-ink-2">{t('power.unsupported')}</p>
+				{/if}
+				{#if resident.power.mode === 'on_demand'}<p class="mt-2 text-sm text-ink-2">{t('power.gpuHeld')}</p>{/if}
+				{#if resident.power.failed}<Alert tone="danger">{t('power.failed')}</Alert>
+				{:else if resident.power.state === 'starting'}<Alert tone="info">{t('power.starting')}</Alert>
+				{:else if resident.power.kept_on}<Alert tone="warning">{resident.power.kept_on === 'guest_busy' ? t('power.guestBusy') : resident.power.kept_on === 'usage_unknown' || resident.power.kept_on === 'stop_failed' ? t('power.unknown') : t('power.workBusy')}</Alert>{/if}
+				{#if powerError}<Alert tone="danger">{powerError}</Alert>{/if}
+			</Card>
+		{/if}
 		<Card surface="base">
 			<dl class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
 				{@render summaryRow(ti('gpuReservation.profile'), resident.gpu_profile ? t('row.gpu', { profile: resident.gpu_profile, count: number.format(resident.gpu_count) }) : gpuLabel(resident))}

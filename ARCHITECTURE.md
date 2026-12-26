@@ -2673,9 +2673,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "597cbe3422714f71e0126cc0306be13b15c2eddb52012677279ad7e80aefa7a5",
-  "reviewed_at": "2026-12-26T15:39:42Z",
-  "summary": "Recheck booking and guest state before graceful non-resident shutdown; bound start retries"
+  "source_sha256": "06eae4e886d9c5a61c9bd8cb9b83349767df97165d3b59f6f3a931f433cd58d7",
+  "reviewed_at": "2026-12-26T15:51:38Z",
+  "summary": "WIP: resident/non-resident power choice screens and translations"
 }
 ```
 <!-- architecture-review:end -->
