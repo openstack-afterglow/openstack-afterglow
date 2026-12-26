@@ -1299,10 +1299,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 27,
 		tokens: ["#052e16","#06b6d4","#0d9488","#0f172a","#14b8a6","#1c1917","#22c55e","#3b82f6","#450a0a","#475569","#64748b","#78716c","#a855f7","#ea580c","#ec4899","#ef4444","#f0fdf4","#f59e0b","#f8fafc","#f97316","#fef2f2"],
 	},
-	"frontend/src/lib/components/UploadDock.svelte": {
-		count: 22,
-		tokens: ["bg-gray-750","bg-gray-800","bg-gray-900","bg-green-500","bg-indigo-500","bg-purple-900/40","bg-red-500","border-gray-700","border-purple-800","text-gray-200","text-gray-300","text-gray-400","text-gray-500","text-green-400","text-purple-300","text-red-400"],
-	},
 	"frontend/src/lib/components/UploadModal.svelte": {
 		count: 12,
 		tokens: ["bg-gray-600","bg-gray-700","bg-gray-900","bg-indigo-500","bg-indigo-600","border-gray-700","text-gray-400","text-gray-500","text-red-400"],

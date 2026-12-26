@@ -87,6 +87,18 @@ describe('ResizeModal', () => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
+	it('keeps a size that has to be booked closed, and sends the reason of an administrator', async () => {
+		const booked = { ...target, high_performance: true, reservation_required: true };
+		const { doResize } = renderModal({ resizeFlavors: [booked] });
+		await chooseCatalog(booked);
+		expect(await screen.findByText(tw('hpc.resize'))).toBeTruthy();
+		const submit = screen.getByRole<HTMLButtonElement>('button', { name: t('resize.submit') });
+		expect(submit.disabled).toBe(true);
+		await fireEvent.input(screen.getByLabelText(tw('hpc.reasonLabel')), { target: { value: 'Runs the licence server' } });
+		await fireEvent.click(await submitButton());
+		await waitFor(() => expect(doResize).toHaveBeenCalledWith(booked.id, null, 'Runs the licence server'));
+	});
+
 	it('preselects a recommendation in the catalog once ready', async () => {
 		const { doResize } = renderModal({}, { preselectFlavorId: target.id });
 		await waitFor(() => expect(screen.getAllByRole('button', { name: tw('flavor.selectLabel', { name: consumerFlavorLabel(target) }) })[0].getAttribute('aria-pressed')).toBe('true'));

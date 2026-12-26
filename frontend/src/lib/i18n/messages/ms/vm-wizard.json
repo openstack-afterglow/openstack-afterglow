@@ -360,5 +360,18 @@
 	"image.empty": "Tiada imej sepadan dengan kriteria",
 	"toast.usageRequestSubmitted": "Tempoh penggunaan yang diminta telah dihantar kepada pentadbir sistem untuk kelulusan. Jadual lalai sebulan digunakan sehingga diluluskan.",
 	"toast.usageRequestFailed": "Instans telah dicipta, tetapi permintaan kelulusan untuk tempoh penggunaan melebihi sebulan tidak dapat dihantar. Jadual lalai sebulan digunakan sekarang; minta semula melalui Lanjutkan tempoh.",
-	"toast.usageRequestRetry": "Minta semula"
+	"toast.usageRequestRetry": "Minta semula",
+	"hpc.badge": "Prestasi tinggi",
+	"hpc.required": "Saiz ini digunakan dengan tempahan",
+	"hpc.recommended": "Tempahan pengkomputeran prestasi tinggi disyorkan",
+	"hpc.rule": "{size}: tanpa GPU pun, sistem dengan sekurang-kurangnya {vcpus} vCPU dan memori melebihi {ram} GiB ialah pengkomputeran prestasi tinggi. Ia dikongsi melalui tempahan, sehingga {hours} jam setiap kali.",
+	"hpc.onDemand": "Halaman tempahan dibuka dengan saiz pilihan anda sudah diisi dalam borang.",
+	"hpc.resident": "Dalam domain ini, instans yang sentiasa hidup ditempah mengikut masa. Jika tiada yang sesuai, minta pengurus domain menambahnya.",
+	"hpc.permanent": "Untuk perkhidmatan yang mesti sentiasa berjalan, minta instans residen daripada pengurus domain, atau pilih kurang daripada {vcpus} vCPU atau memori paling banyak {ram} GiB.",
+	"hpc.optional": "Tempahan tidak diwajibkan buat masa ini, jadi instans biasa juga boleh dicipta.",
+	"hpc.reserve": "Pergi ke tempahan",
+	"hpc.reasonLabel": "Sebab mencipta tanpa tempahan (pentadbir sistem)",
+	"hpc.reasonHelp": "Masukkan sekurang-kurangnya 5 aksara untuk meneruskan. Sebab disimpan dalam log aktiviti.",
+	"hpc.resize": "Instans biasa tidak boleh ditukar kepada saiz ini",
+	"hpc.unavailable": "Had tidak dapat dimuatkan."
 }

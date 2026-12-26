@@ -21,6 +21,8 @@
 <button data-testid="select-first-flavor" onclick={() => store.flavors[0] && store.selectFlavor(store.flavors[0].id, store.flavors[0].name)}>select flavor</button>
 <button data-testid="refresh-manual" onclick={() => store.refreshFlavorOptions('manual')}>refresh</button>
 <button data-testid="refresh-periodic" onclick={() => store.refreshFlavorOptions('periodic')}>periodic</button>
+<button data-testid="give-reason" onclick={() => (store.reservationReason = 'Runs the licence server')}>reason</button>
+<button data-testid="reserve" onclick={() => store.reserveInstead()}>reserve</button>
 <button data-testid="deploy" onclick={() => store.deploy()}>deploy</button>
 <button data-testid="next" onclick={() => store.canNext && store.nextStep()}>next</button>
 <button data-testid="reset" onclick={() => store.handleReset()}>reset</button>

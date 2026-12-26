@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 import openstack
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field, StrictBool, StringConstraints
+from pydantic import BaseModel, Field, StrictBool, StrictInt, StringConstraints
 
 from app.api.deps import get_token_info, require_admin
 from app.config import get_settings
@@ -27,7 +27,9 @@ class ResourcePolicyUpdate(BaseModel):
 
 
 class RuntimeSettingUpdate(BaseModel):
-    value: StrictBool | Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
+    value: (
+        StrictBool | StrictInt | Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
+    )
 
 
 @asynccontextmanager

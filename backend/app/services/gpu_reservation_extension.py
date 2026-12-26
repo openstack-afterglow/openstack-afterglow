@@ -1,6 +1,6 @@
-"""Extending an active GPU booking into time that nobody else has booked.
+"""Extending an active booking into time that nobody else has booked.
 
-The new end is stored first, under the lock that every new booking of the same GPUs takes. From then on nothing ends the
+The new end is stored first, under the lock that every new booking of the same instance or pool takes. From then on nothing ends the
 booking at the old end. What still carries the old end is changed afterwards by the worker: the expiry of the keys on a
 resident instance, or the usage schedule of an instance that was created for the booking. Until that is confirmed the
 booking says ``pending`` and shows how long new logins work; the worker tries again until it succeeds or the booking ends.
@@ -22,7 +22,7 @@ from sqlalchemy import select
 
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_reservations import MAX_RESERVATION_DURATION, ExtendGpuReservationRequest
-from app.services import compute_pools, gpu_github_keys, identity_roles, nova
+from app.services import compute_pools, gpu_github_keys, identity_roles, nova, reservation_compute
 from app.services import gpu_reservations as base
 from app.services.work_dispatcher import DispatcherUnavailable, run_native
 
@@ -34,7 +34,7 @@ _MARGIN = timedelta(seconds=3)
 _CONCURRENCY = 4
 SCHEDULE_UNAVAILABLE = "gpu_reservation_schedule_unavailable"
 ACCESS_UNAVAILABLE = "gpu_resident_access_unavailable"
-SCHEDULE_REASON = "GPU reservation extended by its owner."
+SCHEDULE_REASON = "Reservation extended by its owner."
 # Why the booking cannot get longer, and the refusal of a request beyond that point.
 _REFUSED = {
     "max_length": (422, "gpu_reservation_extension_too_long"),
@@ -91,24 +91,7 @@ async def confirm(reservation_id: str, access_until: datetime) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _capacity_limit(
-    rows: list[GpuReservation], row: GpuReservation, latest: datetime, domain_limit: int, project_limit: int
-) -> tuple[datetime, str] | None:
-    """The first moment after the current end at which the pool has no room for this booking as well."""
-    moments = {row.ends_at, *(item.starts_at for item in rows if row.ends_at < item.starts_at < latest)}
-    for moment in sorted(moments):
-        running = [item for item in rows if item.starts_at <= moment < item.ends_at]
-        if sum(item.gpu_count for item in running) + row.gpu_count > domain_limit:
-            return moment, "domain_capacity"
-        own = sum(item.gpu_count for item in running if item.project_id == row.project_id)
-        if own + row.gpu_count > project_limit:
-            return moment, "project_capacity"
-    return None
-
-
-async def _latest_end(
-    session, row: GpuReservation, limits: tuple[int, int] | None, *, lock: bool
-) -> tuple[datetime, str]:
+async def _latest_end(session, row: GpuReservation, claim: base._Claim | None, *, lock: bool) -> tuple[datetime, str]:
     """The latest possible end and what sets it; with ``lock`` under the lock of the instance or resource class."""
     from app.services import gpu_resident
 
@@ -125,14 +108,18 @@ async def _latest_end(
         statement = statement.where(
             GpuReservation.domain_id == row.domain_id,
             GpuReservation.mode == "on_demand",
-            GpuReservation.resource_class == row.resource_class,
         )
     if lock:  # A locking read sees what was committed while this waited for the lock.
         statement = statement.with_for_update()
     rows = list((await session.scalars(statement)).all())
     if row.mode != "resident":
-        assert limits is not None
-        return _capacity_limit(rows, row, latest, *limits) or (latest, reason)
+        assert claim is not None
+        async with compute_pools._operator() as operator:
+            taken = await reservation_compute.demands(operator, rows, claim.limit)
+        shortage = reservation_compute.first_shortage(
+            rows, taken, claim.limit, claim.wanted, row.project_id, row.ends_at, latest
+        )
+        return shortage or (latest, reason)
     for other in rows:
         same_account = gpu_resident._same_account(other, row.user_id, row.access_user)
         if not same_account and not gpu_resident._shares_gpu(other, row.gpu_indices):
@@ -143,21 +130,28 @@ async def _latest_end(
     return latest, reason
 
 
-async def _pool_limits(conn, row: GpuReservation) -> tuple[int, int]:
-    """Domain and project limit of the pool; refuses while an administrator has paused it or changed the profile."""
+async def _pool_claim(conn, operator, row: GpuReservation) -> base._Claim:
+    """What the booking holds and the limits now; refuses while the pool is paused or after its profile changed."""
+    before = await reservation_compute.running(operator, row.domain_id)
     snapshot = await base._pool_snapshot(conn, row.project_id, row.domain_id)
-    if snapshot.get("state") != "active":
+    if snapshot.get("state") != "active" and (row.gpu_count or snapshot.get("state") != "unmanaged"):
         raise HTTPException(409, "gpu_reservation_pool_inactive")
-    if snapshot.get("policy_ready") is not True:
+    if snapshot["state"] == "active" and snapshot.get("policy_ready") is not True:
         raise HTTPException(503, "gpu_reservation_policy_unavailable")
-    if not any(
+    if row.gpu_count and not any(
         item.get("enabled") is True
         and item.get("resource_class") == row.resource_class
         and item.get("name") == row.gpu_profile
         for item in snapshot.get("gpu_profiles", [])
     ):
         raise HTTPException(409, "gpu_reservation_profile_changed")
-    return base._finite_capacity(snapshot, row.resource_class)
+    limit = await reservation_compute.limits(conn, operator, row.project_id, snapshot, before)
+    wanted = (await reservation_compute.demands(operator, [row], limit))[row.reservation_id]
+    if row.gpu_count:
+        limit.domain[row.resource_class], limit.project[row.resource_class] = base._finite_capacity(
+            snapshot, row.resource_class
+        )
+    return base._Claim(row.gpu_profile, row.resource_class, row.gpu_count, row.profile_fingerprint, wanted, limit)
 
 
 def _require_running(row: GpuReservation, margin: timedelta = timedelta(0)) -> None:
@@ -190,10 +184,12 @@ async def _own(principal: dict, reservation_id: str) -> GpuReservation:
     return row
 
 
-def _lock_name(row: GpuReservation) -> str:
+def _lock_names(row: GpuReservation) -> set[str]:
     from app.services import gpu_resident
 
-    return gpu_resident._resident_lock(row.resident_id) if row.mode == "resident" else row.resource_class
+    if row.mode == "resident":
+        return {gpu_resident._resident_lock(row.resident_id)}
+    return base._promise_locks(row.resource_class)
 
 
 async def options(conn, principal: dict, reservation_id: str) -> dict[str, Any]:
@@ -202,11 +198,16 @@ async def options(conn, principal: dict, reservation_id: str) -> dict[str, Any]:
     blocked_code, latest, limit = None, row.ends_at, None
     try:
         _require_running(row)
-        limits = await _pool_limits(conn, row) if row.mode != "resident" else None
+        claim = None
+        if row.mode != "resident":
+            async with compute_pools._operator() as operator:
+                claim = await _pool_claim(conn, operator, row)
         async with base._storage() as session:
             await _require_usable(session, row)
-            latest, limit = await _latest_end(session, row, limits, lock=False)
+            latest, limit = await _latest_end(session, row, claim, lock=False)
             latest = max(latest, row.ends_at)
+    except compute_pools.ComputePoolUnavailable as exc:
+        raise HTTPException(503, "gpu_reservation_policy_unavailable") from exc
     except HTTPException as exc:
         if exc.status_code != 409:
             raise
@@ -226,9 +227,9 @@ async def options(conn, principal: dict, reservation_id: str) -> dict[str, Any]:
     }
 
 
-async def _store(principal: dict, seen: GpuReservation, end: datetime, limits, lease=None) -> dict[str, Any]:
+async def _store(principal: dict, seen: GpuReservation, end: datetime, claim, lease=None) -> dict[str, Any]:
     async with base._storage() as session:
-        await base._lock_profiles(session, seen.domain_id, {_lock_name(seen)})
+        await base._lock_profiles(session, seen.domain_id, _lock_names(seen))
         row = await session.get(GpuReservation, seen.reservation_id, with_for_update=True)
         if row is None or row.user_id != principal["user_id"]:
             raise HTTPException(404, "gpu_reservation_not_found")
@@ -238,7 +239,7 @@ async def _store(principal: dict, seen: GpuReservation, end: datetime, limits, l
             raise HTTPException(409, "gpu_reservation_extension_not_later")
         if end > row.ends_at:  # The same end again is a repeated request, and already done.
             await _require_usable(session, row)
-            latest, limit = await _latest_end(session, row, limits, lock=True)
+            latest, limit = await _latest_end(session, row, claim, lock=True)
             if end > latest:
                 raise HTTPException(*_REFUSED[limit])
             confirmed = (_stored(row) or {}).get("access_until") or row.ends_at.isoformat()
@@ -267,8 +268,8 @@ async def extend(conn, principal: dict, reservation_id: str, request: ExtendGpuR
     try:
         async with compute_pools._operator() as operator, identity_roles._graph_lock(operator) as lease:
             # New on-demand bookings and changes of the pool limits hold this lock too.
-            limits = await _pool_limits(conn, row) if end != row.ends_at else None
-            return await _store(principal, row, end, limits, lease)
+            claim = await _pool_claim(conn, operator, row) if end != row.ends_at else None
+            return await _store(principal, row, end, claim, lease)
     except compute_pools.ComputePoolUnavailable as exc:
         raise HTTPException(503, "gpu_reservation_policy_unavailable") from exc
 

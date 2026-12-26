@@ -28,7 +28,7 @@
 
 {#if count > 0}
 	<div class="bulk-overlay-wrap" role="region" aria-label={ariaLabel} aria-busy={busy}>
-		<div class="bulk-overlay-panel material-overlay">
+		<div class="bulk-overlay-panel material-overlay" data-bottom-bar>
 			<div class="bulk-count" aria-live="polite"><RichText segments={t.rich('selection.overlayCount', { count })} /></div>
 			<div class="bulk-actions">
 				{#each actions as action (action.key)}

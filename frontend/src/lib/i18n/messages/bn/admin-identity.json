@@ -223,7 +223,7 @@
 	"projectDelete.resources.instances": "ইনস্ট্যান্স",
 	"projectDelete.resources.server_groups": "সার্ভার গ্রুপ",
 	"projectDelete.resources.volumes": "ভলিউম",
-	"projectDelete.resources.lent_volumes": "স্থায়ী GPU ইনস্ট্যান্সকে ধার দেওয়া ভলিউম",
+	"projectDelete.resources.lent_volumes": "স্থায়ী ইনস্ট্যান্সকে ধার দেওয়া ভলিউম",
 	"projectDelete.resources.volume_snapshots": "ভলিউম স্ন্যাপশট",
 	"projectDelete.resources.volume_backups": "ভলিউম ব্যাকআপ",
 	"projectDelete.resources.networks": "নেটওয়ার্ক",

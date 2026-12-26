@@ -17,7 +17,7 @@ from openstack.exceptions import EndpointNotFound
 from pydantic import AfterValidator, Field, model_validator
 
 from app.models.compute import FlavorInfo
-from app.services import flavor_eligibility, instance_resize, nova
+from app.services import flavor_eligibility, high_performance, instance_resize, nova
 from app.services.mcp_control_plane.catalog import _field, _flavor_visible
 from app.services.mcp_control_plane.compute import McpComputeError, _safe_server
 from app.services.mcp_control_plane.registry_types import (
@@ -255,6 +255,8 @@ async def _resize(
             flavor_eligibility.FlavorEligibilityUnavailable,
         ) as exc:
             raise ComputeExtraError("Nova resize is not eligible for this project or server state") from exc
+        if refused := await high_performance.refused_text(target, current=allocation.current):
+            raise ComputeExtraError(refused)
         if preview:
             return _preview(
                 f"nova-server:{server_id}",

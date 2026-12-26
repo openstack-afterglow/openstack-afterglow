@@ -60,12 +60,17 @@ export interface ReservationSshAccess {
 	source?: 'booking' | 'start' | 'fallback';
 }
 
+export interface ReservedCompute { vcpus: number; ram_mb: number }
+
 export interface GpuReservation {
 	reservation_id: string;
 	mode: GpuReservationMode;
 	resident_id: string | null;
 	gpu_profile: string;
+	/** 0: a high-performance system without a GPU, and `gpu_profile` is its size. */
 	gpu_count: number;
+	/** What the booking holds of CPU and memory. Missing for bookings of earlier releases. */
+	compute?: ReservedCompute | null;
 	/** Null or omitted means every GPU on the resident. */
 	gpu_indices?: number[] | null;
 	starts_at: string;
@@ -143,6 +148,8 @@ export interface ResidentInstance {
 	status: string;
 	ready: boolean;
 	capabilities?: Partial<Record<ResidentCapability, boolean>>;
+	/** The size of an instance without a GPU in OpenStack. */
+	compute?: ReservedCompute | null;
 	gpus?: ResidentGpu[] | null;
 	/** Managers only: a server outside of OpenStack. */
 	external?: { address: string; ssh_port: number; os: string | null; host_key_fingerprint: string | null; reboot_allowed?: boolean };
@@ -195,6 +202,7 @@ export interface ResidentLaneMetrics {
 	gpu_profile: string;
 	gpu_count: number;
 	status: string;
+	compute?: ReservedCompute | null;
 	gpus?: ResidentGpu[] | null;
 	metrics: TimelineMetrics;
 	gpu_metrics?: Record<number, TimelineMetrics>;

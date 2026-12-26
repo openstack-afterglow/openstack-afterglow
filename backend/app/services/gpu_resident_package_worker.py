@@ -93,7 +93,7 @@ async def _finish(row, now, outcome, *, code=None, report=None, log=None) -> Non
     if row.kind == "reboot" and outcome == "succeeded":
         name = resize.display_name(resident)
         await _mail(
-            row, "finished", f"GPU instance {name} was restarted. Log in with the same address, account and key."
+            row, "finished", f"Resident instance {name} was restarted. Log in with the same address, account and key."
         )
 
 
@@ -105,7 +105,7 @@ async def _mail(row, event, message) -> None:
                 user_id=user_id,
                 project_id=project_id,
                 event_key=f"resident-packages:{row.id}:{event}",
-                subject="GPU instance maintenance",
+                subject="Resident instance maintenance",
                 body=message,
             )
         except DispatcherUnavailable:
@@ -152,9 +152,9 @@ async def _begin(row, resident, now) -> bool:
     if row.kind != "check":
         name = resize.display_name(resident)
         message = (
-            f"GPU instance {name} is being restarted. Running processes stop; files, address, account and keys are kept."
+            f"Resident instance {name} is being restarted. Running processes stop; files, address, account and keys are kept."
             if row.kind == "reboot"
-            else f"Packages are being updated on GPU instance {name}. It stays available, but services can restart."
+            else f"Packages are being updated on resident instance {name}. It stays available, but services can restart."
         )
         await _mail(row, "started", message)
     return True

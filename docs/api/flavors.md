@@ -13,6 +13,10 @@ Nova 플레이버(인스턴스 스펙)를 조회하고 현재 프로젝트의 CP
 
 ---
 
+## 고성능 컴퓨팅 판정 필드
+
+Flavor 응답에는 서버가 계산한 `high_performance`(GPU가 없고 vCPU가 기준 이상이며 메모리가 기준 초과)와 `reservation_required`(이 요청자가 일반 방식으로는 만들거나 늘릴 수 없음)가 있습니다. 클라이언트는 기준을 직접 계산하지 않습니다. 기본 기준은 vCPU 12 이상, 메모리 32 GiB 초과이며 관리자가 런타임 설정 `compute.hpc_min_vcpus`, `compute.hpc_over_ram_gib`, `compute.hpc_require_reservation`으로 바꿉니다. 크기 조정 목록에서는 현재 사양보다 vCPU나 메모리가 커지는 경우만 `reservation_required`입니다.
+
 ## 인증 헤더
 
 | 헤더 | 설명 |
