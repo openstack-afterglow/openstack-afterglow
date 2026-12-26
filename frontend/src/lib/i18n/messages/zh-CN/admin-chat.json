@@ -761,7 +761,7 @@
 	"configuration.replaceStepRefused": "{step}：服务器已拒绝。{reason}。",
 	"configuration.replaceStepUnknown": "{step}：无法确认是否已应用。{reason}。",
 	"configuration.replaceStopped": "未全部完成即已停止",
-	"configuration.replaceStoppedHelp": "在此之前旧模型未被停用，因此所有设置仍可正常工作。继续时会先读取当前状态，只发送剩余步骤。",
+	"configuration.replaceStoppedHelp": "只有在所有位置都更改之后才会停用旧模型，因此所有设置仍可正常工作。继续时会先读取当前状态，只发送剩余步骤。",
 	"configuration.replaceDone": "已将{from}替换为{to}。",
 	"configuration.replaceClose": "关闭",
 	"configuration.replaceRunning": "正在替换",

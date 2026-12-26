@@ -761,7 +761,7 @@
 	"configuration.replaceStepRefused": "{step}: serveren avviste forespørselen. {reason}.",
 	"configuration.replaceStepUnknown": "{step}: det er ukjent om dette ble utført. {reason}.",
 	"configuration.replaceStopped": "Stoppet før alt var gjort",
-	"configuration.replaceStoppedHelp": "Den gamle modellen ble ikke slått av før dette punktet, så alle innstillinger virker fortsatt. Fortsetter du, leses gjeldende tilstand først, og bare de gjenstående trinnene sendes.",
+	"configuration.replaceStoppedHelp": "Den gamle modellen slås av først når alle steder er endret, så alle innstillinger virker fortsatt. Fortsetter du, leses gjeldende tilstand først, og bare de gjenstående trinnene sendes.",
 	"configuration.replaceDone": "Erstattet {from} med {to}.",
 	"configuration.replaceClose": "Lukk",
 	"configuration.replaceRunning": "Erstatter",

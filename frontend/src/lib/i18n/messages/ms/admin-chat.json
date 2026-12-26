@@ -761,7 +761,7 @@
 	"configuration.replaceStepRefused": "{step}: pelayan menolak. {reason}.",
 	"configuration.replaceStepUnknown": "{step}: tidak diketahui sama ada ini telah digunakan. {reason}.",
 	"configuration.replaceStopped": "Berhenti sebelum semuanya selesai",
-	"configuration.replaceStoppedHelp": "Model lama tidak dimatikan sebelum titik ini, jadi semua tetapan terus berfungsi. Jika diteruskan, keadaan semasa dibaca dahulu dan hanya langkah yang tinggal dihantar.",
+	"configuration.replaceStoppedHelp": "Model lama hanya dimatikan selepas semua tempat ditukar, jadi semua tetapan terus berfungsi. Jika diteruskan, keadaan semasa dibaca dahulu dan hanya langkah yang tinggal dihantar.",
 	"configuration.replaceDone": "{from} telah diganti dengan {to}.",
 	"configuration.replaceClose": "Tutup",
 	"configuration.replaceRunning": "Sedang mengganti",

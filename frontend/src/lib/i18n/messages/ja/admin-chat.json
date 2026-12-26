@@ -761,7 +761,7 @@
 	"configuration.replaceStepRefused": "{step}: サーバーが拒否しました。{reason}。",
 	"configuration.replaceStepUnknown": "{step}: 適用されたか確認できませんでした。{reason}。",
 	"configuration.replaceStopped": "途中で停止しました",
-	"configuration.replaceStoppedHelp": "ここまでに元のモデルは無効化されていないため、すべての設定は動作し続けます。続行すると、まず現在の状態を読み取り、残りの段階だけを送信します。",
+	"configuration.replaceStoppedHelp": "元のモデルはすべての箇所を変更した後にのみ無効化されるため、すべての設定は動作し続けます。続行すると、まず現在の状態を読み取り、残りの段階だけを送信します。",
 	"configuration.replaceDone": "{from}を{to}に置き換えました。",
 	"configuration.replaceClose": "閉じる",
 	"configuration.replaceRunning": "置き換え中",

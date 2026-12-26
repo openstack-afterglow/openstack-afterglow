@@ -761,7 +761,7 @@
 	"configuration.replaceStepRefused": "{step}: máy chủ từ chối. {reason}.",
 	"configuration.replaceStepUnknown": "{step}: không rõ đã áp dụng hay chưa. {reason}.",
 	"configuration.replaceStopped": "Đã dừng trước khi hoàn tất",
-	"configuration.replaceStoppedHelp": "Mô hình cũ chưa bị tắt trước thời điểm này nên mọi cài đặt vẫn hoạt động. Khi tiếp tục, trạng thái hiện tại được đọc trước và chỉ gửi các bước còn lại.",
+	"configuration.replaceStoppedHelp": "Mô hình cũ chỉ bị tắt sau khi mọi vị trí đã được thay đổi nên mọi cài đặt vẫn hoạt động. Khi tiếp tục, trạng thái hiện tại được đọc trước và chỉ gửi các bước còn lại.",
 	"configuration.replaceDone": "Đã thay {from} bằng {to}.",
 	"configuration.replaceClose": "Đóng",
 	"configuration.replaceRunning": "Đang thay thế",

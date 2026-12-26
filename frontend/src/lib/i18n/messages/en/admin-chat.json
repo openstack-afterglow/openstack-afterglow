@@ -761,7 +761,7 @@
 	"configuration.replaceStepRefused": "{step}: the server refused. {reason}.",
 	"configuration.replaceStepUnknown": "{step}: it is not known whether this was applied. {reason}.",
 	"configuration.replaceStopped": "Stopped before everything was done",
-	"configuration.replaceStoppedHelp": "The old model was not switched off before this point, so every setting keeps working. Continuing reads the current state first and sends only the remaining steps.",
+	"configuration.replaceStoppedHelp": "The old model is switched off only after every place was changed, so every setting keeps working. Continuing reads the current state first and sends only the remaining steps.",
 	"configuration.replaceDone": "Replaced {from} with {to}.",
 	"configuration.replaceClose": "Close",
 	"configuration.replaceRunning": "Replacing",

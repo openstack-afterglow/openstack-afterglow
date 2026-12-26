@@ -761,7 +761,7 @@
 	"configuration.replaceStepRefused": "{step}: সার্ভার প্রত্যাখ্যান করেছে। {reason}।",
 	"configuration.replaceStepUnknown": "{step}: প্রয়োগ হয়েছে কি না জানা যায়নি। {reason}।",
 	"configuration.replaceStopped": "সব শেষ হওয়ার আগে থেমে গেছে",
-	"configuration.replaceStoppedHelp": "এই পর্যন্ত পুরোনো মডেল বন্ধ করা হয়নি, তাই সব সেটিং কাজ করছে। চালিয়ে গেলে আগে বর্তমান অবস্থা পড়া হবে এবং শুধু বাকি ধাপ পাঠানো হবে।",
+	"configuration.replaceStoppedHelp": "সব জায়গা বদলানোর পরেই কেবল পুরোনো মডেল বন্ধ করা হয়, তাই সব সেটিং কাজ করছে। চালিয়ে গেলে আগে বর্তমান অবস্থা পড়া হবে এবং শুধু বাকি ধাপ পাঠানো হবে।",
 	"configuration.replaceDone": "{from}-এর বদলে {to} বসানো হয়েছে।",
 	"configuration.replaceClose": "বন্ধ করুন",
 	"configuration.replaceRunning": "বদলানো হচ্ছে",

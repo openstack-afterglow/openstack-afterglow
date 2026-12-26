@@ -761,7 +761,7 @@
 	"configuration.replaceStepRefused": "{step}: seva imekataa. {reason}.",
 	"configuration.replaceStepUnknown": "{step}: haijulikani kama hili lilitekelezwa. {reason}.",
 	"configuration.replaceStopped": "Imesimama kabla ya yote kukamilika",
-	"configuration.replaceStoppedHelp": "Modeli ya zamani haikuzimwa kabla ya hapa, kwa hivyo mipangilio yote inaendelea kufanya kazi. Ukiendelea, hali ya sasa husomwa kwanza na hatua zilizobaki tu hutumwa.",
+	"configuration.replaceStoppedHelp": "Modeli ya zamani huzimwa tu baada ya sehemu zote kubadilishwa, kwa hivyo mipangilio yote inaendelea kufanya kazi. Ukiendelea, hali ya sasa husomwa kwanza na hatua zilizobaki tu hutumwa.",
 	"configuration.replaceDone": "{from} imebadilishwa na {to}.",
 	"configuration.replaceClose": "Funga",
 	"configuration.replaceRunning": "Inabadilisha",
