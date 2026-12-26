@@ -3,14 +3,15 @@
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from itertools import count
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException
-from openstack.exceptions import BadRequestException, ResourceNotFound
-from sqlalchemy import select
+from openstack.exceptions import BadRequestException, ConflictException, ResourceNotFound
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.db import GpuReservation, GpuResidentInstance
@@ -47,9 +48,73 @@ class Crash(BaseException):
     pass
 
 
+FLOATING = {A: "192.0.2.1", B: "192.0.2.2", C: "192.0.2.3"}
+FIXED = {A: "10.0.0.1", B: "10.0.0.2", C: "10.0.0.3"}
+
+
+class Network:
+    """Neutron as far as shared volumes use it. Every instance is behind a floating IP."""
+
+    def __init__(self):
+        self.groups, self.rules, self.numbers = [], [], count()
+        self.server_ports = {key: [self.port(key, {FIXED[key]: "subnet"})] for key in (A, B, C)}
+
+    def port(self, key, addresses, **changes):
+        fixed = [dict(ip_address=address, subnet_id=subnet) for address, subnet in addresses.items()]
+        values = dict(id=f"port-{key}-{'-'.join(addresses)}", device_id=SERVER.get(key, key), project_id="vm-project")
+        values |= dict(fixed_ips=fixed, security_group_ids=["default"], is_port_security_enabled=True)
+        return SimpleNamespace(**{**values, **changes})
+
+    def move(self, key, address, subnet="subnet"):
+        self.server_ports[key] = [self.port(key, {address: subnet})]
+
+    def ports(self, *, device_id):
+        return [port for ports in self.server_ports.values() for port in ports if port.device_id == device_id]
+
+    def update_port(self, identifier, *, security_groups):
+        port = next(port for ports in self.server_ports.values() for port in ports if port.id == identifier)
+        port.security_group_ids = security_groups
+
+    def ips(self, *, floating_ip_address):
+        return []
+
+    def security_groups(self, *, name, project_id):
+        return self.groups
+
+    def create_security_group(self, **values):
+        self.groups.append(SimpleNamespace(id=f"g{next(self.numbers)}", project_id="vm-project", **values))
+        return self.groups[-1]
+
+    def security_group_rules(self, *, security_group_id, direction):
+        assert direction == "ingress"
+        return [rule for rule in self.rules if rule.security_group_id == security_group_id]
+
+    def create_security_group_rule(self, **values):
+        assert values["direction"] == "ingress" and values["port_range_min"] == values["port_range_max"] == 7777
+        if any(rule.remote_ip_prefix == values["remote_ip_prefix"] for rule in self.rules):
+            raise ConflictException(http_status=409)
+        self.rules.append(SimpleNamespace(id=str(next(self.numbers)), **values))
+
+    def delete_security_group_rule(self, identifier, *, ignore_missing):
+        self.rules = [rule for rule in self.rules if rule.id != identifier]
+
+    @property
+    def open(self):
+        return {rule.remote_ip_prefix.removesuffix("/32") for rule in self.rules}
+
+    def reaches(self, source, target):
+        """Whether the kernel of ``source`` can open TCP 7777 of ``target`` with its fixed address."""
+        port = self.server_ports[target][0]
+        return self.server_ports[source][0].fixed_ips[0]["ip_address"] in self.open and bool(
+            {group.id for group in self.groups} & set(port.security_group_ids)
+        )
+
+
 class Machine:
     def __init__(self, key):
         self.key = key
+        self.addresses = {FIXED[key]}
+        self.nodes = {}
         self.power = "ACTIVE"
         self.prepared = True
         self.kernel_old = False
@@ -71,7 +136,7 @@ class Cloud:
         self.calls = []
         self.crash = None
         self.reject = {}
-        self.groups = []
+        self.network = Network()
 
     def _do(self, name, change):
         """Optionally lose the answer after the change, or crash before or after it."""
@@ -169,7 +234,7 @@ class Cloud:
         machine = self._reach(resident)
         assert not machine.mounted
         machine.restarts += 1
-        machine.kernel_old, machine.table = False, None
+        machine.kernel_old, machine.table, machine.nodes = False, None, {}
         return 0
 
     async def apply(self, resident, node, table):
@@ -178,7 +243,12 @@ class Cloud:
             return 89
         if machine.table and int(machine.table.split(":")[0]) > int(table.split(":")[0]):
             return 76
-        machine.table = table
+        wanted = dict(item.split("=") for item in table.partition(":")[2].split(","))
+        assert len(set(wanted.values())) == len(wanted), "the kernel knows an address only once"
+        stale = any(machine.nodes.get(number, address) != address for number, address in wanted.items())
+        if wanted[str(node.number)] not in machine.addresses or stale and machine.mounted:
+            return 93 if machine.mounted else 92
+        machine.table, machine.nodes = table, wanted
         return 0
 
     async def guest(self, resident, node, table, member, volume, action, *, check=""):
@@ -192,8 +262,8 @@ class Cloud:
             machine.mounted = False
             return 0
         assert SERVER[machine.key] in [item["server_id"] for item in self.live.attachments]
-        if await self.apply(resident, node, table):
-            return 89
+        if rc := await self.apply(resident, node, table):
+            return rc
         if action == "format":
             if self.contents == volume.id:
                 return 0
@@ -214,6 +284,11 @@ class Cloud:
             if other.mounted and other is not machine and other.power == "ACTIVE":
                 numbers = [item.split("=")[0] + "=" for item in other.table.split(":")[1].split(",")]
                 assert number in numbers, "mounted next to a member that does not know this instance"
+                higher, lower = sorted((machine, other), key=lambda item: item.key, reverse=True)
+                if not self.network.reaches(higher.key, lower.key) or not self.network.reaches(machine.key, other.key):
+                    return 91
+                if other.nodes != machine.nodes:
+                    return 94  # dlm_match_nodes in the kernel
         self._do("mount", lambda: setattr(machine, "mounted", True))
         return 0
 
@@ -280,11 +355,6 @@ async def env(monkeypatch, tmp_path):
     monkeypatch.setattr(nova, "list_volume_attachments", cloud.attachments)
     monkeypatch.setattr(nova, "attach_volume", cloud.attach)
     monkeypatch.setattr(nova, "detach_volume", cloud.detach)
-    monkeypatch.setattr(
-        gpu_shared_volume_network,
-        "reconcile",
-        lambda conn, server, project, addresses: cloud.groups.append((KEY[server], addresses)),
-    )
     monkeypatch.setattr(gpu_shared_volume_guest, "prepare", cloud.prepare)
     monkeypatch.setattr(gpu_shared_volume_guest, "reboot", cloud.reboot)
     monkeypatch.setattr(gpu_shared_volume_guest, "apply_nodes", cloud.apply)
@@ -375,6 +445,13 @@ async def member(env, key, user=OWNER):
     return next((row for volume in view["volumes"] for row in volume["members"] if row["here"]), None)
 
 
+async def join(env, key, volume):
+    """A request at the time of the simulated clock."""
+    await api.join(OWNER, RID[key], volume)
+    where, now = GpuSharedVolumeMember.resident_id == RID[key], base._db_time(env.now)
+    await change(env, GpuSharedVolumeMember, where, created_at=now, updated_at=now, step_at=now)
+
+
 async def shared(env, *keys):
     """A volume mounted on every given instance."""
     await prepare(env, *keys)
@@ -399,8 +476,10 @@ async def test_one_volume_is_mounted_on_several_instances_and_formatted_once(env
     assert row["formatted"] and [item["step"] for item in row["members"]] == ["mounted"] * 3
     assert (await member(env, B))["home_path"] == "~/data/sets"
     assert env.cloud.formats == 1 and env.cloud.live.is_multiattach
-    # Every member allows the two others through the firewall of the project network.
-    assert {key: addresses for key, addresses in env.cloud.groups}[A] == {"192.0.2.2", "192.0.2.3"}
+    # Every kernel has the same list, and the group of the project lets all members in.
+    nodes = {str(number): FIXED[key] for number, key in enumerate((A, B, C), 1)}
+    assert [env.cloud.machines[key].nodes for key in (A, B, C)] == [nodes] * 3
+    assert env.cloud.network.open == set(FIXED.values())
 
     await api.leave(OWNER, RID[A], volume)
     await tick(env, 4)
@@ -708,7 +787,7 @@ async def test_numbers_are_never_used_again(env):
     assert ",2=" in gpu_shared_volume_guest.table(await rows(env, GpuSharedVolumeNode))[1]
     await tick(env, 2, minutes=61)
     generation, table = gpu_shared_volume_guest.table(await rows(env, GpuSharedVolumeNode))
-    assert table == f"{generation}:1=192.0.2.1" and generation == 3
+    assert table == f"{generation}:1=10.0.0.1" and generation == 3
     await tick(env)
     assert env.cloud.machines[A].table == table
     await prepare(env, C)
@@ -718,12 +797,30 @@ async def test_numbers_are_never_used_again(env):
 @pytest.mark.asyncio
 async def test_an_address_changes_only_without_a_mounted_volume(env):
     volume = await shared(env, A, B)
+    # Another floating IP changes nothing: no list holds one.
     await change(env, GpuResidentInstance, GpuResidentInstance.resident_id == RID[B], floating_ip="192.0.2.99")
+    before = env.cloud.machines[A].table
     await tick(env, 2)
-    assert "192.0.2.99" not in env.cloud.machines[A].table
+    assert env.cloud.machines[A].table == before
+    env.cloud.network.move(B, "10.0.0.99")
+    env.cloud.machines[B].addresses = {"10.0.0.99"}
+    await tick(env, 2)
+    assert env.cloud.machines[A].table == before
+    assert await node_error(env, B) == "address_pending"
     await api.leave(OWNER, RID[B], volume)
     await tick(env, 6)
-    assert "2=192.0.2.99" in env.cloud.machines[A].table
+    assert env.cloud.machines[A].mounted and env.cloud.machines[A].nodes == {"1": "10.0.0.1", "2": "10.0.0.2"}
+    # The kernel of the first member still has the old address, so nobody joins until it let the volume go once.
+    assert await node_error(env, A) == "address_pending"
+    with refuses("peer_address_pending"):
+        await api.join(OWNER, RID[B], volume)
+    await api.leave(OWNER, RID[A], volume)
+    await tick(env, 6)
+    for key in (B, A):
+        await api.join(OWNER, RID[key], volume)
+        await tick(env, 6)
+    assert env.cloud.machines[A].mounted and env.cloud.machines[B].mounted
+    assert env.cloud.machines[A].nodes == env.cloud.machines[B].nodes == {"1": "10.0.0.1", "2": "10.0.0.99"}
 
 
 @pytest.mark.asyncio
@@ -828,43 +925,263 @@ async def test_a_restarted_instance_mounts_again(env):
     assert env.cloud.machines[A].mounted and env.cloud.formats == 1
 
 
-def test_network_rules_allow_only_prepared_instances():
-    class Network:
-        def __init__(self):
-            self.groups, self.rules, self.updates = [], [], []
-            self.server_ports = [
-                SimpleNamespace(id="p1", security_group_ids=["default"], is_port_security_enabled=True),
-                SimpleNamespace(id="p2", security_group_ids=[], is_port_security_enabled=False),
-            ]
+async def node_error(env, key):
+    code = (await api.list_shared(OWNER, RID[key]))["node"]["last_error_code"]
+    return code and code.removeprefix(api.PREFIX)
 
-        def security_groups(self, **_):
-            return self.groups
 
-        def create_security_group(self, **values):
-            self.groups.append(SimpleNamespace(id="g1", project_id="vm-project", **values))
-            return self.groups[-1]
+async def earlier_release(env, *keys, mounted=()):
+    """The state that 1.58.17 left: floating IPs in the journal, and in every kernel its own fixed address."""
+    volume = await shared(env, *keys)
+    for number, key in enumerate(keys, 1):
+        await change(env, GpuSharedVolumeNode, GpuSharedVolumeNode.resident_id == RID[key], address=FLOATING[key])
+        machine = env.cloud.machines[key]
+        machine.nodes = {str(other): FLOATING[item] for other, item in enumerate(keys, 1)}
+        machine.nodes[str(number)] = FIXED[key]
+        if key not in mounted:
+            machine.mounted = False
+            left = [item for item in env.cloud.live.attachments if item["server_id"] != SERVER[key]]
+            env.cloud.live.attachments, env.cloud.live.status = left, "in-use" if left else "available"
+            async with env.factory() as session:
+                await session.execute(
+                    delete(GpuSharedVolumeMember).where(GpuSharedVolumeMember.resident_id == RID[key])
+                )
+                await session.commit()
+    # The last instance that set the rules had removed its own.
+    env.cloud.network.rules = []
+    gpu_shared_volume_network.reconcile(env.cloud, SERVER[A], "vm-project", {FLOATING[B]})
+    return volume
 
-        def security_group_rules(self, **_):
-            return self.rules
 
-        def create_security_group_rule(self, **values):
-            assert values["direction"] == "ingress" and values["port_range_min"] == values["port_range_max"] == 7777
-            self.rules.append(SimpleNamespace(id=str(len(self.rules)), **values))
+@pytest.mark.asyncio
+async def test_a_member_of_the_earlier_release_keeps_its_list_until_it_leaves(env):
+    volume = await earlier_release(env, A, B, mounted=(A,))
+    before = dict(env.cloud.machines[A].nodes)
+    await tick(env, 5)
+    assert env.cloud.machines[A].mounted and env.cloud.machines[A].nodes == before
+    assert await node_error(env, A) == "address_pending" and await node_error(env, B) is None
+    with refuses("peer_address_pending"):
+        await api.join(OWNER, RID[B], volume)
+    assert len(env.cloud.live.attachments) == 1
+    await api.leave(OWNER, RID[A], volume)
+    await tick(env, 6)
+    assert await node_error(env, A) is None
+    for key in (B, A):
+        await api.join(OWNER, RID[key], volume)
+        await tick(env, 6)
+    assert env.cloud.machines[A].mounted and env.cloud.machines[B].mounted and env.cloud.formats == 1
+    assert env.cloud.network.open == {FIXED[A], FIXED[B]}
 
-        def delete_security_group_rule(self, identifier, **_):
-            self.rules = [rule for rule in self.rules if rule.id != identifier]
 
-        def ports(self, *, device_id):
-            assert device_id == "server"
-            return self.server_ports
+@pytest.mark.asyncio
+async def test_instances_of_the_earlier_release_without_a_mount_move_at_once(env):
+    volume = await earlier_release(env, A, B)
+    await tick(env, 5)
+    assert [env.cloud.machines[key].nodes for key in (A, B)] == [{"1": FIXED[A], "2": FIXED[B]}] * 2
+    for key in (B, A):
+        await api.join(OWNER, RID[key], volume)
+    await tick(env, 8)
+    assert env.cloud.machines[A].mounted and env.cloud.machines[B].mounted
 
-        def update_port(self, identifier, *, security_groups):
-            self.updates.append((identifier, security_groups))
-            self.server_ports[0].security_group_ids = security_groups
 
+@pytest.mark.asyncio
+async def test_the_only_instance_of_the_earlier_release_need_not_leave(env):
+    volume = await earlier_release(env, A, mounted=(A,))
+    await prepare(env, B)
+    await api.join(OWNER, RID[B], volume)
+    await tick(env, 6)
+    assert env.cloud.machines[A].mounted and env.cloud.machines[B].mounted
+
+
+@pytest.mark.asyncio
+async def test_a_request_that_waits_ends_when_a_peer_turns_out_to_be_outdated(env):
+    volume = await earlier_release(env, A, B, mounted=(A,))
+    await join(env, B, volume)  # Before the first check of the new release.
+    env.cloud.calls.clear()
+    await tick(env, 8, minutes=0.25)
+    await tick(env, 3)
+    assert "attach" not in env.cloud.calls
+    row = await member(env, B)
+    assert (row["step"], row["last_error_code"]) == ("left", "gpu_shared_volume_peer_address_pending")
+    assert len(env.cloud.live.attachments) == 1 and env.cloud.machines[A].mounted
+
+
+@pytest.mark.asyncio
+async def test_an_instance_on_another_network_is_refused_before_anything_changes(env):
+    await prepare(env, A)
+    env.cloud.network.move(B, "10.9.0.2", "elsewhere")
+    env.cloud.machines[B].kernel_old = True
+    await prepare(env, B, allow_restart=True)
+    assert await node_error(env, B) == "other_network" and env.cloud.machines[B].restarts == 0
+    with refuses("other_network"):
+        await api.create(OWNER, RID[B], "sets", 10)
+    assert env.cloud.network.open == {FIXED[A]}
+    # A second interface in the common network is enough, and it is the one that counts.
+    env.cloud.network.server_ports[B].append(env.cloud.network.port(B, {FIXED[B]: "subnet"}))
+    await prepare(env, B, allow_restart=True)
+    assert await node_error(env, B) is None
+    assert env.cloud.machines[A].nodes == {"1": FIXED[A], "2": FIXED[B]}
+
+
+@pytest.mark.asyncio
+async def test_an_instance_that_moved_away_leaves_the_lists(env):
+    await prepare(env, A, B)
+    env.cloud.network.move(B, "10.9.0.2", "elsewhere")
+    await tick(env, 3)
+    assert await node_error(env, B) == "other_network" and await node_error(env, A) is None
+    assert env.cloud.machines[A].nodes == {"1": FIXED[A]}
+    env.cloud.network.move(B, FIXED[B])
+    await prepare(env, B)
+    assert await node_error(env, B) is None
+    assert env.cloud.machines[A].nodes == {"1": FIXED[A], "2": FIXED[B]}
+
+
+@pytest.mark.asyncio
+async def test_two_instances_prepared_at_once_on_different_networks_do_not_exclude_each_other(env):
+    env.cloud.network.move(B, "10.9.0.2", "elsewhere")
+    await prepare(env, A, B)
+    assert await node_error(env, A) is None and await node_error(env, B) == "other_network"
+
+
+@pytest.mark.asyncio
+async def test_the_address_of_a_removed_instance_is_not_used_twice(env):
+    await prepare(env, A, B)
+    async with env.factory() as session:
+        await session.delete(await session.get(GpuResidentInstance, RID[B]))
+        await session.commit()
+    env.cloud.network.server_ports[B] = []
+    env.cloud.network.move(C, FIXED[B])
+    env.cloud.machines[C].addresses = {FIXED[B]}
+    await prepare(env, C)
+    assert await node_error(env, C) == "address_in_use"
+    await tick(env, 2, minutes=61)
+    await prepare(env, C)
+    assert await node_error(env, C) is None
+    assert env.cloud.machines[A].nodes == {"1": FIXED[A], "3": FIXED[B]}
+
+
+@pytest.mark.asyncio
+async def test_a_second_member_names_the_missing_connection_and_can_join_again(env, monkeypatch):
+    volume = await shared(env, A)
+    await prepare(env, B)
+    reconcile = gpu_shared_volume_network.reconcile
+    monkeypatch.setattr(gpu_shared_volume_network, "reconcile", lambda *_: None)
+    env.cloud.network.rules = []
+    await join(env, B, volume)
+    await tick(env, 6, minutes=0.5)
+    row = await member(env, B)
+    assert (row["step"], row["last_error_code"]) == ("mount", "gpu_shared_volume_no_connection")
+    await tick(env, 5)
+    row = await member(env, B)
+    assert (row["step"], row["last_error_code"]) == ("left", "gpu_shared_volume_no_connection")
+    assert env.cloud.machines[A].mounted and len(env.cloud.live.attachments) == 1
+    # The worker repairs the rules by itself, also when no list changes.
+    monkeypatch.setattr(gpu_shared_volume_network, "reconcile", reconcile)
+    await tick(env, 2)
+    await api.join(OWNER, RID[B], volume)
+    await tick(env, 5)
+    assert env.cloud.machines[B].mounted and (await member(env, B))["last_error_code"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_different_list_is_named_and_a_short_difference_does_no_harm(env):
+    volume = await shared(env, A)
+    await prepare(env, B)
+    nodes, env.cloud.machines[A].nodes = env.cloud.machines[A].nodes, {"1": FIXED[A], "2": FLOATING[B]}
+    await join(env, B, volume)
+    await tick(env, 6, minutes=0.5)
+    assert (await member(env, B))["last_error_code"] == "gpu_shared_volume_address_table"
+    env.cloud.machines[A].nodes = nodes
+    await tick(env, 2, minutes=0.5)
+    assert env.cloud.machines[B].mounted and (await member(env, B))["last_error_code"] is None
+
+
+@pytest.mark.asyncio
+async def test_an_address_that_the_guest_does_not_have_is_named(env):
+    await prepare(env, A)
+    env.cloud.machines[B].addresses = {"10.0.0.77"}
+    await prepare(env, B)
+    assert await node_error(env, B) == "address_missing"
+    env.cloud.machines[B].addresses = {FIXED[B]}
+    await tick(env, 2)
+    assert await node_error(env, B) is None
+
+
+def network_with(servers):
     network = Network()
-    conn = SimpleNamespace(network=network)
-    for addresses in ({"192.0.2.1", "192.0.2.2"}, {"192.0.2.2", "192.0.2.3"}, {"192.0.2.2", "192.0.2.3"}):
-        gpu_shared_volume_network.reconcile(conn, "server", "vm-project", addresses)
-        assert {rule.remote_ip_prefix for rule in network.rules} == {f"{item}/32" for item in addresses}
-    assert len(network.groups) == 1 and network.updates == [("p1", ["default", "g1"])]
+    addresses = {f"server-{number}": f"10.0.0.{number}" for number in range(1, servers + 1)}
+    network.server_ports = {key: [network.port(key, {address: "subnet"})] for key, address in addresses.items()}
+    return network, SimpleNamespace(network=network), addresses
+
+
+@pytest.mark.parametrize("members", [2, 3, 8])
+@pytest.mark.parametrize("backwards", [False, True])
+def test_network_rules_converge_from_any_order(members, backwards):
+    network, conn, addresses = network_with(members)
+    # What 1.58.17 left behind: every instance removed what the one before had added.
+    for number in range(1, members + 1):
+        gpu_shared_volume_network.reconcile(conn, f"server-{number}", "vm-project", {f"192.0.2.{number}"})
+    for server in sorted(addresses, reverse=backwards):
+        gpu_shared_volume_network.reconcile(conn, server, "vm-project", set(addresses.values()))
+        assert network.open == set(addresses.values())
+    assert len(network.groups) == 1 and len(network.rules) == members
+    for ports in network.server_ports.values():
+        assert ports[0].security_group_ids == ["default", network.groups[0].id]
+
+
+def test_two_members_that_add_the_same_rule_at_once_do_not_fail():
+    network, conn, addresses = network_with(2)
+    create, other = network.create_security_group_rule, []
+
+    def race(**values):
+        if not other:
+            other.append(create(**values))
+        create(**values)
+
+    network.create_security_group_rule = race
+    gpu_shared_volume_network.reconcile(conn, "server-1", "vm-project", set(addresses.values()))
+    assert network.open == set(addresses.values())
+
+    def full(**_):
+        raise ConflictException(http_status=409)
+
+    network.create_security_group_rule = full
+    with pytest.raises(ConflictException):
+        gpu_shared_volume_network.reconcile(conn, "server-1", "vm-project", {"10.0.0.77"})
+
+
+def test_a_port_without_security_is_left_alone():
+    network, conn, _ = network_with(1)
+    network.server_ports["server-1"][0].is_port_security_enabled = False
+    gpu_shared_volume_network.reconcile(conn, "server-1", "vm-project", {"10.0.0.1"})
+    assert network.server_ports["server-1"][0].security_group_ids == ["default"]
+
+
+def test_the_address_of_a_member_comes_from_its_port():
+    network, conn, _ = network_with(3)
+
+    def address(server, peers=(), known=(None,), floating=None):
+        peers = [(peer, recorded, False) for peer, recorded in peers]
+        return gpu_shared_volume_network.member_address(conn, "vm-project", server, peers, "", list(known), floating)
+
+    assert address("server-1") == "10.0.0.1"
+    assert address("server-1", known=["192.0.2.1"]) == "10.0.0.1"
+    # Two interfaces: the subnet of the others decides, then what is known, then the target of the floating IP.
+    network.server_ports["server-2"].append(network.port("server-2", {"10.5.0.2": "second"}))
+    assert address("server-2", [("server-1", "10.0.0.1")]) == "10.0.0.2"
+    assert address("server-2", known=["10.5.0.2"]) == "10.5.0.2"
+    with pytest.raises(gpu_shared_volume_network.Refused, match="address_unknown"):
+        address("server-2")
+    network.ips = lambda *, floating_ip_address: [SimpleNamespace(fixed_ip_address="10.5.0.2")]
+    assert address("server-2", known=["192.0.2.2"], floating="192.0.2.2") == "10.5.0.2"
+    # A peer whose recorded address is not on its port says nothing about the network.
+    assert address("server-3", [("server-1", "192.0.2.1"), ("server-2", "10.0.0.2")]) == "10.0.0.3"
+    with pytest.raises(gpu_shared_volume_network.Refused, match="other_network"):
+        address("server-3", [("server-2", "10.5.0.2")])
+    # Ports of another project and IPv6 do not count.
+    network.server_ports["server-3"][0].project_id = "foreign"
+    with pytest.raises(gpu_shared_volume_network.Refused, match="address_unknown"):
+        address("server-3")
+    network.server_ports["server-3"] = [network.port("server-3", {"2001:db8::3": "subnet"})]
+    with pytest.raises(gpu_shared_volume_network.Refused, match="address_unknown"):
+        address("server-3")

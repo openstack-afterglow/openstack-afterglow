@@ -242,11 +242,10 @@ async def _address(conn, node, resident, work):
     """The verified address of an instance, or a Stop with the reason why it cannot be a member."""
     nodes = [row for row in work.project_nodes(node.project_id) if not row.retired and row.id != node.id]
     peers = [
-        (other.instance_id, row.address)
+        (other.instance_id, row.address, row.number < node.number)
         for row in sorted(nodes, key=lambda row: row.number)
         if row.enrolled and (other := work.residents.get(row.resident_id)) and other.instance_id
     ]
-    known = [node.address, resident.fixed_ip, resident.floating_ip]
     try:
         address = await run_native(
             gpu_shared_volume_network.member_address,
@@ -254,7 +253,8 @@ async def _address(conn, node, resident, work):
             resident.project_id,
             resident.instance_id,
             peers,
-            known,
+            node.address,
+            [resident.fixed_ip, resident.floating_ip],
             resident.floating_ip,
         )
     except gpu_shared_volume_network.Refused as exc:
@@ -542,6 +542,8 @@ async def _mounting(member, volume, node, resident, work, now):
     _assert_peers_current(member, work)
     if node.table_ack < generation or not await _peers_know(member, work, generation):
         waited = _age(member, now) >= SETTLE
+        if waited and node.status == "error":
+            raise Stop(_reason(node))
         await _save(Member, member, now, error=PREFIX + "peer_unreachable" if waited else None)
         return
     rc = await _guest(resident, node, table, member, volume, "mount")
@@ -586,13 +588,23 @@ async def _mounted(member, volume, node, resident, state, outside, table, now):
         await _save(Member, member, now, error=note)
 
 
+def _reason(node):
+    return (node.last_error_code or PREFIX + "not_prepared").removeprefix(PREFIX)
+
+
 async def _start(member, node, resident, work, now):
     """Every reason that is known before the volume is attached ends the request here."""
     if node.status == "error":
-        raise Stop((node.last_error_code or PREFIX + "not_prepared").removeprefix(PREFIX))
+        raise Stop(_reason(node))
     if not node.enrolled:
         raise Stop("not_prepared")
+    if node.status != "ready":
+        return
     _assert_peers_current(member, work)
+    generation, _ = gpu_shared_volume_guest.table(work.project_nodes(node.project_id))
+    peers = [work.node(row.resident_id) for row in work.others(member) if row.step in MAY_BE_MOUNTED]
+    if any(row is None or row.table_ack < generation for row in [node, *peers]) and _age(member, now) < SETTLE:
+        return  # The answers may refuse the new list. After that, the mount waits for them.
     async with gpu_resident._resident_connection(resident) as conn:
         address = await _address(conn, node, resident, work)
     if address == node.address:

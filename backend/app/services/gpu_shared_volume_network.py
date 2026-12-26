@@ -34,18 +34,27 @@ def _fixed(conn, project_id: str, server_id: str) -> dict[str, str]:
 
 
 def member_address(
-    conn, project_id: str, server_id: str, peers: list[tuple[str, str]], known: list[str | None], floating: str | None
+    conn,
+    project_id: str,
+    server_id: str,
+    peers: list[tuple[str, str, bool]],
+    current: str,
+    known: list[str | None],
+    floating: str | None,
 ) -> str:
-    """The address of a server in the subnet of the other members. ``peers`` are their servers and addresses; ``known``
-    only breaks a tie between several addresses of this server. Nothing here comes from the guest."""
+    """The address of a server in the subnet of the other members. ``peers`` are their servers and addresses, and
+    whether they have a lower number; ``current`` is the recorded address, and ``known`` only breaks a tie between
+    several addresses of this server. Nothing here comes from the guest."""
     own = _fixed(conn, project_id, server_id)
-    subnet = next((found for peer, address in peers if (found := _fixed(conn, project_id, peer).get(address))), None)
+    # A new or moved instance follows the others. Of two that were prepared at once, the lower number keeps its network.
+    others = [(peer, address) for peer, address, lower in peers if lower or current not in own]
+    subnet = next((found for peer, address in others if (found := _fixed(conn, project_id, peer).get(address))), None)
     usable = [address for address, own_subnet in own.items() if subnet in (None, own_subnet)]
     if own and not usable:
         raise Refused("other_network")
-    if len(usable) > 1 and not set(known) & set(usable) and floating:
+    if len(usable) > 1 and not {current, *known} & set(usable) and floating:
         known = [item.fixed_ip_address for item in conn.network.ips(floating_ip_address=floating)]
-    for address in known:
+    for address in (current, *known):
         if address in usable:
             return address
     if len(usable) != 1:
