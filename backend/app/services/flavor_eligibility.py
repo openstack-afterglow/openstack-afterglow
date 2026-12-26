@@ -430,21 +430,23 @@ async def evaluate_project_flavors(
                 pool_snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
         except compute_pools.ComputePoolUnavailable:
             pool_unavailable = True
-        if pool_snapshot and pool_snapshot.get("enabled") and any(parse_gpu_demand(flavor) for flavor in flavor_list):
-            reservation_resources = {
-                resource: 1 for resource, kind in pool_snapshot.get("_resource_kinds", {}).items() if kind == "gpu"
-            }
-            if reservation_resources:
-                from app.services.gpu_reservations import reserve_unlaunched_gpu_capacity
+        if pool_snapshot and pool_snapshot.get("enabled"):
+            from app.services.gpu_reservations import reserve_unlaunched_gpu_capacity
 
-                try:
-                    pool_snapshot = await reserve_unlaunched_gpu_capacity(
-                        pool_snapshot,
-                        reservation_resources,
-                        exclude_reservation_id=exclude_gpu_reservation_id,
-                    )
-                except compute_pools.ComputePoolUnavailable:
-                    pool_unavailable = True
+            # Every instance takes CPU and memory, which a booking that starts now may have been promised.
+            reservation_resources = {"CPU": 1, "MEMORY_MB": 1}
+            if any(parse_gpu_demand(flavor) for flavor in flavor_list):
+                for resource, kind in pool_snapshot.get("_resource_kinds", {}).items():
+                    if kind == "gpu":
+                        reservation_resources[resource] = 1
+            try:
+                pool_snapshot = await reserve_unlaunched_gpu_capacity(
+                    pool_snapshot,
+                    reservation_resources,
+                    exclude_reservation_id=exclude_gpu_reservation_id,
+                )
+            except compute_pools.ComputePoolUnavailable:
+                pool_unavailable = True
         with request_phases.phase("quota"):
             compute_quota, compute_error = await quota_task
 

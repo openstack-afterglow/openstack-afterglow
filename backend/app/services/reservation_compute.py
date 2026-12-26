@@ -22,7 +22,7 @@ from openstack.exceptions import NotFoundException
 from sqlalchemy import select
 
 from app.models.db import GpuReservation
-from app.services import nova
+from app.services import compute_pools, nova
 from app.services.work_dispatcher import run_native
 
 _logger = logging.getLogger(__name__)
@@ -51,10 +51,20 @@ class Limits:
         return any(resource in side for side in (self.domain, self.project) for resource in RESOURCES)
 
 
-def of_flavor(flavor: Any, pool_demand: dict[str, int] | None = None) -> dict[str, int]:
-    """``pool_demand`` is what the compute pool counts for the flavor, if the domain has one."""
-    counted = pool_demand or {}
-    return {"CPU": counted.get("CPU", flavor.vcpus), "MEMORY_MB": counted.get("MEMORY_MB", flavor.ram)}
+def of_flavor(flavor: Any) -> dict[str, int]:
+    return {"CPU": flavor.vcpus, "MEMORY_MB": flavor.ram}
+
+
+async def requirements(conn, flavor: Any, snapshot: dict[str, Any]) -> dict[str, int]:
+    """What the compute pool counts for the flavor, GPUs included; without a pool the size of the flavor."""
+    if snapshot["state"] != "active":
+        return of_flavor(flavor)
+    return await compute_pools.flavor_pool_requirements(conn, flavor, snapshot=snapshot)
+
+
+def label(taken: dict[str, int]) -> str:
+    """The profile name of a booking without a GPU, for clients that only know ``gpu_profile``."""
+    return f"{taken['CPU']} vCPU / {taken['MEMORY_MB'] / 1024:g} GiB"
 
 
 def recorded(request: Any) -> dict[str, int] | None:
@@ -66,6 +76,10 @@ def size(request: Any) -> dict[str, int] | None:
     """As shown in the API."""
     value = recorded(request)
     return {"vcpus": value["CPU"], "ram_mb": value["MEMORY_MB"]} if value else None
+
+
+def with_size(request: dict[str, Any], taken: dict[str, int]) -> dict[str, Any]:
+    return {**request, KEY: {resource: taken[resource] for resource in RESOURCES}}
 
 
 def without(request: Any) -> Any:
@@ -162,7 +176,10 @@ async def limits(conn, operator, project_id: str, snapshot: dict[str, Any], befo
 
 
 async def demands(operator, rows: list[GpuReservation], limit: Limits) -> dict[str, dict[str, int]]:
-    """What each booking takes, by booking ID. Bookings from before this was recorded are looked up by their flavor."""
+    """What each booking takes, by booking ID. Bookings from before this was recorded are looked up by their flavor.
+
+    That is left out if ``limit`` has no limit of CPU or memory.
+    """
     result: dict[str, dict[str, int]] = {}
     flavors: dict[str, dict[str, int]] = {}
 

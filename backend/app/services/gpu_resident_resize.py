@@ -159,6 +159,8 @@ def _check_ready(resident) -> None:
     gpu_resident_capabilities.require(resident, "resize")
     if resident.management != "managed":
         raise error("linked")
+    if not resident.gpu_count:
+        raise error("size_unsupported")
     if resident.status == STATUS or (resident.status == "error" and resident.last_error_code == ATTENTION):
         raise error("in_progress")
     if resident.status != "ready" or not resident.instance_id or not resident.ssh_host_key or not resident.floating_ip:
