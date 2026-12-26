@@ -2675,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d932e8cd9769c5ac1914ef71590c0a6969adc339d957f846afe1d38815dae4b6",
-  "reviewed_at": "2026-12-26T17:12:03Z",
-  "summary": "Setup command routes classified for the operation cards, on top of 1.58.26"
+  "source_sha256": "451cb8208613d99b81d6d89571943585f0835cb99e76a93f9733b195ca782fef",
+  "reviewed_at": "2026-12-26T17:29:52Z",
+  "summary": "One setup command for external servers and linked instances, on top of 1.58.26"
 }
 ```
 <!-- architecture-review:end -->
