@@ -193,8 +193,8 @@ const volume: Reader = async (context) => {
 	return state;
 };
 
-const simple = (path: (context: ReadContext) => string, ready: RegExp): Reader =>
-	async (context) => lifecycle(context, await one(context, path(context)), ready);
+const simple = (path: (context: ReadContext) => string, ready: RegExp, statusKey?: string): Reader =>
+	async (context) => lifecycle(context, await one(context, path(context)), ready, statusKey);
 const inList = (path: (context: ReadContext) => string, ready: RegExp, options: { key?: string; id?: string; status?: string } = {}): Reader =>
 	async (context) => lifecycle(context, await listed(context, path(context), options.key, options.id), ready, options.status);
 const own = (path: string) => (context: ReadContext) => `/api/v1/${path}/${enc(context.target.id)}`;
@@ -332,7 +332,7 @@ export const READERS = {
 	secretOrder: simple(own('secret-orders'), /^ACTIVE$/i),
 	vpnGateway: simple(own('waygate/servers'), /^ACTIVE$/i),
 	vpnNetwork: inList((c) => `/api/v1/waygate/servers/${parent(c)}/networks`, /^ACTIVE$/i),
-	clusterApp: simple((c) => `/api/v1/k3s/clusters/${parent(c)}/applications/${enc(c.target.id)}`, /^READY$/),
+	clusterApp: simple((c) => `/api/v1/k3s/clusters/${parent(c)}/applications/${enc(c.target.id)}`, /^READY$/, 'state'),
 	imageBuild: build('/api/v1/admin/libraries/builds'),
 	imageImport: build('/api/v1/admin/libraries/imports'),
 	adminConsume: simple(own('admin/libraries/consumes'), /^active$/i),
@@ -341,10 +341,3 @@ export const READERS = {
 	gpuVolume, gpuSharedVolume, gpuSharedNode, gpuLoan, gpuResize, gpuRemoval, gpuSoftware, gpuVpn,
 } satisfies Record<string, Reader>;
 export type ReaderName = keyof typeof READERS;
-
-/** Asks the provider once. Null and any error other than "not there" mean that the state cannot be read. */
-export async function readState(name: ReaderName, context: ReadContext): Promise<Observation | null> {
-	const observation = await READERS[name](context);
-	// The application reader answers its state in `state`; every other one in `status`.
-	return observation;
-}

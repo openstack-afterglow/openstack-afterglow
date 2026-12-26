@@ -73,6 +73,7 @@ export const RULES: readonly Rule[] = [
 	rule('POST', '~/instances/{id}/evacuate', 'instance', 'evacuate', 'instanceMigration', host),
 	rule('POST', '~/instances/{id}/live-migrate/abort', 'instance', 'cancel', 'accepted'),
 	rule('POST', '~/instances/{id}/live-migrate/force-complete', 'instance', 'migrate', 'instanceMigration'),
+	rule('POST', '/instances', 'instance', 'create', 'instance'),
 	rule('PUT', '~/instances/{id}/name', 'instance', 'update'),
 	rule('POST', '~/instances/{parent}/volumes', 'volume', 'attach', 'volume', { id: from('volume_id'), ...server }),
 	rule('DELETE', '~/instances/{parent}/volumes/{id}', 'volume', 'detach', 'volume', server),
@@ -86,6 +87,7 @@ export const RULES: readonly Rule[] = [
 	rule('DELETE', '~/instances/{parent}/floating-ips/{id}', 'floatingIp', 'detach'),
 	rule('POST', '~/instances/{parent}/storage-attachments', 'fileStorage', 'attach', 'done', { id: from('file_storage_id') }),
 	rule('DELETE', '~/instances/{parent}/storage-attachments/{id}', 'fileStorage', 'detach'),
+	rule('POST', '/instances/{parent}/credentials/rotate-cephx', 'fileStorage', 'rotate', 'accepted'),
 	rule('POST', '/keypairs', 'keyPair', 'create', 'done', { id: from('name') }),
 	rule('DELETE', '/keypairs/{id}', 'keyPair', 'delete'),
 	rule('DELETE', '~/images/{id}', 'image', 'delete'),
@@ -212,11 +214,13 @@ export const RULES: readonly Rule[] = [
 	rule('DELETE', '/file-storage/{parent}/access-rules/{id}', 'accessRule', 'delete', 'accessRule'),
 	rule('POST', '/share-snapshots', 'shareSnapshot', 'create', 'shareSnapshot'),
 	rule('DELETE', '/share-snapshots/{id}', 'shareSnapshot', 'delete', 'shareSnapshot'),
+	rule('POST', '/share-snapshots/{id}/revert', 'shareSnapshot', 'restore', 'shareSnapshot', { id: param('id') }),
 	rule('POST', '/share-networks', 'shareNetwork', 'create'),
 	rule('DELETE', '/share-networks/{id}', 'shareNetwork', 'delete'),
 	rule('POST', '/security-services', 'securityService', 'create'),
 	rule('DELETE', '/security-services/{id}', 'securityService', 'delete'),
 	rule('POST', '/security-services/{id}/attach', 'securityService', 'attach'),
+	rule('DELETE', '/security-services/{id}/detach', 'securityService', 'detach'),
 
 	// Object storage. Uploads have their own queue with progress and cancel.
 	rule('POST', '/object-storage', 'bucket', 'create', 'done', { id: from('name') }),
@@ -225,7 +229,9 @@ export const RULES: readonly Rule[] = [
 	rule('DELETE', '/object-storage/{id}', 'bucket', 'delete'),
 	rule('POST', '/object-storage/{parent}/objects/directory', 'object', 'create', 'done', { id: from('path', 'name') }),
 	rule('POST', '/object-storage/{parent}/objects/(?:move|rename)', 'object', 'move', 'done', { id: from('source', 'source_name', 'object_name', 'old_name', 'name') }),
+	rule('POST', '/object-storage/{parent}/objects/copy', 'object', 'create', 'done', { id: from('destination', 'dst_name', 'name') }),
 	rule('POST', '/object-storage/{parent}/objects/bulk-delete', 'object', 'delete', 'done', { many: objects }),
+	rule('PUT', '/object-storage/{parent}/objects/*', 'object', 'create', 'done', { id: param('rest') }),
 	rule('DELETE', '/object-storage/{parent}/objects/*', 'object', 'delete', 'done', { id: param('rest') }),
 	rule('POST', '/object-storage/{parent}/trash/restore', 'object', 'restore', 'done', { id: from('trash_key', 'key', 'name') }),
 	rule('DELETE', '/object-storage/{parent}/trash/*', 'object', 'delete', 'done', { id: param('rest') }),
@@ -234,9 +240,12 @@ export const RULES: readonly Rule[] = [
 	rule('POST', '/secrets', 'secret', 'create'),
 	rule('DELETE', '/secrets/{id}', 'secret', 'delete'),
 	rule('PUT', '/secrets/{id}/acl', 'secret', 'update'),
+	rule('DELETE', '/secrets/{id}/acl', 'secret', 'update'),
 	rule('POST', '/secret-containers', 'secretContainer', 'create'),
+	rule('PUT', '/secret-containers/{id}/acl', 'secretContainer', 'update'),
 	rule('DELETE', '/secret-containers/{id}', 'secretContainer', 'delete'),
 	rule('POST', '/secret-orders', 'secretOrder', 'create', 'secretOrder'),
+	rule('DELETE', '/secret-orders/{id}', 'secretOrder', 'delete'),
 
 	// VPN (Waygate)
 	rule('POST', '/waygate/servers', 'vpnGateway', 'create', 'vpnGateway'),
@@ -252,9 +261,11 @@ export const RULES: readonly Rule[] = [
 
 	// Palimpsest
 	rule('POST', '/palimpsest/builds/dockerfile', 'imageBuild', 'create', 'imageBuild', { id: answer('build_id', 'id') }),
+	rule('POST', '/admin/libraries/(?:build|profiles)', 'imageBuild', 'create', 'imageBuild', { id: answer('build_id', 'id'), name: from('name', 'profile_name') }),
 	rule('POST', '/admin/libraries/imports/dockerfile', 'imageBuild', 'create', 'imageImport', { name: answer('profile_name') }),
 	rule('POST', '/admin/libraries/builds/{id}/cancel', 'imageBuild', 'cancel', 'imageBuild'),
 	rule('POST', '/admin/libraries/consume', 'environment', 'create', 'adminConsume', { id: answer('consume_id'), name: from('server_name') }),
+	rule('DELETE', '/admin/libraries/consumes/{id}', 'environment', 'delete', 'adminConsume'),
 	rule('DELETE', '/admin/libraries/(?:artifacts|profiles)/{id}', 'layerArtifact', 'delete'),
 	rule('PATCH', '/admin/libraries/(?:artifacts|profiles)/{id}/publication', 'layerArtifact', 'update'),
 	rule('POST', '/palimpsest/catalog/environments/{environment}/consume', 'environment', 'create', 'catalogConsume', { id: answer('consume_id'), name: from('server_name') }),
@@ -321,7 +332,10 @@ export const WITHOUT_CARD: readonly (readonly [pattern: RegExp, reason: string])
 	[/^\/api\/v1\/(?:admin\/)?instances\/async$/, 'event stream: reported by the creation wizard to the same tracker'],
 	[/^\/api\/v1\/(?:admin\/k3s-|k3s\/)clusters\/(?:async|[^/]+\/delete-async)$/, 'event stream: followed by k3sOperations in the same dock'],
 	[/^\/api\/v1\/k3s\/clusters\/[^/]+\/rotate-certs$/, 'event stream: reported by its dialog to the same tracker'],
-	[/^\/api\/v1\/(?:images|object-storage\/[^/]+\/upload)$/, 'upload: followed by the upload queue in the same dock'],
+	[/^\/api\/v1\/admin\/(?:account-topology|organization-bindings)\//, 'people and permissions: complete at once, and the page says so'],
+	[/^\/api\/v1\/admin\/(?:libraries\/artifacts\/[^/]+\/block-source|palimpsest\/artifacts\/backfill-digest)$/, 'maintenance interface without a page'],
+	[/^\/api\/v1\/(?:mcp|sd|internal|k3s\/callback)(?:\/|$)|\/health\/report$|\/agent\/(?:register|status)$/, 'called by machines, never by this interface'],
+	[/^\/api\/v1\/(?:images|object-storage\/[^/]+\/(?:upload|objects))$/, 'upload: followed by the upload queue in the same dock'],
 ];
 
 export interface StartedItem { id: string; name: string | undefined; target: Omit<Target, 'id'> }
