@@ -7,7 +7,12 @@ Exit status: 0 done, 64 the sshd layout cannot be secured, 65 (sync, extend) the
 66 the sshd configuration is invalid or not effective and the previous files are back, 67 the account cannot be created
 or belongs to somebody else, 75 processes remain, anything else: failed. Every action may be repeated after a failure or
 an interruption at any point.
+
+``grant`` and ``sync`` print the state of the GPU limit, see ``gpu_resident_limit_guest``. ``check`` only tests whether
+the guest supports it, and ``boot`` is what its own service runs after a restart of the guest.
 """
+
+from app.services.gpu_resident_limit_guest import LIMIT
 
 # Also used on its own to check a server before it is added.
 CONFIG_SUPPORTED = r"""# In sshd the first matching Match block wins, so nothing conditional may be read before our files.
@@ -300,15 +305,20 @@ write_keys() { # expires; public keys in $public_keys
         put "$key_file" 0644
 }
 
-forget_booking() { rm -f -- "$ends" "$active"; }
+"""
+    + LIMIT
+    + r"""forget_booking() {
+    clear_limit
+    rm -f -- "$ends" "$active"
+}
 
 case $action in
 grant)
     select_user "$1"
-    reservation=$2 expires=$3 devices=${4-}
+    reservation=$2 expires=$3 devices=${4-} gpus=${5-}
     public_keys=$(cat)  # one on each line
     [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $public_keys ]] || exit 1
-    [[ $devices =~ ^([0-9]+(,[0-9]+)*)?$ ]] || exit 1
+    [[ $devices =~ ^([0-9]+(,[0-9]+)*)?$ && $gpus =~ ^([0-9]+(,[0-9]+)*)?$ ]] || exit 1
     if [ -f "$active" ]; then [ "$(cat -- "$active")" = "$reservation" ]; fi
     config_supported || exit 64
     created=
@@ -344,8 +354,11 @@ grant)
         if expired; then rm -f -- "$key_file"; fi
         exit "$rc"
     fi
+    # Before the account opens, so that nothing of a new booking ever runs without its limit.
+    if [ "$gpus" ]; then limit_account "$reservation" "$gpus"; fi
     usermod --lock --expiredate '' -- "$user"
-    ! expired
+    if expired; then exit 1; fi
+    if [ "$gpus" ]; then print_state; fi
     ;;
 extend)
     # Only the time in the key file changes. sshd reads that file for every login, so nothing is reloaded, and every open
@@ -397,13 +410,14 @@ sync)
         if ! bind_account; then
             # Deleted or replaced by an administrator: no longer an account of ours.
             rm -f -- "$key_file"
+            clear_limit
             continue
         fi
         if [ -f "$active" ]; then
             booking=$user:$(cat -- "$active")
             case " $* " in
             *" active:$booking "*)
-                is_open || again=1
+                is_open && watch_limit || again=1
                 continue
                 ;;
             *" held:$booking "*) continue ;;
@@ -423,6 +437,11 @@ sync)
     done
     if [ "$again" = 1 ] && { [ "$result" = 0 ] || [ "$result" = 75 ]; }; then exit 65; fi
     exit "$result"
+    ;;
+check) check_limit ;;
+boot)
+    flock -u 9
+    boot_limits
     ;;
 *) exit 1 ;;
 esac
