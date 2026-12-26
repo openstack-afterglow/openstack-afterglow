@@ -1,5 +1,7 @@
 # Afterglow Architecture
 
+
+**GPU admission SQL 143 (source):** The additive InnoDB GPU admission ledger and serialization row are registered in the immutable manifest, bootstrap and read-only schema gate. Reservation keys use binary ASCII collation and there is no expiry column. No API or writer uses the new tables in this schema-only step.
 ## Overview
 
 **Drover 애플리케이션 템플릿 (source/local):** 프로젝트 k3s 생성과 상세 개요는 기존 `/api/v1/k3s` BFF 및 Drover 0.4.21 카탈로그·설치 상태를 사용한다. 권한과 설치 실행은 Drover가 소유하고, Afterglow에는 입력 저장소를 두지 않는다. BFF는 입력을 담은 요청의 upstream HTTP 오류를 고정 코드로 제한하며 활동 기록은 구조적 상태만 남긴다. 애플리케이션 경로의 쿼리는 제거 요청의 `delete_data=true|false`만 전달하고 나머지는 거부한다. 데이터 삭제는 템플릿 이름을 입력한 별도 확인 뒤에만 요청한다. 기존 템플릿 없는 생성 본문과 Magnum Containers API는 변경하지 않는다.
@@ -2681,9 +2683,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b7ebe0758ff6685404a8b7036c6a34b8b610e9da7a96f90c22596e1241636d32",
-  "reviewed_at": "2026-12-26T20:27:41Z",
-  "summary": "Release 1.58.27: hourly scrolling calendar and booking notices"
+  "source_sha256": "4a599a3296e7101afa281c177c26317f96c13d863868b15d830d9309a6e3b9b8",
+  "reviewed_at": "2026-12-26T21:09:20Z",
+  "summary": "Register SQL 143 GPU admission ledger and verify transactional schema"
 }
 ```
 <!-- architecture-review:end -->

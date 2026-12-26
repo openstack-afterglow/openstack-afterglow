@@ -1,0 +1,4 @@
+- [x] Add immutable SQL and bootstrap/verify support.
+- [ ] Implement single-use admission, reconciliation, and shared direct-create accounting.
+- [ ] Verify HTTP contract, fail-closed behavior, SQL upgrade and parallel callers on MariaDB.
+- [ ] Document rollout/recovery and stamp architecture.
