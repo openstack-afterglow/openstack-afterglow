@@ -276,14 +276,20 @@ async def test_an_unreadable_setting_sends_nothing(lab, guest, monkeypatch):  # 
 
 
 @pytest.mark.db
-async def test_the_setting_with_the_locks_of_mariadb(lab, guest):  # noqa: F811
+async def test_forbidding_with_the_locks_of_mariadb(lab, guest):  # noqa: F811
     await test_forbidding_stops_a_restart_that_the_server_has_not_begun(lab, guest)
-    (row,) = (await gpu_resident_packages.view(MANAGER))["instances"]
-    row = await read(lab.env, row["resident_id"])
-    accepted = await accept(row, "reboot")
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(("kind", "code"), [("reboot", DENIED), ("run", GPU_DENIED)])
+async def test_a_queued_operation_with_the_locks_of_mariadb(lab, guest, kind, code):  # noqa: F811
+    row = await ready(lab)
+    accepted = await accept(row, kind)
     await setting(row, False)
     await work()
-    assert ((await operation(accepted))["error_code"], guest.restarts) == (DENIED, 0)
+    shown = await operation(accepted)
+    assert (shown["status"], shown["error_code"]) == ("failed", code)
+    assert guest.told == [("check", "start")] and guest.restarts == 0
 
 
 # --- changing the setting ---------------------------------------------------------
@@ -300,7 +306,9 @@ async def test_allowing_needs_the_name_and_forbidding_nothing(lab):  # noqa: F81
     shown = await setting(row, False)
     assert (shown["external"]["reboot_allowed"], shown["capabilities"]["reboot"]) == (False, False)
     async with lab.factory() as session:
-        logs = (await session.scalars(select(ActivityLog).where(ActivityLog.action == "gpu.external_reboot_setting"))).all()
+        logs = (
+            await session.scalars(select(ActivityLog).where(ActivityLog.action == "gpu.external_reboot_setting"))
+        ).all()
     assert [(entry.user_id, entry.resource_id, entry.extra) for entry in sorted(logs, key=lambda item: item.id)] == [
         (MANAGER["user_id"], row.resident_id, {"reboot_allowed": True}),
         (MANAGER["user_id"], row.resident_id, {"reboot_allowed": False}),
