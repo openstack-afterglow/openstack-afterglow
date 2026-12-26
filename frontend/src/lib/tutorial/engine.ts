@@ -839,28 +839,33 @@ function explain(index: number, reason: NoteReason, detail = '', returnTo: strin
 	persistTour(tour.id, index);
 	const step = tour.steps[index];
 	const started = Date.now();
-	let waiting = reason === 'waiting';
-	const diagnose = () => {
-		waiting = false;
+	// A reason read from the page follows the page: an error that shows up, or a retry that starts loading again.
+	const follows = reason === 'waiting';
+	const read = (): { reason: NoteReason; detail: string; returnTo: string | null } => {
 		const { kind } = TOUR_POLICY[tour.id];
 		const resource = kind && stepNeeds(tour.steps, index) ? liveResource(kind) : null;
 		// The target is there and the resource is still being built: its own state is the answer.
-		if (resource && isVisible(step.element)) return putNote(index, 'waiting', '');
-		if (!step.route && shownPath && shownPath.split('?')[0] !== location.pathname) return putNote(index, 'left', '', shownPath);
+		if (resource && isVisible(step.element)) return { reason: 'waiting', detail: '', returnTo: null };
+		if (!step.route && shownPath && shownPath.split('?')[0] !== location.pathname) return { reason: 'left', detail: '', returnTo: shownPath };
 		const found = diagnoseScreen({ canWrite: get(canWrite), needsWrite: index <= createStepIndex(tour.steps) });
-		if (found.reason === 'absent' && resource) return putNote(index, 'notShown', resource.name);
-		return putNote(index, found.reason, found.detail);
+		// An error or a missing permission is news now; anything else may still be on its way.
+		if (found.reason !== 'error' && found.reason !== 'permission' && Date.now() - started < waitMs) return { reason: 'waiting', detail: '', returnTo: null };
+		if (found.reason === 'absent' && resource) return { reason: 'notShown', detail: resource.name, returnTo: null };
+		return { ...found, returnTo: null };
 	};
-	if (waiting && waitMs === 0) diagnose();
-	else putNote(index, reason, detail, returnTo);
+	let shown = follows ? read() : { reason, detail, returnTo };
+	putNote(index, shown.reason, shown.detail, shown.returnTo);
 	const watch = setInterval(() => {
 		if (serial !== showSerial || currentTour !== tour) {
 			clearInterval(watch);
 		} else if (canPresent(tour, index)) {
 			clearInterval(watch);
 			void showStep(index);
-		} else if (waiting && Date.now() - started >= waitMs) {
-			diagnose();
+		} else if (follows) {
+			const next = read();
+			if (next.reason === shown.reason && next.detail === shown.detail && next.returnTo === shown.returnTo) return;
+			shown = next;
+			setView(index, next);
 		}
 	}, 300);
 	clickCleanup = () => clearInterval(watch);
