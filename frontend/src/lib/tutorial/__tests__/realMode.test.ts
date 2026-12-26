@@ -202,7 +202,10 @@ describe('requests of a run', () => {
 		expect(removedResource('DELETE', '/api/v1/volumes/v-1')).toEqual({ kind: 'volume', id: 'v-1' });
 		expect(removedResource('POST', '/api/v1/gpu-reservations/r-1/cancel')).toEqual({ kind: 'reservation', id: 'r-1' });
 		expect(removedResource('POST', '/api/v1/instances/i-1/stop')).toBeNull();
-		expect(readCreated('reservation', null, { reservation_id: 'r-1' })).toMatchObject({ id: 'r-1' });
+		expect(readCreated('reservation', null, { reservation_id: 'r-1' })).toMatchObject({ id: 'r-1', name: 'r-1' });
+		const booking = { reservation_id: 'r-1', starts_at: '2026-12-26T01:00:00Z', ends_at: '2026-12-26T03:00:00Z' };
+		expect(readCreated('reservation', { ...booking, gpu_profile: 'A10', status: 'scheduled' }, booking)!.name).toMatch(/^A10 · .*12.*26/);
+		expect(readCreated('reservation', null, booking)!.name).not.toBe('r-1');
 		expect([...readStates({ items: [{ id: 'a', status: 'BUILD' }, { id: 'b', status: 'ACTIVE' }] }, new Set(['a']))]).toEqual([['a', 'BUILD']]);
 	});
 });

@@ -1,3 +1,5 @@
+import { intlLocale } from '$lib/i18n/runtime.svelte';
+
 /** Real resources a tutorial can create: how a request creates or deletes one, and where the person finds it. */
 export const RESOURCE_KINDS = [
 	'instance', 'reservation', 'resident', 'volume', 'bucket', 'secret', 'volumeBackup', 'project', 'keypair',
@@ -90,6 +92,15 @@ export interface CreatedResource {
 	deleted: boolean;
 }
 
+/** A booking has no name: its GPU and its time are what the person recognizes. */
+function bookingName(source: unknown): string | null {
+	const times = ['starts_at', 'ends_at'].map((key) => new Date(field(source, [key]) ?? NaN));
+	if (times.some((time) => Number.isNaN(time.getTime()))) return null;
+	const range = new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).formatRange(times[0], times[1]);
+	const gpu = field(source, ['gpu_profile']);
+	return gpu ? `${gpu} · ${range}` : range;
+}
+
 /** One resource from the answer of a create request; the request body fills what the answer leaves out. */
 export function readCreated(kind: ResourceKind, answer: unknown, request: unknown): CreatedResource | null {
 	const id = field(answer, ROUTES[kind].id) ?? field(request, ROUTES[kind].id);
@@ -97,7 +108,7 @@ export function readCreated(kind: ResourceKind, answer: unknown, request: unknow
 	const names = ['name', 'instance_name', 'display_name', 'floating_ip_address'];
 	return {
 		kind, id, href: ROUTES[kind].href(id), deleted: false,
-		name: field(answer, names) ?? field(request, names) ?? id,
+		name: field(answer, names) ?? field(request, names) ?? bookingName(answer) ?? bookingName(request) ?? id,
 		status: field(answer, ['status', 'state', 'provisioning_status']),
 	};
 }
