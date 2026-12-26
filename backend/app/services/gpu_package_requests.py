@@ -331,11 +331,13 @@ async def check(principal, request_id: str, body: RequestCheck) -> dict:
             raise error("request_decided")
         if not _names(body.packages) <= _names(row.packages):
             raise error("request_other_packages")
+        if not body.include_gpu and any(map(operations.gpu_resident_package_guest.protected, body.packages)):
+            raise error("gpu_choice_required")  # Asking for a driver is not yet the manager's choice to change it.
         request = operations.CheckRequest(
             resident_ids=[UUID(resident_id)],
             packages=body.packages,
             repository=body.repository,
-            include_gpu=body.include_gpu or any(map(operations.gpu_resident_package_guest.protected, body.packages)),
+            include_gpu=body.include_gpu,
         )
         values = await operations.check_values(session, domain, resident_id, request, now)
         if values["repository"] and values["repository"]["place"] != row.repository:

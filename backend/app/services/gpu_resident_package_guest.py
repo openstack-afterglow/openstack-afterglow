@@ -793,6 +793,8 @@ if [[ $repo ]]; then
         if [[ $code == cancelled ]]; then finish cancelled; else finish failed; fi
     fi
     failed=$before
+    # A repository that could be added is no result when nothing of what was asked for can be installed from it.
+    if [[ $kind == check ]]; then worked=0; fi
 fi
 
 if [[ $update == all ]]; then

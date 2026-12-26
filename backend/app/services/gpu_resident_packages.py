@@ -633,6 +633,7 @@ async def view(principal) -> dict:
                 reported is not None
                 and reported is current
                 and reported.kind == "check"
+                and not reported.request.get("request_id")  # Decided on the page of the request.
                 and reported.outcome in {"succeeded", "partial"}
                 and reported.finished_at > now - CHECK_VALID
                 and denied(resident, "run", reported.request) is None

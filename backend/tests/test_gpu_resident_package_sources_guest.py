@@ -376,6 +376,7 @@ async def test_real_repositories_from_analysis_to_removal(machine, monkeypatch, 
     async def not_ours(value):
         return None
 
+    monkeypatch.undo()  # The guard against real addresses in unit tests; this test is about them and is opt-in.
     monkeypatch.setattr(analysis.gpu_external_policy, "refuse_own", not_ours)
     machine.run(real.CLEAN + "rm -rf /etc/apt; cp -a /root/apt-before /etc/apt")
     if others:
