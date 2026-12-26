@@ -223,7 +223,7 @@
 	"projectDelete.resources.instances": "Phiên bản máy",
 	"projectDelete.resources.server_groups": "Nhóm máy chủ",
 	"projectDelete.resources.volumes": "Ổ đĩa",
-	"projectDelete.resources.lent_volumes": "Ổ đĩa đang cho máy GPU thường trực mượn",
+	"projectDelete.resources.lent_volumes": "Ổ đĩa đang cho máy thường trực mượn",
 	"projectDelete.resources.volume_snapshots": "Bản chụp nhanh ổ đĩa",
 	"projectDelete.resources.volume_backups": "Bản sao lưu ổ đĩa",
 	"projectDelete.resources.networks": "Mạng",

@@ -84,9 +84,10 @@ function buildImgSrc(siteConfig: PublicSiteConfig): string {
 }
 
 // frame-src에 Grafana/LibreChat origin 추가 (iframe 임베드 허용).
+// The browser checks every redirect of a frame, so the provider that signs in to Grafana belongs here as well.
 function buildFrameSrc(siteConfig: PublicSiteConfig): string {
 	const parts = new Set(["'self'"]);
-	for (const raw of [siteConfig.runtime.grafana_base, siteConfig.runtime.librechat_base]) {
+	for (const raw of [siteConfig.runtime.grafana_base, siteConfig.runtime.grafana_sign_in_base ?? '', siteConfig.runtime.librechat_base]) {
 		addOrigin(parts, raw);
 	}
 	return [...parts].join(' ');

@@ -411,5 +411,11 @@
 	"secondFactorPolicy.setupFirst": "Weka uthibitishaji wa hatua mbili kwenye akaunti yako kwanza kabla ya kupanua sharti hili.",
 	"secondFactorPolicy.saved": "Sera ya uthibitishaji wa hatua mbili imehifadhiwa.",
 	"secondFactorPolicy.confirmTitle": "Panua sharti la kujiandikisha?",
-	"secondFactorPolicy.confirmRaise": "Ungependa kubadilisha sharti liwe “{scope}”? Watumiaji wapya wanaohusika watahitaji kuweka uthibitishaji wa hatua mbili watakapoingia tena."
+	"secondFactorPolicy.confirmRaise": "Ungependa kubadilisha sharti liwe “{scope}”? Watumiaji wapya wanaohusika watahitaji kuweka uthibitishaji wa hatua mbili watakapoingia tena.",
+	"policies.runtime.hpcVcpusTitle": "Utendaji wa juu: vCPU",
+	"policies.runtime.hpcVcpusHelp": "Flavor isiyo na GPU ni ya utendaji wa juu kuanzia idadi hii ya vCPU, ikiwa pia inazidi kikomo cha kumbukumbu. Chaguo-msingi ni 12.",
+	"policies.runtime.hpcRamTitle": "Utendaji wa juu: kumbukumbu (GiB)",
+	"policies.runtime.hpcRamHelp": "Kumbukumbu lazima izidi thamani hii na vCPU ziwe za kutosha pia. Ikiwa sawa na thamani hii ni mfano wa kawaida. Chaguo-msingi ni 32.",
+	"policies.runtime.hpcRequireTitle": "Lazimisha uhifadhi kwa kompyuta za utendaji wa juu",
+	"policies.runtime.hpcRequireHelp": "Ikiwashwa: ukubwa huo hauwezi kuundwa wala kubadilishiwa kama mfano wa kawaida. Ikizimwa: watu huona pendekezo tu. Mifano iliyopo haiathiriki."
 }

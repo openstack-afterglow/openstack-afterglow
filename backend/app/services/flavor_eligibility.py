@@ -20,7 +20,7 @@ from app.models.compute import (
     FlavorQuotaBlocker,
     FlavorRemainingInfo,
 )
-from app.services import compute_pools, gpu_quota, nova
+from app.services import compute_pools, gpu_quota, high_performance, nova
 from app.services.gpu_inventory import is_gpu_flavor
 from app.services.work_dispatcher import run_native
 from app.utils import request_phases
@@ -220,14 +220,15 @@ def evaluate_flavor(
     )
 
 
-def _with_eligibility(flavor: Any, eligibility: FlavorEligibility) -> Any:
+def _with_eligibility(flavor: Any, eligibility: FlavorEligibility, **values: Any) -> Any:
+    values["eligibility"] = eligibility
     if hasattr(flavor, "model_copy"):
-        return flavor.model_copy(update={"eligibility": eligibility})
+        return flavor.model_copy(update=values)
     if hasattr(flavor, "__dict__"):
-        flavor.eligibility = eligibility
+        vars(flavor).update(values)
         return flavor
     if isinstance(flavor, dict):
-        return {**flavor, "eligibility": eligibility}
+        return {**flavor, **values}
     return flavor
 
 
@@ -429,21 +430,23 @@ async def evaluate_project_flavors(
                 pool_snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
         except compute_pools.ComputePoolUnavailable:
             pool_unavailable = True
-        if pool_snapshot and pool_snapshot.get("enabled") and any(parse_gpu_demand(flavor) for flavor in flavor_list):
-            reservation_resources = {
-                resource: 1 for resource, kind in pool_snapshot.get("_resource_kinds", {}).items() if kind == "gpu"
-            }
-            if reservation_resources:
-                from app.services.gpu_reservations import reserve_unlaunched_gpu_capacity
+        if pool_snapshot and pool_snapshot.get("enabled"):
+            from app.services.gpu_reservations import reserve_unlaunched_gpu_capacity
 
-                try:
-                    pool_snapshot = await reserve_unlaunched_gpu_capacity(
-                        pool_snapshot,
-                        reservation_resources,
-                        exclude_reservation_id=exclude_gpu_reservation_id,
-                    )
-                except compute_pools.ComputePoolUnavailable:
-                    pool_unavailable = True
+            # Every instance takes CPU and memory, which a booking that starts now may have been promised.
+            reservation_resources = {"CPU": 1, "MEMORY_MB": 1}
+            if any(parse_gpu_demand(flavor) for flavor in flavor_list):
+                for resource, kind in pool_snapshot.get("_resource_kinds", {}).items():
+                    if kind == "gpu":
+                        reservation_resources[resource] = 1
+            try:
+                pool_snapshot = await reserve_unlaunched_gpu_capacity(
+                    pool_snapshot,
+                    reservation_resources,
+                    exclude_reservation_id=exclude_gpu_reservation_id,
+                )
+            except compute_pools.ComputePoolUnavailable:
+                pool_unavailable = True
         with request_phases.phase("quota"):
             compute_quota, compute_error = await quota_task
 
@@ -479,6 +482,7 @@ async def evaluate_project_flavors(
             if task is not None and not task.done():
                 task.cancel()
 
+    hpc_policy = await high_performance.load_policy()
     evaluated: list[FlavorInfo] = []
     loop_started = time.perf_counter()
     for flavor in flavor_list:
@@ -511,7 +515,9 @@ async def evaluate_project_flavors(
             eligibility = eligibility.model_copy(
                 update={"capacity": capacity, "blockers": blockers, "selectable": not blockers}
             )
-        flavor = _with_eligibility(flavor, eligibility)
+        flavor = _with_eligibility(
+            flavor, eligibility, **high_performance.describe(flavor, hpc_policy, current=current_flavor)
+        )
         if include_gpu_projection and flavor.extra_specs.get("afterglow:managed_by") == "domain-compute-v1":
             aliases = None
             if gpu_capabilities is not None:

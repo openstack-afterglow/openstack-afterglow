@@ -411,5 +411,11 @@
 	"secondFactorPolicy.setupFirst": "필수 적용 범위를 넓히려면 먼저 내 계정에서 2단계 인증을 설정하세요.",
 	"secondFactorPolicy.saved": "2단계 인증 정책을 저장했습니다.",
 	"secondFactorPolicy.confirmTitle": "필수 적용 범위를 넓힐까요?",
-	"secondFactorPolicy.confirmRaise": "필수 적용 범위를 ‘{scope}’(으)로 바꿉니다. 새로 적용되는 사용자는 다음 로그인에서 2단계 인증을 설정해야 합니다."
+	"secondFactorPolicy.confirmRaise": "필수 적용 범위를 ‘{scope}’(으)로 바꿉니다. 새로 적용되는 사용자는 다음 로그인에서 2단계 인증을 설정해야 합니다.",
+	"policies.runtime.hpcVcpusTitle": "고성능 컴퓨팅 기준: vCPU",
+	"policies.runtime.hpcVcpusHelp": "GPU가 없는 플레이버가 이 vCPU 수 이상이고 메모리 기준도 넘으면 고성능 컴퓨팅으로 봅니다. 기본값은 12입니다.",
+	"policies.runtime.hpcRamTitle": "고성능 컴퓨팅 기준: 메모리 (GiB)",
+	"policies.runtime.hpcRamHelp": "메모리가 이 값을 초과하고 vCPU 기준도 넘어야 고성능 컴퓨팅입니다. 이 값과 같으면 일반 인스턴스입니다. 기본값은 32입니다.",
+	"policies.runtime.hpcRequireTitle": "고성능 컴퓨팅은 예약 필수",
+	"policies.runtime.hpcRequireHelp": "켜면 기준을 넘는 사양을 일반 인스턴스로 만들거나 그 사양으로 늘릴 수 없습니다. 끄면 예약을 권하는 안내만 표시합니다. 이미 있는 인스턴스에는 영향이 없습니다."
 }

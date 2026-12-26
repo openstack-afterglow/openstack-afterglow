@@ -411,5 +411,11 @@
 	"secondFactorPolicy.setupFirst": "扩大强制范围前，请先为自己的账号设置双因素认证。",
 	"secondFactorPolicy.saved": "双因素认证策略已保存。",
 	"secondFactorPolicy.confirmTitle": "扩大强制范围？",
-	"secondFactorPolicy.confirmRaise": "是否将强制范围改为“{scope}”？新纳入的用户须在下次登录时设置双因素认证。"
+	"secondFactorPolicy.confirmRaise": "是否将强制范围改为“{scope}”？新纳入的用户须在下次登录时设置双因素认证。",
+	"policies.runtime.hpcVcpusTitle": "高性能计算标准：vCPU",
+	"policies.runtime.hpcVcpusHelp": "不带 GPU 的规格达到此 vCPU 数且内存也超过标准时，视为高性能计算。默认值为 12。",
+	"policies.runtime.hpcRamTitle": "高性能计算标准：内存（GiB）",
+	"policies.runtime.hpcRamHelp": "内存需超过此值且 vCPU 也达到标准才算高性能计算。恰好等于此值则为普通实例。默认值为 32。",
+	"policies.runtime.hpcRequireTitle": "高性能计算必须预约",
+	"policies.runtime.hpcRequireHelp": "开启后，不能将超过标准的规格创建为普通实例，也不能调整到该规格。关闭后仅显示建议。现有实例不受影响。"
 }

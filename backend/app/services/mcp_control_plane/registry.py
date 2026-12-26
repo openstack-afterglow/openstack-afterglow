@@ -53,6 +53,7 @@ from app.services.mcp_control_plane.catalog import (
 )
 from app.services.mcp_control_plane.compute import (
     McpComputeError,
+    McpReservationRequired,
     get_project_server,
     list_project_server_interfaces,
     list_project_servers,
@@ -653,6 +654,8 @@ async def _vm_create_preview(context: ConsumerCloudContext, arguments: VmCreateA
                 image_id=str(arguments.image_id),
                 network_id=str(arguments.network_id),
             )
+    except McpReservationRequired as exc:
+        raise ValueError(str(exc)) from exc
     except (McpComputeError, McpConsumerConnectionError) as exc:
         raise ValueError("MCP VM creation is unavailable") from exc
     fingerprint = sha256(
@@ -701,6 +704,8 @@ async def _vm_create(context: ConsumerCloudContext, arguments: VmCreateArguments
                 image_id=str(arguments.image_id),
                 network_id=str(arguments.network_id),
             )
+    except McpReservationRequired as exc:
+        raise ValueError(str(exc)) from exc
     except (McpComputeError, McpConsumerConnectionError) as exc:
         raise ValueError("MCP VM creation is unavailable") from exc
     return VmCreateOutput.model_validate(server)

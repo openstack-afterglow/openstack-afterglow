@@ -1,5 +1,6 @@
 import { get } from 'svelte/store';
 import { fetchWithAuth } from '$lib/api/client';
+import { publishMutation } from '$lib/operations/events';
 import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 import { sessionScopeKey } from '$lib/utils/authSession';
 import type { HubMe } from './palimpsestHub';
@@ -104,6 +105,10 @@ async function request<T>(owner: HubRunOwner, signal: AbortSignal, path: string,
   // Abort is sticky, including a same-tick switch away and back. Bearer rotation alone is not an owner change.
   const stop = [auth.subscribe(checkOwner), authReady.subscribe(checkOwner), projectSwitching.subscribe(checkOwner), logoutInProgress.subscribe(checkOwner)];
   const bounded = AbortSignal.any([signal, changed.signal, AbortSignal.timeout(30_000)]);
+  const sentAt = Date.now();
+  const accepted = (response: unknown) => {
+    if (method !== 'GET') publishMutation({ method, path: `${root}${path}`, body, response, token: undefined, projectId: owner.projectId, sentAt, answeredAt: Date.now() });
+  };
   try {
     bounded.throwIfAborted();
     const response = await fetchWithAuth(`${root}${path}`, {
@@ -122,9 +127,10 @@ async function request<T>(owner: HubRunOwner, signal: AbortSignal, path: string,
         (typeof detail === 'string' ? detail : JSON.stringify(detail)) || String(response.status));
     }
     // A delete answers 204 with no body.
-    if (response.status === 204) return undefined as T;
+    if (response.status === 204) { accepted(undefined); return undefined as T; }
     const result: T = await response.json();
     bounded.throwIfAborted();
+    accepted(result);
     return result;
   } finally { stop.forEach(unsubscribe => unsubscribe()); }
 }

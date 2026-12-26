@@ -364,7 +364,7 @@
 							{/if}
 							<div class="mt-1 flex flex-wrap gap-1">
 								<Pill size="xs">{gpuLabel(lane)}</Pill>
-								{#if !compact && flavor}
+								{#if !compact && flavor && lane.gpu_count > 0}
 									<Pill size="xs">{t('timeline.vcpu', { count: flavor.vcpus })}</Pill>
 									<Pill size="xs">{ramLabel(flavor.ram)}</Pill>
 								{/if}
@@ -401,16 +401,19 @@
 {/snippet}
 
 {#snippet gpuTrack(lane: ResidentInstance, series: TimelineMetrics | undefined, index?: number)}
+	{@const system = lane.gpu_count === 0}
 	{@const gpuLabel = index === undefined ? 'GPU' : `GPU ${index}`}
 	{@const trackName = index === undefined ? lane.name : `${lane.name} · ${gpuLabel}`}
-	{@const gpu = reading(series, 'gpu_util')}
-	{@const vram = reading(series, 'gpu_mem')}
-	{@const util = sparkline(series?.gpu_util?.series ?? [], view, CHART_WIDTH, CHART_HEIGHT, { stepSeconds })}
-	{@const mem = sparkline(series?.gpu_mem?.series ?? [], view, CHART_WIDTH, CHART_HEIGHT, { stepSeconds })}
+	{@const upper = system ? 'cpu' : 'gpu_util'}
+	{@const lower = system ? 'memory' : 'gpu_mem'}
+	{@const gpu = reading(series, upper)}
+	{@const vram = reading(series, lower)}
+	{@const util = sparkline(series?.[upper]?.series ?? [], view, CHART_WIDTH, CHART_HEIGHT, { stepSeconds })}
+	{@const mem = sparkline(series?.[lower]?.series ?? [], view, CHART_WIDTH, CHART_HEIGHT, { stepSeconds })}
 	<div class="lane-summary flex flex-col justify-center">
-		{#if index === undefined}<strong class="text-sm text-ink-0">GPU</strong>{/if}
-		<span>{t('timeline.use')} {gpu === null && index !== undefined ? t('timeline.metricUnavailable') : formatPercent(gpu)}</span>
-		<span>{t('timeline.gpuMem')} {vram === null && index !== undefined ? t('timeline.metricUnavailable') : formatPercent(vram)}</span>
+		{#if index === undefined && !system}<strong class="text-sm text-ink-0">GPU</strong>{/if}
+		<span>{system ? t('timeline.cpu') : t('timeline.use')} {gpu === null && index !== undefined ? t('timeline.metricUnavailable') : formatPercent(gpu)}</span>
+		<span>{system ? t('timeline.memory') : t('timeline.gpuMem')} {vram === null && index !== undefined ? t('timeline.metricUnavailable') : formatPercent(vram)}</span>
 	</div>
 	<div class="track" role="group" aria-label={t('timeline.lane', { name: trackName })}>
 		{@render gridlines()}
@@ -419,7 +422,7 @@
 			{#each mem.line as path}<path d={path} class="line-mem" vector-effect="non-scaling-stroke" />{/each}
 			{#each util.line as path}<path d={path} class="line-util" vector-effect="non-scaling-stroke" />{/each}
 		</svg>
-		{#if !series?.gpu_util?.series.length && !series?.gpu_mem?.series.length}
+		{#if !series?.[upper]?.series.length && !series?.[lower]?.series.length}
 			<p class="no-data">{t('timeline.noMetrics')}</p>
 		{/if}
 		{#if canRegister && lane.status !== 'removing'}

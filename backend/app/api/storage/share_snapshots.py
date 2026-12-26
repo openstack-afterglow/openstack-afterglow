@@ -9,6 +9,7 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.common.activity_recorder import rec
+from app.api.common.owner_check import native_resource_read_failure
 from app.api.deps import CacheMode, cache_mode, get_os_conn, get_token_info
 from app.models.storage import CreateShareSnapshotRequest, ShareSnapshotInfo, ShareSnapshotRevertRequest
 from app.services import manila
@@ -82,8 +83,10 @@ async def get_share_snapshot(
     try:
         result = await asyncio.to_thread(manila.get_share_snapshot, conn, snapshot_id)
         return _normalize_snapshot(result)
-    except Exception:
-        raise HTTPException(status_code=404, detail="스냅샷을 찾을 수 없음")
+    except Exception as exc:
+        raise native_resource_read_failure(
+            exc, not_found_detail="스냅샷을 찾을 수 없음", unavailable_detail="스냅샷 상태를 확인할 수 없습니다"
+        ) from exc
 
 
 @router.post("/{snapshot_id}/revert", status_code=204)

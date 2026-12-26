@@ -131,7 +131,7 @@ async def _attention(row, now, code, *, step=None, receipt=_KEEP):
                 user_id=user,
                 project_id=project,
                 event_key=f"gpu-volume-loan:{row.id}:{code}",
-                subject="GPU 상주 인스턴스 볼륨 반환 지연",
+                subject="상주 인스턴스 볼륨 반환 지연",
                 body=(
                     f"빌려온 볼륨을 아직 돌려주지 못했습니다. 대여 ID: {row.id}\n"
                     + ("볼륨의 파일을 사용 중인 프로그램을 종료해 주세요.\n" if code == "busy" else "")

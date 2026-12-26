@@ -27,7 +27,8 @@ const baseConfig: PublicSiteConfig = {
 	runtime: {
 		api_base: 'https://api.example.com',
 		s3_base: '',
-		grafana_base: '',
+		grafana_base: 'https://grafana.example.com',
+		grafana_sign_in_base: 'https://gitlab.example.com',
 		librechat_base: '',
 	},
 };
@@ -566,6 +567,8 @@ describe('development live picker CSP boundary', () => {
 		]);
 		expect(directives.get('img-src')).not.toContain('http://localhost:8400');
 		expect(directives.get('frame-src')).not.toContain('http://localhost:8400');
+		// Grafana sends a frame without a session to its sign-in provider and back.
+		expect(directives.get('frame-src')).toEqual(["'self'", 'https://grafana.example.com', 'https://gitlab.example.com']);
 	});
 });
 

@@ -4,6 +4,8 @@ import { getContext, setContext } from 'svelte';
 import { api, ApiError, fetchWithAuth } from '$lib/api/client';
 import { downloadBlobAs } from '$lib/utils/downloadBlob';
 import { streamK3sProgress } from '$lib/api/k3sSseStream';
+import { createK3sProgress } from './k3sProgress.svelte';
+import { k3sOperations } from './k3sOperations.svelte';
 import { maybeMockHead, symbolNoMatch } from '$lib/mockup/transport';
 import { toast } from '$lib/stores/toast';
 import { invalidateInstanceDetailSelection } from '$lib/stores/instanceDetailController.svelte';
@@ -315,11 +317,17 @@ export function createK3sClusterDetailController(opts: K3sClusterDetailControlle
     let observedStep = '';
     deleting = true;
     deleteProgress = { step: '', pct: 0, msg: t('detail.preparingDelete'), error: '' };
+    // The dock goes on with it when this page is left.
+    const progress = createK3sProgress();
+    k3sOperations.track(progress, c.name);
+    progress.begin('delete', t('detail.preparingDelete'));
+    progress.visible = false;
     try {
       for await (const msg of streamK3sProgress(
         `${apiBase}/${id}/delete-async`,
         { method: 'POST', token: opts.token(), projectId: opts.projectId(), experience: observation.ctx },
       )) {
+        progress.apply(msg);
         deleteProgress = { step: msg.step, pct: msg.progress, msg: msg.message, error: msg.error ?? '' };
         if (msg.step !== observedStep) {
           observedStep = msg.step;
@@ -344,9 +352,13 @@ export function createK3sClusterDetailController(opts: K3sClusterDetailControlle
       if (observation.current()) recordExperience(observation.ctx, 'telemetry.gap', { reason: 'transport_failed' });
       else observation.discarded();
     } catch (e) {
+      if (e instanceof ApiError) progress.failWith(e.message);
       deleteProgress = { step: 'failed', pct: 0, msg: t('detail.deleteFailed'), error: String(e) };
       deleting = false;
       observation.applied('error');
+    } finally {
+      progress.end();
+      k3sOperations.handoff(progress);
     }
   }
 

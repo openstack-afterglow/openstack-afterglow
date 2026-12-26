@@ -1,7 +1,7 @@
-"""Registered GPU instances that bookings take turns using.
+"""Registered high-performance instances that bookings take turns using.
 
-A domain manager creates or links GPU VMs. In the resident mode they stay on; in the non-resident mode
-``gpu_resident_power`` switches them on for bookings. The worker grants and revokes booking keys over SSH.
+A domain manager creates or links instances with or without GPUs. The worker grants
+and revokes booking keys over SSH. Managed non-resident instances start for bookings.
 Withdrawing a booking closes its account and ends everything that still runs as its user; files are kept.
 """
 
@@ -49,6 +49,7 @@ from app.services import (
     identity_roles,
     instance_resize,
     nova,
+    reservation_compute,
 )
 from app.services import gpu_reservations as base
 from app.services.work_dispatcher import DispatcherUnavailable, close_connection, open_connection, run_native
@@ -82,6 +83,8 @@ def _resident_dto(row: GpuResidentInstance, *, manager: bool, vpn: GpuResidentVp
         "name": row.name,
         "gpu_profile": row.gpu_profile,
         "gpu_count": row.gpu_count,
+        # Of a server without a GPU in OpenStack; its size is what it is booked for.
+        "compute": reservation_compute.size(row.instance_request),
         "status": row.status,
         "ready": row.status == "ready",
         "capabilities": gpu_resident_capabilities.capabilities(row),
@@ -319,6 +322,7 @@ def _requested_manifest(row: GpuResidentInstance) -> dict[str, Any]:
         gpu_resident_protection.KEY,
         gpu_resident_removal.BOOT,
         gpu_resident_removal.KEY,
+        reservation_compute.KEY,
     }
     return {key: value for key, value in row.instance_request.items() if key not in recorded}
 
@@ -411,7 +415,11 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
                         }
                     else:
                         flavor_profile = await base._profile_for_flavor(conn, project_id, request.flavor_id, domain_id)
-                    _, _, profile, resource_class, amount, fingerprint, _, _ = flavor_profile
+                    snapshot, flavor, profile, resource_class, amount, fingerprint, _, _ = flavor_profile
+                    if not amount:
+                        manifest = reservation_compute.with_size(
+                            manifest, await reservation_compute.requirements(conn, flavor, snapshot)
+                        )
                     row.gpu_profile = profile["name"]
                     row.resource_class = resource_class
                     row.gpu_count = amount
@@ -579,6 +587,9 @@ def _booked_on(resident: GpuResidentInstance) -> dict[str, Any]:
     target: dict[str, Any] = {"resident_id": resident.resident_id}
     if gpu_resident_capabilities.is_external(resident):
         target["ssh_port"] = resident.instance_request["ssh_port"]
+    size = reservation_compute.recorded(resident.instance_request)
+    if size:
+        target = reservation_compute.with_size(target, size)
     return target
 
 
@@ -732,6 +743,7 @@ def _lane(row: GpuResidentInstance, metrics: dict, per_gpu: dict) -> dict[str, A
         "name": row.name,
         "gpu_profile": row.gpu_profile,
         "gpu_count": row.gpu_count,
+        "compute": reservation_compute.size(row.instance_request),
         "gpus": row.instance_request.get("gpus") if gpu_resident_capabilities.is_external(row) else None,
         "status": row.status,
         "metrics": metrics,
@@ -784,6 +796,8 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
             )
 
         async def one(metric: str) -> tuple[str, dict[str, Any]]:
+            if metric.startswith("gpu_") and not row.gpu_count:
+                return metric, {"series": [], "unit": _UNITS[metric], "status": "not_collected"}
             async with gate:
                 result = await _metric_series(
                     metric,
@@ -817,7 +831,8 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
             return {index: {"gpu_util": util[index], "gpu_mem": mem[index]} for index in util}
 
         aggregate, per_device = await asyncio.gather(
-            asyncio.gather(*(one(metric) for metric in _TIMELINE_METRICS)), gpu_metrics()
+            asyncio.gather(*(one(metric) for metric in _TIMELINE_METRICS)),
+            gpu_metrics(),
         )
         return _lane(row, dict(aggregate), per_device)
 
@@ -963,7 +978,7 @@ async def _provision_resident(row: GpuResidentInstance, now: datetime) -> None:
         }
         async with _resident_connection(row) as conn:
             _, flavor, profile, resource_class, amount, fingerprint, _, _ = await base._profile_for_flavor(
-                conn, row.project_id, row.instance_request["flavor_id"], row.domain_id
+                conn, row.project_id, row.instance_request["flavor_id"], row.domain_id, promised=True
             )
             if (
                 resource_class != row.resource_class

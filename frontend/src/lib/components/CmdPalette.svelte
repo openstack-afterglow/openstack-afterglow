@@ -17,6 +17,8 @@
     id: string;
     label: string;
     sublabel?: string;
+    /** Finds the entry without being shown. */
+    terms?: string;
     type: 'route' | 'instance' | 'volume' | 'image' | 'network' | 'router';
     href: string;
     icon?: string;
@@ -48,6 +50,7 @@
       id: `route:${item.href}`,
       label: item.label,
       sublabel: item.section,
+      terms: item.searchTerms,
       type: 'route' as const,
       href: item.href,
       icon: ICONS.route,
@@ -80,7 +83,7 @@
     const q = query.trim();
     const all = [...navItems, ...resourceItems];
     if (!q) return navItems.slice(0, 8);
-    return all.filter((item) => fuzzyMatch(q, item.label) || fuzzyMatch(q, item.sublabel ?? '')).slice(0, 12);
+    return all.filter((item) => fuzzyMatch(q, item.label) || fuzzyMatch(q, item.sublabel ?? '') || Boolean(item.terms && fuzzyMatch(q, item.terms))).slice(0, 12);
   });
 
   $effect(() => {

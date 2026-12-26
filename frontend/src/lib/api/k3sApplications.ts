@@ -1,3 +1,4 @@
+import { publishMutation } from '$lib/operations/events';
 import { fetchWithAuth } from './client';
 
 type Scalar = string | number | boolean;
@@ -42,6 +43,7 @@ export const working = (state?: ApplicationState) => state === 'PENDING' || stat
 export const unavailable = (error: unknown) => error instanceof ApplicationHttpError && [401, 403, 404].includes(error.status);
 
 async function request<T>(path: string, scope: ApplicationScope, method = 'GET', body?: string): Promise<T> {
+  const sentAt = Date.now();
   const res = await fetchWithAuth(`${root}${path}`, {
     method, body, signal: scope.signal, cache: 'no-store',
     ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' } }),
@@ -50,7 +52,10 @@ async function request<T>(path: string, scope: ApplicationScope, method = 'GET',
     const payload = await res.json().catch(() => null);
     throw new ApplicationHttpError(res.status, typeof payload?.detail === 'string' ? payload.detail : undefined);
   }
-  return res.json() as Promise<T>;
+  const response = await res.json() as T;
+  // The body of an installation can hold secrets and is not needed for its card.
+  if (method !== 'GET') publishMutation({ method, path: `${root}${path}`, body: undefined, response, token: scope.token, projectId: scope.projectId, sentAt, answeredAt: Date.now() });
+  return response;
 }
 export const applicationTemplates = (scope: ApplicationScope) => request<ApplicationTemplate[]>('/application-templates', scope);
 const installation = (cluster: string, template: string) => `/clusters/${encodeURIComponent(cluster)}/applications/${encodeURIComponent(template)}`;

@@ -415,7 +415,7 @@
 				<h2>{t('window.welcomeTitle')}</h2>
 				<p>{t('window.welcomeDescription')}</p>
 				{#if starterPrompts.length}
-					<div class="starter-prompts" aria-label={t('window.starterSuggestions')}>
+					<div class="starter-prompts" data-bottom-bar aria-label={t('window.starterSuggestions')}>
 						{#each starterPrompts as starter (starter.label)}
 							<Button variant="outline" size="xs" onclick={() => onStarterPrompt?.(starter.prompt)}>
 								{starter.label}
