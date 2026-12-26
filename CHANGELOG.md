@@ -11,12 +11,18 @@
 
 - 오른쪽 아래 진행 카드가 GPU 예약뿐 아니라 인스턴스, 볼륨, 네트워크, 서브넷, 라우터, 로드 밸런서, 데이터베이스, 클러스터, 파일·객체 스토리지, VPN, Palimpsest 등 모든 리소스의 생성·변경·삭제에 나옵니다. 완료는 공급자가 확인했을 때만 표시하고, 실패는 이유와 함께 닫을 때까지 남으며, 읽지 못한 상태는 그렇다고 알립니다. 새로고침해도 이어지고 다른 계정이나 프로젝트에서는 보이지 않습니다. 범위는 [작업 카드 표](docs/operation-cards.md)에 있습니다.
 - The progress card at the bottom right now covers every resource type, not only GPU bookings. It says "done" only when the provider does, keeps failures with their reason until dismissed, and says so when a state cannot be read.
+- GPU가 없어도 vCPU 12개 이상이면서 메모리가 32 GiB를 초과하는 시스템(정확히 32 GiB는 일반 인스턴스)을 예약할 수 있습니다. 비상주형 예약과 상주 인스턴스 모두 지원하며, 관리자는 기준과 예약 필수 여부를 리소스 정책에서 바꿀 수 있습니다.
+- Systems without a GPU that have at least 12 vCPU and more than 32 GiB of memory can be booked, on demand or as resident instances. Administrators can change both limits and whether a reservation is required.
 
 ### Changed
 
 - GPU, k3s, 업로드 카드를 하나의 카드 영역으로 합쳤습니다. 여러 작업이 겹치면 최근 카드만 펼치고 나머지는 접거나 요약하며, 대화상자, 여러 항목 선택 막대, 채팅 입력창의 버튼을 가리지 않습니다. 카드가 보이면 같은 내용의 성공 메시지는 따로 띄우지 않습니다.
 - 인스턴스를 만드는 중에 마법사를 닫아도 브라우저가 생성 연결을 끊지 않고 카드가 결과까지 이어서 알려 줍니다.
 - GPU, k3s and upload cards share one dock. Closing the creation wizard no longer ends the connection on which the instance is created; a card follows it to the end.
+- "GPU 예약"의 이름을 "고성능 컴퓨팅 예약"으로 바꿨습니다(9개 언어). 화면 주소와 API는 그대로입니다.
+- "GPU reservations" are now "High-performance computing reservations" in all nine languages. Page addresses and the API are unchanged.
+- 고성능 크기는 일반 생성과 크기 늘리기(관리자·MCP·Heat 포함)에서 `409 high_performance_reservation_required`로 거부하고 예약을 안내합니다. 기존 인스턴스와 k3s·데이터베이스·빌드처럼 서비스가 만드는 서버는 막지 않습니다. 계속 실행할 서버는 도메인 매니저가 상주 인스턴스로 만듭니다. 시스템 관리자만 사유를 남기고 예외를 둘 수 있습니다.
+- Ordinary creation and resizing up to such a size are refused and lead to the reservation. Existing instances and servers made by services are not blocked. Permanent servers of that size are made by a domain manager as resident instances. Only a system administrator may make an exception, with a recorded reason.
 
 ### Fixed
 

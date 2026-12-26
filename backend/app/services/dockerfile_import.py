@@ -1471,7 +1471,7 @@ async def _save_import_profile(session, job: LayerImportJob, artifact_ids: list[
     job.artifact_ids = [artifact.id for artifact in reversed(lineage)]
 
 
-async def prepare_import_consumer(conn, request, *, profile_name: str) -> dict:
+async def prepare_import_consumer(conn, request, *, profile_name: str, principal: dict | None = None) -> dict:
     """Freeze immutable CREATE inputs, not the consumer's future native schedule."""
     from app.api.union.layer_ops import LayerConsumeRequest
     from app.services.layer_build import resolve_layer_consume_resource_snapshot
@@ -1493,6 +1493,9 @@ async def prepare_import_consumer(conn, request, *, profile_name: str) -> dict:
         flavor_ref=validated.flavor_id,
         network_id=validated.network_id,
         usage_schedule=validated.usage_schedule,
+        principal=principal,
+        high_performance_reason=validated.high_performance_reason,
+        server_name=validated.server_name,
     )
     return {
         "server_name": validated.server_name,

@@ -77,7 +77,7 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 | `ip_addresses` | array | `{addr, type("fixed"\|"floating"), network_name}` |
 | `created_at` | string \| null | 생성 일시 (ISO 8601) |
 | `usage_expires_at` | string \| null | 적용 중인 유효한 사용 일정의 만료 시각(UTC ISO 8601). 미등록·비활성·검증 실패는 null이며 승인 대기 요청의 날짜는 포함하지 않음 |
-| `usage_never_expires` | boolean | 만료되지 않는 상주 GPU 인스턴스이면 `true`. 이때 `usage_expires_at`은 null |
+| `usage_never_expires` | boolean | 만료되지 않는 상주 인스턴스이면 `true`. 이때 `usage_expires_at`은 null |
 | `last_boot_at` | string \| null | 상세 조회에서만 관측하는 게스트의 마지막 부팅 시각(UTC ISO 8601). 수집 불가 시 null |
 | `metadata` | object | Nova 서버 메타데이터 |
 | `union_libraries` | array[string] | Union Mount 라이브러리 목록 |
@@ -210,7 +210,7 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 - plain VM은 typed empty `packages`/`write_files`/`runcmd` cloud-config를 사용합니다. GPU-only와 `data_mounts`-only VM은 각 bootstrap만 유지하고 layer artifact 또는 `union_*` placeholder를 만들지 않습니다.
 - direct data mount lifecycle은 새 `afterglow_data_share_ids` metadata를 사용합니다. 기존 VM 정리를 위해 읽기 경로에서만 과거 `union_data_share_ids`를 fallback으로 허용합니다.
 - GPU VM은 생성 시 canonical 설치기(`backend/app/data/install-gpu-monitoring.sh`)를 공개 origin(`app.frontend_base_url`)으로 렌더링해 `/opt/afterglow/install-gpu-monitoring.sh`로 받아 `--unattended --reboot --migrate-dcgm`(공개 origin이 설정되어 있으면 `--afterglow-url` 포함)으로 실행합니다. 동작하는 NVIDIA 드라이버가 없으면 Ubuntu 권장 드라이버를 설치하고 필요하면 재부팅 후 이어서 진행하며, DCGM 4 exporter를 설치하고 service discovery에 인스턴스를 보고합니다. 로그는 `/var/log/afterglow-gpu-install.log`입니다. Prometheus가 exporter(9400)를 수집하려면 `[monitoring] scrape_cidr`가 설정되어 `dcgm_exporter` 보안 그룹이 붙어야 합니다.
-- **모든 GPU 생성 경로**: 일반 생성(sync·SSE), GPU 예약·상주 인스턴스(`create_instance_for_gpu_reservation`), 관리자 cross-project 생성, MCP `request_project_server_create` 모두 Linux 이미지면 같은 설치기 cloud-init을 넣고 `node_exporter`·`dcgm_exporter` 보안 그룹을 붙입니다. Windows 이미지는 Linux cloud-init을 받지 않습니다. 사용자·예약 계정 cloud-config(`userdata`)와 합칠 때는 사용자 part를 먼저, 관리 part를 마지막에 두고 `Merge-Type: list(append)+dict(no_replace,recurse_list)+str()`을 붙입니다. 사용자 `runcmd`/`write_files`가 설치기를 덮어쓰지 않고 뒤에 이어 붙으며, 사용자 스칼라 설정(예: `package_update`)이 유지됩니다.
+- **모든 GPU 생성 경로**: 일반 생성(sync·SSE), 고성능 컴퓨팅 예약·상주 인스턴스(`create_instance_for_gpu_reservation`), 관리자 cross-project 생성, MCP `request_project_server_create` 모두 Linux 이미지면 같은 설치기 cloud-init을 넣고 `node_exporter`·`dcgm_exporter` 보안 그룹을 붙입니다. Windows 이미지는 Linux cloud-init을 받지 않습니다. 사용자·예약 계정 cloud-config(`userdata`)와 합칠 때는 사용자 part를 먼저, 관리 part를 마지막에 두고 `Merge-Type: list(append)+dict(no_replace,recurse_list)+str()`을 붙입니다. 사용자 `runcmd`/`write_files`가 설치기를 덮어쓰지 않고 뒤에 이어 붙으며, 사용자 스칼라 설정(예: `package_update`)이 유지됩니다.
 - **보안 그룹 재부착**: `[monitoring] auto_sg_enabled`와 `scrape_cidr`가 설정되면 API background 역할 `gpu-monitoring-security-groups`가 10분마다 모든 프로젝트의 GPU 서버(flavor extra_specs 또는 `gpu_flavor_prefix`로 판정, BUILD·ERROR 제외)를 확인하고 빠진 exporter 보안 그룹을 프로젝트에 만들어 ID로 붙입니다. 생성 중 SG 부착 실패, GPU flavor로 리사이즈, 다른 클라이언트로 만든 VM, 이전부터 있던 VM이 대상입니다. 게스트 안의 설치는 바꾸지 않습니다.
 - **게스트 명령 `afterglow-gpu`**: root로 한 번 실행한 설치기는 자신을 `/opt/afterglow/install-gpu-monitoring.sh`에 보관하고 `/usr/local/bin/afterglow-gpu`로 연결하며 Afterglow URL을 `/opt/afterglow/gpu-monitoring.conf`에 기록합니다(설정 파일은 `AFTERGLOW_URL=` 한 줄만 형식 검사해 읽고 source하지 않습니다). 명령: `status`(=`--check`, root 불필요), `update`(Afterglow에서 최신 설치기를 받아 교체한 뒤 `--update`: 더 새로운 Ubuntu 권장 드라이버만 설치하고 낮추지 않음, DCGM 패키지를 최신으로 올려 재시작, 재등록), `reinstall`(드라이버·DCGM 패키지 재설치), `reinstall-monitoring`(DCGM만 재설치), `register`(재등록, 실패 시 종료 코드 1), `self-update`(설치기 교체만), `help`. 다운로드한 설치기는 Bash shebang·명령 세트 표식·`bash -n` 검사를 통과할 때만 교체합니다. 명령 뒤 옵션(`--yes`, `--reboot`, `--driver-version`)은 그대로 적용됩니다.
 - Ubuntu 22.04/24.04 GPU 게스트는 Afterglow와 같은 origin의 `https://cloud.dmslab.re.kr/install-gpu-monitoring.sh`에서 설치기를 받을 수 있습니다. 원본은 `backend/app/data/install-gpu-monitoring.sh`입니다. backend가 `GET /api/v1/install/install-gpu-monitoring.sh`에서 설정된 공개 origin(`app.frontend_base_url`)을 기본 Afterglow URL로 넣어 렌더링하고, frontend가 `/install-gpu-monitoring.sh`에서 로그인 없이 그대로 전달합니다. 새 GPU VM의 cloud-init도 같은 렌더링 결과를 사용합니다. 따라서 받아 온 서버에 `--afterglow-url` 없이 등록됩니다. 스크립트는 GPU 모델, OS release, architecture, NVIDIA 드라이버 상태를 표시합니다. 동작 중인 드라이버는 기본 유지하며, `--upgrade`는 Ubuntu 권장 드라이버를 선택하고 `--driver-version <branch>`는 지정한 branch를 요청합니다. 드라이버가 정상 동작한 뒤에만 DCGM을 설정하며, 변경 후 재부팅이 필요할 수 있습니다. 방화벽은 변경하지 않으며 TCP/9400은 기존 Prometheus scrape CIDR로 제한해야 합니다.
@@ -873,9 +873,9 @@ GitHub 공개키 SSH 접근을 선택한 VM 생성 전에 GitHub 사용자 존�
 
 도메인 정책은 `GET`/`PUT /api/v1/instances/usage-extension-policy`, 요청 목록은 `GET /api/v1/instances/usage-extension-requests`, 결정은 `POST /api/v1/instances/usage-extension-requests/{id}/review`입니다. 정책 변경은 해당 도메인의 현재 manager, 검토는 해당 도메인 manager 또는 해당 프로젝트의 현재 admin/owner 권한을 검증합니다. 목록은 `limit`/`cursor`와 `next_cursor`를 사용합니다. 정책·요청 revision과 현재 native 일정을 다시 확인하며, `applying`/`uncertain` 결과는 성공으로 간주하거나 자동 재전송하지 않습니다. SQL 정책·요청 저장소 장애는 자동 승인으로 대체하지 않습니다. 승인 시 대상 인스턴스가 이미 삭제되었으면(Nova 404) 요청을 종료 상태 `instance_deleted`로 닫고 `410`을 반환합니다(거절은 그대로 가능). Afterglow에서 인스턴스를 삭제하면 해당 인스턴스의 `pending`/`deferred` 요청도 `instance_deleted`로 닫힙니다. `503`은 실제 SQL 저장소 장애에만 쓰입니다.
 
-### 만료되지 않는 상주 GPU 인스턴스
+### 만료되지 않는 상주 인스턴스
 
-Afterglow가 만든 상주 GPU 인스턴스의 일정은 `expires_at: null`, `expiry_action: "warn"`, `source: "gpu-reservation"`입니다. 만료 처리, 경고, 메일의 대상이 아닙니다. 연장 요청은 `409`이며, 만료일을 함께 정하지 않고 `expiry_action`만 바꾸면 `422`입니다. 관리자는 `PUT /api/v1/admin/instances/{instance_id}/usage-schedule`에 `expires_at`을 보내 만료일을 정할 수 있고, Afterglow는 이 날짜를 바꾸지 않습니다.
+Afterglow가 만든 상주 인스턴스의 일정은 `expires_at: null`, `expiry_action: "warn"`, `source: "gpu-reservation"`입니다. 만료 처리, 경고, 메일의 대상이 아닙니다. 연장 요청은 `409`이며, 만료일을 함께 정하지 않고 `expiry_action`만 바꾸면 `422`입니다. 관리자는 `PUT /api/v1/admin/instances/{instance_id}/usage-schedule`에 `expires_at`을 보내 만료일을 정할 수 있고, Afterglow는 이 날짜를 바꾸지 않습니다.
 
 1.58.10까지 자동으로 들어간 한 달 만료일은 상주 등록 정보와 서버 ID·프로젝트가 모두 일치하는 인스턴스에서 한 번만 제거합니다. 연결한 기존 인스턴스는 사용자의 인스턴스이므로 일반 규칙을 따릅니다.
 
@@ -925,7 +925,17 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 
 잠금은 프로젝트 REST·MCP 표면에만 적용합니다. 시스템 관리자 `/api/v1/admin/*` 경로는 운영 복구를 위해 잠그지 않습니다. 단, 관리자 사용 일정 수정 `PUT /api/v1/admin/instances/{instance_id}/usage-schedule`은 같은 변경 경로를 공유하므로 게이트웨이에서 409이며 관리자 연장은 허용됩니다. Afterglow 밖에서 native OpenStack API를 직접 호출하는 변경은 이 잠금의 범위가 아닙니다. MCP 도구의 거부는 [인증 API의 MCP 관리 도구](auth.md#mcp-네트워크인터페이스데이터-볼륨-관리)를 참조하세요.
 
-## 15. GPU 예약 접속 정보
+## 고성능 컴퓨팅은 예약으로 생성
+
+GPU가 없는 고성능 크기([판정 필드](flavors.md#고성능-컴퓨팅-판정-필드))로 일반 생성(sync·SSE), 크기 조정, 관리자 생성·크기 조정, 레이어 소비 VM 생성을 요청하면 생성 전에 `409`를 반환합니다. `detail`은 `{code: "high_performance_reservation_required", message, high_performance: {min_vcpus, over_ram_gib, enforced, max_hours}}`입니다. MCP의 서버 생성·크기 조정·Heat 스택 도구도 거부하며, 서버 크기를 읽을 수 없는 Heat 템플릿도 거부합니다. 예약·상주 인스턴스와 서비스가 스스로 만드는 서버(k3s, 데이터베이스, 빌드)는 대상이 아닙니다.
+
+요청 필드 `high_performance_reason`(5–500자)은 시스템 관리자만 보낼 수 있습니다(그 밖에는 `403 high_performance_exception_admin_only`). 활동 기록(`instance.high_performance_exception`)에 저장한 뒤에 진행하며, 저장할 수 없으면 `high_performance_exception_not_recorded`로 거부합니다. MCP에는 이 예외가 없습니다.
+
+`GET /api/v1/gpu-reservations/high-performance?vcpus=&ram_mb=`는 `{min_vcpus, over_ram_gib, enforced, max_hours, mode, can_manage}`를 반환하고, 크기를 함께 주면 `qualifies`를 더합니다.
+
+예약 API 경로는 이름이 바뀐 뒤에도 `/api/v1/gpu-reservations` 그대로입니다. GPU가 없는 예약은 `gpu_count`가 0이고 `compute: {vcpus, ram_mb}`에 크기가 있습니다. GPU도 고성능 기준도 아닌 플레이버는 `422 gpu_reservation_requires_one_approved_gpu_profile`, 남은 용량보다 큰 크기는 `409 gpu_reservation_capacity_exceeded`, 시간대가 찬 경우는 `409 gpu_reservation_domain_window_full` 또는 `gpu_reservation_project_window_full`입니다.
+
+## 15. 고성능 컴퓨팅 예약 접속 정보
 
 `GET /api/v1/gpu-reservations`의 각 예약에서 `access`는 접속 주소가 있는 예약의 요청자 본인에게만 제공됩니다. 취소되거나 실패한 예약, 다른 사용자의 예약, 접속 주소가 아직 없는 예약은 `access: null`을 반환합니다.
 

@@ -200,10 +200,10 @@ async def _finish(row, now, result, *, code=None, server_id=None, status="ready"
         LOG.info("Resident CPU and memory change ended (resident=%s, %s, %s)", row.resident_id, result, code)
     await _forget_caches(project_id, facts)
     message = (
-        f"The CPU and memory change of GPU instance {name} did not finish. The instance is unavailable; its disks and "
+        f"The CPU and memory change of resident instance {name} did not finish. The instance is unavailable; its disks and "
         "addresses are kept and the manager has been alerted."
         if attention
-        else f"GPU instance {name} is available again. Log in with the same address, account and key."
+        else f"Resident instance {name} is available again. Log in with the same address, account and key."
     )
     await _notify(row, f"{result}:{row.revision}", message)
 
@@ -229,7 +229,7 @@ async def _notify(row, event, message) -> None:
                 user_id=user_id,
                 project_id=project_id,
                 event_key=f"resident-resize:{row.id}:{event}",
-                subject="GPU instance maintenance",
+                subject="Resident instance maintenance",
                 body=message,
             )
         except DispatcherUnavailable:
@@ -317,7 +317,7 @@ async def _preflight(conn, resident, row, now):
     await _notify(
         row,
         "started",
-        f"GPU instance {resize.display_name(resident)} is being restarted to change it to {target['vcpus']} vCPU and "
+        f"Resident instance {resize.display_name(resident)} is being restarted to change it to {target['vcpus']} vCPU and "
         f"{target['ram_mb'] / 1024:g} GiB of memory. Running processes stop. Files, address, account and keys are kept.",
     )
     await _save(row, now, "prepare")

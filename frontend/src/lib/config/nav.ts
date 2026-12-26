@@ -56,6 +56,8 @@ const NO_CAPABILITIES: NavCapabilities = { domainManager: false, projectManageme
 export interface NavItem {
   label: string;
   labelKey?: NavMessage;
+  /** Other words that find this entry in searches, such as its former name. */
+  searchTerms?: string;
   href: string;
   icon: string;
   service: string | null;
@@ -79,7 +81,9 @@ export interface NavSection {
 
 /** Labels resolve when read, never at module initialization. Keep message keys for consumers. */
 function withLabel<T extends object>(key: NavMessage, fields: T): T & { label: string; labelKey: NavMessage } {
-  return Object.defineProperty({ ...fields, labelKey: key }, 'label', { enumerable: true, get: () => t(key) }) as T & { label: string; labelKey: NavMessage };
+  // Assigned as descriptors, because a spread would freeze a getter in the language of the first load.
+  const item = Object.defineProperties({ labelKey: key }, Object.getOwnPropertyDescriptors(fields));
+  return Object.defineProperty(item, 'label', { enumerable: true, get: () => t(key) }) as T & { label: string; labelKey: NavMessage };
 }
 
 export const documentationNavItem: NavItem = withLabel('items.documentation', {
@@ -108,7 +112,7 @@ export const userNavSections: NavSection[] = [
     icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2',
     items: [
       withLabel('items.instances', { href: '/dashboard/compute/instances', icon: navIcons.instances, service: null }),
-      withLabel('items.gpuReservations', { href: '/dashboard/compute/gpu-reservations', icon: navIcons.cpu, service: null }),
+      withLabel('items.gpuReservations', { href: '/dashboard/compute/gpu-reservations', icon: navIcons.cpu, service: null, get searchTerms() { return t('items.gpuReservationsSearch'); } }),
       withLabel('items.images', { href: '/dashboard/compute/images', icon: navIcons.image, service: null }),
     ],
   }),
