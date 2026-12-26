@@ -68,10 +68,8 @@ class HostKeyRequest(_Strict):
     ssh_port: int = Field(default=22, ge=1, le=65535, strict=True)
 
 
-class CheckRequest(HostKeyRequest):
+class LoginRequest(HostKeyRequest):
     ssh_user: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
-    # What the manager compared with the server itself, as ``ssh-keygen -l`` prints it.
-    host_key_fingerprint: str = Field(pattern=r"^SHA256:[A-Za-z0-9+/]{43}$")
 
     @field_validator("ssh_user")
     @classmethod
@@ -81,7 +79,14 @@ class CheckRequest(HostKeyRequest):
         return value
 
 
-class AddRequest(CheckRequest):
+class CheckRequest(LoginRequest):
+    # What the manager compared with the server itself, as ``ssh-keygen -l`` prints it.
+    host_key_fingerprint: str = Field(pattern=r"^SHA256:[A-Za-z0-9+/]{43}$")
+
+
+class Registration(LoginRequest):
+    """What the manager decides about a server. The setup command knows it before the host key is known."""
+
     resident_id: UUID = Field(default_factory=uuid4)
     name: str
     # The manager read that Afterglow gets root on this server.
@@ -109,6 +114,10 @@ class AddRequest(CheckRequest):
         if self.reboot_allowed and self.reboot_confirmation != self.name:
             raise ValueError("allowing restarts needs the name of the server")
         return self
+
+
+class AddRequest(CheckRequest, Registration):
+    pass
 
 
 class RebootSettingRequest(_Strict):

@@ -264,7 +264,7 @@ afterglow_services:
         frontend_http_extra:
           - "option forwardfor"
         backend_http_extra:
-          - "http-request set-log-level silent if { path_beg /api/v1/auth/ }"
+          - "http-request set-log-level silent if { path_beg /api/v1/auth/ /api/v1/setup/ }"
           # One login session (bearer token) stays on one controller so its short read
           # authentication reuse hits; requests without the header stay round robin.
           - "balance hdr(Authorization)"

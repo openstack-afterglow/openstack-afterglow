@@ -235,8 +235,10 @@ async def get_settings(token_info: dict) -> dict[str, Any]:
     if manager:
         result["management_account"] = gpu_resident_ssh.management_account(domain_id)
         result["management_public_key"] = await gpu_resident_ssh.ensure_management_key(domain_id)
-        from app.services import gpu_external_servers
+        from app.services import gpu_external_servers, gpu_server_script
 
+        # False without a public HTTPS address: the wizard then shows the whole commands and says why.
+        result["server_setup_available"] = gpu_server_script.available()
         result["external_servers_enabled"] = gpu_external_policy.enabled()
         result["external_setup_command"] = gpu_external_servers.setup_command(
             result["management_account"], result["management_public_key"]
