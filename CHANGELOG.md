@@ -23,6 +23,8 @@
 - A second instance behind a floating IP can mount a shared volume. All instances now use the same list of internal addresses, and the security group keeps the rules of all members. An instance that mounted a volume with 1.58.17 gets the new list after the volume is detached from it once; instances without a mounted volume are updated automatically.
 - 공유 볼륨을 마운트하지 못하면 통신 문제인지 주소 목록 문제인지 알려 주며, 원인을 해결한 뒤 다시 연결할 수 있습니다.
 - When a shared volume cannot be mounted, the screen says whether the connection or the address list is the cause, and the instance can be attached again afterwards.
+- 공유 볼륨 사용 방법의 잠금 예시가 잠금 파일을 먼저 만들도록 고쳤습니다. 여러 인스턴스가 잠금 파일을 동시에 처음 만들면 한쪽의 쓰기가 실행되지 않을 수 있습니다.
+- The locking example for shared volumes creates the lock file first. When several instances created it at the same moment, one of them could fail and not write.
 
 ## [1.58.17] - 2026-12-25 (UTC)
 

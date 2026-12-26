@@ -415,6 +415,8 @@ class Lab:
     async def write_everywhere(self, *numbers):
         """Different files at the same time, and one file under flock; every line must be there on every instance."""
         run, lines = uuid4().hex[:8], 200
+        # Of two instances that create the same file at once, one gets EEXIST from the kernel, also with flock.
+        user(numbers[0], f"touch data/sets/{run}.lock")
         script = f"""set -e; cd data/sets
 for i in $(seq {lines}); do echo "$(hostname) $i" >> own-{run}-$(hostname); done &
 for i in $(seq {lines}); do flock {run}.lock sh -c "echo $(hostname) $i >> one-{run}"; done

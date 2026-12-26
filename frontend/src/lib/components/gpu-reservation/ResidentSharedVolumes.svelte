@@ -53,7 +53,7 @@
 	// The commands of the guide use the first volume of the list, so that they can be copied as they are.
 	const folder = $derived(`~/data/${view?.volumes[0]?.name ?? 'my-volume'}`);
 	const ownFile = $derived(`python train.py > ${folder}/train-$(hostname).log`);
-	const lockedFile = $derived(`cd ${folder}\nflock result.lock sh -c 'echo "$(hostname) done" >> result.txt'`);
+	const lockedFile = $derived(`cd ${folder}\ntouch result.lock\nflock result.lock sh -c 'echo "$(hostname) done" >> result.txt'`);
 	const number = $derived(new Intl.NumberFormat(intlLocale()));
 	const date = $derived(new Intl.DateTimeFormat(intlLocale(), {
 		month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',

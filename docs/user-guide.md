@@ -140,6 +140,7 @@ GPU가 여러 장이면 인스턴스 아래의 **GPU 0, GPU 1, …** 레인에�
 
    ```bash
    cd ~/data/my-volume
+   touch result.lock   # 여러 인스턴스에서 쓰기 전에 한 번만
    flock result.lock sh -c 'echo "$(hostname) done" >> result.txt'
    ```
 
