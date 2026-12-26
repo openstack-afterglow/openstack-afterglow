@@ -44,6 +44,25 @@
 	let details = $state.raw<Details | null>(null);
 	let loadState = $state<'loading' | 'error' | 'missing' | 'ready'>('loading');
 	let reload = $state(0);
+	let limitBusy = $state(false);
+	let limitError = $state(false);
+
+	async function setLimit(id: string, enabled: boolean) {
+		const { token, projectId } = $auth;
+		const view = $scope;
+		if (!token || !projectId || limitBusy) return;
+		limitBusy = true;
+		limitError = false;
+		try {
+			await api.put(`/api/v1/gpu-reservations/resident-instances/${encodeURIComponent(id)}/gpu-device-limit`,
+				{ enabled }, token, projectId);
+			if ($scope === view && residentId === id) reload += 1;
+		} catch {
+			if ($scope === view && residentId === id) limitError = true;
+		} finally {
+			limitBusy = false;
+		}
+	}
 	const resident = $derived(details?.resident);
 	const projectId = $derived(resident?.project_id);
 	const sameProject = $derived(Boolean(projectId && projectId === $auth.projectId));
@@ -189,6 +208,18 @@
 				<p class="mt-4 break-words text-sm text-ink-2">{t('detail.projectMismatch', { project: projectName })}</p>
 			{/if}
 		</Card>
+		{#if details.canManage && resident.gpu_device_limit_enabled !== undefined}
+			<Card surface="base">
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<h2 class="text-lg font-semibold text-ink-0">{t('deviceLimit.title')}</h2>
+					<Button variant="secondary" disabled={limitBusy} onclick={() => setLimit(resident.resident_id, !resident.gpu_device_limit_enabled)}>
+						{resident.gpu_device_limit_enabled ? t('deviceLimit.turnOff') : t('deviceLimit.turnOn')}
+					</Button>
+				</div>
+				<p class="mt-2 text-sm text-ink-2">{t('deviceLimit.help')}</p>
+				{#if limitError}<Alert tone="danger" class="mt-2">{t('deviceLimit.saveError')}</Alert>{/if}
+			</Card>
+		{/if}
 		{#if $auth.token && $auth.projectId}
 			{#key $scope}
 				{#if details.canManage && resident.external}

@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 지원되는 상주 GPU 인스턴스에서 예약 계정에 배정된 NVIDIA 장치만 허용합니다. 인스턴스별 설정과 예약별 확인 상태를 제공합니다.
+- Supported resident GPU guests restrict booking accounts to their assigned NVIDIA devices. Managers can change the per-instance setting; renters see the observed result.
+
 ## [1.58.24] - 2026-12-26 (UTC)
 
 ### Changed

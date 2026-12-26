@@ -1019,9 +1019,17 @@ GitHub 계정의 키는 예약을 저장할 때 확인하고, 접속이 시작�
 
 `GET /api/v1/gpu-reservations/resident-metrics`의 `lanes[].metrics`에는 기존 CPU·RAM과 GPU 사용률·VRAM 집계가 유지됩니다. 다중 GPU 인스턴스의 `lanes[].gpu_metrics`는 DCGM `gpu` 라벨(문자열 인덱스)을 키로 하며 각 값에 `gpu_util`, `gpu_mem`이 있습니다. 두 항목 모두 `series: [{ts, value}]`, `unit: "%"`, `status` 형식입니다. 수집되지 않은 장치/항목은 `status: "unavailable"`, `series: []`이며 0으로 채우지 않습니다. 단일 GPU의 `gpu_metrics`는 빈 객체입니다.
 
-GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 게스트의 요구 사항과 예약이 끝날 때의 동작은 [예약 계정의 접속과 종료](#예약-계정의-접속과-종료)를 참조하세요. **이는 권고용 설정이지 장치 접근 제한이나 사용자 간 보안 격리가 아닙니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
+GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 게스트의 요구 사항과 예약이 끝날 때의 동작은 [예약 계정의 접속과 종료](#예약-계정의-접속과-종료)를 참조하세요. **이 환경변수 자체는 권고용이며 장치 접근을 막지 않습니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
 
 예약 인덱스는 DCGM exporter의 물리 GPU 인덱스가 게스트의 CUDA PCI 버스 순서와 동일하다는 가정에 의존합니다. DCGM/NVML 인덱스 순서는 PCI 순서와의 일치가 보장되지 않으며, MIG·장치 필터링·재부팅 등으로 달라질 수 있습니다. 공유 등록 전에 관리자 계정에서 `nvidia-smi --query-gpu=index,pci.bus_id,uuid --format=csv`로 인덱스/PCI 순서를 확인하고, DCGM의 `gpu`→GPU UUID 및 CUDA(`CUDA_DEVICE_ORDER=PCI_BUS_ID`) 장치 순서와 비교하세요. 일치하지 않는 VM에는 이 매핑을 신뢰하지 마세요.
+
+### 상주 인스턴스의 예약 GPU 장치 제한
+
+`PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/gpu-device-limit`는 같은 도메인의 매니저만 호출할 수 있습니다. JSON `{"enabled": false}`로 끄거나 `true`로 켭니다. 설정 응답과 예약 설정의 인스턴스 항목에는 `gpu_device_limit_enabled`가 포함됩니다. 기본값은 `true`이며, 워커 점검 때 적용됩니다. 이 값은 적용 성공을 뜻하지 않습니다.
+
+활성 예약의 소유자에게는 `gpu_device_limit`이 반환됩니다. `state`는 `enforced`, `not_enforced`, `unknown`이며, `reason`은 안정적인 원인 코드 또는 `null`, `ways`는 탐지된 우회 경로 코드 배열(`sudo`, `docker` 등), `observed_at`은 UTC 시각 또는 `null`입니다. 5분이 지난 관측이나 설정 변경 전의 관측은 `unknown`입니다. 환경변수는 장치 제한을 적용할 수 없는 게스트나 매니저가 끈 인스턴스에서도 유지됩니다.
+
+게스트가 systemd·cgroup v2·물리 NVIDIA 장치 매핑을 지원하는 경우 예약 계정의 `user-UID.slice`만 제한합니다. GPU minor는 `/proc/driver/nvidia/gpus`에서 찾으며 DRM·modeset·nvidia-caps는 허용하지 않습니다. 사용자 cron·at을 차단하며 계정 밖에서 실행을 위임할 수 있는 시스템 서비스나 특권 계정은 신뢰 경계 밖입니다. 기존의 열린 장치 파일을 회수하려면 최초 적용과 장치 재매핑 때 해당 예약 계정의 작업을 종료해야 합니다.
 
 ### 예약 계정의 접속과 종료
 

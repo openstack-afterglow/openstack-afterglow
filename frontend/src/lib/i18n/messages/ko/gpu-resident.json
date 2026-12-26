@@ -251,5 +251,15 @@
 	"shared.errorNotFormatted": "볼륨이 아직 준비되지 않았습니다. 첫 번째 인스턴스에서 사용할 수 있게 된 뒤 연결하세요.",
 	"shared.errorBusy": "볼륨의 파일을 사용 중이라 연결을 해제할 수 없습니다. 열린 파일을 닫고 해당 디렉터리에서 나가세요. 자동으로 다시 시도합니다.",
 	"loans.multiattach": "여러 인스턴스에 연결할 수 있는 유형의 볼륨입니다. 일반 파일 시스템을 여러 인스턴스에서 마운트하면 데이터가 손상되므로 연결하지 않습니다.",
-	"resize.errorShared": "먼저 이 인스턴스에서 공유 볼륨 연결을 해제하세요. 공유 볼륨을 준비하는 중이면 끝난 뒤 다시 시도하세요."
+	"resize.errorShared": "먼저 이 인스턴스에서 공유 볼륨 연결을 해제하세요. 공유 볼륨을 준비하는 중이면 끝난 뒤 다시 시도하세요.",
+	"deviceLimit.title": "예약 GPU 장치 제한",
+	"deviceLimit.turnOff": "제한 끄기",
+	"deviceLimit.turnOn": "제한 켜기",
+	"deviceLimit.help": "기본값은 켜짐입니다. 다음 점검 때 적용되며, 처음 적용할 때 예약 계정의 작업이 종료될 수 있습니다. 게스트가 지원하는 경우에만 장치를 제한합니다.",
+	"deviceLimit.saveError": "GPU 장치 제한 설정을 저장하지 못했습니다.",
+	"deviceLimit.unknown": "GPU 장치 제한이 확인되지 않았습니다.",
+	"deviceLimit.enforced": "이 예약의 GPU 장치 제한이 확인되었습니다.",
+	"deviceLimit.disabled": "매니저가 GPU 장치 제한을 껐습니다.",
+	"deviceLimit.notEnforced": "GPU 장치 제한이 보장되지 않습니다. 다른 GPU에 접근할 수 있습니다.",
+	"deviceLimit.outside": "제한 범위 밖에서 실행 중인 예약 계정 프로세스가 있습니다."
 }

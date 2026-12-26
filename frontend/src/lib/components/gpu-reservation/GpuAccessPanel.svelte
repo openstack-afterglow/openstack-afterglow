@@ -4,6 +4,7 @@
 	import { Alert, Button, Pill } from '$lib/components/ui';
 	import { t as to } from '$lib/i18n/ns/gpu-operations';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
+	import { t as residentText } from '$lib/i18n/ns/gpu-resident';
 	import { t as ti } from '$lib/i18n/ns/instance';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { canWrite } from '$lib/stores/auth';
@@ -125,6 +126,23 @@
 			<p class="mt-2 text-sm text-ink-2">{t('access.from', { time: format.format(new Date(reservation.starts_at)) })}</p>
 		{:else if phase === 'active' || phase === 'ended'}
 			<p class="mt-2 text-sm text-ink-2">{t('access.until', { time: format.format(new Date(reservation.ends_at)) })}</p>
+		{/if}
+		{#if phase === 'active' && reservation.mode === 'resident'}
+			{@const limit = reservation.gpu_device_limit}
+			{@const recent = limit?.observed_at && now - Date.parse(limit.observed_at) <= 300_000}
+			<Alert class="mt-2" tone={recent && limit?.state === 'enforced' ? 'info' : 'warning'}>
+				{#if !recent || limit?.state === 'unknown'}
+					{residentText('deviceLimit.unknown')}
+				{:else if limit?.state === 'enforced'}
+					{residentText('deviceLimit.enforced')}
+				{:else if limit?.reason === 'disabled'}
+					{residentText('deviceLimit.disabled')}
+				{:else}
+					{residentText('deviceLimit.notEnforced')}
+					{#if limit?.reason === 'outside'}{residentText('deviceLimit.outside')}{/if}
+					{#if limit?.ways.length}<span>({limit.ways.join(', ')})</span>{/if}
+				{/if}
+			</Alert>
 		{/if}
 		{#if onextended && $canWrite && canExtend(reservation, now)}
 			{#key reservation.reservation_id}<GpuBookingExtension {reservation} {now} open={extending} {onextended} />{/key}

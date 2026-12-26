@@ -251,5 +251,15 @@
 	"shared.errorNotFormatted": "Volumet er ikke klart ennå. Koble det til når det er tilgjengelig på den første instansen.",
 	"shared.errorBusy": "Volumet kan ikke kobles fra fordi filene er i bruk. Lukk åpne filer og gå ut av katalogen. Afterglow prøver igjen automatisk.",
 	"loans.multiattach": "Denne volumtypen kan kobles til flere instanser. Den kobles ikke til her fordi et vanlig filsystem som brukes på flere instanser, skader dataene.",
-	"resize.errorShared": "Koble de delte volumene fra denne instansen først. Hvis den klargjøres for delte volumer, prøver du igjen når det er ferdig."
+	"resize.errorShared": "Koble de delte volumene fra denne instansen først. Hvis den klargjøres for delte volumer, prøver du igjen når det er ferdig.",
+	"deviceLimit.title": "GPU-enhetsbegrensning for reservasjoner",
+	"deviceLimit.turnOff": "Slå av begrensningen",
+	"deviceLimit.turnOn": "Slå på begrensningen",
+	"deviceLimit.help": "På som standard. Endringer trer i kraft ved neste kontroll. Første gangs aktivering kan stoppe jobber på reservasjonskontoen. Gjesten må støtte enhetsbegrensning.",
+	"deviceLimit.saveError": "Kunne ikke lagre innstillingen for GPU-enhetsbegrensning.",
+	"deviceLimit.unknown": "GPU-enhetsbegrensningen er ikke bekreftet.",
+	"deviceLimit.enforced": "GPU-enhetsbegrensningen er bekreftet for denne reservasjonen.",
+	"deviceLimit.disabled": "En administrator har slått av GPU-enhetsbegrensningen.",
+	"deviceLimit.notEnforced": "GPU-enhetsbegrensning kan ikke garanteres. Andre GPU-er kan være tilgjengelige.",
+	"deviceLimit.outside": "En prosess fra reservasjonskontoen kjører utenfor det begrensede området."
 }

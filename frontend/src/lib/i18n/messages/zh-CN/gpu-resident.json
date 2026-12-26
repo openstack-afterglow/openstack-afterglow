@@ -251,5 +251,15 @@
 	"shared.errorNotFormatted": "卷尚未准备好。请等到它在第一个实例上可用后再挂接。",
 	"shared.errorBusy": "卷中的文件正在使用，无法分离。请关闭打开的文件并离开该目录。系统会自动重试。",
 	"loans.multiattach": "此类型的卷可以挂接到多个实例。在多个实例上使用普通文件系统会损坏数据，因此不在此处挂接。",
-	"resize.errorShared": "请先从此实例分离共享卷。如果正在为共享卷做准备，请在完成后重试。"
+	"resize.errorShared": "请先从此实例分离共享卷。如果正在为共享卷做准备，请在完成后重试。",
+	"deviceLimit.title": "预订 GPU 设备限制",
+	"deviceLimit.turnOff": "关闭限制",
+	"deviceLimit.turnOn": "启用限制",
+	"deviceLimit.help": "默认启用。更改在下次检查时生效。首次应用限制可能会停止预订账号的任务。设备限制需要来宾系统支持。",
+	"deviceLimit.saveError": "无法保存 GPU 设备限制设置。",
+	"deviceLimit.unknown": "尚未验证 GPU 设备限制。",
+	"deviceLimit.enforced": "已验证此预订的 GPU 设备限制。",
+	"deviceLimit.disabled": "管理员已关闭 GPU 设备限制。",
+	"deviceLimit.notEnforced": "无法保证 GPU 设备限制，其他 GPU 可能仍可访问。",
+	"deviceLimit.outside": "预订账号有进程在限制范围外运行。"
 }

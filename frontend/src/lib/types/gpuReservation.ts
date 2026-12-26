@@ -60,6 +60,13 @@ export interface ReservationSshAccess {
 	source?: 'booking' | 'start' | 'fallback';
 }
 
+export interface GpuDeviceLimit {
+	state: 'enforced' | 'not_enforced' | 'unknown';
+	reason: string | null;
+	ways: string[];
+	observed_at: string | null;
+}
+
 export interface GpuReservation {
 	reservation_id: string;
 	mode: GpuReservationMode;
@@ -82,6 +89,7 @@ export interface GpuReservation {
 	can_manage: boolean;
 	access: ReservationAccess | null;
 	ssh_access?: ReservationSshAccess | null;
+	gpu_device_limit?: GpuDeviceLimit | null;
 	/** The caller's own active booking, once it was extended. */
 	extension?: ReservationExtension | null;
 }
@@ -136,6 +144,7 @@ export interface ExternalServerRemovalPreview {
 }
 
 export interface ResidentInstance {
+	gpu_device_limit_enabled?: boolean;
 	resident_id: string;
 	name: string;
 	gpu_profile: string;

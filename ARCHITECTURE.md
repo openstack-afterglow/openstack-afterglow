@@ -2670,8 +2670,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "6866267d6800e880049aeeac386a80767cea345f96f60326e58289943ed56996",
-  "reviewed_at": "2026-12-26T14:56:54Z",
-  "summary": "Describe resident GPU device policy, guest audit and API state"
+  "reviewed_at": "2026-12-26T15:00:54Z",
+  "summary": "Review resident GPU device limits, translated UI and guest rollout design"
 }
 ```
 <!-- architecture-review:end -->
