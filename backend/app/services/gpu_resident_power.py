@@ -1,4 +1,4 @@
-"""Switches the registered GPU instances of a non-resident (``on_demand``) domain on for bookings and off afterwards.
+"""Switches the registered GPU instances with an explicit non-resident power policy on for bookings and off afterwards.
 
 ``instance_request["power"]`` of the resident holds the record of the last switch; ``status`` says ``off`` or
 ``stopping`` meanwhile, so everything that needs a ``ready`` instance is refused without knowing about this module::
@@ -29,6 +29,7 @@ from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.services import cinder, gpu_resident_capabilities, gpu_resident_ssh, nova
 from app.services import gpu_reservations as base
+from app.services.gpu_resident_power_guest import SHUTDOWN
 from app.services.work_dispatcher import DispatcherUnavailable, checkpoint, run_native
 
 LOG = logging.getLogger(__name__)
@@ -54,11 +55,12 @@ STOP_ATTEMPTS = 3
 STOP_FAILED_HOLD = timedelta(minutes=30)
 START_RETRY = timedelta(minutes=2)
 MAX_START_RETRY = timedelta(minutes=15)
+START_ATTEMPTS = 4
 # Nova records a request before it answers; a shorter silence may be a request that is just being sent.
 SETTLE = timedelta(minutes=1)
 # Until then a guest that does not answer is still starting.
 BOOT_GRACE = timedelta(minutes=10)
-_BOOT_CHECK = "case $(systemctl is-system-running) in initializing|starting) exit 3;; esac"
+_BOOT_CHECK = 'case "$(systemctl is-system-running)" in running|degraded) exit 0;; *) exit 3;; esac'
 
 RESIDENT, BOOKED, SOON, IDLE = "resident", "booked", "soon", "idle"
 
@@ -157,7 +159,7 @@ async def in_use(session, row: GpuResidentInstance, now: datetime) -> str | None
             GpuReservation.resident_id == row.resident_id,
             GpuReservation.instance_id.is_not(None),
             GpuReservation.resource_released_at.is_(None),
-            GpuReservation.status.in_((*base._EDITABLE, "active", "completed")),
+            GpuReservation.status.in_((*base._HELD, "completed", "failed", "cancelled")),
         )
         .limit(1)
     ):
@@ -190,7 +192,7 @@ def _disk_work(conn, server_id: str) -> bool:
         if volume.status != "in-use":
             return True
         copies = [*cinder.list_snapshots(conn, volume.id), *cinder.list_backups(conn, volume_id=volume.id)]
-        if any(copy.get("status") in {"creating", "deleting", "restoring"} for copy in copies):
+        if any(copy.get("status") not in {"available", "error"} for copy in copies):
             return True
     return False
 
@@ -213,8 +215,8 @@ async def _save(
             names = {base._MODE_LOCK, gpu_resident._resident_lock(row.resident_id)}
             await base._lock_profiles(session, row.domain_id, names)
         stored = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True, populate_existing=True)
-        seen = (row.status, row.instance_id, record(row))
-        if stored is None or (stored.status, stored.instance_id, record(stored)) != seen:
+        seen = (row.status, row.instance_id, record(row), switched(row))
+        if stored is None or (stored.status, stored.instance_id, record(stored), switched(stored)) != seen:
             return False
         if idle and await in_use(session, stored, now) is not None:
             return False
@@ -271,6 +273,10 @@ def _due(row: GpuResidentInstance, state: str, now: datetime) -> bool:
 async def _start(conn, row: GpuResidentInstance, now: datetime) -> None:
     if not _due(row, STARTING, now):
         return
+    previous = record(row)
+    if previous.get("state") == STARTING and previous.get("attempts", 0) >= START_ATTEMPTS:
+        await _save(row, now, STARTING, previous, error=FAILED)
+        return
     power = _next(row, STARTING, now, lambda attempts: min(MAX_START_RETRY, START_RETRY * 2 ** min(attempts - 1, 8)))
     # Still off after a request: the start before this one has failed.
     if not await _save(row, now, "starting", power, error=FAILED if power["attempts"] > 1 else None):
@@ -281,40 +287,70 @@ async def _start(conn, row: GpuResidentInstance, now: datetime) -> None:
     except DispatcherUnavailable:
         raise
     except ConflictException:
-        LOG.warning("Nova is busy with GPU instance (resident=%s)", row.resident_id)
+        await _save(row, now, STARTING, power, error=FAILED)
     except Exception:
         LOG.warning("GPU instance could not be switched on (resident=%s)", row.resident_id, exc_info=True)
         await _save(row, now, "starting", power, error=FAILED)
 
 
 async def _stop(conn, row: GpuResidentInstance, now: datetime) -> bool:
-    """Nova asks the guest to shut down and cuts the power only when the guest has not finished within its timeout."""
+    """Claim the transition, then repeat the idle checks under the scheduling lock."""
+    from app.services import gpu_resident
+
     power = _next(row, STOPPING, now, lambda _: STOP_RETRY)
     if not await _save(row, now, STOPPING, power, idle=True):
         return False
-    LOG.info("Switching off GPU instance (resident=%s, attempt=%s)", row.resident_id, power["attempts"])
+    reason = "usage_unknown"
     try:
-        await run_native(nova.stop_server, conn, row.instance_id)
+        async with base._storage() as session:
+            await base._lock_profiles(session, row.domain_id, {gpu_resident._resident_lock(row.resident_id)})
+            current = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True)
+            if current is None or current.status != STOPPING or record(current) != power:
+                return False
+            reason = await in_use(session, current, base._clock())
+            if reason is None:
+                reason = await _shutdown_if_idle(conn, current)
     except DispatcherUnavailable:
         raise
     except Exception:
-        LOG.warning("GPU instance could not be switched off (resident=%s)", row.resident_id, exc_info=True)
+        LOG.warning("Could not establish idle state (resident=%s)", row.resident_id, exc_info=True)
+        reason = "usage_unknown"
+    if reason is not None:
+        kept = None if reason in {RESIDENT, BOOKED, SOON} else reason
+        await _save(row, now, "ready", _settled(row, "on", kept_on=kept))
+        return False
     return True
+
+
+async def _shutdown_if_idle(conn, row: GpuResidentInstance) -> str | None:
+    from app.services import gpu_resident
+
+    if not row.floating_ip or not row.ssh_host_key:
+        return "usage_unknown"
+    server = await run_native(nova.get_server, conn, row.instance_id)
+    if (
+        not gpu_resident._server_matches(row, server)
+        or base._native_field(server, "status") != "ACTIVE"
+        or base._native_field(server, "task_state")
+    ):
+        return "usage_unknown"
+    if await run_native(_disk_work, conn, row.instance_id):
+        return "protection"
+    await checkpoint()
+    command = gpu_resident_ssh.root_script(SHUTDOWN) + ' "${XDG_SESSION_ID:-}"'
+    status = await gpu_resident_ssh.run_status(row, row.floating_ip, command)
+    return {0: None, 42: "guest_busy"}.get(status, "usage_unknown")
 
 
 async def _keep_or_stop(conn, row: GpuResidentInstance, now: datetime) -> bool:
     async with base._storage() as session:
         reason = await in_use(session, row, now)
-    if reason is None and await run_native(_disk_work, conn, row.instance_id):
-        reason = "protection"
     if reason is None:
         return await _stop(conn, row, now)
-    # Bookings are on the schedule anyway; everything else is worth a word to the manager.
     kept_on = None if reason in {RESIDENT, BOOKED, SOON} else reason
     power = record(row)
     if power.get("kept_on") != kept_on:
-        changed = {**power, "kept_on": kept_on}
-        await _save(row, now, row.status, changed, error=row.last_error_code)
+        await _save(row, now, row.status, {**power, "kept_on": kept_on}, error=row.last_error_code)
     return False
 
 
@@ -378,9 +414,13 @@ async def advance(conn, row: GpuResidentInstance, server: Any, now: datetime) ->
     return False
 
 
-async def booted(row: GpuResidentInstance, address: str, now: datetime) -> bool:
+async def mark_failed(row: GpuResidentInstance, now: datetime) -> None:
+    await _save(row, now, STARTING, record(row), error=FAILED)
+
+
+async def booted(row: GpuResidentInstance, address: str) -> bool:
     """Whether the guest has finished starting its services, volumes and drivers after it was switched on."""
-    return not booting(row, now) or await gpu_resident_ssh.run_status(row, address, _BOOT_CHECK) != 3
+    return record(row).get("state") != STARTING or await gpu_resident_ssh.run_status(row, address, _BOOT_CHECK) == 0
 
 
 async def came_up(row: GpuResidentInstance, now: datetime) -> None:

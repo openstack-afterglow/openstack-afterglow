@@ -2673,9 +2673,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fa93fd5c70d0ed2f2be4e8e2bb37473f16bfbbabd68e223e409b1bcd9a90870e",
-  "reviewed_at": "2026-12-26T15:27:45Z",
-  "summary": "Use explicit per-instance booking power policy (existing registrations remain resident)"
+  "source_sha256": "597cbe3422714f71e0126cc0306be13b15c2eddb52012677279ad7e80aefa7a5",
+  "reviewed_at": "2026-12-26T15:39:42Z",
+  "summary": "Recheck booking and guest state before graceful non-resident shutdown; bound start retries"
 }
 ```
 <!-- architecture-review:end -->

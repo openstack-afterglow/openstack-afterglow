@@ -14,7 +14,6 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
 
 from fastapi import HTTPException
 from openstack.exceptions import ResourceNotFound
@@ -1252,14 +1251,20 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
                 fixed_ip = await gpu_access.fixed_ipv4(conn, row.instance_id)
             try:
                 host_key = await gpu_resident_ssh.probe(row, address)
-                if not await gpu_resident_power.booted(row, address, now):
-                    await _set_resident(row.resident_id, {row.status}, "starting", now=now)
+                if not await gpu_resident_power.booted(row, address):
+                    if not gpu_resident_power.booting(row, now):
+                        await gpu_resident_power.mark_failed(row, now)
+                    else:
+                        await _set_resident(row.resident_id, {row.status}, "starting", now=now)
                     return
                 await _sync_accounts(row, address, host_key, now)
             except gpu_resident_ssh.ManagementSshError as exc:
                 code: str | None = str(exc)
-                if code == gpu_resident_ssh.UNAVAILABLE and gpu_resident_power.booting(row, now):
-                    code = None  # It was switched on a moment ago.
+                if gpu_resident_power.booting(row, now):
+                    code = row.last_error_code  # It was switched on a moment ago.
+                elif gpu_resident_power.record(row).get("state") == gpu_resident_power.STARTING:
+                    await gpu_resident_power.mark_failed(row, now)
+                    return
                 elif code == gpu_resident_ssh.UNAVAILABLE:
                     code = await _unreachable_code(conn, row, address, private, managed_path)
                 await _set_resident(
