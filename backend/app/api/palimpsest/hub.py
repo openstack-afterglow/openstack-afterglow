@@ -1,9 +1,11 @@
 """BFF Proxy router for extracted Palimpsest Hub service routes."""
 
+import json
 import re
 from collections.abc import AsyncIterator
 from functools import partial
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
@@ -21,7 +23,14 @@ _LEGACY_ROUTE_ROOTS = frozenset({"health", "me", "layers", "images", "image-expo
 _UUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 # Entries carry the body cap; None means the route is a read.
 _BROWSER_ROUTES = {
-    "GET": ((re.compile(rf"image-jobs(?:/{_UUID})?|instance-options|instances(?:/{_UUID}(?:/connection)?)?"), None),),
+    "GET": (
+        (
+            re.compile(
+                rf"image-jobs(?:/{_UUID})?|published-images|instance-options|instances(?:/{_UUID}(?:/connection)?)?"
+            ),
+            None,
+        ),
+    ),
     "POST": (
         (re.compile(r"registry-imports"), 8 * 1024),
         (re.compile(r"dockerfile-builds"), 2 * 1024 * 1024),
@@ -31,9 +40,29 @@ _BROWSER_ROUTES = {
         (re.compile(rf"instances/{_UUID}/advance"), 1024),
         (re.compile(rf"instances/{_UUID}/(?:stop|resume|lifecycle/renew)"), 0),
     ),
-    "DELETE": ((re.compile(rf"instances/{_UUID}|image-jobs/{_UUID}"), 0),),
+    "DELETE": ((re.compile(rf"instances/{_UUID}|image-jobs/{_UUID}|published-images/{_UUID}"), 0),),
 }
 _NO_STORE = {"cache-control": "private, no-store"}
+_IMAGE_DELETE_ROOTS = frozenset({"image-jobs", "published-images"})
+_MAX_REFUSAL_BYTES = 16 * 1024
+# Exact Hub 409 details. Anything else becomes IMAGE_CONFLICT, so Hub text never reaches the browser.
+_IMAGE_CONFLICTS = {
+    "image belongs to an image job; delete the image job": "IMAGE_HAS_JOB",
+    "image is used by an instance": "IMAGE_IN_USE",
+    "image job is used by an instance": "IMAGE_IN_USE",
+    "managed images cannot be deleted": "IMAGE_MANAGED",
+    "image job retains a managed Git context": "IMAGE_MANAGED",
+    "image is referenced by another resource": "IMAGE_REFERENCED",
+    "image job is still running": "IMAGE_JOB_RUNNING",
+}
+_IMAGE_REFUSALS = {
+    400: ("REQUEST_FAILED", "The Hub rejected the deletion"),
+    401: ("AUTH_REQUIRED", "Sign in again"),
+    403: ("ACTION_DENIED", "The current user may not delete this image"),
+    404: ("IMAGE_NOT_FOUND", "The image does not exist or belongs to another user or project"),
+    409: ("IMAGE_CONFLICT", "The Hub refused the deletion because of a conflict"),
+    429: ("RATE_LIMITED", "Too many deletion requests"),
+}
 
 
 def _browser_route(request: Request, path: str) -> tuple[bool, int | None]:
@@ -73,6 +102,47 @@ async def _bounded_body(request: Request, *, limit: int) -> AsyncIterator[bytes]
             yield bytes(body)
 
     return replay()
+
+
+async def _conflict_code(response: Response) -> str:
+    """Read a bounded Hub refusal and map its exact detail to a stable code."""
+    body = bytearray()
+    try:
+        async for chunk in response.body_iterator:
+            body.extend(chunk)
+            if len(body) > _MAX_REFUSAL_BYTES:
+                return "IMAGE_CONFLICT"
+        payload = json.loads(body)
+    except (ValueError, httpx.HTTPError):
+        return "IMAGE_CONFLICT"
+    detail = payload.get("detail") if isinstance(payload, dict) else None
+    return _IMAGE_CONFLICTS.get(detail, "IMAGE_CONFLICT") if isinstance(detail, str) else "IMAGE_CONFLICT"
+
+
+async def _image_delete_refusal(response: Response) -> Response:
+    """Replace a failed image deletion with a stable code; the Hub's status and Retry-After stay."""
+    status = response.status_code
+    try:
+        if status == 408 or status >= 500:
+            # The Hub may have committed before the answer was lost. Never report this as a refusal.
+            code, message = "RESULT_UNKNOWN", "The result of the deletion is unknown; reload and check"
+        else:
+            code, message = _IMAGE_REFUSALS.get(status, _IMAGE_REFUSALS[400])
+            if status == 409:
+                code = await _conflict_code(response)
+    finally:
+        close = getattr(getattr(response, "body_iterator", None), "aclose", None)
+        if close is not None:
+            # An unstarted generator skips its cleanup, so enter it before closing.
+            try:
+                await anext(response.body_iterator, None)
+            except httpx.HTTPError:
+                pass
+            await close()
+    refusal = native_error(status, code, message)
+    if retry_after := response.headers.get("retry-after"):
+        refusal.headers["retry-after"] = retry_after
+    return refusal
 
 
 def _require_palimpsest_enabled() -> None:
@@ -117,10 +187,16 @@ async def proxy_palimpsest_hub(path: str = "", *, request: Request) -> Response:
     if not allowed:
         return native_error(403, "ACTION_DENIED", "Native Hub routes require dedicated package credentials")
 
-    private = path.partition("/")[0] in {"instance-options", "instances", "image-jobs"}
+    root = path.partition("/")[0]
+    private = root in {"instance-options", "instances", "image-jobs", "published-images"}
     upstream_path = "/v1/" if not path else f"/v1/{path}"
     try:
-        await resolve_token_info(request, authorization=authorization, x_project_id=request.headers.get("x-project-id"))
+        identity = await resolve_token_info(request, authorization=authorization, x_project_id=request.headers.get("x-project-id"))
+        if root == "published-images" and (
+            identity.get("connection_project_id", identity.get("project_id")) != identity.get("project_id")
+        ):
+            # Publications belong to one creator and project; never act through another project's token.
+            return native_error(403, "PROJECT_SCOPE_MISMATCH", "Sign in to the project that owns the images")
         if body_limit is None:
             response = await proxy("palimpsest", request, upstream_path)
         else:
@@ -131,6 +207,8 @@ async def proxy_palimpsest_hub(path: str = "", *, request: Request) -> Response:
         if private:
             exc.headers = {**(exc.headers or {}), **_NO_STORE}
         raise
+    if request.method == "DELETE" and root in _IMAGE_DELETE_ROOTS and response.status_code >= 400:
+        return await _image_delete_refusal(response)
     if private or path == "me":
         response.headers.update(_NO_STORE)
     return response

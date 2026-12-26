@@ -128,6 +128,8 @@ def browser_hub(monkeypatch, validated_identity, current_access):
         ("GET", f"/instances/{RESOURCE_ID}/connection"),
         ("DELETE", f"/instances/{RESOURCE_ID}"),
         ("DELETE", f"/image-jobs/{RESOURCE_ID}"),
+        ("GET", "/published-images?limit=200&offset=0"),
+        ("DELETE", f"/published-images/{RESOURCE_ID}"),
         ("GET", "/"),
         ("PATCH", f"/uploads/{SESSION}"),
     ],
@@ -155,7 +157,7 @@ async def test_browser_hub_proxies_exact_consumer_routes(api_client, monkeypatch
     assert response.status_code == upstream_status
     assert response.json() == {"native": True}
     assert response.headers["retry-after"] == "10"
-    if path.startswith(("/instances", "/instance-options", "/image-jobs")):
+    if path.startswith(("/instances", "/instance-options", "/image-jobs", "/published-images")):
         assert response.headers["cache-control"] == "private, no-store"
     assert client.is_closed
 
@@ -174,7 +176,11 @@ async def test_browser_hub_proxies_exact_consumer_routes(api_client, monkeypatch
         ("GET", "/image-jobs/not-a-uuid"),
         ("GET", f"/image-jobs/{SESSION}"),
         ("GET", f"/image-jobs/{RESOURCE_ID}/extra"),
-        ("GET", "/published-images?limit=7"),
+        ("DELETE", "/published-images"),
+        ("DELETE", "/published-images/not-a-uuid"),
+        ("DELETE", f"/published-images/{SESSION}"),
+        ("DELETE", f"/published-images/{RESOURCE_ID}/extra"),
+        ("DELETE", f"/published-images%2F{RESOURCE_ID}"),
         ("GET", f"/published-images/{RESOURCE_ID}"),
         ("POST", "/published-images"),
         ("GET", "/published-images/quota"),
@@ -634,3 +640,111 @@ async def test_native_upstream_failure_returns_unavailable(monkeypatch, validate
     assert response.status_code == 503
     assert b"palimpsest" in response.body
     assert client.is_closed
+
+
+@pytest.mark.parametrize("root", ["published-images", "image-jobs"])
+@pytest.mark.parametrize(
+    ("status", "detail", "code"),
+    [
+        (409, "image is used by an instance", "IMAGE_IN_USE"),
+        (409, "image belongs to an image job; delete the image job", "IMAGE_HAS_JOB"),
+        (409, "managed images cannot be deleted", "IMAGE_MANAGED"),
+        (409, "image is referenced by another resource", "IMAGE_REFERENCED"),
+        (409, "image job is still running", "IMAGE_JOB_RUNNING"),
+        (409, "private upstream text", "IMAGE_CONFLICT"),
+        (409, ["private upstream text"], "IMAGE_CONFLICT"),
+        (404, "published image not found", "IMAGE_NOT_FOUND"),
+        (403, "private upstream text", "ACTION_DENIED"),
+        (401, "private upstream text", "AUTH_REQUIRED"),
+        (422, "private upstream text", "REQUEST_FAILED"),
+        (429, "30 per 1 minute", "RATE_LIMITED"),
+        (500, "private upstream text", "RESULT_UNKNOWN"),
+        (504, "private upstream text", "RESULT_UNKNOWN"),
+    ],
+)
+async def test_image_deletion_refusals_have_stable_codes(
+    api_client, monkeypatch, browser_hub, root, status, detail, code
+):
+    stream = _UnreadStream(json.dumps({"detail": detail}).encode())
+    calls = []
+
+    def upstream(outgoing):
+        calls.append(outgoing.method)
+        return httpx.Response(status, headers={"retry-after": "17"}, stream=stream)
+
+    client = _use_transport(monkeypatch, httpx.MockTransport(upstream))
+    response = await api_client.delete(f"{BASE}/{root}/{RESOURCE_ID}", headers=browser_hub)
+    assert response.status_code == status
+    assert response.json()["error"]["code"] == code
+    assert "upstream" not in response.text
+    assert response.headers["retry-after"] == "17"
+    assert response.headers["cache-control"] == "private, no-store"
+    assert calls == ["DELETE"]
+    assert stream.closed
+    assert client.is_closed
+
+
+async def test_published_image_deletion_passes_an_empty_success(api_client, monkeypatch, browser_hub):
+    _use_transport(monkeypatch, httpx.MockTransport(lambda _request: httpx.Response(204)))
+    response = await api_client.delete(f"{BASE}/published-images/{RESOURCE_ID}", headers=browser_hub)
+    assert (response.status_code, response.content) == (204, b"")
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+@pytest.mark.parametrize("body", [b"not json", b"[]", b'{"detail":"' + b"x" * 20_000 + b'"}'])
+async def test_malformed_or_oversized_conflict_stays_generic(api_client, monkeypatch, browser_hub, body):
+    client = _use_transport(
+        monkeypatch, httpx.MockTransport(lambda _request: httpx.Response(409, stream=_UnreadStream(body)))
+    )
+    response = await api_client.delete(f"{BASE}/published-images/{RESOURCE_ID}", headers=browser_hub)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "IMAGE_CONFLICT"
+    assert client.is_closed
+
+
+async def test_lost_deletion_answer_is_unknown_and_sent_once(api_client, monkeypatch, browser_hub):
+    calls = []
+
+    def upstream(outgoing):
+        calls.append(outgoing.url.path)
+        raise httpx.ReadTimeout("private upstream text", request=outgoing)
+
+    client = _use_transport(monkeypatch, httpx.MockTransport(upstream))
+    response = await api_client.delete(f"{BASE}/published-images/{RESOURCE_ID}", headers=browser_hub)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "RESULT_UNKNOWN"
+    assert "upstream" not in response.text
+    assert calls == [f"/v1/published-images/{RESOURCE_ID}"]
+    assert client.is_closed
+
+
+@pytest.mark.parametrize(("method", "path"), [("GET", ""), ("DELETE", f"/{RESOURCE_ID}")])
+async def test_published_images_never_use_another_projects_token(
+    api_client, monkeypatch, browser_hub, validated_identity, method, path
+):
+    validated_identity["connection_project_id"] = "foreign-project"
+    monkeypatch.setattr("app.services.service_proxy._get_internal_endpoint", _unexpected_catalog)
+    response = await api_client.request(method, f"{BASE}/published-images{path}", headers=browser_hub)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "PROJECT_SCOPE_MISMATCH"
+
+
+async def test_reader_cannot_delete_a_published_image(api_client, monkeypatch, browser_hub, current_access):
+    current_access["roles"] = ["reader"]
+    monkeypatch.setattr("app.services.service_proxy._get_internal_endpoint", _unexpected_catalog)
+    response = await api_client.delete(f"{BASE}/published-images/{RESOURCE_ID}", headers=browser_hub)
+    assert response.status_code == 403
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+@pytest.mark.parametrize(("method", "path"), [("GET", ""), ("DELETE", f"/{RESOURCE_ID}")])
+async def test_package_key_cannot_reach_published_images(api_client, monkeypatch, method, path):
+    monkeypatch.setattr(get_settings(), "service_palimpsest_enabled", True)
+    monkeypatch.setattr("app.services.service_proxy._get_internal_endpoint", _unexpected_catalog)
+    response = await api_client.request(
+        method,
+        f"{BASE}/published-images{path}",
+        headers={"Authorization": "Bearer ppk_v1_" + SESSION + "." + "A" * 43},
+    )
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "ACTION_DENIED"
