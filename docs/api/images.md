@@ -132,6 +132,16 @@ VM chooser의 compact 표시는 SHA 값의 앞 8자리만 보이며 알고리즘
 | `os_distro` | string | 아니오 | — | OS 배포판. 지정 시 이미지 property로 설정 |
 | `gpu_vendor` | string | 아니오 | 미지정 | 명시적 GPU 제조사: `nvidia`/`amd`/`intel` 또는 빈 문자열 |
 | `gpu_driver` | string | 아니오 | 미지정 | 사전 설치 드라이버: `nvidia`/`nvidia-grid`/`nouveau`/`amdgpu`/`i915`/`xe`/`none` 또는 빈 문자열 |
+| `hw_firmware_type` | string | 아니오 | 미지정 | `bios` 또는 `uefi`. `import_source=p2v`이면 필수 |
+| `import_source` | string | 아니오 | 미지정 | `p2v`: 꺼진 물리 서버의 전체 디스크 이미지 |
+
+#### P2V 가져오기 (`import_source=p2v`)
+
+- `visibility=private`만 허용하며 시스템 관리자도 다른 값을 쓰면 `400`입니다. `disk_format`은 `raw`(권장) 또는 `qcow2`입니다.
+- Glance에 보내기 전에 첫 512바이트를 확인합니다. RAW는 0번 섹터의 `55AA` 서명이 있어야 하고, 다른 파일을 참조하는 qcow2(backing file·external data file)는 거부합니다. 부팅 가능 여부까지 보장하는 검사는 아닙니다.
+- 디스크의 가상 크기를 GiB로 올림해 `min_disk`에, 펌웨어를 `hw_firmware_type`에, 출처를 `afterglow_import_source=p2v`에 기록합니다. VM 생성 화면은 `min_disk`보다 작은 부팅 볼륨을 허용하지 않습니다.
+- 이후 사용자·관리자 `PATCH`로 `public`/`community`를 지정하면 `403`이며, properties API로 출처 표시를 바꾸거나 지울 수 없습니다. 소유자가 특정 프로젝트를 지정하는 `shared`는 계속 사용할 수 있습니다. Afterglow를 거치지 않은 Glance 직접 변경은 Glance 정책이 통제합니다.
+- URL에서 가져오기, 원본 서버 접속이나 에이전트, 실행 중인 디스크 캡처는 지원하지 않습니다. 파일 크기는 기존 `app_max_upload_gb`(기본 10GB)를 따릅니다.
 
 > `public`/`community` 가시성은 **시스템 관리자만** 설정할 수 있습니다. 일반 사용자 요청은 `403`입니다.
 

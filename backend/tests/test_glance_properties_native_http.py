@@ -77,6 +77,19 @@ def native_glance(mock_conn, monkeypatch):
                 return self.respond(state["document"])
             return self.respond({"error": "unknown endpoint"}, 404)
 
+        def do_POST(self):
+            if self.path != "/v2/images":
+                return self.respond({"error": "unknown endpoint"}, 404)
+            state["created"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            return self.respond({**state["created"], "id": "img-native", "status": "queued"}, 201)
+
+        def do_PUT(self):
+            if self.path != "/v2/images/img-native/file":
+                return self.respond({"error": "unknown endpoint"}, 404)
+            state["uploaded"] = self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(204)
+            self.end_headers()
+
         def do_PATCH(self):
             if self.path != "/v2/images/img-native":
                 return self.respond({"error": "unknown endpoint"}, 404)
@@ -194,3 +207,54 @@ async def test_native_typed_gpu_metadata_rejection_never_reports_success(admin_c
     assert response.status_code == status
     assert native_glance["document"] == before
     assert native_glance["patches"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/api/v1/images/img-native", "/api/v1/admin/images/img-native"])
+@pytest.mark.parametrize("visibility", ["public", "community"])
+async def test_native_p2v_image_cannot_be_published(admin_client, native_glance, path, visibility):
+    native_glance["document"]["afterglow_import_source"] = "p2v"
+
+    response = await admin_client.patch(path, json={"visibility": visibility})
+
+    assert response.status_code == 403
+    assert native_glance["document"]["visibility"] == "private"
+    assert native_glance["patches"] == []
+
+
+@pytest.mark.asyncio
+async def test_native_p2v_marker_cannot_be_removed_or_overwritten(admin_client, native_glance):
+    native_glance["document"]["afterglow_import_source"] = "p2v"
+
+    response = await admin_client.patch(
+        "/api/v1/images/img-native/properties",
+        json={"set": {"afterglow_import_source": "none"}, "remove": ["afterglow_import_source"]},
+    )
+
+    assert response.status_code == 200
+    assert native_glance["document"]["afterglow_import_source"] == "p2v"
+
+
+@pytest.mark.asyncio
+async def test_native_p2v_upload_sends_private_firmware_and_disk_minimum(admin_client, native_glance):
+    disk = b"\x00" * 510 + b"\x55\xaa" + b"\x01" * 512
+
+    response = await admin_client.post(
+        "/api/v1/images",
+        data={
+            "name": "web-server:p2v",
+            "disk_format": "raw",
+            "visibility": "private",
+            "hw_firmware_type": "uefi",
+            "import_source": "p2v",
+        },
+        files={"file": ("disk.raw", disk, "application/octet-stream")},
+    )
+
+    assert response.status_code == 201
+    sent = native_glance["created"]
+    assert sent["visibility"] == "private"
+    assert sent["hw_firmware_type"] == "uefi"
+    assert sent["afterglow_import_source"] == "p2v"
+    assert sent["min_disk"] == 1
+    assert native_glance["uploaded"] == disk
