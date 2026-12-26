@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
   import PageShell from '$lib/components/ui/PageShell.svelte';
   import { t } from '$lib/i18n/ns/containers-shell';
@@ -46,6 +47,7 @@
   let showModal = $state(false);
   // The cluster this page just created; only its row carries the tutorial delete anchor.
   let lastCreatedId = $state<string | null>(null);
+  const tourTarget = $derived(tourTargetId('cluster', lastCreatedId));
   const selection = createResourceSelection();
   let bulkBusy = $state(false);
   const selectableIds = $derived(new Set(view.rows.map((cluster) => cluster.id)));
@@ -216,7 +218,7 @@
         placeholder={listPlaceholder}
         {view}
         {deleting}
-        highlightId={lastCreatedId}
+        highlightId={tourTarget}
         selectedIds={selection.ids}
         selectableIds={selectableIds}
         selectionDisabled={loading || bulkBusy || !$canWrite}

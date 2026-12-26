@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 
@@ -52,6 +53,7 @@
 	let busy = $state(false);
 	let selectionDomain = $state<'active' | 'trash'>('active');
 	let lastCreated = $state<string | null>(null);
+	const tourTarget = $derived(tourTargetId('bucket', lastCreated));
 	const selection = createResourceSelection();
 	// Trash rows fade in on first arrival only; auto-refresh keeps the keyed list mounted.
 	const trashArrivals = createArrivals();
@@ -315,7 +317,7 @@
 				selectedIds={selectionDomain === 'active' ? selection.ids : new Set()}
 				selectionDisabled={busy}
 				onToggleSelect={(id) => { setSelectionDomain('active'); selection.toggle(id); }}
-				highlightName={lastCreated}
+				highlightName={tourTarget}
 				onDelete={deleteContainer}
 			/>
 			</div>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -91,6 +92,7 @@
 	let creating = $state(false);
 	// Id of the secret created on this page; the tutorial delete anchor follows only this row.
 	let lastCreatedSecretId = $state<string | null>(null);
+	const tourTarget = $derived(tourTargetId('secret', lastCreatedSecretId));
 
 	// 컨테이너 생성 모달
 	let showCreateContainer = $state(false);
@@ -603,7 +605,7 @@
 				<div class="flex items-start gap-2"><SelectionCheckbox checked={selection.has(s.id)} disabled={s.system_managed || selectionBusy} unavailable={s.system_managed} title={s.system_managed ? t('secrets.selection.systemManaged') : undefined} ariaLabel={t('secrets.selection.item', { name: s.name ?? s.id })} onclick={() => selection.toggle(s.id)} /><h2 class="text-sm font-medium break-all">{s.name ?? s.id}</h2><span class="ml-auto text-xs"><Pill tone={getStatusStyle(s.status).tone} size="xs">{s.status ?? '-'}</Pill></span></div><p class="text-xs text-ink-2">{SECRET_TYPE_LABEL[s.secret_type] ?? s.secret_type}{#if s.system_managed} · {t('secrets.secret.system')}{/if}</p>
 				{#if payloadVisible[s.id] !== undefined}<code class="text-xs break-all">{payloadVisible[s.id].substring(0, 60)}{payloadVisible[s.id].length > 60 ? '...' : ''}</code>{/if}
 				{#snippet details()}<p class="text-xs break-all font-mono">{s.id}</p><p class="text-xs">{t('secrets.table.created')}: {s.created ? new Date(s.created).toLocaleDateString(intlLocale()) : '-'}</p><p class="text-xs">{t('secrets.table.expires')}: {s.expires ? new Date(s.expires).toLocaleDateString(intlLocale()) : t('secrets.secret.noExpiry')}</p>{/snippet}
-				{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => handleShowPayload(s)} disabled={payloadLoading !== null && payloadVisible[s.id] === undefined} ariaBusy={payloadLoading === s.id}>{#if payloadLoading === s.id}<LoadingState variant="control" label={t('secrets.actions.loading')} />{:else}{payloadVisible[s.id] !== undefined ? t('secrets.actions.hide') : t('secrets.actions.showValue')}{/if}</Button>{#if payloadVisible[s.id] !== undefined}<Button variant="secondary" size="sm" onclick={() => copyPayload(payloadVisible[s.id])}>{t('secrets.actions.copy')}</Button>{/if}{#if !s.system_managed}<Button variant="danger-outline" size="sm" onclick={() => handleDeleteSecret(s)} disabled={selectionBusy || deletingSecretId !== null} ariaBusy={deletingSecretId === s.id} dataTour={s.id === lastCreatedSecretId ? 'secrets-delete' : undefined}>{t('secrets.actions.delete')}</Button>{/if}{/snippet}
+				{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => handleShowPayload(s)} disabled={payloadLoading !== null && payloadVisible[s.id] === undefined} ariaBusy={payloadLoading === s.id}>{#if payloadLoading === s.id}<LoadingState variant="control" label={t('secrets.actions.loading')} />{:else}{payloadVisible[s.id] !== undefined ? t('secrets.actions.hide') : t('secrets.actions.showValue')}{/if}</Button>{#if payloadVisible[s.id] !== undefined}<Button variant="secondary" size="sm" onclick={() => copyPayload(payloadVisible[s.id])}>{t('secrets.actions.copy')}</Button>{/if}{#if !s.system_managed}<Button variant="danger-outline" size="sm" onclick={() => handleDeleteSecret(s)} disabled={selectionBusy || deletingSecretId !== null} ariaBusy={deletingSecretId === s.id} dataTour={s.id === tourTarget ? 'secrets-delete' : undefined}>{t('secrets.actions.delete')}</Button>{/if}{/snippet}
 			</CompactResourceCard>{/each}{/snippet}
 			<div class="overflow-x-auto">
 				<table class="w-full text-sm">
@@ -646,7 +648,7 @@
 								<td class="py-3">
 									<div class="flex gap-2">
 										<button onclick={() => handleShowPayload(s)} disabled={payloadLoading !== null && payloadVisible[s.id] === undefined} aria-busy={payloadLoading === s.id} class="text-xs text-warm-text hover:text-warm-text-hover disabled:opacity-50">{#if payloadLoading === s.id}<LoadingState variant="control" label={t('secrets.actions.loading')}  />{:else}{payloadVisible[s.id] !== undefined ? t('secrets.actions.hide') : t('secrets.actions.showValue')}{/if}</button>
-										{#if !s.system_managed}<button data-tour={s.id === lastCreatedSecretId ? 'secrets-delete' : undefined} onclick={() => handleDeleteSecret(s)} disabled={selectionBusy || deletingSecretId !== null} class="text-xs text-state-danger-text hover:text-ink-0 disabled:opacity-50">{#if deletingSecretId === s.id}<LoadingState variant="control" label={`${t('secrets.actions.delete')} · ${tc('state.processing')}`}  />{:else}{t('secrets.actions.delete')}{/if}</button>{/if}
+										{#if !s.system_managed}<button data-tour={s.id === tourTarget ? 'secrets-delete' : undefined} onclick={() => handleDeleteSecret(s)} disabled={selectionBusy || deletingSecretId !== null} class="text-xs text-state-danger-text hover:text-ink-0 disabled:opacity-50">{#if deletingSecretId === s.id}<LoadingState variant="control" label={`${t('secrets.actions.delete')} · ${tc('state.processing')}`}  />{:else}{t('secrets.actions.delete')}{/if}</button>{/if}
 									</div>
 									{#if payloadVisible[s.id] !== undefined}
 										<div class="motion-fade mt-2 flex items-center gap-2">

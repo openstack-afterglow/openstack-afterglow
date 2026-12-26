@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack, type Snippet } from 'svelte';
+  import { tourTargetId } from '$lib/tutorial/target.svelte';
   import { get } from 'svelte/store';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
@@ -80,7 +81,7 @@
   // Tutorial delete anchors target only the credential issued or created in this page instance.
   let lastIssuedId = $state<string | null>(null);
   $effect(() => { const issued = ctrl.issued; if (issued) untrack(() => { lastIssuedId = issued.id; }); });
-  const ownId = $derived(application ? lastIssuedId : ctrl.created?.id ?? null);
+  const ownId = $derived(application ? lastIssuedId : tourTargetId('userCredential', ctrl.created?.id ?? null));
 
   const title = $derived(t(application ? 'credentials.applicationTitle' : 'credentials.userTitle'));
   const expiryFormatter = $derived(new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeStyle: 'short' }));

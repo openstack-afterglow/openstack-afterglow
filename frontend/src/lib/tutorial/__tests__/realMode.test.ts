@@ -16,7 +16,8 @@ import * as transport from '$lib/mockup/transport';
 import { passStep, readPersistedTour, startTour, stopTour, tourView } from '../engine';
 import { isConfirmStep, stepEffect, stepNeeds, TOUR_POLICY } from '../policy';
 import { createdKind, readCreated, readStates, removedResource } from '../resources';
-import { realRun, runSummary } from '../run';
+import { realRun, recordCreated, runSummary } from '../run';
+import { tourTargetId } from '../target.svelte';
 import { getTour, TOUR_IDS } from '../tours';
 
 const rects = HTMLElement.prototype.getClientRects;
@@ -147,6 +148,23 @@ describe('a tour on real resources', () => {
 		expect(get(realRun)).toBeNull();
 		expect(get(runSummary)).toBeNull();
 		expect(readPersistedTour()).toBeNull();
+	});
+});
+
+describe('the row a stop or delete mark may sit on', () => {
+	const mine = { kind: 'keypair' as const, id: 'mine', name: 'mine', href: '/x', status: null, deleted: false };
+
+	it('is only a resource of this run, never one the page remembers from before or guesses', async () => {
+		document.body.innerHTML = LIST;
+		expect(tourTargetId('keypair', 'older')).toBe('older');
+		await startTour('keypairs');
+		expect(tourTargetId('keypair', 'older')).toBeNull();
+		recordCreated(mine);
+		expect(tourTargetId('keypair', 'older')).toBe('mine');
+		expect(tourTargetId('keypair', null)).toBe('mine');
+		expect(tourTargetId('volume', 'mine')).toBeNull();
+		realRun.update((run) => ({ ...run!, resources: [{ ...mine, deleted: true }] }));
+		expect(tourTargetId('keypair', 'mine')).toBeNull();
 	});
 });
 

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
@@ -28,7 +29,8 @@
 	let showBackupForm = $state(false);
 	let newBackup = $state({ name: '', description: '' });
 	// Tutorial anchors: only the backup this panel created; Trove deletes it only once it settles.
-	const tourCreatedId = $derived(s.backups.find((b) => b.id === s.lastCreatedBackupId)?.id ?? null);
+	const tourTarget = $derived(tourTargetId('databaseBackup', s.lastCreatedBackupId));
+	const tourCreatedId = $derived(s.backups.find((b) => b.id === tourTarget)?.id ?? null);
 	const tourDeleteId = $derived(s.backups.find((b) => b.id === tourCreatedId && (b.status === 'COMPLETED' || b.status === 'FAILED' || b.status === 'ERROR'))?.id ?? null);
 
 	// 자동 백업 설정 폼 상태 (frequency + count 단순화)

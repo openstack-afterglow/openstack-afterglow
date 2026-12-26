@@ -42,6 +42,7 @@
 
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { t } from '$lib/i18n/ns/account';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { getLocale, intlLocale } from '$lib/i18n/runtime.svelte';
@@ -196,6 +197,7 @@
 	let showIssuedToken = $state(false);
 	// Tutorial revoke anchor targets only the key issued in this owner scope.
 	let lastIssuedId = $state<string | null>(null);
+	const tourTarget = $derived(tourTargetId('mcpToken', lastIssuedId));
 	// Tutorial steps wait for this before measuring the token list: a reload collapses and regrows the
 	// project selection and permission preview above it, which would move an already highlighted target.
 	const tokensSettled = $derived(isAccountScope(scope) && tokensScope === scope && !loading && !tokensLoading
@@ -1003,7 +1005,7 @@
 									<Button variant="outline" size="xs" onclick={selectLumenDefault.bind(null, owner, record)} disabled={mutatingId !== null || !ownsToken(owner, record) || record.status !== 'active'}>{t('mcp.setLumen')}</Button>
 								{/if}
 								{/if}
-								<Button class="min-h-11 md:min-h-0" variant="danger-outline" size="xs" onclick={revokeToken.bind(null, owner, record)} disabled={mutatingId !== null || !ownsToken(owner, record)} dataTour={record.id === lastIssuedId ? 'mcp-token-revoke' : undefined}>{t('mcp.revoke')}</Button>
+								<Button class="min-h-11 md:min-h-0" variant="danger-outline" size="xs" onclick={revokeToken.bind(null, owner, record)} disabled={mutatingId !== null || !ownsToken(owner, record)} dataTour={record.id === tourTarget ? 'mcp-token-revoke' : undefined}>{t('mcp.revoke')}</Button>
 							</div>
 						</div>
 					{/each}

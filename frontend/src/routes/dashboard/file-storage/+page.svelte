@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
@@ -49,6 +50,7 @@
   let showWizard = $state(false);
   // Only the share created in this page session gets the tutorial delete anchor.
   let lastCreatedId = $state<string | null>(null);
+  const tourTarget = $derived(tourTargetId('share', lastCreatedId));
   const selection = createResourceSelection();
  const columns = $derived<TableColumn<FileStorage>[]>([
   { key: 'name', label: t('networkTable.name'), value: row => row.name, searchText: row => [row.id] },
@@ -221,7 +223,7 @@
           quotaLimit={quota?.gigabytes?.limit ?? 0}
           {copiedExport}
           {deleting}
-          tourDelete={fs.id === lastCreatedId && (fs.status === 'available' || fs.status === 'error')}
+          tourDelete={fs.id === tourTarget && (fs.status === 'available' || fs.status === 'error')}
           selected={selection.has(fs.id)}
           selectionDisabled={bulkBusy}
           onToggleSelect={() => selection.toggle(fs.id)}
