@@ -504,6 +504,14 @@ def _vpn_reserved_ranges_store(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_inherited_dependency_overrides():
+    """`monkeypatch.setitem` on the overrides is undone after `client` cleared them, which brings its fake back."""
+    from app.main import app
+
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
 def _reset_settings_cache():
     from app.config import get_settings
 

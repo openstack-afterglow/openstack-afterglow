@@ -2673,9 +2673,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ca5713e1867656f9d017ddf8591b1a8d09d2bdd89abc73c2082e0bd091581267",
-  "reviewed_at": "2026-12-26T14:54:16Z",
-  "summary": "Release 1.58.26"
+  "source_sha256": "9a356913865062acd327a7b17acbeb98ac1f28fac994f1e843387d124744ea77",
+  "reviewed_at": "2026-12-26T15:32:58Z",
+  "summary": "Tests start without dependency overrides left by an earlier test"
 }
 ```
 <!-- architecture-review:end -->
