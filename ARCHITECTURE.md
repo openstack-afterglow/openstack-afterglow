@@ -2665,9 +2665,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "36379b961d1185387050b6981486f48a13a433bfcda51b98fee32980f0ac5505",
-  "reviewed_at": "2026-12-26T10:04:43Z",
-  "summary": "SlidePanel title row and single scroll area, page scroll lock, resident wizard and external server texts, ED25519 preferred for new external servers"
+  "source_sha256": "aa5f2a3b0aefa72f7a5f26cdec223ca5ce7ed756c1e0bc23d9f855eecfa06fae",
+  "reviewed_at": "2026-12-26T10:25:35Z",
+  "summary": "Release 1.58.23"
 }
 ```
 <!-- architecture-review:end -->
