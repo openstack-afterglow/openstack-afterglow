@@ -112,6 +112,18 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     assert run("sync", f"active:alice:{ours}") == (0, [])
     assert run("sync", f"held:alice:{ours}") == run("sync") == (0, [])
     assert run("sync", f"active:alice:{ours}", f"active:bob:{other}") == (65, [])
+    # An extension only moves the time in the key file, and only to later.
+    (tmp_path / "version").write_text("9.6")
+    extend = ("extend", "alice", ours)
+    assert run(*extend, "20990102000000Z", stdin=key + "\n") == (0, [])
+    assert alice_key.read_text() == f'expiry-time="20990102000000Z" {key}\n'
+    assert run(*extend, "20990101000000Z", stdin=key + "\n") == (0, [])
+    assert run(*grant, stdin=key + "\n")[0] == 0
+    assert alice_key.read_text() == f'expiry-time="20990102000000Z" {key}\n'
+    assert run("extend", "alice", other, "20990103000000Z", stdin=key + "\n") == (65, [])
+    assert run("extend", "bob", other, "20990103000000Z", stdin=key + "\n") == (65, [])
+    assert run(*extend, "tomorrow", stdin=key + "\n") == run(*extend, "20990103000000Z") == (1, [])
+    assert alice_key.read_text() == f'expiry-time="20990102000000Z" {key}\n'
     assert alice_key.exists()
 
     # A configuration that sshd refuses: closed all the same, and withdrawn once it can be verified.
