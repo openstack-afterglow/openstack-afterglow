@@ -78,6 +78,7 @@ describe('drawing', () => {
 		expect(scaleMax(parts, power, true, 'W')).toBe(500);
 		expect(scaleMax(parts, power, false, 'W')).toBe(750);
 		expect(scaleMax(parts, residentGraph('use'), true, '%')).toBe(100);
+		expect(scaleMax([], power, true, 'W')).toBe(0);
 		expect([niceMax(0, 'W'), niceMax(101, 'W'), niceMax(24 * 1024 ** 3, 'B')]).toEqual([1, 150, 32 * 1024 ** 3]);
 	});
 });

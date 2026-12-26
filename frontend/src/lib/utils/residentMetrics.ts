@@ -111,9 +111,10 @@ export function niceMax(value: number, unit: string): number {
 	return power * ([1, 1.5, 2, 3, 5, 7.5, 10].find((factor) => factor * power >= value) ?? 10);
 }
 
+/** The upper end of the scale, or 0 when nothing was measured and there is nothing to scale. */
 export function scaleMax(tiles: Iterable<HistoryTile>, graph: ResidentGraph, perGpu: boolean, unit: string): number {
 	if (graph.max) return graph.max;
-	let largest = 0;
+	let largest = -1;
 	const take = (series: HistorySeries | undefined) => { for (const value of series?.values ?? []) if (value !== null && value > largest) largest = value; };
 	for (const tile of tiles) {
 		for (const lane of tile.lanes.values()) {
@@ -124,7 +125,7 @@ export function scaleMax(tiles: Iterable<HistoryTile>, graph: ResidentGraph, per
 			}
 		}
 	}
-	return niceMax(largest, unit);
+	return largest < 0 ? 0 : niceMax(largest, unit);
 }
 
 export interface GraphPath { line: string; area: string }

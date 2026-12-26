@@ -139,13 +139,15 @@
 
 	let placedRange: TimelineRange | undefined;
 	let placedSpan = 0;
+	let placedWidth = 0;
 	$effect(() => {
 		const element = scroller;
 		const factor = scale;
 		const next = range;
 		if (!element) return;
 		untrack(() => {
-			if (placedRange === undefined) viewStart = homeStart();
+			// The first pass runs before the columns were measured.
+			if (placedRange === undefined || !placedWidth) viewStart = homeStart();
 			else if (placedRange !== next) {
 				// Another zoom level keeps the present in view, or else the middle of what was visible.
 				viewStart = now >= viewStart && now <= viewStart + placedSpan ? homeStart() : viewStart + placedSpan / 2 - viewSpan / 2;
@@ -153,6 +155,7 @@
 			viewStart = Math.max(axisStart, Math.min(axisEnd - viewSpan, viewStart));
 			placedRange = next;
 			placedSpan = viewSpan;
+			placedWidth = trackWidth;
 			const left = EDGE + (viewStart - axisStart) * factor;
 			void tick().then(() => { if (element.isConnected) element.scrollLeft = left; });
 		});
@@ -206,8 +209,8 @@
 	const drawnTiles = $derived([...tiles.values()].filter((tile) => tile.end > drawnFrom && tile.start < drawnTo).sort((a, b) => a.start - b.start));
 	const unit = $derived.by(() => {
 		for (const lane of [...[...tiles.values()].flatMap((tile) => [...tile.lanes.values()]), ...readings.values()]) {
-			const found = graph.metrics.map((metric) => lane.metrics[metric]?.unit).find((value) => value !== undefined);
-			if (found !== undefined) return found;
+			const found = graph.metrics.map((metric) => lane.metrics[metric]?.unit).find(Boolean);
+			if (found) return found;
 		}
 		return '';
 	});
@@ -593,7 +596,7 @@
 			{#each graph.metrics as metric, index (metric)}
 				<p class="summary-value" title={tm(`metric.${metric}`)}><span class="mark" class:mark-second={index === 1} aria-hidden="true"></span><span class="sr-only">{tm(`metric.${metric}`)}</span><span>{measured(residentId, metric, gpu)}</span></p>
 			{/each}
-			<p class="summary-scale">0–{formatMeasure(max, unit, intlLocale())}</p>
+			{#if max}<p class="summary-scale">0–{formatMeasure(max, unit, intlLocale())}</p>{/if}
 		{:else}<p class="summary-scale">{tm('lane.machineOnly')}</p>{/if}
 	</div>
 {/snippet}
@@ -847,7 +850,7 @@
 		cursor: pointer;
 	}
 	.block-own {
-		background: color-mix(in oklab, var(--color-chart-1) 72%, var(--color-surface-base));
+		background: color-mix(in oklab, var(--color-chart-1) 62%, var(--color-surface-base));
 		border-color: color-mix(in oklab, var(--color-chart-1) 65%, transparent);
 		color: var(--color-ink-0);
 		font-weight: 600;
