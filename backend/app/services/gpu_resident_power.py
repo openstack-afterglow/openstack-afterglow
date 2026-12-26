@@ -18,13 +18,13 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 from typing import Any
-from uuid import UUID
 
 from fastapi import HTTPException
 from openstack.exceptions import ConflictException
 from sqlalchemy import func, select, update
 
 from app.models.db import GpuReservation, GpuResidentInstance
+from app.models.gpu_reservations import GpuReservationMode, UpdateResidentPowerRequest
 from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.services import cinder, gpu_resident_capabilities, gpu_resident_ssh, nova
@@ -33,6 +33,7 @@ from app.services.work_dispatcher import DispatcherUnavailable, checkpoint, run_
 
 LOG = logging.getLogger(__name__)
 KEY = "power"
+MODE_KEY = "power_mode"
 OFF = "off"
 STOPPING = "stopping"
 STARTING = "starting"
@@ -73,7 +74,10 @@ def _time(value: dict[str, Any], key: str) -> datetime | None:
 
 def switched(row: GpuResidentInstance) -> bool:
     """Whether Afterglow switches this instance on and off at all."""
-    return gpu_resident_capabilities.capabilities(row)["power"]
+    return (
+        gpu_resident_capabilities.capabilities(row)["power"]
+        and row.instance_request.get(MODE_KEY) == GpuReservationMode.ON_DEMAND
+    )
 
 
 def warmup(row: GpuResidentInstance) -> timedelta:
@@ -92,6 +96,7 @@ def dto(row: GpuResidentInstance) -> dict[str, Any]:
     else:
         state = STARTING if row.status != "ready" and power.get("state") == STARTING else "on"
     return {
+        "mode": GpuReservationMode.ON_DEMAND if switched(row) else GpuReservationMode.RESIDENT,
         "state": state,
         "failed": row.last_error_code == FAILED,
         # Why an instance that nobody has booked is still on.
@@ -120,8 +125,8 @@ def booting(row: GpuResidentInstance, now: datetime) -> bool:
 # ---------------------------------------------------------------------------
 
 
-async def _demand(session, row: GpuResidentInstance, now: datetime, mode: str | None = None) -> str:
-    if (mode or await base.domain_mode(session, row.domain_id)) == "resident":
+async def _demand(session, row: GpuResidentInstance, now: datetime) -> str:
+    if not switched(row):
         return RESIDENT
     at = base._db_time(now)
     start = await session.scalar(
@@ -136,14 +141,14 @@ async def _demand(session, row: GpuResidentInstance, now: datetime, mode: str | 
     return BOOKED if start <= at + warmup(row) else SOON
 
 
-async def in_use(session, row: GpuResidentInstance, now: datetime, mode: str | None = None) -> str | None:
+async def in_use(session, row: GpuResidentInstance, now: datetime) -> str | None:
     """Why the instance must stay on, in this mode if one is given.
 
     Decided again under the lock that every one of these uses takes.
     """
     from app.services import gpu_resident_packages, gpu_resident_protection, gpu_resident_resize
 
-    demand = await _demand(session, row, now, mode)
+    demand = await _demand(session, row, now)
     if demand != IDLE:
         return demand
     if await session.scalar(
@@ -336,7 +341,9 @@ async def _still_on(conn, row: GpuResidentInstance, now: datetime) -> bool:
 
 async def advance(conn, row: GpuResidentInstance, server: Any, now: datetime) -> bool:
     """One look at the power. True when there is nothing else to do with this instance in this pass."""
-    if not switched(row):
+    if not switched(row) and row.status not in SWITCHED and record(row).get("state") != STARTING:
+        return False
+    if not gpu_resident_capabilities.capabilities(row)["power"]:
         return False
     state = str(base._native_field(server, "status", "")).upper()
     busy = bool(base._native_field(server, "task_state"))
@@ -391,55 +398,20 @@ async def came_up(row: GpuResidentInstance, now: datetime) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def _registered(session, domain_id: str) -> list[GpuResidentInstance]:
-    rows = await session.scalars(
-        select(GpuResidentInstance)
-        .where(GpuResidentInstance.domain_id == domain_id, GpuResidentInstance.status != "removing")
-        .order_by(GpuResidentInstance.name)
-    )
-    return list(rows)
-
-
-async def preview(principal: dict, mode: str) -> dict[str, Any]:
-    """What a change of the mode does to every registered instance. Callers are proven domain managers."""
+async def set_mode(principal: dict, resident_id: str, request: UpdateResidentPowerRequest) -> dict[str, Any]:
     from app.services import gpu_resident
 
     _, domain_id, _ = gpu_resident._scope(principal)
-    now = base._clock()
     async with base._storage() as session:
-        current = await base.domain_mode(session, domain_id)
-        items = []
-        for row in await _registered(session, domain_id):
-            reason = None
-            if not switched(row):
-                effect = "stays_on"
-            elif mode == "resident":
-                effect = "power_on" if row.status in SWITCHED else "stays_on"
-            elif row.status == OFF:
-                effect = "is_off"
-            else:
-                reason = await in_use(session, row, now, mode)
-                effect = "power_off_later" if reason else "power_off"
-            items.append(
-                {
-                    "resident_id": row.resident_id,
-                    "name": row.name,
-                    "management": row.management,
-                    "effect": effect,
-                    "reason": reason,
-                }
-            )
-    return {
-        "current_mode": current,
-        "mode": mode,
-        "lead_minutes": base.on_demand_lead_minutes(),
-        "instances": items,
-        "power_off_ids": [item["resident_id"] for item in items if item["effect"].startswith("power_off")],
-    }
-
-
-async def require_confirmation(session, domain_id: str, confirmed: list[UUID] | None) -> None:
-    """Every instance that the new mode may switch off must be one that the manager saw and agreed to."""
-    affected = {row.resident_id for row in await _registered(session, domain_id) if switched(row) and row.status != OFF}
-    if not affected <= {str(value) for value in confirmed or []}:
-        raise HTTPException(409, CONFIRMATION)
+        await base._lock_profiles(session, domain_id, {gpu_resident._resident_lock(resident_id)})
+        row = await session.get(GpuResidentInstance, resident_id, with_for_update=True)
+        if row is None or row.domain_id != domain_id or row.status == "removing":
+            raise HTTPException(404, "gpu_resident_not_found")
+        if request.mode is GpuReservationMode.ON_DEMAND:
+            if not gpu_resident_capabilities.capabilities(row)["power"]:
+                raise HTTPException(409, "gpu_resident_power_unsupported")
+            if not request.confirm_shutdown:
+                raise HTTPException(409, CONFIRMATION)
+        row.instance_request = {**row.instance_request, MODE_KEY: request.mode.value}
+        await session.commit()
+        return dto(row)

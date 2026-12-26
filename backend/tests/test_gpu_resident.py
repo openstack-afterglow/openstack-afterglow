@@ -1603,3 +1603,31 @@ async def test_booking_cannot_be_finished_before_it_starts(store):
     with pytest.raises(HTTPException) as error:
         await base.finish_reservation(object(), TOKEN, row.reservation_id)
     assert (error.value.status_code, error.value.detail) == (409, "gpu_reservation_not_started")
+
+
+async def test_registered_power_requires_manager_confirmation_and_managed_instance(store, monkeypatch):
+    local = await _seed_resident(store)
+    linked = await _seed_resident(store, name="linked", management="linked")
+    foreign = await _seed_resident(store, name="foreign", domain_id="foreign")
+
+    def path(resident):
+        return f"/api/v1/gpu-reservations/resident-instances/{resident.resident_id}/power"
+
+    body = {"mode": "on_demand", "confirm_shutdown": True}
+    assert (await _call(_api(monkeypatch, manager=False), "PUT", path(local), json=body)).status_code == 403
+    app = _api(monkeypatch, manager=True)
+    assert (await _call(app, "PUT", path(local), json={"mode": "on_demand"})).status_code == 409
+    assert (await _call(app, "PUT", path(linked), json=body)).status_code == 409
+    assert (await _call(app, "PUT", path(foreign), json=body)).status_code == 404
+    response = await _call(app, "PUT", path(local), json=body)
+    assert response.status_code == 200
+    assert response.json()["mode"] == "on_demand"
+
+
+def test_power_lead_boundary():
+    now = datetime(2026, 12, 26, tzinfo=UTC)
+    earliest = now + base.on_demand_lead()
+    assert base.on_demand_lead_minutes() == 30
+    base.require_lead(earliest, now)
+    with pytest.raises(HTTPException, match="gpu_reservation_start_too_soon"):
+        base.require_lead(earliest - timedelta(microseconds=1), now)

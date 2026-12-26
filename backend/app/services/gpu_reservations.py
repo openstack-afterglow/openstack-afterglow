@@ -490,7 +490,7 @@ async def create_reservation(conn, token_info: dict, request: CreateGpuReservati
                     ):
                         return _dto(locked_existing, project_id=project_id, user_id=user_id, now=now)
                     raise HTTPException(409, "gpu_reservation_idempotency_conflict")
-                require_lead(start, now)
+                require_lead(start, _clock())
                 await _require_room(session, operator, claim, project_id, domain_id, start, end)
                 if await open_reservation_count(session, user_id) >= MAX_OPEN_RESERVATIONS_PER_USER:
                     raise HTTPException(409, "gpu_reservation_user_limit_reached")
@@ -715,7 +715,7 @@ async def update_reservation(
                 if row.status not in _EDITABLE or row.instance_id is not None:
                     raise HTTPException(409, "gpu_reservation_not_editable")
                 if row.starts_at != _db_time(start):
-                    require_lead(start, now)
+                    require_lead(start, _clock())
                 await _require_room(
                     session, operator, claim, project_id, domain_id, start, end, exclude_id=reservation_id
                 )

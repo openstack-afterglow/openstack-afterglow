@@ -2673,9 +2673,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "24f41b680a598404e80ebc74db394dd4f1154033dfb0aff6bad905467dbd4582",
-  "reviewed_at": "2026-12-26T15:15:53Z",
-  "summary": "Merge release/1.58.26 while retaining registered compute power support"
+  "source_sha256": "fa93fd5c70d0ed2f2be4e8e2bb37473f16bfbbabd68e223e409b1bcd9a90870e",
+  "reviewed_at": "2026-12-26T15:27:45Z",
+  "summary": "Use explicit per-instance booking power policy (existing registrations remain resident)"
 }
 ```
 <!-- architecture-review:end -->

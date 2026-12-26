@@ -253,7 +253,7 @@ async def get_settings(token_info: dict) -> dict[str, Any]:
 
 
 @identity_roles._complete_mutation
-async def set_mode(token_info: dict, mode: GpuReservationMode, confirmed: list[UUID] | None = None) -> dict[str, Any]:
+async def set_mode(token_info: dict, mode: GpuReservationMode) -> dict[str, Any]:
     """Open bookings of either kind go on: the worker follows each booking and not the mode of the domain."""
     domain_id, user_id = token_info.get("domain_id"), token_info.get("user_id")
     if not isinstance(domain_id, str) or not domain_id or not isinstance(user_id, str):
@@ -270,8 +270,6 @@ async def set_mode(token_info: dict, mode: GpuReservationMode, confirmed: list[U
         ).scalar_one_or_none()
         current = settings.mode if settings is not None else "on_demand"
         if current != mode.value:
-            if mode is GpuReservationMode.ON_DEMAND:
-                await gpu_resident_power.require_confirmation(session, domain_id, confirmed)
             if settings is None:
                 settings = GpuReservationDomainSettings(domain_id=domain_id, mode=mode.value, updated_by=user_id)
                 session.add(settings)
@@ -319,6 +317,7 @@ def _requested_manifest(row: GpuResidentInstance) -> dict[str, Any]:
 
     recorded = {
         gpu_resident_power.KEY,
+        gpu_resident_power.MODE_KEY,
         gpu_resident_protection.KEY,
         gpu_resident_removal.BOOT,
         gpu_resident_removal.KEY,
@@ -350,7 +349,7 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
         async with compute_pools._operator() as operator, identity_roles._graph_lock(operator) as lease:
             resident_id = str(request.resident_id)
             manifest = request.model_dump(
-                mode="json", exclude={"resident_id", "management", "ssh_user", "instance_id", "vpn_only"}
+                mode="json", exclude={"resident_id", "management", "ssh_user", "instance_id", "vpn_only", "power_mode"}
             )
             protection = manifest.pop("protection")
             if linked:
@@ -427,6 +426,8 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
                     if protection:
                         protection = {**protection, "state": "pending"}
                         manifest = {**manifest, gpu_resident_protection.KEY: protection}
+                    if request.power_mode == GpuReservationMode.ON_DEMAND:
+                        manifest[gpu_resident_power.MODE_KEY] = request.power_mode.value
                     row.instance_request = manifest
                     await gpu_resident_ssh.ensure_management_key_in_transaction(session, domain_id)
                 except BaseException:
@@ -627,8 +628,8 @@ async def create_resident_reservation(
             ):
                 return base._dto(existing, project_id=project_id, user_id=user_id, now=now)
             raise HTTPException(409, "gpu_reservation_idempotency_conflict")
-        if await base.domain_mode(session, domain_id) == "on_demand":
-            base.require_lead(start, now)
+        if gpu_resident_power.switched(resident):
+            base.require_lead(start, base._clock())
         await _check_lane_overlap(
             session, resident_id, start, end, user_id=user_id, access_user=access_user, indices=indices
         )
@@ -698,11 +699,11 @@ async def update_resident_reservation(
             raise HTTPException(409, "gpu_reservation_changed")
         if row.status not in base._EDITABLE or row.instance_id is not None:
             raise HTTPException(409, "gpu_reservation_not_editable")
-        if row.starts_at != base._db_time(start) and await base.domain_mode(session, domain_id) == "on_demand":
-            base.require_lead(start, now)
         resident = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True)
         if resident is None or resident.domain_id != domain_id or resident.status == "removing":
             raise HTTPException(404, "gpu_resident_not_found")
+        if row.starts_at != base._db_time(start) and gpu_resident_power.switched(resident):
+            base.require_lead(start, base._clock())
         indices = _validate_gpu_indices(request.gpu_indices, resident.gpu_count)
         if len(_gpu_set(indices, resident.gpu_count)) < resident.gpu_count:
             gpu_resident_capabilities.require(resident, "gpu_selection")
