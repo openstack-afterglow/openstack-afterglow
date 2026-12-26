@@ -255,11 +255,12 @@
 	"deviceLimit.title": "Had peranti GPU tempahan",
 	"deviceLimit.turnOff": "Matikan had",
 	"deviceLimit.turnOn": "Hidupkan had",
-	"deviceLimit.help": "Dihidupkan secara lalai. Perubahan berkuat kuasa pada semakan seterusnya. Penggunaan had kali pertama mungkin menghentikan tugasan akaun tempahan. Sistem tetamu mesti menyokong had peranti.",
+	"deviceLimit.help": "Dimatikan secara lalai. Perubahan berkuat kuasa pada semakan seterusnya. Had peranti memerlukan sokongan sistem tetamu.",
+	"deviceLimit.confirmEnable": "Menghidupkan had peranti GPU pada sistem tetamu yang disokong akan menghentikan program yang sedang berjalan serta memadam crontab, kerja at yang dijadualkan dan tetapan linger bagi akaun dengan tempahan yang aktif sekarang. Simpan kerja anda sebelum meneruskan.",
 	"deviceLimit.saveError": "Tetapan had peranti GPU tidak dapat disimpan.",
 	"deviceLimit.unknown": "Had peranti GPU belum disahkan.",
 	"deviceLimit.enforced": "Had peranti GPU telah disahkan untuk tempahan ini.",
-	"deviceLimit.disabled": "Pengurus telah mematikan had peranti GPU.",
+	"deviceLimit.disabled": "Had peranti GPU dimatikan.",
 	"deviceLimit.notEnforced": "Had peranti GPU tidak dapat dijamin. GPU lain mungkin boleh diakses.",
 	"deviceLimit.outside": "Proses akaun tempahan sedang berjalan di luar skop yang dihadkan."
 }

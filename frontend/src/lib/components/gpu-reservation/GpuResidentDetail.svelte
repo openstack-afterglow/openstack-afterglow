@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { bookingGpuLabels } from '$lib/utils/gpuTimeline';
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
+	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { api } from '$lib/api/client';
 	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
 	import ExternalServerCheck from './ExternalServerCheck.svelte';
@@ -47,22 +48,32 @@
 	let limitBusy = $state(false);
 	let limitError = $state(false);
 
+	let destroyed = false;
+	onDestroy(() => { destroyed = true; });
+
 	async function setLimit(id: string, enabled: boolean) {
 		const { token, projectId } = $auth;
 		const view = $scope;
-		if (!token || !projectId || limitBusy) return;
+		const target = details;
+		const isCurrent = () => !destroyed && $scope === view && residentId === id && details === target;
+		if (!token || !projectId || !target?.canManage || limitBusy) return;
 		limitBusy = true;
 		limitError = false;
 		try {
+			if (enabled && !await confirmDialog(t('deviceLimit.confirmEnable'), {
+				confirmLabel: t('deviceLimit.turnOn'),
+			})) return;
+			if (!isCurrent()) return;
 			await api.put(`/api/v1/gpu-reservations/resident-instances/${encodeURIComponent(id)}/gpu-device-limit`,
-				{ enabled }, token, projectId);
-			if ($scope === view && residentId === id) reload += 1;
+				enabled ? { enabled, confirm_active_bookings: true } : { enabled }, token, projectId);
+			if (isCurrent()) reload += 1;
 		} catch {
-			if ($scope === view && residentId === id) limitError = true;
+			if (isCurrent()) limitError = true;
 		} finally {
 			limitBusy = false;
 		}
 	}
+
 	const resident = $derived(details?.resident);
 	const projectId = $derived(resident?.project_id);
 	const sameProject = $derived(Boolean(projectId && projectId === $auth.projectId));

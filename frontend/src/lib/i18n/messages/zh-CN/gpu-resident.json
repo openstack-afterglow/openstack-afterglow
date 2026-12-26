@@ -255,11 +255,12 @@
 	"deviceLimit.title": "预订 GPU 设备限制",
 	"deviceLimit.turnOff": "关闭限制",
 	"deviceLimit.turnOn": "启用限制",
-	"deviceLimit.help": "默认启用。更改在下次检查时生效。首次应用限制可能会停止预订账号的任务。设备限制需要来宾系统支持。",
+	"deviceLimit.help": "默认关闭。更改将在下次检查时生效。设备限制需要来宾系统支持。",
+	"deviceLimit.confirmEnable": "在受支持的来宾系统上开启 GPU 设备限制后，当前活跃的预订账户中正在运行的程序将被终止，crontab、排队的 at 任务和 linger 设置将被删除。请先保存工作再继续。",
 	"deviceLimit.saveError": "无法保存 GPU 设备限制设置。",
 	"deviceLimit.unknown": "尚未验证 GPU 设备限制。",
 	"deviceLimit.enforced": "已验证此预订的 GPU 设备限制。",
-	"deviceLimit.disabled": "管理员已关闭 GPU 设备限制。",
+	"deviceLimit.disabled": "GPU 设备限制已关闭。",
 	"deviceLimit.notEnforced": "无法保证 GPU 设备限制，其他 GPU 可能仍可访问。",
 	"deviceLimit.outside": "预订账号有进程在限制范围外运行。"
 }

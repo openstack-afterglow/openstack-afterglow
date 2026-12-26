@@ -255,11 +255,12 @@
 	"deviceLimit.title": "Vikomo vya vifaa vya GPU vilivyohifadhiwa",
 	"deviceLimit.turnOff": "Zima vikomo",
 	"deviceLimit.turnOn": "Washa vikomo",
-	"deviceLimit.help": "Vimewashwa kwa chaguo-msingi. Mabadiliko yataanza kutumika kwenye ukaguzi unaofuata. Utekelezaji wa kwanza unaweza kusimamisha kazi za akaunti ya nafasi iliyohifadhiwa. Mfumo wa mgeni lazima uwe na uwezo huu.",
+	"deviceLimit.help": "Imezimwa kwa chaguo-msingi. Mabadiliko yataanza kutumika katika ukaguzi unaofuata. Mfumo wa mgeni lazima uunge mkono vikomo vya vifaa.",
+	"deviceLimit.confirmEnable": "Ukiwasha vikomo vya vifaa vya GPU kwenye mfumo wa mgeni unaovitumia, programu zinazoendeshwa zitasimamishwa na crontab, kazi za at zilizopangwa na mipangilio ya linger zitaondolewa kwa akaunti zenye nafasi zilizohifadhiwa ambazo zinatumika sasa. Hifadhi kazi yako kabla ya kuendelea.",
 	"deviceLimit.saveError": "Imeshindikana kuhifadhi mpangilio wa vikomo vya vifaa vya GPU.",
 	"deviceLimit.unknown": "Vikomo vya vifaa vya GPU havijathibitishwa.",
 	"deviceLimit.enforced": "Vikomo vya vifaa vya GPU vimethibitishwa kwa nafasi hii.",
-	"deviceLimit.disabled": "Msimamizi amezima vikomo vya vifaa vya GPU.",
+	"deviceLimit.disabled": "Vikomo vya vifaa vya GPU vimezimwa.",
 	"deviceLimit.notEnforced": "Vikomo vya vifaa vya GPU havijahakikishwa. Huenda GPU nyingine zikafikiwa.",
 	"deviceLimit.outside": "Mchakato wa akaunti ya nafasi iliyohifadhiwa unaendeshwa nje ya eneo lililowekewa vikomo."
 }

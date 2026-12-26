@@ -255,11 +255,12 @@
 	"deviceLimit.title": "GPU-enhetsbegrensning for reservasjoner",
 	"deviceLimit.turnOff": "Slå av begrensningen",
 	"deviceLimit.turnOn": "Slå på begrensningen",
-	"deviceLimit.help": "På som standard. Endringer trer i kraft ved neste kontroll. Første gangs aktivering kan stoppe jobber på reservasjonskontoen. Gjesten må støtte enhetsbegrensning.",
+	"deviceLimit.help": "Av som standard. Endringer trer i kraft ved neste kontroll. Enhetsbegrensninger krever støtte i gjestesystemet.",
+	"deviceLimit.confirmEnable": "Hvis du slår på GPU-enhetsbegrensninger på et støttet gjestesystem, stoppes kjørende programmer og crontab, planlagte at-jobber og linger-innstillinger fjernes for kontoer med aktive reservasjoner. Lagre arbeidet før du fortsetter.",
 	"deviceLimit.saveError": "Kunne ikke lagre innstillingen for GPU-enhetsbegrensning.",
 	"deviceLimit.unknown": "GPU-enhetsbegrensningen er ikke bekreftet.",
 	"deviceLimit.enforced": "GPU-enhetsbegrensningen er bekreftet for denne reservasjonen.",
-	"deviceLimit.disabled": "En administrator har slått av GPU-enhetsbegrensningen.",
+	"deviceLimit.disabled": "GPU-enhetsbegrensninger er av.",
 	"deviceLimit.notEnforced": "GPU-enhetsbegrensning kan ikke garanteres. Andre GPU-er kan være tilgjengelige.",
 	"deviceLimit.outside": "En prosess fra reservasjonskontoen kjører utenfor det begrensede området."
 }

@@ -163,6 +163,7 @@ async def add_gpu_resident_instance(
 
 class GpuDeviceLimitRequest(BaseModel):
     enabled: StrictBool
+    confirm_active_bookings: StrictBool = False
 
 
 @router.put("/gpu-reservations/resident-instances/{resident_id}/gpu-device-limit")
@@ -171,7 +172,9 @@ async def set_gpu_resident_device_limit(
     request: GpuDeviceLimitRequest,
     principal: dict = Depends(require_domain_manager),
 ):
-    return await gpu_resident.set_gpu_device_limit(principal, str(resident_id), request.enabled)
+    return await gpu_resident.set_gpu_device_limit(
+        principal, str(resident_id), request.enabled, confirm_active_bookings=request.confirm_active_bookings
+    )
 
 
 @router.delete("/gpu-reservations/resident-instances/{resident_id}")
