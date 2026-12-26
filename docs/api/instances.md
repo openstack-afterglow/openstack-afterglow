@@ -1029,7 +1029,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 활성 예약의 소유자에게는 `gpu_device_limit`이 반환됩니다. `state`는 `enforced`, `not_enforced`, `unknown`이며, `reason`은 안정적인 원인 코드 또는 `null`, `ways`는 탐지된 우회 경로 코드 배열(`sudo`, `docker` 등), `observed_at`은 UTC 시각 또는 `null`입니다. 5분이 지난 관측이나 설정 변경 전의 관측은 `unknown`입니다. 환경변수는 장치 제한을 적용할 수 없는 게스트나 매니저가 끈 인스턴스에서도 유지됩니다.
 
-게스트가 systemd·cgroup v2·물리 NVIDIA 장치 매핑을 지원하는 경우 예약 계정의 `user-UID.slice`만 제한합니다. GPU minor는 `/proc/driver/nvidia/gpus`에서 찾으며 DRM·modeset·nvidia-caps는 허용하지 않습니다. 사용자 cron·at을 차단하며 계정 밖에서 실행을 위임할 수 있는 시스템 서비스나 특권 계정은 신뢰 경계 밖입니다. 기존의 열린 장치 파일을 회수하려면 최초 적용과 장치 재매핑 때 해당 예약 계정의 작업을 종료해야 합니다.
+게스트가 systemd·cgroup v2·물리 NVIDIA 장치 매핑을 지원하는 경우 예약 계정의 `user-UID.slice`만 제한합니다. GPU minor는 `/proc/driver/nvidia/gpus`에서 찾으며 DRM·modeset·nvidia-caps는 허용하지 않습니다. 사용자 cron·at을 차단하며 계정 밖에서 실행을 위임할 수 있는 시스템 서비스나 특권 계정은 신뢰 경계 밖입니다. cgroup 필터는 장치를 여는 동작을 막지만, 다른 프로세스가 이미 연 장치 파일 디스크립터를 전달하는 경우나 GPU 대리 서비스까지 격리하는 것은 아닙니다. 기존의 열린 장치 파일을 회수하기 위해, 최초 적용과 장치 재매핑에서 제한이 적용·검증된 뒤에만 해당 예약 계정의 작업을 종료합니다(crontab·at·linger 삭제 포함, 업그레이드 시점의 활성 예약 포함). 적용에 실패하면 아무것도 종료하지 않습니다.
 
 ### 예약 계정의 접속과 종료
 

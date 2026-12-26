@@ -35,7 +35,6 @@ REASONS = frozenset(
         "login",  # logins do not run in the slice of their user
         "mapping",  # the index of a GPU does not lead to one device
         "outside",  # a program of the account runs outside of its slice
-        "running",  # the booking ran before the limit existed; it is left alone
         "systemd",
         "verify",  # the test from inside of the slice did not give the expected answer
     }
@@ -398,17 +397,16 @@ limit_account() { # booking indices
     if [ "$(record_of booking)" = "$1" ] && [ "$(record_of indices)" = "$2" ]; then
         before=1
         if [ -f "$state/$user.gpu-state" ] && limit_current; then watch_limit >/dev/null; return $?; fi
-    elif running || [ -n "$(spools -print)" ]; then
-        # This booking was open before there was a limit. Its programs may use what the limit would take away.
-        limit_reason=running
-        write_state "$1"
-        return 0
     else
         clear_limit
     fi
+    # Until the new result is written an interrupted change has to be done again.
+    rm -f -- "$state/$user.gpu-state"
     if limit_supported && make_nodes && map_gpus "$2" && { limit_reason=jobs; deny_jobs; } &&
         apply_limit "$1" "$2" && { limit_reason=apply; install_boot; }; then
         limit_reason=''
+        # A device that is already open stays usable. Only a limit that holds is worth the programs of the account.
+        end_processes || return 75
         account_ways
         sudo_way
         host_ways

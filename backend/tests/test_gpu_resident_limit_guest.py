@@ -21,7 +21,7 @@ def test_only_exact_results_of_a_guest_are_accepted():
     output = (
         f"limit alice {BOOKING} enforced - -\n"
         f"limit bob {BOOKING} not_enforced bypass sudo,docker\n"
-        f"limit carol {BOOKING} not_enforced running -\n"
+        f"limit carol {BOOKING} not_enforced driver -\n"
         f"limit eve {BOOKING} enforced bypass docker\n"  # contradicts itself
         f"limit eve {BOOKING} enforced - sudo\n"
         f"limit eve {BOOKING} not_enforced <script> -\n"
@@ -32,7 +32,7 @@ def test_only_exact_results_of_a_guest_are_accepted():
     assert limit.parse(output) == {
         ("alice", BOOKING): {"state": "enforced", "reason": None, "ways": []},
         ("bob", BOOKING): {"state": "not_enforced", "reason": "bypass", "ways": ["docker", "sudo"]},
-        ("carol", BOOKING): {"state": "not_enforced", "reason": "running", "ways": []},
+        ("carol", BOOKING): {"state": "not_enforced", "reason": "driver", "ways": []},
     }
     assert limit.parse(b"") == {}
     assert limit.parse_check(b"check enforced - -\n") == {"state": "enforced", "reason": None, "ways": []}
@@ -91,7 +91,15 @@ def test_limit_with_real_logins(tmp_path, release):
             *("--cgroupns", "private", "--cap-add", "SYS_ADMIN", "--hostname", name),
             *(
                 arg
-                for rule in ("c 195:* rwm", "c 226:* rwm", "c 10:200 rwm", "c 508:* rwm", "c 509:* rwm", "c 510:* rwm")
+                for rule in (
+                    "c 195:* rwm",
+                    "c 226:* rwm",
+                    "c 10:200 rwm",
+                    "c 508:* rwm",
+                    "c 509:* rwm",
+                    "c 510:* rwm",
+                    "c 511:* rwm",
+                )
                 for arg in ("--device-cgroup-rule", rule)
             ),
             *("--security-opt", "apparmor=unconfined", "--security-opt", "seccomp=unconfined"),

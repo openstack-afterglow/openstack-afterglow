@@ -571,7 +571,7 @@ describe('GpuAccessPanel', () => {
 			state: 'not_enforced', reason: 'bypass', ways: ['docker', 'sudo'], observed_at: new Date(now).toISOString(),
 		} }), statusLabel: (status: string) => status, now } });
 		expect(screen.getByText('(docker, sudo)')).toBeTruthy();
-		expect(screen.queryByRole('status')).toBeNull();
+		expect(screen.getAllByRole('status')).toHaveLength(1);
 	});
 
 	const writeText = vi.fn();

@@ -57,11 +57,12 @@ fake_driver() { # also after a restart; $1: address and number of each GPU, $2: 
     done
     [ -e /dev/nvidiactl ] || mknod -m 666 /dev/nvidiactl c 195 255
     [ -e /dev/nvidia-modeset ] || mknod -m 666 /dev/nvidia-modeset c 195 254
-    mkdir -p /dev/dri /dev/net
+    mkdir -p /dev/dri /dev/net /dev/nvidia-caps
+    [ -e /dev/nvidia-caps/nvidia-cap1 ] || mknod -m 666 /dev/nvidia-caps/nvidia-cap1 c 511 1
     [ -e /dev/dri/renderD129 ] || mknod -m 666 /dev/dri/renderD129 c 226 129
     [ -e /dev/net/tun ] || mknod -m 666 /dev/net/tun c 10 200
     while mountpoint -q /proc/devices; do umount /proc/devices; done
-    sed '/ nvidia/d;/ drm$/d' /proc/devices | sed '/^Character/a 195 nvidia\n195 nvidiactl\n226 drm' > /w/devices.list
+    sed '/ nvidia/d;/ drm$/d' /proc/devices | sed '/^Character/a 195 nvidia\n195 nvidiactl\n226 drm\n511 nvidia-caps' > /w/devices.list
     rm -f /dev/nvidia-uvm
     if [ "$2" ]; then
         sed -i "/^Character/a $2 nvidia-uvm" /w/devices.list
@@ -108,6 +109,13 @@ if [ "$2" = main ]; then
     check "bob has only his GPUs" sees bob "passed refused passed passed passed refused refused open open"
     check "the variables remain" says 1:1:PCI_BUS_ID login alice 'echo $CUDA_VISIBLE_DEVICES:$NVIDIA_VISIBLE_DEVICES:$CUDA_DEVICE_ORDER'
     check "changing the variables does not help" bash -c "$(declare -f login); $(declare -p options); login alice 'CUDA_VISIBLE_DEVICES=0,1,2 LC_ALL=C bash /w/devices nvidia22 nvidia20 nvidia21' | grep -q '^refused passed refused '"
+    check "alice cannot open the capabilities node" says "refused user-$(id -u alice).slice"         login alice LC_ALL=C bash /w/devices nvidia-caps/nvidia-cap1
+    check "root is not limited by the booking's capabilities policy" bash -c         'LC_ALL=C bash /w/devices nvidia-caps/nvidia-cap1 | grep -q "^passed "'
+    login alice 'setsid -f sleep 7003 >/dev/null 2>&1'
+    later_extension=$(date -u -d '+3 hours' +%Y%m%d%H%M%SZ)
+    check "extension rechecks the GPU limit" says "limit alice $A enforced - -"         manage extend alice "$A" "$later_extension" 1 < /w/alice.pub
+    check "extension does not stop an unchanged booking" pgrep -u alice -f 'sleep 7003'
+    check "an extended booking still limits new logins" sees alice "refused passed refused passed passed refused refused open open"
     check "root has every GPU" bash -c 'LC_ALL=C bash /w/devices nvidia22 nvidia20 nvidia21 | grep -q "^passed passed passed "'
     check "the management account too" says "passed passed passed user-$(id -u agm_test).slice" ssh "${options[@]}" -i /w/manager agm_test@127.0.0.1 LC_ALL=C bash /w/devices nvidia22 nvidia20 nvidia21
     check "sync agrees" says "$(printf 'limit alice %s enforced - -\nlimit bob %s enforced - -' $A $B)" sync "active:alice:$A" "active:bob:$B"
@@ -201,13 +209,16 @@ EOF
     fake_driver "$gpus" 510
     echo alice > /etc/cron.allow
     check "a list of cron users that has the account" says "limit alice $A not_enforced jobs -" grant alice "$A" 1
+    login alice 'setsid -f sleep 7004 >/dev/null 2>&1'
+    check "the regular check says the same" says "limit alice $A not_enforced jobs -" sync "active:alice:$A:1"
+    check "and ends nothing of a booking that it cannot limit" pgrep -u alice -f 'sleep 7004'
     rm /etc/cron.allow
     check "revoke" revoke alice "$A"
     check "leaves nothing" no_trace
 
     echo "# interruptions"
     full=$script
-    for step in map_gpus deny_jobs put set_limit verify_limit install_boot write_state usermod; do
+    for step in map_gpus deny_jobs put set_limit verify_limit install_boot end_processes write_state usermod; do
         script="${full/$'\ncase $action in\n'/$'\n'"$step() { kill -KILL \$\$; }"$'\ncase $action in\n'}"
         check "a grant interrupted at $step" not grant alice "$A" 1
         check "gives no access" not login alice true

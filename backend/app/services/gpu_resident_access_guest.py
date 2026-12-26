@@ -313,8 +313,8 @@ write_keys() { write_keys_text "$1" | put "$key_file" 0644; }
     rm -f -- "$ends" "$active"
 }
 
-# Cgroup device filters do not revoke an already-open file descriptor. Shut down
-# this booking account before installing its first policy or changing its allocation.
+# Cgroup device filters do not revoke an already-open file descriptor. limit_account ends the programs of this booking
+# account after its first policy or a changed allocation holds, and never for a limit that could not be set.
 reconcile_limit() { # booking indices, or off
     local booking_id=$1 indices=$2
     if [[ $indices == off ]]; then
@@ -324,9 +324,9 @@ reconcile_limit() { # booking indices, or off
     elif limit_supported && map_gpus "$indices"; then
         if ! expired; then
             # Preserve only root-owned access. An interrupted transition is repaired by grant.
-            usermod --lock --expiredate 1 -- "$user" && end_processes || return 75
+            usermod --lock --expiredate 1 -- "$user" || return 75
         fi
-        limit_account "$booking_id" "$indices" || return 1
+        limit_account "$booking_id" "$indices" || return $?
     else
         ways=''; write_state "$booking_id" || return 1
     fi

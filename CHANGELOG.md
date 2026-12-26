@@ -9,8 +9,8 @@
 
 ### Added
 
-- 지원되는 상주 GPU 인스턴스에서 예약 계정에 배정된 NVIDIA 장치만 허용합니다. 인스턴스별 설정과 예약별 확인 상태를 제공합니다.
-- Supported resident GPU guests restrict booking accounts to their assigned NVIDIA devices. Managers can change the per-instance setting; renters see the observed result.
+- 지원되는 상주 GPU 인스턴스에서 예약 계정에 배정된 NVIDIA 장치만 허용합니다. 인스턴스별 설정과 예약별 확인 상태를 제공합니다. 기본값이 켜짐이므로, 업데이트 시점의 활성 예약을 포함해 처음 적용할 때 예약 계정의 실행 중인 작업이 종료되고 crontab·at·linger가 삭제됩니다.
+- Supported resident GPU guests restrict booking accounts to their assigned NVIDIA devices. Managers can change the per-instance setting; renters see the observed result. It is on by default, so the first application (including bookings active during the upgrade) ends the booking account's programs and removes its crontab, at jobs and lingering.
 
 ## [1.58.24] - 2026-12-26 (UTC)
 
