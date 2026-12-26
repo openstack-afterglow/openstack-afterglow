@@ -10,7 +10,7 @@ from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_volume import GpuResidentVolume as Volume
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
 from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember
-from app.services import cinder, domain_scope, gpu_resident
+from app.services import cinder, domain_scope, gpu_resident, gpu_resident_capabilities
 from app.services import gpu_reservations as base
 from app.services.work_dispatcher import run_native
 
@@ -182,6 +182,7 @@ async def request(
     async with base._storage() as session:
         await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
         resident = await _resident(session, domain, resident_id, lock=True)
+        gpu_resident_capabilities.require(resident, "volumes")
         from app.services import gpu_resident_packages
         from app.services.gpu_resident_resize import assert_idle
 

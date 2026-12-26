@@ -25,6 +25,7 @@ from app.services import (
     flavor_composition,
     flavor_eligibility,
     gpu_resident,
+    gpu_resident_capabilities,
     identity_roles,
     instance_resize,
     nova,
@@ -155,6 +156,7 @@ async def recorded_volumes(session, resident) -> list[tuple[str, str]]:
 
 
 def _check_ready(resident) -> None:
+    gpu_resident_capabilities.require(resident, "resize")
     if resident.management != "managed":
         raise error("linked")
     if resident.status == STATUS or (resident.status == "error" and resident.last_error_code == ATTENTION):
@@ -363,7 +365,7 @@ async def view(principal, resident_id) -> dict:
         affected = await affected_reservations(session, resident_id, base._db_time(base._clock()))
         return {
             "operation": dto(operation),
-            "can_start": resident.management == "managed" and resident.status == "ready",
+            "can_start": gpu_resident_capabilities.capabilities(resident)["resize"] and resident.status == "ready",
             "confirmation_name": display_name(resident),
             "affected": [
                 {

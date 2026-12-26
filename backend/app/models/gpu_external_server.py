@@ -20,9 +20,7 @@ class GpuExternalServer(Base):
 
     resident_id: Mapped[str] = mapped_column(
         CHAR(36),
-        ForeignKey(
-            "gpu_resident_instances.resident_id", name="fk_gpu_external_server_resident", ondelete="CASCADE"
-        ),
+        ForeignKey("gpu_resident_instances.resident_id", name="fk_gpu_external_server_resident", ondelete="CASCADE"),
         primary_key=True,
     )
     domain_id: Mapped[str] = mapped_column(VARCHAR(64))
