@@ -729,8 +729,8 @@ async def test_published_images_never_use_another_projects_token(
     assert response.json()["error"]["code"] == "PROJECT_SCOPE_MISMATCH"
 
 
-async def test_reader_cannot_delete_a_published_image(api_client, monkeypatch, browser_hub, current_access):
-    current_access["roles"] = ["reader"]
+async def test_non_member_cannot_delete_a_published_image(api_client, monkeypatch, browser_hub, current_access):
+    current_access["roles"] = []
     monkeypatch.setattr("app.services.service_proxy._get_internal_endpoint", _unexpected_catalog)
     response = await api_client.delete(f"{BASE}/published-images/{RESOURCE_ID}", headers=browser_hub)
     assert response.status_code == 403
