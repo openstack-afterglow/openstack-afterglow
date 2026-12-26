@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageShell from '$lib/components/ui/PageShell.svelte';
+	import Alert from '$lib/components/ui/Alert.svelte';
 	import { t } from '$lib/i18n/ns/admin-ops';
 	import { auth } from '$lib/stores/auth';
 	import { api } from '$lib/api/client';
@@ -20,6 +21,8 @@
 	let magnumServices = $state<Service[]>([]);
 	let endpoints = $state<EndpointGroup[]>([]);
 	let storagePools = $state<StoragePool[]>([]);
+	/** Categories whose last lookup failed: an empty list says nothing about them. */
+	let failedMap = $state<Partial<Record<TabKey, boolean>>>({});
 
 	const allCategories: TabKey[] = ['compute', 'network', 'block_storage', 'shared_file_system', 'orchestration', 'container_infra', 'endpoints', 'storage_pools'];
 
@@ -94,13 +97,17 @@
 				case 'endpoints': endpoints = (res.endpoints as EndpointGroup[]) || []; break;
 				case 'storage_pools': storagePools = (res.storage_pools as StoragePool[]) || []; break;
 			}
+			failedMap[cat] = ((res.unavailable as TabKey[]) || []).includes(cat);
 			loadedMap[cat] = true;
 		} catch {
 			if (
 				generation === categoryGeneration[cat]
 				&& userId === requestUserId
 				&& projectId === requestProjectId
-			) loadedMap[cat] = false;
+			) {
+				loadedMap[cat] = false;
+				failedMap[cat] = true;
+			}
 		} finally {
 			if (
 				generation === categoryGeneration[cat]
@@ -135,6 +142,7 @@
 		}
 		if (scopeChanged) {
 			loadScopeKey = nextScopeKey;
+			failedMap = {};
 			computeServices = [];
 			blockStorageServices = [];
 			networkAgents = [];
@@ -184,6 +192,10 @@
 		{loadedMap}
 		onIntent={ensureCategory}
 	/>
+
+	{#if failedMap[activeTab]}
+		<Alert tone="warning">{t('services.panel.lookupFailed')}</Alert>
+	{/if}
 
 	<ServiceTabPanel
 		{activeTab}
