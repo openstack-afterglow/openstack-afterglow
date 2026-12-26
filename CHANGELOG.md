@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.58.20] - 2026-12-26 (UTC)
+
 ### Added
 
 - OpenStack이 모르는 물리 서버나 다른 클라우드의 VM을 **외부 서버**로 상주 GPU 예약에 추가할 수 있습니다(SQL 140). 호스트 키 지문을 확인한 뒤 SSH로 예약 계정, GPU 선택, 상태와 사용량, 패키지 업데이트를 관리하며 서버를 끄거나 데이터를 지우지 않습니다. 기본값은 꺼짐이며 시스템 관리자가 `[gpu] resident_external_networks`에 접속할 네트워크를 정해야 합니다. `resident_external_denied_networks`와 컨트롤러·서비스·컴퓨트 노드 주소는 항상 거부합니다. 켜기 전에 [외부 서버 안내](docs/external-servers.md)를 확인하세요.

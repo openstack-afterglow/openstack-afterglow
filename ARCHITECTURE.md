@@ -2657,9 +2657,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "3878ccf4a803d6cfdb97332491d6f2c8900692a448c65b0d1c70a80103b1954c",
-  "reviewed_at": "2026-12-26T07:00:55Z",
-  "summary": "External servers merged with 1.58.19"
+  "source_sha256": "6e906595e237da48fbe2ed0bdcaab31b52915d8b269dc8103ae28407d86be766",
+  "reviewed_at": "2026-12-26T07:01:44Z",
+  "summary": "Release 1.58.20"
 }
 ```
 <!-- architecture-review:end -->
