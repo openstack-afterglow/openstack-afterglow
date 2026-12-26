@@ -17,6 +17,8 @@
 - On supported resident GPU instances, managers can opt in to restricting booking accounts to their assigned NVIDIA devices. The default is off for both existing and new instances. Enabling the limit during a booking requires explicit confirmation before stopping its programs and removing crontab, at jobs and lingering. Disabling the limit leaves programs running; renters see the observed enforcement state.
 - 상주형 도메인의 등록 인스턴스에 상주·비상주 전원 방식이 생겼습니다. 비상주 인스턴스는 평소에 꺼 두고 예약 전에 켜며, 예약이 끝나고 아무도 쓰지 않을 때 정상 종료합니다. 꺼져 있어도 GPU는 계속 점유합니다. 기존 인스턴스는 모두 상주로 남습니다.
 - Registered instances can be non-resident: switched off when unused, started ahead of a booking and shut down gracefully afterwards. A switched-off instance still holds its GPU. Existing instances stay resident.
+- Palimpsest Hub 대시보드에서 같은 프로젝트의 본인이 만든 게시 이미지와 종료된 빌드 작업을 삭제할 수 있습니다. 사용 중인 이미지는 거부 사유를 표시하며 레이어 파일은 Hub에 남아 저장 공간이 줄지 않습니다.
+- The Palimpsest Hub dashboard can delete eligible own published images and finished build jobs. In-use images are refused with a reason; layer files remain on the Hub and storage does not shrink.
 
 ### Changed
 

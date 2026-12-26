@@ -273,6 +273,7 @@ export const RULES: readonly Rule[] = [
 	rule('POST', `${HUB}/image-exports`, 'imageExport', 'create', 'accepted'),
 	rule('POST', `${HUB}/(?:registry-imports|dockerfile-builds|git-builds)`, 'imageBuild', 'create', 'hubBuild'),
 	rule('DELETE', `${HUB}/image-jobs/{id}`, 'imageBuild', 'delete'),
+	rule('DELETE', `${HUB}/published-images/{id}`, 'imageBuild', 'delete'),
 	rule('POST', `${HUB}/instances`, 'environment', 'create', 'hubInstance'),
 	rule('DELETE', `${HUB}/instances/{id}`, 'environment', 'delete', 'hubInstance'),
 	rule('POST', `${HUB}/instances/{id}/advance`, 'environment', ({ body }) => body.operation === 'delete-volume' ? 'delete' : 'start', 'hubInstance'),

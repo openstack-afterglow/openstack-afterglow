@@ -4,6 +4,8 @@
 
 **Stampede GPU admission (source/local):** `POST /api/v1/internal/k3s/gpu-admission/reservations` uses the existing K3s internal token and commits one globally single-use Drover key per VM (SQL 143). `gpu_admission` serializes fresh native Placement usage, pending holds, domain GPU pool, explicit project cap and effective project GPU quota in one InnoDB transaction. Managed Afterglow Nova create paths use the same ledger and send a dedicated marker; only pre-dispatch local cancellation can release an unused direct key. Reconciliation proves an exact Nova project/marker and matching Placement allocations included in usage before changing pending to converted. Terminal keys stay, uncertain holds have no TTL, and physical fit is not a reservation. The original endpoint remains advisory; deployment requires SQL 143 before enabling the new Drover writer.
 
+**Palimpsest Hub 게시 이미지 삭제 (source/local):** 프로젝트 Hub 화면은 caller identity로 게시 이미지와 종료 빌드 작업을 정리한다. BFF는 프로젝트 불일치를 차단하고 Hub가 소유권·쓰기 권한·참조 충돌을 최종 판정한다. 거부 사유와 미확정 결과를 구분하며 레이어 바이트는 삭제하지 않는다.
+
 **Drover 애플리케이션 템플릿 (source/local):** 프로젝트 k3s 생성과 상세 개요는 기존 `/api/v1/k3s` BFF 및 Drover 0.4.21 카탈로그·설치 상태를 사용한다. 권한과 설치 실행은 Drover가 소유하고, Afterglow에는 입력 저장소를 두지 않는다. BFF는 입력을 담은 요청의 upstream HTTP 오류를 고정 코드로 제한하며 활동 기록은 구조적 상태만 남긴다. 애플리케이션 경로의 쿼리는 제거 요청의 `delete_data=true|false`만 전달하고 나머지는 거부한다. 데이터 삭제는 템플릿 이름을 입력한 별도 확인 뒤에만 요청한다. 기존 템플릿 없는 생성 본문과 Magnum Containers API는 변경하지 않는다.
 
 **Kolla backend file descriptors — source/local:** Afterglow의 실제 `community.docker.docker_container` 시작 루프는 `afterglow-backend`에만 Docker `ulimits`의 `nofile:65536:65536`을 전달하고 나머지 서비스에는 옵션을 생략한다. deploy·reconfigure·upgrade가 같은 시작 태스크를 사용하며, 기존 컨테이너의 불일치는 재생성과 연결 중단을 수반할 수 있다. 운영 반영은 별도 승인과 설치된 역할 갱신·호스트별 프로세스 검증이 필요하다.
@@ -2147,14 +2149,14 @@ Native key gateway는 `/api/v1/palimpsest/hub/...`에서 `Authorization: Bearer 
 
 | 메서드 | Hub `/v1` 기준 상대 경로 |
 | --- | --- |
-| GET | `/instance-options`, `/image-jobs`, `/image-jobs/{job_id}` |
+| GET | `/instance-options`, `/image-jobs`, `/image-jobs/{job_id}`, `/published-images` |
 | GET | `/instances`, `/instances/{instance_id}`, `/instances/{instance_id}/connection` |
 | POST | `/registry-imports` (8 KiB), `/dockerfile-builds` (2 MiB), `/git-builds` (64 KiB), `/instances` (256 KiB) |
 | POST | `/instances/{instance_id}/advance` (1 KiB) |
 | POST | `/instances/{instance_id}/stop`, `/instances/{instance_id}/resume`, `/instances/{instance_id}/lifecycle/renew` (본문 없음) |
-| DELETE | `/instances/{instance_id}`, `/image-jobs/{job_id}` (본문 없음) |
+| DELETE | `/instances/{instance_id}`, `/image-jobs/{job_id}`, `/published-images/{image_id}` (본문 없음) |
 
-표의 바이트 상한은 Afterglow 요청 본문 제한이다. 초과하면 upstream 호출 전에 413으로 거부한다. `/image-jobs`, `/instance-options`와 허용된 `/instances` 계열(연결 정보·액션 포함)은 `Cache-Control: private, no-store`다. `/published-images` 계열, 컨텍스트 업로드 및 guest callback은 확장하지 않는다.
+표의 바이트 상한은 Afterglow 요청 본문 제한이다. 초과하면 upstream 호출 전에 413으로 거부한다. `/image-jobs`, `/instance-options`와 허용된 `/instances` 계열(연결 정보·액션 포함)은 `Cache-Control: private, no-store`다. `/published-images`는 목록과 단건 삭제만 열며 프로젝트가 일치해야 한다. 그 밖의 하위 경로, 컨텍스트 업로드 및 guest callback은 확장하지 않는다.
 
 Registry·Dockerfile·pinned Git 폼의 제출 scope는 현재 브라우저 사용자/프로젝트에 묶인다. Hub가 configured host와 fresh 권한·job/instance ownership을 판정한다. Dockerfile은 기존 컨텍스트 digest만 받을 수 있다. 행의 상태·출력 digest·publication ID·오류는 Hub projection만 사용하며 live log transport는 추가하지 않는다. 완료/실패 잡 삭제는 작업 ID 확인 뒤 Hub 0.3.47 `DELETE /v1/image-jobs/{job_id}`를 호출하고, 204 또는 이미 없는 404만 행 제거로 확정한다. 409와 5xx·timeout은 행을 유지하며 늦은 목록 응답이 삭제한 행을 되살리지 않는다. VM은 create admission으로 전용 볼륨을 준비한 뒤 volume-ready/미시도 조건에서 별도 `advance(create-server)`를 명시적으로 요청한다. In-flight 및 불확실한 결과는 ID 단건 GET으로 관측한다. 주기적 GET은 mutation을 다시 보내지 않는다. 상세 폼·replay 규칙과 Hub 상위 계약은 [`docs/palimpsest.md`](docs/palimpsest.md#build--run-hub-이미지-빌드와-vm-실행)를 따른다.
 
@@ -2691,9 +2693,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "39c66aea308de7a99bc622db3c139b3acfcf8931d1eddffdab426b5e4d119c4c",
-  "reviewed_at": "2026-12-26T21:44:27Z",
-  "summary": "Combine registered instance power controls with GPU limits, metrics, and the booking calendar"
+  "source_sha256": "68e1e24a6fbb8e1e65119f24e67f2cb47d2c0a3f12d76e773e28ffd81d934791",
+  "reviewed_at": "2026-12-26T21:45:07Z",
+  "summary": "Integrate owner-scoped Hub image and finished build deletion"
 }
 ```
 <!-- architecture-review:end -->
