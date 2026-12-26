@@ -7,6 +7,27 @@
 
 ## [Unreleased]
 
+## [1.58.25] - 2026-12-26 (UTC)
+
+### Added
+
+- 관리자 모델 설정의 모델 등급에서 주 모델과 fallback을 **변경** 버튼으로 바로 다른 모델로 바꿀 수 있습니다. 순서는 유지되고 같은 등급에 있는 모델은 고를 수 없습니다. 저장하지 않은 변경은 표시되고 되돌릴 수 있으며, 목록을 새로 고쳐도 유지되고, 페이지를 나갈 때 확인합니다.
+- 모델 카드의 **모든 곳에서 교체**로 등급, 역할 기본 모델, 제목 요약 모델, 메모리 추출 모델에서 쓰는 모델을 한 번에 바꿀 수 있습니다. 바뀌는 내용을 먼저 보여 주고, 도중에 실패하면 단계별 결과를 표시하며 이어서 진행할 수 있습니다. 원하면 기존 모델을 마지막에 비활성화하며 삭제하지는 않습니다. Lumen 0.6.56의 기존 API를 사용합니다.
+- 공급자가 지원 중단을 예고했거나 종료한 모델이 등급이나 역할에 남아 있으면 그 자리에 안내와 교체 버튼이 나옵니다.
+- Administrators can change the main model and every fallback of a tier in place, with unsaved changes marked, undoable and protected when leaving the page.
+- **Replace everywhere** on a model card changes a model in all tiers, role defaults, the title model and the memory model after a preview, reports each step, can continue after a failure, and optionally deactivates the old model. It never deletes it and uses the existing Lumen 0.6.56 API.
+- Tier entries and roles that still use a deprecated or retired model say so and offer the change.
+
+### Changed
+
+- 모델 카드의 작업을 같은 모양의 버튼 네 개(수정, 모든 곳에서 교체, 활성화/비활성화, 삭제)로 정리했습니다. 이름, 가격, 종류, 기능, 제목 요약 모델 지정은 **수정** 창에 모았습니다.
+- Model cards have four equal buttons: edit, replace everywhere, activate or deactivate, and delete. Name, price, kind, capabilities and the title model are grouped under edit.
+
+### Fixed
+
+- Grafana가 GitLab 같은 공급자로 자동 로그인할 때 모니터링 화면이 "차단된 콘텐츠"로 나오던 문제를 고쳤습니다. `[monitoring].grafana_sign_in_url`에 공급자 주소를 넣으면 그 주소로의 이동을 허용합니다.
+- The monitoring pages no longer show blocked content while Grafana signs in through a provider such as GitLab. `[monitoring].grafana_sign_in_url` names the provider whose redirects the frame may follow.
+
 ## [1.58.24] - 2026-12-26 (UTC)
 
 ### Changed
@@ -33,6 +54,7 @@
 - 외부 서버 추가 화면을 번호가 있는 다섯 부분으로 나누었습니다. 준비 명령은 바로 복사하고 필요할 때 펼쳐 보며, 호스트 키의 종류와 비교 방법을 함께 안내합니다. 새 서버는 ED25519 호스트 키로 확인하고, 이미 등록한 서버는 확인했던 키를 그대로 사용합니다.
 - 상주 인스턴스의 진행 단계를 한 번만 표시하고, 관리 목록의 줄 간격과 부팅 디스크 보호 목록의 열을 맞췄습니다.
 - The external server form has five numbered sections, names the type of the host key, and asks new servers for their ED25519 key. Registered servers keep the key they were confirmed with. The progress of a resident instance shows its steps once.
+
 - S3 액세스 키 삭제 창과 사용자 가이드에서, 삭제한 키가 S3 서버에 반영되기까지 몇 분(보통 5분 안팎) 동안 쓰일 수 있다고 안내합니다.
 - The dialog that deletes an S3 access key and the user guide say that the deleted key may still work for a few minutes, usually about five.
 

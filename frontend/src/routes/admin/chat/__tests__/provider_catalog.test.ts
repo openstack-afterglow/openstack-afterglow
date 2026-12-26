@@ -30,6 +30,7 @@ vi.mock('$lib/stores/chatModels', () => ({ invalidateChatModels: mocks.invalidat
 vi.mock('$lib/stores/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import ProviderPage from '../+page.svelte';
+import { openModelEditor } from '$lib/components/admin/chat/__tests__/openModelEditor';
 import ModelPage from '../models/+page.svelte';
 
 const nim = {
@@ -239,7 +240,7 @@ describe('provider catalog administration', () => {
 		expect(screen.getByRole('checkbox', { name: 'Hidden 선택' })).toBeTruthy();
 		await fireEvent.click(screen.getByRole('tab', { name: 'NVIDIA NIM' }));
 		expect(rowOrder(view.container)).toEqual([71, 70, 72]);
-		for (const action of ['가격 수정', '기능 수정', 'Nemotron 위로 이동', 'Nemotron 아래로 이동', '비활성화', '제목요약 해제', '삭제']) {
+		for (const action of ['수정', '모든 곳에서 교체', 'Nemotron 위로 이동', 'Nemotron 아래로 이동', '비활성화', '삭제']) {
 			expect(within(modelRow(70)).getByRole('button', { name: action })).toBeTruthy();
 		}
 		await fireEvent.click(screen.getByRole('button', { name: '텍스트 · 2', pressed: true }));
@@ -304,7 +305,7 @@ describe('provider catalog administration', () => {
 		await waitFor(() => expect(rowOrder(view.container)).toEqual([70, 71]));
 		await waitFor(() => expect(modelRow(70).getAttribute('draggable')).toBe('true'));
 		expect(within(modelRow(70)).getByText(/입력 1.25 · 출력 5 USD/)).toBeTruthy();
-		expect(within(modelRow(70)).getByRole('button', { name: '제목요약 해제' })).toBeTruthy();
+		expect(within(modelRow(70)).getByText('제목 요약')).toBeTruthy();
 		expect(within(modelRow(70)).getByRole('button', { name: '비활성화' })).toBeTruthy();
 		await dragModel(modelRow(70), modelRow(71), 'after');
 		await waitFor(() => expect(rowOrder(view.container)).toEqual([71, 70]));
@@ -353,14 +354,14 @@ describe('provider catalog administration', () => {
 		await waitFor(() => expect(rowOrder(view.container)).toEqual([70, 71]));
 		expect(screen.queryByRole('alert')).toBeNull();
 		expect(within(modelRow(70)).getByRole('button', { name: '활성화' })).toBeTruthy();
-		expect(within(modelRow(70)).getByRole('button', { name: '제목요약 지정' })).toBeTruthy();
+		expect(within(modelRow(70)).queryByText('제목 요약')).toBeNull();
 	});
 
 	it('ignores cross-provider drops, control starts, canceled drags and kind changes mid-drag', async () => {
 		models.push(image);
 		const view = render(ModelPage);
 		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
-		const control = within(modelRow(70)).getByRole('button', { name: '가격 수정' });
+		const control = within(modelRow(70)).getByRole('button', { name: '수정' });
 		await fireEvent.mouseDown(control, { button: 0 });
 		expect((await dragEvent(modelRow(70), 'dragstart', { dataTransfer: { setData: vi.fn() } })).defaultPrevented).toBe(true);
 		await startDrag(modelRow(70));
@@ -378,7 +379,7 @@ describe('provider catalog administration', () => {
 		expect(rowOrder(view.container)).toEqual([72]);
 		expect(mocks.post).not.toHaveBeenCalled();
 		await fireEvent.click(screen.getByRole('button', { name: '텍스트 · 2', pressed: false }));
-		await fireEvent.click(within(modelRow(70)).getByRole('button', { name: '가격 수정' }));
+		await openModelEditor('가격 수정', modelRow(70));
 		expect((within(screen.getByRole('dialog')).getByLabelText('입력') as HTMLInputElement).value).toBe('1.25');
 	});
 
