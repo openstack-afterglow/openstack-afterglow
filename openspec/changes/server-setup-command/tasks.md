@@ -1,0 +1,8 @@
+- [x] Delivery of scripts by code, public endpoints, limits, activity log
+- [x] Guest script and its record of what it made
+- [x] Registration after the report, stages
+- [x] Wizard for external servers and linked instances, nine languages
+- [x] Tests in throwaway systemd servers (Ubuntu 22.04, 24.04, Debian 12)
+- [x] Documentation, changelog, architecture
+- [ ] Connect the cleanup script of the removal change
+- [ ] Try the command on a deployment with a public address

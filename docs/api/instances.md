@@ -1135,7 +1135,43 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 접속할 수 있는 서버의 관리는 `DELETE /resident-instances/{resident_id}`로 종료합니다. 워커가 예약 계정을 닫은 뒤 항목을 삭제합니다.
 
-`GET /settings`는 매니저에게 `external_servers_enabled`와 `external_setup_command`를 반환합니다. 상주 인스턴스 응답에는 모두에게 `capabilities`(`gpu_selection`, `packages`, `reboot`, `resize`, `disk_protection`, `delete_disk`, `volumes`, `shared_volumes`, `vpn`)와 외부 서버의 `gpus`가 있고, 매니저에게만 `external: {address, ssh_port, os, host_key_fingerprint, reboot_allowed}`가 있습니다. 외부 서버의 `management`는 `external`, `gpu_profile`은 빈 문자열, `instance_id`는 `null`입니다. 지원하지 않는 작업은 `409 gpu_resident_external_unsupported`로 거부합니다. 예약의 `access.command`와 `access.port`에 SSH 포트가 들어갑니다.
+#### 준비 명령
+
+기본 경로: `/api/v1/gpu-reservations/server-setups`. 도메인 매니저만 사용하며 자기 도메인의 명령만 볼 수 있습니다. [동작과 보안](../external-servers.md#한-줄-명령으로-추가)
+
+| 메서드 | 상대 경로 | 요청 본문과 동작 |
+|---|---|---|
+| POST | 기본 경로 | 외부 서버: `{"kind":"external","name":"gpu-01","address":"10.20.0.5","ssh_port":22,"accept_root":true}`와 선택 `ssh_user`, `reboot_allowed`, `reboot_confirmation`, `resident_id`. 기존 인스턴스: `{"kind":"linked","instance_id":"…"}`와 선택 `ssh_user`. `201`로 아래 상태와 `command`, `download_command`를 반환합니다. 명령은 이 응답에서만 볼 수 있습니다. |
+| GET | `/{id}` | `{id, kind, state, expires_at, account, fetched, stages, error_code, ports, host_keys, host_key_fingerprint, facts, packages, resident_id}`. `state`는 `waiting`, `checking`, `failed`, `done`, `cancelled`, `expired`입니다. `stages`는 `{name, status, error_code}`의 목록이며 `name`은 `setup`, `host_key`, `check`, `register`, `packages`(기존 인스턴스는 `setup`만), `status`는 `pending`, `running`, `done`, `failed`, `skipped`입니다. `expires_at`은 Unix 초입니다. |
+| DELETE | `/{id}` | 명령을 취소합니다. 등록을 시작했으면 `409 gpu_external_setup_busy`입니다. |
+
+`failed`이면 만료 전까지 같은 명령을 다시 실행할 수 있습니다. 기존 인스턴스의 `done`은 스크립트가 끝났다는 뜻이며, 접속은 연결한 뒤에 확인합니다.
+
+아래 경로는 로그인 없이 코드로만 접근합니다. 응답은 모두 `text/plain`이며 `Cache-Control: no-store`와 `X-Content-Type-Options: nosniff`가 붙습니다.
+
+| 메서드 | 경로 | 동작 |
+|---|---|---|
+| GET | `/api/v1/setup/{code}` | 준비 스크립트 |
+| POST | `/api/v1/setup/{code}/report` | 스크립트가 `port <번호>`와 `key <종류> <base64>` 줄로 알립니다. 최대 8 KiB. `202`, 형식이 틀리면 `400` |
+| GET | `/api/v1/setup/{code}/status` | 스크립트가 출력할 단계 |
+
+없는 코드, 만료·취소된 코드, 사용이 끝난 코드는 모두 같은 `404`입니다. 요청이 너무 많으면 `429`, 저장소를 쓸 수 없으면 `503`입니다. `/status`와 `202` 응답 외의 본문은 셸에서 실행해도 안내만 출력하고 1로 끝나는 스크립트입니다.
+
+| 코드 | 의미 |
+|---|---|
+| `gpu_external_setup_no_address` (`409`) | 공개 HTTPS 주소가 설정되어 있지 않습니다. |
+| `gpu_external_setup_too_many` (`429`) | 명령을 너무 많이 만들었습니다. |
+| `gpu_external_setup_unavailable` (`503`) | Redis를 사용할 수 없습니다. |
+| `gpu_external_setup_not_found` (`404`) | 이 도메인의 명령이 아니거나 이미 지워졌습니다. |
+| `gpu_external_setup_busy` (`409`) | 서버를 등록하고 있어 취소할 수 없습니다. |
+| `gpu_external_setup_port` | 입력한 포트로 접속할 수 없고 서버가 다른 포트를 알렸습니다. |
+| `gpu_external_setup_not_manager` | 명령을 만든 사람에게 관리 권한이 더 이상 없습니다. |
+| `gpu_external_setup_interrupted` | 백엔드가 다시 시작되어 중단되었습니다. |
+| `gpu_external_setup_packages_later`, `_packages_failed` | 등록은 끝났고 패키지 정보만 아직 없거나 읽지 못했습니다. |
+
+#### 설정과 응답
+
+`GET /settings`는 매니저에게 `external_servers_enabled`, `external_setup_command`(전체 명령), `server_setup_available`(공개 HTTPS 주소가 있어 준비 명령을 만들 수 있음)을 반환합니다. 상주 인스턴스 응답에는 모두에게 `capabilities`(`gpu_selection`, `packages`, `reboot`, `resize`, `disk_protection`, `delete_disk`, `volumes`, `shared_volumes`, `vpn`)와 외부 서버의 `gpus`가 있고, 매니저에게만 `external: {address, ssh_port, os, host_key_fingerprint, reboot_allowed}`가 있습니다. 외부 서버의 `management`는 `external`, `gpu_profile`은 빈 문자열, `instance_id`는 `null`입니다. 지원하지 않는 작업은 `409 gpu_resident_external_unsupported`로 거부합니다. 예약의 `access.command`와 `access.port`에 SSH 포트가 들어갑니다.
 
 | 코드 | 의미 |
 |---|---|

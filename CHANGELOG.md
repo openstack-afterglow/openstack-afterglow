@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 외부 서버를 한 줄 명령(`curl … | sudo bash`)으로 추가합니다. 마법사에서 서버 정보를 입력하고 동의한 뒤 서버에서 한 번 실행하면 준비, 호스트 키 확인, 접속 점검, 등록, 패키지 정보 확인이 이어지고 마법사에 단계가 표시됩니다. 스크립트는 없는 패키지만 설치하며 재부팅하거나 설치된 패키지, 커널, GPU 드라이버, SSH 설정을 바꾸지 않습니다. 명령은 30분 동안 서버 하나에만 쓸 수 있습니다. 기존 인스턴스를 연결할 때도 같은 방식으로 관리 계정을 준비합니다. `public_api_base`가 HTTPS가 아니면 지금처럼 전체 명령을 표시합니다. 데이터베이스 스키마는 바뀌지 않습니다. Kolla 배포는 코드가 접근 로그에 남지 않도록 HAProxy 설정을 함께 갱신하고, 다른 프록시를 쓰면 `/api/v1/setup/`의 접근 로그를 끄세요. [외부 서버 안내](docs/external-servers.md#한-줄-명령으로-추가)
+- External servers are added with one command (`curl … | sudo bash`). After the manager has entered the server and agreed, one run on the server prepares it, compares the host key, checks the connection, registers it and reads its package information, and the wizard shows each stage. The script installs only packages that are missing; it never restarts the server or changes installed packages, the kernel, GPU drivers or SSH settings. A command works for 30 minutes and for one server. Linking an existing instance uses the same way to prepare its management account. Without an HTTPS `public_api_base` the wizard shows the whole commands as before. No schema change. Kolla deployments must update the HAProxy configuration as well, so that codes stay out of access logs; turn off access logs of `/api/v1/setup/` in any other proxy.
+
 ### Changed
 
 - S3 액세스 키 삭제 창과 사용자 가이드에서, 삭제한 키가 S3 서버에 반영되기까지 몇 분(보통 5분 안팎) 동안 쓰일 수 있다고 안내합니다.

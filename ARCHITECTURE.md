@@ -901,6 +901,8 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 모든 접속은 `gpu_resident_ssh._run`과 `read_host_key`를 지나고, 이 둘은 매번 `gpu_external_policy.require`에 묻는다. 정책은 `[gpu] resident_external_networks`(기본값 빈 문자열 = 꺼짐) 안의 IP 리터럴만 받고, 항상 거부하는 대역·`resident_external_denied_networks`·자신의 주소와 게이트웨이·설정과 Keystone 카탈로그의 호스트·Nova 하이퍼바이저와 서비스 호스트·Neutron이 아는 주소를 뺀다. 조회가 실패하면 등록을 거부하고, 이미 등록한 서버에만 최대 1시간 전 결과를 쓴다. 고정한 호스트 키와 다르면 행을 `error`로 만들고 매니저가 다시 점검할 때까지 접속하지 않는다. 주소 점검은 접속 전에 `project_id=""`인 활동 기록으로 세고 남겨, 사용자별로 제한하면서 프로젝트 구성원에게 주소를 보이지 않는다. 제거는 `sync`로 예약 계정을 닫은 뒤 행만 지우며, 접속할 수 없을 때만 매니저가 남는 항목을 확인하고 `abandon`한다. 사용량은 worker가 2분마다 SSH로 읽어 공용 캐시에 15일 보관한다(`gpu_external_usage`). [관리자 안내](docs/external-servers.md).
 
+**서버 준비 명령.** `POST /gpu-reservations/server-setups`(도메인 매니저)가 서버 하나를 위한 `curl … | sudo bash`를 만든다. `gpu_server_script`는 종류와 무관한 전달 계층이다. 코드의 해시와 작업을 Redis에 30분 유효로 두고, `SCRIPTS[kind]`로 본문을 만들고, `REPORTS[kind]`로 보고를 넘긴다. 주소는 `public_api_base`에서만 오며 HTTPS가 아니면 만들지 않는다. `gpu_server_setup`은 `external`과 `linked`를 맡는다. 보고에는 공개 호스트 키와 포트만 있고 접속할 주소는 매니저가 입력한 값이다. 보고를 받은 프로세스가 임대(Redis 60초 갱신)를 잡고 매니저 권한을 다시 확인한 뒤 `gpu_external_servers`의 `check`·`add`와 `gpu_resident_packages.check`를 그대로 부른다. `decide`가 등록과 취소 중 하나만 받아들이고 등록은 미리 정한 `resident_id`로 멱등이다. 임대가 끊기면 중단으로 표시되고 같은 명령을 다시 실행할 수 있다. 공개 경로 `/api/v1/setup/{code}`는 실패해도 HTML이 아니라 1로 끝나는 스크립트를 보낸다. 게스트 스크립트 `app/data/server-setup.sh`는 마지막 줄에서만 실행을 시작하고, 만든 것을 `/var/lib/afterglow-management/<계정>.setup`에 적는다. HAProxy는 이 경로를 기록하지 않는다. DB 스키마는 바뀌지 않는다.
+
 **외부 서버의 재부팅.** `instance_request.reboot_allowed`가 정확히 `true`일 때만 `gpu_resident_capabilities.capabilities()["reboot"]`가 참이며, 이것이 재부팅에 대한 유일한 판정이다. 값이 없거나 형식이 다르면 금지다. `PUT /external-servers/{id}/reboot-setting`(도메인 매니저, 허용은 이름 확인)이 바꾸고 활동 로그에 남긴다. `gpu_resident_packages.denied`가 재부팅과 `include_gpu` 작업을 접수할 때, `gpu_resident_package_worker`가 큐를 떠날 때와 매 SSH 명령 전에 거부한다. 마지막 확인은 `gpu_resident_ssh._run(before=…)`이 로그인 뒤 명령 직전에 DB에서 읽는다. 이미 보낸 작업에는 취소를 전달하고, 게스트 job이 재부팅 직전에 취소를 본다. 게스트를 재부팅하는 스크립트는 패키지 job과 공유 볼륨 준비 둘뿐이며, 공유 볼륨 경로는 설정과 무관하게 외부 서버를 거부한다(`test_gpu_external_reboot.py`). OpenStack 상주 인스턴스의 동작은 바뀌지 않는다.
 
 비상주형은 cloud-config `users:`로 요청자 계정과 키를 만들고 예약 인스턴스에 floating IP를 연결한다. 한계: Windows 이미지는 지원하지 않는다.
@@ -2661,9 +2663,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "eb7968068115aa9a60dfb5e93abdb5cb2d674bad6c293ef9bf657d1ccba6f8e4",
-  "reviewed_at": "2026-12-26T08:38:36Z",
-  "summary": "S3 key deletion says that a key may work for a few more minutes"
+  "source_sha256": "a6970a10e1e605a3a410aaab2ef4274f186cc16b4e421682896412f0b36f0484",
+  "reviewed_at": "2026-12-26T12:15:49Z",
+  "summary": "One setup command for external servers and linked instances: generic delivery of scripts by code, registration after the report"
 }
 ```
 <!-- architecture-review:end -->
