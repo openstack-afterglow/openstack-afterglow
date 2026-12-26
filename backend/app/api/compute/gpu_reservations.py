@@ -72,6 +72,16 @@ async def get_gpu_reservation_capacity(
     return await gpu_reservations.capacity_snapshot(conn, token_info)
 
 
+@router.get("/gpu-reservations/high-performance")
+async def get_high_performance_rule(
+    vcpus: int | None = Query(default=None, ge=1, le=4096),
+    ram_mb: int | None = Query(default=None, ge=1, le=2**31 - 1),
+    token_info: dict = Depends(get_token_info),
+):
+    """The rule for systems without a GPU, so that no client has to know it."""
+    return await gpu_reservations.high_performance_rule(principal, vcpus, ram_mb)
+
+
 @router.get("/gpu-reservations")
 async def list_gpu_reservations(
     starts_at: AwareDatetime | None = Query(default=None, alias="from"),

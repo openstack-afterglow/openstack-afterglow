@@ -612,7 +612,35 @@ async def capacity_snapshot(conn, token_info: dict) -> dict[str, Any]:
         "state": snapshot.get("state"),
         "policy_ready": snapshot.get("policy_ready") is True,
         "profiles": profiles,
+        # Shared by every booking; -1 is no limit, and null is not known.
+        "compute": {
+            name: {
+                "domain_limit": snapshot.get("limits", {}).get(resource, -1),
+                "domain_in_use": snapshot.get("usage", {}).get(resource),
+                "domain_available": snapshot.get("available", {}).get(resource),
+                "project_available": snapshot.get("project_available", {}).get(resource),
+            }
+            for name, resource in (("vcpus", "CPU"), ("ram_mb", "MEMORY_MB"))
+        }
+        if snapshot.get("state") == "active"
+        else None,
     }
+
+
+async def high_performance_rule(principal: dict, vcpus: int | None, ram_mb: int | None) -> dict[str, Any]:
+    """What counts as high-performance, how this domain books it and, if a size is given, whether it is one."""
+    from app.services.domain_scope import principal_is_domain_manager
+
+    domain_id = principal.get("domain_id")
+    if not isinstance(domain_id, str) or not domain_id:
+        raise HTTPException(403, "gpu_reservation_project_scope_required")
+    policy = await high_performance.load_policy()
+    async with _storage() as session:
+        mode = await domain_mode(session, domain_id)
+    result = {**policy.public(), "mode": mode, "can_manage": await principal_is_domain_manager(principal)}
+    if vcpus is not None and ram_mb is not None:
+        result["qualifies"] = high_performance.qualifies({"vcpus": vcpus, "ram": ram_mb}, policy)
+    return result
 
 
 @identity_roles._complete_mutation

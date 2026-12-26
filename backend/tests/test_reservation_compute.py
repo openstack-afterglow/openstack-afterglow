@@ -512,3 +512,26 @@ async def test_others_see_the_size_but_not_the_request(store, cloud):
     row = (await base.list_reservations(None, OTHER, starts_at=later(0), ends_at=later(9)))["items"][0]
     assert row["compute"] == {"vcpus": 16, "ram_mb": 65536}
     assert (row["instance_request"], row["can_manage"], USER in str(row)) == (None, False, False)
+
+
+# ---------------------------------------------------------------------------
+# What clients are told
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("size,expected", [((12, 32768), False), ((12, 32769), True), ((8, 65536), False)])
+async def test_clients_ask_for_the_rule_instead_of_knowing_it(store, cloud, size, expected):
+    rule = await base.high_performance_rule(TOKEN, *size)
+    assert rule["qualifies"] is expected
+    assert (rule["min_vcpus"], rule["over_ram_gib"], rule["enforced"], rule["max_hours"]) == (12, 32, True, 48)
+    assert (rule["mode"], rule["can_manage"]) == ("on_demand", TOKEN["is_domain_manager"])
+    await _seed_mode(store)
+    assert (await base.high_performance_rule(TOKEN, None, None))["mode"] == "resident"
+
+
+async def test_the_capacity_shows_the_shared_cpu_and_memory(cloud):
+    cloud.pool["available"] = {"CPU": 20, "MEMORY_MB": -1}
+    shown = (await base.capacity_snapshot(None, TOKEN))["compute"]
+    assert (shown["vcpus"]["domain_limit"], shown["vcpus"]["domain_available"]) == (32, 20)
+    cloud.pool = {"state": "unmanaged", "domain_id": DOMAIN, "enabled": False}
+    assert (await base.capacity_snapshot(None, TOKEN))["compute"] is None
