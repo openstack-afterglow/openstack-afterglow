@@ -2673,9 +2673,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "31702c5ae872dfca191288916c22d2b6242bf63e586ca8beb8cba6decf645ca1",
-  "reviewed_at": "2026-12-26T19:52:45Z",
-  "summary": "Drover create: explicit application catalogue loading, error/retry and empty states"
+  "source_sha256": "a6c739fc63a447e8bdece516ac9a9140ef5092661105a32ec160c5772b6a6257",
+  "reviewed_at": "2026-12-26T20:00:33Z",
+  "summary": "Drover workload-first wizard, scoped minimum sizing and generic schema input"
 }
 ```
 <!-- architecture-review:end -->

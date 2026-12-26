@@ -109,6 +109,8 @@ Afterglow dashboard
 | 키페어 | 선택하면 서버 VM에는 Nova keypair로 전달되고, 에이전트 VM에는 public key가 cloud-init에 직접 주입된다. |
 | Stampede 모드 | 선택 시 `stampede_enabled: true`가 생성 요청에 포함된다. |
 
+생성 모달은 먼저 일반 클러스터 또는 Drover 앱 카탈로그(`GET /api/v1/k3s/application-templates` → `GET /v1/application-templates`)에서 워크로드를 고르게 한다. 카탈로그 조회 중·실패(다시 시도)·빈 목록을 구분하며 일반 클러스터는 계속 만들 수 있다. 앱 카드는 API 목록·최소 사양에 기반하고, 앱을 선택하면 최소 제어면/에이전트 노드 수와 조건을 만족하는 가장 작은 선택 가능 에이전트 플레이버를 기본값으로 채운다. 요구사항을 충족하는 플레이버가 없으면 카드에서 이유를 표시한다. 제어면 플레이버는 여전히 Drover 설정이며 콘솔은 이를 미리 검증할 수 없다. 앱 설정은 `input_schema`에서 렌더링하고 `application_template: { id, inputs }`로 생성 요청에 포함한다. 일반 클러스터에만 기존 인프라 프리셋을 적용한다.
+
 생성 버튼을 누르면 프론트는 `streamK3sProgress()`로 SSE 요청을 시작한다.
 
 ```http
