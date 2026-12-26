@@ -43,7 +43,7 @@ from app.api.storage.volumes import (
     _transfer_call,
 )
 from app.config import get_settings
-from app.models.compute import InstanceNameRequest
+from app.models.compute import HighPerformanceReason, InstanceNameRequest
 from app.models.storage import (
     AdminNetworkDetail,
     AdminSubnetDetail,
@@ -57,6 +57,7 @@ from app.models.storage import (
     VolumeDeleteRecoveryResult,
 )
 from app.services import (
+    high_performance,
     hypervisor_removal,
     hypervisor_review,
     instance_recovery,
@@ -2856,6 +2857,7 @@ async def confirm_resize_instance(
 
 class ResizeRequest(BaseModel):
     flavor_id: str
+    high_performance_reason: HighPerformanceReason | None = None
 
 
 @router.post("/instances/{server_id}/resize", dependencies=[Depends(require_admin)])
@@ -2888,6 +2890,15 @@ async def resize_instance(
         raise HTTPException(409, ", ".join(blocker.code for blocker in blockers))
     try:
         await require_flavor_eligible(conn, server.project_id, target, current_flavor=current)
+        await high_performance.require_ordinary(
+            token_info,
+            server.project_id,
+            target,
+            current=current,
+            reason=req.high_performance_reason,
+            resource_id=server.id,
+            resource_name=server.name,
+        )
     except FlavorEligibilityDenied as exc:
         raise HTTPException(409, str(exc)) from exc
     except FlavorEligibilityUnavailable as exc:

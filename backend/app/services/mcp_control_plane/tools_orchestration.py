@@ -19,6 +19,7 @@ from openstack import exceptions as sdk_errors
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from requests.exceptions import RequestException
 
+from app.services import high_performance
 from app.services.mcp_control_plane.connection import McpConsumerConnectionError
 from app.services.mcp_control_plane.registry_types import (
     ConsumerCloudContext,
@@ -28,6 +29,7 @@ from app.services.mcp_control_plane.registry_types import (
     RegistryEntry,
 )
 from app.services.mcp_control_plane.sdk import check_mutation_dispatch, run_sdk
+from app.services.mcp_control_plane.stack_flavors import flavor_references
 
 _LIMIT = 100
 _TEMPLATE_BYTES = 64 * 1024
@@ -488,6 +490,32 @@ def _delete_stack(heat: Any, project_id: str, arguments: _StackArguments) -> _De
     return _DeletedStack(**summary.model_dump())
 
 
+def _require_ordinary_sizes(conn: Any, arguments: _CreateArguments, policy: high_performance.Policy) -> None:
+    """Refuse a stack with a server that has to be booked."""
+    template = _parse_template(arguments.template)
+    for reference in sorted(flavor_references(template, arguments.parameter_map, _parse_template)):
+        flavor = conn.compute.find_flavor(reference, ignore_missing=True, get_extra_specs=True)
+        if flavor is None:
+            raise ValueError("A server flavor in the template does not exist in this project")
+        if high_performance.reservation_required(flavor, policy):
+            raise ValueError(high_performance.guidance_en(flavor, policy))
+
+
+def _checked[Result](
+    action: Callable[[Any, str, _CreateArguments], Result],
+) -> Callable[[ConsumerCloudContext, _CreateArguments], Awaitable[Result]]:
+    """The preview and the creation of a stack, each after its own check of the sizes."""
+    run = _handler(action)
+
+    async def handle(context: ConsumerCloudContext, arguments: _CreateArguments) -> Result:
+        policy = await high_performance.load_policy()
+        if policy.enforced:
+            await _in_project(context, lambda conn, _project: _require_ordinary_sizes(conn, arguments, policy))
+        return await run(context, arguments)
+
+    return handle
+
+
 def _handler[Args: McpDomainArguments, Result](
     action: Callable[[Any, str, Args], Result],
 ) -> Callable[[ConsumerCloudContext, Args], Awaitable[Result]]:
@@ -495,21 +523,25 @@ def _handler[Args: McpDomainArguments, Result](
         return action(conn.orchestration, project_id, arguments)
 
     async def handle(context: ConsumerCloudContext, arguments: Args) -> Result:
-        try:
-            async with context.openstack_connection() as conn:
-                return await run_sdk(invoke, conn, context.project_id, arguments)
-        except (
-            keystone_errors.CatalogException,
-            keystone_errors.DiscoveryFailure,
-            sdk_errors.EndpointNotFound,
-            sdk_errors.ServiceDisabledException,
-            sdk_errors.ServiceDiscoveryException,
-        ):
-            raise ValueError("Heat is unavailable for this project") from None
-        except (keystone_errors.ClientException, sdk_errors.SDKException, McpConsumerConnectionError, RequestException):
-            raise ValueError("Heat stack request failed") from None
+        return await _in_project(context, lambda conn, project_id: invoke(conn, project_id, arguments))
 
     return handle
+
+
+async def _in_project[Result](context: ConsumerCloudContext, action: Callable[[Any, str], Result]) -> Result:
+    try:
+        async with context.openstack_connection() as conn:
+            return await run_sdk(action, conn, context.project_id)
+    except (
+        keystone_errors.CatalogException,
+        keystone_errors.DiscoveryFailure,
+        sdk_errors.EndpointNotFound,
+        sdk_errors.ServiceDisabledException,
+        sdk_errors.ServiceDiscoveryException,
+    ):
+        raise ValueError("Heat is unavailable for this project") from None
+    except (keystone_errors.ClientException, sdk_errors.SDKException, McpConsumerConnectionError, RequestException):
+        raise ValueError("Heat stack request failed") from None
 
 
 ENTRIES: tuple[RegistryEntry, ...] = (
@@ -571,8 +603,8 @@ ENTRIES: tuple[RegistryEntry, ...] = (
         service_flag=None,
         timeout_seconds=60,
         result_max_bytes=64 * 1024,
-        handler=_handler(_create_stack),
-        preview_builder=_handler(_preview_create),
+        handler=_checked(_create_stack),
+        preview_builder=_checked(_preview_create),
     ),
     RegistryEntry(
         name="afterglow_orchestration_stack_delete",
