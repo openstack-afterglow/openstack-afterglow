@@ -20,6 +20,7 @@
 	import TopologyLBPanel from '$lib/components/admin/topology/TopologyLBPanel.svelte';
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import ToggleGroup from '$lib/components/ui/ToggleGroup.svelte';
+	import TopologyWorkbench from '$lib/components/topology/workbench/TopologyWorkbench.svelte';
 	import TopologyCanvas from '$lib/components/topology/canvas/TopologyCanvas.svelte';
 	import TopologyNetworkPanel from '$lib/components/topology/canvas/TopologyNetworkPanel.svelte';
 	import { DEFAULT_TOPOLOGY_VIEW, isTopologyView, readTopologyView, writeTopologyView, type TopologyView } from '$lib/utils/topologyViewPreference';
@@ -41,10 +42,11 @@
 	onDestroy(ctrl.dispose);
 	const selectedLbSnapshot = $derived(ctrl.data?.load_balancers?.find((lb) => lb.id === ctrl.selectedLB?.id));
 
-	// 뷰 선택(레인 | 캔버스)은 localStorage 'topology.view' 에 저장한다. 기본은 캔버스.
+	// View preferences from the legacy default do not suppress the workbench.
 	let view = $state<TopologyView>(DEFAULT_TOPOLOGY_VIEW);
 	onMount(() => { view = readTopologyView(); });
 	const viewOptions = $derived([
+		{ value: 'workbench', label: t('bench.title') },
 		{ value: 'lane', label: t('topology.lane') },
 		{ value: 'canvas', label: t('topology.canvas') },
 	]);
@@ -150,7 +152,17 @@
 			<LoadingState variant="surface" class="min-h-0" />
 		{:else if ctrl.data}
 			<div data-tour="admin-network-ready" class="flex min-h-0 flex-1 flex-col">
-			{#if view === 'canvas'}
+			{#if view === 'workbench'}
+				<TopologyWorkbench data={ctrl.data} traffic={ctrl.traffic} admin={true} onrefresh={() => ctrl.fetchTopology(true)} ondetail={(node) => {
+					if (node.kind === 'instance') onSelectInstance(node.id);
+					else if (node.kind === 'network') onSelectNetwork(node.id);
+					else if (node.kind === 'router') onSelectRouter(node.id);
+					else if (node.kind === 'lb') {
+						const lb = ctrl.data?.load_balancers?.find(item => item.id === node.id);
+						if (lb) onSelectLoadBalancer(lb);
+					}
+				}} />
+			{:else if view === 'canvas'}
 				<TopologyCanvas
 					data={ctrl.data}
 					traffic={ctrl.traffic}

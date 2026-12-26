@@ -935,24 +935,31 @@ async def get_topology_traffic_history(
 
 
 @router.get("/ports", response_model=list[dict])
-async def list_ports(conn: openstack.connection.Connection = Depends(get_os_conn)):
+async def list_ports(
+    network_id: str | None = None,
+    conn: openstack.connection.Connection = Depends(get_os_conn),
+):
     """현재 프로젝트의 포트 목록."""
     project_id = conn._afterglow_project_id
     try:
 
         def _list():
+            filters = {"network_id": network_id} if network_id else {}
             return [
                 {
                     "id": p.id,
                     "name": p.name or "",
                     "status": p.status,
                     "mac_address": p.mac_address,
+                    "admin_state_up": getattr(p, "is_admin_state_up", None),
+                    "port_security_enabled": getattr(p, "is_port_security_enabled", None),
+                    "security_group_ids": getattr(p, "security_group_ids", None),
                     "fixed_ips": p.fixed_ips or [],
                     "network_id": p.network_id or "",
                     "device_owner": p.device_owner or "",
                     "device_id": p.device_id or "",
                 }
-                for p in conn.network.ports(project_id=project_id)
+                for p in conn.network.ports(project_id=project_id, **filters)
             ]
 
         return await asyncio.to_thread(_list)
