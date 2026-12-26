@@ -15,7 +15,8 @@ from uuid import UUID
 from app.services import gpu_resident_ssh
 
 VERSION = "1"
-MAX_OUTPUT = 512 * 1024
+# A finished operation also returns the compressed package lists of the guest.
+MAX_OUTPUT = 4 * 1024 * 1024
 MAX_LOG = 16 * 1024
 MAX_ROWS = 1000
 
@@ -39,6 +40,18 @@ ARCH = r"[a-z0-9][a-z0-9-]{1,19}"
 PACKAGE_VERSION = r"[0-9][A-Za-z0-9.+~:-]{0,99}"
 _SPEC = re.compile(rf"({NAME})(?::({ARCH}))?(?:=({PACKAGE_VERSION}))?")
 _BINARY = re.compile(rf"{NAME}(?::{ARCH})?")
+
+# Files of a repository that Afterglow adds are all named after it, and recorded with their digests in SOURCES_DIR.
+SOURCE_NAME = r"[a-z0-9][a-z0-9-]{1,59}"
+REPOSITORY_URI = r"https://[a-z0-9][a-z0-9.-]{0,252}(/[A-Za-z0-9._~+:@%=-]+)*"
+SUITE = r"([A-Za-z0-9][A-Za-z0-9._~+/-]{0,99}|/)"
+COMPONENTS = r"([A-Za-z0-9][A-Za-z0-9._/-]{0,49}(,[A-Za-z0-9][A-Za-z0-9._/-]{0,49}){0,15}|-)"
+PIN = r"(host|release:[A-Za-z0-9][A-Za-z0-9.+_-]{0,149})"
+SOURCES_DIR = "/var/lib/afterglow-resident-sources"
+# Below the priority of the distribution (500) and equal to that of an installed version (100): what is installed from
+# this repository gets its updates, and nothing else is replaced by it.
+LOW, NORMAL = 100, 500
+MAX_KEY = 64 * 1024
 # Installed versions come from the guest and may be odder than what a manager may ask for.
 _VERSION = re.compile(r"[A-Za-z0-9.+~:-]{1,200}")
 
@@ -66,8 +79,11 @@ set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 dir=${0%/*}
 awk -v with_gpu="$(<"$dir/include")" -v agreed="$dir/agreed" -v ours="$dir/ours" \
-    -v native="$(dpkg --print-architecture)" '
-    BEGIN { while ((getline line < agreed) > 0) ok[line] = 1 }
+    -v native="$(dpkg --print-architecture)" -v expected="$dir/expected" '
+    BEGIN {
+        while ((getline line < agreed) > 0) ok[line] = 1
+        while ((getline line < expected) > 0) { bound = 1; split(line, word, " "); approved[word[2] " " word[4]] = 1 }
+    }
     !body { if ($0 == "") body = 1; next }
     NF != 9 { print "Afterglow: unexpected package list"; bad = 1; next }
     {
@@ -76,6 +92,10 @@ awk -v with_gpu="$(<"$dir/include")" -v agreed="$dir/agreed" -v ours="$dir/ours"
         name = $1 (arch == native || arch == "all" || arch == "-" ? "" : ":" arch)
         if (!(name in noted)) { noted[name] = 1; notes = notes name " " $2 "\n" }
         if ($9 == "**REMOVE**" && !(name in ok)) { print "Afterglow: removal not agreed: " name; bad = 1 }
+        if (bound && $9 != "**REMOVE**" && !((name " " $6) in approved)) {
+            print "Afterglow: not in the plan: " name
+            bad = 1
+        }
         if (with_gpu != 1 && $1 ~ /@PROTECTED@/) { print "Afterglow: protected package: " name; bad = 1 }
     }
     END {
@@ -104,6 +124,10 @@ native=$(dpkg --print-architecture)
 update=none include=0 lock_wait=900
 specs=() removals=()
 failed=0 worked=0 code=
+repo= uri= suite= parts= priority= pin= key= action= settled=
+sources=@SOURCES@
+view=/var/lib/apt/afterglow-view.${dir##*/}
+view_options=()
 SECONDS=0
 : >"$dir/report"
 
@@ -189,15 +213,18 @@ plan_status() {
 }
 plan_options=(-o "Dir::State::status=$dir/status" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=)
 
-pending() {
-    # name old new security-version hold
-    local name old new version best
-    apt list --upgradable 2>/dev/null | awk -v native="$native" '
+upgradable() { # apt options; prints name old new
+    apt "$@" list --upgradable 2>/dev/null | awk -v native="$native" '
         match($0, /\[upgradable from: [^]]+\]$/) {
             old = substr($0, RSTART + 18, RLENGTH - 19)
             split($1, parts, "/")
             print parts[1] ($3 == native || $3 == "all" ? "" : ":" $3), old, $2
-        }' | sort >"$dir/upgradable"
+        }' | sort
+}
+pending() {
+    # name old new security-version hold
+    local name old new version best
+    upgradable >"$dir/upgradable"
     cut -d ' ' -f 1 "$dir/upgradable" | xargs -r apt-cache madison 2>/dev/null | awk -F ' *[|] *' '
         { gsub(/^ +| +$/, "", $1); gsub(/ +$/, "", $2) }
         $3 ~ /(-security|\/updates)\// && $3 !~ / Sources$/ { print $1, $2 }' | sort -u >"$dir/security"
@@ -262,9 +289,238 @@ release_holds() {
     if locked apt-mark unhold "${names[@]}"; then rm -f -- "$dir/holds"; else say 'warning holds_left'; fi
 }
 
+# --- repositories ---------------------------------------------------------
+
+source_files() { # name
+    printf '%s\n' "/etc/apt/sources.list.d/afterglow-$1.sources" "/etc/apt/preferences.d/afterglow-$1.pref" \
+        "/etc/apt/keyrings/afterglow-$1.gpg"
+}
+render_source() { # keyring
+    printf '# Added by Afterglow. Remove it there.\nTypes: deb\nURIs: %s\nSuites: %s\n' "$uri" "$suite"
+    if [[ $parts != - ]]; then printf 'Components: %s\n' "${parts//,/ }"; fi
+    printf 'Architectures: %s\nSigned-By: %s\n' "$native" "$1"
+}
+render_pin() { # priority
+    local host=${uri#https://}
+    printf '# Added by Afterglow. Remove it there.\nPackage: *\n'
+    if [[ $pin == host ]]; then printf 'Pin: origin "%s"\n' "${host%%/*}"; else printf 'Pin: release o=%s\n' "${pin#release:}"; fi
+    printf 'Pin-Priority: %s\n' "$1"
+}
+put() { # path; content on stdin
+    local tmp
+    tmp=$(mktemp -- "${1%/*}/.afterglow.XXXXXXXX") || return 1
+    if cat >"$tmp" && chmod 0644 "$tmp" && sync "$tmp" && mv -fT -- "$tmp" "$1"; then return 0; fi
+    rm -f -- "$tmp"
+    return 1
+}
+# Of the content as it was added: disabling a source only puts one line into it.
+digest() { { if [[ $1 == *.sources ]]; then grep -vx 'Enabled: no' "$1"; else cat -- "$1"; fi; } | sha256sum | cut -d ' ' -f 1; }
+
+# A complete apt configuration beside the one of the system, with the new repository in it. apt drops its privileges to
+# fetch, so the directory can be read; it only has public files.
+make_view() {
+    local file
+    rm -rf -- "$view"
+    mkdir -m 0755 -- "$view" && mkdir -m 0755 -- "$view"/{parts,prefs,new,lists} || return 1
+    for file in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+        if [[ -f $file && $file != */afterglow-$repo.sources ]]; then cp -L -- "$file" "$view/parts/" || return 1; fi
+    done
+    for file in /etc/apt/preferences.d/*; do
+        if [[ -f $file && $file != */afterglow-$repo.pref ]]; then cp -L -- "$file" "$view/prefs/" || return 1; fi
+    done
+    # apt replaces these files and never writes into them, so links are enough.
+    cp -al -- /var/lib/apt/lists/. "$view/lists/" 2>/dev/null || cp -a -- /var/lib/apt/lists/. "$view/lists/" || return 1
+    # The lock of the system is a file too, and must not be shared.
+    rm -rf -- "$view/lists/lock" "$view/lists/partial" "$view/lists/auxfiles"
+    mkdir -- "$view/lists/partial"
+    base64 -d <<<"$key" >"$view/key.gpg" && [[ -s $view/key.gpg ]] || return 1
+    render_source "$view/key.gpg" >"$view/new/afterglow-$repo.sources"
+    cp -- "$view/new/afterglow-$repo.sources" "$view/parts/"
+    render_pin "$priority" >"$view/prefs/afterglow-$repo.pref"
+    chmod -R a+rX -- "$view"/{key.gpg,parts,prefs,new}
+}
+only_new=(
+    -o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$view/new" -o APT::Get::List-Cleanup=0
+    -o APT::Update::Error-Mode=any
+)
+repository_code() { # exit code of apt-get update
+    if (( $1 == 75 )); then echo locked
+    elif cancelled || (( $1 == 74 )); then echo cancelled
+    elif grep -Eq 'Conflicting values set|Malformed|Unable to parse' "$dir/out"; then echo repository_conflict
+    elif grep -Eq "NO_PUBKEY|is not signed|signatures (were|was) invalid|signatures couldn't be verified|(BAD|EXP|EXPKEY|REVKEY|ERR)SIG|OpenPGP signature verification failed" "$dir/out"; then echo repository_unsigned
+    elif grep -Eq 'does not have a Release file|404 +Not Found' "$dir/out"; then echo repository_missing
+    else echo repository_failed
+    fi
+}
+fetch_new() { # more options; only the new repository is asked
+    locked -c apt-get "${apt_options[@]}" "${only_new[@]}" "$@" update || return
+    # apt before 2.3 knows no error mode.
+    ! grep -Eq '^(W|E): .*(Failed to fetch|Some index files failed|GPG error)' "$dir/out"
+}
+# The new repository has exactly the wanted priority, and no other one got a different priority through its pin.
+pins_ok() { # policy before, policy after
+    awk -v uri="$uri" -v suite="$suite" -v want="$priority" '
+        $2 !~ /^[a-z+]+:\// { next }
+        {
+            line = $1 " " $2 " " $3 " " $4
+            ours = $2 == uri && (suite ~ /\/$/ || index($3, suite "/") == 1)
+            if (FILENAME == ARGV[1]) { if (!ours) old[line] = 1; next }
+            now[line] = 1
+            if (ours) { found = 1; if ($1 != want) bad = 1 }
+        }
+        END { for (line in old) if (!(line in now)) bad = 1; exit bad || !found }
+    ' "$1" "$2"
+}
+affected() { # label; installed packages that the new repository would replace
+    upgradable "${view_options[@]}" | comm -13 "$dir/upgradable.system" - | sed "s/^/affects $1 /" >>"$dir/report"
+}
+preview_repository() {
+    local rc
+    phase repository
+    make_view || { step repository failed repository_failed; return; }
+    fetch_new -o "Dir::State::lists=$view/lists"; rc=$?
+    if (( rc )) || cancelled; then step repository failed "$(repository_code "$rc")"; return; fi
+    view_options=(
+        -o "Dir::Etc::sourceparts=$view/parts" -o "Dir::Etc::preferencesparts=$view/prefs"
+        -o "Dir::State::lists=$view/lists" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=
+    )
+    apt-cache policy >"$dir/policy.before" 2>/dev/null
+    if ! apt-cache "${view_options[@]}" policy >"$dir/policy.after"; then step repository failed repository_conflict; return; fi
+    if ! pins_ok "$dir/policy.before" "$dir/policy.after"; then step repository failed pin_ambiguous; return; fi
+    upgradable >"$dir/upgradable.system"
+    affected now
+    if (( priority < @NORMAL@ )); then
+        render_pin @NORMAL@ >"$view/prefs/afterglow-$repo.pref"
+        affected normal
+        render_pin "$priority" >"$view/prefs/afterglow-$repo.pref"
+    fi
+    say 'repository planned'
+    step repository planned
+}
+undo_repository() { # Puts back exactly what was there. Repeatable.
+    local name file
+    name=$(<"$dir/adding")
+    for file in $(source_files "$name") "$sources/$name.source"; do
+        if [[ -e $dir/backup/${file##*/} ]]; then cp -p -- "$dir/backup/${file##*/}" "$file"; else rm -f -- "$file"; fi
+    done
+    if [[ -e $dir/backup/no-keyrings ]]; then rmdir -- /etc/apt/keyrings 2>/dev/null || :; fi
+    rm -f -- "$dir/adding"
+    sync "$dir"
+    say 'repository rolled_back'
+}
+add_repository() {
+    local rc file
+    phase repository
+    make_view || { step repository failed repository_failed; return; }
+    if [[ -e $sources/$repo.source ]] && ! source_intact "$sources/$repo.source"; then
+        step repository failed source_modified
+        return
+    fi
+    apt-cache policy >"$dir/policy.before" 2>/dev/null
+    rm -rf -- "$dir/backup"
+    mkdir -- "$dir/backup"
+    [[ -d /etc/apt/keyrings ]] || : >"$dir/backup/no-keyrings"
+    for file in $(source_files "$repo") "$sources/$repo.source"; do
+        if [[ -f $file ]]; then cp -p -- "$file" "$dir/backup/" || { step repository failed repository_failed; return; }; fi
+    done
+    sync "$dir/backup"
+    printf '%s\n' "$repo" >"$dir/adding"
+    sync "$dir/adding" "$dir"
+    install -d -m 0755 -- /etc/apt/keyrings /etc/apt/preferences.d /etc/apt/sources.list.d
+    install -d -m 0700 -- "$sources"
+    render_source "/etc/apt/keyrings/afterglow-$repo.gpg" >"$view/new/afterglow-$repo.sources"
+    # The record comes first and the source last, so nothing is ever in use without being recorded.
+    {
+        printf 'afterglow-source 1\nname %s\noperation %s\nadded %s\n' "$repo" "${dir##*/}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        printf 'file %s /etc/apt/sources.list.d/%s\n' "$(digest "$view/new/afterglow-$repo.sources")" "afterglow-$repo.sources"
+        printf 'file %s /etc/apt/preferences.d/%s\n' "$(digest "$view/prefs/afterglow-$repo.pref")" "afterglow-$repo.pref"
+        printf 'file %s /etc/apt/keyrings/%s\n' "$(digest "$view/key.gpg")" "afterglow-$repo.gpg"
+        if [[ -e $dir/backup/no-keyrings ]] || grep -qsx 'directory /etc/apt/keyrings' "$dir/backup/$repo.source"; then
+            echo 'directory /etc/apt/keyrings'
+        fi
+    } | put "$sources/$repo.source" &&
+        put "/etc/apt/keyrings/afterglow-$repo.gpg" <"$view/key.gpg" &&
+        put "/etc/apt/preferences.d/afterglow-$repo.pref" <"$view/prefs/afterglow-$repo.pref" &&
+        put "/etc/apt/sources.list.d/afterglow-$repo.sources" <"$view/new/afterglow-$repo.sources" ||
+        { step repository failed repository_failed; undo_repository; return; }
+    fetch_new; rc=$?
+    if (( rc )) || cancelled; then step repository failed "$(repository_code "$rc")"; undo_repository; return; fi
+    if ! apt-cache policy >"$dir/policy.after"; then step repository failed repository_conflict; undo_repository; return; fi
+    if ! pins_ok "$dir/policy.before" "$dir/policy.after"; then step repository failed pin_ambiguous; undo_repository; return; fi
+    say 'repository added'
+    step repository done
+}
+# Only files that are still exactly what Afterglow wrote. A missing one was removed by an earlier attempt.
+source_intact() { # record
+    local word sum file
+    while read -r word sum file; do
+        [[ $word == file ]] || continue
+        if [[ -e $file || -L $file ]]; then [[ -f $file && ! -L $file && $(digest "$file") == "$sum" ]] || return 1; fi
+    done <"$1"
+}
+change_source() {
+    local record=$sources/$repo.source list=/etc/apt/sources.list.d/afterglow-$repo.sources file
+    phase repository
+    if [[ ! -f $record || -L $record ]]; then step repository failed source_unknown; return; fi
+    if ! source_intact "$record"; then step repository failed source_modified; return; fi
+    if [[ $action == disable ]]; then
+        [[ -f $list ]] || { step repository failed source_unknown; return; }
+        { grep -vx 'Enabled: no' "$list"; echo 'Enabled: no'; } >"$dir/list.new"
+        put "$list" <"$dir/list.new" || { step repository failed repository_failed; return; }
+        say 'repository disabled'
+    else
+        for file in $(source_files "$repo"); do rm -f -- "$file" || { step repository failed repository_failed; return; }; done
+        if grep -qx 'directory /etc/apt/keyrings' "$record"; then rmdir -- /etc/apt/keyrings 2>/dev/null || :; fi
+        rm -f -- "$record"
+        say 'repository removed'
+    fi
+    step repository done
+}
+
+# --- what the guest has, for the package view -----------------------------
+
+section() { printf 'inv %s ' "$1"; head -c "$2" | gzip -9n | base64 -w 0; echo; }
+collect() {
+    local file record intact
+    ( . /etc/os-release 2>/dev/null; printf '%s %s\n' "$native" "${VERSION_CODENAME:--}" ) | section system 256
+    grep -E '^((Hit|Get|Ign|Err):[0-9]+|W:|E:) ' "$dir/update.txt" | section update 65536
+    installed | section installed 4194304
+    apt-cache dumpavail 2>/dev/null | awk '
+        /^Package: / { name = $2 } /^Version: / { version = $2 }
+        $0 == "" && name != "" { print name, version; name = "" }' | sort -u | section available 8388608
+    apt-cache policy 2>/dev/null | section policy 262144
+    cut -d ' ' -f 1 "$dir/upgradable" | xargs -r apt-cache madison 2>/dev/null | section origins 1048576
+    section planned 524288 <"$dir/origins"
+    section held 65536 <"$dir/held"
+    {
+        for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            [[ -f $file ]] || continue
+            printf 'file %s %s\n' "$(printf %s "$file" | base64 -w 0)" "$(head -c 65536 -- "$file" | base64 -w 0)"
+        done
+        for file in /etc/apt/trusted.gpg /etc/apt/trusted.gpg.d/* /etc/apt/keyrings/* /usr/share/keyrings/*; do
+            [[ -f $file ]] && (( $(stat -L -c %s -- "$file") <= @MAX_KEY@ )) || continue
+            if [[ $file != /etc/apt/trusted* ]] && ! grep -rFqs -- "$file" /etc/apt/sources.list /etc/apt/sources.list.d; then
+                continue
+            fi
+            printf 'key %s %s\n' "$(printf %s "$file" | base64 -w 0)" "$(base64 -w 0 -- "$file")"
+        done
+        for record in "$sources"/*.source; do
+            [[ -f $record && ! -L $record ]] || continue
+            intact=0
+            if source_intact "$record"; then intact=1; fi
+            printf 'record %s %s\n' "$intact" "$(head -c 4096 -- "$record" | base64 -w 0)"
+        done
+    } | section sources 2097152
+}
+
 finish() {
     local outcome=$1 state before_state
     phase finish
+    if [[ -e $dir/adding ]]; then
+        # A new repository stays only when it was all that was asked for, or when something came from it.
+        if [[ $settled || -s $dir/ours ]]; then rm -f -- "$dir/adding"; else undo_repository; fi
+    fi
+    rm -rf -- "$view"
     release_holds
     if [[ -s $dir/ours ]]; then
         installed >"$dir/after"
@@ -286,6 +542,10 @@ finish() {
     else
         pending
         sed 's/^/pending /' "$dir/pending" >>"$dir/report"
+        if [[ -e $dir/update.txt ]]; then
+            : >>"$dir/origins"
+            collect >"$dir/inventory"
+        fi
     fi
     state=$(gpu)
     if [[ $mode == rebooted ]]; then
@@ -314,7 +574,8 @@ finish() {
     sync "$dir/result.new"
     mv -fT -- "$dir/result.new" "$dir/result"
     sync "$dir"
-    rm -f -- "$dir"/{out,status,smi,smi.rc,upgradable,security,held,after,before,ours,pending,changed,sizes}
+    rm -rf -- "$dir"/{out,status,smi,smi.rc,upgradable,security,held,after,before,ours,pending,changed,sizes} \
+        "$dir"/{upgradable.system,policy.before,policy.after,origins,update.txt,backup,list.new}
     if (( $(stat -c %s "$dir/log") > 1048576 )); then
         tail -c 1048576 "$dir/log" >"$dir/log.new" && mv -fT -- "$dir/log.new" "$dir/log"
     fi
@@ -344,7 +605,7 @@ transaction() {
     shift
     phase plan
     plan_status || fail apt_failed
-    apt-get "${apt_options[@]}" "${plan_options[@]}" -s "$@" >"$dir/out" 2>&1; rc=$?
+    apt-get "${apt_options[@]}" "${plan_options[@]}" "${view_options[@]}" -s "$@" >"$dir/out" 2>&1; rc=$?
     if (( rc )); then
         cat "$dir/out"
         if (( ${#removals[@]} == 0 )) && [[ $(classify "$rc") == apt_failed ]] && grep -q '^Remv ' "$dir/out"; then
@@ -364,7 +625,11 @@ transaction() {
             split(rest, parts, " ")
             print old == "-" ? "install" : "upgrade", $2, old, parts[1]
         }' "$dir/out" | awk -v native=":$native" '{ sub(native "$", "", $2); print }' | sort -u >"$dir/plan"
-    if [[ ! -s $dir/plan ]]; then step "$label" unchanged; return; fi
+    if [[ ! -s $dir/plan ]]; then
+        if [[ $kind == run && $label == install && -s $dir/expected ]]; then step "$label" failed plan_changed; return; fi
+        step "$label" unchanged
+        return
+    fi
     local refused=
     while read -r action name _; do
         if [[ $action == remove ]] && ! grep -Fqx -- "$name" "$dir/agreed"; then
@@ -377,13 +642,21 @@ transaction() {
         fi
     done <"$dir/plan"
     if [[ $kind == check ]]; then sed "s/^/plan $label /" "$dir/plan" >>"$dir/report"; fi
+    if [[ $label == install ]]; then
+        awk '$1 != "remove" { print $2 }' "$dir/plan" | xargs -r apt-cache "${view_options[@]}" madison 2>/dev/null >"$dir/origins"
+    fi
+    # What was approved is a list of exact changes. Anything else, also a newer version, needs another look.
+    if [[ $kind == run && $label == install && -s $dir/expected ]] && ! cmp -s "$dir/plan" "$dir/expected"; then
+        step "$label" failed plan_changed
+        return
+    fi
     if [[ $refused && ! ( $kind == check && $refused == removal_required ) ]]; then
         step "$label" failed "$refused"
         return
     fi
-    download=$(apt-get "${apt_options[@]}" "${plan_options[@]}" --print-uris "$@" 2>/dev/null |
+    download=$(apt-get "${apt_options[@]}" "${plan_options[@]}" "${view_options[@]}" --print-uris "$@" 2>/dev/null |
         awk "/^'/ { sum += \$3 } END { printf \"%d\", sum / 1024 + 1 }")
-    new=$(awk '$1 != "remove" { print $2 "=" $4 }' "$dir/plan" | xargs -r apt-cache show 2>/dev/null |
+    new=$(awk '$1 != "remove" { print $2 "=" $4 }' "$dir/plan" | xargs -r apt-cache "${view_options[@]}" show 2>/dev/null |
         awk '/^Package: / { p = $2 } /^Architecture: / { p = p ":" $2 } /^Installed-Size: / { size[p] = $2 }
             END { for (p in size) sum += size[p]; printf "%d", sum }')
     old=$(awk '$1 == "upgrade" { print $2 }' "$dir/plan" | xargs -r dpkg-query -W -f '${Installed-Size}\n' 2>/dev/null |
@@ -419,9 +692,22 @@ fi
 # Once only, whoever starts this unit again.
 if ! ( set -C; : >"$dir/began" ) 2>/dev/null; then exit 0; fi
 phase prepare
-while read -r key value rest; do
+while read -r field value rest; do
+    if [[ $field == expect ]]; then
+        [[ "$value $rest" =~ ^((install|upgrade)\ @NAME@(:@ARCH@)?\ [A-Za-z0-9.+~:-]{1,200}\ [A-Za-z0-9.+~:-]{1,200}|remove\ @NAME@(:@ARCH@)?)$ ]] || fail request_invalid
+        printf '%s\n' "$value $rest" >>"$dir/expected.new"
+        continue
+    fi
     [[ -z $rest ]] || fail request_invalid
-    case $key in
+    case $field in
+        repository) [[ $value =~ ^@SOURCE_NAME@$ ]] || fail request_invalid; repo=$value ;;
+        uri) [[ $value =~ ^@URI@$ ]] || fail request_invalid; uri=$value ;;
+        suite) [[ $value =~ ^@SUITE@$ ]] || fail request_invalid; suite=$value ;;
+        parts) [[ $value =~ ^@COMPONENTS@$ ]] || fail request_invalid; parts=$value ;;
+        priority) [[ $value =~ ^(@LOW@|@NORMAL@)$ ]] || fail request_invalid; priority=$value ;;
+        pin) [[ $value =~ ^@PIN@$ ]] || fail request_invalid; pin=$value ;;
+        key) [[ $value =~ ^[A-Za-z0-9+/]+=*$ ]] || fail request_invalid; key=$value ;;
+        action) [[ $value =~ ^(disable|remove)$ ]] || fail request_invalid; action=$value ;;
         update) [[ $value =~ ^(none|all|security)$ ]] || fail request_invalid; update=$value ;;
         include) [[ $value =~ ^[01]$ ]] || fail request_invalid; include=$value ;;
         lock_wait) [[ $value =~ ^[0-9]{1,4}$ ]] || fail request_invalid; lock_wait=$value ;;
@@ -433,6 +719,11 @@ done <"$dir/request"
 printf '%s\n' "$include" >"$dir/include"
 : >"$dir/agreed"
 if (( ${#removals[@]} )); then printf '%s\n' "${removals[@]}" >"$dir/agreed"; fi
+if [[ -s $dir/expected.new ]]; then sort -u "$dir/expected.new" >"$dir/expected"; fi
+rm -f -- "$dir/expected.new"
+if [[ $kind == source ]]; then [[ $repo && $action ]] || fail request_invalid
+elif [[ $repo ]]; then [[ $uri && $suite && $parts && $priority && $pin && $key ]] || fail request_invalid
+fi
 if damaged; then code=dpkg_interrupted; finish failed; fi
 
 if [[ $kind == reboot ]]; then
@@ -450,10 +741,15 @@ fi
 if ! space 0 0 0; then fail disk_space; fi
 installed >"$dir/before"
 if [[ $kind == run ]]; then gpu >"$dir/gpu.before"; fi
+if [[ $kind == source ]]; then
+    change_source
+    if (( failed )); then finish failed; fi
+fi
 phase refresh
 locked -c apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update; rc=$?
 if (( rc == 75 )); then fail locked; fi
-if cancelled; then code=cancelled; finish cancelled; fi
+if cancelled && [[ $kind != source ]]; then code=cancelled; finish cancelled; fi
+cp -- "$dir/out" "$dir/update.txt"
 if (( rc )) || grep -Eq '^(W|E): (Failed to fetch|Some index files failed)' "$dir/out"; then
     # A broken third-party repository must not block the others, but it must be visible.
     say 'warning refresh_incomplete'
@@ -470,6 +766,23 @@ if [[ $kind == run && $include != 1 ]]; then
         locked apt-mark hold "${names[@]}"; rc=$?
         if (( rc )); then fail "$(classify "$rc")"; fi
     fi
+fi
+
+if [[ $kind == source ]]; then
+    if (( failed )); then finish partial; else finish succeeded; fi
+fi
+if [[ $repo ]]; then
+    before=$failed failed=0
+    if cancelled; then step repository failed cancelled
+    elif [[ $kind == check ]]; then preview_repository
+    else add_repository
+    fi
+    # Without the repository the rest would do something else than what was asked for.
+    if (( failed )); then
+        code=$(awk '$1 == "step" && $2 == "repository" { print $4 }' "$dir/report")
+        if [[ $code == cancelled ]]; then finish cancelled; else finish failed; fi
+    fi
+    failed=$before
 fi
 
 if [[ $update == all ]]; then
@@ -496,7 +809,7 @@ if (( ${#specs[@]} )); then
     else
         phase plan
         missing=
-        apt-cache pkgnames | sort -u >"$dir/names"
+        apt-cache "${view_options[@]}" pkgnames | sort -u >"$dir/names"
         for spec in "${specs[@]}"; do
             name=${spec%%=*}
             # apt would take an unknown name as a regular expression, or a trailing "-" as a removal.
@@ -511,20 +824,35 @@ if (( ${#specs[@]} )); then
         esac
     fi
 fi
+if ! grep -q '^step install failed' "$dir/report"; then settled=1; fi
 if (( ! failed )); then finish succeeded
 elif (( worked )) || [[ $code == refresh_incomplete ]]; then finish partial
 elif [[ $code == cancelled ]]; then finish cancelled
 else finish failed
 fi
 """
-for _key, _value in {"PROTECTED": PROTECTED, "NAME": NAME, "ARCH": ARCH, "VERSION": PACKAGE_VERSION}.items():
+for _key, _value in {
+    "PROTECTED": PROTECTED,
+    "SOURCE_NAME": SOURCE_NAME,
+    "NAME": NAME,
+    "ARCH": ARCH,
+    "VERSION": PACKAGE_VERSION,
+    "URI": REPOSITORY_URI,
+    "SUITE": SUITE,
+    "COMPONENTS": COMPONENTS,
+    "PIN": PIN,
+    "SOURCES": SOURCES_DIR,
+    "MAX_KEY": str(MAX_KEY),
+    "LOW": str(LOW),
+    "NORMAL": str(NORMAL),
+}.items():
     JOB = JOB.replace(f"@{_key}@", _value)
 
 SYNC = r"""set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 umask 077
 id=$1 kind=$2 cancel=$3 started=$4
-[[ $id =~ ^[a-f0-9-]{36}$ && $kind =~ ^(check|run|reboot)$ && $cancel =~ ^[01]$ && $started =~ ^[01]$ ]]
+[[ $id =~ ^[a-f0-9-]{36}$ && $kind =~ ^(check|run|reboot|source)$ && $cancel =~ ^[01]$ && $started =~ ^[01]$ ]]
 os=$(awk -F= '$1 == "ID" || $1 == "VERSION_ID" { gsub(/[^a-z0-9._-]/, "", $2); v[$1] = $2 }
     END { print (v["ID"] ? v["ID"] : "-"), (v["VERSION_ID"] ? v["VERSION_ID"] : "-") }' /etc/os-release 2>/dev/null || echo '- -')
 printf 'packages @VERSION@\nos %s\nkernel %s\n' "$os" "$(uname -r)"
@@ -556,7 +884,7 @@ if [[ ! -d $dir ]]; then
     fi
     new=$(mktemp -d -- "$root/.new.XXXXXXXX")
     trap 'rm -rf -- "$new"' EXIT
-    head -c 65536 >"$new/request"
+    head -c 1048576 >"$new/request"
     printf '%s\n' "$kind" >"$new/kind"
     printf '%s\n' "$boot" >"$new/boot"
     echo queued >"$new/phase"
@@ -597,6 +925,7 @@ if [[ ! -e $dir/result ]] && ! active "$unit.service" && [[ ! -e $dir/result ]];
 fi
 if [[ -e $dir/result ]]; then
     cat -- "$dir/result"
+    if [[ -e $dir/inventory ]]; then cat -- "$dir/inventory"; fi
     echo 'phase done'
 else
     printf 'phase %s\n' "$(<"$dir/phase")"
@@ -609,6 +938,7 @@ PHASES = {
     "queued",
     "prepare",
     "refresh",
+    "repository",
     "waiting_lock",
     "plan",
     "download",
@@ -634,13 +964,20 @@ CODES = {
     "interrupted",
     "locked",
     "package_unknown",
+    "pin_ambiguous",
     "plan_changed",
     "protected_dependency",
     "protected_package",
     "reboot_failed",
     "refresh_incomplete",
     "removal_required",
+    "repository_conflict",
+    "repository_failed",
+    "repository_missing",
+    "repository_unsigned",
     "request_invalid",
+    "source_modified",
+    "source_unknown",
     "state_lost",
     "unauthenticated",
     "unsupported_guest",
@@ -657,14 +994,49 @@ class GuestReplyInvalid(Exception):
     """The guest printed something that is not this protocol; the text itself is never kept or logged."""
 
 
+_REPOSITORY = {
+    "name": re.compile(SOURCE_NAME),
+    "uri": re.compile(REPOSITORY_URI),
+    "suite": re.compile(SUITE),
+    "parts": re.compile(COMPONENTS),
+    "pin": re.compile(PIN),
+}
+_CHANGES = ("install", "upgrade", "remove")
+
+
+def valid_repository(repository: dict) -> bool:
+    return (
+        all(isinstance(repository.get(key), str) for key in _REPOSITORY)
+        and all(pattern.fullmatch(repository[key]) for key, pattern in _REPOSITORY.items())
+        and repository.get("priority") in (LOW, NORMAL)
+    )
+
+
 def request_text(request: dict, removals: list[str]) -> str:
     """The request travels over standard input, so package names never become part of a command line."""
     specs = request.get("packages", [])
     if not all(map(valid_spec, specs)) or not all(map(valid_name, removals)):
         raise ValueError("invalid package name")
+    if action := request.get("action"):
+        name = request.get("source", "")
+        if action not in ("disable", "remove") or not _REPOSITORY["name"].fullmatch(name):
+            raise ValueError("invalid repository")
+        return f"repository {name}\naction {action}\n"
     lines = [f"update {request.get('update', 'none')}", f"include {int(bool(request.get('include_gpu')))}"]
+    if repository := request.get("repository"):
+        key = repository.get("key", "")
+        if not valid_repository(repository) or not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", key):
+            raise ValueError("invalid repository")
+        lines.append(f"repository {repository['name']}")
+        lines += [f"{name} {repository[name]}" for name in ("uri", "suite", "parts", "priority", "pin")]
+        lines.append(f"key {key}")
     lines += [f"install {spec}" for spec in specs]
     lines += [f"remove {name}" for name in removals]
+    for row in request.get("expected", []):
+        if row["action"] not in _CHANGES or not _package(row["name"], row["old"] or "-", row["new"] or "-"):
+            raise ValueError("invalid plan")
+        versions = "" if row["action"] == "remove" else f" {row['old'] or '-'} {row['new']}"
+        lines.append(f"expect {row['action']} {row['name']}{versions}")
     return "\n".join(lines) + "\n"
 
 
@@ -702,6 +1074,9 @@ def clean_log(raw: bytes) -> str:
     return _CREDENTIALS.sub("***@", "".join(kept))[-MAX_LOG:]
 
 
+_SECTIONS = {"system", "update", "installed", "available", "policy", "origins", "planned", "held", "sources"}
+
+
 def _package(name: str, *versions: str) -> bool:
     return valid_name(name) and all(_VERSION.fullmatch(item) for item in versions)
 
@@ -730,8 +1105,9 @@ def parse(output: bytes) -> tuple[str, dict, str]:
     totals = report["totals"]
 
     def add(key, value):
-        if value not in report[key] and len(report[key]) < MAX_ROWS:
-            report[key].append(value)
+        rows = report.setdefault(key, [])
+        if len(rows) < MAX_ROWS and value not in rows:
+            rows.append(value)
 
     for line in lines[1:]:
         match line.split(" "):
@@ -762,7 +1138,7 @@ def parse(output: bytes) -> tuple[str, dict, str]:
                     "library_version": None if library == "-" else library,
                     "devices": int(count),
                 }
-            case ["step", ("upgrade" | "install") as label, state, code] if state in {
+            case ["step", ("upgrade" | "install" | "repository") as label, state, code] if state in {
                 "done",
                 "planned",
                 "unchanged",
@@ -813,6 +1189,14 @@ def parse(output: bytes) -> tuple[str, dict, str]:
                 add("removals", {"step": label, "name": name})
             case ["blocked", ("upgrade" | "install"), name] if valid_name(name):
                 add("blocked", name)
+            case ["repository", ("planned" | "added" | "disabled" | "removed" | "rolled_back") as value]:
+                report["repository"] = value
+            case ["affects", ("now" | "normal") as label, name, old, new] if _package(name, old, new):
+                totals[f"affects_{label}"] = totals.get(f"affects_{label}", 0) + 1
+                add(f"affects_{label}", {"name": name, "old": old, "new": new})
+            case ["inv", name, data] if name in _SECTIONS and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", data):
+                # Still compressed and untrusted; ``gpu_resident_package_inventory`` reads it with limits.
+                report.setdefault("inventory", {})[name] = data
             case ["unknown", name] if valid_name(name):
                 add("unknown", name)
             case ["space", ("upgrade" | "install") as label, download, grow] if re.fullmatch(

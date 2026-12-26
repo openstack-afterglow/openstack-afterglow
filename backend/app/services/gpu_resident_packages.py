@@ -4,6 +4,8 @@ A run repeats exactly what a finished check of the same instance showed: the cal
 packages that may be removed, and nothing else. The guest is only contacted by ``gpu_resident_package_worker``.
 """
 
+import hashlib
+import json
 from datetime import timedelta
 from typing import Literal
 from uuid import UUID, uuid4
@@ -15,10 +17,15 @@ from sqlalchemy.orm import defer
 
 from app.models.activity import ActivityLog
 from app.models.db import GpuReservation, GpuResidentInstance
+from app.models.gpu_package_request import (
+    GpuPackageRepositoryAnalysis,
+    GpuPackageRequest,
+    GpuResidentPackageInventory,
+)
 from app.models.gpu_resident_package import GpuResidentPackageOperation as Operation
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
-from app.services import gpu_reservations as base
 from app.services import (
+    gpu_package_repositories,
     gpu_resident,
     gpu_resident_capabilities,
     gpu_resident_package_guest,
@@ -26,6 +33,7 @@ from app.services import (
     gpu_resident_ssh,
     identity_roles,
 )
+from app.services import gpu_reservations as base
 
 PREFIX = "gpu_resident_packages_"
 BOOKING_NOTICE = PREFIX + "running"
@@ -39,6 +47,8 @@ CHECK_VALID = timedelta(hours=2)
 # Without contact for this long, a dead instance may still be removed.
 ABANDONED = timedelta(hours=1)
 KEEP = 20
+# Neither packages nor services change, so bookings are not told and volumes do not wait.
+QUIET = ("check", "source")
 # Loan steps in which nothing in the guest or in Nova is changing.
 RESTING_LOANS = ("mounted",)
 
@@ -51,31 +61,33 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class RepositoryChoice(_Strict):
+    """An analysed repository. ``low`` never replaces what is installed; ``normal`` treats it like the distribution."""
+
+    analysis_id: UUID
+    priority: Literal["low", "normal"] = "low"
+
+
 class CheckRequest(_Strict):
     resident_ids: list[UUID] = Field(min_length=1, max_length=gpu_resident.MAX_RESIDENT_INSTANCES)
     update: Literal["none", "all", "security"] = "none"
     packages: list[str] = Field(default_factory=list, max_length=MAX_PACKAGES)
     include_gpu: bool = False
+    repository: RepositoryChoice | None = None
 
     @field_validator("resident_ids")
     @classmethod
     def _distinct(cls, value):
         return list(dict.fromkeys(value))
 
-    @field_validator("packages")
-    @classmethod
-    def _names(cls, value):
-        if not all(map(gpu_resident_package_guest.valid_spec, value)):
-            raise ValueError("invalid package name")
-        names = [item.partition("=")[0] for item in value]
-        if len(set(names)) != len(names):
-            raise ValueError("a package is named twice")
-        return value
+    _specs = field_validator("packages")(gpu_package_repositories.package_specs)
 
     @model_validator(mode="after")
     def _gpu_is_a_separate_choice(self):
         if not self.include_gpu and any(map(gpu_resident_package_guest.protected, self.packages)):
             raise ValueError("GPU and kernel packages must be included explicitly")
+        if self.repository and len(self.resident_ids) != 1:
+            raise ValueError("a repository is analysed for one instance")
         return self
 
 
@@ -84,6 +96,8 @@ class RunItem(_Strict):
     check_id: UUID
     affected_ids: set[UUID] = Field(max_length=64)
     removals: list[str] = Field(default_factory=list, max_length=gpu_resident_package_guest.MAX_ROWS)
+    # What the page showed, see ``digest``. A client that sends it is told when that is no longer the same.
+    digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class RunRequest(_Strict):
@@ -95,6 +109,14 @@ class RunRequest(_Strict):
         if len({item.resident_id for item in value}) != len(value):
             raise ValueError("an instance is named twice")
         return value
+
+
+class SourceRequest(_Strict):
+    """Only a repository that Afterglow added; the guest refuses every other one."""
+
+    resident_id: UUID
+    source: str = Field(pattern=rf"^{gpu_resident_package_guest.SOURCE_NAME}$")
+    action: Literal["disable", "remove"]
 
 
 class RebootItem(_Strict):
@@ -117,6 +139,25 @@ def _iso(value) -> str | None:
     return base._iso(value) if value else None
 
 
+def digest(row: Operation) -> str:
+    """Names everything that an approval of this check agrees to: any other value of any of it gives another digest."""
+    request, report = row.request, row.report or {}
+    repository = request.get("repository") or {}
+    shown = {
+        "resident": row.resident_id,
+        "update": request.get("update", "none"),
+        "packages": sorted(request.get("packages", [])),
+        "include_gpu": bool(request.get("include_gpu")),
+        "repository": {
+            key: repository.get(key)
+            for key in ("name", "uri", "suite", "parts", "priority", "pin", "fingerprints", "key_sha256")
+        },
+        "plan": sorted([item["action"], item["name"], item["old"], item["new"]] for item in report.get("plan", [])),
+        "removals": sorted({item["name"] for item in report.get("removals", [])}),
+    }
+    return hashlib.sha256(json.dumps(shown, sort_keys=True).encode()).hexdigest()
+
+
 def dto(row: Operation) -> dict:
     """Without the package lists and the log, which only the detail returns."""
     report = row.report or {}
@@ -134,6 +175,10 @@ def dto(row: Operation) -> dict:
             "packages": row.request.get("packages", []),
             "include_gpu": bool(row.request.get("include_gpu")),
             "removals": row.request.get("removals", []),
+            "repository": gpu_package_repositories.public(row.request.get("repository")),
+            "request_id": row.request.get("request_id"),
+            "source": row.request.get("source"),
+            "action": row.request.get("action"),
         },
         "actor": row.request.get("actor") or row.actor_id,
         "created_at": _iso(row.created_at),
@@ -141,7 +186,17 @@ def dto(row: Operation) -> dict:
         "finished_at": _iso(row.finished_at),
         "report": {
             key: report.get(key)
-            for key in ("os", "kernel", "totals", "steps", "warnings", "gpu", "gpu_before", "reboot_required")
+            for key in (
+                "os",
+                "kernel",
+                "totals",
+                "steps",
+                "warnings",
+                "gpu",
+                "gpu_before",
+                "reboot_required",
+                "repository",
+            )
         }
         if report
         else None,
@@ -150,8 +205,23 @@ def dto(row: Operation) -> dict:
 
 def detail(row: Operation) -> dict:
     report = row.report or {}
-    keys = ("pending", "changed", "plan", "removals", "blocked", "unknown", "space_kib")
-    return {**dto(row), **{key: report.get(key) for key in keys}, "log": row.log or ""}
+    keys = (
+        "pending",
+        "changed",
+        "plan",
+        "removals",
+        "blocked",
+        "unknown",
+        "space_kib",
+        "affects_now",
+        "affects_normal",
+    )
+    return {
+        **dto(row),
+        **{key: report.get(key) for key in keys},
+        "log": row.log or "",
+        "digest": digest(row) if row.kind == "check" and row.outcome in {"succeeded", "partial"} else None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +248,8 @@ async def release_for_removal(session, resident_id: str, now) -> None:
 
 
 async def forget(session, resident_id: str) -> None:
-    await session.execute(delete(Operation).where(Operation.resident_id == resident_id))
+    for model in (Operation, GpuPackageRequest, GpuPackageRepositoryAnalysis, GpuResidentPackageInventory):
+        await session.execute(delete(model).where(model.resident_id == resident_id))
 
 
 def changing(resident_id):
@@ -187,7 +258,7 @@ def changing(resident_id):
         select(Operation.id)
         .where(
             Operation.active_resident_id == resident_id,
-            Operation.kind != "check",
+            Operation.kind.not_in(QUIET),
             Operation.step != "queued",
             or_(Operation.error_code.is_(None), Operation.error_code != UNREACHABLE),
         )
@@ -252,7 +323,7 @@ async def _admit(session, resident, now, *, kind: str) -> list[GpuReservation]:
     await gpu_resident_resize.assert_idle(session, resident.resident_id)
     await assert_idle(session, resident.resident_id)
     blocker = resident_blocker(resident)
-    if blocker is None and kind != "check":
+    if blocker is None and kind not in QUIET:
         blocker = await volumes_blocker(session, resident.resident_id, reboot=kind == "reboot")
     if blocker:
         raise error(blocker)
@@ -298,13 +369,22 @@ def activity(row: Operation, resident, *, status: str, server_id=None, result=No
             "packages": row.request.get("packages", []),
             "include_gpu": bool(row.request.get("include_gpu")),
             "removals": row.request.get("removals", []),
+            **{key: row.request[key] for key in ("request_id", "source", "action") if row.request.get(key)},
+            **(
+                {"repository": gpu_package_repositories.public(row.request["repository"])}
+                if row.request.get("repository")
+                else {}
+            ),
             **({"result": result, "changed": (row.report or {}).get("totals", {}).get("changed")} if result else {}),
         },
     )
 
 
-async def _accept(principal, resident_id: str, kind: str, prepare) -> dict:
-    """One instance in its own transaction. ``prepare`` returns the request after checking its preconditions."""
+async def _accept(principal, resident_id: str, kind: str, prepare, accepted=None) -> dict:
+    """One instance in its own transaction. ``prepare`` returns the request after checking its preconditions.
+
+    ``accepted`` can record more in the same transaction.
+    """
     _, domain, user = gpu_resident._scope(principal)
     now = base._db_time(base._clock())
     async with base._storage() as session:
@@ -334,13 +414,15 @@ async def _accept(principal, resident_id: str, kind: str, prepare) -> dict:
                 {"reservation": item.reservation_id, "user": item.user_id, "project": item.project_id}
                 for item in affected
             ]
-            if kind != "check"
+            if kind not in QUIET
             else [],
             created_at=now,
             due_at=now,
         )
         session.add(row)
         session.add(activity(row, resident, status="started"))
+        if accepted is not None:
+            await accepted(session, resident, row)
         old = (
             await session.scalars(
                 select(Operation.id)
@@ -369,12 +451,71 @@ async def _each(resident_ids, accept) -> dict:
     return {"items": items}
 
 
+async def check_values(session, domain: str, resident_id: str, request: CheckRequest, now) -> dict:
+    choice = request.repository
+    return {
+        "update": request.update,
+        "packages": request.packages,
+        "include_gpu": request.include_gpu,
+        "repository": await gpu_package_repositories.for_guest(
+            session, domain, resident_id, str(choice.analysis_id), choice.priority, now
+        )
+        if choice
+        else None,
+    }
+
+
+async def run_values(session, resident_id: str, item: RunItem, affected: set[str], now, *, request_id=None) -> dict:
+    """The request of a finished check, bound to exactly what it showed."""
+    if {str(value) for value in item.affected_ids} != affected:
+        raise error("confirmation")
+    checked = await _latest(session, resident_id)
+    if (
+        checked is None
+        or checked.id != str(item.check_id)
+        or checked.kind != "check"
+        or checked.outcome not in {"succeeded", "partial"}
+        or checked.finished_at <= now - CHECK_VALID
+    ):
+        raise error("check_required")
+    if checked.request.get("request_id") != request_id:
+        # A request is decided as a request, so that the person who asked learns about it.
+        raise error("request_decision_required")
+    if item.digest is not None and item.digest != digest(checked):
+        raise error("plan_changed")
+    planned = {key: checked.request.get(key) for key in ("update", "packages", "include_gpu", "repository")}
+    if planned["update"] == "none" and not planned["packages"] and not planned["repository"]:
+        raise error("nothing_requested")
+    removals = sorted(set(item.removals))
+    steps = checked.report["steps"]
+    if not removals and any(step["code"] == "removal_required" for step in steps.values()):
+        raise error("removal_required")
+    if removals and removals != sorted({row["name"] for row in checked.report["removals"]}):
+        raise error("removals_changed")
+    expected = []
+    # With an update of everything in front, the plan of the installation is only known after that update.
+    if planned["packages"] and planned["update"] == "none":
+        if (step := steps.get("install")) and step["state"] == "failed":
+            raise error("check_required")
+        expected = [
+            {key: row[key] for key in ("action", "name", "old", "new")}
+            for row in checked.report["plan"]
+            if row["step"] == "install"
+        ]
+        expected += [{"action": "remove", "name": name, "old": None, "new": None} for name in removals]
+        if len(expected) >= gpu_resident_package_guest.MAX_ROWS:
+            raise error("too_many_changes")
+    return {**planned, "removals": removals, "expected": expected, **({"request_id": request_id} if request_id else {})}
+
+
 @identity_roles._complete_mutation
 async def check(principal, request: CheckRequest) -> dict:
-    async def prepare(session, now, affected):
-        return {"update": request.update, "packages": request.packages, "include_gpu": request.include_gpu}
+    _, domain, _ = gpu_resident._scope(principal)
 
     async def accept(resident_id):
+        async def prepare(session, now, affected):
+            return await check_values(session, domain, resident_id, request, now)
+
         return await _accept(principal, resident_id, "check", prepare)
 
     return await _each([str(item) for item in request.resident_ids], accept)
@@ -388,26 +529,7 @@ async def run(principal, request: RunRequest) -> dict:
         item = items[resident_id]
 
         async def prepare(session, now, affected):
-            if {str(value) for value in item.affected_ids} != affected:
-                raise error("confirmation")
-            checked = await _latest(session, resident_id)
-            if (
-                checked is None
-                or checked.id != str(item.check_id)
-                or checked.kind != "check"
-                or checked.outcome not in {"succeeded", "partial"}
-                or checked.finished_at <= now - CHECK_VALID
-            ):
-                raise error("check_required")
-            planned = {key: checked.request[key] for key in ("update", "packages", "include_gpu")}
-            if planned["update"] == "none" and not planned["packages"]:
-                raise error("nothing_requested")
-            removals = sorted(set(item.removals))
-            if not removals and any(step["code"] == "removal_required" for step in checked.report["steps"].values()):
-                raise error("removal_required")
-            if removals and removals != sorted({row["name"] for row in checked.report["removals"]}):
-                raise error("removals_changed")
-            return {**planned, "removals": removals}
+            return await run_values(session, resident_id, item, affected, now)
 
         return await _accept(principal, resident_id, "run", prepare)
 
@@ -430,6 +552,16 @@ async def reboot(principal, request: RebootRequest) -> dict:
         return await _accept(principal, resident_id, "reboot", prepare)
 
     return await _each(items, accept)
+
+
+@identity_roles._complete_mutation
+async def change_source(principal, request: SourceRequest) -> dict:
+    """Switch off or remove a repository that Afterglow added. Installed packages stay as they are."""
+
+    async def prepare(session, now, affected):
+        return {"source": request.source, "action": request.action}
+
+    return await _accept(principal, str(request.resident_id), "source", prepare)
 
 
 async def _owned(session, domain: str, operation_id: str, *, lock: bool = False) -> Operation:
@@ -517,6 +649,7 @@ async def view(principal) -> dict:
                     "operation": dto(current) if current else None,
                     "reported": dto(reported) if reported else None,
                     "check_id": reported.id if usable else None,
+                    "digest": digest(reported) if usable else None,
                     "removals": [row["name"] for row in reported.report["removals"]] if usable else [],
                     "affected": [
                         {

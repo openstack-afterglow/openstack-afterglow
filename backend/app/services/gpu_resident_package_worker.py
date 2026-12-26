@@ -13,8 +13,9 @@ from sqlalchemy import or_, select, update
 
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_package import GpuResidentPackageOperation as Operation
+from app.services import gpu_package_requests as requests
 from app.services import gpu_reservations as base
-from app.services import gpu_resident, gpu_resident_ssh, mail_delivery
+from app.services import gpu_resident, gpu_resident_package_inventory, gpu_resident_ssh, mail_delivery
 from app.services import gpu_resident_package_guest as guest
 from app.services import gpu_resident_packages as packages
 from app.services import gpu_resident_resize as resize
@@ -69,6 +70,9 @@ async def _notice(session, row, at) -> None:
 async def _finish(row, now, outcome, *, code=None, report=None, log=None) -> None:
     await checkpoint()
     at = base._db_time(now)
+    inventory = None
+    if report and (raw := report.pop("inventory", None)):
+        inventory = await asyncio.to_thread(gpu_resident_package_inventory.read, raw, report)
     async with base._storage() as session:
         resident = await session.get(GpuResidentInstance, row.resident_id)
         current = await _current(session, row)
@@ -80,7 +84,10 @@ async def _finish(row, now, outcome, *, code=None, report=None, log=None) -> Non
         current.phase = None
         current.finished_at = current.due_at = at
         current.revision += 1
-        if row.kind != "check":
+        if inventory:
+            await gpu_resident_package_inventory.store(session, row.resident_id, row.domain_id, row.id, at, inventory)
+        asked = await requests.progress(session, current, resident, outcome=outcome)
+        if row.kind not in packages.QUIET:
             await session.execute(
                 update(GpuReservation)
                 .where(GpuReservation.resident_id == row.resident_id, GpuReservation.last_error_code.in_(NOTICES))
@@ -90,6 +97,8 @@ async def _finish(row, now, outcome, *, code=None, report=None, log=None) -> Non
         session.add(packages.activity(current, resident, status=done, result=outcome))
         await session.commit()
     LOG.info("Resident package operation ended (operation=%s, kind=%s, %s)", row.id, row.kind, outcome)
+    if asked is not None:
+        await requests.notify(asked, resident)
     if row.kind == "reboot" and outcome == "succeeded":
         name = resize.display_name(resident)
         await _mail(
@@ -128,7 +137,7 @@ async def _begin(row, resident, now) -> bool:
         fresh = await session.get(GpuResidentInstance, row.resident_id, populate_existing=True)
         refused = packages.denied(fresh, row.kind, row.request)
         blocker = packages.resident_blocker(fresh)
-        if refused is None and blocker is None and row.kind != "check":
+        if refused is None and blocker is None and row.kind not in packages.QUIET:
             blocker = await packages.volumes_blocker(session, row.resident_id, reboot=row.kind == "reboot")
             affected = await resize.affected_reservations(session, row.resident_id, at)
             if not {item.reservation_id for item in affected} <= {item["reservation"] for item in row.affected}:
@@ -142,14 +151,15 @@ async def _begin(row, resident, now) -> bool:
         if refused is None:
             current.step, current.started_at, current.contact_at, current.due_at = "starting", at, at, at
             current.revision += 1
-            if row.kind != "check":
+            if row.kind not in packages.QUIET:
                 await _notice(session, row, at)
+            await requests.progress(session, current, fresh)
             await session.commit()
             row.step, row.started_at, row.contact_at, row.revision = "starting", at, at, current.revision
     if refused:
         await _finish(row, now, "failed", code=refused)
         return False
-    if row.kind != "check":
+    if row.kind not in packages.QUIET:
         name = resize.display_name(resident)
         message = (
             f"GPU instance {name} is being restarted. Running processes stop; files, address, account and keys are kept."
@@ -231,7 +241,7 @@ async def _one(row, resident, now) -> None:
     }
     if phase != "queued" or row.step == "running":
         values["step"] = "running"
-    if await _save(row, now, **values) and row.kind != "check":
+    if await _save(row, now, **values) and row.kind not in packages.QUIET:
         async with base._storage() as session:
             await _notice(session, row, at)
             await session.commit()

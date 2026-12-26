@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.api.compute import gpu_resident_packages as routes
 from app.models.activity import ActivityLog
 from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResidentInstance
+from app.models.gpu_package_request import GpuPackageRepositoryAnalysis, GpuPackageRequest, GpuResidentPackageInventory
 from app.models.gpu_resident_package import GpuResidentPackageOperation as Operation
 from app.models.gpu_resident_resize import GpuResidentResize as Resize
 from app.models.gpu_resident_volume import GpuResidentVolume as Volume
@@ -103,6 +104,9 @@ MODELS = (
     GpuSharedVolumeMember,
     Resize,
     Operation,
+    GpuResidentPackageInventory,
+    GpuPackageRepositoryAnalysis,
+    GpuPackageRequest,
     ActivityLog,
 )
 
@@ -485,8 +489,13 @@ async def test_http_contract(env):
         assert answer["error_code"] == CODE + "reboot_not_required"
         assert (await client.get(f"{url}/{unknown}")).status_code == 404
         assert (await client.get(url + "/not-an-id")).status_code == 422
+    # What people with a booking may call; everything else is for managers. ``test_gpu_package_requests`` has the roles.
+    people = {"/instances/{resident_id}", "/instances/{resident_id}/search", "/requests/mine", "/requests"}
+    people |= {"/requests/{request_id}/cancel"}
     for route in routes.router.routes:
-        assert any(item.call is routes.require_domain_manager for item in route.dependant.dependencies)
+        manager = any(item.call is routes.require_domain_manager for item in route.dependant.dependencies)
+        path = route.path.removeprefix(routes.router.prefix)
+        assert manager or path in people and (path != "/requests" or route.methods == {"POST"})
 
 
 # --- one at a time --------------------------------------------------------------------

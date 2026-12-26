@@ -27,6 +27,7 @@ from app.models.db import (
     GpuResidentManagementKey,
     GpuUserSshKey,
 )
+from app.models.gpu_package_request import GpuPackageRepositoryAnalysis, GpuPackageRequest, GpuResidentPackageInventory
 from app.models.gpu_reservations import (
     AddGpuSshKeyRequest,
     CreateResidentReservationRequest,
@@ -78,6 +79,9 @@ async def store(tmp_path, monkeypatch):
             GpuSharedVolumeMember,
             GpuResidentResize,
             GpuResidentPackageOperation,
+            GpuResidentPackageInventory,
+            GpuPackageRepositoryAnalysis,
+            GpuPackageRequest,
             GpuResidentVpn,
             GpuVpnGateway,
             GpuVpnProfile,
