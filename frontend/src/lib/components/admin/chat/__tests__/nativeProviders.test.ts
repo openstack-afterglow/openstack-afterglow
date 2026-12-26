@@ -16,6 +16,7 @@ vi.mock('$lib/stores/chatModels', () => ({ invalidateChatModels: vi.fn() }));
 vi.mock('$lib/stores/toast', () => ({ toast: { success: calls.success, error: calls.error } }));
 import { auth, authReady, projectSwitching } from '$lib/stores/auth';
 import ChatConfiguration from '../ChatConfiguration.svelte';
+import { openModelEditor } from './openModelEditor';
 import ModelCapabilityBadges from '$lib/components/chat/ModelCapabilityBadges.svelte';
 
 const provider = { id: 1, name: 'Fixture OpenAI', provider_type: 'openai', provider_family: 'native', api_provider: 'openai', api_base: null, auth_mode: 'api_key', has_api_key: true, is_active: true, sort_order: 0 };
@@ -43,7 +44,7 @@ function serve(rows: unknown[] = [model()], providers: unknown[] = [provider]) {
 	});
 }
 async function openPricing() {
-	await fireEvent.click(await screen.findByRole('button', { name: adminT('configuration.editPricing') }));
+	await openModelEditor(adminT('configuration.editPricing'));
 	return screen.getByRole('dialog', { name: adminT('configuration.editModelPricing') });
 }
 async function openCreation() {
@@ -172,7 +173,7 @@ describe('native catalog registry', () => {
 	it('saves Decisions as capability without sending derived gates', async () => {
 		serve([model({ capabilities: { decisions: true, vision: true, prompt_caching: true, structured_output: true, web_search: false } })]);
 		render(ChatConfiguration, { section: 'models' });
-		await fireEvent.click(await screen.findByRole('button', { name: adminT('configuration.editCapabilities') }));
+		await openModelEditor(adminT('configuration.editCapabilities'));
 		const checkbox = screen.getByRole('checkbox', { name: t('decisions.label') });
 		expect((checkbox as HTMLInputElement).checked).toBe(true);
 		await fireEvent.click(checkbox);

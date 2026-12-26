@@ -77,6 +77,7 @@ function setAuthScope(token: string, projectId: string) {
 }
 
 import { authReady, projectSwitching } from "$lib/stores/auth";
+import { openModelEditor } from '$lib/components/admin/chat/__tests__/openModelEditor';
 import ModelPage from "../models/+page.svelte";
 import ProviderPage from "../+page.svelte";
 import ToolPage from "../tools/+page.svelte";
@@ -774,8 +775,7 @@ describe("admin chat model pricing", () => {
 
   it("saves a complete manual price pair with PATCH", async () => {
     render(ModelPage);
-    await screen.findAllByText("가격 수정");
-    await fireEvent.click(screen.getAllByText("가격 수정")[0]);
+    await openModelEditor("가격 수정");
     const modal = screen.getByText("모델 가격 수정").parentElement!;
     const inputs = within(modal).getAllByPlaceholderText(/USD \/ 1M tokens/);
     await fireEvent.input(inputs[0], { target: { value: "3" } });
@@ -1253,7 +1253,7 @@ describe("admin chat model pricing", () => {
     patch.mockResolvedValue({});
     render(ModelPage);
     await screen.findByText("고급 기능 미확인");
-    await fireEvent.click(screen.getByRole("button", { name: "기능 수정" }));
+    await openModelEditor("기능 수정");
     expect(screen.getByRole("dialog", { name: "모델 기능 수정" })).toBeTruthy();
     await fireEvent.click(screen.getByRole("checkbox", { name: "이미지 입력 (Vision)" }));
     await fireEvent.input(screen.getByRole("textbox", { name: "컨텍스트 한도" }), { target: { value: "16000" } });
@@ -1278,7 +1278,7 @@ describe("admin chat model pricing", () => {
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
     await screen.findByTestId("discovery-provenance");
     await fireEvent.click(screen.getAllByRole('button', { name: '닫기' }).at(-1)!);
-    await fireEvent.click(screen.getByRole("button", { name: "기능 수정" }));
+    await openModelEditor("기능 수정");
     expect((screen.getByRole("textbox", { name: "컨텍스트 한도" }) as HTMLInputElement).value).toBe("");
     expect(patch).not.toHaveBeenCalled();
   });
@@ -1294,7 +1294,7 @@ describe("admin chat model pricing", () => {
     patch.mockResolvedValue({});
     render(ModelPage);
     await screen.findByText("관리자 기능 설정 · 실행 미검증");
-    await fireEvent.click(screen.getByRole("button", { name: "기능 수정" }));
+    await openModelEditor("기능 수정");
     await fireEvent.click(screen.getByRole("button", { name: "기능 설정 저장" }));
     await waitFor(() => expect(patch).toHaveBeenCalledWith("/api/v1/chat/admin/models/10", {
       capabilities: { vision: true, reasoning: true, tool_call: false, attachment: false, decisions: false, modalities, reasoning_options: reasoningOptions, context_limit: 32000 },

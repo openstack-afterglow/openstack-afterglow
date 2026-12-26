@@ -148,6 +148,7 @@ export function loadPublicSiteConfig(): PublicSiteConfig {
 				api_base: deriveBrowserApiBase(app),
 				s3_base: originOf(stringOrEmpty(openstack.s3_endpoint)),
 				grafana_base: originOf(stringOrEmpty(monitoring.grafana_base_url)),
+				grafana_sign_in_base: originOf(stringOrEmpty(monitoring.grafana_sign_in_url)),
 				librechat_base: originOf(stringOrEmpty(chat.base_url)),
 			},
 		};

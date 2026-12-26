@@ -27,6 +27,7 @@ vi.mock('$lib/stores/chatModels', () => ({ invalidateChatModels: vi.fn() }));
 vi.mock('$lib/stores/confirm.svelte', () => ({ confirmDialog: vi.fn() }));
 vi.mock('$lib/stores/toast', () => ({ toast: { success: mocks.success, error: mocks.error } }));
 import { authReady, projectSwitching } from '$lib/stores/auth';
+import { openModelEditor } from '$lib/components/admin/chat/__tests__/openModelEditor';
 import ModelPage from '../models/+page.svelte';
 
 const provider = { id: 1, name: 'OpenAI', provider_type: 'openai', api_base: null, auth_mode: 'api_key', has_api_key: true, models_dev_provider_id: 'openai', is_active: true, margin_multiplier: 1 };
@@ -41,7 +42,7 @@ const hiddenKindsStorageKey = 'afterglow.admin.models.hiddenKinds';
 let rows: Record<string, unknown>[];
 let candidates: Record<string, unknown>[];
 async function openEditor() {
-	await fireEvent.click(await screen.findByText('가격 수정'));
+	await openModelEditor('가격 수정');
 	return screen.getByRole('dialog', { name: '모델 가격 수정' });
 }
 async function openDiscovery() {
@@ -344,7 +345,7 @@ describe('admin multimodal pricing consumer', () => {
 	it('renames a model and clears the name back to its API ID', async () => {
 		rows = [{ ...model('text'), display_name: 'GPT-6.3 Astra', model_name: 'gpt-6.3-astra', is_active: true }];
 		render(ModelPage);
-		await fireEvent.click(await screen.findByRole('button', { name: '이름 수정' }));
+		await openModelEditor('이름 수정');
 		let dialog = screen.getByRole('dialog', { name: '이름 수정' });
 		const save = within(dialog).getByRole('button', { name: '이름 저장' }) as HTMLButtonElement;
 		expect(save.disabled).toBe(true);
@@ -352,7 +353,7 @@ describe('admin multimodal pricing consumer', () => {
 		await fireEvent.click(save);
 		await waitFor(() => expect(screen.queryByRole('dialog', { name: '이름 수정' })).toBeNull());
 		expect(mocks.patch).toHaveBeenLastCalledWith('/api/v1/chat/admin/models/1', { display_name: 'gpt-6.3-astra' }, 'token', 'project');
-		await fireEvent.click(await screen.findByRole('button', { name: '이름 수정' }));
+		await openModelEditor('이름 수정');
 		dialog = screen.getByRole('dialog', { name: '이름 수정' });
 		await fireEvent.input(within(dialog).getByLabelText('표시 이름'), { target: { value: '   ' } });
 		await fireEvent.click(within(dialog).getByRole('button', { name: '이름 저장' }));
@@ -361,7 +362,7 @@ describe('admin multimodal pricing consumer', () => {
 	it('keeps the typed name when the server rejects the rename', async () => {
 		rows = [{ ...model('text'), is_active: true }];
 		render(ModelPage);
-		await fireEvent.click(await screen.findByRole('button', { name: '이름 수정' }));
+		await openModelEditor('이름 수정');
 		const dialog = screen.getByRole('dialog', { name: '이름 수정' });
 		await fireEvent.input(within(dialog).getByLabelText('표시 이름'), { target: { value: 'renamed' } });
 		mocks.patch.mockRejectedValueOnce(new mocks.ApiError('private upstream', 409));
@@ -373,7 +374,7 @@ describe('admin multimodal pricing consumer', () => {
 	it('corrects a legacy text model into an image model and removes its empty former tab', async () => {
 		rows = [{ ...model('text', { token_rates: { image: { input_per_million: '8', output_per_million: '30' } } }), is_active: true }];
 		render(ModelPage);
-		await fireEvent.click(await screen.findByRole('button', { name: '모델 종류 수정' }));
+		await openModelEditor('모델 종류 수정');
 		const dialog = screen.getByRole('dialog', { name: '모델 종류 수정' });
 		await fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'image' } });
 		await fireEvent.click(within(dialog).getByRole('button', { name: '종류 변경·비활성 저장' }));
@@ -385,7 +386,7 @@ describe('admin multimodal pricing consumer', () => {
 	});
 	it('keeps the correction draft on server rejection and discards a late result across same-token ABA', async () => {
 		rows = [model('text')]; render(ModelPage);
-		await fireEvent.click(await screen.findByRole('button', { name: '모델 종류 수정' }));
+		await openModelEditor('모델 종류 수정');
 		const dialog = screen.getByRole('dialog', { name: '모델 종류 수정' });
 		await fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'tts' } });
 		mocks.patch.mockRejectedValueOnce(new mocks.ApiError('private upstream', 409));
@@ -426,7 +427,7 @@ describe('admin multimodal pricing consumer', () => {
 	});
 	it.each(['is_title_model', 'is_memory_model'])('blocks changing a designated %s to media', async (designation) => {
 		rows = [{ ...model('text'), [designation]: true }]; render(ModelPage);
-		await fireEvent.click(await screen.findByRole('button', { name: '모델 종류 수정' }));
+		await openModelEditor('모델 종류 수정');
 		const dialog = screen.getByRole('dialog', { name: '모델 종류 수정' });
 		expect((within(dialog).getByRole('option', { name: '이미지' }) as HTMLOptionElement).disabled).toBe(true);
 		expect((within(dialog).getByRole('button', { name: '종류 변경·비활성 저장' }) as HTMLButtonElement).disabled).toBe(true);
