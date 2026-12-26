@@ -2671,9 +2671,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "83f13a97284e8adbc13d45afcef208cbe747e872042729d96998c34bf166204e",
-  "reviewed_at": "2026-12-26T13:38:21Z",
-  "summary": "Release 1.58.25"
+  "source_sha256": "c752e37543574ce090caca03a410031367c7f2815c8491310e32da4a1e018f19",
+  "reviewed_at": "2026-12-26T14:20:54Z",
+  "summary": "High-performance computing reservations: rule, bookings without a GPU, rename; merged dev 1.58.25"
 }
 ```
 <!-- architecture-review:end -->
