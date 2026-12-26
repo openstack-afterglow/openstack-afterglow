@@ -1,5 +1,5 @@
 - [x] Show catalogue loading, error/retry and empty states.
 - [x] Add template-first cluster creation and minimum sizing.
-- [ ] Use listed flavors for administrator presets; document application association contract.
+- [x] Use listed flavors for administrator presets; document application association contract.
 - [ ] Surface installation progress and app access on cluster detail.
 - [ ] Verify focused tests, locales, experience catalogue and architecture.

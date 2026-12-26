@@ -36,6 +36,8 @@
 	"templateModal.descriptionPlaceholder": "Nodi 3 za uendelezaji zenye GPU + Cinder CSI",
 	"templateModal.version": "Toleo la k3s (si lazima; thamani iliyowekwa hutumika likiachwa wazi)",
 	"templateModal.agents": "Wakala wa chaguomsingi",
+	"templateModal.missingFlavor": "Aina iliyohifadhiwa haiko kwenye orodha ({id})",
+	"templateModal.emptyFlavors": "Orodha ya aina za mashine haina chochote.",
 	"templateModal.flavor": "ID ya Flavor ya wakala wa chaguomsingi (si lazima)",
 	"templateModal.public": "Kinaonekana kwa watumiaji",
 	"cluster.createTitle": "Unda kundi la Drover",

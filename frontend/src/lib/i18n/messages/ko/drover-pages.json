@@ -36,6 +36,8 @@
 	"templateModal.descriptionPlaceholder": "GPU dev 노드 3대 + Cinder CSI",
 	"templateModal.version": "k3s 버전 (선택, 미지정 시 설정값)",
 	"templateModal.agents": "기본 에이전트 수",
+	"templateModal.missingFlavor": "목록에 없는 기존 플레이버 ({id})",
+	"templateModal.emptyFlavors": "플레이버 목록이 비어 있습니다.",
 	"templateModal.flavor": "기본 에이전트 Flavor ID (선택)",
 	"templateModal.public": "사용자에게 공개",
 	"cluster.createTitle": "Drover 클러스터 생성",

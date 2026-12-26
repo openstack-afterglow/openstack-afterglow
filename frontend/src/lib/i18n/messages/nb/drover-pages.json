@@ -36,6 +36,8 @@
 	"templateModal.descriptionPlaceholder": "3 GPU-utviklingsnoder + Cinder CSI",
 	"templateModal.version": "k3s-versjon (valgfritt, konfigurert verdi hvis utelatt)",
 	"templateModal.agents": "Standardantall agenter",
+	"templateModal.missingFlavor": "Lagret instanstype er ikke i listen ({id})",
+	"templateModal.emptyFlavors": "Listen over instanstyper er tom.",
 	"templateModal.flavor": "Standard instanstype-ID for agenter (valgfritt)",
 	"templateModal.public": "Synlig for brukere",
 	"cluster.createTitle": "Opprett Drover-klynge",

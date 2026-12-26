@@ -2673,9 +2673,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a6c739fc63a447e8bdece516ac9a9140ef5092661105a32ec160c5772b6a6257",
-  "reviewed_at": "2026-12-26T20:00:33Z",
-  "summary": "Drover workload-first wizard, scoped minimum sizing and generic schema input"
+  "source_sha256": "5ef040494e27baf31c297a5d78428c4bae1ea7cb34bd6897ee40991ec8fb935c",
+  "reviewed_at": "2026-12-26T20:03:03Z",
+  "summary": "Drover administrator preset agent flavor catalogue; no invented app association field"
 }
 ```
 <!-- architecture-review:end -->

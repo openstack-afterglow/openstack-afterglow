@@ -36,6 +36,8 @@
 	"templateModal.descriptionPlaceholder": "GPU開発ノード3台 + Cinder CSI",
 	"templateModal.version": "k3sバージョン（任意、未指定時は設定値）",
 	"templateModal.agents": "デフォルトのエージェント数",
+	"templateModal.missingFlavor": "一覧にない保存済みフレーバー（{id}）",
+	"templateModal.emptyFlavors": "フレーバーの一覧は空です。",
 	"templateModal.flavor": "デフォルトのエージェントフレーバーID（任意）",
 	"templateModal.public": "ユーザーに公開",
 	"cluster.createTitle": "Droverクラスターを作成",

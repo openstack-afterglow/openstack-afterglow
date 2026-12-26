@@ -36,6 +36,8 @@
 	"templateModal.descriptionPlaceholder": "3 GPU dev nodes + Cinder CSI",
 	"templateModal.version": "k3s version (optional, configured value if omitted)",
 	"templateModal.agents": "Default agents",
+	"templateModal.missingFlavor": "Saved flavor not in the list ({id})",
+	"templateModal.emptyFlavors": "The flavor list is empty.",
 	"templateModal.flavor": "Default agent flavor ID (optional)",
 	"templateModal.public": "Visible to users",
 	"cluster.createTitle": "Create Drover cluster",

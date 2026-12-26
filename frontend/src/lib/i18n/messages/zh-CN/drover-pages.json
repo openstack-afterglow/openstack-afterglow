@@ -36,6 +36,8 @@
 	"templateModal.descriptionPlaceholder": "3 台 GPU 开发节点 + Cinder CSI",
 	"templateModal.version": "k3s 版本（可选，未指定时使用配置值）",
 	"templateModal.agents": "默认代理节点数",
+	"templateModal.missingFlavor": "已保存的规格不在列表中（{id}）",
+	"templateModal.emptyFlavors": "规格列表为空。",
 	"templateModal.flavor": "默认代理节点实例类型 ID（可选）",
 	"templateModal.public": "向用户公开",
 	"cluster.createTitle": "创建 Drover 集群",

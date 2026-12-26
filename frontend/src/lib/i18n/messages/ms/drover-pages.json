@@ -36,6 +36,8 @@
 	"templateModal.descriptionPlaceholder": "3 nod pembangunan GPU + Cinder CSI",
 	"templateModal.version": "Versi k3s (pilihan, nilai yang dikonfigurasikan digunakan jika tidak ditetapkan)",
 	"templateModal.agents": "Ejen lalai",
+	"templateModal.missingFlavor": "Perisa tersimpan tiada dalam senarai ({id})",
+	"templateModal.emptyFlavors": "Senarai perisa kosong.",
 	"templateModal.flavor": "ID flavor ejen lalai (pilihan)",
 	"templateModal.public": "Kelihatan kepada pengguna",
 	"cluster.createTitle": "Cipta kluster Drover",

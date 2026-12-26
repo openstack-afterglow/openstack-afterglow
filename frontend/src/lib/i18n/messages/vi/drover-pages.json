@@ -36,6 +36,8 @@
 	"templateModal.descriptionPlaceholder": "3 nút phát triển có GPU + Cinder CSI",
 	"templateModal.version": "Phiên bản k3s (tùy chọn, dùng giá trị đã cấu hình nếu bỏ trống)",
 	"templateModal.agents": "Số tác nhân mặc định",
+	"templateModal.missingFlavor": "Cấu hình đã lưu không có trong danh sách ({id})",
+	"templateModal.emptyFlavors": "Danh sách cấu hình trống.",
 	"templateModal.flavor": "ID cấu hình máy cho tác nhân mặc định (tùy chọn)",
 	"templateModal.public": "Hiển thị với người dùng",
 	"cluster.createTitle": "Tạo cụm Drover",

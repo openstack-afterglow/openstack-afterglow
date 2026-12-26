@@ -36,6 +36,8 @@
 	"templateModal.descriptionPlaceholder": "3টি GPU ডেভেলপমেন্ট নোড + Cinder CSI",
 	"templateModal.version": "k3s সংস্করণ (ঐচ্ছিক, নির্দিষ্ট না করা থাকলে কনফিগার করা মান)",
 	"templateModal.agents": "ডিফল্ট এজেন্টের সংখ্যা",
+	"templateModal.missingFlavor": "সংরক্ষিত ফ্লেভার তালিকায় নেই ({id})",
+	"templateModal.emptyFlavors": "ফ্লেভারের তালিকা খালি।",
 	"templateModal.flavor": "ডিফল্ট এজেন্ট ফ্লেভার ID (ঐচ্ছিক)",
 	"templateModal.public": "ব্যবহারকারীদের জন্য উন্মুক্ত",
 	"cluster.createTitle": "Drover ক্লাস্টার তৈরি করুন",
