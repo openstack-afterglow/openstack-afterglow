@@ -5,6 +5,7 @@
 	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
 	import ExternalServerCheck from './ExternalServerCheck.svelte';
 	import ExternalServerReboot from './ExternalServerReboot.svelte';
+	import PackageInventory from './packages/PackageInventory.svelte';
 	import ResidentProtection from './ResidentProtection.svelte';
 	import ResidentResize from './ResidentResize.svelte';
 	import ResidentVolumeLoans from './ResidentVolumeLoans.svelte';
@@ -196,6 +197,7 @@
 					<ExternalServerReboot residentId={resident.resident_id} name={resident.name} allowed={resident.external.reboot_allowed === true}
 						token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />
 				{/if}
+				<PackageInventory residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
 				{#if details.canManage && residentCan(resident, 'resize')}
 					<ResidentResize residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />
 					<ResidentProtection residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
