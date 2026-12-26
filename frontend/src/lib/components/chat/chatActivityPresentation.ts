@@ -1,5 +1,35 @@
 import type { RunActivityItem } from '$lib/api/chatRunReducer';
 
+export type ImageGenerationState = { callId: string; phase: 'queued' | 'running' | 'failed' | 'canceled' };
+
+/**
+ * Unfinished or unsuccessful built-in `generate_image` calls, derived only from journal events.
+ * Success is shown by the image itself; a pending or denied approval is not generation.
+ * `active` is the live follower: without it (and without a terminal event) the outcome is unknown.
+ */
+export function imageGenerationStates(items: RunActivityItem[], active: boolean): ImageGenerationState[] {
+	const terminal = items.find((item) => item.kind === 'terminal');
+	const approvals = items.filter((item) => item.kind === 'approval');
+	const tools = items.filter((item): item is Extract<RunActivityItem, { kind: 'tool' }> => item.kind === 'tool' && item.name === 'generate_image');
+	const denied = new Set(approvals.filter((item) => item.decision === 'deny').map((item) => item.callId));
+	const started = new Set(tools.map((item) => item.callId));
+	const unfinished = (callId: string, live: 'queued' | 'running'): ImageGenerationState[] => {
+		if (terminal) return terminal.status === 'completed' ? [] : [{ callId, phase: terminal.status }];
+		return active ? [{ callId, phase: live }] : [];
+	};
+	return [
+		// Approved, but the resumed worker has not journaled the call start yet.
+		...approvals
+			.filter((item) => item.name === 'generate_image' && item.decision === 'approve' && !started.has(item.callId))
+			.flatMap((item) => unfinished(item.callId, 'queued')),
+		...tools.flatMap((item): ImageGenerationState[] => {
+			if (denied.has(item.callId) || item.status === 'completed') return [];
+			if (item.status === 'failed') return [{ callId: item.callId, phase: 'failed' }];
+			return unfinished(item.callId, 'running');
+		})
+	];
+}
+
 /** Retain factual model lifecycle steps as well as tool/reasoning activity. */
 export function visibleActivityItems(items: RunActivityItem[], _active: boolean): RunActivityItem[] {
 	return items.toSorted((a, b) => a.seq - b.seq).filter((item) =>

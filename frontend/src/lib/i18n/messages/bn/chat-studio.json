@@ -668,5 +668,9 @@
 	"adminUserStats.requestSplit": "ওয়েব {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "ব্যক্তিগত API কী ব্যবহার (ডোমেইন নেই)",
 	"adminDomainStats.personalKeysHelp": "ব্যক্তিগত API কী ডোমেইনের নয়, মালিকের এবং মালিকের ওয়ালেট থেকে কাটা হয়। এটি কোনো ডোমেইনের ক্রেডিট পুল বা উপরের ডোমেইনভিত্তিক মোটে ধরা হয় না।",
-	"adminDomainStats.personalKeyOwners": "এই কী ব্যবহারকারীরা"
+	"adminDomainStats.personalKeyOwners": "এই কী ব্যবহারকারীরা",
+	"imageProgress.queued": "ছবি তৈরি শুরু হওয়ার অপেক্ষায়…",
+	"imageProgress.running": "ছবি তৈরি হচ্ছে…",
+	"imageProgress.failed": "ছবি তৈরি করা যায়নি।",
+	"imageProgress.canceled": "ছবি তৈরি বাতিল করা হয়েছে।"
 }
