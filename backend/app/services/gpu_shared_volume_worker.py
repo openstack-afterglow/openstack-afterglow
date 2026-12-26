@@ -3,6 +3,9 @@
 The order that keeps the file system whole: an instance mounts only after every other member that may have the volume
 mounted has confirmed a list with this instance in it; a volume is formatted while it has a single member; and it is
 detached only after the guest reported the unmount, or while the server is off.
+
+Every member gets the same list of numbers and addresses, because the kernel refuses a member whose list differs. The
+addresses are the fixed ones that Neutron shows, all in one subnet per project; see gpu_shared_volume_network.
 """
 
 import asyncio
@@ -41,8 +44,11 @@ PREPARE_TIMEOUT = timedelta(minutes=60)
 RESTART_TIMEOUT = timedelta(minutes=15)
 CHECK_EVERY = timedelta(minutes=3)
 RETRY_EVERY = timedelta(minutes=1)
+# A list or a rule can be on its way while a member mounts. Longer than CHECK_EVERY, which repairs the rules.
+JOIN_PATIENCE = timedelta(minutes=5)
 # Longer than the 30 minutes after which the members recover the journal of an instance that disappeared.
 RETIRE_AFTER = timedelta(hours=1)
+NOT_ATTACHED = (LEFT, "wait")
 MAY_BE_MOUNTED = ("mount", "mounted", "unmount")
 PREPARE_ERRORS = {
     81: "unsupported_system",
@@ -52,13 +58,20 @@ PREPARE_ERRORS = {
     85: "driver_mismatch",
     86: "restart_failed",
 }
-MOUNT_ERRORS = {
-    77: "identity",
-    79: "not_ours",
+# Reasons on the instance: 87 and 89 need a new preparation, the addresses are checked again every minute.
+NODE_ERRORS = {
     87: "not_prepared",
     89: "not_prepared",
+    92: "address_missing",
+    93: "address_pending",
+}
+MOUNT_ERRORS = {
+    **NODE_ERRORS,
+    77: "identity",
+    79: "not_ours",
     90: "unknown_member",
     91: "no_connection",
+    94: "address_table",
 }
 
 
@@ -182,7 +195,7 @@ async def _tell_bookings(resident, bookings):
             LOG.warning("Shared volume restart notice unavailable (reservation=%s)", booking.reservation_id)
 
 
-async def _prepare(node, resident, now):
+async def _prepare(node, resident, work, now):
     if node.step == "restart":
         async with base._storage() as session:
             bookings = await shared.interrupted_bookings(session, resident.resident_id, base._db_time(now))
@@ -199,10 +212,15 @@ async def _prepare(node, resident, now):
         if await gpu_shared_volume_guest.reboot(resident) != 0:
             raise Stop("in_use")
         return
+    # Before anything is installed or restarted: an instance that no other member could reach is refused.
+    async with gpu_resident._resident_connection(resident) as conn:
+        address = await _address(conn, node, resident, work)
+    await checkpoint()
     rc = await gpu_shared_volume_guest.prepare(resident, node, replace_kernel=node.allow_restart)
     if rc == 0:
+        changed = not node.enrolled or node.address != address
         await _save(
-            Node, node, now, "ready", status="ready", enrolled=True, changes=node.changes + (0 if node.enrolled else 1)
+            Node, node, now, "ready", status="ready", enrolled=True, address=address, changes=node.changes + changed
         )
     elif rc in {76, 78} or (rc == 80 and node.step == "restart_wait"):
         limit = RESTART_TIMEOUT if node.step == "restart_wait" else PREPARE_TIMEOUT
@@ -215,21 +233,77 @@ async def _prepare(node, resident, now):
         raise Stop(PREPARE_ERRORS.get(rc, "prepare_failed"))
 
 
-async def _share_list(node, resident, work, now):
-    """Bring the members' list and the network rules of one prepared instance up to date."""
+def _attached(node, work):
+    """Whether this instance may have a volume, which fixes its address in the lists of all members."""
+    return any(row.resident_id == node.resident_id and row.step not in NOT_ATTACHED for row in work.members)
+
+
+async def _address(conn, node, resident, work):
+    """The verified address of an instance, or a Stop with the reason why it cannot be a member."""
+    nodes = [row for row in work.project_nodes(node.project_id) if not row.retired and row.id != node.id]
+    peers = [
+        (other.instance_id, row.address, row.number < node.number)
+        for row in sorted(nodes, key=lambda row: row.number)
+        if row.enrolled and (other := work.residents.get(row.resident_id)) and other.instance_id
+    ]
+    try:
+        address = await run_native(
+            gpu_shared_volume_network.member_address,
+            conn,
+            resident.project_id,
+            resident.instance_id,
+            peers,
+            node.address,
+            [resident.fixed_ip, resident.floating_ip],
+            resident.floating_ip,
+        )
+    except gpu_shared_volume_network.Refused as exc:
+        raise Stop(str(exc)) from exc
+    if any(row.address == address for row in nodes):
+        # Neutron gave the address of a removed instance away. The kernel knows an address only once, and the old
+        # member keeps it until nobody can need its journal any more.
+        raise Stop("address_in_use")
+    return address
+
+
+async def _keep(node, resident, work, now):
+    """Bring the address, the network rules and the members' list of one prepared instance up to date."""
     nodes = work.project_nodes(node.project_id)
     generation, table = gpu_shared_volume_guest.table(nodes)
-    if node.table_ack >= generation or resident.status != "ready":
-        return
-    addresses = set()
-    for peer in nodes:
-        if peer.enrolled and not peer.retired and peer.id != node.id:
-            other = work.residents.get(peer.resident_id)
-            addresses |= {peer.address, *([other.fixed_ip] if other and other.fixed_ip else [])}
     async with gpu_resident._resident_connection(resident) as conn:
+        try:
+            address = await _address(conn, node, resident, work)
+        except Stop as exc:
+            if str(exc) == "address_unknown" or _attached(node, work):
+                raise
+            # It holds nothing, so it leaves the lists and does not keep its address from others.
+            await _save(
+                Node,
+                node,
+                now,
+                node.step,
+                status="error",
+                error=PREFIX + str(exc),
+                enrolled=False,
+                address="",
+                changes=node.changes + 1,
+            )
+            return
+        if address != node.address:
+            # Until 1.58.17 the list held the floating IP, while the kernel of that instance already had the fixed
+            # one for itself. Correcting that row never changes the entry of a mounted member; the guest checks it.
+            if _attached(node, work) and node.address != resident.floating_ip:
+                raise Stop("address_pending")
+            await _save(Node, node, now, address=address, changes=node.changes + 1)
+            return
+        # One group for the project: every instance sets the same rules, for all members including itself.
+        addresses = {row.address for row in nodes if row.enrolled and not row.retired}
         await run_native(
             gpu_shared_volume_network.reconcile, conn, resident.instance_id, resident.project_id, addresses
         )
+    if node.status == "ready" and node.table_ack >= generation:
+        await _save(Node, node, now)
+        return
     await checkpoint()
     rc = await gpu_shared_volume_guest.apply_nodes(resident, node, table)
     if rc == 0 and node.status == "error":
@@ -239,8 +313,21 @@ async def _share_list(node, resident, work, now):
     elif rc in {76, 78}:
         await _save(Node, node, now)
     else:
-        # The module is gone, or somebody else runs a cluster here. Members that wait for this list stay unmounted.
-        await _save(Node, node, now, node.step, status="error", error=PREFIX + "not_prepared")
+        # The module is gone, somebody else runs a cluster here, or a volume mounted with an older list keeps the new
+        # one out. Members that wait for this list stay unmounted.
+        raise Stop(NODE_ERRORS.get(rc, "not_prepared"))
+
+
+def _node_due(node, work, now):
+    if not node.enrolled:
+        return False
+    if any(row.resident_id == node.resident_id and row.step == "wait" for row in work.members):
+        return True
+    idle = base._db_time(now) - node.updated_at
+    if node.status == "error":
+        return idle >= RETRY_EVERY
+    generation, _ = gpu_shared_volume_guest.table(work.project_nodes(node.project_id))
+    return node.table_ack < generation or idle >= CHECK_EVERY
 
 
 async def _node(node, work, now):
@@ -256,15 +343,10 @@ async def _node(node, work, now):
             if node.status == "working" and _age(node, now) >= PREPARE_TIMEOUT:
                 raise Stop("resident_unavailable")
             return
-        if node.address != resident.floating_ip and not any(
-            row.resident_id == node.resident_id and row.step != LEFT for row in work.members
-        ):
-            await _save(Node, node, now, address=resident.floating_ip, changes=node.changes + 1)
-            return
         if node.status == "working":
-            await _prepare(node, resident, now)
-        elif node.enrolled and (node.status == "ready" or base._db_time(now) - node.updated_at >= RETRY_EVERY):
-            await _share_list(node, resident, work, now)
+            await _prepare(node, resident, work, now)
+        elif _node_due(node, work, now):
+            await _keep(node, resident, work, now)
     except DispatcherUnavailable:
         raise
     except Stop as exc:
@@ -272,6 +354,10 @@ async def _node(node, work, now):
     except gpu_resident_ssh.ManagementSshError:
         if node.status == "working" and _age(node, now) >= PREPARE_TIMEOUT:
             await _save(Node, node, now, node.step, status="error", error=PREFIX + "resident_unavailable")
+    except Exception as exc:
+        LOG.warning("Shared volume instance failed (id=%s, step=%s, type=%s)", node.id, node.step, type(exc).__name__)
+        if node.status == "working" and _age(node, now) >= PREPARE_TIMEOUT:
+            await _save(Node, node, now, node.step, status="error", error=PREFIX + "timeout")
 
 
 # ---------------------------------------------------------------------------
@@ -389,6 +475,8 @@ async def _observe(conn, volume, resident, servers):
 
 async def _fail(member, now, code):
     """Give the volume back; the row stays afterwards to tell the user why."""
+    if member.step == "wait":
+        return await _save(Member, member, now, LEFT, status="error", error=PREFIX + code)
     step = "unmount" if member.step in MAY_BE_MOUNTED or member.step == "format" else "detach"
     await _save(Member, member, now, step, error=PREFIX + code, leaving=True)
 
@@ -398,6 +486,14 @@ async def _finish(member, now):
         await _save(Member, member, now, LEFT, status="error", error=member.last_error_code)
     else:
         await _save(Member, member, now, delete=True)
+
+
+def _assert_peers_current(member, work):
+    """A member that has the volume mounted with an older list refuses everybody until it lets the volume go once."""
+    for peer in work.others(member):
+        node = work.node(peer.resident_id)
+        if peer.step in MAY_BE_MOUNTED and node is not None and node.last_error_code == PREFIX + "address_pending":
+            raise Stop("peer_address_pending")
 
 
 async def _peers_know(member, work, generation):
@@ -441,10 +537,13 @@ async def _mounting(member, volume, node, resident, work, now):
             await _patient(member, now, "format_failed")
         else:
             await _unprepared(node, now, rc)
-            await _fail(member, now, "not_empty" if rc == 79 else "not_prepared" if rc in {87, 89} else "format_failed")
+            await _fail(member, now, "not_empty" if rc == 79 else NODE_ERRORS.get(rc, "format_failed"))
         return
+    _assert_peers_current(member, work)
     if node.table_ack < generation or not await _peers_know(member, work, generation):
         waited = _age(member, now) >= SETTLE
+        if waited and node.status == "error":
+            raise Stop(_reason(node))
         await _save(Member, member, now, error=PREFIX + "peer_unreachable" if waited else None)
         return
     rc = await _guest(resident, node, table, member, volume, "mount")
@@ -453,15 +552,19 @@ async def _mounting(member, volume, node, resident, work, now):
         await _save(Member, member, now, "mounted", status="ready", error=note)
     elif rc in {76, 78}:
         await _patient(member, now, "mount_failed")
+    elif rc in {91, 94} and base._db_time(now) - member.created_at < JOIN_PATIENCE:
+        # The new revision mounts again. The reason is visible meanwhile.
+        await _save(Member, member, now, "mount", error=PREFIX + MOUNT_ERRORS[rc])
     else:
         await _unprepared(node, now, rc)
         await _fail(member, now, MOUNT_ERRORS.get(rc, "mount_failed"))
 
 
 async def _unprepared(node, now, rc):
-    """The module or the tools are gone, for example after another kernel was installed. Show that on the instance."""
-    if rc in {87, 89}:
-        await _save(Node, node, now, "ready", status="error", error=PREFIX + "not_prepared", table_ack=0)
+    """The module or the tools are gone, for example after another kernel was installed, or the address is not the
+    expected one. Show that on the instance."""
+    if rc in NODE_ERRORS:
+        await _save(Node, node, now, "ready", status="error", error=PREFIX + NODE_ERRORS[rc], table_ack=0)
 
 
 async def _patient(member, now, code):
@@ -485,6 +588,30 @@ async def _mounted(member, volume, node, resident, state, outside, table, now):
         await _save(Member, member, now, error=note)
 
 
+def _reason(node):
+    return (node.last_error_code or PREFIX + "not_prepared").removeprefix(PREFIX)
+
+
+async def _start(member, node, resident, work, now):
+    """Every reason that is known before the volume is attached ends the request here."""
+    if node.status == "error":
+        raise Stop(_reason(node))
+    if not node.enrolled:
+        raise Stop("not_prepared")
+    if node.status != "ready":
+        return
+    _assert_peers_current(member, work)
+    generation, _ = gpu_shared_volume_guest.table(work.project_nodes(node.project_id))
+    peers = [work.node(row.resident_id) for row in work.others(member) if row.step in MAY_BE_MOUNTED]
+    if any(row is None or row.table_ack < generation for row in [node, *peers]) and _age(member, now) < SETTLE:
+        return  # The answers may refuse the new list. After that, the mount waits for them.
+    async with gpu_resident._resident_connection(resident) as conn:
+        address = await _address(conn, node, resident, work)
+    if address == node.address:
+        await _save(Member, member, now, "attach")
+    # Otherwise the instance gets its new address first; a waiting member does not keep it from that.
+
+
 async def _advance_member(member, volume, node, resident, work, now, leaving):
     if member.step == "wait" and (leaving or volume.status == "error"):
         if not leaving:
@@ -494,7 +621,7 @@ async def _advance_member(member, volume, node, resident, work, now, leaving):
         return
     if member.step == "wait":
         if volume.status == "ready" and volume.volume_id and node is not None:
-            await _save(Member, member, now, "attach")
+            await _start(member, node, resident, work, now)
         return
     servers = {
         work.residents[row.resident_id].instance_id

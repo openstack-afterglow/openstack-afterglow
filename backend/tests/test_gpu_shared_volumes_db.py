@@ -83,3 +83,11 @@ async def test_package_work_takes_turns(env):
 
 async def test_programs_end_before_the_unmount(env):
     await scenarios.test_the_end_of_a_booking_ends_its_programs_before_the_unmount(env, True)
+
+
+async def test_the_earlier_release_moves_without_a_schema_change(env):
+    await scenarios.test_a_member_of_the_earlier_release_keeps_its_list_until_it_leaves(env)
+
+
+async def test_an_address_is_not_used_twice(env):
+    await scenarios.test_the_address_of_a_removed_instance_is_not_used_twice(env)

@@ -7,6 +7,27 @@
 
 ## [Unreleased]
 
+## [1.58.19] - 2026-12-26 (UTC)
+
+### Added
+
+- 공유 볼륨 화면과 사용자 가이드에 준비, 만들기, 연결, 안전하게 쓰기, 해제, 삭제 순서의 사용 방법을 추가했습니다. 예약이 끝나면 연결이 풀리고 다음 예약에서 다시 연결해야 한다는 점도 알립니다.
+- The shared volume screen and the user guide explain its use step by step, including that a volume is detached when a booking ends and has to be attached again in the next one.
+
+### Changed
+
+- 공유 볼륨을 함께 쓰는 인스턴스는 같은 프로젝트뿐 아니라 같은 서브넷에 있어야 합니다. 다른 서브넷의 인스턴스는 준비 단계에서 이유와 함께 거부합니다.
+- Instances that share a volume must be in the same subnet, not only in the same project. An instance in another subnet is refused with the reason when it is prepared.
+
+### Fixed
+
+- 플로팅 IP를 쓰는 두 번째 인스턴스가 공유 볼륨을 마운트하지 못하던 문제를 고쳤습니다. 모든 인스턴스가 같은 내부 주소 목록을 쓰고, 보안 그룹에 모든 구성원의 규칙이 유지됩니다. 1.58.17에서 볼륨을 마운트해 둔 인스턴스는 연결을 한 번 해제하면 새 목록으로 바뀝니다. 볼륨을 마운트하지 않은 인스턴스는 자동으로 바뀝니다.
+- A second instance behind a floating IP can mount a shared volume. All instances now use the same list of internal addresses, and the security group keeps the rules of all members. An instance that mounted a volume with 1.58.17 gets the new list after the volume is detached from it once; instances without a mounted volume are updated automatically.
+- 공유 볼륨을 마운트하지 못하면 통신 문제인지 주소 목록 문제인지 알려 주며, 원인을 해결한 뒤 다시 연결할 수 있습니다.
+- When a shared volume cannot be mounted, the screen says whether the connection or the address list is the cause, and the instance can be attached again afterwards.
+- 공유 볼륨 사용 방법의 잠금 예시가 잠금 파일을 먼저 만들도록 고쳤습니다. 여러 인스턴스가 잠금 파일을 동시에 처음 만들면 한쪽의 쓰기가 실행되지 않을 수 있습니다.
+- The locking example for shared volumes creates the lock file first. When several instances created it at the same moment, one of them could fail and not write.
+
 ## [1.58.18] - 2026-12-26 (UTC)
 
 ### Added
