@@ -93,7 +93,7 @@ async def test_simultaneous_requests_and_workers_start_one_operation(env):
 async def test_a_cleaned_log_fits_every_character_set(env, monkeypatch):
     raw = "Preparing… 한국어 \U0001f600 <b>x</b>\n".encode() * 2000
 
-    async def sync(resident, row, *, cancel, started):
+    async def sync(resident, row, *, cancel, started, permitted=None):
         return "done", {**scenarios.REPORT, "outcome": "succeeded"}, guest.clean_log(raw)
 
     monkeypatch.setattr(guest, "sync", sync)

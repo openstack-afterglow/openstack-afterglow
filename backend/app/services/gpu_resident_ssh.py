@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import re
 import shlex
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from datetime import UTC, datetime
 from ipaddress import ip_address
@@ -165,6 +166,7 @@ async def _run(
     return_status: bool = False,
     limit: int = 12,
     capture: int = 0,
+    before: Callable[[], Awaitable[None]] | None = None,
 ) -> str | int | tuple[int, bytes]:
     policy = _HostKeyPolicy(resident.ssh_host_key)
     external = is_external(resident)
@@ -191,6 +193,8 @@ async def _run(
             ) as connection:
                 if external and str(ip_address(connection.get_extra_info("peername")[0])) != host:
                     raise ValueError("another address answered")
+                if before is not None:
+                    await before()  # The last word before anything is sent; it refuses by raising.
                 # An unreachable guest fails early; only the command itself may take longer.
                 deadline.reschedule(asyncio.get_running_loop().time() + limit)
                 if capture:
@@ -253,12 +257,18 @@ async def run_status(resident: GpuResidentInstance, address: str, command: str) 
 
 
 async def run_output(
-    resident: GpuResidentInstance, address: str, command: str, *, stdin: str, limit: int
+    resident: GpuResidentInstance,
+    address: str,
+    command: str,
+    *,
+    stdin: str,
+    limit: int,
+    before: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[int, bytes]:
     """Exit status and bounded standard output. The output is untrusted: never log it, and parse it strictly."""
     if not resident.ssh_host_key:
         raise ManagementSshError(UNAVAILABLE)
-    result = await _run(resident, address, command, stdin=stdin, capture=limit)
+    result = await _run(resident, address, command, stdin=stdin, capture=limit, before=before)
     assert isinstance(result, tuple)
     return result
 

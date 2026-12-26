@@ -40,6 +40,7 @@ from tests.test_gpu_management import DOMAIN, KEY, MANAGER, NOW, env, read, tick
 
 REAL_RUN = gpu_resident_ssh._run
 new_key = asyncssh.generate_private_key
+PACKAGES = "/var/lib/afterglow-resident-packages"
 ALICE = {**MANAGER, "user_id": "alice", "username": "alice", "is_domain_manager": False}
 BOB = {**ALICE, "user_id": "bob", "username": "bob"}
 OTHER_DOMAIN = {**MANAGER, "domain_id": "domain-2", "project_id": "project-2", "user_id": "other-manager"}
@@ -68,6 +69,7 @@ class Server:
         self.report = report()
         self.status = {"grant": 0, "revoke": 0, "sync": 0, "sudo": 0}
         self.accepts = True
+        self.packages = None  # Answers package commands, for the tests that use them.
         self.listener = None
         self.port = 0
 
@@ -95,6 +97,9 @@ class Server:
                 process.stdout.write("cpu 1000 900\nmemory 1000 250\ngpu 0 50 10 100\ngpu 1 0 0 100\n")
             elif command == gpu_resident_ssh.root_script(gpu_external_guest.INSPECT):
                 process.stdout.write(outer.report.decode())
+            elif PACKAGES in command:
+                await process.stdin.read()
+                process.stdout.write(self.packages(command))
             else:
                 (action,) = self.actions([command])
                 if action == "grant":  # The keys; the other actions get no input.
@@ -552,6 +557,8 @@ def test_the_capabilities_of_every_kind():
     assert of("managed") == everywhere | attached | {"resize", "disk_protection", "delete_disk"}
     assert of("linked") == everywhere | attached
     assert of("external") == set()
+    server = SimpleNamespace(management="external", gpu_count=2, instance_request={"packages": True})
+    assert {key for key, value in gpu_resident_capabilities.capabilities(server).items() if value} == {"packages"}
 
 
 async def test_packages_depend_on_the_system(lab):
@@ -630,7 +637,7 @@ def test_every_endpoint_asks_for_a_domain_manager():
     from app.api.compute.gpu_external_servers import router
     from app.api.deps import require_domain_manager
 
-    assert len(router.routes) == 6
+    assert len(router.routes) == 7
     for route in router.routes:
         assert require_domain_manager in {item.call for item in route.dependant.dependencies}, route.path
 

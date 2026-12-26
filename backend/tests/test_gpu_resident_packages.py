@@ -68,7 +68,7 @@ class Guests:
         self.busy = self.most_busy = 0
         self.meet = 1
 
-    async def sync(self, resident, row, *, cancel, started):
+    async def sync(self, resident, row, *, cancel, started, permitted=None):
         self.calls.append((row.id, cancel, started))
         self.busy += 1
         self.most_busy = max(self.most_busy, self.busy)

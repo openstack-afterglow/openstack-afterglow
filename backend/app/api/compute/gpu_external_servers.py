@@ -33,6 +33,14 @@ async def recheck(resident_id: UUID, principal: dict = Depends(require_domain_ma
     return await servers.recheck(principal, str(resident_id))
 
 
+@router.put("/{resident_id}/reboot-setting")
+async def set_reboot_allowed(
+    resident_id: UUID, body: servers.RebootSettingRequest, principal: dict = Depends(require_domain_manager)
+):
+    """Whether Afterglow may restart this server. The default is no; allowing it needs the name of the server."""
+    return await servers.set_reboot_allowed(principal, str(resident_id), body)
+
+
 @router.get("/{resident_id}/removal")
 async def preview_removal(resident_id: UUID, principal: dict = Depends(require_domain_manager)):
     return await servers.removal_preview(principal, str(resident_id))
