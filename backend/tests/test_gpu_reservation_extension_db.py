@@ -98,21 +98,45 @@ def _codes(results) -> list[str]:
     return sorted(result.detail for result in results if isinstance(result, HTTPException))
 
 
-@pytest.mark.parametrize("attempt", range(8))
-async def test_an_extension_and_a_new_booking_never_both_get_the_time(store, attempt):
+def _slow_check(monkeypatch, module, name) -> asyncio.Event:
+    """Keep every request between its check and its write long enough for another one to do both."""
+    original, checked = getattr(module, name), asyncio.Event()
+
+    async def check(*args, **kwargs):
+        result = await original(*args, **kwargs)
+        checked.set()
+        await asyncio.sleep(1)
+        return result
+
+    monkeypatch.setattr(module, name, check)
+    return checked
+
+
+@pytest.mark.parametrize("first", ["extension", "booking"])
+async def test_an_extension_and_a_new_booking_never_both_get_the_time(store, monkeypatch, first):
     await _seed_mode(store)
     lane = await _seed_resident(store)
     row = await scenarios._active(store, lane)
     end = scenarios._end(row)
-    results = await _race(
-        extension.extend(None, TOKEN, row.reservation_id, scenarios._until(end + 2 * HOUR)),
-        gpu_resident.create_resident_reservation(None, OTHER, _request(lane.resident_id, start=end + HOUR)),
-    )
-    assert _codes(results) == ["gpu_resident_window_taken"]
+    module, name = (extension, "_latest_end") if first == "extension" else (gpu_resident, "_check_lane_overlap")
+    checked = _slow_check(monkeypatch, module, name)
+
+    async def extend(wait):
+        if wait:
+            await checked.wait()
+        return await extension.extend(None, TOKEN, row.reservation_id, scenarios._until(end + 2 * HOUR))
+
+    async def book(wait):
+        if wait:
+            await checked.wait()
+        return await gpu_resident.create_resident_reservation(None, OTHER, _request(lane.resident_id, start=end + HOUR))
+
+    extended, booked = await _race(extend(first == "booking"), book(first == "extension"))
+    won, lost = (extended, booked) if first == "extension" else (booked, extended)
+    assert isinstance(won, dict) and _codes([lost]) == ["gpu_resident_window_taken"]
 
 
-@pytest.mark.parametrize("attempt", range(8))
-async def test_two_extensions_into_the_same_pool_never_both_succeed(store, pool, attempt):
+async def test_two_extensions_into_the_same_pool_never_both_succeed(store, pool, monkeypatch):
     """Both bookings run now; from the old end on another booking leaves room for only one of them."""
     now = datetime.now(UTC).replace(microsecond=0)
     ours = await scenarios._on_demand(store, start=now - HOUR, end=now + HOUR)
@@ -120,6 +144,7 @@ async def test_two_extensions_into_the_same_pool_never_both_succeed(store, pool,
     await scenarios._on_demand(
         store, start=now + HOUR, end=now + 9 * HOUR, status="scheduled", project="project-3", user="c", count=2
     )
+    _slow_check(monkeypatch, extension, "_latest_end")
     until = scenarios._until(now + 3 * HOUR)
     results = await _race(
         extension.extend(None, TOKEN, ours.reservation_id, until),
