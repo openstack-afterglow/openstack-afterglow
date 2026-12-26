@@ -251,5 +251,16 @@
 	"shared.errorNotFormatted": "The volume is not ready yet. Attach it after it is available on the first instance.",
 	"shared.errorBusy": "The volume cannot be detached because its files are in use. Close open files and leave the directory. Afterglow tries again automatically.",
 	"loans.multiattach": "This type of volume can be attached to several instances. It is not attached here because mounting an ordinary file system on several instances damages the data.",
-	"resize.errorShared": "Detach the shared volumes from this instance first. If it is being prepared for shared volumes, try again when that is finished."
+	"resize.errorShared": "Detach the shared volumes from this instance first. If it is being prepared for shared volumes, try again when that is finished.",
+	"deviceLimit.title": "Booking GPU device limits",
+	"deviceLimit.turnOff": "Turn limits off",
+	"deviceLimit.turnOn": "Turn limits on",
+	"deviceLimit.help": "Off by default. Changes take effect at the next check. Device limits require guest support.",
+	"deviceLimit.confirmEnable": "Turning on GPU device limits on a supported guest will stop running programs and remove crontabs, queued at jobs, and linger settings for booking accounts that are active now. Save your work before continuing.",
+	"deviceLimit.saveError": "Could not save the GPU device limit setting.",
+	"deviceLimit.unknown": "GPU device limits have not been verified.",
+	"deviceLimit.enforced": "GPU device limits were verified for this booking.",
+	"deviceLimit.disabled": "GPU device limits are off.",
+	"deviceLimit.notEnforced": "GPU device limits are not assured. Other GPUs may be accessible.",
+	"deviceLimit.outside": "A booking account process is running outside the restricted scope."
 }

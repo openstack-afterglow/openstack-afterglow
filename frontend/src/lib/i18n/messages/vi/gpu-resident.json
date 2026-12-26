@@ -251,5 +251,16 @@
 	"shared.errorNotFormatted": "Ổ đĩa chưa sẵn sàng. Hãy gắn sau khi có thể dùng trên máy ảo đầu tiên.",
 	"shared.errorBusy": "Không thể tháo ổ đĩa vì tệp đang được sử dụng. Hãy đóng các tệp đang mở và rời khỏi thư mục. Hệ thống sẽ tự động thử lại.",
 	"loans.multiattach": "Loại ổ đĩa này có thể gắn vào nhiều máy ảo. Ổ đĩa không được gắn ở đây vì dùng hệ thống tệp thông thường trên nhiều máy ảo sẽ làm hỏng dữ liệu.",
-	"resize.errorShared": "Hãy tháo ổ đĩa dùng chung khỏi máy ảo này trước. Nếu đang chuẩn bị cho ổ đĩa dùng chung, hãy thử lại khi hoàn tất."
+	"resize.errorShared": "Hãy tháo ổ đĩa dùng chung khỏi máy ảo này trước. Nếu đang chuẩn bị cho ổ đĩa dùng chung, hãy thử lại khi hoàn tất.",
+	"deviceLimit.title": "Giới hạn thiết bị GPU theo lượt đặt",
+	"deviceLimit.turnOff": "Tắt giới hạn",
+	"deviceLimit.turnOn": "Bật giới hạn",
+	"deviceLimit.help": "Mặc định tắt. Thay đổi có hiệu lực ở lần kiểm tra tiếp theo. Hệ điều hành khách phải hỗ trợ giới hạn thiết bị.",
+	"deviceLimit.confirmEnable": "Khi bật giới hạn thiết bị GPU trên hệ điều hành khách được hỗ trợ, các chương trình đang chạy sẽ bị dừng và crontab, tác vụ at đã lên lịch cùng cấu hình linger sẽ bị xóa đối với các tài khoản có lượt đặt đang hoạt động. Hãy lưu công việc trước khi tiếp tục.",
+	"deviceLimit.saveError": "Không lưu được cài đặt giới hạn thiết bị GPU.",
+	"deviceLimit.unknown": "Chưa xác minh giới hạn thiết bị GPU.",
+	"deviceLimit.enforced": "Đã xác minh giới hạn thiết bị GPU cho lượt đặt này.",
+	"deviceLimit.disabled": "Giới hạn thiết bị GPU đang tắt.",
+	"deviceLimit.notEnforced": "Không bảo đảm giới hạn thiết bị GPU. Có thể truy cập được các GPU khác.",
+	"deviceLimit.outside": "Một tiến trình của tài khoản đặt chỗ đang chạy ngoài phạm vi giới hạn."
 }

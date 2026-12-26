@@ -281,7 +281,7 @@ async def extend(conn, principal: dict, reservation_id: str, request: ExtendGpuR
 
 async def _apply_resident(row: GpuReservation) -> str | None:
     """Move the expiry of the keys. It changes only an account that is open for exactly this booking."""
-    from app.services import gpu_resident_ssh
+    from app.services import gpu_resident, gpu_resident_ssh
 
     async with base._storage() as session:
         resident = await session.get(GpuResidentInstance, row.resident_id)
@@ -299,6 +299,7 @@ async def _apply_resident(row: GpuReservation) -> str | None:
             row.access_user,
             gpu_github_keys.granted_keys(row),
             row.ends_at,
+            gpu_resident._chosen_gpus(row, resident),
         )
     except gpu_resident_ssh.ManagementSshError as exc:
         return str(exc)

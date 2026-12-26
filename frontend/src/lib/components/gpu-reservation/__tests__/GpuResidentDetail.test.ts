@@ -10,8 +10,9 @@ import { intlLocale } from '$lib/i18n/runtime.svelte';
 import { auth, authReady } from '$lib/stores/auth';
 import type { GpuReservation, ResidentInstance } from '$lib/types/gpuReservation';
 import Detail from '../../../../routes/dashboard/compute/gpu-reservations/resident/[id]/+page.svelte';
+import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), params: { id: 'resident-one' } }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), params: { id: 'resident-one' } }));
 vi.mock('$app/stores', () => ({
 	page: {
 		subscribe(run: (value: { params: typeof mocks.params }) => void) {
@@ -20,7 +21,7 @@ vi.mock('$app/stores', () => ({
 		},
 	},
 }));
-vi.mock('$lib/api/client', () => ({ api: { get: mocks.get } }));
+vi.mock('$lib/api/client', () => ({ api: { get: mocks.get, put: mocks.put } }));
 
 const initialAuth = get(auth);
 const settingsPath = '/api/v1/gpu-reservations/settings';
@@ -41,6 +42,7 @@ const booking: GpuReservation = {
 
 beforeEach(() => {
 	mocks.params.id = 'resident-one';
+	mocks.put.mockReset().mockResolvedValue({});
 	vi.spyOn(Date, 'now').mockReturnValue(now);
 	auth.set({ ...initialAuth, token: 'access', userId: 'manager', sessionId: 'test', projectId: 'alpha', projectName: 'Research', availableProjects: [{ id: 'alpha', name: 'Research' }] });
 	authReady.set(true);
@@ -188,4 +190,32 @@ it('shows the restart setting of an external server to managers only', async () 
 	render(Detail);
 	await screen.findByRole('heading', { name: 'Lab station' });
 	expect(screen.queryByText(te('reboot.title'))).toBeNull();
+});
+
+
+it('warns before enabling, sends explicit confirmation only after acceptance, and disables without a prompt', async () => {
+	let enabled = false;
+	const read = mocks.get.getMockImplementation()!;
+	mocks.get.mockImplementation(async (path: string) => path === settingsPath
+		? { mode: 'resident', can_manage: true, resident_instances: [{ ...resident, gpu_device_limit_enabled: enabled }] }
+		: read(path));
+	mocks.put.mockImplementation(async (_path, body) => { enabled = body.enabled; });
+	render(Detail);
+	render(ConfirmDialog);
+	const enable = await screen.findByRole('button', { name: t('deviceLimit.turnOn') });
+	await fireEvent.click(enable);
+	let dialog = within(await screen.findByRole('dialog', { name: t('deviceLimit.confirmEnable') }));
+	expect(mocks.put).not.toHaveBeenCalled();
+	await fireEvent.click(dialog.getByRole('button', { name: tc('actions.cancel') }));
+	expect(mocks.put).not.toHaveBeenCalled();
+	await fireEvent.click(enable);
+	dialog = within(await screen.findByRole('dialog', { name: t('deviceLimit.confirmEnable') }));
+	await fireEvent.click(dialog.getByRole('button', { name: t('deviceLimit.turnOn') }));
+	const disable = await screen.findByRole('button', { name: t('deviceLimit.turnOff') });
+	const path = '/api/v1/gpu-reservations/resident-instances/resident-one/gpu-device-limit';
+	expect(mocks.put).toHaveBeenCalledWith(path, { enabled: true, confirm_active_bookings: true }, expect.any(String), 'alpha');
+	await fireEvent.click(disable);
+	await screen.findByRole('button', { name: t('deviceLimit.turnOn') });
+	expect(screen.queryByRole('dialog')).toBeNull();
+	expect(mocks.put).toHaveBeenLastCalledWith(path, { enabled: false }, expect.any(String), 'alpha');
 });

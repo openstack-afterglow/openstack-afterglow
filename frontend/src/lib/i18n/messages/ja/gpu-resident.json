@@ -251,5 +251,16 @@
 	"shared.errorNotFormatted": "ボリュームはまだ準備できていません。最初のインスタンスで使用可能になってから接続してください。",
 	"shared.errorBusy": "ボリュームのファイルが使用中のため切断できません。開いているファイルを閉じ、そのディレクトリから移動してください。自動的に再試行します。",
 	"loans.multiattach": "複数のインスタンスに接続できるタイプのボリュームです。通常のファイルシステムを複数のインスタンスでマウントするとデータが破損するため、ここでは接続しません。",
-	"resize.errorShared": "先にこのインスタンスから共有ボリュームを切断してください。共有ボリュームの準備中の場合は、完了してから再試行してください。"
+	"resize.errorShared": "先にこのインスタンスから共有ボリュームを切断してください。共有ボリュームの準備中の場合は、完了してから再試行してください。",
+	"deviceLimit.title": "予約 GPU のデバイス制限",
+	"deviceLimit.turnOff": "制限を無効にする",
+	"deviceLimit.turnOn": "制限を有効にする",
+	"deviceLimit.help": "既定ではオフです。変更は次回の確認時に反映されます。デバイス制限にはゲスト側の対応が必要です。",
+	"deviceLimit.confirmEnable": "対応するゲストで GPU デバイス制限を有効にすると、現在有効な予約アカウントで実行中のプログラムが終了し、crontab、予約済みの at ジョブ、linger 設定が削除されます。続行する前に作業を保存してください。",
+	"deviceLimit.saveError": "GPU デバイス制限の設定を保存できませんでした。",
+	"deviceLimit.unknown": "GPU デバイス制限は確認されていません。",
+	"deviceLimit.enforced": "この予約の GPU デバイス制限を確認しました。",
+	"deviceLimit.disabled": "GPU デバイス制限はオフです。",
+	"deviceLimit.notEnforced": "GPU デバイスの制限を保証できません。他の GPU にアクセスできる可能性があります。",
+	"deviceLimit.outside": "予約アカウントのプロセスが制限範囲外で実行されています。"
 }

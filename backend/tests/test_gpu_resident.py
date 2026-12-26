@@ -261,12 +261,21 @@ def vm(monkeypatch):
     state.ssh_auth = []
     state.reject_command = False
     state.exit_status = {}
+    state.guest_output = {}
 
     async def run(command, *, input, **kwargs):
         state.ssh_commands.append((command, input))
         if state.reject_command:
             raise OSError("guest command failed")
         return SimpleNamespace(exit_status=state.exit_status.get(_access(command)[0], 0) if "bash" in command else 0)
+
+    async def capture(connection, command, stdin, limit):
+        assert limit > 0
+        action, *_ = _access(command)
+        result = await connection.run(command, input=stdin)
+        return result.exit_status, state.guest_output.get(action, b"")
+
+    monkeypatch.setattr(gpu_resident_ssh, "_capture", capture)
 
     @asynccontextmanager
     async def connect(host, *, username, client_keys, client_factory, **kwargs):
@@ -526,6 +535,8 @@ async def test_grant_pushes_only_the_booking_key_and_correct_user(store, vm):
         row.access_user,
         row.reservation_id,
         row.ends_at.strftime("%Y%m%d%H%M%SZ"),
+        "",
+        "off",
     ]
     assert key == f"{ED25519}\n" and ED25519 not in command
     assert not vm.compute.calls
@@ -626,7 +637,7 @@ async def test_an_active_booking_of_an_earlier_release_is_granted_again(store, v
     await _reservation_row(store, lane, status="scheduled", **window)
     vm.ssh_commands.clear()
     await gpu_resident._maintain_resident(lane, now)
-    entry = f"active:{row.access_user}:{row.reservation_id}"
+    entry = f"active:{row.access_user}:{row.reservation_id}:off"
     assert [_access(command) for command, _ in vm.ssh_commands[1:]] == [["sync", entry]]
     vm.ssh_commands.clear()
     vm.exit_status = {"sync": 65}
@@ -634,7 +645,7 @@ async def test_an_active_booking_of_an_earlier_release_is_granted_again(store, v
     expires = row.ends_at.strftime("%Y%m%d%H%M%SZ")
     assert [_access(command) for command, _ in vm.ssh_commands[1:]] == [
         ["sync", entry],
-        ["grant", row.access_user, row.reservation_id, expires],
+        ["grant", row.access_user, row.reservation_id, expires, "", "off"],
     ]
     assert vm.ssh_commands[-1][1] == f"{ED25519}\n"
     assert (await base._read_reservation(row.reservation_id)).status == "active"
@@ -1497,8 +1508,7 @@ async def test_worker_grants_both_users_and_revokes_only_the_expired_booking(sto
     await gpu_resident.resident_tick(now=start + timedelta(hours=1))
     assert _access_calls(vm, "revoke") == [["revoke", alice, a["reservation_id"]]]
     assert _access_calls(vm, "sync") == [
-        ["sync", *(f"{kind}:{user}:{row['reservation_id']}" for kind, user, row in entries)]
-        for entries in [[("held", alice, a), ("active", "bob", b)]]
+        ["sync", f"held:{alice}:{a['reservation_id']}", f"active:bob:{b['reservation_id']}:off"]
     ]
     assert (await base._read_reservation(a["reservation_id"])).resource_released_at is not None
     assert (await base._read_reservation(b["reservation_id"])).status == "active"
@@ -1603,3 +1613,99 @@ async def test_booking_cannot_be_finished_before_it_starts(store):
     with pytest.raises(HTTPException) as error:
         await base.finish_reservation(object(), TOKEN, row.reservation_id)
     assert (error.value.status_code, error.value.detail) == (409, "gpu_reservation_not_started")
+
+
+@pytest.mark.parametrize("management", ["managed", "linked", "external"])
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {},
+        {"gpu_device_limit_enabled": None},
+        {"gpu_device_limit_enabled": "true"},
+        {"gpu_device_limit_enabled": 1},
+        {"gpu_device_limit_enabled": False},
+        [],
+    ],
+)
+def test_gpu_device_limit_defaults_off(management, setting):
+    resident = SimpleNamespace(management=management, instance_request=setting)
+    assert not gpu_resident.gpu_resident_capabilities.gpu_device_limit_enabled(resident)
+    assert gpu_resident_ssh._limit_argument(resident, [1]) == "off"
+
+
+async def test_upgrade_sync_of_active_booking_without_gpu_limit_setting(store, vm):
+    resident = await _pin_vm(await _seed_resident(store, gpu_count=2), vm)
+    row = await _reservation_row(
+        store,
+        resident,
+        status="active",
+        instance_id="srv-a",
+        start=NOW - timedelta(hours=1),
+        end=NOW + timedelta(hours=1),
+    )
+    assert "gpu_device_limit_enabled" not in resident.instance_request
+    vm.ssh_commands.clear()
+    vm.guest_output["sync"] = f"limit {row.access_user} {row.reservation_id} not_enforced disabled -\n".encode()
+    await gpu_resident._sync_accounts(resident, resident.floating_ip, resident.ssh_host_key, NOW)
+    assert _access_calls(vm, "sync") == [["sync", f"active:{row.access_user}:{row.reservation_id}:off"]]
+    assert not _access_calls(vm, "grant")
+    current = await base._read_reservation(row.reservation_id)
+    assert base._gpu_device_limit_dto(current, NOW)["reason"] == "disabled"
+
+
+async def test_gpu_device_limit_setting_and_observation(store, vm, monkeypatch):
+    resident = await _pin_vm(await _seed_resident(store, gpu_count=2), vm)
+    row = await _reservation_row(
+        store,
+        resident,
+        status="active",
+        instance_id="srv-a",
+        start=NOW - timedelta(hours=1),
+        end=NOW + timedelta(hours=1),
+    )
+    path = f"/api/v1/gpu-reservations/resident-instances/{resident.resident_id}/gpu-device-limit"
+    assert (await _call(_api(monkeypatch, manager=False), "PUT", path, json={"enabled": False})).status_code == 403
+    manager = _api(monkeypatch, manager=True)
+    assert (await _call(manager, "PUT", path, json={"enabled": "false"})).status_code == 422
+    with pytest.raises(HTTPException) as exc:
+        await gpu_resident.set_gpu_device_limit({**TOKEN, "domain_id": "other"}, resident.resident_id, False)
+    assert exc.value.status_code == 404
+    for payload in ({"enabled": True}, {"enabled": True, "confirm_active_bookings": False}):
+        response = await _call(manager, "PUT", path, json=payload)
+        assert response.status_code == 409
+        assert response.json()["detail"] == "gpu_resident_gpu_limit_confirmation_required"
+    assert (
+        await _call(manager, "PUT", path, json={"enabled": True, "confirm_active_bookings": "true"})
+    ).status_code == 422
+    assert (await gpu_resident._read_resident(resident.resident_id)).instance_request == resident.instance_request
+    response = await _call(manager, "PUT", path, json={"enabled": True, "confirm_active_bookings": True})
+    assert response.status_code == 200 and response.json() == {"gpu_device_limit_enabled": True}
+    # Already on: a repeated PUT cannot reapply the setting and needs no confirmation.
+    assert (await _call(manager, "PUT", path, json={"enabled": True})).status_code == 200
+    resident = await gpu_resident._read_resident(resident.resident_id)
+    vm.guest_output["sync"] = f"limit {row.access_user} {row.reservation_id} not_enforced bypass docker,sudo\n".encode()
+    await gpu_resident._sync_accounts(resident, resident.floating_ip, resident.ssh_host_key, NOW)
+    current = await base._read_reservation(row.reservation_id)
+    assert base._gpu_device_limit_dto(current, NOW)["ways"] == ["docker", "sudo"]
+    assert base._gpu_device_limit_dto(current, NOW + timedelta(minutes=6))["state"] == "unknown"
+    response = await _call(manager, "PUT", path, json={"enabled": False})
+    assert response.status_code == 200 and response.json() == {"gpu_device_limit_enabled": False}
+    current = await base._read_reservation(row.reservation_id)
+    assert base._gpu_device_limit_dto(current, NOW)["state"] == "unknown"
+    resident = await gpu_resident._read_resident(resident.resident_id)
+    assert gpu_resident._resident_dto(resident, manager=False)["gpu_device_limit_enabled"] is False
+
+
+async def test_gpu_device_limit_opt_in_without_active_booking(store, monkeypatch):
+    resident = await _seed_resident(store)
+    booking = await _reservation_row(
+        store, resident, status="scheduled", start=NOW - timedelta(minutes=1), end=NOW + timedelta(hours=1)
+    )
+    manager = _api(monkeypatch, manager=True)
+    path = f"/api/v1/gpu-reservations/resident-instances/{resident.resident_id}/gpu-device-limit"
+    assert (await _call(manager, "PUT", path, json={"enabled": True})).status_code == 200
+    assert not await gpu_resident._claim_grant(booking, resident, NOW)  # stale OFF snapshot
+    assert (await _call(manager, "PUT", path, json={"enabled": False})).status_code == 200
+    assert await gpu_resident._claim_grant(booking, resident, NOW)
+    # The booking is not active in storage yet, but the worker may already have opened access.
+    assert (await _call(manager, "PUT", path, json={"enabled": True})).status_code == 409
