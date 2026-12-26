@@ -33,6 +33,7 @@ from app.models.gpu_reservations import (
     GpuReservationMode,
     GpuResidentInstanceRequest,
     ResidentAccessKey,
+    UpdateResidentPowerRequest,
     UpdateResidentReservationRequest,
     normalize_ssh_public_key,
 )
@@ -41,7 +42,7 @@ from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan, GpuVolumeLoanAccess
 from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember, GpuSharedVolumeNode
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
-from app.services import domain_scope, gpu_access, gpu_keys, gpu_resident, gpu_resident_ssh
+from app.services import domain_scope, gpu_access, gpu_keys, gpu_resident, gpu_resident_power, gpu_resident_ssh
 from app.services import gpu_reservations as base
 
 DOMAIN = "domain-1"
@@ -891,8 +892,12 @@ async def test_managed_provision_passes_domain_cloud_config_and_waits_for_ssh(st
     monkeypatch.setattr(flavor_eligibility, "require_flavor_eligible", AsyncMock())
     create = AsyncMock(return_value={"id": "native-instance"})
     monkeypatch.setattr(instances, "create_instance_for_gpu_reservation", create)
-    request = GpuResidentInstanceRequest(name="Managed lane", image_id="image-1", flavor_id="flavor-1")
-    await gpu_resident.add_resident(object(), TOKEN, request)
+    request = GpuResidentInstanceRequest(
+        name="Managed lane", image_id="image-1", flavor_id="flavor-1", power_mode="on_demand"
+    )
+    added = await gpu_resident.add_resident(object(), TOKEN, request)
+    assert added["power"]["mode"] == "on_demand"
+    assert await gpu_resident.add_resident(object(), TOKEN, request) == added  # A retry is not a conflict.
     await gpu_resident.resident_tick(now=NOW)
     (creation, *_), kw = create.call_args
     account = gpu_resident_ssh.management_account(DOMAIN)
@@ -1709,3 +1714,159 @@ async def test_gpu_device_limit_opt_in_without_active_booking(store, monkeypatch
     assert await gpu_resident._claim_grant(booking, resident, NOW)
     # The booking is not active in storage yet, but the worker may already have opened access.
     assert (await _call(manager, "PUT", path, json={"enabled": True})).status_code == 409
+
+
+async def test_registered_power_requires_manager_confirmation_and_managed_instance(store, monkeypatch):
+    local = await _seed_resident(store)
+    linked = await _seed_resident(store, name="linked", management="linked")
+    foreign = await _seed_resident(store, name="foreign", domain_id="foreign")
+
+    def path(resident):
+        return f"/api/v1/gpu-reservations/resident-instances/{resident.resident_id}/power"
+
+    body = {"mode": "on_demand", "confirm_shutdown": True}
+    assert (await _call(_api(monkeypatch, manager=False), "PUT", path(local), json=body)).status_code == 403
+    app = _api(monkeypatch, manager=True)
+    assert (await _call(app, "PUT", path(local), json={"mode": "on_demand"})).status_code == 409
+    assert (await _call(app, "PUT", path(linked), json=body)).status_code == 409
+    assert (await _call(app, "PUT", path(foreign), json=body)).status_code == 404
+    response = await _call(app, "PUT", path(local), json=body)
+    assert response.status_code == 200
+    assert response.json()["mode"] == "on_demand"
+
+
+def test_power_lead_boundary():
+    now = datetime(2026, 12, 26, tzinfo=UTC)
+    earliest = now + base.on_demand_lead()
+    assert base.on_demand_lead_minutes() == 30
+    base.require_lead(earliest, now)
+    with pytest.raises(HTTPException, match="gpu_reservation_start_too_soon"):
+        base.require_lead(earliest - timedelta(microseconds=1), now)
+
+
+# --- booking power, whole cycle -----------------------------------------------
+
+
+async def _non_resident(factory, **kwargs):
+    lane = await _seed_resident(factory, ssh_host_key="pinned", **kwargs)
+    async with factory() as session:
+        row = await session.get(GpuResidentInstance, lane.resident_id)
+        row.instance_request = {**row.instance_request, gpu_resident_power.MODE_KEY: "on_demand"}
+        await session.commit()
+    return await gpu_resident._read_resident(lane.resident_id)
+
+
+@pytest.fixture
+def guest(vm, monkeypatch):
+    """The guest is idle and accepts the shutdown; no disk is busy."""
+    calls = AsyncMock(return_value=0)
+    monkeypatch.setattr(gpu_resident_ssh, "run_status", calls)
+    monkeypatch.setattr(gpu_resident_power, "_disk_work", lambda *_: False)
+    monkeypatch.setattr(gpu_resident_power, "checkpoint", AsyncMock())
+    return calls
+
+
+async def _look(lane, vm, native, now):
+    vm.server = _server(lane, status=native)
+    row = await gpu_resident._read_resident(lane.resident_id)
+    async with gpu_resident._resident_connection(row) as conn:
+        await gpu_resident_power.advance(conn, row, vm.server, now)
+    return await gpu_resident._read_resident(lane.resident_id)
+
+
+async def test_non_resident_cycle_stops_when_idle_and_starts_once_for_a_booking(store, vm, guest):
+    await _seed_mode(store)
+    lane = await _non_resident(store)
+    now = datetime.now(UTC).replace(microsecond=0)
+    assert (await _look(lane, vm, "ACTIVE", now)).status == "stopping"
+    assert guest.await_count == 1
+    assert (await _look(lane, vm, "SHUTOFF", now + timedelta(minutes=2))).status == "off"
+    assert vm.started == []
+
+    start = now + timedelta(hours=3)
+    await _reservation_row(store, lane, status="scheduled", start=start, end=start + timedelta(hours=1))
+    assert (await _look(lane, vm, "SHUTOFF", start - timedelta(minutes=45))).status == "off"
+    stale = await gpu_resident._read_resident(lane.resident_id)
+    due = start - timedelta(minutes=30)
+    assert (await _look(lane, vm, "SHUTOFF", due)).status == "starting"
+    # A second worker that read the row before the first one claimed the start sends nothing.
+    async with gpu_resident._resident_connection(stale) as conn:
+        await gpu_resident_power._start(conn, stale, due)
+    assert vm.started == ["srv-a"]
+
+
+async def test_two_workers_shut_an_idle_instance_down_once(store, vm, guest):
+    await _seed_mode(store)
+    lane = await _non_resident(store)
+    stale = await gpu_resident._read_resident(lane.resident_id)
+    now = datetime.now(UTC)
+    vm.server = _server(lane)
+    async with gpu_resident._resident_connection(lane) as conn:
+        assert await gpu_resident_power._stop(conn, lane, now)
+        assert not await gpu_resident_power._stop(conn, stale, now)
+    assert guest.await_count == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "start", "end"),
+    [("active", -60, 30), ("scheduled", 20, 80), ("scheduled", 45, 105)],
+)
+async def test_current_and_closely_following_bookings_keep_it_on(store, vm, guest, status, start, end):
+    await _seed_mode(store)
+    lane = await _non_resident(store)
+    now = datetime.now(UTC)
+    await _reservation_row(
+        store, lane, status=status, start=now + timedelta(minutes=start), end=now + timedelta(minutes=end)
+    )
+    assert (await _look(lane, vm, "ACTIVE", now)).status == "ready"
+    guest.assert_not_awaited()
+
+
+async def test_busy_guest_stays_on_says_why_and_is_asked_again_only_later(store, vm, guest):
+    await _seed_mode(store)
+    lane = await _non_resident(store)
+    guest.return_value = 42
+    now = datetime.now(UTC)
+    for minutes in (0, 1, 4):
+        row = await _look(lane, vm, "ACTIVE", now + timedelta(minutes=minutes))
+        assert (row.status, gpu_resident_power.dto(row)["kept_on"]) == ("ready", "guest_busy")
+    assert guest.await_count == 1
+    await _look(lane, vm, "ACTIVE", now + timedelta(minutes=6))
+    assert guest.await_count == 2
+
+
+async def test_disk_work_and_unreadable_disks_keep_it_on(store, vm, guest, monkeypatch):
+    await _seed_mode(store)
+    lane = await _non_resident(store)
+    now = datetime.now(UTC)
+    for minutes, disks, reason in ((0, Mock(return_value=True), "protection"), (6, Mock(side_effect=OSError), None)):
+        monkeypatch.setattr(gpu_resident_power, "_disk_work", disks)
+        row = await _look(lane, vm, "ACTIVE", now + timedelta(minutes=minutes))
+        assert (row.status, gpu_resident_power.dto(row)["kept_on"]) == ("ready", reason or "usage_unknown")
+    guest.assert_not_awaited()
+
+
+async def test_only_a_non_resident_booking_has_to_start_a_lead_time_ahead(store, vm):
+    await _seed_mode(store)
+    resident = await _seed_resident(store, name="always-on")
+    sleeping = await _non_resident(store, name="sleeping", status="off")
+    soon = datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=20)
+    await gpu_resident.create_resident_reservation(object(), TOKEN, _request(resident.resident_id, start=soon))
+    with pytest.raises(HTTPException, match="gpu_reservation_start_too_soon"):
+        await gpu_resident.create_resident_reservation(object(), TOKEN, _request(sleeping.resident_id, start=soon))
+    later = soon + timedelta(minutes=15)
+    booked = await gpu_resident.create_resident_reservation(
+        object(), TOKEN, _request(sleeping.resident_id, start=later)
+    )
+    assert booked["status"] == "scheduled"  # An instance that is switched off can be booked.
+
+
+async def test_back_to_resident_switches_a_stopped_instance_on_again(store, vm, guest):
+    await _seed_mode(store)
+    lane = await _non_resident(store)
+    now = datetime.now(UTC)
+    await _look(lane, vm, "ACTIVE", now)
+    await _look(lane, vm, "SHUTOFF", now + timedelta(minutes=2))
+    await gpu_resident_power.set_mode(TOKEN, lane.resident_id, UpdateResidentPowerRequest(mode="resident"))
+    assert (await _look(lane, vm, "SHUTOFF", now + timedelta(minutes=3))).status == "starting"
+    assert vm.started == ["srv-a"]

@@ -77,7 +77,8 @@
 		compute?: Record<'vcpus' | 'ram_mb', Pick<CapacityProfile, 'domain_limit' | 'domain_in_use' | 'domain_available'>> | null;
 	}
 
-	const firstStart = nextQuarterHour();
+	// Only the form for instances created per booking uses this, and those are non-resident.
+	const firstStart = nextQuarterHour(Date.now() + 30 * 60_000);
 	const firstEnd = new Date(firstStart.getTime() + 60 * 60 * 1000);
 	const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const HISTORY_DAYS = 120;
@@ -196,6 +197,10 @@
 		return start ? toLocalDateTime(new Date(Date.parse(start) + MAX_RESERVATION_MS).toISOString()) : undefined;
 	});
 	const windowInvalid = $derived(reservationWindowInvalid(startsLocal, endsLocal));
+	const leadMinutes = $derived(settings?.on_demand_lead_minutes ?? 30);
+	const legacyMin = $derived(Math.ceil((now + leadMinutes * 60_000) / 60_000) * 60_000);
+	const legacyTooSoon = $derived(Date.parse(fromLocalDateTime(startsLocal) ?? '') < now + leadMinutes * 60_000
+		&& (!editing || fromLocalDateTime(startsLocal) !== editing.starts_at));
 	const missingAccess = $derived(accessMode === 'key' ? !keyName : !githubUsername.trim());
 	const canSubmit = $derived(Boolean($canWrite && !loading && !saving && bookable.length > 0 && images.length > 0));
 
@@ -521,7 +526,7 @@
 		accessMode = keypairs.length ? 'key' : 'github';
 		keyName = keypairs[0]?.name ?? '';
 		githubUsername = '';
-		const start = nextQuarterHour();
+		const start = nextQuarterHour(Date.now() + leadMinutes * 60_000);
 		startsLocal = toLocalDateTime(start.toISOString());
 		endsLocal = toLocalDateTime(new Date(start.getTime() + 60 * 60 * 1000).toISOString());
 	}
@@ -571,6 +576,7 @@
 			return;
 		}
 		const startsAt = fromLocalDateTime(startsLocal);
+		if (legacyTooSoon) { error = td('power.lead', { minutes: leadMinutes }); return; }
 		const endsAt = fromLocalDateTime(endsLocal);
 		const token = $auth.token;
 		const projectId = $auth.projectId;
@@ -926,6 +932,7 @@
 					{#if editing}<Button variant="subtle" onclick={resetForm}>{tc('actions.cancel')}</Button>{/if}
 				</div>
 				<form class="space-y-5" onsubmit={submitReservation}>
+					<p class="text-sm text-ink-2">{td('power.lead', { minutes: leadMinutes })}</p>
 					<input type="hidden" name="starts_at" value={fromLocalDateTime(startsLocal) ?? ''} />
 					<input type="hidden" name="ends_at" value={fromLocalDateTime(endsLocal) ?? ''} />
 					<div class="grid gap-4 md:grid-cols-2">
@@ -990,7 +997,7 @@
 
 					<div class="grid gap-5 xl:grid-cols-2">
 						<Field label={t('gpuReservation.start')} for="gpu-reservation-start" required>
-							<DateTimePicker id="gpu-reservation-start" value={startsLocal} min={toLocalDateTime(new Date().toISOString())} max={startMax} onchange={(value) => startsLocal = value} ariaLabel={t('gpuReservation.start')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
+							<DateTimePicker id="gpu-reservation-start" value={startsLocal} min={toLocalDateTime(new Date(legacyMin).toISOString())} max={startMax} onchange={(value) => startsLocal = value} ariaLabel={t('gpuReservation.start')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
 						</Field>
 						<Field label={t('gpuReservation.end')} for="gpu-reservation-end" required>
 							<DateTimePicker id="gpu-reservation-end" value={endsLocal} min={startsLocal} max={endMax} onchange={(value) => endsLocal = value} ariaLabel={t('gpuReservation.end')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
@@ -1088,6 +1095,7 @@
 	{#key selectedId ?? bookingDraft}
 		<GpuResidentReservationForm
 			{residents}
+			leadMinutes={settings?.on_demand_lead_minutes}
 			reservations={residentReservations}
 			{keypairs}
 			registeredKeys={keyRegistry?.keys ?? []}

@@ -262,5 +262,22 @@
 	"deviceLimit.enforced": "GPU device limits were verified for this booking.",
 	"deviceLimit.disabled": "GPU device limits are off.",
 	"deviceLimit.notEnforced": "GPU device limits are not assured. Other GPUs may be accessible.",
-	"deviceLimit.outside": "A booking account process is running outside the restricted scope."
+	"deviceLimit.outside": "A booking account process is running outside the restricted scope.",
+	"power.title": "Power mode",
+	"power.resident": "Resident",
+	"power.onDemand": "Non-resident",
+	"power.residentHelp": "The instance stays on between bookings.",
+	"power.onDemandHelp": "The instance is normally off and starts automatically before a booking.",
+	"power.unsupported": "External servers and linked instances stay resident because Afterglow cannot start them.",
+	"power.gpuHeld": "Allocated GPUs are not released when the instance is off.",
+	"power.lead": "A non-resident booking can start no sooner than {minutes} minutes from now.",
+	"power.tooSoon": "Choose a later start for this non-resident booking.",
+	"power.confirm": "This instance will shut down gracefully when idle and not booked. Switch to non-resident?",
+	"power.starting": "Starting the instance for the booking.",
+	"power.failed": "The instance failed to start. Your booking is retained. Contact a manager.",
+	"power.off": "Off",
+	"power.stopping": "Shutting down",
+	"power.guestBusy": "The instance stays on because a login session or user process is present.",
+	"power.unknown": "The instance stays on because idle status or graceful shutdown could not be verified.",
+	"power.workBusy": "The instance stays on for access cleanup, manual use, or work in progress."
 }

@@ -8,12 +8,14 @@
 	import { Alert, Button, Card, Field, Modal, SelectInput, TextareaInput, TextInput } from '$lib/components/ui';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
+	import { t as powerText } from '$lib/i18n/ns/gpu-resident';
+	import ResidentPowerChoice from './ResidentPowerChoice.svelte';
 	import { t as ti } from '$lib/i18n/ns/instance';
 	import { auth, canWrite } from '$lib/stores/auth';
-	import type { GpuReservation, GpuSshKey, ResidentInstance } from '$lib/types/gpuReservation';
+	import type { GpuReservation, GpuReservationMode, GpuSshKey, ResidentInstance } from '$lib/types/gpuReservation';
 	import type { Keypair } from '$lib/types/keypair';
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
-	import {
+	import { nextQuarterHour,
 		HOUR_MS, MAX_HORIZON_MS, MAX_RESERVATION_MS, isValidSshPublicKey,
 		residentMutationLevel, residentWindowConflict, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
@@ -36,6 +38,7 @@
 		draft?: ReservationSelection & { residentId?: string };
 		loading: boolean;
 		now: number;
+		leadMinutes?: number;
 		timezone: string;
 		statusLabel: (status: string) => string;
 		onsaved: () => void | Promise<void>;
@@ -49,7 +52,7 @@
 		oncancel: () => void;
 	}
 
-	let { residents, reservations, keypairs, registeredKeys, onopenkeys, onkeyregistered, editing, draft, loading, now, timezone, statusLabel, onsaved, oncancel, vpnResidents = [], onopenvpn, onextended, extending = false, gpuModels }: Props = $props();
+	let { residents, reservations, keypairs, registeredKeys, onopenkeys, onkeyregistered, editing, draft, loading, now, leadMinutes = 30, timezone, statusLabel, onsaved, oncancel, vpnResidents = [], onopenvpn, onextended, extending = false, gpuModels }: Props = $props();
 
 	// The parent mounts a fresh dialog per selection; refreshes must not overwrite its draft or revision.
 	const initial = untrack(() => ({
@@ -60,6 +63,9 @@
 		end: editing?.ends_at ?? (draft ? new Date(draft.end).toISOString() : ''),
 	}));
 	let residentId = $state(initial.residentId);
+	const laneMode = (row?: ResidentInstance): GpuReservationMode => row?.power?.mode ?? 'resident';
+	let powerMode = $state(untrack(() => laneMode(residents.find(row => row.resident_id === initial.residentId))));
+	const modeLanes = $derived(residents.filter(row => laneMode(row) === powerMode));
 	let gpuSelection = $state<number[] | null>(untrack(() => editing ? editing.gpu_indices ?? null : draft?.gpuIndices ?? null));
 	let startsLocal = $state(toLocalDateTime(initial.start));
 	let endsLocal = $state(toLocalDateTime(initial.end));
@@ -92,6 +98,25 @@
 	const laneAvailable = $derived(Boolean(editing || residents.some((row) => row.resident_id === residentId && row.status !== 'removing')));
 	const chosen = $derived(residents.find((row) => row.resident_id === (editing?.resident_id ?? residentId)));
 	/** 1 when single GPUs cannot be chosen, so that the whole instance is booked. */
+	const nonResident = $derived(laneMode(chosen) === 'on_demand');
+	const startUnchanged = $derived(Boolean(editing && Date.parse(editing.starts_at) === start));
+	const minStart = $derived(nonResident && !startUnchanged ? Math.ceil((now + leadMinutes * 60_000) / 60_000) * 60_000 : now);
+	function choosePowerMode(mode: GpuReservationMode) {
+		powerMode = mode;
+		residentId = residents.find(row => row.status !== 'removing' && laneMode(row) === mode)?.resident_id ?? '';
+		gpuSelection = null;
+		if (mode === 'on_demand') startAfterLead();
+	}
+	/** Moves a start that a non-resident instance cannot keep, and keeps the length of the booking. */
+	function startAfterLead() {
+		const from = Date.parse(fromLocalDateTime(startsLocal) ?? '');
+		const to = Date.parse(fromLocalDateTime(endsLocal) ?? '');
+		if (!(from < Date.now() + leadMinutes * 60_000)) return;
+		const next = nextQuarterHour(Date.now() + leadMinutes * 60_000).getTime();
+		startsLocal = toLocalDateTime(new Date(next).toISOString());
+		if (to > from) endsLocal = toLocalDateTime(new Date(next + to - from).toISOString());
+	}
+	untrack(() => { if (!editing && laneMode(residents.find(row => row.resident_id === initial.residentId)) === 'on_demand') startAfterLead(); });
 	const gpuCount = $derived(chosen && !residentCan(chosen, 'gpu_selection') ? 1 : editing?.gpu_count ?? chosen?.gpu_count ?? 1);
 	const choices = $derived(gpuIndexes(gpuCount));
 	/** Only a machine with different GPUs needs the model beside each number. */
@@ -125,6 +150,7 @@
 		if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 'reserve.endAfterStart';
 		if (end - start > MAX_RESERVATION_MS) return 'reserve.maxDuration';
 		if (start < Math.floor(at / 60_000) * 60_000) return 'error.gpu_reservation_start_must_be_future';
+		if (nonResident && !startUnchanged && start < at + leadMinutes * 60_000) return 'error.gpu_reservation_start_too_soon';
 		if (start > at + MAX_HORIZON_MS) return 'error.gpu_reservation_start_too_far';
 		if (gpuCount > 1 && !indices.length) return 'error.gpu_resident_gpu_indices_invalid';
 		const conflict = residentWindowConflict(reservations, residentId, start, end, editing?.reservation_id, gpuCount > 1 ? indices : null);
@@ -169,6 +195,7 @@
 		event.preventDefault();
 		if (!canSubmit || (editing && residentMutationLevel(editing, Date.now()) !== 0)) return;
 		const invalid = windowError(Date.now());
+		if (invalid === 'error.gpu_reservation_start_too_soon') { error = powerText('power.lead', { minutes: leadMinutes }); return; }
 		if (invalid) {
 			error = t(invalid, { hours: MAX_RESERVATION_MS / HOUR_MS });
 			return;
@@ -230,6 +257,10 @@
 		<h2 id={titleId} class="text-lg font-semibold text-ink-0">{editing ? t('reserve.editTitle') : t('reserve.title')}</h2>
 		<p class="mt-1 text-sm text-ink-2">{ti('gpuReservation.timezone', { zone: timezone })}</p>
 		<form class="mt-4 space-y-3" data-tour="gpu-booking-form" aria-busy={saving} onsubmit={submit}>
+			<ResidentPowerChoice mode={editing ? laneMode(chosen) : powerMode} onselect={choosePowerMode} locked={Boolean(editing) || blocked}
+				residentAvailable={residents.some(row => laneMode(row) === 'resident' && row.status !== 'removing')}
+				onDemandAvailable={residents.some(row => laneMode(row) === 'on_demand' && row.status !== 'removing')} />
+			{#if nonResident}<p class="text-sm text-ink-2">{powerText('power.lead', { minutes: leadMinutes })}</p>{:else if chosen?.capabilities?.power === false}<p class="text-sm text-ink-2">{powerText('power.unsupported')}</p>{/if}
 			{#if !editing && !hasReadyLane && !loading}<Alert tone="warning">{t('reserve.noLanes')}</Alert>{/if}
 			{#if bookerName}
 				<Field label={t('reserve.username')} for="gpu-resident-username">
@@ -241,7 +272,7 @@
 					{#if !residents.some((row) => row.resident_id === residentId)}
 						<option value={residentId}>{residentId || t('reserve.selectLane')}</option>
 					{/if}
-					{#each residents as resident (resident.resident_id)}
+					{#each (editing ? residents : modeLanes) as resident (resident.resident_id)}
 						{#if resident.status !== 'removing' || resident.resident_id === residentId}
 							{@const suffix = residentIpSuffix(resident.floating_ip)}
 							<option value={resident.resident_id}>{resident.name}{suffix ? ` (${suffix})` : ''} · {gpuLabel(resident)}</option>
@@ -268,7 +299,7 @@
 			<div class="grid gap-4 sm:grid-cols-2">
 				<Field label={t('reserve.start')} for="gpu-resident-start" required={editable}>
 					<input id="gpu-resident-start" type="datetime-local" bind:value={startsLocal} class="booking-time"
-						min={toLocalDateTime(new Date(now).toISOString())} max={toLocalDateTime(new Date(now + MAX_HORIZON_MS).toISOString())}
+						min={toLocalDateTime(new Date(minStart).toISOString())} max={toLocalDateTime(new Date(now + MAX_HORIZON_MS).toISOString())}
 						aria-describedby={editable && validationKey ? 'gpu-resident-window-error' : undefined} disabled={!editable || blocked} />
 				</Field>
 				<Field label={t('reserve.end')} for="gpu-resident-end" required={editable}>
@@ -284,7 +315,7 @@
 						<Button variant="secondary" size="sm" disabled={blocked || !Number.isFinite(start)} onclick={() => quickDuration(hours)}>{hours === 24 ? t('reserve.day') : hours === 48 ? t('reserve.maxDays') : t('reserve.hours', { hours })}</Button>
 					{/each}
 				</div>
-				{#if validationKey}<p id="gpu-resident-window-error" role="alert" class="text-sm text-state-danger-text">{t(validationKey, { hours: MAX_RESERVATION_MS / HOUR_MS })}</p>{/if}
+				{#if validationKey}<p id="gpu-resident-window-error" role="alert" class="text-sm text-state-danger-text">{validationKey === 'error.gpu_reservation_start_too_soon' ? powerText('power.lead', { minutes: leadMinutes }) : t(validationKey, { hours: MAX_RESERVATION_MS / HOUR_MS })}</p>{/if}
 			{/if}
 			<Field label={t('reserve.note')} for="gpu-resident-note" error={noteInvalid ? t('reserve.noteInvalid') : undefined}>
 				<TextInput id="gpu-resident-note" bind:value={note} maxlength={120} disabled={!editable || blocked}

@@ -262,5 +262,22 @@
 	"deviceLimit.enforced": "Đã xác minh giới hạn thiết bị GPU cho lượt đặt này.",
 	"deviceLimit.disabled": "Giới hạn thiết bị GPU đang tắt.",
 	"deviceLimit.notEnforced": "Không bảo đảm giới hạn thiết bị GPU. Có thể truy cập được các GPU khác.",
-	"deviceLimit.outside": "Một tiến trình của tài khoản đặt chỗ đang chạy ngoài phạm vi giới hạn."
+	"deviceLimit.outside": "Một tiến trình của tài khoản đặt chỗ đang chạy ngoài phạm vi giới hạn.",
+	"power.title": "Chế độ nguồn",
+	"power.resident": "Luôn bật",
+	"power.onDemand": "Bật theo lịch đặt",
+	"power.residentHelp": "Máy vẫn bật giữa các lượt đặt.",
+	"power.onDemandHelp": "Máy thường tắt và tự bật trước lượt đặt.",
+	"power.unsupported": "Máy chủ bên ngoài và máy liên kết luôn bật vì Afterglow không thể khởi động chúng.",
+	"power.gpuHeld": "GPU đã cấp phát không được giải phóng khi máy tắt.",
+	"power.lead": "Lượt đặt theo yêu cầu có thể bắt đầu sớm nhất sau {minutes} phút kể từ bây giờ.",
+	"power.tooSoon": "Hãy chọn thời gian bắt đầu muộn hơn cho lượt đặt này.",
+	"power.confirm": "Máy sẽ tắt đúng quy trình khi không sử dụng và không có lượt đặt. Chuyển chế độ?",
+	"power.starting": "Đang khởi động máy cho lượt đặt.",
+	"power.failed": "Không thể khởi động máy. Lượt đặt vẫn được giữ. Hãy liên hệ người quản lý.",
+	"power.off": "Đã tắt",
+	"power.stopping": "Đang tắt",
+	"power.guestBusy": "Máy vẫn bật vì có phiên đăng nhập hoặc tiến trình của người dùng.",
+	"power.unknown": "Máy vẫn bật vì không xác minh được trạng thái rảnh hoặc việc tắt đúng quy trình.",
+	"power.workBusy": "Máy vẫn bật để thu hồi quyền truy cập, sử dụng thủ công hoặc hoàn tất thao tác."
 }

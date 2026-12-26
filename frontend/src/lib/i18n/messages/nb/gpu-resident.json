@@ -262,5 +262,22 @@
 	"deviceLimit.enforced": "GPU-enhetsbegrensningen er bekreftet for denne reservasjonen.",
 	"deviceLimit.disabled": "GPU-enhetsbegrensninger er av.",
 	"deviceLimit.notEnforced": "GPU-enhetsbegrensning kan ikke garanteres. Andre GPU-er kan være tilgjengelige.",
-	"deviceLimit.outside": "En prosess fra reservasjonskontoen kjører utenfor det begrensede området."
+	"deviceLimit.outside": "En prosess fra reservasjonskontoen kjører utenfor det begrensede området.",
+	"power.title": "Strømmodus",
+	"power.resident": "Alltid på",
+	"power.onDemand": "Ved behov",
+	"power.residentHelp": "Instansen står på mellom reservasjoner.",
+	"power.onDemandHelp": "Instansen er vanligvis av og starter automatisk før en reservasjon.",
+	"power.unsupported": "Eksterne servere og tilknyttede instanser står på fordi Afterglow ikke kan starte dem.",
+	"power.gpuHeld": "Tildelte GPU-er frigjøres ikke når instansen er av.",
+	"power.lead": "En reservasjon med oppstart ved behov kan tidligst starte om {minutes} minutter.",
+	"power.tooSoon": "Velg et senere starttidspunkt for denne reservasjonen.",
+	"power.confirm": "Instansen slås av på vanlig måte når den er ubrukt og ikke reservert. Bytte modus?",
+	"power.starting": "Starter instansen for reservasjonen.",
+	"power.failed": "Instansen kunne ikke starte. Reservasjonen beholdes. Kontakt en administrator.",
+	"power.off": "Av",
+	"power.stopping": "Slår av",
+	"power.guestBusy": "Instansen står på fordi det finnes en innlogging eller brukerprosess.",
+	"power.unknown": "Instansen står på fordi inaktivitet eller normal avslutning ikke kunne bekreftes.",
+	"power.workBusy": "Instansen står på på grunn av tilgangsopprydding, manuell bruk eller pågående arbeid."
 }

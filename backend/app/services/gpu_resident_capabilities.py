@@ -44,6 +44,7 @@ def capabilities(resident) -> dict[str, bool]:
         "packages": packages,
         # The only decision about restarts. Everything that restarts a guest, or makes a restart necessary, asks here.
         "reboot": packages and reboot_allowed(resident),
+        "power": managed and facts.get(REBOOT_ALLOWED) is not False,
         # The sizes on offer are those that exist for the same GPUs.
         "resize": managed and resident.gpu_count > 0,
         "disk_protection": managed,

@@ -219,3 +219,21 @@ it('warns before enabling, sends explicit confirmation only after acceptance, an
 	expect(screen.queryByRole('dialog')).toBeNull();
 	expect(mocks.put).toHaveBeenLastCalledWith(path, { enabled: false }, expect.any(String), 'alpha');
 });
+
+it('keeps the resident mode selected when the manager does not confirm the shutdown', async () => {
+	mocks.get.mockImplementationOnce(async () => ({
+		mode: 'resident', can_manage: true, resident_instances: [{
+			...resident, status: 'ready', capabilities: { power: true },
+			power: { mode: 'resident', state: 'on', failed: false, kept_on: null },
+		}],
+	}));
+	render(Detail);
+	render(ConfirmDialog);
+	const radio = (label: string) => screen.getByRole<HTMLInputElement>('radio', { name: new RegExp(`^${label}`) });
+	await screen.findByRole('heading', { name: 'Lab station' });
+	await fireEvent.click(radio(t('power.onDemand')));
+	const dialog = within(await screen.findByRole('dialog'));
+	await fireEvent.click(dialog.getByRole('button', { name: tc('actions.cancel') }));
+	await vi.waitFor(() => expect(radio(t('power.resident')).checked).toBe(true));
+	expect(radio(t('power.onDemand')).checked).toBe(false);
+});

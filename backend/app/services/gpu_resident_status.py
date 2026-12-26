@@ -19,7 +19,15 @@ from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway
-from app.services import cache, gpu_external_policy, gpu_management, gpu_resident_ssh, gpu_vpn, reservation_compute
+from app.services import (
+    cache,
+    gpu_external_policy,
+    gpu_management,
+    gpu_resident_power,
+    gpu_resident_ssh,
+    gpu_vpn,
+    reservation_compute,
+)
 from app.services import gpu_reservations as base
 
 _logger = logging.getLogger(__name__)
@@ -94,7 +102,7 @@ def _check_dto(row: GpuResidentInstance, note: dict[str, str], now: datetime) ->
 
 def phase(row: GpuResidentInstance) -> str:
     """The step this instance is at, derived from the stored state only."""
-    if row.status in {"ready", "removing", "resizing"}:
+    if row.status in {"ready", "removing", "resizing", *gpu_resident_power.SWITCHED}:
         return row.status
     if not row.instance_id:
         return "queued" if row.status == "pending" else "creating"
@@ -106,6 +114,8 @@ def phase(row: GpuResidentInstance) -> str:
 
 
 def _ssh_state(row: GpuResidentInstance, check: dict[str, Any]) -> str:
+    if row.status in gpu_resident_power.SWITCHED:
+        return "off"
     if row.instance_id and row.last_error_code in _SSH_ERRORS:
         return "failed"
     if row.status == "ready":

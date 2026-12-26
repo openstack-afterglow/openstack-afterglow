@@ -103,6 +103,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 
 	let step = $state<ResidentStep>('method');
 	let management = $state<ResidentManagement>('managed');
+	let powerMode = $state<'resident' | 'on_demand'>('resident');
 	let projectId = $state(options.projectId);
 	let imageId = $state<string | null>(null);
 	let flavorId = $state<string | null>(null);
@@ -290,7 +291,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	const missing = $derived(missingIn(step));
 	const canNext = $derived(!saving && !rechecking && !loading && missing === null && blocks.length === 0);
 	/** True once the person has entered something that closing the wizard would lose. */
-	const dirty = $derived(submitted === null && !externalSetup.done && Boolean(step !== 'method' || imageId || flavorId || name || instanceId
+	const dirty = $derived(submitted === null && !externalSetup.done && Boolean(step !== 'method' || powerMode === 'on_demand' || imageId || flavorId || name || instanceId
 		|| networkId || vpnOnly || securityGroups.length || sshUserOverride !== null || external.dirty));
 
 	function go(target: ResidentStep): void {
@@ -455,7 +456,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		if (!admitted || !isBookableFlavor(admitted) || flavorCreateBlock(admitted) !== null) return null;
 		const label = name.trim();
 		return { label, body: {
-			management, name: label, image_id: imageId, flavor_id: admitted.id, network_id: networkId || null,
+			management, ...(powerMode === 'on_demand' ? { power_mode: powerMode } : {}), name: label, image_id: imageId, flavor_id: admitted.id, network_id: networkId || null,
 			availability_zone: null, security_groups: [...securityGroups], boot_volume_size_gb: disk,
 			...(privateOnly ? { vpn_only: true } : {}),
 			...(protection.body ? { protection: protection.body } : {}),
@@ -507,6 +508,10 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		get steps() { return steps; },
 		get index() { return index; },
 		get management() { return management; },
+		get powerMode() { return powerMode; },
+		selectPowerMode(mode: typeof powerMode) {
+			if (management === 'managed' && !saving) powerMode = mode;
+		},
 		external,
 		get setupAvailable() { return options.setupAvailable?.() ?? false; },
 		/** The command that prepares and adds an external server. */
@@ -594,6 +599,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		selectManagement(next: ResidentManagement) {
 			if (next === management || saving) return;
 			management = next;
+			if (next !== 'managed') powerMode = 'resident';
 			void load();
 		},
 		selectImage(id: string) {
@@ -617,6 +623,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			if (position >= 0 && position < index) go(target);
 		},
 		reset() {
+			powerMode = 'resident';
 			if (saving) return;
 			submitted = null;
 			clearProjectInput();

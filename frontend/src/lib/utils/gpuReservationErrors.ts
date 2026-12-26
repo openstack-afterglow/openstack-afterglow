@@ -76,6 +76,11 @@ function externalErrorText(code: string): string {
 }
 
 export function reservationErrorCodeText(code: string): string | undefined {
+	if (code === 'gpu_resident_power_starting') return resident('power.starting');
+	if (code === 'gpu_resident_power_on_failed') return resident('power.failed');
+	if (code === 'gpu_resident_power_unsupported') return resident('power.unsupported');
+	if (code === 'gpu_reservation_power_off_confirmation') return resident('power.confirm');
+	if (code === 'gpu_reservation_start_too_soon') return resident('power.tooSoon');
 	if (code === 'gpu_resident_external_unsupported') return external('error.unsupported');
 	if (code === 'gpu_resident_account_refused') return external('error.account');
 	if (code.startsWith('gpu_external_')) return externalErrorText(code);

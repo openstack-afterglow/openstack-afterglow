@@ -35,6 +35,7 @@ from app.models.gpu_reservations import (
     GpuResidentInstanceRequest,
     UpdateGpuReservationRequest,
     UpdateGpuReservationSettingsRequest,
+    UpdateResidentPowerRequest,
     UpdateResidentReservationRequest,
 )
 from app.rate_limit import limiter
@@ -44,6 +45,7 @@ from app.services import (
     gpu_reservation_extension,
     gpu_reservations,
     gpu_resident,
+    gpu_resident_power,
     gpu_resident_removal,
     resident_telemetry,
 )
@@ -162,6 +164,15 @@ async def update_gpu_reservation_settings(
     token_info: dict = Depends(require_domain_manager),
 ):
     return await gpu_resident.set_mode(token_info, request.mode)
+
+
+@router.put("/gpu-reservations/resident-instances/{resident_id}/power")
+async def update_gpu_resident_power(
+    resident_id: UUID,
+    request: UpdateResidentPowerRequest,
+    principal: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident_power.set_mode(principal, str(resident_id), request)
 
 
 @router.post("/gpu-reservations/resident-instances", status_code=201)

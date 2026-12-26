@@ -836,6 +836,8 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
 
     # [gpu] (디바이스 맵은 config.gpu.toml로 분리)
     lines.append("[gpu]")
+    if "on_demand_lead_minutes" in gpu:
+        lines.append(f"on_demand_lead_minutes = {int(gpu['on_demand_lead_minutes'])}")
     if "resident_volume_user_gb_limit" in gpu:
         lines.append(f"resident_volume_user_gb_limit = {int(gpu['resident_volume_user_gb_limit'])}")
     if "resident_shared_volumes_enabled" in gpu:

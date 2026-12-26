@@ -262,5 +262,22 @@
 	"deviceLimit.enforced": "Vikomo vya vifaa vya GPU vimethibitishwa kwa nafasi hii.",
 	"deviceLimit.disabled": "Vikomo vya vifaa vya GPU vimezimwa.",
 	"deviceLimit.notEnforced": "Vikomo vya vifaa vya GPU havijahakikishwa. Huenda GPU nyingine zikafikiwa.",
-	"deviceLimit.outside": "Mchakato wa akaunti ya nafasi iliyohifadhiwa unaendeshwa nje ya eneo lililowekewa vikomo."
+	"deviceLimit.outside": "Mchakato wa akaunti ya nafasi iliyohifadhiwa unaendeshwa nje ya eneo lililowekewa vikomo.",
+	"power.title": "Hali ya kuwasha",
+	"power.resident": "Huendelea kuwaka",
+	"power.onDemand": "Huwaka inapohitajika",
+	"power.residentHelp": "Instansi huendelea kuwaka kati ya uwekaji nafasi.",
+	"power.onDemandHelp": "Kwa kawaida instansi huzimwa na huwashwa kiotomatiki kabla ya muda uliowekwa.",
+	"power.unsupported": "Seva za nje na instansi zilizounganishwa huendelea kuwaka kwa sababu Afterglow haiwezi kuziwasha.",
+	"power.gpuHeld": "GPU zilizotengewa instansi haziachiliwi inapozimwa.",
+	"power.lead": "Nafasi ya instansi inayowaka inapohitajika inaweza kuanza baada ya angalau dakika {minutes} kuanzia sasa.",
+	"power.tooSoon": "Chagua muda wa kuanza ulio baadaye zaidi kwa nafasi hii.",
+	"power.confirm": "Instansi itazimwa kwa utaratibu isipotumika wala kuwekewa nafasi. Ubadili hali?",
+	"power.starting": "Instansi inawashwa kwa ajili ya nafasi iliyowekwa.",
+	"power.failed": "Instansi haikuwaka. Nafasi yako imehifadhiwa. Wasiliana na msimamizi.",
+	"power.off": "Imezimwa",
+	"power.stopping": "Inazimwa",
+	"power.guestBusy": "Instansi inaendelea kuwaka kwa sababu kuna kipindi cha kuingia au mchakato wa mtumiaji.",
+	"power.unknown": "Instansi inaendelea kuwaka kwa sababu kutotumika au kuzimwa kwa utaratibu hakukuthibitishwa.",
+	"power.workBusy": "Instansi inaendelea kuwaka kwa ajili ya kufunga ufikiaji, matumizi ya mikono au kazi inayoendelea."
 }

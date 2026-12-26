@@ -262,5 +262,22 @@
 	"deviceLimit.enforced": "已验证此预订的 GPU 设备限制。",
 	"deviceLimit.disabled": "GPU 设备限制已关闭。",
 	"deviceLimit.notEnforced": "无法保证 GPU 设备限制，其他 GPU 可能仍可访问。",
-	"deviceLimit.outside": "预订账号有进程在限制范围外运行。"
+	"deviceLimit.outside": "预订账号有进程在限制范围外运行。",
+	"power.title": "电源模式",
+	"power.resident": "常驻",
+	"power.onDemand": "非常驻",
+	"power.residentHelp": "预约之间也保持实例开机。",
+	"power.onDemandHelp": "平时关机，在预约开始前自动开机。",
+	"power.unsupported": "Afterglow 无法启动外部服务器和关联实例，因此它们保持常驻。",
+	"power.gpuHeld": "实例关机后不会释放已分配的 GPU。",
+	"power.lead": "非常驻预约最早可以在 {minutes} 分钟后开始。",
+	"power.tooSoon": "请选择更晚的非常驻预约开始时间。",
+	"power.confirm": "没有预约且空闲时，实例将正常关机。要切换到非常驻模式吗？",
+	"power.starting": "正在为预约启动实例。",
+	"power.failed": "实例启动失败，预约记录已保留。请联系管理员。",
+	"power.off": "已关机",
+	"power.stopping": "正在关机",
+	"power.guestBusy": "存在登录会话或用户进程，因此保持开机。",
+	"power.unknown": "无法确认空闲状态或正常关机，因此保持开机。",
+	"power.workBusy": "正在清理访问、手动使用或执行操作，因此保持开机。"
 }

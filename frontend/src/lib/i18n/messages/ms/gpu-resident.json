@@ -262,5 +262,22 @@
 	"deviceLimit.enforced": "Had peranti GPU telah disahkan untuk tempahan ini.",
 	"deviceLimit.disabled": "Had peranti GPU dimatikan.",
 	"deviceLimit.notEnforced": "Had peranti GPU tidak dapat dijamin. GPU lain mungkin boleh diakses.",
-	"deviceLimit.outside": "Proses akaun tempahan sedang berjalan di luar skop yang dihadkan."
+	"deviceLimit.outside": "Proses akaun tempahan sedang berjalan di luar skop yang dihadkan.",
+	"power.title": "Mod kuasa",
+	"power.resident": "Sentiasa hidup",
+	"power.onDemand": "Atas permintaan",
+	"power.residentHelp": "Tika kekal hidup antara tempahan.",
+	"power.onDemandHelp": "Tika biasanya dimatikan dan bermula secara automatik sebelum tempahan.",
+	"power.unsupported": "Pelayan luaran dan tika terpaut kekal hidup kerana Afterglow tidak boleh memulakannya.",
+	"power.gpuHeld": "GPU yang diperuntukkan tidak dilepaskan apabila tika dimatikan.",
+	"power.lead": "Tempahan atas permintaan boleh bermula paling awal {minutes} minit dari sekarang.",
+	"power.tooSoon": "Pilih masa mula yang lebih lewat untuk tempahan ini.",
+	"power.confirm": "Tika akan ditutup secara normal apabila tidak digunakan dan tiada tempahan. Tukar mod?",
+	"power.starting": "Tika sedang dimulakan untuk tempahan.",
+	"power.failed": "Tika gagal dimulakan. Tempahan anda dikekalkan. Hubungi pengurus.",
+	"power.off": "Dimatikan",
+	"power.stopping": "Sedang ditutup",
+	"power.guestBusy": "Tika kekal hidup kerana terdapat sesi log masuk atau proses pengguna.",
+	"power.unknown": "Tika kekal hidup kerana status melahu atau penutupan normal tidak dapat disahkan.",
+	"power.workBusy": "Tika kekal hidup kerana penamatan akses, penggunaan manual atau operasi yang sedang berjalan."
 }

@@ -15,6 +15,13 @@
 - External servers are added with one command (`curl … | sudo bash`). After the manager has entered the server and agreed, one run on the server prepares it, compares the host key, checks the connection, registers it and reads its package information, and the wizard shows each stage. The script installs only packages that are missing; it never restarts the server or changes installed packages, the kernel, GPU drivers or SSH settings. A command works for 30 minutes and for one server. Linking an existing instance uses the same way to prepare its management account. Without an HTTPS `public_api_base` the wizard shows the whole commands as before. No schema change. Kolla deployments must update the HAProxy configuration as well, so that codes stay out of access logs; turn off access logs of `/api/v1/setup/` in any other proxy.
 - 지원되는 상주 GPU 인스턴스에서 예약 계정에 배정된 NVIDIA 장치만 허용하는 인스턴스별 설정과 예약별 확인 상태를 제공합니다. 기존·신규 인스턴스 모두 기본값은 꺼짐이며, 업그레이드만으로 기존 예약 계정의 작업이나 장치 정책을 바꾸지 않습니다. 도메인 매니저가 활성 예약이 있는 인스턴스의 제한을 켜려면 실행 중인 프로그램 종료와 crontab·at·linger 삭제를 명시적으로 확인해야 합니다. 제한을 꺼도 실행 중인 프로그램은 계속 실행됩니다.
 - On supported resident GPU instances, managers can opt in to restricting booking accounts to their assigned NVIDIA devices. The default is off for both existing and new instances. Enabling the limit during a booking requires explicit confirmation before stopping its programs and removing crontab, at jobs and lingering. Disabling the limit leaves programs running; renters see the observed enforcement state.
+- 상주형 도메인의 등록 인스턴스에 상주·비상주 전원 방식이 생겼습니다. 비상주 인스턴스는 평소에 꺼 두고 예약 전에 켜며, 예약이 끝나고 아무도 쓰지 않을 때 정상 종료합니다. 꺼져 있어도 GPU는 계속 점유합니다. 기존 인스턴스는 모두 상주로 남습니다.
+- Registered instances can be non-resident: switched off when unused, started ahead of a booking and shut down gracefully afterwards. A switched-off instance still holds its GPU. Existing instances stay resident.
+
+### Changed
+
+- 비상주 예약(비상주 인스턴스와 예약마다 생성하는 방식)은 지금부터 30분 뒤 이후에만 시작할 수 있습니다(`[gpu] on_demand_lead_minutes`). 상주 예약과 연장은 그대로입니다.
+- Non-resident bookings must start at least 30 minutes ahead. Resident bookings and extensions are unchanged.
 
 ## [1.58.27] - 2026-12-26 (UTC)
 

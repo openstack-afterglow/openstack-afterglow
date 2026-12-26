@@ -7,6 +7,7 @@
 	import type { ResidentDraft } from '$lib/stores/residentCreate.svelte';
 	import type { ResidentManagement } from '$lib/types/gpuReservation';
 	import { residentManagementLabel } from '$lib/utils/residentStatus';
+	import ResidentPowerChoice from '../ResidentPowerChoice.svelte';
 	import ResidentChecks from './ResidentChecks.svelte';
 
 	let { draft, projects, externalEnabled = false }: { draft: ResidentDraft; projects: Project[]; externalEnabled?: boolean } = $props();
@@ -17,6 +18,8 @@
 </script>
 
 <div class="space-y-5">
+	<ResidentPowerChoice mode={draft.powerMode} onselect={draft.selectPowerMode} onDemandAvailable={draft.management === 'managed'} />
+	{#if draft.management !== 'managed'}<p class="text-sm text-ink-2">{tr('power.unsupported')}</p>{:else if draft.powerMode === 'on_demand'}<p class="text-sm text-ink-2">{tr('power.gpuHeld')}</p>{/if}
 	<Field label={tr('column.project')} for={`${id}-project`} help={draft.management === 'external' ? te('projectHelp') : draft.management === 'linked' ? t('method.projectLinkedHelp') : t('method.projectHelp')} required>
 		<SelectInput id={`${id}-project`} name="project_id" value={draft.projectId} required disabled={projects.length === 0} onchange={(event) => {
 			if (event.currentTarget instanceof HTMLSelectElement) draft.selectProject(event.currentTarget.value);

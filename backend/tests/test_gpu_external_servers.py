@@ -434,13 +434,16 @@ async def test_a_booking_opens_and_closes_over_the_port_of_the_server(lab):
     assert lab.env.cloud.events == []
 
 
-async def test_two_people_share_a_server_by_gpu(lab):
+@pytest.mark.parametrize("enable_limit", [False, True])
+async def test_two_people_share_a_server_by_gpu(lab, enable_limit):
     row = await ready(lab)
+    if enable_limit:
+        await gpu_resident.set_gpu_device_limit(MANAGER, row.resident_id, True)
     await book(row, gpu_indices=[0])
     await book(row, BOB, gpu_indices=[1])
     await tick()
     grants = [command for command in lab.server.commands if " bash grant" in command]
-    assert sorted(command.rsplit(" ", 1)[1] for command in grants) == ["0", "1"]
+    assert sorted(command.rsplit(" ", 1)[1] for command in grants) == (["0", "1"] if enable_limit else ["off", "off"])
 
 
 async def test_without_a_driver_only_the_whole_server_is_offered(lab):
@@ -596,7 +599,7 @@ def test_the_capabilities_of_every_kind():
 
     everywhere = {"gpu_selection", "packages", "reboot"}
     attached = {"volumes", "shared_volumes", "vpn"}
-    assert of("managed") == everywhere | attached | {"resize", "disk_protection", "delete_disk"}
+    assert of("managed") == everywhere | attached | {"resize", "disk_protection", "delete_disk", "power"}
     assert of("linked") == everywhere | attached
     assert of("external") == set()
     server = SimpleNamespace(management="external", gpu_count=2, instance_request={"packages": True})

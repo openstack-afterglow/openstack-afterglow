@@ -269,6 +269,7 @@ def _load_toml() -> dict:
     flat["worker_runtime_kubernetes_manage_deployments"] = wr_k8s.get("manage_deployments", False)
 
     gpu = data.get("gpu", {})
+    flat["gpu_on_demand_lead_minutes"] = gpu.get("on_demand_lead_minutes", 30)
     flat["gpu_resident_volume_user_gb_limit"] = gpu.get("resident_volume_user_gb_limit", 1024)
     flat["gpu_resident_shared_volumes_enabled"] = gpu.get("resident_shared_volumes_enabled", False)
     flat["gpu_resident_shared_volume_type"] = gpu.get("resident_shared_volume_type", "multiattach")
@@ -796,6 +797,8 @@ class Settings(BaseSettings):
     notion_config_encryption_key: str = ""  # 미설정 시 k3s_kubeconfig_encryption_key 재사용
 
     # GPU
+    # Non-resident bookings start at the earliest this many minutes from now: the instance has to boot first.
+    gpu_on_demand_lead_minutes: int = Field(default=30, ge=10, le=720)
     gpu_resident_volume_user_gb_limit: int = Field(default=1024, ge=0)
     # Off by default: a member restarts itself after 30 minutes without storage or contact to the others.
     gpu_resident_shared_volumes_enabled: bool = False
