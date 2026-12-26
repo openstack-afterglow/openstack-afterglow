@@ -24,12 +24,13 @@
 			return [first, { step: 'instance', label: tr('management.instance'), value: draft.linkChoice?.instance.name ?? '—', detail: `${draft.linkChoice?.address ?? '—'} · ${tr('management.sshUser')}: ${draft.sshUser}` }];
 		}
 		if (draft.management === 'external') {
-			const { address, port, user, facts, key } = draft.external;
+			const { address, port, user, facts, key, noReboot } = draft.external;
 			return [
 				first,
 				{ step: 'server', label: tn('resident.name'), value: draft.name.trim() },
 				{ step: 'server', label: t('step.network'), value: `${address.trim()} · ${te('port')} ${port}`, detail: `${tr('management.sshUser')}: ${user} · ${te('hostKey')}: ${key?.fingerprint ?? '—'}` },
 				{ step: 'server', label: 'GPU', value: gpuLabel({ gpu_profile: '', gpu_count: facts?.gpu_count ?? 0, gpus: facts?.gpus }), detail: facts?.os || undefined },
+				{ step: 'server', label: te('reboot.title'), value: noReboot ? te('reboot.off') : te('reboot.stateOn'), detail: noReboot ? te('reboot.offHelp') : te('reboot.onHelp') },
 			];
 		}
 		const flavor = draft.flavor;

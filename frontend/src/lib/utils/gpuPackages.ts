@@ -52,6 +52,8 @@ export interface PackageInstance {
 	name: string;
 	gpu_count: number;
 	status: string;
+	/** False for a server outside of OpenStack whose manager has not allowed restarts. */
+	reboot_allowed?: boolean;
 	blocker: string | null;
 	operation: PackageOperation | null;
 	reported: PackageOperation | null;
@@ -141,6 +143,8 @@ export function packageErrorText(code: string | null): string {
 		case 'removal_required': return t('error.removal');
 		case 'removals_changed': case 'plan_changed': return t('error.changed');
 		case 'reboot_not_required': return t('error.rebootNotRequired');
+		case 'reboot_not_allowed': return t('error.rebootNotAllowed');
+		case 'gpu_not_allowed': return t('error.gpuNotAllowed');
 		case 'account': return t('error.account');
 		case 'not_ready': return t('error.notReady');
 		case 'volume_busy': return t('error.volumeBusy');

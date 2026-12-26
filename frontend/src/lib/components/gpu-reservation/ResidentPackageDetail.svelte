@@ -11,9 +11,10 @@
 	} from '$lib/utils/gpuPackages';
 	import PackageRows from './PackageRows.svelte';
 
-	let { operationId, name, token, projectId, onclose }: {
+	let { operationId, name, rebootAllowed = true, token, projectId, onclose }: {
 		operationId: string;
 		name: string;
+		rebootAllowed?: boolean;
 		token: string;
 		projectId: string;
 		onclose: () => void;
@@ -73,6 +74,7 @@
 			{#if detail.status === 'working'}<LoadingState variant="inline" label={packagePhaseText(detail)} />{/if}
 			{#if report?.reboot_required}<Pill tone="warning">{t('row.reboot')}</Pill>{/if}
 		</div>
+		{#if report?.reboot_required && !rebootAllowed}<Alert tone="warning">{t('reboot.blocked')}</Alert>{/if}
 		{#if detail.error_code}
 			<Alert tone={detail.status === 'failed' ? 'danger' : 'warning'}>{packageErrorText(detail.error_code)}</Alert>
 		{/if}

@@ -235,6 +235,31 @@ describe('progress and results', () => {
 		expect(api.post).toHaveBeenCalledExactlyOnceWith(`${path}/reboot`, { instances: [{ resident_id: 'a', affected_ids: ['booking-1'] }] }, 'test', 'project', expect.any(Object));
 	});
 
+	it('says that a needed restart is blocked by the setting of the server, and offers none', async () => {
+		const updated: PackageOperation = { ...checked, kind: 'run', report: { ...checked.report!, reboot_required: true } };
+		instances = [{ ...alpha, operation: updated, reported: updated, check_id: null, reboot_allowed: false }];
+		details['check-a'] = { ...detail, ...updated };
+		show();
+		await screen.findByText(t('reboot.blocked'));
+		expect(screen.getByText(t('row.reboot'))).toBeTruthy();
+		expect(screen.queryByRole('button', { name: t('reboot.title', { name: 'Lab A' }) })).toBeNull();
+		await fireEvent.click(button(`${t('details')} Lab A`));
+		const dialog = await screen.findByRole('dialog', { name: t('detail.title', { name: 'Lab A' }) });
+		await within(dialog).findByText(t('reboot.blocked'));
+	});
+
+	it('leaves servers that must not restart out of kernel and driver changes, with the reason', async () => {
+		instances = [{ ...alpha, reboot_allowed: false }, { ...beta, reboot_allowed: true }];
+		show();
+		await choose('Lab A', 'Lab B');
+		expect(button(t('review')).disabled).toBe(false);
+		await fireEvent.click(box(t('includeGpu')));
+		expect(screen.getByText(t('includeGpu.blocked', { names: 'Lab A' }))).toBeTruthy();
+		await fireEvent.click(button(t('check')));
+		expect(api.post).toHaveBeenCalledExactlyOnceWith(`${path}/check`,
+			{ resident_ids: ['b'], update: 'all', packages: [], include_gpu: true }, 'test', 'project', expect.any(Object));
+	});
+
 	it('offers another try when the status cannot be loaded', async () => {
 		api.get.mockRejectedValueOnce(new Error('network'));
 		show();

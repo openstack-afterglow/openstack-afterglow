@@ -167,3 +167,25 @@ it('shows managers the size change and the owner the notice on the booking', asy
 	expect(screen.getByText(t('resize.status'))).toBeTruthy();
 	expect(within(screen.getByRole('region', { name: t('detail.bookings') })).getByText(t('resize.bookingWorking'))).toBeTruthy();
 });
+
+it('shows the restart setting of an external server to managers only', async () => {
+	const { t: te } = await import('$lib/i18n/ns/gpu-external');
+	const external: ResidentInstance = {
+		...resident, management: 'external', instance_id: null, status: 'ready', ready: true, last_error_code: null,
+		capabilities: { packages: true, reboot: false },
+		external: { address: '192.0.2.10', ssh_port: 22, os: 'Ubuntu 24.04.1 LTS', host_key_fingerprint: null },
+	};
+	let manager = true;
+	const read = mocks.get.getMockImplementation()!;
+	mocks.get.mockImplementation(async (path: string) => path === settingsPath
+		? { mode: 'resident', can_manage: manager, resident_instances: [external] } : read(path));
+	const page = render(Detail);
+	// A server from before the setting has no value, which means that it is not restarted.
+	await screen.findByRole('button', { name: te('reboot.allow') });
+	expect(screen.getByText(te('reboot.off'))).toBeTruthy();
+	page.unmount();
+	manager = false;
+	render(Detail);
+	await screen.findByRole('heading', { name: 'Lab station' });
+	expect(screen.queryByText(te('reboot.title'))).toBeNull();
+});

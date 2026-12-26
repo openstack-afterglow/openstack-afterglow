@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api/errors';
+import { t as tcommon } from '$lib/i18n/ns/common';
 import { t as tc } from '$lib/i18n/ns/gpu-create';
 import { t } from '$lib/i18n/ns/gpu-external';
 import { t as tr } from '$lib/i18n/ns/gpu-resident';
@@ -12,11 +13,12 @@ import type { ExternalServerFacts, ExternalServerRemovalPreview, ResidentInstanc
 import { reservationErrorCodeText } from '$lib/utils/gpuReservationErrors';
 import { gpuLabel, residentCan } from '$lib/utils/residentGpu';
 import ResidentCreatePanel from '../create/ResidentCreatePanel.svelte';
+import ExternalServerReboot from '../ExternalServerReboot.svelte';
 import ExternalServerRemoval from '../ExternalServerRemoval.svelte';
 
-const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: { PUBLIC_API_BASE: 'http://localhost:8000' } }));
-vi.mock('$lib/api/client', () => ({ api, getBaseUrl: () => 'http://localhost:8000' }));
+vi.mock('$lib/api/client', async () => ({ api, ApiError: (await import('$lib/api/errors')).ApiError, getBaseUrl: () => 'http://localhost:8000' }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn() }));
 vi.hoisted(() => { vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} })); });
 
@@ -98,10 +100,38 @@ describe('external server wizard', () => {
 		await fireEvent.click(button(tw('footer.next')));
 		await screen.findByText(t('review.help'));
 		expect(screen.getByText('NVIDIA RTX A6000 ×2')).toBeTruthy();
+		// Restarts are forbidden unless the manager chose otherwise, and the review says so.
+		expect(screen.getByText(t('reboot.off'))).toBeTruthy();
+		expect(screen.getByText(t('reboot.offHelp'))).toBeTruthy();
 		await fireEvent.click(button(t('submit')));
 		await waitFor(() => expect(api.post).toHaveBeenCalledWith(servers, {
-			name: 'metal', address: '10.20.0.5', ssh_port: 22, ssh_user: account, host_key_fingerprint: fingerprint, accept_root: true, resident_id: expect.any(String),
+			name: 'metal', address: '10.20.0.5', ssh_port: 22, ssh_user: account, host_key_fingerprint: fingerprint, accept_root: true, reboot_allowed: false, resident_id: expect.any(String),
 		}, 'test', 'alpha', expect.anything()));
+	});
+
+	it('allows restarts only after the switch is turned off and the name is typed', async () => {
+		await openStep();
+		await prove();
+		await screen.findByText(t('check.ok'));
+		await fireEvent.click(box(t('root.accept')));
+		const keep = screen.getByRole('switch', { name: t('reboot.off') }) as HTMLInputElement;
+		expect(keep.checked).toBe(true);
+		await waitFor(() => expect(button(tw('footer.next')).disabled).toBe(false));
+		await fireEvent.click(keep);
+		expect(screen.getByText(t('reboot.onHelp'))).toBeTruthy();
+		expect(button(tw('footer.next')).disabled).toBe(true);
+		await fill(tcommon('confirmText.label'), 'meta');
+		expect(button(tw('footer.next')).disabled).toBe(true);
+		await fill(tcommon('confirmText.label'), 'metal');
+		await waitFor(() => expect(button(tw('footer.next')).disabled).toBe(false));
+		// Another name of the server withdraws the confirmation.
+		await fill(tn('resident.name'), 'metal-2');
+		expect(button(tw('footer.next')).disabled).toBe(true);
+		await fill(tcommon('confirmText.label'), 'metal-2');
+		await fireEvent.click(button(tw('footer.next')));
+		await screen.findByText(t('reboot.stateOn'));
+		await fireEvent.click(button(t('submit')));
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith(servers, expect.objectContaining({ name: 'metal-2', reboot_allowed: true, reboot_confirmation: 'metal-2' }), 'test', 'alpha', expect.anything()));
 	});
 
 	it('forgets the confirmation and the check when the address changes', async () => {
@@ -164,6 +194,48 @@ describe('external server removal', () => {
 		await fireEvent.click(submit);
 		await waitFor(() => expect(api.post).toHaveBeenCalledExactlyOnceWith(`${servers}/metal/abandon`, { confirmation: 'metal', booking_ids: ['b1'] }, 'test', 'alpha'));
 		expect(api.delete).not.toHaveBeenCalled();
+	});
+});
+
+describe('restart setting of a registered server', () => {
+	const setting = `${servers}/metal/reboot-setting`;
+	function open(allowed: boolean) {
+		const onchanged = vi.fn();
+		render(ExternalServerReboot, { residentId: 'metal', name: 'metal', allowed, token: 'test', projectId: 'alpha', onchanged });
+		return onchanged;
+	}
+
+	it('needs the typed name to allow restarts', async () => {
+		api.put.mockResolvedValue({});
+		const onchanged = open(false);
+		expect(screen.getByText(t('reboot.off'))).toBeTruthy();
+		await fireEvent.click(button(t('reboot.allow')));
+		const dialog = within(await screen.findByRole('dialog', { name: t('reboot.allowTitle', { name: 'metal' }) }));
+		const submit = dialog.getByRole('button', { name: t('reboot.allow') }) as HTMLButtonElement;
+		expect(submit.disabled).toBe(true);
+		await fireEvent.input(dialog.getByRole('textbox'), { target: { value: 'Metal' } });
+		expect(submit.disabled).toBe(true);
+		await fireEvent.input(dialog.getByRole('textbox'), { target: { value: 'metal' } });
+		await fireEvent.click(submit);
+		await waitFor(() => expect(api.put).toHaveBeenCalledExactlyOnceWith(setting, { allowed: true, confirmation: 'metal' }, 'test', 'alpha'));
+		await waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
+	});
+
+	it('forbids restarts at once', async () => {
+		api.put.mockResolvedValue({});
+		const onchanged = open(true);
+		expect(screen.getByText(t('reboot.stateOn'))).toBeTruthy();
+		await fireEvent.click(button(t('reboot.off')));
+		await waitFor(() => expect(api.put).toHaveBeenCalledExactlyOnceWith(setting, { allowed: false }, 'test', 'alpha'));
+		await waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
+	});
+
+	it('says that nothing changed when the request is refused', async () => {
+		api.put.mockRejectedValue(new ApiError(409, 'gpu_external_reboot_confirmation'));
+		const onchanged = open(true);
+		await fireEvent.click(button(t('reboot.off')));
+		await screen.findByText(t('error.reboot_confirmation'));
+		expect(onchanged).not.toHaveBeenCalled();
 	});
 });
 

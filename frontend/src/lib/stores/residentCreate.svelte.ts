@@ -27,7 +27,7 @@ export type ResidentBlock = 'readOnly' | 'limit' | 'noGpu' | 'gpuInUse' | 'noFla
 /** Conditions that cannot be proven either way. They are shown and do not stop anyone. */
 export type ResidentWarning = 'gpuUnknown' | 'quotaUnknown' | 'sshLimited' | 'sshUnknown' | 'privateUnknown';
 /** What is still missing in the current step. */
-export type ResidentMissing = 'project' | 'image' | 'windowsImage' | 'gpu' | 'flavor' | 'name' | 'nameTaken' | 'disk' | 'diskQuota' | 'protection' | 'instance' | 'sshUser' | 'server' | 'checking';
+export type ResidentMissing = 'project' | 'image' | 'windowsImage' | 'gpu' | 'flavor' | 'name' | 'nameTaken' | 'disk' | 'diskQuota' | 'protection' | 'instance' | 'sshUser' | 'server' | 'rebootName' | 'checking';
 
 interface QuotaPair { limit: number; in_use: number }
 interface Quotas {
@@ -230,7 +230,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 				if (needsGpu && !flavor) return 'gpu';
 				return flavor && isGpuFlavor(flavor) && flavorCreateBlock(flavor) === null ? null : 'flavor';
 			case 'network': return privateOnly && !privateAnswer ? 'checking' : null;
-			case 'server': return missingName() ?? (external.ready ? null : 'server');
+			case 'server': return missingName() ?? (!external.ready ? 'server' : external.noReboot || external.rebootName === name.trim() ? null : 'rebootName');
 			case 'disk':
 				if (missingName()) return missingName();
 				if (!Number.isInteger(disk) || disk < minDisk || disk > MAX_DISK_GB) return 'disk';

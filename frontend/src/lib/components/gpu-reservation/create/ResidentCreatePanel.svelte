@@ -184,7 +184,7 @@
 		</div>
 		{#if !draft.submitted}
 			<p class="px-4 pb-2 text-sm text-ink-2 md:px-8" role="status" aria-live="polite">
-				{#if draft.saving}{t('sending')}{:else if draft.missing && !draft.loading && !draft.failed && !draft.blocks.length}{draft.missing === 'server' ? te('missing') : t(`missing.${draft.missing}`)}{/if}
+				{#if draft.saving}{t('sending')}{:else if draft.missing && !draft.loading && !draft.failed && !draft.blocks.length}{draft.missing === 'server' ? te('missing') : draft.missing === 'rebootName' ? te('reboot.confirm') : t(`missing.${draft.missing}`)}{/if}
 			</p>
 			<WizardFooter
 				imageDisplay={draft.image?.name ?? null}
