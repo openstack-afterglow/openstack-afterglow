@@ -52,7 +52,7 @@
 	"type.gpuResident": "常驻 GPU 实例",
 	"type.gpuVolume": "GPU 实例卷",
 	"type.gpuSoftware": "GPU 实例软件包",
-	"type.gpuVpn": "GPU 预约 VPN",
+	"type.gpuVpn": "预约 VPN",
 	"type.project": "项目",
 	"type.host": "计算主机",
 	"type.orphans": "残留资源",

@@ -52,7 +52,7 @@
 	"type.gpuResident": "상주 GPU 인스턴스",
 	"type.gpuVolume": "GPU 인스턴스 볼륨",
 	"type.gpuSoftware": "GPU 인스턴스 패키지",
-	"type.gpuVpn": "GPU 예약 VPN",
+	"type.gpuVpn": "예약 VPN",
 	"type.project": "프로젝트",
 	"type.host": "컴퓨트 호스트",
 	"type.orphans": "남은 리소스",

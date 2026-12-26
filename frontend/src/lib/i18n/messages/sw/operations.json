@@ -52,7 +52,7 @@
 	"type.gpuResident": "instansi ya kudumu ya GPU",
 	"type.gpuVolume": "diski ya instansi ya GPU",
 	"type.gpuSoftware": "vifurushi vya instansi ya GPU",
-	"type.gpuVpn": "VPN ya uhifadhi wa GPU",
+	"type.gpuVpn": "VPN ya uhifadhi",
 	"type.project": "mradi",
 	"type.host": "mwenyeji wa kompyuta",
 	"type.orphans": "rasilimali zilizobaki",

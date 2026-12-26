@@ -52,7 +52,7 @@
 	"type.gpuResident": "tika GPU residen",
 	"type.gpuVolume": "volum tika GPU",
 	"type.gpuSoftware": "pakej tika GPU",
-	"type.gpuVpn": "VPN tempahan GPU",
+	"type.gpuVpn": "VPN tempahan",
 	"type.project": "projek",
 	"type.host": "hos pengkomputeran",
 	"type.orphans": "sumber tertinggal",

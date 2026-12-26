@@ -52,7 +52,7 @@
 	"type.gpuResident": "常駐 GPU インスタンス",
 	"type.gpuVolume": "GPU インスタンスのボリューム",
 	"type.gpuSoftware": "GPU インスタンスのパッケージ",
-	"type.gpuVpn": "GPU 予約用 VPN",
+	"type.gpuVpn": "予約用 VPN",
 	"type.project": "プロジェクト",
 	"type.host": "コンピュートホスト",
 	"type.orphans": "残ったリソース",

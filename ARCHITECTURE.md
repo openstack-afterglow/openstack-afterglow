@@ -2673,9 +2673,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f49d388a84b174be2eae08251f3894e7688c8b3d50d63389428989ce92f49b83",
-  "reviewed_at": "2026-12-26T14:52:50Z",
-  "summary": "Merge the high-performance computing reservations"
+  "source_sha256": "35c90cce04af66a82f75ebe0abb381e7d178fbfca08cd02cf6ee4881b296eb66",
+  "reviewed_at": "2026-12-26T14:54:15Z",
+  "summary": "Operation cards use the name of the reservations"
 }
 ```
 <!-- architecture-review:end -->

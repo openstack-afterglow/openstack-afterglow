@@ -52,7 +52,7 @@
 	"type.gpuResident": "máy ảo GPU thường trú",
 	"type.gpuVolume": "volume của máy ảo GPU",
 	"type.gpuSoftware": "gói phần mềm máy ảo GPU",
-	"type.gpuVpn": "VPN đặt chỗ GPU",
+	"type.gpuVpn": "VPN đặt chỗ",
 	"type.project": "dự án",
 	"type.host": "máy chủ tính toán",
 	"type.orphans": "tài nguyên còn sót",

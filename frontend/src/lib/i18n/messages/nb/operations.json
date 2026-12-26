@@ -52,7 +52,7 @@
 	"type.gpuResident": "fast GPU-instans",
 	"type.gpuVolume": "volum for GPU-instans",
 	"type.gpuSoftware": "pakker på GPU-instans",
-	"type.gpuVpn": "VPN for GPU-bestilling",
+	"type.gpuVpn": "VPN for bestilling",
 	"type.project": "prosjekt",
 	"type.host": "beregningsvert",
 	"type.orphans": "gjenværende ressurser",

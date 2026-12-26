@@ -52,7 +52,7 @@
 	"type.gpuResident": "স্থায়ী GPU ইনস্ট্যান্স",
 	"type.gpuVolume": "GPU ইনস্ট্যান্সের ভলিউম",
 	"type.gpuSoftware": "GPU ইনস্ট্যান্সের প্যাকেজ",
-	"type.gpuVpn": "GPU বুকিং VPN",
+	"type.gpuVpn": "বুকিং VPN",
 	"type.project": "প্রজেক্ট",
 	"type.host": "কম্পিউট হোস্ট",
 	"type.orphans": "অবশিষ্ট রিসোর্স",

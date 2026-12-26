@@ -52,7 +52,7 @@
 	"type.gpuResident": "resident GPU instance",
 	"type.gpuVolume": "GPU instance volume",
 	"type.gpuSoftware": "GPU instance packages",
-	"type.gpuVpn": "GPU booking VPN",
+	"type.gpuVpn": "Reservation VPN",
 	"type.project": "project",
 	"type.host": "compute host",
 	"type.orphans": "leftover resources",
