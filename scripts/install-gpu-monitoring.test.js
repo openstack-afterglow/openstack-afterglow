@@ -121,6 +121,7 @@ case $name in
   curl)
     case \${!#} in
       http://127.0.0.1:9400/metrics)
+        if [[ -n $TEST_REFUSE_COUNTERS ]] && grep -q 'Added by Afterglow' "$AFTERGLOW_GPU_COUNTERS_FILE"; then exit 7; fi
         printf '%s\\n' "$TEST_METRICS"
         ;;
       https://developer.download.nvidia.com/compute/cuda/repos/*/cuda-keyring_1.1-1_all.deb)
@@ -209,6 +210,8 @@ function guest(t, overrides = {}, skipCommands = []) {
 		AFTERGLOW_GPU_TTY: path.join(dir, "tty"),
 		AFTERGLOW_GPU_STATE_DIR: path.join(dir, "afterglow-gpu-state"),
 		AFTERGLOW_GPU_UNIT_DIR: path.join(dir, "units"),
+		AFTERGLOW_GPU_COUNTERS_FILE: path.join(dir, "default-counters.csv"),
+		TEST_REFUSE_COUNTERS: "",
 		AFTERGLOW_GPU_HOME: path.join(dir, "opt-afterglow"),
 		AFTERGLOW_GPU_BIN_DIR: path.join(dir, "usr-local-bin"),
 		...overrides,
@@ -409,6 +412,52 @@ test("an image's own counters without FB_RESERVED count as working monitoring an
 	assert.equal(result.status, 0, result.stderr)
 	assert.match(result.stdout, /DCGM monitoring already works/)
 	assert.doesNotMatch(result.calls, /apt-get install|datacenter-gpu-manager/)
+})
+
+const OLD_COUNTERS = [
+	"# DCGM_FI_DEV_FAN_SPEED, gauge, a comment is not a counter", "DCGM_FI_DEV_GPU_UTIL, gauge, use",
+	"DCGM_FI_DEV_POWER_USAGE, gauge, power", "DCGM_FI_DEV_GPU_TEMP, gauge, temperature", "",
+].join("\n")
+const READY = 'DCGM_FI_DEV_GPU_UTIL{gpu="0"} 7\nDCGM_FI_DEV_FB_USED{gpu="0"} 512\nDCGM_FI_DEV_FB_FREE{gpu="0"} 7168'
+const counterNames = (text) => text.split("\n").filter((line) => /^DCGM/.test(line)).map((line) => line.split(",")[0])
+
+test("a working exporter gets the counters that its list lacks, once", (t) => {
+	const run = guest(t, { TEST_SERVICES: "active", TEST_METRICS: READY })
+	const file = run.env.AFTERGLOW_GPU_COUNTERS_FILE
+	fs.writeFileSync(file, OLD_COUNTERS)
+	const result = run(["--unattended"])
+	assert.equal(result.status, 0, result.stderr)
+	const text = fs.readFileSync(file, "utf8")
+	assert.ok(text.startsWith(OLD_COUNTERS))
+	assert.deepEqual(counterNames(text), [
+		"DCGM_FI_DEV_GPU_UTIL", "DCGM_FI_DEV_POWER_USAGE", "DCGM_FI_DEV_GPU_TEMP", "DCGM_FI_DEV_POWER_MGMT_LIMIT",
+		"DCGM_FI_DEV_MEMORY_TEMP", "DCGM_FI_DEV_SM_CLOCK", "DCGM_FI_DEV_MEM_CLOCK", "DCGM_FI_DEV_FAN_SPEED",
+		"DCGM_FI_DEV_CLOCK_THROTTLE_REASONS",
+	])
+	assert.match(result.calls, /systemctl restart nvidia-dcgm-exporter\.service/)
+	const again = run(["--unattended"])
+	assert.equal(again.status, 0, again.stderr)
+	assert.equal(fs.readFileSync(file, "utf8"), text)
+	assert.doesNotMatch(again.calls, /systemctl restart/)
+})
+
+test("a list with the new counter names gets new names", (t) => {
+	const run = guest(t, { TEST_SERVICES: "active", TEST_METRICS: READY })
+	fs.writeFileSync(run.env.AFTERGLOW_GPU_COUNTERS_FILE, "DCGM_FI_DEV_GPU_UTIL_RATIO, gauge, use\n")
+	assert.equal(run(["--unattended"]).status, 0)
+	const names = counterNames(fs.readFileSync(run.env.AFTERGLOW_GPU_COUNTERS_FILE, "utf8"))
+	assert.ok(names.includes("DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS"))
+	assert.ok(names.includes("DCGM_FI_DEV_FAN_SPEED_RATIO"))
+	assert.ok(!names.includes("DCGM_FI_DEV_FAN_SPEED"))
+})
+
+test("an exporter that refuses the longer list gets its own list back", (t) => {
+	const run = guest(t, { TEST_SERVICES: "active", TEST_METRICS: READY, TEST_REFUSE_COUNTERS: "1" })
+	fs.writeFileSync(run.env.AFTERGLOW_GPU_COUNTERS_FILE, OLD_COUNTERS)
+	const result = run(["--unattended"])
+	assert.equal(result.status, 0, result.stderr)
+	assert.match(result.stderr, /its own list was restored/)
+	assert.equal(fs.readFileSync(run.env.AFTERGLOW_GPU_COUNTERS_FILE, "utf8"), OLD_COUNTERS)
 })
 
 test("readiness accepts complete modern DCGM byte and ratio counters", (t) => {
