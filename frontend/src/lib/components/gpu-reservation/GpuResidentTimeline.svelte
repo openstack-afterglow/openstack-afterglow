@@ -3,7 +3,7 @@
 	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
 	import GpuSpec from './GpuSpec.svelte';
 	import ResidentGraphLane from './ResidentGraphLane.svelte';
-	import { tick, untrack, type Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { Alert, Button, Pill, SelectInput, TextInput, ToggleGroup } from '$lib/components/ui';
 	import { REDUCED_MOTION_QUERY } from '$lib/design/tokens';
 	import { t as tm } from '$lib/i18n/ns/gpu-metrics';
@@ -138,17 +138,22 @@
 	}
 
 	let placedWidth = 0;
+	let placedScale = 0;
+	let projecting = false;
 	$effect(() => {
 		const element = scroller;
 		const width = trackWidth;
 		const factor = scale;
 		if (!element || !width) return;
 		untrack(() => {
-			if (!placedWidth) viewStart = homeStart();
-			viewStart = Math.max(axisStart, Math.min(axisEnd - viewSpan, viewStart));
+			cancelAnimationFrame(frame);
+			frame = 0;
+			const at = placedWidth ? viewStart + placedWidth / (2 * placedScale) - width / (2 * factor) : homeStart();
+			viewStart = Math.max(axisStart, Math.min(axisEnd - viewSpan, at));
 			placedWidth = width;
-			const left = EDGE + (viewStart - axisStart) * factor;
-			void tick().then(() => { if (element.isConnected) element.scrollLeft = left; });
+			placedScale = factor;
+			element.scrollLeft = EDGE + (viewStart - axisStart) * factor;
+			projecting = false;
 		});
 	});
 
@@ -156,10 +161,13 @@
 		const element = scroller;
 		if (!element) return;
 		const measure = (): void => {
-			scrollerWidth = element.clientWidth;
-			labelWidth = [...element.querySelectorAll<HTMLElement>('.axis-label')].reduce((width, cell) => width + cell.offsetWidth, 0);
+			const width = element.clientWidth;
+			const labels = [...element.querySelectorAll<HTMLElement>('.axis-label')].reduce((sum, cell) => sum + cell.offsetWidth, 0);
+			projecting = width - labels !== trackWidth;
+			scrollerWidth = width;
+			labelWidth = labels;
 		};
-		measure();
+		untrack(measure);
 		// Once a booking is being drawn on a touch screen, the finger must not scroll any more.
 		const keepStill = (event: TouchEvent): void => { if (drag) event.preventDefault(); };
 		element.addEventListener('touchmove', keepStill, { passive: false });
@@ -182,10 +190,10 @@
 	let frame = 0;
 	function scrolled(): void {
 		preview = null;
-		if (frame) return;
+		if (frame || projecting) return;
 		frame = requestAnimationFrame(() => {
 			frame = 0;
-			if (scroller) viewStart = axisStart + (scroller.scrollLeft - EDGE) / scale;
+			if (scroller && !projecting) viewStart = axisStart + (scroller.scrollLeft - EDGE) / scale;
 		});
 	}
 	$effect(() => () => { cancelAnimationFrame(frame); clearTimeout(hold?.timer); });
@@ -547,8 +555,10 @@
 					<div class="timeline-label lane-label">
 						<div class="lane-card">
 							<div class="mb-1 flex min-w-0 flex-wrap gap-1">
-								<GpuSpec row={lane} limit={compact ? 1 : 3} />
-								{#if spec}
+								{#if lane.gpu_count === 0 && lane.gpu_profile}
+									<span class="size-label">{lane.gpu_profile}</span>
+								{:else}<GpuSpec row={lane} limit={compact ? 1 : 3} />{/if}
+								{#if spec && !(lane.gpu_count === 0 && lane.gpu_profile)}
 									<Pill size="xs">{t('timeline.vcpu', { count: spec.vcpus })}</Pill>
 									<Pill size="xs">{ramLabel(spec.ram_mb)}</Pill>
 								{/if}
@@ -595,10 +605,10 @@
 	{/if}
 </section>
 
-{#snippet summary(residentId: string, gpu: number | undefined, max: number)}
+{#snippet summary(residentId: string, gpu: number | undefined, max: number, shownGraph = graph)}
 	<div class="lane-summary">
-		{#if graph.scope === 'gpu' || gpu === undefined}
-			{#each graph.metrics as metric, index (metric)}
+		{#if shownGraph.scope === 'gpu' || gpu === undefined}
+			{#each shownGraph.metrics as metric, index (metric)}
 				<p class="summary-value" title={tm(`metric.${metric}`)}><span class="mark" class:mark-second={index === 1} aria-hidden="true"></span><span class="sr-only">{tm(`metric.${metric}`)}</span><span>{measured(residentId, metric, gpu)}</span></p>
 			{/each}
 			{#if max}<p class="summary-scale">0–{formatMeasure(max, unit, intlLocale())}</p>{/if}
@@ -606,21 +616,22 @@
 	</div>
 {/snippet}
 
-{#snippet missing(residentId: string, gpu?: number)}
+{#snippet missing(residentId: string, gpu?: number, shownGraph = graph)}
 	{@const inView = drawnTiles.filter((tile) => tile.end > viewStart && tile.start < Math.min(now, viewEnd))}
-	{@const reason = inView.length ? missingReason(inView, residentId, graph.metrics[0], gpu) : null}
-	{#if reason}<p class="no-data"><span>{tm(`missing.${reason}`, { metric: tm(`metric.${graph.metrics[0]}`) })}</span></p>{/if}
+	{@const reason = inView.length ? missingReason(inView, residentId, shownGraph.metrics[0], gpu) : null}
+	{#if reason}<p class="no-data"><span>{tm(`missing.${reason}`, { metric: tm(`metric.${shownGraph.metrics[0]}`) })}</span></p>{/if}
 {/snippet}
 
 {#snippet gpuTrack(lane: ResidentInstance, index?: number)}
 	{@const trackName = index === undefined ? lane.name : `${lane.name} · GPU ${index}`}
 	{@const target = { residentId: lane.resident_id, gpuIndex: index }}
-	{@const max = graph.scope === 'gpu' ? gpuMax : machineMax}
-	{@render summary(lane.resident_id, index, max)}
+	{@const shownGraph = lane.gpu_count === 0 && graph.scope === 'gpu' ? residentGraph('cpu') : graph}
+	{@const max = shownGraph.scope === 'gpu' ? gpuMax : shownGraph.max ?? machineMax}
+	{@render summary(lane.resident_id, index, max, shownGraph)}
 	<div class="track" class:gpu-track={index !== undefined} role="group" aria-label={t('timeline.lane', { name: trackName })}>
-		{#if graph.scope === 'machine' ? index === undefined : lane.gpu_count > 0}
-			<ResidentGraphLane tiles={drawnTiles} residentId={lane.resident_id} gpu={index} {graph} {max} {now} {x} />
-			{@render missing(lane.resident_id, index)}
+		{#if shownGraph.scope === 'gpu' || index === undefined}
+			<ResidentGraphLane tiles={drawnTiles} residentId={lane.resident_id} gpu={index} graph={shownGraph} {max} {now} {x} />
+			{@render missing(lane.resident_id, index, shownGraph)}
 		{/if}
 		{#if canRegister && lane.status !== 'removing'}
 			<button type="button" class="track-create" style:left="{EDGE}px" style:right="{EDGE}px" aria-haspopup="dialog" aria-label={t('timeline.registerLane', { name: trackName })}
@@ -690,7 +701,7 @@
 	.gpu-lane-label { align-content: center; padding-inline: 1rem 0.375rem; color: var(--color-ink-1); }
 	.gpu-lane-model { color: var(--color-ink-2); font-size: var(--type-support); line-height: 1.35; overflow-wrap: anywhere; }
 	.lane-label { overflow: hidden; }
-	.lane-card { min-width: 0; }
+	.size-label { max-width: 100%; overflow-wrap: anywhere; font-size: var(--type-support); font-weight: 600; }
 	.lane-summary { display: flex; flex-direction: column; justify-content: center; gap: 0.125rem; }
 	.summary-value { display: flex; align-items: center; gap: 0.25rem; color: var(--color-ink-0); overflow-wrap: anywhere; }
 	.summary-scale { color: var(--color-ink-2); font-size: var(--type-identifier); overflow-wrap: anywhere; }

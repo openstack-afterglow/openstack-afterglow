@@ -19,7 +19,7 @@
 </script>
 
 <ul class="gpu-spec" aria-label="GPU">
-	{#each shown as gpu, index (index)}<li><Pill size="xs" class="gpu-model">{gpu.model} ×{gpu.count}</Pill></li>
+	{#each shown as gpu, index (index)}<li><Pill size="xs" class="gpu-model">{gpu.model} × {gpu.count}</Pill></li>
 	{:else}<li><Pill size="xs" class="gpu-model">{te('noGpu')}</Pill></li>{/each}
 	{#if folded}
 		<li><button type="button" aria-expanded={open} onclick={() => (open = !open)}>{open ? t('spec.fewer') : t('spec.more', { count: models.length - limit })}</button></li>

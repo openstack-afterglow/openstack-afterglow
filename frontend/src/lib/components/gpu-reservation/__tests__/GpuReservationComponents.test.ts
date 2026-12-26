@@ -24,6 +24,9 @@ vi.mock('$lib/stores/auth', () => ({
 }));
 
 import { t as tResident } from '$lib/i18n/ns/gpu-resident';
+import { t as tm } from '$lib/i18n/ns/gpu-metrics';
+import { timelineHourWidth } from '$lib/utils/gpuTimeline';
+import type { HistoryLane } from '$lib/types/gpuReservation';
 import GpuAccessPanel from '../GpuAccessPanel.svelte';
 import GpuModeSettings from '../GpuModeSettings.svelte';
 import GpuResidentReservationForm from '../GpuResidentReservationForm.svelte';
@@ -107,10 +110,15 @@ describe('GpuResidentTimeline', () => {
 		},
 	];
 
+	function readings(rows: ResidentLaneMetrics[]) {
+		const metricValues = (series: ResidentLaneMetrics['metrics']): HistoryLane['metrics'] => Object.fromEntries(Object.entries(series).map(([key, item]) => [key, { ...item, values: item.series.map(({ value }) => value) }]));
+		return new Map(rows.map((row) => [row.resident_id, { ...row, gpu_models: {}, metrics: metricValues(row.metrics), gpu_metrics: Object.fromEntries(Object.entries(row.gpu_metrics ?? {}).map(([index, series]) => [index, metricValues(series)])) }]));
+	}
+
 	function mount(extra: Record<string, unknown> = {}) {
 		const props = {
 			lanes,
-			metrics,
+			readings: readings(metrics),
 			reservations: [
 				reservation(),
 				reservation({ reservation_id: 'res-other', can_manage: false, access: null, starts_at: iso(4 * HOUR), ends_at: iso(6 * HOUR), status: 'reserved' }),
@@ -186,14 +194,12 @@ describe('GpuResidentTimeline', () => {
 		const first = laneTrack('gpu-a');
 		const second = laneTrack('gpu-b');
 		expect(first.previousElementSibling?.textContent).toContain('50%');
-		expect(within(first).queryByText(t('timeline.noMetrics'))).toBeNull();
-		expect(within(second).getByText(t('timeline.noMetrics'))).toBeTruthy();
 		expect(second.previousElementSibling?.textContent).toContain('—');
-		expect(second.previousElementSibling?.textContent).not.toMatch(/\d%/);
+		expect(second.previousElementSibling?.querySelector('.summary-value')?.textContent).not.toMatch(/\d%/);
 	});
 
 	it('keeps the schedule visible and warns when measurements failed to load', () => {
-		mount({ metrics: [], metricsError: true });
+		mount({ readings: new Map(), metricsError: true });
 		expect(screen.getByText(t('timeline.metricsError'))).toBeTruthy();
 		expect(blocks()).toHaveLength(2);
 	});
@@ -206,7 +212,7 @@ describe('GpuResidentTimeline', () => {
 
 	function scheduleTrack(name: string) {
 		const track = screen.getByRole('button', { name: t('timeline.registerLane', { name }) });
-		vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 720 } as DOMRect);
+		vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({ left: -(120 * 24 + (NOW % HOUR) / HOUR) * timelineHourWidth(0), width: 150_000 } as DOMRect);
 		return track;
 	}
 
@@ -214,7 +220,7 @@ describe('GpuResidentTimeline', () => {
 		mount({
 			onregister: (residentId: string, window: ReservationSelection) => openBooking(null, { ...window, residentId }),
 		});
-		await fireEvent.click(scheduleTrack('gpu-b'), { clientX: 321.4, detail: 1 });
+		await fireEvent.click(scheduleTrack('gpu-b'), { clientX: 8.25 * timelineHourWidth(0), detail: 1 });
 		const dialog = screen.getByRole('dialog', { name: t('reserve.title') });
 		expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: t('reserve.lane') }).value).toBe('lane-2');
 		expect(startInput().value).toBe(toLocalDateTime(iso(8.25 * HOUR)));
@@ -226,9 +232,9 @@ describe('GpuResidentTimeline', () => {
 			new MouseEvent(type, { bubbles: true, button: 0, clientX }),
 			{ pointerId: 1, pointerType: 'mouse' },
 		);
-		await fireEvent(track, pointer('pointerdown', 272));
-		await fireEvent(track, pointer('pointermove', 311));
-		await fireEvent(track, pointer('pointerup', 311));
+		await fireEvent(track, pointer('pointerdown', 3.25 * timelineHourWidth(0)));
+		await fireEvent(track, pointer('pointermove', 7 * timelineHourWidth(0)));
+		await fireEvent(track, pointer('pointerup', 7 * timelineHourWidth(0)));
 	}
 	it('rejects a drag across another owner’s booking, but opens the same window on a free lane', async () => {
 		mount({
@@ -248,7 +254,7 @@ describe('GpuResidentTimeline', () => {
 		const gpu0 = metrics[0].metrics.gpu_util!;
 		mount({
 			lanes: [multi],
-			metrics: [{ ...metrics[0], gpu_count: 3, gpu_metrics: { 0: { gpu_util: gpu0 }, 2: { gpu_util: { ...gpu0, series: [{ ts: NOW / 1000, value: 0 }] } } } }],
+			readings: readings([{ ...metrics[0], gpu_count: 3, gpu_metrics: { 0: { gpu_util: gpu0 }, 2: { gpu_util: { ...gpu0, series: [{ ts: NOW / 1000, value: 0 }] } } } }]),
 			reservations: [
 				reservation({ can_manage: false, booked_by: 'alice', gpu_count: 3, gpu_indices: [0], starts_at: iso(4 * HOUR), ends_at: iso(6 * HOUR) }),
 				reservation({ reservation_id: 'legacy', can_manage: false, booked_by: 'legacy', gpu_count: 3, gpu_indices: null }),
@@ -258,9 +264,10 @@ describe('GpuResidentTimeline', () => {
 		expect(within(laneTrack('gpu-a · GPU 0')).getByText('alice')).toBeTruthy();
 		expect(within(laneTrack('gpu-a · GPU 1')).queryByText('alice')).toBeNull();
 		for (const index of [0, 1, 2]) expect(within(laneTrack(`gpu-a · GPU ${index}`)).getByText('legacy')).toBeTruthy();
-		expect(screen.getByText(`${t('timeline.use')} 50%`)).toBeTruthy();
-		expect(screen.getByText(`${t('timeline.use')} ${t('timeline.metricUnavailable')}`)).toBeTruthy();
-		expect(screen.getByText(`${t('timeline.use')} 0%`)).toBeTruthy();
+		const summary = (index: number) => laneTrack(`gpu-a · GPU ${index}`).previousElementSibling?.querySelector(`[title="${tm('metric.gpu_util')}"]`)?.textContent;
+		expect(summary(0)).toContain('50%');
+		expect(summary(1)).toContain('—');
+		expect(summary(2)).toContain('0%');
 		await drag(scheduleTrack('gpu-a · GPU 1'));
 		const dialog = within(screen.getByRole('dialog', { name: t('reserve.title') }));
 		expect(dialog.getByRole<HTMLInputElement>('checkbox', { name: 'GPU 1' }).checked).toBe(true);
@@ -291,7 +298,7 @@ describe('GpuResidentTimeline', () => {
 	});
 
 	it('explains an empty domain instead of drawing an empty grid', () => {
-		mount({ lanes: [], metrics: [], reservations: [] });
+		mount({ lanes: [], readings: new Map(), reservations: [] });
 		expect(screen.getByText(t('timeline.empty'))).toBeTruthy();
 	});
 });

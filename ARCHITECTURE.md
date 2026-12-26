@@ -2675,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "8ed364e8940e21e7d8a8f38ee2f8cfcceb9f2838f4c6f83459cab5d9391a2824",
-  "reviewed_at": "2026-12-26T17:52:17Z",
-  "summary": "GPU 하위 레인 밀도와 터치 예약 목표 높이 검토"
+  "source_sha256": "077e2d7fc00c8aa47d3168ea49e3e5d451cb69cb496390fbdacad4495237b0c9",
+  "reviewed_at": "2026-12-26T18:25:37Z",
+  "summary": "가로 배율 변경의 앵커 보정 및 지표 브랜치 회귀 동기화"
 }
 ```
 <!-- architecture-review:end -->
