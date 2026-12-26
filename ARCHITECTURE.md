@@ -2661,9 +2661,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e80f0792adfa446d64eb92cc51299f3bf1e26a20d5d7e36520a1e597073236a2",
-  "reviewed_at": "2026-12-26T08:19:20Z",
-  "summary": "Release 1.58.22"
+  "source_sha256": "eb7968068115aa9a60dfb5e93abdb5cb2d674bad6c293ef9bf657d1ccba6f8e4",
+  "reviewed_at": "2026-12-26T08:38:36Z",
+  "summary": "S3 key deletion says that a key may work for a few more minutes"
 }
 ```
 <!-- architecture-review:end -->

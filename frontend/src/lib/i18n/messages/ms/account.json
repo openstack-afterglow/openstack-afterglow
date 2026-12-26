@@ -378,6 +378,7 @@
 	"apiAccess.key.title": "Kunci akses S3",
 	"apiAccess.key.help": "Untuk alat S3 seperti AWS CLI. Kunci boleh melakukan semua yang anda boleh lakukan dalam projek ini dan tidak tamat tempoh.",
 	"apiAccess.key.create": "Cipta kunci akses S3",
+	"apiAccess.key.deleteConfirm": "Padam \"{name}\"? Alat yang menggunakan kunci ini tidak lagi boleh bersambung. Kunci yang dipadam mungkin masih berfungsi selama beberapa minit, biasanya kira-kira lima minit, sehingga pelayan S3 berhenti menerimanya. Tindakan ini tidak boleh dibuat asal.",
 	"apiAccess.key.empty": "Anda tiada kunci akses S3 dalam projek ini.",
 	"apiAccess.key.search": "Cari kunci akses S3",
 	"apiAccess.key.managed": "Dicipta oleh Afterglow atau alat lain",

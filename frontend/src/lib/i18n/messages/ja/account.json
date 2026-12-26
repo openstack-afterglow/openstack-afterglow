@@ -378,6 +378,7 @@
 	"apiAccess.key.title": "S3アクセスキー",
 	"apiAccess.key.help": "AWS CLIなどのS3ツールで使います。キーはこのプロジェクトで自分ができることをすべて行え、期限切れになりません。",
 	"apiAccess.key.create": "S3アクセスキーを作成",
+	"apiAccess.key.deleteConfirm": "「{name}」を削除しますか？このキーを使うツールは接続できなくなります。S3サーバーに反映されるまでの数分間（通常5分ほど）は、削除したキーで接続できる場合があります。元に戻せません。",
 	"apiAccess.key.empty": "このプロジェクトに自分のS3アクセスキーはありません。",
 	"apiAccess.key.search": "S3アクセスキーを検索",
 	"apiAccess.key.managed": "Afterglowまたはほかのツールが作成したキー",

@@ -378,6 +378,7 @@
 	"apiAccess.key.title": "S3-tilgangsnøkler",
 	"apiAccess.key.help": "For S3-verktøy som AWS CLI. En nøkkel kan gjøre alt du kan gjøre i dette prosjektet, og den utløper ikke.",
 	"apiAccess.key.create": "Opprett S3-tilgangsnøkkel",
+	"apiAccess.key.deleteConfirm": "Slette «{name}»? Verktøy som bruker denne nøkkelen, kan ikke lenger koble til. Den slettede nøkkelen kan fortsatt virke i noen minutter, vanligvis rundt fem, til S3-serverne slutter å godta den. Dette kan ikke angres.",
 	"apiAccess.key.empty": "Du har ingen S3-tilgangsnøkler i dette prosjektet.",
 	"apiAccess.key.search": "Søk i S3-tilgangsnøkler",
 	"apiAccess.key.managed": "Laget av Afterglow eller et annet verktøy",

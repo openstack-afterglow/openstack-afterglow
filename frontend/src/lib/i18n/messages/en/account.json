@@ -378,6 +378,7 @@
 	"apiAccess.key.title": "S3 access keys",
 	"apiAccess.key.help": "For S3 tools such as the AWS CLI. A key can do everything you can do in this project, and it does not expire.",
 	"apiAccess.key.create": "Create S3 access key",
+	"apiAccess.key.deleteConfirm": "Delete \"{name}\"? Tools that use this key can no longer connect. The deleted key may still work for a few minutes, usually about five, until the S3 servers stop accepting it. This cannot be undone.",
 	"apiAccess.key.empty": "You have no S3 access keys in this project.",
 	"apiAccess.key.search": "Search S3 access keys",
 	"apiAccess.key.managed": "Made by Afterglow or another tool",

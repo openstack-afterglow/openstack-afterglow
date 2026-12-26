@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- S3 액세스 키 삭제 창과 사용자 가이드에서, 삭제한 키가 S3 서버에 반영되기까지 몇 분(보통 5분 안팎) 동안 쓰일 수 있다고 안내합니다.
+- The dialog that deletes an S3 access key and the user guide say that the deleted key may still work for a few minutes, usually about five.
+
 ## [1.58.22] - 2026-12-26 (UTC)
 
 ### Changed

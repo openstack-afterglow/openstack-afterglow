@@ -71,7 +71,9 @@
 
 	async function remove(kind: ApiAccessKind, id: string, name: string) {
 		const owner = sessionScopeKey(get(auth));
-		if (!(await confirmDialog(t('apiAccess.deleteConfirm', { name }), { confirmLabel: t('keypairs.delete') }))) return;
+		// The S3 gateways remember a key they have checked for about five minutes.
+		const question = kind === 'key' ? t('apiAccess.key.deleteConfirm', { name }) : t('apiAccess.deleteConfirm', { name });
+		if (!(await confirmDialog(question, { confirmLabel: t('keypairs.delete') }))) return;
 		// The project may have changed while the question was open.
 		if (sessionScopeKey(get(auth)) === owner) await ctrl.remove(kind, id);
 	}

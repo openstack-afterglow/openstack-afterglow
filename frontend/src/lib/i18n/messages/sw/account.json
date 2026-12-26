@@ -378,6 +378,7 @@
 	"apiAccess.key.title": "Funguo za ufikiaji za S3",
 	"apiAccess.key.help": "Kwa zana za S3 kama AWS CLI. Ufunguo unaweza kufanya kila unachoweza kufanya katika mradi huu, na hauishi muda.",
 	"apiAccess.key.create": "Unda ufunguo wa ufikiaji wa S3",
+	"apiAccess.key.deleteConfirm": "Ufute \"{name}\"? Zana zinazotumia ufunguo huu hazitaweza kuunganisha tena. Ufunguo uliofutwa unaweza kuendelea kufanya kazi kwa dakika chache, kwa kawaida kama tano, hadi seva za S3 ziache kuukubali. Hatua hii haiwezi kutenduliwa.",
 	"apiAccess.key.empty": "Huna funguo za ufikiaji za S3 katika mradi huu.",
 	"apiAccess.key.search": "Tafuta funguo za ufikiaji za S3",
 	"apiAccess.key.managed": "Umeundwa na Afterglow au zana nyingine",

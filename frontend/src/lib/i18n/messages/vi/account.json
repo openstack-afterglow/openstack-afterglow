@@ -378,6 +378,7 @@
 	"apiAccess.key.title": "Khóa truy cập S3",
 	"apiAccess.key.help": "Dùng cho công cụ S3 như AWS CLI. Khóa làm được mọi việc bạn làm được trong dự án này và không hết hạn.",
 	"apiAccess.key.create": "Tạo khóa truy cập S3",
+	"apiAccess.key.deleteConfirm": "Xóa \"{name}\"? Công cụ dùng khóa này sẽ không kết nối được nữa. Khóa đã xóa có thể vẫn dùng được trong vài phút, thường khoảng năm phút, cho đến khi máy chủ S3 ngừng chấp nhận. Không thể hoàn tác.",
 	"apiAccess.key.empty": "Bạn không có khóa truy cập S3 trong dự án này.",
 	"apiAccess.key.search": "Tìm khóa truy cập S3",
 	"apiAccess.key.managed": "Do Afterglow hoặc công cụ khác tạo",

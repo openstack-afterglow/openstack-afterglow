@@ -378,6 +378,7 @@
 	"apiAccess.key.title": "S3 访问密钥",
 	"apiAccess.key.help": "用于 AWS CLI 等 S3 工具。密钥可以执行您在此项目中能做的一切，并且不会过期。",
 	"apiAccess.key.create": "创建 S3 访问密钥",
+	"apiAccess.key.deleteConfirm": "删除“{name}”吗？使用此密钥的工具将无法再连接。在 S3 服务器生效之前，已删除的密钥可能仍可使用几分钟（通常约 5 分钟）。此操作无法撤销。",
 	"apiAccess.key.empty": "您在此项目中没有 S3 访问密钥。",
 	"apiAccess.key.search": "搜索 S3 访问密钥",
 	"apiAccess.key.managed": "由 Afterglow 或其他工具创建",
