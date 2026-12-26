@@ -647,7 +647,7 @@ def busy() -> HTTPException:
         409,
         {
             "code": PREFIX + "in_progress",
-            "message": "상주 GPU 인스턴스의 CPU·메모리를 변경하는 중입니다. 완료된 뒤 다시 시도하세요",
+            "message": "상주 인스턴스의 CPU·메모리를 변경하는 중입니다. 완료된 뒤 다시 시도하세요",
         },
     )
 

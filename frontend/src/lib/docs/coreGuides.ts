@@ -29,6 +29,7 @@ export const coreGuides: DocGuide[] = [
 					'BUILD는 생성 중, ACTIVE는 Nova 실행 상태, SHUTOFF는 정지 상태, ERROR는 실패 상태입니다.',
 					'생성 진행 화면의 완료와 ACTIVE는 cloud-init 완료, SSH 로그인 성공, 애플리케이션 정상 응답을 보장하지 않습니다.',
 					'플레이버가 선택 가능해도 용량이 예약된 것은 아닙니다. 제출 직전에 쿼터와 같은 호스트의 CPU·RAM·GPU 여유를 다시 확인하며 최종 배치는 Nova가 결정합니다.',
+					'GPU가 없어도 고성능 컴퓨팅 기준(기본값: 12 vCPU 이상이면서 메모리 32 GiB 초과)에 해당하는 플레이버는 일반 인스턴스로 만들 수 없습니다. 마법사의 안내를 따라 예약 화면으로 이동해 최대 48시간까지 예약하세요. 계속 실행해야 하는 서비스는 도메인 매니저에게 상주 인스턴스를 요청하거나 더 작은 플레이버를 선택하세요.',
 				],
 			},
 			{
@@ -127,7 +128,7 @@ export const coreGuides: DocGuide[] = [
 				id: 'gpu-monitoring',
 				title: '8. GPU 드라이버·모니터링 설치와 업데이트',
 				paragraphs: [
-					'Afterglow로 만드는 Linux GPU VM은 일반 생성, GPU 예약·상주 인스턴스, 관리자 생성, MCP 생성 모두 첫 부팅 때 cloud-init이 GPU 설치기를 실행합니다. 설치기는 NVIDIA 드라이버와 DCGM exporter를 설치하고 Afterglow 성능 모니터링에 VM을 등록합니다. 드라이버를 새로 설치하면 VM이 한 번 재부팅된 뒤 설치가 이어지며, 기록은 /var/log/afterglow-gpu-install.log에 남습니다.',
+					'Afterglow로 만드는 Linux GPU VM은 일반 생성, 고성능 컴퓨팅 예약·상주 인스턴스, 관리자 생성, MCP 생성 모두 첫 부팅 때 cloud-init이 GPU 설치기를 실행합니다. 설치기는 NVIDIA 드라이버와 DCGM exporter를 설치하고 Afterglow 성능 모니터링에 VM을 등록합니다. 드라이버를 새로 설치하면 VM이 한 번 재부팅된 뒤 설치가 이어지며, 기록은 /var/log/afterglow-gpu-install.log에 남습니다.',
 					'Afterglow는 GPU VM에 node_exporter(TCP 9100)와 dcgm_exporter(TCP 9400) 보안 그룹을 붙이고 모니터링 수집 대역에서 오는 접속만 허용합니다. 보안 그룹이 빠진 GPU VM에는 Afterglow가 주기적으로 다시 붙입니다.',
 					'지원 OS는 Ubuntu 22.04·24.04(amd64·arm64)입니다. 자동 설치가 실패했거나, 비GPU 사양에서 GPU 사양으로 리사이즈했거나, 이 기능 전에 만든 VM은 아래 명령으로 직접 설치합니다. Windows는 지원하지 않습니다.',
 				],
