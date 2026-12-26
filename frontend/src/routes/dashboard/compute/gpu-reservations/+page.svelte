@@ -77,7 +77,8 @@
 		compute?: Record<'vcpus' | 'ram_mb', Pick<CapacityProfile, 'domain_limit' | 'domain_in_use' | 'domain_available'>> | null;
 	}
 
-	const firstStart = nextQuarterHour();
+	// Only the form for instances created per booking uses this, and those are non-resident.
+	const firstStart = nextQuarterHour(Date.now() + 30 * 60_000);
 	const firstEnd = new Date(firstStart.getTime() + 60 * 60 * 1000);
 	const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const HISTORY_DAYS = 120;
@@ -502,7 +503,7 @@
 		accessMode = keypairs.length ? 'key' : 'github';
 		keyName = keypairs[0]?.name ?? '';
 		githubUsername = '';
-		const start = nextQuarterHour();
+		const start = nextQuarterHour(Date.now() + leadMinutes * 60_000);
 		startsLocal = toLocalDateTime(start.toISOString());
 		endsLocal = toLocalDateTime(new Date(start.getTime() + 60 * 60 * 1000).toISOString());
 	}

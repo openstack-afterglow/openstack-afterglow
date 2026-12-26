@@ -14,7 +14,7 @@
 	import type { GpuReservation, GpuReservationMode, GpuSshKey, ResidentInstance } from '$lib/types/gpuReservation';
 	import type { Keypair } from '$lib/types/keypair';
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
-	import {
+	import { nextQuarterHour,
 		HOUR_MS, MAX_HORIZON_MS, MAX_RESERVATION_MS, isValidSshPublicKey,
 		residentMutationLevel, residentWindowConflict, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
@@ -102,7 +102,18 @@
 		powerMode = mode;
 		residentId = residents.find(row => row.status !== 'removing' && laneMode(row) === mode)?.resident_id ?? '';
 		gpuSelection = null;
+		if (mode === 'on_demand') startAfterLead();
 	}
+	/** Moves a start that a non-resident instance cannot keep, and keeps the length of the booking. */
+	function startAfterLead() {
+		const from = Date.parse(fromLocalDateTime(startsLocal) ?? '');
+		const to = Date.parse(fromLocalDateTime(endsLocal) ?? '');
+		if (!(from < Date.now() + leadMinutes * 60_000)) return;
+		const next = nextQuarterHour(Date.now() + leadMinutes * 60_000).getTime();
+		startsLocal = toLocalDateTime(new Date(next).toISOString());
+		if (to > from) endsLocal = toLocalDateTime(new Date(next + to - from).toISOString());
+	}
+	untrack(() => { if (!editing && laneMode(residents.find(row => row.resident_id === initial.residentId)) === 'on_demand') startAfterLead(); });
 	const gpuCount = $derived(chosen && !residentCan(chosen, 'gpu_selection') ? 1 : editing?.gpu_count ?? chosen?.gpu_count ?? 1);
 	const choices = $derived(gpuIndexes(gpuCount));
 	const indices = $derived(gpuSelection ?? choices);
@@ -294,7 +305,7 @@
 						<Button variant="secondary" size="sm" disabled={blocked || !Number.isFinite(start)} onclick={() => quickDuration(hours)}>{hours === 24 ? t('reserve.day') : hours === 48 ? t('reserve.maxDays') : t('reserve.hours', { hours })}</Button>
 					{/each}
 				</div>
-				{#if validationKey}<p id="gpu-resident-window-error" role="alert" class="text-sm text-state-danger-text">{t(validationKey, { hours: MAX_RESERVATION_MS / HOUR_MS })}</p>{/if}
+				{#if validationKey}<p id="gpu-resident-window-error" role="alert" class="text-sm text-state-danger-text">{validationKey === 'error.gpu_reservation_start_too_soon' ? powerText('power.lead', { minutes: leadMinutes }) : t(validationKey, { hours: MAX_RESERVATION_MS / HOUR_MS })}</p>{/if}
 			{/if}
 			<Field label={t('reserve.note')} for="gpu-resident-note" error={noteInvalid ? t('reserve.noteInvalid') : undefined}>
 				<TextInput id="gpu-resident-note" bind:value={note} maxlength={120} disabled={!editable || blocked}

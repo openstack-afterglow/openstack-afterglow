@@ -2673,9 +2673,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "db01d8f65cb486aa2ef4a7eec4e70b8e580ad177691c66c4f272339648539630",
-  "reviewed_at": "2026-12-26T16:09:42Z",
-  "summary": "Keep domain mode gates; detect guest use by session scope, audit UID, GPU processes and containers"
+  "source_sha256": "70729c8cf2bd6470a461c192da92e75944b54823e70276aff184181452330b45",
+  "reviewed_at": "2026-12-26T16:28:46Z",
+  "summary": "Booking form default start respects the lead time; power route has no operation card"
 }
 ```
 <!-- architecture-review:end -->
