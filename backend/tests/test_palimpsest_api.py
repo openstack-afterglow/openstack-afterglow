@@ -59,6 +59,10 @@ async def test_palimpsest_routes_are_mounted_under_v1_only():
         "/api/v1/admin/palimpsest/artifacts",
         "/api/v1/admin/palimpsest/artifacts/backfill-digest",
         "/api/v1/admin/palimpsest/digest-status",
+        "/api/v1/admin/palimpsest/image-quota/policies",
+        "/api/v1/admin/palimpsest/image-quota/policies/{tier}/{visibility}",
+        "/api/v1/admin/palimpsest/image-quota/usage/{kind}/{subject_id}",
+        "/api/v1/admin/palimpsest/image-quota/overrides/{kind}/{subject_id}/{visibility}",
     }
     # 레거시 /api 는 baked cloud-init 3종만 허용된다 — 신규 추가 금지
     assert not any(route.path.startswith("/api/palimpsest") for route in app.routes)

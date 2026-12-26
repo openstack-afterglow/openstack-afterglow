@@ -169,7 +169,7 @@ async def admin_identity(request: Request):
     return info
 
 
-async def admin_native_read(request, path, *, query=None):
+async def admin_native_request(request, path, *, method="GET", query=None, json_body=None):
     """Bounded original-human transport; projectless system scope stays projectless."""
     from app.api.palimpsest.hub import _require_palimpsest_enabled
 
@@ -188,11 +188,16 @@ async def admin_native_read(request, path, *, query=None):
         path,
         endpoint=_package_endpoint(_configured_internal_endpoint("palimpsest")),
         headers=headers,
-        method="GET",
+        method=method,
         query=query,
         stream=False,
         forward_body=False,
+        json_body=json_body,
     )
+
+
+async def admin_native_read(request, path, *, query=None):
+    return await admin_native_request(request, path, query=query)
 
 
 @admin_router.get("")

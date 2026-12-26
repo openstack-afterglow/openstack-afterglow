@@ -496,3 +496,12 @@ Native package login은 검증된 `package_authority`·namespace와 **명시적�
 - `docs/squashfs-layer-pipeline.md` — 운영 중인 파이프라인의 빌드/소비 흐름, DB 모델, 버그 이력
 - `union.md` — 설계 원칙의 출처(content-addressable, single-parent, 3-lock, GC). 구현 현황 서술은 낡음
 - `openspec/changes/palimpsest-layered-vm/` — 통합 작업의 proposal과 Phase별 tasks
+
+### Administrator Hub publication quotas
+
+Open **Admin → Libraries → Hub Quotas**. This page shows the live Hub's free and paid tier defaults (stored or seed) and, for an exact Keystone ID, its effective limits and whether they are inherited or overridden. It is not the OpenStack quota or billing-tier editor.
+
+- **Public publication:** select a Keystone user ID. **Internal publication:** select a Keystone project ID. Palimpsest `dev` at `627dee08` charges **private** publication to the publishing user, not the project. No project-private quota or mutation is exposed; this dashboard does not edit user-private quotas either.
+- Edits replace the unique-name count, per-image chain bytes and per-image source bytes for the indicated tier/visibility or subject. Zero is distinct from unlimited; limits use exact decimal bytes/counts through the signed 64-bit maximum. Reset removes only the subject override, resuming its current tier default. Hub enforces the limits on future publication; edits do not delete existing images.
+- Afterglow verifies the current system administrator grant and sends only the original project-scoped human Keystone identity to the trusted Hub. Hub rechecks that grant and applies its own policy. Afterglow uses fixed `GET /v1/admin/image-quota/{policies,usage}`, `PUT .../policies/{tier}/{visibility}`, and `PUT`/`DELETE .../overrides/{kind}/{id}/{visibility}`. Hub remains the source of truth and audits override changes. Changes appear in the Afterglow activity log as `palimpsest_image_quota`. The override routes need a Hub that contains Palimpsest `fec30806`; an older Hub answers 404, which Afterglow reports as unsupported. An unavailable or incompatible Hub does not cause the UI to fall back to example quota values.
+- Build-worker maximum blob bytes and registry allowlist are Kolla deployment settings without an authoritative live API in the inspected Hub. The page displays neither a guessed value nor an edit control for either setting.

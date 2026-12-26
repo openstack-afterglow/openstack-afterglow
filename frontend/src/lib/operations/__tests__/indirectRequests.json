@@ -334,6 +334,11 @@
 		"POST /api/v1/admin/instances/x/start",
 		"POST /api/v1/admin/instances/x/stop"
 	],
+	"routes/admin/libraries/hub-quotas/+page.svelte": [
+		"PUT /api/v1/admin/palimpsest/image-quota/policies/x/x",
+		"PUT /api/v1/admin/palimpsest/image-quota/overrides/x/x/x",
+		"DELETE /api/v1/admin/palimpsest/image-quota/overrides/x/x/x"
+	],
 	"routes/admin/roles/+page.svelte": [
 		"PUT /api/v1/admin/roles/x/implies/x",
 		"DELETE /api/v1/admin/roles/x/implies/x",

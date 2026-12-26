@@ -250,6 +250,8 @@ Notion worker 종료는 dependency timeout의 일시적 `Task.cancelling()` 상�
 
 Palimpsest dashboard의 source 계약은 [catalog·이름 기반 사용](docs/palimpsest.md#46a-이름-기반-에셋-탐색과-관리자-계보-2026-10-25-source)을 따른다. 관리자 catalog는 legacy Dockerfile studio 앞에서 managed SQL/native Hub origin·ancestry를 분리하고, consumer는 native visible bundle·project-private package·published cloud environment를 독립 조회한다. 새 native read routes는 human global system policy와 기존 caller visibility를 분리하며 wrapper가 service credential로 권위를 만들지 않는다. Caller environment POST는 immutable published chain·native write/quota를 확인한 뒤 caller compute와 source-service Manila를 분리해 실행하고, SQL/Redis journal의 lease·allocation·unknown outcome·exact cleanup receipt를 ordinary/admin/MCP 삭제와 공유한다. GET은 side-effect-free이며 새 SQL schema는 없다. Local package unpack은 sibling client의 원자적 graph/digest 검증을 재사용하는 새 CLI command로, matching source release가 필요하다. 기존 Palimpsest 설치/운영 수용 기록은 이 source의 검증으로 승격하지 않는다.
 
+관리자 Libraries의 [Hub Quotas](docs/palimpsest.md#administrator-hub-publication-quotas)는 원본 프로젝트 범위의 현재 시스템 관리자 세션으로 Hub quota API만 호출한다. 공개 게시는 Keystone 사용자별, 내부 게시는 프로젝트별이다. 프로젝트별 비공개 쿼터는 upstream에 없고 worker 최대 blob 크기와 registry allowlist는 Kolla 전용이며 실시간 값이나 수정 동작을 노출하지 않는다.
+
 가입 admission, 이메일/복구 readiness, 로그인 화면의 회원가입 링크 노출은 별도 정책이다. 기존 revisioned enrollment policy에 `public_signup_button_visible`을 추가하고 SQL101은 true column만 additive로 추가하며 기존 admission/quota/revision·row 부재 fallback을 보존한다. System admin만 전역 visibility를 저장하고, 공개 options의 `signup_button_visible`은 visibility·admission·SMTP readiness를 결합한 표시 projection이다. 숨김은 직접 email signup·검증 링크·OIDC account enrollment를 중단하지 않는다. Domain manager의 저장된 signup opt-in/이메일 host 제한은 신규 조직 자동 참여에서 operator provider auto-join ceiling을 추가로 좁히며 기존 멤버 로그인·Accounts/Personal identity topology·global visibility 권한은 바꾸지 않는다.
 
 Notion worker도 공유 work-runtime의 Trove backup scheduler를 실행하며 `_execute_tick`이 실제 Keystone factory를 지연 import한다. 이 공통 service는 기존 FastAPI HTTPException을 사용하므로 worker dependency group도 API와 같은 FastAPI0.136.3을 직접 선언한다. Uvicorn/web listener·boto3·asyncssh를 worker에 추가하거나 scheduler 예외를 숨기지 않는다. Worker의 running/restart0만으로 실행 경로 건강을 주장하지 않으며 실제 image의 scheduler tick과 Docker stdout/stderr 양쪽의 반복 오류를 함께 검증한다.
@@ -2673,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e1839d7f98f3f728a218cd32353a45ad4495aca1a52eabe96272fc68c65705fa",
-  "reviewed_at": "2026-12-26T16:22:25Z",
-  "summary": "Release 1.58.26: wait longer for an issuing that outlives its browser"
+  "source_sha256": "195e0026fdd6029b11ef06698e86f1fa0b601ff33c38940f6fcbc9420906f44d",
+  "reviewed_at": "2026-12-26T19:29:07Z",
+  "summary": "Palimpsest Hub 게시 쿼터 관리: 고정 관리자 endpoint 5개의 현재 시스템 관리자 재검증과 원본 프로젝트 범위 토큰 전달, 응답 검증, 활동 기록 유형, 관리자 화면을 dev 1.58.26 source와 Palimpsest dev 627dee08 계약에서 검토했다."
 }
 ```
 <!-- architecture-review:end -->
