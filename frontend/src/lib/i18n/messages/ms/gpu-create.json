@@ -57,5 +57,7 @@
 	"missing.checking": "Syarat sedang disemak.",
 	"leave.confirm": "Masukan anda belum disimpan. Jika keluar, anda perlu mula semula.",
 	"leave.saving": "Permintaan sedang dihantar. Instans mungkin dicipta walaupun anda keluar sekarang. Semak senarai kemudian.",
-	"leave.action": "Keluar"
+	"leave.action": "Keluar",
+	"warning.noGpu": "Tiada GPU diperuntukkan, jadi hanya sistem prestasi tinggi tanpa GPU boleh dicipta.",
+	"warning.gpuInUse": "Semua GPU yang diperuntukkan sedang digunakan, jadi hanya sistem prestasi tinggi tanpa GPU boleh dicipta sekarang."
 }

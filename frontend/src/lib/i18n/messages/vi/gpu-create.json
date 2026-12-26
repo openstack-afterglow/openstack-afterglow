@@ -57,5 +57,7 @@
 	"missing.checking": "Đang kiểm tra điều kiện.",
 	"leave.confirm": "Nội dung đã nhập chưa được lưu. Nếu rời đi, bạn phải nhập lại từ đầu.",
 	"leave.saving": "Đang gửi yêu cầu. Máy ảo vẫn có thể được tạo dù bạn rời đi. Hãy kiểm tra danh sách sau.",
-	"leave.action": "Rời đi"
+	"leave.action": "Rời đi",
+	"warning.noGpu": "Chưa được cấp GPU, nên chỉ có thể tạo hệ thống hiệu năng cao không có GPU.",
+	"warning.gpuInUse": "Mọi GPU được cấp đều đang dùng, nên hiện chỉ có thể tạo hệ thống hiệu năng cao không có GPU."
 }

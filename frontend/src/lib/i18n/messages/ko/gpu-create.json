@@ -57,5 +57,7 @@
 	"missing.checking": "생성 조건을 확인하고 있습니다.",
 	"leave.confirm": "입력한 내용이 저장되지 않았습니다. 나가면 처음부터 다시 입력해야 합니다.",
 	"leave.saving": "요청을 보내는 중입니다. 지금 나가도 인스턴스가 만들어질 수 있습니다. 나간 뒤 목록에서 확인하세요.",
-	"leave.action": "나가기"
+	"leave.action": "나가기",
+	"warning.noGpu": "할당된 GPU가 없어 GPU가 없는 고성능 시스템만 만들 수 있습니다.",
+	"warning.gpuInUse": "할당된 GPU를 모두 쓰고 있어 지금은 GPU가 없는 고성능 시스템만 만들 수 있습니다."
 }

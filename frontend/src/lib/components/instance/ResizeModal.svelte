@@ -85,7 +85,7 @@
 			if (!selectedId) return;
 			// A size composed just now is only known to need a booking after it was saved; the guide explains it.
 			if (target?.reservation_required && !exceptionReady) return;
-			if (await s.doResize(selectedId, composed?.id === selectedId ? composed : null, target?.reservation_required ? reason.trim() : undefined)) onClose();
+			if (await s.doResize(selectedId, composed?.id === selectedId ? composed : null, ...(target?.reservation_required ? [reason.trim()] : []))) onClose();
 		} finally {
 			submitting = false;
 		}

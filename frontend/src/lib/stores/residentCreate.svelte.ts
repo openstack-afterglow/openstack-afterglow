@@ -26,7 +26,7 @@ const EXTERNAL_STEPS: readonly ResidentStep[] = ['method', 'server', 'review'];
 /** Conditions the server can already tell. They stop the wizard instead of leaving an instance that never becomes ready. */
 export type ResidentBlock = 'readOnly' | 'limit' | 'noGpu' | 'gpuInUse' | 'noFlavor' | 'instanceQuota' | 'sshClosed' | 'instanceSshClosed' | 'privateOnly';
 /** Conditions that cannot be proven either way. They are shown and do not stop anyone. */
-export type ResidentWarning = 'gpuUnknown' | 'quotaUnknown' | 'sshLimited' | 'sshUnknown' | 'privateUnknown';
+export type ResidentWarning = 'gpuUnknown' | 'noGpu' | 'gpuInUse' | 'quotaUnknown' | 'sshLimited' | 'sshUnknown' | 'privateUnknown';
 /** What is still missing in the current step. */
 export type ResidentMissing = 'project' | 'image' | 'windowsImage' | 'gpu' | 'flavor' | 'name' | 'nameTaken' | 'disk' | 'diskQuota' | 'protection' | 'instance' | 'sshUser' | 'server' | 'rebootName' | 'checking';
 
@@ -195,24 +195,24 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	const privateKey = $derived(privateOnly ? JSON.stringify([projectId, networkId, securityGroups]) : null);
 	const privateAnswer = $derived(privateCheck?.key === privateKey ? privateCheck : null);
 
+	/** Why no GPU can be had. A system without one can still be created, so this alone stops nobody. */
+	const gpuShortage = $derived.by((): 'noGpu' | 'gpuInUse' | null => {
+		if (!capacity?.policy_ready) return null;
+		const granted = capacity.profiles.filter((profile) => profile.domain_limit !== 0 && profile.project_limit !== 0);
+		if (granted.some((profile) => profile.domain_available !== 0 && profile.project_available !== 0)) return null;
+		return granted.length ? 'gpuInUse' : 'noGpu';
+	});
 	const domainBlocks = $derived.by((): ResidentBlock[] => {
 		if (loading || failed) return [];
 		const found: ResidentBlock[] = [];
 		if (!canWrite) found.push('readOnly');
 		if (preflight?.limit_reached) found.push('limit');
 		if (management !== 'managed') return found;
-		let noGpuReason: ResidentBlock | null = null;
-		if (capacity?.policy_ready) {
-			const granted = capacity.profiles.filter((profile) => profile.domain_limit !== 0 && profile.project_limit !== 0);
-			// Without a free GPU a system without one can still be created.
-			const gpuFree = granted.some((profile) => profile.domain_available !== 0 && profile.project_available !== 0);
-			if (!gpuFree) noGpuReason = granted.length ? 'gpuInUse' : 'noGpu';
-		}
 		const servers = quota.instances;
 		if (servers && servers.limit >= 0 && servers.in_use >= servers.limit) found.push('instanceQuota');
 		const composable = size.options?.status === 'available' || Boolean(size.options?.gpu_profiles.length);
 		if (size.ready && !size.loading && !size.error && size.options && !composable
-			&& !gpuFlavors.some((entry) => flavorCreateBlock(entry) === null)) found.push(noGpuReason ?? 'noFlavor');
+			&& !gpuFlavors.some((entry) => flavorCreateBlock(entry) === null)) found.push(gpuShortage ?? 'noFlavor');
 		return found;
 	});
 	const sshBlocks = $derived.by((): ResidentBlock[] => {
@@ -228,6 +228,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		const found: ResidentWarning[] = [];
 		if (management === 'managed' && (step === 'method' || step === 'review')) {
 			if (!capacity?.policy_ready) found.push('gpuUnknown');
+			else if (step === 'method' && gpuShortage && !domainBlocks.includes(gpuShortage)) found.push(gpuShortage);
 			if (!quotas?.native_compute) found.push('quotaUnknown');
 		}
 		if (step === 'network' || step === 'review' || step === 'instance' && linkChoice) {

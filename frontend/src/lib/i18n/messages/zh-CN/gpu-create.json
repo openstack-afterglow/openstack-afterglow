@@ -57,5 +57,7 @@
 	"missing.checking": "正在检查创建条件。",
 	"leave.confirm": "输入内容尚未保存。离开后需要重新填写。",
 	"leave.saving": "正在发送请求。现在离开仍可能创建实例。请稍后在列表中确认。",
-	"leave.action": "离开"
+	"leave.action": "离开",
+	"warning.noGpu": "未分配 GPU，因此只能创建不带 GPU 的高性能系统。",
+	"warning.gpuInUse": "已分配的 GPU 均在使用中，目前只能创建不带 GPU 的高性能系统。"
 }

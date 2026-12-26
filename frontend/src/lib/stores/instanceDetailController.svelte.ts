@@ -1278,7 +1278,8 @@ export interface InstanceDetailController {
 	saveSgEdit(portId: string, sgIds: string[]): Promise<void>;
 	loadResizeFlavors(): Promise<void>;
 	selectableResizeFlavor(flavorId: string, composed?: FlavorOption | null): boolean;
-	doResize(flavorId: string, composed?: FlavorOption | null): Promise<boolean>;
+	/** `reservationReason`: of a system administrator, for a size that others have to book. */
+	doResize(flavorId: string, composed?: FlavorOption | null, reservationReason?: string): Promise<boolean>;
 	revertResize(): Promise<void>;
 	confirmResize(): Promise<void>;
 	fetchPasswordPrecheck(serverId: string): Promise<void>;

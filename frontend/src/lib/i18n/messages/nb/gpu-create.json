@@ -57,5 +57,7 @@
 	"missing.checking": "Kontrollerer forholdene.",
 	"leave.confirm": "Det du har fylt ut, er ikke lagret. Går du ut, må du begynne på nytt.",
 	"leave.saving": "Forespørselen sendes. Instansen kan bli opprettet selv om du går ut nå. Kontroller listen etterpå.",
-	"leave.action": "Gå ut"
+	"leave.action": "Gå ut",
+	"warning.noGpu": "Ingen GPU er tildelt, så bare høyytelsessystemer uten GPU kan opprettes.",
+	"warning.gpuInUse": "Alle tildelte GPU-er er i bruk, så bare høyytelsessystemer uten GPU kan opprettes nå."
 }

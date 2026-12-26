@@ -64,6 +64,7 @@ let privateOnly: { checked: boolean; refusal: string | null };
 let capacity: unknown;
 let quotas: Record<string, unknown>;
 let composerProfiles: boolean;
+let highPerformance: (vcpus: number) => boolean;
 let saved: FlavorOption[];
 let betaWrite: boolean;
 let protectionReadable: boolean;
@@ -77,6 +78,9 @@ function options(path: string, _token: string, project: string) {
 	if (path.endsWith('/resident-protection')) {
 		if (!protectionReadable) throw new Error('offline');
 		return { defaults: { snapshot_daily: 3, backup_weekly: 2 }, window: { start: '07:00', end: '23:00', timezone: 'Asia/Seoul' }, residents: [] };
+	}
+	if (path.includes('/gpu-reservations/high-performance?')) {
+		return { qualifies: highPerformance(Number(new URLSearchParams(path.split('?')[1]).get('vcpus'))) };
 	}
 	if (path.endsWith('/capacity')) {
 		if (!capacity) throw new Error('offline');
@@ -118,6 +122,7 @@ beforeEach(() => {
 	planFits = true;
 	hooks.leave = undefined;
 	composerProfiles = true;
+	highPerformance = () => false;
 	preflight = { limit_reached: false, limit: 32, default_always_attached: false, instance_ssh: 'open', security_groups: [group('default', 'closed'), group('ssh', 'open'), group('office', 'limited')] };
 	privateOnly = { checked: true, refusal: null };
 	capacity = { policy_ready: true, profiles: [{ domain_limit: 4, project_limit: 4, domain_available: 3, project_available: 3 }] };
@@ -313,8 +318,8 @@ describe('resident instance wizard', () => {
 
 	it.each([
 		['the project is read-only', () => { betaWrite = false; }, 'block.readOnly'],
-		['the domain has no GPU allocation', () => { capacity = { policy_ready: true, profiles: [{ domain_limit: 0, project_limit: 0, domain_available: 0, project_available: 0 }] }; }, 'block.noGpu'],
-		['every GPU is in use', () => { capacity = { policy_ready: true, profiles: [{ domain_limit: 1, project_limit: 1, domain_available: 0, project_available: 0 }] }; }, 'block.gpuInUse'],
+		['the domain has no GPU allocation and no other size', () => { composerProfiles = false; capacity = { policy_ready: true, profiles: [{ domain_limit: 0, project_limit: 0, domain_available: 0, project_available: 0 }] }; }, 'block.noGpu'],
+		['every GPU is in use and there is no other size', () => { composerProfiles = false; capacity = { policy_ready: true, profiles: [{ domain_limit: 1, project_limit: 1, domain_available: 0, project_available: 0 }] }; }, 'block.gpuInUse'],
 		['the instance quota is used up', () => { quotas = { ...quotas, native_compute: { instances: { limit: 2, in_use: 2 } } }; }, 'block.instanceQuota'],
 		['no GPU flavor can be chosen', () => { composerProfiles = false; }, 'block.noFlavor'],
 	] as const)('says before anything is chosen that %s', async (_name, change, message) => {
@@ -322,6 +327,30 @@ describe('resident instance wizard', () => {
 		open({ projectId: 'beta' });
 		expect(await screen.findByText(tp(message))).toBeTruthy();
 		expect(nextButton().disabled).toBe(true);
+	});
+
+	it('goes on without a GPU to a size that the server calls high-performance', async () => {
+		capacity = { policy_ready: true, profiles: [{ domain_limit: 1, project_limit: 1, domain_available: 0, project_available: 0 }] };
+		highPerformance = (vcpus) => vcpus === 16; // Another rule than the real one: the browser must not know it.
+		open();
+		expect(await screen.findByText(tp('warning.gpuInUse'))).toBeTruthy();
+		await next('image');
+		await selectImage('alpha');
+		await waitFor(() => expect(stepName()).toBe('flavor'));
+		await waitFor(() => expect(hint()).toBe(tp('missing.gpu')));
+		expect(nextButton().disabled).toBe(true);
+		const cores = await screen.findByRole('spinbutton', { name: tw('composer.cores') });
+		await fireEvent.input(cores, { target: { value: '16' } });
+		await fireEvent.blur(cores);
+		await waitFor(() => expect(nextButton().disabled).toBe(false));
+		mocks.post.mockImplementationOnce(async (_path, body, _token, _project, opts) => {
+			opts.beforeDispatch();
+			const result = { ...flavor('system', body), high_performance: true };
+			saved = [result];
+			return result;
+		});
+		await fireEvent.click(nextButton());
+		await waitFor(() => expect(stepName()).toBe('network'));
 	});
 
 	it('says when the domain has reached the number of resident instances', async () => {

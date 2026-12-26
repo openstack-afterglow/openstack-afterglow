@@ -57,5 +57,7 @@
 	"missing.checking": "Checking the conditions.",
 	"leave.confirm": "Your entries are not saved. If you leave, you have to start again.",
 	"leave.saving": "The request is being sent. The instance may be created even if you leave now. Check the list afterwards.",
-	"leave.action": "Leave"
+	"leave.action": "Leave",
+	"warning.noGpu": "No GPU is allocated, so only high-performance systems without a GPU can be created.",
+	"warning.gpuInUse": "Every allocated GPU is in use, so only high-performance systems without a GPU can be created now."
 }

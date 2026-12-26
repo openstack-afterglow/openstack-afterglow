@@ -57,5 +57,7 @@
 	"missing.checking": "Masharti yanakaguliwa.",
 	"leave.confirm": "Ulichoingiza hakijahifadhiwa. Ukiondoka utaanza upya.",
 	"leave.saving": "Ombi linatumwa. Instansi inaweza kuundwa hata ukiondoka sasa. Kagua orodha baadaye.",
-	"leave.action": "Ondoka"
+	"leave.action": "Ondoka",
+	"warning.noGpu": "Hakuna GPU iliyotengwa, kwa hivyo ni mifumo ya utendaji wa juu isiyo na GPU tu inayoweza kuundwa.",
+	"warning.gpuInUse": "GPU zote zilizotengwa zinatumika, kwa hivyo sasa ni mifumo ya utendaji wa juu isiyo na GPU tu inayoweza kuundwa."
 }
