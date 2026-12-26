@@ -1,5 +1,5 @@
 import { fromLocalDateTime } from './instanceUsage';
-import type { GpuReservation } from '$lib/types/gpuReservation';
+import type { GpuReservation, ReservationExtensionOptions } from '$lib/types/gpuReservation';
 
 export const HOUR_MS = 3_600_000;
 export const MAX_RESERVATION_MS = 48 * HOUR_MS;
@@ -92,4 +92,37 @@ const SSH_PUBLIC_KEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk
 /** One public-key line only; options such as command="..." are rejected exactly as the server does. */
 export function isValidSshPublicKey(value: string): boolean {
 	return SSH_PUBLIC_KEY.test(value.trim());
+}
+
+/** A booking of the caller that runs now and can be asked to run longer. */
+export function canExtend(row: GpuReservation, now: number): boolean {
+	return row.can_manage && row.status === 'active' && Date.parse(row.ends_at) > now;
+}
+
+const ENDS_SOON_MS = HOUR_MS;
+export function endsSoon(row: GpuReservation, now: number): boolean {
+	return canExtend(row, now) && Date.parse(row.ends_at) - now <= ENDS_SOON_MS;
+}
+
+type ExtensionWindow = Pick<ReservationExtensionOptions, 'ends_at' | 'latest_ends_at' | 'extendable'>;
+
+/** 1, 2 and 4 more hours as far as they fit, and the latest possible end if none of them is that. */
+export function extensionChoices(options: ExtensionWindow): { hours: number | null; end: number }[] {
+	if (!options.extendable) return [];
+	const end = Date.parse(options.ends_at);
+	const latest = Date.parse(options.latest_ends_at);
+	const choices: { hours: number | null; end: number }[] = [1, 2, 4]
+		.map((hours) => ({ hours, end: end + hours * HOUR_MS })).filter((choice) => choice.end <= latest);
+	return choices.some((choice) => choice.end === latest) ? choices : [...choices, { hours: null, end: latest }];
+}
+
+/** The end to ask for, or null. The input has no seconds: its last minute means the latest end itself. */
+export function extensionEnd(local: string, options: ExtensionWindow): number | null {
+	const chosen = Date.parse(fromLocalDateTime(local) ?? '');
+	const end = Date.parse(options.ends_at);
+	const latest = Date.parse(options.latest_ends_at);
+	if (!options.extendable || !Number.isFinite(chosen)) return null;
+	const minute = (value: number) => Math.floor(value / 60_000);
+	if (minute(chosen) === minute(latest)) return latest;
+	return chosen > end && chosen < latest ? chosen : null;
 }

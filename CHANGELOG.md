@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+## [1.58.18] - 2026-12-26 (UTC)
+
+### Added
+
+- 사용 중인 GPU 예약을 연장할 수 있습니다. 이어지는 시간에 같은 GPU를 쓰는 다른 예약이 없을 때만 가능하며, 연장할 수 있는 최대 시각과 그 이유를 보여 줍니다. 열려 있는 세션과 실행 중인 프로그램, 볼륨, 접속 VPN은 그대로 유지됩니다. 종료 한 시간 전부터 예약 화면에서 연장을 안내합니다. 인스턴스에 아직 적용되지 않은 연장은 완료로 표시하지 않고 자동으로 다시 시도합니다.
+- The owner of a GPU booking in use can extend it while the time after it is free. The latest possible end and the reason for it are shown, open sessions and programs keep running, and an extension that the instance has not applied yet is shown as such and retried.
+
+### Changed
+
+- 상주 GPU 인스턴스의 볼륨 연결·해제·대여와 패키지 작업이 단계 사이에서 기다리는 시간을 줄였습니다. 전체 점검 사이의 30초 동안에도 5초마다 다음 단계를 진행합니다.
+- Volume and package work on resident GPU instances waits less between its steps: it goes on every 5 seconds during the 30 seconds between full checks.
+
 ## [1.58.17] - 2026-12-25 (UTC)
 
 ### Added

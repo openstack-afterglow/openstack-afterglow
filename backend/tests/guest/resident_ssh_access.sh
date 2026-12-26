@@ -32,6 +32,7 @@ manage() { # the way the service calls it: the management account, sudo and one 
 }
 grant() { manage grant "$1" "$2" "${4:-$later}" "${5-}" < "/w/$3.pub"; }
 revoke() { manage revoke "$1" "$2" "" </dev/null; }
+extend() { manage extend "$1" "$2" "$4" < "/w/$3.pub"; }
 sync() { manage sync "$@" </dev/null; }
 processes() { ps -eo pid=,ruid=,euid=,stat=,args= | awk -v uid="$(id -u "$1")" '($2 == uid || $3 == uid) && $4 !~ /^Z/ { print; n++ } END { exit !n }'; }
 others_work() {
@@ -203,11 +204,48 @@ check "an expired key is refused" bash -c "$(declare -f grant manage login); $(d
 check "a key that is still valid for a minute works" grant alice "$D" alice "$(date -u -d '+60 seconds' +%Y%m%d%H%M%SZ)"
 check "with its login" login alice alice true
 ln -sf /usr/share/zoneinfo/Asia/Seoul /etc/localtime
-check "the end of a booking does not depend on the time zone" bash -c "$(declare -f grant manage login); $(declare -p options script later)
+check "the end of a booking does not depend on the time zone" bash -c "$(declare -f grant revoke manage login); $(declare -p options script later)
     grant alice $D alice $(date -u -d '+60 seconds' +%Y%m%d%H%M%SZ) && login alice alice true &&
+    revoke alice $D &&
     grant alice $D alice $(date -u -d '-60 seconds' +%Y%m%d%H%M%SZ) && ! login alice alice true"
 ln -sf /usr/share/zoneinfo/UTC /etc/localtime
 check "revoke" revoke alice "$D"
+
+echo "# an extension while the booking runs"
+seconds() { date -u -d "+$1 seconds" +%Y%m%d%H%M%SZ; }
+until_old_end() { while [[ $(date -u +%Y%m%d%H%M%SZ) < $old ]]; do sleep 0.5; done; sleep 1.5; }
+old=$(seconds 25)
+check "a booking with a near end" grant alice "$A" alice "$old" 0
+login alice alice 'for i in $(seq 45); do echo $i > ~/ticks; sleep 1; done; echo done > ~/session-finished' &
+login alice alice 'setsid -f sleep 7601 >/dev/null 2>&1'
+listener=$(systemctl show -p MainPID --value ssh.service)
+check "the end moves" extend alice "$A" alice "$(seconds 3600)"
+check "and moving it again changes nothing" extend alice "$A" alice "$(seconds 3600)"
+moved=$(cat /etc/ssh/afterglow-resident-keys/alice)
+check "a late older end does not shorten it" extend alice "$A" alice "$old"
+check "a late grant with the old end does not either" grant alice "$A" alice "$old" 0
+check "the time in the key file stays" test "$(cat /etc/ssh/afterglow-resident-keys/alice)" = "$moved"
+check "another booking cannot extend the account" status 65 extend alice "$D" alice "$later"
+check "an account without a booking is not opened" status 65 extend carol "$D" alice "$later"
+until_old_end
+check "a new login works after the old end" login alice alice 'test "$CUDA_VISIBLE_DEVICES" = 0'
+check "the program from before still runs" pgrep -u alice -f 'sleep 7601'
+check "sshd was not restarted" test "$(systemctl show -p MainPID --value ssh.service)" = "$listener"
+check "the open session reaches its own end" retry bash -c 'sleep 1; [ -e /home/alice/session-finished ]'
+check "sync leaves the extended booking alone" sync "active:alice:$A" "active:bob:$B"
+check "an unknown extended booking keeps access" sync "active:bob:$B"
+check "its key works" login alice alice true
+old=$(seconds 6)
+check "revoke before the control" revoke alice "$A"
+check "control: a booking that is not extended" grant alice "$C" alice "$old"
+until_old_end
+check "has no new login after its end" not login alice alice true
+check "an extension that arrives late opens its login again" extend alice "$C" alice "$(seconds 600)"
+check "with its key" login alice alice true
+check "the end closes an extended booking" revoke alice "$C"
+check "for good" status 65 extend alice "$C" alice "$later"
+check "without a login" not login alice alice true
+check "management, ubuntu, root and bob work" others_work
 
 echo "# accounts that are not ours"
 useradd --create-home stranger

@@ -259,3 +259,40 @@ describe('resident detail panel on the GPU schedule', () => {
 		expect(within(panel()!).getByText('ip-one')).toBeTruthy();
 	});
 });
+
+describe('a booking that ends soon', () => {
+	const row = (minutes: number, extra: Record<string, unknown> = {}) => ({
+		reservation_id: `ends-${minutes}`, mode: 'resident', resident_id: 'one', gpu_profile: 'H100', gpu_count: 1,
+		starts_at: new Date(Date.now() - 3_600_000).toISOString(), ends_at: new Date(Date.now() + minutes * 60_000).toISOString(),
+		note: null, status: 'active', revision: 'b'.repeat(32), instance_id: 'srv-one', instance_request: null, last_error_code: null,
+		running_after_end: false, can_manage: true, access: null, extension: null, ...extra,
+	});
+	const reminder = /Lab one.*(연장할 수 있습니다)/;
+
+	it('is announced and opens with the choices for an extension', async () => {
+		const load = mocks.get.getMockImplementation()!;
+		const booking = row(30);
+		mocks.get.mockImplementation(async (path: string) => {
+			if (path.startsWith('/api/v1/gpu-reservations?')) return { items: [booking], next_cursor: null };
+			if (path.endsWith('/ends-30/extension')) return {
+				reservation_id: 'ends-30', starts_at: booking.starts_at, ends_at: booking.ends_at, max_hours: 48, limit: 'next_booking',
+				latest_ends_at: new Date(Date.parse(booking.ends_at) + 2 * 3_600_000).toISOString(), extendable: true, blocked_code: null, extension: null,
+			};
+			return load(path);
+		});
+		render(Page);
+		await screen.findByText(reminder);
+		// The button in the list also names the booking; this is the one of the reminder.
+		await fireEvent.click(screen.getByRole('button', { name: tr('extend.action') }));
+		expect(await screen.findByText(tr('extend.limit.next_booking'))).toBeTruthy();
+	});
+
+	it('is not announced for others or while there is time', async () => {
+		const load = mocks.get.getMockImplementation()!;
+		mocks.get.mockImplementation(async (path: string) => path.startsWith('/api/v1/gpu-reservations?')
+			? { items: [row(30, { can_manage: false, status: 'reserved' }), row(90)], next_cursor: null } : load(path));
+		render(Page);
+		await waitFor(() => expect(document.querySelectorAll('button.block')).toHaveLength(2));
+		expect(screen.queryByText(reminder)).toBeNull();
+	});
+});

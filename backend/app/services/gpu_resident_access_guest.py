@@ -3,7 +3,7 @@
 Root-owned state in /var/lib/afterglow-resident-access binds an account to its UID and a booking to its account.
 sshd reads the keys of these accounts only from a root-owned file; nothing below a home directory is a login.
 
-Exit status: 0 done, 64 the sshd layout cannot be secured, 65 (sync) an active booking has to be granted again,
+Exit status: 0 done, 64 the sshd layout cannot be secured, 65 (sync, extend) the booking has to be granted again,
 66 the sshd configuration is invalid or not effective and the previous files are back, 75 processes remain,
 anything else: failed. Every action may be repeated after a failure or an interruption at any point.
 """
@@ -279,6 +279,20 @@ close_account() {
     return "$rc"
 }
 
+# A request that waited may carry the end from before an extension; the end of a booking only moves to later.
+last_end() { # expires
+    local before=
+    if [ -f "$ends" ]; then before=$(cat -- "$ends"); fi
+    if [[ $before =~ ^[0-9]{14}Z$ && $before > $1 ]]; then printf '%s' "$before"; else printf '%s' "$1"; fi
+}
+
+write_keys() { # expires; public keys in $public_keys
+    local until key
+    until=$(key_expiry "$1") || return 1
+    while IFS= read -r key; do printf 'expiry-time="%s" %s\n' "$until" "$key"; done <<< "$public_keys" |
+        put "$key_file" 0644
+}
+
 forget_booking() { rm -f -- "$ends" "$active"; }
 
 case $action in
@@ -308,11 +322,10 @@ grant)
         printf '%s\n' "$expires" | put "$ends" 0600
         printf '%s\n' "$reservation" | put "$active" 0600
     fi
+    expires=$(last_end "$expires")
     printf '%s\n' "$expires" | put "$ends" 0600
     install -d -m 0711 -o root -g root -- "$keys"
-    until=$(key_expiry "$expires")
-    while IFS= read -r key; do printf 'expiry-time="%s" %s\n' "$until" "$key"; done <<< "$public_keys" |
-        put "$key_file" 0644
+    write_keys "$expires"
     rc=0
     install_config "$devices" || rc=$?
     if [ "$rc" != 0 ]; then
@@ -322,6 +335,20 @@ grant)
     fi
     usermod --lock --expiredate '' -- "$user"
     ! expired
+    ;;
+extend)
+    # Only the time in the key file changes. sshd reads that file for every login, so nothing is reloaded, and every open
+    # session and program stays. An account that is not open for exactly this booking is never opened here.
+    select_user "$1"
+    reservation=$2 expires=$3
+    public_keys=$(cat)
+    [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $public_keys ]] || exit 1
+    [[ -f $active && $(cat -- "$active") == "$reservation" ]] || exit 65
+    bind_account && is_open || exit 65
+    expires=$(last_end "$expires")
+    # The keys first: the recorded end must never be later than what the keys allow.
+    write_keys "$expires"
+    printf '%s\n' "$expires" | put "$ends" 0600
     ;;
 revoke)
     select_user "$1"

@@ -850,6 +850,10 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 예약 종료는 자동 stop/delete가 아니다. 예약 VM에는 내부 `warn` expiry를 설정해 그대로 실행하고 disk를 보존한다. 같은 GPU 자원이 필요한 후속 예약이 있을 때만 이전 reservation-owned VM을 shelve-offload하며, 후속 예약이 없으면 사용자에게 경고한다. `/api/v1/gpu-reservations`는 현재 domain의 일정과 용량을 제공하되 다른 project의 요청자·project·instance identity를 숨긴다. 첫-party Afterglow create는 unlaunched reservation을 반영하지만 native Nova CLI/API의 직접 요청은 pool policy와 예약 검사를 우회할 수 있다. 이 기능은 global Nova enforcement나 물리 GPU의 독점 예약을 주장하지 않는다.
 
+**사용 중인 예약 연장.** `gpu_reservation_extension`은 본인의 `active` 예약의 `ends_at`만 뒤로 옮긴다. 요청은 새 종료 시각을 보내므로 반복해도 한 번만 바뀐다. 새 예약과 같은 SQL lock(상주는 resident, on-demand는 graph lease와 resource class) 안에서 잠금 읽기로 추가 구간의 겹침 또는 pool의 최고 동시 수요, 시작부터 48시간, 크기 변경을 검사하고 같은 transaction에서 쓴다. 이전 종료 시각의 3초 전까지만 저장한다. 종료 처리는 `_claim_end`가 같은 행을 잠그고 끝난 시각을 다시 확인해 `completed`로 확정한 뒤에만 VPN·계정·볼륨을 거두므로 연장과 종료 가운데 하나만 일어난다. VPN, 볼륨 대여, 공유 볼륨은 종료 시각을 복사하지 않고 매번 예약 행에서 읽는다.
+
+이전 종료 시각을 지닌 것은 게스트 키의 `expiry-time`과 on-demand VM의 사용 일정뿐이다. 독립 background role `gpu-reservation-extensions`가 5초마다(실패하면 15초 뒤) 이를 고친다. 상주 계정 스크립트의 `extend`는 그 예약으로 이미 열린 계정의 root 소유 키 파일과 종료 기록만 바꾸고 sshd를 reload하지 않으며, 종료 시각은 늦춰지기만 한다. 확인된 시각은 schema 변경 없이 `instance_request["extension"]`의 `access_until`에 두고, `ends_at`보다 이르면 API가 `pending`을 돌려준다.
+
 사용자 화면은 예약 이력을 최근120일·향후14일로 요청하며 30일 이내의 keyset 페이지를 중복 제거해 합친 뒤 화면에서50건씩 표시한다. API의 단일 date range는 최대31일이고 예약 영속기록은 표시범위와 무관하게 유지한다.
 
 기존 per-instance Gnocchi/Prometheus surface가 GPU utilization·GPU memory·DCGM GPU temperature·disk/network I/O를 제공하고 `disk_usage`는 node_exporter root filesystem 사용률을 추가한다. GPU temperature는 장치별 DCGM 표본의 instance 평균이며 미수집은0으로 대체하지 않는다. Disk allocation은 guest filesystem usage와 별도 지표다. 예약 화면은 pool/project allocation·현재 available을 표시하고 인스턴스 링크는 상세 metrics panel로 연결한다.
@@ -2648,9 +2652,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "4e85e30236778829bf251166ac77893054461029171646f80e2fdbe76ad60d1a",
-  "reviewed_at": "2026-12-25T23:43:26Z",
-  "summary": "Package operations report only their own changes"
+  "source_sha256": "e12a4dc5de5a0db28dce25ca84a8a7698513c93a2bf213cd7ef583f3faa16d34",
+  "reviewed_at": "2026-12-26T05:59:44Z",
+  "summary": "Release 1.58.18"
 }
 ```
 <!-- architecture-review:end -->

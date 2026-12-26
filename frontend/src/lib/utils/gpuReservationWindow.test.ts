@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isValidSshPublicKey, MAX_RESERVATION_MS, nextQuarterHour, reservationWindowInvalid, selectResidentWindow } from './gpuReservationWindow';
+import { extensionChoices, extensionEnd, isValidSshPublicKey, MAX_RESERVATION_MS, nextQuarterHour, reservationWindowInvalid, selectResidentWindow } from './gpuReservationWindow';
 import { toLocalDateTime } from './instanceUsage';
 
 const NOW = Date.parse('2026-12-09T03:07:00Z');
@@ -52,5 +52,24 @@ describe('isValidSshPublicKey', () => {
 		expect(isValidSshPublicKey(`${key}\n${key}`)).toBe(false);
 		expect(isValidSshPublicKey('-----BEGIN OPENSSH PRIVATE KEY-----')).toBe(false);
 		expect(isValidSshPublicKey('ssh-dss AAAAB3NzaC1kc3MAAAA')).toBe(false);
+	});
+});
+
+describe('extending a booking', () => {
+	const at = (minutes: number, seconds = 0) => new Date(Date.UTC(2030, 0, 1, 10, minutes, seconds)).toISOString();
+	const window = (latest: string, extendable = true) => ({ ends_at: at(0), latest_ends_at: latest, extendable });
+
+	it('offers 1, 2 and 4 hours as far as they fit, and the latest end', () => {
+		expect(extensionChoices(window(at(600))).map((choice) => choice.hours)).toEqual([1, 2, 4, null]);
+		expect(extensionChoices(window(at(120))).map((choice) => choice.hours)).toEqual([1, 2]);
+		expect(extensionChoices(window(at(30)))).toEqual([{ hours: null, end: Date.parse(at(30)) }]);
+		expect(extensionChoices(window(at(0), false))).toEqual([]);
+	});
+
+	it('takes the last minute as the latest end itself and refuses anything else outside', () => {
+		const latest = at(90, 42);
+		expect(extensionEnd(toLocalDateTime(latest), window(latest))).toBe(Date.parse(latest));
+		expect(extensionEnd(toLocalDateTime(at(60)), window(latest))).toBe(Date.parse(at(60)));
+		for (const value of [toLocalDateTime(at(0)), toLocalDateTime(at(91)), '']) expect(extensionEnd(value, window(latest))).toBeNull();
 	});
 });

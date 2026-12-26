@@ -5,9 +5,12 @@
 	import { t } from '$lib/i18n/ns/gpu-reservation';
 	import { t as ti } from '$lib/i18n/ns/instance';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import { canWrite } from '$lib/stores/auth';
 	import type { GpuReservation } from '$lib/types/gpuReservation';
 	import { reservationErrorCodeText } from '$lib/utils/gpuReservationErrors';
+	import { canExtend } from '$lib/utils/gpuReservationWindow';
 	import { bookingResizeNotice } from '$lib/utils/residentStatus';
+	import GpuBookingExtension from './GpuBookingExtension.svelte';
 
 	interface Props {
 		reservation: GpuReservation;
@@ -19,9 +22,13 @@
 		onopenkeys?: () => void;
 		/** Set when this booking is only reachable through the VPN. */
 		onopenvpn?: () => void;
+		/** Set where the booking can be extended; called when its end or the state of an extension changed. */
+		onextended?: () => void | Promise<void>;
+		/** Open the choices for an extension at once. */
+		extending?: boolean;
 	}
 
-	let { reservation, statusLabel, onclose, onopeninstance, onopenkeys, onopenvpn, now = Date.now(), embedded = false }: Props = $props();
+	let { reservation, statusLabel, onclose, onopeninstance, onopenkeys, onopenvpn, onextended, extending = false, now = Date.now(), embedded = false }: Props = $props();
 
 	const titleId = $props.id();
 	let copyState = $state<'idle' | 'copied' | 'failed'>('idle');
@@ -117,6 +124,9 @@
 			<p class="mt-2 text-sm text-ink-2">{t('access.from', { time: format.format(new Date(reservation.starts_at)) })}</p>
 		{:else if phase === 'active' || phase === 'ended'}
 			<p class="mt-2 text-sm text-ink-2">{t('access.until', { time: format.format(new Date(reservation.ends_at)) })}</p>
+		{/if}
+		{#if onextended && $canWrite && canExtend(reservation, now)}
+			{#key reservation.reservation_id}<GpuBookingExtension {reservation} {now} open={extending} {onextended} />{/key}
 		{/if}
 		{#if access || embedded}
 			<dl class="mt-3 rounded-md border border-line bg-surface-sunken px-3">
