@@ -224,6 +224,7 @@
 	"applications.kubeflow_trainer.requirements": "Én server med en instanstype på 8 GB oppfyller minimumskravet. Krever Kubernetes 1.31 eller nyere, men ikke vedvarende volum. GPU-er brukes bare hvis treningsjobbene ber om dem.",
 	"applications.kubeflow_trainer.access": "Det finnes ikke noe nettgrensesnitt. Opprett først en ClusterTrainingRuntime eller TrainingRuntime, og send deretter inn en TrainJob med kubectl.",
 	"apps.minimumServers": "Minimum: {servers} servere ({serverCpu} vCPU, {serverMemory} MiB hver)",
+	"apps.accessHeading": "Slik får du tilgang til applikasjonen",
 	"apps.clusterOnly": "Tjenestene kan bare nås inne i klyngen (ClusterIP). Etter installasjonen kobler du til med kubectl og klyngeadministratortilgang, for eksempel kubectl port-forward.",
 	"apps.serverReplicas": "Antall API-serverreplikaer",
 	"apps.serverReplicasHelp": "Antall Pod-er som leverer nettgrensesnittet og API-et til Argo CD, 1 eller 2.",

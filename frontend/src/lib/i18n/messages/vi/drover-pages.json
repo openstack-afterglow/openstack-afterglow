@@ -224,6 +224,7 @@
 	"applications.kubeflow_trainer.requirements": "Một máy chủ có cấu hình máy 8 GB là đủ mức tối thiểu. Cần Kubernetes 1.31 trở lên, không cần ổ đĩa bền vững. GPU chỉ được dùng khi tác vụ huấn luyện yêu cầu.",
 	"applications.kubeflow_trainer.access": "Không có giao diện web. Trước tiên hãy tạo ClusterTrainingRuntime hoặc TrainingRuntime, sau đó gửi TrainJob bằng kubectl.",
 	"apps.minimumServers": "Tối thiểu: {servers} máy chủ ({serverCpu} vCPU, {serverMemory} MiB mỗi máy)",
+	"apps.accessHeading": "Cách truy cập ứng dụng",
 	"apps.clusterOnly": "Dịch vụ chỉ truy cập được từ bên trong cụm (ClusterIP). Sau khi cài đặt, hãy kết nối bằng kubectl với quyền quản trị cụm, ví dụ kubectl port-forward.",
 	"apps.serverReplicas": "Số bản sao máy chủ API",
 	"apps.serverReplicasHelp": "Số Pod cung cấp giao diện web và API của Argo CD, 1 hoặc 2.",

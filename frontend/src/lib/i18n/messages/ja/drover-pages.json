@@ -224,6 +224,7 @@
 	"applications.kubeflow_trainer.requirements": "8 GB フレーバーのサーバー 1 台で最小要件を満たします。Kubernetes 1.31 以降が必要で、永続ボリュームは不要です。GPU は学習ジョブが要求した場合にのみ使用します。",
 	"applications.kubeflow_trainer.access": "Web 画面はありません。先に ClusterTrainingRuntime または TrainingRuntime を作成し、kubectl で TrainJob を投入してください。",
 	"apps.minimumServers": "最小: サーバー {servers} 台（各 {serverCpu} vCPU、{serverMemory} MiB）",
+	"apps.accessHeading": "アプリケーションへのアクセス方法",
 	"apps.clusterOnly": "サービスにはクラスター内部（ClusterIP）からのみアクセスできます。インストール後、クラスター管理者権限の kubectl で接続してください（例: kubectl port-forward）。",
 	"apps.serverReplicas": "API サーバーのレプリカ数",
 	"apps.serverReplicasHelp": "Argo CD の Web 画面と API を提供する Pod の数です。1～2 を指定できます。",

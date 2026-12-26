@@ -224,6 +224,7 @@
 	"applications.kubeflow_trainer.requirements": "One server with an 8 GB flavor meets the minimum. Needs Kubernetes 1.31 or later and no persistent volume. GPUs are used only if your training jobs request them.",
 	"applications.kubeflow_trainer.access": "There is no web interface. Create a ClusterTrainingRuntime or TrainingRuntime first, then submit a TrainJob with kubectl.",
 	"apps.minimumServers": "Minimum: {servers} servers ({serverCpu} vCPU, {serverMemory} MiB each)",
+	"apps.accessHeading": "How to access the application",
 	"apps.clusterOnly": "Services are reachable only inside the cluster (ClusterIP). After installation, connect using kubectl with cluster administrator access, for example kubectl port-forward.",
 	"apps.serverReplicas": "API server replicas",
 	"apps.serverReplicasHelp": "Number of Pods serving the Argo CD web interface and API, 1 or 2.",

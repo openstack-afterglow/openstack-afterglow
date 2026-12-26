@@ -525,6 +525,10 @@ Drover의 `/v1/application-templates`와 `/v1/clusters/{cluster_id}/applications
 
 BFF는 애플리케이션 경로에서 제거 요청의 `delete_data=true` 또는 `delete_data=false`만 허용하고, 다른 쿼리는 Drover로 보내지 않고 HTTP 400으로 거부합니다. 거부된 제거를 취소하고 `READY`로 되돌리려면 Drover API에 처음과 같은 입력으로 설치를 다시 요청해야 하며, 현재 UI에는 이 동작이 없습니다.
 
+### 상세 화면의 앱 진행 및 접속
+
+프로젝트 클러스터 상세 개요는 진행 중·실패·준비 완료 앱을 목록 앞에 표시한다. 카탈로그와 `GET /api/v1/k3s/clusters/{cluster_id}/applications/{template_id}`의 설치 상태를 읽고, 진행 중인 설치는 3초마다 갱신한다. 진행률을 추정하지 않고 Drover 상태와 현재 단계를 표시한다. 일시적 오류는 다시 조회할 수 있으며 권한 거절이나 미지원 상태 경로는 기존대로 표시하지 않는다. 준비 완료 후 Argo CD·Ray는 로컬 포트 포워딩 명령, Slurm은 로그인 Pod 명령, Kubeflow Trainer와 GitHub Actions는 각 작업 제출 방법을 안내한다. 새로운 공개 엔드포인트를 만들지 않는다.
+
 ### 관리자 프리셋과 앱 템플릿의 저장 경계
 
 관리자 프리셋 편집기는 프로젝트 범위의 `/api/v1/flavors` 목록에서 기본 에이전트 플레이버를 선택한다. 목록에서 빠진 기존 ID는 명시적으로 바꾸기 전까지 보존한다. Afterglow 관리자 목록 프록시(`/api/v1/admin/k3s-cluster-templates` → `/v1/admin/cluster-templates`)는 응답을 그대로 전달하고, 프리셋 쓰기는 `/api/v1/k3s/cluster-templates`에서 Drover로 전달한다. 현재 저장소에 정의된 프리셋 계약에는 애플리케이션 연결 필드가 없다. 프리셋에 앱을 연결하려면 Drover가 앱 템플릿 ID를 저장·반환하고 적용하는 필드를 먼저 제공해야 한다. 앱 입력값(특히 비밀 입력)은 프리셋에 저장하지 않는다.

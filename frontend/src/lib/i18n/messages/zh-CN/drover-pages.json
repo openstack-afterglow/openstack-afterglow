@@ -224,6 +224,7 @@
 	"applications.kubeflow_trainer.requirements": "一台 8 GB 实例类型的服务器即可满足最低要求。需要 Kubernetes 1.31 或更高版本，无需持久卷。仅当训练作业请求时才会使用 GPU。",
 	"applications.kubeflow_trainer.access": "没有网页界面。请先创建 ClusterTrainingRuntime 或 TrainingRuntime，然后使用 kubectl 提交 TrainJob。",
 	"apps.minimumServers": "最低要求：{servers} 台服务器（每台 {serverCpu} vCPU、{serverMemory} MiB）",
+	"apps.accessHeading": "如何访问应用",
 	"apps.clusterOnly": "服务只能在集群内部访问（ClusterIP）。安装后，请使用具有集群管理员权限的 kubectl 连接，例如 kubectl port-forward。",
 	"apps.serverReplicas": "API 服务器副本数",
 	"apps.serverReplicasHelp": "提供 Argo CD 网页界面和 API 的 Pod 数量，可选 1 或 2。",

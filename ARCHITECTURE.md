@@ -2,7 +2,9 @@
 
 ## Overview
 
-**Drover 애플리케이션 템플릿 (source/local):** 프로젝트 k3s 생성과 상세 개요는 기존 `/api/v1/k3s` BFF 및 Drover 0.4.21 카탈로그·설치 상태를 사용한다. 권한과 설치 실행은 Drover가 소유하고, Afterglow에는 입력 저장소를 두지 않는다. BFF는 입력을 담은 요청의 upstream HTTP 오류를 고정 코드로 제한하며 활동 기록은 구조적 상태만 남긴다. 애플리케이션 경로의 쿼리는 제거 요청의 `delete_data=true|false`만 전달하고 나머지는 거부한다. 데이터 삭제는 템플릿 이름을 입력한 별도 확인 뒤에만 요청한다. 기존 템플릿 없는 생성 본문과 Magnum Containers API는 변경하지 않는다.
+**Drover 애플리케이션 템플릿 (source/local):** 프로젝트 k3s 생성과 상세 개요는 기존 `/api/v1/k3s` BFF 및 Drover 카탈로그·설치 상태를 사용한다. 권한과 설치 실행은 Drover가 소유하고, Afterglow에는 입력 저장소를 두지 않는다. BFF는 입력을 담은 요청의 upstream HTTP 오류를 고정 코드로 제한하며 활동 기록은 구조적 상태만 남긴다. 애플리케이션 경로의 쿼리는 제거 요청의 `delete_data=true|false`만 전달하고 나머지는 거부한다. 데이터 삭제는 템플릿 이름을 입력한 별도 확인 뒤에만 요청한다. 기존 템플릿 없는 생성 본문과 Magnum Containers API는 변경하지 않는다.
+
+Drover 생성은 목록 로딩·오류(재시도)·빈 상태를 구분하고, 일반 클러스터 또는 카탈로그 카드 선택 뒤 노드 설정을 연다. 앱 경로는 API 최소 노드 수와 프로젝트 flavor 목록(선택 가능 여부·vCPU·RAM)으로 에이전트를 채우고 `input_schema`에 따라 입력을 렌더링한다. 제어면 flavor는 Drover 설정으로, 생성 검증은 Drover가 담당한다. 관리자는 목록에서 프리셋의 기본 에이전트 flavor를 고르며 앱 연결을 저장하지 않는다(현재 프리셋 계약에 연결 필드 없음). 상세 개요는 진행 중·실패·준비 완료 앱을 먼저 표시하고, 진행 중인 설치 상태만 폴링하며, 준비 완료 후 템플릿별 접속 안내를 표시한다. 프록시 경로와 권한 경계는 유지한다.
 
 **Kolla backend file descriptors — source/local:** Afterglow의 실제 `community.docker.docker_container` 시작 루프는 `afterglow-backend`에만 Docker `ulimits`의 `nofile:65536:65536`을 전달하고 나머지 서비스에는 옵션을 생략한다. deploy·reconfigure·upgrade가 같은 시작 태스크를 사용하며, 기존 컨테이너의 불일치는 재생성과 연결 중단을 수반할 수 있다. 운영 반영은 별도 승인과 설치된 역할 갱신·호스트별 프로세스 검증이 필요하다.
 
@@ -2673,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5ef040494e27baf31c297a5d78428c4bae1ea7cb34bd6897ee40991ec8fb935c",
-  "reviewed_at": "2026-12-26T20:03:03Z",
-  "summary": "Drover administrator preset agent flavor catalogue; no invented app association field"
+  "source_sha256": "dc7e0a0f243759afe0cade550f14f1692938811a599145118edcc7b50f8fff19",
+  "reviewed_at": "2026-12-26T20:12:12Z",
+  "summary": "Drover detail installation progress and ready-only application access; retain API and permissions"
 }
 ```
 <!-- architecture-review:end -->

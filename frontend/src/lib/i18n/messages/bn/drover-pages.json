@@ -224,6 +224,7 @@
 	"applications.kubeflow_trainer.requirements": "8 GB ফ্লেভারের একটি সার্ভার ন্যূনতম প্রয়োজন পূরণ করে। Kubernetes 1.31 বা নতুন সংস্করণ প্রয়োজন, স্থায়ী ভলিউম লাগে না। প্রশিক্ষণের কাজ অনুরোধ করলেই শুধু GPU ব্যবহৃত হয়।",
 	"applications.kubeflow_trainer.access": "কোনো ওয়েব ইন্টারফেস নেই। আগে একটি ClusterTrainingRuntime বা TrainingRuntime তৈরি করুন, তারপর kubectl দিয়ে TrainJob জমা দিন।",
 	"apps.minimumServers": "ন্যূনতম: {servers} সার্ভার (প্রতিটি {serverCpu} vCPU, {serverMemory} MiB)",
+	"apps.accessHeading": "অ্যাপ্লিকেশন ব্যবহারের উপায়",
 	"apps.clusterOnly": "পরিষেবাগুলো শুধু ক্লাস্টারের ভেতর থেকে (ClusterIP) ব্যবহার করা যায়। ইনস্টলের পর ক্লাস্টার প্রশাসকের অনুমতিসহ kubectl দিয়ে সংযোগ করুন, যেমন kubectl port-forward।",
 	"apps.serverReplicas": "API সার্ভারের রেপ্লিকা সংখ্যা",
 	"apps.serverReplicasHelp": "Argo CD-র ওয়েব ইন্টারফেস ও API পরিবেশনকারী Pod-এর সংখ্যা, 1 বা 2।",

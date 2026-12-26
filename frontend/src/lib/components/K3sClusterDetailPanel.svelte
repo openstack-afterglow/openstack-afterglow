@@ -157,12 +157,15 @@
         tabindex="0"
       >
       {#if s.activeTab === 'main'}
-        <K3sClusterMainPanel />
-        {#if !adminMode && $authReady && !$projectSwitching && $k3sPermissions.inventory}
-          {#key [scopeProjectId, clusterId, authorityGeneration]}
-            <K3sApplications cluster={s.cluster} token={$auth.token ?? undefined} projectId={$auth.projectId ?? undefined} editable={$k3sPermissions.editClusters} />
-          {/key}
-        {/if}
+        <K3sClusterMainPanel>
+          {#snippet applications()}
+            {#if !adminMode && $authReady && !$projectSwitching && $k3sPermissions.inventory}
+              {#key [scopeProjectId, clusterId, authorityGeneration]}
+                <K3sApplications cluster={s.cluster} token={$auth.token ?? undefined} projectId={$auth.projectId ?? undefined} editable={$k3sPermissions.editClusters} />
+              {/key}
+            {/if}
+          {/snippet}
+        </K3sClusterMainPanel>
       {:else if s.activeTab === 'configmaps' && $k3sPermissions.workloads}
         <K3sNamespaceSelector />
         <K3sClusterConfigMapsCard />

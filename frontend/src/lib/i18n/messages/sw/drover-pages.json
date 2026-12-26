@@ -224,6 +224,7 @@
 	"applications.kubeflow_trainer.requirements": "Seva moja yenye flavor ya 8 GB inatimiza kiwango cha chini. Inahitaji Kubernetes 1.31 au mpya zaidi, bila volumu ya kudumu. GPU hutumika tu ikiwa kazi zako za mafunzo zinaziomba.",
 	"applications.kubeflow_trainer.access": "Hakuna kiolesura cha wavuti. Kwanza unda ClusterTrainingRuntime au TrainingRuntime, kisha uwasilishe TrainJob kwa kubectl.",
 	"apps.minimumServers": "Kiwango cha chini: seva {servers} ({serverCpu} vCPU, {serverMemory} MiB kila moja)",
+	"apps.accessHeading": "Jinsi ya kufikia programu",
 	"apps.clusterOnly": "Huduma zinafikiwa ndani ya klasta pekee (ClusterIP). Baada ya kusakinisha, unganisha kwa kubectl yenye ruhusa ya msimamizi wa klasta, kwa mfano kubectl port-forward.",
 	"apps.serverReplicas": "Idadi ya nakala za seva ya API",
 	"apps.serverReplicasHelp": "Idadi ya Pod zinazotoa kiolesura cha wavuti na API ya Argo CD, 1 au 2.",
