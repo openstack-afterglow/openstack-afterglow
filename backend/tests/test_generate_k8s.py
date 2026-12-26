@@ -56,6 +56,18 @@ def test_rendered_analytics_config_loads_with_current_backend_schema(enabled):
     assert settings.site_country == "KR"
 
 
+def test_external_server_networks_reach_the_backend_and_stay_empty_by_default():
+    networks = {
+        "resident_external_networks": "10.0.0.0/8",
+        "resident_external_denied_networks": "10.0.0.1, 10.0.1.0/24",
+    }
+    rendered = yaml.safe_load(render_configmap({"gpu": networks}))["data"]["afterglow.conf"]
+    assert tomllib.loads(rendered)["gpu"] == networks
+    assert "resident_external" not in yaml.safe_load(render_configmap({}))["data"]["afterglow.conf"]
+    example = tomllib.loads((ROOT / "afterglow.conf.example").read_text())["gpu"]
+    assert {key: example[key] for key in networks} == dict.fromkeys(networks, "")
+
+
 @pytest.mark.parametrize(("cfg", "expected"), [({}, False), ({"security": {"totp_enabled": True}}, True)])
 def test_render_toml_keeps_totp_off_unless_configured(cfg, expected):
     assert tomllib.loads(_render_toml_for_k8s(cfg))["security"]["totp_enabled"] is expected

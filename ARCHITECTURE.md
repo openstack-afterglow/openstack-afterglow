@@ -891,6 +891,10 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 **관리 모드(`management`).** `managed`: Afterglow가 VM을 만들고(Keystone trust), `config_drive=True`와 cloud-config로 도메인 관리 계정(비밀번호 잠금, `NOPASSWD` sudo)과 관리 공개 키를 넣는다. 제거하면 VM과 Afterglow가 만든 floating IP를 지우고, 부팅 디스크는 삭제를 명시하지 않는 한 남긴다. `linked`: 같은 도메인 프로젝트에 이미 있는 OpenStack 인스턴스를 연결해 스케줄러만 돌린다. 추가할 때 trust 연결로 서버 존재·프로젝트·GPU flavor(서버에 내장된 flavor 스냅샷 기준)·중복 연결을 확인하고, 이후 Afterglow는 VM을 만들거나 켜거나 끄거나 지우지 않고 floating IP도 만들지 않는다(주소는 기존 floating IP, 없으면 외부 네트워크 고정 IP, 둘 다 없으면 `gpu_resident_no_reachable_address`). 제거는 연결만 해제한다. 매니저는 인스턴스에 `management_account` 계정을 만들고 비밀번호 없는 sudo와 관리 공개 키를 넣어야 한다. 기존 행은 migration 117에서 `management='managed'`, `ssh_user`=도메인 관리 계정으로 채워지며, 그 전에 만든 VM에는 관리 계정이 없으므로 다시 만들어야 한다.
 
+**외부 서버(`external`).** Nova가 모르는 서버이므로 trust가 없고, 주소는 `floating_ip`, SSH 포트와 점검한 사실은 `instance_request`, `instance_id`는 자기 `resident_id`다(예약의 부여·회수 표시가 다른 방식과 같게 동작하고, 이전 릴리스가 회수하지 못한 접속을 닫힌 것으로 기록하지 않게 한다). `gpu_profile`·`resource_class`는 빈 문자열이라 OpenStack 용량과 쿼터에 들어가지 않는다. SQL 140 `gpu_external_servers`는 주소·포트와 호스트 키를 전체 도메인에서 유일하게 만들 뿐이다. 할 수 있는 일은 `gpu_resident_capabilities.capabilities` 하나가 정하고 API가 `capabilities`로 돌려주며, 화면은 `residentCan`으로만 읽는다. OpenStack이 필요한 요청은 같은 모듈의 `require`가 거부한다.
+
+모든 접속은 `gpu_resident_ssh._run`과 `read_host_key`를 지나고, 이 둘은 매번 `gpu_external_policy.require`에 묻는다. 정책은 `[gpu] resident_external_networks`(기본값 빈 문자열 = 꺼짐) 안의 IP 리터럴만 받고, 항상 거부하는 대역·`resident_external_denied_networks`·자신의 주소와 게이트웨이·설정과 Keystone 카탈로그의 호스트·Nova 하이퍼바이저와 서비스 호스트·Neutron이 아는 주소를 뺀다. 조회가 실패하면 등록을 거부하고, 이미 등록한 서버에만 최대 1시간 전 결과를 쓴다. 고정한 호스트 키와 다르면 행을 `error`로 만들고 매니저가 다시 점검할 때까지 접속하지 않는다. 주소 점검은 접속 전에 `project_id=""`인 활동 기록으로 세고 남겨, 사용자별로 제한하면서 프로젝트 구성원에게 주소를 보이지 않는다. 제거는 `sync`로 예약 계정을 닫은 뒤 행만 지우며, 접속할 수 없을 때만 매니저가 남는 항목을 확인하고 `abandon`한다. 사용량은 worker가 2분마다 SSH로 읽어 공용 캐시에 15일 보관한다(`gpu_external_usage`). [관리자 안내](docs/external-servers.md).
+
 비상주형은 cloud-config `users:`로 요청자 계정과 키를 만들고 예약 인스턴스에 floating IP를 연결한다. 한계: Windows 이미지는 지원하지 않는다.
 
 `/api/v1/gpu-reservations`의 `settings`(GET: 도메인 구성원, PUT: 매니저)·`resident-instances`(POST/DELETE: 매니저)·`resident`(POST/PUT)·`resident-metrics`(GET)가 이를 노출한다. 예약 응답의 `access`(계정·floating IP·SSH 명령)는 요청자 본인에게만 나가며 다른 사용자·프로젝트에는 일정만 보인다. `resident-metrics`는 Prometheus의 DCGM·node_exporter 지표(GPU 사용률·VRAM·CPU·메모리)를 인스턴스별로 조회하고 미수집 값은 비워 둔다. 보존 기간은 Prometheus 설정을 따른다.
@@ -2648,8 +2652,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f2dbeee1c6312eb48cc05febb55f8c0cd5dc842827a9c019a0dd5da4681bf258",
-  "reviewed_at": "2026-12-26T06:08:49Z",
+  "source_sha256": "23961324465218eb022568b072e98bb075561eeb0116feefa36b3dd60f2e934e",
+  "reviewed_at": "2026-12-26T06:09:17Z",
   "summary": "Resident servers outside of OpenStack: SSH-only management behind an address policy, one capability function for backend and dashboard, SQL 140 registry, and the account refusal of the booking script were reviewed against the source."
 }
 ```
