@@ -2675,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5a8a6221d6ff0b46bc1b8195501ed1c35f8a8fb7385ecae866b8fa783d3a0030",
-  "reviewed_at": "2026-12-26T17:37:20Z",
-  "summary": "고성능 컴퓨팅 예약의 시간당 고정 축, 탐색 및 가시 구간 수집 검토"
+  "source_sha256": "de64838b66013aa36c6ab4042ccdd6fcef4399f058d405c61b92bb6ddb3eacfe",
+  "reviewed_at": "2026-12-26T17:46:19Z",
+  "summary": "예약 이력의 현재·예정 선조회와 가시 과거 일별 조회 검토"
 }
 ```
 <!-- architecture-review:end -->

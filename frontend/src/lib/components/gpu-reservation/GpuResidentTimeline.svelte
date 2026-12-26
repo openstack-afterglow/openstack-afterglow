@@ -26,6 +26,7 @@
 		flavors?: FlavorOption[];
 		username?: string | null;
 		list?: Snippet;
+		onlist?: () => void;
 		refresh?: Snippet;
 		onopendetail?: (id: string) => void;
 		onopenkeys?: () => void;
@@ -55,6 +56,7 @@
 		flavors = [],
 		username = null,
 		list,
+		onlist,
 		refresh,
 		onopenkeys,
 		onopendetail,
@@ -481,7 +483,7 @@
 		{/if}
 		{#if list}
 			<div class="ms-auto">
-				<ToggleGroup value={viewMode} options={[{ value: 'grid', label: t('timeline.gridView') }, { value: 'list', label: t('timeline.listView') }]} onchange={(value) => (viewMode = value)} ariaLabel={t('timeline.view')} />
+				<ToggleGroup value={viewMode} options={[{ value: 'grid', label: t('timeline.gridView') }, { value: 'list', label: t('timeline.listView') }]} onchange={(value) => { viewMode = value; if (value === 'list') onlist?.(); }} ariaLabel={t('timeline.view')} />
 			</div>
 		{/if}
 	</div>
@@ -489,9 +491,8 @@
 		{@render list()}
 	{:else if lanes.length === 0}
 		<p class="text-sm text-ink-2">{t('timeline.empty')}</p>
-	{:else if visibleLanes.length === 0}
-		<p class="text-sm text-ink-2">{t('timeline.noMatches')}</p>
 	{:else}
+		{#if visibleLanes.length === 0}<p class="text-sm text-ink-2">{t('timeline.noMatches')}</p>{/if}
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2">
 			<ul class="flex flex-wrap gap-x-3 gap-y-1">
 				<li class="flex items-center gap-1"><span class="legend-swatch legend-booking"></span>{t('timeline.bookingLegend')}</li>
@@ -508,7 +509,7 @@
 			<p role="status" class="tabular-nums">{cursor === null ? tm('cursor.hint') : tm('cursor.showing', { time: timeFormat.format(cursor) })}</p>
 			{#if cursor !== null}<Button variant="link" size="sm" onclick={() => (cursor = null)}>{tm('cursor.clear')}</Button>{/if}
 		</div>
-		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll the schedule independently of its booking buttons.) -->
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Keyboard users need to scroll the schedule independently of its booking buttons.) -->
 		<div bind:this={scroller} class="timeline-scroll rounded-md border border-line" role="region" aria-label={t('timeline.gridView')} tabindex="0" onscroll={scrolled} onkeydown={scrollKeys}>
 			<div class="timeline-grid" class:compact style:--axis-width="{axisWidth}px">
 				<div class="timeline-label axis-label axis-corner"><time class="visible-date" datetime={new Date(firstShown).toISOString()}>{dateFormat.format(firstShown)}</time>{t('reserve.lane')}</div>

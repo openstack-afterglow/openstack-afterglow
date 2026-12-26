@@ -30,6 +30,18 @@ export function timelineJump(at: number, range: TimelineRange, direction: -1 | 1
 	return date.getTime();
 }
 
+/** Stable rolling 24-hour request keys, with a day of reserve on either side. */
+export function bookingHistoryWindows(from: number, to: number, anchor: number, earliest: number): [number, number][] {
+	const start = Math.max(from - DAY, earliest);
+	const end = Math.min(to + DAY, anchor);
+	const windows: [number, number][] = [];
+	if (end <= start) return windows;
+	for (let day = anchor + Math.floor((start - anchor) / DAY) * DAY; day < end; day += DAY) {
+		windows.push([Math.max(earliest, day), Math.min(anchor, day + DAY)]);
+	}
+	return windows;
+}
+
 export interface TimelineWindow {
 	start: number;
 	end: number;

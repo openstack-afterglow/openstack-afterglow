@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipBlock, formatPercent, latestValue, timelineHourWidth, timelineJump, timelineTicks, timelineWindow } from './gpuTimeline';
+import { bookingHistoryWindows, clipBlock, formatPercent, latestValue, timelineHourWidth, timelineJump, timelineTicks, timelineWindow } from './gpuTimeline';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 
@@ -101,5 +101,19 @@ describe('fixed hour calendar', () => {
 			expect(timelineJump(NOW, range, 1)).toBe(target.getTime());
 			expect(timelineJump(target.getTime(), range, -1)).toBe(NOW);
 		}
+	});
+});
+
+
+describe('booking history windows', () => {
+	const day = 86_400_000;
+	it('loads adjacent days once with stable boundaries while the viewport moves', () => {
+		const anchor = NOW - 3 * day;
+		const from = anchor - 2.5 * day;
+		const expected = [[anchor - 4 * day, anchor - 3 * day], [anchor - 3 * day, anchor - 2 * day], [anchor - 2 * day, anchor - day], [anchor - day, anchor]];
+		expect(bookingHistoryWindows(from, from + day, anchor, anchor - 117 * day)).toEqual(expected);
+		expect(bookingHistoryWindows(from + 100, from + day + 100, anchor, anchor - 117 * day)).toEqual(expected);
+		expect(bookingHistoryWindows(NOW, NOW + day, anchor, anchor - 117 * day)).toEqual([]);
+		expect(bookingHistoryWindows(from, from + day, anchor, anchor - day)).toEqual([[anchor - day, anchor]]);
 	});
 });
