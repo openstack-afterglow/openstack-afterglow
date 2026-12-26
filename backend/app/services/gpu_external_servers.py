@@ -108,6 +108,36 @@ class AbandonRequest(_Strict):
 
 
 # ---------------------------------------------------------------------------
+# What the manager runs on the server
+# ---------------------------------------------------------------------------
+
+
+def _sudoers(account: str) -> str:
+    return f"/etc/sudoers.d/{account}"
+
+
+def setup_command(account: str, public_key: str) -> str:
+    """Create the management account with this domain's key and sudo. Running it again changes nothing."""
+    home = f"/home/{account}/.ssh"
+    return "\n".join(
+        (
+            f"id -u {account} >/dev/null 2>&1 || sudo useradd --create-home --home-dir /home/{account} "
+            f"--shell /bin/bash {account}",
+            f"sudo install -d -m 700 -o {account} -g {account} {home}",
+            f"echo '{public_key}' | sudo tee {home}/authorized_keys >/dev/null",
+            f"sudo chown {account}: {home}/authorized_keys && sudo chmod 600 {home}/authorized_keys",
+            f"echo '{account} ALL=(ALL) NOPASSWD:ALL' | sudo tee {_sudoers(account)} >/dev/null",
+            f"sudo chmod 440 {_sudoers(account)} && sudo visudo -cf {_sudoers(account)}",
+        )
+    )
+
+
+def cleanup_command(account: str) -> str:
+    """Take Afterglow's own access away after the management ended."""
+    return f"sudo rm -f {_sudoers(account)} && sudo userdel --remove {account}"
+
+
+# ---------------------------------------------------------------------------
 # Connection check
 # ---------------------------------------------------------------------------
 
@@ -577,6 +607,7 @@ async def removal_preview(principal: dict, resident_id: str) -> dict:
         "reachable": code is None,
         "error_code": code,
         "management_account": row.ssh_user,
+        "cleanup_command": cleanup_command(row.ssh_user),
         "accounts": list(accounts),
         "bookings": [
             {
