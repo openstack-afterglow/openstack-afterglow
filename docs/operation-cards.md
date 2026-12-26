@@ -128,6 +128,7 @@
 | `^/api/v1/(?:admin/)?instances/[^/]+/(?:usage-schedule\|admin-\w+)(?:/\|$)` | complete at once, and the dialog says so |
 | `^/api/v1/admin/usage-extension-requests/` | usage requests: no cloud resource |
 | `^/api/v1/gpu-reservations/(?:external-servers(?:/(?:check\|host-key\|[^/]+/(?:check\|reboot-setting)))?\|resident-instances)$` | followed by gpuOperations in the same dock, or only a check |
+| `^/api/v1/gpu-reservations/server-setups(?:/[^/]+)?$` | makes or withdraws a setup command: complete at once, and the wizard shows the progress of the server |
 | `^/api/v1/gpu-reservations/(?:settings\|keys\|github-accounts\|resident-protection\|resident-instances/[^/]+/(?:protection\|vpn)\|vpn/gateways/[^/]+/profile)(?:/\|$)` | settings and keys: complete at once, and the page says so |
 | `^/api/v1/gpu-reservations(?:/(?:resident(?:/[^/]+)?\|(?!resident-\|external-\|vpn)[^/]+(?:/(?:cancel\|finish\|extension))?))?$` | bookings: followed by gpuOperations, or complete at once |
 | `^/api/v1/(?:admin/)?instances/async$` | event stream: reported by the creation wizard to the same tracker |
@@ -135,5 +136,5 @@
 | `^/api/v1/k3s/clusters/[^/]+/rotate-certs$` | event stream: reported by its dialog to the same tracker |
 | `^/api/v1/admin/(?:account-topology\|organization-bindings)/` | people and permissions: complete at once, and the page says so |
 | `^/api/v1/admin/(?:libraries/artifacts/[^/]+/block-source\|palimpsest/artifacts/backfill-digest)$` | maintenance interface without a page |
-| `^/api/v1/(?:mcp\|sd\|internal\|k3s/callback)(?:/\|$)\|/health/report$\|/agent/(?:register\|status)$` | called by machines, never by this interface |
+| `^/api/v1/(?:mcp\|sd\|internal\|k3s/callback\|setup)(?:/\|$)\|/health/report$\|/agent/(?:register\|status)$` | called by machines, never by this interface |
 | `^/api/v1/(?:images\|object-storage/[^/]+/(?:upload\|objects))$` | upload: followed by the upload queue in the same dock |
