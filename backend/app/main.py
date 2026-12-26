@@ -395,6 +395,7 @@ _AUDIT_PREFIX_MAP: list[tuple[str, str]] = [
     ("/api/v1/admin/worker-runtime", "worker_runtime"),
     ("/api/v1/admin/resource-policies", "resource_policy"),
     ("/api/v1/admin/libraries", "union_layer"),
+    ("/api/v1/admin/palimpsest/image-quota", "palimpsest_image_quota"),
     ("/api/v1/admin/palimpsest", "palimpsest_layer"),
     ("/api/v1/palimpsest/package-keys", "palimpsest_package_key"),
     ("/api/v1/palimpsest/packages", "palimpsest_package"),
@@ -946,6 +947,7 @@ from app.api.palimpsest import (  # noqa: E402
 )
 from app.api.palimpsest.catalog import admin_router as palimpsest_catalog_admin_router  # noqa: E402
 from app.api.palimpsest.catalog import router as palimpsest_catalog_router  # noqa: E402
+from app.api.palimpsest.quota_admin import router as palimpsest_quota_admin_router  # noqa: E402
 
 app.include_router(
     palimpsest_catalog_admin_router, prefix="/api/v1/admin/palimpsest/catalog", tags=["palimpsest-catalog"]
@@ -956,6 +958,9 @@ app.include_router(palimpsest_layers_router, prefix="/api/v1/palimpsest", tags=[
 app.include_router(palimpsest_hub_router, prefix="/api/v1/palimpsest/hub", tags=["palimpsest-hub"])
 app.include_router(palimpsest_builds_router, prefix="/api/v1/palimpsest/builds", tags=["palimpsest-builds"])
 app.include_router(palimpsest_admin_router, prefix="/api/v1/admin/palimpsest", tags=["palimpsest-admin"])
+app.include_router(
+    palimpsest_quota_admin_router, prefix="/api/v1/admin/palimpsest/image-quota", tags=["palimpsest-admin"]
+)
 app.include_router(palimpsest_packages_router, prefix="/api/v1/palimpsest/packages", tags=["palimpsest-packages"])
 app.include_router(
     palimpsest_package_keys_router, prefix="/api/v1/palimpsest/package-keys", tags=["palimpsest-package-keys"]

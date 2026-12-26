@@ -1244,6 +1244,7 @@
       {#snippet actions()}
         <TutorialStartButton tour="admin-library" compactOnMobile />
         {#if workspace !== 'studio'}<Button variant="primary" onclick={() => openWorkspace('studio')}>{t('workspace.createBuild')}</Button>{/if}
+        <Button variant="secondary" href="/admin/libraries/hub-quotas">{t('quota.title')}</Button>
         <Button variant="secondary" href="/palimpsest/packages">{t('actions.projectPackages')}</Button>
         <Button variant="secondary" onclick={() => loadAll(true)}>{t('actions.refresh')}</Button>
       {/snippet}

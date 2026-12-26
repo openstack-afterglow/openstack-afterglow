@@ -321,6 +321,7 @@ export const WITHOUT_CARD: readonly (readonly [pattern: RegExp, reason: string])
 	[/^\/api\/v1\/admin\/hypervisors\/[^/]+\/removal-check$/, 'only checks'],
 	[/^\/api\/v1\/palimpsest\/builds\/dockerfile\/(?:fetch-url|lint|plan)$/, 'only checks or reads'],
 	[/^\/api\/v1\/palimpsest\/package/, 'package keys and names: complete at once, and the page says so'],
+	[/^\/api\/v1\/admin\/palimpsest\/image-quota\//, 'limits of the Hub: complete at once, and the page reads them again'],
 	[/^\/api\/v1\/.*\/(?:download-token|shell-ticket|connection-info|health\/check|export)$/, 'only reads or opens something'],
 	[/^\/api\/v1\/k3s\/clusters\/[^/]+\/authorization\/retire$/, 'second half of the key rotation, whose dialog reports it'],
 	[/^\/api\/v1\/instances\/(?:cloud-init|github-users|usage-)/, 'saved texts, lookups and usage requests: no cloud resource'],
