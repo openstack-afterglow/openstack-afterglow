@@ -2678,8 +2678,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "55454dd65ae11416cb2d26bf734ba9e3eca820063bceb224891ddebc3ceb2441",
-  "reviewed_at": "2026-12-26T20:10:59Z",
-  "summary": "Review shared booking polling, account badge, dashboard SSH card, localization and tests"
+  "reviewed_at": "2026-12-26T20:14:00Z",
+  "summary": "Review end-to-end booking notices, API and user documentation and focused test evidence"
 }
 ```
 <!-- architecture-review:end -->

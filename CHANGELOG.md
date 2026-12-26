@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 시작 한 시간 전부터 종료까지 프로필 옆 배지와 대시보드에 내 고성능 컴퓨팅 예약을 표시합니다. 프로젝트·도메인을 바꾸지 않고 예약 시간, 사양, 준비된 SSH 접속 명령을 확인하고 예약별로 알림을 닫을 수 있습니다.
+- Booking notices show your own high-performance computing bookings across projects and domains, starting one hour before each booking. The dashboard shows times, machine specs, and a copyable SSH command when access is ready.
+
 ## [1.58.26] - 2026-12-26 (UTC)
 
 ### Added

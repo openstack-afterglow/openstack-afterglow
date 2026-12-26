@@ -1,3 +1,0 @@
-- [x] Add the bounded owner-only read API and permission/window tests.
-- [ ] Add shared polling, the account and dashboard notices, and focused UI tests.
-- [ ] Translate all supported languages, regenerate the experience catalogue, and update docs and architecture.
