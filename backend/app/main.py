@@ -80,6 +80,7 @@ from app.api.compute import (
     keypairs_router,
 )
 from app.api.compute.gpu_reservations import router as gpu_reservations_router
+from app.api.compute.gpu_server_setup import public_router as gpu_server_setup_router
 
 _mark("api.compute")
 
@@ -836,6 +837,7 @@ app.include_router(admin_flavors_router, prefix="/api/v1/admin", tags=["admin-fl
 app.include_router(compute_pools_router, prefix="/api/v1", tags=["compute-pools"])
 app.include_router(gpu_quota_requests_router, prefix="/api/v1", tags=["gpu-quota-requests"])
 app.include_router(gpu_reservations_router, prefix="/api/v1", tags=["gpu-reservations"])
+app.include_router(gpu_server_setup_router, prefix="/api/v1/setup", tags=["gpu-reservations"])
 app.include_router(managed_flavors_router, prefix="/api/v1", tags=["flavor-automation"])
 app.include_router(admin_identity_router, prefix="/api/v1/admin", tags=["admin-identity"])
 app.include_router(admin_backup_account_router, prefix="/api/v1/admin", tags=["admin-backup-system-account"])

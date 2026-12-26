@@ -115,12 +115,12 @@ describe('external server wizard', () => {
 	it('shows the type of the key that has to be compared, and long or repeated data only on demand', async () => {
 		await openStep();
 		const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent?.replace(/\s+/g, ' ').trim());
-		expect(headings).toEqual([t('connect.title'), t('setup.title'), t('key.title'), t('check.title'), t('consent.title')].map((title, index) => `${index + 1} ${title}`));
+		expect(headings).toEqual([t('connect.title'), t('consent.title'), t('setup.title'), t('manual.title')].map((title, index) => `${index + 1} ${title}`));
 		for (const text of [`sudo useradd ${account}`, 'ssh-ed25519 AAAA']) {
 			const details = screen.getByText(text).closest('details')!;
 			expect(details.open).toBe(false);
 		}
-		expect(button(`${t('copy')}: ${t('setup.title')}`).closest('details')).toBeNull();
+		expect(button(`${t('copy')}: ${t('setup.full')}`).closest('details')).toBeNull();
 		await prove();
 		expect(screen.getByText(t('key.found', { type: 'ED25519' }))).toBeTruthy();
 		expect(screen.getByText(t('key.types', { type: 'ED25519' }))).toBeTruthy();

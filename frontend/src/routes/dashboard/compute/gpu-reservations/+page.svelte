@@ -835,7 +835,7 @@
 	{#if canManage && tab === 'manage'}
 		<div id="gpu-panel-manage" role="tabpanel" aria-labelledby="gpu-tabs-manage" tabindex="0" class="space-y-5">
 			{#if resident}
-				<GpuResidentManager {residents} {vpnAvailable} {vpnOnlyAvailable} {canManage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} externalEnabled={settings.external_servers_enabled ?? false} externalSetupCommand={settings.external_setup_command} onchanged={() => refreshBookings()} onopendetail={$authReady ? openResidentDetail : undefined} />
+				<GpuResidentManager {residents} {vpnAvailable} {vpnOnlyAvailable} {canManage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} externalEnabled={settings.external_servers_enabled ?? false} externalSetupCommand={settings.external_setup_command} setupAvailable={settings.server_setup_available ?? false} onchanged={() => refreshBookings()} onopendetail={$authReady ? openResidentDetail : undefined} />
 			{/if}
 			<GpuModeSettings mode={settings.mode} onchanged={loadData} />
 		</div>

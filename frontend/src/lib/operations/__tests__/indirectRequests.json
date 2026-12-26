@@ -311,6 +311,10 @@
 		"POST /api/v1/gpu-reservations/resident-instances",
 		"POST /api/v1/gpu-reservations/external-servers"
 	],
+	"lib/stores/serverSetup.svelte.ts": [
+		"POST /api/v1/gpu-reservations/server-setups",
+		"DELETE /api/v1/gpu-reservations/server-setups/x"
+	],
 	"lib/stores/uploadQueue.ts": [
 		"POST /api/v1/images",
 		"POST /api/v1/object-storage/x/upload"

@@ -15,6 +15,7 @@ from app.api.compute import (
     gpu_resident_resize,
     gpu_resident_status,
     gpu_resident_volumes,
+    gpu_server_setup,
     gpu_shared_volumes,
     gpu_vpn,
 )
@@ -63,6 +64,7 @@ router.include_router(gpu_resident_protection.router)
 router.include_router(gpu_resident_packages.router)
 router.include_router(gpu_vpn.router)
 router.include_router(gpu_external_servers.router)
+router.include_router(gpu_server_setup.router)
 
 
 @router.get("/gpu-reservations/capacity")
