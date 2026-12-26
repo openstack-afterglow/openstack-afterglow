@@ -51,6 +51,7 @@
 	"setup.ports": "SSH-port som serveren oppga: {ports}",
 	"setup.fingerprint": "Serveren oppga dette over HTTPS. Utskriften av kommandoen på serveren viser det samme fingeravtrykket.",
 	"setup.foreignKey": "Serveren på denne adressen har en annen vertsnøkkel enn den som kjørte kommandoen. Kontroller at adressen tilhører den. Afterglow logget ikke inn.",
+	"setup.account": "Vis administrasjonskonto og offentlig nøkkel",
 	"manual.title": "Kontroller og legg til manuelt",
 	"manual.help": "Bruk dette etter alle kommandoene, eller når serveren ikke når Afterglow.",
 	"manual.show": "Vis fingeravtrykk og tilkoblingskontroll",

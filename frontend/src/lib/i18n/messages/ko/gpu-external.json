@@ -51,6 +51,7 @@
 	"setup.ports": "서버가 알려 준 SSH 포트: {ports}",
 	"setup.fingerprint": "서버가 HTTPS로 알려 준 지문입니다. 서버에서 실행한 명령의 결과에도 같은 지문이 나옵니다.",
 	"setup.foreignKey": "입력한 주소의 서버가 명령을 실행한 서버와 다른 호스트 키를 보냈습니다. 주소가 그 서버의 것인지 확인하세요. Afterglow는 로그인하지 않았습니다.",
+	"setup.account": "관리 계정과 공개 키 따로 보기",
 	"manual.title": "직접 확인하고 추가",
 	"manual.help": "전체 명령으로 준비했거나 서버에서 Afterglow에 연결할 수 없을 때 사용하세요.",
 	"manual.show": "지문 확인과 접속 점검 열기",

@@ -2667,9 +2667,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "bcdd4bd48c59665a35884bda23def68ed4ad34724c9d60f325348c0b7c236a0a",
-  "reviewed_at": "2026-12-26T14:01:53Z",
-  "summary": "Merge of 1.58.24: ED25519 first for new servers applies to the setup command as well; one setup command for external servers and linked instances"
+  "source_sha256": "15913208d7be53c87002479503209e298ff4dc990680085a33285afdb89d6517",
+  "reviewed_at": "2026-12-26T14:05:46Z",
+  "summary": "One setup command for external servers and linked instances, on top of 1.58.24 (ED25519 first for new servers)"
 }
 ```
 <!-- architecture-review:end -->

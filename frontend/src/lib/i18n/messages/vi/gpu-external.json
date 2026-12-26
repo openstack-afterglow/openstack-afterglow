@@ -51,6 +51,7 @@
 	"setup.ports": "Cổng SSH do máy chủ báo: {ports}",
 	"setup.fingerprint": "Máy chủ đã báo dấu vân tay này qua HTTPS. Kết quả lệnh trên máy chủ cũng hiện dấu vân tay giống vậy.",
 	"setup.foreignKey": "Máy chủ tại địa chỉ này có khóa khác với máy chủ đã chạy lệnh. Hãy kiểm tra địa chỉ có đúng của máy chủ đó không. Afterglow chưa đăng nhập.",
+	"setup.account": "Xem tài khoản quản lý và khóa công khai",
 	"manual.title": "Tự kiểm tra và thêm",
 	"manual.help": "Dùng cách này sau khi chạy toàn bộ lệnh, hoặc khi máy chủ không kết nối được tới Afterglow.",
 	"manual.show": "Mở phần đối chiếu vân tay và kiểm tra kết nối",

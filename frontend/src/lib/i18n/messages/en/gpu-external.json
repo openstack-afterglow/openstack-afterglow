@@ -51,6 +51,7 @@
 	"setup.ports": "SSH port that the server reported: {ports}",
 	"setup.fingerprint": "The server reported this over HTTPS. The output of the command on the server shows the same fingerprint.",
 	"setup.foreignKey": "The server at this address has another host key than the one that ran the command. Check that the address belongs to it. Afterglow did not log in.",
+	"setup.account": "Show the management account and public key",
 	"manual.title": "Check and add by hand",
 	"manual.help": "Use this after the whole commands, or when the server cannot reach Afterglow.",
 	"manual.show": "Show the fingerprint and connection check",

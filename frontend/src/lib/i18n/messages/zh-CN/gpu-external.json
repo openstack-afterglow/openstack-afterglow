@@ -51,6 +51,7 @@
 	"setup.ports": "服务器报告的 SSH 端口：{ports}",
 	"setup.fingerprint": "这是服务器通过 HTTPS 报告的指纹。服务器上命令的输出中也会显示相同的指纹。",
 	"setup.foreignKey": "该地址的服务器返回的主机密钥与运行命令的服务器不同。请确认地址属于该服务器。Afterglow 未登录。",
+	"setup.account": "显示管理账户和公钥",
 	"manual.title": "手动检查并添加",
 	"manual.help": "适用于使用完整命令准备后，或服务器无法连接 Afterglow 时。",
 	"manual.show": "打开指纹核对和连接检查",

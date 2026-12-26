@@ -51,6 +51,7 @@
 	"setup.ports": "Mlango wa SSH ulioripotiwa na seva: {ports}",
 	"setup.fingerprint": "Seva iliripoti alama hii kupitia HTTPS. Matokeo ya amri kwenye seva yanaonyesha alama ileile.",
 	"setup.foreignKey": "Seva kwenye anwani hii ina ufunguo tofauti na seva iliyoendesha amri. Hakikisha anwani ni yake. Afterglow haikuingia.",
+	"setup.account": "Onyesha akaunti ya usimamizi na ufunguo wa umma",
 	"manual.title": "Kagua na uongeze mwenyewe",
 	"manual.help": "Tumia hii baada ya amri kamili, au seva isipoweza kufikia Afterglow.",
 	"manual.show": "Fungua ukaguzi wa alama na muunganisho",

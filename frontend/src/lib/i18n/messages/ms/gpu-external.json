@@ -51,6 +51,7 @@
 	"setup.ports": "Port SSH yang dilaporkan pelayan: {ports}",
 	"setup.fingerprint": "Pelayan melaporkan cap jari ini melalui HTTPS. Output arahan pada pelayan memaparkan cap jari yang sama.",
 	"setup.foreignKey": "Pelayan di alamat ini mempunyai kunci hos yang berbeza daripada pelayan yang menjalankan arahan. Pastikan alamat itu miliknya. Afterglow tidak log masuk.",
+	"setup.account": "Tunjukkan akaun pengurusan dan kunci awam",
 	"manual.title": "Semak dan tambah sendiri",
 	"manual.help": "Gunakan ini selepas arahan penuh, atau apabila pelayan tidak dapat menghubungi Afterglow.",
 	"manual.show": "Buka semakan cap jari dan sambungan",

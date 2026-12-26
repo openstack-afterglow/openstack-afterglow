@@ -18,6 +18,7 @@
 		managementPublicKey?: string | null;
 	} = $props();
 	const SECTION = 'min-w-0 space-y-3 rounded-lg border border-line bg-surface-base p-4 md:p-5';
+	const SUMMARY = "flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm font-medium text-accent before:content-['▸'] [[open]>&]:before:content-['▾']";
 	const id = $props.id();
 	const server = $derived(draft.external);
 	const setup = $derived(draft.externalSetup);
@@ -84,7 +85,7 @@
 			{@render heading(4, 'manual', t('manual.title'))}
 			<p class="text-sm text-ink-2">{t('manual.help')}</p>
 			<details bind:open={manual}>
-				<summary class="flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm font-medium text-accent before:content-['▸'] [[open]>&]:before:content-['▾']">{t('manual.show')}</summary>
+				<summary class={SUMMARY}>{t('manual.show')}</summary>
 				<div class="space-y-3">
 					<h4 class="text-sm font-semibold text-ink-0">{t('key.title')}</h4>
 					<Button type="button" variant="secondary" disabled={!server.canReadKey} ariaBusy={server.working === 'key'} onclick={() => void server.readKey()}>{t('key.read')}</Button>
@@ -125,7 +126,10 @@
 						{/if}
 					</div>
 					{#if managementAccount && managementPublicKey}
-						<ManagementKey management="external" account={server.userReady ? server.user : managementAccount} publicKey={managementPublicKey} />
+						<details>
+							<summary class={SUMMARY}>{t('setup.account')}</summary>
+							<ManagementKey management="external" account={server.userReady ? server.user : managementAccount} publicKey={managementPublicKey} />
+						</details>
 					{/if}
 				</div>
 			</details>
