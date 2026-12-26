@@ -165,7 +165,8 @@
 			</CompactResourceCard>
 		{/each}
 	{/snippet}
-	<TableShell density="compact">
+	<!-- Rows have several lines here: they need room to the dividers and start at the same height. -->
+	<TableShell density="compact" class="[&_tbody_td]:py-3! [&_tbody_th]:py-3! [&_tbody_td]:align-top [&_tbody_th]:align-top">
 		<table aria-label={tr('resident.title')}>
 			<thead>
 				<tr>
@@ -181,11 +182,11 @@
 				{#if view.rows.length === 0}<TablePlaceholderRow colspan={6}>{@render tableState()}</TablePlaceholderRow>{/if}
 				{#each view.rows as row (row.resident.resident_id)}
 					<tr>
-						<th scope="row" class="min-w-32 max-w-44 whitespace-normal">{@render instanceName(row)}<span class="block break-words text-xs font-normal text-ink-2">{tg('column.project')}: {row.project}</span></th>
+						<th scope="row" class="min-w-32 max-w-40 whitespace-normal">{@render instanceName(row)}<span class="block break-words text-xs font-normal text-ink-2">{tg('column.project')}: {row.project}</span></th>
 						<td class="max-w-56 whitespace-normal break-words"><p>{gpuText(row.resident)}</p>{@render load(row)}</td>
-						<td class="min-w-56 max-w-64 whitespace-normal">{@render status(row)}{#if work(row.resident).length}<div class="mt-1 text-xs">{@render extras(row)}</div>{/if}</td>
-						<td class="min-w-44 max-w-52 whitespace-normal">{@render address(row)}<div class="mt-1 text-xs">{@render connection(row)}</div></td>
-						<td class="min-w-36 max-w-44 whitespace-normal">{@render bookings(row)}</td>
+						<td class="min-w-52 max-w-56 whitespace-normal">{@render status(row)}{#if work(row.resident).length}<div class="mt-1 text-xs">{@render extras(row)}</div>{/if}</td>
+						<td class="min-w-40 max-w-44 whitespace-normal">{@render address(row)}<div class="mt-1 text-xs">{@render connection(row)}</div></td>
+						<td class="min-w-32 max-w-36 whitespace-normal">{@render bookings(row)}</td>
 						<td>{@render residentActions(row)}</td>
 					</tr>
 				{/each}

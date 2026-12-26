@@ -688,7 +688,7 @@
 	"tours.gpuResidentCreate.wizard6.title": "确认并创建",
 	"tours.gpuResidentCreate.wizard6.description": "检查摘要后创建。这是示例数据，不会创建真实实例。",
 	"tours.gpuResidentCreate.progress.title": "实时进度",
-	"tours.gpuResidentCreate.progress.description": "步骤来自服务器报告的状态。如果卡住，会显示原因和处理方法。请点击“关闭并继续”。",
+	"tours.gpuResidentCreate.progress.description": "步骤来自服务器报告的状态。如果卡住，会显示原因和处理方法。请点击下方的关闭按钮。",
 	"tours.gpuResidentCreate.card.title": "右下角的进度卡片",
 	"tours.gpuResidentCreate.card.description": "在任何页面都能查看创建状态。可以收起、关闭，或通过“查看详情”打开实例。",
 	"tours.accountApiAccess.label": "创建和删除 API 凭据",

@@ -152,16 +152,17 @@
     class="motion-enter @container/panel relative flex h-full min-w-0 flex-col border-l border-line bg-surface-raised shadow-[var(--shadow-restraint)] [--motion-enter-offset:0rem] [--motion-enter-x:1.5rem] {width}"
     style={isDesktop && widthPx !== null ? `width: ${widthPx}px; max-width: 100%` : ''}
   >
-    <!-- One button for both placements, so that it keeps the focus when the placement changes. -->
+    <!-- One button for both placements, so that it keeps the focus when the placement changes. It is shown at the
+         end of the row and stays first in the tab order. -->
     <div class={closePlacement === 'overlay' ? '' : `flex flex-none items-center justify-end gap-3 px-3 ${header ? 'min-h-14 border-b border-line py-2 pl-4 md:pl-8' : 'pb-1 pt-2'}`}>
-      {#if header && closePlacement === 'flow'}<div class="min-w-0 flex-1">{@render header()}</div>{/if}
       <button
         type="button"
         data-slide-panel-close
-        class="flex flex-none items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-surface-selected hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] {closePlacement === 'overlay' ? 'absolute right-3 top-3 z-20 size-11' : 'size-9 border border-line'}"
+        class="flex flex-none items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-surface-selected hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] {closePlacement === 'overlay' ? 'absolute right-3 top-3 z-20 size-11' : 'order-last size-9 border border-line'}"
         onclick={onClose}
         aria-label={t('slidePanel.closeButton')}
       >×</button>
+      {#if header && closePlacement === 'flow'}<div class="min-w-0 flex-1">{@render header()}</div>{/if}
     </div>
     {#if resizable && isDesktop}
       <!-- 폭 조정 핸들: 태블릿/데스크톱에서만 노출, 더블클릭으로 기본값 리셋 -->

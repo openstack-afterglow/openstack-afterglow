@@ -688,7 +688,7 @@
 	"tours.gpuResidentCreate.wizard6.title": "確認して作成",
 	"tours.gpuResidentCreate.wizard6.description": "内容を確認して作成してください。サンプルデータなので実際のインスタンスは作られません。",
 	"tours.gpuResidentCreate.progress.title": "実際の進行状況",
-	"tours.gpuResidentCreate.progress.description": "ステップはサーバーが報告する状態です。止まると理由と対処が表示されます。「閉じて続ける」を押してください。",
+	"tours.gpuResidentCreate.progress.description": "ステップはサーバーが報告する状態です。止まると理由と対処が表示されます。下の閉じるボタンを押してください。",
 	"tours.gpuResidentCreate.card.title": "右下の進行カード",
 	"tours.gpuResidentCreate.card.description": "どの画面でも作成状況を確認できます。折りたたんだり閉じたり、詳細を開いたりできます。",
 	"tours.accountApiAccess.label": "API資格情報の作成と削除",

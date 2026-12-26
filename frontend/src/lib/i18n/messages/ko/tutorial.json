@@ -688,7 +688,7 @@
 	"tours.gpuResidentCreate.wizard6.title": "확인하고 만들기",
 	"tours.gpuResidentCreate.wizard6.description": "내용을 확인하고 만드세요. 예시 데이터라서 실제 인스턴스는 생기지 않습니다.",
 	"tours.gpuResidentCreate.progress.title": "실제 진행 상태",
-	"tours.gpuResidentCreate.progress.description": "단계는 서버가 보고한 상태입니다. 막히면 이유와 할 일이 나옵니다. \"닫고 계속하기\"를 누르세요.",
+	"tours.gpuResidentCreate.progress.description": "단계는 서버가 보고한 상태입니다. 막히면 이유와 할 일이 나옵니다. 아래 닫기 버튼을 누르세요.",
 	"tours.gpuResidentCreate.card.title": "오른쪽 아래 진행 카드",
 	"tours.gpuResidentCreate.card.description": "다른 화면에서도 생성 상태를 계속 볼 수 있습니다. 접거나 닫을 수 있고, 자세히 보기로 인스턴스를 엽니다.",
 	"tours.accountApiAccess.label": "API 자격 증명 만들기와 삭제",

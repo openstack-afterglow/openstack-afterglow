@@ -140,7 +140,11 @@ async def _external_target(resident: GpuResidentInstance, address: str) -> tuple
     return host, int(resident.instance_request["ssh_port"])
 
 
-async def read_host_key(address: str, port: int) -> str:
+# A server has one key per type. People are usually given the ED25519 one, and asyncssh would ask for RSA first.
+_NEW_SERVER_ALGORITHMS = "^ssh-ed25519"
+
+
+async def read_host_key(address: str, port: int, algorithms: str = _NEW_SERVER_ALGORITHMS) -> str:
     """The key an external server presents, for its manager to confirm. Nothing is sent that could identify us."""
     try:
         host = await external_policy.require(address, registering=True)
@@ -148,7 +152,7 @@ async def read_host_key(address: str, port: int) -> str:
         raise ManagementSshError(str(exc)) from None
     try:
         async with asyncio.timeout(12):
-            key = await asyncssh.get_server_host_key(host, port, config=None, server_host_key_algs="default")
+            key = await asyncssh.get_server_host_key(host, port, config=None, server_host_key_algs=algorithms)
         presented = key.export_public_key().decode().strip() if key is not None else ""
     except (asyncssh.Error, ValueError, OSError):
         presented = ""
