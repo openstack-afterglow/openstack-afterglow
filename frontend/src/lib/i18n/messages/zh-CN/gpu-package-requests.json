@@ -172,5 +172,6 @@
 	"error.repositoryConflict": "与实例上的其他软件源设置冲突。",
 	"error.pin": "未添加：无法将其优先级与同一服务器上的其他软件源分开设置。",
 	"error.sourceModified": "实例上的软件源文件已被修改，因此保持原样。请在实例上直接检查。",
-	"error.sourceUnknown": "此软件源不是由 Afterglow 添加的，或者已被移除。"
+	"error.sourceUnknown": "此软件源不是由 Afterglow 添加的，或者已被移除。",
+	"error.tooMany": "一次更改的软件包过多。请分批安装。"
 }

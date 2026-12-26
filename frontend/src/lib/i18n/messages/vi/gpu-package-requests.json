@@ -172,5 +172,6 @@
 	"error.repositoryConflict": "Xung đột với một mục kho gói khác trên máy.",
 	"error.pin": "Chưa thêm: không thể tách mức ưu tiên khỏi kho gói khác trên cùng máy chủ.",
 	"error.sourceModified": "Các tệp của kho gói đã bị thay đổi trên máy nên được giữ nguyên. Hãy kiểm tra trực tiếp trên máy.",
-	"error.sourceUnknown": "Kho gói này không do Afterglow thêm hoặc đã bị gỡ bỏ."
+	"error.sourceUnknown": "Kho gói này không do Afterglow thêm hoặc đã bị gỡ bỏ.",
+	"error.tooMany": "Thay đổi quá nhiều gói cùng lúc. Hãy cài đặt thành từng phần nhỏ hơn."
 }

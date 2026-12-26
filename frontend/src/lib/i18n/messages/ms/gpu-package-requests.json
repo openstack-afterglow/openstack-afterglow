@@ -172,5 +172,6 @@
 	"error.repositoryConflict": "Ia bercanggah dengan entri repositori lain pada tika.",
 	"error.pin": "Tidak ditambah: keutamaannya tidak dapat diasingkan daripada repositori lain pada pelayan yang sama.",
 	"error.sourceModified": "Fail repositori telah diubah pada tika, jadi ia dibiarkan. Semak pada tika.",
-	"error.sourceUnknown": "Afterglow tidak menambah repositori ini, atau ia sudah dibuang."
+	"error.sourceUnknown": "Afterglow tidak menambah repositori ini, atau ia sudah dibuang.",
+	"error.tooMany": "Ini mengubah terlalu banyak pakej serentak. Pasang secara berperingkat."
 }

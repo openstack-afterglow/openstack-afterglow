@@ -172,5 +172,6 @@
 	"error.repositoryConflict": "인스턴스의 다른 저장소 설정과 충돌합니다.",
 	"error.pin": "같은 서버의 다른 저장소와 우선순위를 따로 정할 수 없어 추가하지 않았습니다.",
 	"error.sourceModified": "인스턴스에서 저장소 파일이 바뀌어 그대로 두었습니다. 인스턴스에서 직접 확인하세요.",
-	"error.sourceUnknown": "Afterglow가 추가한 저장소가 아니거나 이미 제거되었습니다."
+	"error.sourceUnknown": "Afterglow가 추가한 저장소가 아니거나 이미 제거되었습니다.",
+	"error.tooMany": "한 번에 바꿀 수 있는 패키지 수를 넘었습니다. 나누어 설치하세요."
 }

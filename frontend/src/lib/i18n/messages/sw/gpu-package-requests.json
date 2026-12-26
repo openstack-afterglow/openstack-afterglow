@@ -172,5 +172,6 @@
 	"error.repositoryConflict": "Inagongana na ingizo lingine la hazina kwenye instansi.",
 	"error.pin": "Haikuongezwa: kipaumbele chake hakiwezi kutenganishwa na hazina nyingine kwenye seva hiyohiyo.",
 	"error.sourceModified": "Faili za hazina zilibadilishwa kwenye instansi, kwa hiyo ziliachwa zilivyo. Ziangalie kwenye instansi.",
-	"error.sourceUnknown": "Afterglow haikuongeza hazina hii, au tayari imeondolewa."
+	"error.sourceUnknown": "Afterglow haikuongeza hazina hii, au tayari imeondolewa.",
+	"error.tooMany": "Hii inabadilisha vifurushi vingi mno kwa mara moja. Visakinishe kwa sehemu ndogo."
 }

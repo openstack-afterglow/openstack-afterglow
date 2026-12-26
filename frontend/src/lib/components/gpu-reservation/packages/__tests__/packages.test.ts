@@ -269,7 +269,7 @@ describe('queue of managers', () => {
 	it('shows who asks for what and opens the review', async () => {
 		answers['/requests'] = { items: [managed, { ...managed, id: 'done', state: 'rejected', decided_by: 'Kim', decision_note: 'No' }] };
 		render(PackageRequestQueue, props);
-		await screen.findByText(new RegExp('Lab A · Alice'));
+		await waitFor(() => expect(screen.getAllByText(new RegExp('Lab A · Alice'))).toHaveLength(2));
 		expect(screen.getByText(t('queue.decided', { count: 1 }))).toBeTruthy();
 		await fireEvent.click(button(new RegExp(`^${t('queue.review')}`)));
 		await screen.findByRole('dialog', { name: t('change.request', { user: 'Alice' }) });

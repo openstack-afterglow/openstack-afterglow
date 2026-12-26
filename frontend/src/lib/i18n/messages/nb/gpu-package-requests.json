@@ -172,5 +172,6 @@
 	"error.repositoryConflict": "Den er i konflikt med en annen pakkebrønnoppføring på instansen.",
 	"error.pin": "Ikke lagt til: Prioriteten kan ikke skilles fra en annen pakkebrønn på samme server.",
 	"error.sourceModified": "Filene til pakkebrønnen er endret på instansen og ble ikke rørt. Kontroller dem på instansen.",
-	"error.sourceUnknown": "Afterglow har ikke lagt til denne pakkebrønnen, eller den er allerede fjernet."
+	"error.sourceUnknown": "Afterglow har ikke lagt til denne pakkebrønnen, eller den er allerede fjernet.",
+	"error.tooMany": "Dette endrer for mange pakker på én gang. Installer dem i mindre deler."
 }

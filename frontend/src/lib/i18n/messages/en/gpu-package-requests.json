@@ -172,5 +172,6 @@
 	"error.repositoryConflict": "It conflicts with another repository entry on the instance.",
 	"error.pin": "Not added: its priority cannot be separated from another repository on the same server.",
 	"error.sourceModified": "The files of the repository were changed on the instance, so they were left alone. Check them on the instance.",
-	"error.sourceUnknown": "Afterglow did not add this repository, or it has already been removed."
+	"error.sourceUnknown": "Afterglow did not add this repository, or it has already been removed.",
+	"error.tooMany": "This changes too many packages at once. Install them in smaller parts."
 }

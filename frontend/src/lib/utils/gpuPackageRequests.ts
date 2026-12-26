@@ -185,7 +185,6 @@ export function packageRequestErrorText(code: string | null): string {
 		case 'address_invalid': case 'address_login': case 'address_trusted': return t('error.address');
 		case 'address_plain_http': return t('error.http');
 		case 'address_refused': case 'redirect_refused': return t('error.refused');
-		case 'unreachable_repository': return t('error.unreachable');
 		case 'not_for_system': return t('error.system');
 		case 'ppa_not_found': return t('error.ppa');
 		case 'suite_invalid': return t('error.suite');
@@ -208,6 +207,8 @@ export function packageRequestErrorText(code: string | null): string {
 		case 'pin_ambiguous': return t('error.pin');
 		case 'source_modified': return t('error.sourceModified');
 		case 'source_unknown': return t('error.sourceUnknown');
+		case 'too_many_changes': return t('error.tooMany');
+		case 'request_other_packages': case 'request_other_repository': case 'request_decision_required': return t('change.stale');
 		default: return packageErrorText(code);
 	}
 }
