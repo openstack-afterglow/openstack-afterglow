@@ -2665,9 +2665,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "aa5f2a3b0aefa72f7a5f26cdec223ca5ce7ed756c1e0bc23d9f855eecfa06fae",
-  "reviewed_at": "2026-12-26T10:25:35Z",
-  "summary": "Release 1.58.23"
+  "source_sha256": "f55c91c1e605dd4d44bdbc82aed20db80df491c9d3ab20dde65382e45b4a1744",
+  "reviewed_at": "2026-12-26T12:15:12Z",
+  "summary": "Service status uses the backend's interface and reports failed lookups; Grafana frames link to a window"
 }
 ```
 <!-- architecture-review:end -->
