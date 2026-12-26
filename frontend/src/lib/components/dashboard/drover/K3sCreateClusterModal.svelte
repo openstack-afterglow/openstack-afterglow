@@ -45,6 +45,8 @@
 	let keypairs = $state<K3sKeypair[]>([]);
 	let templates = $state<K3sClusterTemplate[]>([]);
 
+	let catalogue = $state<'loading' | 'ready' | 'error'>('loading');
+	let catalogueAttempt = $state(0);
 	let applications = $state<ApplicationTemplate[]>([]);
 	let applicationId = $state('');
 	let applicationForm = $state<{ take: () => ApplicationRequest["inputs"] }>();
@@ -53,14 +55,21 @@
 	const undersized = $derived(application && tooSmall(application, form.master_count, form.agent_count, flavors.find(f => f.id === form.agent_flavor_id)));
 	$effect(() => {
 		const scopedProject = projectId;
+		catalogueAttempt;
+		catalogue = 'loading';
 		applications = [];
 		applicationId = '';
 		applicationValid = false;
 		if (!open || !$k3sPermissions.editClusters) return;
 		const controller = new AbortController();
 		void applicationTemplates({ token: untrack(() => token), projectId: scopedProject, signal: controller.signal })
-			.then(items => { if (!controller.signal.aborted) applications = items; })
-			.catch(() => { /* Optional feature must not obstruct cluster creation. */ });
+			.then(items => {
+				if (controller.signal.aborted) return;
+				if (!Array.isArray(items)) throw new Error('Invalid application catalogue');
+				applications = items;
+				catalogue = 'ready';
+			})
+			.catch(() => { if (!controller.signal.aborted) catalogue = 'error'; });
 		return () => controller.abort();
 	});
 
@@ -263,7 +272,14 @@
 						</div>
 					{/if}
 				</div>
-				{#if applications.length}
+				{#if catalogue === 'loading'}
+					<p role="status" class="text-sm text-ink-2">{t('apps.catalogueLoading')}</p>
+				{:else if catalogue === 'error'}
+					<Alert tone="danger">{t('apps.catalogueError')}</Alert>
+					<button type="button" class="text-sm underline" onclick={() => catalogueAttempt++}>{t('apps.retry')}</button>
+				{:else if !applications.length}
+					<p role="status" class="text-sm text-ink-2">{t('apps.catalogueEmpty')}</p>
+				{:else}
 					<Field label={t('apps.optional')} for="drover-application-template">
 						<SelectInput id="drover-application-template" bind:value={applicationId} onchange={() => { applicationValid = false; }}>
 							<option value="">{t('create.noTemplate')}</option>

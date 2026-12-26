@@ -2673,9 +2673,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e1839d7f98f3f728a218cd32353a45ad4495aca1a52eabe96272fc68c65705fa",
-  "reviewed_at": "2026-12-26T16:22:25Z",
-  "summary": "Release 1.58.26: wait longer for an issuing that outlives its browser"
+  "source_sha256": "31702c5ae872dfca191288916c22d2b6242bf63e586ca8beb8cba6decf645ca1",
+  "reviewed_at": "2026-12-26T19:52:45Z",
+  "summary": "Drover create: explicit application catalogue loading, error/retry and empty states"
 }
 ```
 <!-- architecture-review:end -->

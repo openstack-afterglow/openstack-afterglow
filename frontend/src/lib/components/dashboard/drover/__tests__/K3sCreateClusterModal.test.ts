@@ -92,12 +92,16 @@ describe('optional application templates', () => {
 		expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ application_template: { id: template.id, inputs: { private_value: 'draft', workers: 2 } } }));
 		expect(screen.queryByLabelText(/Private value/)).toBeNull();
 	});
-	it.each([403, 404])('silently hides the picker on HTTP %s and submits without an application', async status => {
+	it.each([403, 404])('shows and retries an HTTP %s error without blocking plain creation', async status => {
 		grant('drover-clusters_editor');
-		mocks.fetchWithAuth.mockResolvedValue(Response.json({}, { status }));
+		mocks.fetchWithAuth.mockResolvedValueOnce(Response.json({}, { status }));
 		const onCreate = vi.fn();
 		const { container } = render(K3sCreateClusterModal, { open: true, projectId: 'project', onCreate });
-		await vi.waitFor(() => expect(mocks.fetchWithAuth).toHaveBeenCalledOnce());
+		expect(screen.getByText('애플리케이션 템플릿을 불러오는 중…')).toBeTruthy();
+		await screen.findByText('애플리케이션 템플릿을 불러오지 못했습니다.');
+		await fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+		await screen.findByText('사용 가능한 애플리케이션 템플릿이 없습니다.');
+		expect(mocks.fetchWithAuth).toHaveBeenCalledTimes(2);
 		expect(container.querySelector('#drover-application-template')).toBeNull();
 		await fireEvent.click(container.querySelector('[data-tour="drover-create-submit"]')!);
 		expect(onCreate.mock.calls[0][0]).not.toHaveProperty('application_template');
