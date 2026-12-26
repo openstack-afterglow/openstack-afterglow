@@ -74,11 +74,16 @@
 
 	let powerSaving = $state(false);
 	let powerError = $state('');
+	/** A refused change leaves the clicked radio checked; drawing the choice again shows the stored mode. */
+	let powerChoice = $state(0);
 	async function changePowerMode(mode: GpuReservationMode) {
 		const row = resident;
 		const { token, projectId } = $auth;
 		if (!row?.capabilities?.power || !details?.canManage || !token || !projectId || powerSaving || mode === (row.power?.mode ?? 'resident')) return;
-		if (mode === 'on_demand' && !(await confirmDialog(`${t('power.confirm')} ${t('power.gpuHeld')}`))) return;
+		if (mode === 'on_demand' && !(await confirmDialog(`${t('power.confirm')} ${t('power.gpuHeld')}`))) {
+			powerChoice += 1;
+			return;
+		}
 		if ($auth.projectId !== projectId || $auth.token !== token || resident?.resident_id !== row.resident_id) return;
 		powerSaving = true;
 		powerError = '';
@@ -86,6 +91,7 @@
 			await api.put<ResidentPower>(`/api/v1/gpu-reservations/resident-instances/${encodeURIComponent(row.resident_id)}/power`, { mode, confirm_shutdown: mode === 'on_demand' }, token, projectId);
 			reload += 1;
 		} catch (error) {
+			powerChoice += 1;
 			powerError = reservationErrorText(error, tr('error.generic'));
 		} finally {
 			powerSaving = false;
@@ -178,7 +184,7 @@
 		{#if resident.power}
 			<Card surface="base">
 				{#if details.canManage && resident.capabilities?.power}
-					<ResidentPowerChoice mode={resident.power.mode} onselect={changePowerMode} locked={powerSaving} />
+					{#key powerChoice}<ResidentPowerChoice mode={resident.power.mode} onselect={changePowerMode} locked={powerSaving} />{/key}
 				{:else if resident.capabilities?.power === false}
 					<p class="text-sm text-ink-2">{t('power.unsupported')}</p>
 				{/if}

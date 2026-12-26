@@ -8,6 +8,7 @@ import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 import { t as ti } from '$lib/i18n/ns/instance';
 import { intlLocale } from '$lib/i18n/runtime.svelte';
 import { auth, authReady } from '$lib/stores/auth';
+import { confirmDialog } from '$lib/stores/confirm.svelte';
 import type { GpuReservation, ResidentInstance } from '$lib/types/gpuReservation';
 import Detail from '../../../../routes/dashboard/compute/gpu-reservations/resident/[id]/+page.svelte';
 
@@ -20,6 +21,7 @@ vi.mock('$app/stores', () => ({
 		},
 	},
 }));
+vi.mock('$lib/stores/confirm.svelte', () => ({ confirmDialog: vi.fn() }));
 vi.mock('$lib/api/client', () => ({ api: { get: mocks.get } }));
 
 const initialAuth = get(auth);
@@ -188,4 +190,21 @@ it('shows the restart setting of an external server to managers only', async () 
 	render(Detail);
 	await screen.findByRole('heading', { name: 'Lab station' });
 	expect(screen.queryByText(te('reboot.title'))).toBeNull();
+});
+
+it('keeps the resident mode selected when the manager does not confirm the shutdown', async () => {
+	mocks.get.mockImplementationOnce(async () => ({
+		mode: 'resident', can_manage: true, resident_instances: [{
+			...resident, status: 'ready', capabilities: { power: true },
+			power: { mode: 'resident', state: 'on', failed: false, kept_on: null },
+		}],
+	}));
+	vi.mocked(confirmDialog).mockResolvedValue(false);
+	render(Detail);
+	const radio = (label: string) => screen.getByRole<HTMLInputElement>('radio', { name: new RegExp(`^${label}`) });
+	await screen.findByRole('heading', { name: 'Lab station' });
+	await fireEvent.click(radio(t('power.onDemand')));
+	expect(confirmDialog).toHaveBeenCalledWith(expect.stringContaining(t('power.confirm')));
+	await vi.waitFor(() => expect(radio(t('power.resident')).checked).toBe(true));
+	expect(radio(t('power.onDemand')).checked).toBe(false);
 });
