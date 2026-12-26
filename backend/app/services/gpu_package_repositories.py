@@ -189,6 +189,24 @@ async def analyse(principal, request: AnalysisRequest) -> dict:
         return dto(row, cached=False)
 
 
+def describe(data: dict, key: bytes, priority: str) -> dict:
+    """What ``gpu_resident_package_guest`` needs, and what an approval is bound to."""
+    return {
+        "name": data["name"],
+        "title": data["title"],
+        "uri": data["uri"],
+        "suite": data["suite"],
+        "parts": ",".join(data["parts"]) if data["parts"] and not data["suite"].endswith("/") else "-",
+        "pin": data["pin"],
+        "priority": PRIORITIES[priority],
+        "signer": data["signer"],
+        "fingerprints": [item["fingerprint"] for item in data["keys"]],
+        "key_sha256": hashlib.sha256(key).hexdigest(),
+        "key": base64.b64encode(key).decode(),
+        "place": data.get("place"),
+    }
+
+
 async def for_guest(session, domain: str, resident_id: str, analysis_id: str, priority: str, now) -> dict:
     """The repository exactly as it was analysed, with the bytes of its key."""
     row = await session.get(Analysis, analysis_id)
@@ -199,21 +217,7 @@ async def for_guest(session, domain: str, resident_id: str, analysis_id: str, pr
     data = row.data
     if not data["usable"] or not row.key_data:
         raise error("repository_unusable")
-    repository = {
-        "analysis_id": row.id,
-        "name": data["name"],
-        "title": data["title"],
-        "uri": data["uri"],
-        "suite": data["suite"],
-        "parts": ",".join(data["parts"]) if data["parts"] and not data["suite"].endswith("/") else "-",
-        "pin": data["pin"],
-        "priority": PRIORITIES[priority],
-        "signer": data["signer"],
-        "fingerprints": [key["fingerprint"] for key in data["keys"]],
-        "key_sha256": hashlib.sha256(row.key_data).hexdigest(),
-        "key": base64.b64encode(row.key_data).decode(),
-        "place": data["place"],
-    }
+    repository = {"analysis_id": row.id, **describe(data, row.key_data, priority)}
     if not gpu_resident_package_guest.valid_repository(repository):
         raise error("repository_unusable")
     inventory = await session.get(Inventory, resident_id)

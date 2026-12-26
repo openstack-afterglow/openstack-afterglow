@@ -236,8 +236,10 @@ async def create(principal, body: CreateRequest) -> tuple[dict, bool]:
         session.add(row)
         session.add(activity(row, resident, actor=user, what="requested"))
         result = dto(row, resident.name)
+        # Somebody who asks and cancels again and again does not send a mail every time.
+        repeated = any(row.state == "cancelled" and row.created_at > now - timedelta(hours=1) for row in mine)
         await session.commit()
-        return result, not waiting
+        return result, not waiting and not repeated
 
 
 async def mine(principal) -> dict:

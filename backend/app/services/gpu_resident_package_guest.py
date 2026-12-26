@@ -404,6 +404,7 @@ undo_repository() { # Puts back exactly what was there. Repeatable.
         if [[ -e $dir/backup/${file##*/} ]]; then cp -p -- "$dir/backup/${file##*/}" "$file"; else rm -f -- "$file"; fi
     done
     if [[ -e $dir/backup/no-keyrings ]]; then rmdir -- /etc/apt/keyrings 2>/dev/null || :; fi
+    rmdir -- "$sources" 2>/dev/null || :
     rm -f -- "$dir/adding"
     sync "$dir"
     say 'repository rolled_back'
@@ -472,6 +473,7 @@ change_source() {
         for file in $(source_files "$repo"); do rm -f -- "$file" || { step repository failed repository_failed; return; }; done
         if grep -qx 'directory /etc/apt/keyrings' "$record"; then rmdir -- /etc/apt/keyrings 2>/dev/null || :; fi
         rm -f -- "$record"
+        rmdir -- "$sources" 2>/dev/null || :
         say 'repository removed'
     fi
     step repository done
@@ -518,7 +520,15 @@ finish() {
     phase finish
     if [[ -e $dir/adding ]]; then
         # A new repository stays only when it was all that was asked for, or when something came from it.
-        if [[ $settled || -s $dir/ours ]]; then rm -f -- "$dir/adding"; else undo_repository; fi
+        if [[ $settled || -s $dir/ours ]]; then
+            rm -f -- "$dir/adding"
+        else
+            undo_repository
+            # Adding it was the only thing that had worked.
+            if [[ $outcome == partial ]]; then
+                if [[ $code == cancelled ]]; then outcome=cancelled; else outcome=failed; fi
+            fi
+        fi
     fi
     rm -rf -- "$view"
     release_holds

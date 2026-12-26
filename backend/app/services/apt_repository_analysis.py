@@ -102,6 +102,8 @@ class Address:
 
 def https_url(value: str) -> str:
     """The canonical form of an HTTPS address with a public-looking host name, or ``Refused``."""
+    if not re.fullmatch(r"[!-~]+", value):  # ``urlsplit`` drops line feeds and tabs without a word.
+        raise Refused("address_invalid")
     try:
         url = urlsplit(value)
         port = url.port
@@ -184,8 +186,10 @@ def file_name(*words: str) -> str:
     text = "-".join(words)
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     short = slug[:48].strip("-")
-    simple = short == text and not any("-" in word for word in words)
-    return short if simple else f"{short}-{hashlib.sha256(text.encode()).hexdigest()[:8]}"
+    if short == text and not any("-" in word for word in words):
+        return short
+    digest = hashlib.sha256("\n".join(words).encode()).hexdigest()
+    return f"{short}-{digest[:8]}"
 
 
 # --- fetching ---------------------------------------------------------------------
@@ -217,7 +221,8 @@ class Fetcher:
                     follow_redirects=False,
                     trust_env=False,
                     timeout=10,
-                    headers={"User-Agent": "Afterglow repository check", "Accept": "*/*"},
+                    # The files are read as they are sent, so nothing may be compressed on the way.
+                    headers={"User-Agent": "Afterglow repository check", "Accept-Encoding": "identity"},
                 ) as client,
             ):
                 for _ in range(MAX_REDIRECTS + 1):
@@ -348,7 +353,7 @@ async def _describe(address: Address, target: Target, key_url: str, fetcher: Fet
             facts = json.loads(raw)
             fingerprint = str(facts.get("signing_key_fingerprint") or "").upper()
             key = json.loads(await fetcher.get(f"{page}?ws.op=getSigningKeyData", 1 << 20) or b'""').encode()
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, RecursionError):
             raise Refused("ppa_not_found") from None
         return {
             "name": file_name("ppa", owner, name),

@@ -64,7 +64,9 @@ FROM python:3.12-slim AS backend-runtime
 WORKDIR /app
 
 
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg qemu-utils ceph-common \
+# gpgv: 패키지 저장소 분석이 Release 서명을 확인할 때 쓴다(apt_repository_analysis).
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg gpgv qemu-utils ceph-common \
+    && gpgv --version \
     && rbd --version \
     && rados --version \
     && rm -rf /var/lib/apt/lists/*
