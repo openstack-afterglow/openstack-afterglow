@@ -1025,11 +1025,21 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 ### 상주 인스턴스의 예약 GPU 장치 제한
 
-`PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/gpu-device-limit`는 같은 도메인의 매니저만 호출할 수 있습니다. JSON `{"enabled": false}`로 끄거나 `true`로 켭니다. 설정 응답과 예약 설정의 인스턴스 항목에는 `gpu_device_limit_enabled`가 포함됩니다. 기본값은 `true`이며, 워커 점검 때 적용됩니다. 이 값은 적용 성공을 뜻하지 않습니다.
+`PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/gpu-device-limit`는 같은 도메인의 매니저만 호출할 수 있습니다. 기존·신규 인스턴스 모두 기본값은 `false`이며, 저장된 값이 없거나 JSON 불리언 `true`가 아니면 꺼짐으로 처리합니다.
+
+| 동작 | 요청 JSON |
+| --- | --- |
+| 활성 예약이 없을 때 켜기 | `{"enabled": true}` |
+| 활성 예약이 있거나 SSH 접근을 부여 중인 예약이 있을 때 켜기 | `{"enabled": true, "confirm_active_bookings": true}` |
+| 끄기 | `{"enabled": false}` |
+
+`enabled`와 `confirm_active_bookings`는 JSON 불리언만 받습니다(다른 타입은 `422`). 확인이 필요한 OFF→ON 요청에서 확인이 생략되거나 `false`이면 `409` (`gpu_resident_gpu_limit_confirmation_required`)를 반환하고 설정은 유지됩니다. 이미 켜진 인스턴스에 같은 값을 다시 보내거나 설정을 끌 때는 확인이 필요 없습니다. 성공 응답과 예약 설정의 인스턴스 항목에는 `gpu_device_limit_enabled`가 포함됩니다. 이 값은 원하는 설정을 나타내며 실제 적용은 워커 점검에서 확인합니다.
+
+제한을 적용한 적 없는 인스턴스의 활성 예약에는 업그레이드만으로 장치 정책을 쓰거나 실행 중인 프로그램, crontab, at 작업, linger를 건드리지 않습니다. 적용 후 끄면 다음 점검에서 실행 중인 프로그램을 종료하지 않고 장치 정책과 작업 등록 차단을 해제합니다. 앞서 삭제된 작업은 복원되지 않습니다.
 
 활성 예약의 소유자에게는 `gpu_device_limit`이 반환됩니다. `state`는 `enforced`, `not_enforced`, `unknown`이며, `reason`은 안정적인 원인 코드 또는 `null`, `ways`는 탐지된 우회 경로 코드 배열(`sudo`, `docker` 등), `observed_at`은 UTC 시각 또는 `null`입니다. 5분이 지난 관측이나 설정 변경 전의 관측은 `unknown`입니다. 환경변수는 장치 제한을 적용할 수 없는 게스트나 매니저가 끈 인스턴스에서도 유지됩니다.
 
-게스트가 systemd·cgroup v2·물리 NVIDIA 장치 매핑을 지원하는 경우 예약 계정의 `user-UID.slice`만 제한합니다. GPU minor는 `/proc/driver/nvidia/gpus`에서 찾으며 DRM·modeset·nvidia-caps는 허용하지 않습니다. 사용자 cron·at을 차단하며 계정 밖에서 실행을 위임할 수 있는 시스템 서비스나 특권 계정은 신뢰 경계 밖입니다. cgroup 필터는 장치를 여는 동작을 막지만, 다른 프로세스가 이미 연 장치 파일 디스크립터를 전달하는 경우나 GPU 대리 서비스까지 격리하는 것은 아닙니다. 기존의 열린 장치 파일을 회수하기 위해, 최초 적용과 장치 재매핑에서 제한이 적용·검증된 뒤에만 해당 예약 계정의 작업을 종료합니다(crontab·at·linger 삭제 포함, 업그레이드 시점의 활성 예약 포함). 적용에 실패하면 아무것도 종료하지 않습니다.
+게스트가 systemd·cgroup v2·물리 NVIDIA 장치 매핑을 지원하는 경우 예약 계정의 `user-UID.slice`만 제한합니다. GPU minor는 `/proc/driver/nvidia/gpus`에서 찾으며 DRM·modeset·nvidia-caps는 허용하지 않습니다. 사용자 cron·at을 차단하며 계정 밖에서 실행을 위임할 수 있는 시스템 서비스나 특권 계정은 신뢰 경계 밖입니다. cgroup 필터는 장치를 여는 동작을 막지만, 다른 프로세스가 이미 연 장치 파일 디스크립터를 전달하는 경우나 GPU 대리 서비스까지 격리하는 것은 아닙니다. 기존의 열린 장치 파일을 회수하기 위해, 최초 적용과 장치 재매핑에서 제한이 적용·검증된 뒤에만 해당 예약 계정의 작업을 종료합니다(crontab·at·linger 삭제 포함, 켤 때 활성 상태인 예약도 포함). 적용에 실패하면 아무것도 종료하지 않습니다.
 
 ### 예약 계정의 접속과 종료
 

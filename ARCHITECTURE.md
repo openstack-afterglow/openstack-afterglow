@@ -2670,8 +2670,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "f5cefb16910188795a62454f033f1ecf01a2dc9ace99fa8b1e12c423d135a60a",
-  "reviewed_at": "2026-12-26T17:21:52Z",
-  "summary": "Require manager confirmation before enabling GPU limits with active or opening bookings; review localized warning and catalog."
+  "reviewed_at": "2026-12-26T17:23:06Z",
+  "summary": "Review resident GPU device-limit default-off, manager opt-in confirmation, guest opt-out, localized catalog, and documentation."
 }
 ```
 <!-- architecture-review:end -->

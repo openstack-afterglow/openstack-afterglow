@@ -9,4 +9,4 @@
 
 - [x] Default to off and verify non-destructive upgrade and opt-out.
 - [x] Require confirmation for active bookings and localize the UI warning.
-- [ ] Update docs and generated metadata; run focused checks.
+- [x] Update docs and generated metadata; run focused checks.
