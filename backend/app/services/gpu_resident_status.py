@@ -19,7 +19,7 @@ from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway
-from app.services import cache, gpu_management, gpu_resident_ssh, gpu_vpn
+from app.services import cache, gpu_external_policy, gpu_management, gpu_resident_ssh, gpu_vpn
 from app.services import gpu_reservations as base
 
 _logger = logging.getLogger(__name__)
@@ -37,6 +37,9 @@ _SSH_ERRORS = frozenset(
         gpu_management.UNCONFIGURED,
         "gpu_resident_private_address_unreachable",
         "gpu_resident_ssh_port_closed",
+        gpu_resident_ssh.UNREACHABLE,
+        gpu_resident_ssh.LOGIN_FAILED,
+        *gpu_external_policy.CODES,
     }
 )
 _ADDRESS_ERRORS = frozenset(

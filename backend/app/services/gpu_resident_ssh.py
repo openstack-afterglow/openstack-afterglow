@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import re
 import shlex
+from contextlib import suppress
 from datetime import UTC, datetime
 from ipaddress import ip_address
 from uuid import UUID
@@ -177,7 +178,7 @@ async def _run(
             key = await _private_key(resident.domain_id)
             async with asyncssh.connect(
                 host,
-                port,
+                port=port,
                 username=resident.ssh_user,
                 client_keys=[key],
                 client_factory=lambda: policy,
@@ -216,8 +217,9 @@ async def _run(
 async def _capture(connection, command: str, stdin: str, limit: int) -> tuple[int, bytes]:
     """Read at most ``limit`` bytes; a guest that prints more is refused instead of filling our memory."""
     async with connection.create_process(command, encoding=None, stderr=asyncssh.DEVNULL) as process:
-        process.stdin.write(stdin.encode())
-        process.stdin.write_eof()
+        with suppress(BrokenPipeError):  # A command that needs no input may be done before it is sent.
+            process.stdin.write(stdin.encode())
+            process.stdin.write_eof()
         output = bytearray()
         while chunk := await process.stdout.read(65536):
             output += chunk
