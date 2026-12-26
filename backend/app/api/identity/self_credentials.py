@@ -141,7 +141,7 @@ async def delete_application(
 
 @router.get("/access-keys")
 async def list_access_keys(conn=Depends(get_os_conn), token_info=Depends(get_token_info)):
-    return {"items": await own(lambda: service.list_access_keys(conn, token_info))}
+    return {"items": await service.list_access_keys(own, conn, token_info)}
 
 
 @router.post("/access-keys", status_code=201)
@@ -150,8 +150,7 @@ async def create_access_key(
     request: Request, body: AccessKeyCreate, conn=Depends(get_os_conn), token_info=Depends(get_token_info)
 ):
     proof = await _admit("access_keys", token_info, body.confirmation)
-    async with service.issuing(token_info["user_id"]):
-        created = await own(lambda: service.create_access_key(conn, token_info, body.name))
+    created = await service.create_access_key(own, conn, token_info, body.name)
     await _settled(token_info, conn, kind=ACCESS_KEY, action="create", row=created, extra={"confirmed_by": proof})
     return created
 
@@ -161,7 +160,7 @@ async def create_access_key(
 async def delete_access_key(
     request: Request, item_id: Identifier, conn=Depends(get_os_conn), token_info=Depends(get_token_info)
 ):
-    row = await own(lambda: service.delete_access_key(conn, token_info, item_id))
+    row = await service.delete_access_key(own, conn, token_info, item_id)
     await _settled(token_info, conn, kind=ACCESS_KEY, action="delete", row=row)
     return Response(status_code=204, headers=NO_STORE)
 

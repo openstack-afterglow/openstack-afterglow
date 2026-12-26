@@ -28,10 +28,11 @@ from app.api.common.owner_check import native_resource_read_failure
 from app.api.deps import get_os_conn_write, get_token_info
 from app.api.object_storage.containers import _sanitize_object_name
 from app.config import get_settings
-from app.services import cache, upload_inspection
+from app.services import cache, own_access_keys, upload_inspection
 from app.services import s3 as s3_svc
 from app.services import swift as swift_svc
 from app.services.cache import invalidation
+from app.services.keystone import UploadKeyUnavailable
 
 router = APIRouter(tags=["object-storage-upload"])
 _logger = logging.getLogger(__name__)
@@ -132,6 +133,7 @@ async def upload_object(
             token_info["token"],
             token_info["user_id"],
             token_info["project_id"],
+            web_issued,
         )
         s3_svc.ensure_bucket(client, quarantine_bucket)
         try:
@@ -169,6 +171,7 @@ async def upload_object(
             _safe_delete_quarantine(client, quarantine_bucket, object_name)
             raise
 
+    web_issued = own_access_keys.reader(token_info["user_id"], token_info["project_id"])
     watch_task = asyncio.create_task(_watch_disconnect())
     try:
         meta = await asyncio.to_thread(_do_pipeline)
@@ -184,6 +187,10 @@ async def upload_object(
         ) from None
     except HTTPException:
         raise
+    except UploadKeyUnavailable:
+        raise HTTPException(
+            status_code=503, detail="지금은 업로드에 쓸 S3 키를 확인할 수 없습니다. 잠시 뒤 다시 시도하세요"
+        ) from None
     except Exception:
         _logger.exception("upload 실패: container=%s name=%s", container, object_name)
         raise HTTPException(status_code=500, detail="업로드에 실패했습니다")

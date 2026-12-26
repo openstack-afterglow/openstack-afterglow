@@ -302,3 +302,36 @@ async def test_non_administrators_are_refused_before_any_native_call(world, meth
     async with world.client() as client:
         response = await client.request(method, path, params=KIM, json={} if method in ("POST", "PATCH") else None)
     assert response.status_code == 403 and world.calls == []
+
+
+async def test_names_of_web_keys_are_shown_and_never_needed(world, monkeypatch):
+    import hashlib
+
+    from fastapi import HTTPException
+
+    from app.services import own_access_keys
+
+    mine, other = (hashlib.sha256(access).hexdigest() for access in (b"mine", b"other"))
+    world.credential(mine, "kim-tenant", "lab-default", "ec2", '{"access":"mine","secret":"STORED-BLOB"}')
+    world.credential(other, "kim-tenant", "lab-default", "ec2", '{"access":"other","secret":"STORED-BLOB"}')
+    # The second record names another owner, so its name does not belong to this row.
+    known = {(mine, "kim-tenant", "lab-default"): "backup", (other, "kim-default", "lab-default"): "foreign"}
+
+    async def names():
+        return known
+
+    monkeypatch.setattr(own_access_keys, "names", names)
+    async with world.client() as client:
+        listed = await client.get(USERS)
+        assert {row["id"]: row["key_name"] for row in listed.json()["items"]} == {mine: "backup", other: ""}
+        detail = await client.get(f"{USERS}/{mine}", params=KIM)
+        assert detail.json()["key_name"] == "backup"
+
+        async def unreadable():
+            raise HTTPException(503, "credential_unavailable")
+
+        monkeypatch.setattr(own_access_keys, "names", unreadable)
+        without = await client.get(USERS)
+    assert without.status_code == 200 and [row["key_name"] for row in without.json()["items"]] == ["", ""]
+    for response in (listed, detail, without):
+        assert "STORED-BLOB" not in response.text and "blob" not in response.text
