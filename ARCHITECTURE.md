@@ -2653,9 +2653,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "77aa8abec2ef9205a5bf2092ced24e25c658dd0d2b6eb6d9516fe5a197b6712c",
-  "reviewed_at": "2026-12-26T06:58:15Z",
-  "summary": "Shared volume addresses merged with 1.58.18"
+  "source_sha256": "11e9e0f2d12ee4eeb0180cfe60417bb2eab01d3bb0a4042692bd534875c889b3",
+  "reviewed_at": "2026-12-26T06:58:29Z",
+  "summary": "Release 1.58.19"
 }
 ```
 <!-- architecture-review:end -->
