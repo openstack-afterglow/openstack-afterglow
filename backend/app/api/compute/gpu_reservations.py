@@ -277,6 +277,11 @@ async def update_gpu_reservation(
     return await gpu_reservations.update_reservation(conn, token_info, reservation_id, request)
 
 
+@router.get("/gpu-reservations/mine")
+async def list_my_gpu_bookings(principal: dict = Depends(get_token_info)):
+    return await resident_status_service.my_current_and_upcoming(principal)
+
+
 @router.get("/gpu-reservations/{reservation_id}")
 async def get_own_gpu_reservation(
     reservation_id: UUID,
