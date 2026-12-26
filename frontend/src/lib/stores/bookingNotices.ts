@@ -1,0 +1,109 @@
+import { getContext, setContext } from 'svelte';
+import { readable, writable } from 'svelte/store';
+
+export interface BookingNotice {
+	reservation_id: string;
+	starts_at: string;
+	ends_at: string;
+	gpu_profile: string;
+	gpu_count: number;
+	compute: { vcpus: number; ram_mb: number } | null;
+	ssh_command: string | null;
+	vpn_required: boolean;
+}
+
+export const BOOKING_POLL_MS = 60_000;
+const KEY = Symbol('booking-notices');
+type Owner = { user: string; session?: string };
+const storageKey = (user: string) => `afterglow.booking-dismissals.${user}`;
+
+export function createBookingNotices(load: (signal: AbortSignal) => Promise<{ items: BookingNotice[] }>) {
+	const visible = writable<BookingNotice[]>([]);
+	let owner: Owner | null = null;
+	let rows: BookingNotice[] = [];
+	let dismissed = new Set<string>();
+	let request: AbortController | undefined;
+	let lastPoll = -Infinity;
+	let expiry: ReturnType<typeof setTimeout> | undefined;
+
+	function publish() {
+		clearTimeout(expiry);
+		const now = Date.now();
+		rows = rows.filter(row => Date.parse(row.ends_at) > now);
+		const items = rows.filter(row => !dismissed.has(row.reservation_id));
+		visible.set(items);
+		if (items.length) {
+			const next = Math.min(...items.map(row => Date.parse(row.ends_at)));
+			expiry = setTimeout(publish, Math.min(next - now, 2_147_483_647));
+		}
+	}
+
+	async function refresh() {
+		if (!owner || document.visibilityState === 'hidden' || request || Date.now() - lastPoll < BOOKING_POLL_MS) return;
+		lastPoll = Date.now();
+		const pending = request = new AbortController();
+		try {
+			const result = await load(pending.signal);
+			if (request !== pending) return;
+			rows = result.items;
+			publish();
+		} catch {
+			// Do not announce a background error or keep offering unverified connection details.
+			if (request === pending) {
+				rows = [];
+				publish();
+			}
+		} finally {
+			if (request === pending) request = undefined;
+		}
+	}
+
+	function setOwner(next: Owner | null) {
+		if (owner?.user === next?.user && owner?.session === next?.session) return;
+		owner = next;
+		request?.abort();
+		request = undefined;
+		lastPoll = -Infinity;
+		rows = [];
+		dismissed = new Set();
+		if (next) {
+			try {
+				const saved: unknown = JSON.parse(localStorage.getItem(storageKey(next.user)) ?? '[]');
+				if (Array.isArray(saved)) dismissed = new Set(saved.filter((id): id is string => typeof id === 'string').slice(-128));
+			} catch { /* Browser storage is optional. */ }
+		}
+		publish();
+		void refresh();
+	}
+
+	function dismiss(id: string) {
+		if (!owner || !rows.some(row => row.reservation_id === id)) return;
+		dismissed.add(id);
+		try {
+			localStorage.setItem(storageKey(owner.user), JSON.stringify([...dismissed].slice(-128)));
+		} catch { /* Keep the in-memory dismissal. */ }
+		publish();
+	}
+
+	function start() {
+		const timer = setInterval(refresh, BOOKING_POLL_MS);
+		document.addEventListener('visibilitychange', refresh);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', refresh);
+			setOwner(null);
+		};
+	}
+
+	return { visible, setOwner, refresh, dismiss, start };
+}
+
+export function provideBookingNotices(feed: ReturnType<typeof createBookingNotices>) {
+	return setContext(KEY, feed);
+}
+
+export function useBookingNotices() {
+	return getContext<ReturnType<typeof createBookingNotices> | undefined>(KEY) ?? {
+		visible: readable<BookingNotice[]>([]), dismiss: (_id: string) => {},
+	};
+}

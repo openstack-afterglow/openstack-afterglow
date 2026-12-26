@@ -166,3 +166,25 @@ def test_init_db_noop_on_empty_url():
         assert db_mod._engine is None
     finally:
         db_mod._engine = original_engine
+
+
+def test_new_aiomysql_connection_bounds_a_dead_or_stalled_peer():
+    """A pooled MariaDB socket must fail on a vanished VIP peer instead of hanging a request forever."""
+    import socket
+    from types import SimpleNamespace
+
+    import app.database as db_mod
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        writer = SimpleNamespace(get_extra_info=lambda name: sock if name == "socket" else None)
+        db_mod._bound_new_connection(SimpleNamespace(driver_connection=SimpleNamespace(_writer=writer)), None)
+        assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) != 0
+        if hasattr(socket, "TCP_USER_TIMEOUT"):
+            assert sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT) == 30_000
+            assert sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE) == 30
+            assert sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT) == 3
+        # Drivers without an aiomysql stream writer (e.g. SQLite in tests) are left untouched.
+        db_mod._bound_new_connection(SimpleNamespace(), None)
+    finally:
+        sock.close()

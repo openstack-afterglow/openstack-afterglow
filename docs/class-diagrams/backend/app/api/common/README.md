@@ -30,7 +30,6 @@ class T_backend_app_api_common_site_py_SiteServicesResponse_48c768a34526["SiteSe
   <<pydantic>>
   +magnum: bool
   +manila: bool
-  +zun: bool
   +k3s: bool
   +trove: bool
   +swift: bool

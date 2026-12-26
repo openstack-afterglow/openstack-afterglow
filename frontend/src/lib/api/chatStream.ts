@@ -1,7 +1,14 @@
 import { t } from '$lib/i18n/ns/chat-diagnostics';
-import { fetchWithAuth } from './client';
+import { beginMutationCacheFence, fetchWithAuth } from './client';
+import { get } from 'svelte/store';
+import { serviceCapabilities } from '$lib/stores/servicePermissions';
+import { requireLumenCapability } from './lumenAccess';
+import { chatRequestPermission, permissionReason } from './lumenPermissions';
 import { ApiError } from './errors';
+import { domainBillingCode } from './chatDomainBilling';
+import { decodeLimitRefusal, type LimitRefusal } from './chatLimits';
 import { parseChatRunEvent, parseContextState, type ChatRunDescriptor, type ChatRunEvent, type ChatRunStatus, type ContextState } from './chatContracts';
+import type { ExperienceContext } from '$lib/utils/experience';
 export type { ChatRunDescriptor, ContextState } from './chatContracts';
 
 export class ChatProtocolError extends Error {
@@ -18,7 +25,7 @@ export class ChatProtocolError extends Error {
 export class ChatHttpError extends ChatProtocolError {
 	readonly status: number;
 
-	constructor(message: string, status: number) {
+	constructor(message: string, status: number, readonly code?: string, readonly refusal?: LimitRefusal) {
 		super(message, status);
 		this.name = 'ChatHttpError';
 		this.status = status;
@@ -37,12 +44,14 @@ export interface CreateChatRunOptions {
 	projectId?: string;
 	signal?: AbortSignal;
 	idempotencyKey?: string;
+	experience?: ExperienceContext;
 }
 
 export interface PreviewChatContextOptions {
 	token?: string;
 	projectId?: string;
 	signal?: AbortSignal;
+	experience?: ExperienceContext;
 }
 
 export interface FollowChatRunOptions {
@@ -50,6 +59,7 @@ export interface FollowChatRunOptions {
 	projectId?: string;
 	afterSeq?: number;
 	signal?: AbortSignal;
+	experience?: ExperienceContext;
 }
 
 type SseFrame = { id?: string; event?: string; data: string };
@@ -155,6 +165,10 @@ async function errorFrom(response: Response): Promise<ChatHttpError> {
 		}
 		const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
 		if (isRecord(body)) {
+			const refusal = decodeLimitRefusal(body, response.headers);
+			if (refusal) return new ChatHttpError(t('http.requestFailed'), response.status, refusal.code, refusal);
+			const billingCode = domainBillingCode(body);
+			if (billingCode) return new ChatHttpError(t('http.requestFailed'), response.status, billingCode);
 			let detail: string | undefined;
 			if (typeof body.detail === 'string') {
 				detail = body.detail.trim();
@@ -187,26 +201,35 @@ async function errorFrom(response: Response): Promise<ChatHttpError> {
 export async function createChatRun(
 	path: string,
 	body: unknown,
-	{ token, projectId, signal, idempotencyKey = crypto.randomUUID() }: CreateChatRunOptions = {}
+	{ token, projectId, signal, idempotencyKey = crypto.randomUUID(), experience }: CreateChatRunOptions = {}
 ): Promise<ChatRunDescriptor> {
-	const response = await fetchWithAuth(path, {
-		method: 'POST',
-		headers: {
-			...headers(),
-			'Content-Type': 'application/json',
-			'Idempotency-Key': idempotencyKey
-		},
-		body: JSON.stringify(body),
-		signal
-	}, token, projectId);
-	if (response.status !== 202) throw await errorFrom(response);
-	return parseChatRunDescriptor(await response.json());
+	requireLumenCapability('lumen-chat_user', token, projectId);
+	const denied = chatRequestPermission(body, get(serviceCapabilities));
+	if (denied) throw new ApiError(403, permissionReason(denied));
+	// A new run changes conversations, active runs and usage: drop any cached read of this scope.
+	const fence = beginMutationCacheFence(token, projectId);
+	try {
+		const response = await fetchWithAuth(path, {
+			method: 'POST',
+			headers: {
+				...headers(),
+				'Content-Type': 'application/json',
+				'Idempotency-Key': idempotencyKey
+			},
+			body: JSON.stringify(body),
+			signal
+		}, token, projectId, { baseUrl: fence.baseUrl, experience });
+		if (response.status !== 202) throw await errorFrom(response);
+		return parseChatRunDescriptor(await response.json());
+	} finally {
+		fence.finish();
+	}
 }
 
 export async function previewChatContext(
 	path: string,
 	body: unknown,
-	{ token, projectId, signal }: PreviewChatContextOptions = {}
+	{ token, projectId, signal, experience }: PreviewChatContextOptions = {}
 ): Promise<ContextState> {
 	const response = await fetchWithAuth(path, {
 		method: 'POST',
@@ -216,7 +239,7 @@ export async function previewChatContext(
 		},
 		body: JSON.stringify(body),
 		signal
-	}, token, projectId);
+	}, token, projectId, { experience });
 	if (!response.ok) throw await errorFrom(response);
 	return parseContextState(await response.json());
 }
@@ -245,7 +268,7 @@ function takeFrames(buffer: string): { frames: SseFrame[]; rest: string } {
 	return { frames, rest: buffer };
 }
 
-async function* decodeFrames(body: ReadableStream<Uint8Array>): AsyncGenerator<SseFrame> {
+export async function* decodeFrames(body: ReadableStream<Uint8Array>): AsyncGenerator<SseFrame> {
 	const reader = body.getReader();
 	const decoder = new TextDecoder();
 	let buffer = '';
@@ -278,7 +301,7 @@ function eventsUrlWithAfterSeq(eventsUrl: string, afterSeq: number): string {
  */
 export async function* followChatRun(
 	descriptor: ChatRunDescriptor,
-	{ token, projectId, afterSeq = 0, signal }: FollowChatRunOptions = {}
+	{ token, projectId, afterSeq = 0, signal, experience }: FollowChatRunOptions = {}
 ): AsyncGenerator<ChatRunEvent> {
 	let lastSeq = afterSeq;
 	let attempts = 0;
@@ -289,7 +312,7 @@ export async function* followChatRun(
 			response = await fetchWithAuth(eventsUrlWithAfterSeq(descriptor.events_url, lastSeq), {
 				headers: { ...headers(), ...(lastSeq ? { 'Last-Event-ID': `${descriptor.run_id}:${lastSeq}` } : {}) },
 				signal
-			}, token, projectId);
+			}, token, projectId, { experience });
 		} catch (error) {
 			if (signal?.aborted || error instanceof ApiError) throw error;
 			if (attempts >= waits.length) throw new ChatProtocolError(t('stream.disconnected'));
@@ -327,14 +350,19 @@ export async function* followChatRun(
 
 export async function cancelChatRun(
 	descriptor: ChatRunDescriptor,
-	{ token, projectId, signal }: Omit<CreateChatRunOptions, 'idempotencyKey'> = {}
+	{ token, projectId, signal, experience }: Omit<CreateChatRunOptions, 'idempotencyKey'> = {}
 ): Promise<void> {
-	const response = await fetchWithAuth(descriptor.cancel_url, {
-		method: 'POST',
-		headers: headers(),
-		signal
-	}, token, projectId);
-	if (!response.ok) throw await errorFrom(response);
+	const fence = beginMutationCacheFence(token, projectId);
+	try {
+		const response = await fetchWithAuth(descriptor.cancel_url, {
+			method: 'POST',
+			headers: headers(),
+			signal
+		}, token, projectId, { baseUrl: fence.baseUrl, experience });
+		if (!response.ok) throw await errorFrom(response);
+	} finally {
+		fence.finish();
+	}
 }
 
 export const __test__ = { eventsUrlWithAfterSeq, takeFrames };

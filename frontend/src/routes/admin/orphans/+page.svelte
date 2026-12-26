@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PageShell from '$lib/components/ui/PageShell.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { onMount } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
@@ -29,6 +31,7 @@
 	let shares = $state<OrphanShareInfo[]>([]);
 	let secgroups = $state<OrphanSecurityGroupInfo[]>([]);
 	let loading = $state(true);
+	let hasScanned = $state(false);
 	let scanError = $state('');
 	let minAgeDays = $state(14);
 
@@ -59,14 +62,14 @@
 		security_group: (v) => (selectedSGs = v),
 	};
 
-	async function load() {
+	async function load(force = false) {
 		loading = true;
 		scanError = '';
 		try {
 			const data = await api.get<OrphanScanResponse>(
 				`/api/v1/admin/orphans?min_age_days=${minAgeDays}`,
 				token,
-				projectId
+				projectId, { refresh: force }
 			);
 			fips = data.floating_ips;
 			volumes = data.volumes;
@@ -76,6 +79,7 @@
 			selectedVolumes = pruneSelection(selectedVolumes, volumes);
 			selectedShares = pruneSelection(selectedShares, shares);
 			selectedSGs = pruneSelection(selectedSGs, secgroups);
+			hasScanned = true;
 		} catch (e) {
 			scanError = e instanceof ApiError ? e.message : t('orphanPage.scanFailed');
 			fips = [];
@@ -88,6 +92,7 @@
 	}
 
 	function openConfirm(kind: Kind) {
+		if (loading) return;
 		const ids = [...SELECTION_GETTERS[kind]()];
 		if (ids.length === 0) return;
 		confirmKind = kind;
@@ -137,7 +142,7 @@
 	onMount(load);
 </script>
 
-<div class="p-4 md:p-6 max-w-7xl mx-auto">
+<PageShell>
 	<PageHeader breadcrumb={t('orphanPage.breadcrumb')} title={t('orphanPage.title')}>
 		{#snippet actions()}
 			<AutoRefreshControl
@@ -145,7 +150,7 @@
 				bind:intervalSeconds={ar.intervalSeconds}
 				intervalOptions={ar.intervalOptions}
 				refreshing={loading}
-				onManualRefresh={load}
+				onManualRefresh={ar.refresh}
 			/>
 		{/snippet}
 	</PageHeader>
@@ -159,7 +164,7 @@
 				min="1"
 				max="365"
 				bind:value={minAgeDays}
-				onchange={load}
+				onchange={() => load()}
 				class="w-20 bg-surface-sunken border border-line-2 rounded-md px-2 py-1 text-ink-0 text-sm focus:outline-none focus-visible:shadow-[var(--focus-ring)]"
 			/>
 		</div>
@@ -175,14 +180,17 @@
 	{/if}
 
 	{#if loading}
-		<div class="text-ink-2 text-sm">{t('orphanPage.loading')}</div>
-	{:else}
-		<OrphanFipSection items={fips} bind:selected={selectedFips} onCleanup={() => openConfirm('floating_ip')} />
-		<OrphanVolumeSection items={volumes} bind:selected={selectedVolumes} {minAgeDays} onCleanup={() => openConfirm('volume')} />
-		<OrphanShareSection items={shares} bind:selected={selectedShares} onCleanup={() => openConfirm('manila_share')} />
-		<OrphanSecurityGroupSection items={secgroups} bind:selected={selectedSGs} onCleanup={() => openConfirm('security_group')} />
+		<LoadingState variant={hasScanned ? 'inline' : 'surface'} label={t('orphanPage.loading')} />
 	{/if}
-</div>
+	{#if hasScanned}
+	<div hidden={Boolean(scanError)}>
+		<OrphanFipSection items={fips} bind:selected={selectedFips} cleanupDisabled={loading} onCleanup={() => openConfirm('floating_ip')} />
+		<OrphanVolumeSection items={volumes} bind:selected={selectedVolumes} {minAgeDays} cleanupDisabled={loading} onCleanup={() => openConfirm('volume')} />
+		<OrphanShareSection items={shares} bind:selected={selectedShares} cleanupDisabled={loading} onCleanup={() => openConfirm('manila_share')} />
+		<OrphanSecurityGroupSection items={secgroups} bind:selected={selectedSGs} cleanupDisabled={loading} onCleanup={() => openConfirm('security_group')} />
+	</div>
+	{/if}
+</PageShell>
 
 <OrphanCleanupModal
 	kind={confirmKind}

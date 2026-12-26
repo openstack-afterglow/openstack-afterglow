@@ -12,13 +12,12 @@ const baseConfig: PublicSiteConfig = {
 	logo_light_path: '/afterglow-logo.svg',
 	favicon_path: '/favicon.svg',
 	refresh_interval_ms: 5000,
-	services: { magnum: false, manila: false, zun: false, cloud_shell: false, k3s: false, trove: false, swift: false, barbican: false, waygate: false, chat: false, mcp: false },
+	services: { magnum: false, manila: false, k3s: false, trove: false, swift: false, barbican: false, waygate: false, chat: false, mcp: false },
 	runtime: {
 		api_base: 'https://api.example.com',
 		s3_base: '',
 		grafana_base: '',
 		librechat_base: '',
-		gitlab_base: '',
 	},
 };
 
@@ -82,8 +81,6 @@ describe('site config refresh', () => {
 			services: {
 				magnum: true,
 				manila: false,
-				zun: false,
-				cloud_shell: false,
 				k3s: true,
 				trove: false,
 				swift: false,
@@ -97,7 +94,6 @@ describe('site config refresh', () => {
 				s3_base: 'https://mock-s3.example.com',
 				grafana_base: '',
 				librechat_base: '',
-				gitlab_base: '',
 			},
 		});
 
@@ -107,8 +103,6 @@ describe('site config refresh', () => {
 			services: {
 				magnum: true,
 				manila: false,
-				zun: false,
-				cloud_shell: false,
 				k3s: true,
 				trove: false,
 				swift: false,
@@ -122,7 +116,6 @@ describe('site config refresh', () => {
 				s3_base: 'https://mock-s3.example.com',
 				grafana_base: '',
 				librechat_base: '',
-				gitlab_base: '',
 			},
 		});
 	});

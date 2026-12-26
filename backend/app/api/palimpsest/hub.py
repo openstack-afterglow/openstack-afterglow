@@ -1,11 +1,13 @@
 """BFF Proxy router for extracted Palimpsest Hub service routes."""
 
 import re
+from collections.abc import AsyncIterator
+from functools import partial
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
-from app.api.deps import get_token_info
+from app.api.deps import resolve_token_info
 from app.api.palimpsest.package_protocol import PackageRoute, native_error
 from app.config import get_settings
 from app.services.service_proxy import package_key_proxy, proxy, proxy_unauthenticated
@@ -14,9 +16,63 @@ router = APIRouter(route_class=PackageRoute)
 
 _PROXY_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]
 
-# Only established pre-package Hub families may use ordinary browser rescope.
-# Native project/key/cache control belongs to the dedicated browser BFF or ppk gateway.
-_LEGACY_ROUTE_ROOTS = frozenset({"health", "layers", "images", "image-exports", "uploads", "bundles", "builds"})
+# Preserve the legacy families. New browser routes must match a whole method/path pair.
+_LEGACY_ROUTE_ROOTS = frozenset({"health", "me", "layers", "images", "image-exports", "uploads", "bundles", "builds"})
+_UUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+# Entries carry the body cap; None means the route is a read.
+_BROWSER_ROUTES = {
+    "GET": ((re.compile(rf"image-jobs(?:/{_UUID})?|instance-options|instances(?:/{_UUID}(?:/connection)?)?"), None),),
+    "POST": (
+        (re.compile(r"registry-imports"), 8 * 1024),
+        (re.compile(r"dockerfile-builds"), 2 * 1024 * 1024),
+        (re.compile(r"git-builds"), 64 * 1024),
+        # Hub bounds decoded instance fields, but not the raw JSON transport body.
+        (re.compile(r"instances"), 256 * 1024),
+        (re.compile(rf"instances/{_UUID}/advance"), 1024),
+        (re.compile(rf"instances/{_UUID}/(?:stop|resume|lifecycle/renew)"), 0),
+    ),
+    "DELETE": ((re.compile(rf"instances/{_UUID}|image-jobs/{_UUID}"), 0),),
+}
+_NO_STORE = {"cache-control": "private, no-store"}
+
+
+def _browser_route(request: Request, path: str) -> tuple[bool, int | None]:
+    # Keep the legacy root and methods, including their existing dot-segment fence.
+    if not path:
+        return True, None
+    segments = path.split("/")
+    if segments[0] in _LEGACY_ROUTE_ROOTS:
+        return not any(segment in {".", ".."} for segment in segments), None
+    # The catch-all may omit a final newline when matching a path.
+    raw_path = request.scope.get("raw_path", b"")
+    if request.scope["path"].endswith("/" + path) and b"%2f" not in raw_path.lower():
+        for pattern, limit in _BROWSER_ROUTES.get(request.method, ()):
+            if pattern.fullmatch(path):
+                return True, limit
+    return False, None
+
+
+async def _bounded_body(request: Request, *, limit: int) -> AsyncIterator[bytes]:
+    """Read only a bounded body before proxy discovers or opens an upstream."""
+    too_large = HTTPException(status_code=413, detail="request body exceeds byte limit")
+    declared = request.headers.get("content-length", "")
+    if declared.isascii() and declared.isdecimal():
+        digits = declared.lstrip("0") or "0"
+        maximum = str(limit)
+        if (len(digits), digits) > (len(maximum), maximum):
+            raise too_large
+
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > limit:
+            raise too_large
+        body.extend(chunk)
+
+    async def replay() -> AsyncIterator[bytes]:
+        if body:
+            yield bytes(body)
+
+    return replay()
 
 
 def _require_palimpsest_enabled() -> None:
@@ -57,12 +113,27 @@ async def proxy_palimpsest_hub(path: str = "", *, request: Request) -> Response:
         return await package_key_proxy(request, f"/v1/{path}")
     if request.headers.get("x-auth-token"):
         raise HTTPException(status_code=401, detail="Keystone credentials are not accepted by this gateway")
-    segments = path.split("/")
-    if path and (segments[0] not in _LEGACY_ROUTE_ROOTS or any(segment in {".", ".."} for segment in segments)):
+    allowed, body_limit = _browser_route(request, path)
+    if not allowed:
         return native_error(403, "ACTION_DENIED", "Native Hub routes require dedicated package credentials")
-    await get_token_info(request, authorization=authorization, x_project_id=request.headers.get("x-project-id"))
+
+    private = path.partition("/")[0] in {"instance-options", "instances", "image-jobs"}
     upstream_path = "/v1/" if not path else f"/v1/{path}"
-    return await proxy("palimpsest", request, upstream_path)
+    try:
+        await resolve_token_info(request, authorization=authorization, x_project_id=request.headers.get("x-project-id"))
+        if body_limit is None:
+            response = await proxy("palimpsest", request, upstream_path)
+        else:
+            response = await proxy(
+                "palimpsest", request, upstream_path, prepare_body=partial(_bounded_body, limit=body_limit)
+            )
+    except HTTPException as exc:
+        if private:
+            exc.headers = {**(exc.headers or {}), **_NO_STORE}
+        raise
+    if private or path == "me":
+        response.headers.update(_NO_STORE)
+    return response
 
 
 _NAMESPACE = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"

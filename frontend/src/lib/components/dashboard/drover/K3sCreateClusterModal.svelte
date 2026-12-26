@@ -1,7 +1,12 @@
 <script lang="ts">
-	import { t } from '$lib/i18n/ns/drover-pages';
+	import { applicationTitle, t } from '$lib/i18n/ns/drover-pages';
+	import { untrack } from 'svelte';
+	import ApplicationInputs from './ApplicationInputs.svelte';
+	import Alert from '$lib/components/ui/Alert.svelte';
+	import { applicationTemplates, tooSmall, type ApplicationTemplate, type ApplicationRequest } from '$lib/api/k3sApplications';
 	import RichText from '$lib/i18n/RichText.svelte';
 	import { api } from '$lib/api/client';
+	import { k3sPermissions } from '$lib/stores/k3sPermissions';
 	import type { K3sFlavor, K3sNetwork, K3sKeypair, K3sClusterTemplate } from '$lib/types/k3s';
 	import { dialogFocus } from '$lib/utils/dialogFocus';
 	import Field from '$lib/components/ui/Field.svelte';
@@ -30,20 +35,51 @@
 			template_id?: string;
 			master_count: number;
 			stampede_enabled: boolean;
+			application_template?: ApplicationRequest;
 		}) => void;
 	} = $props();
 
-	let form = $state({ name: '', agent_count: 1, agent_flavor_id: '', network_id: '', key_name: '', os_type: 'ubuntu', template_id: '', master_count: 1, stampede_enabled: false });
+	let form = $state({ name: '', agent_count: 1, agent_flavor_id: '', network_id: '', key_name: '', os_type: 'ubuntu', template_id: '', master_count: 1, stampede_enabled: true });
 	let flavors = $state<K3sFlavor[]>([]);
 	let networks = $state<K3sNetwork[]>([]);
 	let keypairs = $state<K3sKeypair[]>([]);
 	let templates = $state<K3sClusterTemplate[]>([]);
 
+	let applications = $state<ApplicationTemplate[]>([]);
+	let applicationId = $state('');
+	let applicationForm = $state<{ take: () => ApplicationRequest["inputs"] }>();
+	let applicationValid = $state(false);
+	const application = $derived(applications.find(item => item.id === applicationId));
+	const undersized = $derived(application && tooSmall(application, form.master_count, form.agent_count, flavors.find(f => f.id === form.agent_flavor_id)));
 	$effect(() => {
-		if (open) {
-			form = { name: '', agent_count: 1, agent_flavor_id: '', network_id: '', key_name: '', os_type: 'ubuntu', template_id: '', master_count: 1, stampede_enabled: false };
+		const scopedProject = projectId;
+		applications = [];
+		applicationId = '';
+		applicationValid = false;
+		if (!open || !$k3sPermissions.editClusters) return;
+		const controller = new AbortController();
+		void applicationTemplates({ token: untrack(() => token), projectId: scopedProject, signal: controller.signal })
+			.then(items => { if (!controller.signal.aborted) applications = items; })
+			.catch(() => { /* Optional feature must not obstruct cluster creation. */ });
+		return () => controller.abort();
+	});
+
+	function submit() {
+		if (!$k3sPermissions.editClusters || creating || (application && (!applicationValid || undersized || !applicationForm))) return;
+		const inputs = application && applicationForm ? applicationForm.take() : undefined;
+		open = false;
+		onCreate({ ...form, key_name: $k3sPermissions.adminCredentials ? form.key_name : '', template_id: form.template_id || undefined,
+			...(application && inputs ? { application_template: { id: application.id, inputs } } : {}) });
+	}
+
+	// Track only the open transition: permission reloads (token refresh) must not wipe an in-progress form.
+	$effect(() => {
+		if (!open) return;
+		untrack(() => {
+			if (!$k3sPermissions.editClusters) return;
+			form = { name: '', agent_count: 1, agent_flavor_id: '', network_id: '', key_name: '', os_type: 'ubuntu', template_id: '', master_count: 1, stampede_enabled: true };
 			void loadDeps();
-		}
+		});
 	});
 
 	async function loadDeps() {
@@ -51,7 +87,7 @@
 			[flavors, networks, keypairs, templates] = await Promise.all([
 				api.get<K3sFlavor[]>('/api/v1/flavors', token, projectId),
 				api.get<K3sNetwork[]>('/api/v1/networks', token, projectId),
-				api.get<K3sKeypair[]>('/api/v1/keypairs', token, projectId),
+                $k3sPermissions.adminCredentials ? api.get<K3sKeypair[]>('/api/v1/keypairs', token, projectId) : Promise.resolve([]),
 				api.get<K3sClusterTemplate[]>('/api/v1/k3s/cluster-templates', token, projectId).catch(() => []),
 			]);
 			if (form.network_id && !networks.some(n => n.is_external && n.id === form.network_id)) form.network_id = '';
@@ -72,7 +108,7 @@
 
 </script>
 
-{#if open}
+{#if open && $k3sPermissions.editClusters}
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
@@ -167,7 +203,7 @@
 							<option value="">{t('create.defaultFlavor')}</option>
 							{#each flavors as f}
 								<option value={f.id} disabled={f.eligibility ? !f.eligibility.selectable : false}>
-									{t(f.eligibility && !f.eligibility.selectable ? 'create.flavorExceeded' : 'create.flavorOption', { name: f.name, cpus: f.vcpus, ram: Math.round(f.ram/1024) })}
+									{t(f.eligibility && !f.eligibility.selectable ? 'create.flavorExceeded' : 'create.flavorOption', { name: f.display_name ? `${f.display_name} (${f.name} · ${f.id})` : f.name, cpus: f.vcpus, ram: f.ram / 1024 })}
 								</option>
 							{/each}
 						</select>
@@ -184,6 +220,7 @@
 						</SelectInput>
 					</Field>
 				</div>
+                {#if $k3sPermissions.adminCredentials}
 				<div>
 					<label class="block text-xs text-ink-2 mb-1.5 uppercase tracking-wide">{t('create.keypair')}
 						<select bind:value={form.key_name}
@@ -195,6 +232,7 @@
 						</select>
 					</label>
 				</div>
+                {/if}
 
 				<!-- Stampede 오토스케일 모드 -->
 				<div class="border border-line-2 rounded-lg p-3 bg-surface-sunken/50">
@@ -225,6 +263,22 @@
 						</div>
 					{/if}
 				</div>
+				{#if applications.length}
+					<Field label={t('apps.optional')} for="drover-application-template">
+						<SelectInput id="drover-application-template" bind:value={applicationId} onchange={() => { applicationValid = false; }}>
+							<option value="">{t('create.noTemplate')}</option>
+							{#each applications as item (item.id)}
+								<option value={item.id}>{applicationTitle(item)}</option>
+							{/each}
+						</SelectInput>
+					</Field>
+					{#if application}
+						{#key application.id}
+							<ApplicationInputs template={application} bind:this={applicationForm} bind:valid={applicationValid} />
+						{/key}
+						{#if undersized}<Alert>{t('apps.tooSmall')}</Alert>{/if}
+					{/if}
+				{/if}
 			</div>
 			{#if createError}
 				<div class="mt-4 text-red-400 text-xs bg-red-900/20 border border-red-800 rounded px-3 py-2">{createError}</div>
@@ -232,7 +286,7 @@
 			<div class="flex justify-end gap-3 mt-6">
 				<button onclick={() => open = false}
 					class="px-4 py-2 text-sm text-ink-2 hover:text-ink-0 transition-colors">{t('actions.cancel')}</button>
-				<button data-tour="drover-create-submit" onclick={() => { open = false; onCreate({...form, template_id: form.template_id || undefined}); }} disabled={creating}
+                <button data-tour="drover-create-submit" onclick={submit} disabled={!$k3sPermissions.editClusters || creating || (!!application && (!applicationValid || !!undersized))}
 					class="px-5 py-2 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected disabled:text-ink-3 text-action-on-warm text-sm font-medium rounded-lg transition-colors">
 					{t('actions.create')}
 				</button>

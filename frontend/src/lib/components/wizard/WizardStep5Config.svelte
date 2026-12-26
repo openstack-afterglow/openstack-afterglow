@@ -1,14 +1,17 @@
 <script lang="ts">
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { api, ApiError } from '$lib/api/client';
 	import { auth } from '$lib/stores/auth';
-	import { wizard } from '$lib/stores/wizard';
+	import { wizard, wizardPassword } from '$lib/stores/wizard';
 	import { useVmCreate } from '$lib/stores/vmCreateStore.svelte';
 	import { Alert, Button, Field, TextInput, ToggleGroup } from '$lib/components/ui';
 	import { CLOUD_INIT_PRESETS } from '$lib/config/cloudInitPresets';
 	import { t } from '$lib/i18n/ns/vm-wizard';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import { t as tu } from '$lib/i18n/ns/usage-schedule';
+	import UsageScheduleFields from '$lib/components/instance/UsageScheduleFields.svelte';
 	import RichText from '$lib/i18n/RichText.svelte';
 
 	import {
@@ -49,8 +52,10 @@
 	let githubLookupError = $state('');
 	let githubHistory = $state<GithubSshHistoryEntry[]>([]);
 	let githubLookupTimer: ReturnType<typeof setTimeout> | undefined;
-	let githubVerifiedFor = '';
+	let githubLookupFor = '';
+	let githubLookupGeneration = 0;
 	let githubHistoryRequested = false;
+	let githubHistoryLoading = false;
 	let githubPendingFor = '';
 
 	function githubKey(value: string): string {
@@ -59,8 +64,9 @@
 
 	async function loadGithubHistory() {
 		const { token, projectId } = get(auth);
-		if (!token) return;
+		if (!token || githubHistoryLoading) return;
 		githubHistoryRequested = true;
+		githubHistoryLoading = true;
 		try {
 			githubHistory = await api.get<GithubSshHistoryEntry[]>(
 				'/api/v1/instances/github-users/history',
@@ -69,16 +75,30 @@
 			);
 		} catch {
 			githubHistory = [];
+			githubHistoryRequested = false;
+		} finally {
+			githubHistoryLoading = false;
 		}
 	}
 
-	async function verifyGithubUsername(username: string) {
+	function retryGithubHistory() {
+		if (!githubHistoryRequested && $wizard.sshAccessMode === 'github' && s.githubSshEligible) void loadGithubHistory();
+	}
+
+	function isCurrentGithubLookup(username: string, generation: number): boolean {
+		const current = get(wizard);
+		return generation === githubLookupGeneration
+			&& current.sshAccessMode === 'github'
+			&& s.githubSshEligible
+			&& githubKey(current.githubUsername) === githubKey(username);
+	}
+
+	async function verifyGithubUsername(username: string, generation: number) {
 		const { token, projectId } = get(auth);
-		if (!token) return;
+		if (!token || !isCurrentGithubLookup(username, generation)) return;
 		githubPendingFor = githubKey(username);
 		githubLookupStatus = 'loading';
 		githubLookupError = '';
-		if (get(wizard).githubProfile) wizard.update(w => ({ ...w, githubProfile: null }));
 		try {
 			const profile = await api.post<GithubSshProfile>(
 				'/api/v1/instances/github-users/lookup',
@@ -86,37 +106,61 @@
 				token,
 				projectId ?? undefined,
 			);
-			if (githubKey(get(wizard).githubUsername) !== githubKey(username)) return;
-			githubVerifiedFor = githubKey(profile.login);
+			if (!isCurrentGithubLookup(username, generation)) return;
+			if (githubKey(profile.login) !== githubKey(username) || !profile.has_public_keys) {
+				githubLookupStatus = 'error';
+				githubLookupError = t('config.github.lookupFailed');
+				return;
+			}
 			githubLookupStatus = 'valid';
 			wizard.update(w => ({ ...w, githubUsername: profile.login, githubProfile: profile }));
 			await loadGithubHistory();
 		} catch (error) {
-			if (githubKey(get(wizard).githubUsername) !== githubKey(username)) return;
+			if (!isCurrentGithubLookup(username, generation)) return;
 			githubLookupStatus = 'error';
 			githubLookupError = error instanceof ApiError ? error.message : t('config.github.lookupFailed');
 		} finally {
-			if (githubPendingFor === githubKey(username)) githubPendingFor = '';
+			if (generation === githubLookupGeneration) githubPendingFor = '';
 		}
 	}
 
 	function selectGithubHistoryEntry(login: string) {
-		wizard.update(w => ({ ...w, githubUsername: login, githubProfile: null }));
+		wizard.update(w => ({
+			...w,
+			githubUsername: login,
+			githubProfile: githubKey(w.githubUsername) === githubKey(login)
+				&& githubKey(w.githubProfile?.login ?? '') === githubKey(login)
+				&& w.githubProfile?.has_public_keys
+				? w.githubProfile : null,
+		}));
 	}
 
 	$effect(() => {
 		const username = $wizard.githubUsername.trim();
 		const enabled = $wizard.sshAccessMode === 'github' && s.githubSshEligible;
+		const key = enabled && isValidGithubUsername(username) ? githubKey(username) : '';
 		clearTimeout(githubLookupTimer);
-		if (!enabled || !isValidGithubUsername(username)) {
-			githubVerifiedFor = '';
+		if (key !== githubLookupFor) {
+			githubLookupFor = key;
+			githubLookupGeneration += 1;
+			githubPendingFor = '';
 			githubLookupStatus = 'idle';
 			githubLookupError = '';
+		}
+		if (!key) {
 			if ($wizard.githubProfile) wizard.update(w => ({ ...w, githubProfile: null }));
 			return;
 		}
-		if (githubVerifiedFor === githubKey(username) || githubPendingFor === githubKey(username)) return;
-		githubLookupTimer = setTimeout(() => void verifyGithubUsername(username), 400);
+		const profile = $wizard.githubProfile;
+		if (profile?.has_public_keys && githubKey(profile.login) === key) {
+			githubLookupStatus = 'valid';
+			githubLookupError = '';
+			return;
+		}
+		if (profile) wizard.update(w => ({ ...w, githubProfile: null }));
+		if (githubPendingFor === key) return;
+		const generation = githubLookupGeneration;
+		githubLookupTimer = setTimeout(() => void verifyGithubUsername(username, generation), 400);
 		return () => clearTimeout(githubLookupTimer);
 	});
 
@@ -126,7 +170,10 @@
 		}
 	});
 
-	onDestroy(() => clearTimeout(githubLookupTimer));
+	onDestroy(() => {
+		clearTimeout(githubLookupTimer);
+		githubLookupGeneration += 1;
+	});
 
 
 	async function loadCloudInitLibrary() {
@@ -224,6 +271,14 @@ function applyCloudInitPreset(event: Event) {
 
 <h2 class="text-lg font-semibold text-ink-0 mb-5">{t('config.title')}</h2>
 
+{#if s.usageScheduleRequired && $wizard.usageSchedule}
+	<section class="mb-6 space-y-4 border-b border-line pb-6" aria-labelledby="create-usage-title">
+		<h3 id="create-usage-title" class="text-sm font-semibold text-ink-0">{tu('title')}</h3>
+		<p class="text-sm leading-relaxed text-ink-2">{tu('required')}</p>
+		<UsageScheduleFields admin={s.adminMode} value={$wizard.usageSchedule} onchange={(usageSchedule) => wizard.update(w => ({ ...w, usageSchedule }))} idPrefix="create-usage" />
+	</section>
+{/if}
+
 <!-- VM 이름 -->
 <div class="mb-4">
 	<label for="vm-name" class="block text-[11.5px] font-semibold text-ink-2 tracking-tight flex items-center gap-1.5 mb-1.5">
@@ -287,7 +342,31 @@ function applyCloudInitPreset(event: Event) {
 
 <!-- SSH 접근 -->
 <div class="mb-4">
-	{#if s.adminMode}
+	{#if s.windowsUnsupported}
+		<div data-testid="windows-unsupported-config">
+			<Alert tone="danger">{t('config.windows.unsupported')}</Alert>
+		</div>
+	{:else if s.windowsAccount}
+		<div class="space-y-3" data-testid="windows-password-config">
+			<Field label={t('config.windows.account')}>
+				<p id="windows-account" class="text-sm text-ink-0 break-all">{s.windowsAccount}</p>
+			</Field>
+			<Alert tone="warning">{t('config.windows.secretWarning')}</Alert>
+			<Alert tone="info">{t('config.windows.firstboot')}</Alert>
+			<div class="grid grid-cols-1 @lg/panel:grid-cols-2 gap-3.5">
+				<Field label={t('config.windows.password')} for="windows-password" required help={t('config.windows.rules')} error={s.passwordError === 'invalid' ? t('config.windows.invalid') : undefined}>
+					<TextInput id="windows-password" type="password" autocomplete="new-password" bind:value={$wizardPassword.password} required ariaInvalid={s.passwordError === 'invalid'} />
+				</Field>
+				<Field label={t('config.windows.confirmation')} for="windows-password-confirmation" required error={s.passwordError === 'mismatch' ? t('config.windows.mismatch') : undefined}>
+					<TextInput id="windows-password-confirmation" type="password" autocomplete="new-password" bind:value={$wizardPassword.confirmation} required ariaInvalid={s.passwordError === 'mismatch'} />
+				</Field>
+			</div>
+			{#if s.windowsConflict}
+				<Alert tone="danger">{t('config.windows.conflict')}</Alert>
+				<Button variant="secondary" onclick={() => wizard.update(w => ({ ...w, cloudInit: '', dataMounts: [] }))}>{t('config.windows.clearConflict')}</Button>
+			{/if}
+		</div>
+	{:else if s.adminMode}
 		<p class="block text-[11.5px] font-semibold text-ink-2 tracking-tight flex items-center gap-1.5 mb-1.5">
 			{t('config.keypair.label')} <span class="text-xs text-ink-2 font-normal px-1.5 py-0.5 rounded-full bg-surface-sunken">{t('config.optional')}</span>
 		</p>
@@ -310,6 +389,7 @@ function applyCloudInitPreset(event: Event) {
 			</div>
 		{/if}
 		{#if $wizard.sshAccessMode === 'github' && s.githubSshEligible}
+			<div class="contents" onfocusin={retryGithubHistory}>
 			<Field
 				label={t('config.github.usernameLabel')}
 				for="github-username"
@@ -333,8 +413,9 @@ function applyCloudInitPreset(event: Event) {
 					{/each}
 				</div>
 			{/if}
+			</div>
 			<div class="mt-2 text-xs" aria-live="polite">
-				{#if githubLookupStatus === 'loading'}<span class="text-ink-2">{t('config.github.loading')}</span>
+				{#if githubLookupStatus === 'loading'}<LoadingState variant="inline" label={t('config.github.loading')} />
 				{:else if githubLookupStatus === 'valid' && $wizard.githubProfile}
 					<span class="text-positive">
 						{$wizard.githubProfile.name
@@ -372,38 +453,54 @@ function applyCloudInitPreset(event: Event) {
 </div>
 
 <!-- 루트 디스크 -->
-{#if $wizard.squashfsMode}
-<div class="mb-4 p-3 rounded-lg bg-surface-selected/20 border border-action-warm/40 text-warm-text text-xs">
-	{t('config.rootDisk.squashfsHelp')}
-</div>
-{:else if $wizard.bootSource === 'image'}
-<div class="grid grid-cols-1 @lg/panel:grid-cols-2 gap-3.5 mb-4">
-	<div>
-		<label for="boot-volume-size" class="block text-[11.5px] font-semibold text-ink-2 tracking-tight flex items-center gap-1.5 mb-1.5">
-			{t('config.rootDisk.label')} <span class="text-red-400">*</span>
+{#if $wizard.bootSource === 'image'}
+<div class="grid grid-cols-1 @lg/panel:grid-cols-2 gap-4 mb-4">
+	<div class="space-y-3">
+		<Field label={t('config.rootDisk.label')} for="boot-volume-size" required>
+			<div class="flex flex-wrap items-center gap-3">
+				<input
+					id="boot-volume-size"
+					bind:value={$wizard.bootVolumeSizeGb}
+					type="number"
+					min={s.minBootVolumeSizeGb}
+					max="16384"
+					step="1"
+					aria-invalid={!s.bootVolumeSizeReady}
+					aria-describedby="boot-volume-size-help"
+					class="w-24 bg-surface-sunken border border-line-2 rounded-lg px-3 py-2.5 text-ink-0 text-sm focus:outline-none focus:border-action-warm transition-colors"
+				/>
+				<span class="text-xs text-ink-2">{s.minBootVolumeSizeGb} – 16,384 GB</span>
+			</div>
+			<p id="boot-volume-size-help" class="text-xs mt-1 {s.bootVolumeSizeReady ? 'text-ink-2' : 'text-[var(--color-state-danger)]'}" aria-live="polite">
+				{t(s.bootVolumeSizeReady ? 'config.rootDisk.minimumHelp' : 'config.rootDisk.sizeInvalid', { min: s.minBootVolumeSizeGb })}
+			</p>
+		</Field>
+		<label class="flex min-h-11 items-center gap-3 text-sm text-ink-1 cursor-pointer">
+			<input type="checkbox" bind:checked={$wizard.deleteBootVolumeOnTermination} class="h-4 w-4 shrink-0" />
+			<span>{t('config.rootDisk.deleteWithVm')}</span>
 		</label>
-		<div class="flex items-center gap-3">
-			<input
-				id="boot-volume-size"
-				bind:value={$wizard.bootVolumeSizeGb}
-				type="number"
-				min="1"
-				max="16384"
-				class="w-24 bg-surface-sunken border border-line-2 rounded-lg px-3 py-2.5 text-ink-0 text-sm focus:outline-none focus:border-action-warm transition-colors"
-			/>
-			<span class="text-xs text-ink-2">1 – 16,384 GB</span>
+	</div>
+	<fieldset class="min-w-0 rounded-lg border border-line p-3" aria-describedby="volume-protection-schedule">
+		<legend class="px-1 text-xs font-medium text-ink-1">{t('config.protection.title')}</legend>
+		<label class="flex min-h-11 items-center gap-3 text-sm text-ink-1 cursor-pointer">
+			<input type="checkbox" bind:checked={$wizard.autoSnapshot} class="h-4 w-4 shrink-0" />
+			<span>{t('config.protection.snapshot')}</span>
+		</label>
+		<label class="flex min-h-11 items-center gap-3 text-sm text-ink-1 cursor-pointer">
+			<input type="checkbox" bind:checked={$wizard.autoBackup} class="h-4 w-4 shrink-0" />
+			<span>{t('config.protection.backup')}</span>
+		</label>
+		<p id="volume-protection-schedule" class="text-xs leading-relaxed text-ink-2">{t('config.protection.schedule')}</p>
+	</fieldset>
+	{#if $wizard.autoSnapshot || $wizard.autoBackup}
+		<div class="@lg/panel:col-span-2 space-y-2">
+			<Alert tone="warning"><p id="volume-protection-risk">{t('config.protection.risk')}</p></Alert>
+			<label class="flex min-h-11 items-start gap-3 py-2 text-sm text-ink-1 cursor-pointer">
+				<input type="checkbox" bind:checked={$wizard.volumeProtectionForce} aria-describedby="volume-protection-risk" class="mt-0.5 h-4 w-4 shrink-0" />
+				<span>{t('config.protection.consent')}</span>
+			</label>
 		</div>
-	</div>
-	<div class="flex items-end pb-1">
-		<label class="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface-sunken/60 border border-line-2 cursor-pointer w-full">
-			<input
-				type="checkbox"
-				bind:checked={$wizard.deleteBootVolumeOnTermination}
-				class="w-4 h-4 rounded border-line-2 bg-surface-sunken text-warm-text focus:ring-line-2 flex-shrink-0"
-			/>
-			<span class="text-sm text-ink-2">{t('config.rootDisk.deleteWithVm')}</span>
-		</label>
-	</div>
+	{/if}
 </div>
 {:else}
 <div class="mb-4 p-3 rounded-lg bg-surface-selected/20 border border-action-warm/40 text-warm-text text-xs">
@@ -412,7 +509,7 @@ function applyCloudInitPreset(event: Event) {
 {/if}
 
 <!-- 파일 스토리지 마운트 -->
-{#if s.fileStorages.length > 0}
+{#if !s.isWindowsBoot && s.fileStorages.length > 0}
 <div class="mb-4">
 	<div class="flex items-center justify-between mb-1.5">
 		<p class="block text-[11.5px] font-semibold text-ink-2 tracking-tight">
@@ -482,19 +579,20 @@ function applyCloudInitPreset(event: Event) {
 				</div>
 			{/each}
 		</div>
-		<p class="text-[10.5px] text-ink-2 mt-1">{t('config.mounts.pathsHelp')}</p>
+		<p class="text-[11px] text-ink-2 mt-1">{t('config.mounts.pathsHelp')}</p>
 	{/if}
 </div>
 {/if}
 
 <!-- cloud-init 다크 에디터 -->
+{#if !s.isWindowsBoot}
 <div class="mb-4">
 	<label for="cloud-init" class="block text-[11.5px] font-semibold text-ink-2 tracking-tight flex items-center gap-1.5 mb-1.5">
 		CLOUD-INIT <span class="text-xs text-ink-2 font-normal px-1.5 py-0.5 rounded-full bg-surface-sunken">{t('config.optional')}</span>
 	</label>
 	<div class="relative">
 		<div class="absolute top-2 right-2 flex gap-1 z-[2] bg-surface-base border border-line-2 rounded-md p-0.5">
-			<select aria-label={t('config.cloudInit.defaultPresets')} onchange={applyCloudInitPreset} class="px-2 py-1 text-[10.5px] font-mono bg-surface-base text-ink-1 rounded">
+			<select aria-label={t('config.cloudInit.defaultPresets')} onchange={applyCloudInitPreset} class="px-2 py-1 text-[11px] font-mono bg-surface-base text-ink-1 rounded">
 				<option value="">{t('config.cloudInit.examples')}</option>
 				{#each CLOUD_INIT_PRESETS as preset}<option value={preset.id}>{preset.label}</option>{/each}
 			</select>
@@ -523,7 +621,7 @@ function applyCloudInitPreset(event: Event) {
 					<TextInput id="cloud-init-preset-name" bind:value={cloudInitPresetName} placeholder={t('config.cloudInit.namePlaceholder')} />
 				</Field>
 				<Button type="button" variant="secondary" size="sm" onclick={saveCloudInitPreset} disabled={cloudInitPresetSaving}>
-					{cloudInitPresetSaving ? t('config.cloudInit.saving') : t('config.cloudInit.saveCurrent')}
+					{#if cloudInitPresetSaving}<LoadingState variant="control" label={t('config.cloudInit.saving')} />{:else}{t('config.cloudInit.saveCurrent')}{/if}
 				</Button>
 			</div>
 		</div>
@@ -575,3 +673,4 @@ function applyCloudInitPreset(event: Event) {
 		<p class="text-xs text-ink-2">{t('config.cloudInit.historyHelp')}</p>
 	</div>
 </div>
+{/if}

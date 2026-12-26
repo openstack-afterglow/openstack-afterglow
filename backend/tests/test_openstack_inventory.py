@@ -62,7 +62,7 @@ async def test_collect_instance_data_clears_gpu_map_for_shelved_offloaded():
     )
 
     with (
-        patch("openstack.connect", return_value=conn),
+        patch("app.services.native_transport.connect", return_value=conn),
         patch("app.config.get_settings", return_value=settings),
         patch(
             "app.services.gpu_inventory.build_alias_to_device_name_map",
@@ -100,7 +100,6 @@ async def test_collect_instance_data_resolves_named_server_flavor_with_detailed_
         ram=32768,
         disk=100,
         is_public=True,
-        extra_specs={},
     )
     detailed_flavor = SimpleNamespace(
         extra_specs={"pci_passthrough:alias": "RTX-3060:2,GA104-audio:2"},
@@ -119,7 +118,9 @@ async def test_collect_instance_data_resolves_named_server_flavor_with_detailed_
     conn = SimpleNamespace(
         compute=SimpleNamespace(
             flavors=MagicMock(return_value=[listed_flavor]),
-            get_flavor=MagicMock(return_value=detailed_flavor),
+            get=MagicMock(
+                return_value=SimpleNamespace(status_code=200, json=lambda: {"extra_specs": detailed_flavor.extra_specs})
+            ),
             servers=MagicMock(return_value=[server]),
         ),
         identity=SimpleNamespace(
@@ -139,7 +140,7 @@ async def test_collect_instance_data_resolves_named_server_flavor_with_detailed_
     )
 
     with (
-        patch("openstack.connect", return_value=conn),
+        patch("app.services.native_transport.connect", return_value=conn),
         patch("app.config.get_settings", return_value=settings),
         patch(
             "app.services.gpu_inventory.build_alias_to_device_name_map",

@@ -1,4 +1,5 @@
 {
+	"tabs.overview": "Overview",
 	"actions.cancel": "Cancel",
 	"actions.createBackup": "+ Create backup",
 	"form.description": "Description (optional)",
@@ -25,6 +26,8 @@
 	"actions.create": "Create",
 	"databases.empty": "No databases",
 	"state.deleting": "Deleting...",
+	"state.restarting": "Restarting…",
+	"connection.detaching": "Disconnecting…",
 	"actions.deleteInstance": "Delete instance",
 	"labels.datastore": "Datastore",
 	"labels.volumeSize": "Volume size",

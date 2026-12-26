@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PageShell from '$lib/components/ui/PageShell.svelte';
+	import Alert from '$lib/components/ui/Alert.svelte';
 	import { t } from '$lib/i18n/ns/admin-ops';
 	import { auth } from '$lib/stores/auth';
 	import { api } from '$lib/api/client';
@@ -16,17 +18,17 @@
 	let networkAgents = $state<NetworkAgent[]>([]);
 	let sharedFsServices = $state<Service[]>([]);
 	let orchestrationServices = $state<Service[]>([]);
-	let containerServices = $state<Service[]>([]);
 	let magnumServices = $state<Service[]>([]);
 	let endpoints = $state<EndpointGroup[]>([]);
 	let storagePools = $state<StoragePool[]>([]);
+	/** Categories whose last lookup failed: an empty list says nothing about them. */
+	let failedMap = $state<Partial<Record<TabKey, boolean>>>({});
 
-	const allCategories: TabKey[] = ['compute', 'network', 'block_storage', 'shared_file_system', 'orchestration', 'container', 'container_infra', 'endpoints', 'storage_pools'];
+	const allCategories: TabKey[] = ['compute', 'network', 'block_storage', 'shared_file_system', 'orchestration', 'container_infra', 'endpoints', 'storage_pools'];
 
 	const serviceTabMap: Partial<Record<TabKey, keyof NonNullable<typeof $siteConfig>['services']>> = {
 		container_infra: 'magnum',
 		shared_file_system: 'manila',
-		container: 'zun',
 	};
 
 	let loadingMap = $state<Record<TabKey, boolean>>(Object.fromEntries(allCategories.map(c => [c, false])) as Record<TabKey, boolean>);
@@ -46,7 +48,6 @@
 		{ key: 'block_storage', label: t('services.tabs.blockStorage'), count: () => blockStorageServices.length },
 		{ key: 'shared_file_system', label: t('services.tabs.fileStorage'), count: () => sharedFsServices.length },
 		{ key: 'orchestration', label: t('services.tabs.orchestrator'), count: () => orchestrationServices.length },
-		{ key: 'container', label: t('services.tabs.container'), count: () => containerServices.length },
 		{ key: 'container_infra', label: 'Magnum', count: () => magnumServices.length },
 		{ key: 'endpoints', label: t('services.tabs.apiEndpoints'), count: () => endpoints.length },
 		{ key: 'storage_pools', label: t('services.tabs.storagePools'), count: () => storagePools.length },
@@ -92,18 +93,21 @@
 				case 'network': networkAgents = (res.network as NetworkAgent[]) || []; break;
 				case 'shared_file_system': sharedFsServices = (res.shared_file_system as Service[]) || []; break;
 				case 'orchestration': orchestrationServices = (res.orchestration as Service[]) || []; break;
-				case 'container': containerServices = (res.container as Service[]) || []; break;
 				case 'container_infra': magnumServices = (res.container_infra as Service[]) || []; break;
 				case 'endpoints': endpoints = (res.endpoints as EndpointGroup[]) || []; break;
 				case 'storage_pools': storagePools = (res.storage_pools as StoragePool[]) || []; break;
 			}
+			failedMap[cat] = ((res.unavailable as TabKey[]) || []).includes(cat);
 			loadedMap[cat] = true;
 		} catch {
 			if (
 				generation === categoryGeneration[cat]
 				&& userId === requestUserId
 				&& projectId === requestProjectId
-			) loadedMap[cat] = false;
+			) {
+				loadedMap[cat] = false;
+				failedMap[cat] = true;
+			}
 		} finally {
 			if (
 				generation === categoryGeneration[cat]
@@ -138,12 +142,12 @@
 		}
 		if (scopeChanged) {
 			loadScopeKey = nextScopeKey;
+			failedMap = {};
 			computeServices = [];
 			blockStorageServices = [];
 			networkAgents = [];
 			sharedFsServices = [];
 			orchestrationServices = [];
-			containerServices = [];
 			magnumServices = [];
 			endpoints = [];
 			storagePools = [];
@@ -165,7 +169,7 @@
 
 </script>
 
-<div class="p-4 md:p-6 max-w-7xl mx-auto">
+<PageShell>
 	<div data-tour="admin-system-header">
 	<PageHeader breadcrumb={t('services.page.breadcrumb')} title={t('services.page.title')}>
 		{#snippet actions()}
@@ -174,6 +178,7 @@
 				bind:active={ar.active}
 				bind:intervalSeconds={ar.intervalSeconds}
 				intervalOptions={ar.intervalOptions}
+				refreshing={loadingMap[activeTab]}
 				onManualRefresh={refresh}
 			/>
 		{/snippet}
@@ -188,6 +193,10 @@
 		onIntent={ensureCategory}
 	/>
 
+	{#if failedMap[activeTab]}
+		<Alert tone="warning">{t('services.panel.lookupFailed')}</Alert>
+	{/if}
+
 	<ServiceTabPanel
 		{activeTab}
 		{computeServices}
@@ -195,10 +204,9 @@
 		{networkAgents}
 		{sharedFsServices}
 		{orchestrationServices}
-		{containerServices}
 		{magnumServices}
 		{endpoints}
 		{storagePools}
 		{loadingMap}
 	/>
-</div>
+</PageShell>

@@ -1,0 +1,55 @@
+"""What Afterglow can do with a resident server, decided in this one place.
+
+The API returns the result with every resident, and the pages show only what is true there. A server outside of OpenStack
+has no Nova server, Cinder disk or Neutron port, so everything that needs one of them is refused with ``UNSUPPORTED``.
+"""
+
+from fastapi import HTTPException
+
+EXTERNAL = "external"
+UNSUPPORTED = "gpu_resident_external_unsupported"
+# Facts about an external server that the last connection check recorded in ``instance_request``.
+GPU_SOURCE = "gpu_source"
+PACKAGES = "packages"
+# Set by a manager, not by a check. Whatever is not exactly ``True`` means that the server must not be restarted.
+REBOOT_ALLOWED = "reboot_allowed"
+
+
+def is_external(resident) -> bool:
+    return resident.management == EXTERNAL
+
+
+def _facts(resident) -> dict:
+    return resident.instance_request if isinstance(resident.instance_request, dict) else {}
+
+
+def reboot_allowed(resident) -> bool:
+    """The stored choice of the manager of an external server. Afterglow may restart its own instances as before."""
+    return not is_external(resident) or _facts(resident).get(REBOOT_ALLOWED) is True
+
+
+def capabilities(resident) -> dict[str, bool]:
+    """``resident`` is a ``GpuResidentInstance``. Bookings, automatic end of access and monitoring always work."""
+    external, managed = is_external(resident), resident.management == "managed"
+    facts = _facts(resident)
+    packages = not external or bool(facts.get(PACKAGES))
+    return {
+        # Without a working NVIDIA driver nothing in the guest honours a choice of devices.
+        "gpu_selection": resident.gpu_count > 1 and (not external or facts.get(GPU_SOURCE) == "nvidia-smi"),
+        "packages": packages,
+        # The only decision about restarts. Everything that restarts a guest, or makes a restart necessary, asks here.
+        "reboot": packages and reboot_allowed(resident),
+        # The sizes on offer are those that exist for the same GPUs.
+        "resize": managed and resident.gpu_count > 0,
+        "disk_protection": managed,
+        "delete_disk": managed,
+        "volumes": not external,
+        "shared_volumes": not external,
+        "vpn": not external,
+    }
+
+
+def require(resident, name: str) -> None:
+    """Refuse what an external server cannot do. The other kinds keep their own, more specific answers."""
+    if is_external(resident) and not capabilities(resident)[name]:
+        raise HTTPException(409, UNSUPPORTED)

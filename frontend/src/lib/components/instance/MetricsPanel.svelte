@@ -1,97 +1,113 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { api } from '$lib/api/client';
 	import { auth } from '$lib/stores/auth';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+	import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState } from '$lib/utils/experience';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import GrafanaEmbed from '$lib/components/monitoring/GrafanaEmbed.svelte';
 	import { t } from '$lib/i18n/ns/instance';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import RichText from '$lib/i18n/RichText.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { AnimatedNumber, Button } from '$lib/components/ui';
+	import BklitChart from '$lib/components/charts/BklitChart.svelte';
+	import type { ChartDatum, ChartSpec as BklitSpec } from '$lib/components/charts/types';
 
 	interface Props {
 		instanceId: string;
 		isGpu?: boolean;
+		projectId?: string;
+		adminMode?: boolean;
+		/** Reuse the surrounding section surface instead of boxing each chart again. */
+		embedded?: boolean;
 	}
 
 	type RangeKey = '15m' | '1h' | '6h' | '24h' | '7d';
-	type MetricKey = 'cpu' | 'memory' | 'network_rx' | 'network_tx' | 'disk_read' | 'disk_write' | 'gpu_util' | 'gpu_mem';
+	type MetricKey = 'cpu' | 'memory' | 'network_rx' | 'network_tx' | 'disk_read' | 'disk_write' | 'gpu_util' | 'gpu_mem' | 'gpu_temp' | 'disk_usage' | 'disk_read_iops' | 'disk_write_iops' | 'network_rx_packets' | 'network_tx_packets' | 'memory_resident' | 'disk_allocation' | 'memory_swap_in' | 'memory_swap_out';
 
 	interface Series {
 		ts: number;
-		value: number;
+		value: number | null;
 	}
 
-	let { instanceId, isGpu = false }: Props = $props();
+	let { instanceId, isGpu = false, projectId: instanceProjectId, adminMode = false, embedded = false }: Props = $props();
 
 	const token = $derived($auth.token ?? undefined);
-	const projectId = $derived($auth.projectId ?? undefined);
+	const projectId = $derived(adminMode ? $auth.projectId ?? undefined : instanceProjectId ?? $auth.projectId ?? undefined);
+	let authEpoch = $state(0);
+	const unsubscribeAuth = auth.subscribe(() => { authEpoch += 1; });
+	let generation = 0;
+	onDestroy(() => { unsubscribeAuth(); generation += 1; });
 
 	type TabKey = 'chart' | 'grafana';
-	let activeTab: TabKey = $state('chart');
+	let activeTab = $state<TabKey>('chart');
+	const allowGrafana = $derived(adminMode && $auth.isSystemAdmin === true);
+	const showingGrafana = $derived.by(() => allowGrafana && activeTab === 'grafana');
 
 	let range: RangeKey = $state('1h');
+	const context = $derived(`${authEpoch}:${adminMode}:${projectId}:${instanceId}:${range}:${isGpu}`);
+	let metricsContext = $state('');
 
 	const RANGES: RangeKey[] = ['15m', '1h', '6h', '24h', '7d'];
 	const RANGE_LABELS: Record<RangeKey, string> = $derived({ '15m': t('metrics.range15m'), '1h': t('metrics.range1h'), '6h': t('metrics.range6h'), '24h': t('metrics.range24h'), '7d': t('metrics.range7d') });
 
-	type MetricState = { data: Series[] | null; error: string | null };
-
-	let metrics: Record<string, MetricState> = $state({
-		cpu: { data: null, error: null },
-		memory: { data: null, error: null },
-		network_rx: { data: null, error: null },
-		network_tx: { data: null, error: null },
-		disk_read: { data: null, error: null },
-		disk_write: { data: null, error: null },
-		gpu_util: { data: null, error: null },
-		gpu_mem: { data: null, error: null },
-	});
-
-	const baseMetrics: MetricKey[] = ['cpu', 'memory', 'network_rx', 'network_tx', 'disk_read', 'disk_write'];
-	const gpuMetrics: MetricKey[] = ['gpu_util', 'gpu_mem'];
-
-	// 통계 요약 (min/avg/max) — metrics-summary 엔드포인트
-	type StatInfo = { min: number | null; avg: number | null; max: number | null };
-	let summaryStats: Record<string, StatInfo> = $state({});
-
-	async function loadSummary() {
-		if (!token || !projectId) return;
-		try {
-			const resp = await api.get<{
-				prometheus_available: boolean;
-				stats: Record<string, StatInfo>;
-			}>(
-				`/api/v1/instances/${instanceId}/metrics-summary?range=${range}`,
-				token,
-				projectId,
-			);
-			summaryStats = resp.prometheus_available ? resp.stats : {};
-		} catch {
-			summaryStats = {};
-		}
+	type Metadata = { source?: string | null; unit?: string; status?: string; native_status?: string | null };
+	type MetricState = Metadata & { data: Series[] | null; error: string | null };
+	type MetricResponse = Metadata & { series: Series[]; error: string | null };
+	const baseMetrics: MetricKey[] = ['cpu', 'memory', 'disk_usage', 'network_rx', 'network_tx', 'disk_read', 'disk_write'];
+	const gpuMetrics: MetricKey[] = ['gpu_util', 'gpu_mem', 'gpu_temp'];
+	const nativeMetrics: MetricKey[] = ['disk_read_iops', 'disk_write_iops', 'network_rx_packets', 'network_tx_packets', 'memory_resident', 'disk_allocation', 'memory_swap_in', 'memory_swap_out'];
+	function emptyMetrics(): Record<string, MetricState> {
+		return Object.fromEntries([...baseMetrics, ...gpuMetrics, ...nativeMetrics].map((key) => [key, { data: null, error: null }]));
 	}
+	let metrics: Record<string, MetricState> = $state(emptyMetrics());
+	type StatInfo = Metadata & { min: number | null; avg: number | null; max: number | null };
+	let summaryStats: Record<string, StatInfo> = $state({});
+	let showNative = $state(false);
 
-	async function loadAll() {
-		if (!token) return;
-		const keys: MetricKey[] = isGpu ? [...baseMetrics, ...gpuMetrics] : baseMetrics;
-		// summary는 차트와 독립적으로 로드 (실패해도 차트 미영향)
-		void loadSummary();
+	async function loadAll(refresh = false) {
+		const request = { token, projectId, instanceId, range, isGpu, adminMode, epoch: authEpoch, generation: ++generation };
+		const current = () => request.generation === generation && request.token === token
+			&& request.projectId === projectId && request.instanceId === instanceId && request.range === range
+			&& request.isGpu === isGpu && request.adminMode === adminMode && request.epoch === authEpoch;
+		if (!request.token || !request.instanceId || (!request.adminMode && !request.projectId)) return;
+		const keys = [...baseMetrics, ...nativeMetrics, ...(request.isGpu ? gpuMetrics : [])];
+		const experience = request.adminMode ? undefined : refresh ? beginExperienceAction('monitoring', 'refresh', 'resource.detail') : beginExperienceLoad('monitoring', 'resource.detail');
+		const summaryExperience = request.adminMode ? undefined : refresh ? experience : beginExperienceLoad('monitoring', 'resource.detail');
+		if (keys.some((key) => metrics[key].data === null)) experienceState(experience, 'loading');
+		void (request.adminMode ? api : api.withExperience(summaryExperience)).get<{ monitoring_available: boolean; stats: Record<string, StatInfo> }>(
+			`/api/v1/${request.adminMode ? 'admin/' : ''}instances/${request.instanceId}/metrics-summary?range=${request.range}`,
+			request.token, request.projectId,
+		).then((resp) => {
+			if (!current()) { experienceDiscarded(summaryExperience, 'stale'); return; }
+			summaryStats = resp.monitoring_available ? resp.stats : {};
+			experienceState(summaryExperience, resp.monitoring_available ? 'ready' : 'disabled');
+			void experienceApplied(summaryExperience, {}, current);
+		}).catch(() => {
+			if (!current()) { experienceDiscarded(summaryExperience, 'stale'); return; }
+			summaryStats = {};
+			experienceState(summaryExperience, 'error');
+			void experienceApplied(summaryExperience, {}, current);
+		});
 		try {
-			const resp = await api.get<{
-				metrics: Record<string, { series: Series[]; error: string | null }>;
-			}>(
-				`/api/v1/instances/${instanceId}/metrics-batch?metrics=${keys.join(',')}&range=${range}`,
-				token,
-				projectId,
+			const resp = await (request.adminMode ? api : api.withExperience(experience)).get<{ metrics: Record<string, MetricResponse> }>(
+				`/api/v1/${request.adminMode ? 'admin/' : ''}instances/${request.instanceId}/metrics-batch?metrics=${keys.join(',')}&range=${request.range}`,
+				request.token, request.projectId,
 			);
-			for (const k of keys) {
-				const r = resp.metrics[k];
-				metrics[k] = r ? { data: r.series, error: r.error } : { data: [], error: null };
+			if (!current()) { experienceDiscarded(experience, 'stale'); return; }
+			for (const key of keys) {
+				const result = resp.metrics[key];
+				metrics[key] = result ? { ...result, data: result.series } : { data: [], error: null, status: 'not_collected' };
 			}
+			experienceState(experience, keys.some((key) => metrics[key].error) ? 'error' : keys.some((key) => hasValues(metrics[key].data)) ? 'ready' : 'empty');
+			void experienceApplied(experience, {}, current);
 		} catch (e: unknown) {
-			const msg = e instanceof Error ? e.message : String(e);
-			for (const k of keys) metrics[k] = { data: [], error: msg };
+			if (!current()) { experienceDiscarded(experience, 'stale'); return; }
+			const error = e instanceof Error ? e.message : String(e);
+			for (const key of keys) metrics[key] = { data: [], error, status: 'unavailable' };
+			experienceState(experience, 'error');
+			void experienceApplied(experience, {}, current);
 		}
 	}
 
@@ -103,30 +119,17 @@
 		intervalOptions: [15, 30, 60],
 	});
 
-	// reload when range changes
 	$effect(() => {
-		void range;
-		loadAll();
+		void token; void projectId; void instanceId; void range; void isGpu; void adminMode; void authEpoch;
+		untrack(() => {
+			generation += 1;
+			metrics = emptyMetrics();
+			metricsContext = context;
+			summaryStats = {};
+			void loadAll();
+		});
 	});
 
-	// --- SVG chart helpers ---
-	const SVG_W = 480;
-	const SVG_H = 120;
-	const PAD_L = 38;
-	const PAD_R = 12;
-	const PAD_T = 10;
-	const PAD_B = 22;
-
-	function chartX(ts: number, minTs: number, tsRange: number): number {
-		return PAD_L + ((ts - minTs) / Math.max(1, tsRange)) * (SVG_W - PAD_L - PAD_R);
-	}
-	function chartY(val: number, maxVal: number): number {
-		return PAD_T + (1 - val / Math.max(0.001, maxVal)) * (SVG_H - PAD_T - PAD_B);
-	}
-
-	function buildPolyline(pts: Series[], maxVal: number, minTs: number, tsRange: number): string {
-		return pts.map(p => `${chartX(p.ts, minTs, tsRange)},${chartY(p.value, maxVal)}`).join(' ');
-	}
 
 	function formatBytes(b: number): string {
 		if (b >= 1_000_000) return `${(b / 1_000_000).toFixed(1)}MB/s`;
@@ -134,24 +137,27 @@
 		return `${b.toFixed(0)}B/s`;
 	}
 
-	function latestValue(d: Series[] | null): string {
-		if (!d || d.length === 0) return '—';
-		return d[d.length - 1].value.toFixed(1);
+	function latestDiskAllocation(samples: Series[]): number | null {
+		let latest: number | null = null;
+		let latestTimestamp = -Infinity;
+		for (const { ts, value } of samples) {
+			if (!Number.isFinite(ts) || ts < latestTimestamp || value == null || !Number.isFinite(value) || value < 0) continue;
+			latest = value;
+			latestTimestamp = ts;
+		}
+		return latest;
 	}
 
-	function xLabels(pts: Series[], minTs: number, tsRange: number): { ts: number; label: string }[] {
-		if (pts.length === 0) return [];
-		const step = Math.max(1, Math.floor(pts.length / 4));
-		const result: { ts: number; label: string }[] = [];
-		for (let i = 0; i < pts.length; i += step) {
-			const d = new Date(pts[i].ts * 1000);
-			result.push({
-				ts: pts[i].ts,
-				label: d.toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
-			});
+	function formatDiskAllocation(bytes: number): string {
+		const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+		let unit = 0;
+		while (bytes >= 1024 && unit < units.length - 1) {
+			bytes /= 1024;
+			unit += 1;
 		}
-		return result;
+		return `${bytes.toLocaleString(intlLocale(), { maximumFractionDigits: 2 })} ${units[unit]}`;
 	}
+
 
 	interface ChartSpec {
 		key: MetricKey;
@@ -161,42 +167,95 @@
 		yMax?: number;
 		extraKey?: MetricKey;
 		extraColor?: string;
-		formatY?: (v: number) => string;
 	}
 
 	const CHARTS: ChartSpec[] = [
-		{ key: 'cpu', get title() { return t('metrics.cpuUsage'); }, color: '#3b82f6', unit: '%', yMax: 100 },
-		{ key: 'memory', get title() { return t('metrics.memoryUsage'); }, color: '#4ade80', unit: '%', yMax: 100 },
-		{ key: 'network_rx', get title() { return t('metrics.networkIo'); }, color: '#60a5fa', unit: '', extraKey: 'network_tx', extraColor: '#f87171', formatY: formatBytes },
-		{ key: 'disk_read', get title() { return t('metrics.diskIo'); }, color: '#a78bfa', unit: '', extraKey: 'disk_write', extraColor: '#fbbf24', formatY: formatBytes },
+		{ key: 'cpu', get title() { return t('metrics.cpuUsage'); }, color: 'var(--color-accent)', unit: '%', yMax: 100 },
+		{ key: 'memory', get title() { return t('metrics.memoryUsage'); }, color: 'var(--color-state-success)', unit: '%', yMax: 100 },
+		{ key: 'disk_usage', get title() { return t('metrics.diskUsage'); }, color: 'var(--color-accent-2)', unit: '%', yMax: 100 },
+		{ key: 'network_rx', get title() { return t('metrics.networkIo'); }, color: 'var(--color-accent)', unit: 'B/s', extraKey: 'network_tx', extraColor: 'var(--color-state-danger)' },
+		{ key: 'disk_read', get title() { return t('metrics.diskIo'); }, color: 'var(--color-accent-2)', unit: 'B/s', extraKey: 'disk_write', extraColor: 'var(--color-state-warning)' },
 	];
 
 	const GPU_CHARTS: ChartSpec[] = [
-		{ key: 'gpu_util', get title() { return t('metrics.gpuUsage'); }, color: '#c084fc', unit: '%', yMax: 100 },
-		{ key: 'gpu_mem', get title() { return t('metrics.gpuMemory'); }, color: '#fbbf24', unit: '%', yMax: 100 },
+		{ key: 'gpu_util', get title() { return t('metrics.gpuUsage'); }, color: 'var(--color-accent-2)', unit: '%', yMax: 100 },
+		{ key: 'gpu_mem', get title() { return t('metrics.gpuMemory'); }, color: 'var(--color-state-warning)', unit: '%', yMax: 100 },
+		{ key: 'gpu_temp', get title() { return t('metrics.gpuTemperature'); }, color: 'var(--color-state-danger)', unit: '°C' },
 	];
 
-	const activeCharts = $derived(isGpu ? [...CHARTS, ...GPU_CHARTS] : CHARTS);
+	const NATIVE_CHARTS: ChartSpec[] = [
+		{ key: 'disk_read_iops', get title() { return t('metrics.diskIops'); }, color: 'var(--color-accent-2)', unit: 'request/s', extraKey: 'disk_write_iops', extraColor: 'var(--color-state-warning)' },
+		{ key: 'network_rx_packets', get title() { return t('metrics.networkPackets'); }, color: 'var(--color-accent)', unit: 'packet/s', extraKey: 'network_tx_packets', extraColor: 'var(--color-state-danger)' },
+		{ key: 'memory_resident', get title() { return t('metrics.memoryResident'); }, color: 'var(--color-state-success)', unit: 'MiB' },
+		{ key: 'disk_allocation', get title() { return t('metrics.diskAllocation'); }, color: 'var(--color-accent-2)', unit: 'B' },
+		{ key: 'memory_swap_in', get title() { return t('metrics.swapIn'); }, color: 'var(--color-accent)', unit: 'MiB/s' },
+		{ key: 'memory_swap_out', get title() { return t('metrics.swapOut'); }, color: 'var(--color-state-warning)', unit: 'MiB/s' },
+	];
+	const activeCharts = $derived([...CHARTS, ...(isGpu ? GPU_CHARTS : []), ...(showNative ? NATIVE_CHARTS : [])]);
+
+	function formatMetric(chart: ChartSpec, metadata: Metadata, value: number): string {
+		const unit = metadata.unit ?? chart.unit;
+		if (unit === 'B/s') return formatBytes(value);
+		return `${value.toFixed(1)}${unit === '%' ? '' : ' '}${unit}`;
+	}
+	function statusLabel(status: string | null | undefined): string {
+		return t('metrics.status', { status: status ?? 'unknown' });
+	}
+	function hasValues(samples: Series[] | null | undefined): boolean {
+		return samples?.some((sample) => sample.value != null && Number.isFinite(sample.value)) ?? false;
+	}
+
+	function metricChart(chart: ChartSpec, primary: Series[], extra: Series[]): BklitSpec {
+		const rows = new Map<number, ChartDatum>();
+		let maximum = 0.001;
+		function add(samples: Series[], key: string) {
+			for (const sample of samples) {
+				if (!Number.isFinite(sample.ts)) continue;
+				const time = sample.ts * 1000;
+				const row = rows.get(time) ?? { time };
+				const value = sample.value;
+				row[key] = typeof value === 'number' && Number.isFinite(value) ? value : null;
+				if (typeof value === 'number' && Number.isFinite(value)) maximum = Math.max(maximum, value);
+				rows.set(time, row);
+			}
+		}
+		add(primary, chart.key);
+		if (chart.extraKey) add(extra, chart.extraKey);
+		const data = [...rows.values()].sort((a, b) => Number(a.time) - Number(b.time));
+		return {
+			kind: 'time-series',
+			data,
+			xKey: 'time',
+			series: [
+				{ key: chart.key, label: chart.extraKey ? t('metrics.readLegend') : chart.title, color: chart.color, area: true, data: data.filter((row) => Object.hasOwn(row, chart.key)) },
+				...(chart.extraKey ? [{ key: chart.extraKey, label: t('metrics.writeLegend'), color: chart.extraColor ?? chart.color, dashed: true, data: data.filter((row) => Object.hasOwn(row, chart.extraKey!)) }] : []),
+			],
+			domain: [0, chart.yMax ?? maximum],
+			formatValue: (value) => formatMetric(chart, metrics[chart.key], value),
+		};
+	}
 </script>
 
 <div>
 	<!-- 탭 헤더 -->
-	<div class="flex items-center justify-between mb-4">
+	<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+		{#if allowGrafana}
 		<div class="flex gap-1">
 			<button
 				onclick={() => { activeTab = 'chart'; }}
-				class="text-xs px-3 py-1 rounded transition-colors {activeTab === 'chart' ? 'bg-action-warm text-ink-0' : 'text-ink-2 hover:text-ink-2 border border-line-2'}"
+				class="text-xs px-3 py-1 rounded transition-colors {activeTab === 'chart' ? 'bg-action-warm text-action-on-warm' : 'text-ink-2 hover:text-ink-2 border border-line-2'}"
 			>{t('metrics.chart')}</button>
 			<button
 				onclick={() => { activeTab = 'grafana'; }}
-				class="text-xs px-3 py-1 rounded transition-colors {activeTab === 'grafana' ? 'bg-action-warm text-ink-0' : 'text-ink-2 hover:text-ink-2 border border-line-2'}"
+				class="text-xs px-3 py-1 rounded transition-colors {activeTab === 'grafana' ? 'bg-action-warm text-action-on-warm' : 'text-ink-2 hover:text-ink-2 border border-line-2'}"
 			>Grafana</button>
 		</div>
+		{/if}
 
-		{#if activeTab === 'chart'}
-		<div class="flex items-center gap-2">
+		{#if !showingGrafana}
+		<div class="flex flex-wrap items-center gap-2">
 			<!-- range 토글 -->
-			<div class="flex gap-1">
+			<div class="flex flex-wrap gap-1">
 				{#each RANGES as r}
 					<button
 						onclick={() => { range = r; }}
@@ -208,97 +267,71 @@
 				bind:active={ar.active}
 				bind:intervalSeconds={ar.intervalSeconds}
 				intervalOptions={ar.intervalOptions}
-				onManualRefresh={loadAll}
+				onManualRefresh={() => loadAll(true)}
 			/>
 		</div>
 		{/if}
 	</div>
 
-	{#if activeTab === 'grafana'}
+	{#if showingGrafana}
+		{#key context}
 		<GrafanaEmbed
 			dashboardKey={isGpu ? 'instance-gpu' : 'instance-cpu'}
 			vars={{ uuid: instanceId }}
 			height={520}
 			desktopHeight={700}
 		/>
+		{/key}
+	{:else if metricsContext !== context}
+		<LoadingState variant="section" label={t('metrics.loading')} />
 	{:else}
+	<div class="mb-4 space-y-2">
+		<Button variant="secondary" size="sm" ariaExpanded={showNative} onclick={() => { showNative = !showNative; }}>{t('metrics.nativeMeasurements')}</Button>
+		{#if showNative}<p class="text-xs text-ink-2">{t('metrics.nativeMeasurementsHelp')}</p>{/if}
+	</div>
 	<div class="grid grid-cols-1 @3xl/panel:grid-cols-2 gap-4">
-		{#each activeCharts as chart}
+		{#each activeCharts as chart (chart.key)}
 			{@const m = metrics[chart.key]}
 			{@const ex = chart.extraKey ? metrics[chart.extraKey] : null}
-			<div class="bg-surface-sunken border border-line-2 rounded-lg p-4">
-				<div class="flex items-center justify-between mb-2">
+			<div data-instance-metric={chart.key} class={embedded ? 'min-w-0 border-t border-line pt-4' : 'bg-surface-base border border-line rounded-lg p-4'}>
+				{#if chart.key === 'disk_allocation'}
+					{@const latest = m.data === null ? null : latestDiskAllocation(m.data)}
+					<div class="flex min-h-6 items-center justify-between mb-2">
+						<span class="text-xs font-semibold text-ink-2">{chart.title}</span>
+						{#if latest !== null}
+							<span class="text-sm font-bold text-ink-0">{formatDiskAllocation(latest)}</span>
+						{/if}
+					</div>
+					{#if m.data === null}
+						<LoadingState variant="inline" label={t('metrics.loading')} />
+					{:else if latest === null}
+						<p class="text-ink-2 text-xs">{m.status === 'not_collected' ? t('metrics.empty') : m.error ?? t('metrics.empty')}</p>
+					{:else if m.status === 'partial'}
+						<p class="mb-2 text-xs text-state-warning-text" aria-live="polite">{statusLabel('partial')}</p>
+					{/if}
+				{:else}
+				<div class="flex min-h-6 items-center justify-between mb-2">
 					<span class="text-xs font-semibold text-ink-2">{chart.title}</span>
 					{#if m.data && m.data.length > 0}
+						{@const latest = m.data[m.data.length - 1].value}
 						<span class="text-sm font-bold text-ink-0">
-							{chart.formatY ? chart.formatY(m.data[m.data.length - 1].value) : `${latestValue(m.data)}${chart.unit}`}
+							{#if latest != null && Number.isFinite(latest)}
+								<AnimatedNumber value={latest} format={(value) => formatMetric(chart, m, value)} />
+							{:else}—{/if}
 						</span>
 					{/if}
 				</div>
+				{#if hasValues(m.data) && (m.status === 'partial' || ex?.status === 'partial')}
+					<p class="mb-2 text-xs text-state-warning-text" aria-live="polite">{statusLabel('partial')}</p>
+				{/if}
 
+				<div class="min-h-30">
 				{#if m.data === null}
-					<div class="flex items-center justify-center h-20 text-ink-2 text-xs">{t('metrics.loading')}</div>
-				{:else if m.error}
-					<div class="flex items-center justify-center h-20 text-red-500 text-xs">{m.error}</div>
-				{:else if m.data.length === 0}
-					<div class="flex items-center justify-center h-20 text-ink-2 text-xs">{t('metrics.empty')}</div>
+					<div class="flex items-center justify-center h-30"><LoadingState variant="inline" label={t('metrics.loading')} /></div>
+				{:else if !hasValues(m.data) && !hasValues(ex?.data)}
+					<div class="flex items-center justify-center h-30 text-ink-2 text-xs">{m.status === 'not_collected' ? t('metrics.empty') : m.error ?? t('metrics.empty')}</div>
 				{:else}
-					{@const pts = m.data}
-					{@const exPts = ex?.data ?? []}
-					{@const minTs = pts[0].ts}
-					{@const tsRange = pts[pts.length - 1].ts - minTs}
-					{@const allVals = [...pts.map(p => p.value), ...exPts.map(p => p.value)]}
-					{@const maxVal = chart.yMax ?? Math.max(0.001, ...allVals)}
-					{@const labels = xLabels(pts, minTs, tsRange)}
-					<svg viewBox="0 0 {SVG_W} {SVG_H}" class="w-full" style="height:120px">
-						<!-- 그리드 -->
-						{#each [0.25, 0.5, 0.75, 1] as frac}
-							<line
-								x1={PAD_L} y1={chartY(maxVal * frac, maxVal)}
-								x2={SVG_W - PAD_R} y2={chartY(maxVal * frac, maxVal)}
-								stroke="#374151" stroke-width="1"
-							/>
-							<text x={PAD_L - 4} y={chartY(maxVal * frac, maxVal) + 3} text-anchor="end" font-size="8" fill="#6b7280">
-								{chart.formatY ? chart.formatY(maxVal * frac) : Math.round(maxVal * frac)}
-							</text>
-						{/each}
-
-						<!-- 메인 영역 채우기 -->
-						{#if pts.length > 1}
-							<polygon
-								points="{chartX(pts[0].ts, minTs, tsRange)},{chartY(0, maxVal)} {buildPolyline(pts, maxVal, minTs, tsRange)} {chartX(pts[pts.length-1].ts, minTs, tsRange)},{chartY(0, maxVal)}"
-								fill={chart.color}
-								opacity="0.1"
-							/>
-							<polyline
-								points={buildPolyline(pts, maxVal, minTs, tsRange)}
-								fill="none"
-								stroke={chart.color}
-								stroke-width="2"
-								stroke-linejoin="round"
-								stroke-linecap="round"
-							/>
-						{/if}
-
-						<!-- 추가 라인 (network_tx / disk_write) -->
-						{#if chart.extraKey && exPts.length > 1}
-							<polyline
-								points={buildPolyline(exPts, maxVal, minTs, tsRange)}
-								fill="none"
-								stroke={chart.extraColor}
-								stroke-width="1.5"
-								stroke-dasharray="4 2"
-								opacity="0.8"
-							/>
-						{/if}
-
-						<!-- X축 레이블 -->
-						{#each labels as lbl}
-							<text x={chartX(lbl.ts, minTs, tsRange)} y={SVG_H - 4} text-anchor="middle" font-size="8" fill="#6b7280">
-								{lbl.label}
-							</text>
-						{/each}
-					</svg>
+					<BklitChart spec={metricChart(chart, m.data, ex?.data ?? [])} height={120} label={chart.title} />
 
 					<!-- 범례 (이중 라인일 때만) -->
 					{#if chart.extraKey}
@@ -314,15 +347,23 @@
 						</div>
 					{/if}
 				{/if}
+				</div>
 
 				<!-- 통계 요약 행 (min / avg / max) -->
+				<div class="flow-root">
 				{#if summaryStats[chart.key]}
 					{@const s = summaryStats[chart.key]}
-					<div class="flex gap-4 mt-2 pt-2 border-t border-line-2/60 text-xs text-ink-2">
-						<span><RichText segments={t.rich('metrics.minimum', { value: s.min != null ? (chart.formatY ? chart.formatY(s.min) : `${s.min.toFixed(1)}${chart.unit}`) : '—' })} classes={{ strong: 'text-ink-2 font-medium' }} /></span>
-						<span><RichText segments={t.rich('metrics.average', { value: s.avg != null ? (chart.formatY ? chart.formatY(s.avg) : `${s.avg.toFixed(1)}${chart.unit}`) : '—' })} classes={{ strong: 'text-ink-2 font-medium' }} /></span>
-						<span><RichText segments={t.rich('metrics.maximum', { value: s.max != null ? (chart.formatY ? chart.formatY(s.max) : `${s.max.toFixed(1)}${chart.unit}`) : '—' })} classes={{ strong: 'text-ink-2 font-medium' }} /></span>
+					<div class="flex flex-wrap gap-4 mt-2 pt-2 border-t border-line text-xs text-ink-2">
+						{#snippet statValue(value: number | null)}<strong class="text-ink-2 font-medium">{#if value != null && Number.isFinite(value)}<AnimatedNumber {value} format={(v) => formatMetric(chart, s, v)} />{:else}—{/if}</strong>{/snippet}
+						{#snippet statMin(_text: string)}{@render statValue(s.min)}{/snippet}
+						{#snippet statAvg(_text: string)}{@render statValue(s.avg)}{/snippet}
+						{#snippet statMax(_text: string)}{@render statValue(s.max)}{/snippet}
+						<span><RichText segments={t.rich('metrics.minimum', { value: '' })} tags={{ strong: statMin }} /></span>
+						<span><RichText segments={t.rich('metrics.average', { value: '' })} tags={{ strong: statAvg }} /></span>
+						<span><RichText segments={t.rich('metrics.maximum', { value: '' })} tags={{ strong: statMax }} /></span>
 					</div>
+				{/if}
+				</div>
 				{/if}
 			</div>
 		{/each}

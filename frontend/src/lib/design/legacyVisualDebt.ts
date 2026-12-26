@@ -17,10 +17,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 49,
 		tokens: ["bg-[#0B1220]","bg-blue-500","bg-blue-600","bg-gray-600","bg-gray-700","bg-gray-800","bg-gray-800/30","bg-gray-900","bg-red-950/40","bg-violet-900/25","border-blue-500","border-gray-600","border-gray-700","border-gray-800","border-red-900","border-violet-800","text-blue-300","text-blue-400","text-gray-300","text-gray-400","text-gray-500","text-gray-600","text-green-300","text-red-400","text-violet-400","text-yellow-300"],
 	},
-	"frontend/src/lib/components/account/PasswordSection.svelte": {
-		count: 22,
-		tokens: ["bg-blue-500","bg-blue-600","bg-gray-800","bg-gray-900","bg-green-900/40","bg-red-900/40","border-blue-500","border-gray-700","border-gray-800","border-green-700","border-red-700","text-gray-400","text-green-300","text-red-300"],
-	},
 	"frontend/src/lib/components/account/ProfileSection.svelte": {
 		count: 26,
 		tokens: ["bg-blue-500","bg-blue-600","bg-gray-800","bg-gray-800/50","bg-gray-900","bg-green-900/40","bg-red-900/40","border-blue-500","border-gray-700","border-gray-800","border-green-700","border-red-700","text-gray-400","text-gray-500","text-green-300","text-red-300"],
@@ -157,14 +153,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 18,
 		tokens: ["bg-cyan-600","bg-cyan-700","bg-gray-600","bg-gray-700","bg-gray-800","bg-gray-900","bg-red-900/40","border-blue-500","border-gray-600","border-gray-700","border-red-700","text-gray-300","text-gray-400","text-gray-500","text-gray-600","text-red-300"],
 	},
-	"frontend/src/lib/components/admin/hypervisors/HypervisorTable.svelte": {
-		count: 19,
-		tokens: ["bg-gray-800/70","border-gray-800","border-gray-800/50","text-blue-400","text-gray-400","text-gray-600","text-green-400","text-red-400"],
-	},
-	"frontend/src/lib/components/admin/hypervisors/HypervisorUsageBar.svelte": {
-		count: 3,
-		tokens: ["#374151","bg-gray-800","text-gray-400"],
-	},
 	"frontend/src/lib/components/admin/images/ImageEditModal.svelte": {
 		count: 20,
 		tokens: ["bg-blue-500","bg-blue-600","bg-gray-800","bg-gray-900","bg-red-900/40","border-blue-500","border-gray-600","border-gray-700","border-red-700","text-gray-400","text-red-300"],
@@ -180,10 +168,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/lib/components/admin/instances/EvacuateModal.svelte": {
 		count: 38,
 		tokens: ["bg-amber-600","bg-amber-700","bg-amber-900/20","bg-gray-600","bg-gray-700","bg-gray-800","bg-gray-900","bg-green-900/30","bg-red-900/40","border-amber-700/40","border-blue-500","border-gray-600","border-gray-700","border-gray-800","border-green-700/50","border-red-700","text-amber-300","text-amber-400","text-amber-500","text-blue-500","text-gray-200","text-gray-300","text-gray-400","text-gray-500","text-gray-600","text-green-300","text-red-300"],
-	},
-	"frontend/src/lib/components/admin/instances/RecoveryModal.svelte": {
-		count: 64,
-		tokens: ["bg-amber-900/20","bg-gray-600","bg-gray-700","bg-gray-800","bg-gray-900","bg-green-900/30","bg-red-600","bg-red-700","bg-red-900/30","bg-red-900/40","border-amber-700/40","border-gray-600","border-gray-700","border-gray-800","border-green-700/50","border-red-700","border-red-700/50","text-amber-200/70","text-amber-300","text-amber-400","text-blue-400","text-gray-200","text-gray-300","text-gray-400","text-gray-500","text-green-300","text-green-400","text-red-300","text-red-400","text-red-500"],
 	},
 	"frontend/src/lib/components/admin/monitoring/InstanceMetricsTab.svelte": {
 		count: 38,
@@ -277,10 +261,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 30,
 		tokens: ["bg-blue-500/15","bg-emerald-500/15","bg-gray-800","bg-gray-900","bg-violet-500/15","border-blue-500/30","border-blue-500/40","border-emerald-500/30","border-emerald-500/40","border-gray-800","border-violet-500/30","border-violet-500/40","text-blue-400","text-emerald-400","text-gray-500","text-red-400","text-violet-300","text-violet-400"],
 	},
-	"frontend/src/lib/components/admin/overview/ProjectUsageTable.svelte": {
-		count: 20,
-		tokens: ["bg-[#0B1220]","bg-gray-700","bg-gray-800","bg-gray-800/30","bg-gray-900","border-gray-800","text-gray-300","text-gray-400","text-gray-500","text-gray-600","text-gray-700","text-violet-400"],
-	},
 	"frontend/src/lib/components/admin/overview/ResourceDonutsCard.svelte": {
 		count: 8,
 		tokens: ["bg-gray-900","border-gray-800","text-gray-500"],
@@ -288,10 +268,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/lib/components/admin/overview/ServiceCountCards.svelte": {
 		count: 32,
 		tokens: ["bg-amber-500/15","bg-cyan-500/15","bg-gray-800","bg-gray-900","bg-indigo-500/15","bg-teal-500/15","border-amber-500/30","border-amber-500/40","border-cyan-500/30","border-cyan-500/40","border-gray-800","border-indigo-500/30","border-indigo-500/40","border-teal-500/30","border-teal-500/40","text-amber-400","text-cyan-400","text-gray-500","text-indigo-400","text-teal-400"],
-	},
-	"frontend/src/lib/components/admin/overview/VersionInfoPanel.svelte": {
-		count: 36,
-		tokens: ["bg-gray-900","border-gray-800","border-gray-800/50","text-gray-300","text-gray-400","text-gray-500","text-gray-600"],
 	},
 	"frontend/src/lib/components/admin/ports/PortCreateModal.svelte": {
 		count: 31,
@@ -304,10 +280,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/lib/components/admin/ports/PortEditModal.svelte": {
 		count: 13,
 		tokens: ["bg-blue-500","bg-blue-600","bg-gray-600","bg-gray-700","bg-gray-800","bg-gray-900","bg-red-900/40","border-blue-500","border-gray-600","border-gray-700","border-red-700","text-gray-400","text-red-300"],
-	},
-	"frontend/src/lib/components/admin/ports/PortsFilterBar.svelte": {
-		count: 7,
-		tokens: ["bg-gray-800","border-blue-500","border-gray-700","text-gray-300"],
 	},
 	"frontend/src/lib/components/admin/ports/PortsTable.svelte": {
 		count: 16,
@@ -332,14 +304,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/lib/components/admin/projects/AdminProjectTable.svelte": {
 		count: 22,
 		tokens: ["bg-blue-800/40","bg-blue-900/40","bg-gray-600","bg-gray-700","bg-gray-800/50","bg-green-900/30","bg-red-900/30","bg-red-900/50","border-gray-800","border-gray-800/50","text-blue-400","text-gray-300","text-gray-400","text-gray-500","text-green-400","text-red-400"],
-	},
-	"frontend/src/lib/components/admin/quotas/GpuDefaultQuotaSection.svelte": {
-		count: 13,
-		tokens: ["bg-gray-700","bg-gray-800/60","bg-gray-900","border-blue-500","border-gray-600","border-gray-800","text-gray-400","text-gray-500","text-gray-600","text-green-400","text-red-400"],
-	},
-	"frontend/src/lib/components/admin/quotas/GpuQuotaTable.svelte": {
-		count: 21,
-		tokens: ["bg-gray-700","bg-gray-900","border-blue-500","border-gray-600","border-gray-800","border-gray-800/50","text-gray-300","text-gray-400","text-gray-500","text-gray-600","text-green-400","text-red-400"],
 	},
 	"frontend/src/lib/components/admin/quotas/ProjectQuotaForm.svelte": {
 		count: 39,
@@ -369,10 +333,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 12,
 		tokens: ["bg-blue-900/10","bg-blue-900/50","bg-gray-800","bg-gray-800/50","border-blue-500","border-gray-500","border-gray-800","text-blue-300","text-blue-400","text-gray-200","text-gray-400","text-gray-500"],
 	},
-	"frontend/src/lib/components/admin/system-admins/MigrateModal.svelte": {
-		count: 19,
-		tokens: ["bg-amber-500","bg-amber-600","bg-gray-600","bg-gray-700","bg-gray-900","bg-red-900/30","bg-red-900/40","border-gray-700","border-red-700","text-gray-300","text-gray-400","text-gray-500","text-green-400","text-red-300"],
-	},
 	"frontend/src/lib/components/admin/system-admins/SecurityPolicyBanner.svelte": {
 		count: 18,
 		tokens: ["bg-amber-700/50","bg-amber-700/80","bg-amber-900/20","bg-green-900/20","bg-red-900/20","bg-red-900/40","border-amber-700","border-green-700","border-red-700","text-amber-200","text-amber-300","text-amber-400","text-green-300","text-green-400","text-red-300","text-red-400","text-red-500"],
@@ -384,10 +344,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/lib/components/admin/system-admins/SystemAdminTable.svelte": {
 		count: 18,
 		tokens: ["bg-gray-800","bg-gray-800/30","bg-green-900/30","bg-red-900/30","bg-red-900/40","bg-red-900/60","border-gray-800","border-gray-800/50","border-red-700","text-gray-400","text-gray-500","text-gray-600","text-green-400","text-red-300","text-red-400"],
-	},
-	"frontend/src/lib/components/admin/topology/ProjectFilter.svelte": {
-		count: 12,
-		tokens: ["bg-blue-900/30","bg-gray-800","bg-gray-900","border-blue-500","border-gray-700","text-blue-400","text-gray-300","text-gray-500"],
 	},
 	"frontend/src/lib/components/admin/topology/TopologyLBPanel.svelte": {
 		count: 23,
@@ -485,38 +441,16 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 2,
 		tokens: ["text-gray-500","text-red-400"],
 	},
-	"frontend/src/lib/components/auth/GitLabLoginButton.svelte": {
-		count: 7,
-		tokens: ["bg-[#E24329]","bg-[#FC6D26]","bg-gray-700","bg-gray-900","border-gray-700","text-gray-500"],
-	},
 	"frontend/src/lib/components/auth/LoginBrandHeader.svelte": {
 		count: 1,
 		tokens: ["text-gray-400"],
 	},
-	"frontend/src/lib/components/container/ContainerActionsBar.svelte": {
-		count: 22,
-		tokens: ["bg-blue-900/30","bg-gray-800","bg-green-900/30","bg-orange-900/30","bg-red-900/30","border-green-800","border-orange-800","border-red-800","text-blue-400","text-gray-400","text-green-400","text-orange-400","text-red-400"],
-	},
-	"frontend/src/lib/components/container/ContainerBasicInfoSection.svelte": {
-		count: 17,
-		tokens: ["bg-gray-900","border-gray-800","text-gray-300","text-gray-400","text-gray-500"],
-	},
-	"frontend/src/lib/components/container/ContainerDetailHeader.svelte": {
-		count: 3,
-		tokens: ["border-gray-800","text-gray-400","text-gray-500"],
-	},
-	"frontend/src/lib/components/container/ContainerLogsSection.svelte": {
-		count: 9,
-		tokens: ["bg-gray-900","bg-gray-950","border-gray-800","text-blue-300","text-blue-400","text-gray-300","text-gray-400","text-gray-600"],
-	},
-	"frontend/src/lib/components/container/ContainerNetworkSection.svelte": {
-		count: 5,
-		tokens: ["bg-gray-900","border-gray-800","text-gray-300","text-gray-400","text-gray-500"],
-	},
-	"frontend/src/lib/components/ContainerDetailPanel.svelte": {
-		count: 2,
-		tokens: ["text-gray-500","text-red-400"],
-	},
+
+
+
+
+
+
 	"frontend/src/lib/components/dashboard/containers/clusters/id/ClusterDetailGrid.svelte": {
 		count: 26,
 		tokens: ["bg-gray-800","bg-gray-900","bg-gray-950","border-gray-800","text-gray-400","text-gray-500","text-green-300"],
@@ -537,38 +471,14 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 10,
 		tokens: ["border-gray-800","border-gray-800/50","text-gray-400","text-gray-500","text-gray-600"],
 	},
-	"frontend/src/lib/components/dashboard/containers/instances/ContainerCreateModal.svelte": {
-		count: 55,
-		tokens: ["bg-blue-500","bg-blue-600","bg-gray-700","bg-gray-800","bg-gray-900","border-blue-500","border-gray-600","border-gray-700","text-blue-300","text-blue-400","text-gray-400","text-gray-500","text-gray-600","text-red-400"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/ContainersTable.svelte": {
-		count: 16,
-		tokens: ["bg-gray-800/50","border-gray-800","border-gray-800/50","text-blue-400","text-gray-400","text-gray-600","text-green-300","text-green-400","text-orange-300","text-orange-400","text-red-300","text-red-400"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/id/ContainerDetailGrid.svelte": {
-		count: 19,
-		tokens: ["bg-gray-800","bg-gray-900","border-gray-800","text-gray-400","text-gray-500","text-green-300"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/id/ContainerDetailHeader.svelte": {
-		count: 14,
-		tokens: ["bg-blue-900/30","bg-green-900/30","bg-orange-900/30","bg-red-900/30","border-blue-800","border-green-800","border-orange-800","border-red-800","text-blue-400","text-gray-400","text-gray-500","text-green-400","text-orange-400","text-red-400"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/id/ContainerLogsPanel.svelte": {
-		count: 6,
-		tokens: ["bg-gray-900","bg-gray-950","border-gray-800","text-gray-300","text-gray-500","text-gray-600"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/id/ContainerTerminalPanel.svelte": {
-		count: 14,
-		tokens: ["#0f172a","#60a5fa","#e2e8f0","bg-gray-800","bg-gray-900","border-gray-700","text-blue-300","text-blue-400","text-gray-400","text-gray-500","text-green-400","text-yellow-400"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/ZunServiceBanner.svelte": {
-		count: 3,
-		tokens: ["bg-yellow-900/30","border-yellow-700","text-yellow-300"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/ZunServiceUnavailable.svelte": {
-		count: 1,
-		tokens: ["text-gray-600"],
-	},
+
+
+
+
+
+
+
+
 	"frontend/src/lib/components/dashboard/drover/DroverClusterGrid.svelte": {
 		count: 5,
 		tokens: ["bg-gray-900","border-gray-800","text-blue-300","text-blue-400","text-gray-600"],
@@ -645,10 +555,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 33,
 		tokens: ["bg-blue-900/25","bg-blue-900/30","bg-gray-800","bg-gray-800/70","bg-gray-900","bg-red-900/30","bg-teal-900/25","border-blue-800","border-gray-600","border-gray-700","border-gray-800","border-teal-800","text-blue-300","text-blue-400","text-gray-400","text-gray-500","text-gray-600","text-green-300","text-green-400","text-orange-300","text-orange-400","text-red-300","text-red-400","text-teal-400"],
 	},
-	"frontend/src/lib/components/dashboard/images/ImageDistroFilter.svelte": {
-		count: 3,
-		tokens: ["bg-blue-600","bg-gray-800","text-gray-400"],
-	},
 	"frontend/src/lib/components/dashboard/images/ImageDropOverlay.svelte": {
 		count: 5,
 		tokens: ["bg-blue-900/20","bg-gray-900","border-blue-500","border-blue-600","text-blue-300"],
@@ -688,18 +594,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/lib/components/dashboard/loadbalancers/PoolSection.svelte": {
 		count: 66,
 		tokens: ["bg-blue-500","bg-blue-600","bg-gray-700","bg-gray-800","bg-gray-800/30","bg-gray-800/50","bg-gray-800/60","bg-gray-900","bg-purple-900/30","border-blue-700","border-blue-800","border-blue-900","border-gray-700","border-gray-800","border-red-700","border-red-900","text-blue-300","text-blue-400","text-gray-200","text-gray-400","text-gray-500","text-gray-600","text-green-400","text-purple-300","text-red-300","text-red-400","text-yellow-400"],
-	},
-	"frontend/src/lib/components/dashboard/my-resources/InstancesPreviewCard.svelte": {
-		count: 11,
-		tokens: ["bg-blue-500/15","bg-gray-900","border-blue-500/30","border-gray-800","text-blue-300","text-blue-400","text-gray-500","text-gray-600"],
-	},
-	"frontend/src/lib/components/dashboard/my-resources/ProjectUsageTable.svelte": {
-		count: 19,
-		tokens: ["bg-[#0B1220]","bg-gray-800/20","bg-gray-900","border-gray-800","text-amber-400","text-blue-400","text-cyan-400","text-emerald-400","text-gray-500","text-gray-600","text-red-400","text-violet-400"],
-	},
-	"frontend/src/lib/components/dashboard/my-resources/VolumesPreviewCard.svelte": {
-		count: 11,
-		tokens: ["bg-cyan-500/15","bg-gray-900","border-cyan-500/30","border-gray-800","text-cyan-300","text-cyan-400","text-gray-500","text-gray-600"],
 	},
 	"frontend/src/lib/components/dashboard/network/networks/FloatingIpCard.svelte": {
 		count: 10,
@@ -1029,14 +923,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 14,
 		tokens: ["bg-gray-600","bg-gray-700","bg-gray-800","bg-gray-900","bg-red-900/40","bg-violet-600","bg-violet-700","border-gray-600","border-gray-700","border-red-700","border-violet-500","text-gray-400","text-gray-500","text-red-300"],
 	},
-	"frontend/src/lib/components/instance/StorageAttachmentsSection.svelte": {
-		count: 47,
-		tokens: ["bg-blue-500","bg-blue-600","bg-gray-700","bg-gray-800","bg-gray-800/50","bg-gray-900","bg-green-900/20","border-blue-500","border-gray-600","border-gray-700/50","border-gray-800","border-green-700/50","text-amber-400","text-blue-300","text-blue-400","text-blue-500","text-cyan-300","text-gray-200","text-gray-300","text-gray-400","text-gray-500","text-gray-600","text-green-400","text-red-400","text-red-400/70"],
-	},
-	"frontend/src/lib/components/instance/UnionInfoSection.svelte": {
-		count: 21,
-		tokens: ["bg-blue-900/40","bg-gray-900","border-gray-800","border-gray-800/50","text-blue-300","text-blue-400","text-gray-300","text-gray-400","text-gray-500"],
-	},
 	"frontend/src/lib/components/instance/VolumesSection.svelte": {
 		count: 64,
 		tokens: ["bg-blue-900/20","bg-gray-700","bg-gray-800","bg-gray-800/50","bg-gray-900","bg-red-900/30","bg-red-900/50","border-blue-500","border-blue-700","border-blue-900","border-gray-600","border-gray-700","border-gray-800","border-green-700","border-green-900","border-orange-700","border-orange-900","border-red-800/50","text-blue-300","text-blue-400","text-gray-200","text-gray-400","text-gray-500","text-gray-600","text-green-300","text-green-400","text-orange-300","text-orange-400","text-red-300"],
@@ -1205,14 +1091,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 4,
 		tokens: ["bg-gray-800","bg-red-900/40","border-red-700","text-red-300"],
 	},
-	"frontend/src/lib/components/LoadingSkeleton.svelte": {
-		count: 37,
-		tokens: ["bg-gray-800","bg-gray-900","border-gray-800","border-gray-800/50","text-gray-400"],
-	},
-	"frontend/src/lib/components/LoadingSpinner.svelte": {
-		count: 2,
-		tokens: ["text-blue-400","text-gray-400"],
-	},
 	"frontend/src/lib/components/monitoring/GrafanaEmbed.svelte": {
 		count: 8,
 		tokens: ["bg-gray-900","border-blue-500","border-gray-800","text-gray-400","text-gray-500","text-gray-600","text-gray-700"],
@@ -1260,10 +1138,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/lib/components/object-storage/BucketCardGrid.svelte": {
 		count: 14,
 		tokens: ["bg-gray-900","bg-violet-500/15","border-gray-800","border-violet-500/30","text-blue-300","text-blue-400","text-gray-500","text-gray-600","text-red-300","text-red-400","text-violet-400"],
-	},
-	"frontend/src/lib/components/object-storage/BucketCardSkeleton.svelte": {
-		count: 2,
-		tokens: ["bg-gray-900","border-gray-800"],
 	},
 	"frontend/src/lib/components/object-storage/BucketCreateDialog.svelte": {
 		count: 13,
@@ -1337,10 +1211,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 9,
 		tokens: ["bg-indigo-700","bg-orange-800","border-gray-700","text-gray-200","text-gray-400","text-orange-200"],
 	},
-	"frontend/src/lib/components/ProgressBar.svelte": {
-		count: 18,
-		tokens: ["bg-blue-400","bg-blue-500","bg-blue-600","bg-gray-800","bg-green-600","bg-red-900/30","border-red-700","text-gray-500","text-green-400","text-red-300","text-red-400","text-red-400/80"],
-	},
 	"frontend/src/lib/components/ProjectQuotaPanel.svelte": {
 		count: 47,
 		tokens: ["#374151","bg-blue-500","bg-blue-600","bg-blue-800","bg-gray-800","bg-gray-950","border-blue-500","border-gray-700","border-gray-800","text-gray-300","text-gray-400","text-gray-500","text-gray-600","text-green-400","text-red-400"],
@@ -1352,10 +1222,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/lib/components/ProjectSelector.svelte": {
 		count: 19,
 		tokens: ["bg-blue-900/30","bg-gray-700","bg-gray-800","bg-gray-800/50","bg-gray-900","border-blue-500","border-gray-700","border-gray-800","text-gray-300","text-gray-400","text-gray-500","text-red-400"],
-	},
-	"frontend/src/lib/components/QuotaDonut.poc.svelte": {
-		count: 9,
-		tokens: ["#374151","#8893d4","#ef4444","#f59e0b","text-gray-300","text-gray-500"],
 	},
 	"frontend/src/lib/components/QuotaDonut.svelte": {
 		count: 16,
@@ -1397,10 +1263,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 4,
 		tokens: ["bg-gray-950","bg-indigo-500/40","bg-indigo-500/60","border-gray-700"],
 	},
-	"frontend/src/lib/components/TimeSeriesChart.poc.svelte": {
-		count: 30,
-		tokens: ["#34d399","#3b82f6","#4ade80","#60a5fa","#9ca3af","#c084fc","#f87171","#fbbf24","bg-blue-500","bg-blue-600","bg-gray-800","bg-gray-900","bg-green-900/30","bg-red-900/30","border-gray-700","border-gray-800","fill-blue-500","fill-gray-500","stroke-gray-600","text-blue-400","text-gray-300","text-gray-400","text-gray-500","text-gray-600","text-green-400","text-red-400"],
-	},
 	"frontend/src/lib/components/TimeSeriesChart.svelte": {
 		count: 27,
 		tokens: ["#34d399","#374151","#3b82f6","#4ade80","#60a5fa","#6b7280","#9ca3af","#c084fc","#f87171","#fbbf24","bg-blue-500","bg-blue-600","bg-gray-900","bg-green-900/30","bg-red-900/30","border-gray-800","text-gray-300","text-gray-500","text-gray-600","text-green-400","text-red-400"],
@@ -1437,10 +1299,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 27,
 		tokens: ["#052e16","#06b6d4","#0d9488","#0f172a","#14b8a6","#1c1917","#22c55e","#3b82f6","#450a0a","#475569","#64748b","#78716c","#a855f7","#ea580c","#ec4899","#ef4444","#f0fdf4","#f59e0b","#f8fafc","#f97316","#fef2f2"],
 	},
-	"frontend/src/lib/components/UploadDock.svelte": {
-		count: 22,
-		tokens: ["bg-gray-750","bg-gray-800","bg-gray-900","bg-green-500","bg-indigo-500","bg-purple-900/40","bg-red-500","border-gray-700","border-purple-800","text-gray-200","text-gray-300","text-gray-400","text-gray-500","text-green-400","text-purple-300","text-red-400"],
-	},
 	"frontend/src/lib/components/UploadModal.svelte": {
 		count: 12,
 		tokens: ["bg-gray-600","bg-gray-700","bg-gray-900","bg-indigo-500","bg-indigo-600","border-gray-700","text-gray-400","text-gray-500","text-red-400"],
@@ -1468,10 +1326,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/lib/components/volume/snapshots/VolumeSnapshotCreateModal.svelte": {
 		count: 22,
 		tokens: ["bg-blue-500","bg-blue-600","bg-gray-700","bg-gray-800","bg-gray-900","border-blue-500","border-gray-600","border-gray-700","text-gray-300","text-gray-400","text-gray-500","text-red-400"],
-	},
-	"frontend/src/lib/components/volume/snapshots/VolumeSnapshotsEmptyState.svelte": {
-		count: 3,
-		tokens: ["text-blue-300","text-blue-400","text-gray-600"],
 	},
 	"frontend/src/lib/components/volume/snapshots/VolumeSnapshotsTable.svelte": {
 		count: 14,
@@ -1517,10 +1371,7 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 3,
 		tokens: ["text-blue-300","text-blue-400","text-gray-600"],
 	},
-	"frontend/src/lib/components/volume/VolumesLoadingState.svelte": {
-		count: 5,
-		tokens: ["bg-gray-800","bg-gray-900","border-gray-800"],
-	},
+
 	"frontend/src/lib/components/volume/VolumeSnapshotModal.svelte": {
 		count: 26,
 		tokens: ["bg-blue-500","bg-blue-600","bg-gray-700","bg-gray-800","bg-gray-900","bg-red-900/20","border-blue-500","border-gray-600","border-gray-700","border-red-800","text-amber-400","text-gray-300","text-gray-400","text-gray-500","text-red-400"],
@@ -1557,14 +1408,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 38,
 		tokens: ["bg-blue-600","bg-blue-700","bg-blue-900/20","bg-gray-600","bg-gray-700","bg-gray-800","bg-gray-900","bg-green-600","bg-orange-600","bg-purple-600","bg-red-600","bg-red-700","bg-sky-600","bg-teal-600","border-blue-500","border-gray-500","border-gray-600","border-gray-700","border-gray-800","text-gray-200","text-gray-400","text-gray-500","text-gray-600"],
 	},
-	"frontend/src/lib/components/wizard/SelectLibraries.svelte": {
-		count: 35,
-		tokens: ["bg-blue-500","bg-blue-900/10","bg-gray-800","bg-gray-900","bg-green-900/30","bg-red-900/30","bg-yellow-900/20","bg-yellow-900/30","border-blue-500","border-gray-500","border-gray-600","border-gray-700","border-gray-800","border-green-800","border-red-800","border-yellow-700","border-yellow-800","text-gray-400","text-gray-500","text-gray-700","text-green-400","text-orange-400","text-red-400","text-yellow-300","text-yellow-400"],
-	},
-	"frontend/src/lib/components/wizard/SelectStrategy.svelte": {
-		count: 60,
-		tokens: ["bg-blue-500","bg-blue-900/15","bg-blue-900/30","bg-blue-900/40","bg-gray-800","bg-gray-900","bg-yellow-900/20","border-blue-500","border-blue-600","border-blue-800","border-gray-500","border-gray-600","border-gray-700","border-gray-800","border-yellow-800","text-blue-300","text-blue-400","text-gray-400","text-gray-500","text-yellow-400"],
-	},
 	"frontend/src/lib/components/wizard/VmDeployProgress.svelte": {
 		count: 5,
 		tokens: ["bg-gray-900","border-gray-700","text-gray-400","text-gray-500","text-gray-600"],
@@ -1580,10 +1423,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/lib/components/wizard/WizardStep1Boot.svelte": {
 		count: 21,
 		tokens: ["bg-blue-700","bg-blue-900/20","bg-gray-800","bg-gray-900","border-blue-500","border-gray-500","border-gray-700","text-blue-400","text-gray-200","text-gray-400","text-gray-500","text-gray-600","text-green-400"],
-	},
-	"frontend/src/lib/components/wizard/WizardStep3Library.svelte": {
-		count: 39,
-		tokens: ["bg-blue-600/20","bg-blue-950/20","bg-gray-800","bg-gray-900","bg-gray-950/30","bg-gray-950/50","border-blue-500","border-blue-900/60","border-gray-600","border-gray-700","border-gray-800","border-gray-900","text-blue-100","text-blue-200/70","text-blue-600","text-gray-300","text-gray-400","text-gray-500","text-red-300"],
 	},
 	"frontend/src/lib/components/wizard/WizardStep5Config.svelte": {
 		count: 88,
@@ -1625,10 +1464,7 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 6,
 		tokens: ["bg-green-900/30","bg-red-900/30","bg-yellow-900/30","text-green-400","text-red-400","text-yellow-400"],
 	},
-	"frontend/src/lib/types/zunContainer.ts": {
-		count: 10,
-		tokens: ["bg-blue-900/30","bg-gray-800","bg-green-900/30","bg-orange-900/30","bg-red-900/30","text-blue-400","text-gray-400","text-green-400","text-orange-400","text-red-400"],
-	},
+
 	"frontend/src/lib/utils/format.ts": {
 		count: 8,
 		tokens: ["bg-blue-900/30","bg-cyan-900/30","bg-gray-800","bg-green-900/30","text-blue-400","text-cyan-400","text-gray-400","text-green-400"],
@@ -1665,10 +1501,7 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 34,
 		tokens: ["bg-emerald-400","bg-gray-800","bg-gray-900","border-amber-500/40","border-blue-500/40","border-cyan-500/40","border-gray-800","border-violet-500/40","text-emerald-400","text-gray-200","text-gray-500"],
 	},
-	"frontend/src/routes/admin/containers/+page.svelte": {
-		count: 11,
-		tokens: ["bg-gray-800/30","bg-gray-800/50","border-gray-800","border-gray-800/50","text-gray-400","text-gray-500","text-gray-600"],
-	},
+
 	"frontend/src/routes/admin/database-instances/[id]/+page.svelte": {
 		count: 4,
 		tokens: ["text-gray-300","text-gray-500","text-gray-700"],
@@ -1700,10 +1533,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/routes/admin/groups/+page.svelte": {
 		count: 8,
 		tokens: ["bg-blue-500","bg-blue-600","bg-gray-900","bg-red-900/40","border-gray-800","border-red-700","text-gray-500","text-red-300"],
-	},
-	"frontend/src/routes/admin/hypervisors/+page.svelte": {
-		count: 9,
-		tokens: ["bg-blue-900/50","border-blue-500/50","border-gray-800","text-blue-300","text-gray-400","text-gray-500","text-gray-600"],
 	},
 	"frontend/src/routes/admin/instances/+page.svelte": {
 		count: 7,
@@ -1821,10 +1650,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 6,
 		tokens: ["bg-gray-800","bg-red-900/40","border-red-700","text-gray-400","text-red-300"],
 	},
-	"frontend/src/routes/auth/gitlab/callback/+page.svelte": {
-		count: 11,
-		tokens: ["bg-gray-700","bg-gray-800","bg-gray-900","bg-gray-950","bg-red-900/40","border-gray-700","border-red-700","text-[#FC6D26]","text-gray-300","text-gray-400","text-red-300"],
-	},
 	"frontend/src/routes/dashboard/+page.svelte": {
 		count: 7,
 		tokens: ["bg-gray-800/60","bg-gray-900","border-gray-800"],
@@ -1861,14 +1686,8 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 9,
 		tokens: ["bg-blue-500","bg-blue-600","bg-red-900/40","border-red-700","text-amber-400","text-gray-500","text-gray-600","text-red-300"],
 	},
-	"frontend/src/routes/dashboard/containers/instances/[id]/+page.svelte": {
-		count: 4,
-		tokens: ["bg-red-900/40","border-red-700","text-gray-400","text-red-300"],
-	},
-	"frontend/src/routes/dashboard/containers/instances/+page.svelte": {
-		count: 5,
-		tokens: ["bg-blue-500","bg-blue-600","bg-red-900/40","border-red-700","text-red-300"],
-	},
+
+
 	"frontend/src/routes/dashboard/database/backups/+page.svelte": {
 		count: 28,
 		tokens: ["bg-gray-800/30","bg-gray-900","bg-red-900/40","border-blue-700","border-blue-900","border-gray-800","border-gray-800/50","border-red-700","border-red-900","text-blue-300","text-blue-400","text-gray-400","text-gray-500","text-gray-600","text-red-300","text-red-400"],
@@ -2004,10 +1823,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/routes/dashboard/volumes/snapshots/+page.svelte": {
 		count: 5,
 		tokens: ["bg-gray-600","bg-gray-700","bg-red-900/40","border-red-700","text-red-300"],
-	},
-	"frontend/src/routes/invitations/[token]/+page.svelte": {
-		count: 39,
-		tokens: ["bg-blue-600","bg-blue-600/40","bg-blue-700","bg-gray-900","bg-gray-950","bg-green-500/15","border-gray-600","border-gray-700","border-gray-800","border-green-800/50","border-red-800/50","text-gray-200","text-gray-300","text-gray-400","text-gray-500","text-gray-600","text-green-400","text-red-400"],
 	},
 	"frontend/src/routes/select-project/+page.svelte": {
 		count: 16,

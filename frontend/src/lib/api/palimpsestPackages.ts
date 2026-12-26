@@ -1,12 +1,13 @@
 import { fetchWithAuth, ApiError } from '$lib/api/client';
+import type { ExperienceContext } from '$lib/utils/experience';
 
-export interface PackageIdentity { token: string; projectId: string; userId: string }
+export interface PackageIdentity { token: string; projectId: string; userId: string; experience?: ExperienceContext }
 export interface ProjectContext {
   project_id: string;
   project_name: string;
   namespace: string | null;
   package_authority: string | null;
-  capabilities: { packages_read: boolean; packages_write: boolean; keys_issue: boolean };
+  capabilities: { packages_read: boolean; packages_download: boolean; packages_write: boolean; keys_issue: boolean; keys_revoke: boolean };
 }
 export interface Platform { os: string; architecture: string; variant?: string }
 export interface PackageSummary {
@@ -36,13 +37,13 @@ export interface PackageVersion {
   total_bytes: number;
   provenance: Record<string, unknown>;
   pushed_by: string;
-  pushed_key_id: string;
+  pushed_key_id: string | null;
   pushed_at: string;
 }
 export interface ScopedPage<T> { project_id: string; namespace: string; items: T[]; next_cursor: string | null }
 export interface VersionPage extends ScopedPage<PackageVersion> { package: string }
 export interface KeyList { project_id: string; namespace: string; items: PackageKey[] }
-export type KeyAction = 'packages:read' | 'packages:write' | 'cache:read' | 'cache:write';
+export type KeyAction = 'packages:inventory' | 'packages:read' | 'packages:write' | 'cache:read' | 'cache:write';
 export type KeyScope = { packages: string[]; all_packages?: never } | { all_packages: true; packages?: never };
 export interface PackageKey {
   key_id: string;
@@ -73,7 +74,7 @@ async function response(path: string, identity: PackageIdentity, signal: AbortSi
     credentials: 'include', cache: 'no-store', redirect: 'error',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-  }, identity.token, identity.projectId);
+  }, identity.token, identity.projectId, { experience: identity.experience });
   if (!result.ok) {
     const envelope = await result.json().catch(() => null);
     const message = envelope?.error?.message ?? envelope?.detail ?? result.statusText;

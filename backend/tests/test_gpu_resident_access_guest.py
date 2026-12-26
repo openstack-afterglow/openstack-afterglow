@@ -1,0 +1,184 @@
+"""The booking account script: static safety always, a real sshd under systemd in a container on request."""
+
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+from app.services.gpu_resident_access_guest import ACCESS_SCRIPT
+
+GUEST = Path(__file__).parent / "guest"
+
+
+def test_script_parses_and_never_touches_home_files():
+    assert subprocess.run(["bash", "-n", "-c", ACCESS_SCRIPT], capture_output=True).returncode == 0
+    assert not re.search(r"\b(userdel|deluser|pkill|killall|umount|chown)\b|rm -[a-z]*r|\.ssh/|\$home", ACCESS_SCRIPT)
+    # One command line argument; Linux limits it to 128 KiB.
+    assert len(ACCESS_SCRIPT.encode()) < 60_000
+
+
+STUBS = r"""
+getent() {
+    if [ "$1" = shadow ]; then echo "$2:!::::::$(cat "$T/expired-$2" 2>/dev/null):"; return; fi
+    if [ $# = 1 ]; then cat "$T/passwd"; else grep "^$2:" "$T/passwd"; fi
+}
+id() { getent passwd "$3" | cut -d: -f3; }
+useradd() { echo "$5:x:$((1001 + $(wc -l < "$T/passwd"))):1001::/home:/bin/bash" >> "$T/passwd"; }
+usermod() { printf '%s' "$3" > "$T/expired-$5"; echo "expire=$3 key=$([ -e "$keys/$5" ] && echo yes)" >> "$T/log"; }
+sshd() {
+    if [ "$1" = -T ]; then
+        local name=${3#user=}
+        name=${name%%,*}
+        if [ -f "$config_dir/00-afterglow-resident-$name.conf" ]; then sed -n 's/^    //p' "$config_dir/00-afterglow-resident-$name.conf"; fi
+    elif [ "$1" = -V ]; then
+        echo "OpenSSH_$(cat "$T/version")p1 Ubuntu" >&2
+        return 1
+    else
+        [ ! -e "$T/sshd-broken" ]
+    fi
+}
+systemctl() { :; }
+date() { if [ "$1" = -d ]; then echo "local<$2>"; else command date "$@"; fi; }
+flock() { :; }
+sleep() { :; }
+find() { :; }
+install() { mkdir -p "${@: -1}"; }
+mv() { command mv -f "$3" "$4"; }
+signal_stub() { echo "signal $1" >> "$T/log"; }
+"""
+
+
+def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
+    """The decisions of the script, with the system commands replaced; real logins are tested below."""
+    ours, other = str(uuid4()), str(uuid4())
+    key = "ssh-ed25519 AAAA"
+    guest = tmp_path / "ssh"
+    (guest / "conf.d").mkdir(parents=True)
+    (guest / "sshd_config").write_text("Include /etc/ssh/sshd_config.d/*.conf\n")
+    (tmp_path / "passwd").write_text("stranger:x:1001:1001::/home:/bin/bash\n")
+    (tmp_path / "version").write_text("9.6")
+    log = tmp_path / "log"
+    script = ACCESS_SCRIPT
+    for old, new in {
+        "state=/var/lib/afterglow-resident-access": "state=$T/state",
+        "sshd_config=/etc/ssh/sshd_config\n": "sshd_config=$T/ssh/sshd_config\n",
+        "config_dir=/etc/ssh/sshd_config.d": "config_dir=$T/ssh/conf.d",
+        "keys=/etc/ssh/afterglow-resident-keys": "keys=$T/keys",
+        # Never a real signal, even if the test runs as root.
+        "timeout -s KILL 5 setpriv": 'signal_stub "$1"; : setpriv',
+    }.items():
+        assert script.count(old) == 1
+        script = script.replace(old, new)
+
+    def run(*arguments, stdin=""):
+        log.write_text("")
+        result = subprocess.run(
+            ["bash", "-c", STUBS + script, "bash", *arguments],
+            env={"T": str(tmp_path), "PATH": os.environ["PATH"]},
+            input=stdin,
+            capture_output=True,
+            text=True,
+        )
+        return result.returncode, log.read_text().splitlines()
+
+    alice_key = tmp_path / "keys" / "alice"
+    grant = ("grant", "alice", ours, "20990101000000Z", "0,2")
+    assert run("grant", "stranger", *grant[2:], stdin=key + "\n")[0] not in (0, 64, 65, 66, 75)
+    assert run(*grant, stdin=key + "\n") == (0, ["expire=1 key=", "expire= key=yes"])
+    assert alice_key.read_text() == f'expiry-time="20990101000000Z" {key}\n'
+    config = guest / "conf.d" / "00-afterglow-resident-alice.conf"
+    assert f"AuthorizedKeysFile {alice_key}\n" in config.read_text()
+    assert run(*grant, stdin=key + "\n") == (0, ["expire= key=yes"])
+    assert run(*grant, stdin=f"{key}\nssh-ed25519 BBBB\n")[0] == 0
+    assert alice_key.read_text().splitlines() == [
+        f'expiry-time="20990101000000Z" {item}' for item in (key, "ssh-ed25519 BBBB")
+    ]
+    assert run(*grant, stdin="")[0] == 1
+    (tmp_path / "keys").rename(tmp_path / "moved")
+    (tmp_path / "keys").symlink_to(tmp_path / "moved")
+    assert run(*grant, stdin=key + "\n") == (1, [])
+    (tmp_path / "keys").unlink()
+    (tmp_path / "moved").rename(tmp_path / "keys")
+    (tmp_path / "version").write_text("8.9")
+    assert run(*grant, stdin=key + "\n")[0] == 0
+    assert alice_key.read_text() == f'expiry-time="local<20990101 00:00:00 UTC>" {key}\n'
+    assert run("grant", "alice", other, *grant[3:], stdin=key + "\n")[0] == 1
+    assert run("revoke", "alice", other) == (0, [])
+    assert run("sync", f"active:alice:{ours}") == (0, [])
+    assert run("sync", f"held:alice:{ours}") == run("sync") == (0, [])
+    assert run("sync", f"active:alice:{ours}", f"active:bob:{other}") == (65, [])
+    # An extension only moves the time in the key file, and only to later.
+    (tmp_path / "version").write_text("9.6")
+    extend = ("extend", "alice", ours)
+    assert run(*extend, "20990102000000Z", stdin=key + "\n") == (0, [])
+    assert alice_key.read_text() == f'expiry-time="20990102000000Z" {key}\n'
+    assert run(*extend, "20990101000000Z", stdin=key + "\n") == (0, [])
+    assert run(*grant, stdin=key + "\n")[0] == 0
+    assert alice_key.read_text() == f'expiry-time="20990102000000Z" {key}\n'
+    assert run("extend", "alice", other, "20990103000000Z", stdin=key + "\n") == (65, [])
+    assert run("extend", "bob", other, "20990103000000Z", stdin=key + "\n") == (65, [])
+    assert run(*extend, "tomorrow", stdin=key + "\n") == run(*extend, "20990103000000Z") == (1, [])
+    assert alice_key.read_text() == f'expiry-time="20990102000000Z" {key}\n'
+    assert alice_key.exists()
+
+    # A configuration that sshd refuses: closed all the same, and withdrawn once it can be verified.
+    (tmp_path / "sshd-broken").touch()
+    before = config.read_text()
+    code, events = run("revoke", "alice", ours)
+    assert code == 66 and events[0].startswith("expire=1") and events[1:] == ["signal KILL"] * len(events[1:])
+    assert not alice_key.exists() and config.read_text() == before
+    (tmp_path / "sshd-broken").unlink()
+    assert run("revoke", "alice", ours)[0] == 0
+    assert "SetEnv" not in config.read_text() and "AuthorizedKeysFile" in config.read_text()
+    assert run("sync") == (0, [])
+    assert not (tmp_path / "expired-stranger").exists()
+
+
+@pytest.mark.skipif(
+    os.environ.get("AFTERGLOW_TEST_GUEST_DOCKER") != "1" or not shutil.which("docker"),
+    reason="set AFTERGLOW_TEST_GUEST_DOCKER=1 to run a throwaway systemd container",
+)
+def test_script_with_real_logins(tmp_path):
+    (tmp_path / "access.sh").write_text(ACCESS_SCRIPT)
+    shutil.copy(GUEST / "resident_ssh_access.sh", tmp_path / "harness.sh")
+    name = f"tarsus-resident-access-{uuid4().hex[:12]}"
+
+    def docker(*arguments, check=True, timeout=900):
+        return subprocess.run(["docker", *arguments], check=check, capture_output=True, text=True, timeout=timeout)
+
+    dockerfile = GUEST / "resident_ssh_access.Dockerfile"
+    docker("build", "-q", "-t", name, "-f", str(dockerfile), str(tmp_path))
+    try:
+        docker(
+            *(
+                "run",
+                "-d",
+                "--name",
+                name,
+                "--label",
+                "purpose=AgentOS test",
+                "--network",
+                "none",
+                "--cgroupns",
+                "private",
+                "--cap-add",
+                "SYS_ADMIN",
+            ),
+            *("--security-opt", "apparmor=unconfined", "--security-opt", "seccomp=unconfined"),
+            *("--tmpfs", "/run", "--tmpfs", "/run/lock", "-v", f"{tmp_path}:/t:ro", name),
+        )
+        for _ in range(60):
+            state = docker("exec", name, "systemctl", "is-system-running", check=False).stdout.strip()
+            if state in {"running", "degraded"}:
+                break
+            time.sleep(1)
+        result = docker("exec", name, "bash", "/t/harness.sh", "/t/access.sh", check=False)
+        assert result.returncode == 0 and "ALL-OK" in result.stdout, result.stdout + result.stderr
+    finally:
+        docker("rm", "-f", name, check=False)
+        docker("rmi", "-f", name, check=False)

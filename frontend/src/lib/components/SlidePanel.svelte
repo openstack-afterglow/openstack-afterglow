@@ -1,8 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { fly, fade } from 'svelte/transition';
   import type { Snippet } from 'svelte';
-  import { MOTION_DURATION_MS } from '$lib/design/tokens';
   import { dialogFocus } from '$lib/utils/dialogFocus';
   import { motionDuration } from '$lib/utils/motion';
   import { t } from '$lib/i18n/ns/shared';
@@ -15,6 +13,10 @@
     dataTour?: string;
     ariaLabel?: string;
     labelledBy?: string;
+    /** `flow` gives the button a row above the content; `overlay` lays it over content that fills the panel. */
+    closePlacement?: 'flow' | 'overlay';
+    /** Title and actions in the row of the close button. They stay in place while the content scrolls. */
+    header?: Snippet;
     children: Snippet;
   }
 
@@ -26,6 +28,8 @@
     dataTour,
     ariaLabel,
     labelledBy,
+    closePlacement = 'flow',
+    header,
     children,
   }: Props = $props();
 
@@ -73,7 +77,7 @@
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     queueMicrotask(() => panelEl?.querySelector<HTMLElement>('[data-slide-panel-close]')?.focus());
     return () => {
-      if (opener?.isConnected && !opener.inert) opener.focus();
+      if (opener?.isConnected && !opener.inert) opener.focus({ preventScroll: true });
     };
   });
 
@@ -137,8 +141,7 @@
 >
   <button
     type="button"
-    class="absolute inset-0 cursor-default bg-surface-scrim-soft"
-    transition:fade={{ duration: motionDuration(MOTION_DURATION_MS.base) }}
+    class="motion-fade absolute inset-0 cursor-default bg-surface-scrim-soft"
     onclick={onClose}
     aria-label={t('slidePanel.closeOverlay')}
     tabindex={isDesktop ? -1 : 0}
@@ -146,17 +149,21 @@
   <div
     bind:this={panelEl}
     data-tour={dataTour}
-    class="@container/panel relative h-full min-w-0 overflow-y-auto border-l border-line bg-surface-raised shadow-[var(--shadow-restraint)] {width}"
+    class="motion-enter @container/panel relative flex h-full min-w-0 flex-col border-l border-line bg-surface-raised shadow-[var(--shadow-restraint)] [--motion-enter-offset:0rem] [--motion-enter-x:1.5rem] {width}"
     style={isDesktop && widthPx !== null ? `width: ${widthPx}px; max-width: 100%` : ''}
-    transition:fly={{ x: 400, duration: motionDuration(MOTION_DURATION_MS.panel), opacity: 1 }}
   >
-    <button
-      type="button"
-      data-slide-panel-close
-      class="sticky right-3 top-3 z-20 ml-auto mr-3 mt-3 flex size-9 items-center justify-center rounded-md border border-line bg-surface-raised text-ink-2 transition-colors hover:bg-surface-sunken hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-      onclick={onClose}
-      aria-label={t('slidePanel.closeButton')}
-    >×</button>
+    <!-- One button for both placements, so that it keeps the focus when the placement changes. It is shown at the
+         end of the row and stays first in the tab order. -->
+    <div class={closePlacement === 'overlay' ? '' : `flex flex-none items-center justify-end gap-3 px-3 ${header ? 'min-h-14 border-b border-line py-2 pl-4 md:pl-8' : 'pb-1 pt-2'}`}>
+      <button
+        type="button"
+        data-slide-panel-close
+        class="flex flex-none items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-surface-selected hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] {closePlacement === 'overlay' ? 'absolute right-3 top-3 z-20 size-11' : 'order-last size-9 border border-line'}"
+        onclick={onClose}
+        aria-label={t('slidePanel.closeButton')}
+      >×</button>
+      {#if header && closePlacement === 'flow'}<div class="min-w-0 flex-1">{@render header()}</div>{/if}
+    </div>
     {#if resizable && isDesktop}
       <!-- 폭 조정 핸들: 태블릿/데스크톱에서만 노출, 더블클릭으로 기본값 리셋 -->
       <div
@@ -166,6 +173,7 @@
         ondblclick={onHandleDblClick}
       ></div>
     {/if}
-    {@render children()}
+    <!-- The only scroll area. Content that has its own (a wizard with a footer) fills it with `h-full`. -->
+    <div data-slide-panel-body class="min-h-0 flex-1 overflow-y-auto overscroll-contain">{@render children()}</div>
   </div>
 </div>

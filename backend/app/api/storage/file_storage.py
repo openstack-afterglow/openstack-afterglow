@@ -12,6 +12,8 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.common.activity_recorder import rec
+from app.api.common.errors import public_service_error
+from app.api.common.owner_check import native_resource_read_failure
 from app.api.deps import CacheMode, cache_mode, get_os_conn, get_token_info
 from app.models.storage import CreateAccessRuleRequest, CreateFileStorageRequest, FileStorageInfo
 from app.rate_limit import limiter
@@ -39,8 +41,12 @@ def _assert_share_owner(share, conn, token_info: dict) -> None:
 def _fetch_and_assert_share_owner(conn, file_storage_id: str, token_info: dict, resolve_user: bool = False):
     try:
         share = manila.get_file_storage(conn, file_storage_id, resolve_user=resolve_user)
-    except Exception:
-        raise HTTPException(status_code=404, detail="파일 스토리지를 찾을 수 없습니다")
+    except Exception as exc:
+        raise native_resource_read_failure(
+            exc,
+            not_found_detail="파일 스토리지를 찾을 수 없습니다",
+            unavailable_detail="파일 스토리지 서비스에 연결할 수 없습니다",
+        ) from exc
     _assert_share_owner(share, conn, token_info)
     return share
 
@@ -113,30 +119,50 @@ async def create_file_storage(
 ):
     pid = conn._afterglow_project_id
     try:
-        from app.services.resource_policies import validate_existing_selection
-        from app.services.resource_policy_store import resolve_policy_snapshot
+        from app.services.resource_policies import ResourcePolicyValidationError, validate_existing_selection
+        from app.services.resource_policy_store import ResourcePolicyStorageUnavailable, resolve_policy_snapshot
 
         policy_key = "manila.nfs_share_type" if req.share_proto == "NFS" else "manila.cephfs_share_type"
-        if req.share_type:
-            share_types = await asyncio.to_thread(manila.list_share_types, conn)
-            match = next(
-                (
-                    item
-                    for item in share_types
-                    if req.share_type in {str(item.get("id") or ""), str(item.get("name") or "")}
-                ),
-                None,
-            )
-            if match is None:
-                raise HTTPException(status_code=422, detail="선택한 share type을 사용할 수 없습니다")
-            selected = await validate_existing_selection(conn, policy_key, str(match.get("id") or match["name"]))
-            share_type = selected["name"]
-        else:
-            selected = await resolve_policy_snapshot(conn=conn, keys=(policy_key,))
-            share_type = selected[policy_key]["name"]
+        # DHSS only matters for NFS; an untyped CephFS request needs no catalogue read.
+        share_types = (
+            await asyncio.to_thread(manila.list_share_types, conn) if req.share_type or req.share_proto == "NFS" else []
+        )
+        try:
+            if req.share_type:
+                match = next(
+                    (
+                        item
+                        for item in share_types
+                        if req.share_type in {str(item.get("id") or ""), str(item.get("name") or "")}
+                    ),
+                    None,
+                )
+                if match is None:
+                    raise HTTPException(status_code=422, detail="선택한 share type을 사용할 수 없습니다")
+                selected = await validate_existing_selection(conn, policy_key, str(match.get("id") or match["name"]))
+            else:
+                selected = (await resolve_policy_snapshot(conn=conn, keys=(policy_key,)))[policy_key]
+        except ResourcePolicyStorageUnavailable as exc:
+            raise public_service_error(503, "resource_policy_unavailable") from exc
+        except ResourcePolicyValidationError as exc:
+            if req.share_type:
+                # The explicit type exists but is not a tenant type for this protocol.
+                raise HTTPException(
+                    status_code=422, detail="선택한 share type은 이 프로토콜에 사용할 수 없습니다"
+                ) from exc
+            _logger.warning("파일 스토리지 기본 share type 정책 사용 불가: key=%s reason=%s", policy_key, exc)
+            raise public_service_error(503, "file_storage_share_type_policy_unconfigured") from exc
+        share_type = selected["name"]
+        selected_type = next(
+            (item for item in share_types if str(item.get("id") or "") == str(selected.get("id") or "")),
+            None,
+        ) or next((item for item in share_types if item.get("name") == share_type), None)
+        dhss = str(((selected_type or {}).get("extra_specs") or {}).get("driver_handles_share_servers", "")).lower()
 
+        # Only a DHSS=True NFS type is served through a tenant share network;
+        # a DHSS=False type (e.g. CephFS via NFS-Ganesha) rejects one.
         share_network_id = ""
-        if req.share_proto == "NFS":
+        if req.share_proto == "NFS" and dhss != "false":
             if not req.share_network_id:
                 raise HTTPException(status_code=422, detail="NFS share에는 tenant share network가 필요합니다")
             share_network = await asyncio.to_thread(manila.get_share_network, conn, req.share_network_id)

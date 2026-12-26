@@ -45,7 +45,6 @@ export type TabKey =
   | 'block_storage'
   | 'shared_file_system'
   | 'orchestration'
-  | 'container'
   | 'container_infra'
   | 'endpoints'
   | 'storage_pools';

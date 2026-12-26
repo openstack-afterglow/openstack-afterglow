@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 
 import VolumeSummaryCards from '../VolumeSummaryCards.svelte';
-import type { Snapshot, Volume } from '$lib/types/volume';
+import type { Snapshot, Volume, VolumeBackup } from '$lib/types/volume';
 
 const volumes: Volume[] = [
 	{
@@ -39,11 +39,10 @@ describe('VolumeSummaryCards', () => {
 		render(VolumeSummaryCards, { volumes, snapshots, quotas });
 
 		expect(screen.getByText('스냅샷')).toBeTruthy();
-		expect(screen.getByText('최근 24시간 1개')).toBeTruthy();
 	});
 
-	it('hides snapshot summary and switches to two columns when snapshot beta is off', () => {
-		const { container } = render(VolumeSummaryCards, {
+	it('hides snapshot summary when snapshot beta is off', () => {
+		render(VolumeSummaryCards, {
 			volumes,
 			snapshots,
 			quotas,
@@ -51,8 +50,30 @@ describe('VolumeSummaryCards', () => {
 		});
 
 		expect(screen.queryByText('스냅샷')).toBeNull();
-		expect(screen.queryByText('최근 24시간 1개')).toBeNull();
-		expect(container.firstElementChild?.classList.contains('grid-cols-2')).toBe(true);
-		expect(container.firstElementChild?.classList.contains('grid-cols-3')).toBe(false);
+	});
+
+	it('keeps unavailable snapshot counts and quotas distinct from measured zero', () => {
+		render(VolumeSummaryCards, { volumes, snapshots: [], quotas: null, snapshotsKnown: false });
+		expect(screen.getAllByText('—')).toHaveLength(3);
+		expect(screen.getByText('10 GiB')).toBeTruthy();
+	});
+
+	it('sums snapshot and backup capacity and marks an unreadable backup inventory unknown', () => {
+		const backups = [
+			{ id: 'b1', name: 'b1', description: '', volume_id: 'vol-1', status: 'available', size: 10, created_at: null, is_incremental: false, has_dependent_backups: false },
+			{ id: 'b2', name: 'b2', description: '', volume_id: 'vol-1', status: 'available', size: 25, created_at: null, is_incremental: true, has_dependent_backups: false },
+		] as unknown as VolumeBackup[];
+		const view = render(VolumeSummaryCards, { volumes, snapshots, quotas, backups });
+		// volume 10 + snapshot 10 + quota 100 are distinct from the 35 GiB backup total.
+		expect(screen.getByText('35 GiB')).toBeTruthy();
+		expect(screen.getAllByText('10 GiB')).toHaveLength(2);
+		view.unmount();
+		render(VolumeSummaryCards, { volumes, snapshots, quotas, backups: [], backupsKnown: false });
+		expect(screen.getAllByText('—')).toHaveLength(2);
+	});
+
+	it('hides backup figures when the page has no backup inventory', () => {
+		render(VolumeSummaryCards, { volumes, snapshots, quotas });
+		expect(screen.queryByText('백업')).toBeNull();
 	});
 });

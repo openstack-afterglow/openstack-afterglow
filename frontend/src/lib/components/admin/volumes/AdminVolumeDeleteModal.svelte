@@ -1,9 +1,12 @@
 <script lang="ts">
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
 	import { dialogFocus } from '$lib/utils/dialogFocus';
 	import { t } from '$lib/i18n/ns/admin-storage';
 	import RichText from '$lib/i18n/RichText.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Alert from '$lib/components/ui/Alert.svelte';
 
 	interface AdminVolume {
 		id: string;
@@ -19,10 +22,12 @@
 		volume,
 		onClose,
 		onSuccess,
+		onDiagnose,
 	}: {
 		volume: AdminVolume | null;
 		onClose: () => void;
 		onSuccess: () => void;
+		onDiagnose?: (id: string) => void;
 	} = $props();
 
 	const token = $derived($auth.token ?? undefined);
@@ -72,10 +77,14 @@
 			<p class="text-xs text-red-400 mb-4">{t('volumeDelete.irreversible')}</p>
 			{#if deleteError}
 				<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{deleteError}</div>
+				{#if onDiagnose && (volume.status === 'creating' || volume.status === 'downloading')}
+					<Alert tone="warning">{t('volumeDelete.creationHelp')}</Alert>
+					<Button variant="outline" onclick={() => { const id = volume!.id; onClose(); onDiagnose?.(id); }}>{t('volumeDelete.openDiagnostic')}</Button>
+				{/if}
 			{/if}
 			<div class="flex justify-end gap-3">
 				<button onclick={onClose} class="px-4 py-2 bg-surface-selected hover:bg-surface-selected text-ink-0 text-sm font-medium rounded-lg">{t('volumeDelete.cancel')}</button>
-				<button onclick={confirmDelete} disabled={deleting} class="px-4 py-2 bg-red-600 hover:bg-red-500 text-ink-0 text-sm font-medium rounded-lg disabled:opacity-30">{deleting ? t('volumeDelete.deleting') : t('volumeDelete.delete')}</button>
+				<button onclick={confirmDelete} disabled={deleting} class="px-4 py-2 bg-state-danger hover:bg-state-danger/90 text-surface-canvas text-sm font-medium rounded-lg disabled:opacity-30">{#if deleting}<span class="inline-flex items-center gap-2" role="status"><LoadingState variant="control" label="" aria-hidden="true" /><span>{t('volumeDelete.deleting')}</span></span>{:else}{t('volumeDelete.delete')}{/if}</button>
 			</div>
 		</div>
 	</div>

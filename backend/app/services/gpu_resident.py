@@ -1,0 +1,1716 @@
+"""Resident (always-on) mode for the reservations of a domain.
+
+A domain manager creates or links always-on VMs, with an approved GPU or high-performance without one. The worker grants and revokes booking keys over SSH.
+Withdrawing a booking closes its account and ends everything that still runs as its user; files are kept.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+import secrets
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from fastapi import HTTPException
+from openstack.exceptions import ResourceNotFound
+from pydantic import ValidationError
+from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy.exc import IntegrityError
+
+from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResidentInstance
+from app.models.gpu_reservations import (
+    MAX_OPEN_RESERVATIONS_PER_USER,
+    MAX_RESERVATION_HORIZON,
+    CreateResidentReservationRequest,
+    GpuReservationMode,
+    GpuResidentInstanceRequest,
+    UpdateResidentReservationRequest,
+    ssh_key_identity,
+)
+from app.models.gpu_vpn import GpuResidentVpn
+from app.services import (
+    compute_pools,
+    gpu_access,
+    gpu_external_policy,
+    gpu_github_keys,
+    gpu_keys,
+    gpu_management,
+    gpu_resident_capabilities,
+    gpu_resident_expiry,
+    gpu_resident_ssh,
+    gpu_vpn,
+    gpu_vpn_reconcile,
+    identity_roles,
+    instance_resize,
+    nova,
+    reservation_compute,
+)
+from app.services import gpu_reservations as base
+from app.services.work_dispatcher import DispatcherUnavailable, close_connection, open_connection, run_native
+
+_logger = logging.getLogger(__name__)
+MAX_RESIDENT_INSTANCES = 32
+MAX_TIMELINE_WINDOW = timedelta(days=14)
+_TIMELINE_METRICS = ("gpu_util", "gpu_mem", "cpu", "memory")
+_TIMELINE_CONCURRENCY = 8
+_PAGE_LIMIT = 128
+
+
+def _resident_lock(resident_id: str) -> str:
+    return f"resident:{resident_id}"
+
+
+def _scope(token_info: dict) -> tuple[str, str, str]:
+    project_id, domain_id, user_id = (
+        token_info.get("project_id"),
+        token_info.get("domain_id"),
+        token_info.get("user_id"),
+    )
+    if not all(isinstance(value, str) and value for value in (project_id, domain_id, user_id)):
+        raise HTTPException(403, "gpu_reservation_project_scope_required")
+    return project_id, domain_id, user_id
+
+
+def _resident_dto(row: GpuResidentInstance, *, manager: bool, vpn: GpuResidentVpn | None = None) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "resident_id": row.resident_id,
+        "name": row.name,
+        "gpu_profile": row.gpu_profile,
+        "gpu_count": row.gpu_count,
+        # Of a server without a GPU in OpenStack; its size is what it is booked for.
+        "compute": reservation_compute.size(row.instance_request),
+        "status": row.status,
+        "ready": row.status == "ready",
+        "capabilities": gpu_resident_capabilities.capabilities(row),
+        # What an external server reported about itself. It is not an approved profile.
+        "gpus": row.instance_request.get("gpus") if gpu_resident_capabilities.is_external(row) else None,
+    }
+    if manager:
+        data.update(
+            {
+                "project_id": row.project_id,
+                "instance_id": row.instance_id,
+                "management": row.management,
+                "ssh_user": row.ssh_user,
+                "instance_name": row.instance_request.get("instance_name"),
+                # The address people connect to, never the one kept for Afterglow's own SSH.
+                "floating_ip": gpu_management.user_address(row, vpn),
+                "private_only": vpn is not None and vpn.private_only,
+                "flavor_id": row.instance_request.get("flavor_id"),
+                "image_id": row.instance_request.get("image_id"),
+                "network_id": row.instance_request.get("network_id"),
+                "boot_volume_size_gb": row.instance_request.get("boot_volume_size_gb"),
+                "last_error_code": row.last_error_code,
+            }
+        )
+        if gpu_resident_capabilities.is_external(row):
+            data["instance_id"] = None  # There is no Nova server behind it.
+            data["external"] = {
+                "address": row.floating_ip,
+                "ssh_port": row.instance_request["ssh_port"],
+                "os": row.instance_request.get("os"),
+                "reboot_allowed": gpu_resident_capabilities.reboot_allowed(row),
+                "host_key_fingerprint": ssh_key_identity(row.ssh_host_key)[2] if row.ssh_host_key else None,
+            }
+        from app.services import gpu_resident_removal
+
+        data["removal"] = gpu_resident_removal.dto(row)
+    return data
+
+
+# ---------------------------------------------------------------------------
+# Delegation: the worker acts in the tenant project through a Keystone trust
+# ---------------------------------------------------------------------------
+
+
+def _delegated_roles(token_info: dict) -> list[str]:
+    roles = [role for role in token_info.get("roles", []) if isinstance(role, str) and role]
+    # Delegate the least that can run a VM when the caller has it; otherwise exactly what they hold.
+    return ["member"] if "member" in roles else sorted(set(roles))
+
+
+def _create_trust_sync(conn, trustor_id: str, trustee_id: str, project_id: str, roles: list[str]) -> str:
+    trust = conn.identity.create_trust(
+        trustor_user_id=trustor_id,
+        trustee_user_id=trustee_id,
+        project_id=project_id,
+        roles=[{"name": role} for role in roles],
+        impersonation=True,
+        allow_redelegation=False,
+    )
+    trust_id = base._native_field(trust, "id")
+    if not isinstance(trust_id, str) or not trust_id:
+        raise RuntimeError("trust has no id")
+    return trust_id
+
+
+async def _create_trust(conn, token_info: dict, project_id: str, user_id: str) -> str:
+    from app.services import keystone
+
+    roles = _delegated_roles(token_info)
+    if not roles:
+        raise HTTPException(409, "gpu_resident_delegation_unavailable")
+    try:
+        trustee_id = await run_native(keystone.service_user_id)
+        return await run_native(_create_trust_sync, conn, user_id, trustee_id, project_id, roles)
+    except HTTPException:
+        raise
+    except Exception:
+        _logger.warning("GPU resident delegation could not be created (project=%s)", project_id, exc_info=True)
+        raise HTTPException(409, "gpu_resident_delegation_unavailable") from None
+
+
+def _delete_trust_sync(trust_id: str) -> None:
+    from app.services import keystone
+
+    keystone._get_admin_ks_client().trusts.delete(trust_id)
+
+
+async def _delete_trust(trust_id: str | None) -> None:
+    if not trust_id:
+        return
+    try:
+        await run_native(_delete_trust_sync, trust_id)
+    except Exception:
+        # The trust only lets the service account act as the creator in one project; a leftover is inert once the
+        # resident row is gone, so removal never blocks on it.
+        _logger.warning("GPU resident delegation cleanup failed", exc_info=True)
+
+
+class ResidentDelegationMissing(Exception):
+    """A resident row created before delegation existed has no trust to act through."""
+
+
+@asynccontextmanager
+async def _resident_connection(row: GpuResidentInstance):
+    from app.services import keystone
+
+    if not row.trust_id:
+        raise ResidentDelegationMissing
+    conn = await open_connection(keystone.get_trust_connection, row.trust_id)
+    conn._afterglow_project_id = row.project_id
+    conn._afterglow_authenticated_project_id = row.project_id
+    try:
+        yield conn
+    finally:
+        # Unfenced: after a lease loss a fenced close raised DispatcherUnavailable over the role's CancelledError,
+        # the tick swallowed it, and the loop kept running on the revoked lease until the process restarted.
+        await close_connection(conn)
+
+
+# ---------------------------------------------------------------------------
+# Settings and resident VM registry
+# ---------------------------------------------------------------------------
+
+
+async def get_settings(token_info: dict) -> dict[str, Any]:
+    project_id, domain_id, _ = _scope(token_info)
+    await base._verify_project_domain(project_id, domain_id)
+    from app.services.domain_scope import principal_is_domain_manager
+
+    manager = await principal_is_domain_manager(token_info)
+    async with base._storage() as session:
+        mode = await base.domain_mode(session, domain_id)
+        rows = (
+            (
+                await session.execute(
+                    select(GpuResidentInstance)
+                    .where(GpuResidentInstance.domain_id == domain_id)
+                    .order_by(GpuResidentInstance.name)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        vpns = {
+            vpn.resident_id: vpn
+            for vpn in await session.scalars(select(GpuResidentVpn).where(GpuResidentVpn.domain_id == domain_id))
+        }
+    result = {
+        "domain_id": domain_id,
+        "mode": mode,
+        "can_manage": manager,
+        "resident_instances": [_resident_dto(row, manager=manager, vpn=vpns.get(row.resident_id)) for row in rows],
+    }
+    if manager:
+        result["management_account"] = gpu_resident_ssh.management_account(domain_id)
+        result["management_public_key"] = await gpu_resident_ssh.ensure_management_key(domain_id)
+        from app.services import gpu_external_servers
+
+        result["external_servers_enabled"] = gpu_external_policy.enabled()
+        result["external_setup_command"] = gpu_external_servers.setup_command(
+            result["management_account"], result["management_public_key"]
+        )
+    return result
+
+
+@identity_roles._complete_mutation
+async def set_mode(token_info: dict, mode: GpuReservationMode) -> dict[str, Any]:
+    domain_id, user_id = token_info.get("domain_id"), token_info.get("user_id")
+    if not isinstance(domain_id, str) or not domain_id or not isinstance(user_id, str):
+        raise HTTPException(403, "gpu_reservation_project_scope_required")
+    now = base._clock()
+    async with base._storage() as session:
+        await base._lock_profiles(session, domain_id, {base._MODE_LOCK})
+        settings = (
+            await session.execute(
+                select(GpuReservationDomainSettings)
+                .where(GpuReservationDomainSettings.domain_id == domain_id)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        current = settings.mode if settings is not None else "on_demand"
+        if current != mode.value:
+            open_other = await session.scalar(
+                select(GpuReservation.reservation_id)
+                .where(
+                    GpuReservation.domain_id == domain_id,
+                    GpuReservation.mode == current,
+                    GpuReservation.status.in_(base._HELD),
+                )
+                .limit(1)
+            )
+            if open_other is not None:
+                raise HTTPException(409, "gpu_reservation_mode_has_open_reservations")
+            if current == "resident":
+                remaining = await session.scalar(
+                    select(GpuResidentInstance.resident_id).where(GpuResidentInstance.domain_id == domain_id).limit(1)
+                )
+                if remaining is not None:
+                    raise HTTPException(409, "gpu_reservation_mode_has_resident_instances")
+            if settings is None:
+                settings = GpuReservationDomainSettings(domain_id=domain_id, mode=mode.value, updated_by=user_id)
+                session.add(settings)
+            else:
+                settings.mode = mode.value
+                settings.updated_by = user_id
+                settings.updated_at = base._db_time(now)
+            await session.commit()
+    return {"domain_id": domain_id, "mode": mode.value}
+
+
+async def _linked_server(conn, row: GpuResidentInstance):
+    try:
+        server = await run_native(nova.get_server, conn, row.instance_id)
+    except ResourceNotFound:
+        raise HTTPException(422, "gpu_resident_instance_not_found") from None
+    if base._native_field(server, "project_id") != row.project_id:
+        raise HTTPException(422, "gpu_resident_instance_not_found")
+    return server
+
+
+async def _linked_profile(conn, row: GpuResidentInstance):
+    server = await _linked_server(conn, row)
+    try:
+        # Nova 2.47+ embeds an immutable allocation snapshot instead of the catalog flavor ID.
+        if server._flavor_snapshot is not None:
+            flavor = instance_resize.current_flavor(server, [])
+        else:
+            flavors = await run_native(nova.list_flavors, conn)
+            flavor = instance_resize.current_flavor(server, flavors)
+    except HTTPException:
+        raise HTTPException(422, "gpu_resident_instance_not_gpu") from None
+    try:
+        profile = await base._profile_for_flavor(conn, row.project_id, flavor.id, row.domain_id, native_flavor=flavor)
+    except HTTPException as exc:
+        if exc.detail == "gpu_reservation_requires_one_approved_gpu_profile":
+            raise HTTPException(422, "gpu_resident_instance_not_gpu") from None
+        raise
+    return server, profile
+
+
+def _requested_manifest(row: GpuResidentInstance) -> dict[str, Any]:
+    """What was requested, without what Afterglow recorded about the instance afterwards."""
+    from app.services import gpu_resident_protection, gpu_resident_removal
+
+    recorded = {
+        gpu_resident_protection.KEY,
+        gpu_resident_removal.BOOT,
+        gpu_resident_removal.KEY,
+        reservation_compute.KEY,
+    }
+    return {key: value for key, value in row.instance_request.items() if key not in recorded}
+
+
+@identity_roles._complete_mutation
+async def add_resident(conn, token_info: dict, request: GpuResidentInstanceRequest) -> dict[str, Any]:
+    project_id, domain_id, user_id = _scope(token_info)
+    now = base._clock()
+    await base._verify_project_writer(project_id, user_id)
+    default_ssh_user = gpu_resident_ssh.management_account(domain_id)
+    ssh_user = request.ssh_user or default_ssh_user
+    linked = request.management == "linked"
+    if request.vpn_only:
+        await gpu_vpn.require_usable()
+        await gpu_management.check_request(conn, project_id, request.network_id, request.security_groups)
+    if not linked and ssh_user != default_ssh_user:
+        raise HTTPException(422, "gpu_resident_management_account_invalid")
+    from app.services import gpu_resident_protection
+
+    async with base._storage() as session:
+        replayed = await session.get(GpuResidentInstance, str(request.resident_id)) is not None
+    if not replayed:
+        await gpu_resident_protection.require_creation_fits(conn, project_id, request)
+    try:
+        async with compute_pools._operator() as operator, identity_roles._graph_lock(operator) as lease:
+            resident_id = str(request.resident_id)
+            manifest = request.model_dump(
+                mode="json", exclude={"resident_id", "management", "ssh_user", "instance_id", "vpn_only"}
+            )
+            protection = manifest.pop("protection")
+            if linked:
+                manifest = {}
+            async with base._storage() as session:
+                await base._lock_profiles(session, domain_id, {base._MODE_LOCK})
+                if await base.domain_mode(session, domain_id) != "resident":
+                    raise HTTPException(409, "gpu_resident_mode_required")
+                existing = await session.get(GpuResidentInstance, resident_id)
+                if existing is not None:
+                    if (
+                        existing.domain_id == domain_id
+                        and existing.project_id == project_id
+                        and existing.management == request.management
+                        and existing.ssh_user == ssh_user
+                        and (
+                            (linked and existing.instance_id == request.instance_id and existing.name == request.name)
+                            or (not linked and _requested_manifest(existing) == manifest)
+                        )
+                    ):
+                        return _resident_dto(existing, manager=True, vpn=await session.get(GpuResidentVpn, resident_id))
+                    raise HTTPException(409, "gpu_resident_idempotency_conflict")
+                count = await session.scalar(
+                    select(func.count())
+                    .select_from(GpuResidentInstance)
+                    .where(GpuResidentInstance.domain_id == domain_id)
+                )
+                if (count or 0) >= MAX_RESIDENT_INSTANCES:
+                    raise HTTPException(409, "gpu_resident_limit_reached")
+                if linked:
+                    registered = await session.scalar(
+                        select(GpuResidentInstance.resident_id)
+                        .where(
+                            GpuResidentInstance.instance_id == request.instance_id,
+                            GpuResidentInstance.project_id == project_id,
+                            GpuResidentInstance.domain_id == domain_id,
+                        )
+                        .limit(1)
+                    )
+                    if registered is not None:
+                        raise HTTPException(409, "gpu_resident_instance_already_linked")
+                trust_id = await _create_trust(conn, token_info, project_id, user_id)
+                row = GpuResidentInstance(
+                    resident_id=resident_id,
+                    domain_id=domain_id,
+                    project_id=project_id,
+                    created_by=user_id,
+                    name=request.name,
+                    management=request.management,
+                    ssh_user=ssh_user,
+                    instance_id=request.instance_id,
+                    status="starting" if linked else "pending",
+                    trust_id=trust_id,
+                    created_at=base._db_time(now),
+                    updated_at=base._db_time(now),
+                )
+                try:
+                    if linked:
+                        async with _resident_connection(row) as trusted:
+                            server, flavor_profile = await _linked_profile(trusted, row)
+                        manifest = {
+                            "instance_name": server.name,
+                            "flavor_id": server.flavor_id,
+                        }
+                    else:
+                        flavor_profile = await base._profile_for_flavor(conn, project_id, request.flavor_id, domain_id)
+                    snapshot, flavor, profile, resource_class, amount, fingerprint, _, _ = flavor_profile
+                    if not amount:
+                        manifest = reservation_compute.with_size(
+                            manifest, await reservation_compute.requirements(conn, flavor, snapshot)
+                        )
+                    row.gpu_profile = profile["name"]
+                    row.resource_class = resource_class
+                    row.gpu_count = amount
+                    row.profile_fingerprint = fingerprint
+                    if protection:
+                        protection = {**protection, "state": "pending"}
+                        manifest = {**manifest, gpu_resident_protection.KEY: protection}
+                    row.instance_request = manifest
+                    await gpu_resident_ssh.ensure_management_key_in_transaction(session, domain_id)
+                except BaseException:
+                    await _delete_trust(trust_id)
+                    raise
+                session.add(row)
+                try:
+                    await session.flush()
+                    vpn = None
+                    if request.vpn_only:
+                        vpn = gpu_vpn.new_settings(row, now, private_only=True, network_id=request.network_id)
+                        session.add(vpn)
+                        await session.flush()
+                    await lease.assert_owned()
+                    result = _resident_dto(row, manager=True, vpn=vpn)
+                    await session.commit()
+                except IntegrityError:
+                    await _delete_trust(trust_id)
+                    raise HTTPException(409, "gpu_resident_name_taken") from None
+                except BaseException:
+                    await _delete_trust(trust_id)
+                    raise
+                return result
+    except compute_pools.ComputePoolUnavailable as exc:
+        raise HTTPException(503, "gpu_reservation_policy_unavailable") from exc
+
+
+@identity_roles._complete_mutation
+async def remove_resident(token_info: dict, resident_id: str, request=None) -> dict[str, Any]:
+    """``request`` is a ``RemoveResidentRequest``; without one, as from older clients, the boot disk is kept."""
+    _, domain_id, user_id = _scope(token_info)
+    now = base._clock()
+    from app.services import gpu_resident_removal
+
+    disk = await gpu_resident_removal.confirm(token_info, resident_id, request)
+    async with base._storage() as session:
+        await base._lock_profiles(session, domain_id, {_resident_lock(resident_id)})
+        row = (
+            await session.execute(
+                select(GpuResidentInstance)
+                .where(GpuResidentInstance.resident_id == resident_id, GpuResidentInstance.domain_id == domain_id)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            raise HTTPException(404, "gpu_resident_not_found")
+        from app.services import gpu_resident_packages
+        from app.services.gpu_resident_resize import assert_idle
+        from app.services.gpu_resident_volumes import assert_empty
+
+        await assert_idle(session, resident_id)
+        await gpu_resident_packages.release_for_removal(session, resident_id, base._db_time(now))
+        await assert_empty(session, resident_id)
+        held_status = GpuReservation.status.in_(base._HELD)
+        if row.management != "managed":
+            # Unlinking leaves the guest intact, so do not abandon an unconfirmed revoke.
+            held_status = or_(
+                held_status,
+                and_(
+                    GpuReservation.status == "completed",
+                    GpuReservation.instance_id.is_not(None),
+                    GpuReservation.resource_released_at.is_(None),
+                ),
+            )
+        held = await session.scalar(
+            select(GpuReservation.reservation_id).where(GpuReservation.resident_id == resident_id, held_status).limit(1)
+        )
+        if held is not None:
+            raise HTTPException(409, "gpu_resident_has_open_reservations")
+        gpu_resident_removal.accept(row, user_id, disk, now)
+        row.status = "removing"
+        row.last_error_code = None
+        row.updated_at = base._db_time(now)
+        result = _resident_dto(row, manager=True, vpn=await session.get(GpuResidentVpn, resident_id))
+        await session.commit()
+        return result
+
+
+# ---------------------------------------------------------------------------
+# Resident reservations
+# ---------------------------------------------------------------------------
+
+
+async def _resolve_access(conn, token_info: dict, request, reservation_id: str) -> tuple[str, dict[str, Any] | None]:
+    """The public key of a booking and, for a GitHub account, all its verified keys."""
+    if request.github_username:
+        booking = await base._read_reservation(reservation_id)
+        github = await gpu_github_keys.at_booking(token_info, request.github_username, booking)
+        return github["keys"][0], github
+    return await _resolve_key(conn, token_info, request), None
+
+
+async def _resolve_key(conn, token_info: dict, request) -> str:
+    if request.key_id:
+        return await gpu_keys.resolve_key(token_info, request.key_id)
+    if request.ssh_public_key:
+        return request.ssh_public_key
+    return await gpu_access.resolve_public_key(conn, request.key_name)
+
+
+def _window(request, now: datetime) -> tuple[datetime, datetime]:
+    start, end = request.starts_at.astimezone(UTC), request.ends_at.astimezone(UTC)
+    if start < now - timedelta(minutes=1):
+        raise HTTPException(422, "gpu_reservation_start_must_be_future")
+    if start > now + MAX_RESERVATION_HORIZON:
+        raise HTTPException(422, "gpu_reservation_start_too_far")
+    return start, end
+
+
+def _gpu_set(indices: list[int] | None, count: int) -> set[int]:
+    return set(range(count)) if indices is None else set(indices)
+
+
+def _validate_gpu_indices(indices: list[int] | None, count: int) -> list[int] | None:
+    if indices is None:
+        return None
+    if not indices or any(index < 0 or index >= count for index in indices):
+        raise HTTPException(422, "gpu_resident_gpu_indices_invalid")
+    return sorted(set(indices))
+
+
+def _same_account(candidate: GpuReservation, user_id: str, access_user: str | None) -> bool:
+    return candidate.user_id == user_id or (access_user is not None and candidate.access_user == access_user)
+
+
+def _shares_gpu(candidate: GpuReservation, indices: list[int] | None) -> bool:
+    return candidate.gpu_indices is None or indices is None or not set(candidate.gpu_indices).isdisjoint(indices)
+
+
+async def _check_lane_overlap(
+    session,
+    resident_id: str,
+    start: datetime,
+    end: datetime,
+    *,
+    user_id: str,
+    access_user: str,
+    indices: list[int] | None,
+    exclude: str | None = None,
+) -> None:
+    statement = select(GpuReservation).where(
+        GpuReservation.resident_id == resident_id,
+        GpuReservation.status.in_(base._HELD),
+        GpuReservation.starts_at < base._db_time(end),
+        GpuReservation.ends_at > base._db_time(start),
+    )
+    if exclude is not None:
+        statement = statement.where(GpuReservation.reservation_id != exclude)
+    # A locking read sees fresh rows even if update already opened a REPEATABLE READ snapshot.
+    rows = (await session.scalars(statement.with_for_update())).all()
+    if any(_same_account(row, user_id, access_user) for row in rows):
+        raise HTTPException(409, "gpu_resident_user_window_taken")
+    if any(_shares_gpu(row, indices) for row in rows):
+        raise HTTPException(409, "gpu_resident_window_taken")
+
+
+def _booked_on(resident: GpuResidentInstance) -> dict[str, Any]:
+    target: dict[str, Any] = {"resident_id": resident.resident_id}
+    if gpu_resident_capabilities.is_external(resident):
+        target["ssh_port"] = resident.instance_request["ssh_port"]
+    size = reservation_compute.recorded(resident.instance_request)
+    if size:
+        target = reservation_compute.with_size(target, size)
+    return target
+
+
+@identity_roles._complete_mutation
+async def create_resident_reservation(
+    conn, token_info: dict, request: CreateResidentReservationRequest
+) -> dict[str, Any]:
+    project_id, domain_id, user_id = _scope(token_info)
+    now = base._clock()
+    start, end = _window(request, now)
+    await base._verify_project_writer(project_id, user_id)
+    await base._verify_project_domain(project_id, domain_id)
+    public_key, github = await _resolve_access(conn, token_info, request, str(request.reservation_id))
+    access_user = gpu_access.linux_username(token_info.get("username"), user_id)
+    reservation_id, resident_id = str(request.reservation_id), str(request.resident_id)
+    async with base._storage() as session:
+        await base._lock_profiles(session, domain_id, {base._MODE_LOCK, _resident_lock(resident_id)})
+        if await base.domain_mode(session, domain_id) != "resident":
+            raise HTTPException(409, "gpu_reservation_mode_on_demand")
+        resident = await session.get(GpuResidentInstance, resident_id)
+        if resident is None or resident.domain_id != domain_id or resident.status == "removing":
+            raise HTTPException(404, "gpu_resident_not_found")
+        indices = _validate_gpu_indices(request.gpu_indices, resident.gpu_count)
+        if len(_gpu_set(indices, resident.gpu_count)) < resident.gpu_count:
+            gpu_resident_capabilities.require(resident, "gpu_selection")
+        existing = await session.get(GpuReservation, reservation_id)
+        if existing is not None:
+            if (
+                existing.project_id == project_id
+                and existing.user_id == user_id
+                and existing.resident_id == resident_id
+                and existing.starts_at == base._db_time(start)
+                and existing.ends_at == base._db_time(end)
+                and gpu_github_keys.same_access(existing, public_key, github)
+                and existing.note == request.note
+                and _gpu_set(existing.gpu_indices, resident.gpu_count) == _gpu_set(indices, resident.gpu_count)
+            ):
+                return base._dto(existing, project_id=project_id, user_id=user_id, now=now)
+            raise HTTPException(409, "gpu_reservation_idempotency_conflict")
+        await _check_lane_overlap(
+            session, resident_id, start, end, user_id=user_id, access_user=access_user, indices=indices
+        )
+        if await base.open_reservation_count(session, user_id) >= MAX_OPEN_RESERVATIONS_PER_USER:
+            raise HTTPException(409, "gpu_reservation_user_limit_reached")
+        row = GpuReservation(
+            reservation_id=reservation_id,
+            domain_id=domain_id,
+            project_id=project_id,
+            user_id=user_id,
+            gpu_profile=resident.gpu_profile,
+            resource_class=resident.resource_class,
+            profile_fingerprint=resident.profile_fingerprint,
+            gpu_count=resident.gpu_count,
+            starts_at=base._db_time(start),
+            ends_at=base._db_time(end),
+            status="scheduled",
+            instance_id=None,
+            instance_request=gpu_github_keys.request_with(_booked_on(resident), github),
+            last_error_code=None,
+            resource_released_at=None,
+            mode="resident",
+            resident_id=resident_id,
+            access_user=access_user,
+            gpu_indices=indices,
+            ssh_public_key=public_key,
+            note=request.note,
+            floating_ip=gpu_management.user_address(resident, await session.get(GpuResidentVpn, resident_id)),
+            fixed_ip=resident.fixed_ip,
+            revision=secrets.token_hex(16),
+            created_at=base._db_time(now),
+            updated_at=base._db_time(now),
+        )
+        session.add(row)
+        await session.flush()
+        await gpu_vpn.include_booking(session, row, now)
+        result = base._dto(row, project_id=project_id, user_id=user_id, now=now)
+        await session.commit()
+        return result
+
+
+@identity_roles._complete_mutation
+async def update_resident_reservation(
+    conn, token_info: dict, reservation_id: str, request: UpdateResidentReservationRequest
+) -> dict[str, Any]:
+    project_id, domain_id, user_id = _scope(token_info)
+    now = base._clock()
+    start, end = _window(request, now)
+    await base._verify_project_writer(project_id, user_id)
+    public_key, github = await _resolve_access(conn, token_info, request, reservation_id)
+    async with base._storage() as session:
+        preview = await session.get(GpuReservation, reservation_id)
+        if (
+            preview is None
+            or preview.mode != "resident"
+            or preview.domain_id != domain_id
+            or preview.project_id != project_id
+            or preview.user_id != user_id
+            or not preview.resident_id
+        ):
+            raise HTTPException(404, "gpu_reservation_not_found")
+        await base._lock_profiles(session, domain_id, {_resident_lock(preview.resident_id)})
+        row = await session.get(GpuReservation, reservation_id, with_for_update=True, populate_existing=True)
+        if row is None or row.user_id != user_id or row.project_id != project_id:
+            raise HTTPException(404, "gpu_reservation_not_found")
+        if row.revision != request.revision:
+            raise HTTPException(409, "gpu_reservation_changed")
+        if row.status not in base._EDITABLE or row.instance_id is not None:
+            raise HTTPException(409, "gpu_reservation_not_editable")
+        resident = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True)
+        if resident is None or resident.domain_id != domain_id or resident.status == "removing":
+            raise HTTPException(404, "gpu_resident_not_found")
+        indices = _validate_gpu_indices(request.gpu_indices, resident.gpu_count)
+        if len(_gpu_set(indices, resident.gpu_count)) < resident.gpu_count:
+            gpu_resident_capabilities.require(resident, "gpu_selection")
+        access_user = gpu_access.linux_username(token_info.get("username"), user_id)
+        await _check_lane_overlap(
+            session,
+            row.resident_id,
+            start,
+            end,
+            user_id=user_id,
+            access_user=access_user,
+            indices=indices,
+            exclude=reservation_id,
+        )
+        row.gpu_indices = indices
+        row.starts_at = base._db_time(start)
+        row.ends_at = base._db_time(end)
+        row.ssh_public_key = public_key
+        row.instance_request = gpu_github_keys.request_with(row.instance_request, github)
+        row.last_error_code = None  # It may be about the access that is replaced here.
+        row.note = request.note
+        row.access_user = access_user
+        row.revision = secrets.token_hex(16)
+        row.updated_at = base._db_time(now)
+        result = base._dto(row, project_id=project_id, user_id=user_id, now=now)
+        await session.commit()
+        return result
+
+
+# ---------------------------------------------------------------------------
+# Time series for the resident timeline
+# ---------------------------------------------------------------------------
+
+
+def _lane(row: GpuResidentInstance, metrics: dict, per_gpu: dict) -> dict[str, Any]:
+    return {
+        "resident_id": row.resident_id,
+        "name": row.name,
+        "gpu_profile": row.gpu_profile,
+        "gpu_count": row.gpu_count,
+        "compute": reservation_compute.size(row.instance_request),
+        "gpus": row.instance_request.get("gpus") if gpu_resident_capabilities.is_external(row) else None,
+        "status": row.status,
+        "metrics": metrics,
+        "gpu_metrics": per_gpu,
+    }
+
+
+async def timeline_rows(token_info: dict) -> tuple[list[GpuResidentInstance], dict[str, str]]:
+    """Instances of the caller's domain by name, and the server that each one is measured by."""
+    project_id, domain_id, _ = _scope(token_info)
+    await base._verify_project_domain(project_id, domain_id)
+    async with base._storage() as session:
+        rows = list(
+            (
+                await session.execute(
+                    select(GpuResidentInstance)
+                    .where(GpuResidentInstance.domain_id == domain_id, GpuResidentInstance.instance_id.is_not(None))
+                    .order_by(GpuResidentInstance.name)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        from app.models.gpu_resident_resize import GpuResidentResize
+
+        # A resident without a server while its size changes stays on the timeline, with the old server's series.
+        resizing = await session.execute(
+            select(GpuResidentInstance, GpuResidentResize.facts)
+            .join(GpuResidentResize, GpuResidentResize.resident_id == GpuResidentInstance.resident_id)
+            .where(GpuResidentInstance.domain_id == domain_id, GpuResidentInstance.instance_id.is_(None))
+        )
+        servers = {row.resident_id: row.instance_id for row in rows}
+        for resident, facts in resizing.all():
+            rows.append(resident)
+            servers[resident.resident_id] = facts.get("new_server") or facts["old_server"]
+    rows.sort(key=lambda row: row.name)
+    return rows, servers
+
+
+async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datetime) -> dict[str, Any]:
+    start, end = base._clock(starts_at), base._clock(ends_at)
+    if end <= start or end - start > MAX_TIMELINE_WINDOW:
+        raise HTTPException(422, "gpu_reservation_window_invalid")
+    rows, servers = await timeline_rows(token_info)
+    step_s = max(60, math.ceil((end - start).total_seconds() / 360 / 60) * 60)
+    gate = asyncio.Semaphore(_TIMELINE_CONCURRENCY)
+
+    async def collect(row: GpuResidentInstance) -> dict[str, Any]:
+        from app.api.compute.instance_metrics import _UNITS, _metric_series, resident_gpu_series
+
+        if gpu_resident_capabilities.is_external(row):
+            from app.services import gpu_external_usage
+
+            return _lane(
+                row, *await gpu_external_usage.series(row, int(start.timestamp()), int(end.timestamp()), step_s)
+            )
+
+        async def one(metric: str) -> tuple[str, dict[str, Any]]:
+            if metric.startswith("gpu_") and not row.gpu_count:
+                return metric, {"series": [], "unit": _UNITS[metric], "status": "not_collected"}
+            async with gate:
+                result = await _metric_series(
+                    metric,
+                    servers[row.resident_id],
+                    None,
+                    start_ts=int(start.timestamp()),
+                    end_ts=int(end.timestamp()),
+                    step_s=step_s,
+                )
+            return metric, {
+                "series": result.get("series", []),
+                "unit": _UNITS[metric],
+                "status": result.get("status", "unavailable"),
+            }
+
+        async def per_gpu(metric: str) -> dict[int, dict]:
+            async with gate:
+                return await resident_gpu_series(
+                    metric,
+                    servers[row.resident_id],
+                    row.gpu_count,
+                    start_ts=int(start.timestamp()),
+                    end_ts=int(end.timestamp()),
+                    step_s=step_s,
+                )
+
+        async def gpu_metrics() -> dict[int, dict]:
+            if row.gpu_count <= 1:
+                return {}
+            util, mem = await asyncio.gather(per_gpu("gpu_util"), per_gpu("gpu_mem"))
+            return {index: {"gpu_util": util[index], "gpu_mem": mem[index]} for index in util}
+
+        aggregate, per_device = await asyncio.gather(
+            asyncio.gather(*(one(metric) for metric in _TIMELINE_METRICS)),
+            gpu_metrics(),
+        )
+        return _lane(row, dict(aggregate), per_device)
+
+    lanes = await asyncio.gather(*(collect(row) for row in rows))
+    return {
+        "from": base._iso(start),
+        "to": base._iso(end),
+        "step_s": step_s,
+        "lanes": list(lanes),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Worker
+# ---------------------------------------------------------------------------
+
+
+async def _read_resident(resident_id: str) -> GpuResidentInstance | None:
+    async with base._storage() as session:
+        return await session.get(GpuResidentInstance, resident_id)
+
+
+async def _set_resident(
+    resident_id: str,
+    expected: set[str],
+    status: str,
+    *,
+    now: datetime,
+    error_code: str | None = None,
+    instance_id: str | None = None,
+    floating_ip: str | None = None,
+    fixed_ip: str | None = None,
+    clear_address: bool = False,
+    ssh_host_key: str | None = None,
+) -> GpuResidentInstance | None:
+    async with base._storage() as session:
+        row = (
+            await session.execute(
+                select(GpuResidentInstance).where(GpuResidentInstance.resident_id == resident_id).with_for_update()
+            )
+        ).scalar_one_or_none()
+        if row is None or row.status not in expected:
+            return row
+        if (
+            error_code == gpu_resident_ssh.HOST_KEY_MISMATCH
+            and status != "removing"
+            and gpu_resident_capabilities.is_external(row)
+        ):
+            status = "error"  # It may be another server now, so nothing is done with it until the manager acts.
+        if ssh_host_key is not None and row.ssh_host_key not in (None, ssh_host_key):
+            status, error_code = "starting", gpu_resident_ssh.HOST_KEY_MISMATCH
+            ssh_host_key = None
+        if (
+            row.status == status
+            and row.last_error_code == error_code
+            and instance_id in (None, row.instance_id)
+            and (
+                (row.floating_ip, row.fixed_ip) == (None, None)
+                if clear_address
+                else floating_ip is None or (floating_ip, fixed_ip) == (row.floating_ip, row.fixed_ip)
+            )
+            and ssh_host_key in (None, row.ssh_host_key)
+        ):
+            return row  # Steady state: do not rewrite the row every worker tick.
+        row.status = status
+        row.last_error_code = error_code
+        if instance_id is not None:
+            row.instance_id = instance_id
+        if clear_address:
+            row.floating_ip = row.fixed_ip = None
+        elif floating_ip is not None:
+            row.floating_ip = floating_ip
+            row.fixed_ip = fixed_ip
+        if ssh_host_key is not None:
+            row.ssh_host_key = ssh_host_key
+        row.updated_at = base._db_time(now)
+        await session.commit()
+        return row
+
+
+async def _find_resident_servers(conn, resident_id: str) -> list[Any]:
+    servers = await run_native(lambda: list(conn.compute.servers(details=True)))
+    return [
+        server
+        for server in servers
+        if base._native_field(server, "project_id") == conn._afterglow_project_id
+        and isinstance(base._native_field(server, "metadata", {}), dict)
+        and base._native_field(server, "metadata", {}).get("afterglow_gpu_resident_id") == resident_id
+    ]
+
+
+RESIDENT_USAGE_REASON = gpu_resident_expiry.REASON
+
+
+def _resident_usage_schedule():
+    """Native usage schedule without expiry for an always-on resident VM.
+
+    ``model_construct`` skips validation because ``warn`` is reserved for worker-created GPU VMs, so every field must
+    already be a valid native metadata value: Nova stores what it is given and ``parse_schedule`` rejects anything
+    else (a ``None`` reason made instance creation roll the VM back).
+    """
+    from app.models.instance_usage import UsageScheduleRequest
+
+    return UsageScheduleRequest.model_construct(
+        expires_at=None,
+        expiry_action="warn",
+        delete_volumes=False,
+        reason=RESIDENT_USAGE_REASON,
+    )
+
+
+async def _management_group(conn, row: GpuResidentInstance, vpn: GpuResidentVpn) -> str:
+    try:
+        return await gpu_management.prepare_group(conn, row, vpn)
+    except (gpu_management.Unusable, DispatcherUnavailable):
+        raise
+    except Exception:
+        _logger.warning("GPU resident security group unavailable (resident=%s)", row.resident_id, exc_info=True)
+        raise gpu_management.Unusable("gpu_resident_policy_unavailable") from None
+
+
+async def _provision_resident(row: GpuResidentInstance, now: datetime) -> None:
+    from app.api.compute.instances import create_instance_for_gpu_reservation
+    from app.models.compute import CreateInstanceRequest
+    from app.services.flavor_eligibility import (
+        FlavorEligibilityDenied,
+        FlavorEligibilityUnavailable,
+        require_flavor_eligible,
+    )
+    from app.services.instance_orchestration import resolve_availability_zones
+
+    claimed = await _set_resident(row.resident_id, {"pending"}, "provisioning", now=now)
+    if claimed is None or claimed.status != "provisioning":
+        return
+    try:
+        access = await base._verify_project_writer(row.project_id, row.created_by)
+        actor = {
+            "user_id": row.created_by,
+            "project_id": row.project_id,
+            "domain_id": row.domain_id,
+            "roles": access["roles"],
+            "is_system_admin": False,
+        }
+        async with _resident_connection(row) as conn:
+            _, flavor, profile, resource_class, amount, fingerprint, _, _ = await base._profile_for_flavor(
+                conn, row.project_id, row.instance_request["flavor_id"], row.domain_id, promised=True
+            )
+            if (
+                resource_class != row.resource_class
+                or profile["name"] != row.gpu_profile
+                or amount != row.gpu_count
+                or fingerprint != row.profile_fingerprint
+            ):
+                await _set_resident(
+                    row.resident_id, {"provisioning"}, "error", now=now, error_code="gpu_resident_profile_changed"
+                )
+                return
+            availability_zone, _ = await resolve_availability_zones(conn, row.instance_request.get("availability_zone"))
+            try:
+                await require_flavor_eligible(
+                    conn, row.project_id, flavor, check_capacity=True, availability_zone=availability_zone
+                )
+            except FlavorEligibilityDenied as exc:
+                capacity = base._capacity_blockers(exc.eligibility)
+                await _set_resident(
+                    row.resident_id,
+                    {"provisioning"},
+                    "pending" if capacity else "error",
+                    now=now,
+                    error_code="gpu_resident_waiting_for_capacity" if capacity else "gpu_resident_flavor_ineligible",
+                )
+                return
+            except FlavorEligibilityUnavailable:
+                await _set_resident(
+                    row.resident_id,
+                    {"provisioning"},
+                    "pending",
+                    now=now,
+                    error_code="gpu_resident_authority_unavailable",
+                )
+                return
+            try:
+                schedule = _resident_usage_schedule()
+                public_key = await gpu_resident_ssh.ensure_management_key(row.domain_id)
+                request = CreateInstanceRequest.model_validate({**row.instance_request, "usage_schedule": None})
+                request = request.model_copy(
+                    update={
+                        "usage_schedule": schedule,
+                        "userdata": gpu_access.resident_management_userdata(row.ssh_user, public_key),
+                    }
+                )
+            except ValidationError:
+                await _set_resident(
+                    row.resident_id, {"provisioning"}, "error", now=now, error_code="gpu_resident_manifest_invalid"
+                )
+                return
+            vpn = await gpu_vpn.resident_settings(row.resident_id)
+            private = {}
+            if vpn is not None and vpn.private_only:
+                private["management_group"] = await _management_group(conn, row, vpn)
+            try:
+                response = await create_instance_for_gpu_reservation(
+                    request, conn, actor, None, resident_id=row.resident_id, **private
+                )
+            except Exception:
+                await _set_resident(
+                    row.resident_id,
+                    {"provisioning"},
+                    "unknown",
+                    now=now,
+                    error_code="gpu_resident_creation_outcome_unknown",
+                )
+                raise
+            server_id = base._native_field(response, "id")
+            if not isinstance(server_id, str) or not server_id:
+                await _set_resident(
+                    row.resident_id,
+                    {"provisioning"},
+                    "unknown",
+                    now=now,
+                    error_code="gpu_resident_creation_outcome_unknown",
+                )
+                return
+            await _set_resident(row.resident_id, {"provisioning"}, "starting", now=now, instance_id=server_id)
+    except ResidentDelegationMissing:
+        await _set_resident(
+            row.resident_id, {"provisioning"}, "error", now=now, error_code="gpu_resident_delegation_missing"
+        )
+    except gpu_management.Unusable as exc:
+        # Nothing was created yet, and the manager or an administrator can put it right.
+        await _set_resident(row.resident_id, {"provisioning"}, "pending", now=now, error_code=str(exc))
+    except HTTPException as exc:
+        await _set_resident(
+            row.resident_id,
+            {"provisioning"},
+            "error" if exc.status_code in {403, 404, 409, 422} else "pending",
+            now=now,
+            error_code="gpu_resident_authority_revoked"
+            if exc.status_code in {403, 404}
+            else "gpu_resident_policy_unavailable",
+        )
+    except Exception:
+        _logger.warning("GPU resident provisioning failed (resident=%s)", row.resident_id, exc_info=True)
+
+
+async def _reconcile_unknown(row: GpuResidentInstance, now: datetime) -> None:
+    if row.updated_at > base._db_time(now - timedelta(minutes=2)):
+        return
+    async with _resident_connection(row) as conn:
+        matches = await _find_resident_servers(conn, row.resident_id)
+    if len(matches) == 1:
+        await _set_resident(
+            row.resident_id,
+            {row.status},
+            "starting",
+            now=now,
+            instance_id=base._native_field(matches[0], "id"),
+        )
+    elif len(matches) > 1:
+        await _set_resident(
+            row.resident_id, {row.status}, "error", now=now, error_code="gpu_resident_duplicate_instances"
+        )
+    elif row.updated_at <= base._db_time(now - timedelta(minutes=10)):
+        await _set_resident(
+            row.resident_id, {row.status}, "pending", now=now, error_code="gpu_resident_retrying_after_unknown"
+        )
+
+
+def _server_matches(row: GpuResidentInstance, server: Any) -> bool:
+    if base._native_field(server, "project_id") != row.project_id:
+        return False
+    if row.management == "linked":
+        return True
+    metadata = base._native_field(server, "metadata", {})
+    return isinstance(metadata, dict) and metadata.get("afterglow_gpu_resident_id") == row.resident_id
+
+
+def _chosen_gpus(row: GpuReservation, resident: GpuResidentInstance) -> list[int] | None:
+    # A whole-VM booking needs no device hint, so it must not depend on the guest's sshd supporting one.
+    chosen = _gpu_set(row.gpu_indices, resident.gpu_count)
+    return sorted(chosen) if len(chosen) < resident.gpu_count else None
+
+
+async def _sync_accounts(row: GpuResidentInstance, address: str, host_key: str, now: datetime) -> None:
+    """Bring every booking account on the guest in line with the bookings.
+
+    Moves accounts of earlier releases to root-owned keys, and closes any account that has no booking any more.
+    """
+    row.ssh_host_key = row.ssh_host_key or host_key  # Pinned by this probe; stored together with the result.
+    async with base._storage() as session:
+        bookings = (
+            await session.scalars(
+                select(GpuReservation).where(
+                    GpuReservation.resident_id == row.resident_id,
+                    GpuReservation.instance_id.is_not(None),
+                    GpuReservation.resource_released_at.is_(None),
+                    GpuReservation.status.in_((*base._EDITABLE, "active", "completed")),
+                    GpuReservation.access_user.is_not(None),
+                )
+            )
+        ).all()
+    current = [item for item in bookings if item.status == "active" and item.ends_at > base._db_time(now)]
+    try:
+        again = await gpu_resident_ssh.sync(
+            row, address, [(item.access_user, item.reservation_id, item in current) for item in bookings]
+        )
+    except gpu_resident_ssh.ManagementSshError as exc:
+        if str(exc) != gpu_resident_ssh.PROCESSES_REMAIN:
+            raise
+        # The account is closed; only its last processes do not end. That must not take the instance from others.
+        _logger.warning("Processes of an ended GPU booking remain (resident=%s)", row.resident_id)
+        return
+    if again:
+        from app.services import gpu_reservation_extension
+
+        for item in current:
+            await gpu_resident_ssh.grant(
+                row,
+                address,
+                item.reservation_id,
+                item.access_user,
+                gpu_github_keys.granted_keys(item),
+                item.ends_at,
+                _chosen_gpus(item, row),
+            )
+            await gpu_reservation_extension.confirm(item.reservation_id, item.ends_at)
+
+
+async def _unreachable_code(conn, row: GpuResidentInstance, address: str, private: bool, managed_path: bool) -> str:
+    """Why management SSH may have failed, as far as it can be told from outside the guest."""
+    if managed_path:
+        return gpu_management.ADDRESS_UNREACHABLE
+    if private:
+        return "gpu_resident_private_address_unreachable" if row.management == "linked" else gpu_management.UNCONFIGURED
+    if row.management != "linked":
+        try:
+            if await run_native(gpu_management.ssh_closed, conn, row.instance_id, address):
+                return "gpu_resident_ssh_port_closed"
+        except DispatcherUnavailable:
+            raise
+        except Exception:
+            _logger.warning("Security groups could not be read (resident=%s)", row.resident_id, exc_info=True)
+    return gpu_resident_ssh.UNAVAILABLE
+
+
+async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
+    """Keep the registered VM running and reachable; never replace it silently."""
+    async with _resident_connection(row) as conn:
+        try:
+            server = await run_native(nova.get_server, conn, row.instance_id)
+        except ResourceNotFound:
+            code = "gpu_resident_instance_not_found" if row.management == "linked" else "gpu_resident_instance_missing"
+            await _set_resident(row.resident_id, {row.status}, "error", now=now, error_code=code, clear_address=True)
+            return
+        if not _server_matches(row, server):
+            await _set_resident(
+                row.resident_id, {row.status}, "error", now=now, error_code="gpu_resident_instance_identity_unverified"
+            )
+            return
+        await gpu_resident_expiry.remove_default(conn, row, server)
+        state = str(base._native_field(server, "status", "")).upper()
+        if row.management == "linked" and state != "ACTIVE":
+            await _set_resident(
+                row.resident_id, {row.status}, "starting", now=now, error_code="gpu_resident_instance_not_active"
+            )
+        elif state == "ERROR":
+            await _set_resident(
+                row.resident_id, {row.status}, "error", now=now, error_code="gpu_resident_instance_build_failed"
+            )
+        elif state == "SHUTOFF":
+            await run_native(nova.start_server, conn, row.instance_id)
+            await _set_resident(row.resident_id, {row.status}, "starting", now=now)
+        elif state in {"SHELVED", "SHELVED_OFFLOADED"}:
+            await run_native(nova.unshelve_server, conn, row.instance_id)
+            await _set_resident(row.resident_id, {row.status}, "starting", now=now)
+        elif state == "ACTIVE":
+            address = row.floating_ip
+            vpn = await gpu_vpn.resident_settings(row.resident_id)
+            private, port, managed_path = False, None, False
+            try:
+                if row.management == "linked":
+                    address = await gpu_access.linked_ssh_address(conn, row.instance_id)
+                    # Without the VPN nobody could reach a private address, so it stays unreachable as before.
+                    private = address is None and ((vpn is not None and vpn.private_only) or await gpu_vpn.usable())
+                else:
+                    private = vpn is not None and vpn.private_only
+                if private or (vpn is not None and vpn.enabled):
+                    port = await gpu_access.private_port(conn, row.instance_id)
+                managed_path = private and row.management != "linked" and gpu_management.configured()
+                if private and not managed_path:
+                    # Without a management network only a controller that is routed to the tenant network gets in.
+                    address = port[0] if port else None
+                elif not private and not address and row.management != "linked":
+                    address = await gpu_access.ensure_floating_ip(conn, row.instance_id)
+                if port is not None or (vpn is not None and not private):
+                    await gpu_vpn.record_address(row, port, private_only=private, now=now)
+                if managed_path:
+                    address = await gpu_management.ensure(conn, row, vpn) if port else None
+            except gpu_management.Unusable as exc:
+                # Keep an address that worked before: ended bookings are still revoked through it.
+                await _set_resident(row.resident_id, {row.status}, "starting", now=now, error_code=str(exc))
+                return
+            except Exception:
+                address = None
+            if not address:
+                code = (
+                    "gpu_resident_no_reachable_address"
+                    if row.management == "linked" or private
+                    else "gpu_resident_floating_ip_unavailable"
+                )
+                await _set_resident(
+                    row.resident_id, {row.status}, "starting", now=now, error_code=code, clear_address=True
+                )
+                return
+            fixed_ip = row.fixed_ip if address == row.floating_ip else None
+            if fixed_ip is None:
+                fixed_ip = await gpu_access.fixed_ipv4(conn, row.instance_id)
+            try:
+                host_key = await gpu_resident_ssh.probe(row, address)
+                await _sync_accounts(row, address, host_key, now)
+            except gpu_resident_ssh.ManagementSshError as exc:
+                code = str(exc)
+                if code == gpu_resident_ssh.UNAVAILABLE:
+                    code = await _unreachable_code(conn, row, address, private, managed_path)
+                await _set_resident(
+                    row.resident_id,
+                    {row.status},
+                    "starting",
+                    now=now,
+                    floating_ip=address,
+                    fixed_ip=fixed_ip,
+                    error_code=code,
+                )
+                return
+            await _set_resident(
+                row.resident_id,
+                {row.status},
+                "ready",
+                now=now,
+                floating_ip=address,
+                fixed_ip=fixed_ip,
+                ssh_host_key=host_key,
+            )
+        else:
+            await _set_resident(row.resident_id, {row.status}, "starting", now=now)
+
+
+async def _remove_resident_resources(row: GpuResidentInstance, now: datetime) -> None:
+    if not await gpu_vpn.withdrawn(row):
+        # Its address may be reused after removal, so wait until no VPN profile can reach it.
+        await _set_resident(
+            row.resident_id, {"removing"}, "removing", now=now, error_code="gpu_resident_vpn_release_pending"
+        )
+        return
+    from app.services import gpu_resident_removal
+
+    # The row stays until the server, and the boot disk if it was to be deleted, are proven gone.
+    if not await gpu_resident_removal.advance(row, now):
+        return
+    async with base._storage() as session:
+        stored = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True)
+        if (
+            stored is not None
+            and stored.status == "removing"
+            # Not when the manager changed the choice about the boot disk just now.
+            and stored.instance_request.get(gpu_resident_removal.KEY)
+            == row.instance_request.get(gpu_resident_removal.KEY)
+        ):
+            from app.models.gpu_resident_resize import GpuResidentResize
+            from app.services import gpu_resident_packages
+
+            await gpu_resident_packages.forget(session, row.resident_id)
+            await session.execute(delete(GpuResidentResize).where(GpuResidentResize.resident_id == row.resident_id))
+            await session.execute(delete(GpuResidentVpn).where(GpuResidentVpn.resident_id == row.resident_id))
+            await session.delete(stored)
+            await session.commit()
+            await _delete_trust(row.trust_id)
+
+
+async def _advance_resident(row: GpuResidentInstance, now: datetime) -> None:
+    try:
+        await _advance_resident_state(row, now)
+    except ResidentDelegationMissing:
+        await _set_resident(
+            row.resident_id, {row.status}, "error", now=now, error_code="gpu_resident_delegation_missing"
+        )
+
+
+async def _advance_resident_state(row: GpuResidentInstance, now: datetime) -> None:
+    if gpu_resident_capabilities.is_external(row):
+        from app.services import gpu_external_servers
+
+        await gpu_external_servers.advance(row, now)
+    elif row.status == "removing":
+        await _remove_resident_resources(row, now)
+    elif row.status == "pending" and row.management == "managed":
+        await _provision_resident(row, now)
+    elif row.status in {"provisioning", "unknown"} and not row.instance_id and row.management == "managed":
+        await _reconcile_unknown(row, now)
+    elif row.instance_id and row.status in {"starting", "ready", "unknown", "provisioning"}:
+        await _maintain_resident(row, now)
+
+
+async def _mark_revocation_pending(row: GpuReservation, now: datetime, code: str) -> None:
+    # Remove an ended booking from active use, but retain cleanup ownership and rotate retry order.
+    await base._transition(row.reservation_id, {row.status, "completed"}, "completed", now=now, error_code=code)
+
+
+async def _revoke_external(row: GpuReservation, resident: GpuResidentInstance) -> None:
+    from app.services import gpu_external_servers
+
+    if gpu_external_servers.backing_off(resident.resident_id):
+        raise gpu_resident_ssh.ManagementSshError(resident.last_error_code or gpu_resident_ssh.UNREACHABLE)
+    try:
+        await gpu_resident_ssh.revoke(resident, resident.floating_ip, row.reservation_id, row.access_user)
+    except gpu_resident_ssh.ManagementSshError as exc:
+        gpu_external_servers.note_failure(resident.resident_id, str(exc))
+        raise
+
+
+async def _revoke(row: GpuReservation, now: datetime) -> None:
+    resident = await _read_resident(row.resident_id) if row.resident_id else None
+    if resident is not None and resident.instance_id is None:
+        from app.services import gpu_resident_resize
+
+        async with base._storage() as session:
+            resizing = await session.get(gpu_resident_resize.Resize, resident.resident_id)
+        if resizing is not None and gpu_resident_resize.unresolved(resizing):
+            # The key is still on the boot disk; withdraw it once the server is back. sshd refuses it after its expiry.
+            await _mark_revocation_pending(row, now, gpu_resident_resize.BOOKING_NOTICE)
+            return
+    try:
+        granted = resident is not None and resident.domain_id == row.domain_id and row.access_user
+        if granted and gpu_resident_capabilities.is_external(resident):
+            await _revoke_external(row, resident)
+        elif granted and resident.instance_id:
+            async with _resident_connection(resident) as conn:
+                try:
+                    server = await run_native(nova.get_server, conn, resident.instance_id)
+                except ResourceNotFound:
+                    server = None
+                if server is not None:
+                    if not _server_matches(resident, server):
+                        await _mark_revocation_pending(row, now, "gpu_resident_instance_identity_unverified")
+                        return
+                    if not resident.floating_ip:
+                        raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
+                    await gpu_resident_ssh.revoke(resident, resident.floating_ip, row.reservation_id, row.access_user)
+        await base._transition(
+            row.reservation_id,
+            {row.status, "completed"},
+            "completed",
+            now=now,
+            released=True,
+        )
+    except gpu_resident_ssh.ManagementSshError as exc:
+        await _mark_revocation_pending(row, now, str(exc))
+        demote = str(exc) not in gpu_resident_ssh.BOOKING_FAILURES
+        if demote and resident is not None and resident.status not in {"removing", "error"}:
+            await _set_resident(resident.resident_id, {resident.status}, "starting", now=now, error_code=str(exc))
+    except DispatcherUnavailable:
+        raise
+    except Exception:
+        _logger.warning(
+            "GPU resident access revocation remains unresolved (reservation=%s)", row.reservation_id, exc_info=True
+        )
+        await _mark_revocation_pending(row, now, "gpu_resident_access_unavailable")
+
+
+async def _claim_grant(
+    row: GpuReservation, resident: GpuResidentInstance, now: datetime, github: dict[str, Any] | None = None
+) -> bool:
+    """Freeze the key/window before SSH so an ambiguous reply can still be revoked."""
+    async with base._storage() as session:
+        await base._lock_profiles(session, row.domain_id, {_resident_lock(resident.resident_id)})
+        # A resize may have been accepted, or finished on another server, since the resident was read.
+        current = await session.get(GpuResidentInstance, resident.resident_id, with_for_update=True)
+        if current is None or (current.status, current.instance_id) != ("ready", resident.instance_id):
+            return False
+        stored = await session.get(GpuReservation, row.reservation_id, with_for_update=True)
+        if (
+            stored is None
+            or stored.revision != row.revision
+            or stored.status not in base._EDITABLE
+            or stored.instance_id is not None
+        ):
+            return False
+        pending = (
+            await session.scalars(
+                select(GpuReservation)
+                .where(
+                    GpuReservation.resident_id == resident.resident_id,
+                    GpuReservation.reservation_id != row.reservation_id,
+                    GpuReservation.instance_id.is_not(None),
+                    GpuReservation.resource_released_at.is_(None),
+                    GpuReservation.status.in_((*base._EDITABLE, "active", "completed")),
+                )
+                .with_for_update()
+            )
+        ).all()
+        if any(
+            _same_account(other, stored.user_id, stored.access_user) or _shares_gpu(other, stored.gpu_indices)
+            for other in pending
+        ):
+            return False
+        stored.instance_id = resident.instance_id
+        if github:
+            stored.ssh_public_key = github["keys"][0]
+            stored.instance_request = gpu_github_keys.request_with(stored.instance_request, github)
+        stored.updated_at = base._db_time(now)
+        await session.commit()
+        return True
+
+
+async def _server_blocker(resident: GpuResidentInstance) -> str | None:
+    async with _resident_connection(resident) as conn:
+        server = await run_native(nova.get_server, conn, resident.instance_id)
+    if not _server_matches(resident, server):
+        return "gpu_resident_instance_identity_unverified"
+    active = str(base._native_field(server, "status", "")).upper() == "ACTIVE"
+    return None if active else "gpu_resident_not_ready"
+
+
+async def _grant(row: GpuReservation, now: datetime) -> None:
+    if row.ends_at <= base._db_time(now):
+        if row.instance_id is not None:
+            await _revoke(row, now)
+            return
+        await base._transition(
+            row.reservation_id, {row.status}, "failed", now=now, error_code="gpu_reservation_window_elapsed"
+        )
+        return
+    if not row.access_user or not row.ssh_public_key:
+        await base._transition(
+            row.reservation_id, {row.status}, "failed", now=now, error_code="gpu_reservation_key_invalid"
+        )
+        return
+    if gpu_github_keys.checked_recently(row, base._db_time(now)):
+        return
+    resident = await _read_resident(row.resident_id) if row.resident_id else None
+    if resident is None or resident.domain_id != row.domain_id or resident.status == "removing":
+        await base._transition(
+            row.reservation_id, {row.status}, "failed", now=now, error_code="gpu_resident_unavailable"
+        )
+        return
+    if resident.status != "ready" or not resident.instance_id or not resident.floating_ip:
+        code = "gpu_resident_resizing" if resident.status == "resizing" else "gpu_resident_not_ready"
+        if resident.status == "error" and resident.last_error_code == "gpu_resident_resize_attention":
+            code = resident.last_error_code
+        await base._transition(row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code=code)
+        return
+    try:
+        await base._verify_project_writer(row.project_id, row.user_id)
+    except HTTPException:
+        if row.instance_id is not None:
+            await _revoke(row, now)
+            return
+        await base._transition(
+            row.reservation_id, {row.status}, "failed", now=now, error_code="gpu_reservation_authority_revoked"
+        )
+        return
+    try:
+        blocker = None if gpu_resident_capabilities.is_external(resident) else await _server_blocker(resident)
+        if blocker == "gpu_resident_not_ready":
+            await base._transition(row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code=blocker)
+            return
+        if blocker:
+            await _set_resident(resident.resident_id, {resident.status}, "error", now=now, error_code=blocker)
+            return
+        github = gpu_github_keys.stored(row)
+        if github and row.instance_id is None:
+            github, refused = await gpu_github_keys.at_start(github)
+            if refused:
+                await base._transition(
+                    row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code=refused
+                )
+                return
+        if not await _claim_grant(row, resident, now, github):
+            return
+        await gpu_resident_ssh.grant(
+            resident,
+            resident.floating_ip,
+            row.reservation_id,
+            row.access_user,
+            gpu_github_keys.granted_keys(row, github),
+            row.ends_at,
+            _chosen_gpus(row, resident),
+        )
+    except gpu_resident_ssh.ManagementSshError as exc:
+        if str(exc) not in gpu_resident_ssh.BOOKING_FAILURES:
+            await _set_resident(resident.resident_id, {resident.status}, "starting", now=now, error_code=str(exc))
+        await base._transition(row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code=str(exc))
+        return
+    except Exception:
+        _logger.warning("GPU resident access grant failed (reservation=%s)", row.reservation_id, exc_info=True)
+        await base._transition(
+            row.reservation_id,
+            {row.status},
+            "waiting_capacity",
+            now=now,
+            error_code="gpu_resident_access_unavailable",
+        )
+        return
+    await base._transition(
+        row.reservation_id,
+        {"scheduled", "waiting_capacity"},
+        "active",
+        now=now,
+        instance_id=resident.instance_id,
+        floating_ip=gpu_management.user_address(resident, await gpu_vpn.resident_settings(resident.resident_id)),
+        fixed_ip=resident.fixed_ip,
+    )
+
+
+async def resident_tick(*, now: datetime | None = None) -> int:
+    """Advance resident VMs, then withdraw finished grants before issuing the next ones on the same VM."""
+    clock = base._clock(now)
+    from app.services import gpu_resident_protection, gpu_resident_status
+    from app.services.gpu_resident_resize_worker import tick as resize_tick
+
+    # First, so that bookings waiting for a resized server can start in the same pass.
+    processed = await resize_tick(now=now)
+    async with base._storage() as session:
+        resident_domains = (
+            (
+                await session.execute(
+                    select(GpuReservationDomainSettings.domain_id).where(
+                        GpuReservationDomainSettings.mode == "resident"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        residents = (
+            (
+                await session.execute(
+                    select(GpuResidentInstance)
+                    .where(
+                        or_(
+                            GpuResidentInstance.status == "removing",
+                            and_(
+                                GpuResidentInstance.domain_id.in_(resident_domains or [""]),
+                                or_(
+                                    GpuResidentInstance.status != "error",
+                                    # An earlier release gives up on an external server; this one looks at it again.
+                                    GpuResidentInstance.management == gpu_resident_capabilities.EXTERNAL,
+                                ),
+                            ),
+                        )
+                    )
+                    .order_by(GpuResidentInstance.resident_id)
+                    .limit(_PAGE_LIMIT)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        revokes = (
+            (
+                await session.execute(
+                    select(GpuReservation)
+                    .where(
+                        GpuReservation.mode == "resident",
+                        or_(
+                            and_(
+                                GpuReservation.status.in_(("active", *base._EDITABLE)),
+                                GpuReservation.instance_id.is_not(None),
+                                GpuReservation.ends_at <= base._db_time(clock),
+                            ),
+                            and_(
+                                GpuReservation.status == "completed",
+                                GpuReservation.resource_released_at.is_(None),
+                                GpuReservation.instance_id.is_not(None),
+                            ),
+                        ),
+                    )
+                    .order_by(GpuReservation.updated_at, GpuReservation.reservation_id)
+                    .limit(_PAGE_LIMIT)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        grants = (
+            (
+                await session.execute(
+                    select(GpuReservation)
+                    .where(
+                        GpuReservation.mode == "resident",
+                        GpuReservation.status.in_(base._EDITABLE),
+                        GpuReservation.starts_at <= base._db_time(clock),
+                        or_(GpuReservation.instance_id.is_(None), GpuReservation.ends_at > base._db_time(clock)),
+                    )
+                    .order_by(GpuReservation.starts_at, GpuReservation.reservation_id)
+                    .limit(_PAGE_LIMIT)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    # An end is final from here on, before the VPN, the account or a borrowed volume is withdrawn because of it.
+    ended = [
+        claimed
+        for claimed in [
+            row if row.status == "completed" else await base._claim_end(row, clock, row.last_error_code)
+            for row in revokes
+        ]
+        if claimed is not None
+    ]
+    # Close expired VPN access first: guest SSH below can wait on unreachable instances.
+    processed += await _vpn_tick(now)
+    for resident in residents:
+        completed = False
+        try:
+            await _advance_resident(resident, clock)
+            # The instance was looked at; a problem with its schedule below does not change that.
+            completed = True
+            if resident.status == "ready":
+                await gpu_resident_protection.settle(resident, clock)
+        except DispatcherUnavailable:
+            raise
+        except Exception:
+            _logger.warning("GPU resident worker failed (resident=%s)", resident.resident_id, exc_info=True)
+        await gpu_resident_status.record_check(resident.resident_id, completed=completed)
+        processed += 1
+    for reservation in ended:
+        await _revoke(reservation, clock)
+        processed += 1
+    for reservation in grants:
+        try:
+            await _grant(reservation, clock)
+        except DispatcherUnavailable:
+            raise
+        except Exception:
+            _logger.warning("GPU resident grant failed (reservation=%s)", reservation.reservation_id, exc_info=True)
+        processed += 1
+    processed += await resident_work_tick(now=now)
+    # Open access for the bookings granted above without waiting for the next tick.
+    processed += await _vpn_tick(now)
+    return processed
+
+
+async def resident_work_tick(*, now: datetime | None = None) -> int:
+    """Take the next step of package and volume work. Each step is stored, so this may run again right away."""
+    processed = 0
+    clock = base._clock(now)
+    from app.services.gpu_resident_package_worker import tick as package_tick
+    from app.services.gpu_resident_volume_loan_worker import tick as loan_tick
+    from app.services.gpu_resident_volume_worker import tick as volume_tick
+    from app.services.gpu_shared_volume_worker import tick as shared_tick
+
+    processed += await package_tick(now=clock)
+    processed += await volume_tick(now=clock)
+    processed += await loan_tick(now=clock)
+    processed += await shared_tick(now=clock)
+    return processed
+
+
+async def _vpn_tick(now: datetime | None) -> int:
+    try:
+        return await gpu_vpn_reconcile.tick(now=now)
+    except DispatcherUnavailable:
+        raise
+    except Exception:
+        _logger.warning("GPU VPN tick failed", exc_info=True)
+        return 0

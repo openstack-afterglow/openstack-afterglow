@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import logging
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 from app.config import load_raw_toml
@@ -135,12 +136,8 @@ def resolve_alias_to_device_name(alias: str, alias_map: dict[str, str] | None = 
 PCI_DEVICE_MAP = _load_device_map()
 
 
-def apply_db_overlay(db_entries: list[dict]) -> None:
-    """DB 카탈로그 항목을 base map(내장 기본값 + afterglow.conf) 위에 overlay.
-
-    PCI_DEVICE_MAP을 in-place로 갱신하므로 이 dict를 import한 모듈
-    (admin_gpu, gpu_quota, openstack_inventory, notion_worker)에 즉시 반영된다.
-    """
+def _device_map_with_db_overlay(db_entries: list[dict]) -> dict[str, dict[str, dict]]:
+    """Build an independent configured+builtin+DB catalog snapshot."""
     merged = _load_device_map()
     for entry in db_entries:
         vendor = str(entry.get("vendor_id", "")).upper()
@@ -152,6 +149,12 @@ def apply_db_overlay(db_entries: list[dict]) -> None:
             "is_audio": bool(entry.get("is_audio", False)),
             "aliases": [str(a) for a in entry.get("aliases", [])],
         }
+    return merged
+
+
+def apply_db_overlay(db_entries: list[dict]) -> None:
+    """Overlay DB entries on the process map while preserving existing references."""
+    merged = _device_map_with_db_overlay(db_entries)
     PCI_DEVICE_MAP.clear()
     PCI_DEVICE_MAP.update(merged)
 
@@ -196,17 +199,14 @@ def _find_root_uuid(uuid: str, rp_map: dict) -> str:
     return current
 
 
-def _collect_gpu_hosts(conn) -> dict:
-    """Placement API로 호스트별 GPU 정보를 수집한다 (동기 함수).
-
-    반환값: {hosts, aggregated_hosts, summary, gpu_types}
-    aggregated_hosts 각 항목: {name, gpus, gpu_groups, gpu_total, gpu_used}
-    gpu_groups 각 항목: {device_name, vendor_name, total, used}
-    """
+def collect_placement_gpu_hosts(conn, *, strict: bool = False, unread: set[str] | None = None) -> list[dict]:
+    """Collect root Placement providers and their physical GPU inventories."""
     placement_ep = conn.placement.get_endpoint()
 
     # 1) 모든 리소스 프로바이더 조회
     rps_resp = conn.session.get(f"{placement_ep}/resource_providers")
+    if strict:
+        rps_resp.raise_for_status()
     all_rps = rps_resp.json().get("resource_providers", [])
 
     # RP UUID → RP 전체 데이터 맵
@@ -236,17 +236,16 @@ def _collect_gpu_hosts(conn) -> dict:
 
         try:
             inv_resp = conn.session.get(f"{placement_ep}/resource_providers/{rp['uuid']}/inventories")
+            if strict:
+                inv_resp.raise_for_status()
             inventories = inv_resp.json().get("inventories", {})
-
-            # usages 별도 조회 (inventory에는 used 필드가 없음)
             usages: dict[str, int] = {}
             has_pci = any(rc.startswith("CUSTOM_PCI_") for rc in inventories)
             if has_pci:
-                try:
-                    usage_resp = conn.session.get(f"{placement_ep}/resource_providers/{rp['uuid']}/usages")
-                    usages = usage_resp.json().get("usages", {})
-                except Exception:
-                    pass
+                usage_resp = conn.session.get(f"{placement_ep}/resource_providers/{rp['uuid']}/usages")
+                if strict:
+                    usage_resp.raise_for_status()
+                usages = usage_resp.json().get("usages", {})
 
             for rc_name, inv_data in inventories.items():
                 if not rc_name.startswith("CUSTOM_PCI_"):
@@ -287,23 +286,26 @@ def _collect_gpu_hosts(conn) -> dict:
                 host_map[root_uuid]["gpu_used"] += gpu_info["used"]
         except Exception:
             _logger.warning("RP %s 인벤토리 조회 실패", rp.get("uuid"), exc_info=True)
-
+            if unread is not None:
+                unread.add(host_map[root_uuid]["name"])
+            if strict:
+                raise
     # 3) 자식 RP에서 GPU를 찾지 못한 호스트: 루트 RP 인벤토리도 확인
     for host_uuid, host_info in host_map.items():
         if host_info["gpu_total"] > 0:
             continue
         try:
             inv_resp = conn.session.get(f"{placement_ep}/resource_providers/{host_uuid}/inventories")
+            if strict:
+                inv_resp.raise_for_status()
             inventories = inv_resp.json().get("inventories", {})
-
             usages2: dict[str, int] = {}
             has_pci = any(rc.startswith("CUSTOM_PCI_") for rc in inventories)
             if has_pci:
-                try:
-                    usage_resp = conn.session.get(f"{placement_ep}/resource_providers/{host_uuid}/usages")
-                    usages2 = usage_resp.json().get("usages", {})
-                except Exception:
-                    pass
+                usage_resp = conn.session.get(f"{placement_ep}/resource_providers/{host_uuid}/usages")
+                if strict:
+                    usage_resp.raise_for_status()
+                usages2 = usage_resp.json().get("usages", {})
 
             for rc_name, inv_data in inventories.items():
                 if not rc_name.startswith("CUSTOM_PCI_"):
@@ -333,12 +335,28 @@ def _collect_gpu_hosts(conn) -> dict:
                 host_info["gpu_used"] += gpu_info["used"]
         except Exception:
             _logger.warning("루트 RP %s 인벤토리 조회 실패", host_uuid, exc_info=True)
-
+            if unread is not None:
+                unread.add(host_info["name"])
+            if strict:
+                raise
     # GPU가 있는 호스트만 필터링하여 정렬
     gpu_hosts = sorted(
         [h for h in host_map.values() if h["gpu_total"] > 0],
         key=lambda h: h["name"],
     )
+    return gpu_hosts
+
+
+def _collect_gpu_hosts(conn) -> dict:
+    """Placement API로 호스트별 GPU 정보를 수집한다 (동기 함수).
+
+    반환값: {collected_at, unread_hosts, hosts, aggregated_hosts, summary, gpu_types}
+    aggregated_hosts 각 항목: {name, gpus, gpu_groups, gpu_total, gpu_used}
+    gpu_groups 각 항목: {device_name, vendor_name, total, used}
+    """
+    collected_at = datetime.now(UTC).isoformat()  # Read time of a response that is cached afterwards.
+    unread: set[str] = set()
+    gpu_hosts = collect_placement_gpu_hosts(conn, unread=unread)
 
     total_gpus = sum(h["gpu_total"] for h in gpu_hosts)
     used_gpus = sum(h["gpu_used"] for h in gpu_hosts)
@@ -351,6 +369,7 @@ def _collect_gpu_hosts(conn) -> dict:
             if key not in type_map:
                 type_map[key] = {
                     "device_name": gpu["device_name"] or gpu["device_id"],
+                    "resource_class": gpu["resource_class"],
                     "vendor": gpu["vendor_name"],
                     "total": 0,
                     "used": 0,
@@ -374,7 +393,7 @@ def _collect_gpu_hosts(conn) -> dict:
         # flavor id → extra_specs 매핑 (list_flavors는 동기 호출)
         from app.services import nova as _nova_svc
 
-        flavors_by_id: dict[str, object] = {f.id: f for f in _nova_svc.list_flavors(conn)}
+        flavors_by_id: dict[str, object] = {f.id: f for f in _nova_svc.list_catalog_flavors(conn)}
 
         shelved_used: dict[str, int] = {}
         for _s in conn.compute.servers(all_projects=True, details=True):
@@ -445,6 +464,9 @@ def _collect_gpu_hosts(conn) -> dict:
     aggregated_hosts = sorted(agg.values(), key=lambda h: h["name"])
 
     return {
+        "collected_at": collected_at,
+        # A host whose Placement read failed has an unknown GPU count, not zero GPUs.
+        "unread_hosts": sorted({_extract_hostname(name) for name in unread}),
         "hosts": gpu_hosts,
         "aggregated_hosts": aggregated_hosts,
         "summary": {
@@ -509,7 +531,40 @@ def normalize_gpu_alias(alias: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]", "", alias).upper()
 
 
-async def get_all_gpu_aliases() -> list[str]:
+_VIRTUAL_GPU_CLASSES = frozenset({"PGPU", "VGPU"})
+
+
+def gpu_alias_resource_classes(alias: str) -> set[str]:
+    """Placement resource classes that can satisfy one normalized flavor GPU alias.
+
+    Nova reports passthrough devices as ``CUSTOM_PCI_<VENDOR>_<PRODUCT>``. The generic
+    ``GPU`` demand from ``resources:PGPU``/``VGPU`` extra specs maps to those classes.
+    """
+    if alias == "GPU":
+        return set(_VIRTUAL_GPU_CLASSES)
+    classes = set()
+    for vendor, devices in PCI_DEVICE_MAP.items():
+        for device, info in devices.items():
+            if info.get("is_audio"):
+                continue
+            names = [info.get("name", ""), *info.get("aliases", [])]
+            if any(normalize_gpu_alias(name) == alias for name in names if name):
+                classes.add(f"CUSTOM_PCI_{vendor.upper()}_{device.upper()}")
+    return classes
+
+
+def is_gpu_resource_class(resource_class: str) -> bool:
+    """True for GPU device classes; known audio functions are excluded, unknown PCI counts as GPU."""
+    if resource_class in _VIRTUAL_GPU_CLASSES:
+        return True
+    if not resource_class.startswith("CUSTOM_PCI_"):
+        return False
+    vendor, _, device = resource_class.removeprefix("CUSTOM_PCI_").partition("_")
+    info = PCI_DEVICE_MAP.get(vendor, {}).get(device)
+    return not (info and info.get("is_audio"))
+
+
+async def get_all_gpu_aliases(conn) -> list[str]:
     """클러스터의 모든 GPU PCI alias 반환 (flavor extra_specs + Placement API 통합)."""
     import asyncio
 
@@ -523,57 +578,36 @@ async def get_all_gpu_aliases() -> list[str]:
         except Exception:
             _logger.warning("GPU 카탈로그 DB overlay 갱신 실패 — 기존 alias map으로 계속 진행", exc_info=True)
 
-    from app.config import get_settings
     from app.services import nova
 
     def _collect():
-        import openstack
+        from app.api.identity.admin_gpu import build_device_name_to_alias_map
 
-        s = get_settings()
-        admin_conn = openstack.connect(
-            load_envvars=False,
-            load_yaml_config=False,
-            auth_url=s.os_auth_url,
-            auth_type="password",
-            username=s.os_username,
-            password=s.os_password,
-            project_name=s.os_project_name,
-            user_domain_name=s.os_user_domain_name,
-            project_domain_name=s.os_project_domain_name,
-            region_name=s.os_region_name,
-            api_timeout=30,
-            verify=s.ssl_verify,
-        )
-        try:
-            from app.api.identity.admin_gpu import build_device_name_to_alias_map
+        aliases: set[str] = set()
 
-            aliases: set[str] = set()
+        all_flavors = nova.list_catalog_flavors(conn)
+        for f in all_flavors:
+            alias_str = (f.extra_specs or {}).get("pci_passthrough:alias", "")
+            if alias_str:
+                for entry in alias_str.split(","):
+                    entry = entry.strip()
+                    if ":" in entry:
+                        alias = entry.rpartition(":")[0].strip()
+                        norm = normalize_gpu_alias(alias)
+                        if norm:
+                            aliases.add(norm)
 
-            all_flavors = nova.list_flavors(admin_conn)
-            for f in all_flavors:
-                alias_str = (f.extra_specs or {}).get("pci_passthrough:alias", "")
-                if alias_str:
-                    for entry in alias_str.split(","):
-                        entry = entry.strip()
-                        if ":" in entry:
-                            alias = entry.rpartition(":")[0].strip()
-                            norm = normalize_gpu_alias(alias)
-                            if norm:
-                                aliases.add(norm)
+        device_to_alias = build_device_name_to_alias_map()
+        gpu_data = _collect_gpu_hosts(conn)
+        for gpu_type in gpu_data.get("gpu_types", []):
+            device_name = gpu_type["device_name"]
+            alias = device_to_alias.get(device_name)
+            if alias:
+                norm = normalize_gpu_alias(alias)
+                if norm:
+                    aliases.add(norm)
 
-            device_to_alias = build_device_name_to_alias_map()
-            gpu_data = _collect_gpu_hosts(admin_conn)
-            for gpu_type in gpu_data.get("gpu_types", []):
-                device_name = gpu_type["device_name"]
-                alias = device_to_alias.get(device_name)
-                if alias:
-                    norm = normalize_gpu_alias(alias)
-                    if norm:
-                        aliases.add(norm)
-
-            return sorted(aliases)
-        finally:
-            admin_conn.close()
+        return sorted(aliases)
 
     return await asyncio.to_thread(_collect)
 
@@ -608,6 +642,13 @@ def is_gpu_flavor(flavor: Any = None, extra_specs: dict | None = None) -> bool:
             getattr(flavor, "is_gpu", None), bool
         ):
             explicit_gpu = flavor.is_gpu
+    for key, value in specs.items():
+        if re.fullmatch(r"resources\d*:[VP]GPU", str(key)):
+            try:
+                if int(value) > 0:
+                    return True
+            except (TypeError, ValueError):
+                continue
     for entry in str(specs.get("pci_passthrough:alias", "")).split(","):
         entry = entry.strip()
         if not entry:
@@ -630,43 +671,28 @@ GpuQuotaDenied = gpu_quota.GpuQuotaDenied
 GpuQuotaUnavailable = gpu_quota.GpuQuotaUnavailable
 
 
-async def require_gpu_quota(conn: Any, flavor: Any) -> bool:
-    """Require an affirmative GPU quota decision before mutation."""
-    if not is_gpu_flavor(flavor):
+async def require_gpu_quota(conn: Any, flavor: Any, *, project_id: str) -> bool:
+    """Use target Afterglow domain admission policy, or its legacy GPU ledger."""
+    from app.services import compute_pools
+
+    gpu_required = is_gpu_flavor(flavor)
+    try:
+        snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
+        if snapshot.get("state") == "paused":
+            raise GpuQuotaDenied("Domain compute pool is paused")
+        if snapshot["enabled"]:
+            requirements = await compute_pools.flavor_pool_requirements(conn, flavor, snapshot=snapshot)
+            result = compute_pools.evaluate_pool_snapshot(snapshot, requirements)
+            if not result["selectable"]:
+                raise GpuQuotaDenied("Domain compute pool quota exceeded")
+            return gpu_required
+    except compute_pools.ComputePoolDenied as exc:
+        raise GpuQuotaDenied(str(exc)) from exc
+    except compute_pools.ComputePoolUnavailable as exc:
+        raise GpuQuotaUnavailable(str(exc)) from exc
+    if not gpu_required:
         return False
+    from app.services.flavor_eligibility import parse_gpu_demand
 
-    project_id = getattr(conn, "_afterglow_project_id", None) or getattr(conn, "current_project_id", None)
-
-    flavor_extra_specs = (
-        flavor.get("extra_specs") if isinstance(flavor, dict) else getattr(flavor, "extra_specs", None)
-    ) or {}
-    alias_str = flavor_extra_specs.get("pci_passthrough:alias", "")
-    requested_gpus: dict[str, int] = {}
-    if alias_str:
-        for entry in str(alias_str).split(","):
-            entry = entry.strip()
-            if not entry or "audio" in entry.lower():
-                continue
-            if not is_gpu_flavor(extra_specs={"pci_passthrough:alias": entry}):
-                continue
-            if ":" in entry:
-                alias_name, _, count_str = entry.rpartition(":")
-                alias_name = alias_name.strip()
-                try:
-                    count = int(count_str.strip())
-                    if count <= 0:
-                        count = 1
-                except ValueError:
-                    count = 1
-            else:
-                alias_name = entry
-                count = 1
-            norm = normalize_gpu_alias(alias_name)
-            if norm:
-                requested_gpus[norm] = requested_gpus.get(norm, 0) + count
-
-    if not requested_gpus:
-        requested_gpus = {"GPU": 1}
-
-    await gpu_quota.check_gpu_quota(conn, project_id, requested_gpus)
+    await gpu_quota.check_gpu_quota(conn, project_id, parse_gpu_demand(flavor))
     return True

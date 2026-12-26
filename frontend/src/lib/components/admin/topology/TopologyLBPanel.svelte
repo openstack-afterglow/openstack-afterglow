@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/topology';
 	import type { TopologyLoadBalancer } from '$lib/types/topology';
+	import { createTopologyLoadBalancerStatus } from '$lib/stores/topologyLoadBalancerStatus.svelte';
 
-	let { lb, onClose }: { lb: TopologyLoadBalancer; onClose: () => void } = $props();
+	let { lb: snapshot, autoRefresh = false, onClose }: { lb: TopologyLoadBalancer; autoRefresh?: boolean; onClose: () => void } = $props();
+	const status = createTopologyLoadBalancerStatus(() => snapshot, () => autoRefresh, true);
+	const lb = $derived(status.row);
 </script>
 
 <div class="p-6 space-y-5">

@@ -1,0 +1,148 @@
+import type { GpuReservation, MetricPoint } from '$lib/types/gpuReservation';
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+export const TIMELINE_RANGES = ['6h', '1d', '3d', '1w', '2w', '4w'] as const;
+export type TimelineRange = (typeof TIMELINE_RANGES)[number];
+
+/** Past is shown as measured history; future as reservations only. */
+const RANGES: Record<TimelineRange, { past: number; future: number; tick: number }> = {
+	'6h': { past: 2 * HOUR, future: 4 * HOUR, tick: HOUR },
+	'1d': { past: 12 * HOUR, future: 12 * HOUR, tick: 3 * HOUR },
+	'3d': { past: DAY, future: 2 * DAY, tick: 6 * HOUR },
+	'1w': { past: 2 * DAY, future: 5 * DAY, tick: 6 * HOUR },
+	'2w': { past: 5 * DAY, future: 9 * DAY, tick: 12 * HOUR },
+	'4w': { past: 14 * DAY, future: 14 * DAY, tick: 2 * DAY },
+};
+
+/** About 24 hours on wide screens, with a readable and draggable minimum everywhere. */
+export function timelineHourWidth(availableWidth: number): number {
+	return Math.max(44, Math.floor(availableWidth / 24));
+}
+
+/** Calendar days in browser time: keep the local clock time when moving across DST. */
+export function timelineJump(at: number, range: TimelineRange, direction: -1 | 1): number {
+	const duration = RANGES[range].past + RANGES[range].future;
+	if (duration < DAY) return at + direction * duration;
+	const date = new Date(at);
+	date.setDate(date.getDate() + direction * (duration / DAY));
+	return date.getTime();
+}
+
+/** Stable rolling 24-hour request keys, with a day of reserve on either side. */
+export function bookingHistoryWindows(from: number, to: number, anchor: number, earliest: number): [number, number][] {
+	const start = Math.max(from - DAY, earliest);
+	const end = Math.min(to + DAY, anchor);
+	const windows: [number, number][] = [];
+	if (end <= start) return windows;
+	for (let day = anchor + Math.floor((start - anchor) / DAY) * DAY; day < end; day += DAY) {
+		windows.push([Math.max(earliest, day), Math.min(anchor, day + DAY)]);
+	}
+	return windows;
+}
+
+export interface TimelineWindow {
+	start: number;
+	end: number;
+	now: number;
+	tick: number;
+}
+
+export function timelineWindow(range: TimelineRange, now: number, offset = 0): TimelineWindow {
+	const spec = RANGES[range];
+	return { start: now + offset - spec.past, end: now + offset + spec.future, now, tick: spec.tick };
+}
+
+export interface TimelineTick {
+	at: number;
+	/** Local midnight; carries a date label, others only an hour label. */
+	major: boolean;
+}
+
+export function timelineTicks(window: TimelineWindow): TimelineTick[] {
+	const ticks: TimelineTick[] = [];
+	const first = new Date(window.start);
+	if (window.tick >= DAY) {
+		first.setHours(0, 0, 0, 0);
+		// Counted from a fixed day, so that the labels stay where they are while the window moves.
+		for (; first.getTime() <= window.end; first.setDate(first.getDate() + 1)) {
+			const day = Date.UTC(first.getFullYear(), first.getMonth(), first.getDate()) / DAY;
+			if (first.getTime() >= window.start && day % (window.tick / DAY) === 0) ticks.push({ at: first.getTime(), major: true });
+		}
+	} else {
+		// Subtract rather than setting the local clock: the second 01:xx in a DST fold stays the second hour.
+		first.setTime(first.getTime() - first.getMinutes() * 60_000 - first.getSeconds() * 1000 - first.getMilliseconds());
+		let at = first.getTime();
+		// Walk actual hours with local labels so daylight-saving transitions retain midnight ticks.
+		for (; at <= window.end; at += HOUR) {
+			const hour = new Date(at).getHours();
+			if (at >= window.start && hour % (window.tick / HOUR) === 0) ticks.push({ at, major: hour === 0 });
+		}
+	}
+	return ticks;
+}
+
+export function percentAt(at: number, window: TimelineWindow): number {
+	return ((at - window.start) / (window.end - window.start)) * 100;
+}
+
+/** Only searchable hardware attributes, never an instance name or address. */
+export function matchesTimelineSpec(
+	query: string, models: readonly { model: string; count: number }[], count: number,
+	compute: { vcpus: number; ram_mb: number } | null, labels: readonly string[], locale: string,
+): boolean {
+	const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase(locale).replace(/[^\p{L}\p{N}.]+/gu, ' ').trim();
+	const tokens = normalize(query).split(/\s+/).filter(Boolean);
+	const text = normalize([
+		...models.map((model) => `${model.model} ${model.count} GPU`), `${count} GPU`, ...labels,
+		...(compute ? [`${compute.vcpus} vCPU`, `${compute.ram_mb / 1024} GiB GB RAM`, `${compute.ram_mb} MiB MB`] : []),
+	].join(' '));
+	const specWords = text.split(' ');
+	return tokens.every((token) => /^\d+(?:\.\d+)?$/.test(token) ? specWords.includes(token) : text.includes(token));
+}
+
+/** Display shorthand for a reported IPv4 address, never an invented internal address. */
+export function residentIpSuffix(address?: string | null): string {
+	return address?.match(/^\d{1,3}\.\d{1,3}\.\d{1,3}(\.\d{1,3})$/)?.[1] ?? '';
+}
+
+export interface TimelineBlock {
+	left: number;
+	width: number;
+	clippedStart: boolean;
+	clippedEnd: boolean;
+}
+
+/** Position of a reservation on the axis, or null when it lies fully outside it. */
+export function clipBlock(startsAt: string, endsAt: string, window: TimelineWindow): TimelineBlock | null {
+	const start = Date.parse(startsAt);
+	const end = Date.parse(endsAt);
+	if (!Number.isFinite(start) || !Number.isFinite(end) || end <= window.start || start >= window.end) return null;
+	const left = Math.max(start, window.start);
+	const right = Math.min(end, window.end);
+	return {
+		left: percentAt(left, window),
+		width: ((right - left) / (window.end - window.start)) * 100,
+		clippedStart: start < window.start,
+		clippedEnd: end > window.end,
+	};
+}
+
+export function latestValue(series: MetricPoint[] | undefined): number | null {
+	if (!series?.length) return null;
+	const last = series[series.length - 1];
+	return Number.isFinite(last.value) ? last.value : null;
+}
+
+export function formatPercent(value: number | null): string {
+	return value === null ? '—' : `${Math.round(value)}%`;
+}
+
+export function gpuIndexes(count: number): number[] {
+	return Array.from({ length: count }, (_, index) => index);
+}
+
+export function bookingGpuLabels(row: GpuReservation): string {
+	return (row.gpu_indices ?? gpuIndexes(row.gpu_count)).map((index) => `GPU ${index}`).join(', ');
+}

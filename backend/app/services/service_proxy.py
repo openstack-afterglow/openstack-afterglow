@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import ssl
+from collections.abc import AsyncIterable, Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -15,6 +17,8 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from app.config import get_settings
 from app.services import keystone
+from app.services.lumen_ingress import attach_lumen_ingress
+from app.services.service_authorization import authorize_service_request
 
 if TYPE_CHECKING:
     import openstack
@@ -31,6 +35,7 @@ EXCLUDED_RESPONSE_HEADERS: set[str] = {
     "te",
     "trailers",
     "upgrade",
+    "x-lumen-ingress",
 }
 
 FORWARDED_REQUEST_HEADERS: tuple[str, ...] = (
@@ -115,13 +120,22 @@ def _configured_internal_endpoint(service_type: str) -> str | None:
     return endpoint or None
 
 
-def _get_internal_endpoint(token: str, project_id: str, service_type: str) -> str | None:
+def _get_internal_endpoint(
+    token: str, project_id: str, service_type: str, *, api_timeout: float | None = None, native_access=None
+) -> str | None:
     """Resolve a service endpoint from the caller-scoped Keystone catalog."""
     if endpoint := _configured_internal_endpoint(service_type):
         return endpoint
     conn: openstack.connection.Connection | None = None
+    connection_options = {"api_timeout": api_timeout} if api_timeout is not None else {}
+    if native_access is not None:
+        connection_options["native_access"] = native_access
     try:
-        conn = keystone.get_openstack_connection(token, project_id)
+        conn = (
+            keystone.get_openstack_connection(token, project_id, **connection_options)
+            if project_id
+            else keystone.get_openstack_connection(token, "", system_scope=True, **connection_options)
+        )
         endpoint = conn.session.get_endpoint(service_type=service_type, interface="internal")
         return endpoint.rstrip("/") if endpoint else None
     except Exception as exc:
@@ -164,6 +178,47 @@ def _forwarded_headers(request: Request) -> dict[str, str]:
     return headers
 
 
+_DROVER_APPLICATION_ERRORS = frozenset(
+    {
+        "application_template_not_found",
+        "invalid_application_inputs",
+        "application_minimum_nodes",
+        "application_installation_not_found",
+        "application_storage_unavailable",
+        "cluster_not_found",
+        "cluster_not_active",
+        "application_already_installed",
+        "application_not_failed",
+        "application_installation_busy",
+        "application_data_present",
+        "application_external_custom_resources",
+        "chart_checksum_mismatch",
+        "chart_download_failed",
+    }
+)
+
+
+async def _drover_application_error(upstream: httpx.Response) -> JSONResponse:
+    # In particular, FastAPI/Pydantic validation errors may echo the submitted input.
+    detail = "application_request_failed"
+    try:
+        body = bytearray()
+        async for chunk in upstream.aiter_bytes(chunk_size=4096):
+            body.extend(chunk)
+            if len(body) > 16 * 1024:
+                break
+        else:
+            payload = json.loads(body)
+            code = payload.get("detail") if isinstance(payload, dict) else None
+            if isinstance(code, str) and code in _DROVER_APPLICATION_ERRORS:
+                detail = code
+    except (ValueError, httpx.HTTPError):
+        pass
+    return JSONResponse(
+        status_code=upstream.status_code, content={"detail": detail}, headers={"Cache-Control": "no-store"}
+    )
+
+
 async def _forward(
     service_type: str,
     request: Request,
@@ -172,6 +227,8 @@ async def _forward(
     endpoint: str | None,
     headers: dict[str, str],
     read_timeout: float | None = None,
+    content: AsyncIterable[bytes] | None = None,
+    sensitive: bool = False,
 ) -> Response:
     if not endpoint:
         return JSONResponse(
@@ -189,8 +246,13 @@ async def _forward(
         )
     upstream_url = _append_query(upstream_url, request.url.query)
 
-    content = request.stream() if request.method in {"POST", "PUT", "PATCH", "DELETE"} else None
+    if content is None and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        content = request.stream()
     settings = get_settings()
+    if service_type == "lumen" and "x-auth-token" in headers:
+        attach_lumen_ingress(
+            headers, secret=settings.service_lumen_ingress_secret, method=request.method, url=upstream_url
+        )
     client = httpx.AsyncClient(
         timeout=httpx.Timeout(30.0, connect=5.0, read=read_timeout if read_timeout is not None else 30.0),
         verify=settings.ssl_verify,
@@ -204,23 +266,48 @@ async def _forward(
         )
         upstream_response = await client.send(outgoing, stream=True)
     except Exception as exc:
-        _logger.warning("Upstream proxy request to %s failed: %s", upstream_url, exc)
+        if service_type == "lumen" and upstream_path.startswith("/v1/admin/providers"):
+            # Private URLs and transport exception text can contain credentials.
+            _logger.warning("Upstream proxy request to lumen provider administration failed")
+        elif service_type == "lumen":
+            # Paths, queries, and transport errors can contain private note data or ingress proof.
+            _logger.warning("Upstream proxy request to Lumen failed")
+        elif sensitive:
+            _logger.warning("Upstream proxy request to %s private route failed", service_type)
+        else:
+            _logger.warning("Upstream proxy request to %s failed: %s", upstream_url, exc)
         await client.aclose()
         return JSONResponse(
             status_code=503,
             content={"detail": f"{service_type} 서비스를 사용할 수 없습니다"},
         )
 
+    private_drover = sensitive and service_type == "drover"
+    if private_drover and not upstream_response.is_success:
+        try:
+            return await _drover_application_error(upstream_response)
+        finally:
+            await upstream_response.aclose()
+            await client.aclose()
+
     raw_headers = [
         (name.lower().encode("latin-1"), value.encode("latin-1"))
         for name, value in upstream_response.headers.multi_items()
-        if name.lower() not in EXCLUDED_RESPONSE_HEADERS
+        if name.lower() not in EXCLUDED_RESPONSE_HEADERS and not (private_drover and name.lower() == "cache-control")
     ]
+
+    if private_drover:
+        raw_headers.append((b"cache-control", b"no-store"))
 
     async def stream_content():
         try:
             async for chunk in upstream_response.aiter_raw():
                 yield chunk
+        except Exception:
+            if not private_drover:
+                raise
+            # Never surface raw transport errors from a request carrying application inputs.
+            _logger.warning("Upstream private Drover response ended unexpectedly")
         finally:
             await upstream_response.aclose()
             await client.aclose()
@@ -231,7 +318,13 @@ async def _forward(
 
 
 async def proxy(
-    service_type: str, request: Request, upstream_path: str, *, read_timeout: float | None = None
+    service_type: str,
+    request: Request,
+    upstream_path: str,
+    *,
+    read_timeout: float | None = None,
+    prepare_body: Callable[[Request], Awaitable[AsyncIterable[bytes]]] | None = None,
+    sensitive: bool = False,
 ) -> Response:
     """Proxy a browser request using its validated caller-scoped Keystone token."""
     token_info = getattr(request.state, "token_info", None)
@@ -239,19 +332,33 @@ async def proxy(
     logical_project_id = token_info.get("project_id") if token_info else None
     if not token or not logical_project_id:
         raise HTTPException(status_code=401, detail="인증이 필요합니다")
+    await authorize_service_request(service_type, request, upstream_path)
+    if service_type == "drover" and upstream_path.rstrip("/") == "/v1/clusters/async" and request.method == "POST":
+        # Inspect only after scope authorization; Request.stream() replays the original bytes.
+        try:
+            body = await request.json()
+            sensitive = sensitive or not isinstance(body, dict) or "application_template" in body
+        except (UnicodeError, ValueError):
+            sensitive = True
+    content = await prepare_body(request) if prepare_body is not None else None
 
-    connection_project_id = logical_project_id
-    if service_type == "lumen":
-        connection_project_id = (token_info.get("connection_project_id") if token_info else None) or logical_project_id
+    connection_project_id = token_info.get("connection_project_id", logical_project_id)
 
     endpoint = await asyncio.to_thread(_get_internal_endpoint, token, connection_project_id, service_type)
     headers = _forwarded_headers(request)
     headers["x-auth-token"] = token
     headers["x-project-id"] = connection_project_id
-    if service_type == "lumen" and logical_project_id != connection_project_id:
+    if logical_project_id != connection_project_id:
         headers["x-target-project-id"] = logical_project_id
     return await _forward(
-        service_type, request, upstream_path, endpoint=endpoint, headers=headers, read_timeout=read_timeout
+        service_type,
+        request,
+        upstream_path,
+        endpoint=endpoint,
+        headers=headers,
+        read_timeout=read_timeout,
+        content=content,
+        sensitive=sensitive,
     )
 
 
@@ -262,10 +369,9 @@ async def get_json(service_type: str, request: Request, upstream_path: str) -> A
     logical_project_id = token_info.get("project_id") if token_info else None
     if not token or not logical_project_id:
         raise HTTPException(status_code=401, detail="인증이 필요합니다")
+    await authorize_service_request(service_type, request, upstream_path)
 
-    connection_project_id = logical_project_id
-    if service_type == "lumen":
-        connection_project_id = (token_info.get("connection_project_id") if token_info else None) or logical_project_id
+    connection_project_id = token_info.get("connection_project_id", logical_project_id)
 
     endpoint = await asyncio.to_thread(_get_internal_endpoint, token, connection_project_id, service_type)
     if not endpoint:
@@ -281,9 +387,11 @@ async def get_json(service_type: str, request: Request, upstream_path: str) -> A
     headers = _forwarded_headers(request)
     headers["x-auth-token"] = token
     headers["x-project-id"] = connection_project_id
-    if service_type == "lumen" and logical_project_id != connection_project_id:
+    if logical_project_id != connection_project_id:
         headers["x-target-project-id"] = logical_project_id
     settings = get_settings()
+    if service_type == "lumen":
+        attach_lumen_ingress(headers, secret=settings.service_lumen_ingress_secret, method="GET", url=upstream_url)
     try:
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(30.0, connect=5.0),
@@ -291,7 +399,10 @@ async def get_json(service_type: str, request: Request, upstream_path: str) -> A
         ) as client:
             response = await client.get(upstream_url, headers=headers)
     except Exception as exc:
-        _logger.warning("Upstream JSON request to %s failed: %s", upstream_url, exc)
+        if service_type == "lumen":
+            _logger.warning("Upstream JSON request to Lumen failed")
+        else:
+            _logger.warning("Upstream JSON request to %s failed: %s", upstream_url, exc)
         raise HTTPException(status_code=503, detail=f"{service_type} 서비스를 사용할 수 없습니다") from exc
 
     if response.status_code >= 400:
@@ -308,6 +419,119 @@ async def get_json(service_type: str, request: Request, upstream_path: str) -> A
         return response.json()
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=f"{service_type} 응답 형식이 잘못되었습니다") from exc
+
+
+class NativePolicyError(HTTPException):
+    """Failed native policy read. The HTTP status keeps its existing consumer meaning; the reason names the raise site."""
+
+    def __init__(self, status_code: int, reason: str, detail: str = "Native service policy is unavailable") -> None:
+        super().__init__(status_code=status_code, detail=detail)
+        self.reason = reason
+
+
+async def get_policy_capabilities(service_type: str, token_info: dict, *, timeout: float | None = None) -> dict:
+    """Read current operator-policy decisions using the original native subject.
+
+    This transport must not recurse through browser action authorization or
+    exchange a package subject token. Native services own policy evaluation.
+    """
+    from app.services.service_permissions import SERVICE_CAPABILITIES
+
+    if service_type not in SERVICE_CAPABILITIES:
+        raise NativePolicyError(403, "policy_local_guard", "Unknown service policy")
+    token = token_info.get("token")
+    project_id = token_info.get("project_id")
+    connection_project = token_info.get("connection_project_id", project_id)
+    if not token or not project_id:
+        raise NativePolicyError(401, "policy_local_guard", "Authentication required")
+    if connection_project != project_id and token_info.get("_live_system_admin") is not True:
+        raise NativePolicyError(403, "policy_local_guard", "Original subject and target project disagree")
+    settings = get_settings()
+    if service_type == "palimpsest":
+        endpoint = _package_endpoint(_configured_internal_endpoint(service_type))
+        verify = ssl.create_default_context(cafile=settings.os_cacert or None)
+    else:
+        options = {"native_access": token_info["_native_access"]} if "_native_access" in token_info else {}
+        if timeout is None:
+            endpoint = await asyncio.to_thread(
+                _get_internal_endpoint, token, connection_project, service_type, **options
+            )
+        else:
+            from app.services.mcp_control_plane.sdk import run_sdk
+
+            # Preview alone opts into a bounded transport and owned thread drain.
+            # Ordinary browser/runtime policy consumers retain their existing limits.
+            endpoint = await run_sdk(
+                _get_internal_endpoint, token, connection_project, service_type, api_timeout=timeout, **options
+            )
+        verify = settings.ssl_verify
+    if not endpoint:
+        raise NativePolicyError(503, "policy_unreachable")
+    try:
+        url = join_version_aware_url(endpoint, "/v1/policy/capabilities")
+    except ValueError as exc:
+        raise NativePolicyError(503, "policy_unreachable") from exc
+    headers = {"x-auth-token": token, "x-project-id": connection_project, "accept": "application/json"}
+    if connection_project != project_id:
+        headers["x-target-project-id"] = project_id
+    if service_type == "lumen":
+        attach_lumen_ingress(headers, secret=settings.service_lumen_ingress_secret, method="GET", url=url)
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout if timeout is not None else 30.0, connect=min(timeout or 5.0, 5.0)),
+            verify=verify,
+            follow_redirects=False,
+        ) as client:
+            response = await client.get(url, headers=headers)
+    except httpx.HTTPError as exc:
+        raise NativePolicyError(503, "policy_unreachable") from exc
+    if response.status_code != 200:
+        code = response.status_code
+        if code == 401:
+            raise NativePolicyError(401, "policy_unauthorized")
+        if code == 403:
+            raise NativePolicyError(403, "policy_forbidden")
+        raise NativePolicyError(503, "policy_not_found" if code == 404 else "policy_upstream_error")
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise NativePolicyError(502, "policy_invalid_response", "Invalid native policy response") from exc
+    known = frozenset(SERVICE_CAPABILITIES[service_type])
+    if service_type == "palimpsest" and isinstance(payload, dict) and "capabilities" not in payload:
+        payload = _palimpsest_capabilities(payload)
+    if (
+        not isinstance(payload, dict)
+        or payload.get("service") != service_type
+        or not isinstance(payload.get("capabilities"), list)
+        or any(not isinstance(leaf, str) or leaf not in known for leaf in payload["capabilities"])
+        or not isinstance(payload.get("actions"), list)
+        or any(not isinstance(action, str) or not action for action in payload["actions"])
+    ):
+        raise NativePolicyError(502, "policy_invalid_response", "Invalid native policy response")
+    return payload
+
+
+# Palimpsest 0.3.13+ reports only native actions (role-based policy, no service
+# roles). Each capability leaf is granted by exactly the action it used to imply.
+_PALIMPSEST_ACTION_CAPABILITIES = {
+    "packages:inventory": "palimpsest-inventory_reader",
+    "packages:read": "palimpsest-download_user",
+    "packages:write": "palimpsest-publish_editor",
+    "keys:issue": "palimpsest-keys_editor",
+    "keys:revoke": "palimpsest-keys_admin",
+}
+
+
+def _palimpsest_capabilities(payload: dict) -> dict:
+    actions = payload.get("actions")
+    if not isinstance(actions, list):
+        return payload
+    leaves = {
+        _PALIMPSEST_ACTION_CAPABILITIES[action]
+        for action in actions
+        if isinstance(action, str) and action in _PALIMPSEST_ACTION_CAPABILITIES
+    }
+    return {**payload, "capabilities": sorted(leaves)}
 
 
 async def resolve_service_endpoint(service_type: str) -> str | None:
@@ -382,12 +606,15 @@ async def package_member_request(
     info = getattr(request.state, "token_info", None) or {}
     if not info.get("token") or not info.get("project_id"):
         raise HTTPException(status_code=401, detail="Authentication required")
-    if info.get("connection_project_id", info["project_id"]) != info["project_id"]:
+    connection_project_id = info.get("connection_project_id", info["project_id"])
+    if connection_project_id != info["project_id"] and info.get("_live_system_admin") is not True:
         raise HTTPException(status_code=403, detail="Original subject and target project disagree")
     # Same trusted configured Hub as the key gateway; never catalog discovery,
     # which would re-authenticate (exchange) the original subject token.
     endpoint = _package_endpoint(_configured_internal_endpoint("palimpsest"))
-    headers = {"x-auth-token": info["token"], "x-project-id": info["project_id"], "accept": "application/json"}
+    headers = {"x-auth-token": info["token"], "x-project-id": connection_project_id, "accept": "application/json"}
+    if info["project_id"] != connection_project_id:
+        headers["x-target-project-id"] = info["project_id"]
     if forward_body and request.headers.get("content-type"):
         headers["content-type"] = request.headers["content-type"]
     if stream and request.headers.get("range"):

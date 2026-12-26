@@ -22,6 +22,8 @@ spec:
         app: notion-worker
     spec:
       terminationGracePeriodSeconds: 30
+      initContainers:
+        {{- include "afterglow.schemaContainer" (dict "image" .Values.image.backend "resources" .Values.resources.notionWorker "verifyOnly" true) | nindent 8 }}
       containers:
         - name: notion-worker
           image: {{ .Values.image.worker.repository }}:{{ .Values.image.worker.tag }}
@@ -58,6 +60,28 @@ spec:
                 secretKeyRef:
                   name: afterglow-secrets
                   key: DATABASE_URL
+            - name: NOTION_CONFIG_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: NOTION_CONFIG_ENCRYPTION_KEY
+                  optional: true
+            {{- range $key := list "SMTP_PASSWORD" "IMAP_PASSWORD" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: {{ $key }}
+                  optional: true
+            {{- end }}
+            {{- range .Values.auth.providerKeys }}
+            - name: {{ printf "AUTH__PROVIDERS__%s__CLIENT_SECRET" (upper .) }}
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: {{ printf "AUTH__PROVIDERS__%s__CLIENT_SECRET" (upper .) }}
+                  optional: true
+            {{- end }}
           volumeMounts:
             - name: afterglow-config-volume
               mountPath: /app/afterglow.conf

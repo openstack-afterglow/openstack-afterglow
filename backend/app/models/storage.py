@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, IPvAnyAddress, model_validator
 
 
 class ExportLocation(BaseModel):
@@ -87,6 +87,7 @@ class VolumeInfo(BaseModel):
     attachments: list[dict] = []
     bootable: bool = False
     volume_image_metadata: dict | None = None
+    created_at: str | None = None
 
 
 VolumeDeleteRootCause = Literal[
@@ -98,6 +99,9 @@ VolumeDeleteRootCause = Literal[
     "authorization_denied",
     "dependency_unknown",
     "deleting_in_progress",
+    "creation_in_progress",
+    "creation_stalled",
+    "creation_active_watcher",
     "backend_lookup_unknown",
     "backend_inconsistent",
     "backend_present_consistent",
@@ -115,6 +119,7 @@ VolumeDeleteRecoveryStatus = Literal[
     "backend_residue",
     "backend_unverified",
     "blocked",
+    "state_reset",
     "failed",
 ]
 
@@ -123,6 +128,7 @@ VolumeDeleteRecoveryAction = Literal[
     "restore_name_mapping",
     "verify_name_mapping",
     "recheck_state",
+    "reset_state",
     "force_delete",
     "reset_attach_status",
     "verify_after_force_delete",
@@ -208,6 +214,8 @@ class VolumeDeleteDiagnostic(BaseModel):
     size_gb: int | None = None
     backend_host: str | None = None
     updated_at: str | None = None
+    creation_age_seconds: float | None = None
+    owner_service_hint: str | None = None
     attachments: list[dict] = []
     dependencies: list[VolumeDeleteDependency] = []
     messages: list[VolumeDeleteMessage] = []
@@ -232,6 +240,7 @@ class VolumeDeleteRecoveryResult(BaseModel):
     status: VolumeDeleteRecoveryStatus
     verified_deleted: bool
     final_status: str | None = None
+    previous_status: str | None = None
     backend_verification: Literal["verified", "unavailable", "residue", "unknown"] = "unavailable"
     quota_verification: Literal["verified", "mismatch", "unavailable"] = "unavailable"
     diagnostic: VolumeDeleteDiagnostic
@@ -254,6 +263,7 @@ class SubnetDetail(BaseModel):
     name: str
     cidr: str
     gateway_ip: str | None = None
+    ip_version: int = 4
     dhcp_enabled: bool = True
 
 
@@ -328,6 +338,7 @@ class AdminSubnetPort(BaseModel):
     mac_address: str
     device_owner: str
     device_id: str
+    device_name: str | None = None
     project_id: str | None = None
     ip_addresses: list[str] = []
     binding_host_id: str | None = None
@@ -339,6 +350,7 @@ class SubnetIpAllocation(BaseModel):
     port_name: str
     device_owner: str
     device_id: str
+    device_name: str | None = None
     project_id: str | None = None
     binding_host_id: str | None = None
 
@@ -355,6 +367,16 @@ class DhcpBindingInfo(BaseModel):
     port_ids: list[str] = []
 
 
+class SubnetIpUsage(BaseModel):
+    total_pool_ips: str = Field(pattern=r"^(0|[1-9][0-9]*)$", strict=True)
+    allocated_ips: str = Field(pattern=r"^(0|[1-9][0-9]*)$", strict=True)
+    allocated_pool_ips: str = Field(pattern=r"^(0|[1-9][0-9]*)$", strict=True)
+    reserved_pool_ips: str = Field(pattern=r"^(0|[1-9][0-9]*)$", strict=True)
+    available_pool_ips: str | None = Field(pattern=r"^(0|[1-9][0-9]*)$", strict=True)
+    outside_pool_ips: str = Field(pattern=r"^(0|[1-9][0-9]*)$", strict=True)
+    allocation_mode: Literal["pool", "slaac", "dhcpv6-stateless"]
+
+
 class AdminSubnetDetail(BaseModel):
     id: str
     name: str
@@ -365,11 +387,15 @@ class AdminSubnetDetail(BaseModel):
     gateway_ip: str | None = None
     ip_version: int
     dhcp_enabled: bool
+    ip_usage: SubnetIpUsage
     allocation_pools: list[AllocationPool] = []
+    dns_nameservers: list[str] = []
+    revision_number: int | None = None
     ports: list[AdminSubnetPort] = []
     allocations: list[SubnetIpAllocation] = []
     dhcp_bindings: list[DhcpBindingInfo] = []
     dhcp_agent_data_available: bool = True
+    device_names_available: bool = True
 
 
 class CreateVolumeRequest(BaseModel):
@@ -468,6 +494,33 @@ class UpdateSubnetRequest(BaseModel):
     enable_dhcp: bool | None = None
 
 
+class SubnetPoolRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: IPvAnyAddress
+    end: IPvAnyAddress
+
+
+class AdminUpdateSubnetRequest(BaseModel):
+    """Only fields present in the request change; ``gateway_ip: null`` removes the gateway."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, max_length=255)
+    gateway_ip: IPvAnyAddress | None = None
+    enable_dhcp: bool | None = None
+    allocation_pools: list[SubnetPoolRange] | None = Field(default=None, max_length=64)
+    dns_nameservers: list[IPvAnyAddress] | None = Field(default=None, max_length=16)
+    expected_revision: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _has_change(self):
+        changed = self.model_fields_set - {"expected_revision"}
+        if not changed:
+            raise ValueError("At least one subnet field is required")
+        if any(getattr(self, field) is None for field in changed - {"gateway_ip"}):
+            raise ValueError("Only gateway_ip may be null")
+        return self
+
+
 class CreateNetworkSubnetSpec(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     cidr: str
@@ -497,6 +550,8 @@ class FloatingIpInfo(BaseModel):
     project_id: str | None = None
     instance_id: str | None = None
     instance_name: str | None = None
+    # Used only for Afterglow's own SSH to a private-only GPU instance; never offer it as an address to connect to.
+    management_only: bool = False
 
 
 class AssociateFipRequest(BaseModel):
@@ -557,6 +612,10 @@ class AdminTopologyNetwork(TopologyNetwork):
     provider_network_type: str | None = None
     provider_segmentation_id: int | None = None
     provider_physical_network: str | None = None
+    project_name: str | None = None
+    domain_id: str | None = None
+    domain_name: str | None = None
+    owner_status: str = "unknown_owner"
 
 
 class TopologyLBMember(BaseModel):

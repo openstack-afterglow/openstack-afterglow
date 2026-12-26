@@ -2,6 +2,7 @@ import type { FloatingIpInfo } from '$lib/types/networks';
 
 export interface SubnetDetail {
 	id: string; name: string; cidr: string;
+	ip_version: number;
 	gateway_ip: string | null; dhcp_enabled: boolean;
 }
 export interface TopologyNetwork {
@@ -14,6 +15,10 @@ export interface TopologyNetwork {
 	provider_network_type?: string | null;
 	provider_segmentation_id?: number | null;
 	provider_physical_network?: string | null;
+	project_name?: string | null;
+	domain_id?: string | null;
+	domain_name?: string | null;
+	owner_status?: 'known' | 'unknown_owner' | 'deleted_project' | 'deleted_domain';
 }
 export interface TopologyRouterRoute {
 	destination: string;

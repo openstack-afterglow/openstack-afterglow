@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { bookingHistoryWindows, clipBlock, formatPercent, latestValue, matchesTimelineSpec, timelineHourWidth, timelineJump, timelineTicks, timelineWindow } from './gpuTimeline';
+
+const NOW = Date.parse('2026-12-09T12:00:00Z');
+
+describe('timeline window', () => {
+	it('shows history before now and future reservations after it', () => {
+		const window = timelineWindow('3d', NOW);
+		expect(window.now - window.start).toBe(24 * 60 * 60 * 1000);
+		expect(window.end - window.now).toBe(2 * 24 * 60 * 60 * 1000);
+	});
+
+	it('can page a four-week view into history without moving the actual now marker', () => {
+		const DAY = 86_400_000;
+		const window = timelineWindow('4w', NOW, -28 * DAY);
+		expect(window.now).toBe(NOW);
+		expect(window.end).toBe(NOW - 14 * DAY);
+		expect(window.end - window.start).toBe(28 * DAY);
+		const ticks = timelineTicks(window);
+		expect(ticks).toHaveLength(14);
+		for (const tick of ticks) {
+			expect(new Date(tick.at).getHours()).toBe(0);
+			expect(tick.major).toBe(true);
+		}
+	});
+
+	it('keeps the labels of a wide view on the same days while the view moves', () => {
+		const DAY = 86_400_000;
+		const days = (shift: number) => new Set(timelineTicks(timelineWindow('4w', NOW + shift)).map((item) => item.at));
+		const first = days(0);
+		for (const shift of [DAY, 3 * DAY, 5.5 * DAY]) {
+			const moved = [...days(shift)].filter((at) => at <= Math.max(...first) && at >= Math.min(...first));
+			expect(moved.length).toBeGreaterThan(8);
+			expect(moved.every((at) => first.has(at))).toBe(true);
+		}
+	});
+
+	it('places ticks on round local hours inside the window, marking local midnight as major', () => {
+		const window = timelineWindow('1w', NOW);
+		const ticks = timelineTicks(window);
+		expect(ticks.length).toBeGreaterThan(8);
+		for (const tick of ticks) {
+			expect(tick.at).toBeGreaterThanOrEqual(window.start);
+			expect(tick.at).toBeLessThanOrEqual(window.end);
+			expect(new Date(tick.at).getHours() % 6).toBe(0);
+			expect(tick.major).toBe(new Date(tick.at).getHours() === 0);
+		}
+	});
+});
+
+describe('reservation blocks', () => {
+	const window = timelineWindow('1d', NOW);
+
+	it('clips a block that crosses the edge and reports which side was cut', () => {
+		const block = clipBlock('2026-12-08T22:00:00Z', '2026-12-09T14:00:00Z', window);
+		expect(block).toMatchObject({ left: 0, clippedStart: true, clippedEnd: false });
+		expect(block!.width).toBeCloseTo((14 / 24) * 100, 5);
+		const after = clipBlock('2026-12-09T20:00:00Z', '2026-12-10T06:00:00Z', window);
+		expect(after).toMatchObject({ clippedStart: false, clippedEnd: true });
+		expect(after!.left + after!.width).toBeCloseTo(100, 5);
+	});
+
+	it('drops reservations outside the window and rejects malformed times', () => {
+		expect(clipBlock('2026-12-08T00:00:00Z', '2026-12-08T01:00:00Z', window)).toBeNull();
+		expect(clipBlock('2026-12-11T00:00:00Z', '2026-12-11T01:00:00Z', window)).toBeNull();
+		expect(clipBlock('nope', '2026-12-09T13:00:00Z', window)).toBeNull();
+	});
+
+	it('does not let a reservation that ends exactly at the window start leak in', () => {
+		expect(clipBlock('2026-12-09T00:00:00Z', new Date(window.start).toISOString(), window)).toBeNull();
+	});
+});
+
+describe('latest reading', () => {
+	it('is null without data and never invents a zero', () => {
+		expect(latestValue(undefined)).toBeNull();
+		expect(latestValue([])).toBeNull();
+		expect(formatPercent(null)).toBe('—');
+		expect(formatPercent(latestValue([{ ts: 1, value: 41.6 }]))).toBe('42%');
+	});
+});
+
+
+describe('fixed hour calendar', () => {
+	it('keeps touch-size cells on narrow screens and fits about 24 hours on desktop', () => {
+		expect([180, 520, 1056, 1164, 1644].map(timelineHourWidth)).toEqual([44, 44, 44, 48, 68]);
+	});
+
+	it('generates every elapsed hour and a local date boundary', () => {
+		const hour = 3_600_000;
+		const ticks = timelineTicks({ start: NOW + 123, end: NOW + 48 * hour, now: NOW, tick: hour });
+		expect(ticks.length).toBe(48);
+		for (let i = 1; i < ticks.length; i++) expect(ticks[i].at - ticks[i - 1].at).toBe(hour);
+		expect(ticks.some((tick) => tick.major)).toBe(true);
+	});
+
+	it('keeps local time when navigating by calendar days', () => {
+		for (const [range, days] of [['1d', 1], ['3d', 3], ['1w', 7], ['2w', 14], ['4w', 28]] as const) {
+			const target = new Date(NOW);
+			target.setDate(target.getDate() + days);
+			expect(timelineJump(NOW, range, 1)).toBe(target.getTime());
+			expect(timelineJump(target.getTime(), range, -1)).toBe(NOW);
+		}
+	});
+});
+
+
+describe('booking history windows', () => {
+	const day = 86_400_000;
+	it('loads adjacent days once with stable boundaries while the viewport moves', () => {
+		const anchor = NOW - 3 * day;
+		const from = anchor - 2.5 * day;
+		const expected = [[anchor - 4 * day, anchor - 3 * day], [anchor - 3 * day, anchor - 2 * day], [anchor - 2 * day, anchor - day], [anchor - day, anchor]];
+		expect(bookingHistoryWindows(from, from + day, anchor, anchor - 117 * day)).toEqual(expected);
+		expect(bookingHistoryWindows(from + 100, from + day + 100, anchor, anchor - 117 * day)).toEqual(expected);
+		expect(bookingHistoryWindows(NOW, NOW + day, anchor, anchor - 117 * day)).toEqual([]);
+		expect(bookingHistoryWindows(from, from + day, anchor, anchor - day)).toEqual([[anchor - day, anchor]]);
+	});
+});
+
+
+it('filters by GPU model and count, vCPU or RAM rather than host names', () => {
+	const lookup = (q: string) => matchesTimelineSpec(q, [{ model: 'NVIDIA RTX 6000 Ada', count: 2 }], 2, { vcpus: 16, ram_mb: 65536 }, [], 'en');
+	for (const query of ['RTX 6000', 'GPU ２', 'vCPU 16', '64 GiB', 'RTX 16 vCPU']) expect(lookup(query)).toBe(true);
+	for (const query of ['node-example', '10.0.0.1', '15 vCPU', '164 GiB']) expect(lookup(query)).toBe(false);
+});

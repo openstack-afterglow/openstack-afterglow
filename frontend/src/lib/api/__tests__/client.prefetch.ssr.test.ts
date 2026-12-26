@@ -14,7 +14,7 @@ vi.mock('$lib/config/site', async () => {
 vi.mock('$lib/stores/auth', async () => {
 	const { writable } = await import('svelte/store');
 	return {
-		auth: writable({ token: null, refreshToken: null, accessExpiresAt: null, projectId: null }),
+		auth: writable({ token: null, accessExpiresAt: null, projectId: null }),
 		logoutInProgress: writable(false),
 		getMockupProfile: () => null,
 		isMockAuthActive: () => false,

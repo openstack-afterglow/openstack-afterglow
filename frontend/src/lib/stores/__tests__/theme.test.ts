@@ -14,6 +14,11 @@ vi.stubGlobal('localStorage', {
 	},
 });
 
+/** Answers only the color-scheme query; the phone query (SYSTEM_THEME_ONLY_QUERY) stays false unless asked. */
+function media(dark: boolean | object, phone = false) {
+	return vi.fn((query: string) => (query.includes('prefers-color-scheme') ? (typeof dark === 'boolean' ? makeMql(dark) : dark) : makeMql(phone)));
+}
+
 function makeMql(matches: boolean) {
 	return {
 		matches,
@@ -67,22 +72,6 @@ describe('theme store', () => {
 		expect(storage['afterglow_theme']).toBe('light');
 	});
 
-	it('toggle() system → dark → light → system 순환', async () => {
-		const { theme } = await import('../theme');
-		expect(get(theme)).toBe('system');
-		theme.toggle();
-		expect(get(theme)).toBe('dark');
-		theme.toggle();
-		expect(get(theme)).toBe('light');
-		theme.toggle();
-		expect(get(theme)).toBe('system');
-	});
-
-	it('toggle() localStorage에 새 값 저장', async () => {
-		const { theme } = await import('../theme');
-		theme.toggle();
-		expect(storage['afterglow_theme']).toBe('dark');
-	});
 });
 
 describe('resolvedTheme', () => {
@@ -95,7 +84,7 @@ describe('resolvedTheme', () => {
 		Object.defineProperty(globalThis, 'matchMedia', {
 			writable: true,
 			configurable: true,
-			value: vi.fn().mockReturnValue(makeMql(false)),
+			value: media(false),
 		});
 		const { theme, resolvedTheme } = await import('../theme');
 		theme.set('dark');
@@ -106,7 +95,7 @@ describe('resolvedTheme', () => {
 		Object.defineProperty(globalThis, 'matchMedia', {
 			writable: true,
 			configurable: true,
-			value: vi.fn().mockReturnValue(makeMql(true)),
+			value: media(true),
 		});
 		const { theme, resolvedTheme } = await import('../theme');
 		theme.set('light');
@@ -117,7 +106,7 @@ describe('resolvedTheme', () => {
 		Object.defineProperty(globalThis, 'matchMedia', {
 			writable: true,
 			configurable: true,
-			value: vi.fn().mockReturnValue(makeMql(false)),
+			value: media(false),
 		});
 		const { theme, resolvedTheme } = await import('../theme');
 		theme.set('system');
@@ -128,7 +117,7 @@ describe('resolvedTheme', () => {
 		Object.defineProperty(globalThis, 'matchMedia', {
 			writable: true,
 			configurable: true,
-			value: vi.fn().mockReturnValue(makeMql(true)),
+			value: media(true),
 		});
 		const { theme, resolvedTheme } = await import('../theme');
 		theme.set('system');
@@ -147,7 +136,7 @@ describe('resolvedTheme', () => {
 		Object.defineProperty(globalThis, 'matchMedia', {
 			writable: true,
 			configurable: true,
-			value: vi.fn().mockReturnValue(mql),
+			value: media(mql),
 		});
 
 		const { theme, resolvedTheme } = await import('../theme');
@@ -157,5 +146,37 @@ describe('resolvedTheme', () => {
 		// 시스템 다크모드 변경 이벤트 시뮬레이션
 		(changeHandler as ((event: { matches: boolean }) => void) | null)?.({ matches: true });
 		expect(get(resolvedTheme)).toBe('dark');
+	});
+});
+
+describe('phones follow the system theme', () => {
+	beforeEach(() => {
+		Object.keys(storage).forEach((k) => delete storage[k]);
+		vi.resetModules();
+	});
+
+	it('ignores a stored light/dark choice on phones but keeps it for wider screens', async () => {
+		storage['afterglow_theme'] = 'dark';
+		Object.defineProperty(globalThis, 'matchMedia', { writable: true, configurable: true, value: media(false, true) });
+		const { theme, effectiveTheme, resolvedTheme, themeFollowsSystemOnly, SYSTEM_THEME_ONLY_QUERY } = await import('../theme');
+		expect(SYSTEM_THEME_ONLY_QUERY).toBe('(max-width: 767px)');
+		expect(get(themeFollowsSystemOnly)).toBe(true);
+		expect(get(theme)).toBe('dark');
+		expect(get(effectiveTheme)).toBe('system');
+		expect(get(resolvedTheme)).toBe('light');
+		expect(storage['afterglow_theme']).toBe('dark');
+	});
+
+	it('switches between the stored choice and the system theme when the viewport crosses the phone width', async () => {
+		storage['afterglow_theme'] = 'light';
+		let phoneChange: ((e: { matches: boolean }) => void) | null = null;
+		const phone = { matches: false, addEventListener: vi.fn((_: string, handler: (e: { matches: boolean }) => void) => { phoneChange = handler; }), removeEventListener: vi.fn() };
+		Object.defineProperty(globalThis, 'matchMedia', { writable: true, configurable: true, value: vi.fn((query: string) => (query.includes('prefers-color-scheme') ? makeMql(true) : phone)) });
+		const { resolvedTheme } = await import('../theme');
+		expect(get(resolvedTheme)).toBe('light');
+		phoneChange!({ matches: true });
+		expect(get(resolvedTheme)).toBe('dark');
+		phoneChange!({ matches: false });
+		expect(get(resolvedTheme)).toBe('light');
 	});
 });

@@ -1,0 +1,5 @@
+- [x] Lumen `GET /v1/bootstrap` with pytest (sections equal their routes, refused status, auth required).
+- [x] `api.prefetchBundle` with vitest (join, warm, refused section, failed bundle, mutation invalidation).
+- [x] ChatPanel boot prefetch; proxy forwarding contract pytest.
+- [x] ARCHITECTURE, CHANGELOG, version.
+- [x] `npm run test:gate`; Lumen 0.6.46 rollout before Afterglow; production before/after waterfall.

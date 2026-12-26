@@ -1,32 +1,37 @@
 ---
+# MariaDB account state for the resolved native target (db_target.yml). Logs in with the
+# administrative account at afterglow_database_admin_address, which may bypass ProxySQL.
 - name: DB | Create afterglow database
   kolla_toolbox:
     container_engine: "{{ kolla_container_engine }}"
     module_name: mysql_db
     module_args:
-      login_host: "{{ afterglow_database_address }}"
-      login_port: "{{ afterglow_database_port }}"
+      login_host: "{{ afterglow_database_admin_address }}"
+      login_port: "{{ afterglow_database_admin_port }}"
       login_user: "{{ afterglow_database_admin_user }}"
       login_password: "{{ afterglow_database_admin_password }}"
-      name: "{{ afterglow_database_name }}"
+      name: "{{ afterglow_database_provisioning.database }}"
   run_once: true
   delegate_to: "{{ groups['afterglow'][0] }}"
   no_log: true
+  when: afterglow_database_provisioning.managed | bool
 
 - name: DB | Create afterglow database user
   kolla_toolbox:
     container_engine: "{{ kolla_container_engine }}"
     module_name: mysql_user
     module_args:
-      login_host: "{{ afterglow_database_address }}"
-      login_port: "{{ afterglow_database_port }}"
+      login_host: "{{ afterglow_database_admin_address }}"
+      login_port: "{{ afterglow_database_admin_port }}"
       login_user: "{{ afterglow_database_admin_user }}"
       login_password: "{{ afterglow_database_admin_password }}"
-      name: "{{ afterglow_database_user }}"
-      password: "{{ afterglow_database_password }}"
+      name: "{{ afterglow_database_provisioning.username }}"
+      password: "{{ afterglow_database_provisioning.password }}"
       host: "%"
-      priv: "{{ afterglow_database_name }}.*:ALL"
+      update_password: always
+      priv: "{{ afterglow_database_provisioning.database }}.*:ALL"
       state: present
   run_once: true
   delegate_to: "{{ groups['afterglow'][0] }}"
   no_log: true
+  when: afterglow_database_provisioning.managed | bool

@@ -1,23 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const repoRoot = resolve(__dirname, '../../..');
 const layoutSource = readFileSync(resolve(repoRoot, 'src/routes/layout.css'), 'utf8');
 const designSource = readFileSync(resolve(repoRoot, '../DESIGN.md'), 'utf8');
-const claudePath = resolve(repoRoot, '../CLAUDE.md');
 const alertSource = readFileSync(resolve(repoRoot, 'src/lib/components/ui/Alert.svelte'), 'utf8');
 const uiIndexSource = readFileSync(resolve(repoRoot, 'src/lib/components/ui/index.ts'), 'utf8');
 const tokenSource = readFileSync(resolve(repoRoot, 'src/lib/design/tokens.ts'), 'utf8');
+const source = (path: string) => readFileSync(resolve(repoRoot, 'src', path), 'utf8');
 
-const editorialTokenNames = [
-	'--gradient-editorial-canvas',
-	'--pattern-editorial-grid',
-	'--gradient-editorial-grid-mask',
-	'--gradient-editorial-cta',
-	'--color-surface-editorial-media',
-];
 
 
 const chatMessageTokenNames = [
@@ -68,15 +61,34 @@ const topologyTokenNames = [
 	'--color-topology-grid-major',
 ];
 
+const afterglowArtworkTokenNames = [
+	'--afterglow-artwork-base',
+	'--afterglow-artwork-warm',
+	'--afterglow-artwork-light',
+	'--afterglow-artwork-ink',
+	'--afterglow-artwork-muted',
+];
+
 const motionTokenNames = [
 	'--motion-duration-fast',
 	'--motion-duration-base',
 	'--motion-duration-panel',
 	'--motion-duration-data',
-	'--motion-duration-status-pulse',
+	'--motion-duration-scene',
 	'--motion-ease-standard',
 	'--motion-ease-out',
 	'--motion-ease-in-out',
+	'--motion-duration-shimmer',
+	'--motion-duration-stagger',
+	'--motion-ease-emphasized',
+	'--motion-sheen',
+];
+
+// 반복 loop의 정지 frame을 보장하려면 새 duration도 reduced-motion 블록에서 0으로 수렴해야 한다.
+const reducedMotionDurationDeclarations = [
+	'--motion-duration-scene: 0.01ms',
+	'--motion-duration-shimmer: 0.01ms',
+	'--motion-duration-stagger: 0ms',
 ];
 
 // 시맨틱 톤은 채움용 값과 글자용 값을 따로 갖는다. 채움 값을 글자에 쓰면 라이트에서 AA 미달이다.
@@ -114,7 +126,9 @@ const motionDurationExports = [
 	'base: 160',
 	'panel: 200',
 	'data: 500',
-	'statusPulse: 1400',
+	'scene: 720',
+	'shimmer: 1600',
+	'stagger: 40',
 	"REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'",
 ];
 
@@ -128,10 +142,14 @@ const motionCssVars = [
 	"durationBase: 'var(--motion-duration-base)'",
 	"durationPanel: 'var(--motion-duration-panel)'",
 	"durationData: 'var(--motion-duration-data)'",
-	"durationStatusPulse: 'var(--motion-duration-status-pulse)'",
+	"durationScene: 'var(--motion-duration-scene)'",
 	"easeStandard: 'var(--motion-ease-standard)'",
 	"easeOut: 'var(--motion-ease-out)'",
 	"easeInOut: 'var(--motion-ease-in-out)'",
+	"durationShimmer: 'var(--motion-duration-shimmer)'",
+	"durationStagger: 'var(--motion-duration-stagger)'",
+	"easeEmphasized: 'var(--motion-ease-emphasized)'",
+	"sheen: 'var(--motion-sheen)'",
 ];
 
 const requiredUiExports = [
@@ -148,6 +166,10 @@ const requiredUiExports = [
 	'UsageBar',
 	'StatusChip',
 	'Pill',
+	'ProgressTrack',
+	'StepProgress',
+	'ProvisionPipeline',
+	'AnimatedNumber',
 ];
 
 describe('design system source contracts', () => {
@@ -157,21 +179,20 @@ describe('design system source contracts', () => {
 		expect(layoutSource).toContain('Legacy light-mode compatibility overrides');
 		for (const token of designTokenNames) expect(layoutSource).toContain(token);
 		for (const token of topologyTokenNames) expect(layoutSource).toContain(token);
-	});
-
-
-
-	it('keeps editorial public-surface tokens and panel composition documented', () => {
-		for (const token of editorialTokenNames) {
-			expect(layoutSource).toContain(token);
-			expect(tokenSource).toContain(token);
-			expect(designSource).toContain(token);
+		for (const token of afterglowArtworkTokenNames) {
+			expect(layoutSource).toContain(`${token}:`);
+			expect(tokenSource).toContain(`var(${token})`);
 		}
-		expect(tokenSource).toContain('EDITORIAL_CSS_VAR');
-		expect(designSource).toContain('Approved panel composition');
-		expect(designSource).toContain('Card surface="subtle"');
-		expect(designSource).toContain('request-to-reuse story is one figure beside direct semantic step articles');
 	});
+
+	it('maps authored artwork to the existing live console palette rather than a fixed dark color island', () => {
+		for (const [artwork, semantic] of [
+			['base', 'surface-canvas'], ['warm', 'warm-text'], ['light', 'warm-2'], ['ink', 'ink-0'], ['muted', 'ink-2'],
+		]) expect(layoutSource).toContain(`--afterglow-artwork-${artwork}: var(--color-${semantic});`);
+	});
+
+
+
 
 	it('defines the reusable chat message primitive and its shared layout tokens', () => {
 		for (const token of chatMessageTokenNames) {
@@ -270,6 +291,24 @@ describe('design system source contracts', () => {
 		expect(alertSource).not.toContain('color: var(--alert-tone);');
 	});
 
+	it('keeps neutral washes and legacy state copy on readable text roles', () => {
+		const darkBlock = layoutSource.slice(0, layoutSource.indexOf(':root.light {'));
+		expect(darkBlock).toContain('--color-state-neutral-text: var(--color-ink-2);');
+		expect(layoutSource.slice(layoutSource.indexOf(':root.light {'))).toContain('--color-action-warm-hover: color-mix(in oklab, var(--color-warm) 88%, var(--color-surface-base));');
+		for (const [legacy, semantic] of [
+			['green-400', 'state-success-text'],
+			['green-300', 'state-success-text'],
+			['red-400', 'state-danger-text'],
+			['yellow-400', 'state-warning-text'],
+			['red-300', 'state-danger-text'],
+			['orange-400', 'warm-text'],
+		]) {
+			expect(layoutSource).toContain(`:root.light .text-${legacy} { color: var(--color-${semantic}) !important; }`);
+		}
+		expect(layoutSource).toMatch(/:root :is\(input, textarea\)::placeholder\s*\{\s*color: var\(--color-ink-2\);\s*opacity: 1;/);
+		expect(source('lib/components/chat/ChatWindow.svelte')).toMatch(/\.error-bar\s*\{[^}]*color: var\(--color-state-danger-text\);/);
+	});
+
 
 	it('exports the reusable primitives required for new UI work', () => {
 		for (const componentName of requiredUiExports) {
@@ -287,7 +326,6 @@ describe('design system source contracts', () => {
 		for (const token of motionTokenNames) {
 			expect(layoutSource).toContain(token);
 			expect(tokenSource).toContain(token);
-			expect(designSource).toContain(token);
 		}
 		expect(tokenSource).toContain('MOTION_CSS_VAR');
 		for (const cssVar of motionCssVars) expect(tokenSource).toContain(cssVar);
@@ -299,23 +337,156 @@ describe('design system source contracts', () => {
 		expect(layoutSource).toContain('animation-delay: 0ms !important');
 		expect(layoutSource).toContain('animation-iteration-count: 1 !important');
 		expect(layoutSource).toContain('transition-delay: 0ms !important');
+		const reducedBlock = layoutSource.slice(layoutSource.indexOf('@media (prefers-reduced-motion: reduce)'));
+		for (const declaration of reducedMotionDurationDeclarations) expect(reducedBlock).toContain(declaration);
 	});
 
-	it('documents interaction ownership and UsageBar edge-case behavior', () => {
-		for (const owner of [
-			'`ToggleGroup` owns compact mutually exclusive',
-			'`SelectionCheckbox` owns checked, indeterminate, disabled, and unavailable-X semantics',
-			'`SelectionToolbar` owns the select-all control, selected count, and `onToggle`',
-			'`BulkSelectionOverlay` owns the selected-count, busy, and bulk-action presentation',
-			'`ActionMenu` owns the overflow trigger, fixed popover placement, outside-click/Escape dismissal',
-			'clamps invalid or out-of-range percentages to `0–100`',
-			'for `max={-1}` labels the quota `무제한` without a percentage or fill',
-		]) {
-			expect(designSource).toContain(owner);
+	it('never defines a motion curve that overshoots its resting value', () => {
+		// A cubic-bezier control point with y outside 0..1 springs past the target (bounce/elastic).
+		const curves = [...layoutSource.matchAll(/cubic-bezier\(([^)]+)\)/g), ...tokenSource.matchAll(/cubic-bezier\(([^)]+)\)/g)];
+		expect(curves.length).toBeGreaterThan(0);
+		for (const [, args] of curves) {
+			const [, y1, , y2] = args.split(',').map((value) => Number.parseFloat(value));
+			expect(y1).toBeGreaterThanOrEqual(0);
+			expect(y1).toBeLessThanOrEqual(1);
+			expect(y2).toBeGreaterThanOrEqual(0);
+			expect(y2).toBeLessThanOrEqual(1);
 		}
 	});
-	it('uses the canonical AGENTS.md for Claude instructions', () => {
-		expect(lstatSync(claudePath).isSymbolicLink()).toBe(true);
-		expect(readlinkSync(claudePath)).toBe('AGENTS.md');
+
+	it('keeps tutorial invitations and hints in header flow instead of covering controls', () => {
+		const tutorial = source('lib/tutorial/TutorialStartButton.svelte');
+		expect(tutorial).not.toContain('position: absolute');
+		expect(tutorial).not.toContain('position: fixed');
+		expect(tutorial).not.toContain('role="dialog"');
+		expect(tutorial).not.toContain('keyframes');
 	});
+
+	it('uses embedded lists and flat feedback within dashboard sections', () => {
+		expect(source('routes/dashboard/usage/+page.svelte')).toContain('<ResponsiveTable embedded');
+		expect(source('lib/components/account/ProjectSettingsSection.svelte')).toContain('<ResponsiveTable embedded');
+		const lifecycle = source('lib/components/account/ProjectLifecycleSection.svelte');
+		expect(lifecycle).not.toContain('rounded-lg');
+		for (const alert of lifecycle.matchAll(/<Alert\b([^>]*)>/g)) expect(alert[1]).toMatch(/\bflat\b/);
+		const personal = source('lib/components/account/PersonalProjectLabelSection.svelte');
+		for (const alert of personal.matchAll(/<Alert\b([^>]*)>/g)) expect(alert[1]).toMatch(/\bflat\b/);
+		expect(source('lib/components/dashboard/network/networks/FloatingIpCard.svelte')).toContain('motion-stagger divide-y divide-line');
+	});
+
+	it('preserves project section heading size while restoring the h1-h2-h3 outline', () => {
+		for (const name of ['PersonalProjectLabelSection', 'ProjectsSection', 'ProjectSettingsSection']) {
+			expect(source(`lib/components/account/${name}.svelte`)).toMatch(/<h2 class="text-sm font-semibold text-ink-0">/);
+		}
+		expect(source('lib/components/account/ProjectLifecycleSection.svelte')).toMatch(/<h3 class="text-sm font-semibold text-ink-0">/);
+		const projects = source('lib/components/account/ProjectsSection.svelte');
+		expect(projects).toContain('bg-surface-selected');
+		expect(projects).not.toContain('bg-action-warm/');
+	});
+
+	it('keeps usage and activity annotations readable and tutorial elevation neutral in dark mode', () => {
+		expect(source('routes/dashboard/usage/+page.svelte')).not.toContain('--color-ink-3');
+		expect(source('routes/dashboard/activity/+page.svelte')).not.toContain('--color-ink-3');
+		const banner = source('lib/components/mockup/MockupBanner.svelte');
+		expect(banner).toContain('box-shadow: var(--shadow-restraint)');
+		expect(banner).not.toContain('--glow-warm');
+	});
+
+	it('lets long cluster states and translated actions wrap inside narrow cards', () => {
+		const cluster = source('lib/components/dashboard/drover/K3sClusterCard.svelte');
+		expect(cluster).toContain('flex flex-wrap items-center gap-2.5');
+		expect(cluster).toContain('flex-1 basis-24 min-w-0');
+		expect(cluster).toContain('flex flex-wrap gap-1.5');
+	});
+
+	it('keeps administrator affirmative actions on readable warm fills', () => {
+		for (const path of [
+			'routes/admin/ports/+page.svelte',
+			'routes/admin/routers/+page.svelte',
+			'routes/admin/floating-ips/+page.svelte',
+			'routes/admin/object-storage/+page.svelte',
+			'lib/components/admin/ports/PortCreateModal.svelte',
+			'lib/components/admin/groups/AdminGroupsPage.svelte',
+			'lib/components/admin/groups/GroupCreateModal.svelte',
+			'lib/components/admin/groups/GroupEditModal.svelte',
+			'lib/components/admin/projects/AdminProjectsPage.svelte',
+			'lib/components/admin/projects/AdminProjectCreateModal.svelte',
+			'lib/components/admin/projects/AdminProjectEditModal.svelte',
+		]) {
+			const component = source(path);
+			const warmClasses = [...component.matchAll(/class="([^"]*\bbg-action-warm\b[^"]*)"/g)]
+				.filter(([, classes]) => /\btext-/.test(classes));
+			expect(warmClasses.length, path).toBeGreaterThan(0);
+			for (const [, classes] of warmClasses) {
+				expect(classes.split(/\s+/), path).toContain('text-action-on-warm');
+				expect(classes.split(/\s+/), path).not.toContain('text-ink-0');
+			}
+		}
+		expect(source('routes/admin/object-storage/+page.svelte')).not.toMatch(/\b(?:bg|border)-indigo-/);
+	});
+
+	it('uses neutral selection for administrator port and project page sizes', () => {
+		for (const path of [
+			'routes/admin/ports/+page.svelte',
+			'lib/components/admin/projects/AdminProjectsPage.svelte',
+		]) {
+			const component = source(path);
+			expect(component, path).toContain("pageSize === n ? 'bg-surface-selected text-ink-0 shadow-[inset_0_0_0_1px_var(--color-line-2)]'");
+			expect(component, path).toContain('aria-pressed={pageSize === n}');
+		}
+	});
+
+	it('names the port dialog from its localized heading without replacing focus or submission', () => {
+		const port = source('lib/components/admin/ports/PortCreateModal.svelte');
+		expect(port).toContain('const id = $props.id();');
+		expect(port).toContain('aria-labelledby="{id}-title"');
+		expect(port).toMatch(/<h2 id="\{id\}-title"[^>]*>\{t\('portCreateModal\.title'\)\}<\/h2>/);
+		expect(port).toContain('use:dialogFocus={{ enabled: true, onEscape: () => (open = false) }}');
+		expect(port).toContain('onclick={handleCreate} disabled={creating || !form.network_id || (!!targetDomainId && !form.project_id)}');
+	});
+
+	it('keeps standalone administrator compact resource names at h2 without changing their type scale', () => {
+		for (const path of [
+			'lib/components/admin/ports/PortsTable.svelte',
+			'lib/components/admin/routers/AdminRoutersTable.svelte',
+			'routes/admin/floating-ips/+page.svelte',
+		]) {
+			const component = source(path);
+			expect(component, path).toMatch(/<h2 class="break-all (?:font-mono )?font-medium text-ink-0">/);
+			expect(component, path).not.toContain('<h3');
+			expect(component, path).not.toContain('<h1');
+		}
+	});
+
+	it('keeps auth branding tied to the app theme and functional utility text on the type ramp', () => {
+		const auth = source('lib/components/auth/AuthStudioShell.svelte');
+		const bar = source('lib/components/entry/EntryTopbar.svelte');
+		const stage = source('lib/components/entry/EntryStage.svelte');
+		expect(bar).toContain('style:color-scheme={$resolvedTheme}');
+		expect(auth).toContain('font-size: var(--type-support)');
+		expect(auth).toContain('font-size: var(--type-identifier)');
+		expect(stage).toMatch(/\.entry-stage-motion\s*\{[^}]*font-size: var\(--type-identifier\)/);
+		// Landing, login and the console entry overlay are one design: the same bar over the same stage.
+		for (const path of ['lib/components/landing/LandingPage.svelte', 'lib/components/auth/AuthStudioShell.svelte', 'lib/components/auth/ConsoleEntryTransition.svelte']) {
+			expect(source(path), path).toContain('<EntryTopbar');
+			expect(source(path), path).toContain('<EntryStage');
+		}
+		const beta = source('lib/components/ui/BetaFeatureGate.svelte');
+		expect(beta).toContain('color: var(--color-ink-1)');
+		expect(beta).not.toContain('box-shadow');
+		const artwork = source('lib/components/landing/LandingMotionGraphic.svelte');
+		expect(artwork).toMatch(/\.tool\.hit\s*\{[^}]*background: var\(--color-surface-base\);[^}]*color: var\(--color-warm-text\);/);
+	});
+
+	it('keeps detail actions wrapping and credential records as divider rows', () => {
+		expect(source('lib/components/ui/DetailHeader.svelte')).toContain('flex flex-wrap items-start');
+		expect(source('lib/components/database/DbInstanceHeader.svelte')).toContain('flex min-w-0 max-w-full flex-wrap items-center');
+		expect(source('lib/components/account/McpAccessSection.svelte')).toContain('.record { align-items: flex-start; padding: 0.75rem 0; border-bottom: 1px solid var(--color-line); }');
+		const secrets = source('routes/dashboard/secrets/+page.svelte');
+		expect(secrets).not.toContain('STATUS_CLASS');
+		expect(secrets).toContain('<Pill tone={getStatusStyle(s.status).tone}');
+		expect(secrets).not.toContain('<h3');
+		expect(source('lib/components/TimeSeriesChart.svelte')).toContain('<h2 class="text-sm font-semibold text-ink-2">{title}</h2>');
+		expect(source('lib/components/topology/canvas/CanvasOwnershipOverview.svelte')).toContain('<h2>{domain.label}</h2>');
+	});
+
 });

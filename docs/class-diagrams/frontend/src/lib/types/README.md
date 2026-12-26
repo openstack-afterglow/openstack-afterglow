@@ -4,7 +4,7 @@
 
 ## 책임
 `frontend/src/lib/types`의 책임은 <<interface>>, <<type alias>>으로 표현되는 운영 타입 계약을 정의하는 것이다.
-이 문서는 182개 source type과 64개 정적 관계를 8개 Mermaid class diagram으로 나누어 보여준다.
+이 문서는 177개 source type과 62개 정적 관계를 8개 Mermaid class diagram으로 나누어 보여준다.
 
 ## 포함 파일
 - `frontend/src/lib/types/adminGroup.ts`
@@ -40,7 +40,6 @@
 - `frontend/src/lib/types/topology.ts`
 - `frontend/src/lib/types/userDashboard.ts`
 - `frontend/src/lib/types/volume.ts`
-- `frontend/src/lib/types/zunContainer.ts`
 
 ## 다이어그램 1 — `frontend/src/lib/types/adminGroup.ts::Group` … `frontend/src/lib/types/cluster.ts::Cluster`
 ```mermaid
@@ -1661,7 +1660,7 @@ T_frontend_src_lib_types_topology_ts_TopologyNetwork_5745c72d337f --> T_frontend
 | `Array~RouterInterface~` | `RouterInterface[]` |
 | `Array~SecurityGroupRule~` | `SecurityGroupRule[]` |
 | `Array~string~` | `string[]` |
-| `object` | `{ magnum: boolean; manila: boolean; zun: boolean; k3s: boolean; trove: boolean; swift: boolean; barbican: boolean; }` |
+| `object` | `{ magnum: boolean; manila: boolean; k3s: boolean; trove: boolean; swift: boolean; barbican: boolean; }` |
 | `object` | `{ api_base: string; s3_base: string; grafana_base: string; }` |
 | `Array~LayerInfo~ | null` | `LayerInfo[] | null` |
 
@@ -1961,7 +1960,7 @@ T_frontend_src_lib_types_volume_ts_VolumeDeleteDiagnostic_418dc4421b31 --> T_fro
 | `Array~Record~string; unknown~~` | `Record<string, unknown>[]` |
 | `Record~string; string~ | null` | `Record<string, string> | null` |
 
-## 다이어그램 8 — `frontend/src/lib/types/volume.ts::VolumeDeleteCheckState` … `frontend/src/lib/types/zunContainer.ts::ZunContainerDetail`
+## 다이어그램 8 — `frontend/src/lib/types/volume.ts::VolumeDeleteCheckState` … `frontend/src/lib/types/volume.ts::VolumeSnapshot`
 ```mermaid
 classDiagram
 %% source-type: frontend/src/lib/types/volume.ts::VolumeDeleteCheckState
@@ -2078,53 +2077,6 @@ class T_frontend_src_lib_types_volume_ts_VolumeSnapshot_2b343f4701d0["VolumeSnap
   +created_at: string | null
   +project_id: string | undefined
 }
-%% source-type: frontend/src/lib/types/zunContainer.ts::ContainerListResponse
-class T_frontend_src_lib_types_zunContainer_ts_ContainerListResponse_48d15acac198["ContainerListResponse (frontend/src/lib/types/zunContainer.ts)"] {
-  <<interface>>
-  +items: Array~ZunContainer~
-  +service_available: boolean
-  +message: string
-}
-%% source-type: frontend/src/lib/types/zunContainer.ts::EnvVar
-class T_frontend_src_lib_types_zunContainer_ts_EnvVar_a79b877b02b5["EnvVar (frontend/src/lib/types/zunContainer.ts)"] {
-  <<interface>>
-  +key: string
-  +value: string
-}
-%% source-type: frontend/src/lib/types/zunContainer.ts::PortMapping
-class T_frontend_src_lib_types_zunContainer_ts_PortMapping_3b34db1e1d91["PortMapping (frontend/src/lib/types/zunContainer.ts)"] {
-  <<interface>>
-  +container_port: number
-  +host_port: number
-  +protocol: string
-}
-%% source-type: frontend/src/lib/types/zunContainer.ts::ZunContainer
-class T_frontend_src_lib_types_zunContainer_ts_ZunContainer_63b6e745e5a9["ZunContainer (frontend/src/lib/types/zunContainer.ts)"] {
-  <<interface>>
-  +uuid: string
-  +name: string
-  +status: string
-  +status_reason: string | null
-  +image: string | null
-  +command: string | null
-  +cpu: number | null
-  +memory: string | null
-  +created_at: string | null
-}
-%% source-type: frontend/src/lib/types/zunContainer.ts::ZunContainerDetail
-class T_frontend_src_lib_types_zunContainer_ts_ZunContainerDetail_6efa30794c49["ZunContainerDetail (frontend/src/lib/types/zunContainer.ts)"] {
-  <<interface>>
-  +uuid: string
-  +name: string
-  +status: string
-  +status_reason: string | null
-  +image: string | null
-  +command: string | null
-  +cpu: number | null
-  +memory: string | null
-  +created_at: string | null
-  +addresses: Record~string; Array~object~~ | null
-}
 T_frontend_src_lib_types_volume_ts_VolumeDeleteCheck_96bea557573d --> T_frontend_src_lib_types_volume_ts_VolumeDeleteCheckName_5c01bc4d77ac : associates
 T_frontend_src_lib_types_volume_ts_VolumeDeleteCheck_96bea557573d --> T_frontend_src_lib_types_volume_ts_VolumeDeleteCheckState_5bb502eff55a : associates
 T_frontend_src_lib_types_volume_ts_VolumeDeleteDiagnostic_418dc4421b31 --> T_frontend_src_lib_types_volume_ts_VolumeDeleteCheck_96bea557573d : associates
@@ -2136,7 +2088,6 @@ T_frontend_src_lib_types_volume_ts_VolumeDeleteRecoveryStep_6c630dea7e10 --> T_f
 T_frontend_src_lib_types_volume_ts_VolumeDeleteRecoveryResult_fa1d7f68ec68 --> T_frontend_src_lib_types_volume_ts_VolumeDeleteRecoveryStatus_f17c52dc308d : associates
 T_frontend_src_lib_types_volume_ts_VolumeDeleteRecoveryResult_fa1d7f68ec68 --> T_frontend_src_lib_types_volume_ts_VolumeDeleteRecoveryStep_6c630dea7e10 : associates
 T_frontend_src_lib_types_volume_ts_VolumeDeleteRecoveryStep_6c630dea7e10 --> T_frontend_src_lib_types_volume_ts_VolumeDeleteRecoveryStepStatus_809e7cce87d0 : associates
-T_frontend_src_lib_types_zunContainer_ts_ContainerListResponse_48d15acac198 --> T_frontend_src_lib_types_zunContainer_ts_ZunContainer_63b6e745e5a9 : associates
 ```
 
 ### 관계 설명
@@ -2151,7 +2102,6 @@ T_frontend_src_lib_types_zunContainer_ts_ContainerListResponse_48d15acac198 --> 
 - `frontend/src/lib/types/volume.ts::VolumeDeleteRecoveryResult --> frontend/src/lib/types/volume.ts::VolumeDeleteRecoveryStatus` — 근거: `frontend/src/lib/types/volume.ts::VolumeDeleteRecoveryResult.status`; 관계: `associates`.
 - `frontend/src/lib/types/volume.ts::VolumeDeleteRecoveryResult --> frontend/src/lib/types/volume.ts::VolumeDeleteRecoveryStep` — 근거: `frontend/src/lib/types/volume.ts::VolumeDeleteRecoveryResult.steps`; 관계: `associates`.
 - `frontend/src/lib/types/volume.ts::VolumeDeleteRecoveryStep --> frontend/src/lib/types/volume.ts::VolumeDeleteRecoveryStepStatus` — 근거: `frontend/src/lib/types/volume.ts::VolumeDeleteRecoveryStep.status`; 관계: `associates`.
-- `frontend/src/lib/types/zunContainer.ts::ContainerListResponse --> frontend/src/lib/types/zunContainer.ts::ZunContainer` — 근거: `frontend/src/lib/types/zunContainer.ts::ContainerListResponse.items`; 관계: `associates`.
 
 ### 타입 표기 정규화
 | Mermaid 표기 | 소스 표기 |
@@ -2169,5 +2119,4 @@ T_frontend_src_lib_types_zunContainer_ts_ContainerListResponse_48d15acac198 --> 
 | `Array~VolumeDeleteRecoveryStep~` | `VolumeDeleteRecoveryStep[]` |
 | `'deleted' | 'already_deleted' | 'delete_submitted' | 'backend_residue' | 'backend_unverified' | 'blocked' | 'failed'` | `VolumeDeleteRecoveryStatus` |
 | `'already_deleted' | 'api_absent_backend_present' | 'attached_volume_delete_blocked' | 'dependent_resource_present' | 'authentication_scope_failed' | 'authorization_denied' | 'dependency_unknown' | 'deleting_in_progress' | 'backend_lookup_unknown' | 'backend_inconsistent' | 'backend_present_consistent' | 'backend_absent_record_only' | 'rbd_name_mapping_missing' | 'recoverable_backend_unverified' | 'normal_delete_possible' | 'not_recoverable_status'` | `VolumeDeleteRootCause` |
-| `Array~ZunContainer~` | `ZunContainer[]` |
 | `Record~string; Array~object~~ | null` | `Record<string, { addr: string }[]> | null` |

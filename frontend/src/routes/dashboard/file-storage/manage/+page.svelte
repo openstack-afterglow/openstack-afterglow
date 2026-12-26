@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
+  import PageShell from '$lib/components/ui/PageShell.svelte';
   import { t } from '$lib/i18n/ns/file-storage';
   import { untrack } from 'svelte';
   import { auth } from '$lib/stores/auth';
@@ -8,8 +10,9 @@
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
   import { createCoalescedRefresh } from '$lib/utils/coalescedRefresh';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
-  import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import PageHeader from '$lib/components/ui/PageHeader.svelte';
+  import Alert from '$lib/components/ui/Alert.svelte';
   import PrebuiltLibraryGrid from '$lib/components/file-storage/manage/PrebuiltLibraryGrid.svelte';
   import FileStorageManageGrid from '$lib/components/file-storage/manage/FileStorageManageGrid.svelte';
 
@@ -25,12 +28,13 @@
   const token = $derived($auth.token ?? undefined);
   const projectId = $derived($auth.projectId ?? undefined);
 
+  let inventoryLoaded = $state(false);
   async function loadData(opts?: { refresh?: boolean }) {
-    if (fileStorages.length === 0) loading = true;
+    if (!inventoryLoaded) loading = true;
     else refreshing = true;
     await Promise.allSettled([
       api.get<FileStorage[]>('/api/v1/admin/file-storage', token, projectId, opts)
-        .then(v => { fileStorages = v; loading = false; })
+        .then(v => { fileStorages = v; inventoryLoaded = true; loading = false; })
         .catch(e => {
           error = e instanceof ApiError ? t('manage.loadFailed', { message: e.message }) : t('errors.server');
           fileStorages = [];
@@ -68,10 +72,12 @@
   }
 
   const refresh = createCoalescedRefresh((force) => loadData(force ? { refresh: true } : undefined));
+  $effect(() => () => refresh.dispose());
 
   $effect(() => {
     if (!$auth.projectId) return;
     fileStorages = [];
+    inventoryLoaded = false;
     untrack(() => void refresh.run(false));
   });
 
@@ -84,7 +90,7 @@
   });
 </script>
 
-<div class="p-4 md:p-6 max-w-7xl mx-auto">
+<PageShell>
   <PageHeader breadcrumb={t('manage.breadcrumb')} title={t('manage.title')} subtitle={t('manage.subtitle')}>
     {#snippet actions()}
       <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
@@ -102,14 +108,14 @@
   </PageHeader>
 
   {#if error}
-    <div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
+    <Alert tone="danger" class="mb-4">{error}</Alert>
   {/if}
   {#if message}
-    <div class="bg-green-900/40 border border-green-700 text-green-300 rounded-lg px-4 py-3 text-sm mb-4">{message}</div>
+    <Alert tone="success" class="mb-4">{message}</Alert>
   {/if}
 
   {#if loading}
-    <LoadingSkeleton variant="list" rows={4} />
+    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('manage.title') })} />
   {:else}
       <div class="mb-8">
         <h2 class="text-base font-semibold text-ink-0 mb-3">{t('manage.prebuiltStatus')}</h2>
@@ -121,8 +127,7 @@
       </div>
       {#if fileStorages.length === 0}
         <div class="text-ink-2 text-sm py-8 text-center">{t('list.empty')}</div>
-      {:else}
-        <FileStorageManageGrid {fileStorages} />
       {/if}
+      <FileStorageManageGrid {fileStorages} />
   {/if}
-</div>
+</PageShell>

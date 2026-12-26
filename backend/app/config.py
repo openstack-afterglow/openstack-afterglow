@@ -1,11 +1,14 @@
 """Afterglow 설정 모듈.
 
 우선순위: 환경변수 > afterglow.conf (프로젝트 루트) > 기본값
+[DEFAULT] debug는 기본 false이며 DEBUG 환경변수가 우선한다.
+TOML 불리언은 소문자 true/false만 허용되며, 환경변수가 있어도 잘못된 TOML은 실패한다.
 
 기본 브랜딩: 로고는 /afterglow-logo.svg, favicon은 /favicon.svg.
 커스텀 설정과 DB 로고 업로드가 우선하며, 업로드 초기화 시 설정된 로고로 돌아간다.
 """
 
+import ipaddress
 import json
 import os
 import re
@@ -14,15 +17,18 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
-from uuid import UUID
 
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
+from app.models.auth_settings import AuthSettings
+from app.models.infrastructure_fabric import FabricSettings
+from app.models.infrastructure_topology import HostObserverIdentity, HostPeerProbeTarget, validate_topology_settings
+from app.models.instance_usage import aware_timestamp
+from app.models.traffic_analytics import TrafficAnalyticsSettings
+
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
-_EMPTY_ENV_TOML_FALLBACK_KEYS = frozenset(
-    {"GITLAB_OIDC_CLIENT_SECRET", "K3S_GPU_ADMISSION_TOKEN", "K3S_PROVISIONING_TOKEN"}
-)
+_EMPTY_ENV_TOML_FALLBACK_KEYS = frozenset({"K3S_GPU_ADMISSION_TOKEN", "SERVICE_LUMEN_INGRESS_SECRET"})
 
 
 def is_development_loopback_http_url(value: str) -> bool:
@@ -91,6 +97,10 @@ def _load_toml() -> dict:
         return {}
 
     flat: dict = {}
+    defaults = data.get("DEFAULT", {})
+    flat["debug"] = defaults.get("debug", False)
+    flat["auth"] = data.get("auth", {})
+
     ost = data.get("openstack", {})
     flat["os_auth_url"] = ost.get("auth_url", "")
     flat["os_username"] = ost.get("username", "")
@@ -104,6 +114,8 @@ def _load_toml() -> dict:
     flat["os_cacert"] = ost.get("cacert", "")
     flat["os_manila_endpoint"] = ost.get("manila_endpoint", "")
     flat["os_swift_endpoint"] = ost.get("swift_endpoint", "")
+    flat["os_public_auth_url"] = ost.get("public_auth_url", "")
+    flat["os_public_s3_endpoint"] = ost.get("public_s3_endpoint", "")
     flat["os_swift_upload_timeout"] = ost.get("swift_upload_timeout", 1800)
     flat["os_trash_retention_days"] = ost.get("trash_retention_days", 30)
     flat["os_manila_share_network_id"] = ost.get("manila_share_network_id", "")
@@ -118,6 +130,13 @@ def _load_toml() -> dict:
     for key in ("enabled", "amqp_url", "queue_prefix", "bindings", "max_message_bytes", "retry_seconds"):
         if key in notifications:
             flat[f"openstack_notifications_{key}"] = notifications[key]
+
+    instance_usage = data.get("instance_usage", {})
+    flat["instance_usage_scheduler_enabled"] = instance_usage.get("scheduler_enabled", False)
+    flat["instance_usage_adoption_reference_at"] = instance_usage.get("adoption_reference_at", "")
+    backup_account = data.get("backup_system_account", {})
+    flat["backup_system_account_enabled"] = backup_account.get("enabled", False)
+    flat["backup_system_account_sweep_seconds"] = backup_account.get("sweep_seconds", 300)
 
     ceph = data.get("ceph", {})
     flat["ceph_rbd_conf_path"] = ceph.get("rbd_conf_path", "")
@@ -165,8 +184,6 @@ def _load_toml() -> dict:
     svc = data.get("services", {})
     flat["service_magnum_enabled"] = svc.get("magnum", False)
     flat["service_manila_enabled"] = svc.get("manila", False)
-    flat["service_zun_enabled"] = svc.get("zun", False)
-    flat["service_cloud_shell_enabled"] = svc.get("cloud_shell", False)
     flat["service_k3s_enabled"] = svc.get("k3s", False)
     flat["service_trove_enabled"] = svc.get("trove", False)
     flat["service_swift_enabled"] = svc.get("swift", False)
@@ -178,24 +195,14 @@ def _load_toml() -> dict:
     flat["service_waygate_internal_url"] = svc.get("waygate_internal_url", "")
     flat["service_drover_internal_url"] = svc.get("drover_internal_url", "")
     flat["service_lumen_internal_url"] = svc.get("lumen_internal_url", "")
+    flat["service_lumen_external_url"] = svc.get("lumen_external_url", "")
+    flat["service_lumen_ingress_secret"] = svc.get("lumen_ingress_secret", "")
     flat["service_palimpsest_internal_url"] = svc.get("palimpsest_internal_url", "")
 
-    cloud_shell = data.get("cloud_shell", {})
-    flat["cloud_shell_service_project_id"] = cloud_shell.get("service_project_id", "")
-    flat["cloud_shell_image"] = cloud_shell.get("image", "")
-    flat["cloud_shell_network_id"] = cloud_shell.get("network_id", "")
-    flat["cloud_shell_security_group"] = cloud_shell.get("security_group", "default")
-    flat["cloud_shell_auth_url"] = cloud_shell.get("auth_url", "")
-    flat["cloud_shell_interface"] = cloud_shell.get("interface", "public")
-    flat["cloud_shell_volume_type"] = cloud_shell.get("volume_type", "")
-    flat["cloud_shell_home_size_gib"] = cloud_shell.get("home_size_gib", 5)
-    flat["cloud_shell_cpu"] = cloud_shell.get("cpu", 1.0)
-    flat["cloud_shell_memory_mib"] = cloud_shell.get("memory_mib", 1024)
-    flat["cloud_shell_idle_timeout_seconds"] = cloud_shell.get("idle_timeout_seconds", 1200)
-    flat["cloud_shell_max_session_seconds"] = cloud_shell.get("max_session_seconds", 3600)
-    flat["cloud_shell_ticket_ttl_seconds"] = cloud_shell.get("ticket_ttl_seconds", 60)
-    flat["cloud_shell_reconcile_interval_seconds"] = cloud_shell.get("reconcile_interval_seconds", 60)
-    flat["cloud_shell_zun_websocket_origin"] = cloud_shell.get("zun_websocket_origin", "")
+    reservation_vpn = data.get("reservation_vpn", {})
+    flat["reservation_vpn_management_network_id"] = reservation_vpn.get("management_network_id", "")
+    flat["reservation_vpn_management_source_cidrs"] = reservation_vpn.get("management_source_cidrs", "")
+
     mcp = data.get("mcp", {})
     flat["mcp_public_url"] = mcp.get("public_url", "")
     flat["mcp_oauth_consent_url"] = mcp.get("oauth_consent_url", "")
@@ -222,7 +229,6 @@ def _load_toml() -> dict:
     k3s = data.get("k3s", {})
     flat["k3s_kubeconfig_encryption_key"] = k3s.get("kubeconfig_encryption_key", "")
     flat["k3s_gpu_admission_token"] = k3s.get("gpu_admission_token", "")
-    flat["k3s_provisioning_token"] = k3s.get("provisioning_token", "")
 
     wr = data.get("worker_runtime", {})
     wr_workers = wr.get("workers", {})
@@ -249,8 +255,8 @@ def _load_toml() -> dict:
         "env_allowlist",
         (
             "AFTERGLOW_ENV,AFTERGLOW_ALLOW_INSECURE,SECRET_KEY,OS_PASSWORD,DATABASE_URL,"
-            "K3S_KUBECONFIG_ENCRYPTION_KEY,K3S_GPU_ADMISSION_TOKEN,K3S_PROVISIONING_TOKEN,PROMETHEUS_PASSWORD,"
-            "GITLAB_OIDC_CLIENT_SECRET,NOTION_CONFIG_ENCRYPTION_KEY"
+            "K3S_KUBECONFIG_ENCRYPTION_KEY,K3S_GPU_ADMISSION_TOKEN,PROMETHEUS_PASSWORD,"
+            "NOTION_CONFIG_ENCRYPTION_KEY"
         ),
     )
     flat["worker_runtime_kubernetes_namespace"] = wr_k8s.get("namespace", "afterglow")
@@ -263,11 +269,24 @@ def _load_toml() -> dict:
     flat["worker_runtime_kubernetes_manage_deployments"] = wr_k8s.get("manage_deployments", False)
 
     gpu = data.get("gpu", {})
+    flat["gpu_resident_volume_user_gb_limit"] = gpu.get("resident_volume_user_gb_limit", 1024)
+    flat["gpu_resident_shared_volumes_enabled"] = gpu.get("resident_shared_volumes_enabled", False)
+    flat["gpu_resident_shared_volume_type"] = gpu.get("resident_shared_volume_type", "multiattach")
+    flat["gpu_resident_external_networks"] = gpu.get("resident_external_networks", "")
+    flat["gpu_resident_external_denied_networks"] = gpu.get("resident_external_denied_networks", "")
+    for key, default in (
+        ("snapshot_daily", 3),
+        ("backup_weekly", 2),
+        ("window_start", "07:00"),
+        ("window_end", "23:00"),
+        ("timezone", "Asia/Seoul"),
+    ):
+        flat[f"gpu_resident_protection_{key}"] = gpu.get(f"resident_protection_{key}", default)
     flat["gpu_available_visible"] = gpu.get("available_visible", False)
 
     sess = data.get("session", {})
-    flat["session_timeout_seconds"] = sess.get("timeout_seconds", 3600)
-    flat["jwt_access_ttl"] = sess.get("jwt_access_ttl", 900)
+    flat["session_timeout_seconds"] = sess.get("timeout_seconds", 2592000)
+    flat["jwt_access_ttl"] = sess.get("jwt_access_ttl", 3600)
     flat["jwt_refresh_ttl"] = sess.get("jwt_refresh_ttl", 604800)
     flat["token_ip_binding_mode"] = sess.get("token_ip_binding_mode", "subnet")
 
@@ -287,6 +306,28 @@ def _load_toml() -> dict:
     flat["palimpsest_kvm_state_dir"] = palimpsest.get("kvm_state_dir", "/var/lib/palimpsest/domains")
 
     mon = data.get("monitoring", {})
+    flat["monitoring_host_healthcheck_enabled"] = mon.get("host_healthcheck_enabled", True)
+    flat["monitoring_host_healthcheck_targets"] = mon.get("host_healthcheck_targets", [])
+    flat["monitoring_infrastructure_topology_enabled"] = mon.get("infrastructure_topology_enabled", False)
+    flat["monitoring_infrastructure_topology_observers"] = mon.get("infrastructure_topology_observers", [])
+    flat["monitoring_infrastructure_topology_trace_targets"] = mon.get("infrastructure_topology_trace_targets", [])
+    flat["monitoring_infrastructure_topology_peer_targets"] = mon.get("infrastructure_topology_peer_targets", [])
+    flat["monitoring_infrastructure_topology_retention_seconds"] = mon.get(
+        "infrastructure_topology_retention_seconds", 3600
+    )
+    flat["monitoring_infrastructure_fabric"] = mon.get("infrastructure_fabric", {})
+    experience = data.get("experience", {})
+    flat["experience_enabled"] = experience.get("enabled", False)
+    flat["experience_anonymous_read_enabled"] = experience.get("anonymous_read_enabled", False)
+    flat["experience_detail_retention_days"] = experience.get("detail_retention_days", 30)
+    flat["experience_aggregate_retention_days"] = experience.get("aggregate_retention_days", 90)
+    # These two file keys configure the frontend process, not backend analytics.
+    # Preserve strict validation of every other key in this shared section.
+    flat["traffic_analytics"] = {
+        key: value
+        for key, value in data.get("traffic_analytics", {}).items()
+        if key not in {"frontend_ingest_url", "peer_is_socket"}
+    }
     flat["prometheus_base_url"] = mon.get("prometheus_base_url", "http://prometheus:9090")
     flat["prometheus_username"] = mon.get("prometheus_username", "")
     flat["prometheus_password"] = mon.get("prometheus_password", "")
@@ -302,10 +343,12 @@ def _load_toml() -> dict:
     flat["grafana_base_url"] = mon.get("grafana_base_url", "")
     dashboards = mon.get("dashboards", {})
     flat["grafana_dashboard_node_uid"] = dashboards.get("node_uid", "afterglow-node")
+    flat["grafana_dashboard_node_temperatures_uid"] = dashboards.get("node_temperatures_uid", "kolla-node-temperatures")
     flat["grafana_dashboard_rabbitmq_uid"] = dashboards.get("rabbitmq_uid", "afterglow-rabbitmq")
     flat["grafana_dashboard_mysqld_uid"] = dashboards.get("mysqld_uid", "afterglow-mysqld")
     flat["grafana_dashboard_proxysql_uid"] = dashboards.get("proxysql_uid", "afterglow-proxysql")
     flat["grafana_dashboard_memcached_uid"] = dashboards.get("memcached_uid", "afterglow-memcached")
+    flat["grafana_dashboard_valkey_uid"] = dashboards.get("valkey_uid", "kolla-valkey")
     flat["grafana_dashboard_etcd_uid"] = dashboards.get("etcd_uid", "afterglow-etcd")
     flat["grafana_dashboard_haproxy_uid"] = dashboards.get("haproxy_uid", "afterglow-haproxy")
     flat["grafana_dashboard_libvirt_uid"] = dashboards.get("libvirt_uid", "afterglow-libvirt")
@@ -318,20 +361,10 @@ def _load_toml() -> dict:
     flat["notion_config_encryption_key"] = notion.get("config_encryption_key", "")
 
     security = data.get("security", {})
-    flat["admin_legacy_project_policy"] = security.get("admin_legacy_project_policy", False)
     flat["login_max_attempts"] = security.get("login_max_attempts", 10)
     flat["login_lockout_seconds"] = security.get("login_lockout_seconds", 300)
     flat["login_backoff_base"] = security.get("login_backoff_base", 2)
-
-    gl = data.get("gitlab_oidc", {})
-    flat["gitlab_oidc_enabled"] = gl.get("enabled", False)
-    flat["gitlab_oidc_gitlab_url"] = gl.get("gitlab_url", "")
-    flat["gitlab_oidc_client_id"] = gl.get("client_id", "")
-    flat["gitlab_oidc_client_secret"] = gl.get("client_secret", "")
-    flat["gitlab_oidc_idp_id"] = gl.get("idp_id", "gitlab")
-    flat["gitlab_oidc_protocol_id"] = gl.get("protocol_id", "openid")
-    flat["gitlab_oidc_redirect_uri"] = gl.get("redirect_uri", "")
-    flat["gitlab_oidc_scopes"] = gl.get("scopes", "openid email profile read_user")
+    flat["totp_enabled"] = security.get("totp_enabled", False)
 
     db = data.get("database", {})
     flat["database_url"] = db.get("url", "")
@@ -352,9 +385,23 @@ def _load_toml() -> dict:
     flat["smtp_from_address"] = smtp.get("from_address", "noreply@afterglow.example.com")
     flat["smtp_from_name"] = smtp.get("from_name", "Afterglow")
     flat["smtp_use_tls"] = smtp.get("use_tls", True)
+    flat["smtp_use_ssl"] = smtp.get("use_ssl", False)
+    flat["smtp_security"] = smtp.get("security", "")
     flat["smtp_timeout_seconds"] = smtp.get("timeout_seconds", 10)
     smtp_inv = smtp.get("invitation", {})
     flat["smtp_invitation_token_expiry_days"] = smtp_inv.get("token_expiry_days", 7)
+    imap = data.get("imap", {})
+    for name, default in {
+        "enabled": False,
+        "host": "",
+        "port": 993,
+        "username": "",
+        "password": "",
+        "security": "tls",
+        "mailbox": "INBOX",
+        "timeout_seconds": 10,
+    }.items():
+        flat["imap_" + name] = imap.get(name, default)
 
     cors = data.get("cors", {})
     flat["cors_origins"] = cors.get("origins", "http://localhost:3080,http://localhost")
@@ -382,7 +429,70 @@ class OpenStackNotificationBinding(BaseModel):
         return list(dict.fromkeys(values))
 
 
+_HOST_HEALTH_FORBIDDEN_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in ("0.0.0.0/8", "100.100.100.200/32", "fd00:ec2::254/128", "64:ff9b::/96", "64:ff9b:1::/48")
+)
+_HOST_HEALTH_FORBIDDEN_NAMES = frozenset({"localhost", "metadata", "metadata.google.internal"})
+
+
+def validate_host_health_address(value: str) -> str:
+    """Accept a bare operator host/IP, never a URL or an unsafe literal IP.
+
+    DNS answers are independently checked and pinned by the collector before I/O.
+    Private management networks are allowed; local/metadata/special networks are not.
+    """
+    if not isinstance(value, str) or value != value.strip() or not value or len(value) > 253:
+        raise ValueError("host health address must be a bounded bare host or IP")
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?", value):
+            raise ValueError("host health address must be a bare DNS name or IP") from None
+        labels = value.split(".")
+        if any(len(label) > 63 or not label or label.startswith("-") or label.endswith("-") for label in labels):
+            raise ValueError("host health address has invalid DNS labels")
+        lowered = value.lower()
+        if lowered in _HOST_HEALTH_FORBIDDEN_NAMES or lowered.endswith(".localhost"):
+            raise ValueError("host health loopback/metadata targets are forbidden")
+        if all(character in "0123456789." for character in value):
+            raise ValueError("host health ambiguous numeric addresses are forbidden")
+        return value.lower()
+    effective = address.ipv4_mapped if isinstance(address, ipaddress.IPv6Address) else None
+    effective = effective or address
+    if (
+        effective.is_loopback
+        or effective.is_link_local
+        or effective.is_unspecified
+        or effective.is_multicast
+        or effective.is_reserved
+        or any(effective in network for network in _HOST_HEALTH_FORBIDDEN_NETWORKS)
+        or "%" in value
+        or (isinstance(address, ipaddress.IPv6Address) and (address.sixtofour or address.teredo))
+    ):
+        raise ValueError("host health special/local/metadata targets are forbidden")
+    return str(address)
+
+
+class HostHealthTarget(BaseModel):
+    """Trusted operator target; compute/controller rows also merge Nova discovery by role/name."""
+
+    model_config = {"extra": "forbid"}
+    name: str = Field(min_length=1, max_length=253, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+    address: str
+    role: Literal["compute", "controller", "storage"]
+    port: int = Field(default=9100, ge=1, le=65535, strict=True)
+
+    @field_validator("address")
+    @classmethod
+    def validate_address(cls, value: str) -> str:
+        return validate_host_health_address(value)
+
+
 class Settings(BaseSettings):
+    debug: bool = False
+    auth: AuthSettings = Field(default_factory=AuthSettings)
+
     # OpenStack 인증
     os_auth_url: str = ""
     os_username: str = ""
@@ -394,6 +504,20 @@ class Settings(BaseSettings):
     os_interface: str = "internal"
     os_insecure: bool = False
     os_cacert: str = ""
+
+    # Elected machine-user, direct-member and Cinder backup-capacity reconciliation.
+    backup_system_account_enabled: bool = False
+    backup_system_account_sweep_seconds: int = Field(default=300, ge=15)
+
+    # Global native census/expiry writer: opt in only for the shared cloud Redis cohort.
+    instance_usage_scheduler_enabled: bool = False
+    # Optional common UTC-month baseline for new adoption only; never rewrites Nova schedules.
+    instance_usage_adoption_reference_at: str = ""
+
+    @field_validator("instance_usage_adoption_reference_at")
+    @classmethod
+    def validate_usage_adoption_reference(cls, value: str) -> str:
+        return aware_timestamp(value).isoformat() if value else ""
 
     # Optional native RabbitMQ/oslo notification consumer; never uses Keystone credentials.
     openstack_notifications_enabled: bool = False
@@ -423,6 +547,9 @@ class Settings(BaseSettings):
     os_trash_retention_days: int = 30  # 휴지통 보관 기간 (일). 만료 후 자동 영구 삭제.
     # S3 Direct Upload 설정 (Ceph RGW S3 endpoint 대상)
     os_s3_endpoint: str = "https://s3.dmslab.re.kr"
+    # 사용자가 내려받는 설정 파일에 넣을 공개 주소. 비우면 공개 카탈로그/S3 주소가 외부용일 때만 사용한다.
+    os_public_auth_url: str = ""
+    os_public_s3_endpoint: str = ""
     upload_part_size_mb: int = 50
     upload_url_expires_sec: int = 3600
     upload_tx_ttl_sec: int = 86400
@@ -516,8 +643,6 @@ class Settings(BaseSettings):
     # 선택적 서비스
     service_magnum_enabled: bool = False
     service_manila_enabled: bool = False
-    service_zun_enabled: bool = False
-    service_cloud_shell_enabled: bool = False
     service_k3s_enabled: bool = False
     service_trove_enabled: bool = False
     service_swift_enabled: bool = False
@@ -531,33 +656,22 @@ class Settings(BaseSettings):
     service_waygate_internal_url: str = ""
     service_drover_internal_url: str = ""
     service_lumen_internal_url: str = ""
+    service_lumen_ingress_secret: SecretStr = Field(default=SecretStr(""), exclude=True, repr=False)
     service_palimpsest_internal_url: str = ""
+    # Public base for the CLI installers, not an internal BFF override.
+    service_lumen_external_url: str = ""
 
-    # Global Cloud Shell resources live only in a dedicated service project.
-    # User tokens are separately re-scoped to the selected logical project and
-    # are never used for Zun/Cinder lifecycle operations.
-    cloud_shell_service_project_id: str = ""
-    cloud_shell_image: str = ""
-    cloud_shell_network_id: str = ""
-    cloud_shell_security_group: str = "default"
-    cloud_shell_auth_url: str = ""
-    cloud_shell_interface: Literal["public", "internal", "admin"] = "public"
-    cloud_shell_volume_type: str = ""
-    cloud_shell_home_size_gib: int = 5
-    cloud_shell_cpu: float = 1.0
-    cloud_shell_memory_mib: int = 1024
-    cloud_shell_idle_timeout_seconds: int = 1200
-    cloud_shell_max_session_seconds: int = 3600
-    cloud_shell_ticket_ttl_seconds: int = 60
-    cloud_shell_reconcile_interval_seconds: int = 60
-    cloud_shell_zun_websocket_origin: str = ""
+    # Management SSH of private-only resident GPU instances; both values are needed before one can be registered.
+    # The external network is never guessed: another one may be public, or have no path from the controllers.
+    reservation_vpn_management_network_id: str = ""
+    reservation_vpn_management_source_cidrs: str = ""
+
     # Generic instance health-report callback.
     instance_health_callback_base_url: str = ""
 
     # Shared legacy master key. Existing ciphertext domains still depend on it.
     k3s_kubeconfig_encryption_key: str = ""
     k3s_gpu_admission_token: str = ""
-    k3s_provisioning_token: str = ""
 
     # Background worker runtime manager
     worker_runtime_mode: Literal["static", "docker", "kubernetes"] = "static"
@@ -578,8 +692,8 @@ class Settings(BaseSettings):
     worker_runtime_docker_logs_host_path: str = ""
     worker_runtime_docker_env_allowlist: str = (
         "AFTERGLOW_ENV,AFTERGLOW_ALLOW_INSECURE,SECRET_KEY,OS_PASSWORD,DATABASE_URL,"
-        "K3S_KUBECONFIG_ENCRYPTION_KEY,K3S_GPU_ADMISSION_TOKEN,K3S_PROVISIONING_TOKEN,PROMETHEUS_PASSWORD,"
-        "GITLAB_OIDC_CLIENT_SECRET,NOTION_CONFIG_ENCRYPTION_KEY"
+        "K3S_KUBECONFIG_ENCRYPTION_KEY,K3S_GPU_ADMISSION_TOKEN,PROMETHEUS_PASSWORD,"
+        "NOTION_CONFIG_ENCRYPTION_KEY"
     )
     worker_runtime_kubernetes_namespace: str = "afterglow"
     worker_runtime_kubernetes_service_account_token_path: str = "/var/run/secrets/kubernetes.io/serviceaccount/token"
@@ -611,6 +725,44 @@ class Settings(BaseSettings):
     union_egress_sg_name: str = "union-egress-default"  # 자동 생성/재사용할 SG 이름
 
     # 모니터링 (Prometheus + Grafana — Option A, label-based 프로젝트 격리)
+    monitoring_host_healthcheck_enabled: bool = True
+    monitoring_host_healthcheck_targets: list[HostHealthTarget] = Field(default_factory=list, max_length=64)
+    monitoring_infrastructure_topology_enabled: bool = False
+    monitoring_infrastructure_topology_observers: list[HostObserverIdentity] = Field(
+        default_factory=list, max_length=256
+    )
+    monitoring_infrastructure_topology_trace_targets: list[str] = Field(default_factory=list, max_length=16)
+    monitoring_infrastructure_topology_peer_targets: list[HostPeerProbeTarget] = Field(
+        default_factory=list, max_length=64
+    )
+    monitoring_infrastructure_topology_retention_seconds: int = Field(default=3600, ge=300, le=86400)
+    monitoring_infrastructure_fabric: FabricSettings = Field(default_factory=FabricSettings)
+    traffic_analytics: TrafficAnalyticsSettings = Field(default_factory=TrafficAnalyticsSettings)
+
+    # Opt-in structural diagnostics, separate from durable business audit.
+    experience_enabled: bool = False
+    experience_anonymous_read_enabled: bool = False
+    experience_detail_retention_days: int = Field(default=30, ge=1, le=365)
+    experience_aggregate_retention_days: int = Field(default=90, ge=1, le=3650)
+
+    @model_validator(mode="after")
+    def validate_experience_retention(self):
+        if self.experience_aggregate_retention_days < self.experience_detail_retention_days:
+            raise ValueError("Experience aggregate retention cannot be shorter than detail retention")
+        return self
+
+    @model_validator(mode="after")
+    def validate_infrastructure_topology(self):
+        return validate_topology_settings(self)
+
+    @field_validator("monitoring_host_healthcheck_targets")
+    @classmethod
+    def validate_host_health_targets(cls, values: list[HostHealthTarget]) -> list[HostHealthTarget]:
+        identities = [(target.role, target.name.lower()) for target in values]
+        if len(set(identities)) != len(identities):
+            raise ValueError("host health targets require unique role/name identities")
+        return values
+
     monitoring_auto_sg_enabled: bool = True  # 프로젝트/인스턴스 생성 시 monitoring SG 자동 attach
     node_exporter_sg_name: str = "node_exporter"  # node_exporter ingress SG 이름 (tcp/9100)
     dcgm_exporter_sg_name: str = "dcgm_exporter"  # dcgm_exporter ingress SG 이름 (tcp/9400, GPU 전용)
@@ -622,10 +774,12 @@ class Settings(BaseSettings):
     monitoring_sd_token: str = ""  # /api/sd/prometheus/targets 인증 토큰
     grafana_base_url: str = ""  # Grafana 외부 URL (예: https://grafana.example.com)
     grafana_dashboard_node_uid: str = "afterglow-node"
+    grafana_dashboard_node_temperatures_uid: str = "kolla-node-temperatures"
     grafana_dashboard_rabbitmq_uid: str = "afterglow-rabbitmq"
     grafana_dashboard_mysqld_uid: str = "afterglow-mysqld"
     grafana_dashboard_proxysql_uid: str = "afterglow-proxysql"
     grafana_dashboard_memcached_uid: str = "afterglow-memcached"
+    grafana_dashboard_valkey_uid: str = "kolla-valkey"
     grafana_dashboard_etcd_uid: str = "afterglow-etcd"
     grafana_dashboard_haproxy_uid: str = "afterglow-haproxy"
     grafana_dashboard_libvirt_uid: str = "afterglow-libvirt"
@@ -642,13 +796,34 @@ class Settings(BaseSettings):
     notion_config_encryption_key: str = ""  # 미설정 시 k3s_kubeconfig_encryption_key 재사용
 
     # GPU
+    gpu_resident_volume_user_gb_limit: int = Field(default=1024, ge=0)
+    # Off by default: a member restarts itself after 30 minutes without storage or contact to the others.
+    gpu_resident_shared_volumes_enabled: bool = False
+    gpu_resident_shared_volume_type: str = "multiattach"
+    # Networks in which domain managers may add servers that OpenStack does not know. Empty: the feature is off.
+    gpu_resident_external_networks: str = ""
+    # Never contacted, also inside a network allowed above.
+    gpu_resident_external_denied_networks: str = ""
+    # Proposed boot disk protection of resident instances; each manager's choice is stored with the volume.
+    gpu_resident_protection_snapshot_daily: int = Field(default=3, ge=0, le=30)
+    gpu_resident_protection_backup_weekly: int = Field(default=2, ge=0, le=30)
+    # Snapshots and backups start only in this window; the last backup starts four hours before its end.
+    gpu_resident_protection_window_start: str = Field(default="07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    gpu_resident_protection_window_end: str = Field(default="23:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    gpu_resident_protection_timezone: str = "Asia/Seoul"
     gpu_available_visible: bool = False  # true 시 사용자에게 GPU 가용량 API 노출
 
     # 세션 관리
-    session_timeout_seconds: int = 3600
-    jwt_access_ttl: int = 900  # access JWT 수명 (초), 기본 15분
-    jwt_refresh_ttl: int = 604800  # refresh JWT 수명 (초), 기본 7일
+    session_timeout_seconds: int = 2592000  # 최초 로그인부터 절대 최대 30일
+    jwt_access_ttl: int = 3600  # access JWT 수명 (초), 기본 1시간
+    jwt_refresh_ttl: int = 604800  # 미사용 허용 기간 (초), 기본 7일 — refresh마다 연장
     token_ip_binding_mode: str = "subnet"  # off | log | subnet | strict
+
+    @field_validator("session_timeout_seconds")
+    @classmethod
+    def clamp_browser_session_lifetime(cls, value: int) -> int:
+        """Keep shorter operator policies; never extend the original login past thirty days."""
+        return min(value, 2592000)
 
     @field_validator("token_ip_binding_mode")
     @classmethod
@@ -658,15 +833,12 @@ class Settings(BaseSettings):
             raise ValueError(f"token_ip_binding_mode={v!r} 은 유효하지 않습니다. 허용값: {sorted(_VALID_MODES)}")
         return v
 
-    # 보안 정책
-    # True: system:all role OR admin project+role 모두 system admin 인정 (마이그레이션 호환 모드)
-    # False: system:all role만 system admin으로 인정 (자기복제 권한 상승 완전 차단)
-    admin_legacy_project_policy: bool = False
-
     # 로그인 브루트포스 방어
     login_max_attempts: int = 10  # 잠금 임계값 (실패 횟수)
     login_lockout_seconds: int = 300  # 기본 잠금 시간 (초, 5분)
     login_backoff_base: int = 2  # 지수 백오프 밑수
+    # TOTP second factor: system administrators must, other people may. Needs the database and Redis.
+    totp_enabled: bool = False
 
     # Nova 기본값
     boot_volume_size_gb: int = 20
@@ -686,16 +858,6 @@ class Settings(BaseSettings):
     database_unhealthy_seconds: int = 15
     database_db_auto_backup_cron: str = "0 3 * * *"
 
-    # GitLab OIDC
-    gitlab_oidc_enabled: bool = False
-    gitlab_oidc_gitlab_url: str = ""
-    gitlab_oidc_client_id: str = ""
-    gitlab_oidc_client_secret: str = ""
-    gitlab_oidc_idp_id: str = "gitlab"
-    gitlab_oidc_protocol_id: str = "openid"
-    gitlab_oidc_redirect_uri: str = ""
-    gitlab_oidc_scopes: str = "openid email profile read_user"
-
     # SMTP 이메일 전송
     smtp_enabled: bool = False
     smtp_host: str = ""
@@ -705,8 +867,20 @@ class Settings(BaseSettings):
     smtp_from_address: str = "noreply@afterglow.example.com"
     smtp_from_name: str = "Afterglow"
     smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
+    smtp_security: str = ""
     smtp_timeout_seconds: int = 10
     smtp_invitation_token_expiry_days: int = 7
+
+    # Optional read-only test receipt mailbox.
+    imap_enabled: bool = False
+    imap_host: str = ""
+    imap_port: int = 993
+    imap_username: str = ""
+    imap_password: str = ""
+    imap_security: str = "tls"
+    imap_mailbox: str = "INBOX"
+    imap_timeout_seconds: int = 10
 
     # 프론트엔드 기본 URL (초대 이메일 링크 생성에 사용)
     frontend_base_url: str = ""
@@ -728,6 +902,8 @@ class Settings(BaseSettings):
     @field_validator(
         "os_manila_endpoint",
         "os_swift_endpoint",
+        "os_public_auth_url",
+        "os_public_s3_endpoint",
         "service_waygate_internal_url",
         "service_drover_internal_url",
         "service_lumen_internal_url",
@@ -738,6 +914,87 @@ class Settings(BaseSettings):
         from app.services._endpoint import normalize_endpoint
 
         return normalize_endpoint(v)
+
+    @field_validator("reservation_vpn_management_network_id")
+    @classmethod
+    def _validate_reservation_vpn_network(cls, value: str) -> str:
+        value = value.strip()
+        if value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}", value):
+            raise ValueError("[reservation_vpn] management_network_id must be one network ID")
+        return value
+
+    @field_validator("reservation_vpn_management_source_cidrs")
+    @classmethod
+    def _validate_reservation_vpn_sources(cls, value: str) -> str:
+        # Canonical, because Neutron stores and returns rules in this form.
+        sources = [item.strip() for item in value.split(",") if item.strip()]
+        try:
+            networks = [ipaddress.IPv4Network(item) for item in sources]
+        except ValueError:
+            raise ValueError("[reservation_vpn] management_source_cidrs must be IPv4 addresses or CIDRs") from None
+        if any(network.prefixlen == 0 for network in networks):
+            raise ValueError("[reservation_vpn] management_source_cidrs must not admit every address")
+        return ",".join(sorted({str(network) for network in networks}))
+
+    @field_validator("gpu_resident_external_networks", "gpu_resident_external_denied_networks")
+    @classmethod
+    def _validate_external_networks(cls, value: str, info) -> str:
+        try:
+            networks = {ipaddress.ip_network(item.strip()) for item in value.split(",") if item.strip()}
+        except ValueError:
+            name = info.field_name.removeprefix("gpu_")
+            raise ValueError(f"[gpu] {name} must be comma-separated IP addresses or CIDRs") from None
+        return ",".join(sorted(map(str, networks)))
+
+    @property
+    def reservation_vpn_management_sources(self) -> tuple[str, ...]:
+        return tuple(filter(None, self.reservation_vpn_management_source_cidrs.split(",")))
+
+    @field_validator("service_lumen_ingress_secret")
+    @classmethod
+    def _validate_lumen_ingress_secret(cls, secret: SecretStr) -> SecretStr:
+        value = secret.get_secret_value()
+        if value and len(value.encode("utf-8")) < 32:
+            raise ValueError("[services] lumen_ingress_secret must contain at least 32 UTF-8 bytes")
+        return secret
+
+    @field_validator("service_lumen_external_url")
+    @classmethod
+    def _normalize_lumen_external_url(cls, value: str) -> str:
+        if not value:
+            return value
+        message = (
+            "[services] lumen_external_url must be an absolute HTTPS URL without credentials, query, "
+            "fragment or unsafe characters (HTTP is permitted on development loopback only)"
+        )
+        if len(value) > 2045 or not re.fullmatch(
+            r"https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]+)?(?:/[A-Za-z0-9._~/-]*)?",
+            value,
+        ):
+            raise ValueError(message)
+        try:
+            parsed = urlsplit(value)
+            port = parsed.port
+        except ValueError:
+            raise ValueError(message) from None
+        host = parsed.hostname or ""
+        if (
+            not host
+            or (port is not None and port == 0)
+            or (
+                ":" not in host
+                and (
+                    len(host) > 253
+                    or any(
+                        not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
+                        for label in host.removesuffix(".").split(".")
+                    )
+                )
+            )
+            or (parsed.scheme != "https" and not is_development_loopback_http_url(value))
+        ):
+            raise ValueError(message)
+        return value.rstrip("/")
 
     @property
     def ssl_verify(self) -> bool | str:
@@ -791,74 +1048,6 @@ class Settings(BaseSettings):
                     raise ValueError(f"[ceph] 유효하지 않은 Cinder backend 이름: {backend!r}")
                 if re.fullmatch(r"[A-Za-z0-9._-]{1,64}", pool) is None:
                     raise ValueError(f"[ceph] 유효하지 않은 RBD pool 이름: {pool!r}")
-        cloud_shell_bounds = (
-            ("home_size_gib", self.cloud_shell_home_size_gib, 1, 100),
-            ("cpu", self.cloud_shell_cpu, 0.1, 8.0),
-            ("memory_mib", self.cloud_shell_memory_mib, 256, 32768),
-            ("idle_timeout_seconds", self.cloud_shell_idle_timeout_seconds, 60, 3600),
-            ("max_session_seconds", self.cloud_shell_max_session_seconds, 300, 14400),
-            ("ticket_ttl_seconds", self.cloud_shell_ticket_ttl_seconds, 10, 120),
-            ("reconcile_interval_seconds", self.cloud_shell_reconcile_interval_seconds, 15, 600),
-        )
-        for field, value, lower, upper in cloud_shell_bounds:
-            if not lower <= value <= upper:
-                raise ValueError(f"cloud_shell.{field} must be between {lower} and {upper}")
-        if self.cloud_shell_max_session_seconds < self.cloud_shell_idle_timeout_seconds:
-            raise ValueError("cloud_shell.max_session_seconds may not be shorter than idle_timeout_seconds")
-        if self.service_cloud_shell_enabled:
-            required = {
-                "service_project_id": self.cloud_shell_service_project_id,
-                "image": self.cloud_shell_image,
-                "auth_url": self.cloud_shell_auth_url,
-                "zun_websocket_origin": self.cloud_shell_zun_websocket_origin,
-            }
-            missing = [field for field, value in required.items() if not value.strip()]
-            if missing:
-                raise ValueError(f"enabled Cloud Shell requires: {', '.join(missing)}")
-            if not self.service_zun_enabled:
-                raise ValueError("services.cloud_shell=true requires services.zun=true")
-            try:
-                UUID(self.cloud_shell_service_project_id)
-            except ValueError as exc:
-                raise ValueError("cloud_shell.service_project_id must be a UUID") from exc
-            if self.cloud_shell_service_project_id == self.os_service_project_id:
-                raise ValueError("Cloud Shell requires a dedicated service project")
-
-            auth_url = urlsplit(self.cloud_shell_auth_url)
-            auth_is_trusted = (
-                auth_url.scheme == "https"
-                and bool(auth_url.netloc)
-                and not auth_url.username
-                and not auth_url.password
-                and not auth_url.query
-                and not auth_url.fragment
-                and auth_url.path.rstrip("/").endswith("/v3")
-            ) or (
-                is_development_loopback_http_url(self.cloud_shell_auth_url)
-                and auth_url.path.rstrip("/").endswith("/v3")
-            )
-            if not auth_is_trusted:
-                raise ValueError("cloud_shell.auth_url must be trusted HTTPS /v3 or development loopback HTTP")
-
-            ws_origin = urlsplit(self.cloud_shell_zun_websocket_origin)
-            ws_is_loopback = (
-                env == "development"
-                and ws_origin.scheme == "ws"
-                and (ws_origin.hostname or "").lower() in _LOOPBACK_HOSTS
-            )
-            if (
-                ws_origin.scheme not in {"wss", "ws"}
-                or not ws_origin.netloc
-                or ws_origin.username
-                or ws_origin.password
-                or ws_origin.path not in {"", "/"}
-                or ws_origin.query
-                or ws_origin.fragment
-                or (ws_origin.scheme == "ws" and not ws_is_loopback)
-            ):
-                raise ValueError("cloud_shell.zun_websocket_origin must be WSS or development loopback WS")
-            if is_production and re.search(r"@sha256:[0-9a-f]{64}$", self.cloud_shell_image) is None:
-                raise ValueError("production Cloud Shell image must use an immutable sha256 digest")
         # production 환경에서는 INSECURE 우회 자체를 금지 — 운영 부팅 실수 차단.
         if is_production and insecure_flag:
             raise ValueError(
@@ -985,6 +1174,8 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
+        env_nested_delimiter = "__"
+        hide_input_in_errors = True
 
 
 # 부팅 시 실제로 읽어들인 설정 파일 목록(진단용). load_raw_toml() 첫 호출 시 채워진다.
@@ -1031,14 +1222,14 @@ def get_settings() -> Settings:
         if val.startswith("tcp://") or val.startswith("udp://"):
             del os.environ[key]
 
-    # TOML values seed missing environment settings. Secret mounts commonly
-    # materialize optional values as an empty string; that must not erase a
-    # configured GitLab client secret from a protected TOML layer.
+    # TOML seeds missing environment values; nested environment leaves override
+    # the AUTH JSON without replacing sibling provider metadata. Empty auth
+    # secrets intentionally override TOML and fail enabled-provider validation.
     toml_data = _load_toml()
     for key, value in toml_data.items():
         env_key = key.upper()
         if env_key not in os.environ or (
             env_key in _EMPTY_ENV_TOML_FALLBACK_KEYS and os.environ[env_key] == "" and value != ""
         ):
-            os.environ[env_key] = json.dumps(value) if isinstance(value, dict) else str(value)
+            os.environ[env_key] = json.dumps(value) if isinstance(value, (dict, list)) else str(value)
     return Settings()

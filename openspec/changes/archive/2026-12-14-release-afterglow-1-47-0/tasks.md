@@ -1,0 +1,6 @@
+- [x] Embed `RealtimeVoice` as the Audio Studio `실시간 음성` tab; lock tabs while a session is live.
+- [x] Redirect `/dashboard/chat/realtime` to `/dashboard/chat/audio?mode=realtime`.
+- [x] i18n keys `audioStudio.realtime`, `audioStudio.realtimeDescription` in 9 locales; remove the standalone page keys.
+- [x] Tests for the realtime tab and the legacy route query.
+- [x] Update ARCHITECTURE, `docs/api/chat.md`, CHANGELOG; bump 1.47.0.
+- [x] `npm run test:gate`.

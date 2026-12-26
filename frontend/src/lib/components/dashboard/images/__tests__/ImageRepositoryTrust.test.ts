@@ -4,6 +4,9 @@ import type { ImageInfo } from '$lib/types/compute';
 import type { ImageRepositoryGroup } from '$lib/stores/imageCatalog.svelte';
 import ImageRepositoryCard from '../ImageRepositoryCard.svelte';
 import ImageRepositoryDetail from '../ImageRepositoryDetail.svelte';
+import { t } from '$lib/i18n/ns/images-keys';
+import { t as tc } from '$lib/i18n/ns/common';
+import { createImagesController } from '$lib/stores/imagesController.svelte';
 
 const images: ImageInfo[] = [
 	{ id: 'one', name: 'ubuntu:one', repository: 'ubuntu', tag: 'one', status: 'active', verification_status: 'verified', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-09-01T00:00:00Z' },
@@ -30,22 +33,81 @@ function tagButton(tag: string): HTMLButtonElement {
 }
 
 describe('repository trust', () => {
+	it('retains detail regex, multi-value filters and sort over absent and restored repository rows and remount', async () => {
+		const controller = createImagesController({ token: () => undefined, projectId: () => undefined });
+		const state = controller.repositoryState('ubuntu');
+		const onOpenTag = vi.fn();
+		const props = { group, repository: 'ubuntu', state, onBack: vi.fn(), onOpenTag };
+		const rendered = render(ImageRepositoryDetail, props);
+		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '^one$|^two$' } });
+		await fireEvent.click(screen.getByRole('button', { name: tc('table.filterColumn', { column: t('catalogToolbar.tagLabel') }) }));
+		await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'one' }).closest('label')!);
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'two' }).closest('label')!);
+		await fireEvent.click(screen.getByRole('button', { name: tc('actions.close') }));
+		await fireEvent.click(screen.getByRole('button', { name: tc('table.sortColumn', { column: t('catalogToolbar.tagLabel'), direction: tc('table.none') }) }));
+		await fireEvent.click(screen.getByRole('button', { name: tc('table.sortColumn', { column: t('catalogToolbar.tagLabel'), direction: tc('table.ascending') }) }));
+		const order = () => screen.getAllByRole('row').slice(1).map(row => row.querySelector('td')?.textContent);
+		expect(order()[0]).toContain(':two');
+		await rendered.rerender({ ...props, group: null });
+		expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('^one$|^two$');
+		expect(screen.getAllByRole('row')).toHaveLength(1);
+		expect(state.view.filters).toEqual({ tag: ['one', 'two'] });
+		expect(state.view.sort).toEqual({ key: 'tag', direction: 'desc' });
+		await rendered.rerender(props);
+		expect(order()[0]).toContain(':two');
+		expect(order()[1]).toContain(':one');
+		rendered.unmount();
+		render(ImageRepositoryDetail, props);
+		expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('^one$|^two$');
+		expect(order()[0]).toContain(':two');
+		expect(onOpenTag).not.toHaveBeenCalled();
+	});
 	it('counts every tag including unpreviewed images and labels each preview independently', async () => {
 		const onOpen = vi.fn();
 		const onOpenTag = vi.fn();
 		render(ImageRepositoryCard, { group, onOpen, onOpenTag });
-		expect(screen.getByText('검증됨 2')).toBeTruthy();
-		expect(screen.getByText('미검증 2')).toBeTruthy();
-		expect(screen.getByText('검증 불가 2')).toBeTruthy();
-		expect(within(tagButton('one')).getByText('검증됨')).toBeTruthy();
-		expect(within(tagButton('two')).getByText('검증 불가')).toBeTruthy();
-		expect(within(tagButton('three')).getByText('미검증')).toBeTruthy();
-		expect(within(tagButton('four')).getByText('검증됨')).toBeTruthy();
-		expect(screen.getByText('+1')).toBeTruthy();
+		expect(screen.getByText(t('repositoryCard.imageCount', { tagCount: 6, imageCount: 6 }))).toBeTruthy();
+		for (const key of ['repositoryCard.verifiedCount', 'repositoryCard.unverifiedCount', 'repositoryCard.unavailableCount'] as const) {
+			expect(screen.getByText(t(key, { count: 2 }))).toBeTruthy();
+		}
+		for (const [tag, trust] of [['one', '검증됨'], ['two', '검증 불가'], ['three', '미검증'], ['five', '미검증'], ['four', '검증됨']]) {
+			const preview = tagButton(tag);
+			expect(within(preview).getByText(trust)).toBeTruthy();
+			expect(within(preview).getByText('현재')).toBeTruthy();
+		}
+		expect(screen.getAllByRole('button', { name: /^:/ })).toHaveLength(5);
+		expect(screen.queryByRole('button', { name: /^:six\b/ })).toBeNull();
+		expect(screen.getByText('+', { selector: 'span' }).textContent?.replace(/\s/g, '')).toBe('+1');
+		const uploaded = screen.getByText('2026-01-01', { selector: 'time' });
+		expect(uploaded.getAttribute('datetime')).toBe(images[0].created_at);
+		expect(screen.queryByText('2026-09-01')).toBeNull();
 		await fireEvent.click(tagButton('two'));
 		await fireEvent.click(screen.getByRole('button', { name: '모든 tag 조회' }));
-		expect(onOpenTag).toHaveBeenCalledWith('two');
+		expect(onOpenTag).toHaveBeenCalledExactlyOnceWith(images[1].id);
 		expect(onOpen).toHaveBeenCalledOnce();
+	});
+
+	it('sorts displayed current tag sizes instead of older uploads while preserving exact detail targets', async () => {
+		const oldA: ImageInfo = { id: 'a-old', name: 'demo:a', status: 'active', size: 1, created_at: '2026-01-01T00:00:00Z' };
+		const newA: ImageInfo = { ...oldA, id: 'a-new', size: 100, created_at: '2026-03-01T00:00:00Z' };
+		const newestB: ImageInfo = { id: 'b-new', name: 'demo:b', status: 'active', size: 50, created_at: '2026-02-01T00:00:00Z' };
+		const duplicateGroup: ImageRepositoryGroup = {
+			repository: 'demo', images: [oldA, newestB, newA], latest: newA,
+			tags: [{ tag: 'a', latest: newA, current: newA, images: [newA, oldA] }, { tag: 'b', latest: newestB, current: newestB, images: [newestB] }],
+		};
+		const onOpenTag = vi.fn();
+		render(ImageRepositoryDetail, { group: duplicateGroup, onBack: vi.fn(), onOpenTag });
+		await fireEvent.click(screen.getByRole('button', { name: tc('table.sortColumn', { column: t('repositoryDetail.size'), direction: tc('table.none') }) }));
+		const displayed = () => screen.getAllByRole('row').filter(row => within(row).queryByRole('button', { name: t('repositoryDetail.viewDetails') }));
+		expect(displayed()[0].textContent).toContain(':b');
+		expect(displayed()[0].textContent).toContain('50 B');
+		expect(displayed()[1].textContent).toContain(':a');
+		expect(displayed()[1].textContent).toContain('100 B');
+		await fireEvent.click(within(displayed()[1]).getByRole('button', { name: t('repositoryDetail.viewDetails') }));
+		expect(onOpenTag).toHaveBeenCalledExactlyOnceWith('a-new');
+		await fireEvent.click(screen.getByRole('button', { name: tc('table.sortColumn', { column: t('repositoryDetail.size'), direction: tc('table.ascending') }) }));
+		expect(displayed()[0].textContent).toContain(':a');
 	});
 
 	it('shows trust for each row and displays upload time rather than update time', async () => {
@@ -54,13 +116,14 @@ describe('repository trust', () => {
 			group,
 			onBack: vi.fn(), onOpenTag,
 		});
-		const row = screen.getByText(':one').closest('tr')!;
+		const row = screen.getByRole('row', { name: /:one\b/ });
 		expect(within(row).getByText('검증됨')).toBeTruthy();
 		expect(within(row).getByText('2026-01-01')).toBeTruthy();
+		expect(within(row).queryByText('2026-09-01')).toBeNull();
 		expect(within(screen.getByText(':two').closest('tr')!).getByText('검증 불가')).toBeTruthy();
 		expect(within(screen.getByText(':three').closest('tr')!).getByText('미검증')).toBeTruthy();
 		await fireEvent.click(within(row).getByRole('button', { name: '상세 보기' }));
-		expect(onOpenTag).toHaveBeenCalledWith('one');
+		expect(onOpenTag).toHaveBeenCalledExactlyOnceWith(images[0].id);
 	});
 
 	it('reveals older uploads with their full SHA-512 and UUID and opens each concrete image', async () => {
@@ -83,20 +146,20 @@ describe('repository trust', () => {
 		const onOpenTag = vi.fn();
 		render(ImageRepositoryDetail, { group: duplicateGroup, onBack: vi.fn(), onOpenTag });
 
-		const currentRow = screen.getByLabelText(`이미지 ID: ${newest.id}`).closest('tr')!;
+		const currentRow = screen.getByRole('row', { name: new RegExp(newest.id) });
 		expect(within(currentRow).getByText('현재')).toBeTruthy();
 		expect(within(currentRow).getByLabelText(`SHA-512: ${newestHash}`).getAttribute('title')).toBe(`SHA-512: ${newestHash}`);
 		expect(screen.getAllByRole('button', { name: '상세 보기' })).toHaveLength(1);
 		expect(screen.queryByLabelText(`이미지 ID: ${older.id}`)).toBeNull();
 		expect(screen.queryByLabelText(`SHA-512: ${olderHash}`)).toBeNull();
-		const disclosure = screen.getByRole('button', { name: ':one 이전 업로드 1개 보기' });
+		const disclosure = screen.getByRole('button', { name: /^:one\b.*1/, expanded: false });
 		expect(disclosure.getAttribute('aria-expanded')).toBe('false');
 		await fireEvent.click(disclosure);
 
-		expect(screen.getByRole('button', { name: ':one 이전 업로드 1개 접기' }).getAttribute('aria-expanded')).toBe('true');
+		expect(screen.getByRole('button', { name: /^:one\b.*1/, expanded: true })).toBe(disclosure);
 		expect(screen.getAllByRole('button', { name: '상세 보기' })).toHaveLength(2);
 		const olderId = screen.getByLabelText(`이미지 ID: ${older.id}`);
-		const olderRow = olderId.closest('tr')!;
+		const olderRow = screen.getByRole('row', { name: new RegExp(older.id) });
 		expect(olderId.getAttribute('title')).toBe(older.id);
 		expect(within(olderRow).getByText('이전')).toBeTruthy();
 		expect(within(olderRow).getByText('미검증')).toBeTruthy();
@@ -105,7 +168,8 @@ describe('repository trust', () => {
 		await fireEvent.click(within(olderRow).getByRole('button', { name: '상세 보기' }));
 		expect(onOpenTag).toHaveBeenNthCalledWith(1, newest.id);
 		expect(onOpenTag).toHaveBeenNthCalledWith(2, older.id);
-		await fireEvent.click(screen.getByRole('button', { name: ':one 이전 업로드 1개 접기' }));
+		await fireEvent.click(disclosure);
+		expect(disclosure.getAttribute('aria-expanded')).toBe('false');
 		expect(screen.queryByLabelText(`이미지 ID: ${older.id}`)).toBeNull();
 	});
 
@@ -130,10 +194,11 @@ describe('repository trust', () => {
 			],
 		};
 		const onOpenTag = vi.fn();
-		render(ImageRepositoryCard, { group: filteredGroup, onOpen: vi.fn(), onOpenTag });
+		const { container } = render(ImageRepositoryCard, { group: filteredGroup, onOpen: vi.fn(), onOpenTag });
 
-		expect(screen.getByText('최근 업로드').nextElementSibling?.textContent).toBe(':stable');
-		expect(screen.getByText('2026-03-01')).toBeTruthy();
+		expect(screen.getByText(':stable', { selector: 'code' })).toBeTruthy();
+		expect(screen.getByText('2026-03-01', { selector: 'time' }).getAttribute('datetime')).toBe(visibleOlder.created_at);
+		expect(container.textContent).toMatch(new RegExp(`${t('repositoryCard.recentUpload')}\\s*:stable`));
 		expect(within(tagButton('stable')).getByText('이전')).toBeTruthy();
 		expect(within(tagButton('stable')).queryByText('기본')).toBeNull();
 		expect(within(tagButton('latest')).getByText('현재')).toBeTruthy();

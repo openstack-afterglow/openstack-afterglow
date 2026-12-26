@@ -4,16 +4,18 @@
 	let {
 		source,
 		onReady,
+		onDelete,
 	}: {
 		source: { id: string; projectId: string; adminMode?: boolean };
 		onReady: (controller: InstanceDetailController) => void;
+		onDelete?: () => void;
 	} = $props();
 
 	const controller = createInstanceDetailController({
 		instanceId: () => source.id,
 		effectiveProjectId: () => source.projectId,
 		adminMode: () => source.adminMode ?? false,
-		onDelete: () => undefined,
+		onDelete: () => onDelete?.(),
 	});
 
 	$effect(() => {

@@ -11,11 +11,22 @@ vi.mock('$lib/api/client', () => ({
 		constructor(public status: number, message: string) { super(message); }
 	},
 }));
-vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token-a', projectId: 'project-a' }) }));
+vi.mock('$lib/stores/auth', () => ({
+	auth: writable({ token: 'token-a', projectId: 'project-a' }),
+	authReady: writable(true), projectSwitching: writable(false),
+}));
+vi.mock('$lib/stores/servicePermissions', () => ({
+	serviceCapabilities: writable<(leaf: string) => boolean>((leaf) => [
+		'waygate-inventory_reader', 'waygate-connect_user', 'waygate-clients_editor',
+		'waygate-clients_admin', 'waygate-gateways_editor', 'waygate-gateways_admin', 'waygate-routing_admin',
+	].includes(leaf)),
+	observedProjectPermissions: writable({ permissions: null, loading: false, error: '' }),
+}));
 vi.mock('$lib/config/site', () => ({ siteConfig: writable({ services: { waygate: true } }) }));
 vi.mock('$lib/stores/toast', () => ({ toast: { success: vi.fn(), error: mocks.toastError } }));
 // Exercise the real autoRefresh controller, preferences and visibility listeners.
 import { auth } from '$lib/stores/auth';
+import { t as commonT } from '$lib/i18n/ns/common';
 import { ApiError } from '$lib/api/client';
 import WaygateWorkspace from '../WaygateWorkspace.svelte';
 
@@ -27,11 +38,13 @@ const catalogPath = '/api/v1/networks';
 const server = (id: string) => ({
 	id: `server-${id}`, project_id: 'project-a', name: `gateway-${id}`, status: 'ACTIVE',
 	tunnel_cidr: '10.240.0.0/24', listen_port: 51820, created_at: '2026-09-20T00:00:00Z',
+	dns: null, persistent_keepalive: 25,
 });
 const client = (name: string) => ({
 	id: name, name, enabled: true, online: false, tunnel_ip: '10.240.0.2',
 	rx_bytes: 100, tx_bytes: 200, last_reported_at: '2026-09-20T00:00:00Z',
 	last_handshake_at: null, created_at: '2026-09-20T00:00:00Z',
+	dns: null, mtu: null,
 	persistent_keepalive: 0, psk_enabled: false,
 });
 const attachment = (networkId: string) => ({
@@ -78,11 +91,13 @@ const originalAnimate = Object.getOwnPropertyDescriptor(Element.prototype, 'anim
 
 beforeEach(() => {
 	vi.resetAllMocks();
-	// Leave timeout/RAF real for Svelte transitions and Testing Library; only the
-	// production interval clock and Date are advanced by these tests.
-	vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+	// The production scheduler advances from request completion via setTimeout.
+	// RAF stays real for transitions; both request timer primitives share fake time.
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
 	vi.setSystemTime(new Date('2026-09-20T00:00:00Z'));
 	localStorage.clear();
+	localStorage.setItem('waygate.view', 'list');
+	localStorage.setItem('admin-waygate.view', 'list');
 	hidden = false;
 	vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
 	auth.update((value) => ({ ...value, token: 'token-a', projectId: 'project-a' }));
@@ -162,7 +177,10 @@ describe('Waygate visible detail polling', () => {
 		expect(panel().getByText('발급된 클라이언트가 없습니다')).toBe(emptyClients);
 		expect(panel().getByText(/연결된 테넌트 네트워크가 없습니다/)).toBe(emptyNetworks);
 		expect(panel().queryByRole('status', { name: '불러오는 중' })).toBeNull();
-		expect(screen.getByRole('dialog', { name: 'Waygate 서버 상세' }).querySelector('.refresh-icon.animate-spin')).toBeNull();
+		// Background polls of already-loaded lists must not put the detail refresh controls into their busy state.
+		const detailDialog = within(screen.getByRole('dialog', { name: 'Waygate 서버 상세' }));
+		expect(detailDialog.queryAllByTitle('로딩 중…')).toHaveLength(0);
+		for (const refresh of detailDialog.getAllByTitle('지금 새로고침')) expect((refresh as HTMLButtonElement).disabled).toBe(false);
 		nextClients.resolve([]);
 		nextAttachments.resolve([]);
 		await settle();
@@ -183,41 +201,72 @@ describe('Waygate visible detail polling', () => {
 	it('turns peer polling Off without stopping metadata and manually refreshes only clients', async () => {
 		render(WaygateWorkspace);
 		await openDetail();
-		await fireEvent.click(peers().getByRole('button', { name: accessibleName => accessibleName === 'Off' }));
+		await fireEvent.change(peers().getByRole('combobox'), { target: { value: 'off' } });
 		mocks.get.mockClear();
 		await advance(30_000);
 		expect(calls(clientsPath)).toBe(0);
 		for (const path of [detailPath, attachmentsPath]) expect(calls(path)).toBe(2);
 		for (const path of [base, catalogPath]) expect(calls(path)).toBe(0);
 		mocks.get.mockClear();
-		await fireEvent.click(peers().getByRole('button', { name: accessibleName => accessibleName === '새로고침' }));
+		await fireEvent.click(peers().getByRole('button', { name: commonT('autoRefresh.refreshNow') }));
 		await settle();
 		expect(calls(clientsPath)).toBe(1);
 		for (const path of [base, detailPath, attachmentsPath, catalogPath]) expect(calls(path)).toBe(0);
-		expect(peers().getByRole('button', { name: accessibleName => accessibleName === 'Off' }).getAttribute('aria-pressed')).toBe('true');
+		expect((peers().getByRole('combobox') as HTMLSelectElement).value).toBe('off');
 	});
 
 	it('turns metadata Off without stopping peers and manually refreshes detail, catalog and peers', async () => {
 		render(WaygateWorkspace);
 		await openDetail();
-		await fireEvent.click(metadata().getByRole('button', { name: accessibleName => accessibleName === 'Off' }));
+		await fireEvent.change(metadata().getByRole('combobox'), { target: { value: 'off' } });
 		mocks.get.mockClear();
 		await advance(30_000);
 		expect(calls(clientsPath)).toBe(30);
 		for (const path of [base, detailPath, attachmentsPath, catalogPath]) expect(calls(path)).toBe(0);
 		mocks.get.mockClear();
-		await fireEvent.click(metadata().getByRole('button', { name: accessibleName => accessibleName === '새로고침' }));
+		await fireEvent.click(metadata().getByRole('button', { name: commonT('autoRefresh.refreshNow') }));
 		await settle();
 		expect(calls(clientsPath)).toBe(1);
 		for (const path of [detailPath, attachmentsPath, catalogPath]) expect(calls(path)).toBe(1);
 		expect(calls(base)).toBe(0);
 	});
 
+	it('reads agent diagnostics on the metadata cadence, honours Off and stops after closing the panel', async () => {
+		const diagnosticsPath = `${base}/server-a/diagnostics`;
+		const fallback = mocks.get.getMockImplementation()!;
+		mocks.get.mockImplementation((path: string, ...rest: unknown[]) => path === diagnosticsPath
+			? Promise.resolve({ verdict: 'ok', checked_at: '2026-09-20T00:00:00Z', agent: { install_mode: 'prebuilt', image_id: null, source: null, report_interval_seconds: 1 },
+				last_register_at: null, last_desired_state_at: null, last_status_at: null, last_status: null, expected: { enabled_clients: 1, attachments: 1 }, hints: [] })
+			: fallback(path, ...rest));
+		render(WaygateWorkspace);
+		await openDetail();
+		expect(calls(diagnosticsPath)).toBe(1);
+		await advance(14_999);
+		expect(calls(diagnosticsPath)).toBe(1);
+		await advance(1);
+		expect(calls(diagnosticsPath)).toBe(2);
+		await fireEvent.change(metadata().getByRole('combobox'), { target: { value: 'off' } });
+		mocks.get.mockClear();
+		await advance(30_000);
+		expect(calls(diagnosticsPath)).toBe(0);
+		await fireEvent.click(metadata().getByRole('button', { name: commonT('autoRefresh.refreshNow') }));
+		await settle();
+		expect(calls(diagnosticsPath)).toBe(1);
+		await fireEvent.change(metadata().getByRole('combobox'), { target: { value: '10' } });
+		await fireEvent.click(document.querySelector<HTMLElement>('[data-slide-panel-close]')!);
+		await settle();
+		expect(screen.queryByRole('dialog', { name: 'Waygate 서버 상세' })).toBeNull();
+		mocks.get.mockClear();
+		await advance(30_000);
+		expect(calls(diagnosticsPath)).toBe(0);
+		expect(mocks.toastError).not.toHaveBeenCalled();
+	});
+
 	it.each([1, 2, 5, 10, 15, 30, 60])('runs peers at the selected %is cadence independently of metadata', async (seconds) => {
 		render(WaygateWorkspace);
 		await openDetail();
-		await fireEvent.click(metadata().getByRole('button', { name: accessibleName => accessibleName === '30s' }));
-		await fireEvent.click(peers().getByRole('button', { name: accessibleName => accessibleName === `${seconds}s` }));
+		await fireEvent.change(metadata().getByRole('combobox'), { target: { value: '30' } });
+		await fireEvent.change(peers().getByRole('combobox'), { target: { value: String(seconds) } });
 		await settle();
 		mocks.get.mockClear();
 		await advance(seconds * 1000 - 1);
@@ -226,7 +275,7 @@ describe('Waygate visible detail polling', () => {
 		expect(calls(clientsPath)).toBe(1);
 		for (const path of [detailPath, attachmentsPath]) expect(calls(path)).toBe(Math.floor(seconds / 30));
 		for (const path of [base, catalogPath]) expect(calls(path)).toBe(0);
-		expect(metadata().getByRole('button', { name: accessibleName => accessibleName === '30s' }).getAttribute('aria-pressed')).toBe('true');
+		expect((metadata().getByRole('combobox') as HTMLSelectElement).value).toBe('30');
 	});
 
 	it.each([
@@ -239,7 +288,7 @@ describe('Waygate visible detail polling', () => {
 		await openDetail();
 		expect(panel().getByText('laptop-a')).toBeTruthy();
 		for (const control of [peers(), metadata()]) {
-			expect(control.getByRole('button', { name: accessibleName => accessibleName === 'Off' }).getAttribute('aria-pressed')).toBe('true');
+			expect((control.getByRole('combobox') as HTMLSelectElement).value).toBe('off');
 		}
 		await advance(30_000);
 		expect(calls(clientsPath)).toBe(1);
@@ -253,8 +302,8 @@ describe('Waygate visible detail polling', () => {
 		localStorage.setItem('autoRefresh.dashboard-network-waygate-detail.interval', '30');
 		render(WaygateWorkspace);
 		await openDetail();
-		expect(metadata().getByRole('button', { name: accessibleName => accessibleName === '30s' }).getAttribute('aria-pressed')).toBe('true');
-		expect(peers().getByRole('button', { name: accessibleName => accessibleName === '1s' }).getAttribute('aria-pressed')).toBe('true');
+		expect((metadata().getByRole('combobox') as HTMLSelectElement).value).toBe('30');
+		expect((peers().getByRole('combobox') as HTMLSelectElement).value).toBe('1');
 		mocks.get.mockClear();
 		await advance(1000);
 		expect(calls(clientsPath)).toBe(1);
@@ -270,7 +319,7 @@ describe('Waygate visible detail polling', () => {
 		localStorage.setItem(`autoRefresh.${key}-peers.interval`, '5');
 		render(WaygateWorkspace, { admin });
 		await openDetail();
-		expect(peers().getByRole('button', { name: accessibleName => accessibleName === '5s' }).getAttribute('aria-pressed')).toBe('true');
+		expect((peers().getByRole('combobox') as HTMLSelectElement).value).toBe('5');
 		mocks.get.mockClear();
 		await advance(4999);
 		expect(calls(clientsPath)).toBe(0);
@@ -282,8 +331,8 @@ describe('Waygate visible detail polling', () => {
 	it('stops detail requests on close and restores independent cadences on reopen', async () => {
 		render(WaygateWorkspace);
 		await openDetail();
-		await fireEvent.click(peers().getByRole('button', { name: accessibleName => accessibleName === '5s' }));
-		await fireEvent.click(metadata().getByRole('button', { name: accessibleName => accessibleName === '30s' }));
+		await fireEvent.change(peers().getByRole('combobox'), { target: { value: '5' } });
+		await fireEvent.change(metadata().getByRole('combobox'), { target: { value: '30' } });
 		await fireEvent.click(panel().getByRole('button', { name: '패널 닫기 버튼' }));
 		await settle();
 		mocks.get.mockClear();
@@ -297,8 +346,8 @@ describe('Waygate visible detail polling', () => {
 		expect(calls(clientsPath)).toBe(1);
 		expect(calls(attachmentsPath)).toBe(1);
 		expect(calls(detailPath)).toBe(1);
-		expect(peers().getByRole('button', { name: accessibleName => accessibleName === '5s' }).getAttribute('aria-pressed')).toBe('true');
-		expect(metadata().getByRole('button', { name: accessibleName => accessibleName === '30s' }).getAttribute('aria-pressed')).toBe('true');
+		expect((peers().getByRole('combobox') as HTMLSelectElement).value).toBe('5');
+		expect((metadata().getByRole('combobox') as HTMLSelectElement).value).toBe('30');
 		mocks.get.mockClear();
 		await advance(5000);
 		expect(calls(clientsPath)).toBe(1);
@@ -330,7 +379,7 @@ describe('Waygate visible detail polling', () => {
 	it.each(['peers', 'metadata'] as const)('keeps %s Off through a visibility cycle while the other controller resumes', async (paused) => {
 		render(WaygateWorkspace);
 		await openDetail();
-		await fireEvent.click((paused === 'peers' ? peers() : metadata()).getByRole('button', { name: accessibleName => accessibleName === 'Off' }));
+		await fireEvent.change((paused === 'peers' ? peers() : metadata()).getByRole('combobox'), { target: { value: 'off' } });
 		await setHidden(true);
 		mocks.get.mockClear();
 		await advance(45_000);
@@ -376,6 +425,8 @@ describe('Waygate visible detail polling', () => {
 		expect(panel().getByText('네트워크 이름 확인 불가')).toBeTruthy();
 		expect(panel().getByText('new-network')).toBeTruthy();
 		await advance(13_000);
+		for (const path of [detailPath, attachmentsPath]) expect(calls(path)).toBe(1);
+		await advance(2_000);
 		for (const path of [detailPath, attachmentsPath]) expect(calls(path)).toBe(2);
 		expect(calls(catalogPath)).toBe(0);
 	});
@@ -383,7 +434,7 @@ describe('Waygate visible detail polling', () => {
 	it.each(['success', 'failure'])('keeps the new server polling while the previous server timed request has a late %s', async (outcome) => {
 		render(WaygateWorkspace);
 		await openDetail();
-		await fireEvent.click(peers().getByRole('button', { name: accessibleName => accessibleName === '2s' }));
+		await fireEvent.change(peers().getByRole('combobox'), { target: { value: '2' } });
 		const oldPoll = deferred<unknown[]>();
 		mocks.get.mockImplementationOnce(() => oldPoll.promise);
 		await advance(2000);

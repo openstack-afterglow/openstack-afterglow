@@ -1,7 +1,17 @@
 <script lang="ts">
+	import Alert from '$lib/components/ui/Alert.svelte';
+	import { t as scopeT } from '$lib/i18n/ns/domain-admin';
+	let inventoryError = $state('');
+	import PageShell from '$lib/components/ui/PageShell.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { auth } from '$lib/stores/auth';
-	import { api, ApiError } from '$lib/api/client';
+	import { isTourActive } from '$lib/tutorial/engine';
+	import { pinCreatedPort } from '$lib/components/admin/ports/pinCreatedPort';
+	import { api as baseApi, ApiError } from '$lib/api/client';
+	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
+	const api = createAdminInventoryApi(baseApi);
+	onDestroy(api.dispose);
 	import { projectNames } from '$lib/stores/projectNames';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
@@ -11,25 +21,26 @@
 	import PortCreateModal from '$lib/components/admin/ports/PortCreateModal.svelte';
 	import PortEditModal from '$lib/components/admin/ports/PortEditModal.svelte';
 	import PortDeleteModal from '$lib/components/admin/ports/PortDeleteModal.svelte';
-	import PortsFilterBar from '$lib/components/admin/ports/PortsFilterBar.svelte';
+	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import type { PortInfo, NetworkInfo } from '$lib/types/networks';
-	import type { PagedResponse, ProjectName } from '$lib/types/adminPort';
+	import type { PagedResponse } from '$lib/types/adminPort';
 	import { t } from '$lib/i18n/ns/admin-network';
 
 	let ports = $state<PortInfo[]>([]);
 	let loading = $state(true);
+	let hasInventory = $state(false);
 	let pageSize = $state(20);
 	let markerStack = $state<string[]>([]);
 	let nextMarker = $state<string | null>(null);
-	let filter = $state('');
-	let projectFilter = $state('');
-	let allProjects = $state<ProjectName[]>([]);
 	let allNetworks = $state<NetworkInfo[]>([]);
 
 	let editPort = $state<PortInfo | null>(null);
 	let updating = $state(false);
 	let editError = $state('');
 	let deletePort = $state<PortInfo | null>(null);
+	// The port this page just created. Only its row carries the tutorial delete anchor, and it stays
+	// on the first page even when Neutron's id ordering would place it on a later page.
+	let createdPort = $state<PortInfo | null>(null);
 	let showCreate = $state(false);
 	let creating = $state(false);
 	let createError = $state('');
@@ -41,7 +52,6 @@
 	function listPath(marker?: string): string {
 		const params = new URLSearchParams({ limit: String(pageSize) });
 		if (marker) params.set('marker', marker);
-		if (projectFilter) params.set('project_id', projectFilter);
 		return `/api/v1/admin/all-ports?${params}`;
 	}
 	function prefetchNext() {
@@ -51,56 +61,45 @@
 		nextPrefetch.intent(key, (signal) => api.prefetch(path, token, projectId, { signal }));
 	}
 
-	const filtered = $derived(
-		filter
-			? ports.filter(p =>
-				p.name?.includes(filter) ||
-				p.device_owner?.includes(filter) ||
-				p.fixed_ips.some(ip => ip.ip_address?.includes(filter)) ||
-				(p.project_id && ($projectNames.get(p.project_id) ?? p.project_id)?.includes(filter))
-			)
-			: ports
-	);
 
-	async function load(marker?: string) {
+	async function load(marker?: string, force = false) {
 		const generation = ++loadGeneration;
 		const requestToken = $auth.token ?? undefined;
 		const requestProjectId = $auth.projectId ?? undefined;
 		const requestPageSize = pageSize;
-		const requestProjectFilter = projectFilter;
 		const requestPath = listPath(marker);
 		const owns = () => generation === loadGeneration
 			&& ($auth.token ?? undefined) === requestToken
 			&& ($auth.projectId ?? undefined) === requestProjectId
 			&& pageSize === requestPageSize
-			&& projectFilter === requestProjectFilter
 			&& listPath(marker) === requestPath;
 		nextPrefetch.cancel();
 		loading = true;
+		inventoryError = '';
 		try {
-			const res = await api.get<PagedResponse<PortInfo>>(requestPath, requestToken, requestProjectId);
+			const res = await api.get<PagedResponse<PortInfo>>(requestPath, requestToken, requestProjectId, force ? { refresh: true } : undefined);
 			if (!owns()) return;
-			ports = res.items || [];
+			const items = res.items || [];
+			const created = createdPort;
+			ports = pinCreatedPort(items, created, { tourActive: isTourActive(), firstPage: !marker, scoped: api.scoped });
+			hasInventory = true;
 			nextMarker = res.next_marker;
 			const path = nextMarker ? listPath(nextMarker) : null;
 			const key = path ? JSON.stringify([path, requestToken ?? null, requestProjectId ?? null]) : null;
 			nextPrefetch.schedule(key, (signal) => path ? api.prefetch(path, requestToken, requestProjectId, { signal }) : undefined);
-		} catch {
-			if (owns()) ports = [];
+		} catch (reason) {
+			if (owns()) { ports = []; inventoryError = reason instanceof Error ? reason.message : scopeT('state.unavailable'); }
 		} finally {
 			if (owns()) loading = false;
 		}
 	}
 
-	async function loadProjects() {
-		const names = await projectNames.load(token, projectId);
-		allProjects = Array.from(names, ([id, name]) => ({ id, name }));
-	}
 
 	async function loadNetworks() {
 		try {
-			allNetworks = await api.get<NetworkInfo[]>('/api/v1/admin/all-networks', token, projectId);
-		} catch { allNetworks = []; }
+			const networks = await baseApi.get<NetworkInfo[]>('/api/v1/admin/all-networks', token, projectId);
+			if (api.isCurrent()) allNetworks = networks;
+		} catch { if (api.isCurrent()) allNetworks = []; }
 	}
 
 	async function updatePort(name: string): Promise<boolean> {
@@ -117,6 +116,7 @@
 	async function doDelete(id: string): Promise<string | true> {
 		try {
 			await api.delete(`/api/v1/admin/ports/${id}`, token, projectId);
+			if (createdPort?.id === id) createdPort = null;
 			await load(markerStack[markerStack.length - 1]);
 			return true;
 		} catch (e) { return e instanceof ApiError ? e.message : t('portsPage.error.deleteFailed'); }
@@ -125,7 +125,7 @@
 	async function createPort(form: { network_id: string; name: string; project_id: string; fixed_ip: string }): Promise<boolean> {
 		creating = true; createError = '';
 		try {
-			await api.post('/api/v1/admin/ports', {
+			createdPort = await api.post<PortInfo>('/api/v1/admin/ports', {
 				network_id: form.network_id,
 				name: form.name || undefined,
 				project_id: form.project_id || undefined,
@@ -139,14 +139,14 @@
 	}
 
 	const ar = createAutoRefresh(
-		() => { load(markerStack[markerStack.length - 1]); },
+		() => load(markerStack[markerStack.length - 1]),
 		{ storageKey: 'admin-ports', defaultInterval: 30, intervalOptions: [15, 30, 60], invokeOnMount: false }
 	);
 
 	onMount(() => {
 		if (window.matchMedia('(max-width: 767px)').matches) pageSize = 10;
 		load();
-		loadProjects();
+		void projectNames.load(token, projectId);
 		loadNetworks();
 	});
 	onDestroy(() => { loadGeneration += 1; nextPrefetch.cancel(); });
@@ -156,7 +156,6 @@
 <PortCreateModal
 	bind:open={showCreate}
 	{allNetworks}
-	{allProjects}
 	{creating}
 	error={createError}
 	onCreate={createPort}
@@ -169,57 +168,60 @@
 />
 <PortDeleteModal bind:port={deletePort} onConfirm={doDelete} />
 
-<div class="p-4 md:p-8 max-w-7xl mx-auto">
+<PageShell>
 	<PageHeader breadcrumb={t('portsPage.breadcrumb')} title={t('portsPage.title')}>
 		{#snippet actions()}
-			<button onclick={() => { showCreate = true; createError = ''; }} class="px-4 py-2 bg-action-warm hover:bg-action-warm-hover text-ink-0 text-sm font-medium rounded-lg">{t('portsPage.actions.create')}</button>
+			<TutorialStartButton tour="admin-ports" compactOnMobile />
+			<button data-tour="admin-ports-create-open" onclick={() => { showCreate = true; createError = ''; }} class="px-4 py-2 bg-action-warm hover:bg-action-warm-hover text-action-on-warm text-sm font-medium rounded-lg">{t('portsPage.actions.create')}</button>
 			<AutoRefreshControl
 				bind:active={ar.active}
 				bind:intervalSeconds={ar.intervalSeconds}
 				intervalOptions={ar.intervalOptions}
 				refreshing={loading}
-				onManualRefresh={() => { markerStack = []; nextMarker = null; load(); }}
+				onManualRefresh={() => load(markerStack[markerStack.length - 1], true)}
 			/>
 			<div class="flex items-center gap-1 text-xs text-ink-2 max-md:hidden">
 				{t('portsPage.pageSize')}
 				{#each [10, 20, 30] as n}
 					<button
 						onclick={() => { pageSize = n; markerStack = []; nextMarker = null; load(); }}
-						class="px-2 py-0.5 rounded {pageSize === n ? 'bg-action-warm text-ink-0' : 'bg-surface-sunken hover:bg-surface-selected text-ink-2'}"
+						aria-pressed={pageSize === n}
+						class="px-2 py-0.5 rounded {pageSize === n ? 'bg-surface-selected text-ink-0 shadow-[inset_0_0_0_1px_var(--color-line-2)]' : 'bg-surface-sunken hover:bg-surface-selected text-ink-2'}"
 					>{n}</button>
 				{/each}
 			</div>
 		{/snippet}
 	</PageHeader>
 
-	<PortsFilterBar
-		bind:search={filter}
-		bind:projectFilter
-		projectOptions={allProjects}
-		onProjectChange={() => { markerStack = []; nextMarker = null; load(); }}
-	/>
+	
 
-	{#if loading}
-		<div class="text-ink-2 text-sm">{t('portsPage.loading')}</div>
-	{:else}
+	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
+	{/if}
+	{#if loading && !hasInventory}
+		<LoadingState variant="surface" label={t('portsPage.loading')} />
+	{/if}
+	{#key JSON.stringify([$auth.userId, $auth.projectId, Boolean($auth.token)])}
 		<PortsTable
-			ports={filtered}
+			{ports}
 			{markerStack}
 			{nextMarker}
+			tourDeleteId={createdPort?.id ?? null}
+			{loading}
 			onEdit={(p) => { editPort = p; editError = ''; }}
 			onDelete={(p) => { deletePort = p; }}
 			onPrev={() => {
+				if (loading || markerStack.length === 0) return;
 				const prev = markerStack.slice(0, -1);
 				const marker = prev[prev.length - 1];
 				markerStack = prev;
 				load(marker);
 			}}
 			onNext={() => {
-				if (!nextMarker) return;
+				if (loading || !nextMarker) return;
 				markerStack = [...markerStack, nextMarker];
 				load(nextMarker);
 			}}
 			onintent={prefetchNext}
 		/>
-	{/if}
-</div>
+	{/key}
+</PageShell>

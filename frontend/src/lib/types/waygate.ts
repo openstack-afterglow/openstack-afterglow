@@ -19,12 +19,55 @@ export interface WaygateServer {
 	last_status_reported_at: string | null;
 	peer_count: number | null;
 	report_interval_seconds?: number | null;
+	/** Requester-declared client count; absent from Waygate versions without sizing tiers. */
+	expected_clients?: number | null;
+	/** Tier actually applied: large only when >50 clients and the large flavor policy exists. */
+	flavor_tier?: WaygateFlavorTier | null;
+}
+
+export type WaygateFlavorTier = 'small' | 'large';
+
+/** Server-observed agent connection verdict (Waygate decides; UI only renders). */
+export type WaygateDiagnosticsVerdict = 'ok' | 'never_connected' | 'not_polling' | 'not_reporting' | 'peer_mismatch';
+
+/** Stable hint codes; the UI localizes them and renders unknown codes neutrally. */
+export type WaygateDiagnosticsHint =
+	| 'agent_not_polling'
+	| 'agent_never_reported'
+	| 'agent_status_stale'
+	| 'peers_mismatch'
+	| 'image_agent_outdated';
+
+/** Agent self-diagnostics carried by its last status report (categories only, no secrets). */
+export interface WaygateAgentSelfDiagnostics {
+	reconcile_ok?: boolean | null;
+	wg_interface_up?: boolean | null;
+	error?: string | null;
+}
+
+export interface WaygateServerDiagnostics {
+	verdict: WaygateDiagnosticsVerdict | (string & {});
+	checked_at: string;
+	agent: {
+		install_mode: string | null;
+		image_id: string | null;
+		source: string | null;
+		report_interval_seconds: number | null;
+	};
+	last_register_at: string | null;
+	last_desired_state_at: string | null;
+	last_status_at: string | null;
+	last_status: { peers: number; reported_at: string; diagnostics?: WaygateAgentSelfDiagnostics | null } | null;
+	expected: { enabled_clients: number; attachments: number };
+	hints: (WaygateDiagnosticsHint | (string & {}))[];
 }
 
 export interface WaygateServerCreateRequest {
 	name?: string;
 	dns?: string | null;
 	persistent_keepalive?: number;
+	/** Sent only when supplied: older Waygate versions reject unknown create fields. */
+	expected_clients?: number;
 }
 
 export interface WaygateServerUpdateRequest {
@@ -36,6 +79,8 @@ export interface WaygateClient {
 	id: string;
 	server_id: string;
 	project_id: string;
+	/** Missing/null legacy ownership never grants a connect-only user profile access. */
+	owner_user_id?: string | null;
 	name: string;
 	enabled: boolean;
 	public_key: string;
@@ -59,13 +104,14 @@ export interface WaygateClient {
 	tx_bytes: number | null;
 }
 
-/** 클라이언트 발급 직후 1회 응답 — 평문 .conf 를 포함한다. */
+/** One-time issuance response; plaintext is omitted when issued for another owner. */
 export interface WaygateClientCreateResult extends WaygateClient {
-	tunnel_conf: string;
+	tunnel_conf: string | null;
 }
 
 export interface WaygateClientCreateRequest {
 	name: string;
+	owner_user_id?: string | null;
 	allowed_ips?: string[];
 	dns?: string | null;
 	mtu?: number | null;
@@ -74,6 +120,7 @@ export interface WaygateClientCreateRequest {
 
 export interface WaygateClientUpdateRequest {
 	name?: string;
+	owner_user_id?: string;
 	enabled?: boolean;
 	dns?: string | null;
 	mtu?: number | null;
@@ -95,15 +142,29 @@ export interface WaygateNetworkAttachment {
 	status: string;
 	created_at: string | null;
 	updated_at: string | null;
+	/** Client routing (peer AllowedIPs) only; absent from Waygate versions before per-attachment routing. */
+	allowed_ips?: string[];
 }
 
 export interface WaygateNetworkAttachRequest {
 	network_id: string;
 	subnet_id?: string;
 	nat_mode?: string;
+	allowed_ips?: string[];
+}
+
+export interface WaygateNetworkAttachmentUpdateRequest {
+	allowed_ips: string[];
 }
 
 // 백업 / 마이그레이션 (Phase 3)
+export interface WaygateExportResult {
+	export_scope: 'caller_owned_and_unassigned_profiles';
+	excluded_assigned_client_count: number;
+	excluded_assigned_client_ids: string[];
+	[field: string]: unknown;
+}
+
 export interface WaygateImportResult {
 	imported: number;
 	skipped: { name?: string; reason: string }[];

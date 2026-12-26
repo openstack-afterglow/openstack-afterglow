@@ -1,0 +1,192 @@
+"""Simultaneous extensions, bookings and ends with the actual row locks of MariaDB."""
+
+import asyncio
+import os
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import pytest_asyncio
+from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from app.models.db import (
+    GpuReservation,
+    GpuReservationCapacityLock,
+    GpuReservationDomainSettings,
+    GpuResidentInstance,
+    GpuResidentManagementKey,
+    GpuUserSshKey,
+)
+from app.models.gpu_resident_package import GpuResidentPackageOperation
+from app.models.gpu_resident_resize import GpuResidentResize
+from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan, GpuVolumeLoanAccess
+from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember, GpuSharedVolumeNode
+from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
+from app.services import gpu_reservation_extension as extension
+from app.services import gpu_reservations as base
+from app.services import gpu_resident
+from tests import test_gpu_reservation_extension as scenarios
+from tests import test_gpu_resident as resident_tests
+from tests.test_gpu_resident import TOKEN, _request, _seed_mode, _seed_resident
+
+pytestmark = [pytest.mark.db, pytest.mark.asyncio]
+HOUR = scenarios.HOUR
+OTHER = scenarios.OTHER
+pool = scenarios.pool
+TABLES = (
+    GpuReservationCapacityLock,
+    GpuReservation,
+    GpuResidentInstance,
+    GpuResidentVolume,
+    GpuResidentVolumeLoan,
+    GpuVolumeLoanAccess,
+    GpuSharedVolumeNode,
+    GpuSharedVolume,
+    GpuSharedVolumeMember,
+    GpuResidentResize,
+    GpuResidentPackageOperation,
+    GpuResidentVpn,
+    GpuVpnGateway,
+    GpuVpnProfile,
+    GpuReservationDomainSettings,
+    GpuResidentManagementKey,
+    GpuUserSshKey,
+)
+LOCK = base._lock_profiles  # Before the fixture of the unit tests replaces it.
+
+
+async def _reset(url):
+    """Drop what the shared fixture creates; the referencing tables come after the ones they refer to."""
+    engine = create_async_engine(url)
+    async with engine.begin() as conn:
+        for model in reversed(TABLES):
+            await conn.run_sync(lambda sync, table=model.__table__: table.drop(sync, checkfirst=True))
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def store(monkeypatch, tmp_path):
+    url = os.environ.get("AFTERGLOW_TEST_DATABASE_URL")
+    if not url or not url.startswith(("mysql", "mariadb")):
+        pytest.skip("AFTERGLOW_TEST_DATABASE_URL must point to a disposable MariaDB schema")
+    await _reset(url)
+    monkeypatch.setattr(resident_tests, "create_async_engine", lambda _: create_async_engine(url))
+    source = getattr(resident_tests.store, "__wrapped__", None) or resident_tests.store._get_wrapped_function()
+    try:
+        async for factory in source(tmp_path, monkeypatch):
+            async with factory() as session:
+                await (await session.connection()).run_sync(
+                    lambda sync: GpuReservationCapacityLock.__table__.create(sync, checkfirst=True)
+                )
+                await session.commit()
+            monkeypatch.setattr(base, "_lock_profiles", LOCK)
+            yield factory
+    finally:
+        await _reset(url)
+
+
+async def _race(*requests) -> list:
+    """Results of requests that start together; anything but a result or a clean refusal fails the test."""
+    results = await asyncio.gather(*requests, return_exceptions=True)
+    for result in results:
+        if isinstance(result, BaseException) and not isinstance(result, HTTPException):
+            raise result
+    return results
+
+
+def _codes(results) -> list[str]:
+    return sorted(result.detail for result in results if isinstance(result, HTTPException))
+
+
+def _slow_check(monkeypatch, module, name) -> asyncio.Event:
+    """Keep every request between its check and its write long enough for another one to do both."""
+    original, checked = getattr(module, name), asyncio.Event()
+
+    async def check(*args, **kwargs):
+        result = await original(*args, **kwargs)
+        checked.set()
+        await asyncio.sleep(1)
+        return result
+
+    monkeypatch.setattr(module, name, check)
+    return checked
+
+
+@pytest.mark.parametrize("first", ["extension", "booking"])
+async def test_an_extension_and_a_new_booking_never_both_get_the_time(store, monkeypatch, first):
+    await _seed_mode(store)
+    lane = await _seed_resident(store)
+    row = await scenarios._active(store, lane)
+    end = scenarios._end(row)
+    module, name = (extension, "_latest_end") if first == "extension" else (gpu_resident, "_check_lane_overlap")
+    checked = _slow_check(monkeypatch, module, name)
+
+    async def extend(wait):
+        if wait:
+            await checked.wait()
+        return await extension.extend(None, TOKEN, row.reservation_id, scenarios._until(end + 2 * HOUR))
+
+    async def book(wait):
+        if wait:
+            await checked.wait()
+        return await gpu_resident.create_resident_reservation(None, OTHER, _request(lane.resident_id, start=end + HOUR))
+
+    extended, booked = await _race(extend(first == "booking"), book(first == "extension"))
+    won, lost = (extended, booked) if first == "extension" else (booked, extended)
+    assert isinstance(won, dict) and _codes([lost]) == ["gpu_resident_window_taken"]
+
+
+async def test_two_extensions_into_the_same_pool_never_both_succeed(store, pool, monkeypatch):
+    """Both bookings run now; from the old end on another booking leaves room for only one of them."""
+    now = datetime.now(UTC).replace(microsecond=0)
+    ours = await scenarios._on_demand(store, start=now - HOUR, end=now + HOUR)
+    theirs = await scenarios._on_demand(store, start=now - HOUR, end=now + HOUR, project="project-2", user="user-2")
+    await scenarios._on_demand(
+        store, start=now + HOUR, end=now + 9 * HOUR, status="scheduled", project="project-3", user="c", count=2
+    )
+    _slow_check(monkeypatch, extension, "_latest_end")
+    until = scenarios._until(now + 3 * HOUR)
+    results = await _race(
+        extension.extend(None, TOKEN, ours.reservation_id, until),
+        extension.extend(None, {**OTHER, "project_id": "project-2"}, theirs.reservation_id, until),
+    )
+    assert _codes(results) == ["gpu_reservation_domain_window_full"]
+
+
+async def test_the_same_request_twice_at_once_extends_once(store):
+    await _seed_mode(store)
+    row = await scenarios._active(store, await _seed_resident(store))
+    end = scenarios._end(row) + 2 * HOUR
+    results = await _race(*(extension.extend(None, TOKEN, row.reservation_id, scenarios._until(end)) for _ in range(4)))
+    assert _codes(results) == [] and len({result["revision"] for result in results}) == 1
+    stored = await base._read_reservation(row.reservation_id)
+    assert scenarios._end(stored) == end
+
+
+@pytest.mark.parametrize("attempt", range(8))
+async def test_the_end_and_an_extension_exclude_each_other(store, attempt):
+    """The worker claims the end one clock tick after an owner extends, or the other way round; never both."""
+    await _seed_mode(store)
+    row = await scenarios._active(store, await _seed_resident(store))
+    old = scenarios._end(row)
+    results = await _race(
+        extension.extend(None, TOKEN, row.reservation_id, scenarios._until(old + HOUR)),
+        base._claim_end(row, old + timedelta(seconds=1)),
+    )
+    stored = await base._read_reservation(row.reservation_id)
+    if isinstance(results[0], HTTPException):
+        assert _codes(results) == ["gpu_reservation_extension_ended"]
+        assert (stored.status, scenarios._end(stored)) == ("completed", old) and results[1] is not None
+    else:
+        assert (stored.status, scenarios._end(stored)) == ("active", old + HOUR) and results[1] is None
+
+
+async def test_the_state_of_an_extension_survives_in_the_database(store):
+    await _seed_mode(store)
+    row = await scenarios._active(store, await _seed_resident(store))
+    end = scenarios._end(row) + HOUR
+    await extension.extend(None, TOKEN, row.reservation_id, scenarios._until(end))
+    assert extension.pending(await base._read_reservation(row.reservation_id))
+    await extension.confirm(row.reservation_id, end.replace(tzinfo=None))
+    stored = await base._read_reservation(row.reservation_id)
+    assert not extension.pending(stored) and stored.instance_request["resident_id"] == row.resident_id

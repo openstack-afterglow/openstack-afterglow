@@ -2,6 +2,9 @@
 	import { t } from '$lib/i18n/ns/drover';
 	import type { ClusterTemplate, CreateClusterForm } from '$lib/types/cluster';
 	import { dialogFocus } from '$lib/utils/dialogFocus';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { Alert, Button } from '$lib/components/ui';
+	import { canWrite } from '$lib/stores/auth';
 
 	let {
 		open = $bindable(),
@@ -38,6 +41,7 @@
 	});
 
 	async function submit() {
+		if (!$canWrite) return;
 		if (!form.name.trim() || !form.cluster_template_id) return;
 		creating = true;
 		error = '';
@@ -51,18 +55,18 @@
 	}
 </script>
 
-{#if open}
+{#if open && $canWrite}
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		use:dialogFocus={{ enabled: true, onEscape: () => (open = false) }}
-		class="fixed inset-0 bg-surface-scrim/60 flex items-center justify-center z-50"
+		class="motion-fade fixed inset-0 bg-surface-scrim/60 flex items-center justify-center z-50"
 		onclick={() => { open = false; error = ''; }}
 		role="dialog"
 		aria-modal="true"
 		tabindex="-1"
 	>
-		<div class="bg-surface-base border border-line-2 rounded-xl p-6 w-full max-w-md mx-4 shadow-[var(--shadow-restraint)]" onclick={(e) => e.stopPropagation()} role="none">
+		<div data-tour="containers-clusters-create-form" class="motion-pop bg-surface-base border border-line-2 rounded-xl p-6 w-full max-w-md mx-4 shadow-[var(--shadow-restraint)]" onclick={(e) => e.stopPropagation()} role="none">
 			<h2 class="text-lg font-semibold text-ink-0 mb-5">{t('clusterCreate.title')}</h2>
 			<div class="space-y-4">
 				<div>
@@ -72,7 +76,7 @@
 				</div>
 				<div>
 					<label class="block text-xs text-ink-2 mb-1.5 uppercase tracking-wide">{t('clusterCreate.template')}
-						<select bind:value={form.cluster_template_id} class="w-full bg-surface-sunken border border-line-2 rounded-lg px-3 py-2 text-ink-0 text-sm focus:outline-none focus:border-action-warm mt-1.5">
+						<select data-tour={templates.length > 0 ? 'containers-clusters-create-template' : undefined} bind:value={form.cluster_template_id} class="w-full bg-surface-sunken border border-line-2 rounded-lg px-3 py-2 text-ink-0 text-sm focus:outline-none focus:border-action-warm mt-1.5">
 							{#each templates as template}
 								<option value={template.id}>{t('clusterCreate.templateOption', { name: template.name, coe: template.coe })}</option>
 							{/each}
@@ -97,12 +101,13 @@
 					</label>
 				</div>
 			</div>
-			{#if error}<div class="mt-3 text-red-400 text-xs">{error}</div>{/if}
+			{#if error}<Alert tone="danger" class="mt-3">{error}</Alert>{/if}
+			{#if creating}<LoadingState variant="inline" label={t('clusterCreate.creating')} class="mt-4" />{/if}
 			<div class="flex justify-end gap-3 mt-6">
 				<button onclick={() => { open = false; error = ''; }} class="px-4 py-2 text-sm text-ink-2 hover:text-ink-0 transition-colors">{t('clusterCreate.cancel')}</button>
-				<button onclick={submit} disabled={creating || !form.name || !form.cluster_template_id} class="px-5 py-2 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected disabled:text-ink-3 text-ink-0 text-sm font-medium rounded-lg transition-colors">
-					{creating ? t('clusterCreate.creating') : t('clusterCreate.create')}
-				</button>
+				<Button onclick={submit} disabled={!$canWrite || creating || !form.name || !form.cluster_template_id} ariaBusy={creating} dataTour="containers-clusters-create-submit">
+					{#if creating}<LoadingState variant="control" label="" />{t('clusterCreate.creating')}{:else}{t('clusterCreate.create')}{/if}
+				</Button>
 			</div>
 		</div>
 	</div>

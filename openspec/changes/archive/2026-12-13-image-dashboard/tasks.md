@@ -1,0 +1,5 @@
+- [x] Compact responsive composer, cache revalidation, and latest result.
+- [x] Shared and owned gallery, detail, downloads, and sharing.
+- [x] BFF method/path and session contract; text-chat image part regression.
+- [x] All locale catalogs, design and usage documentation.
+- [x] Targeted tests and synthetic desktop/mobile dark/light proof.
