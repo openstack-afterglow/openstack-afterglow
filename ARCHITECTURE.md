@@ -2661,9 +2661,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "747dd793f1686d2c7154b54ec08e094c60b90c614531569dafec2c9b3ba548a6",
-  "reviewed_at": "2026-12-26T07:58:58Z",
-  "summary": "External servers are not rebooted unless their manager allowed it: one capability decision, enforced on admission, on leaving the queue and directly before the SSH command; kernel and GPU changes refused meanwhile."
+  "source_sha256": "154e6e049206fa190f3a2650c7e5d7464b94fe65142cea652ee1da35abd068c1",
+  "reviewed_at": "2026-12-26T08:07:51Z",
+  "summary": "Release 1.58.22"
 }
 ```
 <!-- architecture-review:end -->
