@@ -2652,9 +2652,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "bb973314c88a4d070f11997911bfec396763b889c1f6e456f6cb89986ef293d9",
-  "reviewed_at": "2026-12-26T06:11:09Z",
-  "summary": "Resident servers outside of OpenStack: SSH-only management behind an address policy, one capability function for backend and dashboard, SQL 140 registry, and the account refusal of the booking script were reviewed against the source."
+  "source_sha256": "d05c40895710d7e7449cab389fc61b7090cb7def5037cb493708b8095ffd001d",
+  "reviewed_at": "2026-12-26T06:23:53Z",
+  "summary": "Reviewed external resident servers: address policy on every SSH connection, pinned host keys, SQL 140 and shared capabilities; a lost sudo rule now has its own code."
 }
 ```
 <!-- architecture-review:end -->
