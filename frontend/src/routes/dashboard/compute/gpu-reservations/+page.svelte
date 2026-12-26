@@ -861,7 +861,6 @@
 		<GpuResidentTimeline
 			lanes={residents}
 			{flavors}
-			username={$auth.username}
 			list={reservationList}
 			onlist={showBookingList}
 			refresh={refreshControl}

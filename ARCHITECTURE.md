@@ -2675,9 +2675,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "2784157741c83af8bc66ebf04cd650c01673e21497330b2e30cf628b562d5b39",
-  "reviewed_at": "2026-12-26T17:49:31Z",
-  "summary": "예약 레인의 GPU 모델·수량 및 CPU·메모리 사양 검색 검토"
+  "source_sha256": "a4c1e276d7cfcb2add7b54f3297dd11da36dcc3ffad684ac75141b55c426ea43",
+  "reviewed_at": "2026-12-26T17:50:27Z",
+  "summary": "예약 can_manage 소유권과 색상·체크마크·범례 표시 검토"
 }
 ```
 <!-- architecture-review:end -->

@@ -24,7 +24,6 @@
 	interface Props {
 		lanes: ResidentInstance[];
 		flavors?: FlavorOption[];
-		username?: string | null;
 		list?: Snippet;
 		onlist?: () => void;
 		refresh?: Snippet;
@@ -54,7 +53,6 @@
 	let {
 		lanes,
 		flavors = [],
-		username = null,
 		list,
 		onlist,
 		refresh,
@@ -500,7 +498,8 @@
 		{#if visibleLanes.length === 0}<p class="text-sm text-ink-2">{t('timeline.noMatches')}</p>{/if}
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2">
 			<ul class="flex flex-wrap gap-x-3 gap-y-1">
-				<li class="flex items-center gap-1"><span class="legend-swatch legend-booking"></span>{t('timeline.bookingLegend')}</li>
+				<li class="flex items-center gap-1"><span class="legend-swatch legend-own" aria-hidden="true">✓</span>{t('timeline.ownReservation')}</li>
+				<li class="flex items-center gap-1"><span class="legend-swatch legend-booking" aria-hidden="true"></span>{t('timeline.otherReservation')}</li>
 				{#each graph.metrics as metric, index (metric)}
 					<li class="flex items-center gap-1"><span class="mark" class:mark-second={index === 1}></span>{tm(`metric.${metric}`)}{unit && unit !== '%' && !unit.startsWith('B') ? ` (${unit})` : ''}</li>
 				{/each}
@@ -643,7 +642,7 @@
 		{/if}
 		{#each laneBlocks(lane.resident_id, index) as item (item.row.reservation_id)}
 			{@const own = item.row.can_manage}
-			{@const who = own ? username || t('timeline.ownReservation') : item.row.booked_by || t('timeline.otherReservation')}
+			{@const who = own ? t('timeline.ownReservation') : item.row.booked_by || t('timeline.otherReservation')}
 			{@const caption = item.row.note ? `${who} · ${item.row.note}` : who}
 			{@const duration = durationFormat.format((Date.parse(item.row.ends_at) - Date.parse(item.row.starts_at)) / HOUR_MS)}
 			{@const description = t('timeline.blockLabel', { status: caption, start: timeFormat.format(Date.parse(item.row.starts_at)), end: timeFormat.format(Date.parse(item.row.ends_at)) })}
@@ -662,7 +661,7 @@
 				title={`${description} · ${duration} · ${statusLabel(item.row.status)}`}
 				onclick={() => onselect(item.row.reservation_id)}
 			>
-				<span class="block-text">{caption}</span>
+				<span class="block-text">{#if own}<span aria-hidden="true">✓ </span>{/if}{caption}</span>
 			</button>
 		{/each}
 	</div>
@@ -836,7 +835,8 @@
 		height: 0.25rem;
 		border-radius: 999px;
 	}
-	.legend-booking { height: 0.625rem; background: var(--color-chart-1); }
+	.legend-booking { height: 0.625rem; background: var(--color-line-2); }
+	.legend-own { width: auto; height: auto; padding-inline: 0.25rem; font-weight: 700; color: var(--color-ink-0); background: color-mix(in oklab, var(--color-accent) 24%, var(--color-surface-base)); }
 	.legend-now { height: 0.75rem; width: 2px; background: var(--color-state-danger); }
 	.block {
 		position: absolute;
@@ -846,7 +846,7 @@
 		padding: 0 0.5rem;
 		border: 1px solid var(--color-line-2);
 		border-radius: 0.375rem;
-		background: color-mix(in oklab, var(--color-chart-1) 52%, var(--color-surface-base));
+		background: var(--color-surface-sunken);
 		color: var(--color-ink-0);
 		font-size: var(--type-support);
 		text-align: left;
@@ -855,8 +855,9 @@
 		cursor: pointer;
 	}
 	.block-own {
-		background: color-mix(in oklab, var(--color-chart-1) 62%, var(--color-surface-base));
-		border-color: color-mix(in oklab, var(--color-chart-1) 65%, transparent);
+		background: color-mix(in oklab, var(--color-accent) 24%, var(--color-surface-base));
+		border-color: var(--color-accent);
+		border-inline-start-width: 0.1875rem;
 		color: var(--color-ink-0);
 		font-weight: 600;
 	}
