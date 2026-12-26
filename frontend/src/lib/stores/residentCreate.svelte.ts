@@ -13,6 +13,7 @@ import { flavorCreateBlock, type FlavorOption } from '$lib/types/flavor';
 import type { ResidentInstance, ResidentManagement, ResidentPreflight, SshReach } from '$lib/types/gpuReservation';
 import type { NetworkInfo } from '$lib/types/networks';
 import type { ProtectionChoice, ProtectionCreation } from '$lib/types/residentProtection';
+import { noteExternalServer } from '$lib/utils/gpuOperationView';
 import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
 import { isWindowsImageMetadata } from '$lib/utils/instanceCreate';
 
@@ -442,6 +443,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			await apiMut(tr('resident.add'), () => withLocalizedReservationErrors(() => api.post(
 				management === 'external' ? EXTERNAL_SERVERS : RESIDENTS, { ...request.body, resident_id: residentId }, token, target, { idempotencyKey: residentId },
 			)));
+			if (management === 'external') noteExternalServer(residentId);
 			gpuOperations.track({ id: residentId, kind: management === 'managed' ? 'create' : 'link', name: request.label, residentId });
 			submitted = residentId;
 			options.onaccepted?.();

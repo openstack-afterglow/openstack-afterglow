@@ -11,6 +11,7 @@
 	"step.review": "Review",
 	"method.title": "How to add it",
 	"method.projectHelp": "The instance belongs to this project and uses its quota.",
+	"method.projectLinkedHelp": "You link an instance that already runs in this project.",
 	"method.managedHelp": "Choose an image, GPU and network and create a new one.",
 	"method.linkedHelp": "Use a GPU instance that is already running for bookings. The instance itself stays as it is.",
 	"groups.help": "Afterglow must reach the instance over management SSH (TCP 22) before it can be booked. Without a choice the default group applies.",
@@ -56,6 +57,6 @@
 	"missing.sshUser": "Check the management SSH user name.",
 	"missing.checking": "Checking the conditions.",
 	"leave.confirm": "Your entries are not saved. If you leave, you have to start again.",
-	"leave.saving": "The request is being sent. The instance may be created even if you leave now. Check the list afterwards.",
+	"leave.saving": "The request is being sent. It may still be carried out if you leave now. Check the list afterwards.",
 	"leave.action": "Leave"
 }
