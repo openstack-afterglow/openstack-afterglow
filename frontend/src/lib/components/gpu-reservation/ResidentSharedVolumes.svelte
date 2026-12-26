@@ -50,6 +50,10 @@
 	let acknowledged = $state('');
 	let sending = $state(false);
 	let dialogError = $state('');
+	// The commands of the guide use the first volume of the list, so that they can be copied as they are.
+	const folder = $derived(`~/data/${view?.volumes[0]?.name ?? 'my-volume'}`);
+	const ownFile = $derived(`python train.py > ${folder}/train-$(hostname).log`);
+	const lockedFile = $derived(`cd ${folder}\nflock result.lock sh -c 'echo "$(hostname) done" >> result.txt'`);
 	const number = $derived(new Intl.NumberFormat(intlLocale()));
 	const date = $derived(new Intl.DateTimeFormat(intlLocale(), {
 		month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
@@ -206,6 +210,20 @@
 				<li>{t('shared.files')}</li>
 				<li>{t('shared.risk')}</li>
 			</ul>
+			<details class="mt-3 text-sm">
+				<summary class="flex min-h-11 cursor-pointer items-center font-medium text-ink-0">{t('shared.guideTitle')}</summary>
+				<ol class="list-decimal space-y-2 ps-5 text-ink-1">
+					<li>{t('shared.guidePrepare', { prepare: t('shared.prepare') })}</li>
+					<li>{t('shared.guideCreate', { add: t('shared.add') })}</li>
+					<li>{t('shared.guideJoin', { join: t('shared.join') })}</li>
+					<li>{t('shared.guideUse')}
+						<pre class="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] bg-surface-sunken p-3 font-mono text-sm"><code>{ownFile}</code></pre></li>
+					<li>{t('shared.guideLock')}
+						<pre class="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] bg-surface-sunken p-3 font-mono text-sm"><code>{lockedFile}</code></pre></li>
+					<li>{t('shared.guideFinish', { leave: t('shared.leave'), join: t('shared.join') })}</li>
+					<li>{t('shared.guideRemove', { remove: t('shared.remove') })}</li>
+				</ol>
+			</details>
 			<div class="mt-3 flex flex-wrap items-center gap-2 text-sm" role="status">
 				<Pill tone={node.ready ? 'success' : node.status === 'error' ? 'danger' : 'neutral'}>
 					{node.ready ? t('volumes.ready') : node.status === 'working' ? t('volumes.working') : node.status === 'error' ? t('volumes.error') : t('shared.notReady')}

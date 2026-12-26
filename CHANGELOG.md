@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 공유 볼륨 화면과 사용자 가이드에 준비, 만들기, 연결, 안전하게 쓰기, 해제, 삭제 순서의 사용 방법을 추가했습니다. 예약이 끝나면 연결이 풀리고 다음 예약에서 다시 연결해야 한다는 점도 알립니다.
+- The shared volume screen and the user guide explain its use step by step, including that a volume is detached when a booking ends and has to be attached again in the next one.
+
 ## [1.58.17] - 2026-12-25 (UTC)
 
 ### Added

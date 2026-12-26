@@ -55,6 +55,17 @@ it('shows the home path, the members and both warnings', async () => {
 	expect(screen.queryByRole('button', { name: t('shared.remove') })).toBeNull();
 });
 
+it('explains the use in order, with the labels of the buttons and commands for the own volume', async () => {
+	view();
+	const guide = (await screen.findByText(t('shared.guideTitle'))).closest('details') as HTMLElement;
+	const steps = within(guide).getAllByRole('listitem', { hidden: true }).map(item => item.textContent ?? '');
+	expect(steps).toHaveLength(7);
+	[[0, 'prepare'], [1, 'add'], [2, 'join'], [5, 'leave'], [5, 'join'], [6, 'remove']].forEach(([step, label]) =>
+		expect(steps[step as number]).toContain(t(`shared.${label}` as 'shared.join')));
+	expect(steps[3]).toContain('~/data/sets/train-$(hostname).log');
+	expect(steps[4]).toContain('flock result.lock');
+});
+
 it('creates a volume and explains a refusal', async () => {
 	api.post.mockRejectedValueOnce(new ApiError(409, 'gpu_resident_volume_quota'));
 	view();
