@@ -844,7 +844,11 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 `gpu_quota_requests`는 같은 도메인 manager의 프로젝트별 GPU 추가 요청과 관리자 검토 이력만 저장하며 quota 권위가 아니다. 요청 당시 exact project·승인 primary resource class와 기존 유효 상한을 확인하고 추가량과 절대 목표를 동결한다. 관리자는 기존 domain pool/project cap 화면에서 수동 조정하며, `fulfilled`는 fresh 활성 pool·같은 enabled project·같은 승인 profile 및 도메인과 프로젝트의 실제 상한이 목표 이상임을 확인한 뒤에만 기록한다. `rejected`도 quota를 변경하지 않는다. 그래프 lease·현재 권위 재검사·조건부 pending 전이로 경쟁을 방지하고, 저장 결과가 불명이면 새 목록을 확인하며 자동 재전송하지 않는다. 요청은 예약이나 실제 GPU 가용량 보장이 아니다. 저장소 장애는 빈 목록이 아니라 오류다.
 
-### 도메인 GPU 예약과 예약 기반 인스턴스
+### 고성능 컴퓨팅 예약(이전 GPU 예약)과 예약 기반 인스턴스
+
+화면 이름은 **고성능 컴퓨팅 예약**이고 route·API(`/gpu-reservations`)·SQL 테이블·서비스 이름은 `gpu`를 유지한다. `services/high_performance.py`만 규칙을 안다: GPU 없는 flavor가 vCPU 기준(기본 12) 이상이면서 메모리가 기준(기본 32 GiB)을 초과하면 고성능이고, 사람이 flavor를 고르는 생성·resize 경로(일반·관리자·layer consume·MCP·Heat)는 `require_ordinary`/`refused_text`로 거부한다. 서비스가 만드는 서버와 기존 인스턴스는 대상이 아니며, `tests/test_high_performance.py`가 서버를 만들거나 resize하는 호출 목록을 고정한다. 시스템 관리자 예외는 사유를 활동 기록에 먼저 저장한다. 기준은 런타임 설정 `compute.hpc_*`이고 DB 장애 때는 마지막으로 읽은 값을 쓴다. Heat template의 flavor는 `mcp_control_plane/stack_flavors.py`가 읽으며 읽을 수 없으면 거부한다.
+
+GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이 약속한 CPU·메모리를 `instance_request["compute"]`에 기록한다. `services/reservation_compute.py`가 compute pool 한도·프로젝트 ceiling·Nova quota에서 예약이 함께 쓸 수 있는 CPU·메모리를 계산하며, CPU·메모리를 약속하는 작업은 `compute` lock 아래에서 겹침을 검사한다. GPU 없는 상주 인스턴스는 인스턴스 전체를 한 예약이 쓰고 CPU·메모리 resize 기능은 제공하지 않는다. 새 SQL migration은 없다.
 
 `gpu_reservations`는 exact domain/project/user, 승인 GPU profile/resource class, UTC 예약 구간, revision, 제한된 인스턴스 생성 manifest와 native instance ID를 보존한다. Manifest는 image/flavor/network/keypair/GitHub username 등 비밀이 아닌 허용 필드만 받으며 `admin_pass`, user-data, 기존 boot volume ID는 거부한다. 48시간 최대·14일 예약 horizon을 적용하고 domain/resource-class SQL lock 아래 domain·project 중첩 GPU 수요를 검사한다. Migration `112`와 `gpu_reservation_capacity_locks`가 이를 영속화한다.
 
@@ -874,7 +878,7 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 **상주 상태 관측.** 워커는 값이 바뀔 때만 `gpu_resident_instances`를 쓰므로 행만으로는 정상과 "한 시간째 아무도 보지 않음"을 구분할 수 없다. 워커는 점검을 마칠 때마다 `gpu_resident_status.record_check`로 시각을 공용 캐시(`afterglow:gpu-resident:check:<id>`, TTL 7일)에 남긴다. 캐시 실패는 워커를 멈추지 않으며, 기록이 없거나 5분보다 오래되면 정상으로 보고하지 않는다. migration은 없다. `GET …/resident-instances/status`(`require_domain_manager`)는 이 기록과 예약·크기 변경·볼륨·VPN 행을 합치고, `GET /gpu-reservations/{id}`는 본인 예약만 돌려준다. `gpu_resident_preflight`는 등록 전 조건을 읽기만 하며, 사설 전용은 등록과 같은 `gpu_management.check_request`로 판정한다.
 
-**GPU 예약 화면.** `gpu-reservations/+page.svelte`가 `?tab=reservations|vpn|manage`를 소유한다. `settings.can_manage`를 받기 전에는 기본 탭만 있고, 볼 수 없는 탭은 `replaceState`로 기본 탭이 된다. `ReservationVpn`은 모든 탭에서 mount된 채 VPN 탭의 필요 여부(`relevance`)를 알린다. `stores/residentCreate.svelte.ts`가 마법사의 초안·단계 검증·차단 조건·제출을 소유하고 `create/ResidentCreatePanel.svelte`는 VM 마법사 부품으로 그리기만 한다. 부팅 디스크 보호는 이름과 디스크 단계의 `ResidentProtectionCreate`가 맡고, 동의와 할당량 확인이 끝난 선택만 생성 요청의 `protection`에 넣는다. 단계를 오가도 선택은 남고 프로젝트를 바꾸면 동의를 지운다. 관리 탭은 상태 목록, 제거 창(`ResidentRemoval`), 보호 개요(`ResidentProtectionOverview`), 패키지 작업(`ResidentPackages`)을 함께 보여 준다. 같은 요청은 같은 `resident_id`를 idempotency key로 재사용한다.
+**고성능 컴퓨팅 예약 화면.** `gpu-reservations/+page.svelte`가 `?tab=reservations|vpn|manage`를 소유한다. `settings.can_manage`를 받기 전에는 기본 탭만 있고, 볼 수 없는 탭은 `replaceState`로 기본 탭이 된다. `ReservationVpn`은 모든 탭에서 mount된 채 VPN 탭의 필요 여부(`relevance`)를 알린다. `stores/residentCreate.svelte.ts`가 마법사의 초안·단계 검증·차단 조건·제출을 소유하고 `create/ResidentCreatePanel.svelte`는 VM 마법사 부품으로 그리기만 한다. 부팅 디스크 보호는 이름과 디스크 단계의 `ResidentProtectionCreate`가 맡고, 동의와 할당량 확인이 끝난 선택만 생성 요청의 `protection`에 넣는다. 단계를 오가도 선택은 남고 프로젝트를 바꾸면 동의를 지운다. 관리 탭은 상태 목록, 제거 창(`ResidentRemoval`), 보호 개요(`ResidentProtectionOverview`), 패키지 작업(`ResidentPackages`)을 함께 보여 준다. 같은 요청은 같은 `resident_id`를 idempotency key로 재사용한다.
 
 `stores/gpuOperations.svelte.ts`는 접수된 생성·연결·예약을 추적한다. 상태는 위 두 GET에서만 오며, 항목마다 API 주소·세션·사용자·도메인·프로젝트 owner를 기록해 다른 범위에서는 보여 주지도 묻지도 않는다. 진행 중 4초, 사람이나 시각을 기다리면 30초 간격이며 끝난 항목만 남으면 멈춘다. `sessionStorage`에 저장해 새로고침 뒤 이어 가고 로그아웃하면 지운다. `GpuOperationDock`은 루트 layout의 `data-background-operation-stack`에 있다. 투어 `gpu-reservation`과 `gpu-resident-create`는 `mockup/gpuReservations.ts`의 예시 데이터로만 진행되며, 후자는 튜토리얼 관리자 화면에서만 시작한다.
 

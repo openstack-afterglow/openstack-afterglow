@@ -586,9 +586,9 @@ Waygate clients keep a fixed download → QR → settings icon trio before the e
 
 볼륨 목록의 SlidePanel과 전체화면 상세 경로는 동일한 `VolumeDetailPanel`로 이름·상태·크기·타입·연결·스냅샷·작업을 표시한다. 이름 변경은 목록 작업 메뉴와 상세 모두에서 실제 저장 모달을 열며 연결 중인 볼륨도 이름만 수정한다. 연결된 인스턴스는 읽기 가능한 실제 이름을 우선하고 UUID를 부가 표시하며 조회 불가 시 UUID와 실패 이유를 명시한다. 자동 새로고침 오류는 기존 상세를 빈 화면으로 바꾸지 않고 정보 위에 오류를 표시한다.
 
-GPU 예약 화면은 공용 `Tabs`로 예약·접속 VPN·인스턴스 관리를 나누고 선택을 `?tab=`에 둔다. 권한이 확인되기 전에는 매니저 탭을 그리지 않으며, 볼 수 없는 탭의 링크는 기본 탭으로 바꾼다. 상주 인스턴스 생성은 VM 생성과 같은 `SlidePanel`·`WizardHeader`·`WizardStepper`·`WizardFooter`·`SelectImage`·`FlavorComposer`를 쓴다. 진행 카드는 `+layout.svelte`의 `data-background-operation-stack`에만 두고, 백분율 없이 서버가 알려 준 단계만 보여 준다. 마법사가 같은 진행을 보여 주는 동안과 좁은 화면에서 모달이 열린 동안에는 카드를 숨긴다. 읽지 못했거나 오래된 상태는 정상 색을 쓰지 않는다.
+고성능 컴퓨팅 예약 화면은 공용 `Tabs`로 예약·접속 VPN·인스턴스 관리를 나누고 선택을 `?tab=`에 둔다. 권한이 확인되기 전에는 매니저 탭을 그리지 않으며, 볼 수 없는 탭의 링크는 기본 탭으로 바꾼다. 상주 인스턴스 생성은 VM 생성과 같은 `SlidePanel`·`WizardHeader`·`WizardStepper`·`WizardFooter`·`SelectImage`·`FlavorComposer`를 쓴다. 진행 카드는 `+layout.svelte`의 `data-background-operation-stack`에만 두고, 백분율 없이 서버가 알려 준 단계만 보여 준다. 마법사가 같은 진행을 보여 주는 동안과 좁은 화면에서 모달이 열린 동안에는 카드를 숨긴다. 읽지 못했거나 오래된 상태는 정상 색을 쓰지 않는다.
 
-GPU 예약 일정과 상주 인스턴스 목록의 이름은 실제 상세 링크이며, 일반 클릭은 기존 `SlidePanel`에 전체 페이지와 같은 `GpuResidentDetail`을 연다. 패널은 목록 뒤로가기 대신 전체 페이지 링크를 보여 주고, 일정의 scroll·기간·확대·필터를 바꾸지 않는다. 좁은 화면에서는 기존 전체 너비 SlidePanel을 쓴다.
+고성능 컴퓨팅 예약 일정과 상주 인스턴스 목록의 이름은 실제 상세 링크이며, 일반 클릭은 기존 `SlidePanel`에 전체 페이지와 같은 `GpuResidentDetail`을 연다. 패널은 목록 뒤로가기 대신 전체 페이지 링크를 보여 주고, 일정의 scroll·기간·확대·필터를 바꾸지 않는다. 좁은 화면에서는 기존 전체 너비 SlidePanel을 쓴다.
 볼륨 상세의 `볼륨 작업` 메뉴는 목록 메뉴의 동일한 작업 항목·상태/관리자 조건을 공유한다. 목록의 `연결`은 상세 탐색이고, 상세에서는 가능한 경우 `인스턴스에 연결`로 대상 VM을 선택한다. 부팅 가능한 `available` 볼륨은 기존 VM 생성 마법사, 확장·스냅샷·백업·이전은 기존 모달을 연다. 연결된 볼륨의 일반 삭제는 비활성화하며 관리자 강제 삭제는 오류/삭제 중 상태에만 노출한다. 작업 메뉴는 좁은 모바일 상세에서도 레이블과 선택지를 유지하고 뷰포트 안에 배치한다.
 
 수동 볼륨 백업 두 생성창은 `in-use` 선택에서 기존 `Alert tone="warning"`과 기본 미선택의 `강제 백업 활성화` 체크박스를 함께 표시한다. 원본 분리/덮어쓰기와 백업의 DB·애플리케이션 일관성을 구분하고 경고가 checkbox의 accessible description이 된다. 명시적 선택 전에는 제출을 막고 원본 변경/재열기에서 수동 동의를 초기화한다. Available 볼륨에는 강제 동의를 요구하지 않는다. 경고가 늘어나도 기존 panel은 viewport보다 높아지지 않으며 내부 스크롤로 모든 입력·동의·취소·제출에 접근할 수 있다. 네 언어와 기존 warning/focus/surface token을 재사용하며 수동 동의를 자동 정책으로 승계하지 않는다.
