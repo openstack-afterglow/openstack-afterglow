@@ -3,7 +3,7 @@
 	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
 	import GpuSpec from './GpuSpec.svelte';
 	import ResidentGraphLane from './ResidentGraphLane.svelte';
-	import { untrack, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { Alert, Button, Pill, SelectInput, TextInput, ToggleGroup } from '$lib/components/ui';
 	import { REDUCED_MOTION_QUERY } from '$lib/design/tokens';
 	import { t as tm } from '$lib/i18n/ns/gpu-metrics';
@@ -140,6 +140,7 @@
 	let placedWidth = 0;
 	let placedScale = 0;
 	let projecting = false;
+	let placement = 0;
 	$effect(() => {
 		const element = scroller;
 		const width = trackWidth;
@@ -152,8 +153,14 @@
 			viewStart = Math.max(axisStart, Math.min(axisEnd - viewSpan, at));
 			placedWidth = width;
 			placedScale = factor;
-			element.scrollLeft = EDGE + (viewStart - axisStart) * factor;
-			projecting = false;
+			const left = EDGE + (viewStart - axisStart) * factor;
+			const ticket = ++placement;
+			projecting = true;
+			void tick().then(() => {
+				if (ticket !== placement || !element.isConnected) return;
+				element.scrollLeft = left;
+				projecting = false;
+			});
 		});
 	});
 
@@ -163,7 +170,7 @@
 		const measure = (): void => {
 			const width = element.clientWidth;
 			const labels = [...element.querySelectorAll<HTMLElement>('.axis-label')].reduce((sum, cell) => sum + cell.offsetWidth, 0);
-			projecting = width - labels !== trackWidth;
+			if (width - labels !== trackWidth) projecting = true;
 			scrollerWidth = width;
 			labelWidth = labels;
 		};

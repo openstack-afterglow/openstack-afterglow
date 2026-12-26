@@ -119,7 +119,7 @@ export class ResidentHistory {
 		const now = this.#clock();
 		const params = new URLSearchParams({
 			from: new Date(index * span).toISOString(), to: new Date((index + 1) * span).toISOString(),
-			step: String(step), metrics: graph.metrics.join(','),
+			step: String(step), metrics: (graph.key === 'use' ? READING_METRICS : graph.metrics).join(','),
 		});
 		try {
 			const tile = historyTile(await this.#read(params, request.signal), index, range);

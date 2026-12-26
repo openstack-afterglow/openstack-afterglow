@@ -1461,7 +1461,9 @@ Nova 서버의 `hypervisor_hostname`과 마이그레이션 `source_node`가 일�
 
 ### GPU·고성능 인스턴스 사용 일정
 
-상주형 캘린더는 고정 시작 시각에 대한 경과 시간으로 예약·측정·시간 눈금의 좌표를 계산한다. 한 칸은 1시간이고 최소 44 CSS px이며, 넓은 화면에서는 약 24칸을 표시한다. 이전·다음 간격은 로컬 달력 일수이고 축 배율이나 조회 해상도에는 영향을 주지 않는다. 가시 구간 근처만 렌더링하고 측정값은 가시 구간별로 요청하므로 스크롤이나 응답 도착이 축을 재배치하지 않는다.
+상주형 캘린더는 고정 시작 시각에 대한 경과 시간으로 예약·측정·시간 눈금의 좌표를 계산한다. 한 칸은 1시간이고 최소 44 CSS px이며, 넓은 화면에서는 약 24칸을 표시한다. 이전·다음 간격은 로컬 달력 일수이고 축 배율이나 조회 해상도에는 영향을 주지 않는다. 가시 구간 근처만 렌더링한다. 최근·예정 예약은 먼저 읽고 오래된 예약은 가시 구간 앞뒤의 하루 단위로 읽는다. 응답 도착은 축을 재배치하지 않는다.
+
+`GET /api/v1/gpu-reservations/resident-metrics/history`는 기존 도메인 조회 권한을 재사용한다. `from`, `to`, `step`, `metrics`, 선택적인 `resident_id`를 받고, 고정 시각 슬롯의 장비별·GPU별 값과 수집 상태를 반환한다. 캘린더는 5분 간격의 하루 타일을 요청한다. Prometheus는 GPU·인스턴스별로 일괄 조회하고 외부 서버 기록은 기존 SSH 수집의 읽기 전용 샘플을 사용한다. 전체 코어 CPU 사용률은 node exporter의 코어별 비유휴 평균, libvirt의 vCPU 수 정규화 또는 외부 서버 `/proc/stat` 집계 비율이며 누락된 샘플은 `null`이다. 기존 `/resident-metrics` 응답은 계속 지원한다.
 
 `models/instance_usage.py`와 `services/instance_usage.py`는 Nova 서버의 `afterglow_usage_*` metadata를 일정·종료일·동작·볼륨 동의·revision·최신 연장 사유·dispatch 상태의 유일한 정본으로 사용한다. SQL108의 도메인 승인 정책·요청 이력은 일정 정본이 아니며 Redis는 조정만 소유한다. GPU 전체 및12vCPU 이상 또는65536MiB 이상, 관리자 추가 extra spec 대상의 sync/SSE·admin SSE·MCP 생성은 최초 Nova CREATE에 일정을 싣는다. 기본은 달력 한 달(UTC 월말 보정)·shelve이고 한 달 초과 초기 기간은 사유를 요구한다. MCP는 승인 fingerprint의 날짜가 흔들리지 않도록 명시적인 aware expires_at을 요구한다.
 
@@ -2675,9 +2677,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "077e2d7fc00c8aa47d3168ea49e3e5d451cb69cb496390fbdacad4495237b0c9",
-  "reviewed_at": "2026-12-26T18:25:37Z",
-  "summary": "가로 배율 변경의 앵커 보정 및 지표 브랜치 회귀 동기화"
+  "source_sha256": "eca2d621198aee3979b13adf5157e18431b64e7b4891e53975144eac2c3bbbe7",
+  "reviewed_at": "2026-12-26T18:34:58Z",
+  "summary": "상주 지표 응답과 결측 샘플, 고정 축 앵커 및 문서 검토"
 }
 ```
 <!-- architecture-review:end -->
