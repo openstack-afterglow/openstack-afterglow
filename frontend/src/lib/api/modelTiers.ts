@@ -43,6 +43,14 @@ export interface TierCandidate {
 	effective_capabilities?: ModelCapabilities | null;
 	tiers?: ModelTierMembership[];
 	role_defaults?: string[];
+	/** The provider's published state of the model, from the native catalog. */
+	catalog_entry?: { status?: string } | null;
+}
+
+/** 'deprecated' or 'retired' when the provider announced the end of the model, otherwise null. */
+export function providerEndOfLife(model: TierCandidate | undefined): 'deprecated' | 'retired' | null {
+	const status = model?.catalog_entry?.status;
+	return status === 'deprecated' || status === 'retired' ? status : null;
 }
 
 function isActive(model: TierCandidate): boolean {

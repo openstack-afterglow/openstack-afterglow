@@ -25,6 +25,8 @@ Decisions BFF는 Lumen 서비스 권한을 확인한 뒤에만 본문을 읽는�
 **공급자별 모델 식별 — source/local:** 채팅·에이전트·Studio 선택기는 `/api/v1/chat/models`의 종류별 레코드를 공급자 ID로 묶고 모델 레코드 ID로 선택한다. 채팅은 `chat:lastModelId`를 저장하고 기존 이름이 하나의 행에만 일치할 때만 이관한다. 새 dashboard 실행은 기존 모델 선택자와 `model_row_id`를 함께 전송한다. 임베딩은 기존 정수 `model_id`를 유지한다. 이전 실행 재시도에서 `model_row_id`는 불변 실행 스냅샷을 확인하는 값이며, 현재 선택으로 경로를 바꾸지 않는다. Lumen이 모델·기능·단가·권한을 검증하며 Afterglow에는 새 레지스트리나 DB 스키마가 없다.
 **Lumen 채팅 모델 등급 — source/local:** Lumen이 관리자 전용 `GET|PUT /api/v1/chat/admin/model-tiers`와 모델 응답의 `tiers`·`role_defaults`를 소유한다(migration 043). 관리 화면(`ModelTiersSettings`)에서 `exp`(전문)·`slow`(고급)·`default`(기본)·`smol`(소형) 네 등급을 각각 순서 있는 모델 체인으로 정하고, 검색·이미지·TTS·STT·실시간·임베딩·결정 역할마다 해당 종류의 기본 모델 하나를 정한다. 체인의 첫 모델이 등급의 주 모델이고 나머지는 fallback이며, 한 모델이 여러 등급에 들어갈 수 있다. 역할 기본 모델은 같은 종류(검색은 웹 검색 가능한 텍스트 모델)에서만 고른다. 작성창 메뉴는 사용 가능한 주 모델이 있는 등급을 먼저 보여 주고, 등급을 고르면 그 주 모델을 선택하며 요청에 `features.model_tier`를 싣는다. 모델을 이름으로 직접 고르면 등급을 해제하고 fallback 없이 실행한다. 저장된 사용자의 유효한 선택을 우선하고, 없으면 `default` 등급의 사용 가능한 첫 모델을 쓴다. 추론 강도 기본값은 `auto`다. Lumen 내구성 실행은 응답/도구 출력 전에만 같은 등급 체인의 다음 모델로 전환하며 journal과 이력에 fallback·실제 `message.model_name`을 기록하되 최초 `execution.model_row_id`를 보존한다. `ExecutionTimeline`은 펼친 이력을 최대 `min(18rem, 50vh)` 높이의 내부 스크롤 영역으로 제한한다. Lumen 변경은 별도 worktree에 있으며 공유 checkout 통합·배포는 완료되지 않았다.
 
+**관리자 모델 교체 — source/local:** 새 endpoint·schema·BFF 변경 없이 frontend만 확장한다. `ModelTiersSettings`는 저장된 설정과 초안을 따로 보관하며 등급 항목을 제자리에서 바꾼다. 초안은 목록 새로 고침과 같은 로그인의 토큰 갱신에 유지되고 사용자·프로젝트·도메인이 바뀌면 버린다. `ModelReplaceDialog`의 계획과 실행은 순수 모듈 `modelReplacement.ts`가 소유한다. 실행 전 `GET admin/models`·`GET admin/model-tiers`를 다시 읽어 확인한 미리보기와 다르면 아무것도 보내지 않고, `PUT admin/model-tiers`(등급·역할 한 transaction) → `PUT admin/title-model` → `PUT admin/memory-model` → 선택 시 재확인 후 `PATCH admin/models/{id}`(`is_active: false`) 순으로 보낸다. 기존 모델은 마지막 단계까지 활성 상태라 중간에 멈춰도 모든 자리가 활성 모델을 가리킨다. 4xx만 실패로, 그 밖의 오류는 결과 불명으로 보고하고 재개는 현재 상태를 읽어 남은 단계만 보낸다. Lumen의 `PUT admin/model-tiers`에는 revision 검사가 없어 동시 저장은 막지 못하며, 모델을 직접 지정한 에이전트·대화는 Lumen 관리 API가 알려 주지 않아 표시·변경하지 않는다.
+
 **MCP 카탈로그·관리형 도구 선택 — source/local:** `ChatExtensionsManager`가 기존 설정/도구 경로에 `ChatMcpGallery`를 넣는다. 브라우저 `/api/v1/chat/*`는 기존 caller-token BFF로 Lumen `/v1/*`에 전달하며, 조직 연결 관리 권한·구성원 여부는 매 요청 Lumen이 다시 판정한다. 인증 없는 실제 OAuth callback은 generic proxy보다 먼저 mount되고 no-store를 적용한다. 채팅의 관리형 도구 선택은 사용자·범위별 선호로 저장되고, 실행 요청에는 정확한 sandbox 도구 이름만 실어 원격 MCP ID와 섞지 않는다. 오래된 admission 응답은 generation fence로 버린다.
 
 **Lumen 스킬 디렉터리 — source/local:** `ChatExtensionsManager`의 개인·관리자 스킬 목록에 `ChatSkillDirectory`가 연결된다. BFF는 `/api/v1/chat/skills/directory/{status,search,resolve,preview}`의 `GET`과 `/api/v1/chat/{skills,admin/skills}/directory/import`의 `POST`만 동일 경로의 Lumen `/v1`로 전달한다. 다른 디렉터리 하위 경로·메서드는 upstream을 호출하지 않고, 모든 디렉터리 응답에 `no-store`를 적용한다. 기존 caller-token·현재 프로젝트·시스템 관리자 검증을 재사용하며, Lumen이 권한·출처 검증·미리보기 해시 일치·개인 또는 전역 저장을 소유한다. 브라우저는 명령을 실행하지 않고 사용자가 미리보기를 확인해야만 해시를 포함해 가져온다. upstream 내용이 달라 409가 오면 새 미리보기와 확인이 필요하다. 스킬에는 지침만 저장하며 동봉 리소스·스크립트·도구 권한 선언을 가져오지 않는다. 기존 MCP 카탈로그와 Afterglow DB는 바뀌지 않는다.
@@ -2665,9 +2667,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "76a8914e31ff0a5cc246449d42796836f55651d4f1f8bd79aa616c5222bcbf9e",
-  "reviewed_at": "2026-12-26T13:21:42Z",
-  "summary": "Grafana frames may follow the redirects of the sign-in provider"
+  "source_sha256": "3958b7a63bf81110e3e3ea80ffa40402efa3b4a1615f2d7f0eef4045a9467137",
+  "reviewed_at": "2026-12-26T13:38:20Z",
+  "summary": "Model replacement and Grafana sign-in frames"
 }
 ```
 <!-- architecture-review:end -->
