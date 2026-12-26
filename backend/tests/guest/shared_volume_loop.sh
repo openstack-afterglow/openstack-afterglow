@@ -74,6 +74,11 @@ run 0 nodes "2:$two"
 [[ $(nft list table inet afterglow_shared) == *'ip saddr 192.0.2.2'* ]]
 run 76 nodes "1:$one" # A job that comes late does not bring the old list back.
 [[ -d $config/node/n2 ]]
+# The address of a known member never changes below a mounted volume, not even its own.
+run 93 nodes "3:1=$address,2=192.0.2.3"
+run 93 nodes "3:1=192.0.2.9,2=192.0.2.2"
+[[ $(<"$config/node/n2/ipv4_address") == 192.0.2.2 && $(<"$config/node/n1/ipv4_address") == "$address" ]]
+[[ $(nft list table inet afterglow_shared) == *'ip saddr 192.0.2.2'* ]]
 run 0 nodes "3:$one"
 [[ ! -d $config/node/n2 && $(nft list table inet afterglow_shared) != *saddr* ]]
 findmnt -rn -M "$path" >/dev/null
@@ -97,4 +102,12 @@ run 74 mount "3:$one"
 runuser -u booker -- rm /home/booker/data
 run 0 unmount "3:$one"
 echo "ok hostile home directory"
+
+run 92 nodes "4:1=192.0.2.9" # The address that everybody else would use is not on this machine.
+[[ $(<"$config/node/n1/ipv4_address") == "$address" ]]
+run 0 nodes "4:1=$address,2=192.0.2.2,3=192.0.2.3"
+run 0 nodes "5:1=$address,2=192.0.2.3,4=192.0.2.2" # The kernel knows an address only once; both have moved.
+[[ $(<"$config/node/n2/ipv4_address") == 192.0.2.3 && $(<"$config/node/n4/ipv4_address") == 192.0.2.2 && ! -d $config/node/n3 ]]
+grep -q 'ip_address = 192.0.2.3' /etc/ocfs2/cluster.conf
+echo "ok addresses change without a mounted volume"
 echo ALL-OK

@@ -2649,9 +2649,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5769ee985a0f53c5436f8998395f6d68366b8af13d2a3611fbb70963b20ef462",
-  "reviewed_at": "2026-12-26T05:10:52Z",
-  "summary": "Shared volume instructions"
+  "source_sha256": "5b6aad9ad88e6d6378a2288512bd7f543f72e0e46397939dc9c980a42606c575",
+  "reviewed_at": "2026-12-26T06:33:45Z",
+  "summary": "Shared volumes: every member gets the same list of Neutron fixed addresses in one subnet, the project's security group always holds the rules of all members, the address of a known node never changes below a mounted volume, and 1.58.17 members move after they detach once. No schema, dependency or deployment change."
 }
 ```
 <!-- architecture-review:end -->
