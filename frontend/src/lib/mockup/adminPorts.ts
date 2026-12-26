@@ -7,7 +7,7 @@ import { getMockupState } from './state';
 const LIST = '/api/v1/admin/all-ports';
 const CREATE = '/api/v1/admin/ports';
 
-type MockPort = PortInfo & { device_id: string; mac_address: string; network_id: string };
+type MockPort = PortInfo & { device_id: string; mac_address: string; network_id: string; admin_state_up?: boolean; port_security_enabled?: boolean; fixed_ips: { ip_address: string; subnet_id?: string }[] };
 
 // Explicit synthetic admin state for the port administration page: list, create and delete.
 // Device-owned ports are derived from state.topology (instance NICs, router interfaces and gateways)
@@ -22,14 +22,14 @@ export function mockAdminPorts(method: string, path: string, params: URLSearchPa
 	return undefined;
 }
 
-function derivedPorts(): MockPort[] {
+export function derivedPorts(): MockPort[] {
 	const { topology } = getMockupState();
 	const ports: MockPort[] = [];
 	for (const instance of topology.instances) {
 		for (const nic of instance.ip_addresses) {
 			if (nic.type !== 'fixed' || !nic.port_id || !nic.network_id) continue;
 			ports.push({
-				id: nic.port_id, name: '', status: instance.status === 'ACTIVE' ? 'ACTIVE' : 'DOWN', network_id: nic.network_id,
+				id: nic.port_id, name: 'primary', admin_state_up: true, port_security_enabled: true, security_group_ids: ['mock-sg-default', 'mock-sg-web'], status: instance.status === 'ACTIVE' ? 'ACTIVE' : 'DOWN', network_id: nic.network_id,
 				device_owner: 'compute:nova', device_id: instance.id, mac_address: nic.mac_addr ?? '',
 				fixed_ips: [{ ip_address: nic.addr }], project_id: instance.project_id ?? null,
 			});
@@ -41,7 +41,7 @@ function derivedPorts(): MockPort[] {
 				id: `mock-port-${router.id}-if-${index + 1}`, name: '', status: 'ACTIVE',
 				network_id: topology.networks.find((net) => net.subnet_details.some((subnet) => subnet.id === iface.subnet_id))?.id ?? '',
 				device_owner: router.is_distributed ? 'network:router_interface_distributed' : 'network:router_interface', device_id: router.id,
-				mac_address: '', fixed_ips: [{ ip_address: iface.ip_address }], project_id: router.project_id,
+				mac_address: '', fixed_ips: [{ ip_address: iface.ip_address, subnet_id: iface.subnet_id }], project_id: router.project_id,
 			});
 		});
 		if (router.external_gateway_network_id && router.external_gateway_ips.length > 0) {
@@ -59,7 +59,7 @@ function listPorts(params: URLSearchParams) {
 	const domain = params.get('domain_id');
 	if (domain && domain !== 'mock-domain') throw new ApiError(404, 'inventory_domain_not_found');
 	const project = params.get('project_id');
-	const scoped = [...derivedPorts(), ...(getMockupState().adminPorts as MockPort[])].filter((port) => !project || port.project_id === project);
+	const scoped = [...derivedPorts(), ...(getMockupState().adminPorts as MockPort[])].filter((port) => (!project || port.project_id === project) && (!params.get('network_id') || port.network_id === params.get('network_id')) && (!params.get('device_id') || port.device_id === params.get('device_id')));
 	const limit = Math.max(1, Math.min(100, Number(params.get('limit')) || 20));
 	const marker = params.get('marker');
 	const start = marker ? scoped.findIndex((port) => port.id === marker) + 1 : 0;

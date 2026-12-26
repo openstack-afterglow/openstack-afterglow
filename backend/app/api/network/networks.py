@@ -937,6 +937,7 @@ async def get_topology_traffic_history(
 @router.get("/ports", response_model=list[dict])
 async def list_ports(
     network_id: str | None = None,
+    device_id: str | None = None,
     conn: openstack.connection.Connection = Depends(get_os_conn),
 ):
     """현재 프로젝트의 포트 목록."""
@@ -944,7 +945,7 @@ async def list_ports(
     try:
 
         def _list():
-            filters = {"network_id": network_id} if network_id else {}
+            filters = {k: v for k, v in {"network_id": network_id, "device_id": device_id}.items() if v}
             return [
                 {
                     "id": p.id,

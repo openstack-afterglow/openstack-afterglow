@@ -2065,6 +2065,7 @@ async def list_all_routers(
 async def list_all_ports(
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
     network_id: str | None = None,
+    device_id: str | None = None,
     limit: int = Query(default=20, ge=1, le=100),
     marker: str | None = Query(default=None),
     project_id: str | None = Query(default=None),
@@ -2078,6 +2079,8 @@ async def list_all_ports(
             kwargs: dict = {"limit": limit}
             if network_id:
                 kwargs["network_id"] = network_id
+            if device_id:
+                kwargs["device_id"] = device_id
             if domain_id:
                 kwargs.pop("limit")
             if marker and not domain_id:

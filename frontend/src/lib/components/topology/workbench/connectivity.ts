@@ -4,8 +4,8 @@ import type { TopologyData } from '$lib/types/topology';
 
 export type Port = Omit<PortInfo, 'fixed_ips'> & {
 	fixed_ips: { ip_address: string; subnet_id?: string }[];
-	admin_state_up?: boolean;
-	port_security_enabled?: boolean;
+	admin_state_up?: boolean | null;
+	port_security_enabled?: boolean | null;
 	device_id?: string;
 };
 export type Policy = { ports: Port[]; security_groups: SecurityGroup[] };
@@ -18,7 +18,7 @@ function ipv4(ip: string): number | undefined {
 	if (octets.length !== 4 || octets.some(x => !/^\d{1,3}$/.test(x) || Number(x) > 255)) return;
 	return octets.reduce((n, x) => n * 256 + Number(x), 0);
 }
-function contains(prefix: string, ip: string): boolean | undefined {
+export function contains(prefix: string, ip: string): boolean | undefined {
 	const [addr, bits, extra] = prefix.split('/');
 	const a = ipv4(addr), b = ipv4(ip);
 	if (a === undefined || b === undefined || extra !== undefined || (bits !== undefined && !/^\d{1,2}$/.test(bits))) return;

@@ -1,8 +1,9 @@
 import type { TopologyData } from '$lib/types/topology';
+import { contains } from './connectivity';
 
 export type Kind = 'domain' | 'project' | 'network' | 'subnet' | 'instance' | 'router' | 'lb';
 export interface Node { key: string; id: string; kind: Kind; name: string; detail?: string; status?: string; children: string[] }
-export interface Cable { key: string; node: string; network: string; subnet?: string; label: string }
+export interface Cable { key: string; node: string; network: string; port?: string; subnet?: string; label: string }
 export const PAGE_SIZE = 12;
 
 export function buildWorkbench(data: TopologyData, scope: { project?: string | null; domain?: string | null } = {}) {
@@ -12,6 +13,7 @@ export function buildWorkbench(data: TopologyData, scope: { project?: string | n
 	const links = new Map<string, Cable[]>();
 	const byDevice = new Map<string, Cable[]>();
 	const subnetNet = new Map<string, string>();
+	const networkById = new Map(data.networks.map(n => [n.id, n]));
 	const ownership = new Map(data.networks.filter(n => n.project_id && n.domain_id).map(n => [n.project_id, n]));
 	function add(kind: Kind, id: string, name: string, under?: string, detail?: string, status?: string) {
 		const key = `${kind}:${id}`;
@@ -38,7 +40,7 @@ export function buildWorkbench(data: TopologyData, scope: { project?: string | n
 	function addCable(node: string, network?: string | null, label = '', port = '', subnet?: string) {
 		if (!network || !nodes.has(`network:${network}`)) return;
 		const key = `${node}/${network}/${port || label}`;
-		const cable = { key, node, network, subnet, label };
+		const cable = { key, node, network, port: port || undefined, subnet, label };
 		const set = links.get(network) ?? [];
 		const device = byDevice.get(node) ?? [];
 		if (device.some(c => c.key === key)) return;
@@ -47,7 +49,10 @@ export function buildWorkbench(data: TopologyData, scope: { project?: string | n
 	}
 	for (const i of data.instances) {
 		const key = add('instance', i.id, i.name, project(i.project_id ?? scope.project), undefined, i.status);
-		for (const ip of i.ip_addresses) if (ip.type !== 'floating') addCable(key, ip.network_id, ip.addr, ip.port_id ?? undefined);
+		for (const ip of i.ip_addresses) if (ip.type !== 'floating') {
+			const subnets = ip.network_id && networkById.get(ip.network_id)?.subnet_details.filter(s => contains(s.cidr, ip.addr));
+			addCable(key, ip.network_id, ip.addr, ip.port_id ?? undefined, subnets && subnets.length === 1 ? subnets[0].id : undefined);
+		}
 	}
 	for (const r of data.routers) {
 		const key = add('router', r.id, r.name, project(r.project_id), undefined, r.status);
@@ -67,14 +72,15 @@ export type Workbench = ReturnType<typeof buildWorkbench>;
 
 export function scene(model: Workbench, focus: string, page: number) {
 	const item = model.nodes.get(focus);
-	const cables = item?.kind === 'network' ? model.links.get(item.id) ?? [] : [];
+	const network = item?.kind === 'network' ? item : item?.kind === 'subnet' ? model.nodes.get(model.parent.get(item.key) ?? '') : undefined;
+	const cables = (network ? model.links.get(network.id) ?? [] : []).filter(c => item?.kind !== 'subnet' || c.subnet === item.id);
 	const cableNodes = [...new Set(cables.map(c => c.node))];
-	const keys = item?.kind === 'network' ? cableNodes : item?.children ?? model.roots;
+	const keys = network ? cableNodes : item?.children ?? model.roots;
 	const pages = Math.max(1, Math.ceil(keys.length / PAGE_SIZE));
 	const current = Math.min(Math.max(0, page), pages - 1);
 	const visible = keys.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
 	const shown = new Set(visible);
-	return { item, keys: visible, pages, current, count: keys.length, cables: cables.filter(c => shown.has(c.node)) };
+	return { item, network, keys: visible, pages, current, count: keys.length, cables: cables.filter(c => shown.has(c.node)) };
 }
 
 export const CARD_W = 196, CARD_H = 68, GRID = 16;

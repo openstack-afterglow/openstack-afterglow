@@ -6,6 +6,7 @@
 		choose: (node: Node) => void;
 	} = $props();
 	let query = $state('');
+	let opened = $state<Record<string, boolean>>({});
 	const hits = $derived.by(() => {
 		const term = query.trim().toLowerCase();
 		return term ? [...model.nodes.values()].filter(n => [name(n), n.detail, n.id, ...(model.byDevice.get(n.key) ?? []).map(c => c.label)].some(v => v?.toLowerCase().includes(term))) : [];
@@ -16,17 +17,17 @@
 {#snippet item(node: Node)}
 	<button type="button" class="item" aria-pressed={node.key === active} onclick={() => choose(node)} title={`${kind(node)} · ${name(node)}`}><small>{kind(node)}</small><span>{name(node)}</span></button>
 {/snippet}
-{#snippet branch(key: string)}
+{#snippet branch(key: string, branchKey: string)}
 	{@const node = model.nodes.get(key)!}
-	{@const cables = node.kind === 'subnet' ? (model.links.get(model.subnetNet.get(node.id) ?? '') ?? []).filter(c => c.subnet === node.id) : node.kind === 'network' ? model.links.get(node.id) ?? [] : []}
+	{@const cables = node.kind === 'subnet' ? (model.links.get(model.subnetNet.get(node.id) ?? '') ?? []).filter(c => c.subnet === node.id) : node.kind === 'network' ? (model.links.get(node.id) ?? []).filter(c => !c.subnet) : []}
 	{@const children = [...node.children, ...new Set(cables.map(c => c.node))]}
 	{#if children.length}
-		<details>
+		<details ontoggle={(e) => { opened[branchKey] = e.currentTarget.open; }}>
 			<summary>{name(node)} <small>{children.length}</small></summary>
-			<div class="branch">
+			{#if opened[branchKey]}<div class="branch">
 				{@render item(node)}
-				{#each children as child (child)}{@render branch(child)}{/each}
-			</div>
+				{#each children as child (child)}{@render branch(child, `${branchKey}/${child}`)}{/each}
+			</div>{/if}
 		</details>
 	{:else}{@render item(node)}{/if}
 {/snippet}
@@ -34,7 +35,7 @@
 	{#each hits.slice(0, limit) as node (node.key)}{@render item(node)}{:else}<p>{t('canvas.noResults')}</p>{/each}
 	{#if hits.length > limit}<button type="button" onclick={() => limit += 50}>↓ {hits.length - limit}</button>{/if}
 {:else}
-	{#each model.roots as root (root)}{@render branch(root)}{/each}
+	{#each model.roots as root (root)}{@render branch(root, root)}{/each}
 {/if}
 
 <style>

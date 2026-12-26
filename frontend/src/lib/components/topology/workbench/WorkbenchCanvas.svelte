@@ -22,7 +22,7 @@
 		const slots = new Map<string, number>();
 		const counts = new Map<string, number>();
 		for (const c of cables) counts.set(c.node, (counts.get(c.node) ?? 0) + 1);
-		return !base ? [] : cables.flatMap((cable, i) => {
+		return !base || !anchor ? [] : cables.flatMap((cable, i) => {
 			const target = placed.get(cable.node);
 			if (!target) return [];
 			const slot = slots.get(cable.node) ?? 0;

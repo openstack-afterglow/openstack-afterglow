@@ -28,7 +28,7 @@
 	let report = $state(''), busy = $state(false);
 	const current = $derived(scene(model, focus, page));
 	const cards = $derived([
-		...(current.item?.kind === 'network' ? [{ node: current.item, anchor: true, count: model.links.get(current.item.id)?.length ?? 0 }] : []),
+		...(current.network ? [{ node: current.network, anchor: true, count: model.links.get(current.network.id)?.length ?? 0 }] : []),
 		...current.keys.map(key => {
 			const node = model.nodes.get(key)!;
 			return { node, count: node.kind === 'network' ? model.links.get(node.id)?.length ?? 0 : node.children.length };
@@ -40,12 +40,11 @@
 
 	function navigate(key: string) { focus = key; active = key; page = 0; report = ''; menu = false; }
 	function select(node: Node) {
-		if (['domain', 'project', 'network'].includes(node.kind) && node.key !== focus) navigate(node.key);
+		if (['domain', 'project', 'network', 'subnet'].includes(node.kind) && node.key !== focus) navigate(node.key);
 		else { active = node.key; report = ''; menu = false; }
 	}
 	function choose(node: Node) {
-		if (node.kind === 'subnet') navigate(model.parent.get(node.key) ?? '');
-		else if (['instance', 'router', 'lb'].includes(node.kind)) {
+		if (['instance', 'router', 'lb'].includes(node.kind)) {
 			const cable = model.byDevice.get(node.key)?.[0];
 			navigate(cable ? `network:${cable.network}` : model.parent.get(node.key) ?? '');
 			if (cable) {
@@ -55,11 +54,13 @@
 		}
 		select(node);
 	}
+	let menuOrigin: HTMLElement | null = null;
 	async function openMenu(node: Node) {
+		menuOrigin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 		active = node.key; menu = true; report = '';
 		await tick(); menuButton?.focus();
 	}
-	function closeMenu() { menu = false; menuButton?.focus(); }
+	function closeMenu() { menu = false; menuOrigin?.focus(); }
 	const base = (id: string) => `/api/v1/${admin ? 'admin/' : ''}instances/${encodeURIComponent(id)}`;
 	async function fetchPolicy(node: Node, signal: AbortSignal): Promise<Policy> {
 		const token = $auth.token ?? undefined, pid = $auth.projectId ?? undefined;
@@ -67,8 +68,9 @@
 			return api.get<Policy>(`${base(node.id)}/security-groups`, token, pid, { signal });
 		}
 		const network = node.kind === 'network' ? node.id : model.subnetNet.get(node.id);
-		if (!network) return { ports: [], security_groups: [] };
-		const query = new URLSearchParams({ network_id: network });
+		const device = node.kind === 'router' || node.kind === 'lb' ? node.id : null;
+		if (!network && !device) return { ports: [], security_groups: [] };
+		const query = new URLSearchParams(network ? { network_id: network } : { device_id: device! });
 		let ports: Port[];
 		let groups: Policy['security_groups'] = [];
 		if (!admin) {
@@ -87,14 +89,24 @@
 				markers.add(batch.next_marker); query.set('marker', batch.next_marker);
 			}
 		}
-		return { ports: ports.filter(port => port.network_id === network && (node.kind !== 'subnet' || port.fixed_ips.some(ip => ip.subnet_id === node.id))), security_groups: groups };
+		const visible = ports.filter(port => (network ? port.network_id === network : port.device_id === device) && (node.kind !== 'subnet' || port.fixed_ips.some(ip => ip.subnet_id === node.id)));
+		if (admin && node.kind === 'network') {
+			// Read only projects actually represented by ports in the scoped result. Bound fan-out.
+			const projects = [...new Set(visible.flatMap(p => p.project_id && p.security_group_ids?.length ? [p.project_id] : []))];
+			for (let i = 0; i < projects.length && !signal.aborted; i += 4) {
+				const results = await Promise.all(projects.slice(i, i + 4).map(project =>
+					api.get<Policy['security_groups']>(`/api/v1/admin/instances/security-groups-for-project?project_id=${encodeURIComponent(project)}`, token, pid, { signal }).catch(() => [])));
+				groups.push(...results.flat());
+			}
+		}
+		return { ports: visible, security_groups: groups };
 	}
 	let info = $state<Policy | null>(null), infoError = $state(false), infoLoading = $state(false);
 	$effect(() => {
 		const node = activeNode;
 		void scope; void $auth.token;
 		info = null; infoError = false; infoLoading = false;
-		if (!node || !['instance', 'network', 'subnet'].includes(node.kind) || !$auth.token) return;
+		if (!node || !['instance', 'network', 'subnet', 'router', 'lb'].includes(node.kind) || !$auth.token) return;
 		const abort = new AbortController();
 		infoLoading = true;
 		void fetchPolicy(node, abort.signal).then(value => { if (!abort.signal.aborted) info = value; })
@@ -134,9 +146,10 @@
 	const statuses = $derived.by(() => {
 		const statuses = new Map<string, string>();
 		if (!info) return statuses;
+		const byId = new Map(info.ports.map(p => [p.id, p]));
 		const byAddress = new Map(info.ports.flatMap(p => p.fixed_ips.map(ip => [`${p.network_id}/${ip.ip_address}`, p] as const)));
 		for (const c of current.cables) {
-			const port = byAddress.get(`${c.network}/${c.label}`);
+			const port = (c.port && byId.get(c.port)) || byAddress.get(`${c.network}/${c.label}`);
 			if (port) statuses.set(c.key, port.admin_state_up === false ? 'DOWN' : port.status);
 		}
 		return statuses;
@@ -197,10 +210,10 @@
 				{@const node = activeNode}
 				<h3>{label(node)}</h3><p>{kind(node)}{node.status ? ` · ${node.status}` : ''}</p>
 				{#if ondetail && ['instance', 'router', 'network', 'lb'].includes(node.kind)}
-					<button type="button" bind:this={menuButton} onclick={() => ondetail?.(node)}>{common('resource.details')}</button>
+					<button type="button" onclick={() => ondetail?.(node)}>{common('resource.details')}</button>
 				{/if}
 				{#if menu}<div class="menu" role="group" aria-label={t('bench.actions')}>
-					<button type="button" onclick={() => { choose(node); closeMenu(); }}>{t('bench.reveal')}</button>
+					<button type="button" bind:this={menuButton} onclick={() => { choose(node); closeMenu(); }}>{t('bench.reveal')}</button>
 					{#if mayAct}{#each actions as act (act)}
 						<button type="button" disabled={busy || !allowed(act, node.status)} onclick={() => action(act)}>{t(`bench.${act}`)}</button>
 					{/each}{/if}
