@@ -278,19 +278,30 @@ describe('restart setting of a registered server', () => {
 		await waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
 	});
 
-	it('forbids restarts at once', async () => {
+	it('confirms or cancels forbidding without needing the server name', async () => {
 		api.put.mockResolvedValue({});
 		const onchanged = open(true);
 		expect(screen.getByText(t('reboot.stateOn'))).toBeTruthy();
-		await fireEvent.click(button(t('reboot.off')));
+		const trigger = button(t('reboot.off'));
+		await fireEvent.click(trigger);
+		let dialog = within(await screen.findByRole('dialog', { name: t('reboot.forbidTitle', { name: 'metal' }) }));
+		expect(api.put).not.toHaveBeenCalled();
+		expect(dialog.getByText(t('reboot.policyOnly'))).toBeTruthy();
+		await fireEvent.click(dialog.getByRole('button', { name: tcommon('actions.cancel') }));
+		expect(api.put).not.toHaveBeenCalled();
+		await fireEvent.click(trigger);
+		dialog = within(await screen.findByRole('dialog'));
+		await fireEvent.click(dialog.getByRole('button', { name: t('reboot.off') }));
 		await waitFor(() => expect(api.put).toHaveBeenCalledExactlyOnceWith(setting, { allowed: false }, 'test', 'alpha'));
-		await waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
+		await waitFor(() => expect(onchanged).toHaveBeenCalledWith(false));
 	});
 
 	it('says that nothing changed when the request is refused', async () => {
 		api.put.mockRejectedValue(new ApiError(409, 'gpu_external_reboot_confirmation'));
 		const onchanged = open(true);
 		await fireEvent.click(button(t('reboot.off')));
+		const dialog = within(await screen.findByRole('dialog'));
+		await fireEvent.click(dialog.getByRole('button', { name: t('reboot.off') }));
 		await screen.findByText(t('error.reboot_confirmation'));
 		expect(onchanged).not.toHaveBeenCalled();
 	});

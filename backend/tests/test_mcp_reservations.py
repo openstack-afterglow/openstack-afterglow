@@ -107,7 +107,7 @@ async def test_cancel_requires_matching_preview_and_project_consent(actor_connec
 async def test_reservation_read_service_storage_isolates_user_and_project(actor_connection, monkeypatch):
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-    from app.models.db import GpuReservation
+    from app.models.db import GpuReservation, GpuResidentInstance
     from app.services.gpu_resident_status import GpuResidentVpn
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -123,6 +123,7 @@ async def test_reservation_read_service_storage_isolates_user_and_project(actor_
         async with engine.begin() as conn:
             await conn.run_sync(GpuReservation.__table__.create)
             await conn.run_sync(GpuResidentVpn.__table__.create)
+            await conn.run_sync(GpuResidentInstance.__table__.create)
         async with sessions.begin() as session:
             for (user, project, domain), booking in records.items():
                 session.add(

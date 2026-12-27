@@ -64,5 +64,10 @@
 	"detail.noProvided": "이 기기가 제공하지 않는 값: {items}",
 	"detail.noCollected": "이 기간에 수집되지 않은 값: {items}",
 	"detail.loadError": "사용량을 불러오지 못했습니다.",
-	"detail.peak": "최고 {value}"
+	"detail.peak": "최고 {value}",
+	"shared.shared_gpu": "GPU 점유",
+	"shared.shared_system": "CPU·시스템",
+	"shared.shared_free": "여유",
+	"shared.unknown": "알 수 없음",
+	"shared.title": "CPU·GPU 공유 메모리"
 }

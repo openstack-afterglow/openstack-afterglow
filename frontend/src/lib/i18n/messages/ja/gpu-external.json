@@ -145,5 +145,7 @@
 	"monitoring.reason.conflict": "既存のパッケージまたはサービスと競合しています。ドライバーと既存サービスは変更しません。",
 	"monitoring.reason.prerequisites": "対応する Ubuntu、NVIDIA ドライバー、システムツールが必要です。",
 	"monitoring.reason.metrics_unavailable": "エクスポーターが有効な GPU 測定値を返しませんでした。",
-	"monitoring.reason.other": "インストールが完了しませんでした。ホストで状態を確認してください。"
+	"monitoring.reason.other": "インストールが完了しませんでした。ホストで状態を確認してください。",
+	"reboot.forbidTitle": "{name} の再起動を禁止",
+	"reboot.policyOnly": "この設定を保存してもサーバーは再起動しません。"
 }

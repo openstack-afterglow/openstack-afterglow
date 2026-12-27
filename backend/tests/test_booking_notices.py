@@ -68,6 +68,7 @@ async def test_only_own_bookings_in_current_domain_and_vm_project(store, monkeyp
     assert [item["reservation_id"] for item in items] == [active.reservation_id, upcoming.reservation_id]
     assert items[0] == {
         "reservation_id": active.reservation_id,
+        "instance_name": None,
         "starts_at": gpu_reservations._iso(active.starts_at),
         "ends_at": gpu_reservations._iso(active.ends_at),
         "gpu_profile": "h100",

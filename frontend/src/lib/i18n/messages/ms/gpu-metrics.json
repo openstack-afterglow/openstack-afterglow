@@ -64,5 +64,10 @@
 	"detail.noProvided": "Tidak disediakan oleh mesin ini: {items}",
 	"detail.noCollected": "Tidak dikumpul dalam tempoh ini: {items}",
 	"detail.loadError": "Penggunaan tidak dapat dimuatkan.",
-	"detail.peak": "Tertinggi {value}"
+	"detail.peak": "Tertinggi {value}",
+	"shared.shared_gpu": "Digunakan GPU",
+	"shared.shared_system": "CPU dan sistem",
+	"shared.shared_free": "Kosong",
+	"shared.unknown": "Tidak diketahui",
+	"shared.title": "Memori dikongsi CPU dan GPU"
 }

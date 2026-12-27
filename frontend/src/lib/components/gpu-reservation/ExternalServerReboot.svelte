@@ -8,17 +8,17 @@
 	import { EXTERNAL_SERVERS } from '$lib/stores/externalServer.svelte';
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
 
-	/** Mount it for managers of the domain only. Allowing restarts needs the name; forbidding them is immediate. */
+	/** Mount it for managers of the domain only. Allowing restarts also needs the exact server name. */
 	let { residentId, name, allowed, token, projectId, onchanged }: {
 		residentId: string;
 		name: string;
 		allowed: boolean;
 		token: string;
 		projectId: string;
-		onchanged: () => void;
+		onchanged: (allowed: boolean) => void;
 	} = $props();
 	const id = $props.id();
-	let confirming = $state(false);
+	let confirming = $state<boolean | null>(null);
 	let typed = $state('');
 	let sending = $state(false);
 	let error = $state('');
@@ -32,8 +32,8 @@
 				`${EXTERNAL_SERVERS}/${encodeURIComponent(residentId)}/reboot-setting`,
 				next ? { allowed: true, confirmation: typed } : { allowed: false }, token, projectId,
 			)), { successMessage: t('reboot.saved', { name }) });
-			confirming = false;
-			onchanged();
+			confirming = null;
+			onchanged(next);
 		} catch (caught) {
 			error = reservationErrorText(caught, t('error.other'));
 		} finally {
@@ -52,26 +52,25 @@
 				</div>
 				<p class="text-sm text-ink-2">{allowed ? t('reboot.onHelp') : t('reboot.offHelp')}</p>
 			</div>
-			{#if allowed}
-				<Button variant="secondary" disabled={sending} ariaBusy={sending} onclick={() => void save(false)}>{t('reboot.off')}</Button>
-			{:else}
-				<Button variant="danger-outline" disabled={sending} onclick={() => { typed = ''; error = ''; confirming = true; }}>{t('reboot.allow')}</Button>
-			{/if}
+			<Button variant={allowed ? 'secondary' : 'danger-outline'} disabled={sending} ariaBusy={sending}
+				onclick={() => { typed = ''; error = ''; confirming = !allowed; }}>{t(allowed ? 'reboot.off' : 'reboot.allow')}</Button>
 		</div>
-		{#if error && !confirming}<div class="mt-3"><Alert tone="danger">{error}</Alert></div>{/if}
 	</Card>
 </section>
 
-{#if confirming}
-	<FormModal open title={t('reboot.allowTitle', { name })} submitting={sending} onClose={() => { confirming = false; error = ''; }}>
+{#if confirming !== null}
+	{@const next = confirming}
+	<FormModal open title={t(next ? 'reboot.allowTitle' : 'reboot.forbidTitle', { name })} submitting={sending}
+		onClose={() => { confirming = null; error = ''; }}>
 		<div class="space-y-4 text-sm text-ink-1">
-			<Alert tone="warning">{t('reboot.onHelp')}</Alert>
-			<ConfirmTextField id={`${id}-name`} expected={name} bind:value={typed} disabled={sending} help={t('reboot.confirm')} />
+			<Alert tone="warning">{t(next ? 'reboot.onHelp' : 'reboot.offHelp')}</Alert>
+			<p>{t('reboot.policyOnly')}</p>
+			{#if next}<ConfirmTextField id={`${id}-name`} expected={name} bind:value={typed} disabled={sending} help={t('reboot.confirm')} />{/if}
 			{#if error}<Alert tone="danger">{error}</Alert>{/if}
 		</div>
 		{#snippet actions()}
-			<Button variant="secondary" disabled={sending} onclick={() => { confirming = false; error = ''; }}>{tc('actions.cancel')}</Button>
-			<Button variant="danger" disabled={typed !== name || sending} onclick={() => void save(true)}>{t('reboot.allow')}</Button>
+			<Button variant="secondary" disabled={sending} onclick={() => { confirming = null; error = ''; }}>{tc('actions.cancel')}</Button>
+			<Button variant={next ? 'danger' : 'primary'} disabled={(next && typed !== name) || sending} onclick={() => void save(next)}>{t(next ? 'reboot.allow' : 'reboot.off')}</Button>
 		{/snippet}
 	</FormModal>
 {/if}

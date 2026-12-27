@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryLane, HistorySeries } from '$lib/types/gpuReservation';
 import {
-	HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, graphPath, historyTile, historyTilesFor, lastValue, missingReason, niceMax, residentGraph, scaleMax, valueAt,
+	HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, graphMax, graphPath, historyTile, historyTilesFor, lastValue, missingReason, niceMax, residentGraph, scaleMax, stackPaths, valueAt, withSharedMemory,
 } from './residentMetrics';
 
 const HOUR = 3_600_000;
@@ -79,7 +79,11 @@ describe('drawing', () => {
 		expect(scaleMax(parts, power, false, 'W')).toBe(750);
 		expect(scaleMax(parts, residentGraph('use'), true, '%')).toBe(100);
 		expect(scaleMax([], power, true, 'W')).toBe(0);
-		expect([niceMax(0, 'W'), niceMax(101, 'W'), niceMax(24 * 1024 ** 3, 'B')]).toEqual([1, 150, 32 * 1024 ** 3]);
+		expect([niceMax(0, 'W'), niceMax(101, 'W'), niceMax(24 * 1024 ** 3, 'B')]).toEqual([1, 120, 24 * 1024 ** 3]);
+		// A capacity is the top of its graph, and every percentage has the whole 0 to 100 scale.
+		expect(graphMax(121.7 * 1024 ** 3, residentGraph('vram'), 'B')).toBe(121.7 * 1024 ** 3);
+		expect(RESIDENT_GRAPHS.filter((graph) => ['use', 'cpu', 'fan', 'throttle', 'disk'].includes(graph.key)).map((graph) => ('max' in graph ? graph.max : 0))).toEqual([100, 100, 100, 100, 100]);
+		expect(graphPath([90], 100, 48).line).toBe('M0,4.8L1,4.8');
 	});
 });
 
@@ -97,4 +101,23 @@ it('writes units exactly', () => {
 it('falls back to the first graph for a name that is no longer known', () => {
 	expect(residentGraph('gone')).toBe(RESIDENT_GRAPHS[0]);
 	expect(RESIDENT_GRAPHS.every((graph) => graph.metrics.length <= 2)).toBe(true);
+});
+
+describe('one memory pool shared by CPU and GPU', () => {
+	const bytes = (values: (number | null)[]) => ({ unit: 'B', status: 'available' as const, values });
+	const lane = withSharedMemory({
+		resident_id: 'spark', gpu_count: 1, gpu_models: {}, gpu_metrics: { 0: { gpu_mem: { unit: '%', status: 'not_provided', values: [] } } }, metrics: {},
+		memory_split: { gpu: bytes([80, null]), system: bytes([10, null]), total: bytes([100, 100]) },
+	});
+
+	it('shows the share of the GPU on its row and keeps unknown as null, not zero', () => {
+		expect(lane.metrics.shared_free?.values).toEqual([10, null]);
+		expect(lane.gpu_metrics[0]?.gpu_mem?.values).toEqual([80, null]);
+		expect(lane.gpu_metrics[0]?.gpu_mem_used?.values).toEqual([80, null]);
+		expect(lane.metrics.gpu_mem_total?.values).toEqual([100, 100]);
+	});
+
+	it('stacks the GPU on top of the system over the whole height', () => {
+		expect(stackPaths([80, null], [10, null], [100, 100], 48)).toEqual({ system: 'M0,48.0V43.2h1V48.0Z', gpu: 'M0,43.2V4.8h1V43.2Z' });
+	});
 });

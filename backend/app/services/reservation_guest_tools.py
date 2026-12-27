@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+import shlex
 import time
 from pathlib import Path
 
@@ -15,19 +16,34 @@ from app.services import gpu_reservations as base
 from app.services.work_dispatcher import DispatcherUnavailable, checkpoint
 
 _SOURCE = Path(__file__).resolve().parents[1] / "data" / "reservation-guest-tools.sh"
+_ROOTLESS = _SOURCE.with_name("reservation-rootless-docker.sh")
+_ACCOUNT = _SOURCE.with_name("reservation-rootless-account.sh")
 _DIR = "/var/lib/afterglow-management/guest-tools"
 _UNIT = "afterglow-reservation-tools"
 _TERMINAL = frozenset({"ready", "preserved", "unsupported"})
 _REASONS = _TERMINAL | {"interrupted", "packages", "download", "checksum", "install"}
-_RECORD = re.compile(r"([a-z]+) ([1-9]|1[0-6]) ([0-9]{1,12})")
+_RECORD = re.compile(r"([a-z_]+) ([1-9]|1[0-6]) ([0-9]{1,12})")
 _CONSOLE_PREFIX = "AFTERGLOW-GUEST-TOOLS/1 "
+_DOCKER_TERMINAL = {"docker_ready", "docker_preserved", "docker_unsupported", "docker_gpu_configured"}
+_DOCKER_REASONS = _DOCKER_TERMINAL | {
+    "docker_interrupted",
+    "docker_repo",
+    "docker_packages",
+    "docker_config",
+    "docker_gpu",
+    "docker_gpu_driver",
+    "docker_toolkit_repo",
+    "docker_toolkit_packages",
+}
+_DOCKER_CONSOLE_PREFIX = "AFTERGLOW-ROOTLESS-DOCKER/1 "
 _LOG = logging.getLogger(__name__)
 
 
-def bootstrap(*, console: bool = False) -> str:
+def bootstrap(*, console: bool = False, cloud_user: str | None = None) -> str:
     """Write only root-owned files and enqueue a systemd timer, never wait for its job."""
     installer = _SOURCE.read_text(encoding="utf-8")
     marker = f'touch "{_DIR}/console"' if console else ":"
+    cloud = f"printf '%s\\n' {shlex.quote(cloud_user)} > {_DIR}/rootless-cloud-user" if cloud_user else ":"
     return f"""(
 set -eu
 umask 077
@@ -36,6 +52,7 @@ install -d -m 0700 {_DIR}
 exec 8>>{_DIR}/bootstrap.lock
 flock -n 8 || exit 0
 {marker}
+{cloud}
 if [[ ! -d /run/systemd/system ]] || ! command -v systemctl >/dev/null; then
     if [[ ! -f {_DIR}/status ]]; then
         printf '%s\\n' 'unsupported 1 0' > {_DIR}/.bootstrap-status
@@ -44,16 +61,29 @@ if [[ ! -d /run/systemd/system ]] || ! command -v systemctl >/dev/null; then
             timeout 2 bash -c 'echo "AFTERGLOW-GUEST-TOOLS/1 unsupported 1 0" > /dev/console' || :
         fi
     fi
+    printf '%s\\n' 'docker_unsupported 1 0' > {_DIR}/docker-status
+    if [[ -f {_DIR}/console && -c /dev/console ]]; then
+        timeout 2 bash -c 'echo "AFTERGLOW-ROOTLESS-DOCKER/1 docker_unsupported 1 0" > /dev/console' || :
+    fi
     exit 0
 fi
-if systemctl is-active --quiet {_UNIT}.timer; then exit 0; fi
+if [[ -f {_DIR}/rootless-disabled ]]; then exit 0; fi
 tmp=$(mktemp {_DIR}/script.XXXXXXXX)
 trap 'rm -f -- "$tmp"' EXIT
 cat > "$tmp" <<'AFTERGLOW_GUEST_TOOLS_SCRIPT'
 {installer.rstrip()}
 AFTERGLOW_GUEST_TOOLS_SCRIPT
 chmod 0700 "$tmp"
+cat > {_DIR}/.rootless-account.sh <<'AFTERGLOW_ROOTLESS_ACCOUNT'
+{_ACCOUNT.read_text(encoding="utf-8").rstrip()}
+AFTERGLOW_ROOTLESS_ACCOUNT
+mv -fT {_DIR}/.rootless-account.sh {_DIR}/rootless-account.sh
+cat > {_DIR}/.rootless-install.sh <<'AFTERGLOW_ROOTLESS_INSTALL'
+{_ROOTLESS.read_text(encoding="utf-8").rstrip()}
+AFTERGLOW_ROOTLESS_INSTALL
+mv -fT {_DIR}/.rootless-install.sh {_DIR}/rootless-install.sh
 mv -fT "$tmp" {_DIR}/install.sh
+if systemctl is-active --quiet {_UNIT}.timer; then exit 0; fi
 write_unit() {{
     local unit=/etc/systemd/system/$1 candidate result=0
     candidate=$(mktemp /etc/systemd/system/.{_UNIT}.XXXXXXXX)
@@ -94,30 +124,60 @@ systemctl enable --now --no-block {_UNIT}.timer
 """
 
 
+def withdraw_command() -> str:
+    program = _SOURCE.with_name("reservation-rootless-withdraw.sh").read_text(encoding="utf-8")
+    return gpu_resident_ssh.root_script(program)
+
+
+async def withdraw_rootless(row: GpuResidentInstance) -> None:
+    status = await gpu_resident_ssh.run_status(row, row.floating_ip, withdraw_command())
+    if status != 0:
+        raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
+
+
 def on_demand_userdata(account_yaml: str | None) -> str:
     config = json.loads(account_yaml.split("\n", 1)[1]) if account_yaml else {}
-    config["runcmd"] = [["/bin/bash", "-c", bootstrap(console=True)]]
+    booking = [entry["name"] for entry in config.get("users", []) if isinstance(entry, dict)]
+    config["runcmd"] = [["/bin/bash", "-c", bootstrap(console=True, cloud_user=booking[0] if booking else None)]]
     return "#cloud-config\n" + json.dumps(config, ensure_ascii=False) + "\n"
 
 
-def parse_status(text: str, *, console: bool = False) -> tuple[str, int] | None:
-    lines = reversed(text.splitlines()) if console else [text.strip()]
+def parse_status(text: str, *, console: bool = False, docker: bool = False) -> tuple[str, int] | None:
+    prefix = _DOCKER_CONSOLE_PREFIX if docker else _CONSOLE_PREFIX
+    reasons = _DOCKER_REASONS if docker else _REASONS
+    lines = reversed(text.splitlines()) if console else text.splitlines()
     for line in lines:
-        if console and not line.startswith(_CONSOLE_PREFIX):
+        if console and not line.startswith(prefix):
             continue
-        match = _RECORD.fullmatch(line.removeprefix(_CONSOLE_PREFIX) if console else line)
-        if match and match[1] in _REASONS:
+        match = _RECORD.fullmatch(line.removeprefix(prefix) if console else line.strip())
+        if match and match[1] in reasons:
             return match[1], int(match[3])
     return None
 
 
 def _key(kind: str, ident: str) -> str:
-    return f"afterglow:reservation-guest-tools:1:{kind}:{ident}"
+    return f"afterglow:reservation-guest-tools:2:{kind}:{ident}"
 
 
 async def _read(kind: str, ident: str) -> dict:
     raw = await cache.get_backend().get(_key(kind, ident))
     return json.loads(raw) if raw else {}
+
+
+def _docker_stages(state: str) -> dict:
+    tool = gpu = "pending"
+    engine = state
+    if state == "docker_ready":
+        tool = gpu = "skipped"
+    elif state in {"docker_preserved", "docker_unsupported", "unreachable"}:
+        tool = gpu = state
+    elif state == "docker_gpu_driver":
+        engine, tool, gpu = "docker_installed", "skipped", state
+    elif state.startswith("docker_toolkit_"):
+        engine, tool, gpu = "docker_installed", state, "pending"
+    elif state in {"docker_gpu", "docker_gpu_configured"}:
+        engine, tool, gpu = "docker_installed", "docker_installed", state
+    return {"engine": engine, "toolkit": tool, "gpu": gpu}
 
 
 async def detail(kind: str, ident: str, *, expected: bool = True) -> dict | None:
@@ -130,18 +190,21 @@ async def detail(kind: str, ident: str, *, expected: bool = True) -> dict | None
         return {"state": "unknown", "retry_at": None}
     state = entry.get("state", "pending")
     until = entry.get("after") if state not in _TERMINAL and state != "pending" else None
-    return {"state": state, "retry_at": until}
+    result = {"state": state, "retry_at": until}
+    if "docker" in entry:
+        result["docker"] = {**entry["docker"], "stages": _docker_stages(entry["docker"]["state"])}
+    return result
 
 
-async def _resident(row: GpuResidentInstance) -> tuple[str, int] | None:
+async def _resident(row: GpuResidentInstance) -> tuple[tuple[str, int] | None, tuple[str, int] | None]:
     status, output = await gpu_resident_ssh.run_output(
-        row, row.floating_ip, f"sudo -n /bin/cat {_DIR}/status", stdin="", limit=128
+        row, row.floating_ip, f"sudo -n /bin/cat {_DIR}/status {_DIR}/docker-status 2>/dev/null", stdin="", limit=256
     )
-    if status == 0:
-        state = parse_status(output.decode("ascii", errors="replace"))
-        if state is None:
-            raise ValueError("invalid reservation tool status")
-        return state
+    text = output.decode("ascii", errors="replace")
+    tools = parse_status(text)
+    docker = parse_status(text, docker=True)
+    if status == 0 and docker:
+        return tools, docker
     # Revalidate lifecycle and SSH identity immediately before sending any mutating command.
     from app.services.gpu_resident import _read_resident
 
@@ -161,10 +224,10 @@ async def _resident(row: GpuResidentInstance) -> tuple[str, int] | None:
     result, _ = await gpu_resident_ssh.run_output(row, row.floating_ip, command, stdin="", limit=128, before=before)
     if result != 0:
         raise ValueError("reservation tool timer could not be started")
-    return None
+    return tools, docker
 
 
-async def _on_demand(row: GpuReservation) -> tuple[str, int] | None:
+async def _on_demand(row: GpuReservation) -> tuple[tuple[str, int] | None, tuple[str, int] | None]:
     async with base._reservation_connection(row.project_id) as conn:
         server = await base.run_native(nova.get_server, conn, row.instance_id)
         metadata = base._native_field(server, "metadata", {}) or {}
@@ -173,19 +236,24 @@ async def _on_demand(row: GpuReservation) -> tuple[str, int] | None:
             or metadata.get("afterglow_gpu_reservation_id") != row.reservation_id
             or metadata.get("afterglow_reservation_guest_tools") != "1"
         ):
-            return None
+            return None, None
         output = await base.run_native(nova.get_console_output, conn, row.instance_id, 600)
-    return parse_status(output or "", console=True)
+    return parse_status(output or "", console=True), parse_status(output or "", console=True, docker=True)
 
 
 async def _observe(kind: str, row: GpuResidentInstance | GpuReservation, ident: str) -> None:
     entry = await _read(kind, ident)
     now = int(time.time())
-    if entry.get("state") in _TERMINAL or entry.get("after", 0) > now:
+    if (
+        entry.get("state") in _TERMINAL
+        and entry.get("docker", {}).get("state") in _DOCKER_TERMINAL
+        or entry.get("after", 0) > now
+    ):
         return
     failures = min(entry.get("failures", 0) + 1, 10)
+    docker = None
     try:
-        result = await (_resident(row) if kind == "resident" else _on_demand(row))
+        result, docker = await (_resident(row) if kind == "resident" else _on_demand(row))
         state, guest_next = result or ("pending", 0)
     except DispatcherUnavailable:
         raise
@@ -195,8 +263,30 @@ async def _observe(kind: str, row: GpuResidentInstance | GpuReservation, ident: 
         state = "unreported"
     backoff = min(3600, 30 * 2 ** (failures - 1))
     next_check = max(now + 30, min(guest_next, now + 21600)) if state in _REASONS else now + backoff
+    previous_docker = entry.get("docker", {})
+    docker_state, docker_next = docker or (
+        previous_docker.get("state", "unreachable" if state == "unreachable" else "pending"),
+        previous_docker.get("retry_at") or 0,
+    )
+    docker_retry = max(now + 30, min(docker_next, now + 21600))
+    if docker_state not in _DOCKER_TERMINAL:
+        next_check = min(next_check, docker_retry)
     await cache.get_backend().set(
-        _key(kind, ident), json.dumps({"state": state, "failures": failures, "after": next_check}).encode(), 90 * 86400
+        _key(kind, ident),
+        json.dumps(
+            {
+                "state": state,
+                "failures": failures,
+                "after": next_check,
+                "docker": {
+                    "state": docker_state,
+                    "retry_at": docker_retry
+                    if docker_state in _DOCKER_REASONS and docker_state not in _DOCKER_TERMINAL
+                    else None,
+                },
+            }
+        ).encode(),
+        90 * 86400,
     )
 
 

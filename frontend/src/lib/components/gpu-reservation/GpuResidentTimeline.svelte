@@ -21,7 +21,7 @@
 	} from '$lib/utils/gpuReservationWindow';
 	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineTickSize, timelineZoomStart, timelineHistoryResolution, clampTimelineZoom, MAX_TIMELINE_ZOOM, MIN_TIMELINE_ZOOM, timelineTicks } from '$lib/utils/gpuTimeline';
 	import {
-		HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, niceMax, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
+		HISTORY_TILES, RESIDENT_GRAPHS, SHARED_PARTS, formatMeasure, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
 	} from '$lib/utils/residentMetrics';
 
 	interface Props {
@@ -30,6 +30,8 @@
 		list?: Snippet;
 		onlist?: () => void;
 		refresh?: Snippet;
+		/** Shown left of the registration button. */
+		quota?: Snippet;
 		mobileHelpExtra?: Snippet;
 		onopendetail?: (id: string) => void;
 		onopenkeys?: () => void;
@@ -59,6 +61,7 @@
 		list,
 		onlist,
 		refresh,
+		quota,
 		mobileHelpExtra,
 		onopenkeys,
 		onopendetail,
@@ -92,18 +95,6 @@
 	let search = $state('');
 	const mobile = $derived(mobileViewport.current);
 	let mobileSheet = $state<'filters' | 'help' | null>(null);
-	let noticeOpen = $state(false);
-	let initializedNotice = false;
-	$effect(() => {
-		if (!mobile) { mobileSheet = null; return; }
-		if (initializedNotice) return;
-		initializedNotice = true;
-		try {
-			const key = 'afterglow.calendar.mobile-notice-seen';
-			noticeOpen = !localStorage.getItem(key);
-			localStorage.setItem(key, '1');
-		} catch { noticeOpen = true; }
-	});
 	let sort = $state<HardwareSortKey | 'hardware' | 'name' | 'bookings'>('hardware');
 	let ascending = $state('desc');
 	let bookedOnly = $state(false);
@@ -316,17 +307,6 @@
 	function measured(residentId: string, metric: HistoryMetricKey, gpu?: number, measureUnit = unit): string {
 		const value = cursor === null ? lastValue(laneSeries(readings.get(residentId), metric, gpu)) : valueAt(tiles, residentId, metric, cursor, gpu);
 		return formatMeasure(value, measureUnit, intlLocale());
-	}
-
-	function cpuMax(residentId: string): number {
-		let peak = Math.max(reading(residentId, 'cpu') ?? 0, reading(residentId, 'memory') ?? 0);
-		for (const tile of drawnTiles) {
-			for (const metric of ['cpu', 'memory'] as const) {
-				const series = laneSeries(tile.lanes.get(residentId), metric);
-				for (const value of series?.values ?? []) if (value !== null) peak = Math.max(peak, value);
-			}
-		}
-		return Math.max(5, niceMax(peak, '%'));
 	}
 
 	function setCursor(at: number): void {
@@ -549,15 +529,7 @@
 			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomIn')} title={t('timeline.zoomIn')} disabled={zoom >= MAX_TIMELINE_ZOOM} onclick={() => changeZoom(zoom * 1.4)}>+</Button>
 {/snippet}
 
-{#snippet noticeText()}
-		<div><strong>{t('notice.ready')}</strong> {t('notice.prepare')}</div>
-		<div><strong>{t('notice.resources')}</strong> {t('notice.lightWork')}</div>
-{/snippet}
-
-{#snippet filters()}
-	<div class="flex flex-wrap items-center gap-x-3 gap-y-2" class:sheet-controls={mobile} role="group" aria-label={t('timeline.filters')}>
-		{#if viewMode === 'grid'}
-			<div class="w-full sm:w-56"><TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} /></div>
+{#snippet viewOptions()}
 			<div class="flex items-center gap-2 text-sm text-ink-2">
 				<label class="shrink-0 whitespace-nowrap" for="gpu-timeline-sort">{t('timeline.sort')}</label>
 				<div class="w-44">
@@ -573,9 +545,17 @@
 					<option value="asc">{t('timeline.sortAscending')}</option>
 				</SelectInput>
 			</div>
+			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={bookedOnly} />{t('timeline.bookedOnly')}</label>
+			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={compact} />{t('timeline.compact')}</label>
+{/snippet}
+
+{#snippet filters()}
+	<div class={mobile ? 'sheet-controls flex flex-wrap items-center gap-x-3 gap-y-2' : 'contents'} role="group" aria-label={t('timeline.filters')}>
+		{#if viewMode === 'grid'}
+			<div class="w-full sm:w-36"><TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} /></div>
 			<div class="flex items-center gap-2 text-sm text-ink-2">
-				<label class="shrink-0 whitespace-nowrap" for="gpu-timeline-graph">{tm('graph.label')}</label>
-				<div class="w-52">
+				<label class={mobile ? 'shrink-0 whitespace-nowrap' : 'sr-only'} for="gpu-timeline-graph">{tm('graph.label')}</label>
+				<div class="w-44">
 					<SelectInput id="gpu-timeline-graph" value={graph.key} onchange={(event) => ongraph?.((event.currentTarget as HTMLSelectElement).value)}>
 						{#each ['gpu', 'machine'] as scope (scope)}
 							<optgroup label={tm(`graph.${scope as 'gpu' | 'machine'}`)}>
@@ -585,11 +565,17 @@
 					</SelectInput>
 				</div>
 			</div>
-			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={bookedOnly} />{t('timeline.bookedOnly')}</label>
-			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={compact} />{t('timeline.compact')}</label>
+			{#if mobile}
+				{@render viewOptions()}
+			{:else}
+				<details class="view-options">
+					<summary>{t('timeline.viewOptions')}</summary>
+					<div class="view-options-panel">{@render viewOptions()}</div>
+				</details>
+			{/if}
 		{/if}
 		{#if list}
-			<div class="ms-auto view-switch">
+			<div class="view-switch" class:ms-auto={mobile}>
 				<ToggleGroup value={viewMode} options={[{ value: 'grid', label: t('timeline.gridView') }, { value: 'list', label: t('timeline.listView') }]} onchange={(value) => { viewMode = value; if (value === 'list') onlist?.(); }} ariaLabel={t('timeline.view')} />
 			</div>
 		{/if}
@@ -607,34 +593,29 @@
 				<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
 				<Button variant="secondary" size="sm" onclick={() => (mobileSheet = 'filters')}>{tc('table.filters')}</Button>
 				<Button variant="secondary" size="sm" onclick={() => (mobileSheet = 'help')}>{t('timeline.mobileHelp')}</Button>
+				{#if quota}{@render quota()}{/if}
 				{@render registerButton()}
 			</div>
 		</div>
-		<details class="mobile-notice" bind:open={noticeOpen}>
-			<summary>{t('timeline.mobileNotice')}</summary>
-			<Alert tone="warning" class="schedule-notice">
-				{@render noticeText()}
-			</Alert>
-		</details>
 	{:else}
 	<div class="flex flex-wrap items-center gap-2.5">
-		<h2 id="gpu-timeline-title" class="me-1 text-lg font-semibold text-ink-0">{t('timeline.title')}</h2>
+		<h2 id="gpu-timeline-title" class="sr-only">{t('timeline.title')}</h2>
 		<div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('timeline.navigation')}>
 			<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
 			{@render zoomButtons()}
 		</div>
-		<p class="text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
+		<p class="toolbar-range text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
+		{@render filters()}
 		<div class="ms-auto flex flex-wrap items-center gap-2">
+			{#if quota}{@render quota()}{/if}
 			{@render registerButton()}
 			{#if refresh}{@render refresh()}{/if}
 			{#if onopenkeys}<Button variant="link" size="sm" onclick={onopenkeys}>{t('keys.title')}</Button>{/if}
 		</div>
 	</div>
-		<Alert tone="warning" class="schedule-notice">{@render noticeText()}</Alert>
 	{/if}
 	{#if metricsError}<Alert tone="warning">{t('timeline.metricsError')}</Alert>{/if}
 	{#if selectionError}<Alert tone="warning">{selectionError}</Alert>{/if}
-	{#if !mobile}{@render filters()}{/if}
 
 	{#if viewMode === 'list' && list}
 		{@render list()}
@@ -642,9 +623,7 @@
 		<p class="text-sm text-ink-2">{t('timeline.empty')}</p>
 	{:else}
 		{#if visibleLanes.length === 0}<p class="text-sm text-ink-2">{t('timeline.noMatches')}</p>{/if}
-		{#if !mobile}
-			{@render helpText()}
-		{:else if cursor !== null}
+		{#if mobile && cursor !== null}
 			<div class="mobile-cursor">{@render cursorStatus()}</div>
 		{/if}
 		<p id="timeline-zoom-help" class="sr-only">{t('timeline.zoomHint')}</p>
@@ -694,7 +673,7 @@
 										<p class="mobile-gpu-models text-xs text-ink-2">{gpuModels(lane).map(({ model, count }) => `${model} × ${numberFormat.format(count)}`).join(' · ')}</p>
 									{/if}
 									<ResidentHardwareSpec hardware={lane} />
-									{@render summary(lane.resident_id, undefined, machineGraph.key === 'cpu' ? cpuMax(lane.resident_id) : machineGraph.max ?? machineMax, machineGraph)}
+									{@render summary(lane.resident_id, undefined, machineGraph.max ?? machineMax, machineGraph)}
 								</div>
 							{:else}
 								<a class="[display:block] text-sm font-semibold text-accent underline underline-offset-2 [overflow-wrap:anywhere]" href={residentDetailHref(lane.resident_id)} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
@@ -724,10 +703,17 @@
 					{#each hoverGraph.metrics as metric (metric)}
 						<p>{tm(`metric.${metric}`)}: {formatMeasure(valueAt(tiles, preview.residentId, metric, preview.at, preview.gpuIndex), hoverGraph.key === 'cpu' ? '%' : unit, intlLocale())}</p>
 					{/each}
+					{#if hoverGraph.key === 'cpu' && preview.gpuIndex === undefined && readings.get(preview.residentId)?.memory_split}
+						{#each SHARED_PARTS as part (part)}
+							{@const value = valueAt(tiles, preview.residentId, part, preview.at)}
+							<p>{tm(`shared.${part}`)}: {value === null ? tm('shared.unknown') : formatMeasure(value, 'B', intlLocale())}</p>
+						{/each}
+					{/if}
 				{/if}
 				<p>{t('timeline.dragHint')}</p>
 			</div>
 		{/if}
+		{#if !mobile}{@render helpText()}{/if}
 	{/if}
 </section>
 
@@ -763,6 +749,11 @@
 				{#each graph.metrics as metric, index (metric)}
 					<li class="flex items-center gap-1"><span class="mark" class:mark-second={index === 1}></span>{tm(`metric.${metric}`)}{unit && unit !== '%' && !unit.startsWith('B') ? ` (${unit})` : ''}</li>
 				{/each}
+				{#if [...readings.values()].some((lane) => lane.memory_split)}
+					{#each SHARED_PARTS as part (part)}
+						<li class="flex items-center gap-1"><span class="swatch swatch-{part}" aria-hidden="true"></span>{tm(`shared.${part}`)}</li>
+					{/each}
+				{/if}
 				<li class="flex items-center gap-1"><span class="legend-now"></span>{t('timeline.now')}</li>
 			</ul>
 			<p>{canRegister ? t('timeline.interactions') : t('timeline.description')}</p>
@@ -783,6 +774,12 @@
 			{#each shownGraph.metrics as metric, index (metric)}
 				<p class="summary-value" title={tm(`metric.${metric}`)}><span class="mark" class:mark-second={index === 1} aria-hidden="true"></span><span class="sr-only">{tm(`metric.${metric}`)}</span><span>{measured(residentId, metric, gpu, measureUnit)}</span></p>
 			{/each}
+			{#if shownGraph.key === 'cpu' && gpu === undefined && readings.get(residentId)?.memory_split}
+				{#each SHARED_PARTS as part (part)}
+					{@const value = measured(residentId, part, undefined, 'B')}
+					<p class="summary-value" data-shared={part} title={tm(`shared.${part}`)}><span class="swatch swatch-{part}" aria-hidden="true"></span><span class="sr-only">{tm(`shared.${part}`)}</span><span>{value === '—' ? tm('shared.unknown') : value}</span></p>
+				{/each}
+			{/if}
 			{#if max}<p class="summary-scale">0–{formatMeasure(max, measureUnit, intlLocale())}</p>{/if}
 		{:else}<p class="summary-scale">{tm('lane.machineOnly')}</p>{/if}
 	</div>
@@ -798,11 +795,11 @@
 	{@const trackName = index === undefined ? lane.name : `${lane.name} · GPU ${index}`}
 	{@const target = { residentId: lane.resident_id, gpuIndex: index }}
 	{@const shownGraph = index === undefined && graph.scope === 'gpu' ? residentGraph('cpu') : graph}
-	{@const max = shownGraph.key === 'cpu' ? cpuMax(lane.resident_id) : shownGraph.scope === 'gpu' ? gpuMax : shownGraph.max ?? machineMax}
+	{@const max = shownGraph.scope === 'gpu' ? gpuMax : shownGraph.max ?? machineMax}
 	{#if !mobile || index !== undefined}
 		{@render summary(lane.resident_id, index, max, shownGraph, mobile && index !== undefined ? gpuModelAt(lane, index, readings.get(lane.resident_id)?.gpu_models) : undefined)}
 	{/if}
-	<div class="track" class:gpu-track={index !== undefined} class:cpu-track={shownGraph.key === 'cpu'} role="group" aria-label={t('timeline.lane', { name: trackName })}>
+	<div class="track" class:gpu-track={index !== undefined} role="group" aria-label={t('timeline.lane', { name: trackName })}>
 		{#if shownGraph.scope === 'gpu' || index === undefined}
 			<ResidentGraphLane tiles={drawnTiles} residentId={lane.resident_id} gpu={index} graph={shownGraph} {max} {now} {x} />
 			{@render missing(lane.resident_id, index, shownGraph)}
@@ -856,8 +853,9 @@
 
 <style>
 	/* It scrolls in both directions itself, so that the dates and both label columns can stay in view. */
-	.timeline-scroll { max-height: 70dvh; overflow: auto; overscroll-behavior-x: contain; overflow-anchor: none; }
-	.cpu-track { --chart-height: 4.75rem; min-height: 5.25rem; }
+	/* The rest of the window below the header, the tabs and the toolbar. */
+	.timeline-scroll { max-height: max(24rem, calc(100dvh - 22.5rem)); overflow: auto; overscroll-behavior-x: contain; overflow-anchor: none; }
+	/* The graph fills whatever height a lane has; these are only the smallest heights. */
 	.timeline-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 	.timeline-grid {
 		--lane-width: 15rem;
@@ -879,6 +877,9 @@
 	.summary-scale { color: var(--color-ink-2); font-size: var(--type-identifier); overflow-wrap: anywhere; }
 	/* A continuous and a dashed line: the colour is never the only difference. */
 	.mark { flex: none; width: 0.875rem; border-top: 0.1875rem solid var(--color-chart-1); }
+	.swatch { flex: none; width: 0.875rem; height: 0.625rem; border: 1px solid var(--color-line-2); }
+	.swatch-shared_gpu { background: color-mix(in oklab, var(--color-chart-2) 55%, transparent); }
+	.swatch-shared_system { background: color-mix(in oklab, var(--color-chart-3) 40%, transparent); }
 	.mark-second { border-top: 0.1875rem dashed var(--color-warm); }
 	.axis-label.axis-corner {
 		top: 0;
@@ -926,11 +927,10 @@
 	}
 	.axis-edge { position: absolute; bottom: 0.1875rem; padding-inline: 0.375rem; font-size: var(--type-identifier); line-height: 1.2; color: var(--color-ink-2); }
 	.track { position: relative; min-height: 4.5rem; border-top: 1px solid var(--color-line); overflow: clip; }
-	.compact .track { --chart-height: 1.5rem; }
-	.track.gpu-track { --chart-height: 1.125rem; min-height: 3.5rem; }
+	.track.gpu-track { min-height: 3.5rem; }
 	.gpu-track .block, .gpu-track .selection { top: 0.1875rem; }
 	@media (pointer: coarse) {
-		.track.gpu-track { --chart-height: 0.875rem; min-height: 4rem; }
+		.track.gpu-track { min-height: 4rem; }
 		.track .block, .track .selection { height: var(--control-touch-height); }
 	}
 	.backdrop, .foreground { position: absolute; top: 2.75rem; bottom: 0; left: var(--labels); width: var(--axis-width); pointer-events: none; }
@@ -978,8 +978,37 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.mini-meter meter { width: 100%; min-width: 0; height: 0.5rem; }
+	.view-options { position: relative; }
+	.view-options summary {
+		display: flex;
+		align-items: center;
+		min-height: var(--control-height);
+		padding: 0.375rem 0.625rem;
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-md);
+		background: var(--color-surface-raised);
+		color: var(--color-ink-1);
+		font-size: var(--type-support);
+		font-weight: 500;
+		cursor: pointer;
+	}
+	.view-options-panel {
+		position: absolute;
+		inset-inline-end: 0;
+		top: calc(100% + 0.25rem);
+		z-index: 9;
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		width: max-content;
+		max-width: min(24rem, 90vw);
+		padding: 0.75rem;
+		border: 1px solid var(--color-line-2);
+		border-radius: var(--radius-lg);
+		background: var(--color-surface-raised);
+		box-shadow: var(--shadow-overlay-compact);
+	}
 	:global(.register-pill) { border-radius: 999px; }
-	:global(.schedule-notice) { padding-block: 0.5rem; }
 	.preview-tip {
 		position: fixed;
 		z-index: 5;
@@ -1067,6 +1096,10 @@
 		white-space: nowrap;
 		line-height: 1.75rem;
 	}
+	/* Keeps the toolbar on one row on mid-width screens; the axis corner still names the date. */
+	@media (width < 104rem) {
+		.toolbar-range { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+	}
 	@media (width < 48rem) {
 		.timeline-grid { --labels: 0px; grid-template-columns: var(--axis-width); }
 		.axis-label { display: none; }
@@ -1088,8 +1121,6 @@
 			min-width: var(--control-touch-height);
 		}
 		.mobile-toolbar-actions :global(button) { white-space: normal; }
-		.mobile-notice { border: 1px solid var(--color-line); border-radius: var(--radius-md); }
-		.mobile-notice summary { min-height: var(--control-touch-height); align-content: center; padding: 0.375rem 0.625rem; cursor: pointer; color: var(--color-ink-1); font-size: var(--type-support); }
 		.mobile-cursor { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; color: var(--color-ink-2); font-size: var(--type-support); }
 		.mobile-help .touch-hint { display: block; }
 		.sheet-controls, .sheet-controls > div:not(.view-switch) { display: flex; flex-direction: column; align-items: stretch; }

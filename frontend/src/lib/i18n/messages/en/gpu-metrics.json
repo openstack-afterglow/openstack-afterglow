@@ -64,5 +64,10 @@
 	"detail.noProvided": "Not provided by this machine: {items}",
 	"detail.noCollected": "Not collected in this period: {items}",
 	"detail.loadError": "The usage could not be loaded.",
-	"detail.peak": "Highest {value}"
+	"detail.peak": "Highest {value}",
+	"shared.shared_gpu": "GPU",
+	"shared.shared_system": "CPU and system",
+	"shared.shared_free": "Free",
+	"shared.unknown": "Unknown",
+	"shared.title": "Memory shared by CPU and GPU"
 }

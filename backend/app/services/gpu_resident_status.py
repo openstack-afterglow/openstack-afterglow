@@ -253,7 +253,8 @@ async def my_current_and_upcoming(principal: dict, *, include_future: bool = Fal
     stamp = base._db_time(now)
     async with base._storage() as session:
         rows = await session.execute(
-            select(GpuReservation, GpuResidentVpn.private_only)
+            select(GpuReservation, GpuResidentVpn.private_only, GpuResidentInstance.name)
+            .outerjoin(GpuResidentInstance, GpuResidentInstance.resident_id == GpuReservation.resident_id)
             .outerjoin(GpuResidentVpn, GpuResidentVpn.resident_id == GpuReservation.resident_id)
             .where(
                 base._owned_scope(project_id, domain_id, user_id),
@@ -265,12 +266,13 @@ async def my_current_and_upcoming(principal: dict, *, include_future: bool = Fal
             .limit(_BOOKING_NOTICE_LIMIT)
         )
         items = []
-        for row, private_only in rows:
+        for row, private_only, instance_name in rows:
             # Do not suggest that access is ready before the worker opens it.
             access = base._access_dto(row) if row.status == "active" and row.starts_at <= stamp else None
             items.append(
                 {
                     "reservation_id": row.reservation_id,
+                    "instance_name": instance_name,
                     "starts_at": base._iso(row.starts_at),
                     "ends_at": base._iso(row.ends_at),
                     "gpu_profile": row.gpu_profile,

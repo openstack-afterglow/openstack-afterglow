@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.services import gpu_access, gpu_server_script
+from app.services import gpu_access, gpu_resident_end_report, gpu_server_script
 from app.services import reservation_guest_tools as tools
 from app.services.work_dispatcher import DispatcherUnavailable
 from tests.test_gpu_server_setup import BASE, DATA
@@ -38,6 +38,8 @@ def test_cloud_init_queues_same_installer_without_waiting_for_packages(with_acco
     bash, flag, program = config["runcmd"][0]
     assert (bash, flag) == ("/bin/bash", "-c")
     assert tools._SOURCE.read_text().strip() in program
+    assert tools._ROOTLESS.read_text().strip() in program
+    assert ("printf '%s\\n' booker" in program) is with_account
     assert "enable --now --no-block" in program
     subprocess.run(["bash", "-n"], text=True, input=program, check=True)
 
@@ -52,7 +54,13 @@ def test_setup_uses_same_installer_without_waiting_for_it(kind):
 
 @pytest.mark.asyncio
 async def test_tick_uses_backoff_and_stops_permanently_after_terminal_state(monkeypatch):
-    observer = AsyncMock(side_effect=[TimeoutError, ("download", 1300), ("ready", 1400)])
+    observer = AsyncMock(
+        side_effect=[
+            TimeoutError,
+            (("download", 1300), ("docker_packages", 1300)),
+            (("ready", 1400), ("docker_ready", 1400)),
+        ]
+    )
     monkeypatch.setattr(tools, "_resident", observer)
     now = 1000
     monkeypatch.setattr(tools.time, "time", lambda: now)
@@ -69,19 +77,43 @@ async def test_tick_uses_backoff_and_stops_permanently_after_terminal_state(monk
     row = SimpleNamespace()
     assert await tools.detail("resident", "r") == {"state": "pending", "retry_at": None}
     await tools._observe("resident", row, "r")
-    assert await tools.detail("resident", "r") == {"state": "unreachable", "retry_at": 1030}
+    assert await tools.detail("resident", "r") == {
+        "state": "unreachable",
+        "retry_at": 1030,
+        "docker": {
+            "state": "unreachable",
+            "retry_at": None,
+            "stages": {"engine": "unreachable", "toolkit": "unreachable", "gpu": "unreachable"},
+        },
+    }
     now = 1029
     await tools._observe("resident", row, "r")
     assert observer.await_count == 1
     now = 1030
     await tools._observe("resident", row, "r")
-    assert await tools.detail("resident", "r") == {"state": "download", "retry_at": 1300}
+    assert await tools.detail("resident", "r") == {
+        "state": "download",
+        "retry_at": 1300,
+        "docker": {
+            "state": "docker_packages",
+            "retry_at": 1300,
+            "stages": {"engine": "docker_packages", "toolkit": "pending", "gpu": "pending"},
+        },
+    }
     now = 1300
     await tools._observe("resident", row, "r")
     now = 9999
     await tools._observe("resident", row, "r")
     assert observer.await_count == 3
-    assert await tools.detail("resident", "r") == {"state": "ready", "retry_at": None}
+    assert await tools.detail("resident", "r") == {
+        "state": "ready",
+        "retry_at": None,
+        "docker": {
+            "state": "docker_ready",
+            "retry_at": None,
+            "stages": {"engine": "docker_ready", "toolkit": "skipped", "gpu": "skipped"},
+        },
+    }
     assert await tools.detail("resident", "excluded", expected=False) is None
 
 
@@ -111,8 +143,44 @@ async def test_on_demand_console_is_scoped_to_exact_project_and_reservation(monk
                 "metadata": {"afterglow_gpu_reservation_id": "r", "afterglow_reservation_guest_tools": "1"},
             }
         assert matches and method is tools.nova.get_console_output and args == (600,)
-        return "AFTERGLOW-GUEST-TOOLS/1 packages 3 1234\n"
+        return "AFTERGLOW-GUEST-TOOLS/1 packages 3 1234\nAFTERGLOW-ROOTLESS-DOCKER/1 docker_gpu 3 4567\n"
 
     monkeypatch.setattr(tools.base, "_reservation_connection", connection)
     monkeypatch.setattr(tools.base, "run_native", run)
-    assert await tools._on_demand(row) == (("packages", 1234) if matches else None)
+    assert await tools._on_demand(row) == ((("packages", 1234), ("docker_gpu", 4567)) if matches else (None, None))
+
+
+@pytest.mark.parametrize("reason", sorted(tools._DOCKER_REASONS))
+def test_rootless_record_does_not_override_tools_status(reason):
+    output = f"ready 2 20\n{reason} 2 30\n"
+    assert tools.parse_status(output) == ("ready", 20)
+    assert tools.parse_status(output, docker=True) == (reason, 30)
+    assert tools.parse_status(f"{reason} 1 20 extra", docker=True) is None
+
+
+@pytest.mark.parametrize("value", ["stopped", "unknown", False])
+def test_end_report_validates_rootless_verdict(value):
+    report = {
+        "clean": True,
+        "found": [],
+        "cleared": [],
+        "remaining": [],
+        "remaining_count": 0,
+        "issues": [],
+        "rootless": value,
+    }
+    encoded = f"end {json.dumps(report)}\n".encode()
+    assert gpu_resident_end_report.parse(encoded) == (report if value == "stopped" else None)
+
+
+def test_nvidia_toolkit_failure_is_distinct_from_cdi_failure():
+    assert tools._docker_stages("docker_toolkit_packages") == {
+        "engine": "docker_installed",
+        "toolkit": "docker_toolkit_packages",
+        "gpu": "pending",
+    }
+    assert tools._docker_stages("docker_gpu") == {
+        "engine": "docker_installed",
+        "toolkit": "docker_installed",
+        "gpu": "docker_gpu",
+    }
