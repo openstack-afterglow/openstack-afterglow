@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.58.31] - 2026-12-27 (UTC)
+
 ### Fixed
 
 - 예약 일정표에서 GPU가 1개인 서버의 GPU 줄에 값이 나오지 않던 문제와, 외부 서버 그래프가 규칙적으로 끊기던 문제를 고쳤습니다.
@@ -23,6 +25,9 @@
 - HPC booking no longer asks users to choose a power mode. The chosen instance’s lead time adjusts suggested starts and is explained only when the chosen time is too early. The domain booking-mode card remains only for legacy per-booking domains.
 - 도메인 매니저는 인스턴스 관리 목록과 상세에서 전원 모드를 확인하고 양방향으로 바꿀 수 있습니다. 상주형 전환은 꺼진 인스턴스를 켜며, 비상주형 전환은 사용 중이거나 예약이 임박한 인스턴스를 끄지 않습니다.
 - Domain managers can confirm power-mode changes from the instance row or detail. Switching to resident starts an off instance; switching to non-resident does not interrupt use or a nearby booking.
+- 휴대전화의 고성능 컴퓨팅 예약표에서 상단 도구 모음을 고정하고 필터와 도움말을 시트로 옮겼습니다. 인스턴스 정보 아래에 6시간 일정표를 표시하며, 예약 폼은 하단 버튼이 고정된 전체 화면으로 열립니다. 데스크톱 화면은 그대로입니다.
+- On phones, the high-performance computing schedule has a sticky toolbar, filter and help sheets, and a full-width six-hour timeline below each instance header. The booking form opens full screen with sticky actions. The desktop layout is unchanged.
+
 
 ## [1.58.30] - 2026-12-27 (UTC)
 

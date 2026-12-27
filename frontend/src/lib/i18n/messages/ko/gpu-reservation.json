@@ -193,6 +193,8 @@
 	"timeline.collection": "마지막 수집 {time}",
 	"timeline.sampleStep": "{seconds}초마다 사용량 기록",
 	"timeline.filters": "일정표 필터",
+	"timeline.mobileHelp": "도움말",
+	"timeline.mobileNotice": "예약 전 안내",
 	"timeline.sort": "정렬",
 	"timeline.sortName": "이름 순 (기본)",
 	"timeline.sortGpu": "GPU 많은 순",

@@ -5,8 +5,10 @@
 	import ResidentHardwareSpec from './ResidentHardwareSpec.svelte';
 	import ResidentGraphLane from './ResidentGraphLane.svelte';
 	import { tick, untrack, type Snippet } from 'svelte';
-	import { Alert, Button, Pill, SelectInput, TextInput, ToggleGroup } from '$lib/components/ui';
+	import { Alert, Button, Pill, SelectInput, SlideOver, TextInput, ToggleGroup } from '$lib/components/ui';
+	import { mobileViewport } from '$lib/utils/mobileViewport';
 	import { REDUCED_MOTION_QUERY } from '$lib/design/tokens';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { t as tm } from '$lib/i18n/ns/gpu-metrics';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -28,6 +30,7 @@
 		list?: Snippet;
 		onlist?: () => void;
 		refresh?: Snippet;
+		mobileHelpExtra?: Snippet;
 		onopendetail?: (id: string) => void;
 		onopenkeys?: () => void;
 		/** Measurements of the part of the axis that is in view, and the latest ones. */
@@ -56,6 +59,7 @@
 		list,
 		onlist,
 		refresh,
+		mobileHelpExtra,
 		onopenkeys,
 		onopendetail,
 		tiles = new Map(),
@@ -86,6 +90,20 @@
 
 	let scroller = $state<HTMLDivElement>();
 	let search = $state('');
+	const mobile = $derived(mobileViewport.current);
+	let mobileSheet = $state<'filters' | 'help' | null>(null);
+	let noticeOpen = $state(false);
+	let initializedNotice = false;
+	$effect(() => {
+		if (!mobile) { mobileSheet = null; return; }
+		if (initializedNotice) return;
+		initializedNotice = true;
+		try {
+			const key = 'afterglow.calendar.mobile-notice-seen';
+			noticeOpen = !localStorage.getItem(key);
+			localStorage.setItem(key, '1');
+		} catch { noticeOpen = true; }
+	});
 	let sort = $state<HardwareSortKey | 'hardware' | 'name' | 'bookings'>('hardware');
 	let ascending = $state('desc');
 	let bookedOnly = $state(false);
@@ -105,12 +123,15 @@
 	let scrollerWidth = $state(0);
 	let labelWidth = $state(0);
 	const trackWidth = $derived(Math.max(0, scrollerWidth - labelWidth));
-	const baseHourWidth = timelineHourWidth(typeof window === 'undefined' ? 0 : window.innerWidth - 570);
+	const desktopHourWidth = timelineHourWidth(typeof window === 'undefined' ? 0 : window.innerWidth - 570);
+	const baseHourWidth = $derived(mobile && scrollerWidth ? scrollerWidth / 6 : desktopHourWidth);
 	const zoomStorage = untrack(() => zoomUser ? `afterglow.calendar.zoom.${zoomUser}` : null);
-	let zoom = $state(untrack(() => {
+	let desktopZoom = $state(untrack(() => {
 		try { return zoomStorage ? clampTimelineZoom(Number(localStorage.getItem(zoomStorage) ?? 1)) : 1; }
 		catch { return 1; }
 	}));
+	let mobileZoom = $state(1);
+	const zoom = $derived(mobile ? mobileZoom : desktopZoom);
 	const hourWidth = $derived(baseHourWidth * zoom);
 	const scale = $derived(hourWidth / HOUR_MS);
 	let zoomStart: number | null = null;
@@ -144,7 +165,7 @@
 		return now - viewSpan / 2;
 	}
 
-	let placedWidth = 0;
+	let placedSpan = 0;
 	let projecting = false;
 	let placement = 0;
 	$effect(() => {
@@ -155,10 +176,10 @@
 		untrack(() => {
 			cancelAnimationFrame(frame);
 			frame = 0;
-			const at = zoomStart ?? (placedWidth ? viewStart + (placedWidth - width) / (2 * factor) : homeStart());
+			const at = zoomStart ?? (placedSpan ? viewStart + (placedSpan - viewSpan) / 2 : homeStart());
 			zoomStart = null;
 			viewStart = Math.max(axisStart - EDGE / factor, Math.min(axisEnd - viewSpan + EDGE / factor, at));
-			placedWidth = width;
+			placedSpan = viewSpan;
 			const left = EDGE + (viewStart - axisStart) * factor;
 			const ticket = ++placement;
 			projecting = true;
@@ -173,9 +194,10 @@
 	$effect(() => {
 		const element = scroller;
 		if (!element) return;
+		const mobileLayout = mobile;
 		const measure = (): void => {
 			const width = element.clientWidth;
-			const labels = [...element.querySelectorAll<HTMLElement>('.axis-label')].reduce((sum, cell) => sum + cell.offsetWidth, 0);
+			const labels = mobileLayout ? 0 : [...element.querySelectorAll<HTMLElement>('.axis-label')].reduce((sum, cell) => sum + cell.offsetWidth, 0);
 			if (width - labels !== trackWidth) projecting = true;
 			scrollerWidth = width;
 			labelWidth = labels;
@@ -253,8 +275,9 @@
 		const oldScale = baseHourWidth * zoom / HOUR_MS;
 		const start = zoomStart ?? (projecting ? viewStart : axisStart + (scroller.scrollLeft - EDGE) / oldScale);
 		zoomStart = timelineZoomStart(start, anchor, oldScale, baseHourWidth * next / HOUR_MS);
-		zoom = next;
 		preview = null;
+		if (mobile) { mobileZoom = next; return; }
+		desktopZoom = next;
 		try { if (zoomStorage) localStorage.setItem(zoomStorage, String(next)); } catch { /* optional preference */ }
 	}
 
@@ -514,32 +537,25 @@
 	}
 </script>
 
-<section aria-labelledby="gpu-timeline-title" class="min-w-0 space-y-2">
-	<div class="flex flex-wrap items-center gap-2.5">
-		<h2 id="gpu-timeline-title" class="me-1 text-lg font-semibold text-ink-0">{t('timeline.title')}</h2>
-		<div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('timeline.navigation')}>
-			<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
-			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomOut')} title={t('timeline.zoomOut')} disabled={zoom <= MIN_TIMELINE_ZOOM} onclick={() => changeZoom(zoom / 1.4)}>−</Button>
-			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomReset')} title={t('timeline.zoomReset')} onclick={() => changeZoom(1)}>{numberFormat.format(Math.round(zoom * 100))}%</Button>
-			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomIn')} title={t('timeline.zoomIn')} disabled={zoom >= MAX_TIMELINE_ZOOM} onclick={() => changeZoom(zoom * 1.4)}>+</Button>
-		</div>
-		<p class="text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
-		<div class="ms-auto flex flex-wrap items-center gap-2">
+{#snippet registerButton()}
 			{#if canRegister}
 				<span data-tour="gpu-booking-open"><Button size="sm" class="register-pill" ariaLabel={t('reserve.title')} disabled={!firstBookableLane} onclick={() => { selectionError = ''; onregister(firstBookableLane?.resident_id); }}>+ {t('reserve.title')}</Button></span>
 			{/if}
-			{#if refresh}{@render refresh()}{/if}
-			{#if onopenkeys}<Button variant="link" size="sm" onclick={onopenkeys}>{t('keys.title')}</Button>{/if}
-		</div>
-	</div>
+{/snippet}
 
-	<Alert tone="warning" class="schedule-notice">
+{#snippet zoomButtons()}
+			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomOut')} title={t('timeline.zoomOut')} disabled={zoom <= MIN_TIMELINE_ZOOM} onclick={() => changeZoom(zoom / 1.4)}>−</Button>
+			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomReset')} title={t('timeline.zoomReset')} onclick={() => changeZoom(1)}>{numberFormat.format(Math.round(zoom * 100))}%</Button>
+			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomIn')} title={t('timeline.zoomIn')} disabled={zoom >= MAX_TIMELINE_ZOOM} onclick={() => changeZoom(zoom * 1.4)}>+</Button>
+{/snippet}
+
+{#snippet noticeText()}
 		<div><strong>{t('notice.ready')}</strong> {t('notice.prepare')}</div>
 		<div><strong>{t('notice.resources')}</strong> {t('notice.lightWork')}</div>
-	</Alert>
-	{#if metricsError}<Alert tone="warning">{t('timeline.metricsError')}</Alert>{/if}
-	{#if selectionError}<Alert tone="warning">{selectionError}</Alert>{/if}
-	<div class="flex flex-wrap items-center gap-x-3 gap-y-2" role="group" aria-label={t('timeline.filters')}>
+{/snippet}
+
+{#snippet filters()}
+	<div class="flex flex-wrap items-center gap-x-3 gap-y-2" class:sheet-controls={mobile} role="group" aria-label={t('timeline.filters')}>
 		{#if viewMode === 'grid'}
 			<div class="w-full sm:w-56"><TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} /></div>
 			<div class="flex items-center gap-2 text-sm text-ink-2">
@@ -573,38 +589,68 @@
 			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={compact} />{t('timeline.compact')}</label>
 		{/if}
 		{#if list}
-			<div class="ms-auto">
+			<div class="ms-auto view-switch">
 				<ToggleGroup value={viewMode} options={[{ value: 'grid', label: t('timeline.gridView') }, { value: 'list', label: t('timeline.listView') }]} onchange={(value) => { viewMode = value; if (value === 'list') onlist?.(); }} ariaLabel={t('timeline.view')} />
 			</div>
 		{/if}
 	</div>
+{/snippet}
+
+<section aria-labelledby="gpu-timeline-title" class="min-w-0 space-y-2">
+	{#if mobile}
+		<div class="mobile-toolbar">
+			<div class="mobile-toolbar-heading">
+				<h2 id="gpu-timeline-title" class="text-base font-semibold text-ink-0">{t('timeline.title')}</h2>
+				<p class="text-xs tabular-nums text-ink-2" title={`${timeFormat.format(firstShown)} ~ ${timeFormat.format(lastShown)}`}>{clockFormat.format(firstShown)} ~ {clockFormat.format(lastShown)}</p>
+			</div>
+			<div class="mobile-toolbar-actions">
+				<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
+				<Button variant="secondary" size="sm" onclick={() => (mobileSheet = 'filters')}>{tc('table.filters')}</Button>
+				<Button variant="secondary" size="sm" onclick={() => (mobileSheet = 'help')}>{t('timeline.mobileHelp')}</Button>
+				{@render registerButton()}
+			</div>
+		</div>
+		<details class="mobile-notice" bind:open={noticeOpen}>
+			<summary>{t('timeline.mobileNotice')}</summary>
+			<Alert tone="warning" class="schedule-notice">
+				{@render noticeText()}
+			</Alert>
+		</details>
+	{:else}
+	<div class="flex flex-wrap items-center gap-2.5">
+		<h2 id="gpu-timeline-title" class="me-1 text-lg font-semibold text-ink-0">{t('timeline.title')}</h2>
+		<div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('timeline.navigation')}>
+			<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
+			{@render zoomButtons()}
+		</div>
+		<p class="text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
+		<div class="ms-auto flex flex-wrap items-center gap-2">
+			{@render registerButton()}
+			{#if refresh}{@render refresh()}{/if}
+			{#if onopenkeys}<Button variant="link" size="sm" onclick={onopenkeys}>{t('keys.title')}</Button>{/if}
+		</div>
+	</div>
+		<Alert tone="warning" class="schedule-notice">{@render noticeText()}</Alert>
+	{/if}
+	{#if metricsError}<Alert tone="warning">{t('timeline.metricsError')}</Alert>{/if}
+	{#if selectionError}<Alert tone="warning">{selectionError}</Alert>{/if}
+	{#if !mobile}{@render filters()}{/if}
+
 	{#if viewMode === 'list' && list}
 		{@render list()}
 	{:else if lanes.length === 0}
 		<p class="text-sm text-ink-2">{t('timeline.empty')}</p>
 	{:else}
 		{#if visibleLanes.length === 0}<p class="text-sm text-ink-2">{t('timeline.noMatches')}</p>{/if}
-		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2">
-			<ul class="flex flex-wrap gap-x-3 gap-y-1">
-				<li class="flex items-center gap-1"><span class="legend-swatch legend-own" aria-hidden="true">✓</span>{t('timeline.ownReservation')}</li>
-				<li class="flex items-center gap-1"><span class="legend-swatch legend-booking" aria-hidden="true"></span>{t('timeline.otherReservation')}</li>
-				{#each graph.metrics as metric, index (metric)}
-					<li class="flex items-center gap-1"><span class="mark" class:mark-second={index === 1}></span>{tm(`metric.${metric}`)}{unit && unit !== '%' && !unit.startsWith('B') ? ` (${unit})` : ''}</li>
-				{/each}
-				<li class="flex items-center gap-1"><span class="legend-now"></span>{t('timeline.now')}</li>
-			</ul>
-			<p>{canRegister ? t('timeline.interactions') : t('timeline.description')}</p>
-			{#if readAt !== null}<p class="tabular-nums">{t('timeline.collection', { time: clockFormat.format(readAt) })} · {tm('step', { minutes: numberFormat.format(graphStep / 60_000) })}</p>{/if}
-		</div>
-		<p class="touch-hint text-xs text-ink-2">{canRegister ? tm('hint.touch') : tm('hint.scroll')}</p>
-		<div class="flex min-h-9 flex-wrap items-center gap-x-3 text-xs text-ink-2">
-			<p role="status" class="tabular-nums">{cursor === null ? tm('cursor.hint') : tm('cursor.showing', { time: timeFormat.format(cursor) })}</p>
-			{#if cursor !== null}<Button variant="link" size="sm" onclick={() => (cursor = null)}>{tm('cursor.clear')}</Button>{/if}
-		</div>
-		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Keyboard users need to scroll the schedule independently of its booking buttons.) -->
+		{#if !mobile}
+			{@render helpText()}
+		{:else if cursor !== null}
+			<div class="mobile-cursor">{@render cursorStatus()}</div>
+		{/if}
 		<p id="timeline-zoom-help" class="sr-only">{t('timeline.zoomHint')}</p>
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Keyboard users need to scroll the schedule independently of its booking buttons.) -->
 		<div bind:this={scroller} class="timeline-scroll rounded-md border border-line" role="region" aria-label={t('timeline.gridView')} aria-describedby="timeline-zoom-help" tabindex="0" onscroll={scrolled} onkeydown={scrollKeys}>
-			<div class="timeline-grid" class:compact style:--axis-width="{axisWidth}px">
+			<div class="timeline-grid" class:compact style:--axis-width="{axisWidth}px" style:--visible-width="{scrollerWidth ? `${scrollerWidth}px` : '100vw'}">
 				<div class="timeline-label axis-label axis-corner"><time class="visible-date" datetime={new Date(firstShown).toISOString()}>{dateFormat.format(firstShown)}</time>{t('reserve.lane')}</div>
 				<div class="lane-summary axis-label axis-corner">{cursor === null ? tm('column.latest') : clockFormat.format(cursor)}</div>
 				<div class="axis" role="slider" tabindex="0" aria-label={tm('cursor.label')} aria-valuemin={axisStart} aria-valuemax={now} aria-valuenow={cursor ?? now}
@@ -634,18 +680,36 @@
 					{@const spec = computeSpec(lane)}
 					<div class="timeline-label lane-label">
 						<div class="lane-card">
-							<a class="[display:block] text-sm font-semibold text-accent underline underline-offset-2 [overflow-wrap:anywhere]" href={residentDetailHref(lane.resident_id)} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
-							{#if lane.floating_ip}<span class="[display:block] text-xs tabular-nums text-ink-2 [overflow-wrap:anywhere]">{lane.floating_ip}</span>{/if}
-							<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>
-							{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'), tm('metric.cpuAverage'), spec?.vcpus != null ? `${numberFormat.format(spec.vcpus)} vCPU` : '—')}
-							{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'), undefined, spec?.ram_mb != null && lane.memory_kind !== 'unified' ? `${numberFormat.format(spec.ram_mb / 1024)} GiB` : '—')}
-							{#if lane.gpu_count > 0}<div class="mt-1 flex min-w-0 flex-wrap gap-1"><GpuSpec row={lane} limit={compact ? 1 : 3} /></div>{:else}<ResidentHardwareSpec hardware={lane} />{/if}
+							{#if mobile}
+								{@const machineGraph = graph.scope === 'gpu' ? residentGraph('cpu') : graph}
+								<div class="mobile-lane-identity">
+									<a class="[display:block] text-sm font-semibold text-accent underline underline-offset-2 [overflow-wrap:anywhere]" href={residentDetailHref(lane.resident_id)} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
+									<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>
+								</div>
+								<div class="mobile-lane-spec">
+									{#if lane.floating_ip}<span class="[display:block] text-xs tabular-nums text-ink-2 [overflow-wrap:anywhere]">{lane.floating_ip}</span>{/if}
+									{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'), tm('metric.cpuAverage'), spec?.vcpus != null ? `${numberFormat.format(spec.vcpus)} vCPU` : '—')}
+									{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'), undefined, spec?.ram_mb != null && lane.memory_kind !== 'unified' ? `${numberFormat.format(spec.ram_mb / 1024)} GiB` : '—')}
+									{#if lane.gpu_count > 0}
+										<p class="mobile-gpu-models text-xs text-ink-2">{gpuModels(lane).map(({ model, count }) => `${model} × ${numberFormat.format(count)}`).join(' · ')}</p>
+									{/if}
+									<ResidentHardwareSpec hardware={lane} />
+									{@render summary(lane.resident_id, undefined, machineGraph.key === 'cpu' ? cpuMax(lane.resident_id) : machineGraph.max ?? machineMax, machineGraph)}
+								</div>
+							{:else}
+								<a class="[display:block] text-sm font-semibold text-accent underline underline-offset-2 [overflow-wrap:anywhere]" href={residentDetailHref(lane.resident_id)} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
+								{#if lane.floating_ip}<span class="[display:block] text-xs tabular-nums text-ink-2 [overflow-wrap:anywhere]">{lane.floating_ip}</span>{/if}
+								<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>
+								{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'), tm('metric.cpuAverage'), spec?.vcpus != null ? `${numberFormat.format(spec.vcpus)} vCPU` : '—')}
+								{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'), undefined, spec?.ram_mb != null && lane.memory_kind !== 'unified' ? `${numberFormat.format(spec.ram_mb / 1024)} GiB` : '—')}
+								{#if lane.gpu_count > 0}<div class="mt-1 flex min-w-0 flex-wrap gap-1"><GpuSpec row={lane} limit={compact ? 1 : 3} /></div>{:else}<ResidentHardwareSpec hardware={lane} />{/if}
+							{/if}
 						</div>
 					</div>
 					{@render gpuTrack(lane)}
 					{#each gpuIndexes(lane.gpu_count) as index (index)}
 						{@const model = gpuModelAt(lane, index, readings.get(lane.resident_id)?.gpu_models)}
-						<div class="timeline-label gpu-lane-label"><p>GPU {index}</p>{#if model}<p class="gpu-lane-model">{model}</p>{/if}</div>
+						{#if !mobile}<div class="timeline-label gpu-lane-label"><p>GPU {index}</p>{#if model}<p class="gpu-lane-model">{model}</p>{/if}</div>{/if}
 						{@render gpuTrack(lane, index)}
 					{/each}
 				{/each}
@@ -667,9 +731,54 @@
 	{/if}
 </section>
 
-{#snippet summary(residentId: string, gpu: number | undefined, max: number, shownGraph = graph)}
+{#if mobileSheet === 'filters'}
+	<SlideOver open title={tc('table.filtersTitle')} onClose={() => (mobileSheet = null)}>
+		{@render filters()}
+		<div class="sheet-tools flex flex-wrap items-center gap-2" role="group" aria-label={t('timeline.navigation')}>
+			{@render zoomButtons()}
+			{#if refresh}{@render refresh()}{/if}
+			{#if onopenkeys}<Button variant="link" size="sm" onclick={() => { mobileSheet = null; onopenkeys?.(); }}>{t('keys.title')}</Button>{/if}
+		</div>
+	</SlideOver>
+{:else if mobileSheet === 'help'}
+	<SlideOver open title={t('timeline.mobileHelp')} onClose={() => (mobileSheet = null)}>
+		<div class="mobile-help space-y-3">
+			{#if mobileHelpExtra}<div class="text-sm text-ink-2">{@render mobileHelpExtra()}</div>{/if}
+			{@render helpText()}
+			<p class="text-xs text-ink-2">{t('timeline.zoomHint')}</p>
+		</div>
+	</SlideOver>
+{/if}
+
+{#snippet cursorStatus()}
+			<p role="status" class="tabular-nums">{cursor === null ? tm('cursor.hint') : tm('cursor.showing', { time: timeFormat.format(cursor) })}</p>
+			{#if cursor !== null}<Button variant="link" size="sm" onclick={() => (cursor = null)}>{tm('cursor.clear')}</Button>{/if}
+{/snippet}
+
+{#snippet helpText()}
+		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2">
+			<ul class="flex flex-wrap gap-x-3 gap-y-1">
+				<li class="flex items-center gap-1"><span class="legend-swatch legend-own" aria-hidden="true">✓</span>{t('timeline.ownReservation')}</li>
+				<li class="flex items-center gap-1"><span class="legend-swatch legend-booking" aria-hidden="true"></span>{t('timeline.otherReservation')}</li>
+				{#each graph.metrics as metric, index (metric)}
+					<li class="flex items-center gap-1"><span class="mark" class:mark-second={index === 1}></span>{tm(`metric.${metric}`)}{unit && unit !== '%' && !unit.startsWith('B') ? ` (${unit})` : ''}</li>
+				{/each}
+				<li class="flex items-center gap-1"><span class="legend-now"></span>{t('timeline.now')}</li>
+			</ul>
+			<p>{canRegister ? t('timeline.interactions') : t('timeline.description')}</p>
+			{#if readAt !== null}<p class="tabular-nums">{t('timeline.collection', { time: clockFormat.format(readAt) })} · {tm('step', { minutes: numberFormat.format(graphStep / 60_000) })}</p>{/if}
+		</div>
+		<p class="touch-hint text-xs text-ink-2">{canRegister ? tm('hint.touch') : tm('hint.scroll')}</p>
+		<div class="flex min-h-9 flex-wrap items-center gap-x-3 text-xs text-ink-2">{@render cursorStatus()}</div>
+{/snippet}
+
+{#snippet summary(residentId: string, gpu: number | undefined, max: number, shownGraph = graph, model?: string | null)}
 	{@const measureUnit = shownGraph.key === 'cpu' ? '%' : unit}
-	<div class="lane-summary">
+	<div class="lane-summary" class:inline-summary={mobile} class:gpu-summary={mobile && gpu !== undefined}>
+		{#if mobile}
+			{#if gpu !== undefined}<strong class="gpu-summary-name">GPU {gpu}{model ? ` · ${model}` : ''}</strong>{/if}
+			{#if shownGraph.scope === 'gpu' || gpu === undefined}<span>{cursor === null ? tm('column.latest') : clockFormat.format(cursor)}</span>{/if}
+		{/if}
 		{#if shownGraph.scope === 'gpu' || gpu === undefined}
 			{#each shownGraph.metrics as metric, index (metric)}
 				<p class="summary-value" title={tm(`metric.${metric}`)}><span class="mark" class:mark-second={index === 1} aria-hidden="true"></span><span class="sr-only">{tm(`metric.${metric}`)}</span><span>{measured(residentId, metric, gpu, measureUnit)}</span></p>
@@ -690,7 +799,9 @@
 	{@const target = { residentId: lane.resident_id, gpuIndex: index }}
 	{@const shownGraph = index === undefined && graph.scope === 'gpu' ? residentGraph('cpu') : graph}
 	{@const max = shownGraph.key === 'cpu' ? cpuMax(lane.resident_id) : shownGraph.scope === 'gpu' ? gpuMax : shownGraph.max ?? machineMax}
-	{@render summary(lane.resident_id, index, max, shownGraph)}
+	{#if !mobile || index !== undefined}
+		{@render summary(lane.resident_id, index, max, shownGraph, mobile && index !== undefined ? gpuModelAt(lane, index, readings.get(lane.resident_id)?.gpu_models) : undefined)}
+	{/if}
 	<div class="track" class:gpu-track={index !== undefined} class:cpu-track={shownGraph.key === 'cpu'} role="group" aria-label={t('timeline.lane', { name: trackName })}>
 		{#if shownGraph.scope === 'gpu' || index === undefined}
 			<ResidentGraphLane tiles={drawnTiles} residentId={lane.resident_id} gpu={index} graph={shownGraph} {max} {now} {x} />
@@ -757,9 +868,7 @@
 		grid-template-columns: var(--lane-width) var(--summary-width) var(--axis-width);
 		width: calc(var(--labels) + var(--axis-width));
 	}
-	@media (max-width: 40rem) {
-		.timeline-grid { --lane-width: 7.75rem; --summary-width: 4.5rem; }
-	}
+
 	.touch-hint { display: none; }
 	@media (pointer: coarse) { .touch-hint { display: block; } }
 	.gpu-lane-label { align-content: center; padding-inline: 1rem 0.375rem; color: var(--color-ink-1); }
@@ -957,5 +1066,55 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		line-height: 1.75rem;
+	}
+	@media (width < 48rem) {
+		.timeline-grid { --labels: 0px; grid-template-columns: var(--axis-width); }
+		.axis-label { display: none; }
+		.timeline-scroll { max-height: none; }
+		.mobile-toolbar {
+			position: sticky;
+			top: 0; /* The dashboard scrollport already reserves the app header. */
+			z-index: 8;
+			padding-block: 0.375rem;
+			background: var(--color-surface-base);
+			border-bottom: 1px solid var(--color-line);
+		}
+		.mobile-toolbar-heading, .mobile-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+		.mobile-toolbar-heading { justify-content: space-between; margin-bottom: 0.25rem; padding-inline: 0.25rem; }
+		.mobile-toolbar-actions { justify-content: space-between; }
+		.mobile-toolbar-actions :global(button), .mobile-help :global(button), .mobile-cursor :global(button),
+		.sheet-tools :global(button), .sheet-controls :global(button), .sheet-controls :global(select), .sheet-controls :global(input[type=search]) {
+			min-height: var(--control-touch-height);
+			min-width: var(--control-touch-height);
+		}
+		.mobile-toolbar-actions :global(button) { white-space: normal; }
+		.mobile-notice { border: 1px solid var(--color-line); border-radius: var(--radius-md); }
+		.mobile-notice summary { min-height: var(--control-touch-height); align-content: center; padding: 0.375rem 0.625rem; cursor: pointer; color: var(--color-ink-1); font-size: var(--type-support); }
+		.mobile-cursor { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; color: var(--color-ink-2); font-size: var(--type-support); }
+		.mobile-help .touch-hint { display: block; }
+		.sheet-controls, .sheet-controls > div:not(.view-switch) { display: flex; flex-direction: column; align-items: stretch; }
+		.sheet-controls > div, .sheet-controls > div > div { width: 100%; min-width: 0; }
+		.sheet-controls label:has(input) { min-height: var(--control-touch-height); }
+		.sheet-controls .view-switch { margin: 0; }
+		.lane-label, .gpu-summary { width: var(--visible-width); border-right: 0; }
+		.lane-label { padding: 0; }
+		.lane-card { border: 0; border-radius: 0; padding: 0 0.625rem 0.375rem; }
+		.mobile-lane-identity { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+		.mobile-lane-identity > a { flex: 1; min-width: 0; display: flex; align-items: center; min-height: var(--control-touch-height); word-break: normal; overflow-wrap: normal; white-space: nowrap; overflow-x: auto; }
+		.mobile-lane-spec { display: flex; flex-wrap: wrap; align-items: center; gap: 0.125rem 0.625rem; }
+		.mobile-lane-spec .mini-meter { display: flex; }
+		.mobile-lane-spec .mini-meter meter { display: none; }
+		.mobile-lane-spec .inline-summary { flex-basis: 100%; }
+		.mobile-gpu-models { overflow-wrap: anywhere; }
+		.inline-summary { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 0.25rem 0.5rem; }
+		.lane-card .inline-summary { position: static; border: 0; padding: 0.25rem 0 0; background: transparent; }
+		.gpu-summary { left: 0; padding: 0.25rem 0.625rem; }
+		.gpu-summary-name { color: var(--color-ink-1); font-weight: 600; }
+		.track:not(.gpu-track) { min-height: 3.25rem; }
+		.track .block, .track .selection { height: var(--control-touch-height); }
+		.track.gpu-track { min-height: 3.25rem; }
+		.no-data span { max-width: calc(var(--visible-width) - 1rem); }
+		.axis-tick { white-space: nowrap; }
+
 	}
 </style>

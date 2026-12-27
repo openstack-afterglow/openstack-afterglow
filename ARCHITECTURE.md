@@ -2,6 +2,8 @@
 
 ## Overview
 
+**Mobile HPC reservations (source/local):** The resident timeline uses the shared mobile viewport and the measured scrollport to show six hours by default without side labels. A filter sheet binds to the same schedule state; help and a browser-local first-visit disclosure retain the existing guidance. The resident booking form opts into the mobile full-screen `Modal`; its sticky actions, GPU checklist, mutation contracts and power-mode logic remain independent. No API or schema change.
+
 **Resident CPU and detail layout (source/local):** A successful readiness pass may read bounded `lscpu -J` output as the management account over pinned SSH. The existing registry JSON stores advisory guest CPU model and topology; generic models and missing facts remain unknown. The detail panel places its close button next to the title, and resident graph axes use compact labels independently of detailed timestamps. No SQL migration is needed.
 
 **Resident display names (source/local):** Domain managers update the domain-scoped registry name with an atomic activity entry. The 63-character rule and domain uniqueness remain; Nova and guest registration parameters are left untouched.

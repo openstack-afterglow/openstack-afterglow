@@ -193,6 +193,8 @@
 	"timeline.collection": "最終測定 {time}",
 	"timeline.sampleStep": "{seconds} 秒ごとに使用量を記録",
 	"timeline.filters": "スケジュールの絞り込み",
+	"timeline.mobileHelp": "ヘルプ",
+	"timeline.mobileNotice": "予約前のご案内",
 	"timeline.sort": "並び順",
 	"timeline.sortName": "名前順（既定）",
 	"timeline.sortGpu": "GPU が多い順",
