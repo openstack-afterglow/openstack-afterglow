@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { auth } from '$lib/stores/auth';
 import { createBookingNotices, type BookingNotice } from '$lib/stores/bookingNotices';
 import { t } from '$lib/i18n/ns/gpu-reservation';
+import { t as tc } from '$lib/i18n/ns/common';
 import { t as to } from '$lib/i18n/ns/gpu-operations';
 import Harness from './ConnectionNoticeHarness.svelte';
 
@@ -38,14 +39,16 @@ it('lists only ready, unexpired bookings and exposes SSH fields and VPN guidance
 	expect(screen.queryByText('GPU C')).toBeNull();
 });
 
-it('does not reprompt after Later and remount, but retains the details entry point', async () => {
+it('stays closed for this sign-in after closing and returns at the next one', async () => {
 	const first = render(Harness, { feed });
-	await fireEvent.click(await screen.findByRole('button', { name: t('notice.later') }));
+	await fireEvent.click(await screen.findByRole('button', { name: tc('toast.dismiss') }));
 	first.unmount();
 	render(Harness, { feed });
 	await fireEvent.click(await screen.findByRole('button', { name: t('access.title') }));
 	expect(screen.getAllByText(access.host)).toHaveLength(2);
-	expect(screen.queryByRole('button', { name: t('notice.later') })).toBeNull();
+	expect(screen.queryByText(t('notice.ready', { count: 2 }))).toBeNull();
+	auth.set({ ...get(auth), sessionId: 'next-sign-in' });
+	expect(await screen.findByText(t('notice.ready', { count: 2 }))).toBeTruthy();
 });
 
 it('keeps a booking dismissed on the dashboard reachable here and reads again on entry', async () => {
@@ -58,9 +61,9 @@ it('keeps a booking dismissed on the dashboard reachable here and reads again on
 	expect(read.mock.calls.length).toBe(reads + 1);
 });
 
-it('returns keyboard focus to the way back in after Later and Close', async () => {
+it('returns keyboard focus to the way back in after closing the notice and the details', async () => {
 	render(Harness, { feed });
-	await fireEvent.click(await screen.findByRole('button', { name: t('notice.later') }));
+	await fireEvent.click(await screen.findByRole('button', { name: tc('toast.dismiss') }));
 	const entry = () => screen.getByRole('button', { name: t('access.title') });
 	await waitFor(() => expect(document.activeElement).toBe(entry()));
 	await fireEvent.click(entry());

@@ -8,7 +8,9 @@
 
 **Resident display names (source/local):** Domain managers update the domain-scoped registry name with an atomic activity entry. The 63-character rule and domain uniqueness remain; Nova and guest registration parameters are left untouched.
 
-**Booking connection notice (source/local):** The reservation page shares the root layout's owner-only `/api/v1/gpu-reservations/mine` notice feed (60-second poll while visible, one extra read on entry); dashboard-card dismissals do not remove connection details there. Only active bookings in their time window with complete access expose structured SSH fields; the existing command field is retained. Session storage records only dismissed booking IDs, not access details.
+**Booking page notices (source/local):** `ui/NoticeToasts.svelte` renders page-owned notices and moves them into the `#toast-notices` slot of the global `Toast` column (inline when no slot exists). `utils/noticeDismissals.svelte.ts` keeps closed keys per user and login session and one-week mutes per user and notice kind in `localStorage`; nothing is stored on the server. The reservation page supplies connection, ending-soon, VPN, preparation and rule notices; connection details open in a `Modal`. Refresh controls everywhere remain the single shared `AutoRefreshControl`, now a split button. No API or schema change.
+
+**Booking connection notice (source/local):** The reservation page shares the root layout's owner-only `/api/v1/gpu-reservations/mine` notice feed (60-second poll while visible, one extra read on entry); dashboard-card dismissals do not remove connection details there. Only active bookings in their time window with complete access expose structured SSH fields; the existing command field is retained. Dismissals store only booking IDs (see the notice store above), not access details.
 
 **Stampede GPU admission (source/local):** `POST /api/v1/internal/k3s/gpu-admission/reservations` uses the existing K3s internal token and commits one globally single-use Drover key per VM (SQL 143). `gpu_admission` serializes fresh native Placement usage, pending holds, domain GPU pool, explicit project cap and effective project GPU quota in one InnoDB transaction. Managed Afterglow Nova create paths use the same ledger and send a dedicated marker; only pre-dispatch local cancellation can release an unused direct key. Reconciliation proves an exact Nova project/marker and matching Placement allocations included in usage before changing pending to converted. Terminal keys stay, uncertain holds have no TTL, and physical fit is not a reservation. The original endpoint remains advisory; deployment requires SQL 143 before enabling the new Drover writer.
 
@@ -2729,9 +2731,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fb482e0c578c50335dae42c7204c790c0205e63b4fd649d5956bb663c2058372",
-  "reviewed_at": "2026-12-27T19:21:43Z",
-  "summary": "Merge booking admin tabs and instance settings page"
+  "source_sha256": "b5742b9f7a20b273c88eb92fb8ecf4e9716a6a160cbf0c8c372de8c6525d7407",
+  "reviewed_at": "2026-12-27T19:24:22Z",
+  "summary": "Merge compact booking page (toasts, modal access, split refresh)"
 }
 ```
 <!-- architecture-review:end -->

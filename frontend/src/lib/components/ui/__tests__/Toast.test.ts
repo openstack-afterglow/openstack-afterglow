@@ -25,10 +25,11 @@ afterEach(() => {
 });
 
 describe('Toast', () => {
-	it('$toast가 비어있으면 fixed 컨테이너 없음', () => {
+	it('$toast가 비어있으면 알림 영역 없이 안내용 빈 자리만 둔다', () => {
 		const { container } = render(Toast);
 		flushSync();
-		expect(container.querySelector('.fixed')).toBeNull();
+		expect(container.querySelector('[role="region"]')).toBeNull();
+		expect(container.querySelector('#toast-notices')?.childElementCount).toBe(0);
 	});
 
 	it('success toast 추가 시 메시지 렌더링', () => {
