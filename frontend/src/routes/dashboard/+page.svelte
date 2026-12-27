@@ -468,7 +468,7 @@
 </script>
 
 {#key visibleContext}
-<PageShell class="flex flex-col gap-5">
+<PageShell class="flex flex-col gap-3">
 	<DashboardGreetingHeader
 		username={$auth.username ?? ''}
 		projectName={$auth.projectName ?? '—'}

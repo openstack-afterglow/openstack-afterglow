@@ -113,6 +113,7 @@
 		min-width: 0;
 		max-width: 100%;
 	}
+	.refresh-frequency :global(.field) { flex-direction: row; align-items: center; gap: 0.5rem; }
 	.auto-refresh-control.mobile { flex-wrap: nowrap; flex: 0 0 auto; }
 	.auto-refresh-control.mobile :global(.btn.refresh-round) { border-radius: 9999px; }
 	.refresh-icon {

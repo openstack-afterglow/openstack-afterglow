@@ -57,9 +57,11 @@
 			class="ts-invite"
 			role="group"
 			aria-labelledby={`ts-invite-title-${tour}`}
+			aria-describedby={`ts-invite-desc-${tour}`}
+			title={t('start.inviteDescription')}
 		>
 			<p id={`ts-invite-title-${tour}`} class="ts-invite__title">{t('start.inviteTitle')}</p>
-			<p class="ts-invite__desc">{t('start.inviteDescription')}</p>
+			<p id={`ts-invite-desc-${tour}`} class="sr-only">{t('start.inviteDescription')}</p>
 			<div class="ts-invite__actions">
 				<Button variant="outline" size="sm" onclick={startNow} ariaLabel={label ?? t('start.action')}>{t('start.action')}</Button>
 				<button type="button" class="ts-invite__later" onclick={later}>{t('start.later')}</button>
@@ -87,21 +89,15 @@
 		align-items: flex-start;
 		gap: 0.5rem;
 		min-width: 0;
-		max-width: 17rem;
+		max-width: 100%;
 	}
-	.ts-invite { text-align: left; }
+	/* The invitation stays on one row so that a page header never grows around it. */
+	.ts-invite { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; text-align: left; }
 	.ts-invite__title {
-		margin: 0 0 0.25rem;
-		font-size: var(--type-body);
+		margin: 0;
+		font-size: var(--type-support);
 		font-weight: 600;
 		color: var(--color-ink-0);
-	}
-	.ts-invite__desc {
-		margin: 0 0 0.5rem;
-		font-size: var(--type-support);
-		line-height: 1.5;
-		text-wrap: pretty;
-		color: var(--color-ink-2);
 	}
 	.ts-invite__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 	.ts-invite__later {

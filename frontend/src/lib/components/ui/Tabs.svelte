@@ -113,13 +113,14 @@
 		align-items: center;
 		gap: 0.25rem;
 		overflow-x: auto;
-		border-bottom: 1px solid var(--color-line);
+		overflow-y: hidden;
+		/* An inset rule instead of a border: tabs overlapping a border overflow the strip vertically. */
+		box-shadow: inset 0 -1px var(--color-line);
 		scrollbar-width: thin;
 	}
 	button {
 		position: relative;
 		min-height: var(--control-height);
-		margin-bottom: -1px;
 		padding: 0.5rem 0.75rem;
 		border-bottom: 2px solid transparent;
 		color: var(--color-ink-2);
@@ -151,8 +152,8 @@
 		position: relative;
 		z-index: 1;
 		border-radius: var(--radius-md) var(--radius-md) 0 0;
-		outline: none;
-		box-shadow: var(--focus-ring);
+		outline: 2px solid var(--color-line-2);
+		outline-offset: -2px;
 	}
 	button:disabled {
 		cursor: not-allowed;
