@@ -110,9 +110,26 @@ for i in $(seq 100); do pgrep -u alice -f 'sleep 7104' >/dev/null && pgrep -u al
 check "cron and at jobs run" bash -c "pgrep -u alice -f 'sleep 7104' && pgrep -u alice -f 'sleep 7105'"
 
 echo "# withdrawal"
+check "out-of-slice booking service starts" systemd-run --quiet --unit=tarsus-alice --description='AgentOS test' --property=User=alice /usr/bin/sleep 7111
+check "other user's service starts" systemd-run --quiet --unit=tarsus-bob --description='AgentOS test' --property=User=bob /usr/bin/sleep 7112
+check "tmux detached" login alice alice 'tmux new -d -s tarsus sleep 7113'
+check "screen detached" login alice alice 'screen -dmS tarsus sleep 7114'
+check "nohup detached" login alice alice 'nohup sleep 7115 </dev/null >/dev/null 2>&1 &'
+check "out-of-slice booking PID recorded for verification" bash -c 'systemctl show -p MainPID --value tarsus-alice.service > /w/outside-pid; grep -Eq "^[1-9][0-9]*$" /w/outside-pid'
+
 check "a withdrawal for another booking changes nothing" revoke alice "$C"
 check "the booking key still works" login alice alice true
 check "revoke" revoke alice "$A"
+check "booking service process was reported without arguments" python3 -c '
+import json, pathlib, stat, sys
+root = pathlib.Path(sys.argv[1])
+path = root / (sys.argv[2] + ".end.json")
+report = json.loads(path.read_text())
+assert path.stat().st_uid == 0 and stat.S_IMODE(path.stat().st_mode) == 0o600
+assert report["clean"] and {"pid": int(pathlib.Path("/w/outside-pid").read_text()), "name": "sleep"} in report["cleared"]
+assert "7111" not in [item["name"] for item in report["found"]]
+' "$state" "$A"
+check "the other user's system service remains active" systemctl is-active tarsus-bob.service
 check "no process of the account is left" not processes alice
 check "no process with a subordinate UID is left" not pgrep -f 'sleep 7110'
 check "the booking key does not work" not login alice alice true

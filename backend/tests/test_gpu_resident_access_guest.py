@@ -18,6 +18,9 @@ GUEST = Path(__file__).parent / "guest"
 def test_script_parses_and_never_touches_home_files():
     assert subprocess.run(["bash", "-n", "-c", ACCESS_SCRIPT], capture_output=True).returncode == 0
     assert not re.search(r"\b(userdel|deluser|pkill|killall|umount|chown)\b|rm -[a-z]*r|\.ssh/|\$home", ACCESS_SCRIPT)
+    from app.services.gpu_resident_end_guest import END_AUDIT
+
+    compile(END_AUDIT.split("<<'PY'\n")[1].rsplit("\nPY\n", 1)[0], "resident-end", "exec")
     # One command line argument; Linux limits it to 128 KiB.
     assert len(ACCESS_SCRIPT.encode()) < 60_000
 
@@ -74,6 +77,8 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     }.items():
         assert script.count(old) == 1
         script = script.replace(old, new)
+
+    script = script.replace("case $action in\ngrant)", "end_audit() { :; }\ncase $action in\ngrant)")
 
     def run(*arguments, stdin=""):
         log.write_text("")

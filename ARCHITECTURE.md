@@ -1049,6 +1049,8 @@ IAM resource monitoring은 domain aggregate, project native quota/usage와 inven
 
 `GpuResidentInstance.instance_request.gpu_device_limit_enabled`는 기본 활성인 매니저 설정이고, `GpuReservation.instance_request`의 내부 관측치는 활성 예약 소유자에게만 공개한다. 정책에 동의했다는 설정과 게스트가 반환한 확인 결과는 독립적이다. 미지원은 기존 SSH 동작을 유지하고 오래되거나 누락된 관측은 알 수 없음으로 표기한다. DB 마이그레이션이나 자동 재부팅은 없다.
 
+**상주 예약 종료 감사.** `gpu_resident_access_guest`는 예약 계정을 먼저 잠그고 기존 UID 전체 신호, user unit, cron·at·linger 정리를 유지한다. 동일 UID 작업은 system slice 밖에서도 정리하되 system 서비스 자체를 정지하지 않는다. Ubuntu 게스트 감사는 예약 GPU 장치의 파일 디스크립터, 계정으로 활성화된 system service, 로컬 rootful 런타임의 소유권 미확인 작업을 검사한다. 관리자 권한이 있는 예약 사용자가 만든 rootful 작업은 런타임 메타데이터만으로 생성자를 증명할 수 없으므로 자동 정지하지 않는다. 게스트 보고서는 `/var/lib/afterglow-resident-access/<booking>.end.json`에 root 전용으로 덮어 쓰며, PID·comm 이름과 제한된 사유만 남긴다.
+
 ### 로그인·refresh·rescope
 
 1. `GET /api/v1/auth/login-options`가 현재 활성 origin 도메인의 허용된 공급자 등록 metadata만 반환하고 credential form은 도메인 없이 username/email+password를 받는다. 비밀번호 로그인은 complete native Accounts inventory 안에서만 계정을 한 번 선택하고 exact Accounts UUID의 enabled/password/email 정책 아래 한 번 증명한다. Accounts 안의 중복은 거부하며 다른 domain의 계정은 선택하거나 fallback하지 않는다. Provider origin은 state·revision·server session에 별도로 보존하고 admission/승인·필수 개인 프로젝트 enrollment를 우회하지 않는다. Native form Enter·IME229·pending·same-tick ABA·owner 교체·unmount stale-response fence와 기존 workspace chooser/continuation 경로는 유지한다. 일반 기존 세션 탐색/refresh는 chooser를 반복 강제하지 않는다. 퇴역한 login domain/project body와 domain query 힌트는 사용하지 않는다. `/domains/resolve`는 별도 metadata 조회로 유지한다.
@@ -2697,9 +2699,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "cafc810d067ae4e95ca365f275f95663acc53c12604b0c52c4f136fd24adf0fd",
-  "reviewed_at": "2026-12-27T03:25:33Z",
-  "summary": "Archive reservation guest tools with Ubuntu, systemd and focused regression evidence"
+  "source_sha256": "cc1546805528fbb8a64583388be7250d782d27e4a95e7224f3dc65066e56f8c3",
+  "reviewed_at": "2026-12-27T04:57:33Z",
+  "summary": "Review resident guest shutdown and bounded audit"
 }
 ```
 <!-- architecture-review:end -->
