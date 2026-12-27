@@ -3,4 +3,4 @@
 - [x] Drag-only booking and lane separation
 - [x] CPU and RAM graphs
 - [x] Time-based booking options
-- [ ] Localization, docs and verification
+- [x] Localization, docs and verification

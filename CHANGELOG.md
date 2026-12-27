@@ -9,6 +9,12 @@
 
 ### Added
 
+- 상주 캘린더의 시간 축을 Ctrl+휠·트랙패드 핀치·버튼·키로 확대·축소하고 배율을 사용자별로 기억합니다. Alt+휠로 좌우 이동합니다.
+- The resident calendar time axis zooms with Ctrl+wheel, trackpad pinch, buttons and keys, remembers the level per user, and scrolls sideways with Alt+wheel.
+- 인스턴스를 vCPU → 메모리 → 전체 VRAM → 단일 최대 VRAM → GPU 수 순으로 정렬하고(기준별 선택 가능), 이름·IP·상태·사용률과 사양을 차례로 보여 줍니다. 외부 서버 사양은 사용량 수집으로 채워집니다.
+- Instances are ordered by vCPU, memory, total VRAM, largest single VRAM and GPU count (each selectable), with name, IP, status, usage and sizes. External server sizes are filled in by usage collection.
+- 예약 창은 고른 시간에 비어 있는 인스턴스·GPU만 보여 주며, CPU·RAM 줄에는 실제 수집값 그래프를 그립니다.
+- The booking form offers only instances and GPUs free in the chosen window, and CPU/RAM rows graph collected samples.
 - 고성능 컴퓨팅 예약 인스턴스에 누락된 `curl`, `wget`, CA 인증서와 검증된 `uv`/`uvx`를 백그라운드에서 설치하고 상세 화면에 결과를 표시합니다. 기존 uv와 사용자별 환경은 유지됩니다.
 - High-performance reservation guests get missing `curl`, `wget`, CA certificates and verified `uv`/`uvx` in the background, with advisory status in instance details. Existing uv and per-user environments are preserved.
 
@@ -25,6 +31,8 @@
 
 ### Changed
 
+- 상주 캘린더의 예약은 드래그로만 만듭니다(한 번 누르기로는 열리지 않음). 이동 간격 선택과 이전·다음 버튼, 상세 그래프의 '값을 볼 시점' 슬라이더를 없애고 그래프 위를 가리켜 값을 읽습니다.
+- Resident calendar bookings are drawn by dragging only. The interval choice, previous/next buttons and the detail graphs’ time slider are removed; point at a graph to read a value.
 - 비상주 예약(비상주 인스턴스와 예약마다 생성하는 방식)은 지금부터 30분 뒤 이후에만 시작할 수 있습니다(`[gpu] on_demand_lead_minutes`). 상주 예약과 연장은 그대로입니다.
 - Non-resident bookings must start at least 30 minutes ahead. Resident bookings and extensions are unchanged.
 - Drover 클러스터 생성에서 워크로드를 먼저 선택하고, 앱 목록 상태·최소 사양·스키마 입력을 표시합니다.

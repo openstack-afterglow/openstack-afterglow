@@ -1481,7 +1481,7 @@ Nova 서버의 `hypervisor_hostname`과 마이그레이션 `source_node`가 일�
 
 ### GPU·고성능 인스턴스 사용 일정
 
-상주형 캘린더는 고정 시작 시각에 대한 경과 시간으로 예약·측정·시간 눈금의 좌표를 계산한다. 한 칸은 1시간이고 최소 44 CSS px이며, 넓은 화면에서는 약 24칸을 표시한다. 이전·다음 간격은 로컬 달력 일수이고 축 배율이나 조회 해상도에는 영향을 주지 않는다. 가시 구간 근처만 렌더링한다. 최근·예정 예약은 먼저 읽고 오래된 예약은 가시 구간 앞뒤의 하루 단위로 읽는다. 응답 도착은 축을 재배치하지 않는다.
+상주형 캘린더는 고정 시작 시각에 대한 경과 시간으로 예약·측정·시간 눈금의 좌표를 계산한다. 100%에서 한 칸은 1시간·최소 44 CSS px(넓은 화면에서 약 24칸)이고, Ctrl+휠·Safari gesture·버튼·키로 20~600%를 포인터 시각에 고정해 바꾸며 사용자별로 `localStorage`에 저장한다. 눈금 간격은 15분~48시간 중 44px 이상이 되는 값이고, 조회 해상도(120초~30분)는 보이는 시간 길이에서 정해 요청 수를 제한한다. 범위 선택과 이전·다음 버튼은 없고 Alt/Shift+휠이 가로 이동이다. 외부 서버의 vCPU·메모리·VRAM은 점검 결과에 SSH 사용량 수집값(공용 캐시)을 덮어써 `hardware`로 반환한다. 가시 구간 근처만 렌더링한다. 최근·예정 예약은 먼저 읽고 오래된 예약은 가시 구간 앞뒤의 하루 단위로 읽는다. 응답 도착은 축을 재배치하지 않는다.
 
 `GET /api/v1/gpu-reservations/resident-metrics/history`는 기존 도메인 조회 권한을 재사용한다. `from`, `to`, `step`, `metrics`, 선택적인 `resident_id`를 받고, 고정 시각 슬롯의 장비별·GPU별 값과 수집 상태를 반환한다. 캘린더는 5분 간격의 하루 타일을 요청한다. Prometheus는 GPU·인스턴스별로 일괄 조회하고 외부 서버 기록은 기존 SSH 수집의 읽기 전용 샘플을 사용한다. 전체 코어 CPU 사용률은 node exporter의 코어별 비유휴 평균, libvirt의 vCPU 수 정규화 또는 외부 서버 `/proc/stat` 집계 비율이며 누락된 샘플은 `null`이다. 기존 `/resident-metrics` 응답은 계속 지원한다.
 
@@ -2697,9 +2697,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "7f87bf3a37599fc173d11e6fd1cd25c9451d9859ad65a463d4d6a440d5274929",
-  "reviewed_at": "2026-12-27T04:55:34Z",
-  "summary": "Booking options reflect time and accelerator overlap; server admission remains authoritative."
+  "source_sha256": "aff91f83378b382bc9259bf90a65eb8f2c12e88128aad36a90962c40395e2cc6",
+  "reviewed_at": "2026-12-27T06:42:55Z",
+  "summary": "resident calendar: zoom and pan, hardware order, drag-only booking, external server sizes from usage sampling"
 }
 ```
 <!-- architecture-review:end -->
