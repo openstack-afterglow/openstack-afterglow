@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 이미지 화면에 `서버 가져오기 (P2V)`를 추가했습니다. 꺼진 물리 서버의 전체 디스크 파일(RAW 권장, qcow2 가능)을 비공개 이미지로 올리고 BIOS/UEFI를 지정한 뒤 기존 VM 생성 화면으로 이어갑니다. 이 이미지는 Afterglow에서 public/community로 바꿀 수 없습니다. 절차와 업로드 한도는 [안내서](docs/p2v-import.md)에 있습니다.
+- Added `Import server (P2V)` to the Images page. Upload a whole-disk file of a powered-off physical server (RAW recommended, or qcow2) as a private image, choose BIOS or UEFI, and continue in the existing VM wizard. Afterglow refuses to make these images public or community.
+
 ### Fixed
 
 - AI 채팅에서 `generate_image`로 이미지를 만드는 동안(승인 뒤 이어서 실행할 때 포함) 대화에 진행 표시가 없던 문제를 고쳤습니다. 시작 대기와 생성 중을 표시하고, 실패하거나 취소되면 움직이는 표시 대신 결과 문구를 남깁니다. 진행률은 제공되지 않으므로 표시하지 않습니다.
