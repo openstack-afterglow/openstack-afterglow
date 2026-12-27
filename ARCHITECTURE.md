@@ -2697,9 +2697,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c048c74e0f48e1498eebf784ff2ec749e1e62d00ddeecc10cc4c286e4bc5201f",
-  "reviewed_at": "2026-12-27T03:06:56Z",
-  "summary": "Document tool status, per-user environments and conservative disconnect ownership"
+  "source_sha256": "e57ab2610f001f2703562125ec7b71f153318b98ab4d7a7f5e879dcde0ed2999",
+  "reviewed_at": "2026-12-27T03:14:01Z",
+  "summary": "Fence guest bootstrap at command send and verify pinned install and advisory detail"
 }
 ```
 <!-- architecture-review:end -->

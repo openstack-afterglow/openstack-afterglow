@@ -29,6 +29,7 @@ const now = Date.parse('2026-12-06T10:00:00Z');
 const resident: ResidentInstance = {
 	resident_id: 'resident-one', name: 'Lab station', project_id: 'alpha', instance_id: 'server-one',
 	gpu_profile: 'H100', gpu_count: 2, status: 'error', ready: false, flavor_id: 'gpu-alpha',
+	guest_tools: { state: 'checksum', retry_at: 1800000000 },
 	image_id: 'image-alpha', network_id: 'net-alpha', boot_volume_size_gb: 128,
 	floating_ip: '203.0.113.4', last_error_code: 'gpu_resident_instance_missing',
 };
@@ -236,4 +237,13 @@ it('keeps the resident mode selected when the manager does not confirm the shutd
 	await fireEvent.click(dialog.getByRole('button', { name: tc('actions.cancel') }));
 	await vi.waitFor(() => expect(radio(t('power.resident')).checked).toBe(true));
 	expect(radio(t('power.onDemand')).checked).toBe(false);
+});
+
+
+it('shows the optional tool failure and next check separately from instance access', async () => {
+	render(Detail);
+	expect(await screen.findByText(t('tools.title'))).toBeTruthy();
+	expect(screen.getByText(t('tools.checksum'))).toBeTruthy();
+	const time = new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(1800000000000);
+	expect(screen.getByText(t('tools.retry', { time }))).toBeTruthy();
 });

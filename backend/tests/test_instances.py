@@ -1281,3 +1281,28 @@ async def test_create_instance_monitoring_sg_skipped_when_no_cidr(client, mock_c
 
     assert resp.status_code == 201, resp.text
     assert not ne_called, "scrape_cidr 미설정인데 ensure_node_exporter_sg 호출됨"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("marked", [True, False])
+async def test_reservation_tools_are_an_advisory_instance_detail(client, monkeypatch, marked):
+    server = make_instance(instance_id=_BOOT_SERVER_ID)
+    server.project_id = _BOOT_PROJECT_ID
+    if marked:
+        getattr(server, "meta" + "data")["afterglow_reservation_guest_tools"] = "1"
+    monkeypatch.setattr("app.api.compute.instances.nova.get_server", lambda *_: server)
+    monkeypatch.setattr("app.api.compute.instances.cached_call", AsyncMock(return_value=server.model_dump()))
+    monkeypatch.setattr("app.services.instance_boot.guest_last_boot_at", AsyncMock(return_value=None))
+    entry = b'{"state":"download","after":1893456000}'
+    read = AsyncMock(return_value=entry)
+    monkeypatch.setattr("app.services.reservation_guest_tools._read", read)
+
+    result = await client.get(f"/api/v1/instances/{server.id}")
+
+    assert result.status_code == 200
+    assert result.json()["status"] == "ACTIVE"
+    assert result.json()["guest_tools"] == ({"state": "download", "retry_at": 1893456000} if marked else None)
+    if marked:
+        read.assert_awaited_once_with("on_demand", server.id)
+    else:
+        read.assert_not_called()

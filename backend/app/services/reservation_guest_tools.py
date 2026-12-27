@@ -33,9 +33,10 @@ set -eu
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 install -d -m 0700 {_DIR}
-exec 8>{_DIR}/bootstrap.lock
+exec 8>>{_DIR}/bootstrap.lock
 flock -n 8 || exit 0
 {marker}
+if systemctl is-active --quiet {_UNIT}.timer; then exit 0; fi
 tmp=$(mktemp {_DIR}/script.XXXXXXXX)
 trap 'rm -f -- "$tmp"' EXIT
 cat > "$tmp" <<'AFTERGLOW_GUEST_TOOLS_SCRIPT'
@@ -121,20 +122,21 @@ async def _resident(row: GpuResidentInstance) -> tuple[str, int] | None:
     # Revalidate lifecycle and SSH identity immediately before sending any mutating command.
     from app.services.gpu_resident import _read_resident
 
-    current = await _read_resident(row.resident_id)
-    if (
-        not current
-        or current.status != "ready"
-        or (current.floating_ip, current.ssh_host_key)
-        != (
-            row.floating_ip,
-            row.ssh_host_key,
-        )
-    ):
-        return None
-    await checkpoint()
+    async def before() -> None:
+        current = await _read_resident(row.resident_id)
+        if (
+            not current
+            or current.status != "ready"
+            or current.floating_ip != row.floating_ip
+            or current.ssh_host_key != row.ssh_host_key
+            or current.ssh_user != row.ssh_user
+        ):
+            raise ValueError("reservation guest identity or lifecycle changed")
+        await checkpoint()
+
     command = gpu_resident_ssh.root_script(bootstrap())
-    if await gpu_resident_ssh.run_status(current, current.floating_ip, command):
+    result, _ = await gpu_resident_ssh.run_output(row, row.floating_ip, command, stdin="", limit=128, before=before)
+    if result != 0:
         raise ValueError("reservation tool timer could not be started")
     return None
 
@@ -171,7 +173,7 @@ async def _observe(kind: str, row: GpuResidentInstance | GpuReservation, ident: 
     backoff = min(3600, 30 * 2 ** (failures - 1))
     next_check = max(now + 30, min(guest_next, now + 21600)) if state in _REASONS else now + backoff
     await cache.get_backend().set(
-        _key(kind, ident), json.dumps({"state": state, "failures": failures, "after": next_check}), 90 * 86400
+        _key(kind, ident), json.dumps({"state": state, "failures": failures, "after": next_check}).encode(), 90 * 86400
     )
 
 
