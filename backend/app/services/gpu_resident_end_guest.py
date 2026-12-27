@@ -2,6 +2,7 @@
 
 END_AUDIT = r"""end_audit() { # phase, booking, GPU indices (or all), account shutdown status
     timeout -s KILL 23 python3 -I - "$state" "$user" "${uid-}" "$@" 9>&- <<'PY'
+import fcntl
 import json
 import os
 import re
@@ -21,13 +22,46 @@ def command(args):
                           env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C', 'HOME': '/root'})
 
 
+def started_by_booking(p):
+    # sudo and subordinate UIDs change the UID, but not what the kernel records: the session cgroup, the
+    # login that started the process and the owner of its user namespace (rootless containers).
+    if not uid:
+        return False
+    slice_path = f'/user.slice/user-{uid}.slice'
+    for line in (p / 'cgroup').read_text(errors='replace').splitlines():
+        hierarchy, controllers, path = line.split(':', 2)
+        if (hierarchy == '0' or controllers == 'name=systemd') and (
+            path == slice_path or path.startswith(slice_path + '/')
+        ):
+            return True
+    try:
+        if (p / 'loginuid').read_text().strip() == uid:
+            return True
+    except FileNotFoundError:  # A kernel without audit support.
+        pass
+    namespace = os.open(p / 'ns' / 'user', os.O_RDONLY)
+    try:
+        while True:
+            owner = fcntl.ioctl(namespace, 0xb704, bytes(4))  # NS_GET_OWNER_UID
+            if int.from_bytes(owner, sys.byteorder) == int(uid):
+                return True
+            try:
+                parent = fcntl.ioctl(namespace, 0xb702)  # NS_GET_PARENT; refused at the initial namespace.
+            except PermissionError:
+                return False
+            os.close(namespace)
+            namespace = parent
+    finally:
+        os.close(namespace)
+
+
 def examine(p, devices, computing):
     text = (p / 'status').read_text(errors='replace')
     fields = dict(line.split(':', 1) for line in text.splitlines() if ':' in line)
     if fields['State'].split()[0] in ('X', 'Z') and int(fields['Threads']) == 1:
         return None
     ids = fields['Uid'].split()
-    owned = ids[0] == uid or (ids[0] != '0' and uid in ids[1:3])
+    owned = ids[0] == uid or (ids[0] != '0' and uid in ids[1:3]) or started_by_booking(p)
     # Read stat only for the incarnation, not for the user-controlled command name.
     start = (p / 'stat').read_text(errors='replace').rsplit(')', 1)[1].split()[19]
     name = re.sub(r'[^a-zA-Z0-9_ .:+@-]', '?', fields['Name'].strip())[:15] or '?'

@@ -910,7 +910,7 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 - 예약 계정의 키는 `/etc/ssh/afterglow-resident-keys/<user>`에만 있고 계정마다 `00-afterglow-resident-<user>.conf`의 `Match User` 블록이 이 파일과 공개 키 인증만 허용한다. 블록은 회수 뒤에도 남겨 홈의 키가 다시 쓰이지 않게 한다. sshd는 처음 일치한 값을 쓰므로 앞선 `Match`가 있거나 `sshd_config.d`를 포함하지 않는 구성은 `gpu_resident_ssh_config_unsupported`로 거부한다.
 - 새 설정은 별도 파일에서 `sshd -t`를 통과한 뒤 설치하고, 그 계정의 `sshd -T` 결과가 기대와 같으며 root와 관리 계정의 결과가 바뀌지 않았을 때만 reload한다. 실패하면 이전 파일로 되돌린다.
-- 회수는 계정 만료(`usermod --expiredate`)와 키 삭제로 새 로그인을 먼저 막고 프로세스를 끝낸다. PID를 찾아 죽이지 않고 그 UID로 내려간 프로세스가 `kill -- -1`을 호출하므로 커널이 대상을 그 UID로 제한한다. 앞 단계가 실패해도 뒤 단계를 시도하고, 모두 확인된 뒤에만 `resource_released_at`을 기록한다. 남은 프로세스(`gpu_resident_processes_remain`)는 인스턴스를 `ready`에서 내리지 않는다.
+- 회수는 계정 만료(`usermod --expiredate`)와 키 삭제로 새 로그인을 먼저 막고 프로세스를 끝낸다. 생성 후 기록한 UID가 일치하고 다른 계정과 공유되지 않을 때만 종료한다. 예약 UID로 권한을 내려 `kill -- -1`을 호출하고 예약자의 systemd slice를 정리한다. 감사의 UID·cgroup·로그인 출처·user namespace 판정은 보고에만 쓰며, 관측한 PID에 별도 종료 신호를 보내지 않는다. 앞 단계가 실패해도 뒤 단계를 시도하고, 모두 확인된 뒤에만 `resource_released_at`을 기록한다. 남은 프로세스(`gpu_resident_processes_remain`)는 인스턴스를 `ready`에서 내리지 않는다.
 - **볼륨 순서:** 접속 차단 → 프로세스 종료 → 일반 umount → detach → 반환. 대여 worker는 예약 종료로 인한 반환에서 `resource_released_at`을 최대 2분 기다린다. 사용자의 프로세스가 끝나 파일이 닫히므로 일반 umount가 가능해지며, 강제·지연 umount는 여전히 하지 않는다. 다른 계정이 파일을 쓰고 있으면 마운트를 유지하고 재시도한다. 소유 데이터 볼륨(SQL126)은 예약 종료로 해제하지 않는다.
 
 실제 sshd와 systemd를 쓰는 검증은 `backend/tests/guest/resident_ssh_access.sh`에 있으며 `AFTERGLOW_TEST_GUEST_DOCKER=1`에서만 실행된다. [게스트 요구 사항과 막을 수 없는 것](docs/api/instances.md#예약-계정의-접속과-종료).

@@ -70,7 +70,6 @@ select_user() {
     managed=$state/$user.uid
     active=$state/$user.reservation
     ends=$state/$user.expires
-    creating=$state/$user.creating
     pending=$state/$user.sshd-pending
     key_file=$keys/$user
     config=$config_dir/00-afterglow-resident-$user.conf
@@ -353,16 +352,12 @@ grant)
     config_supported || exit 64
     created=
     if ! getent passwd "$user" >/dev/null; then
-        # Root's note that the account is new, in case this ends before its UID is recorded.
-        : > "$creating"
-        if ! useradd --create-home --shell /bin/bash -- "$user"; then
-            rm -f -- "$creating"
-            exit 67
-        fi
-    fi
-    if [ -f "$creating" ]; then
-        id -u -- "$user" | put "$managed" 0600
-        rm -f -- "$creating"
+        # An intention to create a name is not proof of ownership. If interrupted before the UID is
+        # recorded, leave the account unmanaged rather than adopt a pre-existing account on retry.
+        rm -f -- "$managed"
+        useradd --create-home --shell /bin/bash -- "$user" || exit 67
+        uid=$(id -u -- "$user")
+        printf '%s\n' "$uid" | put "$managed" 0600
         created=1
     fi
     # An account of the same name that is not ours, such as one of the administrator of the server, stays untouched.
@@ -419,13 +414,9 @@ revoke)
     elif [ -f "$state/$reservation.end.json" ]; then
         end_audit replay "$reservation" "$gpus" 0
         exit
-    elif [ ! -f "$managed" ] && [ ! -f "$creating" ]; then
+    elif [ ! -f "$managed" ]; then
         end_audit absent "$reservation" "$gpus" 0
         exit
-    fi
-    if [ -f "$creating" ] && getent passwd "$user" >/dev/null; then
-        id -u -- "$user" | put "$managed" 0600
-        rm -f -- "$creating"
     fi
     rc=0
     bind_account || rc=$?
@@ -439,7 +430,7 @@ revoke)
         rm -f -- "$key_file"
         exit 75
     else
-        rm -f -- "$key_file" "$creating"
+        rm -f -- "$key_file"
     fi
     forget_booking
     ;;

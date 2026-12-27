@@ -98,6 +98,12 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     assert alice_key.read_text() == f'expiry-time="20990101000000Z" {key}\n'
     config = guest / "conf.d" / "00-afterglow-resident-alice.conf"
     assert f"AuthorizedKeysFile {alice_key}\n" in config.read_text()
+    state = log.parent / "state"
+    # A leftover intent from an interrupted older grant cannot confer ownership.
+    (state / "stranger.creating").touch()
+    assert run("revoke", "stranger", ours) == (0, [])
+    assert run("grant", "stranger", *grant[2:], stdin=key + "\n") == (67, [])
+    assert not (state / "stranger.uid").exists()
     assert run(*grant, stdin=key + "\n") == (0, ["expire= key=yes"])
     assert run(*grant, stdin=f"{key}\nssh-ed25519 BBBB\n")[0] == 0
     assert alice_key.read_text().splitlines() == [
@@ -114,6 +120,15 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     assert alice_key.read_text() == f'expiry-time="local<20990101 00:00:00 UTC>" {key}\n'
     assert run("grant", "alice", other, *grant[3:], stdin=key + "\n")[0] == 1
     assert run("revoke", "alice", other) == (0, [])
+    passwd = log.parent / "passwd"
+    valid_passwd = passwd.read_text()
+    alice_uid = (state / "alice.uid").read_text().strip()
+    passwd.write_text(valid_passwd + f"alias:x:{alice_uid}:1001::/home:/bin/bash\n")
+    assert run("revoke", "alice", ours) == (75, [])
+    passwd.write_text(valid_passwd.replace(f"alice:x:{alice_uid}:", "alice:x:2222:"))
+    assert run("revoke", "alice", ours) == (75, [])
+    passwd.write_text(valid_passwd)
+    assert run(*grant, stdin=key + "\n") == (0, ["expire= key=yes"])
     assert run("sync", f"active:alice:{ours}") == (0, [])
     assert run("sync", f"held:alice:{ours}") == run("sync") == (0, [])
     assert run("sync", f"active:alice:{ours}", f"active:bob:{other}") == (65, [])

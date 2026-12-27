@@ -357,5 +357,47 @@ rm /dev/nvidia7 /usr/bin/nvidia-smi
 check "grant erin without any NVIDIA device" grant erin "$E" alice "$later" 3
 check "a server without the driver is not blocked" end 3
 
+echo "# processes that no longer carry the account's UID"
+F=77badba3-a55d-4209-9055-e5ca55605a86
+U=77badba3-a55d-4209-9055-e5ca55605a87
+check "an administrator can create an unmanaged account" useradd --create-home --shell /bin/bash external
+setsid -f setpriv --reuid external --regid external --clear-groups sleep 7704 >/dev/null 2>&1
+check "the unmanaged account has a live process" retry pgrep -u external -xf 'sleep 7704'
+# Simulate an old interrupted grant that never recorded a UID.
+touch "$state/external.creating"
+check "revoke does not adopt an unmanaged account" revoke external "$U"
+check "grant does not adopt it either" status 67 grant external "$U" alice "$later"
+check "the unmanaged account still has no UID marker" not test -e "$state/external.uid"
+check "the unmanaged account's process survived" pgrep -u external -xf 'sleep 7704'
+check "an unrelated root process starts" systemd-run --quiet --unit=tarsus-unrelated-root /usr/bin/sleep 7705
+check "the unrelated root process is live" retry pgrep -u root -xf '/usr/bin/sleep 7705'
+check "grant frank" grant frank "$F" alice "$later"
+echo 'frank ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/frank
+check "a sudo process starts in the booking slice" login frank alice 'sudo setsid -f sleep 7701 >/dev/null 2>&1'
+setsid -f setpriv --reuid frank --regid frank --init-groups --inh-caps=+sys_admin --ambient-caps=+sys_admin \
+    unshare --user --map-root-user --map-auto setpriv --reuid 33 --regid 33 --clear-groups sleep 7702 >/w/unshare 2>&1
+# A root process of the account that left its session cgroup: only the login record still ties it to frank.
+login frank alice 'sudo setsid -f bash -c "echo \$\$ > /sys/fs/cgroup/system.slice/cron.service/cgroup.procs; exec sleep 7703" >/dev/null 2>&1'
+for n in 1 2 3; do
+    check "sleep 770$n starts" retry pgrep -xf "sleep 770$n"
+    pgrep -xf "sleep 770$n" > "/w/pid$n"
+done
+check "a root process outside the session blocks" status 75 revoke frank "$F"
+check "and is reported, not killed; the others are recorded as ended" python3 -c '
+import json, pathlib, sys
+report = json.loads(pathlib.Path(sys.argv[1]).read_text())
+pid = [int(pathlib.Path(f"/w/pid{n}").read_text()) for n in (1, 2, 3)]
+cleared, remaining = ([item["pid"] for item in report[key]] for key in ("cleared", "remaining"))
+assert pid[0] in cleared and pid[1] in cleared and remaining == [pid[2]], (pid, report)
+assert report["issues"] == ["booking_uid_active"] and not report["clean"], report
+' "$state/$F.end.json"
+check "it still runs" pgrep -u root -xf 'sleep 7703'
+check "the unrelated root process survived" pgrep -u root -xf '/usr/bin/sleep 7705'
+check "the unmanaged account is still running" pgrep -u external -xf 'sleep 7704'
+check "the sudo and subordinate UID processes are gone" not pgrep -f '^sleep 770[12]'
+pkill -f '^sleep 7703'
+check "clean once it is gone" revoke frank "$F"
+rm /etc/sudoers.d/frank
+
 [ "$failed" = 0 ] && echo ALL-OK
 exit "$failed"
