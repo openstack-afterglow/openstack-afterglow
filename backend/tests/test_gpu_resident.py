@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 import json
 import re
 import shlex
@@ -492,7 +493,8 @@ async def test_each_resident_vm_is_an_exclusive_lane_and_users_get_distinct_acco
     start = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
     first = await gpu_resident.create_resident_reservation(object(), TOKEN, _request(lane_a.resident_id, start=start))
     assert first["mode"] == "resident" and first["status"] == "scheduled"
-    assert first["access"] is None
+    assert (first["access"]["user"], first["access"]["command"]) == (None, None)
+    assert (first["access"]["host"], first["access"]["internal_ip"]) == ("203.0.113.7", "10.0.0.7")
 
     with pytest.raises(HTTPException) as taken:
         await gpu_resident.create_resident_reservation(
@@ -1870,3 +1872,60 @@ async def test_back_to_resident_switches_a_stopped_instance_on_again(store, vm, 
     await gpu_resident_power.set_mode(TOKEN, lane.resident_id, UpdateResidentPowerRequest(mode="resident"))
     assert (await _look(lane, vm, "SHUTOFF", now + timedelta(minutes=3))).status == "starting"
     assert vm.started == ["srv-a"]
+
+
+async def test_the_account_the_guest_resolved_is_used_for_access_sync_and_withdrawal(store, vm):
+    await _seed_mode(store)
+    lane = await _pin_vm(await _seed_resident(store), vm)
+    start = NOW.replace(microsecond=0)
+    row = await _reservation_row(store, lane, status="scheduled", start=start, end=start + timedelta(hours=1))
+    resolved = gpu_access.suffixed_linux_username(row.access_user, row.user_id)
+    vm.guest_output["resolve"] = f"account {resolved}\n".encode()
+    vm.ssh_commands.clear()
+    await gpu_resident._grant(row, start)
+
+    stored = await base._read_reservation(row.reservation_id)
+    assert (stored.status, stored.access_user) == ("active", resolved)
+    access = base._access_dto(stored)
+    assert access["user"] == resolved and access["command"].endswith(f"{resolved}@{lane.floating_ip}")
+    resolve, grant = (_access(command) for command, _ in vm.ssh_commands)
+    identity = hashlib.sha256(row.user_id.encode()).hexdigest()
+    assert resolve == ["resolve", row.access_user, resolved, identity, "", lane.ssh_user]
+    assert grant[:2] == ["grant", resolved]
+
+    vm.ssh_commands.clear()
+    await gpu_resident._maintain_resident(await gpu_resident._read_resident(lane.resident_id), start)
+    await gpu_resident._revoke(await base._read_reservation(row.reservation_id), start + timedelta(hours=1))
+    assert _access_calls(vm, "sync") == [["sync", f"active:{resolved}:{row.reservation_id}:off"]]
+    assert _access_calls(vm, "revoke") == [["revoke", resolved, row.reservation_id]]
+
+
+@pytest.mark.parametrize(
+    "output",
+    [b"", b"account root\n", b"account Bad.Name\n", b"account a\naccount b\n", b"account agm_06d968ff9f\n"],
+)
+async def test_an_unusable_resolution_opens_nothing(store, vm, output):
+    await _seed_mode(store)
+    lane = await _pin_vm(await _seed_resident(store), vm)
+    start = NOW.replace(microsecond=0)
+    row = await _reservation_row(store, lane, status="scheduled", start=start, end=start + timedelta(hours=1))
+    vm.guest_output["resolve"] = output
+    vm.ssh_commands.clear()
+    await gpu_resident._grant(row, start)
+    stored = await base._read_reservation(row.reservation_id)
+    assert (stored.status, stored.instance_id, stored.access_user) == ("waiting_capacity", None, row.access_user)
+    assert [_access(command)[0] for command, _ in vm.ssh_commands] == ["resolve"]
+
+
+async def test_only_an_unambiguous_earlier_owner_may_keep_a_record_without_an_identity(store):
+    lane = await _seed_resident(store)
+    start = NOW.replace(microsecond=0)
+    end = start + timedelta(hours=1)
+    new = await _reservation_row(store, lane, status="scheduled", start=start, end=end)
+    assert not await gpu_resident._legacy_account_owner(new)
+    earlier = await _reservation_row(store, lane, status="completed", start=start, end=end, instance_id="srv-a")
+    assert await gpu_resident._legacy_account_owner(new)
+    async with store() as session:
+        (await session.get(GpuReservation, earlier.reservation_id)).user_id = "somebody-else"
+        await session.commit()
+    assert not await gpu_resident._legacy_account_owner(new)

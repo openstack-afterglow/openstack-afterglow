@@ -426,7 +426,8 @@ def test_requests_that_are_never_accepted(fields):
 async def test_a_booking_opens_and_closes_over_the_port_of_the_server(lab):
     row = await ready(lab)
     created = await book(row)
-    assert created["access"] is None
+    assert (created["access"]["user"], created["access"]["command"]) == (None, None)
+    assert created["access"]["host"] == "127.0.0.1"
     resolved = "alice_2bd806c9"
     lab.server.accounts["alice"] = resolved
     assert created["gpu_profile"] == "" and created["instance_id"] is None

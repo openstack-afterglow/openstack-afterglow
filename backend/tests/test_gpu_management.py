@@ -272,7 +272,8 @@ async def test_a_booking_shows_the_private_address_while_afterglow_uses_its_own(
             resident_id=row.resident_id, starts_at=NOW, ends_at=NOW + timedelta(hours=2), ssh_public_key=KEY
         ),
     )
-    assert booking["access"] is None
+    assert (booking["access"]["user"], booking["access"]["command"]) == (None, None)
+    assert booking["access"]["host"] == private
     await tick()
     async with env.factory() as session:
         stored = await session.scalar(select(GpuReservation))

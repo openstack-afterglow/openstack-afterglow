@@ -294,11 +294,14 @@ def _access_dto(row: GpuReservation) -> dict[str, Any] | None:
     if not row.access_user or not row.floating_ip:
         return None
     port = row.instance_request.get("ssh_port", 22)  # Only a server outside of OpenStack uses another one.
+    # A resident booking has an address from the start, but its account name is only certain once access was granted:
+    # the wanted name may belong to somebody else on that server.
+    user = None if row.mode == "resident" and not row.instance_id else row.access_user
     return {
-        "user": row.access_user,
+        "user": user,
         "host": row.floating_ip,
         "internal_ip": row.fixed_ip,
-        "command": gpu_access.ssh_command(row.access_user, row.floating_ip, port),
+        "command": gpu_access.ssh_command(user, row.floating_ip, port) if user else None,
     }
 
 
