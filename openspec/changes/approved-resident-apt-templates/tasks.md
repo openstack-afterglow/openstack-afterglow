@@ -1,0 +1,5 @@
+- [ ] Immutable templates, confirmation, and audit
+- [ ] In-domain request, preview, install/update and repository removal
+- [ ] Bounded apt cache search with refresh and pagination
+- [ ] Nine locales, operation classification and experience catalog
+- [ ] Role, guest container and integration validation
