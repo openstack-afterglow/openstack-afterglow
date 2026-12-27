@@ -7,7 +7,6 @@
   import { auth } from '$lib/stores/auth';
   import { api, ApiError } from '$lib/api/client';
   import type { Keypair } from '$lib/types/keypair';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import { Alert, Button, PageHeader, PageShell, ResourceToolbar } from '$lib/components/ui';
@@ -150,13 +149,11 @@
 
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
 
-  {#if loading}
-    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('keypairPage.title') })} />
-  {:else}
     <div data-tour="keypairs-list" class="space-y-4">
-      {#if keypairs.length === 0}<KeypairEmptyState onCreate={() => (showModal = true)} />{/if}
+      {#if !loading && !error && keypairs.length === 0}<KeypairEmptyState onCreate={() => (showModal = true)} />{/if}
       <KeypairListTable
         keypairs={view.rows}
+        loadingLabel={loading ? tl('state.loadingNamed', { name: t('keypairPage.title') }) : undefined}
         {view}
         {deleting}
         {copiedFingerprint}
@@ -165,5 +162,4 @@
         onDelete={deleteKeypair}
       />
     </div>
-  {/if}
 </PageShell>

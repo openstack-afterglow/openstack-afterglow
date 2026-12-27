@@ -8,14 +8,14 @@
 		busy?: boolean;
 		label?: string;
 		minBlockSize?: string;
-		children: Snippet;
+		children?: Snippet;
 	} = $props();
 </script>
 
 <div class="content-slot" style:min-block-size={minBlockSize} aria-busy={busy}>
 	{#if loading}
 		<LoadingState variant="section" {label} />
-	{:else}
+	{:else if children}
 		{@render children()}
 	{/if}
 </div>

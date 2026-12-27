@@ -75,12 +75,12 @@
 
 <style>
 	.animated-number { position: relative; display: inline-block; font-variant-numeric: tabular-nums; white-space: nowrap; }
-	.animated-number[data-rolling] .number-value { opacity: 0; }
+	.animated-number:global([data-rolling]) .number-value { opacity: 0; }
 	.animated-number :global(.number-reels) { position: absolute; inset: 0; pointer-events: none; }
 	.animated-number :global(.number-reel) { display: inline-grid; overflow: clip; vertical-align: top; }
 	.animated-number :global(.number-reel > span) { grid-area: 1 / 1; }
 	@media (prefers-reduced-motion: reduce) {
-		.animated-number[data-rolling] .number-value { opacity: 1; }
+		.animated-number:global([data-rolling]) .number-value { opacity: 1; }
 		.animated-number :global(.number-reels) { display: none; }
 	}
 </style>

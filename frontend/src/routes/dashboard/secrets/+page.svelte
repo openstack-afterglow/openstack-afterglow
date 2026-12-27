@@ -18,6 +18,7 @@
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { ContentSlot, TableLoadingRow } from '$lib/components/ui';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import FormModal from '$lib/components/ui/FormModal.svelte';
 	import { secretsApi, type SecretInfo, type ContainerInfo, type OrderInfo, type QuotaInfo } from '$lib/api/secrets';
@@ -47,7 +48,9 @@
 	let containers = $state<ContainerInfo[]>([]);
 	let orders = $state<OrderInfo[]>([]);
 	let quota = $state<QuotaInfo | null>(null);
-	let loading = $state(true);
+	let pending = $state<Record<Tab, boolean>>({ secrets: true, containers: true, orders: true, quota: true });
+	const tickets: Partial<Record<Tab, symbol>> = {};
+	const tabs: Tab[] = ['secrets', 'containers', 'orders', 'quota'];
 	let refreshing = $state(false);
 	let loaded = $state<Record<Tab, boolean>>({ secrets: false, containers: false, orders: false, quota: false });
 	let readErrors = $state<Record<Tab, string>>({ secrets: '', containers: '', orders: '', quota: '' });
@@ -123,6 +126,8 @@
 	const keyManagerEnabled = $derived($betaFeatures.keyManager || (page.data?.mockup?.active === true && isMockAuthActive()));
 
 	function clearKeyManagerState() {
+		for (const tab of tabs) delete tickets[tab];
+		pending = { secrets: false, containers: false, orders: false, quota: false };
 		secrets = [];
 		containers = [];
 		orders = [];
@@ -137,45 +142,43 @@
 	}
 
 
-	async function fetchAll(force = false) {
-		const requestToken = $auth.token ?? undefined;
-		const requestProject = $auth.projectId ?? undefined;
-		const requestOwner = sessionScopeKey($auth);
-		const current = () => sessionScopeKey($auth) === requestOwner && keyManagerEnabled;
-		if (!keyManagerEnabled) {
-			clearKeyManagerState();
-			loading = false;
-			return;
-		}
-		try {
-			const [s, c, o, q] = await Promise.allSettled([
-				secretsApi.listSecrets(requestToken, requestProject, force),
-				secretsApi.listContainers(requestToken, requestProject, force),
-				secretsApi.listOrders(requestToken, requestProject, force),
-				secretsApi.getEffectiveQuota(requestToken, requestProject, force),
-			]);
-			if (!current()) return;
-			if (s.status === 'fulfilled') secrets = s.value;
-			if (c.status === 'fulfilled') containers = c.value;
-			if (o.status === 'fulfilled') orders = o.value;
-			if (q.status === 'fulfilled') quota = q.value;
-			selection.retain(selectableIds());
-			for (const [tab, result] of [['secrets', s], ['containers', c], ['orders', o], ['quota', q]] as const) {
-				if (result.status === 'fulfilled') {
-					loaded[tab] = true;
-					readErrors[tab] = '';
-				} else {
-					readErrors[tab] = result.reason instanceof ApiError ? t('secrets.error.loadFailed', { status: result.reason.status }) : t('secrets.error.server');
+	async function fetchAll(force = false, skipInFlight = false) {
+		const token = $auth.token ?? undefined;
+		const project = $auth.projectId ?? undefined;
+		const owner = sessionScopeKey($auth);
+		if (!keyManagerEnabled || !token || !project) return;
+
+		async function load<T>(tab: Tab, read: () => Promise<T>, apply: (value: T) => void) {
+			if (skipInFlight && tickets[tab]) return;
+			const ticket = Symbol();
+			tickets[tab] = ticket;
+			pending[tab] = true;
+			const current = () => tickets[tab] === ticket && sessionScopeKey($auth) === owner && keyManagerEnabled;
+			try {
+				const value = await read();
+				if (!current()) return;
+				apply(value);
+				loaded[tab] = true;
+				readErrors[tab] = '';
+			} catch (error) {
+				if (!current()) return;
+				readErrors[tab] = error instanceof ApiError
+					? t('secrets.error.loadFailed', { status: error.status }) : t('secrets.error.server');
+			} finally {
+				if (current()) {
+					delete tickets[tab];
+					pending[tab] = false;
 				}
 			}
-		} catch (e) {
-			if (current()) {
-				const message = e instanceof ApiError ? t('secrets.error.loadFailed', { status: e.status }) : t('secrets.error.server');
-				readErrors = { secrets: message, containers: message, orders: message, quota: message };
-			}
-		} finally {
-			if (current()) loading = false;
 		}
+
+		// The aggregate promise is only for action completion; each tab commits in its own reader.
+		await Promise.all([
+			load('secrets', () => secretsApi.listSecrets(token, project, force), value => { secrets = value; if (activeTab === 'secrets') selection.retain(selectableIds()); }),
+			load('containers', () => secretsApi.listContainers(token, project, force), value => { containers = value; if (activeTab === 'containers') selection.retain(selectableIds()); }),
+			load('orders', () => secretsApi.listOrders(token, project, force), value => { orders = value; }),
+			load('quota', () => secretsApi.getEffectiveQuota(token, project, force), value => { quota = value; }),
+		]);
 	}
 
 	async function forceRefresh() {
@@ -184,7 +187,7 @@
 		finally { refreshing = false; }
 	}
 
-	const ar = createAutoRefresh(fetchAll, {
+	const ar = createAutoRefresh(() => { void fetchAll(false, true); }, {
 		storageKey: 'dashboard-secrets',
 		invokeOnMount: false,
 		defaultActive: true,
@@ -199,11 +202,9 @@
 		untrack(() => {
 			if (!enabled || !$auth.projectId) {
 				clearKeyManagerState();
-				loading = false;
 				return;
 			}
 			clearKeyManagerState();
-			loading = true;
 			void fetchAll();
 		});
 	});
@@ -375,8 +376,8 @@
 {/snippet}
 
 {#snippet listState(tab: Exclude<Tab, 'quota'>, count: number)}
-	{#if loading && !loaded[tab]}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('secrets.page.title') })} />
+	{#if pending[tab] && !loaded[tab]}
+		<LoadingState variant="section" label={tl('state.loadingNamed', { name: t('secrets.page.title') })} />
 	{:else if readErrors[tab]}
 		{@render readError()}
 	{:else if loaded[tab] && count}
@@ -577,11 +578,11 @@
 	{#if activeTab === 'quota' || (activeTab === 'secrets' ? secretView.rows.length : activeTab === 'containers' ? containerView.rows.length : orderView.rows.length)}{@render readError()}{/if}
 
 	{#if activeTab === 'secrets'}
-		<TableControls view={secretView} id="secret-search" bind:search={secretSearch} class={!loading && secrets.length ? 'lg:hidden' : ''} />
+		<TableControls view={secretView} id="secret-search" bind:search={secretSearch} class={loaded.secrets && secrets.length ? 'lg:hidden' : ''} />
 	{:else if activeTab === 'containers'}
-		<TableControls view={containerView} id="secret-container-search" bind:search={containerSearch} class={!loading && containers.length ? 'lg:hidden' : ''} />
+		<TableControls view={containerView} id="secret-container-search" bind:search={containerSearch} class={loaded.containers && containers.length ? 'lg:hidden' : ''} />
 	{:else if activeTab === 'orders'}
-		<TableControls view={orderView} id="secret-order-search" bind:search={orderSearch} class={!loading && orders.length ? 'lg:hidden' : ''} />
+		<TableControls view={orderView} id="secret-order-search" bind:search={orderSearch} class={loaded.orders && orders.length ? 'lg:hidden' : ''} />
 	{/if}
 	{#if activeTab === 'secrets'}
 		<div data-tour="secrets-list">
@@ -618,7 +619,7 @@
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-line">
-						{#if !secretView.rows.length}<TablePlaceholderRow colspan={7}>{@render listState('secrets', secrets.length)}</TablePlaceholderRow>{/if}
+						{#if !secretView.rows.length}{#if pending.secrets && !loaded.secrets}<TableLoadingRow colspan={7} label={tl('state.loadingNamed', { name: t('secrets.page.title') })} />{:else}<TablePlaceholderRow colspan={7}>{@render listState('secrets', secrets.length)}</TablePlaceholderRow>{/if}{/if}
 						{#each secretView.rows as s (s.id)}
 							<tr class="resource-selection-surface hover:bg-surface-sunken/30" data-selected={selection.has(s.id)} in:rowEnter out:rowExit use:rowChanged={s}>
 								<td class="py-3 pr-4">
@@ -694,7 +695,7 @@
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-line">
-						{#if !containerView.rows.length}<TablePlaceholderRow colspan={6}>{@render listState('containers', containers.length)}</TablePlaceholderRow>{/if}
+						{#if !containerView.rows.length}{#if pending.containers && !loaded.containers}<TableLoadingRow colspan={6} label={tl('state.loadingNamed', { name: t('secrets.page.title') })} />{:else}<TablePlaceholderRow colspan={6}>{@render listState('containers', containers.length)}</TablePlaceholderRow>{/if}{/if}
 						{#each containerView.rows as c (c.id)}
 							<tr class="resource-selection-surface hover:bg-surface-sunken/30" data-selected={selection.has(c.id)} in:rowEnter out:rowExit use:rowChanged={c}>
 								<td class="py-3 pr-4"><SelectionCheckbox checked={selection.has(c.id)} disabled={selectionBusy} ariaLabel={t('secrets.selection.item', { name: c.name ?? c.id })} onclick={() => selection.toggle(c.id)} /></td>
@@ -727,7 +728,7 @@
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-line">
-						{#if !orderView.rows.length}<TablePlaceholderRow colspan={5}>{@render listState('orders', orders.length)}</TablePlaceholderRow>{/if}
+						{#if !orderView.rows.length}{#if pending.orders && !loaded.orders}<TableLoadingRow colspan={5} label={tl('state.loadingNamed', { name: t('secrets.page.title') })} />{:else}<TablePlaceholderRow colspan={5}>{@render listState('orders', orders.length)}</TablePlaceholderRow>{/if}{/if}
 						{#each orderView.rows as o (o.id)}
 							<tr class="hover:bg-surface-sunken/30" in:rowEnter out:rowExit use:rowChanged={o}>
 								<td class="py-3 pr-4 font-mono text-xs text-ink-2">{o.id}</td>
@@ -750,9 +751,8 @@
 			</ResponsiveTable>
 
 	{:else if activeTab === 'quota'}
-		{#if loading}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('secrets.page.title') })} />
-		{:else if quota}
+		<ContentSlot loading={pending.quota && !loaded.quota} busy={pending.quota} minBlockSize="7rem" label={tl('state.loadingNamed', { name: t('secrets.page.title') })}>
+		{#if quota}
 			<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
 				{#each ([[t('secrets.tabs.secrets'), quota.secrets], [t('secrets.quota.orders'), quota.orders], [t('secrets.tabs.containers'), quota.containers], [t('secrets.quota.consumers'), quota.consumers], [t('secrets.quota.cas'), quota.cas]] as [string, number][]) as [label, val]}
 					<div class="bg-surface-sunken rounded-xl p-4 border border-line-2">
@@ -765,6 +765,7 @@
 		{:else}
 			<div class="text-center py-8 text-ink-2 text-sm">{t('secrets.quota.unavailable')}</div>
 		{/if}
+		</ContentSlot>
 	{/if}
 	<BulkSelectionOverlay
 		count={activeTab === 'secrets' || activeTab === 'containers' ? selection.count : 0}
