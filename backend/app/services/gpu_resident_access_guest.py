@@ -283,11 +283,13 @@ is_open() {
 
 # First no new login, then the end of everything that runs. Each step is tried even when an earlier one failed.
 close_account() {
-    local rc=0
+    local rc=0 observation=0
     # An expired account is refused by sshd itself as well as by PAM, for cron, at and the user manager too.
     usermod --lock --expiredate 1 -- "$user" >/dev/null 2>&1 && expired || rc=1
     rm -f -- "$key_file" || rc=1
     install_config "" || rc=$?
+    if [ "$#" != 0 ]; then end_audit before "$1" "$2" 0 || observation=$?; fi
+    if [ "$rc" = 0 ]; then rc=$observation; fi
     end_processes || { [ "$rc" != 0 ] || rc=75; }
     return "$rc"
 }
@@ -429,10 +431,8 @@ revoke)
     bind_account || rc=$?
     if [ "$rc" = 0 ]; then
         # Do not make an unavailable inventory prevent login closure or the existing UID cleanup.
-        observation=0 cleanup=0
-        end_audit before "$reservation" "$gpus" 0 || observation=$?
-        close_account || cleanup=$?
-        if [ "$cleanup" = 0 ]; then cleanup=$observation; fi
+        cleanup=0
+        close_account "$reservation" "$gpus" || cleanup=$?
         end_audit after "$reservation" "$gpus" "$cleanup" || { [ "$cleanup" = 0 ] && exit 75; exit "$cleanup"; }
     elif [ -f "$active" ]; then
         # The UID disappeared or changed. Do not signal or report the new identity as ours.

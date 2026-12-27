@@ -2699,9 +2699,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "8bb9796bb0fc7606510a75cdf8badc7fd7f15afa17e53a5630fbaae09ba97f37",
-  "reviewed_at": "2026-12-27T05:08:41Z",
-  "summary": "Review bounded session end reports and overlapping booking release fence"
+  "source_sha256": "efeaaa63316819dabcabbd000006c4207e1c943ce812201088667532daeb4cd2",
+  "reviewed_at": "2026-12-27T05:15:38Z",
+  "summary": "Review audit ordering after login revocation and cleanup status regression"
 }
 ```
 <!-- architecture-review:end -->
