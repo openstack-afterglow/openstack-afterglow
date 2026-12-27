@@ -7,3 +7,4 @@ GPU hardware execution, Spark, and Ubuntu AppArmor policy enforcement were not v
 ## Local verification
 
 - [x] Focused backend pytest (guest tools, external servers, resident access/end/limit, resident and reservation APIs): 7 files, 234 passed, 4 skipped, 5 warnings.
+- [x] Backend Ruff lint and format checks passed; 1,159 files already formatted.
