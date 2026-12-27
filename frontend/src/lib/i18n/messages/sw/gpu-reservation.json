@@ -327,5 +327,7 @@
 	"sessionEnd.process_scan_incomplete": "Ukaguzi wa michakato haukukamilika.",
 	"sessionEnd.rootful_container_unattributed": "Mmiliki wa nafasi iliyohifadhiwa hajathibitishwa kwa kontena za rootful zinazoendelea. Hakuna iliyosimamishwa.",
 	"sessionEnd.system_unit_active": "Huduma ya mfumo iliyosanidiwa kwa akaunti hii bado inatumika.",
-	"sessionEnd.system_unit_scan_incomplete": "Ukaguzi wa huduma za mfumo haukukamilika."
+	"sessionEnd.system_unit_scan_incomplete": "Ukaguzi wa huduma za mfumo haukukamilika.",
+	"sessionEnd.rootless_stopped": "Daemoni na makontena ya Rootless Docker yamethibitishwa kusimama",
+	"sessionEnd.rootless_cleanup_incomplete": "Haikuwezekana kuthibitisha kusimama kwa Rootless Docker."
 }

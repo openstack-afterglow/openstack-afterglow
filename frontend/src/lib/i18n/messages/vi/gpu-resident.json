@@ -303,5 +303,19 @@
 	"tools.unreachable": "Không thể kết nối với máy khách hoặc đọc trạng thái.",
 	"tools.unreported": "Máy khách chưa báo cáo trạng thái công cụ.",
 	"tools.unknown": "Không thể xem trạng thái công cụ.",
-	"tools.retry": "Lần kiểm tra tiếp theo: {time}"
+	"tools.retry": "Lần kiểm tra tiếp theo: {time}",
+	"tools.docker_ready": "Đã cấu hình; dùng được ở lần đăng nhập tiếp theo",
+	"tools.docker_preserved": "Giữ nguyên engine hiện có; thiếu công cụ rootless tương thích",
+	"tools.docker_unsupported": "Hệ điều hành hoặc kiến trúc không được hỗ trợ",
+	"tools.docker_interrupted": "Đang bắt đầu cài đặt hoặc cài đặt bị gián đoạn",
+	"tools.docker_repo": "Không thể xác minh kho hoặc khóa ký cố định",
+	"tools.docker_packages": "Không thể cài đặt gói một cách an toàn",
+	"tools.docker_config": "Không thể cấu hình daemon người dùng hoặc ID phụ",
+	"tools.docker_gpu": "Dùng được CPU; cấu hình NVIDIA CDI thất bại",
+	"tools.docker_installed": "Đã cài đặt",
+	"tools.skipped": "Không cần thiết",
+	"tools.docker_gpu_driver": "Không dùng được trình điều khiển NVIDIA; chưa thay đổi trình điều khiển",
+	"tools.docker_toolkit_repo": "Không thể xác minh kho hoặc khóa ký NVIDIA Toolkit",
+	"tools.docker_toolkit_packages": "Không thể cài đặt NVIDIA Toolkit mà không đổi các gói hiện có",
+	"tools.docker_gpu_configured": "Đã cấu hình CDI; chưa xác minh chạy GPU"
 }

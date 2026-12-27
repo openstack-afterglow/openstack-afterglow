@@ -19,13 +19,13 @@ rootless_install() {
         add_repo docker https://download.docker.com/linux/ubuntu/gpg '1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570' \
             "deb [arch=$arch signed-by=/etc/apt/keyrings/afterglow-docker.asc] https://download.docker.com/linux/ubuntu $code stable" || return 1
         docker_reason=docker_packages
-        packages=(docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras uidmap dbus-user-session slirp4netns)
+        packages=(docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras uidmap dbus-user-session slirp4netns iproute2 procps)
     else
         # A package promising a different engine is not a remediation for an existing install.
         # Permit already-installed extras (e.g. from Docker CE) or distro-provided rootless components.
         docker_reason=docker_preserved
         command -v docker >/dev/null || return 0
-        packages=(uidmap dbus-user-session slirp4netns)
+        packages=(uidmap dbus-user-session slirp4netns iproute2 procps)
         if ! command -v dockerd-rootless.sh >/dev/null || ! command -v rootlesskit >/dev/null; then
             # Only use an existing CE repository and only the matching extras version.
             local engine_version
@@ -57,10 +57,12 @@ ConditionPathExists=/etc/afterglow-rootless/accounts/%u-%U
 
 [Service]
 Type=notify
+NotifyAccess=all
 RuntimeDirectory=afterglow-docker
 RuntimeDirectoryMode=0700
 Environment=XDG_RUNTIME_DIR=%t/afterglow-docker
-Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus
+Environment=PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStart=/usr/bin/env dockerd-rootless.sh --host=unix://%t/afterglow-docker/docker.sock --data-root=%h/.local/share/afterglow-docker
 Delegate=yes
 KillMode=control-group
@@ -97,20 +99,29 @@ PROFILE
         /bin/bash "$state/rootless-account.sh" "$user" "$uid" || return 1
     fi
     docker_reason=docker_ready
-    if ! command -v nvidia-smi >/dev/null || ! timeout 8 nvidia-smi -L >/dev/null 2>&1; then return 0; fi
-    docker_reason=docker_gpu
+    local gpus
+    if ! gpus=$(timeout 8 nvidia-smi -L 2>/dev/null) || [[ $gpus != GPU\ * ]]; then
+        if [[ -d /sys/module/nvidia ]] || compgen -G '/dev/nvidia[0-9]*' >/dev/null; then
+            docker_reason=docker_gpu_driver
+            return 1
+        fi
+        return 0
+    fi
+    docker_reason=docker_toolkit_repo
     if ! command -v nvidia-ctk >/dev/null; then
         # Some Spark images already configure this repository. Use the same official upstream, pinned independently.
         add_repo nvidia https://nvidia.github.io/libnvidia-container/gpgkey 'c880576d6cf75a48e5027a871bac70fd0421ab07d2b55f30877b21f1c87959c9' \
             "deb [arch=$arch signed-by=/etc/apt/keyrings/afterglow-nvidia.asc] https://nvidia.github.io/libnvidia-container/stable/deb/$arch /" || return 1
+        docker_reason=docker_toolkit_packages
         packages=(nvidia-container-toolkit)
         protect_driver=1 apt_install_missing || return 1
     fi
+    docker_reason=docker_gpu
     # CDI is interpreted by Docker/runc; it doesn't use the legacy NVIDIA runtime or its global no-cgroups flag.
     # Keep the spec out of the rootful engine's default search paths.
     dockerd --help | grep -- '--cdi-spec-dir' >/dev/null || return 1
     timeout 25 nvidia-ctk cdi generate > "$scratch/nvidia.yaml" || return 1
-    [[ -s $scratch/nvidia.yaml ]] || return 1
+    grep -Eq '^kind: nvidia.com/gpu$' "$scratch/nvidia.yaml" || return 1
     install -d -m 0755 /etc/afterglow-rootless/cdi /etc/systemd/user/afterglow-docker.service.d
     publish /etc/afterglow-rootless/cdi/nvidia.yaml 0644 < "$scratch/nvidia.yaml" || return 1
     publish /etc/systemd/user/afterglow-docker.service.d/10-cdi.conf 0644 <<'UNIT' || return 1
@@ -118,7 +129,7 @@ PROFILE
 ExecStart=
 ExecStart=/usr/bin/env dockerd-rootless.sh --host=unix://%t/afterglow-docker/docker.sock --data-root=%h/.local/share/afterglow-docker --feature=cdi=true --cdi-spec-dir=/etc/afterglow-rootless/cdi
 UNIT
-    docker_reason=docker_ready
+    docker_reason=docker_gpu_configured
 }
 
 publish() {

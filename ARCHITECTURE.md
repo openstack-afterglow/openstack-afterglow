@@ -900,6 +900,9 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 **예약 게스트 기본 도구.** `reservation-guest-tools` 분산 background role은 접근 scheduler와 별개로 준비된 상주/연결/외부 게스트의 pinned 관리 SSH를 사용한다. 외부 설정 스크립트와 예약별 Linux cloud-init도 같은 root 전용 systemd timer를 준비한다. 설치·재시도 및 소유권은 게스트 파일에, advisory readback과 backoff는 Redis에 보관한다. 예약별 VM은 프로젝트와 예약 ID를 확인한 뒤 Nova 콘솔의 제한된 상태 코드만 읽는다. 기존 예약 설정/인스턴스 상세의 `guest_tools`는 접근 여부를 결정하지 않는다. 설치·연결 해제 계약: [예약 게스트 도구](docs/reservation-guest-tools.md).
 
+Rootless Docker uses a separate advisory status on the same guest timer. On supported Ubuntu guests it uses pinned APT sources, preserves existing engines and never grants booking accounts rootful Docker access. The root-owned booking enrollment controls the user service, whose socket is in the login runtime directory and whose data is per home. NVIDIA CDI is isolated from rootful defaults; the host UID slice remains the authority for device access. The end audit verifies the booking UID and namespaces, socket and linger state; the external disconnect path withdraws only hash-matching integration files. See [guest tools](docs/reservation-guest-tools.md).
+
+
 **등록 인스턴스의 예약 전원 제어.** 도메인 예약 방식(`on_demand`/`resident`)과 별개로, 상주형 도메인의 `managed` 인스턴스는 `instance_request["power_mode"]="on_demand"`로 opt-in할 수 있다(`PUT …/resident-instances/{id}/power`, 도메인 매니저, 비상주형으로 바꿀 때 `confirm_shutdown` 필수). 값이 없으면 상주다. `gpu_resident_power`가 상주 worker의 유지 tick 안에서 Nova 상태를 보고 `ready→stopping→off→starting→ready`를 진행한다. 상태·시도 기록은 `instance_request["power"]`에 두고 schema migration은 없다. 요청은 보내기 전에 row lock과 이전 기록 비교로 선점해 여러 worker가 한 번만 보낸다. 종료는 선점 뒤 resident lock 아래에서 예약·작업·Nova 상태·디스크를 다시 읽고, 게스트 스크립트가 같은 SSH 명령 안에서 사용 여부를 확인한 직후 `systemctl poweroff`를 실행한다(`nova stop`은 timeout 뒤 강제 종료하므로 쓰지 않는다). 확인 불가는 켜 둔다. 기동은 최대 4회다. `off` 인스턴스도 GPU를 점유한다. 비상주 예약의 시작은 서버 시계 기준 `on_demand_lead_minutes` 이후여야 한다.
 
 `ResidentPowerChoice`는 등록 마법사 전용이며 `ResidentPowerAction`은 매니저 목록과 상세에서 현재 모드·확인·제한 사유를 표시한다. 예약 폼은 인스턴스의 전원 모드로 자동 제안 시간만 조정하며, 직접 고른 시간이 너무 이르면 제출 전에 준비 시간 오류를 표시한다. 진행 중 또는 임박한 예약과 인스턴스 작업은 정책 저장을 막지 않고 워커의 종료만 막는다. 제거 중인 인스턴스는 변경할 수 없다. 상주형으로 전환할 때 비상주 시작 실패가 재시도 한도를 이미 소진했다면 대기 시각은 보존하고 기존 실패의 시도 횟수만 초기화한다. Nova의 busy·오류 상태를 무시하거나 인스턴스를 재생성하지 않는다.
@@ -2725,9 +2728,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "461187a854da09a19afdb65005098cabec65ef49083102c1df56b8fdb04c53c5",
-  "reviewed_at": "2026-12-27T16:47:22Z",
-  "summary": "Add optional, isolated reservation Rootless Docker provisioning and verified teardown"
+  "source_sha256": "d2c6be4025673523bdf4b34ae868ff0f1d26274661e263a878b8574ff5521778",
+  "reviewed_at": "2026-12-27T17:10:38Z",
+  "summary": "Review reservation Rootless Docker, NVIDIA stage status, booking teardown and local evidence"
 }
 ```
 <!-- architecture-review:end -->

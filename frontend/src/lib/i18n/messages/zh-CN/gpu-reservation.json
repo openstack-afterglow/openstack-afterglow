@@ -327,5 +327,7 @@
 	"sessionEnd.process_scan_incomplete": "未能完成进程检查。",
 	"sessionEnd.rootful_container_unattributed": "正在运行的 rootful 容器未能验证预订所有者，因此未停止。",
 	"sessionEnd.system_unit_active": "为该账户配置的系统服务仍处于活动状态。",
-	"sessionEnd.system_unit_scan_incomplete": "未能完成系统服务检查。"
+	"sessionEnd.system_unit_scan_incomplete": "未能完成系统服务检查。",
+	"sessionEnd.rootless_stopped": "已确认 Rootless Docker 守护进程和容器停止",
+	"sessionEnd.rootless_cleanup_incomplete": "无法确认 Rootless Docker 已停止。"
 }

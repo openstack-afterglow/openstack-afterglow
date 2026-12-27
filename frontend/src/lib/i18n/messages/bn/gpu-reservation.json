@@ -327,5 +327,7 @@
 	"sessionEnd.process_scan_incomplete": "প্রসেস পরীক্ষা সম্পন্ন করা যায়নি।",
 	"sessionEnd.rootful_container_unattributed": "চলমান rootful কনটেইনারের সংরক্ষণের মালিক যাচাই করা যায়নি। কোনো কনটেইনার বন্ধ করা হয়নি।",
 	"sessionEnd.system_unit_active": "এই অ্যাকাউন্টের জন্য কনফিগার করা একটি সিস্টেম পরিষেবা এখনো সক্রিয়।",
-	"sessionEnd.system_unit_scan_incomplete": "সিস্টেম পরিষেবার পরীক্ষা সম্পন্ন করা যায়নি।"
+	"sessionEnd.system_unit_scan_incomplete": "সিস্টেম পরিষেবার পরীক্ষা সম্পন্ন করা যায়নি।",
+	"sessionEnd.rootless_stopped": "Rootless Docker ডেমন ও কনটেইনার বন্ধ হয়েছে বলে নিশ্চিত",
+	"sessionEnd.rootless_cleanup_incomplete": "Rootless Docker বন্ধ হয়েছে কি না যাচাই করা যায়নি।"
 }

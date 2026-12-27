@@ -79,7 +79,8 @@ export interface SessionEndReport {
 	remaining_count: number;
 	issues: ('account_cleanup_incomplete' | 'booked_gpu_busy' | 'booking_uid_active' | 'container_scan_incomplete'
 		| 'gpu_scan_incomplete' | 'process_scan_incomplete' | 'rootful_container_unattributed'
-		| 'system_unit_active' | 'system_unit_scan_incomplete')[];
+		| 'rootless_cleanup_incomplete' | 'system_unit_active' | 'system_unit_scan_incomplete')[];
+	rootless?: 'stopped';
 	observed_at: string;
 }
 

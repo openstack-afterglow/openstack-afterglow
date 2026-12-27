@@ -24,9 +24,16 @@ _TERMINAL = frozenset({"ready", "preserved", "unsupported"})
 _REASONS = _TERMINAL | {"interrupted", "packages", "download", "checksum", "install"}
 _RECORD = re.compile(r"([a-z_]+) ([1-9]|1[0-6]) ([0-9]{1,12})")
 _CONSOLE_PREFIX = "AFTERGLOW-GUEST-TOOLS/1 "
-_DOCKER_TERMINAL = {"docker_ready", "docker_preserved", "docker_unsupported"}
+_DOCKER_TERMINAL = {"docker_ready", "docker_preserved", "docker_unsupported", "docker_gpu_configured"}
 _DOCKER_REASONS = _DOCKER_TERMINAL | {
-    "docker_interrupted", "docker_repo", "docker_packages", "docker_config", "docker_gpu",
+    "docker_interrupted",
+    "docker_repo",
+    "docker_packages",
+    "docker_config",
+    "docker_gpu",
+    "docker_gpu_driver",
+    "docker_toolkit_repo",
+    "docker_toolkit_packages",
 }
 _DOCKER_CONSOLE_PREFIX = "AFTERGLOW-ROOTLESS-DOCKER/1 "
 _LOG = logging.getLogger(__name__)
@@ -67,16 +74,14 @@ cat > "$tmp" <<'AFTERGLOW_GUEST_TOOLS_SCRIPT'
 {installer.rstrip()}
 AFTERGLOW_GUEST_TOOLS_SCRIPT
 chmod 0700 "$tmp"
-if [[ ! -f {_DIR}/rootless-account.sh ]]; then
-    cat > {_DIR}/rootless-account.sh <<'AFTERGLOW_ROOTLESS_ACCOUNT'
+cat > {_DIR}/.rootless-account.sh <<'AFTERGLOW_ROOTLESS_ACCOUNT'
 {_ACCOUNT.read_text(encoding="utf-8").rstrip()}
 AFTERGLOW_ROOTLESS_ACCOUNT
-fi
-if [[ ! -f {_DIR}/rootless-install.sh ]]; then
-    cat > {_DIR}/rootless-install.sh <<'AFTERGLOW_ROOTLESS_INSTALL'
+mv -fT {_DIR}/.rootless-account.sh {_DIR}/rootless-account.sh
+cat > {_DIR}/.rootless-install.sh <<'AFTERGLOW_ROOTLESS_INSTALL'
 {_ROOTLESS.read_text(encoding="utf-8").rstrip()}
 AFTERGLOW_ROOTLESS_INSTALL
-fi
+mv -fT {_DIR}/.rootless-install.sh {_DIR}/rootless-install.sh
 mv -fT "$tmp" {_DIR}/install.sh
 if systemctl is-active --quiet {_UNIT}.timer; then exit 0; fi
 write_unit() {{
@@ -119,9 +124,13 @@ systemctl enable --now --no-block {_UNIT}.timer
 """
 
 
-async def withdraw_rootless(row: GpuResidentInstance) -> None:
+def withdraw_command() -> str:
     program = _SOURCE.with_name("reservation-rootless-withdraw.sh").read_text(encoding="utf-8")
-    status = await gpu_resident_ssh.run_status(row, row.floating_ip, gpu_resident_ssh.root_script(program))
+    return gpu_resident_ssh.root_script(program)
+
+
+async def withdraw_rootless(row: GpuResidentInstance) -> None:
+    status = await gpu_resident_ssh.run_status(row, row.floating_ip, withdraw_command())
     if status != 0:
         raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
 
@@ -140,7 +149,7 @@ def parse_status(text: str, *, console: bool = False, docker: bool = False) -> t
     for line in lines:
         if console and not line.startswith(prefix):
             continue
-        match = _RECORD.fullmatch(line.removeprefix(_CONSOLE_PREFIX) if console else line)
+        match = _RECORD.fullmatch(line.removeprefix(prefix) if console else line.strip())
         if match and match[1] in reasons:
             return match[1], int(match[3])
     return None
@@ -155,6 +164,22 @@ async def _read(kind: str, ident: str) -> dict:
     return json.loads(raw) if raw else {}
 
 
+def _docker_stages(state: str) -> dict:
+    tool = gpu = "pending"
+    engine = state
+    if state == "docker_ready":
+        tool = gpu = "skipped"
+    elif state in {"docker_preserved", "docker_unsupported", "unreachable"}:
+        tool = gpu = state
+    elif state == "docker_gpu_driver":
+        engine, tool, gpu = "docker_installed", "skipped", state
+    elif state.startswith("docker_toolkit_"):
+        engine, tool, gpu = "docker_installed", state, "pending"
+    elif state in {"docker_gpu", "docker_gpu_configured"}:
+        engine, tool, gpu = "docker_installed", "docker_installed", state
+    return {"engine": engine, "toolkit": tool, "gpu": gpu}
+
+
 async def detail(kind: str, ident: str, *, expected: bool = True) -> dict | None:
     if not expected:
         return None
@@ -167,7 +192,7 @@ async def detail(kind: str, ident: str, *, expected: bool = True) -> dict | None
     until = entry.get("after") if state not in _TERMINAL and state != "pending" else None
     result = {"state": state, "retry_at": until}
     if "docker" in entry:
-        result["docker"] = entry["docker"]
+        result["docker"] = {**entry["docker"], "stages": _docker_stages(entry["docker"]["state"])}
     return result
 
 
@@ -219,8 +244,11 @@ async def _on_demand(row: GpuReservation) -> tuple[tuple[str, int] | None, tuple
 async def _observe(kind: str, row: GpuResidentInstance | GpuReservation, ident: str) -> None:
     entry = await _read(kind, ident)
     now = int(time.time())
-    if (entry.get("state") in _TERMINAL and entry.get("docker", {}).get("state") in _DOCKER_TERMINAL
-            or entry.get("after", 0) > now):
+    if (
+        entry.get("state") in _TERMINAL
+        and entry.get("docker", {}).get("state") in _DOCKER_TERMINAL
+        or entry.get("after", 0) > now
+    ):
         return
     failures = min(entry.get("failures", 0) + 1, 10)
     docker = None
@@ -244,11 +272,21 @@ async def _observe(kind: str, row: GpuResidentInstance | GpuReservation, ident: 
     if docker_state not in _DOCKER_TERMINAL:
         next_check = min(next_check, docker_retry)
     await cache.get_backend().set(
-        _key(kind, ident), json.dumps({
-            "state": state, "failures": failures, "after": next_check,
-            "docker": {"state": docker_state, "retry_at": docker_retry if docker_state in _DOCKER_REASONS
-                       and docker_state not in _DOCKER_TERMINAL else None},
-        }).encode(), 90 * 86400
+        _key(kind, ident),
+        json.dumps(
+            {
+                "state": state,
+                "failures": failures,
+                "after": next_check,
+                "docker": {
+                    "state": docker_state,
+                    "retry_at": docker_retry
+                    if docker_state in _DOCKER_REASONS and docker_state not in _DOCKER_TERMINAL
+                    else None,
+                },
+            }
+        ).encode(),
+        90 * 86400,
     )
 
 

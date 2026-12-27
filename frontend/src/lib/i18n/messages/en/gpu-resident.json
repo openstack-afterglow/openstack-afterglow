@@ -303,5 +303,19 @@
 	"tools.unreachable": "Could not reach the guest or read its status.",
 	"tools.unreported": "The guest has not reported its tool status.",
 	"tools.unknown": "Tool status is unavailable.",
-	"tools.retry": "Next check: {time}"
+	"tools.retry": "Next check: {time}",
+	"tools.docker_ready": "Configured; available on your next login",
+	"tools.docker_preserved": "Existing engine preserved; compatible rootless tools unavailable",
+	"tools.docker_unsupported": "Unsupported operating system or architecture",
+	"tools.docker_interrupted": "Installation starting or interrupted",
+	"tools.docker_repo": "Could not verify the repository or pinned signing key",
+	"tools.docker_packages": "Could not safely install packages",
+	"tools.docker_config": "Could not configure the user daemon or subordinate IDs",
+	"tools.docker_gpu": "CPU available; NVIDIA CDI setup failed",
+	"tools.docker_installed": "Installed",
+	"tools.skipped": "Not needed",
+	"tools.docker_gpu_driver": "NVIDIA driver not usable; no driver changes were made",
+	"tools.docker_toolkit_repo": "Could not verify the NVIDIA Toolkit repository or signing key",
+	"tools.docker_toolkit_packages": "Could not install NVIDIA Toolkit without changing existing packages",
+	"tools.docker_gpu_configured": "CDI configured; GPU runtime not yet verified"
 }

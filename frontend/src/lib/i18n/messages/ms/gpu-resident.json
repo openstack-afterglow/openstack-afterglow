@@ -303,5 +303,19 @@
 	"tools.unreachable": "Tidak dapat menghubungi tetamu atau membaca statusnya.",
 	"tools.unreported": "Tetamu belum melaporkan status alat.",
 	"tools.unknown": "Status alat tidak tersedia.",
-	"tools.retry": "Semakan seterusnya: {time}"
+	"tools.retry": "Semakan seterusnya: {time}",
+	"tools.docker_ready": "Dikonfigurasi; tersedia pada log masuk seterusnya",
+	"tools.docker_preserved": "Enjin sedia ada dikekalkan; alat rootless yang serasi tiada",
+	"tools.docker_unsupported": "Sistem pengendalian atau seni bina tidak disokong",
+	"tools.docker_interrupted": "Pemasangan bermula atau terganggu",
+	"tools.docker_repo": "Repositori atau kunci tandatangan tetap tidak dapat disahkan",
+	"tools.docker_packages": "Pakej tidak dapat dipasang dengan selamat",
+	"tools.docker_config": "Daemon pengguna atau ID bawahan tidak dapat dikonfigurasi",
+	"tools.docker_gpu": "CPU boleh digunakan; persediaan NVIDIA CDI gagal",
+	"tools.docker_installed": "Dipasang",
+	"tools.skipped": "Tidak diperlukan",
+	"tools.docker_gpu_driver": "Pemacu NVIDIA tidak boleh digunakan; tiada perubahan dibuat",
+	"tools.docker_toolkit_repo": "Repositori atau kunci tandatangan NVIDIA Toolkit tidak dapat disahkan",
+	"tools.docker_toolkit_packages": "NVIDIA Toolkit tidak dapat dipasang tanpa mengubah pakej sedia ada",
+	"tools.docker_gpu_configured": "CDI dikonfigurasi; operasi GPU belum disahkan"
 }

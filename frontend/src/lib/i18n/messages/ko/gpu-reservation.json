@@ -327,5 +327,7 @@
 	"sessionEnd.process_scan_incomplete": "프로세스 검사를 완료하지 못했습니다.",
 	"sessionEnd.rootful_container_unattributed": "실행 중인 rootful 컨테이너의 예약 소유자를 확인할 수 없어 종료하지 않았습니다.",
 	"sessionEnd.system_unit_active": "이 계정으로 설정된 시스템 서비스가 여전히 활성 상태입니다.",
-	"sessionEnd.system_unit_scan_incomplete": "시스템 서비스 검사를 완료하지 못했습니다."
+	"sessionEnd.system_unit_scan_incomplete": "시스템 서비스 검사를 완료하지 못했습니다.",
+	"sessionEnd.rootless_stopped": "Rootless Docker 데몬과 컨테이너 종료 확인",
+	"sessionEnd.rootless_cleanup_incomplete": "Rootless Docker 종료를 확인하지 못했습니다."
 }

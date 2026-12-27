@@ -36,6 +36,7 @@ from app.services import (
     gpu_resident_volumes,
     gpu_shared_volumes,
     gpu_vpn,
+    reservation_guest_tools,
 )
 from tests.test_gpu_management import DOMAIN, KEY, MANAGER, NOW, env, read, tick  # noqa: F401 — env is a fixture
 
@@ -103,6 +104,8 @@ class Server:
                 )
             elif command == gpu_resident_ssh.root_script(gpu_external_guest.INSPECT):
                 process.stdout.write(outer.report.decode())
+            elif command == reservation_guest_tools.withdraw_command():
+                pass
             elif PACKAGES in command:
                 await process.stdin.read()
                 process.stdout.write(self.packages(command))
@@ -663,7 +666,10 @@ async def test_removal_closes_the_accounts_and_touches_nothing_else(lab):
     lab.server.commands.clear()
     await tick(start=NOW + timedelta(hours=3))
     assert await read(lab.env, row.resident_id) is None
-    assert lab.server.commands == [gpu_resident_ssh.root_script(gpu_resident_ssh.ACCESS_SCRIPT, "sync")]
+    assert lab.server.commands == [
+        gpu_resident_ssh.root_script(gpu_resident_ssh.ACCESS_SCRIPT, "sync"),
+        reservation_guest_tools.withdraw_command(),
+    ]
     async with lab.factory() as session:
         assert (await session.scalars(select(GpuExternalServer))).all() == []
     assert await add(lab)  # The address and key are free again.

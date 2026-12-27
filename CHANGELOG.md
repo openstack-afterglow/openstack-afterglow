@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 예약 서버에서 `docker` 그룹 권한 없이 사용자별 Rootless Docker를 준비합니다. Docker, NVIDIA Toolkit, GPU 설정 상태를 구분하며 예약 종료 보고서에 Rootless Docker 정리 결과를 표시합니다.
+- Reservation guests can provision per-user Rootless Docker without `docker` group membership, with separate Docker, NVIDIA Toolkit and GPU setup status and a rootless cleanup result in the booking end report.
+
 ## [1.58.31] - 2026-12-27 (UTC)
 
 ### Fixed

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Root-only, launched independently of booking and management account provisioning.
 set -euo pipefail
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 umask 077
 state=/var/lib/afterglow-management/guest-tools
 bin=/usr/local/bin
@@ -29,7 +29,10 @@ apt_install_missing() {
         -o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
     timeout 120 apt-get update -o APT::Update::Error-Mode=any "${opts[@]}" || return 1
     plan=$(apt-get -s install "${opts[@]}" "${missing[@]}") || return 1
-    if grep -Eq '^(Remv |Inst [^ ]+ \[)' <<< "$plan"; then return 1; fi
+    if grep -E '^(Remv |Inst [^ ]+ \[)' <<< "$plan" >&2; then
+        echo 'Afterglow refused an APT transaction that would remove or upgrade installed packages' >&2
+        return 1
+    fi
     # Recheck under apt's transaction lock, before dpkg can unpack anything. This also guards against races
     # between the simulation and the actual install. No removals are allowed by --no-remove.
     cat > "$scratch/no-upgrades" <<'HOOK'

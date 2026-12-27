@@ -303,5 +303,19 @@
 	"tools.unreachable": "গেস্টের সাথে সংযোগ বা তার অবস্থা পড়া যায়নি।",
 	"tools.unreported": "গেস্ট এখনও সরঞ্জামের অবস্থা জানায়নি।",
 	"tools.unknown": "সরঞ্জামের অবস্থা পাওয়া যাচ্ছে না।",
-	"tools.retry": "পরবর্তী পরীক্ষা: {time}"
+	"tools.retry": "পরবর্তী পরীক্ষা: {time}",
+	"tools.docker_ready": "কনফিগার করা হয়েছে; পরের লগইনে ব্যবহার করা যাবে",
+	"tools.docker_preserved": "বিদ্যমান ইঞ্জিন রাখা হয়েছে; সামঞ্জস্যপূর্ণ rootless সরঞ্জাম নেই",
+	"tools.docker_unsupported": "অসমর্থিত অপারেটিং সিস্টেম বা আর্কিটেকচার",
+	"tools.docker_interrupted": "ইনস্টলেশন শুরু হচ্ছে বা বাধাগ্রস্ত হয়েছে",
+	"tools.docker_repo": "সংগ্রহস্থল বা নির্দিষ্ট স্বাক্ষর কী যাচাই করা যায়নি",
+	"tools.docker_packages": "নিরাপদে প্যাকেজ ইনস্টল করা যায়নি",
+	"tools.docker_config": "ব্যবহারকারীর ডেমন বা অধীনস্থ আইডি কনফিগার করা যায়নি",
+	"tools.docker_gpu": "CPU ব্যবহার করা যাবে; NVIDIA CDI সেটআপ ব্যর্থ",
+	"tools.docker_installed": "ইনস্টল করা হয়েছে",
+	"tools.skipped": "প্রয়োজন নেই",
+	"tools.docker_gpu_driver": "NVIDIA ড্রাইভার ব্যবহারযোগ্য নয়; ড্রাইভার পরিবর্তন করা হয়নি",
+	"tools.docker_toolkit_repo": "NVIDIA Toolkit সংগ্রহস্থল বা স্বাক্ষর কী যাচাই করা যায়নি",
+	"tools.docker_toolkit_packages": "বিদ্যমান প্যাকেজ না বদলে NVIDIA Toolkit ইনস্টল করা যায়নি",
+	"tools.docker_gpu_configured": "CDI কনফিগার করা হয়েছে; GPU চালানো এখনও যাচাই করা হয়নি"
 }
