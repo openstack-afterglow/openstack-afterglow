@@ -1,0 +1,3 @@
+- [ ] Audit and update host paths and add regression tests.
+- [ ] Localize architecture, compatibility and memory presentation.
+- [ ] Verify in native arm64 containers and document real-host checks; regenerate catalog and validate stamp.
