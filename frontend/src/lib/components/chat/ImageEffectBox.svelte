@@ -135,6 +135,8 @@
 	img.pending { opacity: 0; }
 	img.direct { animation: image-fade .2s ease-out both; }
 	@keyframes image-fade { from { opacity: 0; } }
+	/* The fade is the reduced-motion arrival, so it keeps its 200ms under the global motion reset. */
+	@media (prefers-reduced-motion: reduce) { .image-effect img.direct { animation-duration: .2s !important; } }
 	.failure { display: grid; justify-items: center; gap: .375rem; padding: .5rem; color: var(--color-state-danger-text); font-size: var(--type-support); text-align: center; overflow-wrap: anywhere; }
 	.failure span { color: var(--color-ink-1); }
 </style>

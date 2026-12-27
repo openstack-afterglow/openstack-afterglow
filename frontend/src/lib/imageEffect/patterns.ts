@@ -92,7 +92,7 @@ function snow(x: number, y: number, t: number, height: number, pitch: number, ba
 		const d = Math.min(
 			segment(px, py, 0, 0, arm, 0),
 			segment(px, py, arm / 2, 0, arm / 2 + branch / 2, branch * 0.866));
-		v = Math.max(v, 1 - smoothstep(0.3 * pitch, 0.7 * pitch, d));
+		v = Math.max(v, 1 - smoothstep(0.28 * pitch, 0.62 * pitch, d));
 	}
 	return v;
 }

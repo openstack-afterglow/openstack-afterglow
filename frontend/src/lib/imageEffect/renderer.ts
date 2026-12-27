@@ -243,6 +243,8 @@ void main() {
 	if (uReveal == 3) lod = baseLod() + 6.0 * pow(1.0 - R, 1.4);
 
 	vec3 picture;
+	/* Where the shockwave's glow may show: the picture that is already in, never the waiting dots. */
+	float lit = -1.0;
 	if (uReveal == 7) {
 		float front = (1.22 * R - 0.06) * uSize.y;
 		float band = 0.16 * uSize.y;
@@ -267,6 +269,7 @@ void main() {
 		float filled = smoothstep(0.5, 0.66, R);
 		picture = mix(halftone, sharp, filled);
 		a = max(disc * step(0.001, R), filled);
+		lit = max(disc * smoothstep(0.1, 0.35, R), filled);
 	} else {
 		picture = pic(p, move, lod);
 	}
@@ -284,7 +287,7 @@ void main() {
 		float t = clamp(ringX / 3.0 + 0.5, 0.0, 1.0) * 3.0;
 		vec3 c0 = vec3(0.314, 0.549, 1.0), c1 = vec3(0.627, 0.431, 1.0), c2 = vec3(1.0, 0.431, 0.706), c3 = vec3(1.0, 0.745, 0.549);
 		vec3 glow = t < 1.0 ? mix(c0, c1, t) : t < 2.0 ? mix(c1, c2, t - 1.0) : mix(c2, c3, t - 2.0);
-		float g = strength * exp(-0.5 * ringX * ringX) * a;
+		float g = strength * exp(-0.5 * ringX * ringX) * (lit < 0.0 ? a : lit);
 		vec3 screened = 1.0 - (1.0 - col) * (1.0 - glow * g * 0.16);
 		vec3 tinted = mix(col, glow, g * 0.12);
 		col = mix(tinted, screened, uDark);
