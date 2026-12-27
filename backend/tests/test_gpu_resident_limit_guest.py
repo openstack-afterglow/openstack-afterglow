@@ -89,6 +89,9 @@ def test_limit_with_real_logins(tmp_path, release):
         docker(
             *("run", "-d", "--name", name, "--label", "purpose=agentos-test", "--network", "none"),
             *("--cgroupns", "private", "--cap-add", "SYS_ADMIN", "--hostname", name),
+            # Match the root helper's process visibility on a real guest.
+            "--cap-add",
+            "SYS_PTRACE",
             *(
                 arg
                 for rule in (

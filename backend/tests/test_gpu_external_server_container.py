@@ -57,6 +57,7 @@ def server(tmp_path):
     try:
         docker(
             "run", "-d", "--name", name, "--label", label, "--cgroupns=private", "--cap-add", "SYS_ADMIN",
+            "--cap-add", "SYS_PTRACE",  # Match the audit visibility of root on a real guest.
             "--security-opt", "apparmor=unconfined", "--security-opt", "seccomp=unconfined",
             "--tmpfs", "/run", "--tmpfs", "/run/lock", "-p", "127.0.0.1::22", name,
         )  # fmt: skip
@@ -135,7 +136,9 @@ async def test_a_bare_metal_server_from_first_contact_to_removal(lab, server, mo
 
     await tick(start=NOW + timedelta(hours=3))
     ended = await booking(lab, created["reservation_id"])
-    assert ended.status == "completed" and ended.resource_released_at is not None
+    assert ended.status == "completed"
+    assert ended.resource_released_at is not None, (ended.last_error_code, ended.session_end_report)
+    assert ended.session_end_report["clean"] is True
     assert await login(lab.server.port, "alice", alice) is None
 
     # bob exists on the server and is not ours: his booking gets a suffixed account and his own stays as it was.

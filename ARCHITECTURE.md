@@ -2715,9 +2715,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c5adb4ebec384ff2374b3edfaafd292879fb33e8276a302e0e9f105f354d8826",
-  "reviewed_at": "2026-12-27T09:20:55Z",
-  "summary": "Integrate resident session-end auditing with UID-bound account resolution and verify their shared test contracts"
+  "source_sha256": "fa4c244fa3a7e8b68a3456e1ec780b88deb6aa8508750dfd64a866fa970a213c",
+  "reviewed_at": "2026-12-27T09:44:30Z",
+  "summary": "Provide Python standard library and root process visibility to Ubuntu end-audit fixtures"
 }
 ```
 <!-- architecture-review:end -->
