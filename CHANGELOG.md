@@ -7,6 +7,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 고성능 컴퓨팅 예약 화면: 안내·경고 카드를 오른쪽 위 알림으로 옮기고(닫으면 다음 로그인 때 다시 표시, **1주일간 보지 않기**), 예약 한도는 **+ 사용 등록** 왼쪽의 작은 표시로 줄였으며, 일정표를 도구 줄 바로 아래에서 남은 높이만큼 보여 줍니다. 정렬·표시 옵션은 **보기 설정**으로 모았습니다.
+- HPC reservations: notices are now toasts, the booking quota is a short text beside the register button, and the schedule starts under the toolbar.
+- 모든 화면의 새로고침을 기호 버튼과 주기 선택이 붙은 하나의 컨트롤로 바꿨습니다.
+- Every refresh control is now one split button: force refresh plus the interval selector.
+
 ## [1.58.32] - 2026-12-27 (UTC)
 
 ### Fixed
