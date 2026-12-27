@@ -1244,3 +1244,70 @@ async def test_vm_create_public_path_preserves_explicit_approved_schedule_in_fir
     assert datetime.fromisoformat(metadata["afterglow_usage_expires_at"]) == expiry
     assert metadata["afterglow_usage_action"] == "delete" and metadata["afterglow_usage_delete_volumes"] == "true"
     assert metadata["afterglow_usage_reason"] == "study"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "entry",
+    [
+        item
+        for item in registry.registry_entries()
+        if item.minimum_catalogue_version == 3 and item.effect == "external_mutation"
+    ],
+    ids=lambda entry: entry.name,
+)
+async def test_v3_write_tools_require_member_and_selected_operation(runtime, monkeypatch, entry):
+    monkeypatch.setattr(
+        "app.services.mcp_control_plane.registry_types.get_settings",
+        lambda: SimpleNamespace(**{entry.service_flag: True}),
+    )
+    monkeypatch.setattr(registry, "_refuse_held_resources", AsyncMock())
+    handler = AsyncMock(return_value=entry.output.model_construct(revoked_key_id="key"))
+    preview = AsyncMock(
+        return_value=registry.McpMutationPreview(
+            resource_identity="resource",
+            current_state=None,
+            intended_transition="change",
+            dependent_resources=[],
+            destructive=entry.destructive,
+            estimated_effect=None,
+            fingerprint="test",
+        )
+    )
+    entry = replace(entry, handler=handler, preview_builder=preview)
+    args = entry.arguments.model_construct(project_id="b")
+    runtime.grant.catalogue_version = 3
+    principal = replace(runtime.principal, catalogue_version=3)
+    reader_grant = replace(principal, scopes=frozenset({"mcp:read"}))
+    for call in (registry.build_mutation_preview, registry.dispatch):
+        with pytest.raises(ValueError, match="unavailable"):
+            await call(registry.ConsumerCloudContext(reader_grant), entry=entry, arguments=args)
+    runtime.grant.approved_projects[1].update(roles=["reader"], can_write=False, operations=["read"])
+    for call in (registry.build_mutation_preview, registry.dispatch):
+        with pytest.raises(authority.McpGrantStateError, match="does not allow management"):
+            await call(registry.ConsumerCloudContext(principal), entry=entry, arguments=args)
+    handler.assert_not_awaited()
+    preview.assert_not_awaited()
+    runtime.grant.approved_projects[1].update(roles=["member"], can_write=True, operations=["read", entry.operation])
+    await registry.build_mutation_preview(registry.ConsumerCloudContext(principal), entry=entry, arguments=args)
+    await registry.dispatch(registry.ConsumerCloudContext(principal), entry=entry, arguments=args)
+    assert preview.await_args.args[0].project_id == handler.await_args.args[0].project_id == "b"
+    assert entry.public_confirmation
+
+
+def test_v3_catalogue_is_additive_and_requires_reconsent(monkeypatch):
+    flags = {entry.service_flag: True for entry in registry.registry_entries() if entry.service_flag}
+    monkeypatch.setattr("app.services.mcp_control_plane.registry_types.get_settings", lambda: SimpleNamespace(**flags))
+    principal = registry.McpPrincipal("grant", "user", "a", 1, frozenset({"mcp:read", "mcp:write"}), "oauth")
+    tools = {
+        version: {entry.name for entry in registry.enabled_entries(replace(principal, catalogue_version=version))}
+        for version in (1, 2, 3)
+    }
+    new = {entry.name for entry in registry.registry_entries() if entry.minimum_catalogue_version == 3}
+    assert len(new) == 23
+    assert tools[3] - tools[2] == new
+    assert len(tools[2] - tools[1]) == 6
+    assert all(name.startswith("afterglow_reservation_") for name in tools[2] - tools[1])
+    for name in new:
+        with pytest.raises(ValueError, match="newer catalogue"):
+            registry.entry_by_name(name).require_allowed(replace(principal, catalogue_version=2))

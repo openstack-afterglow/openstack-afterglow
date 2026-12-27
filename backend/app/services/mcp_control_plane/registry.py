@@ -39,6 +39,8 @@ from app.services.mcp_control_plane import (
     tools_network_routing,
     tools_object_storage,
     tools_orchestration,
+    tools_palimpsest,
+    tools_project_services,
     tools_reservations,
 )
 from app.services.mcp_control_plane.authentication import McpPrincipal, lock_principal_grant, resolve_principal_target
@@ -243,6 +245,7 @@ _TOOL_DOMAIN_PREFIXES: tuple[tuple[str, str], ...] = (
     ("afterglow_object_storage_", "object_storage"),
     ("afterglow_key_manager_", "key_manager"),
     ("afterglow_waygate_", "waygate"),
+    ("afterglow_palimpsest_", "palimpsest"),
 )
 
 _INVENTORY_DOMAIN_PREFIXES: tuple[tuple[str, str], ...] = (
@@ -266,6 +269,7 @@ _INVENTORY_SERVICE_FLAGS = {
     "object_storage": "service_swift_enabled",
     "key_manager": "service_barbican_enabled",
     "waygate": "service_waygate_enabled",
+    "palimpsest": "service_palimpsest_enabled",
     # Heat, Octavia and Designate have no Afterglow deployment flag; their tools report an
     # unavailable service when the project's catalog has no endpoint.
     "identity": None,
@@ -3618,6 +3622,8 @@ _ENTRIES = (
     *tools_load_balancer.ENTRIES,
     *tools_dns.ENTRIES,
     *tools_reservations.ENTRIES,
+    *tools_project_services.ENTRIES,
+    *tools_palimpsest.ENTRIES,
 )
 
 

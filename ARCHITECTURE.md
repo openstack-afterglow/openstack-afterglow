@@ -1290,6 +1290,10 @@ Consumer MCP `connection._prevent_write_replay`는 해당 grant 전용 session�
 Volume attach의 POST는 genuine attachment ID를 생략할 수 있으므로 POST 비교만으로 Nova/Cinder 일치를 판단하지 않는다. 관측된 raw Nova GET의 `attachment_id`를 Cinder binding의 관측 ID와 직접 대조하고 모순은 post-dispatch unknown으로 남긴다. 기존 same/new-key unresolved hold를 재사용하며 새 registry/API/schema/설정이나 async 빈 binding 동작을 추가·변경하지 않는다.
 
 
+### MCP 프로젝트 서비스 카탈로그 v3
+
+Drover·Waygate·Palimpsest의 도구 23개는 새 동의/개인 키에만 추가되며 카탈로그 v1·v2 목록은 바뀌지 않는다. `tools_project_services.py`와 `tools_palimpsest.py`는 grant 소유 connection 및 네이티브 서비스 인가를 사용하고 부모·프로젝트·키 소유권과 출력 필드를 검증한다. 변경은 public preview/confirm 및 invocation 원장을 재사용하며 작업 ID와 안전한 활동 기록을 남긴다. kubeconfig, WireGuard 설정, 패키지 발급 키 및 바이너리 전송은 MCP 밖에 유지한다. DB 스키마 변경은 없다. [서비스/API 매핑](docs/mcp-project-services.md)을 참조한다.
+
 ### MCP OpenStack 서비스 확장 (2026-12-15)
 
 Registry `2026-12-15.1`의 기반 타입은 `mcp_control_plane/registry_types.py`에 있고, 서비스별 도구는 `tools_network_routing.py`, `tools_compute_extra.py`, `tools_identity.py`, `tools_object_storage.py`, `tools_file_storage.py`, `tools_orchestration.py`, `tools_load_balancer.py`, `tools_dns.py`가 각자 `ENTRIES`로 정의한다. `registry.py`가 이를 하나의 닫힌 목록으로 합치고 `validate_registry_inventory`가 prefix→도메인→서비스 플래그 분류를 강제한다(새 도메인 `identity`, `orchestration`, `load_balancer`, `dns`는 플래그 없음, endpoint 부재 시 실패). VM 삭제 정리는 `services/instance_cleanup.py`를 브라우저와 MCP가 공유한다. Lumen bridge(`api/mcp_lumen.py`)는 handler `ValueError`를 `400 mcp_tool_refused`로 전달하고 시간 초과·pydantic 검증 오류는 일반 실패로 둔다. 도구 목록·제약은 `docs/api/auth.md`의 "MCP OpenStack 서비스 확장"이 정본이다.
@@ -2736,9 +2740,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b8df6b61a4fcde95723b83105fe02675ceca49fde12080391d5f302135cb02f6",
-  "reviewed_at": "2026-12-27T20:03:20Z",
-  "summary": "Release 1.58.33: simpler access, booking tabs and toasts, usage graphs, rootless Docker"
+  "source_sha256": "a00a376b7e8ca7ff579e57da11fe9bf9c96a387e23649a8b8028840d9a32d41a",
+  "reviewed_at": "2026-12-27T22:15:57Z",
+  "summary": "1.58.34 통합: MCP 카탈로그 v3 프로젝트 서비스 도구(feat/mcp-services) 병합 검토"
 }
 ```
 <!-- architecture-review:end -->

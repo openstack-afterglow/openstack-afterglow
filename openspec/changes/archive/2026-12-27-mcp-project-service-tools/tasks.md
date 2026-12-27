@@ -1,0 +1,4 @@
+- [x] Inventory project APIs and identify secret and transport exclusions.
+- [x] Add versioned tools with native checks and preview/confirmation.
+- [x] Summarize connection access in nine consent locales without internal IDs.
+- [x] Verify permissions, version compatibility and local checks.

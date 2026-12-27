@@ -856,3 +856,7 @@ An unfinished built-in `generate_image` call reserves a square placeholder (at m
 ### 독립 로그인 셸의 뷰포트 경계
 
 `AuthStudioShell`은 현재 뷰포트 높이를 헤더 트랙과 나머지를 채우는 단일 콘텐츠 트랙으로 나눈다. 데스크톱의 아트와 폼 모두 그 트랙의 끝까지 늘어나며, 독립 인증 화면의 `EntryTopbar` 내부 내비게이션도 뷰포트 폭을 사용한다. 랜딩의 최대 폭은 유지한다. 좁거나 짧은 화면에서 폼은 패널 내부에서 스크롤하며, 목업 배너의 여유 공간도 레이아웃 대신 해당 스크롤 영역에 둔다.
+
+### MCP connection access by service
+
+The project permission step summarizes the selected read/create/change-or-delete operations per service. It displays neither capability identifiers nor actions that cannot be enabled by the connection. Native policy failures retain the explicit unavailable state. The summary uses the existing disclosure, project layout and nine locale bundles.
