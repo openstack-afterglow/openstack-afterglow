@@ -192,6 +192,7 @@
 	"timeline.rangeTwoWeeks": "২ সপ্তাহ",
 	"timeline.collection": "সর্বশেষ নমুনা {time}",
 	"timeline.sampleStep": "প্রতি {seconds} সেকেন্ডে ব্যবহার রেকর্ড করা হয়",
+	"timeline.viewOptions": "দেখার সেটিং",
 	"timeline.filters": "সময়সূচির ফিল্টার",
 	"timeline.mobileHelp": "সহায়তা",
 	"timeline.mobileNotice": "বুকিংয়ের আগে",

@@ -6,7 +6,7 @@
 </script>
 
 <!-- One column: transient toasts, then the notices a page keeps open (NoticeToasts). -->
-<div class="fixed top-16 right-4 z-[var(--z-toast)] flex flex-col gap-2 w-80 max-w-[calc(100vw_-_2rem)] pointer-events-none">
+<div class="fixed top-16 right-4 z-[var(--z-toast)] flex flex-col gap-2 w-96 max-w-[calc(100vw_-_2rem)] pointer-events-none">
 {#if $toast.length > 0}
 <div
 	class="flex flex-col gap-2"

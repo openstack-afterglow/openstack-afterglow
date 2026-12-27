@@ -540,12 +540,9 @@
 			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomIn')} title={t('timeline.zoomIn')} disabled={zoom >= MAX_TIMELINE_ZOOM} onclick={() => changeZoom(zoom * 1.4)}>+</Button>
 {/snippet}
 
-{#snippet filters()}
-	<div class={mobile ? 'sheet-controls flex flex-wrap items-center gap-x-3 gap-y-2' : 'contents'} role="group" aria-label={t('timeline.filters')}>
-		{#if viewMode === 'grid'}
-			<div class="w-full sm:w-44"><TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} /></div>
+{#snippet viewOptions()}
 			<div class="flex items-center gap-2 text-sm text-ink-2">
-				<label class={mobile ? 'shrink-0 whitespace-nowrap' : 'sr-only'} for="gpu-timeline-sort">{t('timeline.sort')}</label>
+				<label class="shrink-0 whitespace-nowrap" for="gpu-timeline-sort">{t('timeline.sort')}</label>
 				<div class="w-44">
 					<SelectInput id="gpu-timeline-sort" bind:value={sort}>
 						<option value="hardware">{t('timeline.sortHardware')}</option>
@@ -559,6 +556,14 @@
 					<option value="asc">{t('timeline.sortAscending')}</option>
 				</SelectInput>
 			</div>
+			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={bookedOnly} />{t('timeline.bookedOnly')}</label>
+			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={compact} />{t('timeline.compact')}</label>
+{/snippet}
+
+{#snippet filters()}
+	<div class={mobile ? 'sheet-controls flex flex-wrap items-center gap-x-3 gap-y-2' : 'contents'} role="group" aria-label={t('timeline.filters')}>
+		{#if viewMode === 'grid'}
+			<div class="w-full sm:w-44"><TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} /></div>
 			<div class="flex items-center gap-2 text-sm text-ink-2">
 				<label class={mobile ? 'shrink-0 whitespace-nowrap' : 'sr-only'} for="gpu-timeline-graph">{tm('graph.label')}</label>
 				<div class="w-52">
@@ -571,8 +576,14 @@
 					</SelectInput>
 				</div>
 			</div>
-			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={bookedOnly} />{t('timeline.bookedOnly')}</label>
-			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={compact} />{t('timeline.compact')}</label>
+			{#if mobile}
+				{@render viewOptions()}
+			{:else}
+				<details class="view-options">
+					<summary>{t('timeline.viewOptions')}</summary>
+					<div class="view-options-panel">{@render viewOptions()}</div>
+				</details>
+			{/if}
 		{/if}
 		{#if list}
 			<div class="view-switch" class:ms-auto={mobile}>
@@ -599,7 +610,7 @@
 		</div>
 	{:else}
 	<div class="flex flex-wrap items-center gap-2.5">
-		<h2 id="gpu-timeline-title" class="me-1 text-lg font-semibold text-ink-0">{t('timeline.title')}</h2>
+		<h2 id="gpu-timeline-title" class="sr-only">{t('timeline.title')}</h2>
 		<div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('timeline.navigation')}>
 			<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
 			{@render zoomButtons()}
@@ -837,7 +848,7 @@
 <style>
 	/* It scrolls in both directions itself, so that the dates and both label columns can stay in view. */
 	/* The rest of the window below the header, the tabs and the toolbar. */
-	.timeline-scroll { max-height: max(24rem, calc(100dvh - 17rem)); overflow: auto; overscroll-behavior-x: contain; overflow-anchor: none; }
+	.timeline-scroll { max-height: max(24rem, calc(100dvh - 21.5rem)); overflow: auto; overscroll-behavior-x: contain; overflow-anchor: none; }
 	.cpu-track { --chart-height: 4.75rem; min-height: 5.25rem; }
 	.timeline-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 	.timeline-grid {
@@ -959,6 +970,36 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.mini-meter meter { width: 100%; min-width: 0; height: 0.5rem; }
+	.view-options { position: relative; }
+	.view-options summary {
+		display: flex;
+		align-items: center;
+		min-height: var(--control-height);
+		padding: 0.375rem 0.625rem;
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-md);
+		background: var(--color-surface-raised);
+		color: var(--color-ink-1);
+		font-size: var(--type-support);
+		font-weight: 500;
+		cursor: pointer;
+	}
+	.view-options-panel {
+		position: absolute;
+		inset-inline-end: 0;
+		top: calc(100% + 0.25rem);
+		z-index: 9;
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		width: max-content;
+		max-width: min(24rem, 90vw);
+		padding: 0.75rem;
+		border: 1px solid var(--color-line-2);
+		border-radius: var(--radius-lg);
+		background: var(--color-surface-raised);
+		box-shadow: var(--shadow-overlay-compact);
+	}
 	:global(.register-pill) { border-radius: 999px; }
 	.preview-tip {
 		position: fixed;

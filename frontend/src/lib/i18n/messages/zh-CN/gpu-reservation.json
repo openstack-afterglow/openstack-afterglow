@@ -192,6 +192,7 @@
 	"timeline.rangeTwoWeeks": "2 周",
 	"timeline.collection": "最后采集 {time}",
 	"timeline.sampleStep": "每 {seconds} 秒记录一次用量",
+	"timeline.viewOptions": "显示设置",
 	"timeline.filters": "日程筛选",
 	"timeline.mobileHelp": "帮助",
 	"timeline.mobileNotice": "预约前须知",

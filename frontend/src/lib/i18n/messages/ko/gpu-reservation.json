@@ -192,6 +192,7 @@
 	"timeline.rangeTwoWeeks": "2주",
 	"timeline.collection": "마지막 수집 {time}",
 	"timeline.sampleStep": "{seconds}초마다 사용량 기록",
+	"timeline.viewOptions": "보기 설정",
 	"timeline.filters": "일정표 필터",
 	"timeline.mobileHelp": "도움말",
 	"timeline.mobileNotice": "예약 전 안내",

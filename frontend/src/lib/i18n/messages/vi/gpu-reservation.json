@@ -192,6 +192,7 @@
 	"timeline.rangeTwoWeeks": "2 tuần",
 	"timeline.collection": "Lấy mẫu lần cuối lúc {time}",
 	"timeline.sampleStep": "Ghi mức sử dụng mỗi {seconds} giây",
+	"timeline.viewOptions": "Tùy chọn hiển thị",
 	"timeline.filters": "Bộ lọc lịch",
 	"timeline.mobileHelp": "Trợ giúp",
 	"timeline.mobileNotice": "Trước khi đặt lịch",

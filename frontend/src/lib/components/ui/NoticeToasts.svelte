@@ -20,12 +20,14 @@
 	import { auth } from '$lib/stores/auth';
 	import { closeNotice, noticeHidden, snoozeNotice } from '$lib/utils/noticeDismissals.svelte';
 
-	let { notices, limit = 2, ondismiss }: { notices: Notice[]; limit?: number; ondismiss?: () => void } = $props();
+	let { notices, limit = 1, ondismiss }: { notices: Notice[]; limit?: number; ondismiss?: () => void } = $props();
 	let expanded = $state(false);
 	const open = $derived(notices
 		.filter((notice) => notice.keys.some((key) => !noticeHidden($auth, notice.kind, key)))
 		.sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent)));
-	const shown = $derived(expanded ? open : open.slice(0, limit));
+	// One notice at a time keeps the toolbar free; two urgent ones are both shown.
+	const visible = $derived(Math.max(limit, Math.min(2, open.filter((notice) => notice.urgent).length)));
+	const shown = $derived(expanded ? open : open.slice(0, visible));
 
 	function close(notice: Notice) {
 		closeNotice($auth, notice.keys);
@@ -61,9 +63,9 @@
 				<button type="button" class="notice-close" aria-label={t('toast.dismiss')} onclick={() => close(notice)}>×</button>
 			</div>
 		{/each}
-		{#if open.length > limit}
+		{#if open.length > visible}
 			<div class="self-end">
-				<Button variant="secondary" size="sm" onclick={() => (expanded = !expanded)}>{expanded ? t('notices.fewer') : t('notices.more', { count: open.length - limit })}</Button>
+				<Button variant="secondary" size="sm" onclick={() => (expanded = !expanded)}>{expanded ? t('notices.fewer') : t('notices.more', { count: open.length - visible })}</Button>
 			</div>
 		{/if}
 	</div>

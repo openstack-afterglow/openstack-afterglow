@@ -192,6 +192,7 @@
 	"timeline.rangeTwoWeeks": "2 weeks",
 	"timeline.collection": "Last sample {time}",
 	"timeline.sampleStep": "Usage sampled every {seconds} s",
+	"timeline.viewOptions": "View settings",
 	"timeline.filters": "Schedule filters",
 	"timeline.mobileHelp": "Help",
 	"timeline.mobileNotice": "Before you book",

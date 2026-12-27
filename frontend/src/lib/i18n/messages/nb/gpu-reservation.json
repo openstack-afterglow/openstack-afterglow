@@ -192,6 +192,7 @@
 	"timeline.rangeTwoWeeks": "2 uker",
 	"timeline.collection": "Siste måling {time}",
 	"timeline.sampleStep": "Bruk måles hvert {seconds}. sekund",
+	"timeline.viewOptions": "Visningsvalg",
 	"timeline.filters": "Planfiltre",
 	"timeline.mobileHelp": "Hjelp",
 	"timeline.mobileNotice": "Før du bestiller",

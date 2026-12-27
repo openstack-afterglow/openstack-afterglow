@@ -192,6 +192,7 @@
 	"timeline.rangeTwoWeeks": "2週間",
 	"timeline.collection": "最終測定 {time}",
 	"timeline.sampleStep": "{seconds} 秒ごとに使用量を記録",
+	"timeline.viewOptions": "表示設定",
 	"timeline.filters": "スケジュールの絞り込み",
 	"timeline.mobileHelp": "ヘルプ",
 	"timeline.mobileNotice": "予約前のご案内",

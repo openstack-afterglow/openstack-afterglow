@@ -49,6 +49,7 @@ describe('NoticeToasts', () => {
 		expect(screen.getByRole('alert').textContent).toContain('ending-a');
 		await close();
 		await view.rerender({ notices: [notice('plain'), ending('a'), ending('b')] });
+		expect(screen.queryByText('plain')).toBeNull();
 		expect(screen.queryByText('ending-a')).toBeNull();
 		expect(screen.getByRole('alert').textContent).toContain('ending-b');
 	});
@@ -56,8 +57,8 @@ describe('NoticeToasts', () => {
 	it('does not stack endlessly and keeps actions on the notice', async () => {
 		const onclick = vi.fn();
 		render(NoticeToasts, { notices: ['one', 'two', 'three', 'four'].map((name) => notice(name, { actions: [{ label: `go ${name}`, onclick }] })) });
-		expect(screen.queryByText('three')).toBeNull();
-		await fireEvent.click(screen.getByRole('button', { name: t('notices.more', { count: 2 }) }));
+		expect(screen.queryByText('two')).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: t('notices.more', { count: 3 }) }));
 		expect(screen.getByText('four')).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: 'go one' }));
 		expect(onclick).toHaveBeenCalledOnce();
