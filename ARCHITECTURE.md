@@ -2736,9 +2736,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "54a5f860e92bb77c6dcad2c4f24a1f2b1d602925ec2aa9ca135112ff391df09b",
-  "reviewed_at": "2026-12-27T19:59:33Z",
-  "summary": "Release 1.58.33 integration: five feature branches merged, detail test and import order fixed, changelog sections consolidated"
+  "source_sha256": "b8df6b61a4fcde95723b83105fe02675ceca49fde12080391d5f302135cb02f6",
+  "reviewed_at": "2026-12-27T20:03:20Z",
+  "summary": "Release 1.58.33: simpler access, booking tabs and toasts, usage graphs, rootless Docker"
 }
 ```
 <!-- architecture-review:end -->
