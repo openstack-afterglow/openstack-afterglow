@@ -111,7 +111,8 @@ async def test_one_query_serves_every_instance_and_sums_only_complete_machines(w
     assert set(a["gpu_metrics"]) == {0, 1}
     # A measured zero stays zero.
     assert b["metrics"]["gpu_power"]["values"][:4] == [None, None, 0.0, None]
-    assert b["gpu_metrics"] == {}
+    # A single GPU has its own line in the calendar as well.
+    assert set(b["gpu_metrics"]) == {0}
 
 
 async def test_what_is_missing_says_why_and_is_never_a_number(world):
@@ -321,6 +322,16 @@ async def test_wide_steps_read_averages_that_equal_the_samples(server):
     assert wide["metrics"]["gpu_temp"]["values"] == [61.0] * 4
     kinds = [key.split(":")[4] for key in server.backend.data]
     assert kinds.count("mean") <= 2 and "models" in kinds
+
+
+async def test_a_late_sample_leaves_no_hole_but_an_outage_does(server):
+    # 121 s apart drifts past a 120 s slot once; five missing minutes are a real gap.
+    await sample(server, [T0 + 110, T0 + 241, T0 + 370])
+    await sample(server, [T0 + 900])
+    (lane,) = (await ask("gpu_temp", end=T0 + 960, step=120))["lanes"]
+    values = lane["metrics"]["gpu_temp"]["values"]
+    assert values[:4] == [61.0] * 4
+    assert values[4:7] == [None] * 3 and values[7] == 61.0
 
 
 async def test_samples_from_before_the_update_stay_readable(server):

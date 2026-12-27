@@ -239,7 +239,8 @@ async def history(
         lane = lanes[row.resident_id]
         if metric in GPU_METRICS:
             machine = aggregate(metric, list(devices.values()), row.gpu_count, grid.count)
-            if row.gpu_count > 1:
+            # One GPU has its own line in the calendar too.
+            if row.gpu_count > 0:
                 for index in range(row.gpu_count):
                     lane["gpu_metrics"].setdefault(index, {})[metric] = entry(metric, devices.get(index, []), missing)
         lane["metrics"][metric] = entry(metric, machine, missing)

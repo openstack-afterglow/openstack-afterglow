@@ -12,7 +12,7 @@ import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores
 import type { ResidentStatus } from '$lib/types/gpuReservation';
 import GpuResidentManager from '../GpuResidentManager.svelte';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: { PUBLIC_API_BASE: 'http://localhost:8000' } }));
 vi.mock('$lib/api/client', () => ({ api: mocks, ApiError: class ApiError extends Error {}, getBaseUrl: () => 'http://localhost:8000' }));
 vi.hoisted(() => {
@@ -89,6 +89,42 @@ describe('resident GPU manager', () => {
 		expect(row.getByText(/lee/)).toBeTruthy();
 		expect(await row.findByText(/^GPU .*42/)).toBeTruthy();
 		expect(row.getByRole('link', { name: 'Lab station' }).getAttribute('href')).toBe('/dashboard/compute/gpu-reservations/resident/resident-one');
+	});
+
+	it('changes power policy directly from a row even with an active booking', async () => {
+		const power = { mode: 'resident', state: 'on', failed: false, kept_on: null } as const;
+		rows = [lane({ capabilities: { power: true }, power, bookings: {
+			current: [{ reservation_id: 'a', user: 'kim', status: 'active', gpu_indices: null, starts_at: at(-HOUR), ends_at: at(HOUR) }],
+			next: null, count: 1,
+		} })];
+		mocks.put.mockReset().mockImplementation(async () => {
+			const result = { ...power, mode: 'on_demand' as const };
+			rows = [{ ...rows[0], power: result }];
+			return result;
+		});
+		const onchanged = vi.fn();
+		open({ onchanged });
+		render(ConfirmDialog);
+		const row = await rowOf('Lab station');
+		const action = row.getByRole('button', { name: `${t('power.change')}: Lab station` });
+		await fireEvent.click(action);
+		const confirm = within(await screen.findByRole('dialog'));
+		await fireEvent.click(confirm.getByRole('button', { name: t('power.change') }));
+		expect(mocks.put).toHaveBeenCalledWith(`${endpoint}/resident-one/power`, { mode: 'on_demand', confirm_shutdown: true }, expect.any(String), 'alpha');
+		await row.findByText(t('power.current', { mode: t('power.onDemand') }));
+		expect(onchanged).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		['external', 'externalOnly'], ['linked', 'linkedOnly'], ['managed', 'rebootRestricted'],
+	] as const)('disables the two-way action for a %s resident-only instance and gives the reason', async (management, key) => {
+		rows = [lane({ management, capabilities: { power: false } })];
+		open();
+		const row = await rowOf('Lab station');
+		const action = row.getByRole<HTMLButtonElement>('button', { name: `${t('power.change')}: Lab station` });
+		expect(action.disabled).toBe(true);
+		expect(row.getByText(t(`power.${key}`))).toBeTruthy();
+		expect(row.getByText(t('power.current', { mode: t('power.resident') }))).toBeTruthy();
 	});
 
 	it('names how an instance got here, never as something to press', async () => {

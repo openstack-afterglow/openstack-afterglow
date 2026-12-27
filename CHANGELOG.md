@@ -7,10 +7,27 @@
 
 ## [Unreleased]
 
+## [1.58.31] - 2026-12-27 (UTC)
+
+### Fixed
+
+- 예약 일정표에서 GPU가 1개인 서버의 GPU 줄에 값이 나오지 않던 문제와, 외부 서버 그래프가 규칙적으로 끊기던 문제를 고쳤습니다.
+- The calendar shows the GPU line of servers with one GPU, and graphs of external servers no longer break when a sample arrives a few seconds late.
+
 ### Added
 
 - 관리자 라이브러리에 **Hub 쿼터** 화면을 추가했습니다. Palimpsest Hub의 무료·유료 등급별 이미지 게시 한도를 보고 바꾸며, 공개 게시는 사용자별, 내부 게시는 프로젝트별 재정의를 설정하거나 되돌릴 수 있습니다. 한도를 낮춰도 기존 이미지는 삭제되지 않습니다. OpenStack 프로젝트 쿼터와는 별개입니다.
 - Added **Hub Quotas** to the administrator Libraries page. It shows and changes the image publication limits of the Palimpsest Hub by tier, and sets or resets overrides per user (public) or project (internal). Lowering a limit deletes nothing. These are not OpenStack project quotas.
+
+### Changed
+
+- 고성능 컴퓨팅 예약자는 전원 모드를 선택하지 않습니다. 선택한 인스턴스의 준비 시간이 기본 시작 시각에 적용되고, 시간 안내는 너무 이른 경우에만 표시됩니다. 도메인 예약 방식 카드는 예약마다 VM을 생성하는 기존 도메인에만 남습니다.
+- HPC booking no longer asks users to choose a power mode. The chosen instance’s lead time adjusts suggested starts and is explained only when the chosen time is too early. The domain booking-mode card remains only for legacy per-booking domains.
+- 도메인 매니저는 인스턴스 관리 목록과 상세에서 전원 모드를 확인하고 양방향으로 바꿀 수 있습니다. 상주형 전환은 꺼진 인스턴스를 켜며, 비상주형 전환은 사용 중이거나 예약이 임박한 인스턴스를 끄지 않습니다.
+- Domain managers can confirm power-mode changes from the instance row or detail. Switching to resident starts an off instance; switching to non-resident does not interrupt use or a nearby booking.
+- 휴대전화의 고성능 컴퓨팅 예약표에서 상단 도구 모음을 고정하고 필터와 도움말을 시트로 옮겼습니다. 인스턴스 정보 아래에 6시간 일정표를 표시하며, 예약 폼은 하단 버튼이 고정된 전체 화면으로 열립니다. 데스크톱 화면은 그대로입니다.
+- On phones, the high-performance computing schedule has a sticky toolbar, filter and help sheets, and a full-width six-hour timeline below each instance header. The booking form opens full screen with sticky actions. The desktop layout is unchanged.
+
 
 ## [1.58.30] - 2026-12-27 (UTC)
 

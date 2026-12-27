@@ -193,6 +193,8 @@
 	"timeline.collection": "Siste måling {time}",
 	"timeline.sampleStep": "Bruk måles hvert {seconds}. sekund",
 	"timeline.filters": "Planfiltre",
+	"timeline.mobileHelp": "Hjelp",
+	"timeline.mobileNotice": "Før du bestiller",
 	"timeline.sort": "Sorter",
 	"timeline.sortName": "Navn (standard)",
 	"timeline.sortGpu": "Flest GPU-er",

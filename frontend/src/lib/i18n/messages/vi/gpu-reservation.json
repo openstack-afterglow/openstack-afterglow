@@ -193,6 +193,8 @@
 	"timeline.collection": "Lấy mẫu lần cuối lúc {time}",
 	"timeline.sampleStep": "Ghi mức sử dụng mỗi {seconds} giây",
 	"timeline.filters": "Bộ lọc lịch",
+	"timeline.mobileHelp": "Trợ giúp",
+	"timeline.mobileNotice": "Trước khi đặt lịch",
 	"timeline.sort": "Sắp xếp",
 	"timeline.sortName": "Theo tên (mặc định)",
 	"timeline.sortGpu": "Nhiều GPU nhất",

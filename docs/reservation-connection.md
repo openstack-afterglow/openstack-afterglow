@@ -4,6 +4,12 @@ On the high-performance computing reservation page, **Connect** lists your curre
 
 `GET /api/v1/gpu-reservations/mine` is an owner-only, no-store feed for the caller's current domain: resident (registered instance and external server) bookings from any project, and per-booking VM bookings of the current project only. It never returns another domain's bookings. Active bookings within their time window with an SSH username and address include `access: { user, host, command }` alongside the existing `ssh_command`. Other entries have null access and do not trigger the notice.
 
+## Phone schedule and booking form
+
+On phones, **Today**, **Filters**, **Help** and **Register usage** stay above the resident schedule while it scrolls. The first visit opens **Before you book**; you can reopen it whenever you need the guidance. **Filters** includes search, sorting, graph, reservation-only and compact settings, and the schedule/list switch. **Help** explains eligibility, readings and gestures.
+
+The schedule shows six hours at normal zoom. Swipe sideways to move through time. To book an available slot, hold a free lane still, then drag to select the start and end. The full-screen booking form keeps its actions at the bottom while you scroll through fields and GPU choices. The desktop layout and booking rules have not changed.
+
 ## Ownership and required role
 
 | Booking | Who it belongs to | Where it can be viewed, edited, cancelled, finished and extended |
@@ -16,6 +22,14 @@ Create and change requests (`POST /api/v1/gpu-reservations`, `POST …/resident`
 ## Display names
 
 Domain managers can edit the display name from the registered resource detail. `PUT /api/v1/gpu-reservations/resident-instances/{id}/display-name` accepts `{ "name": "short-label" }` and only updates the registry name and activity log. Names must be unique within the working domain and are limited to 63 characters. This does not rename the underlying server.
+
+## Registered instance power policy
+
+Bookings do not select a power mode. For registered instances the form uses the chosen instance’s lead time in suggested times and explains the minimum only when the start is too early. The backend still enforces the minimum lead time (30 minutes by default) for a new or rescheduled non-resident booking.
+
+Domain managers can select the mode in the create wizard or confirm a later change in the instance management row or detail panel. The existing `PUT /api/v1/gpu-reservations/resident-instances/{id}/power` accepts `{ "mode": "resident" }` or `{ "mode": "on_demand", "confirm_shutdown": true }`. Linked instances, external servers and instances that disallow restart cannot opt in. Changing the policy does not change an existing booking. Reconciliation starts an off instance after a switch to resident; switching the other way does not shut down an instance in use or when a booking is near. Powering off does not release allocated GPU capacity.
+
+The domain’s separate booking mode and settings API are unchanged. The manager’s booking-mode card is shown only for domains still using per-booking VM creation.
 
 ## CPU details
 
