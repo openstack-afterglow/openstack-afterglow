@@ -1784,6 +1784,7 @@ async def test_every_tool_declares_its_consent_operation():
         "afterglow_object_storage_object_create",
         "afterglow_orchestration_stack_create",
         "afterglow_port_create",
+        "afterglow_reservation_create",
         "afterglow_router_create",
         "afterglow_security_group_create",
         "afterglow_security_group_rule_create",

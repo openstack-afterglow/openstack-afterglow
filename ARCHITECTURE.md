@@ -1138,6 +1138,8 @@ Browser access/refresh 검증은 `jwt_service`의 `algorithms=["HS256"]` 단일 
 
 ### 개인 MCP 연결·공개 리소스
 
+**MCP 예약 카탈로그 (source/local):** SQL 144는 `mcp_delegated_grants.catalogue_version`의 기본값을 1로 두고 새 개인 키 및 OAuth 동의만 2로 발급한다. 갱신은 버전을 바꾸지 않는다. 카탈로그 1의 도구 목록과 커서를 유지하며 `afterglow_capabilities_get`·initialize는 새 기능을 안내한다. 카탈로그 2의 예약 도구는 승인 프로젝트와 현재 native 역할을 확인하고 웹 예약 서비스를 공유한다. 조회에는 다른 사용자의 예약·접속 식별 정보를 내보내지 않으며, 변경은 기존 `mcp:write`, 프로젝트별 작업 동의, 미리보기·확정 및 원장을 거친다.
+
 외부 AI → Afterglow의 inbound Streamable HTTP는 `mcp.public_url`이 지정되면 그 URL 자체를 리소스로 사용한다. DMSLAB의 요청 공개 주소는 `https://cloud.dmslab.re.kr/mcp`이며 같은 dashboard host의 `/mcp` exact·`/mcp/` 경계와 `/.well-known/` discovery를 backend로 전달한다. `/mcpevil`과 frontend 동의 화면 `/oauth/mcp/authorize`는 이 routing에 포함하지 않는다. Explicit root resource는 dedicated host에서만 exact `/`·`/oauth/` 경로를 backend로 전달하며 shared web/API host 전체를 빼앗지 않는다. Unset 설정은 기존 public API base의 `/api/v1/mcp`를 따른다. Helm·생성 Kubernetes·Kolla·canonical Compose proxy는 rewrite/credential redirect 없이 이 경계를 보존한다.
 
 Helm·생성 Kubernetes는 web/API fallback과 별도 `afterglow-mcp-ingress`를 렌더하며, MCP의 Exact resource·slash-suffixed Prefix와 Traefik priority1000을 함께 적용한다. 기본 `strictPrefixMatching=false`에서도 `/mcpevil`을 넘기지 않고 bare `/mcp`가 web root fallback에 지지 않는다. Main Ingress가 합집합 TLS hosts의 certificate를 소유한다. 생성 ingress는 static overlay 뒤 마지막으로 적용한다. Native Traefik3.5.6(arm64) HTTP38조건 및 두 negative control을 관찰했지만 Kubernetes list/watch와 upstream은 합성이며 TLS·CRD transport annotations는 QA에서만 제외했다.
@@ -2695,9 +2697,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "23db4dabdaa95a052936519ad22857234d3f387b50c8c8fd51d82d5e9776ad13",
-  "reviewed_at": "2026-12-27T03:00:42Z",
-  "summary": "Isolate reservation tool scheduling and advisory status from SSH access"
+  "source_sha256": "a0d188f86eaee89f3719d3d8cbcb7a93318125de8b09bb85a6f4ba685cc71c43",
+  "reviewed_at": "2026-12-27T03:39:31Z",
+  "summary": "Persist the consented MCP catalogue and reuse reservation service boundaries"
 }
 ```
 <!-- architecture-review:end -->

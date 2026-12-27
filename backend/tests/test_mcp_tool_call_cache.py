@@ -152,3 +152,18 @@ async def test_read_grant_cannot_invoke_mutation_after_manage_schema_cache_refre
         assert denied["result"]["isError"] is True
         assert denied["result"].get("structuredContent") is None
         assert mutations == []
+
+
+@pytest.mark.asyncio
+async def test_legacy_catalogue_discovery_does_not_authorize_reservation_calls(running_mcp):
+    async with running_mcp() as client:
+        result = (await rpc(client, "tools/call", {"name": "afterglow_capabilities_get", "arguments": {}}))["result"]
+        capabilities = result["structuredContent"]
+        assert capabilities["catalogue_version"] == 1
+        assert capabilities["latest_catalogue_version"] == 2
+        assert capabilities["reconnect_required"] is True
+        assert "afterglow_reservation_connection_get" in capabilities["latest_tools"]
+        assert "reservations" not in capabilities["enabled_domains"]
+        denied = await rpc(client, "tools/call", {"name": "afterglow_reservation_connection_get", "arguments": {}})
+        assert denied["result"]["isError"] is True
+        assert "reconnect" in denied["result"]["content"][0]["text"]

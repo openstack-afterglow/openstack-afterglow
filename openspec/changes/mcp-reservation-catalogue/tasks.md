@@ -1,0 +1,3 @@
+- [x] Persist and enforce catalogue version; verify additive upgrade and legacy access.
+- [x] Add reservation reads and confirmed writes with owner and project fences.
+- [ ] Localize reconnection, document the contract and verify locally.

@@ -23,6 +23,7 @@ from starlette.types import Message, Receive, Scope, Send
 
 from app.config import get_settings
 from app.services.mcp_control_plane.authentication import McpAuthenticationError, McpPrincipal, verify_mcp_bearer
+from app.services.mcp_control_plane.catalogue_version import LEGACY_CATALOGUE_VERSION, catalogue_instructions
 from app.services.mcp_control_plane.clients import (
     McpClientObservationUnavailable,
     client_observation,
@@ -32,6 +33,7 @@ from app.services.mcp_control_plane.ledger import (
     McpInvocationError,
     McpMutationAuthorizationDenied,
     authorize_mutation_dispatch,
+    canonical_arguments_hash,
     claim_mutation,
     complete_mutation,
     fail_pre_dispatch,
@@ -47,6 +49,7 @@ from app.services.mcp_control_plane.oauth import McpOAuthError, oauth_urls
 from app.services.mcp_control_plane.registry import (
     REGISTRY_VERSION,
     ConsumerCloudContext,
+    McpMutationPreview,
     bind_entry_target,
     build_mutation_preview,
     dispatch,
@@ -79,8 +82,10 @@ def current_principal() -> McpPrincipal:
 def _tool_cursor(principal: McpPrincipal, offset: int) -> str:
     payload = {
         "grant_id": principal.grant_id,
-        "registry_version": REGISTRY_VERSION,
-        "services": enabled_service_fingerprint(),
+        "registry_version": (
+            REGISTRY_VERSION if principal.catalogue_version == LEGACY_CATALOGUE_VERSION else principal.catalogue_version
+        ),
+        "services": enabled_service_fingerprint(principal.catalogue_version),
         "offset": offset,
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -102,8 +107,12 @@ def _tool_cursor_offset(principal: McpPrincipal, cursor: str | None) -> int:
             or payload
             != {
                 "grant_id": principal.grant_id,
-                "registry_version": REGISTRY_VERSION,
-                "services": enabled_service_fingerprint(),
+                "registry_version": (
+                    REGISTRY_VERSION
+                    if principal.catalogue_version == LEGACY_CATALOGUE_VERSION
+                    else principal.catalogue_version
+                ),
+                "services": enabled_service_fingerprint(principal.catalogue_version),
                 "offset": payload.get("offset"),
             }
             or type(payload["offset"]) is not int
@@ -135,7 +144,7 @@ async def _list_tools(request: types.ListToolsRequest) -> types.ListToolsResult:
             name=entry.name,
             description=entry.description,
             inputSchema=entry.mcp_input_schema(),
-            outputSchema=entry.output_schema(),
+            outputSchema=entry.mcp_output_schema(),
             annotations=types.ToolAnnotations(readOnlyHint=entry.effect == "read", destructiveHint=entry.destructive),
         )
         for entry in page
@@ -144,6 +153,22 @@ async def _list_tools(request: types.ListToolsRequest) -> types.ListToolsResult:
         tools=tools,
         nextCursor=next_cursor,
     )
+
+
+def _confirmation(principal: McpPrincipal, name: str, arguments: dict, key: str, plan: McpMutationPreview) -> str:
+    digest = canonical_arguments_hash(
+        {
+            "grant": principal.grant_id,
+            "version": principal.catalogue_version,
+            "tool": name,
+            "arguments": arguments,
+            "idempotency_key": key,
+            "preview": plan.model_dump(mode="json"),
+        }
+    )
+    return hmac.new(
+        get_settings().secret_key.encode(), f"mcp-reservation-confirm:{digest}".encode(), hashlib.sha256
+    ).hexdigest()
 
 
 @_server.call_tool(validate_input=True)
@@ -155,10 +180,12 @@ async def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if experience is not None:
         experience = {**experience, "actor": {"user_id": principal.user_id, "project_id": principal.anchor_project_id}}
     entry = entry_by_name(name)
-    if entry is None or not entry.allowed_for(principal):
+    if entry is None:
         raise ValueError("MCP tool is unavailable")
+    entry.require_allowed(principal)
     domain_arguments = dict(arguments)
     idempotency_key = domain_arguments.pop("idempotency_key", None)
+    confirmation = domain_arguments.pop("confirmation", None) if entry.public_confirmation else None
     try:
         parsed = parse_entry_arguments(entry, domain_arguments)
     except Exception:
@@ -190,10 +217,17 @@ async def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
     idempotency_key = validate_idempotency_key(idempotency_key)
 
+    if entry.public_confirmation and confirmation is None:
+        plan = await build_mutation_preview(ConsumerCloudContext(principal=principal), entry=entry, arguments=parsed)
+        return {
+            "preview": plan.model_dump(mode="json"),
+            "confirmation": _confirmation(principal, name, normalized, idempotency_key, plan),
+        }
+
     claim = await claim_mutation(
         principal,
         entry=entry,
-        arguments=normalized,
+        arguments={**normalized, "confirmation": confirmation} if entry.public_confirmation else normalized,
         idempotency_key=idempotency_key,
     )
     if claim.state == "replay":
@@ -202,7 +236,13 @@ async def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if claim.state in {"in_progress", "unknown", "failed"}:
         raise McpInvocationError(claim.error or f"MCP mutation is {claim.state}")
     try:
-        await build_mutation_preview(ConsumerCloudContext(principal=principal), entry=entry, arguments=parsed)
+        plan = await build_mutation_preview(ConsumerCloudContext(principal=principal), entry=entry, arguments=parsed)
+        if entry.public_confirmation and (
+            not isinstance(confirmation, str)
+            or not confirmation.isascii()
+            or not hmac.compare_digest(confirmation, _confirmation(principal, name, normalized, idempotency_key, plan))
+        ):
+            raise ValueError("Reservation confirmation does not match; preview again with a new idempotency key.")
     except Exception:
         await fail_pre_dispatch(
             principal,
@@ -255,6 +295,13 @@ def _request_effect(messages: list[Message]) -> Literal["read", "external_mutati
         params = payload.get("params")
         name = params.get("name") if isinstance(params, dict) else None
         entry = entry_by_name(name) if isinstance(name, str) else None
+        if (
+            entry is not None
+            and entry.public_confirmation
+            and isinstance(params.get("arguments"), dict)
+            and params["arguments"].get("confirmation") is None
+        ):
+            return "read"
         return entry.effect if entry is not None else "read"
     except (TypeError, ValueError, UnicodeDecodeError, json.JSONDecodeError):
         return "read"
@@ -350,6 +397,14 @@ async def _handle_observed_initialize(
             raise McpClientObservationUnavailable("MCP initialization response is invalid") from exc
         if successful:
             await record_client_observation(principal, initialization[1])
+            payload["result"]["instructions"] = catalogue_instructions(principal.catalogue_version)
+            body = json.dumps(payload, separators=(",", ":")).encode()
+            start = {
+                **start,
+                "headers": [(key, value) for key, value in start.get("headers", []) if key.lower() != b"content-length"]
+                + [(b"content-length", str(len(body)).encode())],
+            }
+            buffered = [start, {"type": "http.response.body", "body": body}]
     for message in buffered:
         await send(message)
 
