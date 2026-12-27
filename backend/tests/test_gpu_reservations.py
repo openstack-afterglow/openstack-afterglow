@@ -111,7 +111,7 @@ def test_adjacent_reservations_do_not_overlap_at_boundary():
 
 def test_domain_calendar_hides_other_project_instance_identity():
     row = _reservation(project_id="project-secret", user_id="user-secret", status="active")
-    view = gpu_reservations._dto(row, project_id=PROJECT, user_id=USER, now=NOW + timedelta(hours=3))
+    view = gpu_reservations._dto(row, project_id=PROJECT, domain_id=DOMAIN, user_id=USER, now=NOW + timedelta(hours=3))
     assert view["status"] == "reserved"
     assert view["instance_id"] is None
     assert view["instance_request"] is None

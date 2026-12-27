@@ -211,7 +211,7 @@ async def _availability(context: ConsumerCloudContext, args: Window) -> Availabi
 
 async def _mine(context: ConsumerCloudContext, _: McpDomainArguments) -> Bookings:
     async with _actor(context) as (_, actor):
-        result = await gpu_resident_status.my_current_and_upcoming(actor, project_only=True)
+        result = await gpu_resident_status.my_current_and_upcoming(actor, include_future=True)
     return Bookings(items=[_booking(row) for row in result["items"]])
 
 

@@ -81,19 +81,22 @@ async def test_only_the_owner_extends_an_active_booking(store):
     await _seed_mode(store)
     row = await _active(store, await _seed_resident(store))
     end = _end(row) + 2 * HOUR
-    # A manager who is not the owner (TOKEN carries the manager flag) and another project of the owner see no booking.
-    for principal in (OTHER, {**TOKEN, "project_id": "project-2"}, {**TOKEN, "domain_id": "domain-2"}):
+    # A manager who is not the owner (TOKEN carries the manager flag) see no booking.
+    for principal in (OTHER, {**TOKEN, "domain_id": "domain-2"}):
         assert await _refused(principal, row, end) == (404, "gpu_reservation_not_found")
         with pytest.raises(HTTPException, match="gpu_reservation_not_found"):
             await extension.options(None, principal, row.reservation_id)
 
-    result = await extension.extend(None, TOKEN, row.reservation_id, _until(end))
+    owner = {**TOKEN, "project_id": "project-2"}
+    assert (await extension.options(None, owner, row.reservation_id))["extendable"]
+    result = await extension.extend(None, owner, row.reservation_id, _until(end))
+    base._verify_project_writer.assert_awaited_once_with("project-2", USER)
     assert result["ends_at"] == base._iso(end)
     # Nobody has moved the keys yet, and the reply says so.
     assert result["extension"] == {"state": "pending", "access_until": base._iso(row.ends_at), "error_code": None}
     stored = await base._read_reservation(row.reservation_id)
     assert (_end(stored), stored.status) == (end, "active")
-    assert base._dto(stored, project_id=PROJECT, user_id="user-2")["extension"] is None
+    assert base._dto(stored, project_id=PROJECT, domain_id=DOMAIN, user_id="user-2")["extension"] is None
 
 
 @pytest.mark.parametrize("status", ["scheduled", "waiting_capacity", "starting", "cancelled", "failed"])
@@ -301,7 +304,9 @@ async def test_the_keys_get_the_new_end_and_only_then_it_is_complete(store, vm):
     assert vm.ssh_commands[0][1].strip() == ED25519
     # Nothing is withdrawn or granted anew: open sessions are not touched.
     assert _access_calls(vm, "revoke") == _access_calls(vm, "grant") == []
-    dto = base._dto(await base._read_reservation(row.reservation_id), project_id=PROJECT, user_id=USER)
+    dto = base._dto(
+        await base._read_reservation(row.reservation_id), project_id=PROJECT, domain_id=DOMAIN, user_id=USER
+    )
     assert dto["extension"] == {"state": "applied", "access_until": base._iso(end), "error_code": None}
     vm.ssh_commands.clear()
     assert await extension.tick() is True

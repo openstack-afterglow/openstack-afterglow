@@ -229,11 +229,11 @@ async def own_reservation(principal: dict, reservation_id: str) -> dict[str, Any
     now = base._clock()
     async with base._storage() as session:
         row = await session.get(GpuReservation, reservation_id)
-        if row is None or row.domain_id != domain_id or row.project_id != project_id or row.user_id != user_id:
+        if not base._owned_by(row, project_id, domain_id, user_id):
             raise HTTPException(404, "gpu_reservation_not_found")
         vpn = await session.get(GpuResidentVpn, row.resident_id) if row.resident_id else None
         return {
-            **base._dto(row, project_id=project_id, user_id=user_id, now=now),
+            **base._dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now),
             "vpn_required": vpn is not None and vpn.private_only,
         }
 
@@ -242,20 +242,13 @@ _BOOKING_NOTICE_LIMIT = 16  # Above the normal limit of six open bookings per us
 _BOOKING_NOTICE_WINDOW = timedelta(hours=1)
 
 
-async def my_current_and_upcoming(principal: dict, *, project_only: bool = False) -> dict[str, Any]:
-    """Read the caller's notice window without listing or switching projects."""
-    user_id = principal.get("user_id")
-    if not isinstance(user_id, str) or not user_id:
-        raise HTTPException(401, "gpu_reservation_identity_required")
+async def my_current_and_upcoming(principal: dict, *, include_future: bool = False) -> dict[str, Any]:
+    """Read owned bookings in the current scope; the console notice has a one-hour window."""
+    from app.services import gpu_resident
 
+    project_id, domain_id, user_id = gpu_resident._scope(principal)
     now = base._clock()
-    if project_only:
-        from app.services import gpu_resident
-
-        project_id, domain_id, _ = gpu_resident._scope(principal)
-        scope = (GpuReservation.project_id == project_id, GpuReservation.domain_id == domain_id)
-    else:
-        scope = (GpuReservation.starts_at <= base._db_time(now + _BOOKING_NOTICE_WINDOW),)
+    window = () if include_future else (GpuReservation.starts_at <= base._db_time(now + _BOOKING_NOTICE_WINDOW),)
 
     stamp = base._db_time(now)
     async with base._storage() as session:
@@ -263,9 +256,9 @@ async def my_current_and_upcoming(principal: dict, *, project_only: bool = False
             select(GpuReservation, GpuResidentVpn.private_only)
             .outerjoin(GpuResidentVpn, GpuResidentVpn.resident_id == GpuReservation.resident_id)
             .where(
-                GpuReservation.user_id == user_id,
+                base._owned_scope(project_id, domain_id, user_id),
                 GpuReservation.status.in_(base._HELD),
-                *scope,
+                *window,
                 GpuReservation.ends_at > stamp,
             )
             .order_by(GpuReservation.starts_at, GpuReservation.reservation_id)
@@ -282,7 +275,7 @@ async def my_current_and_upcoming(principal: dict, *, project_only: bool = False
                     "ends_at": base._iso(row.ends_at),
                     "gpu_profile": row.gpu_profile,
                     "gpu_count": row.gpu_count,
-                    **({"status": row.status} if project_only else {}),
+                    **({"status": row.status} if include_future else {}),
                     "compute": reservation_compute.size(row.instance_request),
                     "ssh_command": access["command"] if access else None,
                     "access": {k: access[k] for k in ("user", "host", "command")} if access else None,

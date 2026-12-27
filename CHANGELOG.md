@@ -7,6 +7,15 @@
 
 ## [Unreleased]
 
+## [1.58.29] - 2026-12-27 (UTC)
+
+### Changed
+
+- 등록 인스턴스·외부 서버의 고성능 컴퓨팅 예약은 같은 도메인의 어느 프로젝트에서든 본인이 조회·접속 확인·변경·취소·종료·연장할 수 있습니다. 요청한 프로젝트의 `member` 이상 권한만 필요합니다. 예약할 때 VM을 만드는 예약은 그 프로젝트에 그대로 묶입니다. 예약 알림은 현재 도메인만 보여 주며, VM 예약은 현재 프로젝트 것만 보입니다.
+- Bookings on registered instances and external servers can be viewed, edited, cancelled, finished and extended by their owner from any project of the domain, with `member` or higher on the requesting project only. Per-booking VM bookings stay bound to their project. Booking notices now cover the current domain only, and VM bookings only for the current project.
+- 상주 예약의 접속은 사용자가 도메인의 어느 프로젝트에서든 `member` 이상인 동안 유지하고, 예약 변경은 요청 프로젝트와 예약 프로젝트를 활동 기록에 남깁니다.
+- Resident access lasts while the user has `member` or higher on some project of the domain, and booking changes record both the requesting and the booking project in the activity log.
+
 ### Added
 
 - 이미지 화면에 `서버 가져오기 (P2V)`를 추가했습니다. 꺼진 물리 서버의 전체 디스크 파일(RAW 권장, qcow2 가능)을 비공개 이미지로 올리고 BIOS/UEFI를 지정한 뒤 기존 VM 생성 화면으로 이어갑니다. 이 이미지는 Afterglow에서 public/community로 바꿀 수 없습니다. 절차와 업로드 한도는 [안내서](docs/p2v-import.md)에 있습니다.
@@ -16,6 +25,7 @@
 
 - AI 채팅에서 `generate_image`로 이미지를 만드는 동안(승인 뒤 이어서 실행할 때 포함) 대화에 진행 표시가 없던 문제를 고쳤습니다. 시작 대기와 생성 중을 표시하고, 실패하거나 취소되면 움직이는 표시 대신 결과 문구를 남깁니다. 진행률은 제공되지 않으므로 표시하지 않습니다.
 - AI chat now shows that `generate_image` is waiting or working, also after an approval. A failure or cancellation leaves a plain message. No percentage is shown, because none is reported.
+
 
 ## [1.58.28] - 2026-12-27 (UTC)
 

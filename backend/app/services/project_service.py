@@ -233,6 +233,22 @@ def _assignment_rows(ks, project_id, *, effective=False, user_id=None):
     return rows
 
 
+async def assigned_project_ids(user_id: str) -> list[str]:
+    """Projects on which Keystone currently gives the user a role, directly or through a group.
+
+    Only the candidates: each one still has to pass its own assignment and role-graph check.
+    """
+    ks = await _provider_call(keystone._get_admin_ks_client)
+    rows = await _provider_call(lambda: list(ks.role_assignments.list(user=user_id, effective=True)))
+    found = set()
+    for row in rows:
+        scope = identity_roles._field(row, "scope", {})
+        project_id = identity_roles._field(identity_roles._field(scope, "project", {}), "id")
+        if project_id and _principal(row, "user") == user_id:
+            found.add(project_id)
+    return sorted(found)
+
+
 def _principal(row, key):
     return identity_roles._field(identity_roles._field(row, key, {}), "id")
 

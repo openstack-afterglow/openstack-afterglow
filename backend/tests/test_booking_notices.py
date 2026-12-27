@@ -16,7 +16,8 @@ def booking(**changes):
     return GpuReservation(
         **{
             "reservation_id": str(uuid4()),
-            "domain_id": "other-domain",
+            "domain_id": TOKEN["domain_id"],
+            "mode": "resident",
             "project_id": "other-project",
             "user_id": USER,
             "gpu_profile": "h100",
@@ -28,6 +29,7 @@ def booking(**changes):
             "status": "active",
             "revision": "b" * 32,
             "access_user": "alice",
+            "instance_id": "active-resident",
             "floating_ip": "203.0.113.5",
             "ssh_public_key": "not-in-the-feed",
             "instance_request": reservation_compute.with_size({"ssh_port": 2222}, {"CPU": 16, "MEMORY_MB": 65536}),
@@ -43,7 +45,7 @@ async def save(factory, *rows):
 
 
 @pytest.mark.parametrize("manager", [False, True])
-async def test_only_own_bookings_across_projects_and_domains(store, monkeypatch, manager):  # noqa: F811
+async def test_only_own_bookings_in_current_domain_and_vm_project(store, monkeypatch, manager):  # noqa: F811
     monkeypatch.setattr(gpu_reservations, "_clock", lambda: NOW)
     active = booking()
     upcoming = booking(project_id=TOKEN["project_id"], starts_at=_naive(NOW + timedelta(hours=1)), status="scheduled")
@@ -53,6 +55,8 @@ async def test_only_own_bookings_across_projects_and_domains(store, monkeypatch,
         upcoming,
         booking(user_id="someone-else", project_id=TOKEN["project_id"], domain_id=TOKEN["domain_id"]),
         booking(user_id="someone-else"),
+        booking(domain_id="other-domain", project_id=TOKEN["project_id"]),
+        booking(mode="on_demand"),
         booking(starts_at=_naive(NOW + timedelta(hours=1, microseconds=1))),
         booking(starts_at=_naive(NOW - timedelta(hours=1)), ends_at=_naive(NOW)),
         *(booking(status=status) for status in ("cancelled", "failed", "completed", "ending")),

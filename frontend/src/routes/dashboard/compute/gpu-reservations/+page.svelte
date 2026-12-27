@@ -564,7 +564,7 @@
 	}
 
 	function editReservation(row: GpuReservation): void {
-		if (!row.instance_request || !row.revision) return;
+		if (!$canWrite || !row.can_manage || !row.instance_request || !row.revision) return;
 		const request = row.instance_request;
 		editing = row;
 		flavorId = request.flavor_id ?? '';
@@ -645,7 +645,7 @@
 	async function updateStatus(row: GpuReservation, action: 'cancel' | 'finish'): Promise<void> {
 		const token = $auth.token;
 		const projectId = $auth.projectId;
-		if (!token || !projectId || !row.can_manage) return;
+		if (!$canWrite || !token || !projectId || !row.can_manage) return;
 		actionError = '';
 		try {
 			await apiMut(action === 'cancel' ? tc('actions.cancel') : t('gpuReservation.finish'), () => withLocalizedReservationErrors(() => api.post(
@@ -1100,10 +1100,10 @@
 									<Button variant="secondary" ariaLabel={`${tr('access.details')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id)}>{tr('access.details')}</Button>
 								{/if}
 								{#if row.instance_id && row.mode === 'on_demand' && row.can_manage}<Button variant="secondary" ariaLabel={`${t('gpuReservation.openInstance')} ${row.instance_request?.name ?? row.instance_id}`} onclick={() => openInstance(row.instance_id!)}>{t('gpuReservation.openInstance')}</Button>{/if}
-								{#if row.mode === 'on_demand' && row.can_manage && ['scheduled', 'waiting_capacity'].includes(row.status)}
+								{#if $canWrite && row.mode === 'on_demand' && row.can_manage && ['scheduled', 'waiting_capacity'].includes(row.status)}
 									<Button variant="subtle" ariaLabel={`${t('gpuReservation.edit')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => editReservation(row)}>{t('gpuReservation.edit')}</Button>
 									<Button variant="danger-outline" ariaLabel={`${tc('actions.cancel')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => void updateStatus(row, 'cancel')}>{tc('actions.cancel')}</Button>
-								{:else if row.mode === 'on_demand' && row.can_manage && ['active', 'starting'].includes(row.status) && Date.parse(row.starts_at) <= Date.now()}
+								{:else if $canWrite && row.mode === 'on_demand' && row.can_manage && ['active', 'starting'].includes(row.status) && Date.parse(row.starts_at) <= Date.now()}
 									<Button variant="danger-outline" ariaLabel={`${t('gpuReservation.finish')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => void updateStatus(row, 'finish')}>{t('gpuReservation.finish')}</Button>
 								{/if}
 							</div>

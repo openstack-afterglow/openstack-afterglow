@@ -111,3 +111,22 @@ it('polls gently only while visible and removes an ended booking between polls',
 	expect(load).toHaveBeenCalledTimes(2);
 	expect(get(feed.visible)).toEqual([]);
 });
+
+
+it.each(['project', 'domain'] as const)('drops connection data when the %s changes in the same session', async field => {
+	let complete!: (data: { items: BookingNotice[] }) => void;
+	const load = vi.fn<(signal: AbortSignal) => Promise<{ items: BookingNotice[] }>>()
+		.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }))
+		.mockResolvedValueOnce({ items: [row('current-scope')] });
+	const feed = createBookingNotices(load);
+	const owner = { ...alice, project: 'project-a', domain: 'domain-a' };
+	feed.setOwner(owner);
+	feed.setOwner({ ...owner, [field]: 'next' });
+	expect(load).toHaveBeenCalledTimes(2);
+	expect(load.mock.calls[0][0].aborted).toBe(true);
+	expect(get(feed.current)).toEqual([]);
+	complete({ items: [row('previous-scope')] });
+	await Promise.resolve();
+	expect(get(feed.current).map(item => item.reservation_id)).toEqual(['current-scope']);
+	feed.setOwner(null);
+});

@@ -15,7 +15,7 @@ export interface BookingNotice {
 
 export const BOOKING_POLL_MS = 60_000;
 const KEY = Symbol('booking-notices');
-type Owner = { user: string; session?: string };
+type Owner = { user: string; session?: string; project?: string; domain?: string };
 const storageKey = (user: string) => `afterglow.booking-dismissals.${user}`;
 
 export function createBookingNotices(load: (signal: AbortSignal) => Promise<{ items: BookingNotice[] }>) {
@@ -69,7 +69,8 @@ export function createBookingNotices(load: (signal: AbortSignal) => Promise<{ it
 	}
 
 	function setOwner(next: Owner | null) {
-		if (owner?.user === next?.user && owner?.session === next?.session) return;
+		if (owner?.user === next?.user && owner?.session === next?.session
+			&& owner?.project === next?.project && owner?.domain === next?.domain) return;
 		owner = next;
 		request?.abort();
 		request = undefined;

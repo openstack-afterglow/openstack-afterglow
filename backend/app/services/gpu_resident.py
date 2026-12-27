@@ -668,8 +668,8 @@ async def create_resident_reservation(
         existing = await session.get(GpuReservation, reservation_id)
         if existing is not None:
             if (
-                existing.project_id == project_id
-                and existing.user_id == user_id
+                existing.mode == "resident"
+                and base._owned_by(existing, project_id, domain_id, user_id)
                 and existing.resident_id == resident_id
                 and existing.starts_at == base._db_time(start)
                 and existing.ends_at == base._db_time(end)
@@ -677,7 +677,7 @@ async def create_resident_reservation(
                 and existing.note == request.note
                 and _gpu_set(existing.gpu_indices, resident.gpu_count) == _gpu_set(indices, resident.gpu_count)
             ):
-                return base._dto(existing, project_id=project_id, user_id=user_id, now=now)
+                return base._dto(existing, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
             raise HTTPException(409, "gpu_reservation_idempotency_conflict")
         await gpu_booking_quota.require_available(session, domain_id, user_id, base._clock())
         if gpu_resident_power.switched(resident):
@@ -714,7 +714,8 @@ async def create_resident_reservation(
         session.add(row)
         await session.flush()
         await gpu_vpn.include_booking(session, row, now)
-        result = base._dto(row, project_id=project_id, user_id=user_id, now=now)
+        base._log_booking_change(session, token_info, row, "create")
+        result = base._dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
         await session.commit()
         return result
 
@@ -727,21 +728,25 @@ async def update_resident_reservation(
     now = base._clock()
     start, end = _window(request, now)
     await base._verify_project_writer(project_id, user_id)
-    public_key, github = await _resolve_access(conn, token_info, request, reservation_id)
     async with base._storage() as session:
         preview = await session.get(GpuReservation, reservation_id)
         if (
             preview is None
             or preview.mode != "resident"
-            or preview.domain_id != domain_id
-            or preview.project_id != project_id
-            or preview.user_id != user_id
+            or not base._owned_by(preview, project_id, domain_id, user_id)
             or not preview.resident_id
         ):
             raise HTTPException(404, "gpu_reservation_not_found")
+    public_key, github = await _resolve_access(conn, token_info, request, reservation_id)
+    async with base._storage() as session:
         await base._lock_profiles(session, domain_id, {_resident_lock(preview.resident_id)})
         row = await session.get(GpuReservation, reservation_id, with_for_update=True, populate_existing=True)
-        if row is None or row.user_id != user_id or row.project_id != project_id:
+        if (
+            row is None
+            or row.mode != "resident"
+            or row.resident_id != preview.resident_id
+            or not base._owned_by(row, project_id, domain_id, user_id)
+        ):
             raise HTTPException(404, "gpu_reservation_not_found")
         if row.revision != request.revision:
             raise HTTPException(409, "gpu_reservation_changed")
@@ -775,7 +780,8 @@ async def update_resident_reservation(
         row.access_user = access_user
         row.revision = secrets.token_hex(16)
         row.updated_at = base._db_time(now)
-        result = base._dto(row, project_id=project_id, user_id=user_id, now=now)
+        result = base._dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
+        base._log_booking_change(session, token_info, row, "edit")
         await session.commit()
         return result
 
@@ -1689,7 +1695,7 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
         await base._transition(row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code=code)
         return
     try:
-        await base._verify_project_writer(row.project_id, row.user_id)
+        await base._verify_booking_owner(row)
     except HTTPException:
         if row.instance_id is not None:
             await _revoke(row, now)

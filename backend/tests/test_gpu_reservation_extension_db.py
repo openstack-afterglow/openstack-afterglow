@@ -9,6 +9,7 @@ import pytest_asyncio
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.models.activity import ActivityLog
 from app.models.db import (
     GpuBookingQuota,
     GpuReservation,
@@ -35,6 +36,7 @@ HOUR = scenarios.HOUR
 OTHER = scenarios.OTHER
 pool = scenarios.pool
 TABLES = (
+    ActivityLog,
     GpuReservationCapacityLock,
     GpuBookingQuota,
     GpuReservation,
