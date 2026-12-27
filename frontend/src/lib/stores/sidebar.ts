@@ -56,6 +56,8 @@ function createExpandedStore() {
 	}
 	return {
 		subscribe,
+		/** The person's remembered choice, whatever the window or a pane shows right now. */
+		chosen: () => choice,
 		open: () => choose(true),
 		close: () => choose(false),
 		toggle: () => choose(!current()),

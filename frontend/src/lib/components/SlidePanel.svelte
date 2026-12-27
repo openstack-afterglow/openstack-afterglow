@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { Snippet } from 'svelte';
   import { dialogFocus } from '$lib/utils/dialogFocus';
   import { motionDuration } from '$lib/utils/motion';
   import { t } from '$lib/i18n/ns/shared';
+  import { sidebarExpanded } from '$lib/stores/sidebar';
+  import { closeOnPagePress, createInsetPanel, type InsetPlan } from '$lib/utils/insetPanel';
 
   interface Props {
     onClose: () => void;
@@ -39,6 +41,9 @@
   let panelEl = $state<HTMLElement | null>(null);
   let isDesktop = $state<boolean>(true);
   let viewportWidth = $state(typeof window === 'undefined' ? 0 : window.innerWidth);
+  let frameEl = $state<HTMLElement | null>(null);
+  let plan = $state<InsetPlan>({ inset: false, width: 0, fold: false });
+  const insetPane = createInsetPanel();
   function sidebarWidthPixels(): number {
     const root = getComputedStyle(document.documentElement);
     const value = root.getPropertyValue('--app-sidebar-offset').trim();
@@ -48,6 +53,8 @@
   }
 
   function maxPanelWidth(): number {
+    // A pushing pane may grow until the page reaches its minimum beside the folded rail.
+    if (plan.inset) return Math.max(MIN_PX, viewportWidth - (sidebarWidthPixels() ? 68 : 0) - 576);
     return Math.max(MIN_PX, viewportWidth - sidebarWidthPixels());
   }
 
@@ -80,6 +87,32 @@
       if (opener?.isConnected && !opener.inert) opener.focus({ preventScroll: true });
     };
   });
+
+  $effect(() => {
+    const viewport = viewportWidth;
+    const preferred = widthPx;
+    void $sidebarExpanded;
+    untrack(() => {
+      const next = insetPane.plan(viewport, preferred);
+      if (next.inset !== plan.inset || next.width !== plan.width || next.fold !== plan.fold) plan = next;
+    });
+  });
+  $effect(() => {
+    const panel = panelEl;
+    if (!panel || !plan.inset) {
+      insetPane.reserve(0);
+      return;
+    }
+    const measure = () => insetPane.reserve(panel.offsetWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  });
+  $effect(() => {
+    if (frameEl && plan.inset) return closeOnPagePress(frameEl, onClose);
+  });
+  onMount(() => () => insetPane.release());
 
   // 마운트 시 저장된 폭 복원
   $effect(() => {
@@ -126,10 +159,13 @@
   }
 </script>
 
-<!-- Mobile covers the viewport; tablet/desktop preserve shared header/sidebar offsets. -->
+<!-- Phones get a full sheet, tablets an overlay; from 1024px the pane is inset and pushes the page. -->
 <div
+  bind:this={frameEl}
   use:dialogFocus={{ enabled: !isDesktop, onEscape: onClose, initialFocus: '[data-slide-panel-close]' }}
   class="app-panel-frame fixed z-[var(--z-modal)] flex justify-end md:z-[var(--z-panel)]"
+  class:app-panel-inset={plan.inset}
+  style:width={plan.inset ? `${plan.width}px` : undefined}
   role="dialog"
   aria-modal={isDesktop ? undefined : 'true'}
   aria-label={labelledBy ? undefined : ariaLabel}
@@ -139,17 +175,19 @@
   }}
   tabindex="-1"
 >
-  <button
-    type="button"
-    class="motion-fade absolute inset-0 cursor-default bg-surface-scrim-soft"
-    onclick={onClose}
-    aria-label={t('slidePanel.closeOverlay')}
-    tabindex={isDesktop ? -1 : 0}
-  ></button>
+  {#if !plan.inset}
+    <button
+      type="button"
+      class="motion-fade absolute inset-0 cursor-default bg-surface-scrim-soft"
+      onclick={onClose}
+      aria-label={t('slidePanel.closeOverlay')}
+      tabindex={isDesktop ? -1 : 0}
+    ></button>
+  {/if}
   <div
     bind:this={panelEl}
     data-tour={dataTour}
-    class="motion-enter @container/panel relative flex h-full min-w-0 flex-col border-l border-line bg-surface-raised shadow-[var(--shadow-restraint)] [--motion-enter-offset:0rem] [--motion-enter-x:1.5rem] {width}"
+    class="motion-enter @container/panel relative flex h-full min-w-0 flex-col border-line bg-surface-raised [--motion-enter-offset:0rem] [--motion-enter-x:1.5rem] {plan.inset ? 'overflow-hidden rounded-xl border' : 'border-l shadow-[var(--shadow-restraint)]'} {width}"
     style={isDesktop && widthPx !== null ? `width: ${widthPx}px; max-width: 100%` : ''}
   >
     <!-- One button for both placements, so that it keeps the focus when the placement changes. It is shown at the

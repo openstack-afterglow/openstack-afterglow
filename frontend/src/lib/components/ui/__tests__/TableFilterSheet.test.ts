@@ -117,6 +117,8 @@ describe('mobile card-mode table filter sheet', () => {
 	});
 
 	it('closes on Escape without applying and keeps tablet card mode on per-column controls', async () => {
+		// Card mode is a narrow layout: the sheet is modal there instead of pushing the page.
+		Object.defineProperty(window, 'innerWidth', { configurable: true, value: 900 });
 		render(TableViewFixture);
 		await compact();
 		await fireEvent.click(trigger());

@@ -380,7 +380,7 @@ body {
 }
 
 /* The panel covers the page, so the page must not scroll under it. The gutter keeps the page in place. */
-:root:has(.app-panel-frame) #main-content {
+:root:has(.app-panel-frame:not(.app-panel-inset)) #main-content {
   overflow: hidden;
   scrollbar-gutter: stable;
 }
@@ -391,6 +391,26 @@ body {
     right: 0;
     bottom: 0;
     left: var(--app-sidebar-offset);
+  }
+}
+
+/* An inset pane is a column of its own: the page is pushed aside, scrolls and stays in view. */
+@media (min-width: 1024px) {
+  #main-content {
+    padding-inline-end: var(--app-inset-panel, 0px);
+    transition: padding-inline-end var(--motion-duration-sidebar) var(--motion-ease-sidebar);
+  }
+
+  .app-panel-frame.app-panel-inset {
+    top: calc(var(--app-header-height) + 0.5rem);
+    right: 0.5rem;
+    bottom: 0.5rem;
+    left: auto;
+    pointer-events: none;
+  }
+
+  .app-panel-inset > * {
+    pointer-events: auto;
   }
 }
 
