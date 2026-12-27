@@ -306,6 +306,7 @@
 	"quota.unavailable": "Kikomo cha uhifadhi hakipatikani.",
 	"quota.default": "Chaguo-msingi la kikoa kwa kila mtumiaji",
 	"quota.systemDefault": "Thamani msingi ya mfumo ({limit})",
+	"quota.search": "Tafuta kwa jina au kitambulisho cha mtumiaji",
 	"quota.user": "Mtumiaji",
 	"quota.override": "Kikomo binafsi cha mtumiaji",
 	"quota.inherit": "Tumia chaguo-msingi la kikoa",

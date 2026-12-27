@@ -306,6 +306,7 @@
 	"quota.unavailable": "无法查看预订配额。",
 	"quota.default": "域内每位用户的默认限额",
 	"quota.systemDefault": "系统默认值（{limit}）",
+	"quota.search": "按姓名或用户 ID 搜索",
 	"quota.user": "用户",
 	"quota.override": "用户专属限额",
 	"quota.inherit": "沿用域默认值",

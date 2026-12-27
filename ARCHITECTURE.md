@@ -890,7 +890,7 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 요청 DB transaction은 짧은 대기 한도를 두고 실패를503으로 보낸다. SQL commit 응답 유실은 실패·미저장으로 단정하지 않으며 검토 전 새 목록을 확인하고 자동 재전송하지 않는다. 외부 Keystone 관리자나 직접 SQL 쓰기는 Afterglow graph lease에 참여하지 않아 서로 다른 시스템의 마지막 readback과 commit을 원자적으로 묶지 못한다.
 
-**예약 건수 한도(SQL 147).** `gpu_booking_quota`에 도메인 기본값과 사용자별 재정의를 기록한다. 정책 미설정은 4건(종전 고정 상한 6을 대체), 0은 신규 차단이며 우선순위는 사용자 재정의 > 도메인 기본값 > 4다. 상주/비상주 생성 함수는 도메인 모드 잠금을 첫 일관 읽기 전에 획득하고 사용량 검사와 INSERT를 같은 SQL 트랜잭션에서 수행한다. 정책 쓰기도 같은 잠금을 획득한다. 종료·취소·실패 또는 종료 시각이 지난 행을 제외하고 프로젝트·GPU 수와 무관하게 예약 하나를 한 건으로 센다. 기존 예약의 편집·연장은 신규 한도를 소비하지 않는다. 사용자는 자기 사용량만 조회하며, 설정 API는 도메인 매니저 및 현재 도메인의 디렉터리 사용자만 대상으로 한다. [API 계약](docs/api/booking-quota.md).
+**예약 건수 한도(SQL 147).** `?tab=quota`는 관리자 권한이 확인된 뒤에만 보이는 독립 탭이다. 기존 설정 API에서 받은 도메인 사용자 목록을 이름·ID로 검색하고 페이지당 25명씩 표시한다. `gpu_booking_quota`에 도메인 기본값과 사용자별 재정의를 기록한다. 정책 미설정은 4건(종전 고정 상한 6을 대체), 0은 신규 차단이며 우선순위는 사용자 재정의 > 도메인 기본값 > 4다. 상주/비상주 생성 함수는 도메인 모드 잠금을 첫 일관 읽기 전에 획득하고 사용량 검사와 INSERT를 같은 SQL 트랜잭션에서 수행한다. 정책 쓰기도 같은 잠금을 획득한다. 종료·취소·실패 또는 종료 시각이 지난 행을 제외하고 프로젝트·GPU 수와 무관하게 예약 하나를 한 건으로 센다. 기존 예약의 편집·연장은 신규 한도를 소비하지 않는다. 사용자는 자기 사용량만 조회하며, 설정 API는 도메인 매니저 및 현재 도메인의 디렉터리 사용자만 대상으로 한다. [API 계약](docs/api/booking-quota.md).
 
 **예약 소유 범위.** `gpu_reservations._owned_by`/`_owned_scope`가 소유 판정이다. 본인·도메인이 같아야 하고, `mode='resident'` 예약은 프로젝트를 묻지 않으며 `on_demand` 예약은 `project_id`까지 같아야 한다(그 프로젝트의 서비스 연결·quota로 VM을 다루기 때문). 변경 route는 요청 프로젝트의 `require_project_write`와 `_verify_project_writer`를 확인하고, 변경은 요청 프로젝트의 `activity_logs` 행에 `extra.booking_project_id`를 남긴다. 상주 접속 워커는 `_verify_booking_owner`로 예약 프로젝트를 먼저 보고, 아니면 `project_service.assigned_project_ids` 중 예약 도메인의 프로젝트에 `member` 이상이 있는지 확인한다. 없으면 열지 않거나 회수하며 조회 실패도 거부한다. 키페어 이름은 요청 연결에서 읽는다. VPN gateway의 클라우드 호출은 사용자 token으로 gateway 프로젝트에서만 한다.
 
@@ -951,7 +951,9 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 **서버 준비 명령.** `POST /gpu-reservations/server-setups`(도메인 매니저)가 서버 하나를 위한 `curl … | sudo bash`를 만든다. `gpu_server_script`는 종류와 무관한 전달 계층이다. 코드의 해시와 작업을 Redis에 30분 유효로 두고, `SCRIPTS[kind]`로 본문을 만들고, `REPORTS[kind]`로 보고를 넘긴다. 주소는 `public_api_base`에서만 오며 HTTPS가 아니면 만들지 않는다. `gpu_server_setup`은 `external`과 `linked`를 맡는다. 보고에는 공개 호스트 키와 포트만 있고 접속할 주소는 매니저가 입력한 값이다. 보고를 받은 프로세스가 임대(Redis 60초 갱신)를 잡고 매니저 권한을 다시 확인한 뒤 `gpu_external_servers`의 `check`·`add`와 `gpu_resident_packages.check`를 그대로 부른다. `decide`가 등록과 취소 중 하나만 받아들이고 등록은 미리 정한 `resident_id`로 멱등이다. 임대가 끊기면 중단으로 표시되고 같은 명령을 다시 실행할 수 있다. 공개 경로 `/api/v1/setup/{code}`는 실패해도 HTML이 아니라 1로 끝나는 스크립트를 보낸다. 게스트 스크립트 `app/data/server-setup.sh`는 마지막 줄에서만 실행을 시작하고, 만든 것을 `/var/lib/afterglow-management/<계정>.setup`에 적는다. HAProxy는 이 경로를 기록하지 않는다. DB 스키마는 바뀌지 않는다.
 
-**외부 서버의 재부팅.** `instance_request.reboot_allowed`가 정확히 `true`일 때만 `gpu_resident_capabilities.capabilities()["reboot"]`가 참이며, 이것이 재부팅에 대한 유일한 판정이다. 값이 없거나 형식이 다르면 금지다. `PUT /external-servers/{id}/reboot-setting`(도메인 매니저, 허용은 이름 확인)이 바꾸고 활동 로그에 남긴다. `gpu_resident_packages.denied`가 재부팅과 `include_gpu` 작업을 접수할 때, `gpu_resident_package_worker`가 큐를 떠날 때와 매 SSH 명령 전에 거부한다. 마지막 확인은 `gpu_resident_ssh._run(before=…)`이 로그인 뒤 명령 직전에 DB에서 읽는다. 이미 보낸 작업에는 취소를 전달하고, 게스트 job이 재부팅 직전에 취소를 본다. 게스트를 재부팅하는 스크립트는 패키지 job과 공유 볼륨 준비 둘뿐이며, 공유 볼륨 경로는 설정과 무관하게 외부 서버를 거부한다(`test_gpu_external_reboot.py`). OpenStack 상주 인스턴스의 동작은 바뀌지 않는다.
+**상주 인스턴스 설정 화면.** `GET /gpu-reservations/resident-instances/{id}/settings`(`require_domain_manager`, 현재 도메인의 행만, `removing` 제외)는 이름·관리 유형·capability·전원 방식·GPU 장치 제한·`reboot_allowed`(외부 서버가 아니면 `null`)·게스트 도구 상태를 돌려주는 읽기 전용 응답이다. 쓰기는 기존 display-name, power, gpu-device-limit, external-servers reboot-setting route를 그대로 쓴다. 화면 `resident/{id}/settings`는 인스턴스 목록·상세·패키지의 재부팅 차단 안내에서 연결되며, 상세에 있던 이름 변경·장치 제한·재부팅 설정은 이 화면으로 옮겼다.
+
+**외부 서버의 재부팅.** `instance_request.reboot_allowed`가 정확히 `true`일 때만 `gpu_resident_capabilities.capabilities()["reboot"]`가 참이며, 이것이 재부팅에 대한 유일한 판정이다. 값이 없거나 형식이 다르면 금지다. `PUT /external-servers/{id}/reboot-setting`(도메인 매니저, 허용은 이름 확인. 화면은 금지에도 확인 창을 띄운다)이 바꾸고 활동 로그에 남긴다. `gpu_resident_packages.denied`가 재부팅과 `include_gpu` 작업을 접수할 때, `gpu_resident_package_worker`가 큐를 떠날 때와 매 SSH 명령 전에 거부한다. 마지막 확인은 `gpu_resident_ssh._run(before=…)`이 로그인 뒤 명령 직전에 DB에서 읽는다. 이미 보낸 작업에는 취소를 전달하고, 게스트 job이 재부팅 직전에 취소를 본다. 게스트를 재부팅하는 스크립트는 패키지 job과 공유 볼륨 준비 둘뿐이며, 공유 볼륨 경로는 설정과 무관하게 외부 서버를 거부한다(`test_gpu_external_reboot.py`). OpenStack 상주 인스턴스의 동작은 바뀌지 않는다.
 
 비상주형은 cloud-config `users:`로 요청자 계정과 키를 만들고 예약 인스턴스에 floating IP를 연결한다. 한계: Windows 이미지는 지원하지 않는다.
 
@@ -2727,9 +2729,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e7ed08ffbc264c82319a831f295fcdda80b3baa56e8c81744509231f62cc4932",
-  "reviewed_at": "2026-12-27T19:20:16Z",
-  "summary": "Merge booking access simplification into 1.58.33"
+  "source_sha256": "fb482e0c578c50335dae42c7204c790c0205e63b4fd649d5956bb663c2058372",
+  "reviewed_at": "2026-12-27T19:21:43Z",
+  "summary": "Merge booking admin tabs and instance settings page"
 }
 ```
 <!-- architecture-review:end -->

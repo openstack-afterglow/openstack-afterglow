@@ -303,5 +303,7 @@
 	"tools.unreachable": "无法连接来宾系统或读取其状态。",
 	"tools.unreported": "来宾系统尚未报告工具状态。",
 	"tools.unknown": "无法获取工具状态。",
-	"tools.retry": "下次检查：{time}"
+	"tools.retry": "下次检查：{time}",
+	"settings.title": "实例设置",
+	"settings.unavailable": "无法打开实例设置。实例可能不可用，或您没有此域的管理权限。"
 }

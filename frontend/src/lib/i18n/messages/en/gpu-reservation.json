@@ -306,6 +306,7 @@
 	"quota.unavailable": "Booking quota is unavailable.",
 	"quota.default": "Domain default per user",
 	"quota.systemDefault": "System default ({limit})",
+	"quota.search": "Search by name or user ID",
 	"quota.user": "User",
 	"quota.override": "User override",
 	"quota.inherit": "Use domain default",

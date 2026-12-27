@@ -303,5 +303,7 @@
 	"tools.unreachable": "Imeshindwa kufikia mfumo mgeni au kusoma hali yake.",
 	"tools.unreported": "Mfumo mgeni bado haujaripoti hali ya zana.",
 	"tools.unknown": "Hali ya zana haipatikani.",
-	"tools.retry": "Ukaguzi unaofuata: {time}"
+	"tools.retry": "Ukaguzi unaofuata: {time}",
+	"settings.title": "Mipangilio ya instansi",
+	"settings.unavailable": "Imeshindwa kufungua mipangilio ya instansi. Huenda instansi haipatikani au huna ruhusa ya kusimamia kikoa hiki."
 }

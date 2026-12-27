@@ -303,5 +303,7 @@
 	"tools.unreachable": "Could not reach the guest or read its status.",
 	"tools.unreported": "The guest has not reported its tool status.",
 	"tools.unknown": "Tool status is unavailable.",
-	"tools.retry": "Next check: {time}"
+	"tools.retry": "Next check: {time}",
+	"settings.title": "Instance settings",
+	"settings.unavailable": "Could not open these instance settings. The instance may be unavailable or you may not manage this domain."
 }

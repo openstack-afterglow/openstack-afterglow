@@ -19,7 +19,7 @@
 	import ResidentPowerAction from './ResidentPowerAction.svelte';
 	import { residentRemovalLabel, residentRemovalStuck, residentResizeErrorText, residentResizeUnfinished } from '$lib/utils/residentStatus';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
+	import { interceptResidentDetail, residentDetailHref, residentSettingsHref } from './residentDetailLink';
 
 	let { rows: residents, usage, projects, now, fresh, removing, onremove, onopendetail, powerDisabled, onpowerchanged }: {
 		/** Null until the first answer. */
@@ -144,6 +144,9 @@
 	{@const label = residentRemovalLabel(resident.management)}
 	<div class="flex flex-wrap items-center gap-2 lg:flex-col lg:items-stretch">
 		<Button variant="secondary" size="sm" href={residentDetailHref(resident.resident_id)} onclick={(event) => interceptResidentDetail(event, resident.resident_id, onopendetail)} ariaLabel={`${tg('detail.action')}: ${resident.name}`}>{tg('detail.action')}</Button>
+		{#if !powerDisabled && resident.status !== 'removing'}
+			<Button variant="secondary" size="sm" href={residentSettingsHref(resident.resident_id)} ariaLabel={`${tg('settings.title')}: ${resident.name}`}>{tg('settings.title')}</Button>
+		{/if}
 		<ResidentPowerAction {resident} disabled={powerDisabled} onchanged={(power) => onpowerchanged(resident.resident_id, power)} />
 		<Button variant="danger-outline" size="sm" ariaLabel={`${label} ${resident.name}`} disabled={removing !== null || (resident.status === 'removing' && !residentRemovalStuck(resident) && !(resident.management === 'external' && resident.last_error_code)) || residentResizeUnfinished(resident)} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{label}</Button>
 	</div>

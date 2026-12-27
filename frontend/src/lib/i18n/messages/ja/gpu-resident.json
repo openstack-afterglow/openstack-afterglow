@@ -303,5 +303,7 @@
 	"tools.unreachable": "ゲストへの接続または状態の取得ができませんでした。",
 	"tools.unreported": "ゲストはまだツールの状態を報告していません。",
 	"tools.unknown": "ツールの状態を確認できません。",
-	"tools.retry": "次回確認: {time}"
+	"tools.retry": "次回確認: {time}",
+	"settings.title": "インスタンス設定",
+	"settings.unavailable": "インスタンスの設定を開けませんでした。インスタンスが利用できないか、このドメインの管理権限がありません。"
 }

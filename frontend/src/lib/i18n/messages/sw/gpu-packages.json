@@ -78,7 +78,7 @@
 	"reboot.action": "Anzisha upya",
 	"reboot.title": "Anzisha upya {name}",
 	"reboot.description": "Kazi zote zinazoendelea zitakatizwa. Diski, anwani, akaunti na funguo huhifadhiwa. nvidia-smi hukaguliwa baada ya kuanzishwa upya.",
-	"reboot.blocked": "Kuanzisha upya kunahitajika, lakini mpangilio wa “Usianzishe upya seva hii” unazuia. Afterglow haitaanzisha upya seva hii. Msimamizi wa kikoa anaweza kubadilisha mpangilio kwenye maelezo ya instansi.",
+	"reboot.blocked": "Seva inahitaji kuwashwa upya, lakini mpangilio wa “Usiwashe upya seva hii” unazuia hilo. Msimamizi wa kikoa anaweza kubadili sera hii katika mipangilio ya instansi.",
 	"detail.title": "Operesheni ya vifurushi kwenye {name}",
 	"detail.system": "Mfumo wa uendeshaji",
 	"detail.kernel": "Kernel inayoendesha",

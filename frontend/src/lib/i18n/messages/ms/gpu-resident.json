@@ -303,5 +303,7 @@
 	"tools.unreachable": "Tidak dapat menghubungi tetamu atau membaca statusnya.",
 	"tools.unreported": "Tetamu belum melaporkan status alat.",
 	"tools.unknown": "Status alat tidak tersedia.",
-	"tools.retry": "Semakan seterusnya: {time}"
+	"tools.retry": "Semakan seterusnya: {time}",
+	"settings.title": "Tetapan tika",
+	"settings.unavailable": "Tetapan tika tidak dapat dibuka. Tika mungkin tidak tersedia atau anda tiada kebenaran mengurus domain ini."
 }

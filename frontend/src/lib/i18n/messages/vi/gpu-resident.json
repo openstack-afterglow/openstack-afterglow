@@ -303,5 +303,7 @@
 	"tools.unreachable": "Không thể kết nối với máy khách hoặc đọc trạng thái.",
 	"tools.unreported": "Máy khách chưa báo cáo trạng thái công cụ.",
 	"tools.unknown": "Không thể xem trạng thái công cụ.",
-	"tools.retry": "Lần kiểm tra tiếp theo: {time}"
+	"tools.retry": "Lần kiểm tra tiếp theo: {time}",
+	"settings.title": "Cài đặt phiên máy",
+	"settings.unavailable": "Không mở được cài đặt phiên máy. Phiên máy có thể không khả dụng hoặc bạn không có quyền quản lý miền này."
 }

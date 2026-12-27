@@ -145,5 +145,7 @@
 	"monitoring.reason.conflict": "与现有软件包或服务冲突。不会更改驱动程序或现有服务。",
 	"monitoring.reason.prerequisites": "需要受支持的 Ubuntu 版本、NVIDIA 驱动程序和系统工具。",
 	"monitoring.reason.metrics_unavailable": "导出器未返回有效的 GPU 样本。",
-	"monitoring.reason.other": "安装未完成。请在主机上检查安装状态。"
+	"monitoring.reason.other": "安装未完成。请在主机上检查安装状态。",
+	"reboot.forbidTitle": "禁止重启 {name}",
+	"reboot.policyOnly": "保存此设置不会重启服务器。"
 }

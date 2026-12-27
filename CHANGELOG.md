@@ -19,6 +19,16 @@
 - 예약 양식은 마지막 예약에 쓴 SSH 키 입력 방식, 저장된 키, GitHub 사용자 이름을 사용자별로 이 브라우저에 기억해 미리 선택합니다.
 - The reservation form preselects the SSH key method, saved key and GitHub user name of your last booking in this browser.
 
+### Added
+
+- 도메인 매니저용 **인스턴스 설정** 화면을 추가했습니다. 인스턴스 목록·상세·패키지의 재부팅 차단 안내에서 열어, 외부 서버의 '이 서버를 재부팅하지 않음' 설정(확인 필요, 재부팅하지 않음)과 표시 이름·전원 방식·GPU 장치 제한을 바꾸고 게스트 도구 상태를 봅니다. 이름 변경·장치 제한·재부팅 설정은 상세에서 이 화면으로 옮겼습니다.
+- Added a per-instance settings page for domain managers, linked from the instance list, the detail and the blocked-restart notice in packages. It changes the external server's never-reboot setting (with confirmation; nothing is restarted), display name, power mode and GPU device limit, and shows guest tools status.
+
+### Changed
+
+- 고성능 컴퓨팅 예약의 관리자용 예약 한도를 별도 탭으로 옮기고, 이름·사용자 ID 검색과 페이지 탐색을 추가했습니다.
+- Moved booking limits to a dedicated manager tab with name and user ID search and pagination.
+
 ## [1.58.32] - 2026-12-27 (UTC)
 
 ### Fixed

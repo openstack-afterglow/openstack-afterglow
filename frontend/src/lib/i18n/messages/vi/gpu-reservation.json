@@ -306,6 +306,7 @@
 	"quota.unavailable": "Không xem được hạn mức đặt chỗ.",
 	"quota.default": "Mặc định của miền cho mỗi người dùng",
 	"quota.systemDefault": "Mặc định hệ thống ({limit})",
+	"quota.search": "Tìm theo tên hoặc ID người dùng",
 	"quota.user": "Người dùng",
 	"quota.override": "Hạn mức riêng của người dùng",
 	"quota.inherit": "Dùng mặc định của miền",
