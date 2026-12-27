@@ -931,6 +931,8 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 모든 접속은 `gpu_resident_ssh._run`과 `read_host_key`를 지나고, 이 둘은 매번 `gpu_external_policy.require`에 묻는다. 정책은 `[gpu] resident_external_networks`(기본값 빈 문자열 = 꺼짐) 안의 IP 리터럴만 받고, 항상 거부하는 대역·`resident_external_denied_networks`·자신의 주소와 게이트웨이·설정과 Keystone 카탈로그의 호스트·Nova 하이퍼바이저와 서비스 호스트·Neutron이 아는 주소를 뺀다. 조회가 실패하면 등록을 거부하고, 이미 등록한 서버에만 최대 1시간 전 결과를 쓴다. 고정한 호스트 키와 다르면 행을 `error`로 만들고 매니저가 다시 점검할 때까지 접속하지 않는다. 주소 점검은 접속 전에 `project_id=""`인 활동 기록으로 세고 남겨, 사용자별로 제한하면서 프로젝트 구성원에게 주소를 보이지 않는다. 제거는 `sync`로 예약 계정을 닫은 뒤 행만 지우며, 접속할 수 없을 때만 매니저가 남는 항목을 확인하고 `abandon`한다. 사용량은 worker가 2분마다 SSH로 읽어 공용 캐시에 15일 보관한다(`gpu_external_usage`). [관리자 안내](docs/external-servers.md).
 
+**외부 ARM64 호스트와 GB10 통합 메모리.** 기존 SSH 점검이 `uname -m`, CPU 모델, Linux `MemTotal`, NVIDIA GPU 이름과 전용 용량을 읽는다. `architecture`, `cpu_model`, `memory_kind`, `system_memory_bytes`, `dedicated_vram_bytes`는 기존 외부 호스트의 점검·상주 인스턴스·타임라인 응답에 추가되고 미확인 값은 `null`이다. 알려진 GB10은 시스템 풀을 한 번만 표시·수집하고 VRAM 메트릭은 내보내지 않는다. VRAM 미지원만으로 통합 메모리라고 추정하지 않는다. SSH 계정·systemd 제약과 재부팅 opt-in은 그대로이며, 단일 GPU는 전체 예약이다. Ubuntu/DGX OS는 네이티브 APT 아키텍처를 사용하고 DGX 패키지에도 GPU/커널 변경 보호를 적용한다. 새 스키마 마이그레이션은 없다.
+
 **외부 서버의 호스트 키와 화면 문구.** `gpu_resident_ssh.read_host_key`는 새 서버에 ED25519를 먼저 요청한다(`^ssh-ed25519`). 등록된 서버와의 접속은 저장된 키의 종류만 요청하므로 이 선호와 무관하다. 이전 릴리스는 라이브러리 기본 순서(RSA 우선)로 고정했으므로 `gpu_external_servers._confirmed`가 기본 순서의 키도 한 번 더 읽고 `_registered`가 두 키를 모두 비교해, 다른 주소로 같은 서버를 다시 등록하지 못하게 한다. 화면에서 작업 store의 `kind`는 연결과 추가가 모두 `link`이며, `gpuOperationView.noteExternalServer`가 접수 직후 tab storage에 남긴 id(최대 20개)로 문구만 구분한다.
 
 **서버 준비 명령.** `POST /gpu-reservations/server-setups`(도메인 매니저)가 서버 하나를 위한 `curl … | sudo bash`를 만든다. `gpu_server_script`는 종류와 무관한 전달 계층이다. 코드의 해시와 작업을 Redis에 30분 유효로 두고, `SCRIPTS[kind]`로 본문을 만들고, `REPORTS[kind]`로 보고를 넘긴다. 주소는 `public_api_base`에서만 오며 HTTPS가 아니면 만들지 않는다. `gpu_server_setup`은 `external`과 `linked`를 맡는다. 보고에는 공개 호스트 키와 포트만 있고 접속할 주소는 매니저가 입력한 값이다. 보고를 받은 프로세스가 임대(Redis 60초 갱신)를 잡고 매니저 권한을 다시 확인한 뒤 `gpu_external_servers`의 `check`·`add`와 `gpu_resident_packages.check`를 그대로 부른다. `decide`가 등록과 취소 중 하나만 받아들이고 등록은 미리 정한 `resident_id`로 멱등이다. 임대가 끊기면 중단으로 표시되고 같은 명령을 다시 실행할 수 있다. 공개 경로 `/api/v1/setup/{code}`는 실패해도 HTML이 아니라 1로 끝나는 스크립트를 보낸다. 게스트 스크립트 `app/data/server-setup.sh`는 마지막 줄에서만 실행을 시작하고, 만든 것을 `/var/lib/afterglow-management/<계정>.setup`에 적는다. HAProxy는 이 경로를 기록하지 않는다. DB 스키마는 바뀌지 않는다.
@@ -2705,9 +2707,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "725416a1fe1f5267830712b39e52d784bbe01cbfd3ce6697f4fa6307f5241445",
-  "reviewed_at": "2026-12-27T08:30:02Z",
-  "summary": "Restore verified sessions after tutorial exit and retain full-height login layout"
+  "source_sha256": "3223a4364ad0a150605489559ddaa47a5c1161f8702db2128c65ef4b0faff916",
+  "reviewed_at": "2026-12-27T08:39:40Z",
+  "summary": "Combine ARM64 and unified memory facts with calendar hardware filters and ranking"
 }
 ```
 <!-- architecture-review:end -->

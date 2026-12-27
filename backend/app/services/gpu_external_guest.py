@@ -23,6 +23,14 @@ config_dir=/etc/ssh/sshd_config.d
 awk '/^cpu[0-9]+ / { n++ } END { if (n) print "vcpus", n }' /proc/stat
 awk '$1 == "MemTotal:" { print "ram_mib", int($2 / 1024); exit }' /proc/meminfo
 [ "$(id -u)" = 0 ] && echo 'root 1'
+printf 'architecture %s\n' "$(uname -m)"
+# In particular, /proc/cpuinfo's ARM "model name" can be missing or only a core model.
+cpu=$(tr -d '\000' 2>/dev/null </sys/firmware/devicetree/base/cpus/cpu@0/model) || cpu=
+if [ -z "$cpu" ]; then
+    cpu=$(lscpu 2>/dev/null | awk -F: '$1 == "Model name" { sub(/^[ \t]+/, "", $2); print $2; exit }')
+fi
+[ -n "$cpu" ] && printf 'cpu_model %s\n' "$cpu"
+awk '$1 == "MemTotal:" && $3 == "kB" { print "memory_kib", $2; exit }' /proc/meminfo
 awk -F= '$1 == "PRETTY_NAME" { gsub(/["\\]/, "", $2); print "os " $2; exit }' /etc/os-release 2>/dev/null
 [ -d /run/systemd/system ] && echo 'systemd 1'
 for tool in @TOOLS@; do command -v "$tool" >/dev/null || echo "missing $tool"; done
@@ -31,12 +39,17 @@ if sshd -T -C user=root,host=localhost,addr=127.0.0.1 2>/dev/null |
     grep -Eiq '^(allowusers|allowgroups) '; then echo 'allow_list 1'; fi
 if grep -Eq '^ID="?(ubuntu|debian)"?$' /etc/os-release 2>/dev/null &&
     command -v apt-get >/dev/null && command -v systemd-run >/dev/null; then echo 'packages 1'; fi
-if command -v nvidia-smi >/dev/null &&
-    names=$(timeout 20 nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null) && [ -n "$names" ]; then
-    echo 'source nvidia-smi'
-    timeout 10 nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | sed 's/^/vram /'
-    printf '%s\n' "$names" | sed 's/^/gpu /'
-elif command -v lspci >/dev/null; then
+if command -v nvidia-smi >/dev/null; then
+    details=$(timeout -k 2 10 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>/dev/null)
+    case $? in
+        0) [ -n "$details" ] && { echo 'source nvidia-smi'; printf '%s\n' "$details" | sed 's/^/gpu_spec /'; exit 0; } ;;
+        124|137) ;;
+        *) if names=$(timeout -k 2 10 nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null) && [ -n "$names" ]; then
+               echo 'source nvidia-smi'; printf '%s\n' "$names" | sed 's/^/gpu /'; exit 0
+           fi ;;
+    esac
+fi
+if command -v lspci >/dev/null; then
     # Display and 3D controllers of NVIDIA and AMD; not the graphics of a management controller.
     lspci -nn 2>/dev/null | grep -E '\[(0300|0302|0380)\]:.*\[(10de|1002):' |
         sed -E 's/^[^]]*\]: //; s/ \[(10de|1002):[0-9a-f]{4}\].*$//; s/^/gpu /'
@@ -64,7 +77,7 @@ for port in /sys/class/net/*; do [ -e "$port/device" ] && echo "${port##*/}"; do
         END { if (n) printf "network %.0f %.0f\n", r, t }' - /proc/net/dev
 for sensor in /sys/class/hwmon/hwmon*; do
     case $(cat "$sensor/name" 2>/dev/null) in
-        coretemp|k10temp|zenpower|cpu_thermal) cat "$sensor"/temp*_input 2>/dev/null | sed 's/^/cpu_temp /' ;;
+        coretemp|k10temp|zenpower|cpu_thermal|cpu-thermal|soc_thermal) cat "$sensor"/temp*_input 2>/dev/null | sed 's/^/cpu_temp /' ;;
     esac
 done
 # Most kernels show the energy counter of the processor only to root.
@@ -74,12 +87,17 @@ for zone in /sys/class/powercap/intel-rapl:*; do
     esac
 done
 if command -v nvidia-smi >/dev/null; then
-    gpus() { timeout 10 nvidia-smi --query-gpu="index,name,$1" --format=csv,noheader,nounits 2>/dev/null; }
+    gpus() { timeout -k 2 10 nvidia-smi --query-gpu="index,name,$1" --format=csv,noheader,nounits 2>/dev/null; }
     basic=utilization.gpu,memory.used,memory.total
     more=power.draw,power.limit,temperature.gpu,temperature.memory,clocks.sm,clocks.mem,fan.speed
     rows=$(gpus "$basic,$more,clocks_throttle_reasons.active")
     # A driver that does not know one of the fields refuses the whole question; one that hangs is not asked again.
-    case $? in 0|124) ;; *) rows=$(gpus "$basic") || rows= ;; esac
+    case $? in
+        0) ;;
+        124|137) rows= ;;
+        *) rows=$(gpus "$basic")
+           case $? in 0) ;; 124|137) rows= ;; *) rows=$(gpus utilization.gpu) || rows= ;; esac ;;
+    esac
     [ -n "$rows" ] && printf '%s\n' "$rows" | sed 's/^/gpu /'
 fi
 exit 0
@@ -107,12 +125,46 @@ def _size(value: str, ceiling: int) -> int | None:
     return int(value) if re.fullmatch(r"[0-9]{1,10}", value) and 0 < int(value) <= ceiling else None
 
 
+def unified_gpu(model: str) -> bool:
+    # NVIDIA documents GB10 as using the system memory pool. Missing VRAM alone proves nothing.
+    return re.search(r"\bGB10\b", model, re.IGNORECASE) is not None
+
+
+GPU_MEMORY_METRICS = frozenset({"gpu_mem", "gpu_mem_used", "gpu_mem_total"})
+_ARCHITECTURES = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64", "amd64": "amd64"}
+HARDWARE_FIELDS = ("architecture", "cpu_model", "memory_kind", "system_memory_bytes", "dedicated_vram_bytes")
+
+
 def parse_inspection(output: bytes) -> dict:
     lines = _lines(output)
     if ("external", "1") not in lines:
         raise ReplyInvalid
     flags = {key for key, value in lines if value == "1"}
-    names = [name for key, value in lines if key == "gpu" and (name := _label(value))]
+
+    def first(field: str) -> str:
+        return next((value for key, value in lines if key == field), "")
+
+    devices = []
+    for key, value in lines:
+        if key == "gpu_spec":
+            name, sep, total = value.rpartition(",")
+            if sep and (label := _label(name)):
+                devices.append((label, _reading(total.strip())))
+        elif key == "gpu" and (label := _label(value)):
+            devices.append((label, None))
+    names = [name for name, _ in devices]
+    unified = any(unified_gpu(name) for name in names)
+    architecture = _ARCHITECTURES.get(first("architecture"))
+    cpu_model = _label(first("cpu_model")) or None
+    if unified and architecture == "arm64":
+        cpu_model = "NVIDIA Grace (GB10)"
+    memory_kib = first("memory_kib")
+    memory = int(memory_kib) if re.fullmatch(r"[0-9]{1,15}", memory_kib) else 0
+    dedicated = (
+        sum(total for _, total in devices if total is not None)
+        if devices and all(total is not None and total > 0 for _, total in devices) and not unified
+        else None
+    )
     if len(names) > MAX_GPUS:
         raise ReplyInvalid
     models: dict[str, int] = {}
@@ -143,11 +195,20 @@ def parse_inspection(output: bytes) -> dict:
         return next((found for k, v in lines if k == key and (found := _size(v, _SIZE_LIMITS[key]))), None)
 
     vram = [int(v) if re.fullmatch(r"[0-9]{1,8}", v) and int(v) > 0 else None for k, v in lines if k == "vram"]
+    if not vram:
+        vram = [int(total) if total is not None and total > 0 else None for _, total in devices]
     return {
+        "architecture": architecture,
+        "cpu_model": cpu_model,
+        "memory_kind": "unified" if unified else "dedicated" if dedicated is not None else None,
+        "system_memory_bytes": memory * 1024 if memory else None,
+        "dedicated_vram_bytes": int(dedicated * 1024**2) if dedicated is not None else None,
         "hardware": {
             "vcpus": size("vcpus"),
             "ram_mb": size("ram_mib"),
-            "gpu_vram_mib": vram if source == "nvidia-smi" and len(vram) == len(names) else None,
+            "gpu_vram_mib": vram
+            if source == "nvidia-smi" and not unified and len(vram) == len(names) and names
+            else None,
         },
         "os": next((_label(value) for key, value in lines if key == "os"), ""),
         "gpus": [{"model": model, "count": count} for model, count in models.items()],
@@ -244,6 +305,8 @@ def parse_usage(output: bytes) -> dict:
                 gpus[int(index)] = _gpu(parts[:-1] if len(parts) > 1 else [])
                 if label := _label(name):
                     models[int(index)] = label
+                    if unified_gpu(label):
+                        gpus[int(index)].update(dict.fromkeys(GPU_MEMORY_METRICS))
     vram = [gpus[index].get("gpu_mem_total") for index in sorted(gpus)]
     hardware = {
         "vcpus": sizes.get("vcpus"),

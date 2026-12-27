@@ -1,4 +1,9 @@
 {
+	"hardware.unified": "Kumbukumbu ya pamoja ya CPU/GPU",
+	"hardware.ram": "RAM ya mfumo",
+	"hardware.vram": "VRAM maalum",
+	"hardware.sortVram": "VRAM maalum (kubwa kwanza)",
+	"hardware.armWarning": "Tumia vifurushi na taswira za ARM64. Faili tekelezi na taswira za x86 pekee haziwezi kufanya kazi moja kwa moja.",
 	"name": "Seva ya nje",
 	"methodHelp": "Tumia seva ambayo OpenStack haiijui kwa uhifadhi: VM ya wingu lingine au seva halisi. Haizimwi wala kufutwa data.",
 	"projectHelp": "Seva inasajiliwa katika mradi huu. Haitumii mgao wa mradi.",

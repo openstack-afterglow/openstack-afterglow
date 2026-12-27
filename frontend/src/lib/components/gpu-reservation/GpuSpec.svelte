@@ -2,12 +2,13 @@
 	import { Pill } from '$lib/components/ui';
 	import { t as te } from '$lib/i18n/ns/gpu-external';
 	import { t } from '$lib/i18n/ns/gpu-metrics';
-	import type { ResidentGpu } from '$lib/types/gpuReservation';
+	import ResidentHardwareSpec from './ResidentHardwareSpec.svelte';
+	import type { ResidentGpu, ResidentHardware } from '$lib/types/gpuReservation';
 	import { gpuModels } from '$lib/utils/residentGpu';
 
 	/** One label for each GPU model. Long names wrap inside of their label, so nothing is cut or leaves the column. */
 	interface Props {
-		row: { gpu_profile: string; gpu_count: number; gpus?: ResidentGpu[] | null };
+		row: ResidentHardware & { gpu_profile: string; gpu_count: number; gpus?: ResidentGpu[] | null };
 		/** Models to show before the rest is folded behind a button. */
 		limit?: number;
 	}
@@ -25,6 +26,7 @@
 		<li><button type="button" aria-expanded={open} onclick={() => (open = !open)}>{open ? t('spec.fewer') : t('spec.more', { count: models.length - limit })}</button></li>
 	{/if}
 </ul>
+<ResidentHardwareSpec hardware={row} />
 
 <style>
 	.gpu-spec { display: flex; flex-wrap: wrap; gap: 0.25rem; min-width: 0; max-width: 100%; }

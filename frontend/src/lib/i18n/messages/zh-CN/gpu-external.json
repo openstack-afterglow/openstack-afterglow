@@ -1,4 +1,9 @@
 {
+	"hardware.unified": "CPU/GPU 统一内存",
+	"hardware.ram": "系统内存",
+	"hardware.vram": "专用显存",
+	"hardware.sortVram": "按专用显存从大到小",
+	"hardware.armWarning": "请使用 ARM64 软件包和镜像。仅支持 x86 的二进制文件和镜像无法原生运行。",
 	"name": "外部服务器",
 	"methodHelp": "将 OpenStack 未管理的其他云虚拟机或物理服务器用于预约。不会关闭服务器或删除其数据。",
 	"projectHelp": "服务器会登记到该项目，不占用项目配额。",

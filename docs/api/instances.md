@@ -1171,12 +1171,14 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 | 메서드 | 상대 경로 | 요청 본문과 동작 |
 |---|---|---|
 | POST | `/host-key` | `{"address":"10.20.0.5","ssh_port":22}`. 로그인하지 않고 호스트 키를 읽어 `{address, ssh_port, key_type, fingerprint}`를 반환합니다. |
-| POST | `/check` | 위 값과 `ssh_user`(생략하면 도메인 관리 계정), 매니저가 확인한 `host_key_fingerprint`. 로그인해 `{os, gpus, gpu_count, gpu_source, packages, problems, warnings}`를 반환하며 아무것도 저장하지 않습니다. |
+| POST | `/check` | 위 값과 `ssh_user`(생략하면 도메인 관리 계정), 매니저가 확인한 `host_key_fingerprint`. 로그인해 `{os, gpus, gpu_count, gpu_source, packages, problems, warnings}`와 아래 하드웨어 필드를 반환하며 아무것도 저장하지 않습니다. |
 | POST | 기본 경로 | `/check`의 값과 `name`, `accept_root: true`, 선택 `resident_id`(재시도용 UUID), 선택 `reboot_allowed`(기본 `false`). `true`이면 `reboot_confirmation`이 `name`과 같아야 하며 다르면 `422`입니다. 모든 조건을 다시 확인한 뒤 `201`로 추가합니다. |
 | POST | `/{resident_id}/check` | 등록한 서버를 고정된 호스트 키로 다시 점검하고, 문제가 없으면 멈춘 관리를 이어 갑니다. |
 | PUT | `/{resident_id}/reboot-setting` | `{"allowed":true,"confirmation":"서버 이름"}` 또는 `{"allowed":false}`. Afterglow가 이 서버를 다시 시작해도 되는지 정합니다. 허용할 때만 이름이 필요합니다. 서버에 접속하지 않으며 상주 인스턴스를 반환합니다. |
 | GET | `/{resident_id}/removal` | 지금 접속해 `{reachable, error_code, management_account, cleanup_command, accounts, bookings}`를 반환합니다. |
 | POST | `/{resident_id}/abandon` | `{"confirmation":"서버 이름","booking_ids":["…"]}`. 접속할 수 없는 서버만 제거합니다. 예약 목록은 미리 보기와 같아야 합니다. |
+
+외부 서버 점검, 등록된 외부 상주 인스턴스와 기존 타임라인 응답에 `architecture` (`arm64` 또는 `amd64`), `cpu_model`, `memory_kind` (`unified` 또는 `dedicated`), `system_memory_bytes`, `dedicated_vram_bytes`가 추가됩니다. 관측하지 못한 필드는 `null`이며, 이전 등록 행은 다시 점검해야 채워집니다. 전용 VRAM은 전체 GPU에서 유효한 전용 용량이 확인될 때만 합산합니다. GB10의 `system_memory_bytes`는 CPU/GPU가 공유하는 Linux `MemTotal`이고 `dedicated_vram_bytes`는 `null`입니다. 통합 메모리를 `gpu_mem*` 시계열로 복제하지 않으며 다른 미수집 센서도 0으로 채우지 않습니다.
 
 접속할 수 있는 서버의 관리는 `DELETE /resident-instances/{resident_id}`로 종료합니다. 워커가 예약 계정을 닫은 뒤 항목을 삭제합니다.
 

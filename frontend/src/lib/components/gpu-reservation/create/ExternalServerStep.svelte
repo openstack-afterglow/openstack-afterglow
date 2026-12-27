@@ -115,9 +115,10 @@
 									<dt class="text-ink-2">{t('os')}</dt>
 									<dd class="break-words">{server.facts.os || '—'}</dd>
 									<dt class="text-ink-2">GPU</dt>
-									<dd class="min-w-0"><GpuSpec row={{ gpu_profile: '', gpu_count: server.facts.gpu_count, gpus: server.facts.gpus }} /></dd>
+									<dd class="min-w-0"><GpuSpec row={{ gpu_profile: '', ...server.facts }} /></dd>
 								</dl>
 							</Alert>
+							{#if server.facts.architecture === 'arm64'}<Alert tone="warning">{t('hardware.armWarning')}</Alert>{/if}
 							{#if server.facts.warnings.length}
 								<Alert tone="warning">
 									<ul class="list-disc space-y-1 ps-5">{#each server.facts.warnings as warning (warning)}<li>{t(`warning.${warning}`)}</li>{/each}</ul>

@@ -2,6 +2,8 @@
 
 DB instance details use the shared horizontally scrollable `Tabs` below the persistent name/status header. The overview owns instance deletion; connection, databases, users and backups own their respective actions. Direct pages and the project drawer expose the same keyboard and deep-link behavior.
 
+External GPU hosts use the existing Pill for `arm64`/`amd64`, wrapping CPU text and a warning Alert for ARM compatibility in registration, details and booking. GB10 shows one shared CPU/GPU capacity instead of separate RAM and VRAM totals. Dedicated VRAM sorting places unknown/shared entries after known capacities; sparse metrics stay visibly unavailable rather than zero.
+
 ## Product character & authority
 
 Afterglow is a dark-first cloud operations console: neutral graphite surfaces support dense operational work, warm orange identifies the single highest-priority affirmative action, and blue/purple remain reserved for data and semantic information. Light mode remaps the same semantic hierarchy; it is not a separate brand.

@@ -1,4 +1,9 @@
 {
+	"hardware.unified": "Bộ nhớ hợp nhất CPU/GPU",
+	"hardware.ram": "RAM hệ thống",
+	"hardware.vram": "VRAM chuyên dụng",
+	"hardware.sortVram": "VRAM chuyên dụng (giảm dần)",
+	"hardware.armWarning": "Hãy dùng gói và ảnh ARM64. Tệp nhị phân và ảnh chỉ hỗ trợ x86 không chạy trực tiếp.",
 	"name": "Máy chủ bên ngoài",
 	"methodHelp": "Dùng máy chủ mà OpenStack không quản lý để đặt lịch: VM của đám mây khác hoặc máy chủ vật lý. Máy chủ không bao giờ bị tắt hay xóa dữ liệu.",
 	"projectHelp": "Máy chủ được đăng ký trong dự án này và không dùng hạn mức của dự án.",

@@ -38,6 +38,7 @@ def run(tmp_path, *, processes=None, sessions="7 1001 agm\n", compute=None, cont
         "loginctl": f'if [ "$1" = list-sessions ]; then printf "{sessions}"; else echo manager; fi',
         "ps": f'printf "{listing}"',
         "awk": "echo 1000",
+        "timeout": 'shift 3; exec "$@"',
         "systemctl": f'echo "$@" > "{tmp_path}/poweroff"',
     }
     for name, output in (("nvidia-smi", compute), ("docker", containers)):
@@ -84,7 +85,12 @@ def test_somebody_working_keeps_it_on(tmp_path, work):
 
 @pytest.mark.parametrize(
     "broken",
-    [{"compute": "exit 9"}, {"containers": "exit 1"}, {"processes": {70: (0, 0, "x", SYSTEM)}}],
+    [
+        {"compute": "exit 9"},
+        {"compute": "echo '[N/A]'"},
+        {"containers": "exit 1"},
+        {"processes": {70: (0, 0, "x", SYSTEM)}},
+    ],
 )
 def test_what_cannot_be_determined_keeps_it_on(tmp_path, broken):
     assert run(tmp_path, **broken) == (43, None)

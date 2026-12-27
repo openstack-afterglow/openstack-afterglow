@@ -1,4 +1,9 @@
 {
+	"hardware.unified": "CPU·GPU 통합 메모리",
+	"hardware.ram": "시스템 RAM",
+	"hardware.vram": "전용 VRAM",
+	"hardware.sortVram": "전용 VRAM 큰 순",
+	"hardware.armWarning": "ARM64용 패키지와 이미지를 사용하세요. x86 전용 바이너리와 이미지는 기본 실행할 수 없습니다.",
 	"name": "외부 서버",
 	"methodHelp": "OpenStack이 모르는 다른 클라우드의 VM이나 물리 서버를 예약에 사용합니다. 서버를 끄거나 데이터를 지우지 않습니다.",
 	"projectHelp": "서버를 이 프로젝트에 등록합니다. 프로젝트 쿼터는 쓰지 않습니다.",

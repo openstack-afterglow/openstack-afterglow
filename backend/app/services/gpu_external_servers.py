@@ -361,7 +361,10 @@ async def check(principal: dict, request: CheckRequest) -> dict:
 
 
 def _stored_facts(facts: dict) -> dict:
-    return {key: facts[key] for key in ("os", "gpus", "gpu_source", "packages", "hardware")}
+    return {
+        key: facts[key]
+        for key in ("os", "gpus", "gpu_source", "packages", "hardware", *gpu_external_guest.HARDWARE_FIELDS)
+    }
 
 
 def _same(row: GpuResidentInstance, domain: str, request: AddRequest) -> bool:

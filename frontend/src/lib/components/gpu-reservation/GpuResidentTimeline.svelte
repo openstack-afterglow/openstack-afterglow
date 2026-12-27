@@ -85,7 +85,7 @@
 
 	let scroller = $state<HTMLDivElement>();
 	let search = $state('');
-	let sort = $state<HardwareSortKey | 'hardware'>('hardware');
+	let sort = $state<HardwareSortKey | 'hardware' | 'name' | 'bookings'>('hardware');
 	let ascending = $state('desc');
 	let bookedOnly = $state(false);
 	let compact = $state(false);
@@ -363,11 +363,14 @@
 				...(spec?.ram_mb != null ? [ramLabel(spec.ram_mb)] : []),
 				...(spec?.vcpus != null ? [t('timeline.vcpu', { count: spec.vcpus })] : []),
 				...(lane.gpu_count === 0 ? [lane.gpu_profile] : []),
+				...(lane.architecture ? [lane.architecture] : []), ...(lane.cpu_model ? [lane.cpu_model] : []),
 			], intlLocale());
 		});
 		const collator = new Intl.Collator(intlLocale(), { numeric: true });
-		const specs = new Map(visible.map((lane) => [lane, hardwareSpec(lane)]));
-		return visible.sort((a, b) => compareHardware(specs.get(a)!, specs.get(b)!, sort, ascending === 'asc')
+		return visible.sort((a, b) => (sort === 'bookings'
+			? (ascending === 'asc' ? 1 : -1) * ((bookingCounts.get(a.resident_id) ?? 0) - (bookingCounts.get(b.resident_id) ?? 0))
+			: sort === 'name' ? (ascending === 'asc' ? 1 : -1) * collator.compare(a.name, b.name)
+			: compareHardware(specs.get(a)!, specs.get(b)!, sort, ascending === 'asc'))
 			|| collator.compare(a.name, b.name) || a.resident_id.localeCompare(b.resident_id));
 	});
 	const firstBookableLane = $derived(visibleLanes.find((lane) => lane.status !== 'removing') ?? lanes.find((lane) => lane.status !== 'removing'));
@@ -391,8 +394,12 @@
 				?? (lane.gpu_count === 1 ? lastValue(laneSeries(latest, 'gpu_mem_total')) : null);
 			return value === null ? null : value / 1024 ** 2;
 		});
-		return { cpu: compute?.vcpus || null, memory: compute?.ram_mb || null, gpus: lane.gpu_count,
-			...vramSortValues(lane.gpu_count, measured.map((value, index) => lane.hardware?.gpu_vram_mib?.[index] ?? value)) };
+		const vram = vramSortValues(lane.gpu_count, measured.map((value, index) => lane.memory_kind === 'unified'
+			? null : lane.hardware?.gpu_vram_mib?.[index] ?? value));
+		return { cpu: compute?.vcpus ?? lane.cpu?.cores ?? null,
+			memory: compute?.ram_mb ?? (lane.system_memory_bytes ? lane.system_memory_bytes / 1024 ** 2 : null),
+			gpus: lane.gpu_count, ...vram,
+			totalVram: vram.totalVram ?? (lane.memory_kind === 'dedicated' && lane.dedicated_vram_bytes != null ? lane.dedicated_vram_bytes / 1024 ** 2 : null) };
 	}
 
 	function ramLabel(ram: number): string {
@@ -539,6 +546,8 @@
 					<SelectInput id="gpu-timeline-sort" bind:value={sort}>
 						<option value="hardware">{t('timeline.sortHardware')}</option>
 						{#each HARDWARE_SORT_KEYS as key}<option value={key}>{t(`timeline.hardware.${key}`)}</option>{/each}
+						<option value="name">{t('timeline.sortName')}</option>
+						<option value="bookings">{t('timeline.sortBookings')}</option>
 					</SelectInput>
 				</div>
 				<SelectInput ariaLabel={t('timeline.sortDirection')} bind:value={ascending}>
