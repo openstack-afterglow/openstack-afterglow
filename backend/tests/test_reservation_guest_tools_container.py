@@ -131,7 +131,8 @@ def test_locked_dpkg_is_a_retryable_failure_without_package_changes(ubuntu):
         # dpkg takes a POSIX fcntl write lock; a flock on the same file would not test this.
         perl -MFcntl=:DEFAULT -e '
             open(my $f, ">>", "/var/lib/dpkg/lock-frontend") or die $!;
-            fcntl($f, F_SETLK, pack("ssx4qqix4", F_WRLCK, 0, 0, 0, 0)) or die $!;
+            my $lock = pack("ssx4qqix4", F_WRLCK, 0, 0, 0, 0);
+            fcntl($f, F_SETLK, $lock) or die $!;
             open(my $ready, ">", "/run/test-dpkg-locked") or die $!;
             close($ready);
             sleep 300;

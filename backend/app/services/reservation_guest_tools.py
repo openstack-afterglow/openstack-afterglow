@@ -36,6 +36,16 @@ install -d -m 0700 {_DIR}
 exec 8>>{_DIR}/bootstrap.lock
 flock -n 8 || exit 0
 {marker}
+if [[ ! -d /run/systemd/system ]] || ! command -v systemctl >/dev/null; then
+    if [[ ! -f {_DIR}/status ]]; then
+        printf '%s\\n' 'unsupported 1 0' > {_DIR}/.bootstrap-status
+        mv -fT {_DIR}/.bootstrap-status {_DIR}/status
+        if [[ -f {_DIR}/console && -c /dev/console ]]; then
+            timeout 2 bash -c 'echo "AFTERGLOW-GUEST-TOOLS/1 unsupported 1 0" > /dev/console' || :
+        fi
+    fi
+    exit 0
+fi
 if systemctl is-active --quiet {_UNIT}.timer; then exit 0; fi
 tmp=$(mktemp {_DIR}/script.XXXXXXXX)
 trap 'rm -f -- "$tmp"' EXIT
@@ -44,7 +54,21 @@ cat > "$tmp" <<'AFTERGLOW_GUEST_TOOLS_SCRIPT'
 AFTERGLOW_GUEST_TOOLS_SCRIPT
 chmod 0700 "$tmp"
 mv -fT "$tmp" {_DIR}/install.sh
-cat > /etc/systemd/system/{_UNIT}.service <<'AFTERGLOW_GUEST_TOOLS_SERVICE'
+write_unit() {{
+    local unit=/etc/systemd/system/$1 candidate result=0
+    candidate=$(mktemp /etc/systemd/system/.{_UNIT}.XXXXXXXX)
+    if ! cat > "$candidate" || ! chmod 0644 "$candidate"; then
+        result=1
+    elif [[ -e $unit || -L $unit ]]; then
+        # Respect a deliberately masked unit or a conflicting administrator-owned file.
+        if [[ -L $unit ]] || ! cmp -s "$candidate" "$unit"; then result=1; fi
+    elif ! ln -T -- "$candidate" "$unit"; then
+        result=1
+    fi
+    rm -f -- "$candidate"
+    return "$result"
+}}
+write_unit {_UNIT}.service <<'AFTERGLOW_GUEST_TOOLS_SERVICE'
 [Unit]
 Description=Afterglow reservation guest tools
 After=cloud-final.service network-online.target
@@ -54,7 +78,7 @@ Type=oneshot
 ExecStart=/bin/bash {_DIR}/install.sh
 TimeoutStartSec=7min
 AFTERGLOW_GUEST_TOOLS_SERVICE
-cat > /etc/systemd/system/{_UNIT}.timer <<'AFTERGLOW_GUEST_TOOLS_TIMER'
+write_unit {_UNIT}.timer <<'AFTERGLOW_GUEST_TOOLS_TIMER'
 [Unit]
 Description=Retry Afterglow reservation guest tools
 
@@ -65,7 +89,6 @@ OnUnitInactiveSec=60s
 [Install]
 WantedBy=timers.target
 AFTERGLOW_GUEST_TOOLS_TIMER
-chmod 0644 /etc/systemd/system/{_UNIT}.{{service,timer}}
 systemctl enable --now --no-block {_UNIT}.timer
 )
 """

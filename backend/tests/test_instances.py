@@ -1293,7 +1293,7 @@ async def test_reservation_tools_are_an_advisory_instance_detail(client, monkeyp
     monkeypatch.setattr("app.api.compute.instances.nova.get_server", lambda *_: server)
     monkeypatch.setattr("app.api.compute.instances.cached_call", AsyncMock(return_value=server.model_dump()))
     monkeypatch.setattr("app.services.instance_boot.guest_last_boot_at", AsyncMock(return_value=None))
-    entry = b'{"state":"download","after":1893456000}'
+    entry = {"state": "download", "after": 1893456000}
     read = AsyncMock(return_value=entry)
     monkeypatch.setattr("app.services.reservation_guest_tools._read", read)
 

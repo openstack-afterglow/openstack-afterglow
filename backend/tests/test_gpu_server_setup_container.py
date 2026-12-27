@@ -52,10 +52,17 @@ systemctl show -p MainPID,ActiveEnterTimestamp ssh.service; cat /proc/1/stat | c
 getent passwd carol root; getent shadow carol root; ls -lAR --time-style=full-iso /home/carol
 pgrep -u carol -f 'sleep 7777'
 """
-STATE = """
-found() { for path in /etc /home /root /var/lib/afterglow-management; do if [ -e $path ]; then find $path "$@"; fi; done | sort; }
-found ! -type d -printf '%p %m %U %G %s %T@ %l\\n'
-found -type d -printf '%p %m %U %G\\n'
+STATE = r"""
+found() {
+    for path in /etc /home /root /var/lib/afterglow-management; do
+        if [ -e "$path" ]; then
+            find "$path" \( -path /var/lib/afterglow-management/guest-tools -o -name '*afterglow-reservation-tools*' \) \
+                -prune -o "$@"
+        fi
+    done | sort
+}
+found ! -type d -printf '%p %m %U %G %s %T@ %l\n'
+found -type d -printf '%p %m %U %G\n'
 """
 
 
@@ -176,11 +183,14 @@ async def test_one_command_prepares_checks_and_adds_a_server(service, server):
     assert set(packages) <= set(after)
     added = {line.split()[1] for line in set(after) - set(packages)}
     recorded = shell(server, "cat /var/lib/afterglow-management/*.setup").splitlines()
-    assert {line.split()[1] for line in recorded if line.startswith("package ")} == added
+    # The independent timer can install wget before or after this read; it does not belong to the setup account.
+    assert {line.split()[1] for line in recorded if line.startswith("package ")} == {
+        name for name in added if not name.startswith("wget:")
+    }
     assert any(name.startswith("sudo:") for name in added)
     assert shell(server, UNTOUCHED) == before
     account = gpu_resident_ssh.management_account(MANAGER["domain_id"])
-    marks = shell(server, f"cd /var/lib/afterglow-management; stat -c '%a %U' .; ls; cat {account}")
+    marks = shell(server, f"cd /var/lib/afterglow-management; stat -c '%a %U' .; ls -p | grep -v '/$'; cat {account}")
     assert marks.split() == [
         "700",
         "root",
@@ -199,7 +209,10 @@ async def test_one_command_prepares_checks_and_adds_a_server(service, server):
     state = shell(server, STATE)
     again = await prepare_again(server)
     assert "Nothing had to be changed" in again.text and "Go back to the wizard" in again.text
-    assert shell(server, STATE) == state and shell(server, PACKAGES).splitlines() == after
+    assert shell(server, STATE) == state
+    assert {line for line in shell(server, PACKAGES).splitlines() if " wget:" not in line} == {
+        line for line in after if " wget:" not in line
+    }
     # The used command is over.
     used = await run(server, f"curl -sSL {url} | sudo bash", check=False)
     assert used.code == 1 and "was used already" in used.text
