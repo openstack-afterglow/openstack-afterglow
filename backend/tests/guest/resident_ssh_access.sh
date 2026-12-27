@@ -296,5 +296,60 @@ check "and is closed afterwards" sync "active:bob:$B"
 check "no process and no login" not eval 'processes carol || login carol alice true'
 check "management, ubuntu, root and bob work" others_work
 
+echo "# collision-safe account selection"
+resolve() { manage resolve "$1" "$2" "$3" "" agm_test </dev/null; }
+selected() { [ "$(resolve "$1" "$2" "$3")" = "account $4" ]; }
+identity=$(printf 'keystone-user-1' | sha256sum | cut -d' ' -f1)
+identity2=$(printf 'keystone-user-2' | sha256sum | cut -d' ' -f1)
+alternate=localowner_${identity:0:8}
+alt2=localowner_${identity2:0:8}
+useradd --create-home --shell /bin/bash localowner
+useradd --create-home --shell /bin/bash "$alt2"
+printf 'localowner:fixture-passphrase\n' | chpasswd
+install -d -m 0700 -o localowner /home/localowner/.ssh
+install -m 0600 -o localowner admin.pub /home/localowner/.ssh/authorized_keys
+printf 'foreign home\n' > /home/localowner/data
+login localowner admin 'setsid -f sleep 7401 >/dev/null 2>&1'
+foreign_snapshot() {
+    getent passwd localowner
+    getent shadow localowner | sha256sum
+    sha256sum /home/localowner/{data,.ssh/authorized_keys}
+    stat -c '%u:%g:%a:%i' /home/localowner /home/localowner/{data,.ssh/authorized_keys}
+}
+foreign_before=$(foreign_snapshot)
+check 'preferred and fallback already used: refuse' status 67 resolve localowner "$alt2" "$identity2"
+resolve localowner "$alternate" "$identity" > /w/resolve.a & first_resolve=$!
+resolve localowner "$alternate" "$identity" > /w/resolve.b & second_resolve=$!
+check 'first concurrent resolution' wait "$first_resolve"
+check 'second concurrent resolution' wait "$second_resolve"
+check 'first resolution returned fallback' grep -Fx "account $alternate" /w/resolve.a
+check 'second resolution returned fallback' grep -Fx "account $alternate" /w/resolve.b
+check 'only the fallback can receive the booking key' grant "$alternate" "$C" alice "$later"
+check 'fallback login works' login "$alternate" alice true
+check 'booking key does not work for existing account' not login localowner alice true
+check 'foreign login still works' login localowner admin true
+login "$alternate" alice 'echo reserved > ~/proof; setsid -f sleep 7402 >/dev/null 2>&1'
+check 'repeat resolution keeps account' selected localowner "$alternate" "$identity" "$alternate"
+check 'repeat grant does not end processes' grant "$alternate" "$C" alice "$later"
+check 'extension affects fallback only' extend "$alternate" "$C" alice 20990102000000Z
+check 'fallback process survives extension' pgrep -u "$alternate" -x sleep
+check 'wrong name cannot revoke foreign account' revoke localowner "$C"
+printf '20200101000000Z\n' > "$state/$alternate.expires"
+check 'expiry closes fallback through sync' sync "active:bob:$B"
+check 'fallback login is closed' not login "$alternate" alice true
+check 'fallback processes are gone' not processes "$alternate"
+check 'foreign identity, authentication, keys and home are unchanged' test "$foreign_before" = "$(foreign_snapshot)"
+check 'foreign process still running' pgrep -u localowner -x sleep
+check 'foreign login still works after expiry' login localowner admin true
+# The fixture administrator, not the booking helper, renames the foreign account.
+kill -TERM "$(pgrep -u localowner -x sleep)"
+retry not processes localowner
+check 'fixture administrator frees preferred name' usermod -l localowner_old localowner
+check 'resolution keeps old home after preferred name becomes free' selected localowner "$alternate" "$identity" "$alternate"
+check 'second booking opens old home' grant "$alternate" "$D" alice
+check 'data in original managed home survives' login "$alternate" alice 'grep -Fx reserved ~/proof'
+check 'explicit cleanup closes only the resolved account' revoke "$alternate" "$D"
+check 'renamed foreign account remains open' login localowner_old admin true
+
 [ "$failed" = 0 ] && echo ALL-OK
 exit "$failed"

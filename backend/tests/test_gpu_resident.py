@@ -261,20 +261,22 @@ def vm(monkeypatch):
     state.ssh_commands = []
     state.ssh_auth = []
     state.reject_command = False
+    state.reject_actions = set()
     state.exit_status = {}
     state.guest_output = {}
 
     async def run(command, *, input, **kwargs):
         state.ssh_commands.append((command, input))
-        if state.reject_command:
+        if state.reject_command or _access(command)[0] in state.reject_actions:
             raise OSError("guest command failed")
         return SimpleNamespace(exit_status=state.exit_status.get(_access(command)[0], 0) if "bash" in command else 0)
 
     async def capture(connection, command, stdin, limit):
         assert limit > 0
-        action, *_ = _access(command)
+        action, *args = _access(command)
         result = await connection.run(command, input=stdin)
-        return result.exit_status, state.guest_output.get(action, b"")
+        default = f"account {args[0]}\n".encode() if action == "resolve" else b""
+        return result.exit_status, state.guest_output.get(action, default)
 
     monkeypatch.setattr(gpu_resident_ssh, "_capture", capture)
 
@@ -490,9 +492,7 @@ async def test_each_resident_vm_is_an_exclusive_lane_and_users_get_distinct_acco
     start = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
     first = await gpu_resident.create_resident_reservation(object(), TOKEN, _request(lane_a.resident_id, start=start))
     assert first["mode"] == "resident" and first["status"] == "scheduled"
-    assert first["access"]["command"] == f"ssh {first['access']['user']}@203.0.113.7"
-    assert first["access"]["internal_ip"] == "10.0.0.7"
-    assert re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", first["access"]["user"]) and first["access"]["user"] != "alice.kim"
+    assert first["access"] is None
 
     with pytest.raises(HTTPException) as taken:
         await gpu_resident.create_resident_reservation(
@@ -676,7 +676,7 @@ async def test_ambiguous_ssh_grant_is_revoked_before_a_successor_uses_the_lane(s
     successor = await _reservation_row(
         store, lane, status="scheduled", start=next_start, end=next_start + timedelta(hours=1)
     )
-    vm.reject_command = True
+    vm.reject_actions = {"grant", "revoke"}
     await gpu_resident._grant(first, NOW)
     claimed = await base._read_reservation(first.reservation_id)
     assert (claimed.status, claimed.instance_id) == ("waiting_capacity", lane.instance_id)
@@ -684,10 +684,10 @@ async def test_ambiguous_ssh_grant_is_revoked_before_a_successor_uses_the_lane(s
     pending = await base._read_reservation(first.reservation_id)
     assert (pending.status, pending.resource_released_at) == ("completed", None)
     assert (await base._read_reservation(successor.reservation_id)).status == "waiting_capacity"
-    vm.reject_command = False
+    vm.reject_actions.clear()
     vm.ssh_commands.clear()
     await gpu_resident.resident_tick(now=next_start + timedelta(seconds=1))
-    assert [_access(cmd)[0] for cmd, _ in vm.ssh_commands[1:]] == ["sync", "revoke", "grant"]
+    assert [_access(cmd)[0] for cmd, _ in vm.ssh_commands[1:]] == ["sync", "revoke", "resolve", "grant"]
     assert _access_calls(vm, "sync") == [["sync", f"held:{first.access_user}:{first.reservation_id}"]]
     assert (await base._read_reservation(first.reservation_id)).resource_released_at is not None
     assert (await base._read_reservation(successor.reservation_id)).status == "active"
@@ -1217,7 +1217,7 @@ async def test_a_reservation_note_is_trimmed_shown_to_everyone_and_replaced_on_e
         )
     )["items"]
     assert [row["note"] for row in rows] == ["LLM 파인튜닝"]
-    assert created["booked_by"].startswith("alice") and rows[0]["booked_by"] == created["booked_by"]
+    assert created["booked_by"] is None and rows[0]["booked_by"] is None
     assert (
         rows[0]["access"] is None and rows[0]["revision"] is None
     )  # identity label only; key, IP and command stay private

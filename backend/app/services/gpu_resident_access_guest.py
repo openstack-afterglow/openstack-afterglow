@@ -8,6 +8,7 @@ Exit status: 0 done, 64 the sshd layout cannot be secured, 65 (sync, extend) the
 or belongs to somebody else, 75 processes remain, anything else: failed. Every action may be repeated after a failure or
 an interruption at any point.
 
+``resolve`` prints the Linux login name without enabling access.
 ``grant`` and ``sync`` print the state of the GPU limit, see ``gpu_resident_limit_guest``. ``check`` only tests whether
 the guest supports it, and ``boot`` is what its own service runs after a restart of the guest.
 """
@@ -69,7 +70,7 @@ select_user() {
     managed=$state/$user.uid
     active=$state/$user.reservation
     ends=$state/$user.expires
-    creating=$state/$user.creating
+    owner=$state/$user.owner
     pending=$state/$user.sshd-pending
     key_file=$keys/$user
     config=$config_dir/00-afterglow-resident-$user.conf
@@ -86,6 +87,54 @@ bind_account() { # 1: not an account of ours, 2: no such account
     [[ -f $managed && ! -L $managed && $(cat -- "$managed") == "$uid" ]] || return 1
     [[ $user != "${SUDO_USER:-root}" && $uid != "${SUDO_UID:-0}" ]] || return 1
     [[ $(getent passwd | awk -F: -v uid="$uid" '$3 == uid { n++ } END { print n + 0 }') == 1 ]]
+}
+
+# Do not recover a half-finished useradd by adopting what now occupies the name. Only a successful
+# useradd in this invocation can establish UID ownership. An interruption in that gap fails closed.
+new_account() {
+    local directory
+    directory=$(useradd -D | sed -n 's/^HOME=//p') || return 67
+    [[ $directory == /* ]] || return 67
+    directory=${directory%/}/$user
+    [[ ! -e $directory && ! -L $directory ]] || return 67
+    useradd --create-home --home-dir "$directory" --shell /bin/bash --expiredate 1 -- "$user" || return 67
+    id -u -- "$user" | put "$managed" 0600 || return 1
+    bind_account || return 67
+}
+
+resolve_account() { # preferred, fallback, full owner digest, eligible legacy name, management user
+    local wanted=$1 fallback=$2 identity=$3 legacy_user=$4 admin=$5 file found= candidate
+    [[ $identity =~ ^[a-f0-9]{64}$ ]] || return 1
+    config_supported || return 64
+    # Per-guest identity index, protected by the same lock as grant/extend/revoke/sync.
+    for file in "$state"/*.owner; do
+        [[ -f $file && ! -L $file ]] || continue
+        [[ $(cat -- "$file") == "$identity" ]] || continue
+        [[ ! $found ]] || return 67
+        found=${file##*/}
+    done
+    if [[ $found ]]; then
+        select_user "${found%.owner}"
+        [[ $user != "$admin" ]] && bind_account || return 67
+        printf 'account %s\n' "$user"
+        return
+    fi
+    for candidate in "$wanted" "$fallback"; do
+        select_user "$candidate"
+        [[ $user != "$admin" && $user != "${SUDO_USER:-root}" && ! -e $owner ]] || continue
+        if [[ -e $managed ]]; then
+            # Legacy UID records had no Keystone identity. Only use one with unambiguous booking history.
+            [[ $user == "$legacy_user" ]] && bind_account || continue
+        elif getent passwd "$user" >/dev/null; then
+            continue
+        else
+            new_account || return $?
+        fi
+        printf '%s\n' "$identity" | put "$owner" 0600 || return 1
+        printf 'account %s\n' "$user"
+        return
+    done
+    return 67
 }
 
 # --- sshd -----------------------------------------------------------------
@@ -339,6 +388,7 @@ reconcile_limit() { # booking indices, or off
 }
 
 case $action in
+resolve) resolve_account "$@" ;;
 grant)
     select_user "$1"
     reservation=$2 expires=$3 devices=${4-} gpus=${5-}
@@ -348,17 +398,8 @@ grant)
     if [ -f "$active" ]; then [ "$(cat -- "$active")" = "$reservation" ]; fi
     config_supported || exit 64
     created=
-    if ! getent passwd "$user" >/dev/null; then
-        # Root's note that the account is new, in case this ends before its UID is recorded.
-        : > "$creating"
-        if ! useradd --create-home --shell /bin/bash -- "$user"; then
-            rm -f -- "$creating"
-            exit 67
-        fi
-    fi
-    if [ -f "$creating" ]; then
-        id -u -- "$user" | put "$managed" 0600
-        rm -f -- "$creating"
+    if [[ ! -e $managed && ! -e $owner ]] && ! getent passwd "$user" >/dev/null; then
+        new_account || exit $?
         created=1
     fi
     # An account of the same name that is not ours, such as one of the administrator of the server, stays untouched.
@@ -407,12 +448,8 @@ revoke)
     if [ -f "$active" ]; then
         # Another booking of the same account is not ours to end.
         [ "$(cat -- "$active")" = "$reservation" ] || exit 0
-    elif [ ! -f "$managed" ] && [ ! -f "$creating" ]; then
+    elif [ ! -f "$managed" ]; then
         exit 0
-    fi
-    if [ -f "$creating" ] && getent passwd "$user" >/dev/null; then
-        id -u -- "$user" | put "$managed" 0600
-        rm -f -- "$creating"
     fi
     rc=0
     bind_account || rc=$?
@@ -421,7 +458,7 @@ revoke)
     elif [ "$rc" = 1 ] && [ -f "$active" ]; then
         exit 1
     else
-        rm -f -- "$key_file" "$creating"
+        rm -f -- "$key_file"
     fi
     forget_booking
     ;;

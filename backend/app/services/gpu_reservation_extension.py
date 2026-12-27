@@ -121,7 +121,7 @@ async def _latest_end(session, row: GpuReservation, claim: base._Claim | None, *
         )
         return shortage or (latest, reason)
     for other in rows:
-        same_account = gpu_resident._same_account(other, row.user_id, row.access_user)
+        same_account = gpu_resident._same_account(other, row.user_id)
         if not same_account and not gpu_resident._shares_gpu(other, row.gpu_indices):
             continue
         start = max(other.starts_at, row.ends_at)

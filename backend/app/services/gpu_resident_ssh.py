@@ -310,6 +310,30 @@ def _booking_account(resident: GpuResidentInstance, user: str) -> str:
     return user
 
 
+async def resolve_account(
+    resident: GpuResidentInstance, address: str, preferred: str, user_id: str, *, legacy: bool = False
+) -> str:
+    """Resolve and bind a closed booking account; never use unvalidated guest output as a username."""
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", preferred) or gpu_access.is_protected_linux_username(preferred):
+        raise ManagementSshError(ACCOUNT_REFUSED)
+    fallback = gpu_access.suffixed_linux_username(preferred, user_id)
+    identity = hashlib.sha256(user_id.encode()).hexdigest()
+    if not resident.ssh_host_key:
+        raise ManagementSshError(UNAVAILABLE)
+    command = root_script(
+        ACCESS_SCRIPT, "resolve", preferred, fallback, identity, preferred if legacy else "", resident.ssh_user
+    )
+    result = await _run(resident, address, command, limit=_ACCESS_TIMEOUT, capture=256)
+    assert isinstance(result, tuple)
+    status, output = result
+    if status:
+        raise ManagementSshError(_ACCESS_FAILURES.get(status, UNAVAILABLE))
+    match = re.fullmatch(rb"account ([a-z_][a-z0-9_-]{0,31})\n", output)
+    if not match:
+        raise ManagementSshError(UNAVAILABLE)
+    return _booking_account(resident, match[1].decode("ascii"))
+
+
 def _expiry(value: datetime) -> str:
     return (value.astimezone(UTC) if value.tzinfo else value).strftime("%Y%m%d%H%M%SZ")
 

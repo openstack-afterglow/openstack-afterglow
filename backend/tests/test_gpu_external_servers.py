@@ -3,6 +3,7 @@
 import asyncio
 import itertools
 import json
+import shlex
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -67,7 +68,8 @@ class Server:
     def __init__(self):
         self.commands: list[str] = []
         self.report = report()
-        self.status = {"grant": 0, "revoke": 0, "sync": 0, "sudo": 0}
+        self.accounts = {}
+        self.status = {"resolve": 0, "extend": 0, "grant": 0, "revoke": 0, "sync": 0, "sudo": 0}
         self.accepts = True
         self.packages = None  # Answers package commands, for the tests that use them.
         self.more_keys = []
@@ -106,9 +108,12 @@ class Server:
                 process.stdout.write(self.packages(command))
             else:
                 (action,) = self.actions([command])
-                if action == "grant":  # The keys; the other actions get no input.
+                if action in {"grant", "extend"}:
                     await process.stdin.read()
                 code = outer.status[action]
+                if action == "resolve" and not code:
+                    preferred = shlex.split(command)[7]
+                    process.stdout.write(f"account {self.accounts.get(preferred, preferred)}\n")
             process.exit(code)
 
         self.listener = await asyncssh.create_server(
@@ -124,7 +129,7 @@ class Server:
             self.listener = None
 
     def actions(self, commands=None):
-        names = ("grant", "revoke", "sync")
+        names = ("resolve", "grant", "extend", "revoke", "sync")
         found = self.commands if commands is None else commands
         return [name for command in found for name in names if f" bash {name}" in command[-300:]]
 
@@ -421,16 +426,25 @@ def test_requests_that_are_never_accepted(fields):
 async def test_a_booking_opens_and_closes_over_the_port_of_the_server(lab):
     row = await ready(lab)
     created = await book(row)
-    assert created["access"]["command"] == f"ssh -p {lab.server.port} alice@127.0.0.1"
+    assert created["access"] is None
+    resolved = "alice_2bd806c9"
+    lab.server.accounts["alice"] = resolved
     assert created["gpu_profile"] == "" and created["instance_id"] is None
     await tick()
     stored = await booking(lab, created["reservation_id"])
     assert (stored.status, stored.last_error_code) == ("active", None)
     assert (stored.mode, stored.resource_class) == ("resident", "")  # Not counted against any GPU quota.
+    assert stored.access_user == resolved
+    assert gpu_resident.base._access_dto(stored)["command"] == f"ssh -p {lab.server.port} {resolved}@127.0.0.1"
+    assert await gpu_resident_ssh.extend(
+        row, row.floating_ip, stored.reservation_id, stored.access_user, stored.ssh_public_key, stored.ends_at
+    )
     await tick(start=NOW + timedelta(hours=3))
     stored = await booking(lab, created["reservation_id"])
     assert stored.status == "completed" and stored.resource_released_at is not None
-    assert [name for name in lab.server.actions() if name != "sync"] == ["grant", "revoke"]
+    assert [name for name in lab.server.actions() if name != "sync"] == ["resolve", "grant", "extend", "revoke"]
+    for action in ("grant", "extend", "revoke"):
+        assert any(shlex.split(cmd)[7] == resolved for cmd in lab.server.commands if f" bash {action} " in cmd[-300:])
     assert lab.env.cloud.events == []
 
 
@@ -464,9 +478,9 @@ async def test_a_server_without_a_gpu_can_be_booked_as_a_whole(lab):
     assert (await booking(lab, created["reservation_id"])).status == "active"
 
 
-async def test_an_account_of_the_server_with_the_same_name_stops_only_that_booking(lab):
+async def test_both_server_accounts_being_unavailable_stops_only_that_booking(lab):
     row = await ready(lab)
-    lab.server.status["grant"] = 67
+    lab.server.status["resolve"] = 67
     created = await book(row)
     await tick()
     stored = await booking(lab, created["reservation_id"])

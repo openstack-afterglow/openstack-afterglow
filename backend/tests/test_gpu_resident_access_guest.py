@@ -28,7 +28,12 @@ getent() {
     if [ $# = 1 ]; then cat "$T/passwd"; else grep "^$2:" "$T/passwd"; fi
 }
 id() { getent passwd "$3" | cut -d: -f3; }
-useradd() { echo "$5:x:$((1001 + $(wc -l < "$T/passwd"))):1001::/home:/bin/bash" >> "$T/passwd"; }
+useradd() {
+    if [ "$1" = -D ]; then echo "HOME=$T/home"; return; fi
+    local name=${@: -1} next=$((1000 + $(wc -l < "$T/passwd")))
+    echo "$name:x:$next:$next::/home:/bin/bash" >> "$T/passwd"
+    echo 1 > "$T/expired-$name"
+}
 usermod() { printf '%s' "$3" > "$T/expired-$5"; echo "expire=$3 key=$([ -e "$keys/$5" ] && echo yes)" >> "$T/log"; }
 sshd() {
     if [ "$1" = -T ]; then
@@ -138,6 +143,19 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     assert run("sync") == (0, [])
     assert not (tmp_path / "expired-stranger").exists()
 
+    # Resolve under the same lock as access; never adopt a UID just because a name matches.
+    digest = "a" * 64
+    alternate = "stranger_aaaaaaaa"
+    assert run("resolve", "stranger", alternate, digest, "", "admin") == (0, [])
+    assert (tmp_path / "state" / f"{alternate}.owner").read_text().strip() == digest
+    assert not (tmp_path / "state" / "stranger.uid").exists()
+    assert run("resolve", "stranger", alternate, "b" * 64, "", "admin") == (67, [])
+    assert run("resolve", "stranger", alternate, digest, "", "admin") == (0, [])
+    passwd = tmp_path / "passwd"
+    passwd.write_text("".join(line for line in passwd.read_text().splitlines(True) if not line.startswith("stranger:")))
+    assert run("resolve", "stranger", alternate, digest, "", "admin") == (0, [])
+    assert "stranger:" not in passwd.read_text()
+
 
 @pytest.mark.skipif(
     os.environ.get("AFTERGLOW_TEST_GUEST_DOCKER") != "1" or not shutil.which("docker"),
@@ -152,7 +170,7 @@ def test_script_with_real_logins(tmp_path):
         return subprocess.run(["docker", *arguments], check=check, capture_output=True, text=True, timeout=timeout)
 
     dockerfile = GUEST / "resident_ssh_access.Dockerfile"
-    docker("build", "-q", "-t", name, "-f", str(dockerfile), str(tmp_path))
+    docker("build", "-q", "--label", "purpose=AgentOS test", "-t", name, "-f", str(dockerfile), str(tmp_path))
     try:
         docker(
             *(
