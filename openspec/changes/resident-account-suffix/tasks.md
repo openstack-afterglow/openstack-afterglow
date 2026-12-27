@@ -1,0 +1,3 @@
+- [ ] Implement guest account selection and persist the result before grant.
+- [ ] Show the effective login and localize the explanation; update documentation and catalog.
+- [ ] Validate guest account isolation and backend propagation.
