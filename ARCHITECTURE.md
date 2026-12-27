@@ -2727,9 +2727,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5cc3e16b68735e6bf95b167b7faf4ee633fd333d70cb617dc6c9ed494191027c",
-  "reviewed_at": "2026-12-27T18:09:29Z",
-  "summary": "Release 1.58.32 formatting"
+  "source_sha256": "a4c38d86932c548583de5c38a17f0a066c47e77fbde8a3ba3c32326859477472",
+  "reviewed_at": "2026-12-27T20:04:53Z",
+  "summary": "Dashboard summary and quota reads settle independently; polling skips in-flight slots and range selection retains prior telemetry."
 }
 ```
 <!-- architecture-review:end -->
