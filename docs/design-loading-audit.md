@@ -1,8 +1,8 @@
 # Design foundation B — loading, data, and numbers audit
 
-Scope: 169 Svelte page entry points in this checkout. This is a source audit; it does not certify layouts, drawers, redirects, or unchanged routes as compliant. Follow-up order below is a core-workflow proxy, not measured traffic. The owner references are `3.png` (floating loading surface) and `4.png`/`5.png` (dashboard before/after); no visual parity claim.
+Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct changes: 19. Reservation exclusions: 3. Other entries: 148. This is a source audit; it does not certify layouts, drawers, redirects, or unchanged routes as compliant. Follow-up order below is a core-workflow proxy, not measured traffic. The owner references are `3.png` (floating loading surface) and `4.png`/`5.png` (dashboard before/after); no visual parity claim.
 
-## Implemented in this branch
+## Behavior and loading rollout (8)
 
 | Page | Applied | Follow-up |
 | --- | --- | --- |
@@ -10,26 +10,39 @@ Scope: 169 Svelte page entry points in this checkout. This is a source audit; it
 | `/dashboard/secrets` | Three list tabs and quota apply independently; refresh preserves settled content; desktop loading is inside `tbody`, with a local compact state and quota slot. | Check heights and tab remount behavior in a browser; quota sentinel/unknown stays non-numeric. |
 | `/dashboard/compute/instances` | Table/body and compact in-place first load; existing data stays on same-scope list refresh. | Animate localized result/summary counts and review related panel and secondary reads. |
 | `/dashboard/compute/keypairs` | Persistent semantic table with body loader; compact equivalent; existing rows remain during refresh. | Verify responsive spacing and long fingerprints in a browser. |
+| `/dashboard/network/networks` | Networks, default network and floating IPs refresh independently; the IP card appears without network inventory and keeps settled rows on failure. Scope and request-order checks discard old replies. | Check browser sizing; the fallback for a missing default network is still implicit. |
+| `/dashboard/network/security-groups` | Group list, quota and selected-group instance reads run independently. Quota and instance sections retain settled data; quota values use the shared reel. | Localize and animate remaining rule/instance counts. |
+| `/dashboard/volumes` | Volume, snapshot, backup and quota reads no longer share an automatic refresh barrier; persistent table/grid bodies show initial loading. Available summary values roll independently. | Verify responsive measurements; review detail drawers and inline retry for each summary. |
+| `/dashboard/usage` | Trend cards and the stats table render and poll independently. Range changes retain previous labeled values; auth changes clear private data. Trend latest values use the shared reel. | Review trend min/max, localized result counts, and a manual refresh affordance. |
 
-## Parallel reservation branch — untouched (2)
+## Loading placement only (11)
 
-- `/dashboard/compute/gpu-reservations`: the page still joins settings, capacity, reservations and selector inventories before applying results. Separate the independent readers and retain each prior result on refresh; reserve inline heights for calendar/list/settings/availability; roll only changing numeric summaries.
-- `/dashboard/compute/gpu-reservations/resident/[id]`: `GpuResidentDetail` still reads settings before its grouped booking/flavor/image/network reads and enters a loading branch on reload. Preserve owner/ID guards and required identity dependencies, but separate independent metadata/history/metrics, keep the settled detail visible, and roll actual metrics (never missing-sample placeholders).
+| Pages | Applied | Follow-up |
+| --- | --- | --- |
+| `/dashboard/compute/images`, `/dashboard/network/routers`, `/dashboard/network/loadbalancers` | First-load placeholder in the resource card grid. Image filters stay visible. | Check placeholder heights against the actual cards and audit detail drawers and summaries. |
+| `/dashboard/network/floating-ips` | Compact loading card and desktop loading body below persistent columns. | Verify scope ownership and list refresh separately from allocation-dialog inventory. |
+| `/dashboard/containers/clusters`, `/dashboard/database/backups`, `/dashboard/file-storage/networks`, `/dashboard/file-storage/security-services`, `/dashboard/file-storage/snapshots` | Existing body and compact placeholders no longer use the full orbit artwork. | Check compact geometry and refresh/error behavior. |
+| `/dashboard/volumes/backups`, `/dashboard/volumes/snapshots` | Opened volume's table uses its body loader. | Grouped entry and policy/volume reads still gate parts of the recovery view. Decouple recovery-point inventory from policy and creator enrichment. |
+
+## Parallel reservation branch — untouched (3)
+
+- `/dashboard/compute/gpu-reservations`: audit settings, capacity, booking and selector reads for fan-in. Preserve the existing calendar/list/settings/availability footprint, keep settled data on refresh, and roll actual quota/count changes.
+- `/dashboard/compute/gpu-reservations/resident/[id]`: review identity/settings dependencies separately from history/metrics. Preserve owner/ID checks and settled detail on refresh; animate actual metric numbers, never missing samples.
+- `/dashboard/compute/gpu-reservations/resident/[id]/settings`: verify each settings area loads in place and retains settled state, while keeping authorization and mutation guards. Coordinate changes with the reservation branch.
 
 ## Local verification
 
-- Targeted Vitest: 135 passed across 11 files, including delayed quota and Key Manager siblings, retained data and reduced motion.
-- `svelte-check`: 0 errors, 17 warnings in 11 unchanged files. `i18n:check`: 0 errors/warnings; `i18n:scan`: 0 hard-coded Korean lines; experience catalog and architecture checks passed.
-- No authenticated browser visual verification, full `test:gate`, live cloud or datastore verification. No external resources created.
+- Targeted Vitest before the final rule-refresh compatibility correction: 221 passed in 24 files, including blocked sibling reads, retained refresh/range data and motion accommodations. Final reruns are tracked separately.
+- Localization: 0 errors/warnings, 0 hard-coded Korean lines; the experience catalog check passed. No message catalog changes were needed.
+- No browser visual parity, full `test:gate`, live cloud or datastore verification; no external resources created.
 
-## Remaining (163) — inventory, not a compliance finding for every page
+## Remaining (148) — inventory, not a compliance finding for every page
 
-1. Common resource tables next: images, networks, routers, floating IPs, security groups, volumes, backups/snapshots, then storage/database/containers. Replace route-body `surface` branches with content slots before changing refresh semantics. Inspect detail drawers separately.
-2. Prioritize observed fan-in in network routes, file storage/manage, cluster details, object storage, and backup/snapshot policies. Some joins aggregate completion only (e.g. object storage applies each result before `allSettled`); do not split already-independent rendering just because it contains `Promise.all`. Verify automatic scheduling independently of that barrier.
-3. Usage/monitoring and admin next: audit range retention, number formatting/units, and chart/summary owners. The admin auth gate in `admin/+layout.svelte` can still show a route-level orbit; coordinate with the layout owner without exposing private content during authorization.
-4. Then chat, IAM/settings, notifications, remaining admin and outside-dashboard pages. Distinguish intentional standalone auth/redirect states from loading that replaces available page chrome.
+1. Project details and drawers, then remaining inventory: file storage root/manage, cluster details, object storage, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
+2. Usage report, observability, topology and admin resource pages: replace full-content art with local bodies, keep metrics on period changes, and use numeric props instead of formatted placeholder strings.
+3. Then IAM/settings, notifications, chat and outside-dashboard routes. Separate intentional standalone auth/redirect states from loading that replaces available chrome. Coordinate the admin auth gate with the layout owner rather than showing private content before authorization.
 
-### Dashboard (67)
+### Dashboard (52)
 
 - `/dashboard/account`
 - `/dashboard/account/activity`
@@ -48,12 +61,9 @@ Scope: 169 Svelte page entry points in this checkout. This is a source audit; it
 - `/dashboard/chat/projects/[id]`
 - `/dashboard/chat/settings`
 - `/dashboard/chat/tools`
-- `/dashboard/compute/images`
 - `/dashboard/compute/instances/[id]`
 - `/dashboard/compute/instances/[id]/console-log`
-- `/dashboard/containers/clusters`
 - `/dashboard/containers/clusters/[id]`
-- `/dashboard/database/backups`
 - `/dashboard/database/instances`
 - `/dashboard/database/instances/[id]`
 - `/dashboard/drover`
@@ -61,9 +71,6 @@ Scope: 169 Svelte page entry points in this checkout. This is a source audit; it
 - `/dashboard/file-storage`
 - `/dashboard/file-storage/[id]`
 - `/dashboard/file-storage/manage`
-- `/dashboard/file-storage/networks`
-- `/dashboard/file-storage/security-services`
-- `/dashboard/file-storage/snapshots`
 - `/dashboard/iam`
 - `/dashboard/iam/api-keys`
 - `/dashboard/iam/groups`
@@ -72,15 +79,10 @@ Scope: 169 Svelte page entry points in this checkout. This is a source audit; it
 - `/dashboard/instances/[id]`
 - `/dashboard/loadbalancers/[id]`
 - `/dashboard/my-resources`
-- `/dashboard/network/floating-ips`
-- `/dashboard/network/loadbalancers`
 - `/dashboard/network/loadbalancers/[id]`
 - `/dashboard/network/loadbalancers/new`
-- `/dashboard/network/networks`
 - `/dashboard/network/networks/[id]`
-- `/dashboard/network/routers`
 - `/dashboard/network/routers/[id]`
-- `/dashboard/network/security-groups`
 - `/dashboard/network/topology`
 - `/dashboard/network/waygate`
 - `/dashboard/networks/[id]`
@@ -92,12 +94,8 @@ Scope: 169 Svelte page entry points in this checkout. This is a source audit; it
 - `/dashboard/routers/[id]`
 - `/dashboard/security-groups`
 - `/dashboard/topology`
-- `/dashboard/usage`
 - `/dashboard/usage-report`
-- `/dashboard/volumes`
 - `/dashboard/volumes/[id]`
-- `/dashboard/volumes/backups`
-- `/dashboard/volumes/snapshots`
 
 ### Admin (76)
 

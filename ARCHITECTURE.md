@@ -2741,8 +2741,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "ba941d3ee0f0382574ae55b81948caff656bda21db050f5d20aa5b44e517f04f",
-  "reviewed_at": "2026-12-27T21:24:45Z",
-  "summary": "Preserve forced security-group reloads after rules change while applying each response independently."
+  "reviewed_at": "2026-12-27T21:28:10Z",
+  "summary": "Review loading and read ownership on 19 touched dashboard routes, unchanged reservation paths, rollout follow-up, and accessible numeric summaries."
 }
 ```
 <!-- architecture-review:end -->
