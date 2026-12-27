@@ -310,5 +310,20 @@
 	"quota.loading": "Đang tải hạn mức đặt chỗ…",
 	"quota.loadFailed": "Không tải được cài đặt hạn mức đặt chỗ.",
 	"quota.saveFailed": "Không lưu được hạn mức đặt chỗ.",
-	"quota.noUsers": "Không có người dùng để hiển thị."
+	"quota.noUsers": "Không có người dùng để hiển thị.",
+	"sessionEnd.checking": "Đang thử dọn dẹp phiên lại. Tài nguyên vẫn chưa thể cấp phát.",
+	"sessionEnd.ended": "Phiên của bạn đã kết thúc.",
+	"sessionEnd.report": "Báo cáo kết thúc phiên",
+	"sessionEnd.found": "Tiến trình tìm thấy (một phần)",
+	"sessionEnd.cleared": "Tiến trình đã dọn dẹp (một phần)",
+	"sessionEnd.remaining": "Tiến trình còn lại: {count} (hiển thị một phần bên dưới)",
+	"sessionEnd.account_cleanup_incomplete": "Không xác minh được việc dọn dẹp tài khoản.",
+	"sessionEnd.booked_gpu_busy": "GPU đã đặt vẫn đang được sử dụng.",
+	"sessionEnd.booking_uid_active": "Tài khoản đặt chỗ vẫn còn tiến trình.",
+	"sessionEnd.container_scan_incomplete": "Không thể hoàn tất kiểm tra vùng chứa.",
+	"sessionEnd.gpu_scan_incomplete": "Không thể hoàn tất kiểm tra GPU.",
+	"sessionEnd.process_scan_incomplete": "Không thể hoàn tất kiểm tra tiến trình.",
+	"sessionEnd.rootful_container_unattributed": "Không xác minh được chủ đặt chỗ của các vùng chứa rootful đang chạy. Không vùng chứa nào bị dừng.",
+	"sessionEnd.system_unit_active": "Dịch vụ hệ thống được cấu hình cho tài khoản này vẫn đang hoạt động.",
+	"sessionEnd.system_unit_scan_incomplete": "Không thể hoàn tất kiểm tra dịch vụ hệ thống."
 }

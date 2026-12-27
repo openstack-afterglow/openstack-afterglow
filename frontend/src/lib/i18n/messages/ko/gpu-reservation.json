@@ -310,5 +310,20 @@
 	"quota.loading": "예약 한도를 불러오는 중…",
 	"quota.loadFailed": "예약 한도 설정을 불러오지 못했습니다.",
 	"quota.saveFailed": "예약 한도를 저장하지 못했습니다.",
-	"quota.noUsers": "표시할 사용자가 없습니다."
+	"quota.noUsers": "표시할 사용자가 없습니다.",
+	"sessionEnd.checking": "세션 정리를 재시도하고 있습니다. 이 자원은 아직 다음 예약에 배정되지 않습니다.",
+	"sessionEnd.ended": "세션이 종료되었습니다.",
+	"sessionEnd.report": "세션 종료 보고서",
+	"sessionEnd.found": "발견한 프로세스(일부)",
+	"sessionEnd.cleared": "정리된 프로세스(일부)",
+	"sessionEnd.remaining": "잔류 프로세스: {count}개(아래에 일부 표시)",
+	"sessionEnd.account_cleanup_incomplete": "계정 정리 완료를 확인하지 못했습니다.",
+	"sessionEnd.booked_gpu_busy": "예약한 GPU가 여전히 사용 중입니다.",
+	"sessionEnd.booking_uid_active": "예약 계정의 프로세스가 남아 있습니다.",
+	"sessionEnd.container_scan_incomplete": "컨테이너 검사를 완료하지 못했습니다.",
+	"sessionEnd.gpu_scan_incomplete": "GPU 검사를 완료하지 못했습니다.",
+	"sessionEnd.process_scan_incomplete": "프로세스 검사를 완료하지 못했습니다.",
+	"sessionEnd.rootful_container_unattributed": "실행 중인 rootful 컨테이너의 예약 소유자를 확인할 수 없어 종료하지 않았습니다.",
+	"sessionEnd.system_unit_active": "이 계정으로 설정된 시스템 서비스가 여전히 활성 상태입니다.",
+	"sessionEnd.system_unit_scan_incomplete": "시스템 서비스 검사를 완료하지 못했습니다."
 }

@@ -114,6 +114,10 @@ class Server:
                 if action == "resolve" and not code:
                     preferred = shlex.split(command)[7]
                     process.stdout.write(f"account {self.accounts.get(preferred, preferred)}\n")
+                if action == "revoke" and code == 0:  # The verified end report releases the allocation.
+                    process.stdout.write(
+                        'end {"clean":true,"found":[],"cleared":[],"remaining":[],"remaining_count":0,"issues":[]}\n'
+                    )
             process.exit(code)
 
         self.listener = await asyncssh.create_server(

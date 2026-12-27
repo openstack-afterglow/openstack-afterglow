@@ -266,7 +266,9 @@ def vm(monkeypatch):
     state.reject_command = False
     state.reject_actions = set()
     state.exit_status = {}
-    state.guest_output = {}
+    state.guest_output = {
+        "revoke": b'end {"clean":true,"found":[],"cleared":[],"remaining":[],"remaining_count":0,"issues":[]}\n'
+    }
 
     async def run(command, *, input, **kwargs):
         state.ssh_commands.append((command, input))
@@ -602,10 +604,51 @@ async def test_revoke_addresses_only_the_recorded_reservation_and_user(store, vm
     assert vm.compute.calls == []
     stored = await base._read_reservation(ended.reservation_id)
     assert stored.status == "completed" and stored.resource_released_at is not None
+    assert stored.session_end_report["clean"] is True
 
     [(command, key)] = vm.ssh_commands
-    assert shlex.split(command)[5:] == ["bash", "revoke", ended.access_user, ended.reservation_id]
+    assert shlex.split(command)[5:] == ["bash", "revoke", ended.access_user, ended.reservation_id, "all"]
     assert not key
+
+
+async def test_session_end_missing_and_unclean_reports_fence_overlap_and_hide_details(store, vm):
+    lane = await _pin_vm(await _seed_resident(store), vm)
+    now = datetime.now(UTC)
+    ended = await _reservation_row(
+        store, lane, status="active", start=now - timedelta(days=10), end=now - timedelta(days=8), instance_id="srv-a"
+    )
+    next_booking = await _reservation_row(store, lane, status="scheduled", start=now, end=now + timedelta(hours=1))
+    good = vm.guest_output.pop("revoke")
+    await gpu_resident._revoke(ended, now)
+    row = await base._read_reservation(ended.reservation_id)
+    assert row.resource_released_at is None and row.session_end_report is None
+    assert not await gpu_resident._claim_grant(next_booking, lane, now)
+    vm.exit_status = {"revoke": 75}
+    vm.guest_output["revoke"] = (
+        b'end {"clean":false,"found":[],"cleared":[],"remaining":[{"name":"sleep","pid":42}],'
+        b'"remaining_count":1,"issues":["booked_gpu_busy"]}\n'
+    )
+    await gpu_resident._revoke(row, now)
+    row = await base._read_reservation(ended.reservation_id)
+    assert row.session_end_report["remaining"] == [{"name": "sleep", "pid": 42}]
+    args = dict(starts_at=now - timedelta(days=1), ends_at=now + timedelta(days=1), resident_id=lane.resident_id)
+    with pytest.raises(HTTPException) as error:
+        await base.list_reservations(
+            None, {**TOKEN, "is_domain_manager": False}, include_session_end_reports=True, **args
+        )
+    assert error.value.status_code == 403
+    result = await base.list_reservations(
+        None, {**TOKEN, "is_domain_manager": True}, include_session_end_reports=True, **args
+    )
+    assert result["items"][0]["session_end_report"] == row.session_end_report
+    owner = base._dto(row, project_id=PROJECT, user_id=USER)
+    assert owner["session_end_status"] == "checking" and "session_end_report" not in owner
+    vm.exit_status = {}
+    vm.guest_output["revoke"] = good
+    await gpu_resident._revoke(row, now)
+    row = await base._read_reservation(ended.reservation_id)
+    assert base._dto(row, project_id=PROJECT, user_id=USER)["session_end_status"] == "ended"
+    assert await gpu_resident._claim_grant(next_booking, lane, now)
 
 
 @pytest.mark.parametrize(
@@ -1517,7 +1560,7 @@ async def test_worker_grants_both_users_and_revokes_only_the_expired_booking(sto
     assert (await base._read_reservation(b["reservation_id"])).status == "active"
     vm.ssh_commands.clear()
     await gpu_resident.resident_tick(now=start + timedelta(hours=1))
-    assert _access_calls(vm, "revoke") == [["revoke", alice, a["reservation_id"]]]
+    assert _access_calls(vm, "revoke") == [["revoke", alice, a["reservation_id"], "0"]]
     assert _access_calls(vm, "sync") == [
         ["sync", f"held:{alice}:{a['reservation_id']}", f"active:bob:{b['reservation_id']}:off"]
     ]

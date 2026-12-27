@@ -922,7 +922,7 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 - 예약 계정의 키는 `/etc/ssh/afterglow-resident-keys/<user>`에만 있고 계정마다 `00-afterglow-resident-<user>.conf`의 `Match User` 블록이 이 파일과 공개 키 인증만 허용한다. 블록은 회수 뒤에도 남겨 홈의 키가 다시 쓰이지 않게 한다. sshd는 처음 일치한 값을 쓰므로 앞선 `Match`가 있거나 `sshd_config.d`를 포함하지 않는 구성은 `gpu_resident_ssh_config_unsupported`로 거부한다.
 - 새 설정은 별도 파일에서 `sshd -t`를 통과한 뒤 설치하고, 그 계정의 `sshd -T` 결과가 기대와 같으며 root와 관리 계정의 결과가 바뀌지 않았을 때만 reload한다. 실패하면 이전 파일로 되돌린다.
-- 회수는 계정 만료(`usermod --expiredate`)와 키 삭제로 새 로그인을 먼저 막고 프로세스를 끝낸다. PID를 찾아 죽이지 않고 그 UID로 내려간 프로세스가 `kill -- -1`을 호출하므로 커널이 대상을 그 UID로 제한한다. 앞 단계가 실패해도 뒤 단계를 시도하고, 모두 확인된 뒤에만 `resource_released_at`을 기록한다. 남은 프로세스(`gpu_resident_processes_remain`)는 인스턴스를 `ready`에서 내리지 않는다.
+- 회수는 계정 만료(`usermod --expiredate`)와 키 삭제로 새 로그인을 먼저 막고 프로세스를 끝낸다. 생성 후 기록한 UID가 일치하고 다른 계정과 공유되지 않을 때만 종료한다. 예약 UID로 권한을 내려 `kill -- -1`을 호출하고 예약자의 systemd slice를 정리한다. 감사의 UID·cgroup·로그인 출처·user namespace 판정은 보고에만 쓰며, 관측한 PID에 별도 종료 신호를 보내지 않는다. 앞 단계가 실패해도 뒤 단계를 시도하고, 모두 확인된 뒤에만 `resource_released_at`을 기록한다. 남은 프로세스(`gpu_resident_processes_remain`)는 인스턴스를 `ready`에서 내리지 않는다.
 - **볼륨 순서:** 접속 차단 → 프로세스 종료 → 일반 umount → detach → 반환. 대여 worker는 예약 종료로 인한 반환에서 `resource_released_at`을 최대 2분 기다린다. 사용자의 프로세스가 끝나 파일이 닫히므로 일반 umount가 가능해지며, 강제·지연 umount는 여전히 하지 않는다. 다른 계정이 파일을 쓰고 있으면 마운트를 유지하고 재시도한다. 소유 데이터 볼륨(SQL126)은 예약 종료로 해제하지 않는다.
 
 실제 sshd와 systemd를 쓰는 검증은 `backend/tests/guest/resident_ssh_access.sh`에 있으며 `AFTERGLOW_TEST_GUEST_DOCKER=1`에서만 실행된다. [게스트 요구 사항과 막을 수 없는 것](docs/api/instances.md#예약-계정의-접속과-종료).
@@ -1062,6 +1062,8 @@ IAM resource monitoring은 domain aggregate, project native quota/usage와 inven
 **상주 예약 GPU 장치 제한.** 관리자가 인스턴스별로 명시적으로 켜기 전에는 기존·신규 인스턴스 모두 기본 꺼짐이다. 제한을 적용한 적 없는 활성 계정의 OFF 조정은 정책이나 작업을 건드리지 않는다. 기존 제한을 끄면 장치 정책과 작업 등록 차단만 해제하며 실행 중인 프로세스는 종료하지 않는다. 활성 예약이나 SSH 접근 부여 중인 예약이 있을 때 OFF→ON PUT은 `confirm_active_bookings: true`를 요구한다. 설정 변경과 접근 부여의 선점은 같은 상주 인스턴스 행 잠금으로 직렬화하며, 선점 전에 설정이 바뀌면 다음 워커 주기에 다시 읽는다. 관리 UI는 현재 예약 계정에 미치는 영향을 9개 로케일의 확인 대화상자에 표시한다. `gpu_resident_access_guest`가 계정 접근 개방 전에 `gpu_resident_limit_guest`의 NVIDIA PCI→minor 매핑 및 systemd cgroup v2 정책을 확인한다. 대상은 root가 기록한 예약 UID의 `user-UID.slice`이며 PTY·기본 의사 장치·TUN과 필요한 NVIDIA 노드만 허용하고 nvidia-caps·modeset·DRM은 허용하지 않는다. cron·at의 예약 계정 등록을 차단하고, 밖에서 실행되는 프로세스와 sudo·컨테이너 서비스 등 알려진 우회를 보고한다. 워커가 활성 예약을 재조정하며 최초 제한·장치 변경 시에는 제한이 적용·검증된 뒤에만, 기존 GPU 파일 핸들을 남기지 않도록 그 계정의 프로세스와 cron·at·linger를 정리한다(적용에 실패하면 아무것도 종료하지 않는다). 재부팅 시에는 디스크에 남긴 기본 차단 규칙으로 이전 장치 번호를 거부한다. 부팅 훅이 저장된 PCI 위치의 현재 minor를 확인하고 해당 슬라이스에만 런타임 허용 목록을 적용한다. 관리자가 추가한 장치 접근/실행 위임을 완전히 탐지한다는 계약은 아니다.
 
 `GpuResidentInstance.instance_request.gpu_device_limit_enabled`는 기본 활성인 매니저 설정이고, `GpuReservation.instance_request`의 내부 관측치는 활성 예약 소유자에게만 공개한다. 정책에 동의했다는 설정과 게스트가 반환한 확인 결과는 독립적이다. 미지원은 기존 SSH 동작을 유지하고 오래되거나 누락된 관측은 알 수 없음으로 표기한다. DB 마이그레이션이나 자동 재부팅은 없다.
+
+**상주 예약 종료 감사.** `gpu_resident_access_guest`는 Afterglow가 생성할 때 기록한 UID와 현재 계정이 일치할 때만 예약 계정을 잠그고 기존 UID 전체 신호, user unit, cron·at·linger 정리를 유지한다. 동일 UID 작업은 system slice 밖에서도 정리하되 system 서비스 자체를 정지하지 않는다. Ubuntu 게스트 감사는 예약 GPU 장치의 파일 디스크립터, 계정으로 활성화된 system service, 로컬 rootful 런타임의 소유권 미확인 작업을 검사한다. 관리자 권한이 있는 예약 사용자가 만든 rootful 작업은 런타임 메타데이터만으로 생성자를 증명할 수 없으므로 자동 정지하지 않는다. 게스트 보고서는 `/var/lib/afterglow-resident-access/<booking>.end.json`에 root 전용으로 덮어 쓰며, PID·comm 이름과 제한된 사유만 남긴다. 핀 검증된 SSH로 돌아온 제한된 JSON을 검증해 SQL 148의 `gpu_reservations.session_end_report`에 저장한다. 정상 보고서 저장과 `resource_released_at` 갱신은 한 트랜잭션에서 처리한다. 잔류·검사 실패·보고서 누락은 기존 `_claim_grant`의 계정/장치 중첩 차단을 유지한다. `include_session_end_reports`는 같은 도메인의 매니저만 요청할 수 있고, 예약자는 자신이 예약한 세션의 종료 상태만 받는다. 컨테이너 검사는 `sudo -l -U` 출력(권한이 없어도 종료 코드는 0이다)이나 엔진 소켓 쓰기 권한이 있는 계정에서만 엔진에 `ps`를 묻는다. 예약 GPU 장치의 점유자는 UID 1000 이상인 fd 보유 프로세스와 `nvidia-smi --query-compute-apps`의 연산 프로세스이며, 장치를 상시 여는 시스템 데몬은 제외한다. 회귀 검증은 `tests/guest/resident_ssh_access.sh`의 systemd·sshd 컨테이너(가짜 엔진·가짜 GPU 장치)다.
 
 ### 로그인·refresh·rescope
 
@@ -2713,9 +2715,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "7819b5a750b54b90b0c97bcc15577363f0c80c35b31bc40ac148b496bcd72c34",
-  "reviewed_at": "2026-12-27T09:04:21Z",
-  "summary": "Test-only follow-up: use the MCP catalogue permission interface in the resident resize guard test; no structural impact"
+  "source_sha256": "93cd357f52c8b4413d50f4d7d7aaf7f4022c63e2cd5e5e62b6e5b8ecd00bea12",
+  "reviewed_at": "2026-12-27T09:14:07Z",
+  "summary": "Integrate resident session-end auditing with UID-bound account resolution, GPU limits and cross-architecture guest setup"
 }
 ```
 <!-- architecture-review:end -->

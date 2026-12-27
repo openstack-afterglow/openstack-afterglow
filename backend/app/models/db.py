@@ -721,6 +721,7 @@ class GpuReservation(Base):
     mode: Mapped[str] = mapped_column(VARCHAR(16), nullable=False, default="on_demand", server_default="on_demand")
     resident_id: Mapped[str | None] = mapped_column(CHAR(36))
     gpu_indices: Mapped[list[int] | None] = mapped_column(JSON(none_as_null=True))
+    session_end_report: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     access_user: Mapped[str | None] = mapped_column(VARCHAR(32))
     ssh_public_key: Mapped[str | None] = mapped_column(VARCHAR(1024))
     floating_ip: Mapped[str | None] = mapped_column(VARCHAR(64))

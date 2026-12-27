@@ -310,5 +310,20 @@
 	"quota.loading": "Laster bestillingskvoter…",
 	"quota.loadFailed": "Kunne ikke laste kvoteinnstillingene.",
 	"quota.saveFailed": "Kunne ikke lagre bestillingskvoten.",
-	"quota.noUsers": "Ingen brukere å vise."
+	"quota.noUsers": "Ingen brukere å vise.",
+	"sessionEnd.checking": "Øktoppryddingen prøves på nytt. Ressursen kan ennå ikke tildeles.",
+	"sessionEnd.ended": "Økten din er avsluttet.",
+	"sessionEnd.report": "Rapport om øktavslutning",
+	"sessionEnd.found": "Prosesser funnet (utvalg)",
+	"sessionEnd.cleared": "Prosesser fjernet (utvalg)",
+	"sessionEnd.remaining": "Gjenværende prosesser: {count} (utvalg nedenfor)",
+	"sessionEnd.account_cleanup_incomplete": "Kunne ikke bekrefte opprydding av kontoen.",
+	"sessionEnd.booked_gpu_busy": "En reservert GPU er fortsatt i bruk.",
+	"sessionEnd.booking_uid_active": "Prosesser fra reservasjonskontoen kjører fortsatt.",
+	"sessionEnd.container_scan_incomplete": "Kunne ikke fullføre containerkontrollen.",
+	"sessionEnd.gpu_scan_incomplete": "Kunne ikke fullføre GPU-kontrollen.",
+	"sessionEnd.process_scan_incomplete": "Kunne ikke fullføre prosesskontrollen.",
+	"sessionEnd.rootful_container_unattributed": "Kjørende rootful-containere har ingen bekreftet reservasjonseier. Ingen ble stoppet.",
+	"sessionEnd.system_unit_active": "En systemtjeneste konfigurert for denne kontoen er fortsatt aktiv.",
+	"sessionEnd.system_unit_scan_incomplete": "Kunne ikke fullføre kontrollen av systemtjenester."
 }

@@ -162,6 +162,9 @@ async def env(tmp_path, monkeypatch, request):
         env.ssh.append((address, command))
         if capture and " bash resolve " in command[-300:]:
             return 0, f"account {shlex.split(command)[7]}\n".encode()
+        if capture and " bash revoke" in command[-300:]:  # The verified end report releases the allocation.
+            report = b'end {"clean":true,"found":[],"cleared":[],"remaining":[],"remaining_count":0,"issues":[]}\n'
+            return 0, report
         return 0 if return_status else "ssh-ed25519 HOSTKEY"
 
     monkeypatch.setattr(gpu_resident_ssh, "_run", run)

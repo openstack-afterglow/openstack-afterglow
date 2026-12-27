@@ -25,6 +25,7 @@ from app.services import gpu_external_policy as external_policy
 from app.services import gpu_reservations as base
 from app.services.gpu_resident_access_guest import ACCESS_SCRIPT
 from app.services.gpu_resident_capabilities import gpu_device_limit_enabled, is_external
+from app.services.gpu_resident_end_report import parse as parse_end
 from app.services.gpu_resident_limit_guest import parse
 
 UNAVAILABLE = "gpu_resident_management_ssh_unavailable"
@@ -48,6 +49,8 @@ _ACCESS_TIMEOUT = 75
 
 class ManagementSshError(Exception):
     """A safe status code; never carry credentials or guest command output."""
+
+    end_report: dict | None = None
 
 
 def management_account(domain_id: str) -> str:
@@ -398,9 +401,24 @@ async def extend(
     return status != _GRANT_AGAIN
 
 
-async def revoke(resident: GpuResidentInstance, address: str, reservation_id: str, user: str) -> None:
-    """Close the account and end everything that runs as its UID."""
-    await _access(resident, address, "revoke", _booking_account(resident, user), str(UUID(reservation_id)))
+async def revoke(
+    resident: GpuResidentInstance, address: str, reservation_id: str, user: str, indices: list[int] | None = None
+) -> dict:
+    """Only a successful, validated audit permits release of the allocation."""
+    account = _booking_account(resident, user)
+    if not resident.ssh_host_key:
+        raise ManagementSshError(UNAVAILABLE)
+    gpus = (",".join(map(str, indices)) if indices else "all") if resident.gpu_count else ""
+    command = root_script(ACCESS_SCRIPT, "revoke", account, str(UUID(reservation_id)), gpus)
+    result = await _run(resident, address, command, return_status=True, limit=_ACCESS_TIMEOUT, capture=12_288)
+    status, output = result if isinstance(result, tuple) else (result, b"")
+    report = parse_end(output)
+    if status == 0 and report is not None and report["clean"]:
+        return report
+    failure = ManagementSshError(_ACCESS_FAILURES.get(status, PROCESSES_REMAIN if status == 0 else UNAVAILABLE))
+    if report is not None and not report["clean"]:
+        failure.end_report = report
+    raise failure
 
 
 async def sync(

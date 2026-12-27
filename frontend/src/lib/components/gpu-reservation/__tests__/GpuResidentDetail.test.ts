@@ -89,8 +89,39 @@ it('shows exact project metadata and current and upcoming bookings across cursor
 	}).format(new Date(booking.starts_at));
 	expect(bookings.getByText(formattedStart).getAttribute('datetime')).toBe(booking.starts_at);
 	expect(mocks.get.mock.calls.map(([path]) => path)).toContain(`/api/v1/gpu-reservations?${new URLSearchParams({
-		from: '2026-12-06T10:00:00.000Z', to: '2026-12-20T10:00:00.000Z', cursor: 'next',
+		from: '2026-11-29T10:00:00.000Z', resident_id: 'resident-one', to: '2026-12-20T10:00:00.000Z',
+		include_session_end_reports: 'true', cursor: 'next',
 	})}`);
+});
+
+const ended: GpuReservation = {
+	...booking, reservation_id: 'booking-ended', booked_by: 'ended-booker', status: 'completed',
+	starts_at: '2026-12-06T07:00:00Z', ends_at: '2026-12-06T08:00:00Z', session_end_status: 'checking',
+	session_end_report: {
+		clean: false, found: [{ pid: 41, name: 'train' }], cleared: [], remaining: [{ pid: 42, name: 'holder' }],
+		remaining_count: 1, issues: ['booked_gpu_busy'], observed_at: '2026-12-06T08:00:10Z',
+	},
+};
+
+it.each([true, false])('shows the session end report only to a manager: %s', async (manager) => {
+	mocks.get.mockImplementation(async (path: string) => {
+		if (path === settingsPath) return { mode: 'resident', can_manage: manager, resident_instances: [{ ...resident, project_id: 'beta' }] };
+		if (path.startsWith('/api/v1/gpu-reservations?')) return { items: [ended], next_cursor: null };
+		throw new Error(`Unexpected path: ${path}`);
+	});
+	render(Detail);
+	await screen.findByRole('heading', { name: 'Lab station' });
+	if (manager) {
+		expect(await screen.findByText(tr('sessionEnd.checking'))).toBeTruthy();
+		for (const text of [tr('sessionEnd.report'), tr('sessionEnd.booked_gpu_busy'), 'train (41)', 'holder (42)']) {
+			expect(screen.getByText(text)).toBeTruthy();
+		}
+	} else {
+		expect(await screen.findByText(t('detail.emptyBookings'))).toBeTruthy();
+		expect(screen.queryByText('holder (42)')).toBeNull();
+		const paths = mocks.get.mock.calls.map(([path]) => String(path));
+		expect(paths.some((path) => path.includes('include_session_end_reports'))).toBe(false);
+	}
 });
 
 it('shows linked metadata and translates the management error before readiness', async () => {

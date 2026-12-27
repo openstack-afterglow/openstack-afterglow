@@ -1495,18 +1495,22 @@ async def _advance_resident_state(row: GpuResidentInstance, now: datetime) -> No
         await _maintain_resident(row, now)
 
 
-async def _mark_revocation_pending(row: GpuReservation, now: datetime, code: str) -> None:
+async def _mark_revocation_pending(row: GpuReservation, now: datetime, code: str, report: dict | None = None) -> None:
     # Remove an ended booking from active use, but retain cleanup ownership and rotate retry order.
-    await base._transition(row.reservation_id, {row.status, "completed"}, "completed", now=now, error_code=code)
+    await base._transition(
+        row.reservation_id, {row.status, "completed"}, "completed", now=now, error_code=code, session_end_report=report
+    )
 
 
-async def _revoke_external(row: GpuReservation, resident: GpuResidentInstance) -> None:
+async def _revoke_external(row: GpuReservation, resident: GpuResidentInstance) -> dict:
     from app.services import gpu_external_servers
 
     if gpu_external_servers.backing_off(resident.resident_id):
         raise gpu_resident_ssh.ManagementSshError(resident.last_error_code or gpu_resident_ssh.UNREACHABLE)
     try:
-        await gpu_resident_ssh.revoke(resident, resident.floating_ip, row.reservation_id, row.access_user)
+        return await gpu_resident_ssh.revoke(
+            resident, resident.floating_ip, row.reservation_id, row.access_user, _chosen_gpus(row, resident)
+        )
     except gpu_resident_ssh.ManagementSshError as exc:
         gpu_external_servers.note_failure(resident.resident_id, str(exc))
         raise
@@ -1527,10 +1531,11 @@ async def _revoke(row: GpuReservation, now: datetime) -> None:
         # Nobody can log in to it. The account is closed when the instance is on again, before the next booking.
         await _mark_revocation_pending(row, now, "gpu_resident_not_ready")
         return
+    report = None
     try:
         granted = resident is not None and resident.domain_id == row.domain_id and row.access_user
         if granted and gpu_resident_capabilities.is_external(resident):
-            await _revoke_external(row, resident)
+            report = await _revoke_external(row, resident)
         elif granted and resident.instance_id:
             async with _resident_connection(resident) as conn:
                 try:
@@ -1543,16 +1548,19 @@ async def _revoke(row: GpuReservation, now: datetime) -> None:
                         return
                     if not resident.floating_ip:
                         raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
-                    await gpu_resident_ssh.revoke(resident, resident.floating_ip, row.reservation_id, row.access_user)
+                    report = await gpu_resident_ssh.revoke(
+                        resident, resident.floating_ip, row.reservation_id, row.access_user, _chosen_gpus(row, resident)
+                    )
         await base._transition(
             row.reservation_id,
             {row.status, "completed"},
             "completed",
             now=now,
             released=True,
+            session_end_report=report,
         )
     except gpu_resident_ssh.ManagementSshError as exc:
-        await _mark_revocation_pending(row, now, str(exc))
+        await _mark_revocation_pending(row, now, str(exc), exc.end_report)
         demote = str(exc) not in gpu_resident_ssh.BOOKING_FAILURES
         if demote and resident is not None and resident.status not in {"removing", "error"}:
             await _set_resident(resident.resident_id, {resident.status}, "starting", now=now, error_code=str(exc))

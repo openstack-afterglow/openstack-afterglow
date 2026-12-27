@@ -310,5 +310,20 @@
 	"quota.loading": "Memuatkan kuota tempahan…",
 	"quota.loadFailed": "Tidak dapat memuatkan tetapan kuota tempahan.",
 	"quota.saveFailed": "Tidak dapat menyimpan kuota tempahan.",
-	"quota.noUsers": "Tiada pengguna untuk dipaparkan."
+	"quota.noUsers": "Tiada pengguna untuk dipaparkan.",
+	"sessionEnd.checking": "Pembersihan sesi sedang dicuba semula. Sumber masih belum boleh diperuntukkan.",
+	"sessionEnd.ended": "Sesi anda telah tamat.",
+	"sessionEnd.report": "Laporan penamatan sesi",
+	"sessionEnd.found": "Proses yang ditemui (sampel)",
+	"sessionEnd.cleared": "Proses yang dibersihkan (sampel)",
+	"sessionEnd.remaining": "Proses yang masih berjalan: {count} (sampel di bawah)",
+	"sessionEnd.account_cleanup_incomplete": "Pembersihan akaun tidak dapat disahkan.",
+	"sessionEnd.booked_gpu_busy": "GPU yang ditempah masih digunakan.",
+	"sessionEnd.booking_uid_active": "Proses akaun tempahan masih berjalan.",
+	"sessionEnd.container_scan_incomplete": "Pemeriksaan bekas tidak dapat diselesaikan.",
+	"sessionEnd.gpu_scan_incomplete": "Pemeriksaan GPU tidak dapat diselesaikan.",
+	"sessionEnd.process_scan_incomplete": "Pemeriksaan proses tidak dapat diselesaikan.",
+	"sessionEnd.rootful_container_unattributed": "Pemilik tempahan bagi bekas rootful yang sedang berjalan tidak dapat disahkan. Tiada bekas dihentikan.",
+	"sessionEnd.system_unit_active": "Perkhidmatan sistem yang dikonfigurasi untuk akaun ini masih aktif.",
+	"sessionEnd.system_unit_scan_incomplete": "Pemeriksaan perkhidmatan sistem tidak dapat diselesaikan."
 }

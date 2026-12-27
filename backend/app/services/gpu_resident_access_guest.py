@@ -13,6 +13,7 @@ an interruption at any point.
 the guest supports it, and ``boot`` is what its own service runs after a restart of the guest.
 """
 
+from app.services.gpu_resident_end_guest import END_AUDIT
 from app.services.gpu_resident_limit_guest import LIMIT
 
 # Also used on its own to check a server before it is added.
@@ -104,7 +105,11 @@ free_name() {
 new_account() {
     free_name || return 67
     # Records of an account that was deleted under this name do not belong to the new one.
-    if [ "${1-}" ]; then rm -f -- "$active" "$ends" "$key_file" || return 1; fi
+    if [ "${1-}" ]; then
+        # Keep the fence and provenance if the previous UID disappeared before its booking was verified.
+        [[ ! -e $active ]] || return 75
+        rm -f -- "$ends" "$key_file" || return 1
+    fi
     useradd --create-home --home-dir "$account_dir" --shell /bin/bash --expiredate 1 -- "$user" || return 67
     id -u -- "$user" | put "$managed" 0600 || return 1
     bind_account || return 67
@@ -350,11 +355,13 @@ is_open() {
 
 # First no new login, then the end of everything that runs. Each step is tried even when an earlier one failed.
 close_account() {
-    local rc=0
+    local rc=0 observation=0
     # An expired account is refused by sshd itself as well as by PAM, for cron, at and the user manager too.
     usermod --lock --expiredate 1 -- "$user" >/dev/null 2>&1 && expired || rc=1
     rm -f -- "$key_file" || rc=1
     install_config "" || rc=$?
+    if [ "$#" != 0 ]; then end_audit before "$1" "$2" 0 || observation=$?; fi
+    if [ "$rc" = 0 ]; then rc=$observation; fi
     end_processes || { [ "$rc" != 0 ] || rc=75; }
     return "$rc"
 }
@@ -375,6 +382,7 @@ write_keys_text() { # expires; public keys in $public_keys
 write_keys() { write_keys_text "$1" | put "$key_file" 0644; }
 
 """
+    + END_AUDIT
     + LIMIT
     + r"""forget_booking() {
     clear_limit || return 1
@@ -427,6 +435,7 @@ grant)
         # Nothing an earlier booking left behind may run on in this one.
         if [ "$created" ]; then usermod --lock --expiredate 1 -- "$user"; else close_account; fi
         printf '%s\n' "$expires" | put "$ends" 0600
+        rm -f -- "$state/$reservation.end.json" "$state/$reservation.before.json"
         printf '%s\n' "$reservation" | put "$active" 0600
     fi
     expires=$(last_end "$expires")
@@ -463,19 +472,36 @@ extend)
     ;;
 revoke)
     select_user "$1"
-    reservation=$2
+    reservation=$2 gpus=${3-}
+    [[ $reservation =~ ^[a-f0-9-]{36}$ && $gpus =~ ^(all|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
     if [ -f "$active" ]; then
         # Another booking of the same account is not ours to end.
-        [ "$(cat -- "$active")" = "$reservation" ] || exit 0
+        if [ "$(cat -- "$active")" != "$reservation" ]; then
+            if [ -f "$state/$reservation.end.json" ]; then end_audit replay "$reservation" "$gpus" 0; fi
+            exit
+        fi
+    elif [ -f "$state/$reservation.end.json" ]; then
+        end_audit replay "$reservation" "$gpus" 0
+        exit
     elif [ ! -f "$managed" ]; then
-        exit 0
+        # A stale or wrong name must not return a clean result for a booking still tied to another account.
+        for marker in "$state"/*.reservation; do
+            [[ -f $marker && $(cat -- "$marker") == "$reservation" ]] && exit 75
+        done
+        end_audit absent "$reservation" "$gpus" 0
+        exit
     fi
     rc=0
     bind_account || rc=$?
     if [ "$rc" = 0 ]; then
-        close_account
-    elif [ "$rc" = 1 ] && [ -f "$active" ]; then
-        exit 1
+        # Do not make an unavailable inventory prevent login closure or the existing UID cleanup.
+        cleanup=0
+        close_account "$reservation" "$gpus" || cleanup=$?
+        end_audit after "$reservation" "$gpus" "$cleanup" || { [ "$cleanup" = 0 ] && exit 75; exit "$cleanup"; }
+    elif [ -f "$active" ]; then
+        # The UID disappeared or changed. Do not signal or report the new identity as ours.
+        rm -f -- "$key_file"
+        exit 75
     else
         rm -f -- "$key_file"
     fi
@@ -523,8 +549,17 @@ sync)
             if [ -f "$ends" ] && [[ ! $(cat -- "$ends") < $now ]]; then continue; fi
         fi
         rc=0
-        is_closed || close_account || rc=$?
-        if [ "$rc" = 0 ]; then forget_booking; elif [ "$result" = 0 ]; then result=$rc; fi
+        if [ -f "$active" ]; then
+            orphan=$(cat -- "$active")
+            [[ $orphan =~ ^[a-f0-9-]{36}$ ]] || exit 1
+            # Unknown (old worker or interrupted write): never silently drop the local marker.
+            # Explicit revoke carries the allocation and will remove it after a successful audit.
+            close_account "$orphan" "" || rc=$?
+        else
+            is_closed || close_account || rc=$?
+            if [ "$rc" = 0 ]; then forget_booking; fi
+        fi
+        if [ "$rc" != 0 ] && [ "$result" = 0 ]; then result=$rc; fi
     done
     for booking; do
         [[ $booking == active:* ]] || continue
