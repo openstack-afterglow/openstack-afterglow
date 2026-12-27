@@ -401,8 +401,9 @@ state_has() { grep -q "\"$1\"" "$state/$E.end.json"; }
 printf '#!/bin/sh\necho "$*" >> /w/engine.log\necho 0123456789abcdef\n' > /usr/bin/podman
 # Device 1:7 stands in for /dev/nvidia7 (GPU 3); nobody else opens it.
 mknod -m 666 /dev/nvidia7 c 1 7
-printf '#!/bin/sh\ncase "$1" in\n--query-gpu=*) echo "3, 7, 00000000:3B:00.0";;\n--query-compute-apps=*) sed "s/$/, 00000000:3B:00.0/" /w/compute;;\nesac\n' > /usr/bin/nvidia-smi
+printf '#!/bin/sh\ncase "$1" in\n--query-gpu=index,pci.bus_id) echo "3, 00000000:3B:00.0";;\n--query-gpu=*) echo "Field is not a valid field to query."; exit 2;;\n--query-compute-apps=*) sed "s/$/, 00000000:3B:00.0/" /w/compute;;\nesac\n' > /usr/bin/nvidia-smi
 chmod 755 /usr/bin/podman /usr/bin/nvidia-smi
+mkdir -p /w/nvidia-gpus/0000:3b:00.0; printf 'Bus Location: \t 0000:3b:00.0\nDevice Minor: \t 7\n' > /w/nvidia-gpus/0000:3b:00.0/information
 : > /w/compute
 end() { manage revoke erin "$E" "${1-}" </dev/null; }
 check "grant erin" grant erin "$E" alice "$later"

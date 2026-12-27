@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 예약 종료 점검이 `nvidia-smi`가 지원하지 않는 항목(`minor_number`)을 물어 이전 예약이 끝나지 않은 것으로 남고, 같은 GPU의 다음 예약이 열리지 않던 문제를 고쳤습니다.
+- The end-of-booking check no longer depends on a query field some drivers lack, which left the previous booking unfinished and the next one unopened.
+
 ## [1.58.31] - 2026-12-27 (UTC)
 
 ### Fixed
