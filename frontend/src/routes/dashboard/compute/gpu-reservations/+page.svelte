@@ -1167,7 +1167,7 @@
 	{/key}
 {:else if selected?.can_manage}
 	<Modal open={true} onClose={closeBooking} ariaLabel={tr('access.title')}>
-		<GpuAccessPanel reservation={selected} instanceName={selected.instance_request?.name} {statusLabel} {now} onclose={closeBooking} onopeninstance={openInstance} onextended={() => refreshBookings()} {extending} />
+		<GpuAccessPanel reservation={selected} instanceName={selected.instance_request?.name ?? undefined} {statusLabel} {now} onclose={closeBooking} onopeninstance={openInstance} onextended={() => refreshBookings()} {extending} />
 	</Modal>
 {/if}
 

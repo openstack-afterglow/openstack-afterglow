@@ -109,6 +109,7 @@ async def test_reservation_read_service_storage_isolates_user_and_project(actor_
 
     from app.models.db import GpuReservation
     from app.services.gpu_resident_status import GpuResidentVpn
+    from app.models.db import GpuResidentInstance
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     sessions = async_sessionmaker(engine, expire_on_commit=False)
@@ -123,6 +124,7 @@ async def test_reservation_read_service_storage_isolates_user_and_project(actor_
         async with engine.begin() as conn:
             await conn.run_sync(GpuReservation.__table__.create)
             await conn.run_sync(GpuResidentVpn.__table__.create)
+            await conn.run_sync(GpuResidentInstance.__table__.create)
         async with sessions.begin() as session:
             for (user, project, domain), booking in records.items():
                 session.add(

@@ -2727,8 +2727,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "726cbfe9398d3b8f0fed04600cbb9e5d8380b4e3b4de9498bec1f90ec720f751",
-  "reviewed_at": "2026-12-27T17:44:48Z",
+  "source_sha256": "0f6f15b3018fcfdcb479809a5ea007bf2afeb9b2f2d194e6afb75193c4afd617",
+  "reviewed_at": "2026-12-27T18:27:30Z",
   "summary": "Booking access: resident bookings can be ended without a disclosed instance_id (frontend level check only; API authorization unchanged), connection details reduced to command/account/IP/port, booking notices carry instance_name, SSH key method/ID/GitHub name remembered per user in localStorage (no key text). No structural change to components, schema or deployment."
 }
 ```
