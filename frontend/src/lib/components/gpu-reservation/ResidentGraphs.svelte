@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { api } from '$lib/api/client';
 	import BklitChart from '$lib/components/charts/BklitChart.svelte';
-	import type { ChartSeries, ChartSpec } from '$lib/components/charts/types';
+	import { TIME_CHART_INSETS, type ChartSeries, type ChartSpec } from '$lib/components/charts/types';
 	import { Alert, Card, SelectInput, ToggleGroup } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/gpu-metrics';
@@ -58,6 +58,8 @@
 	const index = $derived(Math.min(point ?? last, last));
 	const at = $derived(answer ? (answer.start + index * answer.step_s) * 1000 : 0);
 	const timeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+	const shortTimeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), period === '1d'
+		? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : { month: 'numeric', day: 'numeric' }));
 	const graphs = $derived(RESIDENT_GRAPHS.filter((graph) => (graph.scope === 'gpu' ? resident.gpu_count > 0 : gpu === undefined)));
 	const scopeOf = (graph: ResidentGraph): number | undefined => (graph.scope === 'gpu' ? gpu : undefined);
 	const drawn = $derived(graphs.filter((graph) => graph.metrics.some((metric) => laneSeries(lane, metric, scopeOf(graph))?.status === 'available')));
@@ -77,13 +79,29 @@
 			key: metric, label: t(`metric.${metric}`), color: position ? 'var(--color-warm)' : 'var(--color-chart-1)', area: position === 0, dashed: position === 1,
 		}] : []);
 		return {
-			kind: 'time-series', xKey: 'at', series, domain: [0, graph.max ?? niceMax(largest, unit)], tooltips: true,
+			kind: 'time-series', xKey: 'at', series, domain: [0, graph.max ?? niceMax(largest, unit)], tooltips: false, timeTickCount: 3,
 			data: Array.from({ length: answer!.count }, (_, slot) => ({
 				at: (start + slot * step) * 1000, ...Object.fromEntries(graph.metrics.map((metric, position) => [metric, found[position]?.values[slot] ?? null])),
 			})),
 			formatValue: (value) => formatMeasure(value, unit, intlLocale()),
-			formatTime: (time) => timeFormat.format(time),
+			formatTime: (time) => shortTimeFormat.format(time),
 		};
+	}
+
+	function pointAt(event: PointerEvent & { currentTarget: HTMLDivElement }): void {
+		const { left, width } = event.currentTarget.getBoundingClientRect();
+		if (!width) return;
+		point = Math.max(0, Math.min(last, Math.round((event.clientX - left) / width * last)));
+	}
+
+	function pointKey(event: KeyboardEvent): void {
+		if (event.key === 'Escape') point = null;
+		else if (event.key === 'Home') point = 0;
+		else if (event.key === 'End') point = last;
+		else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+			point = Math.max(0, Math.min(last, index + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 12 : 1)));
+		} else return;
+		event.preventDefault();
 	}
 
 	function value(graph: ResidentGraph, position: number): string {
@@ -117,9 +135,7 @@
 		{#if !answer && !failed}<LoadingState variant="section" />
 		{:else if answer && lane}
 			{#if drawn.length}
-				<label class="block text-sm text-ink-1" for={`${id}-time`}>{t('detail.time')}: <output class="tabular-nums" for={`${id}-time`}>{timeFormat.format(at)}</output></label>
-				<input id={`${id}-time`} type="range" class="h-11 w-full accent-accent" min="0" max={last} value={index} aria-valuetext={timeFormat.format(at)}
-					oninput={(event) => (point = event.currentTarget.valueAsNumber)} />
+				<p class="text-sm tabular-nums text-ink-2" id={`${id}-readout`} aria-live={point === null ? 'off' : 'polite'}>{timeFormat.format(at)}</p>
 				<div class="mt-2 grid min-w-0 gap-6 lg:grid-cols-2">
 					{#each drawn as graph (graph.key)}
 						<div class="min-w-0" data-graph={graph.key}>
@@ -129,7 +145,15 @@
 									<li class="flex items-center gap-1.5"><span class="mark" class:mark-second={position === 1} aria-hidden="true"></span>{t(`metric.${metric}`)} <strong class="tabular-nums">{value(graph, position)}</strong></li>
 								{/each}
 							</ul>
-							<BklitChart spec={chart(graph)} height={200} label={t(`graph.${graph.key}`)} />
+							<div class="relative">
+								<BklitChart spec={chart(graph)} height={200} label={t(`graph.${graph.key}`)} />
+								<div class="graph-pointer" role="group" tabindex="0" aria-label={t(`graph.${graph.key}`)} aria-describedby={`${id}-readout`}
+									style:inset={`${TIME_CHART_INSETS.top}px ${TIME_CHART_INSETS.right}px ${TIME_CHART_INSETS.bottom}px ${TIME_CHART_INSETS.left}px`}
+									onpointerdown={pointAt} onpointermove={(event) => { if (event.pointerType !== 'touch') pointAt(event); }}
+									onpointerleave={(event) => { if (event.pointerType !== 'touch') point = null; }} onkeydown={pointKey} onblur={() => (point = null)}>
+									{#if point !== null}<span class="graph-cursor" style:left={`${last ? index / last * 100 : 0}%`} aria-hidden="true"></span>{/if}
+								</div>
+							</div>
 						</div>
 					{/each}
 				</div>
@@ -143,6 +167,9 @@
 </section>
 
 <style>
+	.graph-pointer { position: absolute; touch-action: pan-y; }
+	.graph-pointer:focus-visible { outline: 2px solid var(--color-accent); }
+	.graph-cursor { position: absolute; inset-block: 0; border-inline-start: 1px solid var(--color-accent); pointer-events: none; }
 	.mark { flex: none; width: 1rem; border-top: 0.1875rem solid var(--color-chart-1); }
 	.mark-second { border-top: 0.1875rem dashed var(--color-warm); }
 </style>

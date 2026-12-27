@@ -1,3 +1,5 @@
+export const TIME_CHART_INSETS = { top: 12, right: 16, bottom: 32, left: 80 };
+
 import type { ChoroplethSpec } from './mapTypes';
 
 export interface ChartSeries {
@@ -28,6 +30,7 @@ export type ChartSpec =
 	| (SeriesSpec & {
 		kind: 'time-series';
 		formatTime?: (timestamp: number) => string;
+		timeTickCount?: number;
 	})
 	| (SeriesSpec & {
 		kind: 'bar';
