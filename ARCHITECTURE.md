@@ -945,6 +945,8 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 **외부 ARM64 호스트와 GB10 통합 메모리.** 기존 SSH 점검이 `uname -m`, CPU 모델, Linux `MemTotal`, NVIDIA GPU 이름과 전용 용량을 읽는다. `architecture`, `cpu_model`, `memory_kind`, `system_memory_bytes`, `dedicated_vram_bytes`는 기존 외부 호스트의 점검·상주 인스턴스·타임라인 응답에 추가되고 미확인 값은 `null`이다. 알려진 GB10은 시스템 풀을 한 번만 표시·수집하고 VRAM 메트릭은 내보내지 않는다. VRAM 미지원만으로 통합 메모리라고 추정하지 않는다. SSH 계정·systemd 제약과 재부팅 opt-in은 그대로이며, 단일 GPU는 전체 예약이다. Ubuntu/DGX OS는 네이티브 APT 아키텍처를 사용하고 DGX 패키지에도 GPU/커널 변경 보호를 적용한다. 새 스키마 마이그레이션은 없다.
 
+**통합 메모리 분해.** GB10의 `gpu_external_guest.USAGE`는 `nvidia-smi -q -d PIDS`를 GPU별 `gpu_proc` 한 줄로 합산하고, `parse_usage`가 `/proc/meminfo`와 합쳐 `memory_gpu`/`memory_system`/`memory_total`(B)을 만든다. 저장 행의 machine 배열 끝에 덧붙이므로 짧은 옛 행도 읽힌다. history API는 `memory`를 요청한 공유 메모리 lane에만 `memory_split`을 싣고(새 metric 키나 PromQL 없음), 브라우저 `withSharedMemory`가 누적 그래프와 단일 GPU의 점유 비율을 파생한다. 하나라도 못 읽으면 null이며 0으로 채우지 않는다.
+
 **외부 DCGM 모니터링.** 새 외부 서버 등록과 도메인 매니저의 `POST /api/v1/gpu-reservations/external-servers/{id}/monitoring`은 resident JSON에 설치를 대기시킨다. GPU 예약 역할의 별도 워커가 동일한 SSH 정책·고정 호스트 키를 사용한다. Ubuntu 22.04/24.04의 기존 APT 인덱스에서 공식 DCGM 4 core 및 exporter만 설치하고, 실제 APT archive 목록도 dpkg 실행 직전에 검사한다. 게스트의 등록 UUID 소유권 기록과 전용 systemd 서비스로 관리하며, 정상 연결 해제 시 소유 패키지·설정만 제거한다. `gpu_external_usage`는 `127.0.0.1:9400`을 SSH로 약 60초마다 읽고, exporter를 읽지 못하면 `nvidia-smi`를 사용한다. 기존 SSH 캐시 구조를 유지하고 GB10 공유 메모리와 누락 카운터를 전용 VRAM이나 0으로 변환하지 않는다. 외부 대상은 Prometheus http_sd에 넣지 않는다.
 
 **외부 서버의 호스트 키와 화면 문구.** `gpu_resident_ssh.read_host_key`는 새 서버에 ED25519를 먼저 요청한다(`^ssh-ed25519`). 등록된 서버와의 접속은 저장된 키의 종류만 요청하므로 이 선호와 무관하다. 이전 릴리스는 라이브러리 기본 순서(RSA 우선)로 고정했으므로 `gpu_external_servers._confirmed`가 기본 순서의 키도 한 번 더 읽고 `_registered`가 두 키를 모두 비교해, 다른 주소로 같은 서버를 다시 등록하지 못하게 한다. 화면에서 작업 store의 `kind`는 연결과 추가가 모두 `link`이며, `gpuOperationView.noteExternalServer`가 접수 직후 tab storage에 남긴 id(최대 20개)로 문구만 구분한다.
@@ -2727,9 +2729,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "534780e69429c2159139f7d3f8f0f857119a0fae42ed78bb2c8269218e3f8d92",
-  "reviewed_at": "2026-12-27T16:49:05Z",
-  "summary": "Release 1.58.32: end-of-booking GPU check, DCGM exporter on external servers"
+  "source_sha256": "e93aa769c11b80e010da343f11dc18be4141fd5caeaa80aa9d9d3d960fc868f8",
+  "reviewed_at": "2026-12-27T18:24:40Z",
+  "summary": "통합 메모리 GPU/시스템 분해 수집·history memory_split·그래프 전체 높이"
 }
 ```
 <!-- architecture-review:end -->
