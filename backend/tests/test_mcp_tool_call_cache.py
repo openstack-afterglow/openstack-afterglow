@@ -161,7 +161,7 @@ async def test_legacy_catalogue_discovery_does_not_authorize_reservation_calls(r
         result = (await rpc(client, "tools/call", {"name": "afterglow_capabilities_get", "arguments": {}}))["result"]
         capabilities = result["structuredContent"]
         assert capabilities["catalogue_version"] == 1
-        assert capabilities["latest_catalogue_version"] == 2
+        assert capabilities["latest_catalogue_version"] == 3
         assert capabilities["reconnect_required"] is True
         assert "afterglow_reservation_connection_get" in capabilities["latest_tools"]
         assert "reservations" not in capabilities["enabled_domains"]
