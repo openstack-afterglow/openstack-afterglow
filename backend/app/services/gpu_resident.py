@@ -123,12 +123,15 @@ def _resident_dto(row: GpuResidentInstance, *, manager: bool, vpn: GpuResidentVp
             }
         )
         if gpu_resident_capabilities.is_external(row):
+            from app.services import gpu_external_dcgm
+
             data["instance_id"] = None  # There is no Nova server behind it.
             data["external"] = {
                 "address": row.floating_ip,
                 "ssh_port": row.instance_request["ssh_port"],
                 "os": row.instance_request.get("os"),
                 "reboot_allowed": gpu_resident_capabilities.reboot_allowed(row),
+                "monitoring": gpu_external_dcgm.dto(row),
                 "host_key_fingerprint": ssh_key_identity(row.ssh_host_key)[2] if row.ssh_host_key else None,
             }
         from app.services import gpu_resident_removal

@@ -161,8 +161,18 @@ describe('GPU reservation operations', () => {
 		await settle(1);
 		expect(store.list[0]).toMatchObject({ state: 'scheduled', step: 'waiting', startsAt, finishedAt: expect.any(Number) });
 		const before = reads();
-		await settle(4 * 3_600_000);
+		await settle(2 * 3_600_000);
 		expect(reads()).toBe(before);
+	});
+
+	it('watches a booking made ahead again when its start comes, so the card reaches the SSH command', async () => {
+		const startsAt = new Date(NOW + 3 * 3_600_000).toISOString();
+		mocks.get.mockResolvedValue(booking({ status: 'scheduled', starts_at: startsAt, access: null }));
+		store.track({ id: 'b1', kind: 'booking', name: 'Lab', startsAt });
+		await settle(1);
+		mocks.get.mockResolvedValue(booking({ starts_at: startsAt }));
+		await settle(3 * 3_600_000);
+		expect(store.list[0]).toMatchObject({ state: 'done', step: 'ready', command: 'ssh me@203.0.113.1' });
 	});
 
 	it('reports a booking of someone else or a deleted one as gone', async () => {

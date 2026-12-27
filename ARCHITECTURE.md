@@ -945,6 +945,8 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 **외부 ARM64 호스트와 GB10 통합 메모리.** 기존 SSH 점검이 `uname -m`, CPU 모델, Linux `MemTotal`, NVIDIA GPU 이름과 전용 용량을 읽는다. `architecture`, `cpu_model`, `memory_kind`, `system_memory_bytes`, `dedicated_vram_bytes`는 기존 외부 호스트의 점검·상주 인스턴스·타임라인 응답에 추가되고 미확인 값은 `null`이다. 알려진 GB10은 시스템 풀을 한 번만 표시·수집하고 VRAM 메트릭은 내보내지 않는다. VRAM 미지원만으로 통합 메모리라고 추정하지 않는다. SSH 계정·systemd 제약과 재부팅 opt-in은 그대로이며, 단일 GPU는 전체 예약이다. Ubuntu/DGX OS는 네이티브 APT 아키텍처를 사용하고 DGX 패키지에도 GPU/커널 변경 보호를 적용한다. 새 스키마 마이그레이션은 없다.
 
+**외부 DCGM 모니터링.** 새 외부 서버 등록과 도메인 매니저의 `POST /api/v1/gpu-reservations/external-servers/{id}/monitoring`은 resident JSON에 설치를 대기시킨다. GPU 예약 역할의 별도 워커가 동일한 SSH 정책·고정 호스트 키를 사용한다. Ubuntu 22.04/24.04의 기존 APT 인덱스에서 공식 DCGM 4 core 및 exporter만 설치하고, 실제 APT archive 목록도 dpkg 실행 직전에 검사한다. 게스트의 등록 UUID 소유권 기록과 전용 systemd 서비스로 관리하며, 정상 연결 해제 시 소유 패키지·설정만 제거한다. `gpu_external_usage`는 `127.0.0.1:9400`을 SSH로 약 60초마다 읽고, exporter를 읽지 못하면 `nvidia-smi`를 사용한다. 기존 SSH 캐시 구조를 유지하고 GB10 공유 메모리와 누락 카운터를 전용 VRAM이나 0으로 변환하지 않는다. 외부 대상은 Prometheus http_sd에 넣지 않는다.
+
 **외부 서버의 호스트 키와 화면 문구.** `gpu_resident_ssh.read_host_key`는 새 서버에 ED25519를 먼저 요청한다(`^ssh-ed25519`). 등록된 서버와의 접속은 저장된 키의 종류만 요청하므로 이 선호와 무관하다. 이전 릴리스는 라이브러리 기본 순서(RSA 우선)로 고정했으므로 `gpu_external_servers._confirmed`가 기본 순서의 키도 한 번 더 읽고 `_registered`가 두 키를 모두 비교해, 다른 주소로 같은 서버를 다시 등록하지 못하게 한다. 화면에서 작업 store의 `kind`는 연결과 추가가 모두 `link`이며, `gpuOperationView.noteExternalServer`가 접수 직후 tab storage에 남긴 id(최대 20개)로 문구만 구분한다.
 
 **서버 준비 명령.** `POST /gpu-reservations/server-setups`(도메인 매니저)가 서버 하나를 위한 `curl … | sudo bash`를 만든다. `gpu_server_script`는 종류와 무관한 전달 계층이다. 코드의 해시와 작업을 Redis에 30분 유효로 두고, `SCRIPTS[kind]`로 본문을 만들고, `REPORTS[kind]`로 보고를 넘긴다. 주소는 `public_api_base`에서만 오며 HTTPS가 아니면 만들지 않는다. `gpu_server_setup`은 `external`과 `linked`를 맡는다. 보고에는 공개 호스트 키와 포트만 있고 접속할 주소는 매니저가 입력한 값이다. 보고를 받은 프로세스가 임대(Redis 60초 갱신)를 잡고 매니저 권한을 다시 확인한 뒤 `gpu_external_servers`의 `check`·`add`와 `gpu_resident_packages.check`를 그대로 부른다. `decide`가 등록과 취소 중 하나만 받아들이고 등록은 미리 정한 `resident_id`로 멱등이다. 임대가 끊기면 중단으로 표시되고 같은 명령을 다시 실행할 수 있다. 공개 경로 `/api/v1/setup/{code}`는 실패해도 HTML이 아니라 1로 끝나는 스크립트를 보낸다. 게스트 스크립트 `app/data/server-setup.sh`는 마지막 줄에서만 실행을 시작하고, 만든 것을 `/var/lib/afterglow-management/<계정>.setup`에 적는다. HAProxy는 이 경로를 기록하지 않는다. DB 스키마는 바뀌지 않는다.
@@ -2725,9 +2727,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6bec5c685514181ae6a58bd0c97ac29df1ee414e8d2912f896e11a315cf8e909",
-  "reviewed_at": "2026-12-27T16:01:10Z",
-  "summary": "Release 1.58.31: manager-only power mode, mobile schedule, GPU metric lines"
+  "source_sha256": "5cc3e16b68735e6bf95b167b7faf4ee633fd333d70cb617dc6c9ed494191027c",
+  "reviewed_at": "2026-12-27T18:09:29Z",
+  "summary": "Release 1.58.32 formatting"
 }
 ```
 <!-- architecture-review:end -->

@@ -204,6 +204,11 @@ export interface ResidentPower {
 	kept_on: string | null;
 }
 
+export interface ExternalMonitoring {
+	state: 'not_installed' | 'queued' | 'installed' | 'blocked';
+	reason: string | null;
+}
+
 export interface ResidentInstance extends ResidentHardware {
 	cpu?: { model: string | null; cores: number | null } | null;
 	guest_tools?: GuestToolsStatus | null;
@@ -221,7 +226,7 @@ export interface ResidentInstance extends ResidentHardware {
 	gpus?: ResidentGpu[] | null;
 	hardware?: { vcpus: number | null; ram_mb: number | null; gpu_vram_mib: (number | null)[] | null } | null;
 	/** Managers only: a server outside of OpenStack. */
-	external?: { address: string; ssh_port: number; os: string | null; host_key_fingerprint: string | null; reboot_allowed?: boolean };
+	external?: { address: string; ssh_port: number; os: string | null; host_key_fingerprint: string | null; reboot_allowed?: boolean; monitoring?: ExternalMonitoring };
 	project_id?: string;
 	instance_id?: string | null;
 	management?: ResidentManagement;

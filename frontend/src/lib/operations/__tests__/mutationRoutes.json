@@ -317,6 +317,7 @@
 	"POST /api/v1/gpu-reservations/external-servers/host-key",
 	"POST /api/v1/gpu-reservations/external-servers/{resident_id}/abandon",
 	"POST /api/v1/gpu-reservations/external-servers/{resident_id}/check",
+	"POST /api/v1/gpu-reservations/external-servers/{resident_id}/monitoring",
 	"POST /api/v1/gpu-reservations/github-accounts",
 	"POST /api/v1/gpu-reservations/keys",
 	"POST /api/v1/gpu-reservations/resident",

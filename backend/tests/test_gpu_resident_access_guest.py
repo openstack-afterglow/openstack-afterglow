@@ -184,7 +184,7 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     reason="set AFTERGLOW_TEST_GUEST_DOCKER=1 to run a throwaway systemd container",
 )
 def test_script_with_real_logins(tmp_path):
-    (tmp_path / "access.sh").write_text(ACCESS_SCRIPT)
+    (tmp_path / "access.sh").write_text(ACCESS_SCRIPT.replace("/proc/driver/nvidia/gpus", "/w/nvidia-gpus"))
     shutil.copy(GUEST / "resident_ssh_access.sh", tmp_path / "harness.sh")
     name = f"tarsus-resident-access-{uuid4().hex[:12]}"
 

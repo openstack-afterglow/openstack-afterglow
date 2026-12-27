@@ -53,7 +53,7 @@ METRICS = (*GPU_METRICS, *MACHINE_METRICS)
 UNITS = {**{key: unit for key, (unit, _) in GPU_METRICS.items()}, **MACHINE_METRICS}
 # A virtual machine has no sensors, and an exporter serves these only when the hardware or its counters file has them.
 _OPTIONAL = frozenset({"gpu_power_limit", "gpu_mem_temp", "gpu_fan", "gpu_throttle", "cpu_temp", "cpu_power"})
-STEPS = (120, 300, 900, 1800, 3600, 7200)
+STEPS = (60, 120, 300, 900, 1800, 3600, 7200)
 MAX_POINTS = 400
 MAX_METRICS = 4  # For the whole domain; one instance may ask for everything.
 _CONCURRENCY = 4

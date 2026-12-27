@@ -8,6 +8,7 @@ import re
 from app.services.gpu_resident_access_guest import CONFIG_SUPPORTED
 
 MAX_OUTPUT = 32 * 1024
+MAX_USAGE_OUTPUT = 1024 * 1024 + MAX_OUTPUT
 MAX_GPUS = 64
 _TOOLS = "getent useradd usermod flock setpriv timeout awk install mktemp sshd systemctl"
 
@@ -86,6 +87,15 @@ for zone in /sys/class/powercap/intel-rapl:*; do
         package-*) [ -r "$zone/energy_uj" ] && sed 's/^/energy /' "$zone/energy_uj" 2>/dev/null ;;
     esac
 done
+# No proxy, redirects, curlrc or remote host. A successful DCGM response is authoritative even when
+# it has no samples for an optional field. Only fall back if the exporter cannot be read.
+if command -v curl >/dev/null &&
+   metrics=$(curl --disable --fail --silent --noproxy '*' --max-time 3 --max-filesize 1048576 http://127.0.0.1:9400/metrics) &&
+   printf '%s\n' "$metrics" | grep -Eq '^DCGM_FI_DEV_|^# (HELP|TYPE) DCGM_FI_DEV_'; then
+    printf 'dcgm_begin 1\n'
+    printf '%s\n' "$metrics" | awk '/^DCGM_FI_DEV_/ { print "dcgm", $0 }'
+    exit 0
+fi
 if command -v nvidia-smi >/dev/null; then
     gpus() { timeout -k 2 10 nvidia-smi --query-gpu="index,name,$1" --format=csv,noheader,nounits 2>/dev/null; }
     basic=utilization.gpu,memory.used,memory.total
@@ -267,7 +277,9 @@ def _gpu(parts: list[str]) -> dict[str, float | None]:
     return found
 
 
-def parse_usage(output: bytes) -> dict:
+def parse_usage(output: bytes, *, unified: bool = False) -> dict:
+    from app.services import gpu_external_dcgm
+
     """What the server measured now: ``gauges``, ``counters`` that only grow until it restarts, and its GPUs.
 
     Everything that the server did not say, or not as expected, is absent.
@@ -282,7 +294,8 @@ def parse_usage(output: bytes) -> dict:
         "disk": ("disk_read", "disk_write"),
         "network": ("network_rx", "network_tx"),
     }
-    for key, value in _lines(output):
+    lines = _lines(output)
+    for key, value in lines:
         if key in pairs and (numbers := _numbers(value, 2)):
             counters.update(zip(pairs[key], numbers, strict=True))
         elif key in _SIZE_LIMITS and (size := _size(value, _SIZE_LIMITS[key])):
@@ -307,6 +320,11 @@ def parse_usage(output: bytes) -> dict:
                     models[int(index)] = label
                     if unified_gpu(label):
                         gpus[int(index)].update(dict.fromkeys(GPU_MEMORY_METRICS))
+    if any(key == "dcgm_begin" for key, _ in lines):
+        gpus, models = gpu_external_dcgm.parse([value for key, value in lines if key == "dcgm"], unified=unified)
+    elif unified:
+        for values in gpus.values():
+            values.update(dict.fromkeys(GPU_MEMORY_METRICS))
     vram = [gpus[index].get("gpu_mem_total") for index in sorted(gpus)]
     hardware = {
         "vcpus": sizes.get("vcpus"),

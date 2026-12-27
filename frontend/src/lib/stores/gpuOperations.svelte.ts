@@ -148,17 +148,34 @@ export function createGpuOperations() {
 		reading = null;
 	}
 
+	/** When a booking that is still far off has to be watched again, or null. */
+	const wakeAt = (entry: Entry): number | null =>
+		entry.kind === 'booking' && entry.state === 'scheduled' && entry.startsAt ? Date.parse(entry.startsAt) - BOOKING_WAIT_MS : null;
+
+	/** A booking made ahead of time is finished business only until its start comes near. */
+	function wake(now: number): void {
+		const owner = mine();
+		const due = new Set(owner.filter((entry) => { const at = wakeAt(entry); return at !== null && at <= now; }).map((entry) => entry.id));
+		if (due.size) entries = entries.map((entry) => due.has(entry.id) ? { ...entry, state: 'running', finishedAt: null } : entry);
+	}
+
 	function schedule(delay?: number): void {
 		clearTimeout(timer);
 		timer = undefined;
+		if (mounted) wake(Date.now());
 		const waiting = mounted ? pending() : [];
-		if (!waiting.length) return;
+		if (!waiting.length) {
+			const next = mounted ? Math.min(...mine().flatMap((entry) => wakeAt(entry) ?? [])) : Infinity;
+			if (Number.isFinite(next)) timer = setTimeout(() => schedule(0), Math.max(0, next - Date.now()));
+			return;
+		}
 		const slow = waiting.every((entry) => entry.state === 'attention' || entry.step === 'waiting' || !entry.readable);
 		timer = setTimeout(() => void read(), delay ?? (slow ? SLOW_POLL_MS : POLL_MS));
 	}
 
 	async function read(): Promise<void> {
 		if (!mounted || reading) return;
+		wake(Date.now());
 		const waiting = pending();
 		if (!waiting.length) return schedule();
 		const { token, projectId } = get(auth);

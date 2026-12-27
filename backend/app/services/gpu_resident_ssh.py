@@ -272,11 +272,12 @@ async def run_output(
     stdin: str,
     limit: int,
     before: Callable[[], Awaitable[None]] | None = None,
+    timeout: int = 12,
 ) -> tuple[int, bytes]:
     """Exit status and bounded standard output. The output is untrusted: never log it, and parse it strictly."""
     if not resident.ssh_host_key:
         raise ManagementSshError(UNAVAILABLE)
-    result = await _run(resident, address, command, stdin=stdin, capture=limit, before=before)
+    result = await _run(resident, address, command, stdin=stdin, capture=limit, before=before, limit=timeout)
     assert isinstance(result, tuple)
     return result
 

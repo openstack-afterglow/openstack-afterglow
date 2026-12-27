@@ -132,5 +132,18 @@
 	"error.setup_port": "SSH-porten du oppga, svarer ikke. SSH bruker en annen port på serveren.",
 	"error.setup_not_manager": "Personen som laget kommandoen, administrerer ikke lenger dette domenet.",
 	"error.setup_packages_later": "Ikke ferdig ennå. Se resultatet på pakkesiden.",
-	"error.setup_packages_failed": "Pakkeinformasjonen kunne ikke leses. Du kan prøve igjen på pakkesiden."
+	"error.setup_packages_failed": "Pakkeinformasjonen kunne ikke leses. Du kan prøve igjen på pakkesiden.",
+	"monitoring.title": "DCGM-overvåking",
+	"monitoring.not_installed": "Ikke installert",
+	"monitoring.queued": "Installasjon i kø",
+	"monitoring.installed": "Installert",
+	"monitoring.blocked": "Installasjon blokkert",
+	"monitoring.install": "Installer overvåking",
+	"monitoring.requestError": "Kunne ikke be om installasjon.",
+	"monitoring.reason.ssh_failed": "Kontroller SSH-tilkoblingen for administrasjon.",
+	"monitoring.reason.repo_missing": "DCGM-pakker finnes ikke i de eksisterende APT-kildene.",
+	"monitoring.reason.conflict": "Eksisterende pakker eller tjenester er i konflikt. Driveren og eksisterende tjenester endres ikke.",
+	"monitoring.reason.prerequisites": "Du trenger en støttet Ubuntu-versjon, NVIDIA-driver og systemverktøy.",
+	"monitoring.reason.metrics_unavailable": "Eksportøren returnerte ingen gyldige GPU-målinger.",
+	"monitoring.reason.other": "Installasjonen ble ikke fullført. Kontroller status på verten."
 }

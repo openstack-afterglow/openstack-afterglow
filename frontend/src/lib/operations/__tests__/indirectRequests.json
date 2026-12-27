@@ -163,18 +163,21 @@
 	"lib/components/gpu-reservation/ExternalServerCheck.svelte": [
 		"POST /api/v1/gpu-reservations/external-servers/x/check"
 	],
+	"lib/components/gpu-reservation/ExternalServerMonitoring.svelte": [
+		"POST /api/v1/gpu-reservations/external-servers/x/monitoring"
+	],
 	"lib/components/gpu-reservation/ExternalServerReboot.svelte": [
 		"PUT /api/v1/gpu-reservations/external-servers/x/reboot-setting"
 	],
 	"lib/components/gpu-reservation/ExternalServerRemoval.svelte": [
 		"POST /api/v1/gpu-reservations/external-servers/x/abandon"
 	],
+	"lib/components/gpu-reservation/GpuBookingExtension.svelte": [
+		"POST /api/v1/gpu-reservations/x/extension"
+	],
 	"lib/components/gpu-reservation/GpuBookingQuotaSettings.svelte": [
 		"PUT /api/v1/gpu-reservations/settings/booking-quota",
 		"PUT /api/v1/gpu-reservations/settings/booking-quota/users/x"
-	],
-	"lib/components/gpu-reservation/GpuBookingExtension.svelte": [
-		"POST /api/v1/gpu-reservations/x/extension"
 	],
 	"lib/components/gpu-reservation/GpuGithubKeys.svelte": [
 		"POST /api/v1/gpu-reservations/github-accounts"

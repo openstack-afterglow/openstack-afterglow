@@ -128,7 +128,7 @@
 | `^/api/v1/instances/(?:cloud-init\|github-users\|usage-)` | saved texts, lookups and usage requests: no cloud resource |
 | `^/api/v1/(?:admin/)?instances/[^/]+/(?:usage-schedule\|admin-\w+)(?:/\|$)` | complete at once, and the dialog says so |
 | `^/api/v1/admin/usage-extension-requests/` | usage requests: no cloud resource |
-| `^/api/v1/gpu-reservations/(?:external-servers(?:/(?:check\|host-key\|[^/]+/(?:check\|reboot-setting)))?\|resident-instances)$` | followed by gpuOperations in the same dock, or only a check |
+| `^/api/v1/gpu-reservations/(?:external-servers(?:/(?:check\|host-key\|[^/]+/(?:check\|reboot-setting\|monitoring)))?\|resident-instances)$` | followed by gpuOperations in the same dock, or only a check |
 | `^/api/v1/gpu-reservations/server-setups(?:/[^/]+)?$` | makes or withdraws a setup command: complete at once, and the wizard shows the progress of the server |
 | `^/api/v1/gpu-reservations/(?:settings\|keys\|github-accounts\|resident-protection\|resident-instances/[^/]+/(?:protection\|vpn\|power\|gpu-device-limit\|display-name)\|vpn/gateways/[^/]+/profile)(?:/\|$)` | settings and keys: complete at once, and the page says so |
 | `^/api/v1/gpu-reservations(?:/(?:resident(?:/[^/]+)?\|(?!resident-\|external-\|vpn)[^/]+(?:/(?:cancel\|finish\|extension))?))?$` | bookings: followed by gpuOperations, or complete at once |

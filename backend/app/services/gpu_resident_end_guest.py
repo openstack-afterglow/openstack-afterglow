@@ -110,13 +110,20 @@ def gpu_devices():
     if not indices or not any(Path('/dev').glob('nvidia[0-9]*')):
         return set(), set()
     try:
-        rows = command(['nvidia-smi', '--query-gpu=index,minor_number,pci.bus_id', '--format=csv,noheader,nounits'])
+        # Not every driver can answer --query-gpu=minor_number; the driver always states it under /proc.
+        rows = command(['nvidia-smi', '--query-gpu=index,pci.bus_id', '--format=csv,noheader,nounits'])
         if rows.returncode:
             raise ValueError
+        minors = {}
+        for information in Path('/proc/driver/nvidia/gpus').glob('*/information'):
+            found = re.search(r'^Device Minor:\s*(\d+)\s*$', information.read_text(), re.M)
+            if found:
+                minors[information.parent.name.lower()[-12:]] = int(found[1])
         mapped, buses = {}, {}
         for row in rows.stdout.splitlines():
-            index, minor, pci = (part.strip().lower() for part in row.split(','))
+            index, pci = (part.strip().lower() for part in row.split(','))
             pci = pci[-12:]
+            minor = minors[pci]
             nodes = [Path('/dev') / f'nvidia{int(minor)}']
             nodes += [Path('/dev/dri') / path.name for path in Path('/sys/class/drm').glob('*')
                       if re.fullmatch(r'(card|renderD)\d+', path.name) and (path / 'device').resolve().name == pci]
