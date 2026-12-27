@@ -12,3 +12,4 @@ GPU hardware execution, Spark, and Ubuntu AppArmor policy enforcement were not v
 - [x] Regenerated the experience catalogue and passed its consistency check; regeneration produced no diff.
 - [x] Ubuntu 22.04 arm64 local guest: `ALL-OK`; rootless grant/run, synthetic device filtering, clean revoke with 0 remaining processes, same-account rebooking and second revoke. The initial GPU audit failure was caused by fixture nodes left behind without a driver. Test containers, volume and image removed.
 - [x] Svelte check: fixed two stage translation-key type errors; rerun reported 0 errors and 17 unrelated warnings in 11 files.
+- [x] Architecture reviewed and stamped; staged and working-tree architecture guards passed.
