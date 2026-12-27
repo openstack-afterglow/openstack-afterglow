@@ -2748,9 +2748,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d14dedf637c182a80d38f8cdbea768554efb75d75d3e5c23427190dceeaf4eea",
-  "reviewed_at": "2026-12-27T22:18:25Z",
-  "summary": "1.58.34 통합: 콘텐츠 영역 로딩·숫자 릴·독립 섹션 조회(feat/design-loading) 병합 검토, API/스키마/배포 변경 없음"
+  "source_sha256": "278cb3358d38d807a88f19834d4658e4a6563ab55c0a7569eee8f7c953743bb6",
+  "reviewed_at": "2026-12-27T22:55:13Z",
+  "summary": "1.58.34 통합 검증: MCP 권한 요약 구분 공백 수정과 병합 동작에 맞춘 테스트 갱신, 구조·API·스키마 영향 없음"
 }
 ```
 <!-- architecture-review:end -->

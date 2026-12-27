@@ -34,6 +34,10 @@ const quotas = {
 	},
 };
 
+// Summary numbers are wrapped by the shared number reel, so match the figure's whole text.
+const figure = (text: string) => (_: string, element: Element | null) =>
+	element?.tagName === 'STRONG' && element.textContent?.replace(/\s+/g, ' ').trim() === text;
+
 describe('VolumeSummaryCards', () => {
 	it('renders snapshot summary by default', () => {
 		render(VolumeSummaryCards, { volumes, snapshots, quotas });
@@ -55,7 +59,7 @@ describe('VolumeSummaryCards', () => {
 	it('keeps unavailable snapshot counts and quotas distinct from measured zero', () => {
 		render(VolumeSummaryCards, { volumes, snapshots: [], quotas: null, snapshotsKnown: false });
 		expect(screen.getAllByText('—')).toHaveLength(3);
-		expect(screen.getByText('10 GiB')).toBeTruthy();
+		expect(screen.getByText(figure('10 GiB'))).toBeTruthy();
 	});
 
 	it('sums snapshot and backup capacity and marks an unreadable backup inventory unknown', () => {
@@ -65,8 +69,8 @@ describe('VolumeSummaryCards', () => {
 		] as unknown as VolumeBackup[];
 		const view = render(VolumeSummaryCards, { volumes, snapshots, quotas, backups });
 		// volume 10 + snapshot 10 + quota 100 are distinct from the 35 GiB backup total.
-		expect(screen.getByText('35 GiB')).toBeTruthy();
-		expect(screen.getAllByText('10 GiB')).toHaveLength(2);
+		expect(screen.getByText(figure('35 GiB'))).toBeTruthy();
+		expect(screen.getAllByText(figure('10 GiB'))).toHaveLength(2);
 		view.unmount();
 		render(VolumeSummaryCards, { volumes, snapshots, quotas, backups: [], backupsKnown: false });
 		expect(screen.getAllByText('—')).toHaveLength(2);

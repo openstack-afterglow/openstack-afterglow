@@ -85,7 +85,7 @@
 									{#if native.state === 'allowed'}
 										{@const summary = serviceOperations(project, service.id, native.leaves)}
 										{#if summary}
-											<span>{summary}{#if service.id !== 'palimpsest'} — {t(`mcpConsent.preview.resources.${service.id}`)}{/if}</span>
+											<span>{summary}{#if service.id !== 'palimpsest'}{' — '}{t(`mcpConsent.preview.resources.${service.id}`)}{/if}</span>
 										{:else}
 											<span>{t('mcpConsent.preview.service.denied')}</span>
 										{/if}
