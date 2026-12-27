@@ -1575,9 +1575,12 @@ async def scheduler_loop() -> None:
     from app.services import gpu_external_dcgm
 
     # Both tasks inherit the same distributed role/lease, but package latency cannot stall booking passes.
-    async with asyncio.TaskGroup() as group:
-        group.create_task(gpu_external_dcgm.worker_loop())
-        group.create_task(_scheduler_loop())
+    try:
+        async with asyncio.TaskGroup() as group:
+            group.create_task(gpu_external_dcgm.worker_loop())
+            group.create_task(_scheduler_loop())
+    except* DispatcherUnavailable as lost:
+        raise lost.exceptions[0] from None
 
 
 async def _scheduler_loop() -> None:
