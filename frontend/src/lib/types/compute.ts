@@ -7,7 +7,8 @@ export interface GuestToolsStatus {
       | 'docker_interrupted' | 'docker_repo' | 'docker_packages' | 'docker_config' | 'docker_gpu'
       | 'docker_gpu_driver' | 'docker_toolkit_repo' | 'docker_toolkit_packages' | 'docker_gpu_configured';
     retry_at: number | null;
-    stages?: Record<'engine' | 'toolkit' | 'gpu', string>;
+    stages?: Record<'engine' | 'toolkit' | 'gpu',
+      NonNullable<GuestToolsStatus['docker']>['state'] | 'docker_installed' | 'skipped'>;
   };
 }
 
