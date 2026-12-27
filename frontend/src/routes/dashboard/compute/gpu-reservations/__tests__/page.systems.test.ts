@@ -18,6 +18,7 @@ vi.mock('$lib/stores/auth', () => {
 
 import { t } from '$lib/i18n/ns/instance';
 import { t as tr } from '$lib/i18n/ns/gpu-reservation';
+import { t as tc } from '$lib/i18n/ns/common';
 import { page } from '$app/state';
 import { goto } from '$app/navigation';
 import { api } from '$lib/api/client';
@@ -93,7 +94,9 @@ describe('reservation of systems without a GPU', () => {
 	it('shows shared CPU and memory, and the rule with the numbers of the server', async () => {
 		serve('on_demand');
 		render(Page);
-		expect(await screen.findByText(tr('hpc.rule', { vcpus: 12, ram: 32, hours: 48 }))).toBeTruthy();
+		// Only one notice is open at a time; the rule waits behind the introduction.
+		await fireEvent.click(await screen.findByRole('button', { name: tc('notices.more', { count: 1 }) }));
+		expect(screen.getByText(tr('hpc.rule', { vcpus: 12, ram: 32, hours: 48 }))).toBeTruthy();
 		expect(screen.getByText(t('gpuReservation.domainUsage', { used: '10', limit: '64', available: '54' }))).toBeTruthy();
 		expect(screen.getByText(t('gpuReservation.domainUsage', { used: '20', limit: '∞', available: '∞' }))).toBeTruthy();
 	});

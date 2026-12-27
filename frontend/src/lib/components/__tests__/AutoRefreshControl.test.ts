@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
+import { t } from '$lib/i18n/ns/common';
 import AutoRefreshControlWrapper from './_AutoRefreshControlWrapper.svelte';
 
 describe('AutoRefreshControl', () => {
@@ -39,5 +40,15 @@ describe('AutoRefreshControl', () => {
 		render(AutoRefreshControlWrapper, { refreshing: true });
 		expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
 		expect((screen.getByRole('combobox') as HTMLSelectElement).disabled).toBe(false);
+	});
+
+	it('is one split control: a symbol-only refresh button followed by the named interval selector', () => {
+		render(AutoRefreshControlWrapper, { active: true, intervalSeconds: 30 });
+		const button = screen.getByRole('button', { name: t('autoRefresh.refreshNow') });
+		const select = screen.getByRole('combobox', { name: t('autoRefresh.label') });
+		expect(button.textContent?.trim()).toBe('');
+		expect(button.parentElement).toBe(select.parentElement);
+		expect(button.nextElementSibling).toBe(select);
+		expect(screen.queryByText(t('autoRefresh.label'))).toBeNull();
 	});
 });

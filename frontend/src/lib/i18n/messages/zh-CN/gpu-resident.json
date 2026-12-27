@@ -303,5 +303,21 @@
 	"tools.unreachable": "无法连接来宾系统或读取其状态。",
 	"tools.unreported": "来宾系统尚未报告工具状态。",
 	"tools.unknown": "无法获取工具状态。",
-	"tools.retry": "下次检查：{time}"
+	"tools.retry": "下次检查：{time}",
+	"settings.title": "实例设置",
+	"settings.unavailable": "无法打开实例设置。实例可能不可用，或您没有此域的管理权限。",
+	"tools.docker_unsupported": "不支持的操作系统或架构",
+	"tools.skipped": "不需要",
+	"tools.docker_config": "无法配置用户守护进程或从属 ID",
+	"tools.docker_preserved": "保留现有引擎，缺少兼容的 rootless 工具",
+	"tools.docker_repo": "无法验证软件源或固定签名密钥",
+	"tools.docker_ready": "已配置，下次登录时可用",
+	"tools.docker_gpu": "CPU 可用，NVIDIA CDI 配置失败",
+	"tools.docker_toolkit_repo": "无法验证 NVIDIA Toolkit 软件源或签名密钥",
+	"tools.docker_installed": "已安装",
+	"tools.docker_gpu_configured": "已配置 CDI，尚未验证 GPU 运行",
+	"tools.docker_toolkit_packages": "无法在不修改现有软件包的情况下安装 NVIDIA Toolkit",
+	"tools.docker_gpu_driver": "NVIDIA 驱动不可用，未修改驱动",
+	"tools.docker_interrupted": "正在启动安装或安装已中断",
+	"tools.docker_packages": "无法安全安装软件包"
 }

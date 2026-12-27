@@ -1,3 +1,4 @@
+import { t as tr } from '$lib/i18n/ns/gpu-resident';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api/errors';
@@ -241,11 +242,14 @@ describe('progress and results', () => {
 		details['check-a'] = { ...detail, ...updated };
 		show();
 		await screen.findByText(t('reboot.blocked'));
+		const href = `/dashboard/compute/gpu-reservations/resident/${alpha.resident_id}/settings`;
+		expect(screen.getByRole('link', { name: tr('settings.title') }).getAttribute('href')).toBe(href);
 		expect(screen.getByText(t('row.reboot'))).toBeTruthy();
 		expect(screen.queryByRole('button', { name: t('reboot.title', { name: 'Lab A' }) })).toBeNull();
 		await fireEvent.click(button(`${t('details')} Lab A`));
 		const dialog = await screen.findByRole('dialog', { name: t('detail.title', { name: 'Lab A' }) });
 		await within(dialog).findByText(t('reboot.blocked'));
+		expect(within(dialog).getByRole('link', { name: tr('settings.title') }).getAttribute('href')).toBe(href);
 	});
 
 	it('leaves servers that must not restart out of kernel and driver changes, with the reason', async () => {

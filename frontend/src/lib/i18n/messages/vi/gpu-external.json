@@ -145,5 +145,7 @@
 	"monitoring.reason.conflict": "Có xung đột với gói hoặc dịch vụ hiện có. Trình điều khiển và dịch vụ hiện có không bị thay đổi.",
 	"monitoring.reason.prerequisites": "Cần phiên bản Ubuntu được hỗ trợ, trình điều khiển NVIDIA và công cụ hệ thống.",
 	"monitoring.reason.metrics_unavailable": "Trình xuất không trả về mẫu GPU hợp lệ.",
-	"monitoring.reason.other": "Cài đặt chưa hoàn tất. Hãy kiểm tra trạng thái trên máy chủ."
+	"monitoring.reason.other": "Cài đặt chưa hoàn tất. Hãy kiểm tra trạng thái trên máy chủ.",
+	"reboot.forbidTitle": "Cấm khởi động lại {name}",
+	"reboot.policyOnly": "Lưu cài đặt này không khởi động lại máy chủ."
 }

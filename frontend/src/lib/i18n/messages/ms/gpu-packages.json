@@ -78,7 +78,7 @@
 	"reboot.action": "Mula semula",
 	"reboot.title": "Mulakan semula {name}",
 	"reboot.description": "Semua kerja yang sedang berjalan akan tamat. Cakera, alamat, akaun dan kunci dikekalkan. nvidia-smi disemak selepas mula semula.",
-	"reboot.blocked": "Mula semula diperlukan, tetapi disekat oleh tetapan “Jangan mulakan semula pelayan ini”. Afterglow tidak akan memulakan semula pelayan ini. Pengurus domain boleh mengubah tetapan dalam butiran instans.",
+	"reboot.blocked": "Pelayan perlu dimulakan semula, tetapi tetapan “Jangan mulakan semula pelayan ini” menyekatnya. Pengurus domain boleh mengubah dasar ini dalam tetapan tika.",
 	"detail.title": "Operasi pakej pada {name}",
 	"detail.system": "Sistem pengendalian",
 	"detail.kernel": "Kernel yang berjalan",

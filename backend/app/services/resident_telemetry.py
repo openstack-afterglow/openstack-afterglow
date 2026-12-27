@@ -259,6 +259,12 @@ async def history(
         async with gate:
             found = await gpu_external_usage.history(row, keys, grid)
         lanes[row.resident_id]["gpu_models"] = found.models
+        if found.memory_split is not None:
+            missing = "not_provided" if found.sampled else "not_collected"
+            lanes[row.resident_id]["memory_split"] = {
+                part: {"unit": "B", "status": "available" if values else missing, "values": values}
+                for part, values in found.memory_split.items()
+            }
         for metric in keys:
             put(row, metric, found.devices.get(metric, {}), found.machine.get(metric, []), found.missing(metric))
 

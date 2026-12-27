@@ -145,5 +145,7 @@
 	"monitoring.reason.conflict": "Terdapat konflik dengan pakej atau perkhidmatan sedia ada. Pemacu dan perkhidmatan sedia ada tidak diubah.",
 	"monitoring.reason.prerequisites": "Versi Ubuntu yang disokong, pemacu NVIDIA dan alat sistem diperlukan.",
 	"monitoring.reason.metrics_unavailable": "Pengeksport tidak mengembalikan sampel GPU yang sah.",
-	"monitoring.reason.other": "Pemasangan tidak selesai. Semak status pada hos."
+	"monitoring.reason.other": "Pemasangan tidak selesai. Semak status pada hos.",
+	"reboot.forbidTitle": "Larang mula semula {name}",
+	"reboot.policyOnly": "Menyimpan tetapan ini tidak memulakan semula pelayan."
 }

@@ -338,6 +338,21 @@ end_processes() {
     return 75
 }
 
+rootless_disarm() {
+    local marker=/etc/afterglow-rootless/accounts/$user-$uid
+    if [[ -f $marker && ! -L $marker ]]; then
+        rm -f -- "$marker" || :
+        timeout 5 loginctl disable-linger "$user" 9>&- >/dev/null 2>&1 || :
+        timeout 5 loginctl terminate-user "$user" 9>&- >/dev/null 2>&1 || :
+    fi
+}
+
+rootless_enroll() {
+    local tools=/var/lib/afterglow-management/guest-tools
+    [[ -d /etc/afterglow-rootless/accounts && -f $tools/rootless-account.sh && ! -e $tools/rootless-disabled ]] || return 0
+    timeout 8 /bin/bash "$tools/rootless-account.sh" "$user" "$uid" 9>&- </dev/null >&2
+}
+
 # --- accounts -------------------------------------------------------------
 
 expired() { [[ $(getent shadow "$user" | cut -d: -f8) == 1 ]]; }
@@ -362,6 +377,7 @@ close_account() {
     install_config "" || rc=$?
     if [ "$#" != 0 ]; then end_audit before "$1" "$2" 0 || observation=$?; fi
     if [ "$rc" = 0 ]; then rc=$observation; fi
+    rootless_disarm
     end_processes || { [ "$rc" != 0 ] || rc=75; }
     return "$rc"
 }
@@ -452,6 +468,7 @@ grant)
     fi
     usermod --lock --expiredate '' -- "$user"
     if expired; then exit 1; fi
+    rootless_enroll || echo "Afterglow Rootless Docker account setup failed: $user" >&2
     ;;
 extend)
     # Only the time in the key file changes. sshd reads that file for every login, so nothing is reloaded, and every open

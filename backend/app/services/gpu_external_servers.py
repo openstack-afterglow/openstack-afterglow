@@ -624,9 +624,13 @@ async def advance(row: GpuResidentInstance, now: datetime) -> None:
 
 
 async def _withdraw(row: GpuResidentInstance, now: datetime) -> None:
-    """Close booking accounts and remove owned monitoring before forgetting the host."""
+    """Close booking accounts and remove rootless integration and owned monitoring before forgetting the host."""
+    from app.services import reservation_guest_tools
+
     try:
         await gpu_resident_ssh.sync(row, row.floating_ip, [])
+        await checkpoint()
+        await reservation_guest_tools.withdraw_rootless(row)
     except gpu_resident_ssh.ManagementSshError as exc:
         note_failure(row.resident_id, str(exc))
         await gpu_resident._set_resident(row.resident_id, {"removing"}, "removing", now=now, error_code=str(exc))

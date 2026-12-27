@@ -1,6 +1,5 @@
 <script lang="ts">
 	import Button from '$lib/components/ui/Button.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
 	import SelectInput from '$lib/components/ui/SelectInput.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/common';
@@ -22,7 +21,6 @@
 		onManualRefresh,
 	}: Props = $props();
 
-	const componentId = $props.id();
 	const selectedInterval = $derived(active ? String(intervalSeconds) : 'off');
 	const options = $derived([...new Set([...intervalOptions, intervalSeconds])].filter((value) => Number.isFinite(value) && value > 0).sort((a, b) => a - b));
 	const refreshLabel = $derived(refreshing ? t('autoRefresh.loading') : t('autoRefresh.refreshNow'));
@@ -76,17 +74,8 @@
 		</Button>
 	</div>
 {:else}
-	<div class="auto-refresh-control">
-		<div class="refresh-frequency">
-			<Field label={t('autoRefresh.label')} for={`${componentId}-interval`} class="min-w-0 max-w-full [overflow-wrap:anywhere]">
-				<SelectInput id={`${componentId}-interval`} value={selectedInterval} ariaLabel={t('autoRefresh.label')} onchange={(event) => handleChange((event.currentTarget as HTMLSelectElement).value)}>
-					<option value="off">{t('autoRefresh.off')}</option>
-					{#each options as seconds (seconds)}
-						<option value={String(seconds)}>{t('autoRefresh.seconds', { seconds })}</option>
-					{/each}
-				</SelectInput>
-			</Field>
-		</div>
+	<!-- One split control: force refresh on the left, the polling interval attached to its right. -->
+	<div class="auto-refresh-control split">
 		<Button
 			type="button"
 			onclick={onManualRefresh}
@@ -94,27 +83,49 @@
 			ariaBusy={refreshing}
 			ariaLabel={refreshLabel}
 			title={refreshLabel}
-			variant="subtle"
+			variant="secondary"
 			size="sm"
-			class="max-w-full !whitespace-normal"
+			class="refresh-now"
 		>
 			<span class="refresh-glyph">{@render refreshGlyph()}</span>
-			<span class="refresh-label">{t('autoRefresh.refresh')}</span>
 		</Button>
+		<SelectInput class="refresh-interval" value={selectedInterval} ariaLabel={t('autoRefresh.label')} onchange={(event) => handleChange((event.currentTarget as HTMLSelectElement).value)}>
+			<option value="off">{t('autoRefresh.off')}</option>
+			{#each options as seconds (seconds)}
+				<option value={String(seconds)}>{t('autoRefresh.seconds', { seconds })}</option>
+			{/each}
+		</SelectInput>
 	</div>
 {/if}
 
 <style>
 	.auto-refresh-control {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.5rem;
+		display: inline-flex;
+		flex: 0 0 auto;
+		align-items: stretch;
 		min-width: 0;
 		max-width: 100%;
 	}
-	.auto-refresh-control.mobile { flex-wrap: nowrap; flex: 0 0 auto; }
 	.auto-refresh-control.mobile :global(.btn.refresh-round) { border-radius: 9999px; }
+	.auto-refresh-control.split :global(.btn.refresh-now) {
+		flex: none;
+		min-width: 2.75rem;
+		padding-inline: 0.5rem;
+		border-color: var(--color-line-2);
+		border-start-end-radius: 0;
+		border-end-end-radius: 0;
+	}
+	.auto-refresh-control.split :global(select.refresh-interval) {
+		width: auto;
+		min-width: 0;
+		max-width: 12rem;
+		margin-inline-start: -1px;
+		padding-inline: 0.5rem;
+		font-size: var(--type-support);
+		border-start-start-radius: 0;
+		border-end-start-radius: 0;
+	}
+	.auto-refresh-control.split :global(:focus-visible) { position: relative; z-index: 1; }
 	.refresh-icon {
 		width: 0.875rem;
 		flex-shrink: 0;
@@ -123,8 +134,4 @@
 	.auto-refresh-control.mobile .refresh-icon { width: 1.125rem; height: 1.125rem; }
 	/* The moving status glyph is wider than the icon; one box for both keeps the controls beside it still. */
 	.refresh-glyph { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 2.6em; }
-	.refresh-frequency { min-width: 0; max-width: 100%; }
-	.refresh-frequency :global(.field) { flex-direction: row; align-items: center; }
-	.refresh-frequency :global(select) { width: auto; max-width: 100%; }
-	.refresh-label { overflow-wrap: anywhere; }
 </style>

@@ -145,5 +145,7 @@
 	"monitoring.reason.conflict": "Eksisterende pakker eller tjenester er i konflikt. Driveren og eksisterende tjenester endres ikke.",
 	"monitoring.reason.prerequisites": "Du trenger en støttet Ubuntu-versjon, NVIDIA-driver og systemverktøy.",
 	"monitoring.reason.metrics_unavailable": "Eksportøren returnerte ingen gyldige GPU-målinger.",
-	"monitoring.reason.other": "Installasjonen ble ikke fullført. Kontroller status på verten."
+	"monitoring.reason.other": "Installasjonen ble ikke fullført. Kontroller status på verten.",
+	"reboot.forbidTitle": "Forby omstart av {name}",
+	"reboot.policyOnly": "Lagring av denne innstillingen starter ikke serveren på nytt."
 }

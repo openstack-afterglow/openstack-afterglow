@@ -37,6 +37,7 @@ from app.services import (
     gpu_resident_volumes,
     gpu_shared_volumes,
     gpu_vpn,
+    reservation_guest_tools,
 )
 from tests.test_gpu_management import DOMAIN, KEY, MANAGER, NOW, env, read, tick  # noqa: F401 — env is a fixture
 
@@ -108,6 +109,8 @@ class Server:
                 mode = shlex.split(command)[-2]
                 code, answer = (0, "removed") if mode == "remove" else self.dcgm_reply
                 process.stdout.write(answer + "\n")
+            elif command == reservation_guest_tools.withdraw_command():
+                pass
             elif PACKAGES in command:
                 await process.stdin.read()
                 process.stdout.write(self.packages(command))
@@ -689,9 +692,12 @@ async def test_removal_closes_the_accounts_and_touches_nothing_else(lab):
     lab.server.commands.clear()
     await tick(start=NOW + timedelta(hours=3))
     assert await read(lab.env, row.resident_id) is None
-    assert lab.server.commands[0] == gpu_resident_ssh.root_script(gpu_resident_ssh.ACCESS_SCRIPT, "sync")
-    assert len(lab.server.commands) == 2
-    assert shlex.split(lab.server.commands[1])[-2] == "remove"
+    assert lab.server.commands[:2] == [
+        gpu_resident_ssh.root_script(gpu_resident_ssh.ACCESS_SCRIPT, "sync"),
+        reservation_guest_tools.withdraw_command(),
+    ]
+    assert len(lab.server.commands) == 3
+    assert shlex.split(lab.server.commands[2])[-2] == "remove"
     async with lab.factory() as session:
         assert (await session.scalars(select(GpuExternalServer))).all() == []
     assert await add(lab)  # The address and key are free again.
