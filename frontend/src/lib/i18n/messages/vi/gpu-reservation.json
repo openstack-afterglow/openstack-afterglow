@@ -1,4 +1,8 @@
 {
+	"notice.ready": "Lượt đặt chỗ sẵn sàng kết nối: {count}",
+	"notice.connect": "Kết nối",
+	"notice.later": "Để sau",
+	"notice.copyIp": "Sao chép IP",
 	"intro.resident": "Máy ảo thường trú luôn chạy. Khi lượt đặt của bạn bắt đầu, tài khoản và khóa SSH của bạn được thiết lập trên máy ảo. Khi kết thúc, bạn không thể đăng nhập nữa và mọi chương trình đang chạy của bạn đều bị dừng. Tệp của bạn được giữ nguyên.",
 	"mode.title": "Chế độ đặt chỗ",
 	"mode.description": "Quản lý miền chọn cách phục vụ lịch đặt tính toán hiệu năng cao trong miền này.",

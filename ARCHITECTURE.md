@@ -2,6 +2,8 @@
 
 ## Overview
 
+**Booking connection notice (source/local):** The reservation page reads the owner-only `/api/v1/gpu-reservations/mine` notice feed. Only active bookings in their time window with complete access expose structured SSH fields; the existing command field is retained. Session storage records only dismissed booking IDs, not access details.
+
 **Stampede GPU admission (source/local):** `POST /api/v1/internal/k3s/gpu-admission/reservations` uses the existing K3s internal token and commits one globally single-use Drover key per VM (SQL 143). `gpu_admission` serializes fresh native Placement usage, pending holds, domain GPU pool, explicit project cap and effective project GPU quota in one InnoDB transaction. Managed Afterglow Nova create paths use the same ledger and send a dedicated marker; only pre-dispatch local cancellation can release an unused direct key. Reconciliation proves an exact Nova project/marker and matching Placement allocations included in usage before changing pending to converted. Terminal keys stay, uncertain holds have no TTL, and physical fit is not a reservation. The original endpoint remains advisory; deployment requires SQL 143 before enabling the new Drover writer.
 
 **Palimpsest Hub 게시 이미지 삭제 (source/local):** 프로젝트 Hub 화면은 caller identity로 게시 이미지와 종료 빌드 작업을 정리한다. BFF는 프로젝트 불일치를 차단하고 Hub가 소유권·쓰기 권한·참조 충돌을 최종 판정한다. 거부 사유와 미확정 결과를 구분하며 레이어 바이트는 삭제하지 않는다.
@@ -2697,9 +2699,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "cafc810d067ae4e95ca365f275f95663acc53c12604b0c52c4f136fd24adf0fd",
-  "reviewed_at": "2026-12-27T03:25:33Z",
-  "summary": "Archive reservation guest tools with Ubuntu, systemd and focused regression evidence"
+  "source_sha256": "8f32c14f9d68f6a1588eb4e39503c4286a2e92a526c27242b0677805e148edea",
+  "reviewed_at": "2026-12-27T03:58:06Z",
+  "summary": "Review ready owner-only connection notice and session dismissal"
 }
 ```
 <!-- architecture-review:end -->

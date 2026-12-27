@@ -1,4 +1,8 @@
 {
+	"notice.ready": "Tempahan sedia untuk disambungkan: {count}",
+	"notice.connect": "Sambung",
+	"notice.later": "Kemudian",
+	"notice.copyIp": "Salin IP",
 	"intro.resident": "Tika sentiasa hidup terus berjalan. Apabila tempahan anda bermula, akaun dan kunci SSH anda disediakan pada tika. Apabila tamat, anda tidak boleh log masuk lagi dan semua program anda yang sedang berjalan ditamatkan. Fail anda dikekalkan.",
 	"mode.title": "Mod tempahan",
 	"mode.description": "Pengurus domain memilih cara tempahan pengkomputeran prestasi tinggi dalam domain ini disediakan.",

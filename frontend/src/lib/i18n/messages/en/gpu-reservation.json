@@ -1,4 +1,8 @@
 {
+	"notice.ready": "Bookings ready to connect: {count}",
+	"notice.connect": "Connect",
+	"notice.later": "Later",
+	"notice.copyIp": "Copy IP",
 	"intro.resident": "Resident instances stay running. When your reservation starts, your account and SSH key are set up on the instance. When it ends, you can no longer sign in and all your running programs end. Your files are kept.",
 	"mode.title": "Reservation mode",
 	"mode.description": "A domain manager chooses how high-performance computing reservations in this domain are served.",

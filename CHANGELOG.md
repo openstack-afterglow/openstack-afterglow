@@ -9,6 +9,9 @@
 
 ### Added
 
+- 고성능 컴퓨팅 예약 페이지에서 접속 가능한 본인 예약의 SSH 안내를 바로 열거나 나중에 다시 열 수 있습니다.
+- Open SSH details for your ready high-performance bookings on entry, or dismiss the notice and reopen them later.
+
 - 고성능 컴퓨팅 예약 인스턴스에 누락된 `curl`, `wget`, CA 인증서와 검증된 `uv`/`uvx`를 백그라운드에서 설치하고 상세 화면에 결과를 표시합니다. 기존 uv와 사용자별 환경은 유지됩니다.
 - High-performance reservation guests get missing `curl`, `wget`, CA certificates and verified `uv`/`uvx` in the background, with advisory status in instance details. Existing uv and per-user environments are preserved.
 

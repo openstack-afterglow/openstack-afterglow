@@ -1,4 +1,8 @@
 {
+	"notice.ready": "Reservasjoner klare for tilkobling: {count}",
+	"notice.connect": "Koble til",
+	"notice.later": "Senere",
+	"notice.copyIp": "Kopier IP",
 	"intro.resident": "Faste instanser kjører hele tiden. Når reservasjonen din starter, settes kontoen og SSH-nøkkelen din opp på instansen. Når den slutter, kan du ikke lenger logge på, og alle programmene du kjører, avsluttes. Filene dine beholdes.",
 	"mode.title": "Reservasjonsmodus",
 	"mode.description": "En domeneleder velger hvordan reservasjon av høyytelsesberegning i dette domenet leveres.",

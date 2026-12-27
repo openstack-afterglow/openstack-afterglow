@@ -6,6 +6,7 @@
 	import { api } from '$lib/api/client';
 	import { apiMut } from '$lib/api/mutations';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
+	import GpuConnectionNotice from '$lib/components/gpu-reservation/GpuConnectionNotice.svelte';
 	import GpuAccessPanel from '$lib/components/gpu-reservation/GpuAccessPanel.svelte';
 	import GpuModeSettings from '$lib/components/gpu-reservation/GpuModeSettings.svelte';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
@@ -808,6 +809,8 @@
 			<Tabs id="gpu-tabs" value={tab} items={tabItems} onchange={openTab} ariaLabel={to('tab.label')} />
 		{/if}
 	{/if}
+
+	<GpuConnectionNotice />
 
 	{#if error}
 		<Alert tone="danger">{error}</Alert>

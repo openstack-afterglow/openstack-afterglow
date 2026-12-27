@@ -1,0 +1,4 @@
+- [x] Ready owner access, dismissal and copy
+- [ ] Scoped display name editing and wrapping
+- [ ] Guest CPU and detail layout
+- [ ] Local verification and documentation

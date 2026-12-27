@@ -1,4 +1,8 @@
 {
+	"notice.ready": "접속 가능한 예약: {count}건",
+	"notice.connect": "접속",
+	"notice.later": "나중에",
+	"notice.copyIp": "IP 복사",
 	"intro.resident": "상주 인스턴스는 항상 켜져 있습니다. 예약한 시간이 되면 내 계정과 SSH 키가 인스턴스에 등록됩니다. 예약이 끝나면 더 이상 로그인할 수 없고 실행 중인 프로그램이 모두 종료됩니다. 파일은 그대로 유지됩니다.",
 	"mode.title": "예약 방식",
 	"mode.description": "도메인 매니저가 이 도메인의 고성능 컴퓨팅 예약을 처리하는 방식을 선택합니다.",
