@@ -233,12 +233,18 @@ async def get_settings(token_info: dict) -> dict[str, Any]:
             vpn.resident_id: vpn
             for vpn in await session.scalars(select(GpuResidentVpn).where(GpuResidentVpn.domain_id == domain_id))
         }
+    from app.services import reservation_guest_tools
+
+    tool_statuses = await asyncio.gather(*(reservation_guest_tools.detail("resident", row.resident_id) for row in rows))
     result = {
         "domain_id": domain_id,
         "mode": mode,
         "can_manage": manager,
         "on_demand_lead_minutes": base.on_demand_lead_minutes(),
-        "resident_instances": [_resident_dto(row, manager=manager, vpn=vpns.get(row.resident_id)) for row in rows],
+        "resident_instances": [
+            {**_resident_dto(row, manager=manager, vpn=vpns.get(row.resident_id)), "guest_tools": tools}
+            for row, tools in zip(rows, tool_statuses, strict=True)
+        ],
     }
     if manager:
         result["management_account"] = gpu_resident_ssh.management_account(domain_id)

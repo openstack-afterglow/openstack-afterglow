@@ -979,6 +979,7 @@ async def _create_reserved_instance(row: GpuReservation, conn, actor: dict[str, 
     from app.api.compute.instances import create_instance_for_gpu_reservation
     from app.models.compute import CreateInstanceRequest
     from app.models.instance_usage import UsageScheduleRequest
+    from app.services import reservation_guest_tools
 
     schedule = UsageScheduleRequest.model_construct(
         expires_at=row.ends_at.replace(tzinfo=UTC),
@@ -991,13 +992,15 @@ async def _create_reserved_instance(row: GpuReservation, conn, actor: dict[str, 
         request = CreateInstanceRequest.model_validate(reservation_compute.without(row.instance_request)).model_copy(
             update={
                 "usage_schedule": schedule,
-                "userdata": gpu_access.on_demand_userdata(
-                    row.access_user,
-                    public_key=row.ssh_public_key,
-                    github_username=row.instance_request.get("github_username"),
-                )
-                if row.access_user and (row.ssh_public_key or row.instance_request.get("github_username"))
-                else None,
+                "userdata": reservation_guest_tools.on_demand_userdata(
+                    gpu_access.on_demand_userdata(
+                        row.access_user,
+                        public_key=row.ssh_public_key,
+                        github_username=row.instance_request.get("github_username"),
+                    )
+                    if row.access_user and (row.ssh_public_key or row.instance_request.get("github_username"))
+                    else None
+                ),
             }
         )
     except (ValidationError, HTTPException):

@@ -86,7 +86,9 @@ def render_setup(kind: str, data: dict, url: str) -> str:
     text = _TEMPLATE.read_text(encoding="utf-8")
     for name, value in {"ACCOUNT": account, "PUBLIC_KEY": public_key, "REPORT_URL": url, "KIND": kind}.items():
         text = text.replace(f"__AFTERGLOW_{name}__", shlex.quote(value), 1)
-    return text
+    from app.services import reservation_guest_tools
+
+    return text.replace("__AFTERGLOW_GUEST_TOOLS__", reservation_guest_tools.bootstrap(), 1)
 
 
 # kind -> text of the script, from (kind, data of the task, address of the code)

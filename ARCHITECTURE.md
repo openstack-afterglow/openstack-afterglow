@@ -2695,9 +2695,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a8feaae88510e3a3d21dfb07456af14c98b6ab43b138fe7cd80388003450d34c",
-  "reviewed_at": "2026-12-27T02:57:22Z",
-  "summary": "Add checksum-pinned reservation guest tool installer"
+  "source_sha256": "23db4dabdaa95a052936519ad22857234d3f387b50c8c8fd51d82d5e9776ad13",
+  "reviewed_at": "2026-12-27T03:00:42Z",
+  "summary": "Isolate reservation tool scheduling and advisory status from SSH access"
 }
 ```
 <!-- architecture-review:end -->

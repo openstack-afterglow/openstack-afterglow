@@ -1589,6 +1589,9 @@ async def start_background_workers():
         from app.services.gpu_reservation_extension import loop as gpu_reservation_extension_loop
 
         roles["gpu-reservation-extensions"] = gpu_reservation_extension_loop
+        from app.services.reservation_guest_tools import loop as reservation_guest_tools_loop
+
+        roles["reservation-guest-tools"] = reservation_guest_tools_loop
     if _db_cfg.openstack_notifications_enabled:
         if not _db_cfg.database_url:
             raise RuntimeError("OpenStack notification collection requires a persistent database")

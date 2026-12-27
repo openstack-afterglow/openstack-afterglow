@@ -457,8 +457,14 @@ main() {
     look_at_sshd
     summary
     exec 9>&- || :
+    queue_guest_tools </dev/null >/dev/null 2>&1 &
     report
     finished=1
+}
+
+# Optional tools run in their own unit; do not wait for the package manager or download.
+queue_guest_tools() {
+__AFTERGLOW_GUEST_TOOLS__
 }
 
 # The braces matter: bash runs a group only after it has read its end.
