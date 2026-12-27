@@ -15,14 +15,13 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import and_, func, or_, select, true
+from sqlalchemy import and_, or_, select, true
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 
 from app.config import get_settings
 from app.database import get_session_factory, is_db_available, is_db_configured
 from app.models.db import GpuReservation, GpuReservationCapacityLock, GpuReservationDomainSettings, GpuResidentInstance
 from app.models.gpu_reservations import (
-    MAX_OPEN_RESERVATIONS_PER_USER,
     MAX_RESERVATION_HORIZON,
     CreateGpuReservationRequest,
     UpdateGpuReservationRequest,
@@ -31,6 +30,7 @@ from app.services import (
     compute_pools,
     gpu_access,
     gpu_audio,
+    gpu_booking_quota,
     gpu_github_keys,
     high_performance,
     identity_roles,
@@ -401,17 +401,6 @@ def require_lead(start: datetime, now: datetime) -> None:
         raise HTTPException(422, "gpu_reservation_start_too_soon")
 
 
-async def open_reservation_count(session, user_id: str) -> int:
-    return int(
-        await session.scalar(
-            select(func.count())
-            .select_from(GpuReservation)
-            .where(GpuReservation.user_id == user_id, GpuReservation.status.in_(_HELD))
-        )
-        or 0
-    )
-
-
 async def _lock_profiles(session, domain_id: str, resource_classes: set[str]) -> None:
     for resource_class in sorted(resource_classes):
         statement = mysql_insert(GpuReservationCapacityLock).values(
@@ -498,6 +487,7 @@ async def create_reservation(conn, token_info: dict, request: CreateGpuReservati
             existing_request = request.instance.model_dump(mode="json")
             reservation_id = str(request.reservation_id)
             async with _storage() as session:
+                await _lock_profiles(session, domain_id, {*_promise_locks(claim.resource_class), _MODE_LOCK})
                 existing = await session.get(GpuReservation, reservation_id)
                 if existing is not None:
                     if (
@@ -510,29 +500,11 @@ async def create_reservation(conn, token_info: dict, request: CreateGpuReservati
                     ):
                         return _dto(existing, project_id=project_id, user_id=user_id, now=now)
                     raise HTTPException(409, "gpu_reservation_idempotency_conflict")
-                await _lock_profiles(session, domain_id, {*_promise_locks(claim.resource_class), _MODE_LOCK})
                 if await domain_mode(session, domain_id) != "on_demand":
                     raise HTTPException(409, "gpu_reservation_mode_resident")
-                locked_existing = (
-                    await session.execute(
-                        select(GpuReservation).where(GpuReservation.reservation_id == reservation_id).with_for_update()
-                    )
-                ).scalar_one_or_none()
-                if locked_existing is not None:
-                    if (
-                        locked_existing.project_id == project_id
-                        and locked_existing.domain_id == domain_id
-                        and locked_existing.user_id == user_id
-                        and locked_existing.starts_at == _db_time(start)
-                        and locked_existing.ends_at == _db_time(end)
-                        and reservation_compute.without(locked_existing.instance_request) == existing_request
-                    ):
-                        return _dto(locked_existing, project_id=project_id, user_id=user_id, now=now)
-                    raise HTTPException(409, "gpu_reservation_idempotency_conflict")
+                await gpu_booking_quota.require_available(session, domain_id, user_id, _clock())
                 require_lead(start, _clock())
                 await _require_room(session, operator, claim, project_id, domain_id, start, end)
-                if await open_reservation_count(session, user_id) >= MAX_OPEN_RESERVATIONS_PER_USER:
-                    raise HTTPException(409, "gpu_reservation_user_limit_reached")
                 row = GpuReservation(
                     reservation_id=reservation_id,
                     domain_id=domain_id,

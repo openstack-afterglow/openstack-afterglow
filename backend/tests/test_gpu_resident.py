@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.db import (
+    GpuBookingQuota,
     GpuReservation,
     GpuReservationDomainSettings,
     GpuResidentInstance,
@@ -69,6 +70,7 @@ async def store(tmp_path, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'gpu.sqlite'}")
     async with engine.begin() as conn:
         for model in (
+            GpuBookingQuota,
             GpuReservation,
             GpuResidentInstance,
             GpuResidentVolume,

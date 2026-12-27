@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.models.db import (
+    GpuBookingQuota,
     GpuReservation,
     GpuReservationCapacityLock,
     GpuReservationDomainSettings,
@@ -35,6 +36,7 @@ OTHER = scenarios.OTHER
 pool = scenarios.pool
 TABLES = (
     GpuReservationCapacityLock,
+    GpuBookingQuota,
     GpuReservation,
     GpuResidentInstance,
     GpuResidentVolume,
@@ -190,3 +192,29 @@ async def test_the_state_of_an_extension_survives_in_the_database(store):
     await extension.confirm(row.reservation_id, end.replace(tzinfo=None))
     stored = await base._read_reservation(row.reservation_id)
     assert not extension.pending(stored) and stored.instance_request["resident_id"] == row.resident_id
+
+
+async def test_booking_quota_serializes_creates_across_projects(store, monkeypatch):
+    from app.services import gpu_booking_quota as quota
+
+    await _seed_mode(store)
+    lane = await _seed_resident(store)
+    await quota.set_default(TOKEN, 1)
+    checked = _slow_check(monkeypatch, quota, "require_available")
+    now = datetime.now(UTC)
+    a = _request(lane.resident_id, start=now + HOUR)
+    b = _request(lane.resident_id, start=now + 4 * HOUR)
+
+    async def first():
+        return await gpu_resident.create_resident_reservation(None, TOKEN, a)
+
+    async def second():
+        await checked.wait()
+        return await gpu_resident.create_resident_reservation(None, {**TOKEN, "project_id": "project-2"}, b)
+
+    winner, loser = await _race(first(), second())
+    assert winner["reservation_id"] == str(a.reservation_id)
+    assert loser.status_code == 409
+    assert loser.detail["code"] == "gpu_booking_quota_exceeded"
+    assert loser.detail["used"] == loser.detail["limit"] == 1
+    assert (await quota.own_usage(TOKEN))["used"] == 1

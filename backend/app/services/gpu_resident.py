@@ -23,7 +23,6 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResidentInstance
 from app.models.gpu_reservations import (
-    MAX_OPEN_RESERVATIONS_PER_USER,
     MAX_RESERVATION_HORIZON,
     CreateResidentReservationRequest,
     GpuReservationMode,
@@ -35,6 +34,7 @@ from app.models.gpu_vpn import GpuResidentVpn
 from app.services import (
     compute_pools,
     gpu_access,
+    gpu_booking_quota,
     gpu_external_policy,
     gpu_github_keys,
     gpu_keys,
@@ -656,13 +656,12 @@ async def create_resident_reservation(
             ):
                 return base._dto(existing, project_id=project_id, user_id=user_id, now=now)
             raise HTTPException(409, "gpu_reservation_idempotency_conflict")
+        await gpu_booking_quota.require_available(session, domain_id, user_id, base._clock())
         if gpu_resident_power.switched(resident):
             base.require_lead(start, base._clock())
         await _check_lane_overlap(
             session, resident_id, start, end, user_id=user_id, access_user=access_user, indices=indices
         )
-        if await base.open_reservation_count(session, user_id) >= MAX_OPEN_RESERVATIONS_PER_USER:
-            raise HTTPException(409, "gpu_reservation_user_limit_reached")
         row = GpuReservation(
             reservation_id=reservation_id,
             domain_id=domain_id,

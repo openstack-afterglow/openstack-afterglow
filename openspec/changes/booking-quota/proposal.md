@@ -5,7 +5,7 @@ Running and upcoming high-performance computing bookings consume a shared, confi
 ## What Changes
 
 - Count unfinished reservations once per booking, across all projects and reservation modes within a domain.
-- Start at four bookings per user; domain managers can set a domain default or an individual override. Zero blocks new bookings; the domain can explicitly choose unlimited.
+- Unset means unlimited; domain managers can set a domain default or an individual override. Zero blocks new bookings.
 - Serialize creation and quota edits, preserve existing bookings, and leave extensions outside admission.
 - Show usage and the expected next opening in booking views; manage policy from reservation settings.
 

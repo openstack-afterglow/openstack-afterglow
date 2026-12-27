@@ -20,7 +20,6 @@ _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 _REVISION = re.compile(r"^[0-9a-f]{32}$")
 MAX_RESERVATION_DURATION = timedelta(hours=48)
 MAX_RESERVATION_HORIZON = timedelta(days=14)
-MAX_OPEN_RESERVATIONS_PER_USER = 6
 
 
 # Nova accepts letters, digits, spaces and "-_.@" in key pair names (e.g. "termius by jung").
@@ -461,3 +460,9 @@ class UpdateResidentReservationRequest(ResidentBooking):
     def validate_window(self) -> UpdateResidentReservationRequest:
         _validate_resident_window(self.starts_at, self.ends_at)
         return self
+
+
+class GpuBookingQuotaUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    limit: StrictInt | None = Field(ge=0, le=2**31 - 1)
