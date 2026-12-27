@@ -146,9 +146,9 @@
 		return reads;
 	}
 
-	async function refreshResources() {
+	async function refreshResources(opts?: { refresh?: boolean }) {
 		// Mutations can wait for acknowledgments; each reader still applies its own result.
-		await Promise.allSettled(refreshReads());
+		await Promise.allSettled(refreshReads(opts));
 	}
 
 	function forceRefresh() { refreshReads({ refresh: true }); }

@@ -2740,9 +2740,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "65587fcd9324d23d9006db48f386e824df81ac14f6e197f76824307d171350be",
-  "reviewed_at": "2026-12-27T21:19:53Z",
-  "summary": "Review independent usage statistics and trends with labeled period retention and scope invalidation."
+  "source_sha256": "ba941d3ee0f0382574ae55b81948caff656bda21db050f5d20aa5b44e517f04f",
+  "reviewed_at": "2026-12-27T21:24:45Z",
+  "summary": "Preserve forced security-group reloads after rules change while applying each response independently."
 }
 ```
 <!-- architecture-review:end -->
