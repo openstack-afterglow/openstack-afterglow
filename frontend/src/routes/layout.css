@@ -1254,3 +1254,27 @@ body.driver-active > :is(.search-select-popover, .table-column-popover) * { poin
   }
   .bklit-chart-plot { position: relative; width: 100%; min-width: 0; }
 }
+
+/* Streaming decode (utils/decodeStream.ts): the real text stays in place, transparent, under the glyph. */
+::highlight(afterglow-decode) {
+	color: transparent;
+}
+.decode-host {
+	position: relative;
+}
+.decode-layer {
+	position: absolute;
+	top: 0;
+	left: 0;
+	pointer-events: none;
+	user-select: none;
+}
+.decode-glyph {
+	position: absolute;
+	overflow: hidden;
+	text-align: center;
+	white-space: pre;
+}
+.decode-glyph::after {
+	content: attr(data-glyph);
+}

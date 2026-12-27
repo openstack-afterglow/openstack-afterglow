@@ -3,6 +3,7 @@
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import { renderMarkdown, highlightCodeBlocks } from '$lib/api/chatMarkdown';
 	import { enhanceChatMarkdown } from '$lib/api/chatRichOutput';
+	import { decodeStream } from '$lib/utils/decodeStream';
 	import 'katex/dist/katex.min.css';
 
 	interface Props {
@@ -80,9 +81,11 @@
 	});
 </script>
 
-<div bind:this={host} class="md-body">
-	<!-- renderMarkdown 이 DOMPurify.sanitize 로 살균한 HTML -->
-	{@html html}
+<div class="decode-host">
+	<div bind:this={host} class="md-body" use:decodeStream={{ active: streaming }}>
+		<!-- renderMarkdown 이 DOMPurify.sanitize 로 살균한 HTML -->
+		{@html html}
+	</div>
 </div>
 {#if streaming && content.length > 0}<LoadingState variant="inline" label="" aria-hidden="true" />{/if}
 
