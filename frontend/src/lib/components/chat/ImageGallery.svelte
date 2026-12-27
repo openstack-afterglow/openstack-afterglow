@@ -6,6 +6,7 @@
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import GeneratedImagePreview from './GeneratedImagePreview.svelte';
+	import { batchDelay } from '$lib/imageEffect/config';
 	import { IMAGE_STUDIO_STYLES } from './imageStudioStyles';
 
 	let { scope, canShare, revision, displayQuality }: {
@@ -132,11 +133,11 @@
 				{/if}
 				{#if items.length}
 					<div class="gallery-grid">
-						{#each items as item (item.run_id)}
+						{#each items as item, index (item.run_id)}
 							{@const asset = item.images[0]}
 							<button type="button" class="gallery-card" onclick={() => inspect(item)}>
 								{#if asset}
-									{#key asset.asset_id}<GeneratedImagePreview {asset} {scope} runId={item.run_id} alt="" />{/key}
+									{#key asset.asset_id}<GeneratedImagePreview {asset} {scope} runId={item.run_id} alt="" delay={batchDelay(index)} />{/key}
 								{/if}
 								<span class="card-body">
 									<span class="byline"><strong>{item.owner_name || t('imageStudio.gallery.unknownOwner')}</strong><time datetime={item.created_at}>{displayDate(item.created_at)}</time></span>
@@ -166,8 +167,8 @@
 			<form method="dialog"><Button type="submit" size="sm" variant="ghost">{commonT('dialog.close')}</Button></form>
 		</header>
 		<p class="byline"><strong>{item.owner_name || t('imageStudio.gallery.unknownOwner')}</strong><time datetime={item.created_at}>{displayDate(item.created_at)}</time></p>
-		{#each item.images as asset (asset.asset_id)}
-			<GeneratedImagePreview {asset} {scope} runId={item.run_id} alt={t('imageStudio.generatedImage')} detail />
+		{#each item.images as asset, index (asset.asset_id)}
+			<GeneratedImagePreview {asset} {scope} runId={item.run_id} alt={t('imageStudio.generatedImage')} detail delay={batchDelay(index)} />
 		{/each}
 		<h3>{t('imageStudio.prompt')}</h3>
 		<p class="full-prompt">{item.prompt}</p>

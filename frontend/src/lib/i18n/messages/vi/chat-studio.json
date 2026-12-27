@@ -672,5 +672,9 @@
 	"imageProgress.queued": "Đang chờ bắt đầu tạo ảnh…",
 	"imageProgress.running": "Đang tạo ảnh…",
 	"imageProgress.failed": "Không thể tạo ảnh.",
-	"imageProgress.canceled": "Đã hủy tạo ảnh."
+	"imageProgress.canceled": "Đã hủy tạo ảnh.",
+	"imageEffect.draft": "Đang tạo bản nháp đầu tiên…",
+	"imageEffect.refining": "Đang tinh chỉnh chi tiết…",
+	"imageEffect.done": "Xong",
+	"imageEffect.errorCode": "Mã lỗi: {code}"
 }

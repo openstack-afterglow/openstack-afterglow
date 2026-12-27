@@ -672,5 +672,9 @@
 	"imageProgress.queued": "Inasubiri utengenezaji wa picha uanze…",
 	"imageProgress.running": "Inatengeneza picha…",
 	"imageProgress.failed": "Imeshindwa kutengeneza picha.",
-	"imageProgress.canceled": "Utengenezaji wa picha umeghairiwa."
+	"imageProgress.canceled": "Utengenezaji wa picha umeghairiwa.",
+	"imageEffect.draft": "Inaunda rasimu ya kwanza…",
+	"imageEffect.refining": "Inaboresha maelezo madogo…",
+	"imageEffect.done": "Imekamilika",
+	"imageEffect.errorCode": "Msimbo wa hitilafu: {code}"
 }

@@ -1,5 +1,5 @@
-import { cleanup, render } from '@testing-library/svelte';
-import { afterEach, expect, it } from 'vitest';
+import {cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { afterEach, expect, it, vi } from 'vitest';
 import ChatWindow from '../ChatWindow.svelte';
 import { createRunViewState, reduceRunEvent, type RunActivityItem } from '$lib/api/chatRunReducer';
 import { parseChatRunEvent } from '$lib/api/chatContracts';
@@ -49,15 +49,13 @@ it('follows approval, resume, execution and success without a lingering indicato
 	await view.rerender(props(journal(approvalRequired, resolved('approve'), queued, started, stage), true));
 	expect(phases(view.container)).toEqual(['running']);
 	const indicator = view.container.querySelector('[data-image-progress]')!;
-	expect(indicator.getAttribute('role')).toBe('status');
-	expect(indicator.textContent).toContain('이미지를 생성하는 중…');
+	expect(indicator.querySelector('[role="status"]')?.textContent).toContain('초안을 만드는 중…');
 	expect(indicator.textContent).not.toContain('%');
-	expect(indicator.querySelector('.sweep')?.getAttribute('aria-hidden')).toBe('true');
 	await view.rerender(props(journal(approvalRequired, resolved('approve'), queued, started, stage, completed('completed')), true));
 	expect(phases(view.container)).toEqual([]);
 });
 
-it('shows a terminal failure or cancellation without an active indicator, also from stored history', () => {
+it('stops the dots and says what happened on failure, and shows cancellation, also from stored history', () => {
 	for (const [events, phase] of [
 		[[started, completed('failed')], 'failed'],
 		[[started, runEnded('failed')], 'failed'],
@@ -66,7 +64,11 @@ it('shows a terminal failure or cancellation without an active indicator, also f
 	] as const) {
 		const view = render(ChatWindow, props(journal(...events), false));
 		expect(phases(view.container)).toEqual([phase]);
-		expect(view.container.querySelector('[data-image-progress] .sweep')).toBeNull();
+		const indicator = view.container.querySelector('[data-image-progress]')!;
+		if (phase === 'failed') {
+			expect(indicator.querySelector('[data-effect-phase="failed"] [role="alert"]')?.textContent).toContain('이미지를 생성하지 못했습니다.');
+			expect(indicator.querySelector('button')?.textContent).toContain('다시 시도');
+		} else expect(indicator.querySelector('[data-effect-phase]')).toBeNull();
 		view.unmount();
 	}
 });
@@ -80,4 +82,12 @@ it('claims nothing for a denied call or a disconnected follower', () => {
 		expect(phases(view.container)).toEqual([]);
 		view.unmount();
 	}
+});
+
+it('says why it failed and regenerates the reply on retry', async () => {
+	const onRegenerate = vi.fn();
+	render(ChatWindow, { ...props(journal(started, completed('failed')), false), onRegenerate });
+	expect(screen.getByRole('alert').textContent).toContain('오류 코드: image_tool_failed');
+	await fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+	expect(onRegenerate).toHaveBeenCalledExactlyOnceWith('assistant-1', null);
 });

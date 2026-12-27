@@ -20,6 +20,8 @@
 	import { groupModelProviders } from '$lib/api/modelCatalog';
 	import { modelBillingReason } from '$lib/api/modelDomainBilling';
 	import ImageGallery from './ImageGallery.svelte';
+	import ImageEffectBox from './ImageEffectBox.svelte';
+	import { batchDelay } from '$lib/imageEffect/config';
 	import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState } from '$lib/utils/experience';
 
 	// The actor survives token/permission refresh; each action checks its own leaf.
@@ -82,12 +84,13 @@
 	let usage = $state<ImageUsage | null>(null);
 	interface RunContext { size: string | null; startedAt: number; submitted: boolean; model?: string }
 	const runContexts = new Map<string, RunContext>();
-	const revealedOutputs = new Set<string>();
 	let runContext = $state<RunContext | null>(null);
 	let liveRunId = $state<string | null>(null);
 	let elapsedSeconds = $state(0);
 	let previewUrls = $state<Record<string, string>>({});
 	let loadingRun = $state(false);
+	let submitFailed = $state(false);
+	let brokenPreviews = $state<string[]>([]);
 	let operation = 0;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let modelRequest = 0;
@@ -177,7 +180,10 @@
 		return tokens !== null && Number.isFinite(usd) && usd >= 0 ? { tokens, usd: tokens * usd / 1_000_000 } : null;
 	});
 	const currency = $derived(new Intl.NumberFormat(intlLocale(), { style: 'currency', currency: 'USD', maximumFractionDigits: 8 }));
-	const developingRatio = $derived(imageRequestAspectRatio(runContext?.size) ?? '1 / 1');
+	const developingRatio = $derived.by(() => {
+		const [width, height] = (imageRequestAspectRatio(runContext?.size) ?? '1 / 1').split('/').map(Number);
+		return width / height;
+	});
 	$effect(() => {
 		const active = runActive;
 		const startedAt = runContext?.startedAt;
@@ -303,6 +309,7 @@
 		downloadAbort = null;
 		for (const url of Object.values(previewUrls)) URL.revokeObjectURL(url);
 		previewUrls = {};
+		brokenPreviews = [];
 		usageAbort?.abort();
 		usageAbort = null;
 		usage = null;
@@ -378,13 +385,6 @@
 		let a = width, b = height;
 		while (b) [a, b] = [b, a % b];
 		return t('imageStudio.gallery.aspect', { size: label, ratio: `${width / a}:${height / a}` });
-	}
-
-	function revealLiveResult(node: HTMLImageElement, assetId: string) {
-		const key = `${currentRun?.run_id}:${assetId}`;
-		// Mark on mount so even an overlapping status poll cannot replay a finished image's entrance.
-		if (liveRunId === currentRun?.run_id && !revealedOutputs.has(key)) node.classList.add('motion-pop');
-		revealedOutputs.add(key);
 	}
 
 	async function loadModels(requestScope: ImageApiScope, generation: number, refresh = false) {
@@ -480,14 +480,24 @@
 				if (imageAssetExtension(asset.mime_type) && blob.type === asset.mime_type) {
 					previewUrls = { ...previewUrls, [asset.asset_id]: URL.createObjectURL(blob) };
 					void experienceApplied(requestScope.experience, {}, () => generation === operation && !controller.signal.aborted && canPublish(requestScope));
-				}
+				} else brokenPreviews = [...brokenPreviews, asset.asset_id];
 			} catch (cause) {
-				if (generation === operation && !controller.signal.aborted && canPublish(requestScope)) error = t('imageStudio.previewLoadFailed', { message: message(cause) });
+				if (generation === operation && !controller.signal.aborted && canPublish(requestScope)) {
+					brokenPreviews = [...brokenPreviews, asset.asset_id];
+					error = t('imageStudio.previewLoadFailed', { message: message(cause) });
+				}
 			}
 		}
 	}
+	function retryPreview(assetId: string) {
+		if (!scope || !canPublish(scope) || !currentRun) return;
+		brokenPreviews = brokenPreviews.filter((id) => id !== assetId);
+		error = '';
+		void loadPreviews(currentRun, scope, operation);
+	}
 	function selectRun(id: string, requestScope: ImageApiScope) {
 		if (!canPublish(requestScope)) return;
+		submitFailed = false;
 		operation += 1;
 		clearTimer();
 		clearPreviews();
@@ -500,6 +510,7 @@
 	}
 
 	function resetStudio(clearAssets = true) {
+		submitFailed = false;
 		operation += 1;
 		modelRequest += 1;
 		capabilityRequest += 1;
@@ -525,7 +536,6 @@
 		selectedRunId = null;
 		currentRun = null;
 		runContexts.clear();
-		revealedOutputs.clear();
 		runContext = null;
 		liveRunId = null;
 		error = '';
@@ -653,6 +663,7 @@
 		const context: RunContext = { size: requestedSize, startedAt: Date.now(), submitted: true, model: chosenModel?.display_name || chosenModel?.model_name };
 		runContext = context;
 		error = '';
+		submitFailed = false;
 		submitting = true;
 		try {
 			const fingerprint = requestFingerprint;
@@ -673,6 +684,7 @@
 		} catch (cause) {
 			if (generation === operation && canPublish(requestScope)) {
 				error = message(cause);
+				submitFailed = true;
 				experienceState(requestScope.experience, 'error', 2);
 				if (controller.signal.aborted) experienceDiscarded(requestScope.experience, 'aborted');
 				else if (!(cause instanceof ApiError && cause.status >= 400 && cause.status < 500)) experienceDiscarded(requestScope.experience, 'unknown');
@@ -682,6 +694,13 @@
 			if (generation === operation) submitting = false;
 		}
 	}
+	const developing = $derived(Boolean(currentRun && !currentRun.terminal));
+	const runFailed = $derived(currentRun?.status === 'failed');
+	const rejected = $derived(submitFailed && Boolean(error));
+	const waitingBox = $derived(submitting || rejected || developing || runFailed ||
+		Boolean(selectedRunId && loadingRun && !currentRun && runContext?.submitted));
+	const boxFailure = $derived(rejected ? { title: t('imageStudio.jobFailedTitle'), detail: error }
+		: runFailed ? { title: t('imageStudio.jobFailedTitle'), detail: t('imageStudio.jobFailed') } : null);
 	async function cancel() {
 		if (!scope || !canPublish(scope) || !selectedRunId || currentRun?.terminal) return;
 		const requestScope = { ...scope, experience: beginExperienceAction('lumen', 'cancel', 'shared.stream') };
@@ -720,7 +739,7 @@
 			<p class="muted">{t('imageStudio.gallery.dashboardDescription')}</p>
 		</header>
 		{#if modelsError}<Alert tone="danger" title={t('imageStudio.modelsLoadFailed')}>{modelsError} <Button variant="subtle" disabled={!imagesAllowed} onclick={() => imagesAllowed && scope && loadModels(scope, ++modelRequest, true)}>{t('imageStudio.retry')}</Button></Alert>{/if}
-		{#if error}<Alert tone="danger">{error} {#if selectedRunId}<Button variant="subtle" disabled={!imagesAllowed} onclick={() => scope && selectedRunId && selectRun(selectedRunId, scope)}>{t('imageStudio.recheckStatus')}</Button>{/if}</Alert>{/if}
+		{#if error && !rejected}<Alert tone="danger">{error} {#if selectedRunId}<Button variant="subtle" disabled={!imagesAllowed} onclick={() => scope && selectedRunId && selectRun(selectedRunId, scope)}>{t('imageStudio.recheckStatus')}</Button>{/if}</Alert>{/if}
 
 		<form class="composer" aria-label={t('imageStudio.request')} onsubmit={(event) => { event.preventDefault(); void submit(); }}>
 			<div class="prompt-column">
@@ -880,7 +899,7 @@
 			</div>
 		</form>
 
-		{#if imagesAllowed && (submitting || selectedRunId || runIds.length)}
+		{#if imagesAllowed && (submitting || rejected || selectedRunId || runIds.length)}
 			<section class="results" aria-labelledby="studio-results-title">
 				<div class="result-head">
 					<h2 id="studio-results-title">{t('imageStudio.jobResults')}</h2>
@@ -888,20 +907,26 @@
 				</div>
 				{#if runContext?.model || currentRun?.model_name}<p class="muted">{t('imageStudio.model')}: {runContext?.model || currentRun?.model_name}</p>{/if}
 				{#if submitting}<LoadingState variant="inline" label={t('imageStudio.submitting')} />{/if}
+				{#if waitingBox}
+					<div class="developing" aria-label={developing ? t('imageStudio.developing') : undefined}>
+						{#if developing}<span class="sr-only" aria-busy="true">{t('imageStudio.developing')}</span>{/if}
+						<ImageEffectBox generating ratio={developingRatio} maxHeight="17rem" failure={boxFailure}
+							waitingText={currentRun && (currentRun.status === 'queued' || currentRun.status === 'waiting_resource') ? displayStatus(currentRun.status) : undefined}>
+							{#snippet actions()}
+								{#if rejected || runContext?.submitted}<Button variant="secondary" size="sm" disabled={!canSubmit || gifBudgetExceeded} onclick={() => { void submit(); }}>{t('imageStudio.retry')}</Button>{/if}
+							{/snippet}
+						</ImageEffectBox>
+						{#if developing}
+							<p class="muted">{runContext?.submitted ? t('imageStudio.elapsedSinceRequest', { seconds: elapsedSeconds }) : t('imageStudio.elapsedSinceView', { seconds: elapsedSeconds })}</p>
+							<p class="muted">{runContext?.size === 'auto' ? t('imageStudio.requestedAutoSize') : runContext?.size ? t('imageStudio.requestedSize', { size: runContext.size.replace('x', ' × ') }) : t('imageStudio.requestedSizeUnknown')}</p>
+						{/if}
+					</div>
+				{/if}
 				{#if selectedRunId}
 					{#if loadingRun && !currentRun}<LoadingState label={t('imageStudio.checkingJob')} />{/if}
-					{#if currentRun && !currentRun.terminal}
-						<div class="developing" style:aspect-ratio={developingRatio} aria-label={t('imageStudio.developing')}>
-							<span class="sr-only" aria-busy="true">{t('imageStudio.developing')}</span>
-							<div class="developing-status">
-								<LoadingState variant="section" label={displayStatus(currentRun.status)} />
-								<p class="muted">{runContext?.submitted ? t('imageStudio.elapsedSinceRequest', { seconds: elapsedSeconds }) : t('imageStudio.elapsedSinceView', { seconds: elapsedSeconds })}</p>
-								<p class="muted">{runContext?.size === 'auto' ? t('imageStudio.requestedAutoSize') : runContext?.size ? t('imageStudio.requestedSize', { size: runContext.size.replace('x', ' × ') }) : t('imageStudio.requestedSizeUnknown')}</p>
-							</div>
-						</div>
+					{#if developing}
 						<div class="run-progress"><p class="muted">{t('imageStudio.processing')}</p><Button variant="danger-outline" onclick={cancel}>{t('imageStudio.cancelJob')}</Button></div>
 					{/if}
-					{#if currentRun?.status === 'failed'}<Alert tone="danger" title={t('imageStudio.jobFailedTitle')}>{t('imageStudio.jobFailed')}</Alert>{/if}
 					{#if currentRun?.status === 'canceled'}<Alert tone="neutral">{t('imageStudio.jobCanceled')}</Alert>{/if}
 					{#if currentRun?.status === 'completed'}
 						{#if usage}
@@ -914,12 +939,15 @@
 						{/if}
 						{#if currentRun.output_assets?.length}
 							<div class="result-grid">
-								{#each currentRun.output_assets as asset (asset.asset_id)}
+								{#each currentRun.output_assets as asset, index (asset.asset_id)}
 									<figure>
 										<div class="image-frame">
-											{#if previewUrls[asset.asset_id]}
-												<img src={previewUrls[asset.asset_id]} alt={t('imageStudio.generatedImage')} use:revealLiveResult={asset.asset_id} />
-											{:else}<LoadingState variant="section" label={t('imageStudio.loadingImage')} />{/if}
+											<ImageEffectBox src={previewUrls[asset.asset_id] ?? ''} alt={t('imageStudio.generatedImage')} ratio={developingRatio}
+												live={liveRunId === currentRun.run_id} generating={liveRunId === currentRun.run_id} delay={batchDelay(index)}
+												maxHeight="17rem" assetKey={asset.asset_id}
+												failure={brokenPreviews.includes(asset.asset_id) ? { title: t('imageStudio.gallery.imageUnavailable') } : null}>
+												{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => retryPreview(asset.asset_id)}>{t('imageStudio.retry')}</Button>{/snippet}
+											</ImageEffectBox>
 										</div>
 										<figcaption><span>{t('imageStudio.imageMime', { mime: asset.mime_type })}</span><Button variant="secondary" onclick={() => download(asset.asset_id, `image-${asset.asset_id}.${imageAssetExtension(asset.mime_type) ?? 'bin'}`)}>{t('imageStudio.download')}</Button></figcaption>
 									</figure>
@@ -988,12 +1016,10 @@
 	.result-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 	.run-status { font-size: 0.75rem; font-weight: 500; color: var(--color-ink-1); }
 	.run-progress { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
-	.developing { width: 100%; max-width: 18rem; max-height: 13rem; display: grid; place-items: stretch; overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-xl); }
-	.developing-status { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: stretch; gap: 0.5rem; text-align: center; }
+	.developing { width: 100%; max-width: 18rem; display: grid; gap: .375rem; text-align: center; }
 	.result-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: .75rem; }
 	.result-grid figure { margin: 0; min-width: 0; border: 1px solid var(--color-line); border-radius: var(--radius-lg); overflow: hidden; background: var(--color-surface-raised); }
-	.image-frame { min-height: 8rem; display: grid; place-items: center; color: var(--color-ink-2); background: var(--color-surface-sunken); font-size: .8125rem; }
-	.image-frame img { display: block; width: 100%; height: auto; max-height: 17rem; object-fit: contain; }
+	.image-frame { min-height: 8rem; display: grid; align-content: center; color: var(--color-ink-2); font-size: .8125rem; }
 	figcaption { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; padding: 0.75rem 1rem; font-size: 0.8125rem; color: var(--color-ink-1); }
 	.history-block { display: grid; gap: 0.5rem; padding-top: 1rem; border-top: 1px solid var(--color-line); }
 	.history-block h3 { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--color-ink-1); }

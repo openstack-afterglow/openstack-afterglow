@@ -672,5 +672,9 @@
 	"imageProgress.queued": "Venter på at bildegenereringen skal starte…",
 	"imageProgress.running": "Genererer bilde…",
 	"imageProgress.failed": "Kunne ikke generere bildet.",
-	"imageProgress.canceled": "Bildegenereringen ble avbrutt."
+	"imageProgress.canceled": "Bildegenereringen ble avbrutt.",
+	"imageEffect.draft": "Lager første utkast…",
+	"imageEffect.refining": "Finpusser detaljene…",
+	"imageEffect.done": "Ferdig",
+	"imageEffect.errorCode": "Feilkode: {code}"
 }

@@ -1,6 +1,13 @@
 import type { RunActivityItem } from '$lib/api/chatRunReducer';
 
-export type ImageGenerationState = { callId: string; phase: 'queued' | 'running' | 'failed' | 'canceled' };
+export type ImageGenerationState = {
+	callId: string;
+	phase: 'queued' | 'running' | 'failed' | 'canceled';
+	/** width / height of the requested size, when the call names one. */
+	ratio?: number;
+	/** Why it failed, when the journal says. */
+	reason?: { message?: string; code?: string };
+};
 
 /**
  * Unfinished or unsuccessful built-in `generate_image` calls, derived only from journal events.
@@ -13,19 +20,29 @@ export function imageGenerationStates(items: RunActivityItem[], active: boolean)
 	const tools = items.filter((item): item is Extract<RunActivityItem, { kind: 'tool' }> => item.kind === 'tool' && item.name === 'generate_image');
 	const denied = new Set(approvals.filter((item) => item.decision === 'deny').map((item) => item.callId));
 	const started = new Set(tools.map((item) => item.callId));
+	const why = (code?: string | null): ImageGenerationState['reason'] =>
+		terminal?.status === 'failed' && terminal.message ? { message: terminal.message } : code ? { code } : undefined;
+	const failure = (callId: string, phase: 'failed' | 'canceled', code?: string | null): ImageGenerationState => {
+		const reason = phase === 'failed' ? why(code) : undefined;
+		return { callId, phase, ...(reason ? { reason } : {}) };
+	};
 	const unfinished = (callId: string, live: 'queued' | 'running'): ImageGenerationState[] => {
-		if (terminal) return terminal.status === 'completed' ? [] : [{ callId, phase: terminal.status }];
+		if (terminal) return terminal.status === 'completed' ? [] : [failure(callId, terminal.status, terminal.errorCode)];
 		return active ? [{ callId, phase: live }] : [];
 	};
+	const sized = (state: ImageGenerationState, args: Record<string, unknown>): ImageGenerationState => {
+		const match = typeof args.size === 'string' ? /^([1-9]\d*)x([1-9]\d*)$/.exec(args.size) : null;
+		return match ? { ...state, ratio: Number(match[1]) / Number(match[2]) } : state;
+	};
 	return [
-		// Approved, but the resumed worker has not journaled the call start yet.
+		// Approved, but the resumed agent has not journaled the call start yet.
 		...approvals
 			.filter((item) => item.name === 'generate_image' && item.decision === 'approve' && !started.has(item.callId))
 			.flatMap((item) => unfinished(item.callId, 'queued')),
 		...tools.flatMap((item): ImageGenerationState[] => {
 			if (denied.has(item.callId) || item.status === 'completed') return [];
-			if (item.status === 'failed') return [{ callId: item.callId, phase: 'failed' }];
-			return unfinished(item.callId, 'running');
+			const states = item.status === 'failed' ? [failure(item.callId, 'failed', item.errorCode)] : unfinished(item.callId, 'running');
+			return states.map((state) => sized(state, item.arguments ?? {}));
 		})
 	];
 }

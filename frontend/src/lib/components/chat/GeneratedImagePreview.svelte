@@ -4,10 +4,19 @@
 	import { imageStudioApi, type ImageApiScope, type ImageGalleryAsset } from '$lib/api/imageStudio';
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import { imageAssetExtension } from './imageStudioOptions';
+	import ImageEffectBox from './ImageEffectBox.svelte';
+	import { ApiError } from '$lib/api/client';
 
-	let { asset, runId, scope, alt, detail = false }: {
-		asset: Pick<ImageGalleryAsset, 'asset_id' | 'mime_type'>; runId?: string; scope: ImageApiScope; alt: string; detail?: boolean;
+	let { asset, runId, scope, alt, detail = false, live = false, delay = 0 }: {
+		asset: Pick<ImageGalleryAsset, 'asset_id' | 'mime_type'> & { width?: number; height?: number };
+		runId?: string; scope: ImageApiScope; alt: string; detail?: boolean;
+		/** Generated just now in this view: the dots are already showing. */
+		live?: boolean;
+		/** Arrival delay within a batch, ms. */
+		delay?: number;
 	} = $props();
+	let reason = $state<string | undefined>();
+	const ratio = $derived(!detail ? 4 / 3 : asset.width && asset.height ? asset.width / asset.height : 1);
 	let visible = $state(false);
 	let url = $state('');
 	let failed = $state(false);
@@ -38,11 +47,16 @@
 		const controller = new AbortController();
 		let objectUrl = '';
 		failed = false;
+		reason = undefined;
 		const download = runId ? imageStudioApi.galleryAsset(runId, id, requestScope, controller.signal) : imageStudioApi.download(id, requestScope, controller.signal);
 		download.then((blob) => {
 			if (blob.type !== mime) { failed = true; return; }
 			url = objectUrl = URL.createObjectURL(blob);
-		}, () => { if (!controller.signal.aborted) failed = true; });
+		}, (cause) => {
+			if (controller.signal.aborted) return;
+			reason = cause instanceof ApiError ? t('imageStudio.requestFailed', { status: cause.status }) : t('imageStudio.connectionFailed');
+			failed = true;
+		});
 		return () => {
 			controller.abort();
 			if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -53,12 +67,13 @@
 </script>
 
 <div class="frame" class:detail use:nearViewport>
-	{#if url && !failed}
-		<img src={url} {alt} decoding="async" onerror={() => { failed = true; }} />
-	{:else if failed || !extension}
-		<span class="unavailable" role="status">{t('imageStudio.gallery.imageUnavailable')}</span>
-	{:else if detail}
-		<span role="status">{t('imageStudio.loadingImage')}</span>
+	{#if visible || failed || !extension}
+		{#key attempt}
+			<ImageEffectBox src={url} {alt} {ratio} {delay} {live} generating={live} showStatus={detail}
+				fit={detail ? 'contain' : 'cover'} maxHeight={detail ? '55dvh' : undefined} assetKey={asset.asset_id}
+				failure={failed || !extension ? { title: t('imageStudio.gallery.imageUnavailable'), detail: reason } : null}
+				onerror={() => { failed = true; }} />
+		{/key}
 	{/if}
 </div>
 {#if detail}
@@ -70,10 +85,8 @@
 {/if}
 
 <style>
-	.frame { display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; background: var(--color-surface-sunken); color: var(--color-ink-2); font-size: .8125rem; }
-	.frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
-	.frame.detail { aspect-ratio: auto; min-height: 8rem; border-radius: var(--radius-md); }
-	.detail img { height: auto; max-height: 55dvh; object-fit: contain; }
-	.unavailable { padding: .5rem; text-align: center; }
+	.frame { display: grid; min-width: 0; color: var(--color-ink-2); font-size: .8125rem; }
+	.frame:not(.detail) { aspect-ratio: 4 / 3; overflow: hidden; background: var(--color-surface-canvas); }
+	.frame.detail { min-height: 8rem; align-content: center; }
 	.download { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--color-ink-1); text-decoration: underline; text-underline-offset: .2em; }
 </style>

@@ -231,7 +231,7 @@ function release(box: Box): void {
  * Returns null where there is no 2D canvas at all; the caller then shows the image plainly.
  */
 export function createEffectBox(host: HTMLElement, canvas: HTMLCanvasElement, options: EffectBoxOptions = {}): EffectBox | null {
-	if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') return null;
+	if (typeof CanvasRenderingContext2D === 'undefined' || typeof requestAnimationFrame !== 'function') return null;
 	let context: CanvasRenderingContext2D | null = null;
 	try { context = canvas.getContext('2d'); } catch { return null; }
 	if (!context) return null;
