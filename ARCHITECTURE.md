@@ -2736,9 +2736,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "dce7007c02bee82aecfc3ae33ad32a7a0e36482d31c57ce9d0977d2b20ed4400",
-  "reviewed_at": "2026-12-27T19:32:47Z",
-  "summary": "Merge booking-scoped rootless Docker; external removal withdraws rootless integration and DCGM"
+  "source_sha256": "54a5f860e92bb77c6dcad2c4f24a1f2b1d602925ec2aa9ca135112ff391df09b",
+  "reviewed_at": "2026-12-27T19:59:33Z",
+  "summary": "Release 1.58.33 integration: five feature branches merged, detail test and import order fixed, changelog sections consolidated"
 }
 ```
 <!-- architecture-review:end -->

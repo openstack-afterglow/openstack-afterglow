@@ -225,7 +225,6 @@ it('installs monitoring of an external server for managers only', async () => {
 	await screen.findByRole('heading', { name: 'Lab station' });
 	expect(screen.queryByText(te('monitoring.title'))).toBeNull();
 });
-});
 
 it.each([false, true])('links to instance settings only for managers (%s)', async (canManage) => {
 	mocks.get.mockImplementationOnce(async () => ({ mode: 'resident', can_manage: canManage, resident_instances: [resident] }));
