@@ -734,3 +734,19 @@ def test_external_inspection_reports_real_hardware_without_inventing_missing_vra
         "ram_mb": None,
         "gpu_vram_mib": None,
     }
+
+
+async def test_monitoring_fills_in_the_sizes_of_servers_that_were_registered_without_them(lab, monkeypatch):
+    usage = gpu_external_guest.parse_usage(
+        b"vcpus 32\nram_mib 64000\n"
+        b"gpu 0, RTX 4070 Ti, 3, 100, 12282, [N/A], [N/A], [N/A], [N/A], [N/A], [N/A], [N/A], [N/A]\n"
+    )
+    assert usage["hardware"] == {"vcpus": 32, "ram_mb": 64000, "gpu_vram_mib": [12282]}
+    assert gpu_external_guest.parse_usage(b"vcpus -1\nram_mib x\n")["hardware"] == {
+        "vcpus": None,
+        "ram_mb": None,
+        "gpu_vram_mib": None,
+    }
+    assert await gpu_external_usage.hardware("unknown", None) is None
+    await gpu_external_usage._store(gpu_external_usage._key("r1", "hardware", 0), {"vcpus": 32, "ram_mb": None})
+    assert await gpu_external_usage.hardware("r1", {"vcpus": 8, "ram_mb": 1024}) == {"vcpus": 32, "ram_mb": 1024}

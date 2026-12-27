@@ -105,6 +105,16 @@ def _averages(rows: list[list]) -> dict[int, list]:
     return {stamp: _mean(items, stamp) for stamp, items in buckets.items()}
 
 
+async def hardware(resident_id: str, inspected: dict | None) -> dict | None:
+    """What the server has: what it last reported while being monitored, over what was seen when it was looked at.
+
+    Servers that were registered before the inspection asked for sizes get them this way, without being checked again.
+    """
+    measured = await _stored(_key(resident_id, "hardware", 0), {})
+    found = {**(inspected or {}), **{key: value for key, value in measured.items() if value is not None}}
+    return found or None
+
+
 async def sample(resident, now: float | None = None) -> None:
     """Best effort: a server whose usage cannot be read is still managed."""
     clock = time.time() if now is None else now
@@ -136,6 +146,8 @@ async def sample(resident, now: float | None = None) -> None:
     try:
         await _store(_key(resident.resident_id, "all", chunk), [*rows, row])
         await _store(day, [means[at] for at in sorted(means)])
+        if any(value is not None for value in usage["hardware"].values()):
+            await _store(_key(resident.resident_id, "hardware", 0), usage["hardware"])
         if usage["models"]:
             await _store(_key(resident.resident_id, "models", 0), usage["models"])
     except Exception:

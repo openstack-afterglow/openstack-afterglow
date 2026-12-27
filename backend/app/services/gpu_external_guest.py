@@ -52,6 +52,8 @@ awk '{ print "uptime", $1; exit }' /proc/uptime
 awk '$1 == "cpu" { printf "cpu %.0f %.0f\n", $2 + $3 + $4 + $6 + $7 + $8 + $9 + $5, $5 + $6; exit }' /proc/stat
 awk '$1 == "MemTotal:" { t = $2 } $1 == "MemAvailable:" { a = $2 } END { print "memory", t, a }' /proc/meminfo
 awk '{ print "load", $1; exit }' /proc/loadavg
+awk '/^cpu[0-9]+ / { n++ } END { if (n) print "vcpus", n }' /proc/stat
+awk '$1 == "MemTotal:" { print "ram_mib", int($2 / 1024); exit }' /proc/meminfo
 timeout 5 df -P -k / 2>/dev/null | awk 'NR == 2 { print "root", $2, $4 }'
 # Only real devices: the traffic of a bridge, a container or a volume on top of them would count twice.
 for disk in /sys/block/*; do [ -e "$disk/device" ] && echo "${disk##*/}"; done |
@@ -97,6 +99,14 @@ def _label(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9 .,+_/()\[\]-]", "", value).strip()[:80]
 
 
+_SIZE_LIMITS = {"vcpus": 1_000_000, "ram_mib": 2**31 - 1}
+
+
+def _size(value: str, ceiling: int) -> int | None:
+    """A positive whole number that a server can plausibly have."""
+    return int(value) if re.fullmatch(r"[0-9]{1,10}", value) and 0 < int(value) <= ceiling else None
+
+
 def parse_inspection(output: bytes) -> dict:
     lines = _lines(output)
     if ("external", "1") not in lines:
@@ -128,14 +138,15 @@ def parse_inspection(output: bytes) -> dict:
         warnings.append("no_driver")
     if "packages" not in flags:
         warnings.append("packages")
-    def size(key: str, ceiling: int) -> int | None:
-        return next((int(v) for k, v in lines if k == key and re.fullmatch(r"[0-9]{1,10}", v) and 0 < int(v) <= ceiling), None)
+
+    def size(key: str) -> int | None:
+        return next((found for k, v in lines if k == key and (found := _size(v, _SIZE_LIMITS[key]))), None)
 
     vram = [int(v) if re.fullmatch(r"[0-9]{1,8}", v) and int(v) > 0 else None for k, v in lines if k == "vram"]
     return {
         "hardware": {
-            "vcpus": size("vcpus", 1_000_000),
-            "ram_mb": size("ram_mib", 2**31 - 1),
+            "vcpus": size("vcpus"),
+            "ram_mb": size("ram_mib"),
             "gpu_vram_mib": vram if source == "nvidia-smi" and len(vram) == len(names) else None,
         },
         "os": next((_label(value) for key, value in lines if key == "os"), ""),
@@ -204,6 +215,7 @@ def parse_usage(output: bytes) -> dict:
     counters: dict[str, float] = {}
     gpus: dict[int, dict[str, float | None]] = {}
     models: dict[int, str] = {}
+    sizes: dict[str, int] = {}
     pairs = {
         "cpu": ("cpu_total", "cpu_idle"),
         "disk": ("disk_read", "disk_write"),
@@ -212,6 +224,8 @@ def parse_usage(output: bytes) -> dict:
     for key, value in _lines(output):
         if key in pairs and (numbers := _numbers(value, 2)):
             counters.update(zip(pairs[key], numbers, strict=True))
+        elif key in _SIZE_LIMITS and (size := _size(value, _SIZE_LIMITS[key])):
+            sizes[key] = size
         elif key == "uptime" and (numbers := _numbers(value, 1)):
             counters["uptime"] = numbers[0]
         elif key == "energy" and (numbers := _numbers(value, 1)):  # One line for each processor.
@@ -230,7 +244,13 @@ def parse_usage(output: bytes) -> dict:
                 gpus[int(index)] = _gpu(parts[:-1] if len(parts) > 1 else [])
                 if label := _label(name):
                     models[int(index)] = label
-    return {"gauges": gauges, "counters": counters, "gpus": gpus, "models": models}
+    vram = [gpus[index].get("gpu_mem_total") for index in sorted(gpus)]
+    hardware = {
+        "vcpus": sizes.get("vcpus"),
+        "ram_mb": sizes.get("ram_mib"),
+        "gpu_vram_mib": [int(value // (1024 * 1024)) if value else None for value in vram] or None,
+    }
+    return {"gauges": gauges, "counters": counters, "gpus": gpus, "models": models, "hardware": hardware}
 
 
 def rates(before: dict[str, float], after: dict[str, float]) -> dict[str, float]:
