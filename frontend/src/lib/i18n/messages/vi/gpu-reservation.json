@@ -1,4 +1,6 @@
 {
+	"resident.rename": "Sửa tên hiển thị",
+	"resident.nameHint": "Nên dùng tên ngắn, dễ đọc ({count}/{max}).",
 	"notice.ready": "Lượt đặt chỗ sẵn sàng kết nối: {count}",
 	"notice.connect": "Kết nối",
 	"notice.later": "Để sau",

@@ -1,4 +1,6 @@
 {
+	"resident.rename": "Edit nama paparan",
+	"resident.nameHint": "Gunakan nama pendek yang mudah dibaca ({count}/{max}).",
 	"notice.ready": "Tempahan sedia untuk disambungkan: {count}",
 	"notice.connect": "Sambung",
 	"notice.later": "Kemudian",

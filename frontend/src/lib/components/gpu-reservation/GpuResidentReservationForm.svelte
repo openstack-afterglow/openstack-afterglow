@@ -280,7 +280,10 @@
 					{/each}
 				</SelectInput>
 			</Field>
-			{#if chosen}<GpuSpec row={chosen} />{/if}
+			{#if chosen}
+				<p class="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{chosen.name}</p>
+				<GpuSpec row={chosen} />
+			{/if}
 			{#if gpuCount > 1}
 				{#if editable}
 					<fieldset disabled={blocked}>

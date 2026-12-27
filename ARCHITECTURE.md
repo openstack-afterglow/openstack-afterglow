@@ -2,6 +2,8 @@
 
 ## Overview
 
+**Resident display names (source/local):** Domain managers update the domain-scoped registry name with an atomic activity entry. The 63-character rule and domain uniqueness remain; Nova and guest registration parameters are left untouched.
+
 **Booking connection notice (source/local):** The reservation page reads the owner-only `/api/v1/gpu-reservations/mine` notice feed. Only active bookings in their time window with complete access expose structured SSH fields; the existing command field is retained. Session storage records only dismissed booking IDs, not access details.
 
 **Stampede GPU admission (source/local):** `POST /api/v1/internal/k3s/gpu-admission/reservations` uses the existing K3s internal token and commits one globally single-use Drover key per VM (SQL 143). `gpu_admission` serializes fresh native Placement usage, pending holds, domain GPU pool, explicit project cap and effective project GPU quota in one InnoDB transaction. Managed Afterglow Nova create paths use the same ledger and send a dedicated marker; only pre-dispatch local cancellation can release an unused direct key. Reconciliation proves an exact Nova project/marker and matching Placement allocations included in usage before changing pending to converted. Terminal keys stay, uncertain holds have no TTL, and physical fit is not a reservation. The original endpoint remains advisory; deployment requires SQL 143 before enabling the new Drover writer.
@@ -2699,9 +2701,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "8f32c14f9d68f6a1588eb4e39503c4286a2e92a526c27242b0677805e148edea",
-  "reviewed_at": "2026-12-27T03:58:06Z",
-  "summary": "Review ready owner-only connection notice and session dismissal"
+  "source_sha256": "9c9021d82df40f2897074569b2173b40115ceeecc022ae99058fca50ca772db3",
+  "reviewed_at": "2026-12-27T04:24:51Z",
+  "summary": "Review domain-only registry name change and wrapped display"
 }
 ```
 <!-- architecture-review:end -->

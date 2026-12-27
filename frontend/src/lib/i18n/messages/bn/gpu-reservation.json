@@ -1,4 +1,6 @@
 {
+	"resident.rename": "প্রদর্শনের নাম সম্পাদনা করুন",
+	"resident.nameHint": "সহজে পড়ার জন্য ছোট নাম ব্যবহার করুন ({count}/{max})।",
 	"notice.ready": "সংযোগের জন্য প্রস্তুত বুকিং: {count}টি",
 	"notice.connect": "সংযোগ করুন",
 	"notice.later": "পরে",

@@ -28,6 +28,9 @@
 
 ### Changed
 
+- 도메인 매니저가 등록된 인스턴스와 외부 서버의 표시 이름을 수정할 수 있으며, 화면은 전체 이름을 줄바꿈해 표시합니다.
+- Domain managers can edit registered instance and external server display names; views wrap the full name.
+
 - 비상주 예약(비상주 인스턴스와 예약마다 생성하는 방식)은 지금부터 30분 뒤 이후에만 시작할 수 있습니다(`[gpu] on_demand_lead_minutes`). 상주 예약과 연장은 그대로입니다.
 - Non-resident bookings must start at least 30 minutes ahead. Resident bookings and extensions are unchanged.
 - Drover 클러스터 생성에서 워크로드를 먼저 선택하고, 앱 목록 상태·최소 사양·스키마 입력을 표시합니다.

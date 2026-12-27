@@ -1,4 +1,6 @@
 {
+	"resident.rename": "Hariri jina la kuonyesha",
+	"resident.nameHint": "Tumia jina fupi linalosomeka kwa urahisi ({count}/{max}).",
 	"notice.ready": "Nafasi zilizo tayari kuunganishwa: {count}",
 	"notice.connect": "Unganisha",
 	"notice.later": "Baadaye",

@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
+from app.models.activity import ActivityLog
 from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResidentInstance
 from app.models.gpu_reservations import (
     MAX_OPEN_RESERVATIONS_PER_USER,
@@ -883,6 +884,42 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
 # ---------------------------------------------------------------------------
 # Worker
 # ---------------------------------------------------------------------------
+
+
+async def rename_resident(principal: dict, resident_id: str, name: str) -> dict[str, str]:
+    _, domain_id, user_id = _scope(principal)
+    async with base._storage() as session:
+        row = await session.scalar(
+            select(GpuResidentInstance)
+            .where(GpuResidentInstance.resident_id == resident_id, GpuResidentInstance.domain_id == domain_id)
+            .with_for_update()
+        )
+        if row is None or row.status == "removing":
+            raise HTTPException(404, "gpu_resident_not_found")
+        if row.name != name:
+            previous = row.name
+            row.name = name
+            try:
+                await session.flush()
+            except IntegrityError as exc:
+                raise HTTPException(409, "gpu_resident_name_taken") from exc
+            session.add(
+                ActivityLog(
+                    project_id=row.project_id,
+                    user_id=user_id,
+                    username=str(principal.get("username") or user_id)[:255],
+                    resource_type="instance",
+                    resource_id=resident_id,
+                    resource_name=name,
+                    action="gpu.resident_rename",
+                    status="success",
+                    service="afterglow",
+                    source="afterglow",
+                    extra={"previous_name": previous},
+                )
+            )
+            await session.commit()
+    return {"resident_id": resident_id, "name": name}
 
 
 async def set_gpu_device_limit(

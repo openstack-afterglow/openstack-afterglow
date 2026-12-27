@@ -3,7 +3,7 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { api } from '$lib/api/client';
-	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
+	import { Alert, Button, Card, Field, PageHeader, PageShell, Pill, TextInput } from '$lib/components/ui';
 	import GpuSpec from './GpuSpec.svelte';
 	import ResidentGraphs from './ResidentGraphs.svelte';
 	import ExternalServerCheck from './ExternalServerCheck.svelte';
@@ -36,7 +36,7 @@
 	import { residentCan } from '$lib/utils/residentGpu';
 	import { residentOriginLabel } from '$lib/utils/residentState';
 
-	let { residentId, inPanel = false }: { residentId: string; inPanel?: boolean } = $props();
+	let { residentId, inPanel = false, onrenamed }: { residentId: string; inPanel?: boolean; onrenamed?: () => void } = $props();
 
 	interface Details {
 		resident: ResidentInstance;
@@ -56,6 +56,42 @@
 
 	let destroyed = false;
 	onDestroy(() => { destroyed = true; });
+
+	const renameId = $props.id();
+	let editingName = $state(false);
+	let displayName = $state('');
+	let renameBusy = $state(false);
+	let renameError = $state('');
+
+	async function saveName(event: SubmitEvent) {
+		event.preventDefault();
+		const { token, projectId } = $auth;
+		const view = $scope;
+		const id = residentId;
+		if (!token || !projectId || !details?.canManage || renameBusy) return;
+		const current = () => !destroyed && $scope === view && residentId === id;
+		renameBusy = true;
+		renameError = '';
+		try {
+			const result = await api.put<{ name: string }>(`/api/v1/gpu-reservations/resident-instances/${encodeURIComponent(id)}/display-name`, { name: displayName }, token, projectId);
+			if (!current()) return;
+			if (details) details = { ...details, resident: { ...details.resident, name: result.name } };
+			editingName = false;
+			onrenamed?.();
+		} catch (error) {
+			if (current()) renameError = reservationErrorText(error, ti('gpuReservation.loadError'));
+		} finally {
+			if (current()) renameBusy = false;
+		}
+	}
+
+	$effect(() => {
+		$scope;
+		residentId;
+		editingName = false;
+		renameBusy = false;
+		renameError = '';
+	});
 
 	async function setLimit(id: string, enabled: boolean) {
 		const { token, projectId } = $auth;
@@ -191,17 +227,32 @@
 	{:else}
 		<Button href="/dashboard/compute/gpu-reservations" variant="secondary" size="sm">{t('detail.back')}</Button>
 	{/if}
-	<PageHeader breadcrumb={ti('gpuReservation.breadcrumb')} title={resident?.name ?? t('detail.title')} class="break-words">
+	<PageHeader breadcrumb={ti('gpuReservation.breadcrumb')} title={resident?.name ?? t('detail.title')} class="[overflow-wrap:anywhere]">
 		{#snippet actions()}
 			{#if resident}
 				{#if resident.management}<Pill tone="neutral">{residentOriginLabel(resident.management)}</Pill>{/if}
 				<Pill tone={resident.ready ? 'success' : residentShownStatus(resident) === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(residentShownStatus(resident))}</Pill>
+			{/if}
+			{#if details?.canManage && resident && resident.status !== 'removing' && !editingName}
+				<Button variant="secondary" onclick={() => { displayName = resident!.name; renameError = ''; editingName = true; }}>{tr('resident.rename')}</Button>
 			{/if}
 			{#if details?.canManage && sameProject && resident?.instance_id}
 				<Button href={`/dashboard/compute/instances/${encodeURIComponent(resident.instance_id)}`}>{t('detail.instance')}</Button>
 			{/if}
 		{/snippet}
 	</PageHeader>
+	{#if editingName && details?.canManage}
+		<form class="space-y-3 rounded-lg border border-line p-4" onsubmit={saveName}>
+			<Field label={tr('resident.name')} for={renameId} required help={tr('resident.nameHint', { count: displayName.length, max: 63 })}>
+				<TextInput id={renameId} name="name" bind:value={displayName} maxlength={63} required disabled={renameBusy} />
+			</Field>
+			{#if renameError}<Alert tone="danger">{renameError}</Alert>{/if}
+			<div class="flex flex-wrap gap-2">
+				<Button type="submit" disabled={renameBusy || !displayName.trim()}>{tc('actions.confirm')}</Button>
+				<Button variant="secondary" disabled={renameBusy} onclick={() => { editingName = false; }}>{tc('actions.cancel')}</Button>
+			</div>
+		</form>
+	{/if}
 	{#if loadState === 'loading'}
 		<LoadingState variant="section" />
 	{:else if loadState === 'error'}

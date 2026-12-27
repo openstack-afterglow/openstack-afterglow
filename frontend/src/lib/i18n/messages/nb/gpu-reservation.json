@@ -1,4 +1,6 @@
 {
+	"resident.rename": "Rediger visningsnavn",
+	"resident.nameHint": "Bruk et kort navn som er lett å lese ({count}/{max}).",
 	"notice.ready": "Reservasjoner klare for tilkobling: {count}",
 	"notice.connect": "Koble til",
 	"notice.later": "Senere",

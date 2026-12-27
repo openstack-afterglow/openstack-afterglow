@@ -1,4 +1,6 @@
 {
+	"resident.rename": "表示名を編集",
+	"resident.nameHint": "読みやすい短い名前を推奨します（{count}/{max} 文字）。",
 	"notice.ready": "接続できる予約：{count} 件",
 	"notice.connect": "接続",
 	"notice.later": "後で",

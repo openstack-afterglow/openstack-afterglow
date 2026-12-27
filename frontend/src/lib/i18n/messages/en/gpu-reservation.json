@@ -1,4 +1,6 @@
 {
+	"resident.rename": "Edit display name",
+	"resident.nameHint": "Use a short name for readability ({count}/{max}).",
 	"notice.ready": "Bookings ready to connect: {count}",
 	"notice.connect": "Connect",
 	"notice.later": "Later",
