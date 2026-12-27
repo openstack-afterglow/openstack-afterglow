@@ -668,5 +668,9 @@
 	"adminUserStats.requestSplit": "Web {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "Bruk av personlige API-nøkler (uten domene)",
 	"adminDomainStats.personalKeysHelp": "En personlig API-nøkkel tilhører eieren, ikke et domene, og belastes eierens lommebok. Den inngår verken i en domenekredittpott eller i domenesummene over.",
-	"adminDomainStats.personalKeyOwners": "Brukere av disse nøklene"
+	"adminDomainStats.personalKeyOwners": "Brukere av disse nøklene",
+	"imageProgress.queued": "Venter på at bildegenereringen skal starte…",
+	"imageProgress.running": "Genererer bilde…",
+	"imageProgress.failed": "Kunne ikke generere bildet.",
+	"imageProgress.canceled": "Bildegenereringen ble avbrutt."
 }

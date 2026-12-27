@@ -126,7 +126,7 @@ Lumen 텍스트 채팅 상단에는 모델·에이전트 선택과 기록·출�
 
 이미지 Studio의 스타일 썸네일은 provider 옵션이 아니다. 제출 `prompt` 끝에 화면에 표시한 `스타일: …` 지시문을 붙이고, 스타일 식별자도 idempotency fingerprint에 포함한다. 오디오 Studio의 TTS는 선택 모델 capability의 `available_voices`/`available_formats`만 노출하고, 응답 오디오 Blob을 object URL로 재생·다운로드한다. STT는 capability `available_timestamp_granularities`에 `segment`가 있을 때만 `timestamp_granularities: ["segment"]`를 보낸다. 응답 `segments`는 시간순·비중첩·범위를 다시 검사한 뒤 구간 표와 TXT/SRT로 내보내며, 요청한 timing이 빠진 응답은 실패로 처리하고 구간을 추정하지 않는다. Timing을 지원하지 않는 모델은 TXT만 제공한다. 브라우저 CSP는 이 재생에 `media-src 'self' blob:`만 허용한다.
 
-제출 `style` 식별자는 갤러리 표시용 메타데이터이며 provider 옵션이 아니다. 공유는 기본 꺼짐이다. 요청 `share: true`는 완료한 결과를 같은 조직 도메인에 공유하며, 이후 소유자가 공유 상태를 바꿀 수 있다. Lumen의 `generate_image` 기본 제공 도구가 성공한 경우, 텍스트 채팅은 반환된 canonical 이미지 또는 이미지 파일을 현재 사용자의 세션으로 조회해 대화 내에 표시한다.
+제출 `style` 식별자는 갤러리 표시용 메타데이터이며 provider 옵션이 아니다. 공유는 기본 꺼짐이다. 요청 `share: true`는 완료한 결과를 같은 조직 도메인에 공유하며, 이후 소유자가 공유 상태를 바꿀 수 있다. Lumen의 `generate_image` 기본 제공 도구가 성공한 경우, 텍스트 채팅은 반환된 canonical 이미지 또는 이미지 파일을 현재 사용자의 세션으로 조회해 대화 내에 표시한다. 그 전까지는 run journal 이벤트만으로 대화에 진행 자리표시자를 표시한다: 승인 직후 `tool.call.started` 전에는 시작 대기, 호출 중에는 생성 중, `tool.call.completed`의 실패나 run의 실패·취소 뒤에는 움직임 없는 실패·취소 문구다. 진행률은 제공되지 않으므로 표시하지 않는다.
 
 ## Lumen 표준 프로젝트 권한
 

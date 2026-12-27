@@ -19,6 +19,7 @@ from app.models.compute import ImageDetail, ImageInfo
 from app.services import glance, image_verification
 from app.services.cache import invalidate
 from app.services.image_refs import ImageReferenceError, image_reference_fields, normalize_image_reference
+from app.services.p2v_image import PrivateImportError
 
 _logger = logging.getLogger(__name__)
 
@@ -288,6 +289,8 @@ async def update_admin_image(
         )
         await invalidate("afterglow:glance:*:images")
         return (await image_verification.enrich([result]))[0]
+    except PrivateImportError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as e:
         _logger.warning("이미지 수정 실패: %s", e)
 

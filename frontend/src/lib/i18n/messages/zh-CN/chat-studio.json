@@ -668,5 +668,9 @@
 	"adminUserStats.requestSplit": "网页 {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "个人 API 密钥用量（无域）",
 	"adminDomainStats.personalKeysHelp": "个人 API 密钥属于其所有者而不是域，费用从所有者的钱包扣除，不计入任何域额度池和上方的各域合计。",
-	"adminDomainStats.personalKeyOwners": "使用这些密钥的用户"
+	"adminDomainStats.personalKeyOwners": "使用这些密钥的用户",
+	"imageProgress.queued": "正在等待开始生成图片…",
+	"imageProgress.running": "正在生成图片…",
+	"imageProgress.failed": "图片生成失败。",
+	"imageProgress.canceled": "图片生成已取消。"
 }
