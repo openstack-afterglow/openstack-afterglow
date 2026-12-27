@@ -2715,9 +2715,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "4932b174889e98bd48843668aeb97913998ce67bf9b09956f990605dbdb7baf2",
-  "reviewed_at": "2026-12-27T10:07:25Z",
-  "summary": "Release 1.58.28 with the Pillow and certifi security update"
+  "source_sha256": "c2eceb5188de8a73b5b7e452f6ed5fa026462dc6dda5a939cf7f3595880adf90",
+  "reviewed_at": "2026-12-27T10:40:22Z",
+  "summary": "Chat image generation progress derived from run events, on top of release 1.58.28; no backend contract changes"
 }
 ```
 <!-- architecture-review:end -->

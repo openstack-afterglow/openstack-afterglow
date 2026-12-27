@@ -668,5 +668,9 @@
 	"adminUserStats.requestSplit": "웹 {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "개인 API 키 사용량 (도메인 없음)",
 	"adminDomainStats.personalKeysHelp": "개인 API 키는 도메인이 아니라 키 소유자에게 속하며 소유자의 지갑에서 차감됩니다. 도메인 크레딧 풀과 위 도메인별 합계에는 포함되지 않습니다.",
-	"adminDomainStats.personalKeyOwners": "이 키를 쓴 사용자"
+	"adminDomainStats.personalKeyOwners": "이 키를 쓴 사용자",
+	"imageProgress.queued": "이미지 생성 시작을 기다리는 중…",
+	"imageProgress.running": "이미지를 생성하는 중…",
+	"imageProgress.failed": "이미지를 생성하지 못했습니다.",
+	"imageProgress.canceled": "이미지 생성이 취소되었습니다."
 }
