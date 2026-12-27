@@ -74,6 +74,8 @@ const motionTokenNames = [
 	'--motion-duration-base',
 	'--motion-duration-panel',
 	'--motion-duration-data',
+	'--motion-duration-sidebar',
+	'--motion-ease-sidebar',
 	'--motion-duration-scene',
 	'--motion-ease-standard',
 	'--motion-ease-out',
@@ -88,6 +90,7 @@ const motionTokenNames = [
 const reducedMotionDurationDeclarations = [
 	'--motion-duration-scene: 0.01ms',
 	'--motion-duration-shimmer: 0.01ms',
+	'--motion-duration-sidebar: 0.01ms',
 	'--motion-duration-stagger: 0ms',
 ];
 
@@ -126,6 +129,7 @@ const motionDurationExports = [
 	'base: 160',
 	'panel: 200',
 	'data: 500',
+	'sidebar: 580',
 	'scene: 720',
 	'shimmer: 1600',
 	'stagger: 40',
@@ -142,6 +146,8 @@ const motionCssVars = [
 	"durationBase: 'var(--motion-duration-base)'",
 	"durationPanel: 'var(--motion-duration-panel)'",
 	"durationData: 'var(--motion-duration-data)'",
+	"durationSidebar: 'var(--motion-duration-sidebar)'",
+	"easeSidebar: 'var(--motion-ease-sidebar)'",
 	"durationScene: 'var(--motion-duration-scene)'",
 	"easeStandard: 'var(--motion-ease-standard)'",
 	"easeOut: 'var(--motion-ease-out)'",

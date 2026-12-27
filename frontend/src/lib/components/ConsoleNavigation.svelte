@@ -131,10 +131,45 @@
 	const sidebarState = $derived(dockedMenu ? 'expanded' : hasContext ? ($sidebarExpanded ? 'expanded' : 'collapsed') : 'hidden');
 	// Width transitions start after the first frame so that a restored or hidden state never animates on load.
 	let motionReady = $state(false);
+	let applePlatform = $state(false);
 	onMount(() => {
 		const frame = requestAnimationFrame(() => { motionReady = true; });
-		return () => cancelAnimationFrame(frame);
+		applePlatform = /Mac|iPhone|iPad/.test(navigator.platform);
+		// Between the phone breakpoint and a laptop the rail is folded by itself; a wider window restores the choice.
+		const narrow = window.matchMedia?.('(max-width: 1023px)');
+		const applyNarrow = () => sidebarExpanded.setNarrow(Boolean(narrow?.matches));
+		applyNarrow();
+		narrow?.addEventListener?.('change', applyNarrow);
+		return () => {
+			cancelAnimationFrame(frame);
+			narrow?.removeEventListener?.('change', applyNarrow);
+		};
 	});
+	$effect(() => {
+		const owner = $auth.userId && $auth.identityDomainId
+			? `${encodeURIComponent($auth.identityDomainId)}.${encodeURIComponent($auth.userId)}` : '';
+		untrack(() => sidebarExpanded.setOwner(owner));
+	});
+	const foldShortcut = $derived(applePlatform ? '⌘\\' : 'Ctrl+\\');
+	const foldLabel = $derived($sidebarExpanded ? t('accessibility.collapseServiceMenu') : t('accessibility.expandServiceMenu'));
+	function toggleByShortcut(event: KeyboardEvent) {
+		if (mobile || !hasContext || $sidebarOpen || event.defaultPrevented || event.repeat) return;
+		if (event.code !== 'Backslash' || event.shiftKey || event.altKey) return;
+		if (applePlatform ? !event.metaKey : !event.ctrlKey) return;
+		// Text fields and the terminal keep their own meaning of the key.
+		if ((event.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .xterm')) return;
+		event.preventDefault();
+		sidebarExpanded.toggle();
+	}
+	/** The rail shows a name beside its icon on hover and on keyboard focus. */
+	let railTip = $state<{ label: string; top: number } | null>(null);
+	function showRailTip(event: Event, label: string) {
+		if (sidebarState !== 'collapsed') return;
+		const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+		railTip = { label, top: box.top + box.height / 2 };
+	}
+	function hideRailTip() { railTip = null; }
+	$effect(() => { if (sidebarState !== 'collapsed') railTip = null; });
 	let menuOpenerId = 'app-sidebar-trigger';
 	function openAllServices() {
 		menuOpenerId = 'app-service-all-services';
@@ -183,7 +218,6 @@
 	});
 
 	function selectPage() {
-		sidebarExpanded.open();
 		sidebarOpen.close();
 		serviceQuery = '';
 	}
@@ -193,14 +227,14 @@
 	}
 </script>
 
-<svelte:window onkeydown={closeDockedMenu} />
+<svelte:window onkeydown={(event) => { closeDockedMenu(event); toggleByShortcut(event); }} />
 
 <!-- One docked column: it takes its own width, pushes the content and is separated by a single divider. -->
 <div class="console-sidebar-space hidden w-[var(--app-sidebar-offset)] shrink-0 md:block" data-motion={motionReady ? 'ready' : undefined} aria-hidden="true"></div>
 {#if !mobile}
-<aside id="app-service-sidebar" aria-label={dockedMenu ? t(rootHref === '/admin' ? 'accessibility.adminNavigation' : 'accessibility.userNavigation') : t('accessibility.pageMenu')} inert={sidebarState === 'hidden'} aria-hidden={sidebarState === 'hidden' ? 'true' : undefined} data-state={sidebarState} data-motion={motionReady ? 'ready' : undefined} class="console-sidebar fixed bottom-0 left-0 top-[var(--app-header-height)] z-[var(--z-sidebar)] hidden w-[var(--app-sidebar-offset)] flex-col overflow-hidden border-r border-line bg-surface-base md:flex">
+<aside id="app-service-sidebar" aria-label={dockedMenu ? t(rootHref === '/admin' ? 'accessibility.adminNavigation' : 'accessibility.userNavigation') : t('accessibility.pageMenu')} inert={sidebarState === 'hidden'} aria-hidden={sidebarState === 'hidden' ? 'true' : undefined} data-state={sidebarState} data-motion={motionReady ? 'ready' : undefined} class="console-sidebar fixed bottom-0 left-0 top-[var(--app-header-height)] z-[var(--z-sidebar)] hidden w-[var(--app-sidebar-offset)] flex-col overflow-hidden bg-surface-canvas md:flex">
 	<!-- Contents keep their final width while the column animates, so labels never wrap or squeeze. -->
-	<div class="console-sidebar-content flex h-full min-h-0 flex-col" data-collapsed={sidebarState === 'collapsed' ? '' : undefined}>
+	<div class="console-sidebar-content flex h-full min-h-0 flex-col">
 	{#if dockedMenu}
 		<div id="app-navigation-menu" data-navigation-layout="docked" use:dockedMenuFocus class="flex min-h-0 flex-1 flex-col">
 			<div class="flex min-h-16 shrink-0 items-center gap-2 border-b border-line px-4 py-2">
@@ -255,41 +289,46 @@
 			</div>
 		</div>
 	{:else if hasContext}
-		<div class="flex min-h-16 shrink-0 items-center gap-2 py-2" class:px-4={$sidebarExpanded} class:justify-center={!$sidebarExpanded}>
-			{#if $sidebarExpanded}
-				{#if current?.icon}<svg class="size-5 shrink-0 text-ink-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d={current.icon} /></svg>{/if}
+		<div class="console-sidebar-head relative flex min-h-16 shrink-0 items-center px-4 py-2">
+			<div class="console-sidebar-label flex min-w-0 flex-1 items-center gap-[9px] pl-[9px] pr-12">
+				{#if current?.icon}<svg class="size-[1.125rem] shrink-0 text-ink-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d={current.icon} /></svg>{/if}
 				<div class="min-w-0 flex-1">
 					{#if current && current.label !== pageTitle}<p class="truncate text-xs text-ink-2">{current.label}</p>{/if}
 					<h2 class="truncate text-[0.9375rem] font-semibold text-ink-0" title={pageTitle}>{pageTitle}</h2>
 				</div>
-			{/if}
-			<button id="app-service-sidebar-toggle" type="button" onclick={sidebarExpanded.toggle} aria-expanded={$sidebarExpanded} aria-controls="app-service-navigation" aria-label={$sidebarExpanded ? t('accessibility.collapseServiceMenu') : t('accessibility.expandServiceMenu')} title={$sidebarExpanded ? t('accessibility.collapseServiceMenu') : t('accessibility.expandServiceMenu')} class="flex size-11 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-surface-sunken hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
-				<svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d={$sidebarExpanded ? 'M9 4v16M14 8l-4 4 4 4M4 4h16v16H4z' : 'M9 4v16M12 8l4 4-4 4M4 4h16v16H4z'} /></svg>
+			</div>
+			<!-- One button in both states: it keeps its height and only slides with the column's edge. -->
+			<button id="app-service-sidebar-toggle" type="button" onclick={() => { hideRailTip(); sidebarExpanded.toggle(); }} aria-expanded={$sidebarExpanded} aria-controls="app-service-navigation" aria-label={foldLabel} title={sidebarState === 'collapsed' ? undefined : `${foldLabel} (${foldShortcut})`} aria-keyshortcuts={applePlatform ? 'Meta+Backslash' : 'Control+Backslash'} onpointerenter={(event) => showRailTip(event, `${foldLabel} (${foldShortcut})`)} onpointerleave={hideRailTip} onfocus={(event) => showRailTip(event, `${foldLabel} (${foldShortcut})`)} onblur={hideRailTip} class="console-fold-toggle absolute right-4 flex size-9 shrink-0 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-surface-sunken hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+				<svg class="size-[1.125rem]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d={$sidebarExpanded ? 'M9 4v16M14 8l-4 4 4 4M4 4h16v16H4z' : 'M9 4v16M12 8l4 4-4 4M4 4h16v16H4z'} /></svg>
 			</button>
 		</div>
-		<div class="mb-2 shrink-0 border-b border-line pb-2" class:px-3={$sidebarExpanded}>
-			<button type="button" id="app-service-all-services" onclick={openAllServices} aria-controls="app-navigation-menu" aria-expanded={$sidebarOpen} title={t('accessibility.allServices')} class="nav-item service-nav-item w-full gap-3 text-left" class:nav-compact={!$sidebarExpanded}>
-				<svg class="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m10 6-6 6 6 6M4 12h16" /></svg>
-				<span class:sr-only={!$sidebarExpanded}>{t('accessibility.allServices')}</span>
+		<div class="mb-2 shrink-0 border-b border-line px-4 pb-2">
+			<button type="button" id="app-service-all-services" onclick={() => { hideRailTip(); openAllServices(); }} aria-controls="app-navigation-menu" aria-expanded={$sidebarOpen} aria-haspopup="true" title={sidebarState === 'collapsed' ? undefined : t('accessibility.allServices')} onpointerenter={(event) => showRailTip(event, t('accessibility.allServices'))} onpointerleave={hideRailTip} onfocus={(event) => showRailTip(event, t('accessibility.allServices'))} onblur={hideRailTip} class="nav-item service-nav-item w-full text-left">
+				<svg class="size-[1.125rem] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m10 6-6 6 6 6M4 12h16" /></svg>
+				<span class="console-sidebar-label">{t('accessibility.allServices')}</span>
 			</button>
 		</div>
-		<nav id="app-service-navigation" aria-label={t('accessibility.currentService')} class="min-h-0 flex-1 space-y-0.5 overflow-y-auto pb-4 pt-1" class:px-3={$sidebarExpanded} class:overflow-x-hidden={!$sidebarExpanded}>
+		<nav id="app-service-navigation" aria-label={t('accessibility.currentService')} class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-4 pt-1" onscroll={hideRailTip}>
 			{#each contextItems as item (item.href)}
-				<a href={item.href} title={item.label} aria-current={current?.item.href === item.href ? 'page' : undefined} class="nav-item service-nav-item gap-3" class:nav-active={current?.item.href === item.href} class:nav-compact={!$sidebarExpanded}>
-					<svg class="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d={item.icon} /></svg>
-					<span class:sr-only={!$sidebarExpanded} class:truncate={$sidebarExpanded}>{item.label}</span>
+				<a href={item.href} title={sidebarState === 'collapsed' ? undefined : item.label} aria-current={current?.item.href === item.href ? 'page' : undefined} onpointerenter={(event) => showRailTip(event, item.label)} onpointerleave={hideRailTip} onfocus={(event) => showRailTip(event, item.label)} onblur={hideRailTip} class="nav-item service-nav-item" class:nav-active={current?.item.href === item.href}>
+					<svg class="size-[1.125rem] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d={item.icon} /></svg>
+					<span class="console-sidebar-label truncate">{item.label}</span>
 				</a>
 			{/each}
 		</nav>
-		{#if $sidebarExpanded}
-			<div class="min-h-0 max-h-[40%] shrink-0 overflow-y-auto border-t border-line">
+		<!-- The footer keeps its place and width; the rail only fades it out. -->
+		<div class="console-sidebar-footer min-h-0 max-h-[40%] shrink-0 overflow-y-auto overflow-x-hidden border-t border-line" inert={sidebarState === 'collapsed'}>
+			<div class="console-sidebar-footer-content">
 				<ExperienceSupportCode />
 				{#if footer}{@render footer()}{/if}
 			</div>
-		{/if}
+		</div>
 	{/if}
 	</div>
 </aside>
+{#if railTip && sidebarState === 'collapsed'}
+	<div class="console-rail-tip" style:top="{railTip.top}px" aria-hidden="true">{railTip.label}</div>
+{/if}
 {/if}
 
 {#if mobile && $sidebarOpen}
@@ -393,21 +432,84 @@
 <style>
 	.console-sidebar-space[data-motion='ready'],
 	.console-sidebar[data-motion='ready'] {
-		transition: width var(--motion-duration-panel) var(--motion-ease-emphasized), visibility 0s;
+		transition: width var(--motion-duration-sidebar) var(--motion-ease-sidebar), visibility 0s;
 	}
 	/* The column and its divider leave the tree only after the collapse has finished. */
 	.console-sidebar[data-state='hidden'] {
 		visibility: hidden;
 	}
 	.console-sidebar[data-state='hidden'][data-motion='ready'] {
-		transition: width var(--motion-duration-panel) var(--motion-ease-emphasized), visibility 0s linear var(--motion-duration-panel);
+		transition: width var(--motion-duration-sidebar) var(--motion-ease-sidebar), visibility 0s linear var(--motion-duration-sidebar);
+	}
+	/* One divider and the page's own ground: the sidebar and the page are one level. Drawn over the box so
+	   that the rail keeps its full 4.25rem for a 16px gap on both sides of a 36px row. */
+	.console-sidebar::after {
+		content: '';
+		position: absolute;
+		inset-block: 0;
+		inset-inline-end: 0;
+		width: 1px;
+		background: var(--color-line);
+		pointer-events: none;
 	}
 	.console-sidebar-content {
-		width: calc(var(--app-sidebar-width) - 1px);
-		flex-shrink: 0;
+		width: 100%;
 	}
-	.console-sidebar-content[data-collapsed] {
-		width: calc(var(--app-sidebar-collapsed-width) - 1px);
+	.console-sidebar-footer-content {
+		width: calc(var(--app-sidebar-width) - 1px);
+	}
+	/* Labels never wrap: they are clipped by the column, leave in the first half of a fold and
+	   return in the second half of an unfold. They stay in the accessibility tree. */
+	.console-sidebar-label,
+	.console-sidebar-footer {
+		white-space: nowrap;
+		overflow: hidden;
+	}
+	.console-sidebar-footer {
+		white-space: normal;
+	}
+	.console-sidebar[data-motion='ready'] .console-sidebar-label,
+	.console-sidebar[data-motion='ready'] .console-sidebar-footer {
+		transition:
+			opacity calc(var(--motion-duration-sidebar) / 2) linear calc(var(--motion-duration-sidebar) / 2),
+			visibility 0s linear calc(var(--motion-duration-sidebar) / 2);
+	}
+	:global(:root[data-console-sidebar='collapsed']) .console-sidebar-label,
+	:global(:root[data-console-sidebar='collapsed']) .console-sidebar-footer {
+		opacity: 0;
+	}
+	:global(:root[data-console-sidebar='collapsed']) .console-sidebar-footer {
+		visibility: hidden;
+	}
+	:global(:root[data-console-sidebar='collapsed']) .console-sidebar[data-motion='ready'] .console-sidebar-label {
+		transition: opacity calc(var(--motion-duration-sidebar) / 2) linear;
+	}
+	:global(:root[data-console-sidebar='collapsed']) .console-sidebar[data-motion='ready'] .console-sidebar-footer {
+		transition: opacity calc(var(--motion-duration-sidebar) / 2) linear, visibility 0s linear calc(var(--motion-duration-sidebar) / 2);
+	}
+	.console-rail-tip {
+		position: fixed;
+		z-index: var(--z-popover);
+		left: calc(var(--app-sidebar-offset) + 0.25rem);
+		transform: translateY(-50%);
+		max-width: 16rem;
+		padding: 0.25rem 0.5rem;
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-md);
+		background: var(--color-surface-raised);
+		box-shadow: var(--shadow-popover);
+		color: var(--color-ink-0);
+		font-size: 0.75rem;
+		white-space: nowrap;
+		pointer-events: none;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.console-sidebar[data-motion='ready'] .console-sidebar-label,
+		.console-sidebar[data-motion='ready'] .console-sidebar-footer,
+		:global(:root[data-console-sidebar='collapsed']) .console-sidebar[data-motion='ready'] .console-sidebar-label,
+		:global(:root[data-console-sidebar='collapsed']) .console-sidebar[data-motion='ready'] .console-sidebar-footer {
+			transition: opacity 150ms linear;
+		}
 	}
 	.nav-item {
 		display: flex;
@@ -433,20 +535,20 @@
 		background: var(--color-surface-selected);
 		font-weight: 600;
 	}
+	/* 36px rows, 18px icons, 9px between icon and label: the icon centre sits 34px from the window edge,
+	   half of the 68px rail. */
 	.service-nav-item {
-		min-height: 2.75rem;
-	}
-	.nav-compact {
-		width: 2.75rem;
-		margin-inline: auto;
-		justify-content: center;
-		padding: 0.375rem;
+		min-height: 2.25rem;
+		overflow: hidden;
+		gap: 9px;
+		padding-inline: 9px;
+		border-radius: var(--radius-lg);
 	}
 	.nav-chevron {
 		transition: transform var(--motion-duration-fast) var(--motion-ease-standard);
 	}
 	@media (max-width: 767px), (pointer: coarse) {
-		.nav-item, #app-navigation-close {
+		.nav-item, .service-nav-item, #app-navigation-close {
 			min-height: 2.75rem;
 		}
 		#app-navigation-close {

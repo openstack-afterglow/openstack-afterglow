@@ -228,7 +228,7 @@
   --app-header-height: 3rem;
   --app-content-max-width: 80rem;
   --app-sidebar-width: 15rem;
-  --app-sidebar-collapsed-width: 3.5rem;
+  --app-sidebar-collapsed-width: 4.25rem;
   --app-sidebar-offset: var(--app-sidebar-width);
   --z-sidebar: 30;
   --z-header: 35;
@@ -243,6 +243,9 @@
   --motion-duration-base: 160ms;
   --motion-duration-panel: 200ms;
   --motion-duration-data: 500ms;
+  /* The left column folds quickly off the mark and settles slowly. */
+  --motion-duration-sidebar: 580ms;
+  --motion-ease-sidebar: cubic-bezier(0.32, 0.72, 0, 1);
   /* Route-scene choreography: landing → login morph and the console entry overlay. */
   --motion-duration-scene: 720ms;
   --motion-ease-standard: ease;
@@ -1201,6 +1204,7 @@ body.driver-active > :is(.search-select-popover, .table-column-popover) * { poin
     --motion-duration-base: 0.01ms;
     --motion-duration-panel: 0.01ms;
     --motion-duration-data: 0.01ms;
+    --motion-duration-sidebar: 0.01ms;
     --motion-duration-scene: 0.01ms;
     --motion-duration-shimmer: 0.01ms;
     --motion-duration-stagger: 0ms;
