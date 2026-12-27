@@ -28,6 +28,7 @@
 	import GpuAccessPanel from './GpuAccessPanel.svelte';
 	import GpuGithubKeys from './GpuGithubKeys.svelte';
 	import { registerGpuSshKey } from './gpuSshKeys';
+	import { readGpuKeyChoice, rememberGpuKeyChoice } from './gpuKeyMemory';
 
 	interface Props {
 		quota?: BookingQuotaUsage | null;
@@ -72,11 +73,12 @@
 	let startsLocal = $state(toLocalDateTime(initial.start));
 	let endsLocal = $state(toLocalDateTime(initial.end));
 	let note = $state(initial.note);
-	let chosenKeySource = $state<'mine' | 'paste' | 'github' | null>(untrack(() => editing?.ssh_access?.method === 'github' ? 'github' : null));
+	const remembered = readGpuKeyChoice($auth.userId);
+	let chosenKeySource = $state<'mine' | 'paste' | 'github' | null>(untrack(() => editing?.ssh_access?.method === 'github' ? 'github' : remembered?.source ?? null));
 	// Editing a booking of a GitHub account keeps that account unless another key is picked.
-	let githubUsername = $state(untrack(() => editing?.ssh_access?.github_login ?? ''));
+	let githubUsername = $state(untrack(() => editing?.ssh_access?.github_login ?? remembered?.githubUsername ?? ''));
 	// One list for both kinds: OpenStack key pairs are linked automatically, extra keys come from My SSH keys.
-	let selectedKey = $state<string | null>(null);
+	let selectedKey = $state<string | null>(remembered?.key ?? null);
 	let savePastedKey = $state(true);
 	let publicKey = $state('');
 	let publicKeyError = $state('');
@@ -151,7 +153,7 @@
 		...keypairs.map((row) => `kp:${row.name}`),
 		...registeredKeys.map((key) => `reg:${key.key_id}`),
 	]);
-	const keySource = $derived(chosenKeySource ?? (keyChoices.length ? 'mine' : 'paste'));
+	const keySource = $derived(chosenKeySource === 'github' || chosenKeySource === 'paste' ? chosenKeySource : keyChoices.length ? 'mine' : 'paste');
 	const myKey = $derived(selectedKey !== null && keyChoices.includes(selectedKey) ? selectedKey : (keyChoices[0] ?? ''));
 	const cleanNote = $derived(note.trim());
 	const noteInvalid = $derived(/[\u0000-\u001f\u007f]/.test(cleanNote));
@@ -240,11 +242,14 @@
 		const row = editing;
 		const lane = residentId;
 		const userId = $auth.userId;
+		const chosen = source === 'mine' ? myKey : undefined;
+		const account = source === 'github' ? githubUsername.trim() : undefined;
 		const key = source === 'github' ? { github_username: githubUsername.trim() }
 			: source === 'paste' ? { ssh_public_key: pasted }
 			: myKey.startsWith('kp:') ? { key_name: myKey.slice(3) } : { key_id: myKey.slice(4) };
 		void mutate(async (token, projectId) => {
 			let bookingKey = key;
+			let used: Parameters<typeof rememberGpuKeyChoice>[1] = { source, key: chosen, githubUsername: account };
 			if (registerPasted) {
 				const registered = await registerGpuSshKey(pasted, token, projectId);
 				if (destroyed || $auth.userId !== userId || $auth.projectId !== projectId) return;
@@ -252,8 +257,10 @@
 				if (!$canWrite || !$auth.token) throw new ApiError(403, 'gpu_reservation_project_write_required');
 				token = $auth.token;
 				bookingKey = { key_id: registered.key_id };
+				// A saved pasted key is one of "my keys" from now on.
+				used = { source: 'mine', key: `reg:${registered.key_id}` };
 			}
-			return apiMut(t('reserve.title'), () => withLocalizedReservationErrors(() => {
+			await apiMut(t('reserve.title'), () => withLocalizedReservationErrors(() => {
 				if (row) return api.put(
 					`/api/v1/gpu-reservations/resident/${row.reservation_id}`,
 					{ revision: initial.revision, ...window, ...bookingKey },
@@ -267,6 +274,7 @@
 				return api.post('/api/v1/gpu-reservations/resident', { reservation_id: id, ...body }, token, projectId, { idempotencyKey: id })
 					.then(() => gpuOperations.track({ id, kind: 'booking', residentId: lane, startsAt: window.starts_at, name: residents.find((entry) => entry.resident_id === lane)?.name ?? '' }));
 			}), { successMessage: t('reserve.done') });
+			rememberGpuKeyChoice(userId, used);
 		});
 	}
 

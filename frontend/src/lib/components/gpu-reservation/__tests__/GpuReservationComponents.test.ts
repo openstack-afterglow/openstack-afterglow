@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { ApiError } from '$lib/api/errors';
 import { t as tc } from '$lib/i18n/ns/common';
 import { t } from '$lib/i18n/ns/gpu-reservation';
@@ -30,6 +30,7 @@ import { t as tResident } from '$lib/i18n/ns/gpu-resident';
 import { t as tm } from '$lib/i18n/ns/gpu-metrics';
 import { timelineHourWidth } from '$lib/utils/gpuTimeline';
 import type { HistoryLane } from '$lib/types/gpuReservation';
+import { auth } from '$lib/stores/auth';
 import GpuAccessPanel from '../GpuAccessPanel.svelte';
 import GpuModeSettings from '../GpuModeSettings.svelte';
 import GpuResidentReservationForm from '../GpuResidentReservationForm.svelte';
@@ -411,6 +412,8 @@ describe('My SSH keys', () => {
 });
 
 describe('Resident booking dialog', () => {
+	// The dialog preselects what the last booking used; start every case without one.
+	beforeEach(() => localStorage.clear());
 	beforeEach(() => {
 		mockPost.mockReset();
 		mockPut.mockReset();
@@ -577,6 +580,41 @@ describe('Resident booking dialog', () => {
 		await fireEvent.click(screen.getByRole('button', { name: tc('actions.confirm') }));
 		await waitFor(() => expect(onsaved).toHaveBeenCalled());
 		expect(mockPost).toHaveBeenCalledWith(`/api/v1/gpu-reservations/${editing.reservation_id}/finish`, {}, 'test-token', 'test-project');
+	});
+
+	const draft = () => ({ residentId: 'lane-1', start: NOW + HOUR, end: NOW + 2 * HOUR });
+	const choiceKey = () => `afterglow:gpu-key-choice:${get(auth).userId}`;
+	const checkedSource = () => document.querySelector<HTMLInputElement>('input[name="gpu-resident-key-source"]:checked')!.parentElement!.textContent!.trim();
+
+	it('preselects the method, saved key and GitHub name of the last booking', () => {
+		localStorage.setItem(choiceKey(), JSON.stringify({ source: 'mine', key: `reg:${sshKey.key_id}`, githubUsername: 'OctoCat' }));
+		openBooking(null, draft(), [], [sshKey]);
+		expect(checkedSource()).toBe(t('keys.title'));
+		expect(document.querySelector<HTMLSelectElement>('#gpu-resident-key-id')!.value).toBe(`reg:${sshKey.key_id}`);
+	});
+
+	it('falls back when the remembered key is gone', () => {
+		localStorage.setItem(choiceKey(), JSON.stringify({ source: 'mine', key: 'reg:gone' }));
+		openBooking(null, draft());
+		expect(document.querySelector<HTMLSelectElement>('#gpu-resident-key-id')!.value).toBe('kp:research-key');
+	});
+
+	it('fills in the remembered GitHub user', () => {
+		localStorage.setItem(choiceKey(), JSON.stringify({ source: 'github', githubUsername: 'OctoCat' }));
+		openBooking(null, draft());
+		expect(document.querySelector<HTMLInputElement>('#gpu-resident-github')!.value).toBe('OctoCat');
+	});
+
+	it('remembers the choice only after the booking was saved, without any key text', async () => {
+		mockPost.mockRejectedValueOnce(new Error('refused')).mockResolvedValue({});
+		const { onsaved } = openBooking(null, draft());
+		await fireEvent.click(saveButton());
+		await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+		expect(localStorage.getItem(choiceKey())).toBeNull();
+		await waitFor(() => expect(saveButton().disabled).toBe(false));
+		await fireEvent.click(saveButton());
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		expect(JSON.parse(localStorage.getItem(choiceKey())!)).toEqual({ source: 'mine', key: 'kp:research-key' });
 	});
 
 	it('makes an ended reservation read-only even before the next worker update', () => {
