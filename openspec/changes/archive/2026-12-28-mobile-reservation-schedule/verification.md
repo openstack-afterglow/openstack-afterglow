@@ -5,3 +5,6 @@
 - CDP touch gestures scrolled the time axis on a swipe without opening a booking, and a hold followed by a drag opened the booking with the chosen start/end. The dialog filled the viewport; actions stayed at the bottom while scrolling; the four-device checklist stayed operable with 44px-high labels.
 - At 768 and 1280 CSS pixels the schedule retained its existing three-column grid. Not a pixel-by-pixel desktop comparison. Physical phones, Safari and live booking submission were not tested.
 - Captures: `/tmp/ag-mobile-ref/{390,458}-{initial,schedule,filters,help,booking,booking-gpus}.png`.
+- Targeted Vitest (`GpuReservationComponents gpu-reservations gpuTimeline gpuReservationWindow`): 7 files, 96 passed. Node runner tests: 9 passed. Svelte check: 0 errors, 17 warnings outside changed files.
+- Nine-language message validation: 0 errors and warnings. Experience catalog generation/check and staged architecture check passed.
+- Full frontend Vitest was interrupted at its 175-second execution limit, with 103 test files marked passed and no final summary. Repository-wide gate, production build, backend and live tests were not completed.
