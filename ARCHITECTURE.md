@@ -2713,9 +2713,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6b047db8392ef5279f3cf49c55aa4ae8f5537ddce661d3eab54cd8b6ec298610",
-  "reviewed_at": "2026-12-27T08:49:17Z",
-  "summary": "Verify integrated calendar sort and ARM hardware rendering, preserving guest facts and migration order 143/144/147"
+  "source_sha256": "7819b5a750b54b90b0c97bcc15577363f0c80c35b31bc40ac148b496bcd72c34",
+  "reviewed_at": "2026-12-27T09:04:21Z",
+  "summary": "Test-only follow-up: use the MCP catalogue permission interface in the resident resize guard test; no structural impact"
 }
 ```
 <!-- architecture-review:end -->
