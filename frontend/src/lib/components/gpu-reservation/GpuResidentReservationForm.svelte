@@ -285,7 +285,7 @@
 		<h2 id={titleId} class="text-lg font-semibold text-ink-0">{editing ? t('reserve.editTitle') : t('reserve.title')}</h2>
 		<p class="mt-1 text-sm text-ink-2">{ti('gpuReservation.timezone', { zone: timezone })}</p>
 		<form class="mt-4 space-y-3" data-tour="gpu-booking-form" aria-busy={saving} onsubmit={submit}>
-			{#if !editing}<GpuBookingQuotaSummary {quota} />{/if}
+			{#if !editing}<GpuBookingQuotaSummary {quota} detail />{/if}
 			{#if !editing && !hasReadyLane && !loading}<Alert tone="warning">{t('reserve.noLanes')}</Alert>{/if}
 			{#if bookerName}
 				<Field label={t('reserve.username')} for="gpu-resident-username">

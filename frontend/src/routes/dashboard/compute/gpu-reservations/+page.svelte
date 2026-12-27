@@ -884,7 +884,6 @@
 	{#if tab === 'reservations'}
 	{#if rule}<p class:resident-rule={resident} class="max-w-3xl text-sm leading-relaxed text-ink-2">{tr('hpc.rule', { vcpus: rule.min_vcpus, ram: rule.over_ram_gib, hours: rule.max_hours })}</p>{/if}
 	<div id="gpu-panel-reservations" class:resident-schedule={resident} class="space-y-5" {...(tabItems.length > 1 ? { role: 'tabpanel', 'aria-labelledby': 'gpu-tabs-reservations', tabindex: 0 } : {})}>
-	<GpuBookingQuotaSummary quota={bookingQuota} />
 	{#each endingSoon as row (row.reservation_id)}
 		<Alert tone="warning">
 			{tr('extend.soon', { name: residentName(row.resident_id) ?? row.instance_request?.name ?? row.gpu_profile, time: formatDate(row.ends_at) })}
@@ -907,6 +906,7 @@
 			list={reservationList}
 			onlist={showBookingList}
 			refresh={refreshControl}
+			quota={quotaSummary}
 			onopendetail={$authReady ? openResidentDetail : undefined}
 			onopenkeys={$auth.token && $auth.projectId ? openPersonalKeys : undefined}
 			tiles={measurements.tiles}
@@ -973,7 +973,7 @@
 					{#if editing}<Button variant="subtle" onclick={resetForm}>{tc('actions.cancel')}</Button>{/if}
 				</div>
 				<form class="space-y-5" onsubmit={submitReservation}>
-					{#if !editing}<GpuBookingQuotaSummary quota={bookingQuota} />{/if}
+					{#if !editing}<GpuBookingQuotaSummary quota={bookingQuota} detail />{/if}
 					{#if legacyTooSoon}<p class="text-sm text-state-danger-text" role="alert">{td('power.lead', { minutes: leadMinutes })}</p>{/if}
 					<input type="hidden" name="starts_at" value={fromLocalDateTime(startsLocal) ?? ''} />
 					<input type="hidden" name="ends_at" value={fromLocalDateTime(endsLocal) ?? ''} />
@@ -1060,6 +1060,10 @@
 	{/if}
 	{/if}
 </PageShell>
+
+{#snippet quotaSummary()}
+	<GpuBookingQuotaSummary quota={bookingQuota} />
+{/snippet}
 
 {#snippet refreshControl()}
 	<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={loading || refreshing} onManualRefresh={() => void refreshNow()} />

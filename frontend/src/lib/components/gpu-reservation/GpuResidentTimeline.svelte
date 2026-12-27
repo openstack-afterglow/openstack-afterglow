@@ -30,6 +30,8 @@
 		list?: Snippet;
 		onlist?: () => void;
 		refresh?: Snippet;
+		/** Shown left of the registration button. */
+		quota?: Snippet;
 		mobileHelpExtra?: Snippet;
 		onopendetail?: (id: string) => void;
 		onopenkeys?: () => void;
@@ -59,6 +61,7 @@
 		list,
 		onlist,
 		refresh,
+		quota,
 		mobileHelpExtra,
 		onopenkeys,
 		onopendetail,
@@ -607,6 +610,7 @@
 				<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
 				<Button variant="secondary" size="sm" onclick={() => (mobileSheet = 'filters')}>{tc('table.filters')}</Button>
 				<Button variant="secondary" size="sm" onclick={() => (mobileSheet = 'help')}>{t('timeline.mobileHelp')}</Button>
+				{#if quota}{@render quota()}{/if}
 				{@render registerButton()}
 			</div>
 		</div>
@@ -625,6 +629,7 @@
 		</div>
 		<p class="text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
 		<div class="ms-auto flex flex-wrap items-center gap-2">
+			{#if quota}{@render quota()}{/if}
 			{@render registerButton()}
 			{#if refresh}{@render refresh()}{/if}
 			{#if onopenkeys}<Button variant="link" size="sm" onclick={onopenkeys}>{t('keys.title')}</Button>{/if}
