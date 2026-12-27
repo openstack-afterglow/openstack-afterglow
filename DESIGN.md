@@ -849,9 +849,17 @@ MCP explicitly reviews client name/ID, full callback, exact requested scope stri
 
 Language selection on an open standalone flow updates text in place. Never locale-key/remount a token-bearing or consent/callback page: username inspection can consume the link, and provider tickets and completed account results are intentionally memory-only. The root render boundary retains these entry instances while preserving existing navigation and session-owner invalidation.
 
-### Chat image generation progress — 2026-12-22
+### Generated image wait and arrival — 2026-12-28
 
-An unfinished built-in `generate_image` call reserves a square placeholder (at most 16rem, never wider than the message) in the assistant turn: the shared character spinner, one decorative warm sweep and a localized `role=status` sentence for waiting or generating. No percentage, estimate or new token. Reduced motion removes the sweep and freezes the spinner. Failure or cancellation collapses it to a static text row (danger text for failure) with no spinner; a finished image replaces it. Pending or denied approvals and unknown outcomes show no placeholder.
+Replaces the 2026-12-22 square chat placeholder. One `ImageEffectBox` serves every generated image: chat (unfinished `generate_image` call and finished images), the Image Studio waiting box and run results, gallery cards and the gallery detail dialog. User uploads and input attachments do not use it.
+
+- **Waiting:** a box with the image's own proportions (the requested size until decoded, square when unknown; gallery cards keep their 4:3 crop) and 14px corners, holding a breathing dot grid drawn from `--color-surface-canvas` and `--color-ink-0`. Edge and dot glows are dark-theme only. Above it a 20px `--color-ink-2` `role=status` line is crossed by a 96px full-ink window every 1.7s: draft, refining after 1.3s, done as the image starts to come in. Queued and resource-waiting keep their own wording. No percentage or estimate.
+- **Arrival:** starts only after `img.decode()`, eased with `cubic-bezier(0.16, 1, 0.3, 1)` over 1400ms (per-pattern defaults; 1600ms for the shipped pair). Several images use uneven delays (0, 560, 220, 820, 380, 1040, 120, 700, 300ms). An image ready within 300ms, or already shown in this page, only fades in over 200ms.
+- **Failure:** the dots stop where they are; the reason and Retry follow (chat regenerates the reply, the studio resubmits, a failed download reloads). A canceled chat call is a static text row.
+- **Reduced motion:** a still pattern, no sheen, zoom, bend, dispersion or shockwave, and a 200ms fade. A theme change crossfades over 480ms.
+- **One pair:** fBm breath with Halftone grow everywhere (`IMAGE_EFFECT_PAIR` in `lib/imageEffect/config.ts`); nine patterns and nine reveals are selectable there. The tuning panel exists only in development builds.
+
+These durations and the four shockwave colours belong to this effect alone: they add no design token and are not reused elsewhere.
 
 ### 독립 로그인 셸의 뷰포트 경계
 

@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- 생성 이미지(채팅 메시지, 이미지 스튜디오의 대기 상자·결과·갤러리·상세 창)에 대기·도착 효과를 추가했습니다. 만드는 동안 이미지 비율의 상자에서 점이 호흡하며 진행 문구를 보여 주고, 디코딩이 끝난 이미지는 점을 지나 나타납니다. 0.3초 안에 준비되면 바로 보이고, 실패하면 점이 멈춘 채 이유와 **다시 시도**를 보여 줍니다. 동작 줄이기에서는 200ms 페이드만 씁니다.
+- Generated images now wait and arrive with an effect in chat messages and Image Studio (waiting box, results, gallery and detail dialog): a breathing dot grid with a status line while the image is made, then a reveal once it is decoded. Images ready within 0.3s appear directly, failures stop the dots and offer a reason and retry, and reduced motion uses a 200ms fade.
+
+### Changed
+
+- 채팅 이미지 생성의 정사각형 자리표시자(문자 스피너와 sweep)를 위 효과로 바꿨습니다.
+- The square chat image-generation placeholder (character spinner and sweep) is replaced by that effect.
+
 ## [1.58.33] - 2026-12-27 (UTC)
 
 ### Added
