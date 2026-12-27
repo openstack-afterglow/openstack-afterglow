@@ -77,6 +77,7 @@
 	"access.copied": "コピーしました。",
 	"access.copyFailed": "コピーできませんでした。値を選択して手動でコピーしてください。",
 	"access.account": "アカウント",
+	"access.accountHelp": "SSH 接続には上に表示されたアカウント名を使ってください。同じ名前がサーバーで既に使われている場合、Afterglow のログイン名とは異なることがあります。",
 	"access.host": "Floating IP",
 	"access.scheduled": "予約開始時にアカウントと SSH キーが登録され、その時点から接続できます。",
 	"access.active": "今すぐ接続できます。",

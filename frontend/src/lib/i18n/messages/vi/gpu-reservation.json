@@ -77,6 +77,7 @@
 	"access.copied": "Đã sao chép.",
 	"access.copyFailed": "Không sao chép được. Hãy chọn nội dung và sao chép thủ công.",
 	"access.account": "Tài khoản",
+	"access.accountHelp": "Hãy dùng tên tài khoản ở trên để kết nối qua SSH. Tên này có thể khác tên đăng nhập Afterglow nếu tên đó đã được dùng trên máy chủ.",
 	"access.host": "Floating IP",
 	"access.scheduled": "Tài khoản và khóa SSH được thiết lập khi lượt đặt bắt đầu; bạn kết nối được từ lúc đó.",
 	"access.active": "Bạn có thể kết nối ngay.",

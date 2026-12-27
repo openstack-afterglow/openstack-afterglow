@@ -77,6 +77,7 @@
 	"access.copied": "Copied.",
 	"access.copyFailed": "Could not copy. Select the value and copy it manually.",
 	"access.account": "Account",
+	"access.accountHelp": "Use the account name above to connect over SSH. It may differ from your Afterglow sign-in name if that name is already in use on the server.",
 	"access.host": "Floating IP",
 	"access.scheduled": "The account and SSH key are set up when the reservation starts; you can connect from then on.",
 	"access.active": "You can connect now.",

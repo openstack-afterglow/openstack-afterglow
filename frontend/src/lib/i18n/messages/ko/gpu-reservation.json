@@ -77,6 +77,7 @@
 	"access.copied": "복사했습니다.",
 	"access.copyFailed": "복사하지 못했습니다. 값을 직접 선택해 복사하세요.",
 	"access.account": "계정",
+	"access.accountHelp": "SSH로 접속할 때는 위 계정 이름을 사용하세요. 서버에 같은 이름의 계정이 있으면 Afterglow 로그인 이름과 다를 수 있습니다.",
 	"access.host": "Floating IP",
 	"access.scheduled": "예약 시작 시각에 계정과 SSH 키가 등록되며, 그때부터 접속할 수 있습니다.",
 	"access.active": "지금 접속할 수 있습니다.",
