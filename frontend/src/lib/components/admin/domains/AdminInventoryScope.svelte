@@ -24,7 +24,7 @@
 	}
 </script>
 
-<PageShell>
+<PageShell class="admin-inventory-scope !pb-0">
 	<AdminProjectPicker domainId={$adminInventoryScope.domainId} projectId={$adminInventoryScope.projectId}
 		onchange={chooseScope} />
 	{#if historical && ($adminInventoryScope.domainId || $adminInventoryScope.projectId)}
@@ -35,3 +35,16 @@
 	{/if}
 </PageShell>
 {#if synchronized}<AdminInventoryBoundary>{@render children()}</AdminInventoryBoundary>{/if}
+
+<style>
+	/* The scope pickers are chrome above every inventory page: one control row, names kept for assistive technology. */
+	:global(.admin-inventory-scope .field) { position: relative; min-width: 0; flex: 1 1 0%; }
+	:global(.admin-inventory-scope .field-label) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+</style>

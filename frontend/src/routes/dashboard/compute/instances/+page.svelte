@@ -477,14 +477,16 @@
 	{/snippet}
 <PageShell class="bulk-selection-page space-y-4 pb-28 md:pb-32">
 	<PageHeader breadcrumb={t('list.breadcrumb')} title={loading || error ? t('list.title') : t('list.titleWithCount', { count: instances.length })}>
+		{#snippet meta()}
+			{#if !loading && !error && instancesRevision === scopeRevision}
+				<p class="tabular-nums" data-testid="instance-summary">{t('list.summary', { total: instances.length, active: instances.filter((instance) => instance.status === 'ACTIVE').length, errors: instances.filter((instance) => instance.status === 'ERROR').length })}</p>
+			{/if}
+		{/snippet}
 		{#snippet actions()}
 			<TutorialStartButton tour="vm-create" />
 			<Button onclick={() => openWizard()} variant="primary" dataTour="vm-create-open">{t('list.createVmAction')}</Button>
 		{/snippet}
 	</PageHeader>
-	{#if !loading && !error && instancesRevision === scopeRevision}
-		<p class="text-sm tabular-nums text-ink-2" data-testid="instance-summary">{t('list.summary', { total: instances.length, active: instances.filter((instance) => instance.status === 'ACTIVE').length, errors: instances.filter((instance) => instance.status === 'ERROR').length })}</p>
-	{/if}
 	<ResourceToolbar label={t('list.toolbar')}>
 		{#snippet filters()}
 			<TableControls {view} id="project-instance-search" bind:search label={t('list.search')} placeholder={t('list.search')} class="lg:hidden" />

@@ -68,10 +68,14 @@ afterEach(() => {
 	betaFeatures.set({ ...DEFAULT_BETA_FEATURES });
 	siteConfig.update(current => ({ ...current, services: { ...current.services, chat: false, k3s: false, waygate: false, manila: false, trove: false, swift: false } }));
 });
+/** The all-services menu is a docked region from 768px and a full-screen dialog below it. */
+function menuElement(): HTMLElement | null {
+	return viewport.mobile ? screen.queryByRole('dialog') : document.getElementById('app-navigation-menu');
+}
 async function openCatalog() {
 	sidebarOpen.open();
 	await tick();
-	const menu = within(screen.getByRole('dialog'));
+	const menu = within(menuElement()!);
 	const disclosure = menu.getByRole('button', { name: t('accessibility.allServices') });
 	if (disclosure.getAttribute('aria-expanded') === 'false') await fireEvent.click(disclosure);
 	const navigation = within(menu.getByRole('navigation', { name: t('accessibility.allServices') }));
@@ -100,7 +104,7 @@ describe('administrator contextual sidebar expansion', () => {
 		expect(document.activeElement).toBe(toggle);
 		await fireEvent.click(toggle);
 		expect(toggle.getAttribute('aria-expanded')).toBe('true');
-		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(menuElement()).toBeNull();
 		const navigation = within(screen.getByRole('navigation', { name: t('accessibility.currentService') }));
 		expect(destination(navigation, '/admin/chat/tools').getAttribute('aria-current')).toBe('page');
 		destination(navigation, '/admin/chat/models');
@@ -122,34 +126,23 @@ describe('administrator contextual sidebar expansion', () => {
 });
 
 describe('administrator global navigation', () => {
-	it.each(['backdrop', 'visible close', 'Escape'])('restores administrator opener focus after %s dismissal without focusing the scrim', async dismissal => {
+	it.each(['visible close', 'Escape'])('restores administrator opener focus after %s dismissal of the docked menu', async dismissal => {
 		await navigate('/admin/instances/instance-1');
 		render(AdminSidebar);
 		await tick();
 		const opener = screen.getByRole('button', { name: t('accessibility.allServices') });
 		opener.focus();
 		await fireEvent.click(opener);
-		const dialog = screen.getByRole('dialog');
-		const close = within(dialog).getByRole('button', { name: t('accessibility.closeAllMenu') });
-		const backdrop = dialog.querySelector<HTMLElement>('[data-navigation-backdrop]')!;
+		const menu = menuElement()!;
+		const close = within(menu).getByRole('button', { name: t('accessibility.closeAllMenu') });
+		expect(document.querySelector('[data-navigation-backdrop]')).toBeNull();
 		expect(document.activeElement).toBe(close);
-		backdrop.focus();
-		expect(document.activeElement).toBe(close);
-		await fireEvent.click(within(dialog).getByRole('searchbox'));
-		expect(screen.getByRole('dialog')).toBe(dialog);
-		if (dismissal === 'backdrop') {
-			await fireEvent.mouseDown(backdrop);
-			expect(document.activeElement).not.toBe(backdrop);
-			await fireEvent.mouseUp(backdrop);
-			await fireEvent.click(backdrop);
-		} else if (dismissal === 'visible close') {
-			await fireEvent.click(close);
-		} else {
-			await fireEvent.keyDown(dialog, { key: 'Escape' });
-		}
-		expect(screen.queryByRole('dialog')).toBeNull();
+		if (dismissal === 'visible close') await fireEvent.click(close);
+		else await fireEvent.keyDown(close, { key: 'Escape' });
+		await tick();
+		expect(menuElement()).toBeNull();
 		expect(get(sidebarOpen)).toBe(false);
-		expect(document.activeElement).toBe(opener);
+		expect(document.activeElement).toBe(document.getElementById('app-service-all-services'));
 	});
 	it.each([375, 1280])('keeps administrator Hub and favorites above visible service categories at %ipx', async width => {
 		const previousWidth = window.innerWidth;
@@ -162,7 +155,7 @@ describe('administrator global navigation', () => {
 			render(AdminSidebar);
 			sidebarOpen.open();
 			await tick();
-			let menu = within(screen.getByRole('dialog'));
+			let menu = within(menuElement()!);
 			const hub = menu.getByRole('navigation', { name: t('sections.hub') });
 			const catalogNavigation = menu.getByRole('navigation', { name: t('accessibility.allServices') });
 			expect(hub.compareDocumentPosition(catalogNavigation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -186,10 +179,10 @@ describe('administrator global navigation', () => {
 			expect(queryDestination(catalog, '/admin/instances')).toBeNull();
 			if (!mobile) await fireEvent.click(menu.getByRole('button', { name: t('accessibility.allServices') }));
 			await navigate('/admin/users');
-			expect(screen.queryByRole('dialog')).toBeNull();
+			expect(menuElement()).toBeNull();
 			sidebarOpen.open();
 			await tick();
-			menu = within(screen.getByRole('dialog'));
+			menu = within(menuElement()!);
 			if (mobile) expect(menu.getByRole('navigation', { name: t('accessibility.allServices') })).toBeTruthy();
 			else expect(menu.getByRole('button', { name: t('accessibility.allServices') }).getAttribute('aria-expanded')).toBe('true');
 			expect(queryDestination(menu, '/admin/users')).toBeNull();
@@ -205,7 +198,7 @@ describe('administrator global navigation', () => {
 		const rendered = render(AdminSidebar);
 		sidebarOpen.open();
 		await tick();
-		let menu = within(screen.getByRole('dialog'));
+		let menu = within(menuElement()!);
 		destination(within(menu.getByRole('region', { name: t('sections.favorites') })), '/admin/volumes');
 		auth.update(current => ({ ...current, domainId: 'working-domain', projectId: 'other-project' }));
 		await tick();
@@ -225,7 +218,7 @@ describe('administrator global navigation', () => {
 		render(Sidebar);
 		sidebarOpen.open();
 		await tick();
-		menu = within(screen.getByRole('dialog'));
+		menu = within(menuElement()!);
 		expect(within(menu.getByRole('region', { name: t('sections.favorites') })).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/dashboard/compute/images']);
 	});
 	it('keeps global workspace switching in user navigation and out of administrator navigation', async () => {
@@ -249,7 +242,7 @@ describe('administrator global navigation', () => {
 		expect(destination(screen, '/admin/chat/users').getAttribute('aria-current')).toBe('page');
 		expect(queryDestination(screen, '/admin/instances')).toBeNull();
 		destination(await openCatalog(), '/admin/instances');
-		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+		await fireEvent.keyDown(menuElement()!, { key: 'Escape' });
 		expect(queryDestination(screen, '/admin/instances')).toBeNull();
 		expect(destination(screen, '/admin/chat/users').getAttribute('aria-current')).toBe('page');
 		expect(get(auth)).toEqual(authBefore);
@@ -279,7 +272,7 @@ describe('administrator global navigation', () => {
 		render(AdminSidebar);
 		await openCatalog();
 		await navigate('/admin/users/user-1');
-		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(menuElement()).toBeNull();
 		expect(destination(screen, '/admin/users').getAttribute('aria-current')).toBe('page');
 		destination(screen, '/admin/projects');
 		expect(queryDestination(screen, '/admin/chat/users')).toBeNull();
@@ -358,7 +351,7 @@ describe('administrator navigation visibility gates', () => {
 		let menu = await openCatalog();
 		expect(queryDestination(menu, '/admin/secrets')).toBeNull();
 		expect(menu.queryByRole('button', { name: t('sections.keyManager') })).toBeNull();
-		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+		await fireEvent.keyDown(menuElement()!, { key: 'Escape' });
 		betaFeatures.update(current => ({ ...current, keyManager: true }));
 		await tick();
 		expect(destination(screen, '/admin/secrets').getAttribute('aria-current')).toBe('page');
@@ -402,7 +395,7 @@ describe('administrator mobile drawer', () => {
 		render(AdminSidebar);
 		sidebarOpen.open();
 		await tick();
-		const menu = within(screen.getByRole('dialog'));
+		const menu = within(menuElement()!);
 		expect(document.getElementById('app-navigation-menu')!.dataset.navigationLayout).toBe('mobile');
 		expect(within(menu.getByRole('navigation', { name: t('sections.hub') })).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/admin', '/docs']);
 		expect(menu.queryByRole('searchbox', { name: t('actions.searchServices') })).toBeNull();

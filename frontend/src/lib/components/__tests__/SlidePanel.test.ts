@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import SlidePanelWrapper from './_SlidePanelWrapper.svelte';
@@ -24,6 +24,30 @@ beforeEach(() => {
 });
 
 describe('SlidePanel', () => {
+	// jsdom is 1024px wide, where the pane pushes the page; the modal and scrim cases are narrower.
+	const width = window.innerWidth;
+	const resize = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, value });
+	beforeEach(() => resize(900));
+	afterEach(() => resize(width));
+
+	it('pushes the page from 1024px without a scrim and closes on a press on the page', async () => {
+		resize(1440);
+		const main = document.body.appendChild(document.createElement('main'));
+		main.id = 'main-content';
+		const row = main.appendChild(document.createElement('button'));
+		const onClose = vi.fn();
+		const view = render(SlidePanelWrapper, { onClose });
+		flushSync();
+		expect(screen.getByRole('dialog').classList.contains('app-panel-inset')).toBe(true);
+		expect(screen.queryByLabelText('패널 닫기')).toBeNull();
+		await fireEvent.click(screen.getByRole('dialog'));
+		expect(onClose).not.toHaveBeenCalled();
+		await fireEvent.click(row);
+		expect(onClose).toHaveBeenCalledOnce();
+		view.unmount();
+		main.remove();
+	});
+
 	it('role=dialog aria-modal=true로 렌더링', () => {
 		render(SlidePanelWrapper, { onClose: vi.fn() });
 		flushSync();

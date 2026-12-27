@@ -41,5 +41,17 @@
 <style>
 	.table-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; width: 100%; min-width: 0; margin-bottom: 0.75rem; }
 	.table-controls.compact { justify-content: flex-end; margin-bottom: 0.5rem; }
-	.table-controls :global(.table-controls-search) { flex: 1 1 16rem; min-width: 0; }
+	.table-controls :global(.table-controls-search) { flex: 1 1 12rem; min-width: 0; }
+	/* One row: the placeholder names the box on screen. Label and regex help stay for assistive technology;
+	   an invalid pattern still shows its error. */
+	.table-controls :global(.table-controls-search .field-label),
+	.table-controls :global(.table-controls-search .field-help) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+	.table-controls :global(.table-controls-search) { position: relative; }
 </style>

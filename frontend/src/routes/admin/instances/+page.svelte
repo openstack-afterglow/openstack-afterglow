@@ -405,6 +405,9 @@
 <PageShell class="bulk-selection-page space-y-4">
 	<div data-tour="admin-compute-header">
 	<PageHeader breadcrumb={t('instances.page.breadcrumb')} title={health ? t('instances.page.titleWithCount', { count: health.total }) : t('instances.page.title')}>
+		{#snippet meta()}
+			{#if health} <p class="tabular-nums" data-testid="admin-instance-summary">{t('instances.page.summary', { total: health.total, active: health.active, errors: health.error, alerts: health.with_alerts, gpu: health.gpu_count })}</p> {/if}
+		{/snippet}
 		{#snippet actions()}
 			<TutorialStartButton tour="admin-compute" compactOnMobile />
 			<Button onclick={() => openWizard()} variant="primary" size="sm">
@@ -417,10 +420,6 @@
 	</PageHeader>
 	</div>
 
-	{#if health}
-		<p class="text-sm tabular-nums text-ink-2" data-testid="admin-instance-summary">{t('instances.page.summary', { total: health.total, active: health.active, errors: health.error, alerts: health.with_alerts, gpu: health.gpu_count })}</p>
-	{/if}
-
 	<div data-tour="admin-compute-filters">
 	<AdminInstanceFilters {view} controlsClass={loading || inventoryError || ipError ? '' : 'lg:hidden'} bind:nameSearch bind:ip bind:cidr {cidrs} {ipError} onApply={applyIpFilters}>
 		{#snippet actions()}
@@ -428,34 +427,6 @@
 		{/snippet}
 	</AdminInstanceFilters>
 	</div>
-	<p class="text-xs text-ink-2">{commonT('table.mixedScope')}</p>
-
-	{#if !api.scoped}
-	<details class="rounded-lg border border-line bg-surface-base" data-tour="admin-compute-timeseries">
-		<summary class="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium text-ink-1">{t('instances.page.showUsageTrend')}</summary>
-		<div class="px-4 pb-4">
-		{#if tsLoading}
-			<LoadingState variant="section" label={t('instances.page.chartLoading')} />
-		{:else}
-			<TimeSeriesChart
-				data={tsData}
-				title={t('instances.page.chartTitle')}
-				mainKey="total"
-				extraKeys={['active', 'shutoff', 'error', 'shelved']}
-				currentRange={tsRange}
-				onRangeChange={(r) => { tsRange = r; loadTimeseries(r); }}
-			/>
-		{/if}
-		</div>
-	</details>
-	{/if}
-	{#if !api.scoped}
-	<ErrorRecoveryPanel
-		onInspect={openRecovery}
-		reloadKey={recoveryReload}
-		onChanged={() => { void load(markerStack[markerStack.length - 1], { refresh: true }); }}
-	/>
-	{/if}
 
 	{#if bulkErrors.length > 0}
 		<Alert tone="danger" title={t('instances.bulk.failedCount', { count: bulkErrors.length })}>
@@ -492,6 +463,35 @@
 		<div class="flex items-center gap-2"><label for="admin-instance-page-size" class="text-xs text-ink-2">{t('instances.page.pageSize')}</label><SelectInput id="admin-instance-page-size" bind:value={pageSizeInput} onchange={(event) => { pageSizeInput = (event.currentTarget as HTMLSelectElement).value; pageSize = Number(pageSizeInput); onFilterChange(); }}>{#each [10, 20, 30] as size}<option value={String(size)}>{size}</option>{/each}</SelectInput></div>
 		<Pagination class="!mt-0" page={markerStack.length + 1} hasPrev={!loading && markerStack.length > 0} hasNext={!loading && !inventoryError && !!nextMarker} {onPrev} {onNext} onintent={prefetchNext} />
 	</footer>
+
+	<!-- Scope note and diagnostics follow the inventory so that the table stays on the first screen. -->
+	<p class="text-xs text-ink-2">{commonT('table.mixedScope')}</p>
+	{#if !api.scoped}
+	<details class="rounded-lg border border-line bg-surface-base" data-tour="admin-compute-timeseries">
+		<summary class="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium text-ink-1">{t('instances.page.showUsageTrend')}</summary>
+		<div class="px-4 pb-4">
+		{#if tsLoading}
+			<LoadingState variant="section" label={t('instances.page.chartLoading')} />
+		{:else}
+			<TimeSeriesChart
+				data={tsData}
+				title={t('instances.page.chartTitle')}
+				mainKey="total"
+				extraKeys={['active', 'shutoff', 'error', 'shelved']}
+				currentRange={tsRange}
+				onRangeChange={(r) => { tsRange = r; loadTimeseries(r); }}
+			/>
+		{/if}
+		</div>
+	</details>
+	{/if}
+	{#if !api.scoped}
+	<ErrorRecoveryPanel
+		onInspect={openRecovery}
+		reloadKey={recoveryReload}
+		onChanged={() => { void load(markerStack[markerStack.length - 1], { refresh: true }); }}
+	/>
+	{/if}
 
 	<BulkSelectionOverlay
 		count={selection.count}

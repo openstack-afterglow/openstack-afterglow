@@ -228,17 +228,19 @@
 
 <PageShell>
 	<PageHeader breadcrumb={t('networksPage.breadcrumb')} title={hasInventory ? `${t('networksPage.title')} (${networks.length})` : t('networksPage.title')}>
+		{#snippet meta()}
+			<div class="flex flex-wrap items-center gap-3 text-[13px]" aria-live="polite" data-tour="admin-networks-results">
+				{#if loading && hasInventory}<LoadingState variant="inline" label={t('networksPage.loading')} />{/if}
+				<span>{api.scoped ? [api.filter.domainId, api.filter.projectId ? ownerNames.get(api.filter.projectId) || api.filter.projectId : ''].filter(Boolean).join(' / ') : t('portsFilterBar.allProjects')}</span>
+				<span>{hasInventory ? t('networksPage.results', { shown: filteredNetworks.length, total: networks.length }) : loading ? t('networksPage.loading') : t('networksPage.resultsUnavailable')}</span>
+				<Button href="/admin/subnets" variant="ghost" size="sm">{t('subnetSection.title')}</Button>
+			</div>
+		{/snippet}
 		{#snippet actions()}
 			<TutorialStartButton tour="admin-networks" compactOnMobile />
 			<Button variant="primary" dataTour="admin-networks-create-open" onclick={() => { showCreate = true; }}>{t('networksPage.actions.create')}</Button>
 		{/snippet}
 	</PageHeader>
-	<div class="flex flex-wrap items-center gap-3 text-[13px] text-ink-2 mb-3" aria-live="polite" data-tour="admin-networks-results">
-		{#if loading && hasInventory}<LoadingState variant="inline" label={t('networksPage.loading')} />{/if}
-		<span>{api.scoped ? [api.filter.domainId, api.filter.projectId ? ownerNames.get(api.filter.projectId) || api.filter.projectId : ''].filter(Boolean).join(' / ') : t('portsFilterBar.allProjects')}</span>
-		<span>{hasInventory ? t('networksPage.results', { shown: filteredNetworks.length, total: networks.length }) : loading ? t('networksPage.loading') : t('networksPage.resultsUnavailable')}</span>
-		<Button href="/admin/subnets" variant="ghost" size="sm">{t('subnetSection.title')}</Button>
-	</div>
 
 	<ResourceToolbar label={t('networksPage.filters.label')} class="mb-3">
 		<TableControls {view} id="network-search" bind:search label={t('networksPage.filters.search')} placeholder={t('networksPage.filters.searchPlaceholder')} class="lg:hidden" />

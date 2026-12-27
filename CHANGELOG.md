@@ -23,6 +23,14 @@
 - MCP 동의 화면은 내부 권한 ID 대신 서비스별 연결 범위를 9개 언어로 설명합니다.
 - 채팅 이미지 생성의 정사각형 자리표시자(문자 스피너와 sweep)를 위 효과로 바꿨습니다.
 - The square chat image-generation placeholder (character spinner and sweep) is replaced by that effect.
+- 첫 화면의 3/4 이상이 본문이 되도록 공용 페이지 머리(제목·탭·설명·도구 줄)를 압축했습니다. 탭 줄에 생기던 세로 스크롤바를 없앴습니다.
+- The shared page shell is compact so that content owns most of the first screen, and tab strips no longer show a vertical scrollbar.
+- 왼쪽 사이드바는 구분선 하나로 나뉜 열이며 68px 아이콘 레일로 접힙니다. 접힘은 사람별로 기억하고 1024px 미만에서는 스스로 접힙니다. `Ctrl/Cmd+\`로도 접습니다. 개요 화면에도 사이드바가 보이고, 모든 서비스 메뉴는 화면을 덮지 않고 같은 열에 열립니다.
+- The left sidebar is a divided column that folds to a 68px icon rail, is remembered per person, and also appears on the overview pages; the all-services menu docks into the same column.
+- 1024px 이상에서 오른쪽 패널은 본문 안에 둥근 면으로 열려 본문을 밀어냅니다. 본문은 560px보다 좁아지지 않습니다.
+- From 1024px right panels open inset and push the page, which never drops below 560px.
+- 휴대폰에서 전체 메뉴를 열면 본문이 오른쪽으로 밀려나며, 뒤로가기가 메뉴를 먼저 닫습니다.
+- On phones the page slides off a full-screen menu, and back closes the menu first.
 
 ### Fixed
 

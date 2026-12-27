@@ -28,12 +28,11 @@ describe('PageHeader', () => {
 		expect(container.querySelector('p')).toBeNull();
 	});
 
-	it('keeps actions wrapping while the header becomes a desktop row', () => {
-		expect(pageHeaderSource).toContain('flex-direction: column');
+	it('keeps one compact title row and a one-line description', () => {
 		expect(pageHeaderSource).toContain('flex-wrap: wrap');
 		expect(pageHeaderSource).toContain('@media (min-width: 1024px)');
-		expect(pageHeaderSource).toContain('flex-direction: row');
-		expect(pageHeaderSource).toContain('max-width: 60%');
-		expect(pageHeaderSource).not.toContain('flex-wrap: nowrap');
+		expect(pageHeaderSource).toContain('max-width: 80%');
+		expect(pageHeaderSource).toContain('text-overflow: ellipsis');
+		expect(pageHeaderSource).not.toContain('flex-direction: column');
 	});
 });

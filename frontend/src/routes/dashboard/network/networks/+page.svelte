@@ -368,12 +368,14 @@
 
 <PageShell class="bulk-selection-page space-y-4">
   <PageHeader breadcrumb={t('networks.breadcrumb')} title={hasInventory ? `${t('networks.title')} (${networks.length})` : t('networks.title')}>
+    {#snippet meta()}
+      <p aria-live="polite">{$auth.domainName ? `${$auth.domainName} / ` : ''}{$auth.projectName || $auth.projectId || '—'} · {#if hasInventory}{t('list.results', { shown: filteredNetworks.length, total: networks.length })}{:else if loading}<LoadingState variant="inline" label={t('list.loading')} />{:else}{t('list.unavailable')}{/if}</p>
+    {/snippet}
     {#snippet actions()}
       <TutorialStartButton tour="networks" compactOnMobile />
       <Button onclick={() => showModal = true} variant="primary" dataTour="networks-create-open">{t('networks.createButton')}</Button>
     {/snippet}
   </PageHeader>
-  <p class="text-[13px] text-ink-2" aria-live="polite">{$auth.domainName ? `${$auth.domainName} / ` : ''}{$auth.projectName || $auth.projectId || '—'} · {#if hasInventory}{t('list.results', { shown: filteredNetworks.length, total: networks.length })}{:else if loading}<LoadingState variant="inline" label={t('list.loading')} />{:else}{t('list.unavailable')}{/if}</p>
   <ResourceToolbar label={t('networks.toolbar')}>
     <TableControls {view} id="user-network-search" bind:search label={t('list.search')} placeholder={t('list.searchPlaceholder')} class={networks.length && !loading ? 'lg:hidden' : ''} />
     <Button variant="ghost" onclick={() => { search = ''; view.reset(); }}>{t('list.reset')}</Button>

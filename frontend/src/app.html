@@ -7,6 +7,12 @@
 		<link rel="preconnect" href="https://fonts.googleapis.com">
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 		<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+		<!-- Draw the first frame with the remembered sidebar state (and the narrow-window rail): no flash on load. -->
+		<script nonce="%sveltekit.nonce%">
+			try {
+				if (localStorage.getItem('afterglow.sidebar.expanded') === '0' || matchMedia('(min-width: 768px) and (max-width: 1023px)').matches) document.documentElement.dataset.consoleSidebar = 'collapsed';
+			} catch {}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
