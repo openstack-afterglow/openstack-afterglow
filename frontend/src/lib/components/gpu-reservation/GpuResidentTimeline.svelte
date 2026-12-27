@@ -4,8 +4,9 @@
 	import GpuSpec from './GpuSpec.svelte';
 	import ResidentHardwareSpec from './ResidentHardwareSpec.svelte';
 	import ResidentGraphLane from './ResidentGraphLane.svelte';
-	import { onMount, tick, untrack, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { Alert, Button, Pill, SelectInput, SlideOver, TextInput, ToggleGroup } from '$lib/components/ui';
+	import { mobileViewport } from '$lib/utils/mobileViewport';
 	import { REDUCED_MOTION_QUERY } from '$lib/design/tokens';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t as tm } from '$lib/i18n/ns/gpu-metrics';
@@ -29,6 +30,7 @@
 		list?: Snippet;
 		onlist?: () => void;
 		refresh?: Snippet;
+		mobileHelpExtra?: Snippet;
 		onopendetail?: (id: string) => void;
 		onopenkeys?: () => void;
 		/** Measurements of the part of the axis that is in view, and the latest ones. */
@@ -57,6 +59,7 @@
 		list,
 		onlist,
 		refresh,
+		mobileHelpExtra,
 		onopenkeys,
 		onopendetail,
 		tiles = new Map(),
@@ -87,27 +90,19 @@
 
 	let scroller = $state<HTMLDivElement>();
 	let search = $state('');
-	let mobile = $state(false);
+	const mobile = $derived(mobileViewport.current);
 	let mobileSheet = $state<'filters' | 'help' | null>(null);
 	let noticeOpen = $state(false);
 	let initializedNotice = false;
-	onMount(() => {
-		const query = window.matchMedia?.('(max-width: 40rem)');
-		if (!query) return;
-		const update = () => {
-			mobile = query.matches;
-			if (!mobile) mobileSheet = null;
-			if (!mobile || initializedNotice) return;
-			initializedNotice = true;
-			try {
-				const key = 'afterglow.calendar.mobile-notice-seen';
-				noticeOpen = !localStorage.getItem(key);
-				localStorage.setItem(key, '1');
-			} catch { noticeOpen = true; }
-		};
-		update();
-		query.addEventListener('change', update);
-		return () => query.removeEventListener('change', update);
+	$effect(() => {
+		if (!mobile) { mobileSheet = null; return; }
+		if (initializedNotice) return;
+		initializedNotice = true;
+		try {
+			const key = 'afterglow.calendar.mobile-notice-seen';
+			noticeOpen = !localStorage.getItem(key);
+			localStorage.setItem(key, '1');
+		} catch { noticeOpen = true; }
 	});
 	let sort = $state<HardwareSortKey | 'hardware' | 'name' | 'bookings'>('hardware');
 	let ascending = $state('desc');
@@ -606,7 +601,7 @@
 		<div class="mobile-toolbar">
 			<div class="mobile-toolbar-heading">
 				<h2 id="gpu-timeline-title" class="text-base font-semibold text-ink-0">{t('timeline.title')}</h2>
-				<p class="text-xs tabular-nums text-ink-2">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
+				<p class="text-xs tabular-nums text-ink-2" title={`${timeFormat.format(firstShown)} ~ ${timeFormat.format(lastShown)}`}>{clockFormat.format(firstShown)} ~ {clockFormat.format(lastShown)}</p>
 			</div>
 			<div class="mobile-toolbar-actions">
 				<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
@@ -617,7 +612,9 @@
 		</div>
 		<details class="mobile-notice" bind:open={noticeOpen}>
 			<summary>{t('timeline.mobileNotice')}</summary>
-			<Alert tone="warning" class="schedule-notice">{@render noticeText()}</Alert>
+			<Alert tone="warning" class="schedule-notice">
+				{@render noticeText()}
+			</Alert>
 		</details>
 	{:else}
 	<div class="flex flex-wrap items-center gap-2.5">
@@ -650,8 +647,8 @@
 		{:else if cursor !== null}
 			<div class="mobile-cursor">{@render cursorStatus()}</div>
 		{/if}
-		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Keyboard users need to scroll the schedule independently of its booking buttons.) -->
 		<p id="timeline-zoom-help" class="sr-only">{t('timeline.zoomHint')}</p>
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Keyboard users need to scroll the schedule independently of its booking buttons.) -->
 		<div bind:this={scroller} class="timeline-scroll rounded-md border border-line" role="region" aria-label={t('timeline.gridView')} aria-describedby="timeline-zoom-help" tabindex="0" onscroll={scrolled} onkeydown={scrollKeys}>
 			<div class="timeline-grid" class:compact style:--axis-width="{axisWidth}px" style:--visible-width="{scrollerWidth ? `${scrollerWidth}px` : '100vw'}">
 				<div class="timeline-label axis-label axis-corner"><time class="visible-date" datetime={new Date(firstShown).toISOString()}>{dateFormat.format(firstShown)}</time>{t('reserve.lane')}</div>
@@ -683,19 +680,30 @@
 					{@const spec = computeSpec(lane)}
 					<div class="timeline-label lane-label">
 						<div class="lane-card">
-							<a class="[display:block] text-sm font-semibold text-accent underline underline-offset-2 [overflow-wrap:anywhere]" href={residentDetailHref(lane.resident_id)} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
-							{#if lane.floating_ip}<span class="[display:block] text-xs tabular-nums text-ink-2 [overflow-wrap:anywhere]">{lane.floating_ip}</span>{/if}
-							<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>
-							{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'), tm('metric.cpuAverage'), spec?.vcpus != null ? `${numberFormat.format(spec.vcpus)} vCPU` : '—')}
-							{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'), undefined, spec?.ram_mb != null && lane.memory_kind !== 'unified' ? `${numberFormat.format(spec.ram_mb / 1024)} GiB` : '—')}
 							{#if mobile}
 								{@const machineGraph = graph.scope === 'gpu' ? residentGraph('cpu') : graph}
-								{#if lane.gpu_count > 0}
-									<p class="mobile-gpu-models text-xs text-ink-2">{gpuModels(lane).map(({ model, count }) => `${model} × ${numberFormat.format(count)}`).join(' · ')}</p>
-								{/if}
-								<ResidentHardwareSpec hardware={lane} />
-								{@render summary(lane.resident_id, undefined, machineGraph.key === 'cpu' ? cpuMax(lane.resident_id) : machineGraph.max ?? machineMax, machineGraph)}
-							{:else if lane.gpu_count > 0}<div class="mt-1 flex min-w-0 flex-wrap gap-1"><GpuSpec row={lane} limit={compact ? 1 : 3} /></div>{:else}<ResidentHardwareSpec hardware={lane} />{/if}
+								<div class="mobile-lane-identity">
+									<a class="[display:block] text-sm font-semibold text-accent underline underline-offset-2 [overflow-wrap:anywhere]" href={residentDetailHref(lane.resident_id)} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
+									<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>
+								</div>
+								<div class="mobile-lane-spec">
+									{#if lane.floating_ip}<span class="[display:block] text-xs tabular-nums text-ink-2 [overflow-wrap:anywhere]">{lane.floating_ip}</span>{/if}
+									{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'), tm('metric.cpuAverage'), spec?.vcpus != null ? `${numberFormat.format(spec.vcpus)} vCPU` : '—')}
+									{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'), undefined, spec?.ram_mb != null && lane.memory_kind !== 'unified' ? `${numberFormat.format(spec.ram_mb / 1024)} GiB` : '—')}
+									{#if lane.gpu_count > 0}
+										<p class="mobile-gpu-models text-xs text-ink-2">{gpuModels(lane).map(({ model, count }) => `${model} × ${numberFormat.format(count)}`).join(' · ')}</p>
+									{/if}
+									<ResidentHardwareSpec hardware={lane} />
+									{@render summary(lane.resident_id, undefined, machineGraph.key === 'cpu' ? cpuMax(lane.resident_id) : machineGraph.max ?? machineMax, machineGraph)}
+								</div>
+							{:else}
+								<a class="[display:block] text-sm font-semibold text-accent underline underline-offset-2 [overflow-wrap:anywhere]" href={residentDetailHref(lane.resident_id)} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
+								{#if lane.floating_ip}<span class="[display:block] text-xs tabular-nums text-ink-2 [overflow-wrap:anywhere]">{lane.floating_ip}</span>{/if}
+								<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>
+								{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'), tm('metric.cpuAverage'), spec?.vcpus != null ? `${numberFormat.format(spec.vcpus)} vCPU` : '—')}
+								{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'), undefined, spec?.ram_mb != null && lane.memory_kind !== 'unified' ? `${numberFormat.format(spec.ram_mb / 1024)} GiB` : '—')}
+								{#if lane.gpu_count > 0}<div class="mt-1 flex min-w-0 flex-wrap gap-1"><GpuSpec row={lane} limit={compact ? 1 : 3} /></div>{:else}<ResidentHardwareSpec hardware={lane} />{/if}
+							{/if}
 						</div>
 					</div>
 					{@render gpuTrack(lane)}
@@ -735,6 +743,7 @@
 {:else if mobileSheet === 'help'}
 	<SlideOver open title={t('timeline.mobileHelp')} onClose={() => (mobileSheet = null)}>
 		<div class="mobile-help space-y-3">
+			{#if mobileHelpExtra}<div class="text-sm text-ink-2">{@render mobileHelpExtra()}</div>{/if}
 			{@render helpText()}
 			<p class="text-xs text-ink-2">{t('timeline.zoomHint')}</p>
 		</div>
@@ -763,7 +772,7 @@
 		<div class="flex min-h-9 flex-wrap items-center gap-x-3 text-xs text-ink-2">{@render cursorStatus()}</div>
 {/snippet}
 
-{#snippet summary(residentId: string, gpu: number | undefined, max: number, shownGraph = graph, model?: string)}
+{#snippet summary(residentId: string, gpu: number | undefined, max: number, shownGraph = graph, model?: string | null)}
 	{@const measureUnit = shownGraph.key === 'cpu' ? '%' : unit}
 	<div class="lane-summary" class:inline-summary={mobile} class:gpu-summary={mobile && gpu !== undefined}>
 		{#if mobile}
@@ -1058,13 +1067,13 @@
 		white-space: nowrap;
 		line-height: 1.75rem;
 	}
-	@media (max-width: 40rem) {
+	@media (width < 48rem) {
 		.timeline-grid { --labels: 0px; grid-template-columns: var(--axis-width); }
 		.axis-label { display: none; }
 		.timeline-scroll { max-height: none; }
 		.mobile-toolbar {
 			position: sticky;
-			top: var(--app-header-height, 0px);
+			top: 0; /* The dashboard scrollport already reserves the app header. */
 			z-index: 8;
 			padding-block: 0.375rem;
 			background: var(--color-surface-base);
@@ -1090,13 +1099,18 @@
 		.lane-label, .gpu-summary { width: var(--visible-width); border-right: 0; }
 		.lane-label { padding: 0; }
 		.lane-card { border: 0; border-radius: 0; padding: 0 0.625rem 0.375rem; }
-		.lane-card > a { display: flex; align-items: center; min-height: var(--control-touch-height); word-break: normal; overflow-wrap: normal; white-space: nowrap; overflow-x: auto; }
-		.mobile-gpu-models { margin-top: 0.25rem; }
+		.mobile-lane-identity { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+		.mobile-lane-identity > a { flex: 1; min-width: 0; display: flex; align-items: center; min-height: var(--control-touch-height); word-break: normal; overflow-wrap: normal; white-space: nowrap; overflow-x: auto; }
+		.mobile-lane-spec { display: flex; flex-wrap: wrap; align-items: center; gap: 0.125rem 0.625rem; }
+		.mobile-lane-spec .mini-meter { display: flex; }
+		.mobile-lane-spec .mini-meter meter { display: none; }
+		.mobile-lane-spec .inline-summary { flex-basis: 100%; }
+		.mobile-gpu-models { overflow-wrap: anywhere; }
 		.inline-summary { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 0.25rem 0.5rem; }
 		.lane-card .inline-summary { position: static; border: 0; padding: 0.25rem 0 0; background: transparent; }
 		.gpu-summary { left: 0; padding: 0.25rem 0.625rem; }
 		.gpu-summary-name { color: var(--color-ink-1); font-weight: 600; }
-		.track { min-height: var(--control-touch-height); }
+		.track:not(.gpu-track) { min-height: 3.25rem; }
 		.track .block, .track .selection { height: var(--control-touch-height); }
 		.track.gpu-track { min-height: 3.25rem; }
 		.no-data span { max-width: calc(var(--visible-width) - 1rem); }

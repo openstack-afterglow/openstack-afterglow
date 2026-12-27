@@ -882,8 +882,8 @@
 		</div>
 	{/if}
 	{#if tab === 'reservations'}
-	{#if rule}<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{tr('hpc.rule', { vcpus: rule.min_vcpus, ram: rule.over_ram_gib, hours: rule.max_hours })}</p>{/if}
-	<div id="gpu-panel-reservations" class="space-y-5" {...(tabItems.length > 1 ? { role: 'tabpanel', 'aria-labelledby': 'gpu-tabs-reservations', tabindex: 0 } : {})}>
+	{#if rule}<p class:resident-rule={resident} class="max-w-3xl text-sm leading-relaxed text-ink-2">{tr('hpc.rule', { vcpus: rule.min_vcpus, ram: rule.over_ram_gib, hours: rule.max_hours })}</p>{/if}
+	<div id="gpu-panel-reservations" class:resident-schedule={resident} class="space-y-5" {...(tabItems.length > 1 ? { role: 'tabpanel', 'aria-labelledby': 'gpu-tabs-reservations', tabindex: 0 } : {})}>
 	<GpuBookingQuotaSummary quota={bookingQuota} />
 	{#each endingSoon as row (row.reservation_id)}
 		<Alert tone="warning">
@@ -925,7 +925,11 @@
 			onview={showPeriod}
 			onregister={openRegistration}
 			onselect={selectReservation}
-		/>
+		>
+			{#snippet mobileHelpExtra()}
+				{#if rule}<p>{tr('hpc.rule', { vcpus: rule.min_vcpus, ram: rule.over_ram_gib, hours: rule.max_hours })}</p>{/if}
+			{/snippet}
+		</GpuResidentTimeline>
 		{/key}
 	{:else}
 		<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{t('gpuReservation.intro')}</p>
@@ -1181,3 +1185,10 @@
 		{/key}
 	</SlidePanel>
 {/if}
+
+<style>
+	@media (width < 48rem) {
+		.resident-rule { display: none; }
+		#gpu-panel-reservations.resident-schedule > :global(:not(:last-child)) { margin-block-end: 0.5rem; }
+	}
+</style>

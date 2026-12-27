@@ -9,6 +9,9 @@ import type { GpuReservation, GpuSshKey, GpuSshKeyRegistry, ResidentInstance, Re
 import { defaultResidentSelection, MAX_RESERVATION_MS, type ReservationSelection } from '$lib/utils/gpuReservationWindow';
 import { fromLocalDateTime, toLocalDateTime } from '$lib/utils/instanceUsage';
 
+const viewport = vi.hoisted(() => ({ current: false }));
+vi.mock('$lib/utils/mobileViewport', () => ({ mobileViewport: viewport }));
+
 vi.mock('$env/dynamic/public', () => ({ env: { PUBLIC_API_BASE: 'http://localhost:8000' } }));
 
 const { mockPut, mockPost, mockDelete } = vi.hoisted(() => ({ mockPut: vi.fn(), mockPost: vi.fn(), mockDelete: vi.fn() }));
@@ -137,6 +140,30 @@ describe('GpuResidentTimeline', () => {
 		render(GpuResidentTimeline, { props });
 		return props;
 	}
+
+	it('keeps a single mobile filter surface and shares its conditions with the full-width lanes', async () => {
+		viewport.current = true;
+		localStorage.removeItem('afterglow.calendar.mobile-notice-seen');
+		try {
+			mount({ lanes: [lanes[0], { ...lanes[1], gpu_profile: 'A100' }] });
+			expect((screen.getByText(t('timeline.mobileNotice')).closest('details') as HTMLDetailsElement).open).toBe(true);
+			expect(localStorage.getItem('afterglow.calendar.mobile-notice-seen')).toBe('1');
+			expect(screen.queryByRole('searchbox')).toBeNull();
+			expect(document.querySelector('.lane-card .inline-summary')).not.toBeNull();
+			await fireEvent.click(screen.getByRole('button', { name: tc('table.filters') }));
+			let sheet = within(screen.getByRole('dialog', { name: tc('table.filtersTitle') }));
+			await fireEvent.input(sheet.getByRole('searchbox'), { target: { value: 'A100' } });
+			await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+			expect(screen.queryByRole('link', { name: 'gpu-a' })).toBeNull();
+			expect(screen.getByRole('link', { name: 'gpu-b' })).toBeTruthy();
+			await fireEvent.click(screen.getByRole('button', { name: tc('table.filters') }));
+			sheet = within(screen.getByRole('dialog', { name: tc('table.filtersTitle') }));
+			expect((sheet.getByRole('searchbox') as HTMLInputElement).value).toBe('A100');
+		} finally {
+			viewport.current = false;
+			localStorage.removeItem('afterglow.calendar.mobile-notice-seen');
+		}
+	});
 
 	it('keeps the instance name and address out of the booking block styles, which would stack them on each other', () => {
 		mount({ lanes: [{ ...lane('lane-1', 'gpu-a'), floating_ip: '192.0.2.10' }] });

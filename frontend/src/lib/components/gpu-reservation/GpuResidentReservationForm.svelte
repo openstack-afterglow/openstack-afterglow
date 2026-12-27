@@ -437,7 +437,7 @@
 		background: var(--color-surface-input-disabled);
 		border-color: var(--color-line);
 	}
-	@media (max-width: 40rem) {
+	@media (width < 48rem) {
 		:global(.resident-booking-sheet.card) {
 			--sheet-padding: 1rem;
 			width: 100%;

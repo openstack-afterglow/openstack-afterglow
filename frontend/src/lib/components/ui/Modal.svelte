@@ -66,7 +66,7 @@
 {/if}
 
 <style>
-	@media (max-width: 40rem) {
+	@media (width < 48rem) {
 		.mobile-fullscreen { padding: 0; }
 		.mobile-fullscreen > .modal-scrim { display: none; }
 		.mobile-fullscreen > .modal-content {
