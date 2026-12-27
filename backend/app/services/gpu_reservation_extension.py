@@ -179,7 +179,7 @@ async def _own(principal: dict, reservation_id: str) -> GpuReservation:
 
     project_id, domain_id, user_id = gpu_resident._scope(principal)
     row = await base._read_reservation(reservation_id)
-    if row is None or (row.project_id, row.domain_id, row.user_id) != (project_id, domain_id, user_id):
+    if not base._owned_by(row, project_id, domain_id, user_id):
         raise HTTPException(404, "gpu_reservation_not_found")
     return row
 
@@ -228,10 +228,13 @@ async def options(conn, principal: dict, reservation_id: str) -> dict[str, Any]:
 
 
 async def _store(principal: dict, seen: GpuReservation, end: datetime, claim, lease=None) -> dict[str, Any]:
+    from app.services import gpu_resident
+
+    project_id, domain_id, user_id = gpu_resident._scope(principal)
     async with base._storage() as session:
         await base._lock_profiles(session, seen.domain_id, _lock_names(seen))
-        row = await session.get(GpuReservation, seen.reservation_id, with_for_update=True)
-        if row is None or row.user_id != principal["user_id"]:
+        row = await session.get(GpuReservation, seen.reservation_id, with_for_update=True, populate_existing=True)
+        if not base._owned_by(row, project_id, domain_id, user_id):
             raise HTTPException(404, "gpu_reservation_not_found")
         _require_running(row)
         now = base._clock()
@@ -253,7 +256,8 @@ async def _store(principal: dict, seen: GpuReservation, end: datetime, claim, le
             row.ends_at = end
             row.revision = secrets.token_hex(16)
             row.updated_at = base._db_time(now)
-        result = base._dto(row, project_id=row.project_id, user_id=row.user_id, now=now)
+            base._log_booking_change(session, principal, row, "extend")
+        result = base._dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
         await session.commit()
         return result
 
@@ -262,7 +266,7 @@ async def _store(principal: dict, seen: GpuReservation, end: datetime, claim, le
 async def extend(conn, principal: dict, reservation_id: str, request: ExtendGpuReservationRequest) -> dict[str, Any]:
     end = base._db_time(request.ends_at)
     row = await _own(principal, reservation_id)
-    await base._verify_project_writer(row.project_id, row.user_id)
+    await base._verify_project_writer(principal["project_id"], principal["user_id"])
     if row.mode == "resident":
         return await _store(principal, row, end, None)
     try:
@@ -285,7 +289,7 @@ async def _apply_resident(row: GpuReservation) -> str | None:
 
     async with base._storage() as session:
         resident = await session.get(GpuResidentInstance, row.resident_id)
-    if resident is None or resident.status == "removing":
+    if resident is None or resident.domain_id != row.domain_id or resident.status == "removing":
         return "gpu_resident_unavailable"
     if resident.status == "resizing":
         return "gpu_resident_resizing"

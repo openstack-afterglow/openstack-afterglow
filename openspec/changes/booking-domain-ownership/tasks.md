@@ -1,0 +1,3 @@
+- [ ] Apply the same ownership policy to the owner API, notices, calendar and MCP.
+- [ ] Verify mutation roles, safe worker/provider scope and both audit project IDs.
+- [ ] Scope console actions and notice cache, document the API and verify the catalog and architecture.

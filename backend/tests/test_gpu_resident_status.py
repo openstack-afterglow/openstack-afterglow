@@ -215,7 +215,8 @@ async def test_a_booking_is_readable_only_by_its_owner(store):  # noqa: F811
     row = await _reservation_row(store, resident, status="scheduled", start=NOW, end=NOW + timedelta(hours=1))
     mine = await gpu_resident_status.own_reservation(TOKEN, row.reservation_id)
     assert mine["status"] == "scheduled" and mine["can_manage"] is True and mine["vpn_required"] is False
-    for stranger in ({"user_id": "user-2"}, {"project_id": "project-2"}, {"domain_id": "domain-2"}):
+    assert await gpu_resident_status.own_reservation({**TOKEN, "project_id": "project-2"}, row.reservation_id) == mine
+    for stranger in ({"user_id": "user-2"}, {"domain_id": "domain-2"}):
         with pytest.raises(HTTPException) as refused:
             await gpu_resident_status.own_reservation({**TOKEN, **stranger}, row.reservation_id)
         assert refused.value.status_code == 404

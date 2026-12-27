@@ -202,7 +202,7 @@ async def test_new_catalogue_initializes_lists_and_calls_bookings(running_mcp, m
         assert first["tools"][0]["name"].startswith("afterglow_reservation_")
         reply = await rpc(client, "tools/call", {"name": "afterglow_reservation_mine_list", "arguments": {}})
         assert reply["result"]["structuredContent"] == {"items": []}
-        assert mine.await_args.kwargs == {"project_only": True}
+        assert mine.await_args.kwargs == {"include_future": True}
         reply = await rpc(
             client,
             "tools/call",

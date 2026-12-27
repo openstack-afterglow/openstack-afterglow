@@ -20,6 +20,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 
 from app.config import get_settings
 from app.database import get_session_factory, is_db_available, is_db_configured
+from app.models.activity import ActivityLog
 from app.models.db import GpuReservation, GpuReservationCapacityLock, GpuReservationDomainSettings, GpuResidentInstance
 from app.models.gpu_reservations import (
     MAX_RESERVATION_HORIZON,
@@ -353,9 +354,44 @@ def _session_end_status(row: GpuReservation) -> str | None:
     return "ended" if row.session_end_report and row.session_end_report.get("clean") else None
 
 
-def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | None = None) -> dict[str, Any]:
-    own_project = row.project_id == project_id
-    own_reservation = own_project and row.user_id == user_id
+def _owned_by(row: GpuReservation | None, project_id: str, domain_id: str, user_id: str) -> bool:
+    return (
+        row is not None
+        and (row.domain_id, row.user_id) == (domain_id, user_id)
+        and (row.project_id == project_id or row.mode == "resident")
+    )
+
+
+def _owned_scope(project_id: str, domain_id: str, user_id: str):
+    return and_(
+        GpuReservation.domain_id == domain_id,
+        GpuReservation.user_id == user_id,
+        or_(GpuReservation.project_id == project_id, GpuReservation.mode == "resident"),
+    )
+
+
+def _log_booking_change(session, principal: dict, row: GpuReservation, action: str) -> None:
+    session.add(
+        ActivityLog(
+            project_id=principal["project_id"],
+            user_id=principal["user_id"],
+            username=str(principal.get("username") or principal["user_id"])[:255],
+            resource_type="gpu_reservation",
+            resource_id=row.reservation_id,
+            action=f"gpu.reservation_{action}",
+            status="success",
+            service="afterglow",
+            source="afterglow",
+            extra={"booking_project_id": row.project_id},
+        )
+    )
+
+
+def _dto(
+    row: GpuReservation, *, project_id: str, domain_id: str, user_id: str, now: datetime | None = None
+) -> dict[str, Any]:
+    own_project = (row.domain_id, row.project_id) == (domain_id, project_id)
+    own_reservation = _owned_by(row, project_id, domain_id, user_id)
     ended = row.ends_at <= _db_time(now or datetime.now(UTC))
     return {
         "reservation_id": row.reservation_id,
@@ -369,7 +405,7 @@ def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | 
         "ends_at": _iso(row.ends_at),
         "note": row.note,
         "booked_by": row.access_user if row.mode == "resident" else None,
-        "status": row.status if own_project else ("reserved" if row.status in _HELD else "closed"),
+        "status": row.status if own_project or own_reservation else ("reserved" if row.status in _HELD else "closed"),
         "revision": row.revision if own_reservation else None,
         # A server outside of OpenStack has no instance page; its own ID only marks that access was opened.
         "instance_id": row.instance_id if own_project and row.instance_id != row.resident_id else None,
@@ -448,6 +484,30 @@ async def _verify_project_writer(project_id: str, user_id: str) -> dict:
     return access
 
 
+async def _verify_booking_owner(row: GpuReservation) -> None:
+    """A resident booking lasts while its user can still book from some project of the booking's domain."""
+    try:
+        await _verify_project_writer(row.project_id, row.user_id)
+        return
+    except HTTPException as exc:
+        if exc.status_code not in {403, 404}:
+            raise
+        refused = exc
+    from app.services.project_service import assigned_project_ids
+
+    for project_id in await assigned_project_ids(row.user_id):
+        if project_id == row.project_id:
+            continue
+        try:
+            await _verify_project_domain(project_id, row.domain_id)
+            await _verify_project_writer(project_id, row.user_id)
+            return
+        except HTTPException as exc:
+            if exc.status_code not in {403, 404}:
+                raise
+    raise refused
+
+
 async def _pool_snapshot(conn, project_id: str, expected_domain_id: str):
     try:
         snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
@@ -510,7 +570,7 @@ async def create_reservation(conn, token_info: dict, request: CreateGpuReservati
                         and existing.ends_at == _db_time(end)
                         and reservation_compute.without(existing.instance_request) == existing_request
                     ):
-                        return _dto(existing, project_id=project_id, user_id=user_id, now=now)
+                        return _dto(existing, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
                     raise HTTPException(409, "gpu_reservation_idempotency_conflict")
                 if await domain_mode(session, domain_id) != "on_demand":
                     raise HTTPException(409, "gpu_reservation_mode_resident")
@@ -543,7 +603,8 @@ async def create_reservation(conn, token_info: dict, request: CreateGpuReservati
                 session.add(row)
                 await session.flush()
                 await lease.assert_owned()
-                result = _dto(row, project_id=project_id, user_id=user_id, now=now)
+                result = _dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
+                _log_booking_change(session, token_info, row, "create")
                 await session.commit()
                 return result
     except compute_pools.ComputePoolUnavailable as exc:
@@ -623,7 +684,7 @@ async def list_reservations(
     rows = rows[:_PAGE_LIMIT]
     next_cursor = f"{_iso(rows[-1].starts_at)}|{rows[-1].reservation_id}" if has_more and rows else None
     now = _clock()
-    items = [_dto(row, project_id=project_id, user_id=user_id, now=now) for row in rows]
+    items = [_dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now) for row in rows]
     if include_session_end_reports:
         for item, row in zip(items, rows, strict=True):
             item["session_end_status"] = _session_end_status(row)
@@ -772,7 +833,8 @@ async def update_reservation(
                 row.revision = secrets.token_hex(16)
                 row.updated_at = _db_time(now)
                 await lease.assert_owned()
-                result = _dto(row, project_id=project_id, user_id=user_id, now=now)
+                result = _dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
+                _log_booking_change(session, token_info, row, "edit")
                 await session.commit()
                 return result
     except compute_pools.ComputePoolUnavailable as exc:
@@ -795,24 +857,22 @@ async def cancel_reservation(conn, token_info: dict, reservation_id: str) -> dic
                 select(GpuReservation)
                 .where(
                     GpuReservation.reservation_id == reservation_id,
-                    GpuReservation.domain_id == domain_id,
-                    GpuReservation.project_id == project_id,
+                    _owned_scope(project_id, domain_id, user_id),
                 )
                 .with_for_update()
             )
         ).scalar_one_or_none()
-        if row is None:
-            raise HTTPException(404, "gpu_reservation_not_found")
-        if row.user_id != user_id:
+        if not _owned_by(row, project_id, domain_id, user_id):
             raise HTTPException(404, "gpu_reservation_not_found")
         if row.status in _TERMINAL:
-            return _dto(row, project_id=project_id, user_id=user_id, now=now)
+            return _dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
         if row.status not in _EDITABLE or row.instance_id is not None:
             raise HTTPException(409, "gpu_reservation_already_started")
         row.status = "cancelled"
         row.revision = secrets.token_hex(16)
         row.updated_at = _db_time(now)
-        result = _dto(row, project_id=project_id, user_id=user_id, now=now)
+        result = _dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
+        _log_booking_change(session, token_info, row, "cancel")
         await session.commit()
         return result
 
@@ -833,18 +893,15 @@ async def finish_reservation(conn, token_info: dict, reservation_id: str) -> dic
                 select(GpuReservation)
                 .where(
                     GpuReservation.reservation_id == reservation_id,
-                    GpuReservation.domain_id == domain_id,
-                    GpuReservation.project_id == project_id,
+                    _owned_scope(project_id, domain_id, user_id),
                 )
                 .with_for_update()
             )
         ).scalar_one_or_none()
-        if row is None:
-            raise HTTPException(404, "gpu_reservation_not_found")
-        if row.user_id != user_id:
+        if not _owned_by(row, project_id, domain_id, user_id):
             raise HTTPException(404, "gpu_reservation_not_found")
         if row.status == "completed":
-            return _dto(row, project_id=project_id, user_id=user_id, now=now)
+            return _dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
         # A resident booking past its start may still wait for its login; ending it early must work there too.
         pending_login = row.mode == "resident" and row.status in _EDITABLE
         if not pending_login and (row.status not in {"active", "starting"} or row.instance_id is None):
@@ -859,7 +916,8 @@ async def finish_reservation(conn, token_info: dict, reservation_id: str) -> dic
         row.last_error_code = None
         row.revision = secrets.token_hex(16)
         row.updated_at = _db_time(now)
-        result = _dto(row, project_id=project_id, user_id=user_id, now=now)
+        result = _dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
+        _log_booking_change(session, token_info, row, "finish")
         await session.commit()
         return result
 
