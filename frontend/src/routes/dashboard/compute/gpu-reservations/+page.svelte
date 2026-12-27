@@ -19,6 +19,7 @@
 	import GpuResidentReservationForm from '$lib/components/gpu-reservation/GpuResidentReservationForm.svelte';
 	import GpuResidentTimeline from '$lib/components/gpu-reservation/GpuResidentTimeline.svelte';
 	import GpuSshKeysDialog from '$lib/components/gpu-reservation/GpuSshKeysDialog.svelte';
+	import { readGpuKeyChoice, rememberGpuKeyChoice } from '$lib/components/gpu-reservation/gpuKeyMemory';
 	import GpuTutorialStart from '$lib/components/gpu-reservation/GpuTutorialStart.svelte';
 	import ReservationVpn, { type VpnRelevance } from '$lib/components/gpu-reservation/ReservationVpn.svelte';
 	import { GPU_SSH_KEYS_PATH } from '$lib/components/gpu-reservation/gpuSshKeys';
@@ -555,9 +556,11 @@
 		imageId = images[0]?.id ?? '';
 		networkId = '';
 		instanceName = '';
-		accessMode = keypairs.length ? 'key' : 'github';
-		keyName = keypairs[0]?.name ?? '';
-		githubUsername = '';
+		const remembered = readGpuKeyChoice($auth.userId);
+		const keypair = keypairs.find((row) => `kp:${row.name}` === remembered?.key);
+		accessMode = keypairs.length && remembered?.source !== 'github' ? 'key' : 'github';
+		keyName = keypair?.name ?? keypairs[0]?.name ?? '';
+		githubUsername = remembered?.githubUsername ?? '';
 		const start = nextQuarterHour(Date.now() + leadMinutes * 60_000);
 		startsLocal = toLocalDateTime(start.toISOString());
 		endsLocal = toLocalDateTime(new Date(start.getTime() + 60 * 60 * 1000).toISOString());
@@ -633,6 +636,9 @@
 				)));
 				gpuOperations.track({ id: reservationId, kind: 'booking', startsAt, name: instanceName.trim() || bookingName(flavors.find((flavor) => flavor.id === flavorId)) });
 			}
+			rememberGpuKeyChoice($auth.userId, accessMode === 'github'
+				? { source: 'github', githubUsername: githubUsername.trim() }
+				: { source: 'mine', key: `kp:${keyName}` });
 			resetForm();
 			await loadData();
 		} catch (caught) {
@@ -1161,7 +1167,7 @@
 	{/key}
 {:else if selected?.can_manage}
 	<Modal open={true} onClose={closeBooking} ariaLabel={tr('access.title')}>
-		<GpuAccessPanel reservation={selected} {statusLabel} {now} onclose={closeBooking} onopeninstance={openInstance} onextended={() => refreshBookings()} {extending} />
+		<GpuAccessPanel reservation={selected} instanceName={selected.instance_request?.name ?? undefined} {statusLabel} {now} onclose={closeBooking} onopeninstance={openInstance} onextended={() => refreshBookings()} {extending} />
 	</Modal>
 {/if}
 

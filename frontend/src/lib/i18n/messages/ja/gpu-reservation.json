@@ -105,6 +105,8 @@
 	"access.waiting": "インスタンスの準備ができると接続情報が自動で有効になります。",
 	"access.noHost": "Floating IP がまだ準備できていないため、接続コマンドを表示できません。",
 	"access.onDemand": "このインスタンスは予約したプロジェクトに作成され、上記のアカウントで接続します。",
+	"access.port": "ポート",
+	"access.more": "詳細",
 	"access.details": "接続情報を見る",
 	"access.close": "閉じる",
 	"error.gpu_reservation_domain_window_full": "その時間帯はドメインの GPU または CPU・メモリが他の予約で不足しています。別の時間か小さい構成を選んでください。",

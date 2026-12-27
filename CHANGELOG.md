@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 다른 프로젝트에서 보거나 외부 서버에서 진행 중인 내 예약이 "보기만 할 수 있습니다"로 표시되고 "여기서 끝내기"가 나오지 않던 문제를 고쳤습니다.
+- Your own running booking can be ended again when it is viewed from another project or runs on an external server.
+
+### Changed
+
+- 예약의 접속 정보는 SSH 명령·계정·외부 IP·포트만 바로 보이고, SSH 키 지문·내부 IP·긴 안내는 "자세히"에 접혀 있습니다. 예약 알림에도 같은 항목과 인스턴스 이름을 표시합니다.
+- Connection details show the SSH command, account, external IP and port; fingerprints, the internal IP and long notes are folded away.
+- 예약 양식은 마지막 예약에 쓴 SSH 키 입력 방식, 저장된 키, GitHub 사용자 이름을 사용자별로 이 브라우저에 기억해 미리 선택합니다.
+- The reservation form preselects the SSH key method, saved key and GitHub user name of your last booking in this browser.
+
 ## [1.58.32] - 2026-12-27 (UTC)
 
 ### Fixed

@@ -105,6 +105,8 @@
 	"access.waiting": "Akses diaktifkan secara automatik apabila instans sedia.",
 	"access.noHost": "IP terapung belum sedia, jadi arahan tidak dapat dipaparkan.",
 	"access.onDemand": "Instans ini dicipta dalam projek yang menempah; sambung dengan akaun di atas.",
+	"access.port": "Port",
+	"access.more": "Butiran",
 	"access.details": "Lihat sambungan",
 	"access.close": "Tutup",
 	"error.gpu_reservation_domain_window_full": "GPU, CPU atau memori domain telah ditempah pada masa itu. Pilih masa lain atau saiz yang lebih kecil.",
