@@ -115,7 +115,11 @@ _RECOMMEND_HEADROOM: float = 1.3
 def _build_expr(metric: str, instance_id: str, *, per_gpu: bool = False) -> str:
     # kolla-ansible OpenStack SD 가 부여한 라벨 — instance_id (UUID) 가 unique key.
     # job 필터를 두지 않아 internal/external 두 job 모두 커버한다.
-    sel = f'instance_id="{instance_id}"'
+    return metric_expr(metric, f'instance_id="{instance_id}"', per_gpu=per_gpu)
+
+
+def metric_expr(metric: str, sel: str, *, per_gpu: bool = False) -> str:
+    """PromQL of one metric for a label selector: one instance, or several with ``instance_id=~``."""
     exclude_ifaces = r"lo|veth.*|docker.*|cni.*"
     if metric == "cpu":
         return f'100 - (avg by (instance_id) (rate(node_cpu_seconds_total{{{sel},mode="idle"}}[2m])) * 100)'
@@ -151,7 +155,10 @@ def _build_expr(metric: str, instance_id: str, *, per_gpu: bool = False) -> str:
             f"DCGM_FI_DEV_FB_CAPACITY_BYTES{{{sel}}}) * 100)"
         )
     if metric == "gpu_temp":
-        return f"avg by (instance_id) (DCGM_FI_DEV_GPU_TEMP{{{sel}}})"
+        return (
+            f"(avg by ({group}) (DCGM_FI_DEV_GPU_TEMP{{{sel}}})) "
+            f"or (avg by ({group}) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{{{sel}}}))"
+        )
     raise ValueError(f"unknown metric: {metric}")
 
 
@@ -161,8 +168,11 @@ def _build_libvirt_expr(metric: str, instance_id: str) -> str | None:
     domain 라벨(instance-XXXXXXXX) → libvirt_domain_openstack_info 조인 → instance_id(UUID).
     GPU 메트릭은 DCGM 전용이므로 None 반환.
     """
-    iid = f'instance_id="{instance_id}"'
-    join = f"* on (instance, domain) group_left(instance_id) libvirt_domain_openstack_info{{{iid}}}"
+    return libvirt_expr(metric, f'instance_id="{instance_id}"')
+
+
+def libvirt_expr(metric: str, sel: str) -> str | None:
+    join = f"* on (instance, domain) group_left(instance_id) libvirt_domain_openstack_info{{{sel}}}"
     if metric == "cpu":
         # cpu_time_seconds 는 누적 counter — vCPU 수로 나눠 0-100% 정규화
         return (

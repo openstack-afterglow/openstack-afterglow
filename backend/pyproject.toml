@@ -1,6 +1,6 @@
 [project]
 name = "afterglow-api"
-version = "1.58.26"
+version = "1.58.27"
 description = "Afterglow - OpenStack VM deployment platform"
 requires-python = ">=3.12"
 dependencies = [
@@ -41,7 +41,7 @@ dependencies = [
     "jsonschema==4.26.0",
     "beautifulsoup4==4.14.3",
     "puremagic==1.30",
-    "Pillow==12.3.0",
+    "Pillow==13.0.0",
     "pypdf==6.19.0",
     "mutagen==1.47.0",
     "afterglow-crypto",

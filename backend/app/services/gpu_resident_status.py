@@ -19,7 +19,7 @@ from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway
-from app.services import cache, gpu_external_policy, gpu_management, gpu_resident_ssh, gpu_vpn
+from app.services import cache, gpu_external_policy, gpu_management, gpu_resident_ssh, gpu_vpn, reservation_compute
 from app.services import gpu_reservations as base
 
 _logger = logging.getLogger(__name__)
@@ -226,3 +226,47 @@ async def own_reservation(principal: dict, reservation_id: str) -> dict[str, Any
             **base._dto(row, project_id=project_id, user_id=user_id, now=now),
             "vpn_required": vpn is not None and vpn.private_only,
         }
+
+
+_BOOKING_NOTICE_LIMIT = 16  # Above the normal limit of six open bookings per user.
+_BOOKING_NOTICE_WINDOW = timedelta(hours=1)
+
+
+async def my_current_and_upcoming(principal: dict) -> dict[str, Any]:
+    """Read the caller's notice window without listing or switching projects."""
+    user_id = principal.get("user_id")
+    if not isinstance(user_id, str) or not user_id:
+        raise HTTPException(401, "gpu_reservation_identity_required")
+
+    now = base._clock()
+    stamp = base._db_time(now)
+    async with base._storage() as session:
+        rows = await session.execute(
+            select(GpuReservation, GpuResidentVpn.private_only)
+            .outerjoin(GpuResidentVpn, GpuResidentVpn.resident_id == GpuReservation.resident_id)
+            .where(
+                GpuReservation.user_id == user_id,
+                GpuReservation.status.in_(base._HELD),
+                GpuReservation.starts_at <= base._db_time(now + _BOOKING_NOTICE_WINDOW),
+                GpuReservation.ends_at > stamp,
+            )
+            .order_by(GpuReservation.starts_at, GpuReservation.reservation_id)
+            .limit(_BOOKING_NOTICE_LIMIT)
+        )
+        items = []
+        for row, private_only in rows:
+            # Do not suggest that access is ready before the worker opens it.
+            access = base._access_dto(row) if row.status == "active" and row.starts_at <= stamp else None
+            items.append(
+                {
+                    "reservation_id": row.reservation_id,
+                    "starts_at": base._iso(row.starts_at),
+                    "ends_at": base._iso(row.ends_at),
+                    "gpu_profile": row.gpu_profile,
+                    "gpu_count": row.gpu_count,
+                    "compute": reservation_compute.size(row.instance_request),
+                    "ssh_command": access["command"] if access else None,
+                    "vpn_required": bool(private_only),
+                }
+            )
+    return {"items": items}
