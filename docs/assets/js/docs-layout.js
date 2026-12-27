@@ -47,7 +47,10 @@
     const links = [...document.querySelectorAll('#site-nav a.nav-list-link')];
     const current = links.find((link) => link.classList.contains('active'));
     const isEnglish = (link) => !link.hasAttribute('href') ? english : /\/en(\/|$)/.test(link.pathname);
-    const pages = links.filter((link) => isEnglish(link) === english);
+    // The language's home comes first, so the first article links back to it (the theme sorts by title).
+    const root = header.querySelector('.site-title').pathname;
+    const isHome = (link) => link.pathname === (english ? `${root}en/` : root);
+    const pages = links.filter((link) => isEnglish(link) === english).sort((a, b) => isHome(b) - isHome(a));
     const index = pages.indexOf(current);
     const pagerLink = (link, rel) => el('a', { class: `ag-pager-link ag-pager-${rel}`, href: link.getAttribute('href'), rel },
       el('span', {}, rel === 'prev' ? `← ${text.previous}` : `${text.next} →`), el('strong', {}, link.textContent.trim()));
