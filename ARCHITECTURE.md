@@ -2740,9 +2740,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "42a80fc0218bb627ab3be78b5162117adcce391d4c234445cd79f093dbb6e7e1",
-  "reviewed_at": "2026-12-27T21:56:49Z",
-  "summary": "Review grant-scoped v3 project service APIs, confirmation and closed schemas"
+  "source_sha256": "61f8c7945510e1d4cf04bddd15ab2e043a7924c67c41c0800029f7aa1440f6f3",
+  "reviewed_at": "2026-12-27T22:04:59Z",
+  "summary": "Review nine-language consent summaries and regenerated experience copy"
 }
 ```
 <!-- architecture-review:end -->
