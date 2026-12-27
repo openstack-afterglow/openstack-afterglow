@@ -8,7 +8,7 @@
 	import { ApiError } from '$lib/api/client';
 
 	let { asset, runId, scope, alt, detail = false, live = false, delay = 0 }: {
-		asset: Pick<ImageGalleryAsset, 'asset_id' | 'mime_type'> & { width?: number; height?: number };
+		asset: Pick<ImageGalleryAsset, 'asset_id' | 'mime_type'> & { width?: number | null; height?: number | null };
 		runId?: string; scope: ImageApiScope; alt: string; detail?: boolean;
 		/** Generated just now in this view: the dots are already showing. */
 		live?: boolean;
