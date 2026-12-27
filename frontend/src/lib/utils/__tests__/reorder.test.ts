@@ -59,7 +59,7 @@ describe('keyboard reorder', () => {
 		expect(list.hasAttribute('data-reorder-enabled')).toBe(true);
 		key(0, ' ');
 		expect(line()!.classList.contains('is-visible')).toBe(false); // own slot
-		expect(items[0].style.visibility).toBe('hidden');
+		expect(items[0].style.opacity).toBe('0');
 		expect(items[1].style.translate).toBe('0px -50px'); // old slot closed
 		key(0, 'ArrowDown');
 		key(0, 'ArrowDown');
@@ -71,7 +71,7 @@ describe('keyboard reorder', () => {
 		await tick();
 		expect(onReorder).toHaveBeenCalledWith(0, 2);
 		expect(line()).toBeNull();
-		expect(items[0].style.visibility).toBe('');
+		expect(items[0].style.opacity).toBe('');
 	});
 
 	it('cancels with Escape without letting the dialog see it', async () => {
@@ -148,7 +148,7 @@ describe('pointer reorder', () => {
 		pointer(window, 'pointermove', 10, 120);
 		expect(document.querySelector('.reorder-ghost')).toBeNull();
 		expect(items.map((item) => item.style.translate)).toEqual(['', '', '', '']);
-		expect(items[0].style.visibility).toBe('');
+		expect(items[0].style.opacity).toBe('');
 		expect(line()!.classList.contains('is-visible')).toBe(true);
 		pointer(window, 'pointerup', 10, 120);
 		expect(onReorder).toHaveBeenCalledWith(0, 1);

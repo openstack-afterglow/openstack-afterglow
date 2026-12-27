@@ -1311,6 +1311,8 @@ body.driver-active > :is(.search-select-popover, .table-column-popover) * { poin
 	list-style: none;
 }
 .reorder-line {
+	/* Above the lifted item, which must never hide where it will land. */
+	z-index: 1;
 	background: color-mix(in oklab, var(--color-ink-0) 15%, transparent);
 	opacity: 0;
 	scale: 0 1;

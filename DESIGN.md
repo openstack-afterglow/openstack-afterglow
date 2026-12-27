@@ -852,3 +852,26 @@ An unfinished built-in `generate_image` call reserves a square placeholder (at m
 ### 독립 로그인 셸의 뷰포트 경계
 
 `AuthStudioShell`은 현재 뷰포트 높이를 헤더 트랙과 나머지를 채우는 단일 콘텐츠 트랙으로 나눈다. 데스크톱의 아트와 폼 모두 그 트랙의 끝까지 늘어나며, 독립 인증 화면의 `EntryTopbar` 내부 내비게이션도 뷰포트 폭을 사용한다. 랜딩의 최대 폭은 유지한다. 좁거나 짧은 화면에서 폼은 패널 내부에서 스크롤하며, 목업 배너의 여유 공간도 레이아웃 대신 해당 스크롤 영역에 둔다.
+
+## Motion — streaming decode and drag-to-reorder
+
+Two owner-requested behaviors. They add to the Motion rules above and are the only place where springs may overshoot.
+
+### Streaming decode
+
+- Only characters that arrive while a chat answer or its live reasoning summary streams. Never history, never after the stream ends.
+- Each new character shows a scrambled glyph of the same script and resolves left to right within about 210ms. At most 24 are scrambled at once, so the effect never falls behind the stream.
+- The real text stays in the DOM: the glyph is painted by an `aria-hidden` overlay while the real character is transparent (CSS Custom Highlight). No layout shift; selection, copy and screen readers get the real text.
+- Code, math, links, diagrams, controls and emoji are shown directly. Reduced motion, or a browser without the Highlight API, shows plain text.
+- Owner: `frontend/src/lib/utils/decodeStream.ts`.
+
+### Drag-to-reorder
+
+- Every orderable list uses `use:reorderable` (`frontend/src/lib/utils/reorder.ts`) with `ReorderHandle`. Do not build another drag path.
+- Cursor: pointing hand over a draggable item, grabbing hand while dragging. Touch drags only from the handle so the list still scrolls.
+- Lift: the item follows the pointer with a short hand-like lag and a small pop; above a row (`axis: 'x'`), or pulled aside at 90% in a list. Its old slot closes.
+- Drop line: 1px, 15% of the text color, in the gap (vertical in a row, horizontal in a list), above the lifted item. It grows from its middle and glides between gaps. No line over the item's own slot or outside the list.
+- Ripple: the item n places from the line leans away by A×0.7ⁿ (A = 10px icons, 8px cards) after 24ms×n, on a spring that barely overshoots and settles in about 250ms.
+- Drop: every item springs into place. Escape or dropping outside cancels and springs back.
+- Keyboard: on the handle, Space/Enter picks up, arrows and Home/End move, Space/Enter drops, Escape cancels; each step is announced.
+- Reduced motion keeps only the line. Motion uses `translate` and `scale`, never layout properties.

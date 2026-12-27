@@ -89,8 +89,21 @@ export function decodeStream(node: HTMLElement, params: DecodeParams) {
 		while (walker.nextNode()) found.push(walker.currentNode as Text);
 		return found;
 	};
-	const countOf = (text: Text): number => text.data.length - (text.data.match(/\s/g)?.length ?? 0);
-	const total = (): number => textNodes().reduce((sum, text) => sum + countOf(text), 0);
+	// Cached per node: a delta only changes the tail, so earlier blocks are not rescanned.
+	const counts = new WeakMap<Text, { data: string; count: number }>();
+	const countOf = (text: Text): number => {
+		const data = text.data;
+		const cached = counts.get(text);
+		if (cached?.data === data) return cached.count;
+		let count = 0;
+		for (let i = 0; i < data.length; i += 1) {
+			const code = data.charCodeAt(i);
+			if (code !== 32 && code !== 10 && code !== 9 && code !== 13) count += 1;
+		}
+		counts.set(text, { data, count });
+		return count;
+	};
+	const total = (nodes: Text[] = textNodes()): number => nodes.reduce((sum, text) => sum + countOf(text), 0);
 
 	function clearPaint() {
 		const set = highlightSet();
@@ -112,7 +125,7 @@ export function decodeStream(node: HTMLElement, params: DecodeParams) {
 		const nodes = textNodes();
 		const origin = layer.getBoundingClientRect();
 		// Walk from the end so a long answer only inspects its tail.
-		let end = nodes.reduce((sum, text) => sum + countOf(text), 0);
+		let end = total(nodes);
 		const lowest = pending[0].index;
 		for (let at = nodes.length - 1; at >= 0 && end > lowest; at -= 1) {
 			const text = nodes[at];
@@ -123,7 +136,7 @@ export function decodeStream(node: HTMLElement, params: DecodeParams) {
 			let style: CSSStyleDeclaration | null = null;
 			for (let offset = text.data.length - 1; offset >= 0; offset -= 1) {
 				const real = text.data[offset];
-				if (/\s/.test(real)) continue;
+				if (' \n\t\r'.includes(real)) continue;
 				index -= 1;
 				// Surrogate halves (emoji) are never split.
 				if (!wanted.has(index) || /[\ud800-\udfff]/.test(real)) continue;

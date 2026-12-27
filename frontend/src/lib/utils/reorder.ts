@@ -185,7 +185,8 @@ export function reorderable(node: HTMLElement, initial: ReorderParams) {
 				lift.style.translate = `${Math.min(96, Math.max(32, rect.width * 0.2))}px 0px`;
 				lift.style.scale = '0.9';
 			}
-			source.style.visibility = 'hidden';
+			// Not `visibility`: hiding the item would blur its focused handle.
+			source.style.opacity = '0';
 		} else {
 			source.dataset.reorderPicked = '';
 		}
@@ -307,7 +308,7 @@ export function reorderable(node: HTMLElement, initial: ReorderParams) {
 		for (const item of d.items) {
 			item.style.transition = 'none';
 			item.style.translate = '';
-			item.style.visibility = '';
+			item.style.opacity = '';
 		}
 		const name = nameOf(d.source);
 		if (changed) {
