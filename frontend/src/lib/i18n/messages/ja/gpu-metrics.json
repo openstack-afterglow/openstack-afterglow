@@ -64,5 +64,10 @@
 	"detail.noProvided": "この機器では提供されない値: {items}",
 	"detail.noCollected": "この期間に収集されていない値: {items}",
 	"detail.loadError": "使用量を読み込めませんでした。",
-	"detail.peak": "最大 {value}"
+	"detail.peak": "最大 {value}",
+	"shared.shared_gpu": "GPU 使用分",
+	"shared.shared_system": "CPU・システム",
+	"shared.shared_free": "空き",
+	"shared.unknown": "不明",
+	"shared.title": "CPU・GPU 共有メモリ"
 }

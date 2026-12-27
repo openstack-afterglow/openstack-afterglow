@@ -292,10 +292,13 @@ export interface ResidentMetricsResponse {
 	lanes: ResidentLaneMetrics[];
 }
 
-export type HistoryMetricKey =
+export type CollectedMetricKey =
 	| 'gpu_util' | 'gpu_mem' | 'gpu_mem_used' | 'gpu_mem_total' | 'gpu_power' | 'gpu_power_limit' | 'gpu_temp' | 'gpu_mem_temp'
 	| 'gpu_clock' | 'gpu_mem_clock' | 'gpu_fan' | 'gpu_throttle'
 	| 'cpu' | 'memory' | 'disk_usage' | 'disk_read' | 'disk_write' | 'network_rx' | 'network_tx' | 'load' | 'cpu_temp' | 'cpu_power';
+/** The parts of a shared memory pool, derived in the browser from `memory_split`. */
+export type SharedMemoryPart = 'shared_gpu' | 'shared_system' | 'shared_free';
+export type HistoryMetricKey = CollectedMetricKey | SharedMemoryPart;
 
 /** `not_provided`: the machine or its exporter has no such value. `not_collected`: there was no measurement. */
 export type HistoryStatus = 'available' | 'not_provided' | 'not_collected' | 'unavailable';
@@ -310,6 +313,8 @@ export interface HistoryLane {
 	gpu_models: Record<number, string>;
 	metrics: Partial<Record<HistoryMetricKey, HistorySeries>>;
 	gpu_metrics: Record<number, Partial<Record<HistoryMetricKey, HistorySeries>>>;
+	/** Only for one memory pool of CPU and GPU: bytes of GPU processes, of everything else that is used, and of the pool. */
+	memory_split?: Record<'gpu' | 'system' | 'total', HistorySeries>;
 }
 
 /** `GET /gpu-reservations/resident-metrics/history` */

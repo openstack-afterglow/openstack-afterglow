@@ -36,6 +36,14 @@
 - 모든 화면의 새로고침을 기호 버튼과 주기 선택이 붙은 하나의 컨트롤로 바꿨습니다.
 - Every refresh control is now one split button: force refresh plus the interval selector.
 
+- 상주 인스턴스 일정의 그래프가 레인 바닥의 좁은 높이에만 그려져 90% 위로 큰 빈 공간이 남던 문제를 고쳤습니다. 0–눈금 상한이 레인 전체 높이를 쓰고, CPU·메모리 눈금은 0–100%로 고정합니다. 용량 그래프(VRAM)는 용량이 상단입니다.
+- Resident schedule graphs now use the whole lane height, percentages always use a 0–100 scale, and capacity graphs end at the capacity.
+
+### Added
+
+- DGX Spark(GB10)처럼 CPU·GPU가 메모리를 공유하는 외부 서버에서 `GPU 점유`·`CPU·시스템`·`여유`를 측정해 누적 그래프로 보여 줍니다. 측정할 수 없으면 `알 수 없음`으로 표시합니다.
+- External servers whose CPU and GPU share memory (GB10) now show a stacked graph of GPU, CPU/system and free memory, measured from per-process GPU memory.
+
 ## [1.58.32] - 2026-12-27 (UTC)
 
 ### Fixed

@@ -87,6 +87,14 @@ for zone in /sys/class/powercap/intel-rapl:*; do
         package-*) [ -r "$zone/energy_uj" ] && sed 's/^/energy /' "$zone/energy_uj" 2>/dev/null ;;
     esac
 done
+# Unified memory (GB10) has no memory.used: only its processes, compute and graphics, show what the GPU holds.
+# One line per GPU whose every process could be read; a GPU without processes holds 0.
+if command -v nvidia-smi >/dev/null && pids=$(timeout -k 2 10 nvidia-smi -q -d PIDS 2>/dev/null); then
+    printf '%s\n' "$pids" | awk '/^GPU [0-9A-Fa-f]+:[0-9A-Fa-f]+:/ { n++; next }
+        n && /^ *Processes( *: *None)? *$/ { seen[n] = 1 }
+        n && /^ *Used GPU Memory *:/ { if ($NF == "MiB" && $(NF-1) ~ /^[0-9]+$/) sum[n] += $(NF-1); else bad[n] = 1 }
+        END { for (i = 1; i <= n; i++) if (seen[i] && !bad[i]) printf "gpu_proc %d %.0f\n", i - 1, sum[i] }'
+fi
 # No proxy, redirects, curlrc or remote host. A successful DCGM response is authoritative even when
 # it has no samples for an optional field. Only fall back if the exporter cannot be read.
 if command -v curl >/dev/null &&
@@ -294,9 +302,13 @@ def parse_usage(output: bytes, *, unified: bool = False) -> dict:
         "disk": ("disk_read", "disk_write"),
         "network": ("network_rx", "network_tx"),
     }
+    processes: dict[int, int] = {}
+    system_memory: list[float] | None = None
     lines = _lines(output)
     for key, value in lines:
-        if key in pairs and (numbers := _numbers(value, 2)):
+        if key == "gpu_proc" and (match := re.fullmatch(r"(\d{1,2}) (\d{1,9})", value)):
+            processes[int(match[1])] = int(match[2]) * 1024 * 1024
+        elif key in pairs and (numbers := _numbers(value, 2)):
             counters.update(zip(pairs[key], numbers, strict=True))
         elif key in _SIZE_LIMITS and (size := _size(value, _SIZE_LIMITS[key])):
             sizes[key] = size
@@ -305,6 +317,8 @@ def parse_usage(output: bytes, *, unified: bool = False) -> dict:
         elif key == "energy" and (numbers := _numbers(value, 1)):  # One line for each processor.
             counters["cpu_energy"] = counters.get("cpu_energy", 0.0) + numbers[0]
         elif key in {"memory", "root"} and (numbers := _numbers(value, 2)):
+            if key == "memory" and 0 <= numbers[1] <= numbers[0]:
+                system_memory = numbers  # total and available, KiB
             share = _percent(numbers[0] - numbers[1], numbers[0])
             if share is not None:
                 gauges["memory" if key == "memory" else "disk_usage"] = share
@@ -325,6 +339,8 @@ def parse_usage(output: bytes, *, unified: bool = False) -> dict:
     elif unified:
         for values in gpus.values():
             values.update(dict.fromkeys(GPU_MEMORY_METRICS))
+    if system_memory and (unified or any(unified_gpu(name) for name in models.values())):
+        gauges.update(_shared_memory(*system_memory, gpus, processes))
     vram = [gpus[index].get("gpu_mem_total") for index in sorted(gpus)]
     hardware = {
         "vcpus": sizes.get("vcpus"),
@@ -332,6 +348,20 @@ def parse_usage(output: bytes, *, unified: bool = False) -> dict:
         "gpu_vram_mib": [int(value // (1024 * 1024)) if value else None for value in vram] or None,
     }
     return {"gauges": gauges, "counters": counters, "gpus": gpus, "models": models, "hardware": hardware}
+
+
+def _shared_memory(total: float, available: float, gpus: dict, processes: dict[int, int]) -> dict[str, float]:
+    """One pool for CPU and GPU: what the GPU processes hold, and the rest of the used system memory.
+
+    Without a value of every GPU the split is unknown, and nothing but the size of the pool is published.
+    """
+    found = {"memory_total": total * 1024}
+    if gpus and all(index in processes for index in gpus):
+        used = (total - available) * 1024
+        # The two are read one after the other; the share of the GPU never exceeds what is in use.
+        held = min(sum(processes[index] for index in gpus), used)
+        found.update(memory_gpu=held, memory_system=used - held)
+    return found
 
 
 def rates(before: dict[str, float], after: dict[str, float]) -> dict[str, float]:

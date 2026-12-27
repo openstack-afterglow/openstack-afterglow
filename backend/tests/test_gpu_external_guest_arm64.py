@@ -43,7 +43,8 @@ def test_gb10_telemetry_keeps_readings_and_does_not_publish_per_gpu_memory():
     raw = (FIXTURES / "usage.csv").read_bytes()
     for sample in (raw, raw.replace(b"42, [N/A], [N/A]", b"42, 42, 128000")):
         usage = guest.parse_usage(b"memory 125829120 94371840\ngpu " + sample)
-        assert usage["gauges"] == {"memory": 25}
+        # No process line: the pool is known, how the GPU and the CPU share it is not.
+        assert usage["gauges"] == {"memory": 25, "memory_total": 125829120 * 1024}
         gpu = usage["gpus"][0]
         assert {name: value for name, value in gpu.items() if value is not None} == {
             "gpu_util": 42,
