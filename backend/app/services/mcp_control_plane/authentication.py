@@ -29,6 +29,7 @@ from app.services.mcp_control_plane.authority import (
     validate_grant_project,
     validate_lumen_grant,
 )
+from app.services.mcp_control_plane.catalogue_version import LEGACY_CATALOGUE_VERSION
 from app.services.mcp_control_plane.oauth import McpOAuthUrls
 from app.services.mcp_control_plane.oauth_authority import McpOAuthAuthorityError, resolve_oauth_access_token
 
@@ -50,6 +51,7 @@ class McpPrincipal:
     selection_project_id: str | None = None
     oauth_family_id: str | None = None
     oauth_admitted_invocation_id: str | None = None
+    catalogue_version: int = LEGACY_CATALOGUE_VERSION
 
     @property
     def anchor_project_id(self) -> str:
@@ -103,6 +105,7 @@ async def lock_principal_grant(session, principal: McpPrincipal, *, operation: s
         grant.status != "active"
         or grant_is_expired(grant)
         or grant.credential_epoch != principal.credential_epoch
+        or getattr(grant, "catalogue_version", LEGACY_CATALOGUE_VERSION) != principal.catalogue_version
         or "mcp:read" not in principal.scopes
         or (write and not principal.can_write)
     ):
@@ -217,5 +220,6 @@ async def verify_mcp_bearer(raw_token: str, *, urls: McpOAuthUrls) -> McpPrincip
         credential_epoch=grant.credential_epoch,
         scopes=scopes,
         source=source,
+        catalogue_version=getattr(grant, "catalogue_version", LEGACY_CATALOGUE_VERSION),
         **oauth_proof,
     )

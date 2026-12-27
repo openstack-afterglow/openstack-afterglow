@@ -221,12 +221,12 @@ async def _resident_connection(row: GpuResidentInstance):
 # ---------------------------------------------------------------------------
 
 
-async def get_settings(token_info: dict) -> dict[str, Any]:
+async def get_settings(token_info: dict, *, booking_only: bool = False) -> dict[str, Any]:
     project_id, domain_id, _ = _scope(token_info)
     await base._verify_project_domain(project_id, domain_id)
     from app.services.domain_scope import principal_is_domain_manager
 
-    manager = await principal_is_domain_manager(token_info)
+    manager = not booking_only and await principal_is_domain_manager(token_info)
     async with base._storage() as session:
         mode = await base.domain_mode(session, domain_id)
         rows = (
@@ -240,6 +240,12 @@ async def get_settings(token_info: dict) -> dict[str, Any]:
             .scalars()
             .all()
         )
+        if booking_only:
+            return {
+                "mode": mode,
+                "on_demand_lead_minutes": base.on_demand_lead_minutes(),
+                "resident_instances": [_resident_dto(row, manager=False) for row in rows],
+            }
         vpns = {
             vpn.resident_id: vpn
             for vpn in await session.scalars(select(GpuResidentVpn).where(GpuResidentVpn.domain_id == domain_id))

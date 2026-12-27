@@ -1,0 +1,385 @@
+"""High-performance computing; writes use the same reservation services as the web API."""
+
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from fastapi import HTTPException
+from pydantic import AwareDatetime, Field
+
+from app.api.deps import require_project_write
+from app.models.gpu_reservations import (
+    CreateGpuReservationRequest,
+    CreateResidentReservationRequest,
+    ExtendGpuReservationRequest,
+)
+from app.services import gpu_reservation_extension, gpu_reservations, gpu_resident, gpu_resident_status
+from app.services.mcp_control_plane.registry_types import (
+    ConsumerCloudContext,
+    McpDomainArguments,
+    McpDomainOutput,
+    McpMutationPreview,
+    RegistryEntry,
+)
+
+
+class Window(McpDomainArguments):
+    starts_at: AwareDatetime = Field(strict=False)
+    ends_at: AwareDatetime = Field(strict=False)
+
+
+class BookingId(McpDomainArguments):
+    reservation_id: UUID = Field(strict=False)
+
+
+class ResidentCreateRequest(CreateResidentReservationRequest):
+    reservation_id: UUID
+
+
+class OnDemandCreateRequest(CreateGpuReservationRequest):
+    reservation_id: UUID
+
+
+class Create(McpDomainArguments):
+    booking: ResidentCreateRequest | OnDemandCreateRequest
+
+
+class Extend(BookingId):
+    extension: ExtendGpuReservationRequest
+
+
+class Booking(McpDomainOutput):
+    reservation_id: str
+    starts_at: str
+    ends_at: str
+    gpu_profile: str | None = None
+    gpu_count: int
+    status: str
+
+
+class Bookings(McpDomainOutput):
+    items: list[Booking]
+
+
+class Connection(McpDomainOutput):
+    reservation_id: str
+    state: str
+    account: str | None = None
+    address: str | None = None
+    ssh_command: str | None = None
+    vpn_required: bool
+
+
+class Slot(McpDomainOutput):
+    starts_at: datetime
+    ends_at: datetime
+
+
+class Resource(McpDomainOutput):
+    resident_id: str | None = None
+    profile: str | None = None
+    name: str
+    gpu_count: int | None = None
+    project_available: int | None = None
+    ready: bool
+    free_slots: list[Slot]
+
+
+class Availability(McpDomainOutput):
+    mode: str
+    lead_minutes: int
+    resources: list[Resource]
+    # Capacity and gaps are a snapshot, not an assurance of admission or guest readiness.
+    advisory: bool = True
+
+
+@asynccontextmanager
+async def _actor(context: ConsumerCloudContext, *, write: bool = False):
+    try:
+        async with context.openstack_connection() as conn:
+            actor = {
+                "user_id": context.user_id,
+                "project_id": context.project_id,
+                "domain_id": conn._afterglow_domain_id,
+                "username": conn._afterglow_username,
+                "roles": conn._afterglow_roles,
+            }
+            if write:
+                require_project_write(actor)
+            yield conn, actor
+    except HTTPException as exc:
+        code = exc.detail
+        if not isinstance(code, str) or not code.startswith("gpu_") or not code.isascii() or not code.isidentifier():
+            code = "request_denied"
+        raise ValueError(f"Reservation request refused: {code}") from None
+
+
+def _booking(row: dict) -> Booking:
+    return Booking(**{name: row[name] for name in Booking.model_fields})
+
+
+def _gaps(start: datetime, end: datetime, busy: list[Slot]) -> list[Slot]:
+    gaps = []
+    for slot in sorted(busy, key=lambda item: item.starts_at):
+        if slot.starts_at >= end:
+            break
+        if slot.ends_at <= start:
+            continue
+        if slot.starts_at > start:
+            gaps.append(Slot(starts_at=start, ends_at=slot.starts_at))
+        start = max(start, slot.ends_at)
+    if start < end:
+        gaps.append(Slot(starts_at=start, ends_at=end))
+    return gaps
+
+
+async def _availability(context: ConsumerCloudContext, args: Window) -> Availability:
+    async with _actor(context) as (conn, actor):
+        start, end = args.starts_at, args.ends_at
+        if end <= start or end - start > timedelta(days=7):
+            raise ValueError("Availability requires a positive window of at most seven days")
+        settings = await gpu_resident.get_settings(actor, booking_only=True)
+        mode = settings["mode"]
+        lead = settings["on_demand_lead_minutes"]
+        busy: dict[str | None, list[Slot]] = {}
+        cursor = None
+        for _ in range(10):
+            page = await gpu_reservations.list_reservations(conn, actor, starts_at=start, ends_at=end, cursor=cursor)
+            for row in page["items"]:
+                if row["mode"] == mode and row["status"] not in {"closed", "cancelled", "completed", "failed"}:
+                    busy.setdefault(row["resident_id"], []).append(
+                        Slot.model_validate(
+                            {
+                                "starts_at": row["starts_at"],
+                                "ends_at": row["ends_at"],
+                            }
+                        )
+                    )
+            cursor = page["next_cursor"]
+            if cursor is None:
+                break
+        else:
+            raise ValueError("Reservation schedule is too large; try a shorter window")
+        resources = []
+        now = datetime.now(UTC)
+        if mode == "resident":
+            for row in settings["resident_instances"]:
+                if row["status"] == "removing":
+                    continue
+                resident_id = row["resident_id"]
+                # Whole-server gaps are conservative when partial GPU selection is available.
+                resources.append(
+                    Resource(
+                        resident_id=resident_id,
+                        name=row["name"],
+                        profile=row["gpu_profile"],
+                        gpu_count=row["gpu_count"],
+                        ready=row["ready"],
+                        free_slots=_gaps(max(start, now + timedelta(minutes=lead)), end, busy.get(resident_id, [])),
+                    )
+                )
+        else:
+            capacity = await gpu_reservations.capacity_snapshot(conn, actor)
+            for row in capacity["profiles"]:
+                available = row["project_available"]
+                ready = row["policy_ready"] and available is not None and (available > 0 or available == -1)
+                resources.append(
+                    Resource(
+                        name=row["name"],
+                        profile=row["name"],
+                        project_available=available,
+                        ready=ready,
+                        free_slots=_gaps(max(start, now + timedelta(minutes=lead)), end, busy.get(None, []))
+                        if ready
+                        else [],
+                    )
+                )
+            compute = capacity.get("compute") or {}
+            if compute:
+                ready = all(item["project_available"] not in {0, None} for item in compute.values())
+                resources.append(
+                    Resource(
+                        name="High-performance CPU and memory",
+                        ready=ready,
+                        free_slots=_gaps(max(start, now + timedelta(minutes=lead)), end, busy.get(None, []))
+                        if ready
+                        else [],
+                    )
+                )
+        return Availability(mode=mode, lead_minutes=lead, resources=resources)
+
+
+async def _mine(context: ConsumerCloudContext, _: McpDomainArguments) -> Bookings:
+    async with _actor(context) as (_, actor):
+        result = await gpu_resident_status.my_current_and_upcoming(actor, project_only=True)
+    return Bookings(items=[_booking(row) for row in result["items"]])
+
+
+async def _own(actor: dict, args: BookingId) -> dict:
+    return await gpu_resident_status.own_reservation(actor, str(args.reservation_id))
+
+
+async def _connection(context: ConsumerCloudContext, args: BookingId) -> Connection:
+    async with _actor(context) as (_, actor):
+        row = await _own(actor, args)
+    access = (
+        (row["access"] or {})
+        if row["status"] == "active" and datetime.fromisoformat(row["ends_at"]) > datetime.now(UTC)
+        else {}
+    )
+    return Connection(
+        reservation_id=row["reservation_id"],
+        state=row["status"],
+        account=access.get("user"),
+        address=access.get("host"),
+        ssh_command=access.get("command"),
+        vpn_required=row["vpn_required"],
+    )
+
+
+async def _create(context: ConsumerCloudContext, args: Create) -> Booking:
+    async with _actor(context, write=True) as (conn, actor):
+        service = (
+            gpu_resident.create_resident_reservation
+            if isinstance(args.booking, CreateResidentReservationRequest)
+            else gpu_reservations.create_reservation
+        )
+        return _booking(await service(conn, actor, args.booking))
+
+
+async def _extend(context: ConsumerCloudContext, args: Extend) -> Booking:
+    async with _actor(context, write=True) as (conn, actor):
+        return _booking(await gpu_reservation_extension.extend(conn, actor, str(args.reservation_id), args.extension))
+
+
+async def _cancel(context: ConsumerCloudContext, args: BookingId) -> Booking:
+    async with _actor(context, write=True) as (conn, actor):
+        return _booking(await gpu_reservations.cancel_reservation(conn, actor, str(args.reservation_id)))
+
+
+async def _create_preview(context: ConsumerCloudContext, args: Create) -> McpMutationPreview:
+    async with _actor(context, write=True) as (_, actor):
+        settings = await gpu_resident.get_settings(actor, booking_only=True)
+        resident = isinstance(args.booking, CreateResidentReservationRequest)
+        expected_mode = "resident" if resident else "on_demand"
+        if settings["mode"] != expected_mode:
+            raise ValueError("Reservation request refused: booking mode differs from the domain mode")
+        target = str(args.booking.resident_id) if resident else args.booking.instance.flavor_id
+        if resident and not any(
+            item["resident_id"] == target and item["status"] != "removing" for item in settings["resident_instances"]
+        ):
+            raise ValueError("Reservation request refused: gpu_resident_not_found")
+    return McpMutationPreview(
+        resource_identity=target,
+        current_state=expected_mode,
+        intended_transition=f"Book from {args.booking.starts_at.isoformat()} to {args.booking.ends_at.isoformat()}",
+        dependent_resources=[],
+        destructive=False,
+        estimated_effect="The reservation service checks availability at execution.",
+        fingerprint=expected_mode,
+    )
+
+
+async def _extend_preview(context: ConsumerCloudContext, args: Extend) -> McpMutationPreview:
+    async with _actor(context, write=True) as (conn, actor):
+        row = await _own(actor, args)
+        options = await gpu_reservation_extension.options(conn, actor, str(args.reservation_id))
+        if not options["extendable"] or not datetime.fromisoformat(
+            row["ends_at"]
+        ) < args.extension.ends_at <= datetime.fromisoformat(options["latest_ends_at"]):
+            raise ValueError("Reservation request refused: requested extension is not currently available")
+    return McpMutationPreview(
+        resource_identity=row["reservation_id"],
+        current_state=row["status"],
+        intended_transition=f"Extend until {args.extension.ends_at.isoformat()}",
+        dependent_resources=[],
+        destructive=False,
+        estimated_effect="Access is updated asynchronously.",
+        fingerprint=row["revision"],
+    )
+
+
+async def _cancel_preview(context: ConsumerCloudContext, args: BookingId) -> McpMutationPreview:
+    async with _actor(context, write=True) as (_, actor):
+        row = await _own(actor, args)
+        if row["status"] not in gpu_reservations._EDITABLE or row["instance_id"] is not None:
+            raise ValueError("Reservation request refused: gpu_reservation_already_started")
+    return McpMutationPreview(
+        resource_identity=row["reservation_id"],
+        current_state=row["status"],
+        intended_transition="Cancel this unstarted booking",
+        dependent_resources=[],
+        destructive=True,
+        estimated_effect="Release its reserved time and capacity.",
+        fingerprint=row["revision"],
+    )
+
+
+def _read(name, description, arguments, output, handler):
+    return RegistryEntry(
+        f"afterglow_reservation_{name}",
+        description,
+        arguments,
+        output,
+        "mcp:read",
+        "read",
+        None,
+        20,
+        128 * 1024,
+        handler,
+        minimum_catalogue_version=2,
+    )
+
+
+def _write(name, description, arguments, handler, preview, *, destructive=False):
+    return RegistryEntry(
+        f"afterglow_reservation_{name}",
+        description
+        + " Call without confirmation to preview; after user approval repeat with the same arguments and idempotency_key, adding the returned confirmation.",
+        arguments,
+        Booking,
+        "mcp:write",
+        "external_mutation",
+        None,
+        30,
+        8 * 1024,
+        handler,
+        preview,
+        destructive=destructive,
+        minimum_catalogue_version=2,
+        public_confirmation=True,
+    )
+
+
+ENTRIES = (
+    _read(
+        "availability_list",
+        "List domain bookable resources and advisory whole-resource free windows (up to seven days).",
+        Window,
+        Availability,
+        _availability,
+    ),
+    _read(
+        "mine_list",
+        "List your current and upcoming bookings in the approved project.",
+        McpDomainArguments,
+        Bookings,
+        _mine,
+    ),
+    _read(
+        "connection_get",
+        "Get the SSH account, address, command and state of your own booking.",
+        BookingId,
+        Connection,
+        _connection,
+    ),
+    _write(
+        "create",
+        "Create a resident or on-demand high-performance computing booking. Supply a stable booking.reservation_id for retries.",
+        Create,
+        _create,
+        _create_preview,
+    ),
+    _write("extend", "Extend your own active booking to a new end time.", Extend, _extend, _extend_preview),
+    _write("cancel", "Cancel your own unstarted booking.", BookingId, _cancel, _cancel_preview, destructive=True),
+)

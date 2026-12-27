@@ -30,6 +30,8 @@
 - When an account of the wanted name already exists on an external server or resident instance, a `name_<8 hex>` account is used instead of refusing. The existing account is untouched and a user keeps the same account. Resident bookings show the account and SSH command once access is open.
 - 고성능 컴퓨팅 예약 인스턴스에 누락된 `curl`, `wget`, CA 인증서와 검증된 `uv`/`uvx`를 백그라운드에서 설치하고 상세 화면에 결과를 표시합니다. 기존 uv와 사용자별 환경은 유지됩니다.
 - High-performance reservation guests get missing `curl`, `wget`, CA certificates and verified `uv`/`uvx` in the background, with advisory status in instance details. Existing uv and per-user environments are preserved.
+- MCP 도구 카탈로그 2에서 고성능 컴퓨팅 자원·빈 슬롯·내 예약·SSH 접속 정보를 조회하고, 확인 후 예약 생성·연장·취소를 할 수 있습니다. 새 동의 또는 새 개인 키가 필요하며 기존 연결은 카탈로그 1로 유지됩니다(SQL 144).
+- MCP tool catalogue 2 adds high-performance computing availability, own bookings and SSH details, and confirmed create, extend and cancel operations. Approve access again or issue a new personal key; old grants remain on catalogue 1 (SQL 144).
 
 - Stampede가 GPU 워커마다 Afterglow에서 quota 예약을 받은 뒤 Nova에 제출합니다. 일반 GPU 생성과 같은 한도를 공유하고, 제출이 불확실한 예약은 만료시키지 않습니다(SQL 143).
 - Stampede reserves GPU quota per worker before submitting to Nova. Afterglow direct GPU creation shares the same accounting, and uncertain reservations do not expire (SQL 143).

@@ -242,13 +242,21 @@ _BOOKING_NOTICE_LIMIT = 16  # Above the normal limit of six open bookings per us
 _BOOKING_NOTICE_WINDOW = timedelta(hours=1)
 
 
-async def my_current_and_upcoming(principal: dict) -> dict[str, Any]:
+async def my_current_and_upcoming(principal: dict, *, project_only: bool = False) -> dict[str, Any]:
     """Read the caller's notice window without listing or switching projects."""
     user_id = principal.get("user_id")
     if not isinstance(user_id, str) or not user_id:
         raise HTTPException(401, "gpu_reservation_identity_required")
 
     now = base._clock()
+    if project_only:
+        from app.services import gpu_resident
+
+        project_id, domain_id, _ = gpu_resident._scope(principal)
+        scope = (GpuReservation.project_id == project_id, GpuReservation.domain_id == domain_id)
+    else:
+        scope = (GpuReservation.starts_at <= base._db_time(now + _BOOKING_NOTICE_WINDOW),)
+
     stamp = base._db_time(now)
     async with base._storage() as session:
         rows = await session.execute(
@@ -257,7 +265,7 @@ async def my_current_and_upcoming(principal: dict) -> dict[str, Any]:
             .where(
                 GpuReservation.user_id == user_id,
                 GpuReservation.status.in_(base._HELD),
-                GpuReservation.starts_at <= base._db_time(now + _BOOKING_NOTICE_WINDOW),
+                *scope,
                 GpuReservation.ends_at > stamp,
             )
             .order_by(GpuReservation.starts_at, GpuReservation.reservation_id)
@@ -274,6 +282,7 @@ async def my_current_and_upcoming(principal: dict) -> dict[str, Any]:
                     "ends_at": base._iso(row.ends_at),
                     "gpu_profile": row.gpu_profile,
                     "gpu_count": row.gpu_count,
+                    **({"status": row.status} if project_only else {}),
                     "compute": reservation_compute.size(row.instance_request),
                     "ssh_command": access["command"] if access else None,
                     "access": {k: access[k] for k in ("user", "host", "command")} if access else None,

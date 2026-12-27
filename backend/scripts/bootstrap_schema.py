@@ -806,6 +806,38 @@ async def ensure_sql142(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql142)
 
 
+_SQL144_ID = "144-mcp-catalogue-version"
+_SQL144_PATH = "backend/migrations/144_mcp_catalogue_version.sql"
+_SQL144_SHA256 = "a0074b48afb478b1d5c34c9dacaa42cc37614b10e3b74ee661ec2c25e798365b"
+
+
+def load_sql144() -> str:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL144_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL144_PATH, _SQL144_SHA256):
+        raise MigrationLedgerError("SQL144 immutable manifest identity does not match")
+    return (MIGRATIONS / "144_mcp_catalogue_version.sql").read_text().strip().removesuffix(";")
+
+
+def _verify_sql144(sync, *, allow_missing: bool = False) -> bool:
+    column = next((col for col in inspect(sync).get_columns(_GRANTS) if col["name"] == "catalogue_version"), None)
+    if column is None and allow_missing:
+        return False
+    if (
+        column is None
+        or column["nullable"]
+        or str(column["type"]).split("(")[0] != "INTEGER"
+        or str(column["default"]).strip("'()") != "1"
+    ):
+        raise MigrationLedgerError("SQL144 MCP catalogue version column is missing or invalid")
+    return True
+
+
+async def ensure_sql144(conn: AsyncConnection) -> None:
+    if not await conn.run_sync(_verify_sql144, allow_missing=True):
+        await conn.exec_driver_sql(load_sql144())
+    await conn.run_sync(_verify_sql144)
+
+
 def load_sql143() -> list[str]:
     migration = next((item for item in load_manifest() if item.logical_id == _SQL143_ID), None)
     if migration is None or (migration.relative_path, migration.sha256) != (_SQL143_PATH, _SQL143_SHA256):
@@ -1526,6 +1558,7 @@ async def bootstrap_database(
         load_sql140()
         load_sql142()
         load_sql143()
+        load_sql144()
         load_sql147()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
@@ -1559,6 +1592,7 @@ async def bootstrap_database(
                 await ensure_sql140(conn)
                 await ensure_sql142(conn)
                 await ensure_sql143(conn)
+                await ensure_sql144(conn)
                 await ensure_sql147(conn)
             return changed
     finally:
@@ -1588,6 +1622,7 @@ async def verify_database(database_url: str) -> None:
     load_sql140()
     load_sql142()
     load_sql143()
+    load_sql144()
     load_sql147()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
@@ -1624,6 +1659,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql140)
             await conn.run_sync(_verify_sql142)
             await conn.run_sync(_verify_sql143)
+            await conn.run_sync(_verify_sql144)
             await conn.run_sync(_verify_sql147)
     finally:
         await engine.dispose()

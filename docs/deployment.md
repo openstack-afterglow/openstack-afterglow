@@ -2269,3 +2269,7 @@ AFTERGLOW_ENV=production AFTERGLOW_ALLOW_INSECURE=1 \
 - SQL migration은 없습니다. 전원 방식과 상태는 `gpu_resident_instances.instance_request`의 `power_mode`·`power`에 저장하고 `status`에 `off`·`stopping`을 추가로 씁니다.
 - 게스트 요건: systemd/logind, cgroup v2, audit login UID, 관리 계정의 `sudo -n`. 다른 환경에서는 사용 여부를 판정할 수 없어 켜 둡니다.
 - 롤백: 이전 버전은 `off`·`stopping` 상태를 모릅니다. 내리기 전에 모든 비상주 인스턴스를 상주로 바꾸고 `ready`가 된 것을 확인하십시오.
+
+## MCP 예약 카탈로그 (SQL 144)
+
+새 backend를 시작하기 전에 singleton `backend/scripts/bootstrap_schema.py`를 실행하고 `--verify-only`로 확인합니다. SQL 144는 `mcp_delegated_grants.catalogue_version INT NOT NULL DEFAULT 1`만 추가합니다. 기존 grant·토큰·갱신·수명·프로젝트 권한은 수정하지 않습니다. 새 동의와 개인 키 발급만 2를 저장합니다. 롤백 시 열을 삭제하지 마세요. 구버전 API는 예약 도구를 모르는 반면, 새 API는 승인된 버전을 적용하므로 새 기능을 일관되게 표시하려면 MCP backend를 같은 릴리스로 맞춥니다. 이 변경에는 운영 적용이 포함되지 않습니다.
