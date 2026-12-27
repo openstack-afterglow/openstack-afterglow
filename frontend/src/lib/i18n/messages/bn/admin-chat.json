@@ -640,7 +640,6 @@
 	"configuration.registeringAndActivating": "নিবন্ধন ও সক্রিয় করা হচ্ছে…",
 	"configuration.loadingProviders": "প্রোভাইডার লোড করা হচ্ছে…",
 	"configuration.loadingModels": "মডেল লোড করা হচ্ছে…",
-	"pricing.modelDragging": "{name} সরানো হচ্ছে। একই প্রোভাইডারের কার্ডের উপরে বা নিচে ছেড়ে দিন।",
 	"pricing.modelOrderSaving": "মডেল প্রদর্শনের ক্রম সংরক্ষণ করা হচ্ছে…",
 	"pricing.modelOrderConflict": "তালিকা পরিবর্তিত হয়েছে অথবা একটি মডেল চলছে। আবার সরানোর আগে সর্বশেষ তালিকাটি যাচাই করুন।",
 	"pricing.modelOrderSaveFailed": "ক্রম সংরক্ষণ করা যায়নি{status}। আবার সরানোর আগে তালিকাটি যাচাই করুন।",

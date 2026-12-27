@@ -130,5 +130,11 @@
 	"confirmText.copy": "Sao chép",
 	"confirmText.copyLabel": "Sao chép văn bản xác nhận",
 	"confirmText.copied": "Đã sao chép",
-	"confirmText.copyFailed": "Không thể sao chép. Hãy tự sao chép văn bản đang được chọn hoặc nhập văn bản đó."
+	"confirmText.copyFailed": "Không thể sao chép. Hãy tự sao chép văn bản đang được chọn hoặc nhập văn bản đó.",
+	"reorder.handle": "Sắp xếp lại {name}",
+	"reorder.help": "Nhấn phím cách để nhấc, phím mũi tên để di chuyển, phím cách để thả. Esc để hủy.",
+	"reorder.picked": "Đã nhấc {name}, vị trí {position} trên {total}",
+	"reorder.moved": "{name}: vị trí {position} trên {total}",
+	"reorder.dropped": "Đã thả {name} ở vị trí {position}",
+	"reorder.cancelled": "Đã hủy sắp xếp {name}"
 }

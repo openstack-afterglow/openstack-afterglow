@@ -640,7 +640,6 @@
 	"configuration.registeringAndActivating": "登録・有効化中…",
 	"configuration.loadingProviders": "プロバイダーを読み込み中…",
 	"configuration.loadingModels": "モデルを読み込み中…",
-	"pricing.modelDragging": "{name}を移動中。同じプロバイダーのカードの上または下にドロップしてください。",
 	"pricing.modelOrderSaving": "モデルの表示順を保存中…",
 	"pricing.modelOrderConflict": "一覧が変更されたか、実行中のモデルがあります。最新の一覧を確認してから再度移動してください。",
 	"pricing.modelOrderSaveFailed": "順序を保存できませんでした{status}。一覧を確認してから再度移動してください。",

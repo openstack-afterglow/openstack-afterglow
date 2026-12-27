@@ -130,5 +130,11 @@
 	"confirmText.copy": "কপি করুন",
 	"confirmText.copyLabel": "নিশ্চিতকরণের লেখা কপি করুন",
 	"confirmText.copied": "কপি হয়েছে",
-	"confirmText.copyFailed": "কপি করা যায়নি। হাইলাইট করা লেখাটি নিজে কপি করুন বা টাইপ করুন।"
+	"confirmText.copyFailed": "কপি করা যায়নি। হাইলাইট করা লেখাটি নিজে কপি করুন বা টাইপ করুন।",
+	"reorder.handle": "{name}-এর ক্রম বদলান",
+	"reorder.help": "তুলতে স্পেস, সরাতে তীর কী, নামাতে স্পেস চাপুন। বাতিল করতে Escape।",
+	"reorder.picked": "{name} তোলা হয়েছে, {total}টির মধ্যে {position} নম্বরে",
+	"reorder.moved": "{name}: {total}টির মধ্যে {position} নম্বরে",
+	"reorder.dropped": "{name} {position} নম্বরে রাখা হয়েছে",
+	"reorder.cancelled": "{name}-এর ক্রম বদল বাতিল হয়েছে"
 }

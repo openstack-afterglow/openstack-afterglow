@@ -20,12 +20,14 @@ const BASELINE_LIMIT = 80;
 const SKIP = 'pre, code, a, button, svg, .katex, .math-inline, .math-display, .mermaid-diagram';
 
 const LATIN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#%&*+=?';
-const HANGUL = '가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허';
-const HAN = '日月山水火木金土人口中大小上下天地';
-
+/** A glyph of the same script, so it fits the cell of the character it covers. */
 export function scrambleGlyph(real: string, random: () => number = Math.random): string {
-	const pool = /[가-힣]/.test(real) ? HANGUL : /[\u3040-\u30ff\u3400-\u9fff]/.test(real) ? HAN : LATIN;
-	return pool[Math.floor(random() * pool.length) % pool.length];
+	const code = real.charCodeAt(0);
+	const pick = (from: number, size: number) => String.fromCharCode(from + (Math.floor(random() * size) % size));
+	if (code >= 0xac00 && code <= 0xd7a3) return pick(0xac00, 0xd7a4 - 0xac00);
+	if (code >= 0x3040 && code <= 0x30ff) return pick(0x30a1, 0x5a);
+	if (code >= 0x3400 && code <= 0x9fff) return pick(0x4e00, 0x200);
+	return LATIN[Math.floor(random() * LATIN.length) % LATIN.length];
 }
 
 export interface PendingGlyph {

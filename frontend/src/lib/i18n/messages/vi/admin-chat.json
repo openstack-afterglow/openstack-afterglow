@@ -640,7 +640,6 @@
 	"configuration.registeringAndActivating": "Đang đăng ký và kích hoạt…",
 	"configuration.loadingProviders": "Đang tải các nhà cung cấp…",
 	"configuration.loadingModels": "Đang tải các mô hình…",
-	"pricing.modelDragging": "Đang di chuyển {name}. Thả phía trên hoặc dưới một thẻ của cùng nhà cung cấp.",
 	"pricing.modelOrderSaving": "Đang lưu thứ tự hiển thị mô hình…",
 	"pricing.modelOrderConflict": "Danh sách đã thay đổi hoặc có mô hình đang chạy. Kiểm tra danh sách mới nhất trước khi di chuyển lại.",
 	"pricing.modelOrderSaveFailed": "Không thể lưu thứ tự{status}. Kiểm tra danh sách trước khi di chuyển lại.",

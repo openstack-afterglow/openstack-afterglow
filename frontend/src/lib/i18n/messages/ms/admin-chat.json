@@ -640,7 +640,6 @@
 	"configuration.registeringAndActivating": "Sedang mendaftarkan dan mengaktifkan…",
 	"configuration.loadingProviders": "Sedang memuatkan penyedia…",
 	"configuration.loadingModels": "Sedang memuatkan model…",
-	"pricing.modelDragging": "Sedang mengalihkan {name}. Letakkan di atas atau di bawah kad daripada penyedia yang sama.",
 	"pricing.modelOrderSaving": "Sedang menyimpan susunan paparan model…",
 	"pricing.modelOrderConflict": "Senarai telah berubah atau model sedang berjalan. Semak senarai terkini sebelum mengalihkan semula.",
 	"pricing.modelOrderSaveFailed": "Tidak dapat menyimpan susunan{status}. Semak senarai sebelum mengalihkan semula.",

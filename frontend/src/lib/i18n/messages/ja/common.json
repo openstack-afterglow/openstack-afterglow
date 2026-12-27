@@ -130,5 +130,11 @@
 	"confirmText.copy": "コピー",
 	"confirmText.copyLabel": "確認用テキストをコピー",
 	"confirmText.copied": "コピーしました",
-	"confirmText.copyFailed": "コピーできませんでした。選択されたテキストを手動でコピーするか、入力してください。"
+	"confirmText.copyFailed": "コピーできませんでした。選択されたテキストを手動でコピーするか、入力してください。",
+	"reorder.handle": "{name}を並べ替え",
+	"reorder.help": "スペースで持ち上げ、矢印キーで移動し、スペースで置きます。Escでキャンセルします。",
+	"reorder.picked": "{name}を持ち上げました。{total}件中{position}番目",
+	"reorder.moved": "{name}：{total}件中{position}番目",
+	"reorder.dropped": "{name}を{position}番目に置きました",
+	"reorder.cancelled": "{name}の並べ替えをキャンセルしました"
 }

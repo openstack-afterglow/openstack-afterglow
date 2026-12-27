@@ -343,6 +343,7 @@ describe('design system source contracts', () => {
 
 	it('never defines a motion curve that overshoots its resting value', () => {
 		// A cubic-bezier control point with y outside 0..1 springs past the target (bounce/elastic).
+		// The one exception, owner-requested drag-to-reorder springs, lives in lib/utils/reorder.ts (DESIGN.md "Motion").
 		const curves = [...layoutSource.matchAll(/cubic-bezier\(([^)]+)\)/g), ...tokenSource.matchAll(/cubic-bezier\(([^)]+)\)/g)];
 		expect(curves.length).toBeGreaterThan(0);
 		for (const [, args] of curves) {

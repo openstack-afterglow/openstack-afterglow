@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ReorderHandle from '$lib/components/ui/ReorderHandle.svelte';
+	import { reorderable } from '$lib/utils/reorder';
 	import { onMount, untrack } from 'svelte';
 	import { derived } from 'svelte/store';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
@@ -148,9 +150,10 @@
 		{#if settings}
 			<p class="text-sm text-ink-2">{t('preferencesHelp')}</p>
 			<h3 class="text-sm font-medium">{t('domains')}</h3>
-			<ul class="divide-y divide-line rounded-lg border border-line">
+			<ul use:reorderable={{ disabled: disabled || !settings, onReorder: (from, to) => controller.reorder('domains', matchingDomains, from, to - from) }} class="divide-y divide-line rounded-lg border border-line">
 				{#each matchingDomains as domain, index (domain.id)}
-					<li class="flex flex-wrap items-center gap-2 p-3">
+					<li data-reorder-item data-reorder-name={domain.name} class="flex flex-wrap items-center gap-2 p-3">
+						<ReorderHandle name={domain.name} {disabled} />
 						<div class="min-w-0 flex-1"><p class="break-all text-sm">{domain.name}</p><p class="break-all font-mono text-xs text-ink-2">{domain.id}</p>{#if domain.kind === 'personal' || domain.kind === 'organization'}<p class="text-xs text-ink-2">{t(domain.kind)}</p>{/if}</div>
 						{@render controls('domains', domain.id, domain.name, matchingDomains, index)}
 					</li>
@@ -176,9 +179,10 @@
 		<Field label={t('projectSearch')} for={`${componentId}-project-search`} help={tc('table.regexHelp')} error={compiledSearch.error ? tc('table.regexError') : undefined}><TextInput id={`${componentId}-project-search`} type="search" bind:value={search} ariaInvalid={compiledSearch.error} disabled={mutationBusy} /></Field>
 		{#if controller.ready}
 			{#if !projects.length}<p class="py-4 text-sm text-ink-2">{t('empty')}</p>{/if}
-			<ul class="divide-y divide-line rounded-lg border border-line" aria-label={t('projects')}>
+			<ul use:reorderable={{ disabled: disabled || !settings, onReorder: (from, to) => controller.reorder('projects', projects, from, to - from) }} class="divide-y divide-line rounded-lg border border-line" aria-label={t('projects')}>
 				{#each projects as project, index (project.id)}
-					<li class="flex flex-wrap items-center gap-2 p-3 {project.id === $auth.projectId && controller.domainId === $auth.domainId ? 'bg-surface-selected' : ''}">
+					<li data-reorder-item data-reorder-name={project.name} class="flex flex-wrap items-center gap-2 p-3 {project.id === $auth.projectId && controller.domainId === $auth.domainId ? 'bg-surface-selected' : ''}">
+						{#if settings}<ReorderHandle name={project.name} {disabled} />{/if}
 						<button type="button" class="min-h-11 min-w-0 flex-1 rounded-md text-left focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] disabled:opacity-50" onclick={() => selectProject(project.id)} disabled={disabled || mockup}>
 							<span class="block break-all text-sm font-medium">{project.name}{project.id === $auth.projectId && controller.domainId === $auth.domainId ? ` · ${t('current')}` : ''}</span>
 							<span class="block break-all font-mono text-xs text-ink-2">{project.id}</span>
