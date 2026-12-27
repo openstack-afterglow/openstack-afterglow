@@ -2727,9 +2727,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e959d2edc2306959e9c61bde10c20a05f33c4c19871b63e7997bf555a818fbf0",
-  "reviewed_at": "2026-12-27T16:52:33Z",
-  "summary": "Booking progress card resumes near its start"
+  "source_sha256": "6c7c2d37ab23a89e288b6d41dc99df67b053fd295db93d6e7f91aebe499a8375",
+  "reviewed_at": "2026-12-27T17:11:51Z",
+  "summary": "Release 1.58.32 with worker, route and booking card fixes"
 }
 ```
 <!-- architecture-review:end -->

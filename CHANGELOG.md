@@ -7,11 +7,6 @@
 
 ## [Unreleased]
 
-### Fixed
-
-- 시작 10분보다 먼저 잡은 예약의 진행 카드가 2/4에 머물던 문제를 고쳤습니다. 시작이 가까워지면 다시 확인해 접속 명령을 보여줍니다.
-- The progress card of a booking made ahead now resumes near its start and shows the SSH command instead of staying at step 2 of 4.
-
 ## [1.58.32] - 2026-12-27 (UTC)
 
 ### Fixed
@@ -24,6 +19,10 @@
 - 외부 Ubuntu GPU 서버에 공식 NVIDIA DCGM exporter를 설치하고, 외부 포트를 열지 않고 관리 SSH로 약 60초마다 수집합니다. 상세 화면에서 설치 상태와 차단 이유를 확인할 수 있습니다.
 - External Ubuntu GPU servers can use the official NVIDIA DCGM exporter over management SSH at roughly 60-second intervals, without opening an inbound port. Server details show installation status and blockers.
 
+### Fixed
+
+- 시작 10분보다 먼저 잡은 예약의 진행 카드가 2/4에 머물던 문제를 고쳤습니다. 시작이 가까워지면 다시 확인해 접속 명령을 보여줍니다.
+- The progress card of a booking made ahead now resumes near its start and shows the SSH command instead of staying at step 2 of 4.
 
 ## [1.58.31] - 2026-12-27 (UTC)
 
