@@ -273,6 +273,14 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 	};
 	const requireManager = (): void => { if (!manager) throw new ApiError(403, 'domain_manager_required'); };
 
+	if (method === 'GET' && path === `${BASE}/booking-quota`) {
+		const ends = current.bookings.filter((row) => row.mine && row.end > now && bookingStatus(row, now) !== 'cancelled').map((row) => row.end);
+		return { used: ends.length, limit: null, next_release_at: ends.length ? new Date(Math.min(...ends)).toISOString() : null, next_available_at: null };
+	}
+	if (method === 'GET' && path === `${BASE}/settings/booking-quota`) {
+		requireManager();
+		return { default_limit: null, users: [] };
+	}
 	if (method === 'GET' && path === `${BASE}/settings`) {
 		return {
 			domain_id: 'mock-domain', mode: 'resident', can_manage: manager,

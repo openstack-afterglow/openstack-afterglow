@@ -116,3 +116,34 @@ async def test_quota_routes_require_manager_and_reject_foreign_targets(quota_sto
         assert (await api.get(f"{ROOT}/booking-quota")).json()["limit"] == 2
         assert (await api.put(SETTINGS, json={"limit": None})).status_code == 200
         assert (await api.get(f"{ROOT}/booking-quota")).json()["limit"] is None
+
+
+async def test_on_demand_create_uses_the_same_quota(quota_store, monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from app.models.gpu_reservations import CreateGpuReservationRequest
+    from app.services import gpu_reservations as base
+
+    @asynccontextmanager
+    async def context(*args):
+        yield SimpleNamespace(assert_owned=AsyncMock())
+
+    monkeypatch.setattr(base.compute_pools, "_operator", context)
+    monkeypatch.setattr(base.identity_roles, "_graph_lock", context)
+    monkeypatch.setattr(base, "_claim", AsyncMock(return_value=SimpleNamespace(resource_class="gpu")))
+    room = AsyncMock()
+    monkeypatch.setattr(base, "_require_room", room)
+    await quota.set_default(TOKEN, 0)
+    start = datetime.now(UTC) + HOUR
+    request = CreateGpuReservationRequest.model_validate(
+        {
+            "starts_at": start,
+            "ends_at": start + HOUR,
+            "instance": {"image_id": "image-1", "flavor_id": "flavor-1", "github_username": "research-user"},
+        }
+    )
+    with pytest.raises(HTTPException) as error:
+        await base.create_reservation(None, TOKEN, request)
+    assert error.value.status_code == 409
+    assert error.value.detail["used"] == error.value.detail["limit"] == 0
+    room.assert_not_awaited()

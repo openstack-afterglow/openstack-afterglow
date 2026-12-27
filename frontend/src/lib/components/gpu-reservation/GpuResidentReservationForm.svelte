@@ -1,4 +1,6 @@
 <script lang="ts">
+	import GpuBookingQuotaSummary from './GpuBookingQuotaSummary.svelte';
+	import type { BookingQuotaUsage } from '$lib/types/gpuReservation';
 	import { gpuLabel, gpuModelAt, residentCan } from '$lib/utils/residentGpu';
 	import GpuSpec from './GpuSpec.svelte';
 	import { onDestroy, untrack } from 'svelte';
@@ -28,6 +30,7 @@
 	import { registerGpuSshKey } from './gpuSshKeys';
 
 	interface Props {
+		quota?: BookingQuotaUsage | null;
 		residents: ResidentInstance[];
 		reservations: GpuReservation[];
 		keypairs: Keypair[];
@@ -52,7 +55,7 @@
 		oncancel: () => void;
 	}
 
-	let { residents, reservations, keypairs, registeredKeys, onopenkeys, onkeyregistered, editing, draft, loading, now, leadMinutes = 30, timezone, statusLabel, onsaved, oncancel, vpnResidents = [], onopenvpn, onextended, extending = false, gpuModels }: Props = $props();
+	let { quota = null, residents, reservations, keypairs, registeredKeys, onopenkeys, onkeyregistered, editing, draft, loading, now, leadMinutes = 30, timezone, statusLabel, onsaved, oncancel, vpnResidents = [], onopenvpn, onextended, extending = false, gpuModels }: Props = $props();
 
 	// The parent mounts a fresh dialog per selection; refreshes must not overwrite its draft or revision.
 	const initial = untrack(() => ({
@@ -257,6 +260,7 @@
 		<h2 id={titleId} class="text-lg font-semibold text-ink-0">{editing ? t('reserve.editTitle') : t('reserve.title')}</h2>
 		<p class="mt-1 text-sm text-ink-2">{ti('gpuReservation.timezone', { zone: timezone })}</p>
 		<form class="mt-4 space-y-3" data-tour="gpu-booking-form" aria-busy={saving} onsubmit={submit}>
+			{#if !editing}<GpuBookingQuotaSummary {quota} />{/if}
 			<ResidentPowerChoice mode={editing ? laneMode(chosen) : powerMode} onselect={choosePowerMode} locked={Boolean(editing) || blocked}
 				residentAvailable={residents.some(row => laneMode(row) === 'resident' && row.status !== 'removing')}
 				onDemandAvailable={residents.some(row => laneMode(row) === 'on_demand' && row.status !== 'removing')} />

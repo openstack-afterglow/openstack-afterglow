@@ -23,6 +23,8 @@ import Page from '../+page.svelte';
 function deferredSettings() {
 	const settings = Promise.withResolvers<Record<string, unknown>>();
 	mocks.get.mockImplementation((path: string) => {
+		if (path === '/api/v1/gpu-reservations/booking-quota') return Promise.resolve({ used: 0, limit: null, next_release_at: null, next_available_at: null });
+		if (path === '/api/v1/gpu-reservations/settings/booking-quota') return Promise.resolve({ default_limit: null, users: [] });
 		if (path === '/api/v1/gpu-reservations/settings') return settings.promise;
 		if (path === '/api/v1/gpu-reservations/capacity') return Promise.resolve({ profiles: [] });
 		if (path.startsWith('/api/v1/gpu-reservations/resident-metrics')) return Promise.resolve({ lanes: [] });

@@ -9,6 +9,9 @@
 
 ### Added
 
+- 고성능 컴퓨팅 예약에서 도메인별 사용자 예약 한도와 사용자별 재정의를 지원합니다. 캘린더와 예약 폼에서 사용량과 다음 종료를 확인할 수 있습니다(SQL 147).
+- High-performance computing reservations now show usage and enforce configurable per-user booking quotas across the domain (SQL 147).
+
 - 고성능 컴퓨팅 예약 인스턴스에 누락된 `curl`, `wget`, CA 인증서와 검증된 `uv`/`uvx`를 백그라운드에서 설치하고 상세 화면에 결과를 표시합니다. 기존 uv와 사용자별 환경은 유지됩니다.
 - High-performance reservation guests get missing `curl`, `wget`, CA certificates and verified `uv`/`uvx` in the background, with advisory status in instance details. Existing uv and per-user environments are preserved.
 
