@@ -12,7 +12,7 @@ import type { GpuReservation, ResidentInstance } from '$lib/types/gpuReservation
 import Detail from '../../../../routes/dashboard/compute/gpu-reservations/resident/[id]/+page.svelte';
 import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), params: { id: 'resident-one' } }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), params: { id: 'resident-one' } }));
 vi.mock('$app/stores', () => ({
 	page: {
 		subscribe(run: (value: { params: typeof mocks.params }) => void) {
@@ -21,7 +21,7 @@ vi.mock('$app/stores', () => ({
 		},
 	},
 }));
-vi.mock('$lib/api/client', () => ({ api: { get: mocks.get, put: mocks.put } }));
+vi.mock('$lib/api/client', () => ({ api: { get: mocks.get, put: mocks.put, post: mocks.post } }));
 
 const initialAuth = get(auth);
 const settingsPath = '/api/v1/gpu-reservations/settings';
@@ -44,6 +44,7 @@ const booking: GpuReservation = {
 beforeEach(() => {
 	mocks.params.id = 'resident-one';
 	mocks.put.mockReset().mockResolvedValue({});
+	mocks.post.mockReset();
 	vi.spyOn(Date, 'now').mockReturnValue(now);
 	auth.set({ ...initialAuth, token: 'access', userId: 'manager', sessionId: 'test', projectId: 'alpha', projectName: 'Research', availableProjects: [{ id: 'alpha', name: 'Research' }] });
 	authReady.set(true);
@@ -216,12 +217,17 @@ it('shows the restart setting of an external server to managers only', async () 
 	const page = render(Detail);
 	// A server from before the setting has no value, which means that it is not restarted.
 	await screen.findByRole('button', { name: te('reboot.allow') });
+	mocks.post.mockResolvedValue({ state: 'queued', reason: null });
+	await fireEvent.click(screen.getByRole('button', { name: te('monitoring.install') }));
+	expect(mocks.post.mock.calls[0][0]).toBe('/api/v1/gpu-reservations/external-servers/resident-one/monitoring');
+	await screen.findByText(te('monitoring.queued'));
 	expect(screen.getByText(te('reboot.off'))).toBeTruthy();
 	page.unmount();
 	manager = false;
 	render(Detail);
 	await screen.findByRole('heading', { name: 'Lab station' });
 	expect(screen.queryByText(te('reboot.title'))).toBeNull();
+	expect(screen.queryByText(te('monitoring.title'))).toBeNull();
 });
 
 

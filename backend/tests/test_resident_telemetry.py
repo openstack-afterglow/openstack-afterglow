@@ -163,7 +163,7 @@ async def test_the_future_has_no_steps_and_asks_nobody(world):
         {"metrics": "gpu_power,up"},
         {"metrics": ""},
         {"metrics": "cpu,memory,load,gpu_util,gpu_mem"},
-        {"step": 60},
+        {"step": 30},
         {"end": T0},
         {"end": T0 + 401 * 300},
     ],
@@ -296,7 +296,7 @@ async def sample(world, stamps):
 
 async def test_external_samples_become_graphs_with_gaps_and_models(server):
     await sample(server, [T0, T0 + 60, T0 + 120, T0 + 900])
-    assert server.report["n"] == 3  # Never more often than every two minutes.
+    assert server.report["n"] == 4  # One scrape per minute.
     metrics = "gpu_power,gpu_power_limit,cpu,load"
     (lane,) = (await ask(metrics))["lanes"]
     assert lane["gpu_models"] == {0: "NVIDIA GeForce RTX 4090", 1: "NVIDIA RTX PRO 4000 Blackwell"}
@@ -356,3 +356,32 @@ async def test_a_grid_covers_whole_steps_and_stops_now():
 
 def test_the_longest_window_of_the_calendar_fits():
     assert timedelta(days=14).total_seconds() / 7200 <= resident_telemetry.MAX_POINTS
+
+
+def test_dcgm_overrides_smi_and_keeps_unavailable_metrics_missing():
+    gpu = 'gpu="0",modelName="NVIDIA RTX A6000"'
+    output = f"""memory 1000 250
+    gpu 0, NVIDIA RTX A6000, 99, 10, 100
+    dcgm_begin 1
+    dcgm DCGM_FI_DEV_GPU_UTIL_RATIO{{{gpu}}} 0
+    dcgm DCGM_FI_DEV_FB_USED_BYTES{{{gpu}}} 1024
+    dcgm DCGM_FI_DEV_FB_CAPACITY_BYTES{{{gpu}}} 4096
+    dcgm DCGM_FI_DEV_FAN_SPEED{{{gpu}}} 9223372036854775794
+    dcgm DCGM_FI_DEV_MEMORY_TEMP{{{gpu}}} 0
+    dcgm DCGM_FI_DEV_SM_CLOCK_HERTZ{{{gpu}}} 1200000000
+    dcgm DCGM_FI_DEV_CLOCKS_EVENT_REASONS{{{gpu}}} 128
+    dcgm DCGM_FI_DEV_GPU_TEMP{{{gpu},GPU_I_ID="0"}} 50
+    """
+    output = "\n".join(line.strip() for line in output.splitlines()).encode()
+    usage = gpu_external_guest.parse_usage(output)
+    assert usage["models"] == {0: "NVIDIA RTX A6000"}
+    assert usage["gauges"]["memory"] == 75
+    assert usage["gpus"][0] == {
+        "gpu_util": 0,
+        "gpu_mem_used": 1024,
+        "gpu_mem_total": 4096,
+        "gpu_mem": 25,
+        "gpu_clock": 1200,
+        "gpu_throttle": 100,
+    }
+    assert "gpu_mem" not in gpu_external_guest.parse_usage(output, unified=True)["gpus"][0]

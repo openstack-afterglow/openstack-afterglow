@@ -132,5 +132,18 @@
 	"error.setup_port": "Cổng SSH đã nhập không phản hồi. SSH trên máy chủ dùng cổng khác.",
 	"error.setup_not_manager": "Người tạo lệnh không còn quyền quản lý miền này.",
 	"error.setup_packages_later": "Chưa xong. Xem kết quả ở màn hình gói.",
-	"error.setup_packages_failed": "Không đọc được thông tin gói. Bạn có thể kiểm tra lại ở màn hình gói."
+	"error.setup_packages_failed": "Không đọc được thông tin gói. Bạn có thể kiểm tra lại ở màn hình gói.",
+	"monitoring.title": "Giám sát DCGM",
+	"monitoring.not_installed": "Chưa cài đặt",
+	"monitoring.queued": "Đang chờ cài đặt",
+	"monitoring.installed": "Đã cài đặt",
+	"monitoring.blocked": "Cài đặt bị chặn",
+	"monitoring.install": "Cài đặt giám sát",
+	"monitoring.requestError": "Không thể yêu cầu cài đặt.",
+	"monitoring.reason.ssh_failed": "Hãy kiểm tra kết nối SSH quản trị.",
+	"monitoring.reason.repo_missing": "Các kho APT hiện có không cung cấp gói DCGM.",
+	"monitoring.reason.conflict": "Có xung đột với gói hoặc dịch vụ hiện có. Trình điều khiển và dịch vụ hiện có không bị thay đổi.",
+	"monitoring.reason.prerequisites": "Cần phiên bản Ubuntu được hỗ trợ, trình điều khiển NVIDIA và công cụ hệ thống.",
+	"monitoring.reason.metrics_unavailable": "Trình xuất không trả về mẫu GPU hợp lệ.",
+	"monitoring.reason.other": "Cài đặt chưa hoàn tất. Hãy kiểm tra trạng thái trên máy chủ."
 }

@@ -132,5 +132,18 @@
 	"error.setup_port": "无法连接到输入的 SSH 端口。服务器的 SSH 使用其他端口。",
 	"error.setup_not_manager": "生成命令的人已不再拥有此域的管理权限。",
 	"error.setup_packages_later": "尚未完成，请在软件包页面查看结果。",
-	"error.setup_packages_failed": "未能读取软件包信息。可在软件包页面重新检查。"
+	"error.setup_packages_failed": "未能读取软件包信息。可在软件包页面重新检查。",
+	"monitoring.title": "DCGM 监控",
+	"monitoring.not_installed": "未安装",
+	"monitoring.queued": "等待安装",
+	"monitoring.installed": "已安装",
+	"monitoring.blocked": "安装受阻",
+	"monitoring.install": "安装监控",
+	"monitoring.requestError": "无法请求安装。",
+	"monitoring.reason.ssh_failed": "请检查管理 SSH 连接。",
+	"monitoring.reason.repo_missing": "现有 APT 软件源没有 DCGM 软件包。",
+	"monitoring.reason.conflict": "与现有软件包或服务冲突。不会更改驱动程序或现有服务。",
+	"monitoring.reason.prerequisites": "需要受支持的 Ubuntu 版本、NVIDIA 驱动程序和系统工具。",
+	"monitoring.reason.metrics_unavailable": "导出器未返回有效的 GPU 样本。",
+	"monitoring.reason.other": "安装未完成。请在主机上检查安装状态。"
 }

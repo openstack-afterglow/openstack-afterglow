@@ -41,6 +41,12 @@ async def set_reboot_allowed(
     return await servers.set_reboot_allowed(principal, str(resident_id), body)
 
 
+@router.post("/{resident_id}/monitoring", status_code=202)
+async def install_monitoring(resident_id: UUID, principal: dict = Depends(require_domain_manager)):
+    """Request installation by the external-server monitoring worker."""
+    return await servers.install_monitoring(principal, str(resident_id))
+
+
 @router.get("/{resident_id}/removal")
 async def preview_removal(resident_id: UUID, principal: dict = Depends(require_domain_manager)):
     return await servers.removal_preview(principal, str(resident_id))

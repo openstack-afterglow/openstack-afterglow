@@ -21,6 +21,7 @@ from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResid
 from app.models.gpu_external_server import GpuExternalServer
 from app.models.gpu_reservations import CreateResidentReservationRequest
 from app.services import (
+    gpu_external_dcgm,
     gpu_external_guest,
     gpu_external_policy,
     gpu_external_servers,
@@ -72,6 +73,8 @@ class Server:
         self.status = {"resolve": 0, "extend": 0, "grant": 0, "revoke": 0, "sync": 0, "sudo": 0}
         self.accepts = True
         self.packages = None  # Answers package commands, for the tests that use them.
+        self.dcgm_reply = (0, "installed")
+        self.usage = "uptime 60\ncpu 1000 900\nmemory 1000 250\ngpu 0, A, 50, 10, 100\ngpu 1, B, 0, 0, 100\n"
         self.more_keys = []
         self.listener = None
         self.port = 0
@@ -98,11 +101,13 @@ class Server:
             if command == "sudo -n true":
                 code = outer.status["sudo"]
             elif command == gpu_external_guest.USAGE:
-                process.stdout.write(
-                    "uptime 60\ncpu 1000 900\nmemory 1000 250\ngpu 0, A, 50, 10, 100\ngpu 1, B, 0, 0, 100\n"
-                )
+                process.stdout.write(outer.usage)
             elif command == gpu_resident_ssh.root_script(gpu_external_guest.INSPECT):
                 process.stdout.write(outer.report.decode())
+            elif "afterglow-external-dcgm.lock" in command:
+                mode = shlex.split(command)[-2]
+                code, answer = (0, "removed") if mode == "remove" else self.dcgm_reply
+                process.stdout.write(answer + "\n")
             elif PACKAGES in command:
                 await process.stdin.read()
                 process.stdout.write(self.packages(command))
@@ -521,6 +526,27 @@ async def test_usage_is_read_over_ssh(lab):
     assert lane["gpu_metrics"][0]["gpu_util"]["series"][-1]["value"] == 50.0
 
 
+async def test_dcgm_scrape_over_ssh_keeps_optional_fields_missing(lab):
+    row = await ready(lab)
+    start = (int(datetime.now(UTC).timestamp()) // 60 + 1) * 60
+    lab.server.usage = (
+        "dcgm_begin 1\n"
+        'dcgm DCGM_FI_DEV_GPU_UTIL{gpu="0",modelName="A"} 34\n'
+        'dcgm DCGM_FI_DEV_GPU_UTIL{gpu="1",modelName="B"} 0\n'
+        'dcgm DCGM_FI_DEV_MEMORY_TEMP{gpu="0"} 9223372036854775807\n'
+    )
+    lab.server.commands.clear()
+    await gpu_external_usage.sample(row, start + 60)
+    await gpu_external_usage.sample(row, start + 90)
+    assert lab.server.commands == [gpu_external_guest.USAGE]
+    from app.services.resident_telemetry import Grid
+
+    grid = Grid(start + 60, start + 120, 60, start + 120)
+    found = await gpu_external_usage.history(row, ["gpu_util", "gpu_mem_temp"], grid)
+    assert found.devices["gpu_util"] == {0: [34.0], 1: [0.0]}
+    assert found.missing("gpu_mem_temp") == "not_provided"
+
+
 # --- a changed server, a changed policy ---------------------------------------
 
 
@@ -663,7 +689,9 @@ async def test_removal_closes_the_accounts_and_touches_nothing_else(lab):
     lab.server.commands.clear()
     await tick(start=NOW + timedelta(hours=3))
     assert await read(lab.env, row.resident_id) is None
-    assert lab.server.commands == [gpu_resident_ssh.root_script(gpu_resident_ssh.ACCESS_SCRIPT, "sync")]
+    assert lab.server.commands[0] == gpu_resident_ssh.root_script(gpu_resident_ssh.ACCESS_SCRIPT, "sync")
+    assert len(lab.server.commands) == 2
+    assert shlex.split(lab.server.commands[1])[-2] == "remove"
     async with lab.factory() as session:
         assert (await session.scalars(select(GpuExternalServer))).all() == []
     assert await add(lab)  # The address and key are free again.
@@ -717,7 +745,7 @@ def test_every_endpoint_asks_for_a_domain_manager():
     from app.api.compute.gpu_external_servers import router
     from app.api.deps import require_domain_manager
 
-    assert len(router.routes) == 7
+    assert len(router.routes) == 8
     for route in router.routes:
         assert require_domain_manager in {item.call for item in route.dependant.dependencies}, route.path
 
@@ -785,3 +813,31 @@ async def test_monitoring_fills_in_the_sizes_of_servers_that_were_registered_wit
     assert await gpu_external_usage.hardware("unknown", None) is None
     await gpu_external_usage._store(gpu_external_usage._key("r1", "hardware", 0), {"vcpus": 32, "ram_mb": None})
     assert await gpu_external_usage.hardware("r1", {"vcpus": 8, "ram_mb": 1024}) == {"vcpus": 32, "ram_mb": 1024}
+
+
+async def test_dcgm_install_retries_and_removes_over_pinned_ssh(lab):
+    row = await ready(lab)
+    resident_id = row.resident_id
+    assert gpu_external_dcgm.dto(row) == {"state": "queued", "reason": None}
+    lab.server.dcgm_reply = (1, "package_conflict")
+    await gpu_external_dcgm.tick()
+    assert gpu_external_dcgm.dto(await gpu_resident._read_resident(resident_id)) == {
+        "state": "blocked",
+        "reason": "package_conflict",
+    }
+    assert await refusal(gpu_external_servers.install_monitoring(OTHER_DOMAIN, resident_id)) == (
+        404,
+        "gpu_resident_not_found",
+    )
+    assert await gpu_external_servers.install_monitoring(MANAGER, resident_id) == {"state": "queued", "reason": None}
+    lab.server.dcgm_reply = (0, "installed")
+    await gpu_external_dcgm.tick()
+    assert gpu_external_dcgm.dto(await gpu_resident._read_resident(resident_id)) == {
+        "state": "installed",
+        "reason": None,
+    }
+    await gpu_resident.remove_resident(MANAGER, resident_id)
+    await tick()
+    assert await gpu_resident._read_resident(resident_id) is None
+    modes = [shlex.split(cmd)[-2] for cmd in lab.server.commands if "afterglow-external-dcgm.lock" in cmd]
+    assert modes == ["install", "install", "remove"]
