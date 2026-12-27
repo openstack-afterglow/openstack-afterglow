@@ -40,6 +40,7 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import MockupBanner from '$lib/components/mockup/MockupBanner.svelte';
 	import TutorialController from '$lib/tutorial/TutorialController.svelte';
+	import { clearMockupReturn, rememberMockupReturn } from '$lib/mockup/returnPath';
 	import { buildMockAuth } from '$lib/mockup/auth';
 	import { MOCKUP_QUERY_KEY, MOCKUP_SESSION_KEY, MOCKUP_SERVICE_OVERRIDES, isMockupProfileId, isMockupPathAllowed, getMockupHomePath } from '$lib/mockup/contracts';
 	import type { MockupProfileId } from '$lib/mockup/contracts';
@@ -219,7 +220,11 @@
 				enteredMockProfile = mockup.profile;
 			}
 		} else if (explicitMockupOff) {
-			if (isMockAuthActive()) exitMockAuth();
+			clearMockupReturn();
+			if (isMockAuthActive()) {
+				exitMockAuth();
+				void restoreBrowserSession();
+			}
 			void refreshPublicSiteConfig();
 			enteredMockProfile = null;
 			explicitMockupOff = false;
@@ -324,6 +329,9 @@
 		if (willUnload) interactionAudit?.navigate(from?.route.id ?? null, 'external');
 	});
 	afterNavigate(({ from, to }) => {
+		if (isMockupProfileId(to?.url.searchParams.get(MOCKUP_QUERY_KEY))) {
+			rememberMockupReturn(from?.url ?? null, document.referrer, location.origin);
+		}
 		if (from) interactionAudit?.navigate(from.route.id, to?.route.id ?? null);
 		if (from) experienceCollector?.navigate(to?.route.id ?? null);
 	});

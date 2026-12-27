@@ -660,6 +660,8 @@ graph LR
 
 ### 튜토리얼 투어 레지스트리
 
+목업 진입이 확정되면 루트 레이아웃이 탭별 시작 URL을 기록한다. 같은 탭은 이전 라우트, 새 `noopener` 탭은 같은 출처의 referrer를 사용한다. `returnPath.ts`는 목업 선택자와 투어 자동 시작 키를 제거하고, 단발성 인증 링크·로그아웃·외부 URL을 복귀 대상으로 사용하지 않는다. 종료 배너는 목업 프로필·합성 인증·복귀 기록만 제거하고 시작 페이지를 새 문서로 로드한다. SSR 보호 경로와 클라이언트의 세션 복원·검증 흐름은 그대로이며 시작 페이지를 알 수 없으면 `/`로 종료한다.
+
 투어 ID는 프론트 `frontend/src/lib/tutorial/tours.ts`의 `TOUR_IDS`와 백엔드 `backend/app/services/tutorial_status.py`의 `TOUR_IDS`가 같아야 한다. 단계 정의는 영역별 `frontend/src/lib/tutorial/steps/<area>.ts`에 두고 `tours.ts`는 등록만 한다. 각 단계는 `data-tour` 앵커로 실제 컨트롤을 가리키며, `ResponsiveTable`은 viewport에 따라 카드 또는 테이블 중 하나만 마운트하므로 두 snippet 모두에 앵커를 둔다. 생성·삭제 단계는 튜토리얼 모드(`?tutorial=on|admin`)에서 `frontend/src/lib/mockup/` 상태 기반 핸들러로 진행된다(`objectStorage.ts`: 버킷·휴지통·복원·영구삭제, `containers.ts`: 컨테이너 생성·시작/중지·삭제). 문구는 9개 로케일 `messages/*/tutorial.json`에 있어야 한다. 전체 페이지 확장 상태는 `openspec/changes/2026-11-08-complete-page-tutorials`를 따른다.
 
 튜토리얼 모드의 직접 `fetchWithAuth` 호출(비밀 값 보기, 객체 미리보기, 스트림 등)도 `frontend/src/lib/api/client.ts`의 중앙 가드를 통과한다. 목업 프로필이 활성이면 synthetic JSON 응답을 만들고, 맞는 fixture가 없으면 `409 mockup.unsupported`로 닫혀 실제 API에 요청하지 않는다. 모듈별 우회 경로는 두지 않는다. 엔진은 강조 직전의 전역 스크롤 보정을 하지 않는다. 등록된 투어는 각 단계 대상이 화면에 보이는지 실제 워킹으로 확인한다.
@@ -2681,9 +2683,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b7ebe0758ff6685404a8b7036c6a34b8b610e9da7a96f90c22596e1241636d32",
-  "reviewed_at": "2026-12-26T20:27:41Z",
-  "summary": "Release 1.58.27: hourly scrolling calendar and booking notices"
+  "source_sha256": "62a684f80da0185d69bb9572bdc438dcc3160d173b09d1688437213723e1d9f1",
+  "reviewed_at": "2026-12-27T04:38:31Z",
+  "summary": "Tutorial return URL, unchanged normal session bootstrap, viewport-sized entry grid and scrolling reviewed"
 }
 ```
 <!-- architecture-review:end -->
