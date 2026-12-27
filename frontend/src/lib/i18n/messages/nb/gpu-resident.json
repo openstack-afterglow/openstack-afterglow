@@ -279,5 +279,19 @@
 	"power.stopping": "Slår av",
 	"power.guestBusy": "Instansen står på fordi det finnes en innlogging eller brukerprosess.",
 	"power.unknown": "Instansen står på fordi inaktivitet eller normal avslutning ikke kunne bekreftes.",
-	"power.workBusy": "Instansen står på på grunn av tilgangsopprydding, manuell bruk eller pågående arbeid."
+	"power.workBusy": "Instansen står på på grunn av tilgangsopprydding, manuell bruk eller pågående arbeid.",
+	"tools.title": "Reservasjonsverktøy",
+	"tools.pending": "Venter på oppsett.",
+	"tools.ready": "Klart: curl, wget, CA-sertifikater, uv og uvx.",
+	"tools.preserved": "Eksisterende uv eller uvx ble ikke endret.",
+	"tools.unsupported": "Operativsystemet eller arkitekturen støttes ikke.",
+	"tools.interrupted": "Installasjonen ble avbrutt.",
+	"tools.packages": "Kunne ikke installere manglende pakker. Pakkebehandleren kan være låst eller pakkekildene utilgjengelige.",
+	"tools.download": "Kunne ikke laste ned uv.",
+	"tools.checksum": "Kontrollsummen for uv-arkivet stemte ikke.",
+	"tools.install": "Kunne ikke plassere de kjørbare uv-filene.",
+	"tools.unreachable": "Kunne ikke nå gjesten eller lese statusen.",
+	"tools.unreported": "Gjesten har ikke rapportert verktøystatus.",
+	"tools.unknown": "Verktøystatus er utilgjengelig.",
+	"tools.retry": "Neste kontroll: {time}"
 }

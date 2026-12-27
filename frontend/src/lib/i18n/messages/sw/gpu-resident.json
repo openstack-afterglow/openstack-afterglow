@@ -279,5 +279,19 @@
 	"power.stopping": "Inazimwa",
 	"power.guestBusy": "Instansi inaendelea kuwaka kwa sababu kuna kipindi cha kuingia au mchakato wa mtumiaji.",
 	"power.unknown": "Instansi inaendelea kuwaka kwa sababu kutotumika au kuzimwa kwa utaratibu hakukuthibitishwa.",
-	"power.workBusy": "Instansi inaendelea kuwaka kwa ajili ya kufunga ufikiaji, matumizi ya mikono au kazi inayoendelea."
+	"power.workBusy": "Instansi inaendelea kuwaka kwa ajili ya kufunga ufikiaji, matumizi ya mikono au kazi inayoendelea.",
+	"tools.title": "Zana za uhifadhi",
+	"tools.pending": "Inasubiri usanidi.",
+	"tools.ready": "Ziko tayari: curl, wget, vyeti vya CA, uv na uvx.",
+	"tools.preserved": "uv au uvx iliyokuwepo haikubadilishwa.",
+	"tools.unsupported": "Mfumo huu wa uendeshaji au usanifu hautumiki.",
+	"tools.interrupted": "Usakinishaji ulikatizwa.",
+	"tools.packages": "Imeshindwa kusakinisha vifurushi vinavyokosekana. Huenda kidhibiti vifurushi kimefungwa au hazina hazipatikani.",
+	"tools.download": "Imeshindwa kupakua uv.",
+	"tools.checksum": "Thamani ya uhakiki ya jalada la uv haikulingana.",
+	"tools.install": "Imeshindwa kuweka faili tekelezi za uv.",
+	"tools.unreachable": "Imeshindwa kufikia mfumo mgeni au kusoma hali yake.",
+	"tools.unreported": "Mfumo mgeni bado haujaripoti hali ya zana.",
+	"tools.unknown": "Hali ya zana haipatikani.",
+	"tools.retry": "Ukaguzi unaofuata: {time}"
 }

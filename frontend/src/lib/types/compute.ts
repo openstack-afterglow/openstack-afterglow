@@ -1,3 +1,9 @@
+export interface GuestToolsStatus {
+  state: 'pending' | 'ready' | 'preserved' | 'unsupported' | 'interrupted' | 'packages'
+    | 'download' | 'checksum' | 'install' | 'unreachable' | 'unreported' | 'unknown';
+  retry_at: number | null;
+}
+
 export interface IpAddress {
   addr: string;
   type: string;
@@ -16,6 +22,7 @@ export interface Instance {
   ip_addresses: IpAddress[];
   created_at: string | null;
   last_boot_at?: string | null;
+  guest_tools?: GuestToolsStatus | null;
   usage_expires_at?: string | null;
   usage_never_expires?: boolean;
   union_libraries: string[];

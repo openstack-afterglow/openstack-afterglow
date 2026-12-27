@@ -14,6 +14,7 @@
 	import ResidentVolumeLoans from './ResidentVolumeLoans.svelte';
 	import ResidentSharedVolumes from './ResidentSharedVolumes.svelte';
 	import ResidentVolumes from './ResidentVolumes.svelte';
+	import ReservationGuestTools from './ReservationGuestTools.svelte';
 	import { residentDetailHref } from './residentDetailLink';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { reservationErrorText } from '$lib/utils/gpuReservationErrors';
@@ -233,6 +234,7 @@
 					<dt class="text-sm text-ink-2">{ti('gpuReservation.profile')}</dt>
 					<dd class="mt-1"><GpuSpec row={resident} /></dd>
 				</div>
+				{#if resident.guest_tools}<ReservationGuestTools tools={resident.guest_tools} />{/if}
 				{#if details.canManage}
 					{@render summaryRow(t('column.project'), projectName)}
 					{#if resident.management === 'linked' && resident.instance_name}

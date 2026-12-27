@@ -279,5 +279,19 @@
 	"power.stopping": "Shutting down",
 	"power.guestBusy": "The instance stays on because a login session or user process is present.",
 	"power.unknown": "The instance stays on because idle status or graceful shutdown could not be verified.",
-	"power.workBusy": "The instance stays on for access cleanup, manual use, or work in progress."
+	"power.workBusy": "The instance stays on for access cleanup, manual use, or work in progress.",
+	"tools.title": "Reservation tools",
+	"tools.pending": "Waiting for setup.",
+	"tools.ready": "Ready: curl, wget, CA certificates, uv and uvx.",
+	"tools.preserved": "Existing uv or uvx was left unchanged.",
+	"tools.unsupported": "This operating system or architecture is unsupported.",
+	"tools.interrupted": "Installation was interrupted.",
+	"tools.packages": "Could not install missing packages. The package manager may be locked or its repositories unavailable.",
+	"tools.download": "Could not download uv.",
+	"tools.checksum": "The uv archive checksum did not match.",
+	"tools.install": "Could not place the uv binaries.",
+	"tools.unreachable": "Could not reach the guest or read its status.",
+	"tools.unreported": "The guest has not reported its tool status.",
+	"tools.unknown": "Tool status is unavailable.",
+	"tools.retry": "Next check: {time}"
 }

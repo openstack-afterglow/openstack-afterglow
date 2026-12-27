@@ -279,5 +279,19 @@
 	"power.stopping": "Sedang ditutup",
 	"power.guestBusy": "Tika kekal hidup kerana terdapat sesi log masuk atau proses pengguna.",
 	"power.unknown": "Tika kekal hidup kerana status melahu atau penutupan normal tidak dapat disahkan.",
-	"power.workBusy": "Tika kekal hidup kerana penamatan akses, penggunaan manual atau operasi yang sedang berjalan."
+	"power.workBusy": "Tika kekal hidup kerana penamatan akses, penggunaan manual atau operasi yang sedang berjalan.",
+	"tools.title": "Alat tempahan",
+	"tools.pending": "Menunggu persediaan.",
+	"tools.ready": "Sedia: curl, wget, sijil CA, uv dan uvx.",
+	"tools.preserved": "uv atau uvx sedia ada tidak diubah.",
+	"tools.unsupported": "Sistem pengendalian atau seni bina ini tidak disokong.",
+	"tools.interrupted": "Pemasangan terganggu.",
+	"tools.packages": "Pakej yang tiada tidak dapat dipasang. Pengurus pakej mungkin dikunci atau repositori tidak dapat dicapai.",
+	"tools.download": "uv tidak dapat dimuat turun.",
+	"tools.checksum": "Jumlah semak arkib uv tidak sepadan.",
+	"tools.install": "Fail boleh laku uv tidak dapat ditempatkan.",
+	"tools.unreachable": "Tidak dapat menghubungi tetamu atau membaca statusnya.",
+	"tools.unreported": "Tetamu belum melaporkan status alat.",
+	"tools.unknown": "Status alat tidak tersedia.",
+	"tools.retry": "Semakan seterusnya: {time}"
 }

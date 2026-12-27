@@ -2697,9 +2697,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "31fe92a78517c6bc6ecf7717284bfc164293d2e08a2f30f8aff5d31938a04e4e",
-  "reviewed_at": "2026-12-27T04:30:04Z",
-  "summary": "Review system-admin apt recipes, resident UI and operation contracts, and bounded guest apt cache search"
+  "source_sha256": "f2933dd0e1cbcc000b701aab899c29badf3e7a855f379ab286fb4315c8432130",
+  "reviewed_at": "2026-12-27T04:56:56Z",
+  "summary": "Review versioned resident APT templates and merge reservation guest tools verification from release/1.58.28"
 }
 ```
 <!-- architecture-review:end -->
