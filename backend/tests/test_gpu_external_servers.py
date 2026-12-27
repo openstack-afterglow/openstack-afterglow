@@ -96,7 +96,9 @@ class Server:
             if command == "sudo -n true":
                 code = outer.status["sudo"]
             elif command == gpu_external_guest.USAGE:
-                process.stdout.write("cpu 1000 900\nmemory 1000 250\ngpu 0 50 10 100\ngpu 1 0 0 100\n")
+                process.stdout.write(
+                    "uptime 60\ncpu 1000 900\nmemory 1000 250\ngpu 0, A, 50, 10, 100\ngpu 1, B, 0, 0, 100\n"
+                )
             elif command == gpu_resident_ssh.root_script(gpu_external_guest.INSPECT):
                 process.stdout.write(outer.report.decode())
             elif PACKAGES in command:
@@ -471,7 +473,7 @@ async def test_an_account_of_the_server_with_the_same_name_stops_only_that_booki
 
 async def test_usage_is_read_over_ssh(lab):
     row = await ready(lab)
-    gpu_external_usage._sampled[row.resident_id] = (0.0, [800.0, 800.0])
+    gpu_external_usage._sampled[row.resident_id] = (0.0, {"uptime": 0.0, "cpu_total": 800.0, "cpu_idle": 800.0})
     await tick()
     now = datetime.now(UTC)
     answer = await gpu_resident.resident_metrics(ALICE, now - timedelta(hours=1), now + timedelta(minutes=1))
@@ -707,5 +709,13 @@ def test_what_a_server_prints_is_never_trusted():
     assert facts["gpus"][1] == {"model": "img srcx", "count": 1}
     with pytest.raises(gpu_external_guest.ReplyInvalid):
         gpu_external_guest.parse_inspection(b"external 1\n" + b"gpu A\n" * 65)
-    usage = gpu_external_guest.parse_usage(b"cpu -1 5\nmemory a b\ngpu 99 1 1 1\ngpu 0 500 5 0\n")
-    assert usage == {"cpu": None, "memory": None, "gpus": {0: [100.0, None]}}
+    usage = gpu_external_guest.parse_usage(
+        b"cpu -1 5\nmemory a b\nenergy x\ncpu_temp 9999999\ngpu 99, A, 1\ngpu 0, <b>, 500, 5, 0\ngpu\n"
+    )
+    assert (usage["gauges"], usage["counters"], usage["models"]) == ({}, {}, {0: "b"})
+    assert {key: value for key, value in usage["gpus"].pop(0).items() if value is not None} == {
+        "gpu_util": 100.0,
+        "gpu_mem_used": 5 * 1024**2,
+        "gpu_mem_total": 0.0,
+    }
+    assert usage["gpus"] == {}

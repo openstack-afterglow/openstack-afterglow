@@ -126,7 +126,7 @@
 	"timeline.zoom": "日程缩放",
 	"timeline.zoomIn": "放大",
 	"timeline.zoomOut": "缩小",
-	"timeline.search": "搜索实例 · 规格",
+	"timeline.search": "搜索 GPU、vCPU 或内存规格",
 	"timeline.noMatches": "没有匹配的实例。",
 	"timeline.registerLane": "登记使用 {name}",
 	"reserve.editTitle": "编辑使用登记",
@@ -264,5 +264,12 @@
 	"hpc.manage": "管理常驻实例",
 	"hpc.systems": "高性能系统",
 	"hpc.gpus": "GPU 系统",
-	"hpc.memory": "内存（GiB）"
+	"hpc.memory": "内存（GiB）",
+	"notice.title": "预约提醒",
+	"notice.badge": "预约提醒：{count} 条",
+	"notice.gpu": "{profile} × {count}",
+	"notice.specUnavailable": "无法获取机器规格",
+	"notice.pending": "SSH 访问尚未就绪。就绪后将显示连接命令。",
+	"notice.vpn": "运行此命令前，请先连接预约 VPN。",
+	"notice.dismiss": "关闭此提醒"
 }

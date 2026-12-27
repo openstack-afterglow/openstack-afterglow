@@ -44,6 +44,7 @@ from app.services import (
     gpu_reservations,
     gpu_resident,
     gpu_resident_removal,
+    resident_telemetry,
 )
 from app.services import gpu_resident_status as resident_status_service
 from app.services import gpu_vpn as gpu_vpn_service
@@ -199,6 +200,26 @@ async def get_gpu_resident_metrics(
     )
 
 
+@router.get("/gpu-reservations/resident-metrics/history")
+async def get_gpu_resident_metrics_history(
+    starts_at: AwareDatetime = Query(alias="from"),
+    ends_at: AwareDatetime = Query(alias="to"),
+    step: int = Query(description="Seconds: " + ", ".join(map(str, resident_telemetry.STEPS))),
+    metrics: str = Query(max_length=400, description="Comma separated: " + ", ".join(resident_telemetry.METRICS)),
+    resident_id: UUID | None = Query(default=None),
+    principal: dict = Depends(get_token_info),
+):
+    """Averages on a fixed time grid for the graphs of the booking calendar; the same readers as resident-metrics."""
+    return await resident_telemetry.history(
+        principal,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        step=step,
+        metrics=metrics,
+        resident_id=str(resident_id) if resident_id else None,
+    )
+
+
 @router.post("/gpu-reservations/resident", status_code=201)
 async def create_gpu_resident_reservation(
     request: CreateResidentReservationRequest,
@@ -275,6 +296,11 @@ async def update_gpu_reservation(
     token_info: dict = Depends(require_project_write),
 ):
     return await gpu_reservations.update_reservation(conn, token_info, reservation_id, request)
+
+
+@router.get("/gpu-reservations/mine")
+async def list_my_gpu_bookings(principal: dict = Depends(get_token_info)):
+    return await resident_status_service.my_current_and_upcoming(principal)
 
 
 @router.get("/gpu-reservations/{reservation_id}")
