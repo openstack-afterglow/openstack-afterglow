@@ -305,5 +305,19 @@
 	"tools.unknown": "Verktøystatus er utilgjengelig.",
 	"tools.retry": "Neste kontroll: {time}",
 	"settings.title": "Instansinnstillinger",
-	"settings.unavailable": "Kunne ikke åpne innstillingene. Instansen kan være utilgjengelig, eller du mangler tillatelse til å administrere domenet."
+	"settings.unavailable": "Kunne ikke åpne innstillingene. Instansen kan være utilgjengelig, eller du mangler tillatelse til å administrere domenet.",
+	"tools.docker_unsupported": "Operativsystemet eller arkitekturen støttes ikke",
+	"tools.skipped": "Ikke nødvendig",
+	"tools.docker_config": "Kunne ikke konfigurere brukertjenesten eller underordnede ID-er",
+	"tools.docker_preserved": "Eksisterende motor beholdt; kompatible rootless-verktøy mangler",
+	"tools.docker_repo": "Kunne ikke verifisere pakkekilden eller den fastsatte signeringsnøkkelen",
+	"tools.docker_ready": "Konfigurert, tilgjengelig ved neste innlogging",
+	"tools.docker_gpu": "CPU er tilgjengelig; oppsett av NVIDIA CDI mislyktes",
+	"tools.docker_toolkit_repo": "Kunne ikke verifisere NVIDIA Toolkit-kilden eller signeringsnøkkelen",
+	"tools.docker_installed": "Installert",
+	"tools.docker_gpu_configured": "CDI konfigurert; GPU-kjøring er ikke verifisert",
+	"tools.docker_toolkit_packages": "Kunne ikke installere NVIDIA Toolkit uten å endre eksisterende pakker",
+	"tools.docker_gpu_driver": "NVIDIA-driveren kan ikke brukes; den ble ikke endret",
+	"tools.docker_interrupted": "Installasjonen starter eller ble avbrutt",
+	"tools.docker_packages": "Kunne ikke installere pakkene trygt"
 }

@@ -334,5 +334,7 @@
 	"sessionEnd.process_scan_incomplete": "Pemeriksaan proses tidak dapat diselesaikan.",
 	"sessionEnd.rootful_container_unattributed": "Pemilik tempahan bagi bekas rootful yang sedang berjalan tidak dapat disahkan. Tiada bekas dihentikan.",
 	"sessionEnd.system_unit_active": "Perkhidmatan sistem yang dikonfigurasi untuk akaun ini masih aktif.",
-	"sessionEnd.system_unit_scan_incomplete": "Pemeriksaan perkhidmatan sistem tidak dapat diselesaikan."
+	"sessionEnd.system_unit_scan_incomplete": "Pemeriksaan perkhidmatan sistem tidak dapat diselesaikan.",
+	"sessionEnd.rootless_stopped": "Daemon dan bekas Rootless Docker disahkan berhenti",
+	"sessionEnd.rootless_cleanup_incomplete": "Penghentian Rootless Docker tidak dapat disahkan."
 }

@@ -334,5 +334,7 @@
 	"sessionEnd.process_scan_incomplete": "Process inspection could not be completed.",
 	"sessionEnd.rootful_container_unattributed": "Running rootful containers have no verified booking owner. None were stopped.",
 	"sessionEnd.system_unit_active": "A system service configured for this account is still active.",
-	"sessionEnd.system_unit_scan_incomplete": "System service inspection could not be completed."
+	"sessionEnd.system_unit_scan_incomplete": "System service inspection could not be completed.",
+	"sessionEnd.rootless_stopped": "Rootless Docker daemon and containers verified stopped",
+	"sessionEnd.rootless_cleanup_incomplete": "Could not verify Rootless Docker shutdown."
 }

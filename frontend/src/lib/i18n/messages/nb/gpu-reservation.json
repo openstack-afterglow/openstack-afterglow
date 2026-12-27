@@ -334,5 +334,7 @@
 	"sessionEnd.process_scan_incomplete": "Kunne ikke fullføre prosesskontrollen.",
 	"sessionEnd.rootful_container_unattributed": "Kjørende rootful-containere har ingen bekreftet reservasjonseier. Ingen ble stoppet.",
 	"sessionEnd.system_unit_active": "En systemtjeneste konfigurert for denne kontoen er fortsatt aktiv.",
-	"sessionEnd.system_unit_scan_incomplete": "Kunne ikke fullføre kontrollen av systemtjenester."
+	"sessionEnd.system_unit_scan_incomplete": "Kunne ikke fullføre kontrollen av systemtjenester.",
+	"sessionEnd.rootless_stopped": "Bekreftet at Rootless Docker-tjenesten og containerne er stoppet",
+	"sessionEnd.rootless_cleanup_incomplete": "Kunne ikke bekrefte at Rootless Docker er stoppet."
 }

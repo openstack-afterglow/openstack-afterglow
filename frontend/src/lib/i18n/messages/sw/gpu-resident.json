@@ -305,5 +305,19 @@
 	"tools.unknown": "Hali ya zana haipatikani.",
 	"tools.retry": "Ukaguzi unaofuata: {time}",
 	"settings.title": "Mipangilio ya instansi",
-	"settings.unavailable": "Imeshindwa kufungua mipangilio ya instansi. Huenda instansi haipatikani au huna ruhusa ya kusimamia kikoa hiki."
+	"settings.unavailable": "Imeshindwa kufungua mipangilio ya instansi. Huenda instansi haipatikani au huna ruhusa ya kusimamia kikoa hiki.",
+	"tools.docker_unsupported": "Mfumo wa uendeshaji au usanifu hautumiki",
+	"tools.skipped": "Haihitajiki",
+	"tools.docker_config": "Imeshindwa kusanidi daemoni ya mtumiaji au vitambulisho vidogo",
+	"tools.docker_preserved": "Injini iliyopo imehifadhiwa; hakuna zana patanifu za rootless",
+	"tools.docker_repo": "Imeshindwa kuthibitisha hazina au ufunguo wa sahihi uliowekwa",
+	"tools.docker_ready": "Imesanidiwa; itapatikana utakapoingia tena",
+	"tools.docker_gpu": "CPU inapatikana; usanidi wa NVIDIA CDI umeshindwa",
+	"tools.docker_toolkit_repo": "Imeshindwa kuthibitisha hazina au ufunguo wa sahihi wa NVIDIA Toolkit",
+	"tools.docker_installed": "Imesakinishwa",
+	"tools.docker_gpu_configured": "CDI imesanidiwa; uendeshaji wa GPU bado haujathibitishwa",
+	"tools.docker_toolkit_packages": "NVIDIA Toolkit haikuweza kusakinishwa bila kubadili vifurushi vilivyopo",
+	"tools.docker_gpu_driver": "Kiendeshi cha NVIDIA hakitumiki; hakijabadilishwa",
+	"tools.docker_interrupted": "Usakinishaji unaanza au ulikatizwa",
+	"tools.docker_packages": "Imeshindwa kusakinisha vifurushi kwa usalama"
 }

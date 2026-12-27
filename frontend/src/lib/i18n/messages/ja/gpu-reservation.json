@@ -334,5 +334,7 @@
 	"sessionEnd.process_scan_incomplete": "プロセスの確認を完了できませんでした。",
 	"sessionEnd.rootful_container_unattributed": "実行中の rootful コンテナの予約所有者を確認できないため、停止しませんでした。",
 	"sessionEnd.system_unit_active": "このアカウントに設定されたシステムサービスがまだ稼働中です。",
-	"sessionEnd.system_unit_scan_incomplete": "システムサービスの確認を完了できませんでした。"
+	"sessionEnd.system_unit_scan_incomplete": "システムサービスの確認を完了できませんでした。",
+	"sessionEnd.rootless_stopped": "Rootless Docker デーモンとコンテナの停止を確認",
+	"sessionEnd.rootless_cleanup_incomplete": "Rootless Docker の停止を確認できませんでした。"
 }

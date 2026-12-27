@@ -334,5 +334,7 @@
 	"sessionEnd.process_scan_incomplete": "Không thể hoàn tất kiểm tra tiến trình.",
 	"sessionEnd.rootful_container_unattributed": "Không xác minh được chủ đặt chỗ của các vùng chứa rootful đang chạy. Không vùng chứa nào bị dừng.",
 	"sessionEnd.system_unit_active": "Dịch vụ hệ thống được cấu hình cho tài khoản này vẫn đang hoạt động.",
-	"sessionEnd.system_unit_scan_incomplete": "Không thể hoàn tất kiểm tra dịch vụ hệ thống."
+	"sessionEnd.system_unit_scan_incomplete": "Không thể hoàn tất kiểm tra dịch vụ hệ thống.",
+	"sessionEnd.rootless_stopped": "Đã xác nhận daemon và container Rootless Docker dừng",
+	"sessionEnd.rootless_cleanup_incomplete": "Không thể xác nhận Rootless Docker đã dừng."
 }

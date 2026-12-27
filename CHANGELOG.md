@@ -44,6 +44,11 @@
 - DGX Spark(GB10)처럼 CPU·GPU가 메모리를 공유하는 외부 서버에서 `GPU 점유`·`CPU·시스템`·`여유`를 측정해 누적 그래프로 보여 줍니다. 측정할 수 없으면 `알 수 없음`으로 표시합니다.
 - External servers whose CPU and GPU share memory (GB10) now show a stacked graph of GPU, CPU/system and free memory, measured from per-process GPU memory.
 
+### Added
+
+- 예약 서버에서 `docker` 그룹 권한 없이 사용자별 Rootless Docker를 준비합니다. Docker, NVIDIA Toolkit, GPU 설정 상태를 구분하며 예약 종료 보고서에 Rootless Docker 정리 결과를 표시합니다.
+- Reservation guests can provision per-user Rootless Docker without `docker` group membership, with separate Docker, NVIDIA Toolkit and GPU setup status and a rootless cleanup result in the booking end report.
+
 ## [1.58.32] - 2026-12-27 (UTC)
 
 ### Fixed
