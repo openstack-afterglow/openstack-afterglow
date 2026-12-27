@@ -10,6 +10,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query
 
 from app.api.deps import get_token_info, require_admin, require_domain_manager
+from app.services import gpu_apt_cache_search as cache_search
 from app.services import gpu_apt_templates as templates
 from app.services import gpu_package_repositories as repositories
 from app.services import gpu_package_requests as requests
@@ -38,6 +39,21 @@ async def search_instance_packages(
     principal: dict = Depends(get_token_info),
 ):
     return await inventory.search(principal, str(resident_id), which, query, offset)
+
+
+@router.get("/instances/{resident_id}/apt-cache")
+async def search_apt_cache(
+    resident_id: UUID,
+    query: str = Query(default="", max_length=100, alias="q"),
+    offset: int = Query(default=0, ge=0, le=200_000),
+    principal: dict = Depends(get_token_info),
+):
+    return await cache_search.search(principal, str(resident_id), query, offset)
+
+
+@router.post("/instances/{resident_id}/apt-cache/refresh", status_code=202)
+async def refresh_apt_cache(resident_id: UUID, principal: dict = Depends(require_domain_manager)):
+    return await packages.check(principal, packages.CheckRequest(resident_ids=[resident_id]))
 
 
 @router.post("/analysis")

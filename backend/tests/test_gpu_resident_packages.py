@@ -489,7 +489,7 @@ async def test_http_contract(env):
         assert (await client.get(url + "/not-an-id")).status_code == 422
     # What people with a booking may call; everything else is for managers. ``test_gpu_package_requests`` has the roles.
     people = {"/instances/{resident_id}", "/instances/{resident_id}/search", "/requests/mine", "/requests"}
-    people |= {"/requests/{request_id}/cancel", "/templates"}
+    people |= {"/requests/{request_id}/cancel", "/templates", "/instances/{resident_id}/apt-cache"}
     for route in routes.router.routes:
         manager = any(item.call is routes.require_domain_manager for item in route.dependant.dependencies)
         path = route.path.removeprefix(routes.router.prefix)

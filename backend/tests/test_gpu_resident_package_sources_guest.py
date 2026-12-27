@@ -408,3 +408,42 @@ async def test_real_repositories_from_analysis_to_removal(machine, monkeypatch, 
     report = machine.perform("source", source=repository["name"], action="remove", timeout=600)
     assert report["outcome"] == "succeeded", machine.log
     assert machine.run("find /etc/apt | sort").stdout == files
+
+
+def test_template_preview_install_update_remove_and_cache(box):
+    from shlex import quote
+
+    from app.services import gpu_apt_cache_search as cache
+
+    distro = box.run(
+        '. /etc/os-release; printf "%s:%s %s " "$ID" "$VERSION_ID" "$VERSION_CODENAME"; dpkg --print-architecture'
+    ).stdout
+    release, codename, arch = distro.split()
+    template_id = str(uuid4())
+    name = f"tpl-{template_id}"
+    recipe = spec(
+        box.keys["good"],
+        name=name,
+        template_id=template_id,
+        template_version=1,
+        architectures=arch,
+        architecture=arch,
+        release=release,
+        codename=codename,
+    )
+    wrong = box.perform("check", packages=["x-tool"], repository={**recipe, "codename": "invalid"}, strict=True)
+    assert wrong["code"] == "unsupported_os" and not present(box, name)
+    checked = box.perform("check", packages=["x-tool"], repository=recipe, strict=True)
+    assert plan(checked) and not present(box, name), box.log
+    installed = box.perform(packages=["x-tool"], repository=recipe, strict=True, expected=plan(checked))
+    assert installed["outcome"] == "succeeded" and box.version("x-tool") == "1.0", box.log
+    result = cache.parse(box.run(f"bash -c {quote(cache.SCRIPT)} afterglow x-tool 0").stdout.encode(), 0)
+    assert [(x["name"], x["candidate"], x["installed"]) for x in result["items"]] == [("x-tool", "1.0", "1.0")]
+    box.run(PUBLISH + "pkg new x-tool 1.1 'Depends: x-lib\n' '' ''\nsign good stable")
+    recipe = {**recipe, "template_version": 2}
+    preview = box.perform("check", packages=["x-tool"], repository=recipe, strict=True)
+    result = box.perform(packages=["x-tool"], repository=recipe, strict=True, expected=plan(preview))
+    assert result["outcome"] == "succeeded" and box.version("x-tool") == "1.1", box.log
+    assert "template_version 2" in box.run(f"cat {FILES[3].format(name)}").stdout
+    removed = box.perform("source", source=name, action="remove")
+    assert removed["outcome"] == "succeeded" and not present(box, name) and box.version("x-tool") == "1.1", box.log

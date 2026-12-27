@@ -36,6 +36,8 @@ MANAGER_ROUTES = [
 ]
 TEMPLATE_ROUTES = [
     ("GET", "/templates"),
+    ("GET", "/instances/{resident_id}/apt-cache"),
+    ("POST", "/instances/{resident_id}/apt-cache/refresh"),
     ("GET", "/templates/admin"),
     ("GET", "/templates/prefill/docker"),
     ("POST", "/templates/admin"),

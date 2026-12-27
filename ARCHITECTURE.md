@@ -2695,9 +2695,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d98eb1236eaad111fd8b471a09013f1f71545a2624ee7e68d56174a060096849",
-  "reviewed_at": "2026-12-27T03:29:53Z",
-  "summary": "Bind resident apt previews and approvals to confirmed recipes and refuse removals"
+  "source_sha256": "f483aa22ed25e782f452f44a982186c716a6c0eb8df0135d78fdd5975b3fbadb",
+  "reviewed_at": "2026-12-27T03:44:35Z",
+  "summary": "Add scoped bounded apt cache search and test the confirmed apt lifecycle in Ubuntu"
 }
 ```
 <!-- architecture-review:end -->
