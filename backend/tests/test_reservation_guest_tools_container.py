@@ -55,6 +55,13 @@ def test_install_with_real_apt_and_uv_preserves_packages_and_user_files(ubuntu):
         ubuntu,
         r"""
         state=/var/lib/afterglow-management/guest-tools
+        if [ "$(uname -m)" = aarch64 ]; then
+            test "$(dpkg --print-architecture)" = arm64
+            # e_machine (ELF64 little-endian) = 183 on native AArch64.
+            for tool in uv uvx; do
+                test "$(od -An -tu2 -j18 -N2 /usr/local/bin/$tool | xargs)" = 183
+            done
+        fi
         grep -q '^ready 1 ' "$state/status"
         test "$(stat -c '%u:%g:%a' "$state")" = 0:0:700
         for tool in uv uvx; do

@@ -36,7 +36,7 @@ from tests.test_gpu_external_servers import env, lab, new_key, read  # noqa: F40
 from tests.test_gpu_server_setup import DATA, MANAGER, request, statuses
 
 GUEST = Path(__file__).parent / "guest"
-LABEL = "agentos.test=server setup test of Afterglow, safe to remove"
+LABEL = "agentos.test=AgentOS test: Afterglow server setup"
 IMAGES = ("ubuntu:22.04", "ubuntu:24.04", "debian:12")
 HOST = "host.docker.internal"
 pytestmark = pytest.mark.skipif(
@@ -174,6 +174,11 @@ async def test_one_command_prepares_checks_and_adds_a_server(service, server):
     assert "Afterglow에 추가했습니다" in first.text and "Installed: " in first.text
     row = await read(lab.env, shown["resident_id"])
     assert (row.status, row.last_error_code) == ("ready", None)
+    if shell(server, "uname -m").strip() == "aarch64":
+        assert shell(server, "dpkg --print-architecture").strip() == "arm64"
+        assert "Architecture: arm64" in first.text
+        assert row.instance_request["architecture"] == "arm64"
+
     for key in shown["host_keys"]:
         assert key["fingerprint"] in first.text
     assert shown["host_key_fingerprint"] in {key["fingerprint"] for key in shown["host_keys"]}

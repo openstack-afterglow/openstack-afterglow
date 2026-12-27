@@ -247,6 +247,22 @@ async def test_the_check_shows_the_key_and_the_facts_and_stores_nothing(lab):
         assert (await session.scalars(select(GpuResidentInstance))).all() == []
 
 
+async def test_gb10_hardware_is_persisted_and_booking_does_not_need_vram(lab):
+    lab.server.report = report(
+        b"architecture aarch64", b"memory_kib 125829120", b"gpu_spec NVIDIA GB10, [N/A]", without=b"gpu "
+    )
+    row = await ready(lab)
+    dto = gpu_resident._resident_dto(row, manager=False)
+    assert dto["architecture"] == "arm64" and dto["cpu_model"] == "NVIDIA Grace (GB10)"
+    assert dto["memory_kind"] == "unified" and dto["system_memory_bytes"] == 120 * 1024**3
+    assert dto["dedicated_vram_bytes"] is None and dto["gpu_count"] == 1
+    assert dto["capabilities"]["gpu_selection"] is False
+    assert gpu_resident._lane(row, {}, {})["memory_kind"] == "unified"
+    created = await book(row)
+    await tick()
+    assert (await booking(lab, created["reservation_id"])).status == "active"
+
+
 async def test_a_new_server_is_confirmed_by_its_ed25519_key(lab):
     port, rsa = lab.server.port, new_key("ssh-rsa", key_size=2048)
     await lab.server.stop()

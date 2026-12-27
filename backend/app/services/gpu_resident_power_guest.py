@@ -44,8 +44,13 @@ while read -r pid uid ruid; do
     done
 done <<< "$processes"
 if command -v nvidia-smi >/dev/null; then
-    compute=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader) || unknown
-    [[ -z $compute ]] || busy
+    compute=$(timeout -k 2 10 nvidia-smi --query-compute-apps=pid --format=csv,noheader) || unknown
+    while read -r pid; do
+        [[ -n $pid ]] || continue
+        # Unsupported/error text is not an empty process list.
+        [[ $pid =~ ^[1-9][0-9]*$ ]] || unknown
+        busy
+    done <<< "$compute"
 fi
 for engine in docker podman; do
     if command -v "$engine" >/dev/null; then

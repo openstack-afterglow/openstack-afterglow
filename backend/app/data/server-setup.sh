@@ -131,7 +131,7 @@ install_missing() {
         stop "패키지를 설치할 수 없습니다: ${packages[*]}. 아무것도 설치하지 않았습니다." \
             "These packages cannot be installed: ${packages[*]}. Nothing was installed."
     fi
-    refused=$(awk '$1 == "Remv" { print $2 } $1 == "Inst" && ($3 ~ /^\[/ || $2 ~ /^(linux-|nvidia|libnvidia|cuda)/) { print $2 }' <<< "$plan")
+    refused=$(awk '$1 == "Remv" { print $2 } $1 == "Inst" && ($3 ~ /^\[/ || $2 ~ /^(linux-|nvidia|libnvidia|cuda|dgx(-|$))/) { print $2 }' <<< "$plan")
     if [[ $refused ]]; then
         stop "설치하려면 이미 있는 패키지가 바뀌어야 해서 멈췄습니다: ${refused//$'\n'/ }. 직접 확인한 뒤 ${packages[*]} 을(를) 설치하고 다시 실행하세요." \
             "Installing them would change packages that are there: ${refused//$'\n'/ }. Nothing was installed. Install ${packages[*]} yourself and run this again."
@@ -444,6 +444,13 @@ main() {
     say 'Afterglow 서버 준비 / Afterglow server setup'
     say '  재부팅, 설치된 패키지 업데이트, 커널·GPU 드라이버·sshd 설정 변경은 하지 않습니다.'
     say '  No restart, no update of installed packages, no change of the kernel, GPU driver or sshd settings.'
+    case $(uname -m) in
+        aarch64|arm64)
+            say '  아키텍처 / Architecture: arm64'
+            say '  ARM64용 패키지와 이미지를 사용하세요. x86 전용 바이너리와 이미지는 기본 실행할 수 없습니다.'
+            say '  Use ARM64 packages and images; x86-only binaries and images do not run natively.' ;;
+        x86_64|amd64) say '  아키텍처 / Architecture: amd64' ;;
+    esac
     check_system
     if command -v flock >/dev/null; then
         exec 9> /run/afterglow-setup.lock

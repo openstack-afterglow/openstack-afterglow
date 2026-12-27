@@ -35,6 +35,7 @@ from app.models.gpu_vpn import GpuResidentVpn
 from app.services import (
     compute_pools,
     gpu_access,
+    gpu_external_guest,
     gpu_external_policy,
     gpu_github_keys,
     gpu_keys,
@@ -76,6 +77,12 @@ def _scope(token_info: dict) -> tuple[str, str, str]:
     return project_id, domain_id, user_id
 
 
+def _external_hardware(row: GpuResidentInstance) -> dict:
+    if not gpu_resident_capabilities.is_external(row):
+        return {}
+    return {key: row.instance_request.get(key) for key in gpu_external_guest.HARDWARE_FIELDS}
+
+
 def _resident_dto(row: GpuResidentInstance, *, manager: bool, vpn: GpuResidentVpn | None = None) -> dict[str, Any]:
     data: dict[str, Any] = {
         "resident_id": row.resident_id,
@@ -90,6 +97,7 @@ def _resident_dto(row: GpuResidentInstance, *, manager: bool, vpn: GpuResidentVp
         "capabilities": gpu_resident_capabilities.capabilities(row),
         # What an external server reported about itself. It is not an approved profile.
         "gpus": row.instance_request.get("gpus") if gpu_resident_capabilities.is_external(row) else None,
+        **_external_hardware(row),
         "power": gpu_resident_power.dto(row),
     }
     if manager:
@@ -774,6 +782,7 @@ def _lane(row: GpuResidentInstance, metrics: dict, per_gpu: dict) -> dict[str, A
         "gpu_count": row.gpu_count,
         "compute": reservation_compute.size(row.instance_request),
         "gpus": row.instance_request.get("gpus") if gpu_resident_capabilities.is_external(row) else None,
+        **_external_hardware(row),
         "status": row.status,
         "metrics": metrics,
         "gpu_metrics": per_gpu,
