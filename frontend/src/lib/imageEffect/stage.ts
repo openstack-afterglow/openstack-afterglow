@@ -235,7 +235,11 @@ export function createEffectBox(host: HTMLElement, canvas: HTMLCanvasElement, op
 	let context: CanvasRenderingContext2D | null = null;
 	try { context = canvas.getContext('2d'); } catch { return null; }
 	if (!context) return null;
-	if (renderer === undefined || renderer?.lost) renderer = EffectRenderer.create();
+	if (renderer === undefined || renderer?.lost) {
+		// Textures of a lost context cannot be used by its replacement; those boxes finish on 2D.
+		for (const other of boxes) other.textures = null;
+		renderer = EffectRenderer.create();
+	}
 	const now = performance.now();
 	const box: Box = {
 		host, canvas, context, textures: renderer ? renderer.createBox() : null, grid: null, dots: new Uint8Array(0),

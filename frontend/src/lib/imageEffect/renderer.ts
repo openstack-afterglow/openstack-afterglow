@@ -4,7 +4,7 @@
  * keep their normal place in scrolling containers and modal dialogs.
  */
 import { REVEALS, type EffectParams, type RevealName } from './config';
-import { fbm, type DotGrid } from './patterns';
+import { valueNoise, type DotGrid } from './patterns';
 
 export type RGB = [number, number, number];
 export interface FrameInput {
@@ -110,7 +110,7 @@ vec3 waiting(vec2 p, float edge) {
 		halo += v * v * exp(-d * d / (2.0 * s * s));
 	}
 	float shown = vignette * uDotFade;
-	col += uInk * halo * uDotGlow * uDark * shown * 0.35;
+	col += uInk * halo * uDotGlow * uDark * shown;
 	col = mix(col, uInk, cover * shown);
 	return col;
 }
@@ -348,10 +348,10 @@ export class EffectRenderer {
 	/** The dissolve map: two octaves, drawn once at half size (512 texels for 1024px). */
 	private noiseTexture(): WebGLTexture {
 		const gl = this.gl;
-		const size = 256;
+		const size = 512;
 		const data = new Uint8Array(size * size);
 		for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
-			const v = fbm(x / 30, y / 30, 0.5);
+			const v = (valueNoise(x / 60, y / 60, 0.5) + 0.5 * valueNoise(x / 30 + 17.3, y / 30 + 9.1, 0.5)) / 1.5;
 			data[y * size + x] = Math.max(0, Math.min(255, Math.round(((v - 0.5) * 1.6 + 0.5) * 255)));
 		}
 		const texture = gl.createTexture()!;
