@@ -2721,9 +2721,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "56ad8c4926045354dd80eb5b908d41121fdd5f928b5c21684bab9ee529bf7ae4",
-  "reviewed_at": "2026-12-27T14:02:06Z",
-  "summary": "Release 1.58.30: timeline name overlap, apply SQL148 in the bootstrap"
+  "source_sha256": "2f47c798c3b86955f0250442ddd7ce7bef2585899dcdbcb370637cbc237797f3",
+  "reviewed_at": "2026-12-27T15:14:59Z",
+  "summary": "Reviewed manager-only power controls, per-instance booking lead defaults and nine-locale experience catalog"
 }
 ```
 <!-- architecture-review:end -->

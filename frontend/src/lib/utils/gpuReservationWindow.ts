@@ -19,13 +19,15 @@ export interface ReservationSelection {
 	start: number;
 	end: number;
 	gpuIndices?: number[];
+	/** A suggested window, not a time explicitly picked in the calendar. */
+	defaultWindow?: boolean;
 }
 
 export function defaultResidentSelection(now: number): ReservationSelection {
 	const next = new Date(now);
 	next.setMinutes(60, 0, 0);
 	const start = next.getTime();
-	return { start, end: start + Math.min(24 * HOUR_MS, MAX_RESERVATION_MS) };
+	return { start, end: start + Math.min(24 * HOUR_MS, MAX_RESERVATION_MS), defaultWindow: true };
 }
 
 /** Half-open windows: adjacent bookings can share a boundary. */

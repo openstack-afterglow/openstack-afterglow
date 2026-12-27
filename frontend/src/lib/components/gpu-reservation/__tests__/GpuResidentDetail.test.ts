@@ -252,24 +252,43 @@ it('warns before enabling, sends explicit confirmation only after acceptance, an
 	expect(mocks.put).toHaveBeenLastCalledWith(path, { enabled: false }, expect.any(String), 'alpha');
 });
 
-it('keeps the resident mode selected when the manager does not confirm the shutdown', async () => {
+it.each(['resident', 'on_demand'] as const)('confirms the change from %s in the detail panel', async (mode) => {
+	const next = mode === 'resident' ? 'on_demand' : 'resident';
+	const power = { mode, state: 'on', failed: false, kept_on: null };
 	mocks.get.mockImplementationOnce(async () => ({
-		mode: 'resident', can_manage: true, resident_instances: [{
-			...resident, status: 'ready', capabilities: { power: true },
-			power: { mode: 'resident', state: 'on', failed: false, kept_on: null },
+		mode: 'resident', can_manage: true, resident_instances: [{ ...resident, status: 'ready', capabilities: { power: true }, power }],
+	}));
+	mocks.put.mockResolvedValueOnce({ ...power, mode: next });
+	render(Detail);
+	render(ConfirmDialog);
+	const current = (value: string) => t('power.current', { mode: t(value === 'resident' ? 'power.resident' : 'power.onDemand') });
+	const action = await screen.findByRole('button', { name: `${t('power.change')}: Lab station` });
+	expect(screen.getByText(current(mode))).toBeTruthy();
+	await fireEvent.click(action);
+	let dialog = within(await screen.findByRole('dialog'));
+	await fireEvent.click(dialog.getByRole('button', { name: tc('actions.cancel') }));
+	expect(mocks.put).not.toHaveBeenCalled();
+	expect(screen.getByText(current(mode))).toBeTruthy();
+	await fireEvent.click(action);
+	dialog = within(await screen.findByRole('dialog'));
+	await fireEvent.click(dialog.getByRole('button', { name: t('power.change') }));
+	expect(await screen.findByText(current(next))).toBeTruthy();
+	expect(mocks.put).toHaveBeenCalledWith('/api/v1/gpu-reservations/resident-instances/resident-one/power',
+		{ mode: next, confirm_shutdown: next === 'on_demand' }, expect.any(String), 'alpha');
+});
+
+it('does not display power policy or management explanations to a non-manager', async () => {
+	mocks.get.mockImplementationOnce(async () => ({
+		mode: 'resident', can_manage: false, resident_instances: [{
+			...resident, capabilities: { power: false }, power: { mode: 'on_demand', state: 'on', failed: false, kept_on: 'guest_busy' },
 		}],
 	}));
 	render(Detail);
-	render(ConfirmDialog);
-	const radio = (label: string) => screen.getByRole<HTMLInputElement>('radio', { name: new RegExp(`^${label}`) });
 	await screen.findByRole('heading', { name: 'Lab station' });
-	await fireEvent.click(radio(t('power.onDemand')));
-	const dialog = within(await screen.findByRole('dialog'));
-	await fireEvent.click(dialog.getByRole('button', { name: tc('actions.cancel') }));
-	await vi.waitFor(() => expect(radio(t('power.resident')).checked).toBe(true));
-	expect(radio(t('power.onDemand')).checked).toBe(false);
+	expect(screen.queryByRole('button', { name: /Lab station/ })).toBeNull();
+	for (const key of ['gpuHeld', 'guestBusy', 'rebootRestricted'] as const) expect(screen.queryByText(t(`power.${key}`))).toBeNull();
+	expect(screen.queryByText(t('power.current', { mode: t('power.onDemand') }))).toBeNull();
 });
-
 
 it('shows the optional tool failure and next check separately from instance access', async () => {
 	render(Detail);

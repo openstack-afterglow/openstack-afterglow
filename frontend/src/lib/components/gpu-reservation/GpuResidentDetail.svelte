@@ -18,8 +18,8 @@
 	import { residentDetailHref } from './residentDetailLink';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { reservationErrorText } from '$lib/utils/gpuReservationErrors';
-	import ResidentPowerChoice from './ResidentPowerChoice.svelte';
-	import type { GpuReservationMode, ResidentPower } from '$lib/types/gpuReservation';
+	import ResidentPowerAction from './ResidentPowerAction.svelte';
+	import type { ResidentPower } from '$lib/types/gpuReservation';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t as te } from '$lib/i18n/ns/gpu-external';
 	import { t } from '$lib/i18n/ns/gpu-resident';
@@ -37,7 +37,7 @@
 	import { residentCan } from '$lib/utils/residentGpu';
 	import { residentOriginLabel } from '$lib/utils/residentState';
 
-	let { residentId, inPanel = false, onrenamed }: { residentId: string; inPanel?: boolean; onrenamed?: () => void } = $props();
+	let { residentId, inPanel = false, onrenamed, onpowerchanged }: { residentId: string; inPanel?: boolean; onrenamed?: () => void; onpowerchanged?: () => void } = $props();
 
 	interface Details {
 		resident: ResidentInstance;
@@ -141,30 +141,9 @@
 		return () => request.abort();
 	});
 
-	let powerSaving = $state(false);
-	let powerError = $state('');
-	/** A refused change leaves the clicked radio checked; drawing the choice again shows the stored mode. */
-	let powerChoice = $state(0);
-	async function changePowerMode(mode: GpuReservationMode) {
-		const row = resident;
-		const { token, projectId } = $auth;
-		if (!row?.capabilities?.power || !details?.canManage || !token || !projectId || powerSaving || mode === (row.power?.mode ?? 'resident')) return;
-		if (mode === 'on_demand' && !(await confirmDialog(`${t('power.confirm')} ${t('power.gpuHeld')}`))) {
-			powerChoice += 1;
-			return;
-		}
-		if ($auth.projectId !== projectId || $auth.token !== token || resident?.resident_id !== row.resident_id) return;
-		powerSaving = true;
-		powerError = '';
-		try {
-			await api.put<ResidentPower>(`/api/v1/gpu-reservations/resident-instances/${encodeURIComponent(row.resident_id)}/power`, { mode, confirm_shutdown: mode === 'on_demand' }, token, projectId);
-			reload += 1;
-		} catch (error) {
-			powerChoice += 1;
-			powerError = reservationErrorText(error, tr('error.generic'));
-		} finally {
-			powerSaving = false;
-		}
+	function powerChanged(power: ResidentPower) {
+		if (details) details = { ...details, resident: { ...details.resident, power } };
+		onpowerchanged?.();
 	}
 
 	async function loadBookings(id: string, token: string, projectId: string, signal: AbortSignal, manager: boolean): Promise<GpuReservation[]> {
@@ -268,18 +247,13 @@
 		<Alert tone="warning">{t('detail.notFound')}</Alert>
 	{:else if details && resident}
 		{@const disk = resident.boot_volume_size_gb ?? details.flavor?.disk}
-		{#if resident.power}
-			<Card surface="base">
-				{#if details.canManage && resident.capabilities?.power}
-					{#key powerChoice}<ResidentPowerChoice mode={resident.power.mode} onselect={changePowerMode} locked={powerSaving} />{/key}
-				{:else if resident.capabilities?.power === false}
-					<p class="text-sm text-ink-2">{t('power.unsupported')}</p>
-				{/if}
-				{#if resident.power.mode === 'on_demand'}<p class="mt-2 text-sm text-ink-2">{t('power.gpuHeld')}</p>{/if}
-				{#if resident.power.failed}<Alert tone="danger">{t('power.failed')}</Alert>
-				{:else if resident.power.state === 'starting'}<Alert tone="info">{t('power.starting')}</Alert>
-				{:else if resident.power.kept_on}<Alert tone="warning">{resident.power.kept_on === 'guest_busy' ? t('power.guestBusy') : resident.power.kept_on === 'usage_unknown' || resident.power.kept_on === 'stop_failed' ? t('power.unknown') : t('power.workBusy')}</Alert>{/if}
-				{#if powerError}<Alert tone="danger">{powerError}</Alert>{/if}
+		{#if details.canManage}
+			<Card surface="base" class="space-y-2">
+				<ResidentPowerAction {resident} onchanged={powerChanged} />
+				{#if resident.power?.mode === 'on_demand'}<p class="text-sm text-ink-2">{t('power.gpuHeld')}</p>{/if}
+				{#if resident.power?.failed}<Alert tone="danger">{t('power.failed')}</Alert>
+				{:else if resident.power?.state === 'starting'}<Alert tone="info">{t('power.starting')}</Alert>
+				{:else if resident.power?.mode === 'on_demand' && resident.power.kept_on}<Alert tone="warning">{resident.power.kept_on === 'guest_busy' ? t('power.guestBusy') : resident.power.kept_on === 'usage_unknown' || resident.power.kept_on === 'stop_failed' ? t('power.unknown') : t('power.workBusy')}</Alert>{/if}
 			</Card>
 		{/if}
 		{#if resident.architecture === 'arm64'}<Alert tone="warning">{te('hardware.armWarning')}</Alert>{/if}
