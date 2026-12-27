@@ -198,12 +198,14 @@ async def test_booking_quota_serializes_creates_across_projects(store, monkeypat
     from app.services import gpu_booking_quota as quota
 
     await _seed_mode(store)
+    # Two servers: only the domain lock, not a per-server lock, can serialize these.
     lane = await _seed_resident(store)
+    other = await _seed_resident(store, name="lane-b", instance_id="srv-b", floating_ip="203.0.113.8")
     await quota.set_default(TOKEN, 1)
     checked = _slow_check(monkeypatch, quota, "require_available")
     now = datetime.now(UTC)
     a = _request(lane.resident_id, start=now + HOUR)
-    b = _request(lane.resident_id, start=now + 4 * HOUR)
+    b = _request(other.resident_id, start=now + 4 * HOUR)
 
     async def first():
         return await gpu_resident.create_resident_reservation(None, TOKEN, a)
