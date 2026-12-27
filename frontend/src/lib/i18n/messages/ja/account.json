@@ -461,5 +461,10 @@
 	"apiAccess.error.name": "名前を入力してください。",
 	"apiAccess.error.roles": "ロールを1つ以上選択してください。",
 	"apiAccess.error.date": "現在より後の有効期限を選択してください。",
-	"apiAccess.error.rule": "ルールごとにサービスを選び、/ で始まるパスを入力してください。"
+	"apiAccess.error.rule": "ルールごとにサービスを選び、/ で始まるパスを入力してください。",
+	"mcp.catalogueVersion": "ツールカタログ {current} · 最新 {latest}",
+	"mcp.reconnect": "再接続して新機能を利用する",
+	"mcp.catalogueFeatures": "バージョン2では高性能コンピューティングの空き時間、自分の予約、SSH接続情報を確認できます。予約の作成・延長・取消には書き込み権限と確認が必要です。",
+	"mcp.reconnectOAuth": "MCPクライアントでAfterglowを切断してから再接続し、アクセスを再承認してください。この画面では既存の承認を取り消しません。",
+	"mcp.reconnectKey": "下で新しい個人用MCPキーを発行し、クライアントのキーを置き換えてください。古いキーは自動では無効になりません。"
 }

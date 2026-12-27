@@ -2697,9 +2697,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a0d188f86eaee89f3719d3d8cbcb7a93318125de8b09bb85a6f4ba685cc71c43",
-  "reviewed_at": "2026-12-27T03:39:31Z",
-  "summary": "Persist the consented MCP catalogue and reuse reservation service boundaries"
+  "source_sha256": "96106b012029bd323713d04b4118534bd2ed1d765084c09f470a41d50fee5c3b",
+  "reviewed_at": "2026-12-27T03:56:43Z",
+  "summary": "Document catalogue 2 and localize account reconnection guidance"
 }
 ```
 <!-- architecture-review:end -->
