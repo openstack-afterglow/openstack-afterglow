@@ -245,7 +245,7 @@ async def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             or not confirmation.isascii()
             or not hmac.compare_digest(confirmation, _confirmation(principal, name, normalized, idempotency_key, plan))
         ):
-            raise ValueError("Reservation confirmation does not match; preview again with a new idempotency key.")
+            raise ValueError("MCP confirmation does not match; preview again with a new idempotency key.")
     except Exception:
         await fail_pre_dispatch(
             principal,
@@ -270,8 +270,19 @@ async def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     try:
         result = await dispatch(ConsumerCloudContext(principal=principal), entry=entry, arguments=parsed)
         serialized = output_payload(entry, result)
-        await complete_mutation(principal, invocation_id=claim.invocation_id, result=serialized)
-        return serialized
+        await complete_mutation(
+            principal,
+            invocation_id=claim.invocation_id,
+            result=serialized,
+            **(
+                {
+                    "resource_ref": serialized.get("resource_id") or serialized.get("revoked_key_id"),
+                    "operation_ref": serialized.get("native_operation_id"),
+                }
+                if entry.minimum_catalogue_version == 3
+                else {}
+            ),
+        )
     except Exception as exc:
         try:
             await complete_mutation(
@@ -282,6 +293,23 @@ async def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         except McpInvocationError:
             pass
         raise exc
+    if entry.minimum_catalogue_version == 3:
+        from app.services.activity import record
+
+        domain = name.split("_")[1]
+        await record(
+            project_id=principal.project_id,
+            user_id=principal.user_id,
+            username="",
+            resource_type=domain,
+            service="drover" if domain == "k3s" else domain,
+            action=name,
+            status="success",
+            source="mcp",
+            resource_id=serialized.get("resource_id") or serialized.get("revoked_key_id"),
+            extra={"invocation_id": claim.invocation_id, "native_operation_id": serialized.get("native_operation_id")},
+        )
+    return serialized
 
 
 _sdk_call_tool_handler = _server.request_handlers[types.CallToolRequest]

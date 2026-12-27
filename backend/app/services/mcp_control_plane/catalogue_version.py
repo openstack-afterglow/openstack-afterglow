@@ -1,13 +1,17 @@
 """Consumer MCP tool catalogue versions, independent of the wire protocol."""
 
 LEGACY_CATALOGUE_VERSION = 1
-LATEST_CATALOGUE_VERSION = 2
+LATEST_CATALOGUE_VERSION = 3
 
-NEW_FEATURES = (
+RESERVATION_FEATURES = (
     "Find high-performance computing resources and available time slots.",
     "View your bookings and their SSH connection information.",
     "Create, extend or cancel your bookings after preview and confirmation (write consent required).",
 )
+
+
+PROJECT_SERVICE_FEATURE = "Manage Drover and Waygate resources and inspect Palimpsest packages and keys."
+NEW_FEATURES = (*RESERVATION_FEATURES, PROJECT_SERVICE_FEATURE)
 
 
 def catalogue_instructions(current: int) -> str:
@@ -16,4 +20,9 @@ def catalogue_instructions(current: int) -> str:
         text += (
             "Reconnect and approve access again, or create and configure a new personal MCP key, to get new features. "
         )
-    return text + "Version 2: " + " ".join(NEW_FEATURES) + " See afterglow_capabilities_get for the tool list."
+    return (
+        text
+        + "Version 2: "
+        + " ".join(RESERVATION_FEATURES)
+        + f" Version 3: {PROJECT_SERVICE_FEATURE} See afterglow_capabilities_get for the tool list."
+    )
