@@ -32,7 +32,8 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 
 ## Local verification
 
-- Targeted Vitest before the final rule-refresh compatibility correction: 221 passed in 24 files, including blocked sibling reads, retained refresh/range data and motion accommodations. Final reruns are tracked separately.
+- Targeted Vitest: 221 passed in 24 files, including blocked sibling reads, retained refresh/range data and motion accommodations.
+- `svelte-check`: 0 errors, 17 warnings in 11 unchanged files. Working and staged architecture checks passed.
 - Localization: 0 errors/warnings, 0 hard-coded Korean lines; the experience catalog check passed. No message catalog changes were needed.
 - No browser visual parity, full `test:gate`, live cloud or datastore verification; no external resources created.
 
