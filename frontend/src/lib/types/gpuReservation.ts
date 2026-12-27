@@ -181,6 +181,7 @@ export interface ResidentPower {
 }
 
 export interface ResidentInstance {
+	cpu?: { model: string | null; cores: number | null } | null;
 	guest_tools?: GuestToolsStatus | null;
 	gpu_device_limit_enabled?: boolean;
 	resident_id: string;

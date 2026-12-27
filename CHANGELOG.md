@@ -9,6 +9,9 @@
 
 ### Added
 
+- 등록된 인스턴스와 외부 서버의 상세 화면에 게스트가 보고한 CPU 모델과 코어 수를 표시합니다.
+- Registered instance and external server details show guest-reported CPU model and core count.
+
 - 고성능 컴퓨팅 예약 페이지에서 접속 가능한 본인 예약의 SSH 안내를 바로 열거나 나중에 다시 열 수 있습니다.
 - Open SSH details for your ready high-performance bookings on entry, or dismiss the notice and reopen them later.
 
@@ -27,6 +30,9 @@
 - The Palimpsest Hub dashboard can delete eligible own published images and finished build jobs. In-use images are refused with a reason; layer files remain on the Hub and storage does not shrink.
 
 ### Changed
+
+- 인스턴스 상세 패널에서 닫기 버튼 위쪽 여백을 줄이고 사용량 그래프 축의 날짜 표기를 짧게 표시합니다.
+- The instance detail panel removes the extra close-button row and shortens usage graph date labels.
 
 - 도메인 매니저가 등록된 인스턴스와 외부 서버의 표시 이름을 수정할 수 있으며, 화면은 전체 이름을 줄바꿈해 표시합니다.
 - Domain managers can edit registered instance and external server display names; views wrap the full name.

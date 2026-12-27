@@ -7,3 +7,7 @@ On the high-performance computing reservation page, **Connect** lists your curre
 ## Display names
 
 Domain managers can edit the display name from the registered resource detail. `PUT /api/v1/gpu-reservations/resident-instances/{id}/display-name` accepts `{ "name": "short-label" }` and only updates the registry name and activity log. Names must be unique within the working domain and are limited to 63 characters. This does not rename the underlying server.
+
+## CPU details
+
+The detail page shows the guest-reported CPU model and the core count derived from its reported sockets and cores per socket. This is guest topology, not the physical host inventory or a count of logical threads. Generic hypervisor models and unreported fields are shown as unknown. The background worker uses a bounded, unprivileged `lscpu -J` read on the existing pinned SSH connection path for registered VMs and external servers. Details arrive after a successful management check; no schema migration is required.

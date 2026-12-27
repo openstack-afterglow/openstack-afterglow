@@ -41,6 +41,7 @@ from app.services import (
     gpu_keys,
     gpu_management,
     gpu_resident_capabilities,
+    gpu_resident_cpu,
     gpu_resident_expiry,
     gpu_resident_power,
     gpu_resident_ssh,
@@ -85,6 +86,7 @@ def _resident_dto(row: GpuResidentInstance, *, manager: bool, vpn: GpuResidentVp
         "gpu_count": row.gpu_count,
         # Of a server without a GPU in OpenStack; its size is what it is booked for.
         "compute": reservation_compute.size(row.instance_request),
+        "cpu": gpu_resident_cpu.dto(row),
         "status": row.status,
         "ready": row.status == "ready",
         "gpu_device_limit_enabled": gpu_resident_capabilities.gpu_device_limit_enabled(row),
@@ -341,6 +343,7 @@ def _requested_manifest(row: GpuResidentInstance) -> dict[str, Any]:
     from app.services import gpu_resident_protection, gpu_resident_removal
 
     recorded = {
+        gpu_resident_cpu.KEY,
         gpu_resident_power.KEY,
         gpu_resident_power.MODE_KEY,
         gpu_resident_protection.KEY,
@@ -1412,6 +1415,7 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
             )
             if ready is not None and ready.status == "ready":
                 await gpu_resident_power.came_up(ready, now)
+                await gpu_resident_cpu.observe(ready, now)
         else:
             await _set_resident(row.resident_id, {row.status}, "starting", now=now)
 

@@ -27,6 +27,7 @@ export type ChartSpec =
 	| ChoroplethSpec
 	| (SeriesSpec & {
 		kind: 'time-series';
+		formatAxisTime?: (timestamp: number) => string;
 		formatTime?: (timestamp: number) => string;
 	})
 	| (SeriesSpec & {

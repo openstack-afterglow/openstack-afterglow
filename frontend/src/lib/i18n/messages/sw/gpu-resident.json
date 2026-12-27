@@ -1,4 +1,6 @@
 {
+	"cpu.model": "Muundo wa CPU",
+	"cpu.cores": "Idadi ya viini vya CPU vya mgeni",
 	"column.project": "Mradi",
 	"column.spec": "Vipimo vya kielelezo",
 	"column.image": "Picha ya mfumo endeshi",

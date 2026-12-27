@@ -14,7 +14,7 @@
 	let rows = $state<Ready[]>([]);
 	let hidden = $state<string[]>([]);
 	let open = $state(false);
-	let title: HTMLElement;
+	let title = $state<HTMLElement>();
 	let copyStatus = $state('');
 	const titleId = $props.id();
 	const format = $derived(new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeStyle: 'short' }));
@@ -85,7 +85,7 @@
 			<ul class="space-y-3">
 				{#each rows as row (row.reservation_id)}
 					<li class="min-w-0 rounded-lg border border-line bg-surface-base p-4">
-						<h3 class="font-semibold [overflow-wrap:anywhere]">{row.gpu_profile}</h3>
+						<h3 class="font-semibold [overflow-wrap:anywhere]">{row.gpu_profile || row.access.host}</h3>
 						<p class="text-sm text-ink-2">{t('access.until', { time: format.format(new Date(row.ends_at)) })}</p>
 						<dl class="my-2 space-y-2">
 							{@render field(t('access.account'), row.access.user, t('access.copyAccount'))}
@@ -100,7 +100,7 @@
 			<Button variant="secondary" onclick={async () => { open = false; await tick(); document.getElementById(`${titleId}-open`)?.focus(); }}>{t('access.close')}</Button>
 		{:else if pending.length}
 			<Alert tone="info">
-				<span role="status">{t('notice.ready', { count: pending.length })}</span>
+				<span>{t('notice.ready', { count: pending.length })}</span>
 				{#snippet actions()}
 					<Button id={`${titleId}-open`} size="sm" onclick={reveal}>{t('notice.connect')}</Button>
 					<Button variant="secondary" size="sm" onclick={later}>{t('notice.later')}</Button>

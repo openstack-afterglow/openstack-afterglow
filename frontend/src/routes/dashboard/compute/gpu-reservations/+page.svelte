@@ -1139,7 +1139,7 @@
 {/if}
 
 {#if residentDetailId}
-	<SlidePanel onClose={closeResidentDetail} ariaLabel={td('detail.title')}>
+	<SlidePanel closePlacement="overlay" onClose={closeResidentDetail} ariaLabel={td('detail.title')}>
 		{#key residentDetailId}
 			<GpuResidentDetail residentId={residentDetailId} inPanel onrenamed={() => void refreshBookings(true)} />
 		{/key}

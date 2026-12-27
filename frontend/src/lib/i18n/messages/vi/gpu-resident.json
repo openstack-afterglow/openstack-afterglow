@@ -1,4 +1,6 @@
 {
+	"cpu.model": "Mẫu CPU",
+	"cpu.cores": "Số lõi CPU của máy khách",
 	"column.project": "Dự án",
 	"column.spec": "Thông số máy ảo",
 	"column.image": "Ảnh hệ điều hành",

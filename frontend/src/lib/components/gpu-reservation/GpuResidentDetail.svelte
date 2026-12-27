@@ -222,13 +222,12 @@
 </svelte:head>
 
 <PageShell class="space-y-5">
-	{#if inPanel}
-		<Button href={residentDetailHref(residentId)} variant="secondary" size="sm">{t('detail.openPage')}</Button>
-	{:else}
+	{#if !inPanel}
 		<Button href="/dashboard/compute/gpu-reservations" variant="secondary" size="sm">{t('detail.back')}</Button>
 	{/if}
-	<PageHeader breadcrumb={ti('gpuReservation.breadcrumb')} title={resident?.name ?? t('detail.title')} class="[overflow-wrap:anywhere]">
+	<PageHeader breadcrumb={ti('gpuReservation.breadcrumb')} title={resident?.name ?? t('detail.title')} class={inPanel ? "pr-12 [overflow-wrap:anywhere]" : "[overflow-wrap:anywhere]"}>
 		{#snippet actions()}
+			{#if inPanel}<Button href={residentDetailHref(residentId)} variant="secondary" size="sm">{t('detail.openPage')}</Button>{/if}
 			{#if resident}
 				{#if resident.management}<Pill tone="neutral">{residentOriginLabel(resident.management)}</Pill>{/if}
 				<Pill tone={resident.ready ? 'success' : residentShownStatus(resident) === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(residentShownStatus(resident))}</Pill>
@@ -284,6 +283,8 @@
 					<dt class="text-sm text-ink-2">{ti('gpuReservation.profile')}</dt>
 					<dd class="mt-1"><GpuSpec row={resident} /></dd>
 				</div>
+				{@render summaryRow(t('cpu.model'), resident.cpu?.model ?? tc('quota.unknown'))}
+				{@render summaryRow(t('cpu.cores'), resident.cpu?.cores != null ? number.format(resident.cpu.cores) : tc('quota.unknown'))}
 				{#if resident.guest_tools}<ReservationGuestTools tools={resident.guest_tools} />{/if}
 				{#if details.canManage}
 					{@render summaryRow(t('column.project'), projectName)}

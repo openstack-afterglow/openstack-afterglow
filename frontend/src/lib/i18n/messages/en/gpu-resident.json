@@ -1,4 +1,6 @@
 {
+	"cpu.model": "CPU model",
+	"cpu.cores": "Guest CPU cores",
 	"column.project": "Project",
 	"column.spec": "Instance specifications",
 	"column.image": "OS image",

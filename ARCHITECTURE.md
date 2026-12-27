@@ -2,6 +2,8 @@
 
 ## Overview
 
+**Resident CPU and detail layout (source/local):** A successful readiness pass may read bounded `lscpu -J` output as the management account over pinned SSH. The existing registry JSON stores advisory guest CPU model and topology; generic models and missing facts remain unknown. The detail panel places its close button next to the title, and resident graph axes use compact labels independently of detailed timestamps. No SQL migration is needed.
+
 **Resident display names (source/local):** Domain managers update the domain-scoped registry name with an atomic activity entry. The 63-character rule and domain uniqueness remain; Nova and guest registration parameters are left untouched.
 
 **Booking connection notice (source/local):** The reservation page reads the owner-only `/api/v1/gpu-reservations/mine` notice feed. Only active bookings in their time window with complete access expose structured SSH fields; the existing command field is retained. Session storage records only dismissed booking IDs, not access details.
@@ -2701,9 +2703,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9c9021d82df40f2897074569b2173b40115ceeecc022ae99058fca50ca772db3",
-  "reviewed_at": "2026-12-27T04:24:51Z",
-  "summary": "Review domain-only registry name change and wrapped display"
+  "source_sha256": "13c884129ad7887bcdb08b3f2c0885a68edca3d5bd7d003ef2b2fdb3d3a94717",
+  "reviewed_at": "2026-12-27T04:56:03Z",
+  "summary": "Review read-only guest CPU collection, compact panel and localized chart labels"
 }
 ```
 <!-- architecture-review:end -->

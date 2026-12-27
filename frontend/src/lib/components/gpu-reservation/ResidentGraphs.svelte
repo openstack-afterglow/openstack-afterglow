@@ -58,6 +58,8 @@
 	const index = $derived(Math.min(point ?? last, last));
 	const at = $derived(answer ? (answer.start + index * answer.step_s) * 1000 : 0);
 	const timeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+	const axisFormat = $derived(new Intl.DateTimeFormat(intlLocale(), period === '1d'
+		? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : { month: 'numeric', day: 'numeric' }));
 	const graphs = $derived(RESIDENT_GRAPHS.filter((graph) => (graph.scope === 'gpu' ? resident.gpu_count > 0 : gpu === undefined)));
 	const scopeOf = (graph: ResidentGraph): number | undefined => (graph.scope === 'gpu' ? gpu : undefined);
 	const drawn = $derived(graphs.filter((graph) => graph.metrics.some((metric) => laneSeries(lane, metric, scopeOf(graph))?.status === 'available')));
@@ -83,6 +85,7 @@
 			})),
 			formatValue: (value) => formatMeasure(value, unit, intlLocale()),
 			formatTime: (time) => timeFormat.format(time),
+			formatAxisTime: (time) => axisFormat.format(time),
 		};
 	}
 
