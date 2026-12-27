@@ -2736,9 +2736,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "0835238a431ff5730d13473bf537063e732a330e23a250dff8930cdb4399b206",
-  "reviewed_at": "2026-12-27T21:31:31Z",
-  "summary": "Docs page layout merged onto release 1.58.33"
+  "source_sha256": "92fa81be5b5a185dc7386e236024a6f1f9af72b22ac3eb68e7672a7a8edad10d",
+  "reviewed_at": "2026-12-27T21:49:27Z",
+  "summary": "Docs page layout: token colour in list mask, search state on GitHub Pages"
 }
 ```
 <!-- architecture-review:end -->

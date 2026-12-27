@@ -163,7 +163,7 @@
 		.home-link { display: flex; }
 		.docs-frame { grid-template-columns: 14rem minmax(0, 1fr); padding: 1.5rem; gap: 2rem; }
 		.docs-sidebar { position: sticky; top: var(--docs-sticky-top); display: flex; flex-direction: column; align-self: start; max-height: calc(100dvh - var(--docs-sticky-top) - 1rem); }
-		.docs-list { --clear-top: 0px; --fade-top: 0px; --clear-bottom: 0px; --fade-bottom: 0px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; scroll-padding-block: 2.5rem 3.5rem; -webkit-mask-image: linear-gradient(to bottom, transparent var(--clear-top), #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent calc(100% - var(--clear-bottom))); mask-image: linear-gradient(to bottom, transparent var(--clear-top), #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent calc(100% - var(--clear-bottom))); }
+		.docs-list { --clear-top: 0px; --fade-top: 0px; --clear-bottom: 0px; --fade-bottom: 0px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; scroll-padding-block: 2.5rem 3.5rem; -webkit-mask-image: linear-gradient(to bottom, transparent var(--clear-top), var(--color-ink-0) var(--fade-top), var(--color-ink-0) calc(100% - var(--fade-bottom)), transparent calc(100% - var(--clear-bottom))); mask-image: linear-gradient(to bottom, transparent var(--clear-top), var(--color-ink-0) var(--fade-top), var(--color-ink-0) calc(100% - var(--fade-bottom)), transparent calc(100% - var(--clear-bottom))); }
 		.docs-list::-webkit-scrollbar { display: none; }
 		.docs-list:global([data-more-above]) { --clear-top: 8px; --fade-top: 40px; }
 		.docs-list:global([data-more-below]) { --clear-bottom: 10px; --fade-bottom: 56px; }

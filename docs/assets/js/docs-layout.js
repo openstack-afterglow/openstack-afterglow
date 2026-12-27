@@ -133,7 +133,10 @@
       if (openingLeft()) {
         if (state === 'top') apply(reduced() ? 'floating' : 'entering');
         else if (state === 'leaving') apply('floating');
-      } else if (state !== 'top') apply(reduced() ? 'top' : 'leaving');
+      } else if (state !== 'top') {
+        // The theme jumps to the top while searching, where the header has no animation to end.
+        apply(reduced() || document.documentElement.classList.contains('search-active') ? 'top' : 'leaving');
+      }
 
       let reading;
       headings.forEach((heading) => { if (heading.getBoundingClientRect().top <= window.innerHeight * 0.2) reading = heading; });
