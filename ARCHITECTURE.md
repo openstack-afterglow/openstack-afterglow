@@ -2730,8 +2730,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "7d6580994099f8256a659e409ae3dedcd29721657a1e9245a9f1b8ba99f1057d",
-  "reviewed_at": "2026-12-27T20:22:10Z",
-  "summary": "Project inventory and key-manager tables use body slots; key-manager readers commit separately with retained data and per-tab generations."
+  "reviewed_at": "2026-12-27T20:26:47Z",
+  "summary": "Review in-place loading, dashboard and key-manager read ownership, accessible digit transitions, route coverage and verification gaps."
 }
 ```
 <!-- architecture-review:end -->
