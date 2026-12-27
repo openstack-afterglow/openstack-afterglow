@@ -4,10 +4,11 @@
   import SelectionCheckbox from '$lib/components/ui/SelectionCheckbox.svelte';
   import SelectionToolbar from '$lib/components/ui/SelectionToolbar.svelte';
   import type { FloatingIp } from '$lib/types/networks';
-  import { Button } from '$lib/components/ui';
+  import { Alert, Button, ContentSlot } from '$lib/components/ui';
 
   let {
     floatingIps,
+    loading = false, busy = loading, error = '',
     emptyLabel = t('floatingIpCard.empty'),
     hasExternalNetwork,
     selectedIds,
@@ -18,6 +19,9 @@
     onAllocateClick,
   }: {
     floatingIps: FloatingIp[];
+    loading?: boolean;
+    busy?: boolean;
+    error?: string;
     emptyLabel?: string;
     hasExternalNetwork: boolean;
     selectedIds: ReadonlySet<string>;
@@ -53,7 +57,9 @@
       <Button variant="secondary" size="sm" onclick={onAllocateClick} disabled={!hasExternalNetwork} title={!hasExternalNetwork ? t('floatingIpCard.noExternal') : t('floatingIpCard.allocate')}>{t('floatingIpCard.allocateButton')}</Button>
     </div>
   </div>
-  {#if floatingIps.length === 0}
+  <ContentSlot {loading} {busy} minBlockSize="3rem" label={t('floatingIpCard.title')}>
+  {#if error}<Alert tone="danger">{error}</Alert>{/if}
+  {#if floatingIps.length === 0 && !error}
     <div class="text-center py-8 text-ink-2 text-sm">{emptyLabel}</div>
   {:else}
     <div class="motion-stagger divide-y divide-line">
@@ -80,4 +86,5 @@
       {/each}
     </div>
   {/if}
+  </ContentSlot>
 </div>

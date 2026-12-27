@@ -4,7 +4,7 @@
 	import InstanceRow from './InstanceRow.svelte';
 	import type { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import { ResponsiveTable, SelectionCheckbox, TableShell } from '$lib/components/ui';
+	import { ContentSlot, ResponsiveTable, SelectionCheckbox, TableLoadingRow, TableShell } from '$lib/components/ui';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import type { Snippet } from 'svelte';
 
@@ -20,6 +20,7 @@
 		onToggleSelect,
 		onToggleAll,
 		placeholder,
+		loadingLabel,
 	}: {
 		instances: Instance[];
 		underutilized?: Record<string, boolean>;
@@ -33,6 +34,7 @@
 		onToggleAll: () => void;
 		/** Loading/empty/error state rendered as the first body row, under the column header. */
 		placeholder?: Snippet;
+		loadingLabel?: string;
 	} = $props();
 
 	const allSelected = $derived(
@@ -56,7 +58,7 @@
 			<SelectionCheckbox checked={allSelected} indeterminate={partiallySelected} disabled={selectionDisabled || selectableIds.size === 0} onclick={onToggleAll} ariaLabel={t('table.selectAll')} />
 			<span>{t('table.selectAll')}</span>
 		</div>
-		{#if placeholder}{@render placeholder()}{/if}
+		{#if loadingLabel}<div class="col-span-full"><ContentSlot loading minBlockSize="4.5rem" label={loadingLabel} /></div>{:else if placeholder}{@render placeholder()}{/if}
 		{#each instances as inst (inst.id)}
 			<InstanceRow instance={inst} compact acting={actingIds.has(inst.id)} isUnderutilized={underutilized[inst.id] ?? false} selected={selectedIds.has(inst.id)} selectable={selectableIds.has(inst.id)} {selectionDisabled} {onSelect} onAction={act} onToggleSelect={() => onToggleSelect(inst.id)} />
 		{/each}
@@ -90,8 +92,8 @@
 				<th scope="col"><span class="sr-only">{t('table.actions')}</span></th>
 			</tr>
 		</thead>
-		<tbody>
-			{#if placeholder}<TablePlaceholderRow colspan={8}>{@render placeholder()}</TablePlaceholderRow>{/if}
+		<tbody aria-busy={!!loadingLabel}>
+			{#if loadingLabel}<TableLoadingRow colspan={8} label={loadingLabel} />{:else if placeholder}<TablePlaceholderRow colspan={8}>{@render placeholder()}</TablePlaceholderRow>{/if}
 			{#each instances as inst (inst.id)}
 				<InstanceRow
 					instance={inst}

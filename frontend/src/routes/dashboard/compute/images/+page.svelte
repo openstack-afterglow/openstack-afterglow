@@ -1,5 +1,6 @@
 <script lang="ts">
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import Card from '$lib/components/ui/Card.svelte';
+  import ContentSlot from '$lib/components/ui/ContentSlot.svelte';
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
   import { t } from '$lib/i18n/ns/images-keys';
@@ -190,9 +191,6 @@
 
   {#if ctrl.error}<Alert tone="danger">{ctrl.error}</Alert>{/if}
 
-  {#if ctrl.loading}
-    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('imagesPage.title') })} />
-  {:else}
     {#if !selectedRepository}<ImageCatalogToolbar catalog={ctrl.catalog} {viewMode} onViewModeChange={changeViewMode} />{/if}
     <div data-tour="images-results">
     <div data-tour="images-ready">
@@ -206,6 +204,12 @@
         onOpenTag={openRepositoryTag}
       />
       {/key}
+    {:else if ctrl.loading}
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        <Card surface="raised" padding="lg">
+          <ContentSlot loading minBlockSize="9rem" label={tl('state.loadingNamed', { name: t('imagesPage.title') })} />
+        </Card>
+      </div>
     {:else if ctrl.filteredImages.length === 0}
       <EmptyState
         headline={ctrl.images.length === 0 ? t('imagesPage.empty.title') : t('imagesPage.noResults.title')}
@@ -255,7 +259,6 @@
     {/if}
     </div>
     </div>
-  {/if}
   {#if viewMode === 'tags' && !selectedRepositoryGroup}
   <BulkSelectionOverlay
     count={ctrl.selection.count}

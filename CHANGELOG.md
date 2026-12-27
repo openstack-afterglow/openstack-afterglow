@@ -14,10 +14,19 @@
 - Newly streamed chat characters briefly scramble and resolve left to right; selection, copy and screen readers always get the real text, and history and reduced motion are unaffected.
 - 모델 목록, 모델 등급 체인, 제공자 계정·키, 도메인·프로젝트 표시 순서를 끌어서 바꿀 수 있습니다. 키보드(스페이스·방향키·Esc)로도 됩니다.
 - Model lists, model tier chains, provider accounts and keys, and domain/project display order can be reordered by dragging or from the keyboard.
+- 갱신으로 바뀐 요약 숫자에 공용 숫자 릴을 적용합니다. 첫 값과 모션 감소 설정에서는 즉시 표시하고, 보조 기술에는 정확한 최종값을 제공합니다.
 
 ### Changed
 
 - MCP 동의 화면은 내부 권한 ID 대신 서비스별 연결 범위를 9개 언어로 설명합니다.
+
+### Fixed
+
+- 대시보드 인스턴스와 쿼터가 독립적으로 표시·갱신됩니다. 메트릭 범위를 변경해도 새 응답 전까지 이전 그래프가 유지됩니다.
+- 인스턴스·키페어·키 관리자 목록의 로딩을 표 본문에 표시합니다. 키 관리자의 목록과 쿼터는 다른 탭의 응답을 기다리지 않습니다.
+- 네트워크·유동 IP, 보안 그룹·쿼터, 볼륨·스냅샷의 응답을 독립적으로 표시합니다. 느리거나 실패한 갱신은 이미 표시된 다른 데이터를 가리지 않습니다.
+- 이미지·라우터·스토리지 등 주요 목록 11개에서 첫 로딩을 목록 또는 카드 영역에 표시합니다. 사용량 화면은 기간 변경 중에도 이전 결과와 해당 기간을 표시합니다.
+- 파일 스토리지 목록과 관리 화면은 쿼터·라이브러리 응답이 늦어도 저장소 목록을 표시하고 갱신합니다. 관리 화면은 갱신에 실패해도 기존 목록을 유지합니다.
 
 ## [1.58.33] - 2026-12-27 (UTC)
 

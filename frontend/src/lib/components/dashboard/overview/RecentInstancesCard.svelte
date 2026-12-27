@@ -3,7 +3,7 @@
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import ContentSlot from '$lib/components/ui/ContentSlot.svelte';
 	import { t } from '$lib/i18n/ns/dashboard-home';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import type { Snippet } from 'svelte';
@@ -11,7 +11,7 @@
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Card from '$lib/components/ui/Card.svelte';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
-	import { CompactResourceCard, ResponsiveTable, TableShell } from '$lib/components/ui';
+	import { CompactResourceCard, ResponsiveTable, TableLoadingRow, TableShell } from '$lib/components/ui';
 	import { consumerInstanceFlavorLabel } from '$lib/utils/flavorDisplay';
 
 	let {
@@ -42,9 +42,7 @@
 </script>
 
 {#snippet tableState()}
-	{#if pending && !loaded && instances.length === 0}
-		<LoadingState variant="surface" label={tc('state.loadingNamed', { name: t('recentInstances.title') })} />
-	{:else if error && !loaded && instances.length === 0}
+	{#if error && !loaded && instances.length === 0}
 		<Alert tone="danger"><span>{t('recentInstances.loadFailed')}</span></Alert>
 	{:else if instances.length === 0}
 		{#if error}<Alert tone="danger" class="mb-3"><span>{t('recentInstances.loadFailed')}</span></Alert>{/if}
@@ -70,7 +68,7 @@
 
 		<ResponsiveTable embedded class="mt-3">
 			{#snippet cards()}
-				{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
+				{#if view.rows.length === 0}<div class="col-span-full"><ContentSlot loading={pending && !loaded} minBlockSize="4.5rem" label={tc('state.loadingNamed', { name: t('recentInstances.title') })}>{@render tableState()}</ContentSlot></div>{/if}
 				{#each view.rows as instance (instance.id)}
 					<CompactResourceCard>
 						<a class="font-medium text-ink-0 hover:underline" href="/dashboard/instances/{encodeURIComponent(instance.id)}">{instance.name}</a>
@@ -81,8 +79,10 @@
 			{/snippet}
 			<TableShell><table>
 				<thead><tr>{#each columns as column}<TableColumnHeader {view} columnKey={column.key} />{/each}</tr></thead>
-				<tbody>
-					{#if view.rows.length === 0}
+				<tbody aria-busy={pending && !loaded}>
+					{#if pending && !loaded}
+						<TableLoadingRow colspan={columns.length} label={tc('state.loadingNamed', { name: t('recentInstances.title') })} />
+					{:else if view.rows.length === 0}
 						<TablePlaceholderRow colspan={columns.length}>{@render tableState()}</TablePlaceholderRow>
 					{/if}
 {#each view.rows as instance (instance.id)}<tr><td><a class="font-medium text-ink-0 hover:underline" href="/dashboard/instances/{encodeURIComponent(instance.id)}">{instance.name}</a></td><td><StatusChip status={instance.status} kind="server" /></td><td class="tabular-nums">{getFirstIp(instance)}</td><td>{consumerInstanceFlavorLabel(instance)}</td></tr>{/each}</tbody>

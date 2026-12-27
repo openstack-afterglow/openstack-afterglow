@@ -65,39 +65,30 @@ describe('AnimatedNumber', () => {
 		expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
 	});
 
-	it('counts toward a new value and settles on its exact text', () => {
-		const frames: FrameRequestCallback[] = [];
+	it('rolls changed digits only after the initial value and exposes the exact target', async () => {
 		vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }));
-		vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => frames.push(callback)));
-		vi.stubGlobal('cancelAnimationFrame', vi.fn());
-		(Element.prototype as Element & { animate: unknown }).animate = vi.fn();
+		const animate = vi.fn().mockReturnValue({ finished: new Promise(() => {}), cancel: vi.fn() });
+		Element.prototype.animate = animate;
 		vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
-		vi.spyOn(performance, 'now').mockReturnValue(0);
-
-		const { container } = render(AnimatedNumber, { value: 40 });
+		const view = render(AnimatedNumber, { value: 40 });
 		flushSync();
-		// Mid-count the visible digits are hidden from assistive technology, which reads the target.
-		expect(container.querySelector('[aria-hidden="true"]')?.textContent).toBe('0');
-		expect(container.querySelector('.sr-only')?.textContent).toBe('40');
-
-		frames.shift()?.(250);
-		flushSync();
-		const midway = Number(container.querySelector('[aria-hidden="true"]')?.textContent);
-		expect(midway).toBeGreaterThan(0);
-		expect(midway).toBeLessThan(40);
-
-		frames.shift()?.(1000);
-		flushSync();
-		expect(container.textContent?.trim()).toBe('40');
-		expect(container.querySelector('.sr-only')).toBeNull();
+		expect(animate).not.toHaveBeenCalled();
+		await view.rerender({ value: 42 });
+		expect(animate).toHaveBeenCalledTimes(2);
+		expect(view.container.querySelector('.number-value')?.textContent).toBe('42');
+		const reels = view.container.querySelector('.number-reels[aria-hidden="true"]');
+		expect(reels?.querySelectorAll('.number-reel')).toHaveLength(1);
+		expect(reels?.querySelector('.number-reel')?.textContent).toBe('20');
 	});
 
-	it('does not count for reduced-motion users', () => {
+	it('does not roll for reduced-motion users', async () => {
 		vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }));
-		(Element.prototype as Element & { animate: unknown }).animate = vi.fn();
+		const animate = vi.fn();
+		Element.prototype.animate = animate;
 		vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
-		const { container } = render(AnimatedNumber, { value: 7 });
-		flushSync();
-		expect(container.textContent?.trim()).toBe('7');
+		const view = render(AnimatedNumber, { value: 7 });
+		await view.rerender({ value: 8 });
+		expect(view.container.textContent?.trim()).toBe('8');
+		expect(animate).not.toHaveBeenCalled();
 	});
 });

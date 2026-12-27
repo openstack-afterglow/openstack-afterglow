@@ -1,5 +1,5 @@
 <script lang="ts">
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import ContentSlot from '$lib/components/ui/ContentSlot.svelte';
 	import { t } from '$lib/i18n/ns/dashboard-home';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import type { DashboardOverviewQuotas, QuotaItem } from '$lib/types/quotas';
@@ -49,9 +49,8 @@
 		</Alert>
 	{/if}
 
-	{#if pending && !quotas}
-		<LoadingState variant="section" label={tc('state.loadingNamed', { name: t('quota.title') })} />
-	{:else if error && !quotas}
+	<ContentSlot loading={pending && !quotas} busy={pending} minBlockSize="15rem" label={tc('state.loadingNamed', { name: t('quota.title') })}>
+	{#if error && !quotas}
 		<Alert tone="danger">
 			<span>{t('quota.loadFailed')}</span>
 		</Alert>
@@ -82,4 +81,5 @@
 			{/if}
 		</div>
 	{/if}
+	</ContentSlot>
 </Card>

@@ -1,6 +1,6 @@
 <script lang="ts">
+  import ContentSlot from '$lib/components/ui/ContentSlot.svelte';
 	import TableControls from '$lib/components/ui/TableControls.svelte';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import PageShell from '$lib/components/ui/PageShell.svelte';
   import { confirmDialog } from '$lib/stores/confirm.svelte';
   import { onDestroy, untrack } from 'svelte';
@@ -173,7 +173,9 @@
 
   <div data-tour="load-balancers-list-section">
   {#if loading}
-    <LoadingState variant="surface" label={t('loadBalancers.loading')} />
+    <div class="flex flex-col gap-3.5">
+      <CompactResourceCard><ContentSlot loading minBlockSize="7rem" label={t('loadBalancers.loading')} /></CompactResourceCard>
+    </div>
   {:else if loadbalancers.length === 0}
     <div class="text-center py-20 text-ink-2">
       <div class="text-5xl mb-4">⚖️</div>
