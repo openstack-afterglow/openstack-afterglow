@@ -2725,9 +2725,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a054aff6599fecbcb6794fad4a6e8738a1bb9a3962967ea2b07bf6539854bf95",
-  "reviewed_at": "2026-12-27T15:15:24Z",
-  "summary": "GPU lines of one-GPU servers and late samples in the calendar"
+  "source_sha256": "6bec5c685514181ae6a58bd0c97ac29df1ee414e8d2912f896e11a315cf8e909",
+  "reviewed_at": "2026-12-27T16:01:10Z",
+  "summary": "Release 1.58.31: manager-only power mode, mobile schedule, GPU metric lines"
 }
 ```
 <!-- architecture-review:end -->
