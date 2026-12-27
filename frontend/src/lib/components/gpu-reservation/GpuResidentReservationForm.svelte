@@ -6,6 +6,7 @@
 	import { ApiError } from '$lib/api/errors';
 	import { apiMut } from '$lib/api/mutations';
 	import { Alert, Button, Card, Field, Modal, SelectInput, TextareaInput, TextInput } from '$lib/components/ui';
+	import { t as te } from '$lib/i18n/ns/gpu-external';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
 	import { t as powerText } from '$lib/i18n/ns/gpu-resident';
@@ -280,7 +281,10 @@
 					{/each}
 				</SelectInput>
 			</Field>
-			{#if chosen}<GpuSpec row={chosen} />{/if}
+			{#if chosen}
+				<GpuSpec row={chosen} />
+				{#if chosen.architecture === 'arm64'}<Alert tone="warning">{te('hardware.armWarning')}</Alert>{/if}
+			{/if}
 			{#if gpuCount > 1}
 				{#if editable}
 					<fieldset disabled={blocked}>

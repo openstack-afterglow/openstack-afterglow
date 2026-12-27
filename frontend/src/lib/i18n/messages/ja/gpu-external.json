@@ -1,4 +1,9 @@
 {
+	"hardware.unified": "CPU/GPU 統合メモリ",
+	"hardware.ram": "システム RAM",
+	"hardware.vram": "専用 VRAM",
+	"hardware.sortVram": "専用 VRAM の大きい順",
+	"hardware.armWarning": "ARM64 用のパッケージとイメージを使用してください。x86 専用のバイナリやイメージはネイティブでは動作しません。",
 	"name": "外部サーバー",
 	"methodHelp": "OpenStackが管理していない他クラウドのVMや物理サーバーを予約に使います。電源を切ったりデータを消したりしません。",
 	"projectHelp": "サーバーはこのプロジェクトに登録されます。プロジェクトのクォータは使いません。",

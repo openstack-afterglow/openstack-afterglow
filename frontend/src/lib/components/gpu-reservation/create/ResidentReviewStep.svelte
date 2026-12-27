@@ -13,6 +13,7 @@
 	import { consumerFlavorLabel } from '$lib/utils/flavorDisplay';
 	import { gpuLabel } from '$lib/utils/residentGpu';
 	import { residentManagementLabel } from '$lib/utils/residentStatus';
+	import ResidentHardwareSpec from '../ResidentHardwareSpec.svelte';
 	import ResidentChecks from './ResidentChecks.svelte';
 
 	let { draft, projects }: { draft: ResidentDraft; projects: Project[] } = $props();
@@ -59,6 +60,10 @@
 <div class="space-y-4">
 	<h2 class="text-lg font-semibold text-ink-0">{tw('review.title')}</h2>
 	<ResidentChecks {draft} />
+	{#if draft.management === 'external' && draft.external.facts}
+		<ResidentHardwareSpec hardware={draft.external.facts} />
+		{#if draft.external.facts.architecture === 'arm64'}<Alert tone="warning">{te('hardware.armWarning')}</Alert>{/if}
+	{/if}
 	{#if draft.error}<Alert tone="danger">{draft.error}</Alert>{/if}
 	<Card>
 		<dl class="divide-y divide-line">

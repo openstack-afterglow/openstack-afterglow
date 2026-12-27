@@ -1,4 +1,9 @@
 {
+	"hardware.unified": "Unified CPU/GPU memory",
+	"hardware.ram": "System RAM",
+	"hardware.vram": "Dedicated VRAM",
+	"hardware.sortVram": "Dedicated VRAM (largest first)",
+	"hardware.armWarning": "Use ARM64 packages and images. x86-only binaries and images do not run natively.",
 	"name": "External server",
 	"methodHelp": "Use a server that OpenStack does not know for bookings: a VM of another cloud or a physical server. It is never powered off or erased.",
 	"projectHelp": "The server is registered in this project. It does not use the quota of the project.",

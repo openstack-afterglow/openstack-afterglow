@@ -1,4 +1,9 @@
 {
+	"hardware.unified": "Felles minne for CPU og GPU",
+	"hardware.ram": "Systemminne",
+	"hardware.vram": "Dedikert VRAM",
+	"hardware.sortVram": "Dedikert VRAM (størst først)",
+	"hardware.armWarning": "Bruk ARM64-pakker og -avbilder. Binærfiler og avbilder kun for x86 kan ikke kjøres direkte.",
 	"name": "Ekstern server",
 	"methodHelp": "Bruk en server som OpenStack ikke kjenner, til reservasjoner: en VM i en annen sky eller en fysisk server. Den slås aldri av og slettes aldri.",
 	"projectHelp": "Serveren registreres i dette prosjektet. Den bruker ikke kvoten til prosjektet.",

@@ -14,7 +14,7 @@ import { hostKeyName } from '$lib/stores/externalServer.svelte';
 import { gpuOperations } from '$lib/stores/gpuOperations.svelte';
 import type { ExternalServerFacts, ExternalServerRemovalPreview, ResidentInstance } from '$lib/types/gpuReservation';
 import { reservationErrorCodeText } from '$lib/utils/gpuReservationErrors';
-import { gpuLabel, residentCan } from '$lib/utils/residentGpu';
+import { compareDedicatedVram, gpuLabel, residentCan } from '$lib/utils/residentGpu';
 import ResidentCreatePanel from '../create/ResidentCreatePanel.svelte';
 import ExternalServerReboot from '../ExternalServerReboot.svelte';
 import ExternalServerRemoval from '../ExternalServerRemoval.svelte';
@@ -110,6 +110,20 @@ describe('external server wizard', () => {
 		await waitFor(() => expect(api.post).toHaveBeenCalledWith(servers, {
 			name: 'metal', address: '10.20.0.5', ssh_port: 22, ssh_user: account, host_key_fingerprint: fingerprint, accept_root: true, reboot_allowed: false, resident_id: expect.any(String),
 		}, 'test', 'alpha', expect.anything()));
+	});
+
+	it('shows arm64, the CPU and one shared memory pool, not a zero or second VRAM capacity', async () => {
+		checked = { ...facts, architecture: 'arm64', cpu_model: 'NVIDIA Grace (GB10)', memory_kind: 'unified',
+			system_memory_bytes: 120 * 1024 ** 3, dedicated_vram_bytes: null, gpu_count: 1,
+			gpus: [{ model: 'NVIDIA GB10', count: 1 }] };
+		await openStep();
+		await prove();
+		await screen.findByText(t('hardware.armWarning'));
+		expect(screen.getByText('arm64')).toBeTruthy();
+		expect(screen.getByText('NVIDIA Grace (GB10)')).toBeTruthy();
+		expect(screen.getAllByText(`${t('hardware.unified')}: 120 GiB`)).toHaveLength(1);
+		expect(screen.queryByText(new RegExp(`^${t('hardware.vram')}:`))).toBeNull();
+		expect(screen.queryByText(new RegExp(`^${t('hardware.ram')}:`))).toBeNull();
 	});
 
 	it('shows the type of the key that has to be compared, and long or repeated data only on demand', async () => {
@@ -298,4 +312,11 @@ it('never shows a server code', () => {
 	}
 	expect(tr('management.linked')).toBeTruthy();
 	expect(tc('title')).toBeTruthy();
+});
+
+it('sorts known dedicated VRAM first, ignoring unified and unknown capacity', () => {
+	const known = { memory_kind: 'dedicated', dedicated_vram_bytes: 24 * 1024 ** 3 } as const;
+	const unified = { memory_kind: 'unified', system_memory_bytes: 120 * 1024 ** 3 } as const;
+	const larger = { ...known, dedicated_vram_bytes: 48 * 1024 ** 3 };
+	expect([unified, known, {}, larger].sort(compareDedicatedVram)).toEqual([larger, known, unified, {}]);
 });

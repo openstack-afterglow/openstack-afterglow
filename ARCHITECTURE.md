@@ -2699,9 +2699,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "93f07e5260d7e172cb8993b75d83b66f5c47989d6b5bfa2d85f796275222ca8d",
-  "reviewed_at": "2026-12-27T04:49:29Z",
-  "summary": "Audit external ARM64 bootstrap, APT protection and GB10 telemetry"
+  "source_sha256": "918ff8bef6f2564f01bb1cdb2cad38b818f9e6248cce4b142c86348c00484337",
+  "reviewed_at": "2026-12-27T05:02:51Z",
+  "summary": "Review ARM64 hardware DTO, unified-memory UI, nine-language catalog and verification limits"
 }
 ```
 <!-- architecture-review:end -->

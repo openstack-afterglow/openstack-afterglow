@@ -1,3 +1,4 @@
-- [ ] Audit and update host paths and add regression tests.
-- [ ] Localize architecture, compatibility and memory presentation.
-- [ ] Verify in native arm64 containers and document real-host checks; regenerate catalog and validate stamp.
+- [x] Audit and update host paths; cover GB10 inventory/sampling, native APT specs, scoped access and booking in regression tests.
+- [x] Localize architecture, compatibility and memory presentation in nine languages.
+- [x] Document real-host checks; regenerate the experience catalog and verify the architecture stamp.
+- [ ] Run Ubuntu 22.04/24.04 on the native ARM64 container runtime (blocked: Docker Desktop cannot start; Colima not installed). No real DGX Spark contact in this change.

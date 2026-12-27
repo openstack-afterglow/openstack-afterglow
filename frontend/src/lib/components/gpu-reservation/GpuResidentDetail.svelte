@@ -227,6 +227,7 @@
 				{#if powerError}<Alert tone="danger">{powerError}</Alert>{/if}
 			</Card>
 		{/if}
+		{#if resident.architecture === 'arm64'}<Alert tone="warning">{te('hardware.armWarning')}</Alert>{/if}
 		<Card surface="base">
 			<dl class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
 				<div class="min-w-0">

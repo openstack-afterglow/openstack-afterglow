@@ -130,7 +130,15 @@ export interface ResidentGpu { model: string; count: number }
 
 export interface ExternalServerKey { address: string; ssh_port: number; key_type: string; fingerprint: string }
 
-export interface ExternalServerFacts {
+export interface ResidentHardware {
+	architecture?: 'amd64' | 'arm64' | null;
+	cpu_model?: string | null;
+	memory_kind?: 'unified' | 'dedicated' | null;
+	system_memory_bytes?: number | null;
+	dedicated_vram_bytes?: number | null;
+}
+
+export interface ExternalServerFacts extends ResidentHardware {
 	os: string;
 	gpus: ResidentGpu[];
 	gpu_count: number;
@@ -180,7 +188,7 @@ export interface ResidentPower {
 	kept_on: string | null;
 }
 
-export interface ResidentInstance {
+export interface ResidentInstance extends ResidentHardware {
 	guest_tools?: GuestToolsStatus | null;
 	gpu_device_limit_enabled?: boolean;
 	resident_id: string;
@@ -242,7 +250,7 @@ export interface TimelineMetric {
 
 export type TimelineMetrics = Partial<Record<TimelineMetricKey, TimelineMetric>>;
 
-export interface ResidentLaneMetrics {
+export interface ResidentLaneMetrics extends ResidentHardware {
 	resident_id: string;
 	name: string;
 	gpu_profile: string;

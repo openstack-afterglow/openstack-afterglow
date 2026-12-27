@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { gpuModelAt, gpuModels } from '$lib/utils/residentGpu';
+	import { t as te } from '$lib/i18n/ns/gpu-external';
+	import { compareDedicatedVram, gpuModelAt, gpuModels } from '$lib/utils/residentGpu';
 	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
 	import GpuSpec from './GpuSpec.svelte';
 	import ResidentGraphLane from './ResidentGraphLane.svelte';
@@ -302,12 +303,13 @@
 			return matchesTimelineSpec(search, gpuModels(lane), lane.gpu_count, spec, [
 				...(spec ? [ramLabel(spec.ram_mb), t('timeline.vcpu', { count: spec.vcpus })] : []),
 				...(lane.gpu_count === 0 ? [lane.gpu_profile] : []),
+				...(lane.architecture ? [lane.architecture] : []), ...(lane.cpu_model ? [lane.cpu_model] : []),
 			], intlLocale());
 		});
 		const collator = new Intl.Collator(intlLocale(), { numeric: true });
 		return visible.sort((a, b) => (sort === 'bookings'
 			? (bookingCounts.get(b.resident_id) ?? 0) - (bookingCounts.get(a.resident_id) ?? 0)
-			: sort === 'gpus' ? b.gpu_count - a.gpu_count : 0) || collator.compare(a.name, b.name));
+			: sort === 'gpus' ? b.gpu_count - a.gpu_count : sort === 'vram' ? compareDedicatedVram(a, b) : 0) || collator.compare(a.name, b.name));
 	});
 	const firstBookableLane = $derived(visibleLanes.find((lane) => lane.status !== 'removing') ?? lanes.find((lane) => lane.status !== 'removing'));
 	const rangeOptions = $derived([
@@ -479,6 +481,7 @@
 				<div class="w-44">
 					<SelectInput id="gpu-timeline-sort" bind:value={sort}>
 						<option value="name">{t('timeline.sortName')}</option>
+						<option value="vram">{te('hardware.sortVram')}</option>
 						<option value="gpus">{t('timeline.sortGpu')}</option>
 						<option value="bookings">{t('timeline.sortBookings')}</option>
 					</SelectInput>

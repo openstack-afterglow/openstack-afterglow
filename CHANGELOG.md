@@ -9,6 +9,9 @@
 
 ### Added
 
+- Ubuntu ARM64 외부 서버에 아키텍처·CPU 표시와 x86 호환성 안내를 추가했습니다. NVIDIA GB10은 CPU/GPU 통합 메모리를 한 번만 표시하고, 미지원 VRAM·전력 한도·팬 등은 0으로 표기하지 않습니다. 타임라인은 확인된 전용 VRAM 용량 순으로 정렬할 수 있습니다.
+- External Ubuntu ARM64 servers show architecture, CPU and an x86 compatibility warning. NVIDIA GB10 shows one shared CPU/GPU memory pool; unavailable VRAM, power limits and fan metrics do not become zero. The timeline can sort by known dedicated VRAM.
+
 - 고성능 컴퓨팅 예약 인스턴스에 누락된 `curl`, `wget`, CA 인증서와 검증된 `uv`/`uvx`를 백그라운드에서 설치하고 상세 화면에 결과를 표시합니다. 기존 uv와 사용자별 환경은 유지됩니다.
 - High-performance reservation guests get missing `curl`, `wget`, CA certificates and verified `uv`/`uvx` in the background, with advisory status in instance details. Existing uv and per-user environments are preserved.
 

@@ -1,4 +1,9 @@
 {
+	"hardware.unified": "Memori bersepadu CPU/GPU",
+	"hardware.ram": "RAM sistem",
+	"hardware.vram": "VRAM khusus",
+	"hardware.sortVram": "VRAM khusus (terbesar dahulu)",
+	"hardware.armWarning": "Gunakan pakej dan imej ARM64. Binari dan imej khusus x86 tidak dapat berjalan secara natif.",
 	"name": "Pelayan luaran",
 	"methodHelp": "Gunakan pelayan yang tidak diurus OpenStack untuk tempahan: VM awan lain atau pelayan fizikal. Ia tidak akan dimatikan atau dipadamkan.",
 	"projectHelp": "Pelayan didaftarkan dalam projek ini dan tidak menggunakan kuota projek.",
