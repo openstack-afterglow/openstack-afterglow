@@ -105,6 +105,8 @@
 	"access.waiting": "Tilgang aktiveres automatisk når instansen er klar.",
 	"access.noHost": "Flytende IP er ikke klar ennå, så kommandoen kan ikke vises.",
 	"access.onDemand": "Instansen opprettes i prosjektet som reserverte, og du kobler til med kontoen over.",
+	"access.port": "Port",
+	"access.more": "Detaljer",
 	"access.details": "Se tilkobling",
 	"access.close": "Lukk",
 	"error.gpu_reservation_domain_window_full": "Andre reservasjoner holder domenets GPU-er, CPU-er eller minne i det tidsrommet. Velg et annet tidspunkt eller en mindre størrelse.",

@@ -327,8 +327,10 @@
 			</Field>
 			{#if !editing && !loading && !periodError(now) && !candidateWindows.size}<Alert tone="warning">{t('timeline.noBookableWindow')}</Alert>{/if}
 			{#if chosen && laneAvailable}
-				<p class="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{chosen.name}</p>
-				<GpuSpec row={chosen} />
+				{#if !editing || editable}
+					<p class="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{chosen.name}</p>
+					<GpuSpec row={chosen} />
+				{/if}
 				{#if chosen.architecture === 'arm64'}<Alert tone="warning">{te('hardware.armWarning')}</Alert>{/if}
 			{/if}
 			{#if gpuCount > 1 && laneAvailable}

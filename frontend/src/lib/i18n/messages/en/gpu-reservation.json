@@ -105,6 +105,8 @@
 	"access.waiting": "Access activates automatically once the instance is ready.",
 	"access.noHost": "The floating IP is not ready yet, so the SSH command cannot be shown.",
 	"access.onDemand": "This instance is created in the reserving project; connect with the account above.",
+	"access.port": "Port",
+	"access.more": "Details",
 	"access.details": "Connection details",
 	"access.close": "Close",
 	"error.gpu_reservation_domain_window_full": "Other bookings hold the GPUs, CPUs or memory of the domain at that time. Choose another time or a smaller size.",

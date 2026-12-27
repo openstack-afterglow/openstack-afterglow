@@ -105,6 +105,8 @@
 	"access.waiting": "인스턴스가 준비되면 자동으로 접속 정보가 활성화됩니다.",
 	"access.noHost": "Floating IP가 아직 준비되지 않아 접속 명령을 표시할 수 없습니다.",
 	"access.onDemand": "이 인스턴스는 예약한 프로젝트에 생성되며, 위 계정으로 접속합니다.",
+	"access.port": "포트",
+	"access.more": "자세히",
 	"access.details": "접속 정보 보기",
 	"access.close": "닫기",
 	"error.gpu_reservation_domain_window_full": "선택한 시간대에 도메인의 GPU 또는 CPU·메모리가 다른 예약에 잡혀 부족합니다. 다른 시간이나 더 작은 사양을 선택하세요.",

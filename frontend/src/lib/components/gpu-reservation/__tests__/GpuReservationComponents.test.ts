@@ -651,6 +651,18 @@ describe('GpuAccessPanel', () => {
 		Reflect.deleteProperty(navigator, 'clipboard');
 	});
 
+	it('keeps only command, account, external IP and port in view and folds the rest away', () => {
+		const booking = reservation();
+		booking.access = { user: 'alice', host: '203.0.113.7', internal_ip: '10.0.0.7', command: 'ssh -p 2222 alice@203.0.113.7' };
+		render(GpuAccessPanel, { props: { reservation: booking, statusLabel: label, embedded: true, instanceName: 'gpu-a' } });
+		const details = screen.getByText(t('access.more')).closest('details')!;
+		expect(details.open).toBe(false);
+		const visible = Array.from(document.querySelectorAll('dt')).filter((term) => !details.contains(term)).map((term) => term.textContent);
+		expect(visible).toEqual([t('access.command'), t('access.account'), t('access.externalIp'), t('access.port')]);
+		expect(screen.getByText(t('access.port')).nextElementSibling?.textContent?.trim()).toBe('2222');
+		for (const folded of [t('access.internalIp'), t('access.accountHelp')]) expect(details.contains(screen.getByText(folded))).toBe(true);
+	});
+
 	it('gives the owner a ready-to-run SSH command and confirms the copy', async () => {
 		writeText.mockResolvedValue(undefined);
 		render(GpuAccessPanel, { props: { reservation: reservation(), statusLabel: label } });

@@ -105,6 +105,8 @@
 	"access.waiting": "Ufikiaji huwashwa kiotomatiki mfano utakapokuwa tayari.",
 	"access.noHost": "Floating IP bado haijawa tayari, kwa hiyo amri haiwezi kuonyeshwa.",
 	"access.onDemand": "Mfano huu huundwa katika mradi uliohifadhi; unganisha kwa akaunti iliyo juu.",
+	"access.port": "Lango",
+	"access.more": "Maelezo",
 	"access.details": "Angalia muunganisho",
 	"access.close": "Funga",
 	"error.gpu_reservation_domain_window_full": "GPU au CPU na kumbukumbu za kikoa zimeshikiliwa na uhifadhi mwingine wakati huo. Chagua wakati mwingine au ukubwa mdogo.",

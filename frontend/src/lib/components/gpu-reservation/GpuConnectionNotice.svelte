@@ -7,6 +7,7 @@
 	import { useBookingNotices, type BookingNotice } from '$lib/stores/bookingNotices';
 	import { auth } from '$lib/stores/auth';
 	import { copyText } from '$lib/utils/clipboard';
+	import { sshPort } from '$lib/utils/gpuReservationWindow';
 
 	type Ready = BookingNotice & { access: NonNullable<BookingNotice['access']> };
 	const { current, reload } = useBookingNotices();
@@ -69,12 +70,13 @@
 			<ul class="space-y-3">
 				{#each rows as row (row.reservation_id)}
 					<li class="min-w-0 rounded-lg border border-line bg-surface-base p-4">
-						<h3 class="font-semibold [overflow-wrap:anywhere]">{row.gpu_profile || row.access.host}</h3>
+						<h3 class="font-semibold [overflow-wrap:anywhere]">{[row.instance_name, row.gpu_profile && (row.gpu_count > 0 ? `${row.gpu_profile} ×${row.gpu_count}` : row.gpu_profile)].filter(Boolean).join(' · ') || row.access.host}</h3>
 						<p class="text-sm text-ink-2">{t('access.until', { time: format.format(new Date(row.ends_at)) })}</p>
 						<dl class="my-2 space-y-2">
+							{@render field(t('access.command'), row.access.command, t('access.copy'))}
 							{@render field(t('access.account'), row.access.user, t('access.copyAccount'))}
 							{@render field('IP', row.access.host, t('notice.copyIp'))}
-							{@render field(t('access.command'), row.access.command, t('access.copy'))}
+							{@render field(t('access.port'), sshPort(row.access.command))}
 						</dl>
 						{#if row.vpn_required}<Alert tone="info">{to('vpn.thisBooking')}</Alert>{/if}
 					</li>
@@ -96,10 +98,10 @@
 	</section>
 {/if}
 
-{#snippet field(label: string, value: string, copyLabel: string)}
+{#snippet field(label: string, value: string, copyLabel?: string)}
 	<div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
 		<dt class="col-span-2 text-sm text-ink-2">{label}</dt>
 		<dd><code class="select-all break-all text-sm">{value}</code></dd>
-		<dd><Button variant="secondary" size="sm" onclick={() => copy(value)}>{copyLabel}</Button></dd>
+		{#if copyLabel}<dd><Button variant="secondary" size="sm" onclick={() => copy(value)}>{copyLabel}</Button></dd>{/if}
 	</div>
 {/snippet}

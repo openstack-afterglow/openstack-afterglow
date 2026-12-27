@@ -105,6 +105,8 @@
 	"access.waiting": "实例就绪后连接信息会自动生效。",
 	"access.noHost": "Floating IP 尚未就绪，暂时无法显示连接命令。",
 	"access.onDemand": "该实例创建在预约所在的项目中，使用上方账户连接。",
+	"access.port": "端口",
+	"access.more": "详细信息",
 	"access.details": "查看连接信息",
 	"access.close": "关闭",
 	"error.gpu_reservation_domain_window_full": "该时段域内的 GPU 或 CPU、内存已被其他预约占用。请选择其他时间或更小的规格。",
