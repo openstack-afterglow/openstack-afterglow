@@ -1,3 +1,4 @@
+import { quotaBlockedText, quotaUsageText } from './gpuBookingQuota';
 import { ApiError } from '$lib/api/errors';
 import { t } from '$lib/i18n/ns/gpu-reservation';
 import { t as resident } from '$lib/i18n/ns/gpu-resident';
@@ -14,7 +15,6 @@ const KNOWN: ReadonlySet<string> = new Set([
 	'gpu_resident_window_taken',
 	'gpu_resident_user_window_taken',
 	'gpu_resident_gpu_indices_invalid',
-	'gpu_reservation_user_limit_reached',
 	'gpu_reservation_mode_has_open_reservations',
 	'gpu_reservation_mode_has_resident_instances',
 	'gpu_reservation_mode_resident',
@@ -97,6 +97,10 @@ export function reservationErrorCodeText(code: string): string | undefined {
 /** Localized text for a reservation API failure; raw server codes are never shown to people. */
 export function reservationErrorText(error: unknown, fallback: string): string {
 	if (error instanceof ApiError) {
+		if (error.bookingQuota) {
+			const { used, limit } = error.bookingQuota;
+			return [quotaUsageText(used, limit), quotaBlockedText(error.bookingQuota)].filter(Boolean).join(' ');
+		}
 		const text = reservationErrorCodeText(error.message);
 		if (text) return text;
 		if (error.status >= 400 && error.status < 500 && /^gpu_(reservation|resident|ssh_key)_[a-z_]+$/.test(error.message)) {

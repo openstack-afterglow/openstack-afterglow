@@ -353,6 +353,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 # 긴 prefix 를 먼저 두어 longest-prefix 매칭이 단순 순회로 동작하도록 정렬.
 # 등록되지 않은 경로는 자동 로깅 제외 (allowlist 방식 — denylist 누락 위험 없음).
 _AUDIT_PREFIX_MAP: list[tuple[str, str]] = [
+    ("/api/v1/gpu-reservations/settings/booking-quota/users", "gpu_booking_quota_user"),
+    ("/api/v1/gpu-reservations/settings/booking-quota", "gpu_booking_quota_domain"),
     ("/api/v1/chat/admin/providers", "llm_provider"),
     ("/api/v1/chat/admin/domain-pools", "chat_domain_pool"),
     ("/api/v1/chat/admin/title-model", "llm_model"),

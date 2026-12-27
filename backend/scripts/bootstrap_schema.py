@@ -870,6 +870,69 @@ async def ensure_sql143(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql143)
 
 
+_SQL147_ID = "147-gpu-booking-quota"
+_SQL147_PATH = "backend/migrations/147_gpu_booking_quota.sql"
+_SQL147_SHA256 = "77f5affb4dc2cb93738ae32ecbbcefaa4aa53b4df9e72f398c1f8641ad3abf18"
+_SQL147_INDEX = "idx_gpu_reservations_booking_quota"
+_SQL147_COLUMNS = ["domain_id", "user_id", "ends_at"]
+
+
+def load_sql147() -> tuple[str, str]:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL147_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL147_PATH, _SQL147_SHA256):
+        raise MigrationLedgerError("SQL147 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "147_gpu_booking_quota.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL147_SHA256:
+        raise MigrationLedgerError("SQL147 immutable payload checksum does not match")
+    statements = [statement.strip() for statement in payload.decode().split(";") if statement.strip()]
+    if len(statements) != 2 or not statements[0].startswith("CREATE TABLE IF NOT EXISTS gpu_booking_quota ("):
+        raise MigrationLedgerError("SQL147 contains unsupported DDL")
+    if statements[1] != f"CREATE INDEX {_SQL147_INDEX} ON gpu_reservations ({', '.join(_SQL147_COLUMNS)})":
+        raise MigrationLedgerError("SQL147 index DDL does not match")
+    return statements[0], statements[1]
+
+
+def _sql147_index(sync):
+    return next(
+        (index for index in inspect(sync).get_indexes("gpu_reservations") if index["name"] == _SQL147_INDEX), None
+    )
+
+
+def _verify_sql147(sync) -> None:
+    inspector = inspect(sync)
+    table = "gpu_booking_quota"
+    if not inspector.has_table(table):
+        raise MigrationLedgerError("SQL147 quota table is missing")
+    columns = {column["name"]: column for column in inspector.get_columns(table)}
+    if (
+        set(columns) != {"domain_id", "user_id", "booking_limit"}
+        or any(column["nullable"] for column in columns.values())
+        or any(getattr(columns[name]["type"], "length", None) != 64 for name in ("domain_id", "user_id"))
+        or inspector.get_pk_constraint(table)["constrained_columns"] != ["domain_id", "user_id"]
+        or not any(
+            key.endswith("_engine") and value.lower() == "innodb"
+            for key, value in inspector.get_table_options(table).items()
+        )
+        or not any(
+            check["name"] == "ck_gpu_booking_quota_nonnegative"
+            and re.fullmatch(r"[\s(`]*booking_limit[`\s]*>=\s*0[\s)]*", check["sqltext"], re.I)
+            for check in inspector.get_check_constraints(table)
+        )
+    ):
+        raise MigrationLedgerError("SQL147 quota table schema verification failed")
+    index = _sql147_index(sync)
+    if index is None or index["column_names"] != _SQL147_COLUMNS or index["unique"]:
+        raise MigrationLedgerError("SQL147 booking index schema verification failed")
+
+
+async def ensure_sql147(conn: AsyncConnection) -> None:
+    table_ddl, index_ddl = load_sql147()
+    await conn.exec_driver_sql(table_ddl)
+    if await conn.run_sync(_sql147_index) is None:
+        await conn.exec_driver_sql(index_ddl)
+    await conn.run_sync(_verify_sql147)
+
+
 def _check_signature(expression: str) -> tuple:
     """Preserve grouping, accepting only known server spelling differences."""
     # Tokenize SQL, not a lowercased/unescaped string: literal content is part
@@ -1463,6 +1526,7 @@ async def bootstrap_database(
         load_sql140()
         load_sql142()
         load_sql143()
+        load_sql147()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -1495,6 +1559,7 @@ async def bootstrap_database(
                 await ensure_sql140(conn)
                 await ensure_sql142(conn)
                 await ensure_sql143(conn)
+                await ensure_sql147(conn)
             return changed
     finally:
         await engine.dispose()
@@ -1523,6 +1588,7 @@ async def verify_database(database_url: str) -> None:
     load_sql140()
     load_sql142()
     load_sql143()
+    load_sql147()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -1558,6 +1624,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql140)
             await conn.run_sync(_verify_sql142)
             await conn.run_sync(_verify_sql143)
+            await conn.run_sync(_verify_sql147)
     finally:
         await engine.dispose()
 

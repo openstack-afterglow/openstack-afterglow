@@ -55,6 +55,8 @@ beforeEach(() => {
 	loadDocument(base);
 	signIn();
 	mocks.get.mockReset().mockImplementation(async (path: string) => {
+		if (path === '/api/v1/gpu-reservations/booking-quota') return { used: 0, limit: 4, next_release_at: null, next_available_at: null };
+		if (path === '/api/v1/gpu-reservations/settings/booking-quota') return { default_limit: null, system_default: 4, users: [] };
 		if (path === '/api/v1/gpu-reservations/settings') return structuredClone(settings);
 		if (path === '/api/v1/gpu-reservations/capacity') return { profiles: [] };
 		if (path.endsWith('/resident-instances/status')) return { observed_at: new Date().toISOString(), residents: settings.resident_instances.map(observed) };

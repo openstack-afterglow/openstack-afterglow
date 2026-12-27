@@ -886,6 +886,8 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 요청 DB transaction은 짧은 대기 한도를 두고 실패를503으로 보낸다. SQL commit 응답 유실은 실패·미저장으로 단정하지 않으며 검토 전 새 목록을 확인하고 자동 재전송하지 않는다. 외부 Keystone 관리자나 직접 SQL 쓰기는 Afterglow graph lease에 참여하지 않아 서로 다른 시스템의 마지막 readback과 commit을 원자적으로 묶지 못한다.
 
+**예약 건수 한도(SQL 147).** `gpu_booking_quota`에 도메인 기본값과 사용자별 재정의를 기록한다. 정책 미설정은 4건(종전 고정 상한 6을 대체), 0은 신규 차단이며 우선순위는 사용자 재정의 > 도메인 기본값 > 4다. 상주/비상주 생성 함수는 도메인 모드 잠금을 첫 일관 읽기 전에 획득하고 사용량 검사와 INSERT를 같은 SQL 트랜잭션에서 수행한다. 정책 쓰기도 같은 잠금을 획득한다. 종료·취소·실패 또는 종료 시각이 지난 행을 제외하고 프로젝트·GPU 수와 무관하게 예약 하나를 한 건으로 센다. 기존 예약의 편집·연장은 신규 한도를 소비하지 않는다. 사용자는 자기 사용량만 조회하며, 설정 API는 도메인 매니저 및 현재 도메인의 디렉터리 사용자만 대상으로 한다. [API 계약](docs/api/booking-quota.md).
+
 **상주형 모드와 SSH 접속.** 도메인 매니저는 `gpu_reservation_domain_settings`에서 예약 방식을 `on_demand`(기본, 예약마다 인스턴스 생성) 또는 `resident`(상주형)로 고른다. 전환은 domain 단위 SQL lock 아래에서 다른 방식의 진행 중·예정 예약이나 상주 인스턴스가 남아 있으면 409로 거부한다. Migration `113`은 `gpu_reservation_domain_settings`·`gpu_resident_instances`와 `gpu_reservations`의 `mode`·`resident_id`·`access_user`·`ssh_public_key`·`floating_ip`를 추가한다. 비상주형 SQL 조회(용량 검사, 선점 후보, 미발사 claim, 스케줄러)는 `mode='on_demand'` 행만 본다.
 
 상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스는 기본으로 만료되지 않는다(아래 "상주 인스턴스의 만료 없음").
@@ -2707,9 +2709,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "3223a4364ad0a150605489559ddaa47a5c1161f8702db2128c65ef4b0faff916",
-  "reviewed_at": "2026-12-27T08:39:40Z",
-  "summary": "Combine ARM64 and unified memory facts with calendar hardware filters and ranking"
+  "source_sha256": "33a31fe118744dbdac8cc6f567f6f5c0578ab9e2a5102820154cddd31a2c95f2",
+  "reviewed_at": "2026-12-27T08:42:24Z",
+  "summary": "Combine booking quota policy and SQL 147 with resident inventory and calendar"
 }
 ```
 <!-- architecture-review:end -->

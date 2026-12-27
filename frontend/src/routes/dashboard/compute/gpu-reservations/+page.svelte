@@ -4,11 +4,15 @@
 	import { goto, pushState, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '$lib/api/client';
+	import type { BookingQuotaUsage } from '$lib/types/gpuReservation';
+	import { BOOKING_QUOTA_PATH } from '$lib/utils/gpuBookingQuota';
 	import { apiMut } from '$lib/api/mutations';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import GpuConnectionNotice from '$lib/components/gpu-reservation/GpuConnectionNotice.svelte';
 	import GpuAccessPanel from '$lib/components/gpu-reservation/GpuAccessPanel.svelte';
 	import GpuModeSettings from '$lib/components/gpu-reservation/GpuModeSettings.svelte';
+	import GpuBookingQuotaSettings from '$lib/components/gpu-reservation/GpuBookingQuotaSettings.svelte';
+	import GpuBookingQuotaSummary from '$lib/components/gpu-reservation/GpuBookingQuotaSummary.svelte';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
 	import GpuResidentDetail from '$lib/components/gpu-reservation/GpuResidentDetail.svelte';
 	import GpuResidentManager from '$lib/components/gpu-reservation/GpuResidentManager.svelte';
@@ -91,6 +95,7 @@
 	const DAY_MS = 86_400_000;
 	const HISTORY_MS = HISTORY_DAYS * DAY_MS;
 
+	let bookingQuota = $state<BookingQuotaUsage | null>(null);
 	let settings = $state<GpuReservationSettings | null>(null);
 	let capacity = $state<CapacitySnapshot | null>(null);
 	let reservations = $state<GpuReservation[]>([]);
@@ -369,6 +374,7 @@
 	}
 
 	function resetScope(): void {
+		bookingQuota = null;
 		settings = null;
 		capacity = null;
 		reservations = [];
@@ -391,6 +397,17 @@
 		editing = null;
 		bookingDraft = undefined;
 	}
+
+	async function loadBookingQuota(): Promise<void> {
+		const { token, projectId } = $auth;
+		if (!token || !projectId) return;
+		const request = ++quotaGeneration;
+		const quota = await api.get<BookingQuotaUsage>(BOOKING_QUOTA_PATH, token, projectId, { refresh: true })
+			.catch(() => null);
+		if (request === quotaGeneration && token === $auth.token && projectId === $auth.projectId) bookingQuota = quota && Number.isSafeInteger(quota.used) ? quota : null;
+	}
+
+	let quotaGeneration = 0;
 
 	async function loadData(): Promise<void> {
 		const token = $auth.token;
@@ -427,6 +444,7 @@
 			const anchor = clock - REFRESH_HISTORY_DAYS * DAY_MS;
 			const directBooking = page.url.searchParams.has('booking');
 			const settingsRequest = api.get<GpuReservationSettings>('/api/v1/gpu-reservations/settings', token, projectId, { refresh: true });
+			void loadBookingQuota();
 			const [nextSettings, nextCapacity, nextReservations, nextFlavors, nextImages, nextKeypairs, nextNetworks] = await Promise.all([
 				settingsRequest,
 				api.get<CapacitySnapshot>('/api/v1/gpu-reservations/capacity', token, projectId),
@@ -489,11 +507,13 @@
 		if (!token || !projectId || !settings || loading) return;
 		const since = force ? Date.now() - HISTORY_MS : Math.max(bookingHistoryAnchor, Date.now() - REFRESH_HISTORY_DAYS * DAY_MS);
 		try {
-			const [nextSettings, nextCapacity, recent] = await Promise.all([
+			const bookings = Promise.all([
 				api.get<GpuReservationSettings>('/api/v1/gpu-reservations/settings', token, projectId, { refresh: true }),
 				api.get<CapacitySnapshot>('/api/v1/gpu-reservations/capacity', token, projectId, { refresh: true }),
 				loadAllReservations(token, projectId, request, since),
 			]);
+			void loadBookingQuota();
+			const [nextSettings, nextCapacity, recent] = await bookings;
 			if (request !== generation || token !== $auth.token || projectId !== $auth.projectId) return;
 			settings = nextSettings;
 			capacity = nextCapacity;
@@ -858,11 +878,13 @@
 				<GpuResidentManager {residents} {vpnAvailable} {vpnOnlyAvailable} {canManage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} externalEnabled={settings.external_servers_enabled ?? false} externalSetupCommand={settings.external_setup_command} setupAvailable={settings.server_setup_available ?? false} onchanged={() => refreshBookings()} onopendetail={$authReady ? openResidentDetail : undefined} />
 			{/if}
 			<GpuModeSettings mode={settings.mode} onchanged={loadData} />
+			<GpuBookingQuotaSettings onchanged={loadBookingQuota} />
 		</div>
 	{/if}
 	{#if tab === 'reservations'}
 	{#if rule}<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{tr('hpc.rule', { vcpus: rule.min_vcpus, ram: rule.over_ram_gib, hours: rule.max_hours })}</p>{/if}
 	<div id="gpu-panel-reservations" class="space-y-5" {...(tabItems.length > 1 ? { role: 'tabpanel', 'aria-labelledby': 'gpu-tabs-reservations', tabindex: 0 } : {})}>
+	<GpuBookingQuotaSummary quota={bookingQuota} />
 	{#each endingSoon as row (row.reservation_id)}
 		<Alert tone="warning">
 			{tr('extend.soon', { name: residentName(row.resident_id) ?? row.instance_request?.name ?? row.gpu_profile, time: formatDate(row.ends_at) })}
@@ -947,6 +969,7 @@
 					{#if editing}<Button variant="subtle" onclick={resetForm}>{tc('actions.cancel')}</Button>{/if}
 				</div>
 				<form class="space-y-5" onsubmit={submitReservation}>
+					{#if !editing}<GpuBookingQuotaSummary quota={bookingQuota} />{/if}
 					<p class="text-sm text-ink-2">{td('power.lead', { minutes: leadMinutes })}</p>
 					<input type="hidden" name="starts_at" value={fromLocalDateTime(startsLocal) ?? ''} />
 					<input type="hidden" name="ends_at" value={fromLocalDateTime(endsLocal) ?? ''} />
@@ -1109,6 +1132,7 @@
 {#if bookingDraft || selected?.mode === 'resident'}
 	{#key selectedId ?? bookingDraft}
 		<GpuResidentReservationForm
+			quota={bookingQuota}
 			{residents}
 			leadMinutes={settings?.on_demand_lead_minutes}
 			reservations={residentReservations}

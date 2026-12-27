@@ -31,6 +31,7 @@ from app.models.gpu_reservations import (
     CreateGpuReservationRequest,
     CreateResidentReservationRequest,
     ExtendGpuReservationRequest,
+    GpuBookingQuotaUpdate,
     GpuGithubAccountRequest,
     GpuResidentInstanceRequest,
     ResidentDisplayName,
@@ -41,6 +42,7 @@ from app.models.gpu_reservations import (
 )
 from app.rate_limit import limiter
 from app.services import (
+    gpu_booking_quota,
     gpu_github_keys,
     gpu_keys,
     gpu_reservation_extension,
@@ -165,6 +167,32 @@ async def update_gpu_reservation_settings(
     token_info: dict = Depends(require_domain_manager),
 ):
     return await gpu_resident.set_mode(token_info, request.mode)
+
+
+@router.get("/gpu-reservations/booking-quota")
+async def own_booking_quota(principal: dict = Depends(get_token_info)):
+    return await gpu_booking_quota.own_usage(principal)
+
+
+@router.get("/gpu-reservations/settings/booking-quota")
+async def booking_quota_settings(principal: dict = Depends(require_domain_manager)):
+    return await gpu_booking_quota.manager_settings(principal)
+
+
+@router.put("/gpu-reservations/settings/booking-quota")
+async def update_booking_quota_default(
+    request: GpuBookingQuotaUpdate, principal: dict = Depends(require_domain_manager)
+):
+    return await gpu_booking_quota.set_default(principal, request.limit)
+
+
+@router.put("/gpu-reservations/settings/booking-quota/users/{user_id}")
+async def update_booking_quota_override(
+    request: GpuBookingQuotaUpdate,
+    user_id: str = Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$"),
+    principal: dict = Depends(require_domain_manager),
+):
+    return await gpu_booking_quota.set_override(principal, user_id, request.limit)
 
 
 @router.put("/gpu-reservations/resident-instances/{resident_id}/power")

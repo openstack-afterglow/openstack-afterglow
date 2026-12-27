@@ -348,3 +348,16 @@ export interface ResidentPreflight {
 export interface OwnGpuReservation extends GpuReservation {
 	vpn_required: boolean;
 }
+
+export interface BookingQuotaUsage {
+	used: number;
+	limit: number;
+	next_release_at: string | null;
+	next_available_at: string | null;
+}
+
+export interface BookingQuotaSettings {
+	default_limit: number | null;
+	system_default: number;
+	users: { user_id: string; name: string; used: number; override: number | null; limit: number }[];
+}

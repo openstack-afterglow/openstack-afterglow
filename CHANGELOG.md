@@ -22,6 +22,9 @@
 - Open SSH details for your ready high-performance bookings on entry, or dismiss the notice and reopen them later.
 - Ubuntu ARM64 외부 서버에 아키텍처·CPU 표시와 x86 호환성 안내를 추가했습니다. NVIDIA GB10은 CPU/GPU 통합 메모리를 한 번만 표시하고, 미지원 VRAM·전력 한도·팬 등은 0으로 표기하지 않습니다. 타임라인은 확인된 전용 VRAM 용량 순으로 정렬할 수 있습니다.
 - External Ubuntu ARM64 servers show architecture, CPU and an x86 compatibility warning. NVIDIA GB10 shows one shared CPU/GPU memory pool; unavailable VRAM, power limits and fan metrics do not become zero. The timeline can sort by known dedicated VRAM.
+- 고성능 컴퓨팅 예약의 사용자당 한도를 고정 6건에서 기본 4건(진행 중 + 예정)으로 바꾸고, 도메인 기본값과 사용자별 값을 도메인 매니저가 조정할 수 있습니다. 기존 예약은 취소하지 않습니다. 캘린더와 예약 폼에서 사용량과 다음 종료를 확인할 수 있습니다(SQL 147).
+- High-performance computing reservations now limit how many running and upcoming bookings each user may hold across the domain: 4 by default (replacing the fixed limit of 6), adjustable by domain managers per domain and per user. Usage is shown in the booking form and calendar; existing bookings are never cancelled (SQL 147).
+- 고성능 컴퓨팅 예약에 사용자별 건수 한도를 추가했습니다. 진행 중·예정 예약을 도메인 전체에서 세며 기본 4건(기존 고정 상한 6건 대체)이고, 도메인 매니저가 도메인 기본값과 사용자별 값을 정합니다. 예약 화면과 달력에 사용량을 표시하며 기존 예약은 취소하지 않습니다(SQL 147).
 
 - 고성능 컴퓨팅 예약 인스턴스에 누락된 `curl`, `wget`, CA 인증서와 검증된 `uv`/`uvx`를 백그라운드에서 설치하고 상세 화면에 결과를 표시합니다. 기존 uv와 사용자별 환경은 유지됩니다.
 - High-performance reservation guests get missing `curl`, `wget`, CA certificates and verified `uv`/`uvx` in the background, with advisory status in instance details. Existing uv and per-user environments are preserved.

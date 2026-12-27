@@ -10,6 +10,7 @@ from sqlalchemy import (
     JSON,
     TEXT,
     VARCHAR,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -737,10 +738,25 @@ class GpuReservation(Base):
         ),
         Index("idx_gpu_reservations_project_start", "project_id", "starts_at", "status"),
         Index("idx_gpu_reservations_domain_start", "domain_id", "starts_at", "reservation_id"),
+        Index("idx_gpu_reservations_booking_quota", "domain_id", "user_id", "ends_at"),
         Index("idx_gpu_reservations_due", "status", "starts_at"),
         Index("idx_gpu_reservations_instance", "instance_id"),
         Index("idx_gpu_reservations_resident_window", "resident_id", "starts_at", "ends_at", "status"),
     )
+
+
+class GpuBookingQuota(Base):
+    """A domain default (empty user ID) or a user's explicit booking limit."""
+
+    __tablename__ = "gpu_booking_quota"
+    __table_args__ = (
+        CheckConstraint("booking_limit >= 0", name="ck_gpu_booking_quota_nonnegative"),
+        {"mysql_engine": "InnoDB"},
+    )
+
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    booking_limit: Mapped[int] = mapped_column(INT, nullable=False)
 
 
 class GpuReservationCapacityLock(Base):
