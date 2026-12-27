@@ -538,7 +538,7 @@
 		</div>
 	</section>
 
-	<div class="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
+	<div class="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
 		<div data-tour={startReady ? undefined : 'dashboard-recent'}>
 			<RecentInstancesCard
 				instances={summaryState.data?.recent_instances ?? []}
