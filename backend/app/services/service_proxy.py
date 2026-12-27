@@ -663,6 +663,7 @@ async def _package_request(
     query: dict[str, str] | list[tuple[str, str]] | None,
     stream: bool,
     forward_body: bool,
+    json_body: dict | None = None,
 ) -> Response:
     try:
         url = join_version_aware_url(endpoint, upstream_path)
@@ -681,6 +682,7 @@ async def _package_request(
             headers=headers,
             params=query,
             content=request.stream() if forward_body and method in {"POST", "PUT", "PATCH", "DELETE"} else None,
+            json=json_body,
         )
         upstream = await client.send(outgoing, stream=True)
         if 300 <= upstream.status_code < 400:

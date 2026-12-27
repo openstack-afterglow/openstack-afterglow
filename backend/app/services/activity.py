@@ -234,7 +234,7 @@ def service_for_resource(resource_type: str) -> str:
         return "octavia"
     if resource_type in {"user", "project", "auth", "application_credential", "access_key"}:
         return "keystone"
-    if resource_type in {"palimpsest_package", "palimpsest_package_key"}:
+    if resource_type in {"palimpsest_package", "palimpsest_package_key", "palimpsest_image_quota"}:
         return "palimpsest"
     return "afterglow"
 

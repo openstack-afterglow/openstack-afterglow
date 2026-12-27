@@ -33,6 +33,11 @@ def admin_routes():
 EXPLICIT_HUMAN_GUARDS = {
     ("GET", "/api/v1/admin/palimpsest/catalog"),
     ("GET", "/api/v1/admin/palimpsest/catalog/{identity}"),
+    ("GET", "/api/v1/admin/palimpsest/image-quota/policies"),
+    ("PUT", "/api/v1/admin/palimpsest/image-quota/policies/{tier}/{visibility}"),
+    ("GET", "/api/v1/admin/palimpsest/image-quota/usage/{kind}/{subject_id}"),
+    ("PUT", "/api/v1/admin/palimpsest/image-quota/overrides/{kind}/{subject_id}/{visibility}"),
+    ("DELETE", "/api/v1/admin/palimpsest/image-quota/overrides/{kind}/{subject_id}/{visibility}"),
 }
 
 
