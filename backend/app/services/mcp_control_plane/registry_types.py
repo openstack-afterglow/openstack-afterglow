@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import get_settings
 from app.services.mcp_control_plane.authentication import McpPrincipal
+from app.services.mcp_control_plane.catalogue_version import LATEST_CATALOGUE_VERSION, LEGACY_CATALOGUE_VERSION
 
 
 class McpDomainArguments(BaseModel):
@@ -79,6 +80,8 @@ class RegistryEntry:
     handler: Callable[[ConsumerCloudContext, McpDomainArguments], Awaitable[McpDomainOutput]]
     preview_builder: Callable[[ConsumerCloudContext, McpDomainArguments], Awaitable[McpMutationPreview]] | None = None
     destructive: bool = False
+    minimum_catalogue_version: int = LEGACY_CATALOGUE_VERSION
+    public_confirmation: bool = False
 
     def __post_init__(self) -> None:
         if self.effect == "external_mutation" and self.preview_builder is None:
@@ -114,6 +117,12 @@ class RegistryEntry:
             "maxLength": 128,
             "pattern": "^[A-Za-z0-9._:-]{8,128}$",
         }
+        if self.public_confirmation:
+            properties["confirmation"] = {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "Omit to preview. After approval, return the confirmation unchanged.",
+            }
         schema["properties"] = properties
         schema["required"] = [*schema.get("required", []), "idempotency_key"]
         return schema
@@ -122,10 +131,39 @@ class RegistryEntry:
         return self.service_flag is None or bool(getattr(get_settings(), self.service_flag, False))
 
     def allowed_for(self, principal: McpPrincipal) -> bool:
-        return self.enabled() and self.minimum_scope in principal.scopes
+        return self.supports_catalogue(principal) and self.enabled() and self.minimum_scope in principal.scopes
+
+    def supports_catalogue(self, principal: McpPrincipal) -> bool:
+        return self.minimum_catalogue_version <= principal.catalogue_version <= LATEST_CATALOGUE_VERSION
+
+    def require_allowed(self, principal: McpPrincipal) -> None:
+        if principal.catalogue_version < self.minimum_catalogue_version:
+            raise ValueError("MCP tool requires a newer catalogue version; reconnect and approve access again.")
+        if not self.allowed_for(principal):
+            raise ValueError("MCP tool is unavailable")
 
     def input_schema(self) -> dict[str, Any]:
         return self.arguments.model_json_schema()
 
     def output_schema(self) -> dict[str, Any]:
         return self.output.model_json_schema()
+
+    def mcp_output_schema(self) -> dict[str, Any]:
+        schema = self.output_schema()
+        if not self.public_confirmation:
+            return schema
+        return {
+            "type": "object",
+            "anyOf": [
+                schema,
+                {
+                    "type": "object",
+                    "properties": {
+                        "preview": McpMutationPreview.model_json_schema(),
+                        "confirmation": {"type": "string"},
+                    },
+                    "required": ["preview", "confirmation"],
+                    "additionalProperties": False,
+                },
+            ],
+        }

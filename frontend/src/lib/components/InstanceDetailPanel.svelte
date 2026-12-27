@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ReservationGuestTools from '$lib/components/gpu-reservation/ReservationGuestTools.svelte';
 	import PhysicalPathSection from '$lib/components/physical/PhysicalPathSection.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { auth, canWrite } from '$lib/stores/auth';
@@ -291,6 +292,11 @@
 			</div>
 		{/if}
 
+		{#if s.instance.guest_tools}
+			<dl class="mb-4 rounded-lg border border-line bg-surface-base p-4">
+				<ReservationGuestTools tools={s.instance.guest_tools} />
+			</dl>
+		{/if}
 		<InfoSection {showHost} {adminMode} usageSchedule={usageOwnerReady ? usage.schedule : null} />
 		{#if usageOwnerReady && usage.error && !showUsageModal}
 			<!-- A failed read must not hide that this instance may still be shelved or deleted on expiry. -->

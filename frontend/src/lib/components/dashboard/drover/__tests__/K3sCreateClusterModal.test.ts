@@ -11,6 +11,11 @@ import K3sCreateClusterModal from '../K3sCreateClusterModal.svelte';
 function grant(...leaves: string[]) {
 	(serviceCapabilities as Writable<(leaf: string) => boolean>).set(leaf => leaves.includes(leaf));
 }
+const plain = () => fireEvent.click(screen.getByRole('button', { name: '일반 클러스터' }));
+const matching = { id: 'fit', name: 'fit', vcpus: 2, ram: 2048, disk: 20 };
+function withFlavors(...flavors: object[]) {
+	mocks.get.mockImplementation(async (path: string) => path === '/api/v1/flavors' ? flavors : []);
+}
 beforeEach(() => {
 	vi.resetAllMocks();
 	mocks.fetchWithAuth.mockImplementation(async () => Response.json([]));
@@ -30,6 +35,7 @@ describe('Drover create SSH credential boundary', () => {
 		const onCreate = vi.fn();
 		const { container } = render(K3sCreateClusterModal, { open: true, token: 'token', projectId: 'project', onCreate });
 		await vi.waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(3));
+		await plain();
 		expect(screen.queryByText('키페어 (선택)')).toBeNull();
 		const name = container.querySelector('[data-tour="drover-name"] input')!;
 		await fireEvent.input(name, { target: { value: 'editor-cluster' } });
@@ -43,6 +49,7 @@ describe('Drover create SSH credential boundary', () => {
 		grant('drover-clusters_editor', 'drover-access_admin');
 		const onCreate = vi.fn();
 		render(K3sCreateClusterModal, { open: true, token: 'token', projectId: 'project', onCreate });
+		await plain();
 		await screen.findByRole('option', { name: 'node-root-key' });
 		expect(screen.getByText('키페어 (선택)')).toBeTruthy();
 		grant('drover-access_admin');
@@ -54,6 +61,7 @@ describe('Drover create SSH credential boundary', () => {
 		const onCreate = vi.fn();
 		const { container } = render(K3sCreateClusterModal, { open: true, token: 'token', projectId: 'project', onCreate });
 		await vi.waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(3));
+		await plain();
 		const stampede = screen.getByRole('switch', { name: 'Stampede 모드' });
 		expect(stampede.getAttribute('aria-checked')).toBe('true');
 		await fireEvent.input(container.querySelector('[data-tour="drover-name"] input')!, { target: { value: 'opt-out' } });
@@ -75,11 +83,16 @@ describe('optional application templates', () => {
 	};
 	it('renders unknown schemas, masks write-only inputs and blocks undersized creation', async () => {
 		grant('drover-clusters_editor');
+		withFlavors({ ...matching, id: 'larger', vcpus: 4 }, matching);
 		mocks.fetchWithAuth.mockResolvedValue(Response.json([template]));
 		const onCreate = vi.fn();
 		const { container } = render(K3sCreateClusterModal, { open: true, projectId: 'project', onCreate });
-		await screen.findByRole('option', { name: 'future-app' });
-		await fireEvent.change(container.querySelector('#drover-application-template')!, { target: { value: template.id } });
+		await fireEvent.click(await screen.findByRole('button', { name: 'future-app' }));
+		const agents = container.querySelector<HTMLInputElement>('[data-tour="drover-agents"] input')!;
+		expect(agents.value).toBe('2');
+		expect(container.querySelector<HTMLSelectElement>('[data-tour="drover-flavor"] select')!.value).toBe('fit');
+		await fireEvent.input(container.querySelector('[data-tour="drover-name"] input')!, { target: { value: 'app-cluster' } });
+		await fireEvent.input(agents, { target: { value: '1' } });
 		const privateInput = screen.getByLabelText(/Private value/) as HTMLInputElement;
 		expect(privateInput.type).toBe('pass' + 'word');
 		expect(privateInput.value).toBe('');
@@ -92,24 +105,41 @@ describe('optional application templates', () => {
 		expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ application_template: { id: template.id, inputs: { private_value: 'draft', workers: 2 } } }));
 		expect(screen.queryByLabelText(/Private value/)).toBeNull();
 	});
-	it.each([403, 404])('silently hides the picker on HTTP %s and submits without an application', async status => {
+	it.each([403, 404])('shows and retries an HTTP %s error without blocking plain creation', async status => {
 		grant('drover-clusters_editor');
-		mocks.fetchWithAuth.mockResolvedValue(Response.json({}, { status }));
+		mocks.fetchWithAuth.mockResolvedValueOnce(Response.json({}, { status }));
 		const onCreate = vi.fn();
 		const { container } = render(K3sCreateClusterModal, { open: true, projectId: 'project', onCreate });
-		await vi.waitFor(() => expect(mocks.fetchWithAuth).toHaveBeenCalledOnce());
-		expect(container.querySelector('#drover-application-template')).toBeNull();
+		expect(screen.getByText('애플리케이션 템플릿을 불러오는 중…')).toBeTruthy();
+		await screen.findByText('애플리케이션 템플릿을 불러오지 못했습니다.');
+		await fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+		await screen.findByText('사용 가능한 애플리케이션 템플릿이 없습니다.');
+		expect(mocks.fetchWithAuth).toHaveBeenCalledTimes(2);
+		await plain();
+		await fireEvent.input(container.querySelector('[data-tour="drover-name"] input')!, { target: { value: 'plain-cluster' } });
 		await fireEvent.click(container.querySelector('[data-tour="drover-create-submit"]')!);
 		expect(onCreate.mock.calls[0][0]).not.toHaveProperty('application_template');
 	});
+	it('explains blocked flavors, and shows only the API-listed cards', async () => {
+		grant('drover-clusters_editor');
+		withFlavors({ ...matching, vcpus: 1 }, { ...matching, eligibility: { selectable: false } });
+		mocks.fetchWithAuth.mockImplementation(async () => Response.json([template, { ...template, id: 'ray', minimum: { ...template.minimum, agents: 0 } }]));
+		render(K3sCreateClusterModal, { open: true, onCreate: vi.fn() });
+		const blocked = await screen.findByRole<HTMLButtonElement>('button', { name: 'future-app' });
+		await vi.waitFor(() => expect(blocked.textContent).toContain('최소 사양을 충족하는 선택 가능한 에이전트 플레이버가 없습니다.'));
+		expect(blocked.disabled).toBe(true);
+		expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Ray' }).disabled).toBe(false);
+		expect(screen.queryByRole('button', { name: 'Slurm' })).toBeNull();
+	});
 	it('discards the draft on a project change or cancel', async () => {
 		grant('drover-clusters_editor');
+		withFlavors(matching);
 		mocks.fetchWithAuth.mockImplementation(async () => Response.json([template]));
 		const onCreate = vi.fn();
 		const { container, rerender } = render(K3sCreateClusterModal, { open: true, projectId: 'first', onCreate });
 		const selectTemplate = async () => {
-			await screen.findByRole('option', { name: 'future-app' });
-			await fireEvent.change(container.querySelector('#drover-application-template')!, { target: { value: template.id } });
+			await vi.waitFor(() => expect((screen.getByRole('button', { name: 'future-app' }) as HTMLButtonElement).disabled).toBe(false));
+			await fireEvent.click(screen.getByRole('button', { name: 'future-app' }));
 			return screen.getByLabelText(/Private value/) as HTMLInputElement;
 		};
 		await fireEvent.input(await selectTemplate(), { target: { value: 'prior-project-draft' } });
@@ -136,8 +166,8 @@ it('uses a masked multiline PEM and warns explicitly when dind is selected', asy
 	}]));
 	const onCreate = vi.fn();
 	const { container } = render(K3sCreateClusterModal, { open: true, projectId: 'p', onCreate });
-	await screen.findByRole('option', { name: 'GitHub Actions 러너' });
-	await fireEvent.change(container.querySelector('#drover-application-template')!, { target: { value: 'github-actions' } });
+	await fireEvent.click(await screen.findByRole('button', { name: 'GitHub Actions 러너' }));
+	await fireEvent.input(container.querySelector('[data-tour="drover-name"] input')!, { target: { value: 'runners' } });
 	const textarea = screen.getByLabelText(/GitHub App 개인 키/) as HTMLTextAreaElement;
 	expect(textarea.tagName).toBe('TEXTAREA');
 	expect(textarea.classList.contains('masked')).toBe(true);

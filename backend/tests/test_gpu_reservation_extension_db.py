@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.models.db import (
+    GpuBookingQuota,
     GpuReservation,
     GpuReservationCapacityLock,
     GpuReservationDomainSettings,
@@ -35,6 +36,7 @@ OTHER = scenarios.OTHER
 pool = scenarios.pool
 TABLES = (
     GpuReservationCapacityLock,
+    GpuBookingQuota,
     GpuReservation,
     GpuResidentInstance,
     GpuResidentVolume,
@@ -190,3 +192,75 @@ async def test_the_state_of_an_extension_survives_in_the_database(store):
     await extension.confirm(row.reservation_id, end.replace(tzinfo=None))
     stored = await base._read_reservation(row.reservation_id)
     assert not extension.pending(stored) and stored.instance_request["resident_id"] == row.resident_id
+
+
+async def test_booking_quota_serializes_creates_across_projects(store, monkeypatch):
+    from app.services import gpu_booking_quota as quota
+
+    await _seed_mode(store)
+    # Two servers: only the domain lock, not a per-server lock, can serialize these.
+    lane = await _seed_resident(store)
+    other = await _seed_resident(store, name="lane-b", instance_id="srv-b", floating_ip="203.0.113.8")
+    await quota.set_default(TOKEN, 1)
+    checked = _slow_check(monkeypatch, quota, "require_available")
+    now = datetime.now(UTC)
+    a = _request(lane.resident_id, start=now + HOUR)
+    b = _request(other.resident_id, start=now + 4 * HOUR)
+
+    async def first():
+        return await gpu_resident.create_resident_reservation(None, TOKEN, a)
+
+    async def second():
+        await checked.wait()
+        return await gpu_resident.create_resident_reservation(None, {**TOKEN, "project_id": "project-2"}, b)
+
+    winner, loser = await _race(first(), second())
+    assert winner["reservation_id"] == str(a.reservation_id)
+    assert loser.status_code == 409
+    assert loser.detail["code"] == "gpu_booking_quota_exceeded"
+    assert loser.detail["used"] == loser.detail["limit"] == 1
+    assert (await quota.own_usage(TOKEN))["used"] == 1
+
+
+async def test_booking_quota_serializes_on_demand_creates(store, monkeypatch):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.models.gpu_reservations import CreateGpuReservationRequest
+    from app.services import gpu_booking_quota as quota
+
+    @asynccontextmanager
+    async def context(*args):
+        yield SimpleNamespace(assert_owned=AsyncMock())
+
+    claim = SimpleNamespace(
+        profile="gpu", resource_class="gpu", fingerprint="0" * 32, gpu_count=2, recorded_in=lambda request: request
+    )
+    monkeypatch.setattr(base.compute_pools, "_operator", context)
+    monkeypatch.setattr(base.identity_roles, "_graph_lock", context)
+    monkeypatch.setattr(base, "_claim", AsyncMock(return_value=claim))
+    monkeypatch.setattr(base, "_require_room", AsyncMock())
+    await quota.set_default(TOKEN, 1)
+    checked = _slow_check(monkeypatch, quota, "require_available")
+    start = datetime.now(UTC) + HOUR
+
+    def book(project):
+        request = CreateGpuReservationRequest.model_validate(
+            {
+                "starts_at": start,
+                "ends_at": start + HOUR,
+                "instance": {"image_id": "image-1", "flavor_id": "flavor-1", "github_username": "research-user"},
+            }
+        )
+        return base.create_reservation(None, {**TOKEN, "project_id": project}, request)
+
+    async def second():
+        await checked.wait()
+        return await book("project-2")
+
+    winner, loser = await _race(book(TOKEN["project_id"]), second())
+    assert isinstance(winner, dict)
+    assert loser.detail["code"] == "gpu_booking_quota_exceeded"
+    # A booking of two GPUs is still one booking.
+    assert (await quota.own_usage(TOKEN))["used"] == 1

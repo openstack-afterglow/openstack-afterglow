@@ -105,6 +105,16 @@ def _averages(rows: list[list]) -> dict[int, list]:
     return {stamp: _mean(items, stamp) for stamp, items in buckets.items()}
 
 
+async def hardware(resident_id: str, inspected: dict | None) -> dict | None:
+    """What the server has: what it last reported while being monitored, over what was seen when it was looked at.
+
+    Servers that were registered before the inspection asked for sizes get them this way, without being checked again.
+    """
+    measured = await _stored(_key(resident_id, "hardware", 0), {})
+    found = {**(inspected or {}), **{key: value for key, value in measured.items() if value is not None}}
+    return found or None
+
+
 async def sample(resident, now: float | None = None) -> None:
     """Best effort: a server whose usage cannot be read is still managed."""
     clock = time.time() if now is None else now
@@ -136,6 +146,8 @@ async def sample(resident, now: float | None = None) -> None:
     try:
         await _store(_key(resident.resident_id, "all", chunk), [*rows, row])
         await _store(day, [means[at] for at in sorted(means)])
+        if any(value is not None for value in usage["hardware"].values()):
+            await _store(_key(resident.resident_id, "hardware", 0), usage["hardware"])
         if usage["models"]:
             await _store(_key(resident.resident_id, "models", 0), usage["models"])
     except Exception:
@@ -170,6 +182,10 @@ class History:
         return "not_provided" if metric in self.asked else "not_collected"
 
 
+def _unified(resident) -> bool:
+    return (getattr(resident, "instance_request", None) or {}).get("memory_kind") == "unified"
+
+
 async def history(resident, metrics: list[str], grid) -> History:
     models = await _stored(_key(resident.resident_id, "models", 0), {})
     result = History({int(index): name for index, name in models.items() if int(index) < resident.gpu_count})
@@ -185,6 +201,9 @@ async def history(resident, metrics: list[str], grid) -> History:
         return [round(sum(items) / len(items), 1) if items else None for items in slots]
 
     for metric in metrics:
+        if metric in gpu_external_guest.GPU_MEMORY_METRICS and _unified(resident):
+            result.asked.add(metric)
+            continue
         if metric in _MACHINE:
             position = _MACHINE.index(metric)
             values = [(stamp, machine[position]) for stamp, machine, _ in rows if len(machine) > position]
@@ -223,11 +242,12 @@ async def series(resident, start: int, end: int, step: int) -> tuple[dict, dict]
         index: {"gpu_util": [], "gpu_mem": []} for index in range(resident.gpu_count)
     }
     values: dict[str, list] = {metric: [] for metric in _METRICS}
+    shared = _unified(resident)
     for stamp, (cpu, memory, *_), gpus in rows:
         found: dict[str, list[float]] = {"gpu_util": [], "gpu_mem": []}
         for index, util, mem, *_ in gpus:
             for metric, value in (("gpu_util", util), ("gpu_mem", mem)):
-                if value is not None and index in devices:
+                if value is not None and index in devices and not (shared and metric == "gpu_mem"):
                     found[metric].append(value)
                     devices[index][metric].append((stamp, value))
         for metric, items in found.items():

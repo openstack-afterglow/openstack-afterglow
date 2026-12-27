@@ -417,6 +417,7 @@ async def admin_create_instance_async(
         FlavorEligibilityDenied,
         FlavorEligibilityUnavailable,
         admit_flavor,
+        mark_admission_dispatched,
         release_admission,
     )
     from app.services.gpu_quota import GpuQuotaDenied, GpuQuotaUnavailable
@@ -531,6 +532,7 @@ async def admin_create_instance_async(
             meta = github_ssh_metadata(req.github_username)
             meta.update(usage_metadata)
             instance_usage.require_creation_schedule_current(meta)
+            meta.update(mark_admission_dispatched(admission))
             server = await run_native(
                 nova.create_server,
                 conn,

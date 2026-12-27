@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { applicationTitle, t } from '$lib/i18n/ns/drover-pages';
-	import { untrack } from 'svelte';
+	import { applicationText, applicationTitle, t } from '$lib/i18n/ns/drover-pages';
+	import { tick, untrack } from 'svelte';
 	import ApplicationInputs from './ApplicationInputs.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { applicationTemplates, tooSmall, type ApplicationTemplate, type ApplicationRequest } from '$lib/api/k3sApplications';
@@ -45,57 +45,115 @@
 	let keypairs = $state<K3sKeypair[]>([]);
 	let templates = $state<K3sClusterTemplate[]>([]);
 
+	let catalogue = $state<'loading' | 'ready' | 'error'>('loading');
+	let catalogueAttempt = $state(0);
 	let applications = $state<ApplicationTemplate[]>([]);
+	let step = $state<'choose' | 'configure'>('choose');
+	let flavorState = $state<'loading' | 'ready' | 'error'>('loading');
+	let flavorAttempt = $state(0);
+	let stepHeading = $state<HTMLHeadingElement>();
+	const maxAgents = 10;
 	let applicationId = $state('');
 	let applicationForm = $state<{ take: () => ApplicationRequest["inputs"] }>();
 	let applicationValid = $state(false);
 	const application = $derived(applications.find(item => item.id === applicationId));
-	const undersized = $derived(application && tooSmall(application, form.master_count, form.agent_count, flavors.find(f => f.id === form.agent_flavor_id)));
+	function fitsAgent(item: ApplicationTemplate, flavor: K3sFlavor) {
+		return flavor.eligibility?.selectable !== false && flavor.vcpus >= item.minimum.agent_cpu && flavor.ram >= item.minimum.agent_memory_mib;
+	}
+	function bestFlavor(item: ApplicationTemplate) {
+		return flavors.filter(f => fitsAgent(item, f)).sort((a, b) => a.vcpus - b.vcpus || a.ram - b.ram || a.disk - b.disk)[0];
+	}
+	function isBlocked(item: ApplicationTemplate) {
+		if (item.minimum.servers > 3 || item.minimum.agents > maxAgents) return 'apps.nodeLimit';
+		if (!item.minimum.agents) return undefined;
+		if (flavorState === 'loading') return 'apps.flavorsLoading';
+		if (flavorState === 'error') return 'apps.flavorsError';
+		return bestFlavor(item) ? undefined : 'apps.noMatchingFlavor';
+	}
+	function choose(item?: ApplicationTemplate) {
+		if (item && isBlocked(item)) return;
+		if (item?.id !== applicationId || !item) {
+			form.template_id = '';
+			form.master_count = item && item.minimum.servers > 1 ? 3 : 1;
+			form.agent_count = item ? item.minimum.agents : 1;
+			form.agent_flavor_id = item?.minimum.agents ? bestFlavor(item)?.id ?? '' : '';
+		}
+		applicationId = item?.id ?? '';
+		goTo('configure');
+	}
+	async function goTo(next: typeof step) {
+		applicationValid = false;
+		step = next;
+		await tick();
+		stepHeading?.focus();
+	}
+	const undersized = $derived(application && (
+		tooSmall(application, form.master_count, form.agent_count) ||
+		(form.agent_count > 0 && !flavors.some(f => f.id === form.agent_flavor_id && fitsAgent(application, f)))
+	));
+	const submitDisabled = $derived(step !== 'configure' || !$k3sPermissions.editClusters || creating || !form.name.trim() ||
+		!Number.isInteger(form.agent_count) || form.agent_count < 0 || form.agent_count > maxAgents ||
+		!!application && (!applicationValid || !!undersized));
 	$effect(() => {
 		const scopedProject = projectId;
+		catalogueAttempt;
+		catalogue = 'loading';
 		applications = [];
-		applicationId = '';
-		applicationValid = false;
 		if (!open || !$k3sPermissions.editClusters) return;
 		const controller = new AbortController();
 		void applicationTemplates({ token: untrack(() => token), projectId: scopedProject, signal: controller.signal })
-			.then(items => { if (!controller.signal.aborted) applications = items; })
-			.catch(() => { /* Optional feature must not obstruct cluster creation. */ });
+			.then(items => {
+				if (controller.signal.aborted) return;
+				if (!Array.isArray(items)) throw new Error('Invalid application catalogue');
+				applications = items;
+				catalogue = 'ready';
+			})
+			.catch(() => { if (!controller.signal.aborted) catalogue = 'error'; });
 		return () => controller.abort();
 	});
 
 	function submit() {
-		if (!$k3sPermissions.editClusters || creating || (application && (!applicationValid || undersized || !applicationForm))) return;
+		if (submitDisabled || (application && !applicationForm)) return;
 		const inputs = application && applicationForm ? applicationForm.take() : undefined;
 		open = false;
 		onCreate({ ...form, key_name: $k3sPermissions.adminCredentials ? form.key_name : '', template_id: form.template_id || undefined,
 			...(application && inputs ? { application_template: { id: application.id, inputs } } : {}) });
 	}
 
-	// Track only the open transition: permission reloads (token refresh) must not wipe an in-progress form.
+	// Reset drafts on a real scope/open boundary, not on routine token renewal.
 	$effect(() => {
-		if (!open) return;
-		untrack(() => {
-			if (!$k3sPermissions.editClusters) return;
-			form = { name: '', agent_count: 1, agent_flavor_id: '', network_id: '', key_name: '', os_type: 'ubuntu', template_id: '', master_count: 1, stampede_enabled: true };
-			void loadDeps();
-		});
+		const scopedProject = projectId;
+		if (!open || !$k3sPermissions.editClusters) return;
+		let current = true;
+		form = { name: '', agent_count: 1, agent_flavor_id: '', network_id: '', key_name: '', os_type: 'ubuntu', template_id: '', master_count: 1, stampede_enabled: true };
+		step = 'choose';
+		applicationId = '';
+		applicationValid = false;
+		networks = []; keypairs = []; templates = [];
+		const scopedToken = untrack(() => token);
+		void api.get<K3sNetwork[]>('/api/v1/networks', scopedToken, scopedProject)
+			.then(items => { if (current) networks = items; }).catch(() => {});
+		void api.get<K3sClusterTemplate[]>('/api/v1/k3s/cluster-templates', scopedToken, scopedProject)
+			.then(items => { if (current) templates = items; }).catch(() => {});
+		if (untrack(() => $k3sPermissions.adminCredentials)) {
+			void api.get<K3sKeypair[]>('/api/v1/keypairs', scopedToken, scopedProject)
+				.then(items => { if (current) keypairs = items; }).catch(() => {});
+		}
+		return () => { current = false; };
 	});
 
-	async function loadDeps() {
-		try {
-			[flavors, networks, keypairs, templates] = await Promise.all([
-				api.get<K3sFlavor[]>('/api/v1/flavors', token, projectId),
-				api.get<K3sNetwork[]>('/api/v1/networks', token, projectId),
-                $k3sPermissions.adminCredentials ? api.get<K3sKeypair[]>('/api/v1/keypairs', token, projectId) : Promise.resolve([]),
-				api.get<K3sClusterTemplate[]>('/api/v1/k3s/cluster-templates', token, projectId).catch(() => []),
-			]);
-			if (form.network_id && !networks.some(n => n.is_external && n.id === form.network_id)) form.network_id = '';
-		} catch {
-			flavors = []; networks = []; keypairs = [];
-			form.network_id = '';
-		}
-	}
+	$effect(() => {
+		const scopedProject = projectId;
+		flavorAttempt;
+		if (!open || !$k3sPermissions.editClusters) return;
+		flavors = [];
+		flavorState = 'loading';
+		let current = true;
+		void api.get<K3sFlavor[]>('/api/v1/flavors', untrack(() => token), scopedProject)
+			.then(items => { if (current) { flavors = items; flavorState = 'ready'; } })
+			.catch(() => { if (current) flavorState = 'error'; });
+		return () => { current = false; };
+	});
 
 	function applyTemplate(templateId: string) {
 		form.template_id = templateId;
@@ -114,13 +172,47 @@
 	<div
 		use:dialogFocus={{ enabled: true, onEscape: () => (open = false) }} class="fixed inset-0 bg-surface-scrim/60 flex items-center justify-center z-50"
 		onclick={() => { open = false; }}
-		role="dialog" aria-modal="true" tabindex="-1"
+		role="dialog" aria-modal="true" aria-labelledby="drover-create-title" tabindex="-1"
 >
-		<div data-tour="drover-create-form" class="bg-surface-base border border-line-2 rounded-xl p-6 w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto mx-4 shadow-[var(--shadow-restraint)]"
+		<div data-tour="drover-create-form" class="bg-surface-base border border-line-2 rounded-xl p-6 w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto mx-4 shadow-[var(--shadow-restraint)]"
 			onclick={(e) => e.stopPropagation()} role="none">
-			<h2 class="text-lg font-semibold text-ink-0 mb-5">{t('cluster.createTitle')}</h2>
+			<h2 id="drover-create-title" class="text-lg font-semibold text-ink-0 mb-5">{t('cluster.createTitle')}</h2>
 			<div class="space-y-4">
-				{#if templates.length > 0}
+				{#if step === 'choose'}
+					<h3 bind:this={stepHeading} tabindex="-1" class="font-semibold text-ink-0">{t('apps.workloadChoice')}</h3>
+					<button type="button" onclick={() => choose()} class="w-full rounded-lg border border-line-2 p-3 text-start text-sm font-semibold text-ink-0 hover:border-action-warm">{t('apps.plainCluster')}</button>
+				{#if catalogue === 'loading'}
+					<p role="status" class="text-sm text-ink-2">{t('apps.catalogueLoading')}</p>
+				{:else if catalogue === 'error'}
+					<Alert tone="danger">
+						{t('apps.catalogueError')}
+						{#snippet actions()}<button type="button" class="text-sm underline" onclick={() => catalogueAttempt++}>{t('apps.retry')}</button>{/snippet}
+					</Alert>
+				{:else if !applications.length}
+					<p role="status" class="text-sm text-ink-2">{t('apps.catalogueEmpty')}</p>
+				{:else}
+					{#if flavorState === 'error' && applications.some(item => item.minimum.agents > 0)}
+						<Alert tone="danger">
+							{t('apps.flavorsError')}
+							{#snippet actions()}<button type="button" class="text-sm underline" onclick={() => flavorAttempt++}>{t('apps.retry')}</button>{/snippet}
+						</Alert>
+					{/if}
+					<div class="grid gap-2 sm:grid-cols-2">
+						{#each applications as item (item.id)}
+							{@const blocked = isBlocked(item)}
+							<button type="button" aria-label={applicationTitle(item)} disabled={!!blocked} onclick={() => choose(item)} class="rounded-lg border border-line-2 p-3 text-start text-sm hover:border-action-warm disabled:cursor-not-allowed">
+								<span class="block break-words font-semibold text-ink-0">{applicationTitle(item)}</span>
+								<span class="mt-1 block text-ink-2">{applicationText(item, 'description') ?? t('apps.genericTemplate')}</span>
+								<span class="mt-1 block text-ink-2">{t('apps.minimum', { servers: item.minimum.servers, agents: item.minimum.agents, serverCpu: item.minimum.server_cpu, serverMemory: item.minimum.server_memory_mib, agentCpu: item.minimum.agent_cpu, agentMemory: item.minimum.agent_memory_mib })}</span>
+								{#if blocked}<span class="mt-1 block font-medium text-ink-0">{t(blocked)}</span>{/if}
+							</button>
+						{/each}
+					</div>
+				{/if}
+				{:else}
+				<h3 bind:this={stepHeading} tabindex="-1" class="font-semibold text-ink-0">{application ? applicationTitle(application) : t('apps.plainCluster')}</h3>
+				{#if application}<p class="text-sm text-ink-2">{t('apps.serverFlavorNote')}</p>{/if}
+				{#if !application && templates.length > 0}
 				<div>
 					<label class="block text-xs text-ink-2 mb-1.5 uppercase tracking-wide">{t('create.template')}
 						<select
@@ -174,6 +266,7 @@
 						<span class="block text-xs text-ink-2 mb-1.5 uppercase tracking-wide">{t('create.masters')}</span>
 						<div class="flex gap-2 mt-1.5">
 							<button type="button"
+								disabled={!!application && application.minimum.servers > 1}
 								onclick={() => form.master_count = 1}
 								class="flex-1 px-3 py-2 rounded-lg border text-sm transition-colors {form.master_count === 1 ? 'border-action-warm bg-surface-selected/30 text-ink-0' : 'border-line-2 bg-surface-sunken text-ink-2 hover:border-line-2'}">
 								{t('create.singleMaster')}
@@ -192,7 +285,7 @@
 					</div>
 				<div data-tour="drover-agents">
 					<label class="block text-xs text-ink-2 mb-1.5 uppercase tracking-wide">{t('create.agents')}
-						<input bind:value={form.agent_count} type="number" min="0" max="10"
+						<input bind:value={form.agent_count} type="number" min={application?.minimum.agents ?? 0} max={maxAgents}
 							class="w-full bg-surface-sunken border border-line-2 rounded-lg px-3 py-2 text-ink-0 text-sm focus:outline-none focus:border-action-warm mt-1.5" />
 					</label>
 				</div>
@@ -202,7 +295,7 @@
 							class="w-full bg-surface-sunken border border-line-2 rounded-lg px-3 py-2 text-ink-0 text-sm focus:outline-none focus:border-action-warm mt-1.5">
 							<option value="">{t('create.defaultFlavor')}</option>
 							{#each flavors as f}
-								<option value={f.id} disabled={f.eligibility ? !f.eligibility.selectable : false}>
+								<option value={f.id} disabled={application ? !fitsAgent(application, f) : f.eligibility?.selectable === false}>
 									{t(f.eligibility && !f.eligibility.selectable ? 'create.flavorExceeded' : 'create.flavorOption', { name: f.display_name ? `${f.display_name} (${f.name} · ${f.id})` : f.name, cpus: f.vcpus, ram: f.ram / 1024 })}
 								</option>
 							{/each}
@@ -263,33 +356,27 @@
 						</div>
 					{/if}
 				</div>
-				{#if applications.length}
-					<Field label={t('apps.optional')} for="drover-application-template">
-						<SelectInput id="drover-application-template" bind:value={applicationId} onchange={() => { applicationValid = false; }}>
-							<option value="">{t('create.noTemplate')}</option>
-							{#each applications as item (item.id)}
-								<option value={item.id}>{applicationTitle(item)}</option>
-							{/each}
-						</SelectInput>
-					</Field>
-					{#if application}
-						{#key application.id}
-							<ApplicationInputs template={application} bind:this={applicationForm} bind:valid={applicationValid} />
-						{/key}
-						{#if undersized}<Alert>{t('apps.tooSmall')}</Alert>{/if}
-					{/if}
+				{#if application}
+					{#key application.id}
+						<ApplicationInputs template={application} bind:this={applicationForm} bind:valid={applicationValid} />
+					{/key}
+					{#if undersized}<Alert tone="warning">{t('apps.tooSmall')}</Alert>{/if}
+				{/if}
 				{/if}
 			</div>
 			{#if createError}
 				<div class="mt-4 text-red-400 text-xs bg-red-900/20 border border-red-800 rounded px-3 py-2">{createError}</div>
 			{/if}
-			<div class="flex justify-end gap-3 mt-6">
+			<div class="flex flex-wrap justify-end gap-3 mt-6">
 				<button onclick={() => open = false}
 					class="px-4 py-2 text-sm text-ink-2 hover:text-ink-0 transition-colors">{t('actions.cancel')}</button>
-                <button data-tour="drover-create-submit" onclick={submit} disabled={!$k3sPermissions.editClusters || creating || (!!application && (!applicationValid || !!undersized))}
+				{#if step === 'configure'}
+				<button type="button" onclick={() => goTo('choose')} class="px-4 py-2 text-sm text-ink-2 hover:text-ink-0">{t('apps.changeWorkload')}</button>
+                <button data-tour="drover-create-submit" onclick={submit} disabled={submitDisabled}
 					class="px-5 py-2 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected disabled:text-ink-3 text-action-on-warm text-sm font-medium rounded-lg transition-colors">
 					{t('actions.create')}
 				</button>
+				{/if}
 			</div>
 		</div>
 	</div>

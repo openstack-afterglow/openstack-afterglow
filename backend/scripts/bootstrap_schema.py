@@ -99,6 +99,11 @@ _SQL135_ID = "135-identity-user-observations"
 _SQL135_PATH = "backend/migrations/135_identity_user_observations.sql"
 _SQL135_SHA256 = "e71f2174091b66d8c357fc33ff2ebc4133a4eb18e7fa8527c972324f15ce4901"
 _SQL135_TABLES = ("identity_user_observations", "identity_observation_state")
+_SQL143_ID = "143-k3s-gpu-admission"
+_SQL143_PATH = "backend/migrations/143_k3s_gpu_admission.sql"
+_SQL143_SHA256 = "c4a311fc16fd062485a256f4fde557ccf38570f3c26105b9f12371ad9511e309"
+_SQL143_TABLES = ("gpu_admission_lock", "gpu_admission_reservations")
+
 _SQL142_ID = "142-own-access-keys"
 _SQL142_PATH = "backend/migrations/142_own_access_keys.sql"
 _SQL142_SHA256 = "a9ee63c44bbe7d95bf9ac6f661931460dda3837fdc522a4d7a44d05fda51bd40"
@@ -801,6 +806,165 @@ async def ensure_sql142(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql142)
 
 
+_SQL144_ID = "144-mcp-catalogue-version"
+_SQL144_PATH = "backend/migrations/144_mcp_catalogue_version.sql"
+_SQL144_SHA256 = "a0074b48afb478b1d5c34c9dacaa42cc37614b10e3b74ee661ec2c25e798365b"
+
+
+def load_sql144() -> str:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL144_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL144_PATH, _SQL144_SHA256):
+        raise MigrationLedgerError("SQL144 immutable manifest identity does not match")
+    return (MIGRATIONS / "144_mcp_catalogue_version.sql").read_text().strip().removesuffix(";")
+
+
+def _verify_sql144(sync, *, allow_missing: bool = False) -> bool:
+    column = next((col for col in inspect(sync).get_columns(_GRANTS) if col["name"] == "catalogue_version"), None)
+    if column is None and allow_missing:
+        return False
+    if (
+        column is None
+        or column["nullable"]
+        or str(column["type"]).split("(")[0] != "INTEGER"
+        or str(column["default"]).strip("'()") != "1"
+    ):
+        raise MigrationLedgerError("SQL144 MCP catalogue version column is missing or invalid")
+    return True
+
+
+async def ensure_sql144(conn: AsyncConnection) -> None:
+    if not await conn.run_sync(_verify_sql144, allow_missing=True):
+        await conn.exec_driver_sql(load_sql144())
+    await conn.run_sync(_verify_sql144)
+
+
+def load_sql143() -> list[str]:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL143_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL143_PATH, _SQL143_SHA256):
+        raise MigrationLedgerError("SQL143 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "143_k3s_gpu_admission.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL143_SHA256:
+        raise MigrationLedgerError("SQL143 immutable payload checksum does not match")
+    statements = [statement.strip() for statement in payload.decode().split(";") if statement.strip()]
+    if len(statements) != len(_SQL143_TABLES) or any(
+        not ddl.startswith(f"CREATE TABLE IF NOT EXISTS {table} (")
+        for ddl, table in zip(statements, _SQL143_TABLES, strict=True)
+    ):
+        raise MigrationLedgerError("SQL143 contains unsupported DDL")
+    return statements
+
+
+def _verify_sql143(sync) -> None:
+    inspector = inspect(sync)
+    for table, primary_key, columns in (
+        (_SQL143_TABLES[0], ["id"], {"id", "generation"}),
+        (
+            _SQL143_TABLES[1],
+            ["source", "provisioning_key"],
+            {
+                "source",
+                "provisioning_key",
+                "domain_id",
+                "project_id",
+                "flavor_id",
+                "demand",
+                "state",
+                "server_id",
+                "created_at",
+            },
+        ),
+    ):
+        if not inspector.has_table(table):
+            raise MigrationLedgerError(f"SQL143 table is missing: {table}")
+        if (
+            {col["name"] for col in inspector.get_columns(table)} != columns
+            or inspector.get_pk_constraint(table)["constrained_columns"] != primary_key
+            or not any(
+                key.endswith("_engine") and value.lower() == "innodb"
+                for key, value in inspector.get_table_options(table).items()
+            )
+        ):
+            raise MigrationLedgerError(f"SQL143 schema verification failed: {table}")
+    key_columns = sync.execute(
+        text(
+            "SELECT COLUMN_NAME, COLLATION_NAME, CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'gpu_admission_reservations' "
+            "AND COLUMN_NAME IN ('source', 'provisioning_key')"
+        )
+    )
+    if set(key_columns) != {("source", "ascii_bin", 16), ("provisioning_key", "ascii_bin", 255)}:
+        raise MigrationLedgerError("SQL143 reservation key schema verification failed")
+
+
+async def ensure_sql143(conn: AsyncConnection) -> None:
+    for statement in load_sql143():
+        await conn.exec_driver_sql(statement)
+    await conn.run_sync(_verify_sql143)
+
+
+_SQL147_ID = "147-gpu-booking-quota"
+_SQL147_PATH = "backend/migrations/147_gpu_booking_quota.sql"
+_SQL147_SHA256 = "77f5affb4dc2cb93738ae32ecbbcefaa4aa53b4df9e72f398c1f8641ad3abf18"
+_SQL147_INDEX = "idx_gpu_reservations_booking_quota"
+_SQL147_COLUMNS = ["domain_id", "user_id", "ends_at"]
+
+
+def load_sql147() -> tuple[str, str]:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL147_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL147_PATH, _SQL147_SHA256):
+        raise MigrationLedgerError("SQL147 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "147_gpu_booking_quota.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL147_SHA256:
+        raise MigrationLedgerError("SQL147 immutable payload checksum does not match")
+    statements = [statement.strip() for statement in payload.decode().split(";") if statement.strip()]
+    if len(statements) != 2 or not statements[0].startswith("CREATE TABLE IF NOT EXISTS gpu_booking_quota ("):
+        raise MigrationLedgerError("SQL147 contains unsupported DDL")
+    if statements[1] != f"CREATE INDEX {_SQL147_INDEX} ON gpu_reservations ({', '.join(_SQL147_COLUMNS)})":
+        raise MigrationLedgerError("SQL147 index DDL does not match")
+    return statements[0], statements[1]
+
+
+def _sql147_index(sync):
+    return next(
+        (index for index in inspect(sync).get_indexes("gpu_reservations") if index["name"] == _SQL147_INDEX), None
+    )
+
+
+def _verify_sql147(sync) -> None:
+    inspector = inspect(sync)
+    table = "gpu_booking_quota"
+    if not inspector.has_table(table):
+        raise MigrationLedgerError("SQL147 quota table is missing")
+    columns = {column["name"]: column for column in inspector.get_columns(table)}
+    if (
+        set(columns) != {"domain_id", "user_id", "booking_limit"}
+        or any(column["nullable"] for column in columns.values())
+        or any(getattr(columns[name]["type"], "length", None) != 64 for name in ("domain_id", "user_id"))
+        or inspector.get_pk_constraint(table)["constrained_columns"] != ["domain_id", "user_id"]
+        or not any(
+            key.endswith("_engine") and value.lower() == "innodb"
+            for key, value in inspector.get_table_options(table).items()
+        )
+        or not any(
+            check["name"] == "ck_gpu_booking_quota_nonnegative"
+            and re.fullmatch(r"[\s(`]*booking_limit[`\s]*>=\s*0[\s)]*", check["sqltext"], re.I)
+            for check in inspector.get_check_constraints(table)
+        )
+    ):
+        raise MigrationLedgerError("SQL147 quota table schema verification failed")
+    index = _sql147_index(sync)
+    if index is None or index["column_names"] != _SQL147_COLUMNS or index["unique"]:
+        raise MigrationLedgerError("SQL147 booking index schema verification failed")
+
+
+async def ensure_sql147(conn: AsyncConnection) -> None:
+    table_ddl, index_ddl = load_sql147()
+    await conn.exec_driver_sql(table_ddl)
+    if await conn.run_sync(_sql147_index) is None:
+        await conn.exec_driver_sql(index_ddl)
+    await conn.run_sync(_verify_sql147)
+
+
 def _check_signature(expression: str) -> tuple:
     """Preserve grouping, accepting only known server spelling differences."""
     # Tokenize SQL, not a lowercased/unescaped string: literal content is part
@@ -1157,6 +1321,7 @@ def model_metadata() -> MetaData:
         email_delivery,
         enrollment_policy,
         experience,
+        gpu_admission,
         gpu_external_server,
         gpu_quota_requests,
         gpu_resident_package,
@@ -1392,6 +1557,9 @@ async def bootstrap_database(
         load_sql135()
         load_sql140()
         load_sql142()
+        load_sql143()
+        load_sql144()
+        load_sql147()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -1423,6 +1591,9 @@ async def bootstrap_database(
                 await ensure_sql135(conn)
                 await ensure_sql140(conn)
                 await ensure_sql142(conn)
+                await ensure_sql143(conn)
+                await ensure_sql144(conn)
+                await ensure_sql147(conn)
             return changed
     finally:
         await engine.dispose()
@@ -1450,6 +1621,9 @@ async def verify_database(database_url: str) -> None:
     load_sql135()
     load_sql140()
     load_sql142()
+    load_sql143()
+    load_sql144()
+    load_sql147()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -1484,6 +1658,9 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql135)
             await conn.run_sync(_verify_sql140)
             await conn.run_sync(_verify_sql142)
+            await conn.run_sync(_verify_sql143)
+            await conn.run_sync(_verify_sql144)
+            await conn.run_sync(_verify_sql147)
     finally:
         await engine.dispose()
 

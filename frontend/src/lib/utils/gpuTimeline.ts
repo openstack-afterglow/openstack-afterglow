@@ -21,15 +21,6 @@ export function timelineHourWidth(availableWidth: number): number {
 	return Math.max(44, Math.floor(availableWidth / 24));
 }
 
-/** Calendar days in browser time: keep the local clock time when moving across DST. */
-export function timelineJump(at: number, range: TimelineRange, direction: -1 | 1): number {
-	const duration = RANGES[range].past + RANGES[range].future;
-	if (duration < DAY) return at + direction * duration;
-	const date = new Date(at);
-	date.setDate(date.getDate() + direction * (duration / DAY));
-	return date.getTime();
-}
-
 /** Stable rolling 24-hour request keys, with a day of reserve on either side. */
 export function bookingHistoryWindows(from: number, to: number, anchor: number, earliest: number): [number, number][] {
 	const start = Math.max(from - DAY, earliest);
@@ -75,9 +66,11 @@ export function timelineTicks(window: TimelineWindow): TimelineTick[] {
 		first.setTime(first.getTime() - first.getMinutes() * 60_000 - first.getSeconds() * 1000 - first.getMilliseconds());
 		let at = first.getTime();
 		// Walk actual hours with local labels so daylight-saving transitions retain midnight ticks.
-		for (; at <= window.end; at += HOUR) {
-			const hour = new Date(at).getHours();
-			if (at >= window.start && hour % (window.tick / HOUR) === 0) ticks.push({ at, major: hour === 0 });
+		for (; at <= window.end; at += Math.min(window.tick, HOUR)) {
+			const date = new Date(at);
+			if (at >= window.start && (date.getHours() * HOUR + date.getMinutes() * 60_000) % window.tick === 0) {
+				ticks.push({ at, major: date.getHours() === 0 && date.getMinutes() === 0 });
+			}
 		}
 	}
 	return ticks;
@@ -90,13 +83,14 @@ export function percentAt(at: number, window: TimelineWindow): number {
 /** Only searchable hardware attributes, never an instance name or address. */
 export function matchesTimelineSpec(
 	query: string, models: readonly { model: string; count: number }[], count: number,
-	compute: { vcpus: number; ram_mb: number } | null, labels: readonly string[], locale: string,
+	compute: { vcpus: number | null; ram_mb: number | null } | null, labels: readonly string[], locale: string,
 ): boolean {
 	const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase(locale).replace(/[^\p{L}\p{N}.]+/gu, ' ').trim();
 	const tokens = normalize(query).split(/\s+/).filter(Boolean);
 	const text = normalize([
 		...models.map((model) => `${model.model} ${model.count} GPU`), `${count} GPU`, ...labels,
-		...(compute ? [`${compute.vcpus} vCPU`, `${compute.ram_mb / 1024} GiB GB RAM`, `${compute.ram_mb} MiB MB`] : []),
+		...(compute?.vcpus != null ? [`${compute.vcpus} vCPU`] : []),
+		...(compute?.ram_mb != null ? [`${compute.ram_mb / 1024} GiB GB RAM`, `${compute.ram_mb} MiB MB`] : []),
 	].join(' '));
 	const specWords = text.split(' ');
 	return tokens.every((token) => /^\d+(?:\.\d+)?$/.test(token) ? specWords.includes(token) : text.includes(token));
@@ -145,4 +139,44 @@ export function gpuIndexes(count: number): number[] {
 
 export function bookingGpuLabels(row: GpuReservation): string {
 	return (row.gpu_indices ?? gpuIndexes(row.gpu_count)).map((index) => `GPU ${index}`).join(', ');
+}
+
+export const HARDWARE_SORT_KEYS = ['cpu', 'memory', 'totalVram', 'singleVram', 'gpus'] as const;
+export type HardwareSortKey = (typeof HARDWARE_SORT_KEYS)[number];
+export type HardwareSort = Record<HardwareSortKey, number | null>;
+
+export function compareHardware(a: HardwareSort, b: HardwareSort, key: HardwareSortKey | 'hardware', ascending: boolean): number {
+	for (const field of key === 'hardware' ? HARDWARE_SORT_KEYS : [key]) {
+		const left = a[field];
+		const right = b[field];
+		if (left === right) continue;
+		if (left === null) return 1;
+		if (right === null) return -1;
+		return ascending ? left - right : right - left;
+	}
+	return 0;
+}
+
+export function vramSortValues(count: number, values: readonly (number | null)[]): Pick<HardwareSort, 'totalVram' | 'singleVram'> {
+	if (!count) return { totalVram: 0, singleVram: 0 };
+	if (values.length !== count || !values.every((value): value is number => value !== null && Number.isFinite(value) && value > 0)) {
+		return { totalVram: null, singleVram: null };
+	}
+	return { totalVram: values.reduce((sum, value) => sum + value, 0), singleVram: Math.max(...values) };
+}
+
+export const MIN_TIMELINE_ZOOM = 0.2;
+export const MAX_TIMELINE_ZOOM = 6;
+export const clampTimelineZoom = (zoom: number): number => Math.max(MIN_TIMELINE_ZOOM, Math.min(MAX_TIMELINE_ZOOM, Number.isFinite(zoom) ? zoom : 1));
+
+export function timelineZoomStart(start: number, anchor: number, oldScale: number, newScale: number): number {
+	return start + anchor * (1 / oldScale - 1 / newScale);
+}
+
+export function timelineTickSize(hourWidth: number): number {
+	return ([1 / 4, 1 / 2, 1, 2, 3, 6, 12, 24, 48].find((hours) => hours * hourWidth >= 44) ?? 48) * HOUR;
+}
+
+export function timelineHistoryResolution(span: number): TimelineRange {
+	return span <= 12 * HOUR ? '6h' : span <= 36 * HOUR ? '1d' : span <= 4 * DAY ? '3d' : '1w';
 }

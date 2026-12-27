@@ -45,6 +45,7 @@ from app.services.mcp_control_plane.authority import (
     schedule_grant_cleanup,
     validate_project_operations,
 )
+from app.services.mcp_control_plane.catalogue_version import LATEST_CATALOGUE_VERSION
 from app.services.mcp_control_plane.oauth import (
     McpOAuthError,
     fetch_cimd,
@@ -595,6 +596,7 @@ async def approve_consent_ticket(
             request.grant_id = grant_id
             session.add(
                 McpDelegatedGrant(
+                    catalogue_version=LATEST_CATALOGUE_VERSION,
                     id=grant_id,
                     owner_user_id=owner_user_id,
                     owner_project_id=owner_project_id,

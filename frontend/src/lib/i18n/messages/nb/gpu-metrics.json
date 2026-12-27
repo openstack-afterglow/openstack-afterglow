@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "CPU-bruk: gjennomsnitt for alle kjerner",
-	"navigation.interval": "Intervall for forrige / neste",
 	"graph.label": "Graf",
 	"graph.gpu": "GPU",
 	"graph.machine": "Hele instansen",
@@ -50,7 +49,7 @@
 	"column.latest": "Nyeste",
 	"edge.start": "Eldre data lagres ikke",
 	"edge.end": "Du kan reservere hit",
-	"hint.touch": "Sveip for å flytte deg mellom datoene, og trykk for å reservere. Hold inne og dra for å velge tid.",
+	"hint.touch": "Sveip for å bla gjennom datoene. Hold og dra for å velge et reservasjonstidsrom.",
 	"hint.scroll": "Sveip for å flytte deg mellom datoene.",
 	"step": "Snitt over {minutes} min",
 	"lane.whole": "{name}, hele instansen",
@@ -62,7 +61,6 @@
 	"detail.device": "Velg GPU",
 	"detail.whole": "Alle",
 	"detail.range": "Periode",
-	"detail.time": "Tidspunkt for verdiene",
 	"detail.noProvided": "Oppgis ikke av denne maskinen: {items}",
 	"detail.noCollected": "Ikke samlet inn i denne perioden: {items}",
 	"detail.loadError": "Kunne ikke laste bruken.",

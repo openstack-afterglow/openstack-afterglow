@@ -109,6 +109,8 @@ Afterglow dashboard
 | 키페어 | 선택하면 서버 VM에는 Nova keypair로 전달되고, 에이전트 VM에는 public key가 cloud-init에 직접 주입된다. |
 | Stampede 모드 | 선택 시 `stampede_enabled: true`가 생성 요청에 포함된다. |
 
+생성 모달은 먼저 일반 클러스터 또는 Drover 앱 카탈로그(`GET /api/v1/k3s/application-templates` → `GET /v1/application-templates`)에서 워크로드를 고르게 한다. 카탈로그 조회 중·실패(다시 시도)·빈 목록을 구분하며 일반 클러스터는 계속 만들 수 있다. 앱 카드는 API 목록·최소 사양에 기반하고, 앱을 선택하면 최소 제어면/에이전트 노드 수와 조건을 만족하는 가장 작은 선택 가능 에이전트 플레이버를 기본값으로 채운다. 요구사항을 충족하는 플레이버가 없으면 카드에서 이유를 표시한다. 제어면 플레이버는 여전히 Drover 설정이며 콘솔은 이를 미리 검증할 수 없다. 앱 설정은 `input_schema`에서 렌더링하고 `application_template: { id, inputs }`로 생성 요청에 포함한다. 일반 클러스터에만 기존 인프라 프리셋을 적용한다.
+
 생성 버튼을 누르면 프론트는 `streamK3sProgress()`로 SSE 요청을 시작한다.
 
 ```http
@@ -522,3 +524,11 @@ Drover의 `/v1/application-templates`와 `/v1/clusters/{cluster_id}/applications
 `application_external_custom_resources`는 다른 네임스페이스나 클러스터 범위에 같은 종류의 사용자 지정 리소스가 있다는 뜻입니다. 직접 삭제한 뒤 다시 시도해야 하며 `delete_data=true`로도 삭제되지 않습니다. `chart_download_failed`와 `chart_checksum_mismatch`는 각각 차트 다운로드와 체크섬 검증 실패입니다.
 
 BFF는 애플리케이션 경로에서 제거 요청의 `delete_data=true` 또는 `delete_data=false`만 허용하고, 다른 쿼리는 Drover로 보내지 않고 HTTP 400으로 거부합니다. 거부된 제거를 취소하고 `READY`로 되돌리려면 Drover API에 처음과 같은 입력으로 설치를 다시 요청해야 하며, 현재 UI에는 이 동작이 없습니다.
+
+### 상세 화면의 앱 진행 및 접속
+
+프로젝트 클러스터 상세 개요는 진행 중·실패·준비 완료 앱을 목록 앞에 표시한다. 카탈로그와 `GET /api/v1/k3s/clusters/{cluster_id}/applications/{template_id}`의 설치 상태를 읽고, 진행 중인 설치는 3초마다 갱신한다. 진행률을 추정하지 않고 Drover 상태와 현재 단계를 표시한다. 일시적 오류는 다시 조회할 수 있으며 권한 거절이나 미지원 상태 경로는 기존대로 표시하지 않는다. 준비 완료 후 Argo CD·Ray는 로컬 포트 포워딩 명령, Slurm은 로그인 Pod 명령, Kubeflow Trainer와 GitHub Actions는 각 작업 제출 방법을 안내한다. 새로운 공개 엔드포인트를 만들지 않는다.
+
+### 관리자 프리셋과 앱 템플릿의 저장 경계
+
+관리자 프리셋 편집기는 프로젝트 범위의 `/api/v1/flavors` 목록에서 기본 에이전트 플레이버를 선택한다. 목록에서 빠진 기존 ID는 명시적으로 바꾸기 전까지 보존한다. Afterglow 관리자 목록 프록시(`/api/v1/admin/k3s-cluster-templates` → `/v1/admin/cluster-templates`)는 응답을 그대로 전달하고, 프리셋 쓰기는 `/api/v1/k3s/cluster-templates`에서 Drover로 전달한다. 현재 저장소에 정의된 프리셋 계약에는 애플리케이션 연결 필드가 없다. 프리셋에 앱을 연결하려면 Drover가 앱 템플릿 ID를 저장·반환하고 적용하는 필드를 먼저 제공해야 한다. 앱 입력값(특히 비밀 입력)은 프리셋에 저장하지 않는다.

@@ -668,5 +668,9 @@
 	"adminUserStats.requestSplit": "Web {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "Penggunaan kunci API peribadi (tiada domain)",
 	"adminDomainStats.personalKeysHelp": "Kunci API peribadi milik pemiliknya, bukan domain, dan ditolak daripada dompet pemilik. Ia tidak termasuk dalam kumpulan kredit domain atau jumlah domain di atas.",
-	"adminDomainStats.personalKeyOwners": "Pengguna kunci ini"
+	"adminDomainStats.personalKeyOwners": "Pengguna kunci ini",
+	"imageProgress.queued": "Menunggu penjanaan imej bermula…",
+	"imageProgress.running": "Menjana imej…",
+	"imageProgress.failed": "Penjanaan imej gagal.",
+	"imageProgress.canceled": "Penjanaan imej telah dibatalkan."
 }

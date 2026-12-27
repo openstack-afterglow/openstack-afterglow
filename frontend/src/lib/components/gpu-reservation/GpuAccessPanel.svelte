@@ -1,9 +1,11 @@
 <script lang="ts">
+	import SessionEndStatus from './SessionEndStatus.svelte';
 	import { gpuLabel } from '$lib/utils/residentGpu';
 	import { onDestroy } from 'svelte';
 	import { Alert, Button, Pill } from '$lib/components/ui';
 	import { t as to } from '$lib/i18n/ns/gpu-operations';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
+	import { t as residentText } from '$lib/i18n/ns/gpu-resident';
 	import { t as ti } from '$lib/i18n/ns/instance';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { canWrite } from '$lib/stores/auth';
@@ -126,6 +128,24 @@
 		{:else if phase === 'active' || phase === 'ended'}
 			<p class="mt-2 text-sm text-ink-2">{t('access.until', { time: format.format(new Date(reservation.ends_at)) })}</p>
 		{/if}
+		<SessionEndStatus status={reservation.session_end_status} />
+		{#if phase === 'active' && reservation.mode === 'resident'}
+			{@const limit = reservation.gpu_device_limit}
+			{@const recent = limit?.observed_at && now - Date.parse(limit.observed_at) <= 300_000}
+			<p class="mt-2 text-sm {recent && limit?.state === 'enforced' ? 'text-ink-2' : 'text-[var(--color-state-warning-text)]'}">
+				{#if !recent || limit?.state === 'unknown'}
+					{residentText('deviceLimit.unknown')}
+				{:else if limit?.state === 'enforced'}
+					{residentText('deviceLimit.enforced')}
+				{:else if limit?.reason === 'disabled'}
+					{residentText('deviceLimit.disabled')}
+				{:else}
+					{residentText('deviceLimit.notEnforced')}
+					{#if limit?.reason === 'outside'}{residentText('deviceLimit.outside')}{/if}
+					{#if limit?.ways.length}<span>({limit.ways.join(', ')})</span>{/if}
+				{/if}
+			</p>
+		{/if}
 		{#if onextended && $canWrite && canExtend(reservation, now)}
 			{#key reservation.reservation_id}<GpuBookingExtension {reservation} {now} open={extending} {onextended} />{/key}
 		{/if}
@@ -154,6 +174,9 @@
 				{@render row(t(embedded && access?.host !== access?.internal_ip ? 'access.externalIp' : 'access.host'), access?.host)}
 				{#if access?.command}{@render row(t('access.command'), access.command, t('access.copy'))}{/if}
 			</dl>
+			{#if reservation.mode === 'resident' && access?.user}
+				<p class="mt-2 text-sm text-ink-2">{t('access.accountHelp')}</p>
+			{/if}
 			{#if access?.user || access?.command}
 				<p class="mt-1 min-h-5 text-sm text-ink-2" role="status">
 					{#if copyState === 'copied'}{t('access.copied')}{:else if copyState === 'failed'}{t('access.copyFailed')}{/if}

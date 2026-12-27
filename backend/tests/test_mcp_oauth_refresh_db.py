@@ -2748,6 +2748,7 @@ async def test_expired_preview_lease_commits_known_failure_and_requires_new_key(
             scopes=frozenset({"mcp:read", "mcp:write"}),
             source="lumen",
             selection_generation=generation,
+            catalogue_version=2,  # the stored grant was just issued on catalogue 2
         )
     else:
         principal = await authentication.verify_mcp_bearer(issued.token, urls=_URLS)
@@ -2970,3 +2971,40 @@ async def test_oauth_consent_never_combines_projects_from_multiple_domains(oauth
             grant = await session.get(McpDelegatedGrant, grant_id)
             assert [project["id"] for project in grant.approved_projects] == ["A"]
         assert [project for project, _, _ in consent.created] == ["A"]
+
+
+async def test_new_grants_get_latest_catalogue_and_refresh_never_changes_it(oauth_consent):
+    from app.services.mcp_control_plane import authority
+
+    consent = oauth_consent
+    _, tokens, grant_id = await approve_and_exchange(consent, project_scope="all", access_level="read")
+    personal = await authority.issue_personal_token(
+        consent.factory,
+        conn=consent.conn,
+        owner_user_id=consent.owner,
+        owner_project_id="A",
+        username="owner",
+        roles=["member"],
+        display_name="catalogue proof",
+        access_level="read",
+    )
+
+    async def stored(identifier, *, downgrade=False):
+        async with consent.factory() as session, session.begin():
+            grant = await session.get(McpDelegatedGrant, identifier)
+            if downgrade:
+                grant.catalogue_version = 1
+            return grant.catalogue_version
+
+    assert await stored(grant_id) == 2
+    assert await stored(personal.grant_id) == 2
+
+    # 2 stays 2, and a pre-upgrade grant (1) is never upgraded by rotation.
+    current = tokens
+    for expected in (2, 1):
+        if expected == 1:
+            await stored(grant_id, downgrade=True)
+        response = await refresh(consent, client_id=consent.client_id, token=current["refresh_token"])
+        assert response.status_code == 200
+        current = response.json()
+        assert await stored(grant_id) == expected

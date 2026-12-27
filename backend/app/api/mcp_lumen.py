@@ -109,7 +109,7 @@ async def snapshot(body: _SnapshotRequest, _: None = Depends(_require_lumen_serv
             {
                 "snapshot": lumen.snapshot_payload(selected),
                 "entries": [_entry_payload(entry) for entry in registry.enabled_entries(principal)],
-                "service_fingerprint": registry.enabled_service_fingerprint(),
+                "service_fingerprint": registry.enabled_service_fingerprint(principal.catalogue_version),
             }
         )
     first = views[0] if views else None
@@ -148,6 +148,10 @@ async def preview(body: _PreviewRequest, _: None = Depends(_require_lumen_servic
     except lumen.McpLumenAuthorityError as exc:
         raise HTTPException(status_code=403, detail="Lumen delegated MCP selection is unavailable") from exc
     entry = registry.entry_by_name(body.name)
+    if entry is not None and principal.catalogue_version < entry.minimum_catalogue_version:
+        raise HTTPException(
+            status_code=409, detail="MCP tool requires a newer catalogue version; reconnect and approve access again."
+        )
     if entry is None or entry.effect == "read" or not entry.allowed_for(principal):
         raise HTTPException(status_code=404, detail="MCP mutation tool is unavailable")
     try:
@@ -180,6 +184,10 @@ async def execute(body: _ExecuteRequest, _: None = Depends(_require_lumen_servic
         raise HTTPException(status_code=403, detail="Lumen delegated MCP selection is unavailable") from exc
 
     entry = registry.entry_by_name(body.name)
+    if entry is not None and principal.catalogue_version < entry.minimum_catalogue_version:
+        raise HTTPException(
+            status_code=409, detail="MCP tool requires a newer catalogue version; reconnect and approve access again."
+        )
     if entry is None or not entry.allowed_for(principal):
         raise HTTPException(status_code=404, detail="MCP tool is unavailable")
     try:

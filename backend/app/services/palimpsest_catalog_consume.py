@@ -269,6 +269,7 @@ async def _execute(
                     transport="nfs",
                     usage_schedule=spec.usage_schedule,
                     usage_requester=info,
+                    gpu_admission=admission,
                 ),
                 assignment,
             )

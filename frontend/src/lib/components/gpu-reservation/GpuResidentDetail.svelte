@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { bookingGpuLabels } from '$lib/utils/gpuTimeline';
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
+	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { api } from '$lib/api/client';
-	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
+	import { Alert, Button, Card, Field, PageHeader, PageShell, Pill, TextInput } from '$lib/components/ui';
+	import SessionEndStatus from './SessionEndStatus.svelte';
 	import GpuSpec from './GpuSpec.svelte';
 	import ResidentGraphs from './ResidentGraphs.svelte';
 	import ExternalServerCheck from './ExternalServerCheck.svelte';
@@ -12,8 +14,12 @@
 	import ResidentVolumeLoans from './ResidentVolumeLoans.svelte';
 	import ResidentSharedVolumes from './ResidentSharedVolumes.svelte';
 	import ResidentVolumes from './ResidentVolumes.svelte';
+	import ReservationGuestTools from './ReservationGuestTools.svelte';
 	import { residentDetailHref } from './residentDetailLink';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { reservationErrorText } from '$lib/utils/gpuReservationErrors';
+	import ResidentPowerChoice from './ResidentPowerChoice.svelte';
+	import type { GpuReservationMode, ResidentPower } from '$lib/types/gpuReservation';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t as te } from '$lib/i18n/ns/gpu-external';
 	import { t } from '$lib/i18n/ns/gpu-resident';
@@ -31,7 +37,7 @@
 	import { residentCan } from '$lib/utils/residentGpu';
 	import { residentOriginLabel } from '$lib/utils/residentState';
 
-	let { residentId, inPanel = false }: { residentId: string; inPanel?: boolean } = $props();
+	let { residentId, inPanel = false, onrenamed }: { residentId: string; inPanel?: boolean; onrenamed?: () => void } = $props();
 
 	interface Details {
 		resident: ResidentInstance;
@@ -46,6 +52,71 @@
 	let details = $state.raw<Details | null>(null);
 	let loadState = $state<'loading' | 'error' | 'missing' | 'ready'>('loading');
 	let reload = $state(0);
+	let limitBusy = $state(false);
+	let limitError = $state(false);
+
+	let destroyed = false;
+	onDestroy(() => { destroyed = true; });
+
+	const renameId = $props.id();
+	let editingName = $state(false);
+	let displayName = $state('');
+	let renameBusy = $state(false);
+	let renameError = $state('');
+
+	async function saveName(event: SubmitEvent) {
+		event.preventDefault();
+		const { token, projectId } = $auth;
+		const view = $scope;
+		const id = residentId;
+		if (!token || !projectId || !details?.canManage || renameBusy) return;
+		const current = () => !destroyed && $scope === view && residentId === id;
+		renameBusy = true;
+		renameError = '';
+		try {
+			const result = await api.put<{ name: string }>(`/api/v1/gpu-reservations/resident-instances/${encodeURIComponent(id)}/display-name`, { name: displayName }, token, projectId);
+			if (!current()) return;
+			if (details) details = { ...details, resident: { ...details.resident, name: result.name } };
+			editingName = false;
+			onrenamed?.();
+		} catch (error) {
+			if (current()) renameError = reservationErrorText(error, ti('gpuReservation.loadError'));
+		} finally {
+			if (current()) renameBusy = false;
+		}
+	}
+
+	$effect(() => {
+		$scope;
+		residentId;
+		editingName = false;
+		renameBusy = false;
+		renameError = '';
+	});
+
+	async function setLimit(id: string, enabled: boolean) {
+		const { token, projectId } = $auth;
+		const view = $scope;
+		const target = details;
+		const isCurrent = () => !destroyed && $scope === view && residentId === id && details === target;
+		if (!token || !projectId || !target?.canManage || limitBusy) return;
+		limitBusy = true;
+		limitError = false;
+		try {
+			if (enabled && !await confirmDialog(t('deviceLimit.confirmEnable'), {
+				confirmLabel: t('deviceLimit.turnOn'),
+			})) return;
+			if (!isCurrent()) return;
+			await api.put(`/api/v1/gpu-reservations/resident-instances/${encodeURIComponent(id)}/gpu-device-limit`,
+				enabled ? { enabled, confirm_active_bookings: true } : { enabled }, token, projectId);
+			if (isCurrent()) reload += 1;
+		} catch {
+			if (isCurrent()) limitError = true;
+		} finally {
+			limitBusy = false;
+		}
+	}
+
 	const resident = $derived(details?.resident);
 	const projectId = $derived(resident?.project_id);
 	const sameProject = $derived(Boolean(projectId && projectId === $auth.projectId));
@@ -70,21 +141,51 @@
 		return () => request.abort();
 	});
 
-	async function loadBookings(id: string, token: string, projectId: string, signal: AbortSignal): Promise<GpuReservation[]> {
+	let powerSaving = $state(false);
+	let powerError = $state('');
+	/** A refused change leaves the clicked radio checked; drawing the choice again shows the stored mode. */
+	let powerChoice = $state(0);
+	async function changePowerMode(mode: GpuReservationMode) {
+		const row = resident;
+		const { token, projectId } = $auth;
+		if (!row?.capabilities?.power || !details?.canManage || !token || !projectId || powerSaving || mode === (row.power?.mode ?? 'resident')) return;
+		if (mode === 'on_demand' && !(await confirmDialog(`${t('power.confirm')} ${t('power.gpuHeld')}`))) {
+			powerChoice += 1;
+			return;
+		}
+		if ($auth.projectId !== projectId || $auth.token !== token || resident?.resident_id !== row.resident_id) return;
+		powerSaving = true;
+		powerError = '';
+		try {
+			await api.put<ResidentPower>(`/api/v1/gpu-reservations/resident-instances/${encodeURIComponent(row.resident_id)}/power`, { mode, confirm_shutdown: mode === 'on_demand' }, token, projectId);
+			reload += 1;
+		} catch (error) {
+			powerChoice += 1;
+			powerError = reservationErrorText(error, tr('error.generic'));
+		} finally {
+			powerSaving = false;
+		}
+	}
+
+	async function loadBookings(id: string, token: string, projectId: string, signal: AbortSignal, manager: boolean): Promise<GpuReservation[]> {
 		const now = Date.now();
 		// The API returns overlapping windows, so a booking that began before now is included.
 		const params = new URLSearchParams({
-			from: new Date(now).toISOString(),
+			from: new Date(now - (manager ? 7 * 86_400_000 : 0)).toISOString(),
+			resident_id: id,
 			to: new Date(now + MAX_HORIZON_MS).toISOString(),
 		});
+		if (manager) params.set('include_session_end_reports', 'true');
 		const bookings: GpuReservation[] = [];
 		while (!signal.aborted) {
 			const result = await api.get<{ items: GpuReservation[]; next_cursor: string | null }>(
 				`/api/v1/gpu-reservations?${params}`, token, projectId, { signal, refresh: true },
 			);
 			for (const row of result.items) {
-				if (row.mode === 'resident' && row.resident_id === id && Date.parse(row.ends_at) > now
-					&& statusHoldsResidentWindow(row.status)) bookings.push(row);
+				if (row.mode === 'resident' && row.resident_id === id && (
+					(Date.parse(row.ends_at) > now && statusHoldsResidentWindow(row.status))
+					|| (manager && row.session_end_status)
+				)) bookings.push(row);
 			}
 			if (!result.next_cursor) break;
 			params.set('cursor', result.next_cursor);
@@ -104,7 +205,7 @@
 			}
 			const resolveNames = settings.can_manage && resident.project_id === projectId;
 			const [bookings, flavor, image, network] = await Promise.all([
-				loadBookings(id, token, projectId, signal),
+				loadBookings(id, token, projectId, signal, settings.can_manage),
 				resolveNames && resident.flavor_id ? api.get<FlavorOption[]>('/api/v1/flavors', token, projectId, options)
 					.then(rows => rows.find(row => row.id === resident.flavor_id)).catch(() => undefined) : undefined,
 				resolveNames && resident.image_id ? api.get<ImageInfo[]>('/api/v1/images', token, projectId, options)
@@ -126,22 +227,36 @@
 </svelte:head>
 
 <PageShell class="space-y-5">
-	{#if inPanel}
-		<Button href={residentDetailHref(residentId)} variant="secondary" size="sm">{t('detail.openPage')}</Button>
-	{:else}
+	{#if !inPanel}
 		<Button href="/dashboard/compute/gpu-reservations" variant="secondary" size="sm">{t('detail.back')}</Button>
 	{/if}
-	<PageHeader breadcrumb={ti('gpuReservation.breadcrumb')} title={resident?.name ?? t('detail.title')} class="break-words">
+	<PageHeader breadcrumb={ti('gpuReservation.breadcrumb')} title={resident?.name ?? t('detail.title')} class={inPanel ? "pr-12 [overflow-wrap:anywhere]" : "[overflow-wrap:anywhere]"}>
 		{#snippet actions()}
+			{#if inPanel}<Button href={residentDetailHref(residentId)} variant="secondary" size="sm">{t('detail.openPage')}</Button>{/if}
 			{#if resident}
 				{#if resident.management}<Pill tone="neutral">{residentOriginLabel(resident.management)}</Pill>{/if}
 				<Pill tone={resident.ready ? 'success' : residentShownStatus(resident) === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(residentShownStatus(resident))}</Pill>
+			{/if}
+			{#if details?.canManage && resident && resident.status !== 'removing' && !editingName}
+				<Button variant="secondary" onclick={() => { displayName = resident!.name; renameError = ''; editingName = true; }}>{tr('resident.rename')}</Button>
 			{/if}
 			{#if details?.canManage && sameProject && resident?.instance_id}
 				<Button href={`/dashboard/compute/instances/${encodeURIComponent(resident.instance_id)}`}>{t('detail.instance')}</Button>
 			{/if}
 		{/snippet}
 	</PageHeader>
+	{#if editingName && details?.canManage}
+		<form class="space-y-3 rounded-lg border border-line p-4" onsubmit={saveName}>
+			<Field label={tr('resident.name')} for={renameId} required help={tr('resident.nameHint', { count: displayName.length, max: 63 })}>
+				<TextInput id={renameId} name="name" bind:value={displayName} maxlength={63} required disabled={renameBusy} />
+			</Field>
+			{#if renameError}<Alert tone="danger">{renameError}</Alert>{/if}
+			<div class="flex flex-wrap gap-2">
+				<Button type="submit" disabled={renameBusy || !displayName.trim()}>{tc('actions.confirm')}</Button>
+				<Button variant="secondary" disabled={renameBusy} onclick={() => { editingName = false; }}>{tc('actions.cancel')}</Button>
+			</div>
+		</form>
+	{/if}
 	{#if loadState === 'loading'}
 		<LoadingState variant="section" />
 	{:else if loadState === 'error'}
@@ -153,12 +268,30 @@
 		<Alert tone="warning">{t('detail.notFound')}</Alert>
 	{:else if details && resident}
 		{@const disk = resident.boot_volume_size_gb ?? details.flavor?.disk}
+		{#if resident.power}
+			<Card surface="base">
+				{#if details.canManage && resident.capabilities?.power}
+					{#key powerChoice}<ResidentPowerChoice mode={resident.power.mode} onselect={changePowerMode} locked={powerSaving} />{/key}
+				{:else if resident.capabilities?.power === false}
+					<p class="text-sm text-ink-2">{t('power.unsupported')}</p>
+				{/if}
+				{#if resident.power.mode === 'on_demand'}<p class="mt-2 text-sm text-ink-2">{t('power.gpuHeld')}</p>{/if}
+				{#if resident.power.failed}<Alert tone="danger">{t('power.failed')}</Alert>
+				{:else if resident.power.state === 'starting'}<Alert tone="info">{t('power.starting')}</Alert>
+				{:else if resident.power.kept_on}<Alert tone="warning">{resident.power.kept_on === 'guest_busy' ? t('power.guestBusy') : resident.power.kept_on === 'usage_unknown' || resident.power.kept_on === 'stop_failed' ? t('power.unknown') : t('power.workBusy')}</Alert>{/if}
+				{#if powerError}<Alert tone="danger">{powerError}</Alert>{/if}
+			</Card>
+		{/if}
+		{#if resident.architecture === 'arm64'}<Alert tone="warning">{te('hardware.armWarning')}</Alert>{/if}
 		<Card surface="base">
 			<dl class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
 				<div class="min-w-0">
 					<dt class="text-sm text-ink-2">{ti('gpuReservation.profile')}</dt>
 					<dd class="mt-1"><GpuSpec row={resident} /></dd>
 				</div>
+				{@render summaryRow(t('cpu.model'), resident.cpu?.model ?? tc('quota.unknown'))}
+				{@render summaryRow(t('cpu.cores'), resident.cpu?.cores != null ? number.format(resident.cpu.cores) : tc('quota.unknown'))}
+				{#if resident.guest_tools}<ReservationGuestTools tools={resident.guest_tools} />{/if}
 				{#if details.canManage}
 					{@render summaryRow(t('column.project'), projectName)}
 					{#if resident.management === 'linked' && resident.instance_name}
@@ -194,6 +327,18 @@
 				<p class="mt-4 break-words text-sm text-ink-2">{t('detail.projectMismatch', { project: projectName })}</p>
 			{/if}
 		</Card>
+		{#if details.canManage && resident.gpu_device_limit_enabled !== undefined}
+			<Card surface="base">
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<h2 class="text-lg font-semibold text-ink-0">{t('deviceLimit.title')}</h2>
+					<Button variant="secondary" disabled={limitBusy} onclick={() => setLimit(resident.resident_id, !resident.gpu_device_limit_enabled)}>
+						{resident.gpu_device_limit_enabled ? t('deviceLimit.turnOff') : t('deviceLimit.turnOn')}
+					</Button>
+				</div>
+				<p class="mt-2 text-sm text-ink-2">{t('deviceLimit.help')}</p>
+				{#if limitError}<Alert tone="danger" class="mt-2">{t('deviceLimit.saveError')}</Alert>{/if}
+			</Card>
+		{/if}
 		{#if $auth.token && $auth.projectId}
 			{#key $scope}
 				<ResidentGraphs {resident} token={$auth.token} projectId={$auth.projectId} />
@@ -228,6 +373,7 @@
 								<p class="text-sm text-ink-2"><time datetime={booking.starts_at}>{date.format(new Date(booking.starts_at))}</time> – <time datetime={booking.ends_at}>{date.format(new Date(booking.ends_at))}</time></p>
 								{#if booking.gpu_count > 1}<p class="text-sm text-ink-2">{bookingGpuLabels(booking)}</p>{/if}
 								{#if bookingResizeNotice(booking)}<Alert tone="warning">{bookingResizeNotice(booking)}</Alert>{/if}
+								<SessionEndStatus status={booking.session_end_status} report={details.canManage ? booking.session_end_report : null} />
 								{#if booking.note}<p class="whitespace-pre-wrap break-words text-sm text-ink-2">{booking.note}</p>{/if}
 							</li>
 						{/each}

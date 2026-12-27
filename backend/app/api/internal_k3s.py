@@ -8,10 +8,12 @@ import logging
 import re
 
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import JSONResponse
 from openstack.exceptions import ResourceNotFound
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.config import get_settings
+from app.services import gpu_admission, identity_roles, nova
 from app.services.gpu_inventory import (
     GpuQuotaDenied,
     GpuQuotaUnavailable,
@@ -112,3 +114,96 @@ async def k3s_gpu_admission(
         return {"gpu_required": bool(gpu_required)}
     finally:
         await asyncio.to_thread(conn.close)
+
+
+class GpuReservationRequest(GpuAdmissionRequest):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    provisioning_key: str
+
+
+class GpuReservationResponse(GpuAdmissionResponse):
+    provisioning_key: str
+
+
+@router.post("/gpu-admission/reservations", response_model=GpuReservationResponse, status_code=201)
+async def k3s_gpu_reservation(
+    req: GpuReservationRequest,
+    _: None = Depends(_require_gpu_admission_token),
+):
+    """Authorize one Stampede worker Nova POST, but only after the SQL commit."""
+    project_id, flavor_id, key = req.project_id, req.flavor_id, req.provisioning_key
+    if not _RESOURCE_ID_RE.fullmatch(project_id) or not _RESOURCE_ID_RE.fullmatch(flavor_id):
+        raise HTTPException(400, "Invalid project_id or flavor_id")
+    if not gpu_admission.KEY_PATTERN.fullmatch(key):
+        raise HTTPException(400, "Invalid provisioning_key")
+
+    conn = None
+    try:
+        conn = await get_service_project_connection()
+
+        def project_flavor():
+            flavor = conn.compute.get_flavor(flavor_id)
+            if flavor is None or flavor.id != flavor_id:
+                raise gpu_admission.NoMatchingFlavor
+            if flavor.is_public is not True and not any(
+                (entry.get("tenant_id") or entry.get("project_id")) == project_id
+                for entry in conn.compute.get_flavor_access(flavor_id)
+            ):
+                raise gpu_admission.NoMatchingFlavor
+            info = nova._flavor_info(conn.compute, flavor, raw=False)
+            if not any(
+                spec == "pci_passthrough:alias"
+                or (
+                    spec.startswith("resources")
+                    and spec.partition(":")[2] not in {"", "VCPU", "PCPU", "MEMORY_MB", "DISK_GB"}
+                )
+                for spec in info.extra_specs
+            ):
+                raise gpu_admission.NoMatchingFlavor
+            return info
+
+        async def load_flavor():
+            try:
+                return await identity_roles._to_completion(asyncio.to_thread(project_flavor))
+            except Exception as exc:
+                raise gpu_admission.NoMatchingFlavor from exc
+
+        async def check_fit(flavor):
+            from app.services.flavor_capacity import evaluate_flavor_capacities
+
+            # Drover submits without an availability-zone override.
+            fits = await evaluate_flavor_capacities([flavor], project_id=project_id, availability_zone=None)
+            fit = fits.get(flavor.id)
+            if fit is not None and fit.status == "insufficient":
+                raise gpu_admission.NoFreeGpu
+            # Unknown physical fit is not a positive claim. Nova is the scheduler;
+            # it can reject the attempt even if quota usage/limits are provable.
+
+        await gpu_admission.reserve(
+            conn,
+            project_id,
+            flavor_id,
+            source=gpu_admission.DROVER,
+            provisioning_key=key,
+            load_flavor=load_flavor,
+            check_fit=check_fit,
+        )
+    except gpu_admission.ReservationExists:
+        return JSONResponse(status_code=409, content={"code": "gpu_reservation_exists"})
+    except gpu_admission.NoMatchingFlavor:
+        return JSONResponse(status_code=409, content={"code": "no_matching_gpu_flavor"})
+    except gpu_admission.NoFreeGpu:
+        return JSONResponse(status_code=409, content={"code": "no_free_gpu"})
+    except GpuQuotaDenied:
+        return JSONResponse(status_code=409, content={"code": "gpu_quota_exceeded"})
+    except Exception:
+        _logger.warning("K3s GPU reservation unavailable")
+        return JSONResponse(status_code=503, content={"code": "gpu_reservation_unavailable"})
+    finally:
+        if conn is not None:
+            try:
+                await asyncio.to_thread(conn.close)
+            except Exception:
+                _logger.warning("K3s GPU reservation connection cleanup failed")
+    return {"gpu_required": True, "provisioning_key": key}

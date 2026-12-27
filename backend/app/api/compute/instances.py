@@ -374,6 +374,7 @@ async def get_instance(
     token_info: dict = Depends(get_token_info),
     cm: CacheMode = Depends(cache_mode),
 ):
+    from app.services import reservation_guest_tools
     from app.services.instance_boot import guest_last_boot_at
 
     pid = conn._afterglow_project_id
@@ -402,8 +403,10 @@ async def get_instance(
         raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
 
     response.headers["Cache-Control"] = "no-store"
+    reservation_tools = (server.metadata or {}).get("afterglow_reservation_guest_tools") == "1"
     return {
         **detail,
+        "guest_tools": await reservation_guest_tools.detail("on_demand", server.id, expected=reservation_tools),
         "status": server.status,
         "task_state": server.task_state,
         "last_boot_at": await guest_last_boot_at(server.id, server.project_id),
@@ -680,6 +683,7 @@ async def create_instance(
         FlavorEligibilityDenied,
         FlavorEligibilityUnavailable,
         admit_flavor,
+        mark_admission_dispatched,
         release_admission,
     )
     from app.services.gpu_quota import GpuQuotaDenied, GpuQuotaUnavailable
@@ -825,6 +829,8 @@ async def create_instance(
         meta.update(usage_metadata)
         if reservation_id is not None:
             meta["afterglow_gpu_reservation_id"] = reservation_id
+            if not password_plan.windows:
+                meta["afterglow_reservation_guest_tools"] = "1"
         if resident_id is not None:
             meta["afterglow_gpu_resident_id"] = resident_id
         if management_group is not None:
@@ -835,6 +841,7 @@ async def create_instance(
             meta[_DATA_SHARE_METADATA_KEY] = ",".join(dm["file_storage_id"] for dm in data_mounts_info)
 
         instance_usage.require_creation_schedule_current(meta)
+        meta.update(mark_admission_dispatched(admission))
         server = await run_native(
             nova.create_server,
             conn,
@@ -1022,6 +1029,7 @@ async def create_instance_async(
         FlavorEligibilityDenied,
         FlavorEligibilityUnavailable,
         admit_flavor,
+        mark_admission_dispatched,
         release_admission,
     )
     from app.services.gpu_quota import GpuQuotaDenied, GpuQuotaUnavailable
@@ -1174,6 +1182,7 @@ async def create_instance_async(
                 meta[_DATA_SHARE_METADATA_KEY] = ",".join(dm["file_storage_id"] for dm in data_mounts_info)
 
             instance_usage.require_creation_schedule_current(meta)
+            meta.update(mark_admission_dispatched(admission))
             server = await run_native(
                 nova.create_server,
                 conn,

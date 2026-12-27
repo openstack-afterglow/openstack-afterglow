@@ -68,7 +68,7 @@ describe('loading while scrolling', () => {
 		history.show('1d', 'power', NOW - 30.4 * DAY, NOW - 29.6 * DAY);
 		expect(history.tiles.size).toBe(0);
 		await settle();
-		expect(calls.some((call) => call.params.get('metrics') === 'gpu_power,gpu_power_limit')).toBe(true);
+		expect(calls.some((call) => call.params.get('metrics') === 'gpu_power,gpu_power_limit,cpu,memory')).toBe(true);
 		const asked = calls.length;
 		history.show('1d', 'use', NOW - 30.4 * DAY, NOW - 29.6 * DAY);
 		expect(history.tiles.size).toBe(loaded);
@@ -123,6 +123,6 @@ it('reads the latest values of the usual metrics and of the chosen graph', async
 	history.refresh();
 	calls.filter((call) => call.params.get('step') === '120').forEach((call) => call.resolve());
 	await flush();
-	expect(Object.keys(history.readings.get('a')!.metrics).sort()).toEqual(['cpu', 'gpu_mem', 'gpu_power', 'gpu_power_limit', 'gpu_util', 'memory']);
+	expect(Object.keys(history.readings.get('a')!.metrics).sort()).toEqual(['cpu', 'gpu_mem', 'gpu_mem_total', 'gpu_power', 'gpu_power_limit', 'gpu_util', 'memory']);
 	expect(history.readAt).toBeLessThanOrEqual(NOW);
 });

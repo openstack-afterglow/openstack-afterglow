@@ -164,6 +164,22 @@ describe('McpAccessSection', () => {
 		siteConfig.update((config) => ({ ...config, services: { ...config.services, mcp: false } }));
 	});
 
+	it.each(['oauth', 'api'] as const)('shows the %s catalogue and guides reconnection without changing grants', async (kind) => {
+		const legacy = { ...activeToken, catalogue_version: 1, latest_catalogue_version: 2 };
+		const current = { ...legacy, id: 'latest', grant_id: 'latest-grant', catalogue_version: 2 };
+		api.get.mockImplementation((path: string) => Promise.resolve(
+			path.endsWith('/grants') || path.endsWith('/mcp-tokens') ? [legacy, current] : accountResponse(path)
+		));
+		render(McpAccessSection);
+		if (kind === 'api') await selectMethod(kind);
+		await screen.findByText(t('mcp.catalogueVersion', { current: 1, latest: 2 }));
+		expect(screen.getByText(t('mcp.catalogueVersion', { current: 2, latest: 2 }))).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: t('mcp.reconnect') }));
+		expect(screen.getByText(t(kind === 'oauth' ? 'mcp.reconnectOAuth' : 'mcp.reconnectKey'))).toBeTruthy();
+		expect(api.post).not.toHaveBeenCalled();
+		expect(api.delete).not.toHaveBeenCalled();
+	});
+
 	it.each(['oauth', 'api'] as const)('lists the same account-owned %s connection across projects, domains and no workspace', async (selected) => {
 		const record = { ...activeToken, name: 'Account-owned connection', owner_project_id: 'issuance-project', owner_project_name: 'Saved origin',
 			projects: [{ id: 'approved-one', name: 'Saved approved one' }, { id: 'approved-two', name: 'Saved approved two' }] };

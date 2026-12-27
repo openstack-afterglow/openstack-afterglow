@@ -7,15 +7,82 @@
 
 ## [Unreleased]
 
-### Security
-
-- 이미지 처리 라이브러리 Pillow를 12.3.0에서 13.0.0으로, 인증서 묶음 certifi를 2026.10.19로 올려 공개된 보안 권고를 반영했습니다. Pillow의 GHSA-rr9w-vmjp-9cg9는 아직 수정 버전이 없으며, Afterglow는 해당 기능(`ImageMath`)을 쓰지 않습니다.
-- Pillow is updated from 12.3.0 to 13.0.0 and the certifi certificate bundle to 2026.10.19 for their published security advisories. GHSA-rr9w-vmjp-9cg9 has no fixed Pillow release yet; Afterglow does not use the affected `ImageMath` feature.
-
 ### Added
 
 - 이미지 화면에 `서버 가져오기 (P2V)`를 추가했습니다. 꺼진 물리 서버의 전체 디스크 파일(RAW 권장, qcow2 가능)을 비공개 이미지로 올리고 BIOS/UEFI를 지정한 뒤 기존 VM 생성 화면으로 이어갑니다. 이 이미지는 Afterglow에서 public/community로 바꿀 수 없습니다. 절차와 업로드 한도는 [안내서](docs/p2v-import.md)에 있습니다.
 - Added `Import server (P2V)` to the Images page. Upload a whole-disk file of a powered-off physical server (RAW recommended, or qcow2) as a private image, choose BIOS or UEFI, and continue in the existing VM wizard. Afterglow refuses to make these images public or community.
+
+### Fixed
+
+- AI 채팅에서 `generate_image`로 이미지를 만드는 동안(승인 뒤 이어서 실행할 때 포함) 대화에 진행 표시가 없던 문제를 고쳤습니다. 시작 대기와 생성 중을 표시하고, 실패하거나 취소되면 움직이는 표시 대신 결과 문구를 남깁니다. 진행률은 제공되지 않으므로 표시하지 않습니다.
+- AI chat now shows that `generate_image` is waiting or working, also after an approval. A failure or cancellation leaves a plain message. No percentage is shown, because none is reported.
+
+## [1.58.28] - 2026-12-27 (UTC)
+
+### Added
+
+- 상주 캘린더의 시간 축을 Ctrl+휠·트랙패드 핀치·버튼·키로 확대·축소하고 배율을 사용자별로 기억합니다. Alt+휠로 좌우 이동합니다.
+- The resident calendar time axis zooms with Ctrl+wheel, trackpad pinch, buttons and keys, remembers the level per user, and scrolls sideways with Alt+wheel.
+- 인스턴스를 vCPU → 메모리 → 전체 VRAM → 단일 최대 VRAM → GPU 수 순으로 정렬하고(기준별 선택 가능), 이름·IP·상태·사용률과 사양을 차례로 보여 줍니다. 외부 서버 사양은 사용량 수집으로 채워집니다.
+- Instances are ordered by vCPU, memory, total VRAM, largest single VRAM and GPU count (each selectable), with name, IP, status, usage and sizes. External server sizes are filled in by usage collection.
+- 예약 창은 고른 시간에 비어 있는 인스턴스·GPU만 보여 주며, CPU·RAM 줄에는 실제 수집값 그래프를 그립니다.
+- The booking form offers only instances and GPUs free in the chosen window, and CPU/RAM rows graph collected samples.
+- 등록된 인스턴스와 외부 서버의 상세 화면에 게스트가 보고한 CPU 모델과 코어 수를 표시합니다.
+- Registered instance and external server details show guest-reported CPU model and core count.
+
+- 고성능 컴퓨팅 예약 페이지에서 접속 가능한 본인 예약의 SSH 안내를 바로 열거나 나중에 다시 열 수 있습니다.
+- Open SSH details for your ready high-performance bookings on entry, or dismiss the notice and reopen them later.
+- Ubuntu ARM64 외부 서버에 아키텍처·CPU 표시와 x86 호환성 안내를 추가했습니다. NVIDIA GB10은 CPU/GPU 통합 메모리를 한 번만 표시하고, 미지원 VRAM·전력 한도·팬 등은 0으로 표기하지 않습니다. 타임라인은 확인된 전용 VRAM 용량 순으로 정렬할 수 있습니다.
+- External Ubuntu ARM64 servers show architecture, CPU and an x86 compatibility warning. NVIDIA GB10 shows one shared CPU/GPU memory pool; unavailable VRAM, power limits and fan metrics do not become zero. The timeline can sort by known dedicated VRAM.
+- 고성능 컴퓨팅 예약의 사용자당 한도를 고정 6건에서 기본 4건(진행 중 + 예정)으로 바꾸고, 도메인 기본값과 사용자별 값을 도메인 매니저가 조정할 수 있습니다. 기존 예약은 취소하지 않습니다. 캘린더와 예약 폼에서 사용량과 다음 종료를 확인할 수 있습니다(SQL 147).
+- High-performance computing reservations now limit how many running and upcoming bookings each user may hold across the domain: 4 by default (replacing the fixed limit of 6), adjustable by domain managers per domain and per user. Usage is shown in the booking form and calendar; existing bookings are never cancelled (SQL 147).
+- 고성능 컴퓨팅 예약에 사용자별 건수 한도를 추가했습니다. 진행 중·예정 예약을 도메인 전체에서 세며 기본 4건(기존 고정 상한 6건 대체)이고, 도메인 매니저가 도메인 기본값과 사용자별 값을 정합니다. 예약 화면과 달력에 사용량을 표시하며 기존 예약은 취소하지 않습니다(SQL 147).
+
+- 외부 서버나 상주 인스턴스에 같은 이름의 계정이 이미 있으면 거부하지 않고 `이름_<8자리>` 계정을 만들어 씁니다. 기존 계정은 건드리지 않으며, 같은 사용자는 계속 같은 계정을 씁니다. 상주 예약의 계정과 SSH 명령은 접속이 열린 뒤 표시합니다.
+- When an account of the wanted name already exists on an external server or resident instance, a `name_<8 hex>` account is used instead of refusing. The existing account is untouched and a user keeps the same account. Resident bookings show the account and SSH command once access is open.
+- 상주 예약 종료 결과를 확인해 기록합니다(SQL 148). 정리가 미해결이면 겹치는 GPU의 배정을 보류합니다. 매니저는 종료 보고서를, 예약자는 자신의 세션 종료 상태를 볼 수 있습니다.
+- Resident booking shutdown is verified and recorded (SQL 148). Overlapping GPU allocations remain blocked while cleanup is unresolved. Domain managers can view the report; renters see their own session status.
+
+- 고성능 컴퓨팅 예약 인스턴스에 누락된 `curl`, `wget`, CA 인증서와 검증된 `uv`/`uvx`를 백그라운드에서 설치하고 상세 화면에 결과를 표시합니다. 기존 uv와 사용자별 환경은 유지됩니다.
+- High-performance reservation guests get missing `curl`, `wget`, CA certificates and verified `uv`/`uvx` in the background, with advisory status in instance details. Existing uv and per-user environments are preserved.
+- MCP 도구 카탈로그 2에서 고성능 컴퓨팅 자원·빈 슬롯·내 예약·SSH 접속 정보를 조회하고, 확인 후 예약 생성·연장·취소를 할 수 있습니다. 새 동의 또는 새 개인 키가 필요하며 기존 연결은 카탈로그 1로 유지됩니다(SQL 144).
+- MCP tool catalogue 2 adds high-performance computing availability, own bookings and SSH details, and confirmed create, extend and cancel operations. Approve access again or issue a new personal key; old grants remain on catalogue 1 (SQL 144).
+
+- Stampede가 GPU 워커마다 Afterglow에서 quota 예약을 받은 뒤 Nova에 제출합니다. 일반 GPU 생성과 같은 한도를 공유하고, 제출이 불확실한 예약은 만료시키지 않습니다(SQL 143).
+- Stampede reserves GPU quota per worker before submitting to Nova. Afterglow direct GPU creation shares the same accounting, and uncertain reservations do not expire (SQL 143).
+- 외부 서버를 한 줄 명령(`curl … | sudo bash`)으로 추가합니다. 마법사에서 서버 정보를 입력하고 동의한 뒤 서버에서 한 번 실행하면 준비, 호스트 키 확인, 접속 점검, 등록, 패키지 정보 확인이 이어지고 마법사에 단계가 표시됩니다. 스크립트는 없는 패키지만 설치하며 재부팅하거나 설치된 패키지, 커널, GPU 드라이버, SSH 설정을 바꾸지 않습니다. 명령은 30분 동안 서버 하나에만 쓸 수 있습니다. 기존 인스턴스를 연결할 때도 같은 방식으로 관리 계정을 준비합니다. `public_api_base`가 HTTPS가 아니면 지금처럼 전체 명령을 표시합니다. 데이터베이스 스키마는 바뀌지 않습니다. Kolla 배포는 코드가 접근 로그에 남지 않도록 HAProxy 설정을 함께 갱신하고, 다른 프록시를 쓰면 `/api/v1/setup/`의 접근 로그를 끄세요. [외부 서버 안내](docs/external-servers.md#한-줄-명령으로-추가)
+- External servers are added with one command (`curl … | sudo bash`). After the manager has entered the server and agreed, one run on the server prepares it, compares the host key, checks the connection, registers it and reads its package information, and the wizard shows each stage. The script installs only packages that are missing; it never restarts the server or changes installed packages, the kernel, GPU drivers or SSH settings. A command works for 30 minutes and for one server. Linking an existing instance uses the same way to prepare its management account. Without an HTTPS `public_api_base` the wizard shows the whole commands as before. No schema change. Kolla deployments must update the HAProxy configuration as well, so that codes stay out of access logs; turn off access logs of `/api/v1/setup/` in any other proxy.
+- 지원되는 상주 GPU 인스턴스에서 예약 계정에 배정된 NVIDIA 장치만 허용하는 인스턴스별 설정과 예약별 확인 상태를 제공합니다. 기존·신규 인스턴스 모두 기본값은 꺼짐이며, 업그레이드만으로 기존 예약 계정의 작업이나 장치 정책을 바꾸지 않습니다. 도메인 매니저가 활성 예약이 있는 인스턴스의 제한을 켜려면 실행 중인 프로그램 종료와 crontab·at·linger 삭제를 명시적으로 확인해야 합니다. 제한을 꺼도 실행 중인 프로그램은 계속 실행됩니다.
+- On supported resident GPU instances, managers can opt in to restricting booking accounts to their assigned NVIDIA devices. The default is off for both existing and new instances. Enabling the limit during a booking requires explicit confirmation before stopping its programs and removing crontab, at jobs and lingering. Disabling the limit leaves programs running; renters see the observed enforcement state.
+- 상주형 도메인의 등록 인스턴스에 상주·비상주 전원 방식이 생겼습니다. 비상주 인스턴스는 평소에 꺼 두고 예약 전에 켜며, 예약이 끝나고 아무도 쓰지 않을 때 정상 종료합니다. 꺼져 있어도 GPU는 계속 점유합니다. 기존 인스턴스는 모두 상주로 남습니다.
+- Registered instances can be non-resident: switched off when unused, started ahead of a booking and shut down gracefully afterwards. A switched-off instance still holds its GPU. Existing instances stay resident.
+- Palimpsest Hub 대시보드에서 같은 프로젝트의 본인이 만든 게시 이미지와 종료된 빌드 작업을 삭제할 수 있습니다. 사용 중인 이미지는 거부 사유를 표시하며 레이어 파일은 Hub에 남아 저장 공간이 줄지 않습니다.
+- The Palimpsest Hub dashboard can delete eligible own published images and finished build jobs. In-use images are refused with a reason; layer files remain on the Hub and storage does not shrink.
+
+### Changed
+
+- 상주 캘린더의 예약은 드래그로만 만듭니다(한 번 누르기로는 열리지 않음). 이동 간격 선택과 이전·다음 버튼, 상세 그래프의 '값을 볼 시점' 슬라이더를 없애고 그래프 위를 가리켜 값을 읽습니다.
+- Resident calendar bookings are drawn by dragging only. The interval choice, previous/next buttons and the detail graphs’ time slider are removed; point at a graph to read a value.
+- 인스턴스 상세 패널에서 닫기 버튼 위쪽 여백을 줄이고 사용량 그래프 축의 날짜 표기를 짧게 표시합니다.
+- The instance detail panel removes the extra close-button row and shortens usage graph date labels.
+
+- 도메인 매니저가 등록된 인스턴스와 외부 서버의 표시 이름을 수정할 수 있으며, 화면은 전체 이름을 줄바꿈해 표시합니다.
+- Domain managers can edit registered instance and external server display names; views wrap the full name.
+
+- 비상주 예약(비상주 인스턴스와 예약마다 생성하는 방식)은 지금부터 30분 뒤 이후에만 시작할 수 있습니다(`[gpu] on_demand_lead_minutes`). 상주 예약과 연장은 그대로입니다.
+- Non-resident bookings must start at least 30 minutes ahead. Resident bookings and extensions are unchanged.
+- Drover 클러스터 생성에서 워크로드를 먼저 선택하고, 앱 목록 상태·최소 사양·스키마 입력을 표시합니다.
+- Drover 관리자 프리셋에서 에이전트 플레이버를 목록으로 선택하고, 클러스터 상세 개요에서 앱 설치 단계와 준비 완료 후 접속 방법을 먼저 표시합니다.
+
+### Fixed
+
+- 튜토리얼을 끝내면 로그인 화면으로 빠지지 않고 시작한 페이지로 돌아갑니다. 로그인 세션은 기존 검증 절차로 복원합니다.
+- 큰 창에서도 로그인 화면의 두 패널과 상단 메뉴가 화면을 끝까지 채웁니다.
+
+### Security
+
+- 이미지 처리 라이브러리 Pillow를 12.3.0에서 13.0.0으로, 인증서 묶음 certifi를 2026.10.19로 올려 공개된 보안 권고를 반영했습니다. Pillow의 GHSA-rr9w-vmjp-9cg9는 아직 수정 버전이 없으며, Afterglow는 해당 기능(`ImageMath`)을 쓰지 않습니다.
+- Pillow is updated from 12.3.0 to 13.0.0 and the certifi certificate bundle to 2026.10.19 for their published security advisories. GHSA-rr9w-vmjp-9cg9 has no fixed Pillow release yet; Afterglow does not use the affected `ImageMath` feature.
 
 ## [1.58.27] - 2026-12-26 (UTC)
 

@@ -13,8 +13,8 @@
 </script>
 
 <div class="space-y-5">
-	<Field label={tn('resident.name')} for={`${id}-name`} required help={t('disk.nameHelp')} error={draft.missing === 'nameTaken' ? t('missing.nameTaken') : undefined}>
-		<TextInput id={`${id}-name`} name="name" bind:value={draft.name} maxlength={64} autocomplete="off" required />
+	<Field label={tn('resident.name')} for={`${id}-name`} required help={t('disk.nameHelp') + ' ' + tn('resident.nameHint', { count: draft.name.length, max: 63 })} error={draft.missing === 'nameTaken' ? t('missing.nameTaken') : undefined}>
+		<TextInput id={`${id}-name`} name="name" bind:value={draft.name} maxlength={63} autocomplete="off" required />
 	</Field>
 	<Field label={tr('create.disk')} for={`${id}-disk`} required
 		help={draft.minDisk > 1 ? tw('config.rootDisk.minimumHelp', { min: draft.minDisk }) : undefined}

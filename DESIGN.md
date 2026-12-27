@@ -2,6 +2,8 @@
 
 DB instance details use the shared horizontally scrollable `Tabs` below the persistent name/status header. The overview owns instance deletion; connection, databases, users and backups own their respective actions. Direct pages and the project drawer expose the same keyboard and deep-link behavior.
 
+External GPU hosts use the existing Pill for `arm64`/`amd64`, wrapping CPU text and a warning Alert for ARM compatibility in registration, details and booking. GB10 shows one shared CPU/GPU capacity instead of separate RAM and VRAM totals. Dedicated VRAM sorting places unknown/shared entries after known capacities; sparse metrics stay visibly unavailable rather than zero.
+
 ## Product character & authority
 
 Afterglow is a dark-first cloud operations console: neutral graphite surfaces support dense operational work, warm orange identifies the single highest-priority affirmative action, and blue/purple remain reserved for data and semantic information. Light mode remaps the same semantic hierarchy; it is not a separate brand.
@@ -840,3 +842,11 @@ Use safe center alignment: a form taller than its panel must begin at the scroll
 MCP explicitly reviews client name/ID, full callback, exact requested scope strings and server deadline before proceeding to every available project and read/manage preview. Previous returns to that review without discarding selections; owner/ticket reload returns to the first step. Approval is available only on the permissions step and still uses the original current-authority constraints and payload. Denial is available at either step. Loading/error/unknown states remain real, with no gallery state selector or fabricated success.
 
 Language selection on an open standalone flow updates text in place. Never locale-key/remount a token-bearing or consent/callback page: username inspection can consume the link, and provider tickets and completed account results are intentionally memory-only. The root render boundary retains these entry instances while preserving existing navigation and session-owner invalidation.
+
+### Chat image generation progress — 2026-12-22
+
+An unfinished built-in `generate_image` call reserves a square placeholder (at most 16rem, never wider than the message) in the assistant turn: the shared character spinner, one decorative warm sweep and a localized `role=status` sentence for waiting or generating. No percentage, estimate or new token. Reduced motion removes the sweep and freezes the spinner. Failure or cancellation collapses it to a static text row (danger text for failure) with no spinner; a finished image replaces it. Pending or denied approvals and unknown outcomes show no placeholder.
+
+### 독립 로그인 셸의 뷰포트 경계
+
+`AuthStudioShell`은 현재 뷰포트 높이를 헤더 트랙과 나머지를 채우는 단일 콘텐츠 트랙으로 나눈다. 데스크톱의 아트와 폼 모두 그 트랙의 끝까지 늘어나며, 독립 인증 화면의 `EntryTopbar` 내부 내비게이션도 뷰포트 폭을 사용한다. 랜딩의 최대 폭은 유지한다. 좁거나 짧은 화면에서 폼은 패널 내부에서 스크롤하며, 목업 배너의 여유 공간도 레이아웃 대신 해당 스크롤 영역에 둔다.

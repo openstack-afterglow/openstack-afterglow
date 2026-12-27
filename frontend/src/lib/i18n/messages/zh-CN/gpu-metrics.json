@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "CPU 使用率：所有核心的平均值",
-	"navigation.interval": "上一段／下一段的间隔",
 	"graph.label": "图表",
 	"graph.gpu": "GPU",
 	"graph.machine": "整个实例",
@@ -50,7 +49,7 @@
 	"column.latest": "最新数值",
 	"edge.start": "不保留更早的记录",
 	"edge.end": "最多可预约到此处",
-	"hint.touch": "滑动可移动日期，点按可预约。长按后拖动可选择时间。",
+	"hint.touch": "滑动以浏览日期。长按后拖动以选择预约时段。",
 	"hint.scroll": "滑动可移动日期。",
 	"step": "{minutes} 分钟平均",
 	"lane.whole": "{name} 整体",
@@ -62,7 +61,6 @@
 	"detail.device": "选择 GPU",
 	"detail.whole": "全部",
 	"detail.range": "时间范围",
-	"detail.time": "查看数值的时间",
 	"detail.noProvided": "此设备不提供：{items}",
 	"detail.noCollected": "此期间未采集：{items}",
 	"detail.loadError": "无法加载用量。",

@@ -339,3 +339,93 @@ async def test_gpu_admission_cpu_flavor_works_without_gpu_quota(admission_client
     cloud.effective.assert_not_awaited()
     cloud.conn.compute.servers.assert_not_called()
     _assert_service_scope_preserved(cloud)
+
+
+RESERVATION_URL = f"{ADMISSION_URL}/reservations"
+RESERVATION_BODY = {**ADMISSION_BODY, "provisioning_key": "Stampede-operation-node-0"}
+
+
+@pytest.mark.parametrize(
+    "status_name, status, code",
+    [
+        ("GpuQuotaDenied", 409, "gpu_quota_exceeded"),
+        ("NoFreeGpu", 409, "no_free_gpu"),
+        ("NoMatchingFlavor", 409, "no_matching_gpu_flavor"),
+        ("ReservationExists", 409, "gpu_reservation_exists"),
+        ("GpuQuotaUnavailable", 503, "gpu_reservation_unavailable"),
+        ("RuntimeError", 503, "gpu_reservation_unavailable"),
+        (None, 201, None),
+    ],
+)
+async def test_stampede_reservation_wire_contract(
+    admission_client, admission_cloud, monkeypatch, status_name, status, code
+):
+    from app.services import gpu_admission, gpu_quota
+
+    errors = {
+        e.__name__: e
+        for e in (
+            gpu_quota.GpuQuotaDenied,
+            gpu_admission.NoFreeGpu,
+            gpu_admission.NoMatchingFlavor,
+            gpu_admission.ReservationExists,
+            gpu_quota.GpuQuotaUnavailable,
+            RuntimeError,
+        )
+    }
+    reserve = AsyncMock(side_effect=errors[status_name]() if status_name else None)
+    monkeypatch.setattr(gpu_admission, "reserve", reserve)
+    result = await admission_client.post(RESERVATION_URL, json=RESERVATION_BODY, headers=ADMISSION_HEADERS)
+    assert result.status_code == status
+    body = {"code": code} if code else {"gpu_required": True, "provisioning_key": RESERVATION_BODY["provisioning_key"]}
+    assert result.json() == body
+    assert reserve.call_args.args == (admission_cloud.conn, REQUEST_PROJECT, RESERVATION_BODY["flavor_id"])
+    assert reserve.call_args.kwargs["provisioning_key"] == RESERVATION_BODY["provisioning_key"]
+    assert reserve.call_args.kwargs["source"] == gpu_admission.DROVER
+    _assert_service_scope_preserved(admission_cloud)
+
+
+@pytest.mark.parametrize(
+    "body, headers, status",
+    [
+        (RESERVATION_BODY, {}, 401),
+        ({**RESERVATION_BODY, "gpu_count": 1}, ADMISSION_HEADERS, 422),
+        ({**RESERVATION_BODY, "provisioning_key": " spaced"}, ADMISSION_HEADERS, 400),
+        ({**RESERVATION_BODY, "provisioning_key": "a" * 256}, ADMISSION_HEADERS, 400),
+    ],
+)
+async def test_stampede_reservation_rejects_invalid_request(admission_client, admission_cloud, body, headers, status):
+    result = await admission_client.post(RESERVATION_URL, json=body, headers=headers)
+    assert result.status_code == status
+    _assert_no_cloud_work(admission_cloud)
+
+
+@pytest.mark.parametrize("visible", [True, False])
+async def test_stampede_reservation_checks_project_flavor_and_physical_fit(
+    admission_client, admission_cloud, monkeypatch, visible
+):
+    from app.models.compute import FlavorCapacityInfo
+    from app.services import flavor_capacity, gpu_admission
+
+    admission_cloud.flavor.is_public = False
+    admission_cloud.flavor.vcpus = 1
+    admission_cloud.flavor.ram = 2048
+    admission_cloud.flavor.disk = 0
+    admission_cloud.conn.compute.get_flavor_access.return_value = [
+        {"tenant_id": REQUEST_PROJECT if visible else "other"}
+    ]
+    fit = FlavorCapacityInfo(status="insufficient", checked_at="2026-12-26T12:00:00Z")
+    capacity = AsyncMock(return_value={ADMISSION_BODY["flavor_id"]: fit})
+    monkeypatch.setattr(flavor_capacity, "evaluate_flavor_capacities", capacity)
+
+    async def reserve(*_args, load_flavor, check_fit, **_kwargs):
+        flavor = await load_flavor()
+        assert flavor.extra_specs == {"pci_passthrough:alias": "RTX3090:1"}
+        await check_fit(flavor)
+        pytest.fail("unfit flavor must not reserve")
+
+    monkeypatch.setattr(gpu_admission, "reserve", reserve)
+    result = await admission_client.post(RESERVATION_URL, json=RESERVATION_BODY, headers=ADMISSION_HEADERS)
+    assert result.status_code == 409
+    assert result.json() == {"code": "no_free_gpu" if visible else "no_matching_gpu_flavor"}
+    assert capacity.await_count == int(visible)

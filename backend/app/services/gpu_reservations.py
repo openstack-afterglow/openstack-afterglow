@@ -15,13 +15,13 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import and_, func, or_, select, true
+from sqlalchemy import and_, or_, select, true
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 
+from app.config import get_settings
 from app.database import get_session_factory, is_db_available, is_db_configured
-from app.models.db import GpuReservation, GpuReservationCapacityLock, GpuReservationDomainSettings
+from app.models.db import GpuReservation, GpuReservationCapacityLock, GpuReservationDomainSettings, GpuResidentInstance
 from app.models.gpu_reservations import (
-    MAX_OPEN_RESERVATIONS_PER_USER,
     MAX_RESERVATION_HORIZON,
     CreateGpuReservationRequest,
     UpdateGpuReservationRequest,
@@ -30,6 +30,7 @@ from app.services import (
     compute_pools,
     gpu_access,
     gpu_audio,
+    gpu_booking_quota,
     gpu_github_keys,
     high_performance,
     identity_roles,
@@ -293,12 +294,63 @@ def _access_dto(row: GpuReservation) -> dict[str, Any] | None:
     if not row.access_user or not row.floating_ip:
         return None
     port = row.instance_request.get("ssh_port", 22)  # Only a server outside of OpenStack uses another one.
+    # A resident booking has an address from the start, but its account name is only certain once access was granted:
+    # the wanted name may belong to somebody else on that server.
+    user = None if row.mode == "resident" and not row.instance_id else row.access_user
     return {
-        "user": row.access_user,
+        "user": user,
         "host": row.floating_ip,
         "internal_ip": row.fixed_ip,
-        "command": gpu_access.ssh_command(row.access_user, row.floating_ip, port),
+        "command": gpu_access.ssh_command(user, row.floating_ip, port) if user else None,
     }
+
+
+_GPU_DEVICE_LIMIT = "_gpu_device_limit"
+
+
+async def _record_gpu_limit(reservation_id, resident_id, user, enabled, observation, now) -> None:
+    from app.services.gpu_resident_capabilities import gpu_device_limit_enabled
+
+    async with _storage() as session:
+        resident = await session.get(GpuResidentInstance, resident_id)
+        row = await session.get(GpuReservation, reservation_id, with_for_update=True)
+        if (
+            resident is None
+            or gpu_device_limit_enabled(resident) != enabled
+            or row is None
+            or row.resident_id != resident_id
+            or row.access_user != user
+            or row.status != "active"
+        ):
+            return
+        request = dict(row.instance_request)
+        if observation is None:
+            if _GPU_DEVICE_LIMIT not in request:
+                return
+            request.pop(_GPU_DEVICE_LIMIT)
+        else:
+            request[_GPU_DEVICE_LIMIT] = {**observation, "observed_at": _iso(_db_time(now))}
+        row.instance_request = request
+        await session.commit()
+
+
+def _gpu_device_limit_dto(row: GpuReservation, now: datetime) -> dict:
+    result = row.instance_request.get(_GPU_DEVICE_LIMIT)
+    if isinstance(result, dict):
+        from contextlib import suppress
+
+        with suppress(KeyError, TypeError, ValueError):
+            if _db_time(now) - _db_time(datetime.fromisoformat(result["observed_at"])) <= timedelta(minutes=5):
+                return result
+    return {"state": "unknown", "reason": None, "ways": [], "observed_at": None}
+
+
+def _session_end_status(row: GpuReservation) -> str | None:
+    if row.mode != "resident" or row.status != "completed" or not row.instance_id:
+        return None
+    if row.resource_released_at is None:
+        return "checking"
+    return "ended" if row.session_end_report and row.session_end_report.get("clean") else None
 
 
 def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | None = None) -> dict[str, Any]:
@@ -329,9 +381,13 @@ def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | 
             own_project and row.mode == "on_demand" and ended and row.instance_id and row.resource_released_at is None
         ),
         "can_manage": own_reservation,
+        "session_end_status": _session_end_status(row) if own_reservation else None,
         "access": _access_dto(row) if own_reservation and row.status not in {"cancelled", "failed"} else None,
         "extension": _extension_dto(row) if own_reservation and row.status == "active" else None,
         "ssh_access": gpu_github_keys.access_dto(row) if own_reservation and row.mode == "resident" else None,
+        "gpu_device_limit": _gpu_device_limit_dto(row, now or datetime.now(UTC))
+        if own_reservation and row.mode == "resident" and row.status == "active" and not ended
+        else None,
     }
 
 
@@ -343,15 +399,18 @@ async def domain_mode(session, domain_id: str) -> str:
     return row.mode if row is not None else "on_demand"
 
 
-async def open_reservation_count(session, user_id: str) -> int:
-    return int(
-        await session.scalar(
-            select(func.count())
-            .select_from(GpuReservation)
-            .where(GpuReservation.user_id == user_id, GpuReservation.status.in_(_HELD))
-        )
-        or 0
-    )
+def on_demand_lead_minutes() -> int:
+    """The one setting for the shortest notice of a booking in the non-resident mode; clients read it from the API."""
+    return get_settings().gpu_on_demand_lead_minutes
+
+
+def on_demand_lead() -> timedelta:
+    return timedelta(minutes=on_demand_lead_minutes())
+
+
+def require_lead(start: datetime, now: datetime) -> None:
+    if start < now + on_demand_lead():
+        raise HTTPException(422, "gpu_reservation_start_too_soon")
 
 
 async def _lock_profiles(session, domain_id: str, resource_classes: set[str]) -> None:
@@ -440,6 +499,7 @@ async def create_reservation(conn, token_info: dict, request: CreateGpuReservati
             existing_request = request.instance.model_dump(mode="json")
             reservation_id = str(request.reservation_id)
             async with _storage() as session:
+                await _lock_profiles(session, domain_id, {*_promise_locks(claim.resource_class), _MODE_LOCK})
                 existing = await session.get(GpuReservation, reservation_id)
                 if existing is not None:
                     if (
@@ -452,28 +512,11 @@ async def create_reservation(conn, token_info: dict, request: CreateGpuReservati
                     ):
                         return _dto(existing, project_id=project_id, user_id=user_id, now=now)
                     raise HTTPException(409, "gpu_reservation_idempotency_conflict")
-                await _lock_profiles(session, domain_id, {*_promise_locks(claim.resource_class), _MODE_LOCK})
                 if await domain_mode(session, domain_id) != "on_demand":
                     raise HTTPException(409, "gpu_reservation_mode_resident")
-                locked_existing = (
-                    await session.execute(
-                        select(GpuReservation).where(GpuReservation.reservation_id == reservation_id).with_for_update()
-                    )
-                ).scalar_one_or_none()
-                if locked_existing is not None:
-                    if (
-                        locked_existing.project_id == project_id
-                        and locked_existing.domain_id == domain_id
-                        and locked_existing.user_id == user_id
-                        and locked_existing.starts_at == _db_time(start)
-                        and locked_existing.ends_at == _db_time(end)
-                        and reservation_compute.without(locked_existing.instance_request) == existing_request
-                    ):
-                        return _dto(locked_existing, project_id=project_id, user_id=user_id, now=now)
-                    raise HTTPException(409, "gpu_reservation_idempotency_conflict")
+                await gpu_booking_quota.require_available(session, domain_id, user_id, _clock())
+                require_lead(start, _clock())
                 await _require_room(session, operator, claim, project_id, domain_id, start, end)
-                if await open_reservation_count(session, user_id) >= MAX_OPEN_RESERVATIONS_PER_USER:
-                    raise HTTPException(409, "gpu_reservation_user_limit_reached")
                 row = GpuReservation(
                     reservation_id=reservation_id,
                     domain_id=domain_id,
@@ -514,6 +557,8 @@ async def list_reservations(
     starts_at: datetime,
     ends_at: datetime,
     cursor: str | None = None,
+    include_session_end_reports: bool = False,
+    resident_id: str | None = None,
 ) -> dict[str, Any]:
     project_id = token_info.get("project_id")
     domain_id = token_info.get("domain_id")
@@ -535,11 +580,25 @@ async def list_reservations(
         if not separator or cursor_id != raw_id or cursor_time >= end:
             raise HTTPException(422, "gpu_reservation_cursor_invalid")
     await _verify_project_domain(project_id, domain_id)
-    statement = select(GpuReservation).where(
-        GpuReservation.domain_id == domain_id,
-        GpuReservation.starts_at < _db_time(end),
-        GpuReservation.ends_at > _db_time(start),
-    )
+    window = and_(GpuReservation.starts_at < _db_time(end), GpuReservation.ends_at > _db_time(start))
+    if include_session_end_reports:
+        from app.services.domain_scope import principal_is_domain_manager
+
+        if not await principal_is_domain_manager(token_info):
+            raise HTTPException(403, "domain_manager_required")
+        if resident_id is not None:
+            # An old unresolved cleanup must not disappear when its booking leaves the display window.
+            window = or_(
+                window,
+                and_(
+                    GpuReservation.status == "completed",
+                    GpuReservation.instance_id.is_not(None),
+                    GpuReservation.resource_released_at.is_(None),
+                ),
+            )
+    statement = select(GpuReservation).where(GpuReservation.domain_id == domain_id, window)
+    if resident_id is not None:
+        statement = statement.where(GpuReservation.resident_id == resident_id)
     if cursor_time is not None:
         statement = statement.where(
             or_(
@@ -564,10 +623,12 @@ async def list_reservations(
     rows = rows[:_PAGE_LIMIT]
     next_cursor = f"{_iso(rows[-1].starts_at)}|{rows[-1].reservation_id}" if has_more and rows else None
     now = _clock()
-    return {
-        "items": [_dto(row, project_id=project_id, user_id=user_id, now=now) for row in rows],
-        "next_cursor": next_cursor,
-    }
+    items = [_dto(row, project_id=project_id, user_id=user_id, now=now) for row in rows]
+    if include_session_end_reports:
+        for item, row in zip(items, rows, strict=True):
+            item["session_end_status"] = _session_end_status(row)
+            item["session_end_report"] = row.session_end_report
+    return {"items": items, "next_cursor": next_cursor}
 
 
 async def capacity_snapshot(conn, token_info: dict) -> dict[str, Any]:
@@ -694,6 +755,8 @@ async def update_reservation(
                     raise HTTPException(409, "gpu_reservation_changed")
                 if row.status not in _EDITABLE or row.instance_id is not None:
                     raise HTTPException(409, "gpu_reservation_not_editable")
+                if row.starts_at != _db_time(start):
+                    require_lead(start, _clock())
                 await _require_room(
                     session, operator, claim, project_id, domain_id, start, end, exclude_id=reservation_id
                 )
@@ -839,6 +902,7 @@ async def _transition(
     ends_at: datetime | None = None,
     floating_ip: str | None = None,
     fixed_ip: str | None = None,
+    session_end_report: dict | None = None,
 ) -> GpuReservation | None:
     async with _storage() as session:
         row = (
@@ -855,6 +919,8 @@ async def _transition(
         if floating_ip is not None:
             row.floating_ip = floating_ip
             row.fixed_ip = fixed_ip
+        if session_end_report is not None and row.resource_released_at is None:
+            row.session_end_report = {**session_end_report, "observed_at": _iso(_db_time(now))}
         if released:
             row.resource_released_at = _db_time(now)
         if ends_at is not None:
@@ -918,6 +984,7 @@ async def _create_reserved_instance(row: GpuReservation, conn, actor: dict[str, 
     from app.api.compute.instances import create_instance_for_gpu_reservation
     from app.models.compute import CreateInstanceRequest
     from app.models.instance_usage import UsageScheduleRequest
+    from app.services import reservation_guest_tools
 
     schedule = UsageScheduleRequest.model_construct(
         expires_at=row.ends_at.replace(tzinfo=UTC),
@@ -930,13 +997,15 @@ async def _create_reserved_instance(row: GpuReservation, conn, actor: dict[str, 
         request = CreateInstanceRequest.model_validate(reservation_compute.without(row.instance_request)).model_copy(
             update={
                 "usage_schedule": schedule,
-                "userdata": gpu_access.on_demand_userdata(
-                    row.access_user,
-                    public_key=row.ssh_public_key,
-                    github_username=row.instance_request.get("github_username"),
-                )
-                if row.access_user and (row.ssh_public_key or row.instance_request.get("github_username"))
-                else None,
+                "userdata": reservation_guest_tools.on_demand_userdata(
+                    gpu_access.on_demand_userdata(
+                        row.access_user,
+                        public_key=row.ssh_public_key,
+                        github_username=row.instance_request.get("github_username"),
+                    )
+                    if row.access_user and (row.ssh_public_key or row.instance_request.get("github_username"))
+                    else None
+                ),
             }
         )
     except (ValidationError, HTTPException):
