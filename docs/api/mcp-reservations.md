@@ -3,7 +3,7 @@
 동일한 Streamable HTTP MCP 엔드포인트(기본 `/api/v1/mcp`)를 사용합니다. 프로토콜 버전과 **도구 카탈로그 버전**은 별개입니다. `initialize` 결과의 `instructions` 또는 모든 연결에 있던 `afterglow_capabilities_get`에서 현재/최신 버전과 새 기능을 확인합니다. 해당 도구의 `latest_tools`는 현재 연결의 조회/쓰기 수준과 서버 설정을 반영한 최신 카탈로그 이름 목록이며 프로젝트별 권한을 부여하지 않습니다.
 
 - **버전 1**: 기존 `tools/list` 목록 및 권한 유지. 새 이름으로 호출하면 재연결이 필요하다는 오류를 반환합니다.
-- **버전 2**: OAuth 클라이언트에서 연결을 끊고 다시 연결해 동의하거나, 계정 → 외부 AI 접근에서 새 개인 MCP 키를 만들어 클라이언트 설정을 교체합니다. OAuth 토큰 자동 갱신은 버전을 바꾸지 않으며 기존 키/승인은 자동 폐기되지 않습니다. 계정의 `GET /api/v1/auth/mcp-tokens` 및 `GET /api/v1/auth/mcp-oauth/grants`는 연결별 `catalogue_version`, `latest_catalogue_version`을 반환합니다.
+- **버전 2**: OAuth 클라이언트에서 연결을 끊고 다시 연결해 동의하거나, 계정 → 외부 AI 접근에서 새 개인 MCP 키를 만들어 클라이언트 설정을 교체합니다. OAuth 토큰 자동 갱신은 버전을 바꾸지 않으며 기존 키/승인은 자동 폐기되지 않습니다. 계정의 `GET /api/v1/auth/mcp-tokens` 및 `GET /api/v1/auth/mcp-oauth/grants`는 연결별 `catalogue_version`, `latest_catalogue_version`을 반환합니다. Lumen에 내장된 기본 "Lumen cloud tools" 위임은 버전 1로 만들어지므로 예약 도구가 보이지 않습니다. Lumen에서 예약 도구를 쓰려면 버전 2 개인 키 연결을 선택합니다.
 
 | 이름 | 인자 (`project_id`는 선택) | 동작 |
 | --- | --- | --- |
