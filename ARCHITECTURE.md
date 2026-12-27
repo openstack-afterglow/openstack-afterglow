@@ -2721,9 +2721,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "09a3b647af55c158f203c984a0d330f64d443c8d0d5f93a5eb1a72563cb77f5e",
-  "reviewed_at": "2026-12-27T11:57:16Z",
-  "summary": "Palimpsest Hub publication quota administration, on top of release 1.58.29"
+  "source_sha256": "56ad8c4926045354dd80eb5b908d41121fdd5f928b5c21684bab9ee529bf7ae4",
+  "reviewed_at": "2026-12-27T14:02:06Z",
+  "summary": "Release 1.58.30: timeline name overlap, apply SQL148 in the bootstrap"
 }
 ```
 <!-- architecture-review:end -->

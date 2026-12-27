@@ -963,6 +963,45 @@ async def ensure_sql147(conn: AsyncConnection) -> None:
     if await conn.run_sync(_sql147_index) is None:
         await conn.exec_driver_sql(index_ddl)
     await conn.run_sync(_verify_sql147)
+    await conn.run_sync(_verify_sql148)
+
+
+_SQL148_ID = "148-gpu-resident-end-report"
+_SQL148_PATH = "backend/migrations/148_gpu_resident_end_report.sql"
+_SQL148_SHA256 = "c9ba0c50a00518a2facf84b1865e2ebec206dbcf25d74a06fec15948917c81c4"
+_SQL148_DDL = "ALTER TABLE gpu_reservations ADD COLUMN session_end_report JSON NULL"
+
+
+def load_sql148() -> str:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL148_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL148_PATH, _SQL148_SHA256):
+        raise MigrationLedgerError("SQL148 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "148_gpu_resident_end_report.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL148_SHA256:
+        raise MigrationLedgerError("SQL148 immutable payload checksum does not match")
+    lines = [line for line in payload.decode().splitlines() if not line.lstrip().startswith("--")]
+    if "\n".join(lines).strip().rstrip(";") != _SQL148_DDL:
+        raise MigrationLedgerError("SQL148 contains unsupported DDL")
+    return _SQL148_DDL
+
+
+def _sql148_column(sync):
+    return next(
+        (item for item in inspect(sync).get_columns("gpu_reservations") if item["name"] == "session_end_report"), None
+    )
+
+
+def _verify_sql148(sync) -> None:
+    column = _sql148_column(sync)
+    if column is None or not column["nullable"]:
+        raise MigrationLedgerError("SQL148 session end report column is missing")
+
+
+async def ensure_sql148(conn: AsyncConnection) -> None:
+    ddl = load_sql148()
+    if await conn.run_sync(_sql148_column) is None:
+        await conn.exec_driver_sql(ddl)
+    await conn.run_sync(_verify_sql148)
 
 
 def _check_signature(expression: str) -> tuple:
@@ -1560,6 +1599,7 @@ async def bootstrap_database(
         load_sql143()
         load_sql144()
         load_sql147()
+        load_sql148()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -1594,6 +1634,7 @@ async def bootstrap_database(
                 await ensure_sql143(conn)
                 await ensure_sql144(conn)
                 await ensure_sql147(conn)
+                await ensure_sql148(conn)
             return changed
     finally:
         await engine.dispose()
@@ -1624,6 +1665,7 @@ async def verify_database(database_url: str) -> None:
     load_sql143()
     load_sql144()
     load_sql147()
+    load_sql148()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -1661,6 +1703,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql143)
             await conn.run_sync(_verify_sql144)
             await conn.run_sync(_verify_sql147)
+            await conn.run_sync(_verify_sql148)
     finally:
         await engine.dispose()
 

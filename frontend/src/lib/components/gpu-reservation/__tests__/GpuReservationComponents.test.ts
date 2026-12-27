@@ -138,6 +138,11 @@ describe('GpuResidentTimeline', () => {
 		return props;
 	}
 
+	it('keeps the instance name and address out of the booking block styles, which would stack them on each other', () => {
+		mount({ lanes: [{ ...lane('lane-1', 'gpu-a'), floating_ip: '192.0.2.10' }] });
+		for (const element of [screen.getByRole('link', { name: 'gpu-a' }), screen.getByText('192.0.2.10')]) expect(element.classList.contains('block')).toBe(false);
+	});
+
 	it('draws only live reservations inside the window and distinguishes mine from others', () => {
 		mount();
 		expect(screen.getByRole('link', { name: 'gpu-a' }).getAttribute('href')).toBe('/dashboard/compute/gpu-reservations/resident/lane-1');
