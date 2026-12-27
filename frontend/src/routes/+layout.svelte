@@ -289,7 +289,8 @@
 		});
 	}));
 	const bookingOwner = derived([auth, authReady], ([state, ready]) =>
-		ready && state.token && state.userId ? { user: state.userId, session: state.sessionId } : null);
+		ready && state.token && state.userId && state.projectId && state.domainId
+			? { user: state.userId, session: state.sessionId, project: state.projectId, domain: state.domainId } : null);
 	$effect(() => {
 		if (!showAppChrome || mockup.active || isMockAuthActive()) return;
 		const stopPolling = bookingNotices.start();

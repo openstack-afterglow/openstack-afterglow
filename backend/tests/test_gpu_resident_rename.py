@@ -1,5 +1,5 @@
 import pytest
-from sqlalchemy import Integer, MetaData, select
+from sqlalchemy import select
 
 from app.models.activity import ActivityLog
 from app.models.db import GpuResidentInstance
@@ -11,10 +11,6 @@ async def test_rename_manager_in_domain_only(store, monkeypatch, management):  #
     own = await _seed_resident(store, management=management)
     foreign = await _seed_resident(store, domain_id="other")
     taken = await _seed_resident(store, name="taken")
-    async with store() as session, session.begin():
-        table = ActivityLog.__table__.to_metadata(MetaData())
-        table.c.id.type = Integer()
-        await session.run_sync(lambda sync: table.create(sync.connection()))
 
     def url(row):
         return f"/api/v1/gpu-reservations/resident-instances/{row.resident_id}/display-name"

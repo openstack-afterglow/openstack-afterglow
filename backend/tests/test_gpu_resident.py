@@ -19,8 +19,10 @@ import yaml
 from fastapi import HTTPException
 from openstack.exceptions import ResourceNotFound
 from pydantic import ValidationError
+from sqlalchemy import Integer, MetaData
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app.models.activity import ActivityLog
 from app.models.db import (
     GpuBookingQuota,
     GpuReservation,
@@ -70,6 +72,10 @@ def _naive(value: datetime) -> datetime:
 async def store(tmp_path, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'gpu.sqlite'}")
     async with engine.begin() as conn:
+        audit = ActivityLog.__table__.to_metadata(MetaData())
+        if engine.dialect.name == "sqlite":
+            audit.c.id.type = Integer()
+        await conn.run_sync(audit.create)
         for model in (
             GpuBookingQuota,
             GpuReservation,
@@ -641,13 +647,13 @@ async def test_session_end_missing_and_unclean_reports_fence_overlap_and_hide_de
         None, {**TOKEN, "is_domain_manager": True}, include_session_end_reports=True, **args
     )
     assert result["items"][0]["session_end_report"] == row.session_end_report
-    owner = base._dto(row, project_id=PROJECT, user_id=USER)
+    owner = base._dto(row, project_id=PROJECT, domain_id=DOMAIN, user_id=USER)
     assert owner["session_end_status"] == "checking" and "session_end_report" not in owner
     vm.exit_status = {}
     vm.guest_output["revoke"] = good
     await gpu_resident._revoke(row, now)
     row = await base._read_reservation(ended.reservation_id)
-    assert base._dto(row, project_id=PROJECT, user_id=USER)["session_end_status"] == "ended"
+    assert base._dto(row, project_id=PROJECT, domain_id=DOMAIN, user_id=USER)["session_end_status"] == "ended"
     assert await gpu_resident._claim_grant(next_booking, lane, now)
 
 
@@ -1032,15 +1038,15 @@ def test_ssh_command_is_visible_only_to_the_reservation_owner():
         fixed_ip="10.0.0.7",
         note=None,
     )
-    owner = base._dto(row, project_id=PROJECT, user_id=USER, now=now)
+    owner = base._dto(row, project_id=PROJECT, domain_id=DOMAIN, user_id=USER, now=now)
     assert owner["access"] == {
         "user": "alice",
         "host": "203.0.113.7",
         "internal_ip": "10.0.0.7",
         "command": "ssh alice@203.0.113.7",
     }
-    colleague = base._dto(row, project_id=PROJECT, user_id="user-2", now=now)
-    stranger = base._dto(row, project_id="project-2", user_id="user-3", now=now)
+    colleague = base._dto(row, project_id=PROJECT, domain_id=DOMAIN, user_id="user-2", now=now)
+    stranger = base._dto(row, project_id="project-2", domain_id=DOMAIN, user_id="user-3", now=now)
     assert colleague["access"] is None and stranger["access"] is None
     for projected in (colleague, stranger):
         assert "10.0.0.7" not in json.dumps(projected)
@@ -1050,21 +1056,23 @@ def test_ssh_command_is_visible_only_to_the_reservation_owner():
 # --- HTTP wiring --------------------------------------------------------------
 
 
-def _api(monkeypatch, *, manager: bool):
+def _api(monkeypatch, *, manager: bool, principal: dict | None = None, conn=None):
     from fastapi import FastAPI
     from fastapi.exceptions import RequestValidationError
 
     from app.api.compute.gpu_reservations import router
-    from app.api.deps import get_os_conn_write, get_token_info, require_project_write
+    from app.api.deps import get_os_conn, get_os_conn_write, get_token_info, require_project_write
     from app.main import creation_validation_exception_handler
     from app.services import domain_scope
 
     monkeypatch.setattr(domain_scope, "domain_context", lambda user_id, domain_id: {"is_domain_manager": manager})
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
-    app.dependency_overrides[get_token_info] = lambda: dict(TOKEN)
-    app.dependency_overrides[require_project_write] = lambda: dict(TOKEN)
-    app.dependency_overrides[get_os_conn_write] = lambda: object()
+    app.dependency_overrides[get_token_info] = lambda: dict(TOKEN if principal is None else principal)
+    if principal is None:
+        app.dependency_overrides[require_project_write] = lambda: dict(TOKEN)
+    app.dependency_overrides[get_os_conn] = lambda: conn
+    app.dependency_overrides[get_os_conn_write] = lambda: conn
     app.add_exception_handler(RequestValidationError, creation_validation_exception_handler)
     return app
 

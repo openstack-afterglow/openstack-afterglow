@@ -11,11 +11,12 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import Integer, MetaData, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import Settings, get_settings
 from app.database import Base
+from app.models.activity import ActivityLog
 from app.models.db import (
     GpuBookingQuota,
     GpuReservation,
@@ -102,6 +103,12 @@ async def env(tmp_path, monkeypatch, request):
         if live:
             await conn.run_sync(Base.metadata.drop_all, tables=TABLES)
         await conn.run_sync(Base.metadata.create_all, tables=TABLES)
+        audit = ActivityLog.__table__.to_metadata(MetaData())
+        if live:
+            await conn.run_sync(audit.drop, checkfirst=True)
+        else:
+            audit.c.id.type = Integer()  # SQLite autoincrements only an INTEGER key.
+        await conn.run_sync(audit.create)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(base, "get_session_factory", lambda: factory)
     monkeypatch.setattr(base, "is_db_available", lambda: True)

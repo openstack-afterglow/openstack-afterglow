@@ -244,7 +244,7 @@ async def test_booking_stores_all_keys_and_shows_only_method_and_fingerprints(la
     assert booking["instance_request"] == {"resident_id": lane.resident_id}
     row = await base._read_reservation(booking["reservation_id"])
     assert row.ssh_public_key == A and row.instance_request["github"]["keys"] == [A, B, C]
-    assert base._dto(row, project_id=row.project_id, user_id="user-2")["ssh_access"] is None
+    assert base._dto(row, project_id=row.project_id, domain_id=row.domain_id, user_id="user-2")["ssh_access"] is None
 
 
 async def test_a_repeated_request_is_idempotent_even_without_github(lane, github):
@@ -295,7 +295,10 @@ async def test_the_start_reads_the_keys_again_and_later_changes_do_not_matter(la
     assert await _tick(vm, start) == [("grant", f"{C}\n{A}\n")]
     row = await base._read_reservation(booking["reservation_id"])
     assert (row.status, row.ssh_public_key, row.instance_request["github"]["keys"]) == ("active", C, [C, A])
-    assert base._dto(row, project_id=row.project_id, user_id=USER)["ssh_access"]["source"] == "start"
+    assert (
+        base._dto(row, project_id=row.project_id, domain_id=row.domain_id, user_id=USER)["ssh_access"]["source"]
+        == "start"
+    )
     # Nothing on GitHub reaches a running booking; a repeated grant would use the same keys.
     github.keys, asked = [B], len(github.requests)
     assert await _tick(vm, start + timedelta(minutes=30)) == []
@@ -318,7 +321,10 @@ async def test_without_github_the_verified_keys_are_used_and_it_is_said(lane, gi
     assert await _tick(vm, start) == [("grant", f"{A}\n{B}\n{C}\n")]
     row = await base._read_reservation(booking["reservation_id"])
     assert row.status == "active"
-    assert base._dto(row, project_id=row.project_id, user_id=USER)["ssh_access"]["source"] == "fallback"
+    assert (
+        base._dto(row, project_id=row.project_id, domain_id=row.domain_id, user_id=USER)["ssh_access"]["source"]
+        == "fallback"
+    )
 
 
 @pytest.mark.parametrize(
@@ -380,7 +386,7 @@ async def test_bookings_from_before_this_release_work_as_they_did(lane, github, 
         await session.execute(update(GpuReservation).values(ssh_public_key=A))
         await session.commit()
     row = await base._read_reservation(row.reservation_id)
-    shown = base._dto(row, project_id=row.project_id, user_id=USER)["ssh_access"]
+    shown = base._dto(row, project_id=row.project_id, domain_id=row.domain_id, user_id=USER)["ssh_access"]
     fingerprint = _fingerprints(A)[0]
     assert shown == {"method": "key", "keys": [{"key_type": "ssh-ed25519", "fingerprint": fingerprint}]}
     assert await _tick(vm, now) == [("grant", f"{A}\n")]
