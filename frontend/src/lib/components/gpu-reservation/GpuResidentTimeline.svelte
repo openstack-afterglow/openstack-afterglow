@@ -563,10 +563,10 @@
 {#snippet filters()}
 	<div class={mobile ? 'sheet-controls flex flex-wrap items-center gap-x-3 gap-y-2' : 'contents'} role="group" aria-label={t('timeline.filters')}>
 		{#if viewMode === 'grid'}
-			<div class="w-full sm:w-44"><TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} /></div>
+			<div class="w-full sm:w-36"><TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} /></div>
 			<div class="flex items-center gap-2 text-sm text-ink-2">
 				<label class={mobile ? 'shrink-0 whitespace-nowrap' : 'sr-only'} for="gpu-timeline-graph">{tm('graph.label')}</label>
-				<div class="w-52">
+				<div class="w-44">
 					<SelectInput id="gpu-timeline-graph" value={graph.key} onchange={(event) => ongraph?.((event.currentTarget as HTMLSelectElement).value)}>
 						{#each ['gpu', 'machine'] as scope (scope)}
 							<optgroup label={tm(`graph.${scope as 'gpu' | 'machine'}`)}>
@@ -615,7 +615,7 @@
 			<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
 			{@render zoomButtons()}
 		</div>
-		<p class="text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
+		<p class="toolbar-range text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
 		{@render filters()}
 		<div class="ms-auto flex flex-wrap items-center gap-2">
 			{#if quota}{@render quota()}{/if}
@@ -848,7 +848,7 @@
 <style>
 	/* It scrolls in both directions itself, so that the dates and both label columns can stay in view. */
 	/* The rest of the window below the header, the tabs and the toolbar. */
-	.timeline-scroll { max-height: max(24rem, calc(100dvh - 21.5rem)); overflow: auto; overscroll-behavior-x: contain; overflow-anchor: none; }
+	.timeline-scroll { max-height: max(24rem, calc(100dvh - 22.5rem)); overflow: auto; overscroll-behavior-x: contain; overflow-anchor: none; }
 	.cpu-track { --chart-height: 4.75rem; min-height: 5.25rem; }
 	.timeline-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 	.timeline-grid {
@@ -1087,6 +1087,10 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		line-height: 1.75rem;
+	}
+	/* Keeps the toolbar on one row on mid-width screens; the axis corner still names the date. */
+	@media (width < 104rem) {
+		.toolbar-range { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	}
 	@media (width < 48rem) {
 		.timeline-grid { --labels: 0px; grid-template-columns: var(--axis-width); }

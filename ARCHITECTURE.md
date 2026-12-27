@@ -2729,9 +2729,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fa74ca84c71fe9884cd238455eb52435bf52cc73de11c1afabfd0a4efc0c78eb",
-  "reviewed_at": "2026-12-27T18:26:54Z",
-  "summary": "Reservation page notices as toasts (NoticeToasts, local dismissal store), split AutoRefreshControl, compact booking quota; no API or schema change"
+  "source_sha256": "2d647f73506b52c11b923b94045f80b8d85b9874c538b8ff8cde79cb0ea698a0",
+  "reviewed_at": "2026-12-27T19:10:59Z",
+  "summary": "Reservation toolbar fits one row on mid-width screens and schedule height leaves room for the legend; no API or schema change"
 }
 ```
 <!-- architecture-review:end -->
