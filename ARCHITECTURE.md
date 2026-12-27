@@ -6,7 +6,7 @@
 
 **Resident display names (source/local):** Domain managers update the domain-scoped registry name with an atomic activity entry. The 63-character rule and domain uniqueness remain; Nova and guest registration parameters are left untouched.
 
-**Booking connection notice (source/local):** The reservation page reads the owner-only `/api/v1/gpu-reservations/mine` notice feed. Only active bookings in their time window with complete access expose structured SSH fields; the existing command field is retained. Session storage records only dismissed booking IDs, not access details.
+**Booking connection notice (source/local):** The reservation page shares the root layout's owner-only `/api/v1/gpu-reservations/mine` notice feed (60-second poll while visible, one extra read on entry); dashboard-card dismissals do not remove connection details there. Only active bookings in their time window with complete access expose structured SSH fields; the existing command field is retained. Session storage records only dismissed booking IDs, not access details.
 
 **Stampede GPU admission (source/local):** `POST /api/v1/internal/k3s/gpu-admission/reservations` uses the existing K3s internal token and commits one globally single-use Drover key per VM (SQL 143). `gpu_admission` serializes fresh native Placement usage, pending holds, domain GPU pool, explicit project cap and effective project GPU quota in one InnoDB transaction. Managed Afterglow Nova create paths use the same ledger and send a dedicated marker; only pre-dispatch local cancellation can release an unused direct key. Reconciliation proves an exact Nova project/marker and matching Placement allocations included in usage before changing pending to converted. Terminal keys stay, uncertain holds have no TTL, and physical fit is not a reservation. The original endpoint remains advisory; deployment requires SQL 143 before enabling the new Drover writer.
 
@@ -2703,9 +2703,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "13c884129ad7887bcdb08b3f2c0885a68edca3d5bd7d003ef2b2fdb3d3a94717",
-  "reviewed_at": "2026-12-27T04:56:03Z",
-  "summary": "Review read-only guest CPU collection, compact panel and localized chart labels"
+  "source_sha256": "9825bc5adf5edad44e68ba5c9206243903569979f007581096731fdf13016ebf",
+  "reviewed_at": "2026-12-27T06:38:07Z",
+  "summary": "Connection notice shares the booking feed; rename has no operation card"
 }
 ```
 <!-- architecture-review:end -->

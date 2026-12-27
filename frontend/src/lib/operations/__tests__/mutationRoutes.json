@@ -498,6 +498,7 @@
 	"PUT /api/v1/auth/mcp-tokens/{token_id}/lumen-default",
 	"PUT /api/v1/database-instances/{instance_id}/auto-backup",
 	"PUT /api/v1/gpu-reservations/external-servers/{resident_id}/reboot-setting",
+	"PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/display-name",
 	"PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/gpu-device-limit",
 	"PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/power",
 	"PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/vpn",
