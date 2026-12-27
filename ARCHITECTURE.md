@@ -2727,9 +2727,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6b65f7abdfeb95fbf0c32f87210010ea2052b842415b0f5aac8f104ee4d1d9a3",
-  "reviewed_at": "2026-12-27T16:48:48Z",
-  "summary": "End-of-booking GPU check reads device minors from /proc"
+  "source_sha256": "534780e69429c2159139f7d3f8f0f857119a0fae42ed78bb2c8269218e3f8d92",
+  "reviewed_at": "2026-12-27T16:49:05Z",
+  "summary": "Release 1.58.32: end-of-booking GPU check, DCGM exporter on external servers"
 }
 ```
 <!-- architecture-review:end -->
