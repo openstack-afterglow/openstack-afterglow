@@ -37,8 +37,8 @@ const metric = (value: number) => ({ unit: '%', status: 'available', series: [{ 
 
 function serve(mode: 'on_demand' | 'resident') {
 	mocks.get.mockImplementation(async (path: string) => {
-		if (path === '/api/v1/gpu-reservations/booking-quota') return { used: 0, limit: null, next_release_at: null, next_available_at: null };
-		if (path === '/api/v1/gpu-reservations/settings/booking-quota') return { default_limit: null, users: [] };
+		if (path === '/api/v1/gpu-reservations/booking-quota') return { used: 0, limit: 4, next_release_at: null, next_available_at: null };
+		if (path === '/api/v1/gpu-reservations/settings/booking-quota') return { default_limit: null, system_default: 4, users: [] };
 		if (path === '/api/v1/gpu-reservations/settings') return { mode, can_manage: false, resident_instances: mode === 'resident' ? [resident] : [] };
 		if (path === '/api/v1/gpu-reservations/high-performance') return { min_vcpus: 12, over_ram_gib: 32, enforced: true, max_hours: 48, mode, can_manage: false };
 		if (path === '/api/v1/gpu-reservations/capacity') return { state: 'active', policy_ready: true, profiles: [], compute: {

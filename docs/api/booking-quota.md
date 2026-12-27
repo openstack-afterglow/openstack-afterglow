@@ -7,11 +7,11 @@ All endpoints below are relative to `/api/v1/gpu-reservations`.
 | Method and path | Authorization | Response or input |
 | --- | --- | --- |
 | `GET /booking-quota` | Authenticated user with authoritative domain context | Own `used`, `limit`, `next_release_at`, `next_available_at` |
-| `GET /settings/booking-quota` | Domain manager | `default_limit` and `users` (`user_id`, `name`, `used`, `override`, `limit`) |
-| `PUT /settings/booking-quota` | Domain manager | `{"limit": n}` sets the default per user; `null` clears it and makes the default unlimited |
+| `GET /settings/booking-quota` | Domain manager | `default_limit` (`null` when unset), `system_default` (4) and `users` (`user_id`, `name`, `used`, `override`, `limit`) |
+| `PUT /settings/booking-quota` | Domain manager | `{"limit": n}` sets the default per user; `null` clears it and restores the system default of 4 |
 | `PUT /settings/booking-quota/users/{user_id}` | Domain manager; target must belong to their domain directory | `{"limit": n}` overrides the default for that user; `null` restores inheritance |
 
-Limits are nonnegative integers up to 2,147,483,647. Zero blocks new bookings. Lowering a limit never cancels a booking or prevents extension. Both creation service functions enforce the same policy in the transaction that inserts the booking. Replaying an already accepted booking ID does not consume another slot.
+Without any saved value a user may hold 4 unfinished bookings (this replaces the former fixed cap of 6); the precedence is user override, then domain default, then 4. Limits are nonnegative integers up to 2,147,483,647; there is no unlimited value. Zero blocks new bookings. Lowering a limit never cancels a booking or prevents extension. Both creation service functions enforce the same policy in the transaction that inserts the booking. Replaying an already accepted booking ID does not consume another slot.
 
 When admission fails, HTTP 409 `detail` has `code: "gpu_booking_quota_exceeded"`, `message`, and the same fields as the own-usage endpoint. Timestamps are ISO 8601 UTC. `next_release_at` is the earliest scheduled end of a counted booking. `next_available_at` is the earliest scheduled end that would take usage below a positive limit, assuming no further changes; it is null when the user is not blocked by a positive limit. Time and capacity constraints still apply independently.
 

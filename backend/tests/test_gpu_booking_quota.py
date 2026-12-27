@@ -31,7 +31,7 @@ async def test_usage_and_lowering_limit(quota_store):
     await _on_demand(quota_store, start=now - 2 * HOUR, end=now - HOUR)
     for status in ("cancelled", "completed", "failed"):
         await _on_demand(quota_store, start=now, end=now + HOUR, status=status)
-    assert (await quota.own_usage(TOKEN))["limit"] is None
+    assert (await quota.own_usage(TOKEN))["limit"] == 4
     assert (await quota.own_usage(TOKEN))["used"] == 2
     assert (await quota.own_usage({**TOKEN, "domain_id": "other-domain"}))["used"] == 0
     assert (await quota.own_usage({**TOKEN, "user_id": "other-user"}))["used"] == 0
@@ -90,7 +90,7 @@ async def test_quota_routes_require_manager_and_reject_foreign_targets(quota_sto
     monkeypatch.setattr(quota.domain_iam, "directory_users", directory)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
         own = await api.get(f"{ROOT}/booking-quota?user_id=foreign")
-        assert own.status_code == 200 and own.json()["limit"] is None
+        assert own.status_code == 200 and own.json()["limit"] == 4
         assert own.headers["cache-control"] == "no-store"
         assert (await api.get(SETTINGS)).status_code == 403
         assert (await api.put(SETTINGS, json={"limit": 1})).status_code == 403
@@ -109,13 +109,14 @@ async def test_quota_routes_require_manager_and_reject_foreign_targets(quota_sto
         result = (await api.get(SETTINGS)).json()
         assert result == {
             "default_limit": 2,
+            "system_default": 4,
             "users": [{"user_id": TOKEN["user_id"], "name": "Local", "used": 0, "override": 0, "limit": 0}],
         }
         assert (await api.get(f"{ROOT}/booking-quota")).json()["limit"] == 0
         assert (await api.put(own_target, json={"limit": None})).status_code == 200
         assert (await api.get(f"{ROOT}/booking-quota")).json()["limit"] == 2
         assert (await api.put(SETTINGS, json={"limit": None})).status_code == 200
-        assert (await api.get(f"{ROOT}/booking-quota")).json()["limit"] is None
+        assert (await api.get(f"{ROOT}/booking-quota")).json()["limit"] == 4
 
 
 async def test_on_demand_create_uses_the_same_quota(quota_store, monkeypatch):
@@ -147,3 +148,27 @@ async def test_on_demand_create_uses_the_same_quota(quota_store, monkeypatch):
     assert error.value.status_code == 409
     assert error.value.detail["used"] == error.value.detail["limit"] == 0
     room.assert_not_awaited()
+
+
+async def test_default_allows_four_bookings_and_manager_can_raise_it(quota_store):
+    await _seed_mode(quota_store)
+    lane = await _seed_resident(quota_store)
+    start = datetime.now(UTC) + HOUR
+
+    async def book(slot):
+        request = _request(lane.resident_id, start=start + 4 * slot * HOUR)
+        return await gpu_resident.create_resident_reservation(None, TOKEN, request)
+
+    for slot in range(4):
+        await book(slot)
+    with pytest.raises(HTTPException) as error:
+        await book(4)
+    assert error.value.detail["code"] == "gpu_booking_quota_exceeded"
+    assert error.value.detail["used"] == error.value.detail["limit"] == 4
+    await quota.set_default(TOKEN, 5)
+    await book(4)
+    # Lowering keeps every booking; the user is only refused new ones.
+    await quota.set_default(TOKEN, None)
+    assert await quota.own_usage(TOKEN) == {**await quota.own_usage(TOKEN), "used": 5, "limit": 4}
+    with pytest.raises(HTTPException):
+        await book(5)

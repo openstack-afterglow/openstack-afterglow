@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from app.models.db import GpuBookingQuota, GpuReservation
 from app.services import domain_iam
 
+DEFAULT_BOOKING_LIMIT = 4  # applies until a domain manager saves another value
 _DEFAULT = ""  # not a valid identity ID
 _TERMINAL = ("completed", "cancelled", "failed")
 
@@ -41,13 +42,13 @@ async def _usage(session, domain_id: str, user_id: str, now: datetime) -> dict:
             )
         ).all()
     )
-    limit = limits.get(user_id, limits.get(_DEFAULT))
+    limit = limits.get(user_id, limits.get(_DEFAULT, DEFAULT_BOOKING_LIMIT))
     filters = (*_unfinished(domain_id, now), GpuReservation.user_id == user_id)
     used, earliest_end = (
         await session.execute(select(func.count(), func.min(GpuReservation.ends_at)).where(*filters))
     ).one()
     available_at = None
-    if limit is not None and 0 < limit <= used:
+    if 0 < limit <= used:
         # If the manager lowered the quota below usage, one expiry may not suffice.
         available_at = await session.scalar(
             select(GpuReservation.ends_at)
@@ -68,7 +69,7 @@ async def require_available(session, domain_id: str, user_id: str, now: datetime
     """Caller must hold the domain mode lock before the transaction's first consistent read, through commit."""
     usage = await _usage(session, domain_id, user_id, now)
     limit = usage["limit"]
-    if limit is None or usage["used"] < limit:
+    if usage["used"] < limit:
         return
     available = usage["next_available_at"]
     release = usage["next_release_at"]
@@ -118,13 +119,14 @@ async def manager_settings(principal: dict) -> dict:
     default = limits.get(_DEFAULT)
     return {
         "default_limit": default,
+        "system_default": DEFAULT_BOOKING_LIMIT,
         "users": [
             {
                 "user_id": user["id"],
                 "name": user["name"],
                 "used": used.get(user["id"], 0),
                 "override": limits.get(user["id"]),
-                "limit": limits.get(user["id"], default),
+                "limit": limits.get(user["id"], DEFAULT_BOOKING_LIMIT if default is None else default),
             }
             for user in sorted(directory, key=lambda item: (item["name"].casefold(), item["id"]))
         ],

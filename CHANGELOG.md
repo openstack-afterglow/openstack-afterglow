@@ -9,7 +9,7 @@
 
 ### Added
 
-- 고성능 컴퓨팅 예약에서 도메인별 사용자 예약 한도와 사용자별 재정의를 지원합니다. 캘린더와 예약 폼에서 사용량과 다음 종료를 확인할 수 있습니다(SQL 147).
+- 고성능 컴퓨팅 예약의 사용자당 한도를 고정 6건에서 기본 4건(진행 중 + 예정)으로 바꾸고, 도메인 기본값과 사용자별 값을 도메인 매니저가 조정할 수 있습니다. 기존 예약은 취소하지 않습니다. 캘린더와 예약 폼에서 사용량과 다음 종료를 확인할 수 있습니다(SQL 147).
 - High-performance computing reservations now show usage and enforce configurable per-user booking quotas across the domain (SQL 147).
 
 - 고성능 컴퓨팅 예약 인스턴스에 누락된 `curl`, `wget`, CA 인증서와 검증된 `uv`/`uvx`를 백그라운드에서 설치하고 상세 화면에 결과를 표시합니다. 기존 uv와 사용자별 환경은 유지됩니다.

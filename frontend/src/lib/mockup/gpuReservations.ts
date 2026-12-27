@@ -275,11 +275,11 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 
 	if (method === 'GET' && path === `${BASE}/booking-quota`) {
 		const ends = current.bookings.filter((row) => row.mine && row.end > now && bookingStatus(row, now) !== 'cancelled').map((row) => row.end);
-		return { used: ends.length, limit: null, next_release_at: ends.length ? new Date(Math.min(...ends)).toISOString() : null, next_available_at: null };
+		return { used: ends.length, limit: 4, next_release_at: ends.length ? new Date(Math.min(...ends)).toISOString() : null, next_available_at: null };
 	}
 	if (method === 'GET' && path === `${BASE}/settings/booking-quota`) {
 		requireManager();
-		return { default_limit: null, users: [] };
+		return { default_limit: null, system_default: 4, users: [] };
 	}
 	if (method === 'GET' && path === `${BASE}/settings`) {
 		return {

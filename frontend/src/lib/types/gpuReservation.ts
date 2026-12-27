@@ -341,12 +341,13 @@ export interface OwnGpuReservation extends GpuReservation {
 
 export interface BookingQuotaUsage {
 	used: number;
-	limit: number | null;
+	limit: number;
 	next_release_at: string | null;
 	next_available_at: string | null;
 }
 
 export interface BookingQuotaSettings {
 	default_limit: number | null;
-	users: { user_id: string; name: string; used: number; override: number | null; limit: number | null }[];
+	system_default: number;
+	users: { user_id: string; name: string; used: number; override: number | null; limit: number }[];
 }

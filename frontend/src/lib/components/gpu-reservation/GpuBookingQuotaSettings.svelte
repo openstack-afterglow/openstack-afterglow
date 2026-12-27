@@ -65,13 +65,13 @@
 				const user = settings.users.find((item) => item.user_id === userId);
 				if (user) {
 					user.override = limit;
-					user.limit = limit ?? settings.default_limit;
+					user.limit = limit ?? settings.default_limit ?? settings.system_default;
 					overrides[userId] = String(limit ?? '');
 				}
 			} else {
 				settings.default_limit = limit;
 				defaultValue = String(limit ?? '');
-				for (const user of settings.users) user.limit = user.override ?? limit;
+				for (const user of settings.users) user.limit = user.override ?? limit ?? settings.system_default;
 			}
 			await onchanged();
 		} catch {
@@ -92,7 +92,7 @@
 		<form class="flex flex-wrap items-end gap-2" onsubmit={(event) => { event.preventDefault(); void save(defaultValue); }}>
 			<label class="grid gap-1 text-sm text-ink-1">
 				{t('quota.default')}
-				<TextInput bind:value={defaultValue} inputmode="numeric" placeholder={t('quota.unlimited')} disabled={saving} />
+				<TextInput bind:value={defaultValue} inputmode="numeric" placeholder={t('quota.systemDefault', { limit: settings.system_default })} disabled={saving} />
 			</label>
 			<Button type="submit" disabled={saving || defaultValue === String(settings.default_limit ?? '')}>{ti('gpuReservation.save')}</Button>
 		</form>
