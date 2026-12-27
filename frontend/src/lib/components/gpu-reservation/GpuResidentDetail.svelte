@@ -4,6 +4,7 @@
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { api } from '$lib/api/client';
 	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
+	import SessionEndStatus from './SessionEndStatus.svelte';
 	import GpuSpec from './GpuSpec.svelte';
 	import ResidentGraphs from './ResidentGraphs.svelte';
 	import ExternalServerCheck from './ExternalServerCheck.svelte';
@@ -130,21 +131,25 @@
 		}
 	}
 
-	async function loadBookings(id: string, token: string, projectId: string, signal: AbortSignal): Promise<GpuReservation[]> {
+	async function loadBookings(id: string, token: string, projectId: string, signal: AbortSignal, manager: boolean): Promise<GpuReservation[]> {
 		const now = Date.now();
 		// The API returns overlapping windows, so a booking that began before now is included.
 		const params = new URLSearchParams({
-			from: new Date(now).toISOString(),
+			from: new Date(now - (manager ? 7 * 86_400_000 : 0)).toISOString(),
+			resident_id: id,
 			to: new Date(now + MAX_HORIZON_MS).toISOString(),
 		});
+		if (manager) params.set('include_session_end_reports', 'true');
 		const bookings: GpuReservation[] = [];
 		while (!signal.aborted) {
 			const result = await api.get<{ items: GpuReservation[]; next_cursor: string | null }>(
 				`/api/v1/gpu-reservations?${params}`, token, projectId, { signal, refresh: true },
 			);
 			for (const row of result.items) {
-				if (row.mode === 'resident' && row.resident_id === id && Date.parse(row.ends_at) > now
-					&& statusHoldsResidentWindow(row.status)) bookings.push(row);
+				if (row.mode === 'resident' && row.resident_id === id && (
+					(Date.parse(row.ends_at) > now && statusHoldsResidentWindow(row.status))
+					|| (manager && row.session_end_status)
+				)) bookings.push(row);
 			}
 			if (!result.next_cursor) break;
 			params.set('cursor', result.next_cursor);
@@ -164,7 +169,7 @@
 			}
 			const resolveNames = settings.can_manage && resident.project_id === projectId;
 			const [bookings, flavor, image, network] = await Promise.all([
-				loadBookings(id, token, projectId, signal),
+				loadBookings(id, token, projectId, signal, settings.can_manage),
 				resolveNames && resident.flavor_id ? api.get<FlavorOption[]>('/api/v1/flavors', token, projectId, options)
 					.then(rows => rows.find(row => row.id === resident.flavor_id)).catch(() => undefined) : undefined,
 				resolveNames && resident.image_id ? api.get<ImageInfo[]>('/api/v1/images', token, projectId, options)
@@ -315,6 +320,7 @@
 								<p class="text-sm text-ink-2"><time datetime={booking.starts_at}>{date.format(new Date(booking.starts_at))}</time> – <time datetime={booking.ends_at}>{date.format(new Date(booking.ends_at))}</time></p>
 								{#if booking.gpu_count > 1}<p class="text-sm text-ink-2">{bookingGpuLabels(booking)}</p>{/if}
 								{#if bookingResizeNotice(booking)}<Alert tone="warning">{bookingResizeNotice(booking)}</Alert>{/if}
+								<SessionEndStatus status={booking.session_end_status} report={details.canManage ? booking.session_end_report : null} />
 								{#if booking.note}<p class="whitespace-pre-wrap break-words text-sm text-ink-2">{booking.note}</p>{/if}
 							</li>
 						{/each}

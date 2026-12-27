@@ -271,5 +271,20 @@
 	"notice.specUnavailable": "マシンの仕様を確認できません",
 	"notice.pending": "SSH 接続はまだ準備中です。準備ができるとコマンドが表示されます。",
 	"notice.vpn": "このコマンドを実行する前に、予約用 VPN に接続してください。",
-	"notice.dismiss": "通知を閉じる"
+	"notice.dismiss": "通知を閉じる",
+	"sessionEnd.checking": "セッションのクリーンアップを再試行しています。リソースはまだ割り当てられません。",
+	"sessionEnd.ended": "セッションが終了しました。",
+	"sessionEnd.report": "セッション終了レポート",
+	"sessionEnd.found": "検出したプロセス（一部）",
+	"sessionEnd.cleared": "終了したプロセス（一部）",
+	"sessionEnd.remaining": "残っているプロセス: {count} 件（一部を表示）",
+	"sessionEnd.account_cleanup_incomplete": "アカウントのクリーンアップを確認できませんでした。",
+	"sessionEnd.booked_gpu_busy": "予約した GPU がまだ使用されています。",
+	"sessionEnd.booking_uid_active": "予約アカウントのプロセスが残っています。",
+	"sessionEnd.container_scan_incomplete": "コンテナの確認を完了できませんでした。",
+	"sessionEnd.gpu_scan_incomplete": "GPU の確認を完了できませんでした。",
+	"sessionEnd.process_scan_incomplete": "プロセスの確認を完了できませんでした。",
+	"sessionEnd.rootful_container_unattributed": "実行中の rootful コンテナの予約所有者を確認できないため、停止しませんでした。",
+	"sessionEnd.system_unit_active": "このアカウントに設定されたシステムサービスがまだ稼働中です。",
+	"sessionEnd.system_unit_scan_incomplete": "システムサービスの確認を完了できませんでした。"
 }

@@ -271,5 +271,20 @@
 	"notice.specUnavailable": "无法获取机器规格",
 	"notice.pending": "SSH 访问尚未就绪。就绪后将显示连接命令。",
 	"notice.vpn": "运行此命令前，请先连接预约 VPN。",
-	"notice.dismiss": "关闭此提醒"
+	"notice.dismiss": "关闭此提醒",
+	"sessionEnd.checking": "正在重试清理会话，暂不能分配该资源。",
+	"sessionEnd.ended": "您的会话已结束。",
+	"sessionEnd.report": "会话结束报告",
+	"sessionEnd.found": "发现的进程（部分）",
+	"sessionEnd.cleared": "已清理的进程（部分）",
+	"sessionEnd.remaining": "剩余进程：{count} 个（下方显示部分）",
+	"sessionEnd.account_cleanup_incomplete": "无法确认账户已清理。",
+	"sessionEnd.booked_gpu_busy": "预订的 GPU 仍在使用中。",
+	"sessionEnd.booking_uid_active": "预订账户仍有进程在运行。",
+	"sessionEnd.container_scan_incomplete": "未能完成容器检查。",
+	"sessionEnd.gpu_scan_incomplete": "未能完成 GPU 检查。",
+	"sessionEnd.process_scan_incomplete": "未能完成进程检查。",
+	"sessionEnd.rootful_container_unattributed": "正在运行的 rootful 容器未能验证预订所有者，因此未停止。",
+	"sessionEnd.system_unit_active": "为该账户配置的系统服务仍处于活动状态。",
+	"sessionEnd.system_unit_scan_incomplete": "未能完成系统服务检查。"
 }

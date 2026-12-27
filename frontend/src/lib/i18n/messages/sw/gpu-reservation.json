@@ -271,5 +271,20 @@
 	"notice.specUnavailable": "Vipimo vya mashine havipatikani",
 	"notice.pending": "Ufikiaji wa SSH bado hauko tayari. Amri itaonekana utakapokuwa tayari.",
 	"notice.vpn": "Unganisha kwenye VPN ya nafasi uliyohifadhi kabla ya kutekeleza amri hii.",
-	"notice.dismiss": "Funga arifa"
+	"notice.dismiss": "Funga arifa",
+	"sessionEnd.checking": "Mfumo unajaribu tena kusafisha kipindi. Rasilimali bado haiwezi kugawiwa.",
+	"sessionEnd.ended": "Kipindi chako kimeisha.",
+	"sessionEnd.report": "Ripoti ya mwisho wa kipindi",
+	"sessionEnd.found": "Michakato iliyopatikana (sampuli)",
+	"sessionEnd.cleared": "Michakato iliyoondolewa (sampuli)",
+	"sessionEnd.remaining": "Michakato iliyobaki: {count} (sampuli hapa chini)",
+	"sessionEnd.account_cleanup_incomplete": "Usafishaji wa akaunti haukuweza kuthibitishwa.",
+	"sessionEnd.booked_gpu_busy": "GPU iliyohifadhiwa bado inatumika.",
+	"sessionEnd.booking_uid_active": "Michakato ya akaunti ya nafasi iliyohifadhiwa bado inaendelea.",
+	"sessionEnd.container_scan_incomplete": "Ukaguzi wa kontena haukukamilika.",
+	"sessionEnd.gpu_scan_incomplete": "Ukaguzi wa GPU haukukamilika.",
+	"sessionEnd.process_scan_incomplete": "Ukaguzi wa michakato haukukamilika.",
+	"sessionEnd.rootful_container_unattributed": "Mmiliki wa nafasi iliyohifadhiwa hajathibitishwa kwa kontena za rootful zinazoendelea. Hakuna iliyosimamishwa.",
+	"sessionEnd.system_unit_active": "Huduma ya mfumo iliyosanidiwa kwa akaunti hii bado inatumika.",
+	"sessionEnd.system_unit_scan_incomplete": "Ukaguzi wa huduma za mfumo haukukamilika."
 }

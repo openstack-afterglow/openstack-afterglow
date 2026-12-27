@@ -69,6 +69,19 @@ export interface GpuDeviceLimit {
 	observed_at: string | null;
 }
 
+export interface SessionEndProcess { pid: number; name: string }
+export interface SessionEndReport {
+	clean: boolean;
+	found: SessionEndProcess[];
+	cleared: SessionEndProcess[];
+	remaining: SessionEndProcess[];
+	remaining_count: number;
+	issues: ('account_cleanup_incomplete' | 'booked_gpu_busy' | 'booking_uid_active' | 'container_scan_incomplete'
+		| 'gpu_scan_incomplete' | 'process_scan_incomplete' | 'rootful_container_unattributed'
+		| 'system_unit_active' | 'system_unit_scan_incomplete')[];
+	observed_at: string;
+}
+
 export interface GpuReservation {
 	reservation_id: string;
 	mode: GpuReservationMode;
@@ -95,6 +108,8 @@ export interface GpuReservation {
 	access: ReservationAccess | null;
 	ssh_access?: ReservationSshAccess | null;
 	gpu_device_limit?: GpuDeviceLimit | null;
+	session_end_status?: 'checking' | 'ended' | null;
+	session_end_report?: SessionEndReport | null;
 	/** The caller's own active booking, once it was extended. */
 	extension?: ReservationExtension | null;
 }

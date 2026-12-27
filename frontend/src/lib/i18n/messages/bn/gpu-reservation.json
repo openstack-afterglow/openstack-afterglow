@@ -271,5 +271,20 @@
 	"notice.specUnavailable": "মেশিনের স্পেসিফিকেশন পাওয়া যাচ্ছে না",
 	"notice.pending": "SSH অ্যাক্সেস এখনও প্রস্তুত নয়। প্রস্তুত হলে সংযোগের কমান্ড দেখা যাবে।",
 	"notice.vpn": "এই কমান্ড চালানোর আগে বুকিংয়ের VPN-এ সংযুক্ত হন।",
-	"notice.dismiss": "বিজ্ঞপ্তি বন্ধ করুন"
+	"notice.dismiss": "বিজ্ঞপ্তি বন্ধ করুন",
+	"sessionEnd.checking": "সেশন পরিষ্কার করার চেষ্টা আবার চলছে। সম্পদটি এখনো বরাদ্দ করা যাবে না।",
+	"sessionEnd.ended": "আপনার সেশন শেষ হয়েছে।",
+	"sessionEnd.report": "সেশন সমাপ্তির প্রতিবেদন",
+	"sessionEnd.found": "পাওয়া প্রসেস (নমুনা)",
+	"sessionEnd.cleared": "সরানো প্রসেস (নমুনা)",
+	"sessionEnd.remaining": "অবশিষ্ট প্রসেস: {count} (নিচে নমুনা)",
+	"sessionEnd.account_cleanup_incomplete": "অ্যাকাউন্ট পরিষ্কারের কাজ যাচাই করা যায়নি।",
+	"sessionEnd.booked_gpu_busy": "সংরক্ষিত GPU এখনো ব্যবহৃত হচ্ছে।",
+	"sessionEnd.booking_uid_active": "সংরক্ষণের অ্যাকাউন্টের প্রসেস এখনো চলছে।",
+	"sessionEnd.container_scan_incomplete": "কনটেইনার পরীক্ষা সম্পন্ন করা যায়নি।",
+	"sessionEnd.gpu_scan_incomplete": "GPU পরীক্ষা সম্পন্ন করা যায়নি।",
+	"sessionEnd.process_scan_incomplete": "প্রসেস পরীক্ষা সম্পন্ন করা যায়নি।",
+	"sessionEnd.rootful_container_unattributed": "চলমান rootful কনটেইনারের সংরক্ষণের মালিক যাচাই করা যায়নি। কোনো কনটেইনার বন্ধ করা হয়নি।",
+	"sessionEnd.system_unit_active": "এই অ্যাকাউন্টের জন্য কনফিগার করা একটি সিস্টেম পরিষেবা এখনো সক্রিয়।",
+	"sessionEnd.system_unit_scan_incomplete": "সিস্টেম পরিষেবার পরীক্ষা সম্পন্ন করা যায়নি।"
 }

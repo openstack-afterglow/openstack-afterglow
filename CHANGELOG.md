@@ -9,6 +9,9 @@
 
 ### Added
 
+- 상주 예약 종료 결과를 확인해 기록합니다(SQL 148). 정리가 미해결이면 겹치는 GPU의 배정을 보류합니다. 매니저는 종료 보고서를, 예약자는 자신의 세션 종료 상태를 볼 수 있습니다.
+- Resident booking shutdown is verified and recorded (SQL 148). Overlapping GPU allocations remain blocked while cleanup is unresolved. Domain managers can view the report; renters see their own session status.
+
 - 고성능 컴퓨팅 예약 인스턴스에 누락된 `curl`, `wget`, CA 인증서와 검증된 `uv`/`uvx`를 백그라운드에서 설치하고 상세 화면에 결과를 표시합니다. 기존 uv와 사용자별 환경은 유지됩니다.
 - High-performance reservation guests get missing `curl`, `wget`, CA certificates and verified `uv`/`uvx` in the background, with advisory status in instance details. Existing uv and per-user environments are preserved.
 

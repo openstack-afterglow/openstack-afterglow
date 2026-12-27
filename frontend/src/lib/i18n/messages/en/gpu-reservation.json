@@ -271,5 +271,20 @@
 	"notice.specUnavailable": "Machine specs unavailable",
 	"notice.pending": "SSH access is not ready yet. The command will appear when it’s ready.",
 	"notice.vpn": "Connect to your booking VPN before running this command.",
-	"notice.dismiss": "Dismiss notice"
+	"notice.dismiss": "Dismiss notice",
+	"sessionEnd.checking": "Session cleanup is being retried. The allocation remains blocked.",
+	"sessionEnd.ended": "Your session has ended.",
+	"sessionEnd.report": "Session end report",
+	"sessionEnd.found": "Processes found (sample)",
+	"sessionEnd.cleared": "Processes cleared (sample)",
+	"sessionEnd.remaining": "Processes remaining: {count} (sample below)",
+	"sessionEnd.account_cleanup_incomplete": "Account cleanup could not be verified.",
+	"sessionEnd.booked_gpu_busy": "A booked GPU is still in use.",
+	"sessionEnd.booking_uid_active": "Booking account processes remain.",
+	"sessionEnd.container_scan_incomplete": "Container inspection could not be completed.",
+	"sessionEnd.gpu_scan_incomplete": "GPU inspection could not be completed.",
+	"sessionEnd.process_scan_incomplete": "Process inspection could not be completed.",
+	"sessionEnd.rootful_container_unattributed": "Running rootful containers have no verified booking owner. None were stopped.",
+	"sessionEnd.system_unit_active": "A system service configured for this account is still active.",
+	"sessionEnd.system_unit_scan_incomplete": "System service inspection could not be completed."
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SessionEndStatus from './SessionEndStatus.svelte';
 	import { gpuLabel } from '$lib/utils/residentGpu';
 	import { onDestroy } from 'svelte';
 	import { Alert, Button, Pill } from '$lib/components/ui';
@@ -127,6 +128,7 @@
 		{:else if phase === 'active' || phase === 'ended'}
 			<p class="mt-2 text-sm text-ink-2">{t('access.until', { time: format.format(new Date(reservation.ends_at)) })}</p>
 		{/if}
+		<SessionEndStatus status={reservation.session_end_status} />
 		{#if phase === 'active' && reservation.mode === 'resident'}
 			{@const limit = reservation.gpu_device_limit}
 			{@const recent = limit?.observed_at && now - Date.parse(limit.observed_at) <= 300_000}
