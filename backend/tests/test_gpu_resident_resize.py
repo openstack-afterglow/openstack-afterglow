@@ -4,7 +4,8 @@ import sqlite3
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
+from unittest.mock import call as expected_call
 from uuid import uuid4
 
 import pytest
@@ -1348,7 +1349,7 @@ async def test_assistant_tools_cannot_change_a_held_resource(env, monkeypatch):
         effect="external_mutation",
         preview_builder=AsyncMock(side_effect=LookupError),
         handler=AsyncMock(side_effect=LookupError),
-        allowed_for=lambda principal: True,
+        require_allowed=Mock(),
         timeout_seconds=5,
     )
     monkeypatch.setattr(registry, "bind_entry_target", AsyncMock(return_value=(None, arguments)))
@@ -1365,6 +1366,7 @@ async def test_assistant_tools_cannot_change_a_held_resource(env, monkeypatch):
     entry.effect = "read"
     with pytest.raises(LookupError):
         await registry.dispatch(context, entry=entry, arguments=arguments)
+    assert entry.require_allowed.call_args_list == [expected_call(context.principal)] * 5
 
 
 async def test_http_contract(env):

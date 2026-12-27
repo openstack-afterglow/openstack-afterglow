@@ -33,6 +33,8 @@ export function residentRemovalStuck(resident: { status: string; last_error_code
 /** For the person who booked: what a manager is doing to the instance while the booking runs. */
 export function bookingResizeNotice(booking: { status: string; last_error_code?: string | null }): string | undefined {
 	const code = booking.last_error_code;
+	if (code === 'gpu_resident_power_on_failed') return tr('power.failed');
+	if (code === 'gpu_resident_power_starting') return tr('power.starting');
 	// An ended booking can wait for its key to be withdrawn: nobody will connect with it again.
 	if (['completed', 'cancelled', 'failed', 'closed'].includes(booking.status)) return;
 	if (code === 'gpu_resident_resizing') return tr('resize.bookingWorking');
@@ -104,7 +106,9 @@ export function residentStatusLabel(status: string): string {
 		case 'starting': return t('resident.status.starting');
 		case 'ready': return t('resident.status.ready');
 		case 'removing': return t('resident.status.removing');
-		case 'error': return t('resident.status.error');
+		case 'off': return tr('power.off');
+	case 'stopping': return tr('power.stopping');
+	case 'error': return t('resident.status.error');
 		default: return t('resident.status.unknown');
 	}
 }

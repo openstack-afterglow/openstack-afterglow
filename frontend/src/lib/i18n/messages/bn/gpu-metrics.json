@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "CPU ব্যবহার: সব কোরের গড়",
-	"navigation.interval": "আগের / পরের ধাপের ব্যবধান",
 	"graph.label": "গ্রাফ",
 	"graph.gpu": "GPU",
 	"graph.machine": "পুরো ইনস্ট্যান্স",
@@ -50,7 +49,7 @@
 	"column.latest": "সর্বশেষ",
 	"edge.start": "এর আগের রেকর্ড রাখা হয় না",
 	"edge.end": "এ পর্যন্ত বুক করা যায়",
-	"hint.touch": "তারিখ বদলাতে সোয়াইপ করুন, বুক করতে ট্যাপ করুন। সময় বাছতে চেপে ধরে টানুন।",
+	"hint.touch": "তারিখ বদলাতে সোয়াইপ করুন। বুকিংয়ের সময় বেছে নিতে চেপে ধরে তারপর টানুন।",
 	"hint.scroll": "তারিখ বদলাতে সোয়াইপ করুন।",
 	"step": "{minutes} মিনিটের গড়",
 	"lane.whole": "{name}, পুরো ইনস্ট্যান্স",
@@ -62,7 +61,6 @@
 	"detail.device": "GPU নির্বাচন",
 	"detail.whole": "সব",
 	"detail.range": "সময়কাল",
-	"detail.time": "মান দেখার সময়",
 	"detail.noProvided": "এই মেশিন দেয় না: {items}",
 	"detail.noCollected": "এই সময়ে সংগ্রহ করা হয়নি: {items}",
 	"detail.loadError": "ব্যবহার লোড করা যায়নি।",

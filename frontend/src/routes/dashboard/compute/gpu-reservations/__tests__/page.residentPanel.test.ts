@@ -55,6 +55,8 @@ beforeEach(() => {
 	loadDocument(base);
 	signIn();
 	mocks.get.mockReset().mockImplementation(async (path: string) => {
+		if (path === '/api/v1/gpu-reservations/booking-quota') return { used: 0, limit: 4, next_release_at: null, next_available_at: null };
+		if (path === '/api/v1/gpu-reservations/settings/booking-quota') return { default_limit: null, system_default: 4, users: [] };
 		if (path === '/api/v1/gpu-reservations/settings') return structuredClone(settings);
 		if (path === '/api/v1/gpu-reservations/capacity') return { profiles: [] };
 		if (path.endsWith('/resident-instances/status')) return { observed_at: new Date().toISOString(), residents: settings.resident_instances.map(observed) };
@@ -169,11 +171,10 @@ describe('resident detail panel on the GPU schedule', () => {
 		expect(window.location.search).toBe('');
 	});
 
-	it('keeps range, filter and scroll while the panel opens, refreshes and closes', async () => {
+	it('keeps zoom, filter and scroll while the panel opens, refreshes and closes', async () => {
 		const { container } = render(Page);
 		const link = await timelineName('Lab one');
-		await fireEvent.click(screen.getByRole('button', { name: tr('timeline.rangeThreeDays') }));
-		await fireEvent.click(screen.getByRole('button', { name: tr('timeline.previous') }));
+		await fireEvent.click(screen.getByRole('button', { name: tr('timeline.zoomIn') }));
 		const search = screen.getByRole('searchbox') as HTMLInputElement;
 		await fireEvent.input(search, { target: { value: 'H100' } });
 		const scroller = container.querySelector('.timeline-grid')!.parentElement!;

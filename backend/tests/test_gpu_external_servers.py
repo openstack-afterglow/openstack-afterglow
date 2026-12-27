@@ -3,6 +3,7 @@
 import asyncio
 import itertools
 import json
+import shlex
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -67,7 +68,8 @@ class Server:
     def __init__(self):
         self.commands: list[str] = []
         self.report = report()
-        self.status = {"grant": 0, "revoke": 0, "sync": 0, "sudo": 0}
+        self.accounts = {}
+        self.status = {"resolve": 0, "extend": 0, "grant": 0, "revoke": 0, "sync": 0, "sudo": 0}
         self.accepts = True
         self.packages = None  # Answers package commands, for the tests that use them.
         self.more_keys = []
@@ -106,9 +108,16 @@ class Server:
                 process.stdout.write(self.packages(command))
             else:
                 (action,) = self.actions([command])
-                if action == "grant":  # The keys; the other actions get no input.
+                if action in {"grant", "extend"}:
                     await process.stdin.read()
                 code = outer.status[action]
+                if action == "resolve" and not code:
+                    preferred = shlex.split(command)[7]
+                    process.stdout.write(f"account {self.accounts.get(preferred, preferred)}\n")
+                if action == "revoke" and code == 0:  # The verified end report releases the allocation.
+                    process.stdout.write(
+                        'end {"clean":true,"found":[],"cleared":[],"remaining":[],"remaining_count":0,"issues":[]}\n'
+                    )
             process.exit(code)
 
         self.listener = await asyncssh.create_server(
@@ -124,7 +133,7 @@ class Server:
             self.listener = None
 
     def actions(self, commands=None):
-        names = ("grant", "revoke", "sync")
+        names = ("resolve", "grant", "extend", "revoke", "sync")
         found = self.commands if commands is None else commands
         return [name for command in found for name in names if f" bash {name}" in command[-300:]]
 
@@ -245,6 +254,22 @@ async def test_the_check_shows_the_key_and_the_facts_and_stores_nothing(lab):
     assert facts["ssh_user"] == gpu_resident_ssh.management_account(DOMAIN)
     async with lab.factory() as session:
         assert (await session.scalars(select(GpuResidentInstance))).all() == []
+
+
+async def test_gb10_hardware_is_persisted_and_booking_does_not_need_vram(lab):
+    lab.server.report = report(
+        b"architecture aarch64", b"memory_kib 125829120", b"gpu_spec NVIDIA GB10, [N/A]", without=b"gpu "
+    )
+    row = await ready(lab)
+    dto = gpu_resident._resident_dto(row, manager=False)
+    assert dto["architecture"] == "arm64" and dto["cpu_model"] == "NVIDIA Grace (GB10)"
+    assert dto["memory_kind"] == "unified" and dto["system_memory_bytes"] == 120 * 1024**3
+    assert dto["dedicated_vram_bytes"] is None and dto["gpu_count"] == 1
+    assert dto["capabilities"]["gpu_selection"] is False
+    assert gpu_resident._lane(row, {}, {})["memory_kind"] == "unified"
+    created = await book(row)
+    await tick()
+    assert (await booking(lab, created["reservation_id"])).status == "active"
 
 
 async def test_a_new_server_is_confirmed_by_its_ed25519_key(lab):
@@ -421,26 +446,39 @@ def test_requests_that_are_never_accepted(fields):
 async def test_a_booking_opens_and_closes_over_the_port_of_the_server(lab):
     row = await ready(lab)
     created = await book(row)
-    assert created["access"]["command"] == f"ssh -p {lab.server.port} alice@127.0.0.1"
+    assert (created["access"]["user"], created["access"]["command"]) == (None, None)
+    assert created["access"]["host"] == "127.0.0.1"
+    resolved = "alice_2bd806c9"
+    lab.server.accounts["alice"] = resolved
     assert created["gpu_profile"] == "" and created["instance_id"] is None
     await tick()
     stored = await booking(lab, created["reservation_id"])
     assert (stored.status, stored.last_error_code) == ("active", None)
     assert (stored.mode, stored.resource_class) == ("resident", "")  # Not counted against any GPU quota.
+    assert stored.access_user == resolved
+    assert gpu_resident.base._access_dto(stored)["command"] == f"ssh -p {lab.server.port} {resolved}@127.0.0.1"
+    assert await gpu_resident_ssh.extend(
+        row, row.floating_ip, stored.reservation_id, stored.access_user, stored.ssh_public_key, stored.ends_at
+    )
     await tick(start=NOW + timedelta(hours=3))
     stored = await booking(lab, created["reservation_id"])
     assert stored.status == "completed" and stored.resource_released_at is not None
-    assert [name for name in lab.server.actions() if name != "sync"] == ["grant", "revoke"]
+    assert [name for name in lab.server.actions() if name != "sync"] == ["resolve", "grant", "extend", "revoke"]
+    for action in ("grant", "extend", "revoke"):
+        assert any(shlex.split(cmd)[7] == resolved for cmd in lab.server.commands if f" bash {action} " in cmd[-300:])
     assert lab.env.cloud.events == []
 
 
-async def test_two_people_share_a_server_by_gpu(lab):
+@pytest.mark.parametrize("enable_limit", [False, True])
+async def test_two_people_share_a_server_by_gpu(lab, enable_limit):
     row = await ready(lab)
+    if enable_limit:
+        await gpu_resident.set_gpu_device_limit(MANAGER, row.resident_id, True)
     await book(row, gpu_indices=[0])
     await book(row, BOB, gpu_indices=[1])
     await tick()
     grants = [command for command in lab.server.commands if " bash grant" in command]
-    assert sorted(command.rsplit(" ", 1)[1] for command in grants) == ["0", "1"]
+    assert sorted(command.rsplit(" ", 1)[1] for command in grants) == (["0", "1"] if enable_limit else ["off", "off"])
 
 
 async def test_without_a_driver_only_the_whole_server_is_offered(lab):
@@ -461,9 +499,9 @@ async def test_a_server_without_a_gpu_can_be_booked_as_a_whole(lab):
     assert (await booking(lab, created["reservation_id"])).status == "active"
 
 
-async def test_an_account_of_the_server_with_the_same_name_stops_only_that_booking(lab):
+async def test_both_server_accounts_being_unavailable_stops_only_that_booking(lab):
     row = await ready(lab)
-    lab.server.status["grant"] = 67
+    lab.server.status["resolve"] = 67
     created = await book(row)
     await tick()
     stored = await booking(lab, created["reservation_id"])
@@ -596,7 +634,7 @@ def test_the_capabilities_of_every_kind():
 
     everywhere = {"gpu_selection", "packages", "reboot"}
     attached = {"volumes", "shared_volumes", "vpn"}
-    assert of("managed") == everywhere | attached | {"resize", "disk_protection", "delete_disk"}
+    assert of("managed") == everywhere | attached | {"resize", "disk_protection", "delete_disk", "power"}
     assert of("linked") == everywhere | attached
     assert of("external") == set()
     server = SimpleNamespace(management="external", gpu_count=2, instance_request={"packages": True})
@@ -719,3 +757,31 @@ def test_what_a_server_prints_is_never_trusted():
         "gpu_mem_total": 0.0,
     }
     assert usage["gpus"] == {}
+
+
+def test_external_inspection_reports_real_hardware_without_inventing_missing_vram():
+    facts = gpu_external_guest.parse_inspection(
+        b"external 1\nvcpus 16\nram_mib 98304\nsource nvidia-smi\ngpu RTX 4070 Ti\ngpu RTX 4070 Ti\nvram 12282\nvram N/A\n"
+    )
+    assert facts["hardware"] == {"vcpus": 16, "ram_mb": 98304, "gpu_vram_mib": [12282, None]}
+    assert gpu_external_guest.parse_inspection(b"external 1\nvcpus 0\n")["hardware"] == {
+        "vcpus": None,
+        "ram_mb": None,
+        "gpu_vram_mib": None,
+    }
+
+
+async def test_monitoring_fills_in_the_sizes_of_servers_that_were_registered_without_them(lab, monkeypatch):
+    usage = gpu_external_guest.parse_usage(
+        b"vcpus 32\nram_mib 64000\n"
+        b"gpu 0, RTX 4070 Ti, 3, 100, 12282, [N/A], [N/A], [N/A], [N/A], [N/A], [N/A], [N/A], [N/A]\n"
+    )
+    assert usage["hardware"] == {"vcpus": 32, "ram_mb": 64000, "gpu_vram_mib": [12282]}
+    assert gpu_external_guest.parse_usage(b"vcpus -1\nram_mib x\n")["hardware"] == {
+        "vcpus": None,
+        "ram_mb": None,
+        "gpu_vram_mib": None,
+    }
+    assert await gpu_external_usage.hardware("unknown", None) is None
+    await gpu_external_usage._store(gpu_external_usage._key("r1", "hardware", 0), {"vcpus": 32, "ram_mb": None})
+    assert await gpu_external_usage.hardware("r1", {"vcpus": 8, "ram_mb": 1024}) == {"vcpus": 32, "ram_mb": 1024}

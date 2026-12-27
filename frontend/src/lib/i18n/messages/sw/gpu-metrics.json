@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "Matumizi ya CPU: wastani wa viini vyote",
-	"navigation.interval": "Muda wa kuruka mbele / nyuma",
 	"graph.label": "Grafu",
 	"graph.gpu": "GPU",
 	"graph.machine": "Mashine nzima",
@@ -50,7 +49,7 @@
 	"column.latest": "Za karibuni",
 	"edge.start": "Rekodi za zamani zaidi hazihifadhiwi",
 	"edge.end": "Uwekaji nafasi unaishia hapa",
-	"hint.touch": "Telezesha kubadilisha tarehe, na gusa kuweka nafasi. Shikilia kisha buruta kuchagua muda.",
+	"hint.touch": "Telezesha ili kupitia tarehe. Shikilia kisha buruta ili kuchagua muda wa kuhifadhi.",
 	"hint.scroll": "Telezesha kubadilisha tarehe.",
 	"step": "Wastani wa dakika {minutes}",
 	"lane.whole": "{name}, mashine nzima",
@@ -62,7 +61,6 @@
 	"detail.device": "Chagua GPU",
 	"detail.whole": "Zote",
 	"detail.range": "Kipindi",
-	"detail.time": "Wakati wa kuona thamani",
 	"detail.noProvided": "Hazitolewi na mashine hii: {items}",
 	"detail.noCollected": "Hazikukusanywa katika kipindi hiki: {items}",
 	"detail.loadError": "Matumizi hayakuweza kupakiwa.",

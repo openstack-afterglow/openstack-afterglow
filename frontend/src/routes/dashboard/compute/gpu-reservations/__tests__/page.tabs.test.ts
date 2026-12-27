@@ -37,6 +37,8 @@ beforeEach(() => {
 	role = Promise.resolve(settings(false));
 	vpn = { available: true, private_only_available: true, can_manage: false, residents: [], gateways: [] };
 	mocks.get.mockReset().mockImplementation(async (path: string) => {
+		if (path === '/api/v1/gpu-reservations/booking-quota') return { used: 0, limit: 4, next_release_at: null, next_available_at: null };
+		if (path === '/api/v1/gpu-reservations/settings/booking-quota') return { default_limit: null, system_default: 4, users: [] };
 		if (path === '/api/v1/gpu-reservations/settings') return role;
 		if (path === '/api/v1/gpu-reservations/vpn') { if (!vpn) throw new Error('off'); return vpn; }
 		if (path === '/api/v1/gpu-reservations/capacity') return { profiles: [] };

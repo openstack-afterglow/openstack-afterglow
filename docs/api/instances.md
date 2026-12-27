@@ -954,11 +954,11 @@ GPU가 없는 고성능 크기([판정 필드](flavors.md#고성능-컴퓨팅-�
 
 SSH 키나 인스턴스 요청 원문은 반환하지 않습니다. 기존 도메인 일정과 프로젝트 범위 단건 상세 API의 동작은 바뀌지 않습니다.
 
-`GET /api/v1/gpu-reservations`의 각 예약에서 `access`는 접속 주소가 있는 예약의 요청자 본인에게만 제공됩니다. 취소되거나 실패한 예약, 다른 사용자의 예약, 접속 주소가 아직 없는 예약은 `access: null`을 반환합니다.
+`GET /api/v1/gpu-reservations`의 각 예약에서 `access`는 접속 주소가 있는 예약의 요청자 본인에게만 제공됩니다. 취소되거나 실패한 예약, 다른 사용자의 예약, 접속 주소가 아직 없는 예약은 `access: null`을 반환합니다. 상주 예약은 접속이 열리기 전까지 주소만 주고 `user`와 `command`는 `null`입니다. 서버에 같은 이름의 다른 계정이 있으면 접속을 열 때 [접미사 이름](../external-servers.md#예약-계정-이름)으로 바뀔 수 있기 때문입니다. 같은 이유로 `booked_by`와 관리 화면의 예약 목록은 접속이 열린 뒤 바뀔 수 있습니다.
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
-| `user` | string | SSH 로그인 계정 |
+| `user` | string \| null | SSH 로그인 계정. 로그인 이름과 다를 수 있습니다. 상주 예약은 접속이 열리기 전까지 `null` |
 | `host` | string | SSH 접속 대상: floating IP 또는 외부 네트워크에서 직접 연결 가능한 고정 IP |
 | `internal_ip` | string \| null | 인스턴스 NIC의 고정 IPv4. 조회할 수 없거나 아직 기록되지 않은 경우 `null` |
 | `command` | string \| null | `host`로 접속하는 SSH 명령. `internal_ip`는 이 명령에 사용하지 않습니다. |
@@ -1046,9 +1046,27 @@ GitHub 계정의 키는 예약을 저장할 때 확인하고, 접속이 시작�
 
 `GET /api/v1/gpu-reservations/resident-metrics`의 `lanes[].metrics`에는 기존 CPU·RAM과 GPU 사용률·VRAM 집계가 유지됩니다. 다중 GPU 인스턴스의 `lanes[].gpu_metrics`는 DCGM `gpu` 라벨(문자열 인덱스)을 키로 하며 각 값에 `gpu_util`, `gpu_mem`이 있습니다. 두 항목 모두 `series: [{ts, value}]`, `unit: "%"`, `status` 형식입니다. 수집되지 않은 장치/항목은 `status: "unavailable"`, `series: []`이며 0으로 채우지 않습니다. 단일 GPU의 `gpu_metrics`는 빈 객체입니다.
 
-GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 게스트의 요구 사항과 예약이 끝날 때의 동작은 [예약 계정의 접속과 종료](#예약-계정의-접속과-종료)를 참조하세요. **이는 권고용 설정이지 장치 접근 제한이나 사용자 간 보안 격리가 아닙니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
+GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 게스트의 요구 사항과 예약이 끝날 때의 동작은 [예약 계정의 접속과 종료](#예약-계정의-접속과-종료)를 참조하세요. **이 환경변수 자체는 권고용이며 장치 접근을 막지 않습니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
 
 예약 인덱스는 DCGM exporter의 물리 GPU 인덱스가 게스트의 CUDA PCI 버스 순서와 동일하다는 가정에 의존합니다. DCGM/NVML 인덱스 순서는 PCI 순서와의 일치가 보장되지 않으며, MIG·장치 필터링·재부팅 등으로 달라질 수 있습니다. 공유 등록 전에 관리자 계정에서 `nvidia-smi --query-gpu=index,pci.bus_id,uuid --format=csv`로 인덱스/PCI 순서를 확인하고, DCGM의 `gpu`→GPU UUID 및 CUDA(`CUDA_DEVICE_ORDER=PCI_BUS_ID`) 장치 순서와 비교하세요. 일치하지 않는 VM에는 이 매핑을 신뢰하지 마세요.
+
+### 상주 인스턴스의 예약 GPU 장치 제한
+
+`PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/gpu-device-limit`는 같은 도메인의 매니저만 호출할 수 있습니다. 기존·신규 인스턴스 모두 기본값은 `false`이며, 저장된 값이 없거나 JSON 불리언 `true`가 아니면 꺼짐으로 처리합니다.
+
+| 동작 | 요청 JSON |
+| --- | --- |
+| 활성 예약이 없을 때 켜기 | `{"enabled": true}` |
+| 활성 예약이 있거나 SSH 접근을 부여 중인 예약이 있을 때 켜기 | `{"enabled": true, "confirm_active_bookings": true}` |
+| 끄기 | `{"enabled": false}` |
+
+`enabled`와 `confirm_active_bookings`는 JSON 불리언만 받습니다(다른 타입은 `422`). 확인이 필요한 OFF→ON 요청에서 확인이 생략되거나 `false`이면 `409` (`gpu_resident_gpu_limit_confirmation_required`)를 반환하고 설정은 유지됩니다. 이미 켜진 인스턴스에 같은 값을 다시 보내거나 설정을 끌 때는 확인이 필요 없습니다. 성공 응답과 예약 설정의 인스턴스 항목에는 `gpu_device_limit_enabled`가 포함됩니다. 이 값은 원하는 설정을 나타내며 실제 적용은 워커 점검에서 확인합니다.
+
+제한을 적용한 적 없는 인스턴스의 활성 예약에는 업그레이드만으로 장치 정책을 쓰거나 실행 중인 프로그램, crontab, at 작업, linger를 건드리지 않습니다. 적용 후 끄면 다음 점검에서 실행 중인 프로그램을 종료하지 않고 장치 정책과 작업 등록 차단을 해제합니다. 앞서 삭제된 작업은 복원되지 않습니다.
+
+활성 예약의 소유자에게는 `gpu_device_limit`이 반환됩니다. `state`는 `enforced`, `not_enforced`, `unknown`이며, `reason`은 안정적인 원인 코드 또는 `null`, `ways`는 탐지된 우회 경로 코드 배열(`sudo`, `docker` 등), `observed_at`은 UTC 시각 또는 `null`입니다. 5분이 지난 관측이나 설정 변경 전의 관측은 `unknown`입니다. 환경변수는 장치 제한을 적용할 수 없는 게스트나 매니저가 끈 인스턴스에서도 유지됩니다.
+
+게스트가 systemd·cgroup v2·물리 NVIDIA 장치 매핑을 지원하는 경우 예약 계정의 `user-UID.slice`만 제한합니다. GPU minor는 `/proc/driver/nvidia/gpus`에서 찾으며 DRM·modeset·nvidia-caps는 허용하지 않습니다. 사용자 cron·at을 차단하며 계정 밖에서 실행을 위임할 수 있는 시스템 서비스나 특권 계정은 신뢰 경계 밖입니다. cgroup 필터는 장치를 여는 동작을 막지만, 다른 프로세스가 이미 연 장치 파일 디스크립터를 전달하는 경우나 GPU 대리 서비스까지 격리하는 것은 아닙니다. 기존의 열린 장치 파일을 회수하기 위해, 최초 적용과 장치 재매핑에서 제한이 적용·검증된 뒤에만 해당 예약 계정의 작업을 종료합니다(crontab·at·linger 삭제 포함, 켤 때 활성 상태인 예약도 포함). 적용에 실패하면 아무것도 종료하지 않습니다.
 
 ### 예약 계정의 접속과 종료
 
@@ -1072,7 +1090,11 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 이전 릴리스에서 만든 계정은 상주 인스턴스 점검에서 자동으로 바뀝니다. 진행 중인 예약은 세션과 프로세스를 끊지 않고 새 키 파일로 옮기며, 예약이 없는 계정은 접속을 막고 남은 프로세스를 끝냅니다.
 
-**막을 수 없는 것.** 예약 중 사용자가 다른 사용자의 계정이나 root 권한을 얻는 데 악용한 취약점, 예약 중 인스턴스 밖으로 복사한 데이터, 예약 중 다른 사용자가 실행하도록 `/tmp`나 공유 디렉터리에 남긴 파일은 이 절차로 되돌릴 수 없습니다. 매니저가 예약 계정에 sudo·`docker` 그룹 권한을 주거나 다른 계정으로 프로그램을 실행하게 하면 그 프로그램은 종료 대상이 아닙니다. 커널에서 멈춘(`D` 상태) 프로세스는 신호로 끝낼 수 없어 `gpu_resident_processes_remain`으로 남습니다.
+**상주 예약 종료 보고서.** `GET /api/v1/gpu-reservations?resident_id=<UUID>`에서 예약자는 자신의 `session_end_status`(`checking`, `ended`, 또는 `null`)를 받습니다. 같은 도메인의 매니저가 `include_session_end_reports=true`를 요청하면 `session_end_report`도 받습니다. 인스턴스의 미해결 종료는 조회 기간 밖이라도 포함됩니다. 보고서에는 관측 시각, PID와 프로세스 이름, 정리 후 사라진 항목, 남은 항목 수와 고정 사유 코드만 포함됩니다. 목록별 샘플 상한은 64개이고 인자·환경은 읽거나 저장하지 않습니다. SQL 148과 게스트의 `/var/lib/afterglow-resident-access/<예약 UUID>.end.json`(root 전용)에 최신 보고서를 보관합니다. 겹치는 GPU 배정은 정리가 확인될 때까지 보류합니다.
+
+컨테이너는 예약 계정에 sudo 권한이나 Docker/Podman 소켓 쓰기 권한이 있을 때만 확인합니다. 권한이 없는 계정은 다른 사용자의 컨테이너가 실행 중이어도 차단되지 않습니다. 예약 GPU 장치를 연 프로세스는 로그인 계정(UID 1000 이상)의 것이거나 NVIDIA 드라이버가 그 장치의 연산 프로세스로 보고한 것일 때 `booked_gpu_busy`로 셉니다. `nvidia-persistenced`, DCGM처럼 장치를 늘 열어 두는 시스템 데몬은 세지 않습니다. GPU 점유 확인은 NVIDIA 장치만 지원합니다. `/dev/nvidia<번호>` 노드가 하나도 없으면 점유 확인을 건너뛰므로, 다른 제조사 GPU를 다른 계정이 잡고 있는 것은 감지하지 않습니다. 종료는 Afterglow가 생성 후 기록한 UID와 일치하고 그 UID를 다른 계정이 공유하지 않는 예약 계정에만 수행합니다. UID 기록 전에 생성이 중단된 계정은 자동으로 인수하지 않습니다. 게스트 관리자는 관리 기록이 남아 있는 계정의 이름과 UID를 함께 재사용하지 않아야 합니다. 감사는 UID 외에도 세션 cgroup(`user-<uid>.slice`), 로그인 출처(`loginuid`), user namespace 소유자로 예약자의 `sudo` 프로세스와 rootless 컨테이너를 식별하되, 감사에서 찾은 PID에는 신호를 보내지 않습니다. 예약자 slice 안의 root 프로세스는 slice와 함께 종료되지만, slice를 벗어나고 로그인 출처만 남은 root 프로세스는 `booking_uid_active`로 보고할 뿐 종료하지 않습니다. `sudo systemd-run`이나 `systemctl`로 시작한 root 서비스는 PID 1이 시작하므로 예약자 slice 밖에서는 귀속할 수 없습니다. 예약 계정을 `User=`로 지정한 시스템 서비스도 프로세스만 끝내고 unit은 중지하지 않으며, 다시 시작하면 `system_unit_active`로 남으므로 관리자가 unit을 중지해야 합니다.
+
+**막을 수 없는 것.** 예약 중 사용자가 다른 사용자의 계정이나 root 권한을 얻는 데 악용한 취약점, 예약 중 인스턴스 밖으로 복사한 데이터, 예약 중 다른 사용자가 실행하도록 `/tmp`나 공유 디렉터리에 남긴 파일은 이 절차로 되돌릴 수 없습니다. 예약 계정에 sudo 또는 Docker/Podman 소켓 권한을 주면 rootful 컨테이너 이름·라벨·UID로 생성자를 입증할 수 없습니다. 소유권을 입증할 수 없는 실행 중인 로컬 컨테이너는 정지하지 않고 차단 상태를 보고하며 관리자 확인이 필요합니다. 임의 root 권한으로 다른 계정의 작업을 생성하거나 게스트의 신뢰 경계 자체를 바꾼 경우 완전한 격리를 보장하지 않습니다. 커널에서 멈춘(`D` 상태) 프로세스는 신호로 끝낼 수 없어 `gpu_resident_processes_remain`으로 남습니다.
 
 ### 상주 인스턴스 데이터 볼륨
 
@@ -1153,16 +1175,54 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 | 메서드 | 상대 경로 | 요청 본문과 동작 |
 |---|---|---|
 | POST | `/host-key` | `{"address":"10.20.0.5","ssh_port":22}`. 로그인하지 않고 호스트 키를 읽어 `{address, ssh_port, key_type, fingerprint}`를 반환합니다. |
-| POST | `/check` | 위 값과 `ssh_user`(생략하면 도메인 관리 계정), 매니저가 확인한 `host_key_fingerprint`. 로그인해 `{os, gpus, gpu_count, gpu_source, packages, problems, warnings}`를 반환하며 아무것도 저장하지 않습니다. |
+| POST | `/check` | 위 값과 `ssh_user`(생략하면 도메인 관리 계정), 매니저가 확인한 `host_key_fingerprint`. 로그인해 `{os, gpus, gpu_count, gpu_source, packages, problems, warnings}`와 아래 하드웨어 필드를 반환하며 아무것도 저장하지 않습니다. |
 | POST | 기본 경로 | `/check`의 값과 `name`, `accept_root: true`, 선택 `resident_id`(재시도용 UUID), 선택 `reboot_allowed`(기본 `false`). `true`이면 `reboot_confirmation`이 `name`과 같아야 하며 다르면 `422`입니다. 모든 조건을 다시 확인한 뒤 `201`로 추가합니다. |
 | POST | `/{resident_id}/check` | 등록한 서버를 고정된 호스트 키로 다시 점검하고, 문제가 없으면 멈춘 관리를 이어 갑니다. |
 | PUT | `/{resident_id}/reboot-setting` | `{"allowed":true,"confirmation":"서버 이름"}` 또는 `{"allowed":false}`. Afterglow가 이 서버를 다시 시작해도 되는지 정합니다. 허용할 때만 이름이 필요합니다. 서버에 접속하지 않으며 상주 인스턴스를 반환합니다. |
 | GET | `/{resident_id}/removal` | 지금 접속해 `{reachable, error_code, management_account, cleanup_command, accounts, bookings}`를 반환합니다. |
 | POST | `/{resident_id}/abandon` | `{"confirmation":"서버 이름","booking_ids":["…"]}`. 접속할 수 없는 서버만 제거합니다. 예약 목록은 미리 보기와 같아야 합니다. |
 
+외부 서버 점검, 등록된 외부 상주 인스턴스와 기존 타임라인 응답에 `architecture` (`arm64` 또는 `amd64`), `cpu_model`, `memory_kind` (`unified` 또는 `dedicated`), `system_memory_bytes`, `dedicated_vram_bytes`가 추가됩니다. 관측하지 못한 필드는 `null`이며, 이전 등록 행은 다시 점검해야 채워집니다. 전용 VRAM은 전체 GPU에서 유효한 전용 용량이 확인될 때만 합산합니다. GB10의 `system_memory_bytes`는 CPU/GPU가 공유하는 Linux `MemTotal`이고 `dedicated_vram_bytes`는 `null`입니다. 통합 메모리를 `gpu_mem*` 시계열로 복제하지 않으며 다른 미수집 센서도 0으로 채우지 않습니다.
+
 접속할 수 있는 서버의 관리는 `DELETE /resident-instances/{resident_id}`로 종료합니다. 워커가 예약 계정을 닫은 뒤 항목을 삭제합니다.
 
-`GET /settings`는 매니저에게 `external_servers_enabled`와 `external_setup_command`를 반환합니다. 상주 인스턴스 응답에는 모두에게 `capabilities`(`gpu_selection`, `packages`, `reboot`, `resize`, `disk_protection`, `delete_disk`, `volumes`, `shared_volumes`, `vpn`)와 외부 서버의 `gpus`가 있고, 매니저에게만 `external: {address, ssh_port, os, host_key_fingerprint, reboot_allowed}`가 있습니다. 외부 서버의 `management`는 `external`, `gpu_profile`은 빈 문자열, `instance_id`는 `null`입니다. 지원하지 않는 작업은 `409 gpu_resident_external_unsupported`로 거부합니다. 예약의 `access.command`와 `access.port`에 SSH 포트가 들어갑니다.
+#### 준비 명령
+
+기본 경로: `/api/v1/gpu-reservations/server-setups`. 도메인 매니저만 사용하며 자기 도메인의 명령만 볼 수 있습니다. [동작과 보안](../external-servers.md#한-줄-명령으로-추가)
+
+| 메서드 | 상대 경로 | 요청 본문과 동작 |
+|---|---|---|
+| POST | 기본 경로 | 외부 서버: `{"kind":"external","name":"gpu-01","address":"10.20.0.5","ssh_port":22,"accept_root":true}`와 선택 `ssh_user`, `reboot_allowed`, `reboot_confirmation`, `resident_id`. 기존 인스턴스: `{"kind":"linked","instance_id":"…"}`와 선택 `ssh_user`. `201`로 아래 상태와 `command`, `download_command`를 반환합니다. 명령은 이 응답에서만 볼 수 있습니다. |
+| GET | `/{id}` | `{id, kind, state, expires_at, account, fetched, stages, error_code, ports, host_keys, host_key_fingerprint, facts, packages, resident_id}`. `state`는 `waiting`, `checking`, `failed`, `done`, `cancelled`, `expired`입니다. `stages`는 `{name, status, error_code}`의 목록이며 `name`은 `setup`, `host_key`, `check`, `register`, `packages`(기존 인스턴스는 `setup`만), `status`는 `pending`, `running`, `done`, `failed`, `skipped`입니다. `expires_at`은 Unix 초입니다. |
+| DELETE | `/{id}` | 명령을 취소합니다. 등록을 시작했으면 `409 gpu_external_setup_busy`입니다. |
+
+`failed`이면 만료 전까지 같은 명령을 다시 실행할 수 있습니다. 기존 인스턴스의 `done`은 스크립트가 끝났다는 뜻이며, 접속은 연결한 뒤에 확인합니다.
+
+아래 경로는 로그인 없이 코드로만 접근합니다. 응답은 모두 `text/plain`이며 `Cache-Control: no-store`와 `X-Content-Type-Options: nosniff`가 붙습니다.
+
+| 메서드 | 경로 | 동작 |
+|---|---|---|
+| GET | `/api/v1/setup/{code}` | 준비 스크립트 |
+| POST | `/api/v1/setup/{code}/report` | 스크립트가 `port <번호>`와 `key <종류> <base64>` 줄로 알립니다. 최대 8 KiB. `202`, 형식이 틀리면 `400` |
+| GET | `/api/v1/setup/{code}/status` | 스크립트가 출력할 단계 |
+
+없는 코드, 만료·취소된 코드, 사용이 끝난 코드는 모두 같은 `404`입니다. 요청이 너무 많으면 `429`, 저장소를 쓸 수 없으면 `503`입니다. `/status`와 `202` 응답 외의 본문은 셸에서 실행해도 안내만 출력하고 1로 끝나는 스크립트입니다.
+
+| 코드 | 의미 |
+|---|---|
+| `gpu_external_setup_no_address` (`409`) | 공개 HTTPS 주소가 설정되어 있지 않습니다. |
+| `gpu_external_setup_too_many` (`429`) | 명령을 너무 많이 만들었습니다. |
+| `gpu_external_setup_unavailable` (`503`) | Redis를 사용할 수 없습니다. |
+| `gpu_external_setup_not_found` (`404`) | 이 도메인의 명령이 아니거나 이미 지워졌습니다. |
+| `gpu_external_setup_busy` (`409`) | 서버를 등록하고 있어 취소할 수 없습니다. |
+| `gpu_external_setup_port` | 입력한 포트로 접속할 수 없고 서버가 다른 포트를 알렸습니다. |
+| `gpu_external_setup_not_manager` | 명령을 만든 사람에게 관리 권한이 더 이상 없습니다. |
+| `gpu_external_setup_interrupted` | 백엔드가 다시 시작되어 중단되었습니다. |
+| `gpu_external_setup_packages_later`, `_packages_failed` | 등록은 끝났고 패키지 정보만 아직 없거나 읽지 못했습니다. |
+
+#### 설정과 응답
+
+`GET /settings`는 매니저에게 `external_servers_enabled`, `external_setup_command`(전체 명령), `server_setup_available`(공개 HTTPS 주소가 있어 준비 명령을 만들 수 있음)을 반환합니다. 상주 인스턴스 응답에는 모두에게 `capabilities`(`gpu_selection`, `packages`, `reboot`, `resize`, `disk_protection`, `delete_disk`, `volumes`, `shared_volumes`, `vpn`)와 외부 서버의 `gpus`가 있고, 매니저에게만 `external: {address, ssh_port, os, host_key_fingerprint, reboot_allowed}`가 있습니다. 외부 서버의 `management`는 `external`, `gpu_profile`은 빈 문자열, `instance_id`는 `null`입니다. 지원하지 않는 작업은 `409 gpu_resident_external_unsupported`로 거부합니다. 예약의 `access.command`와 `access.port`에 SSH 포트가 들어갑니다.
 
 | 코드 | 의미 |
 |---|---|
@@ -1177,7 +1237,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 | `gpu_external_reboot_confirmation` | 다시 시작을 허용하려면 서버 이름을 정확히 보내야 합니다. |
 | `gpu_external_too_many_checks` (`429`) | 한 사용자의 점검이 1분에 6번 또는 1시간에 40번을 넘었습니다. |
 | `gpu_external_still_reachable`, `gpu_external_removal_changed`, `gpu_external_removal_confirmation` | 접속할 수 있는 서버이거나 미리 본 내용과 다릅니다. |
-| `gpu_resident_account_refused` | 서버에 같은 이름의 다른 계정이 있거나 계정을 만들 수 없습니다. 이 예약만 기다립니다. 모든 상주 인스턴스에 적용됩니다. |
+| `gpu_resident_account_refused` | 원하는 이름과 접미사 이름이 모두 남의 것이거나 계정을 만들 수 없습니다. 이 예약만 기다립니다. 모든 상주 인스턴스에 적용됩니다. |
 
 ### 상주 인스턴스 공유 볼륨
 

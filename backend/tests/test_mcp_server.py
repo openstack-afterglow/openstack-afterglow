@@ -305,7 +305,7 @@ def test_mcp_tool_cursor_is_bound_to_grant_registry_and_enabled_services(monkeyp
     from app.services.mcp_control_plane.authentication import McpPrincipal
 
     monkeypatch.setattr(transport, "get_settings", lambda: SimpleNamespace(secret_key="a" * 64))
-    monkeypatch.setattr(transport, "enabled_service_fingerprint", lambda: "services-a")
+    monkeypatch.setattr(transport, "enabled_service_fingerprint", lambda _version: "services-a")
     principal = McpPrincipal(
         grant_id="grant-a",
         user_id="user-a",
@@ -318,7 +318,7 @@ def test_mcp_tool_cursor_is_bound_to_grant_registry_and_enabled_services(monkeyp
     cursor = transport._tool_cursor(principal, 3)
     assert transport._tool_cursor_offset(principal, cursor) == 3
 
-    monkeypatch.setattr(transport, "enabled_service_fingerprint", lambda: "services-b")
+    monkeypatch.setattr(transport, "enabled_service_fingerprint", lambda _version: "services-b")
     with pytest.raises(ValueError, match="cursor"):
         transport._tool_cursor_offset(principal, cursor)
 

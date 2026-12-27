@@ -1,6 +1,7 @@
 """Private-only residents through the real creation path, against a Neutron and Nova that keep their rules."""
 
 import os
+import shlex
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.config import Settings, get_settings
 from app.database import Base
 from app.models.db import (
+    GpuBookingQuota,
     GpuReservation,
     GpuReservationCapacityLock,
     GpuReservationDomainSettings,
@@ -69,6 +71,7 @@ KEY = "ssh-ed25519 " + "A" * 68
 TABLES = [
     model.__table__
     for model in (
+        GpuBookingQuota,
         GpuReservationCapacityLock,
         GpuReservation,
         GpuResidentInstance,
@@ -153,10 +156,15 @@ async def env(tmp_path, monkeypatch, request):
     monkeypatch.setattr(instance_orchestration, "resolve_availability_zones", AsyncMock(return_value=("nova", "nova")))
     monkeypatch.setattr(nova, "find_project_flavor", lambda *_, **__: SimpleNamespace(id="flavor-1", extra_specs={}))
 
-    async def run(resident, address, command, *, stdin="", return_status=False, limit=12):
+    async def run(resident, address, command, *, stdin="", return_status=False, limit=12, capture=0):
         if not env.booted or not cloud.listens(address, CONTROLLER):
             raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
         env.ssh.append((address, command))
+        if capture and " bash resolve " in command[-300:]:
+            return 0, f"account {shlex.split(command)[7]}\n".encode()
+        if capture and " bash revoke" in command[-300:]:  # The verified end report releases the allocation.
+            report = b'end {"clean":true,"found":[],"cleared":[],"remaining":[],"remaining_count":0,"issues":[]}\n'
+            return 0, report
         return 0 if return_status else "ssh-ed25519 HOSTKEY"
 
     monkeypatch.setattr(gpu_resident_ssh, "_run", run)
@@ -269,11 +277,13 @@ async def test_a_booking_shows_the_private_address_while_afterglow_uses_its_own(
             resident_id=row.resident_id, starts_at=NOW, ends_at=NOW + timedelta(hours=2), ssh_public_key=KEY
         ),
     )
-    assert booking["access"]["command"] == f"ssh alice@{private}"
+    assert (booking["access"]["user"], booking["access"]["command"]) == (None, None)
+    assert booking["access"]["host"] == private
     await tick()
     async with env.factory() as session:
         stored = await session.scalar(select(GpuReservation))
     assert (stored.status, stored.floating_ip, stored.fixed_ip) == ("active", private, private)
+    assert gpu_resident.base._access_dto(stored)["command"] == f"ssh alice@{private}"
     assert {address for address, _ in env.ssh} == {row.floating_ip}
     await tick(start=NOW + timedelta(hours=3))
     async with env.factory() as session:

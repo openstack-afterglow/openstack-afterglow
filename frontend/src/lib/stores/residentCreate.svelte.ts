@@ -7,6 +7,7 @@ import { t as tw } from '$lib/i18n/ns/vm-wizard';
 import { auth } from '$lib/stores/auth';
 import { createFlavorComposer, type FlavorComposerController } from '$lib/stores/flavorComposer';
 import { createExternalServerDraft, EXTERNAL_SERVERS } from '$lib/stores/externalServer.svelte';
+import { createServerSetup } from '$lib/stores/serverSetup.svelte';
 import { gpuOperations } from '$lib/stores/gpuOperations.svelte';
 import type { ImageInfo, Instance } from '$lib/types/compute';
 import { flavorCreateBlock, type FlavorOption } from '$lib/types/flavor';
@@ -88,6 +89,8 @@ export interface ResidentCreateOptions {
 	vpnOnlyAvailable: () => boolean;
 	/** Null while a system administrator has not allowed any network. */
 	externalSetupCommand?: () => string | null | undefined;
+	/** Whether this Afterglow has a public address that a server can fetch its setup script from. */
+	setupAvailable?: () => boolean;
 	onaccepted?: () => void;
 }
 
@@ -100,6 +103,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 
 	let step = $state<ResidentStep>('method');
 	let management = $state<ResidentManagement>('managed');
+	let powerMode = $state<'resident' | 'on_demand'>('resident');
 	let projectId = $state(options.projectId);
 	let imageId = $state<string | null>(null);
 	let flavorId = $state<string | null>(null);
@@ -151,6 +155,22 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	const external = createExternalServerDraft({
 		projectId: () => projectId, managementAccount: options.managementAccount,
 		setupCommand: () => options.externalSetupCommand?.(), signal: lifetime.signal,
+	});
+	const externalSetup = createServerSetup({
+		projectId: () => projectId,
+		signal: lifetime.signal,
+		body: () => (missingName() === null && external.registration && (external.noReboot || external.rebootName === name.trim())
+			? { kind: 'external', name: name.trim(), ...external.registration } : null),
+		onregistered(residentId) {
+			noteExternalServer(residentId);
+			gpuOperations.track({ id: residentId, kind: 'link', name: name.trim(), residentId });
+			options.onaccepted?.();
+		},
+	});
+	const linkedSetup = createServerSetup({
+		projectId: () => projectId,
+		signal: lifetime.signal,
+		body: () => (instanceId && SSH_USER_PATTERN.test(sshUser) ? { kind: 'linked', instance_id: instanceId, ssh_user: sshUser } : null),
 	});
 	const steps = $derived(management === 'linked' ? LINKED_STEPS : management === 'external' ? EXTERNAL_STEPS : MANAGED_STEPS);
 	const index = $derived(Math.max(0, steps.indexOf(step)));
@@ -271,7 +291,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	const missing = $derived(missingIn(step));
 	const canNext = $derived(!saving && !rechecking && !loading && missing === null && blocks.length === 0);
 	/** True once the person has entered something that closing the wizard would lose. */
-	const dirty = $derived(submitted === null && Boolean(step !== 'method' || imageId || flavorId || name || instanceId
+	const dirty = $derived(submitted === null && !externalSetup.done && Boolean(step !== 'method' || powerMode === 'on_demand' || imageId || flavorId || name || instanceId
 		|| networkId || vpnOnly || securityGroups.length || sshUserOverride !== null || external.dirty));
 
 	function go(target: ResidentStep): void {
@@ -436,7 +456,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		if (!admitted || !isBookableFlavor(admitted) || flavorCreateBlock(admitted) !== null) return null;
 		const label = name.trim();
 		return { label, body: {
-			management, name: label, image_id: imageId, flavor_id: admitted.id, network_id: networkId || null,
+			management, ...(powerMode === 'on_demand' ? { power_mode: powerMode } : {}), name: label, image_id: imageId, flavor_id: admitted.id, network_id: networkId || null,
 			availability_zone: null, security_groups: [...securityGroups], boot_volume_size_gb: disk,
 			...(privateOnly ? { vpn_only: true } : {}),
 			...(protection.body ? { protection: protection.body } : {}),
@@ -488,7 +508,16 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		get steps() { return steps; },
 		get index() { return index; },
 		get management() { return management; },
+		get powerMode() { return powerMode; },
+		selectPowerMode(mode: typeof powerMode) {
+			if (management === 'managed' && !saving) powerMode = mode;
+		},
 		external,
+		get setupAvailable() { return options.setupAvailable?.() ?? false; },
+		/** The command that prepares and adds an external server. */
+		externalSetup,
+		/** The command that prepares an instance before it is linked. */
+		linkedSetup,
 		get projectId() { return projectId; },
 		get images() { return images; },
 		get image() { return image; },
@@ -570,6 +599,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		selectManagement(next: ResidentManagement) {
 			if (next === management || saving) return;
 			management = next;
+			if (next !== 'managed') powerMode = 'resident';
 			void load();
 		},
 		selectImage(id: string) {
@@ -593,6 +623,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			if (position >= 0 && position < index) go(target);
 		},
 		reset() {
+			powerMode = 'resident';
 			if (saving) return;
 			submitted = null;
 			clearProjectInput();
@@ -602,12 +633,16 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			protectionOn = true;
 			sshUserOverride = null;
 			external.reset();
+			externalSetup.reset();
+			linkedSetup.reset();
 			composer.setMode('compose');
 			composer.edit({ vcpus: 2, ram_mb: 1024, gpu_profile_id: null, gpu_count: 0 });
 			step = 'method';
 			void load();
 		},
 		destroy() {
+			externalSetup.destroy();
+			linkedSetup.destroy();
 			lifetime.abort();
 			unsubscribe();
 			composer.destroy();

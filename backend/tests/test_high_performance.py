@@ -538,7 +538,7 @@ SERVER_CALLS = {
     "services/gpu_resident_resize_worker.py": RESERVED,
 }
 _CALL = re.compile(
-    r"\b(?:nova|native|compute|compute_proxy|proxy)\.(?:create_server|resize_server|rebuild_server)\b"
+    r"\b(?:nova|native|compute|compute_proxy|proxy)\.(?:create_server|submit_server|resize_server|rebuild_server)\b"
     r"|orchestration\.create_stack|\"/stacks\",\s*json="
 )
 

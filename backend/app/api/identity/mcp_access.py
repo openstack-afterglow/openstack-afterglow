@@ -34,6 +34,7 @@ from app.services.mcp_control_plane.authority import (
     set_lumen_selection,
     unset_lumen_grant,
 )
+from app.services.mcp_control_plane.catalogue_version import LATEST_CATALOGUE_VERSION, LEGACY_CATALOGUE_VERSION
 from app.services.mcp_control_plane.projects import caller_membership_projects, project_permission_preview
 from app.services.mcp_control_plane.verification import (
     McpConnectionCheckError,
@@ -94,6 +95,8 @@ class McpTokenView(BaseModel):
     authorization_domain_id: str | None = None
     authorization_domain_name: str | None = None
     access_level: str
+    catalogue_version: int = LEGACY_CATALOGUE_VERSION
+    latest_catalogue_version: int = LATEST_CATALOGUE_VERSION
     status: str
     visible_prefix: str | None
     issued_at: datetime | None
@@ -229,6 +232,7 @@ async def create_mcp_token(
         name=body.name.strip(),
         source="personal_token",
         access_level=issued.access_level,
+        catalogue_version=LATEST_CATALOGUE_VERSION,
         owner_project_id=token_info["project_id"],
         owner_project_name=next(
             (

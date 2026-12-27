@@ -261,13 +261,31 @@ Artifact와 build/export의 UTC 시각은 브라우저 시간대와 선택 언�
 | POST | `/dockerfile-builds` | 2 MiB |
 | POST | `/git-builds` | 64 KiB |
 | GET | `/image-jobs`, `/image-jobs/{job_id}` | — |
+| GET | `/published-images` | — |
 | POST | `/instances` | 256 KiB |
 | GET | `/instances`, `/instances/{instance_id}`, `/instances/{instance_id}/connection` | — |
 | POST | `/instances/{instance_id}/advance` | 1 KiB |
 | POST | `/instances/{instance_id}/stop`, `/instances/{instance_id}/resume`, `/instances/{instance_id}/lifecycle/renew` | 0 바이트 |
-| DELETE | `/instances/{instance_id}`, `/image-jobs/{job_id}` | 0 바이트 |
+| DELETE | `/instances/{instance_id}`, `/image-jobs/{job_id}`, `/published-images/{image_id}` | 0 바이트 |
 
-상한은 전체 요청 본문에 적용한다. 초과 요청은 Hub에 전달하기 전에 `413`으로 거부한다. 256 KiB는 Afterglow의 전송 상한이며 Hub의 인스턴스 필드 검사와 별개다. `/image-jobs`, `/instance-options` 및 허용된 `/instances` 계열 응답(액션·연결 정보 포함)은 `Cache-Control: private, no-store`다. 기존 legacy 루트 및 export-ticket, 네이티브 `ppk_v1_…` allowlist, 브라우저에서 받은 raw `X-Auth-Token` 거부 동작은 유지한다. `/build-contexts`, `/published-images` 계열 및 guest callback은 새 범위에 없다.
+상한은 전체 요청 본문에 적용한다. 초과 요청은 Hub에 전달하기 전에 `413`으로 거부한다. 256 KiB는 Afterglow의 전송 상한이며 Hub의 인스턴스 필드 검사와 별개다. `/image-jobs`, `/instance-options` 및 허용된 `/instances` 계열 응답(액션·연결 정보 포함)은 `Cache-Control: private, no-store`다. 기존 legacy 루트 및 export-ticket, 네이티브 `ppk_v1_…` allowlist, 브라우저에서 받은 raw `X-Auth-Token` 거부 동작은 유지한다. `/build-contexts`, 그 밖의 `/published-images` 하위 경로·메서드 및 guest callback은 새 범위에 없다.
+
+#### 게시 이미지 목록과 삭제 거부 응답
+
+`GET /published-images?limit=&offset=`는 `{items: [...]}`를 반환한다(최대 200개씩, 오래된 것부터). `created_by`는 호출자가 만든 항목에만 포함된다. `/published-images`와 `DELETE /image-jobs/{job_id}`는 호출자의 논리 프로젝트와 연결 프로젝트가 다르면 Hub에 전달하지 않고 `403 PROJECT_SCOPE_MISMATCH`로 거부한다. 패키지 키는 `403 ACTION_DENIED`다.
+
+`published-images`·`image-jobs` 삭제의 성공은 `204`다. 실패는 Hub 상태와 `Retry-After`를 유지하고 본문을 안정된 코드로 바꾼다. Hub의 임의 문구는 전달하지 않는다.
+
+| 상태 | 코드 |
+| --- | --- |
+| 400 | `REQUEST_FAILED` |
+| 401 | `AUTH_REQUIRED` |
+| 403 | `ACTION_DENIED` |
+| 404 | `IMAGE_NOT_FOUND` (없거나 다른 사용자·프로젝트의 항목) |
+| 409 | `IMAGE_HAS_JOB`, `IMAGE_IN_USE`, `IMAGE_MANAGED`, `IMAGE_REFERENCED`, `IMAGE_JOB_RUNNING`, 그 밖은 `IMAGE_CONFLICT` |
+| 429 | `RATE_LIMITED` |
+
+Hub에 연결할 수 없거나 응답을 잃으면 삭제 결과를 알 수 없다. Afterglow는 재전송하지 않는다. 삭제해도 레이어 파일은 Hub에 남는다.
 
 #### 빌드 소스와 진행 상태
 

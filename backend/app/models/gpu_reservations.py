@@ -20,7 +20,6 @@ _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 _REVISION = re.compile(r"^[0-9a-f]{32}$")
 MAX_RESERVATION_DURATION = timedelta(hours=48)
 MAX_RESERVATION_HORIZON = timedelta(days=14)
-MAX_OPEN_RESERVATIONS_PER_USER = 6
 
 
 # Nova accepts letters, digits, spaces and "-_.@" in key pair names (e.g. "termius by jung").
@@ -263,6 +262,13 @@ class UpdateGpuReservationSettingsRequest(BaseModel):
     mode: GpuReservationMode
 
 
+class UpdateResidentPowerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: GpuReservationMode
+    confirm_shutdown: bool = Field(default=False, strict=True)
+
+
 class ResidentProtectionChoice(BaseModel):
     """Periodic recovery points of a resident's boot disk: how many daily snapshots and weekly full backups to keep."""
 
@@ -282,14 +288,26 @@ class ResidentProtectionChoice(BaseModel):
         return self
 
 
-class GpuResidentInstanceRequest(BaseModel):
-    """Non-secret VM shape for one always-on pooled GPU instance."""
-
+class ResidentDisplayName(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
-    resident_id: UUID = Field(default_factory=uuid4)
     name: str
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        normalized = normalize_requested_instance_name(value)
+        if not normalized:
+            raise ValueError("name is required")
+        return normalized
+
+
+class GpuResidentInstanceRequest(ResidentDisplayName):
+    """Non-secret VM shape for one always-on pooled GPU instance."""
+
+    resident_id: UUID = Field(default_factory=uuid4)
     management: Literal["managed", "linked"] = "managed"
+    power_mode: GpuReservationMode = GpuReservationMode.RESIDENT
     ssh_user: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
     instance_id: str | None = None
     image_id: str | None = None
@@ -302,14 +320,6 @@ class GpuResidentInstanceRequest(BaseModel):
     vpn_only: bool = Field(default=False, strict=True)
     # Without it, as from older clients, nothing is scheduled: copying a disk in use needs an explicit choice.
     protection: ResidentProtectionChoice | None = None
-
-    @field_validator("name")
-    @classmethod
-    def normalize_name(cls, value: str) -> str:
-        normalized = normalize_requested_instance_name(value)
-        if not normalized:
-            raise ValueError("name is required")
-        return normalized
 
     @field_validator("image_id", "flavor_id", "instance_id", "network_id", "availability_zone")
     @classmethod
@@ -326,6 +336,8 @@ class GpuResidentInstanceRequest(BaseModel):
     @model_validator(mode="after")
     def validate_management(self):
         if self.management == "linked":
+            if self.power_mode != GpuReservationMode.RESIDENT:
+                raise ValueError("linked instances must stay resident")
             if not self.instance_id:
                 raise ValueError("instance_id is required for linked management")
             if self.model_fields_set & {
@@ -451,3 +463,9 @@ class UpdateResidentReservationRequest(ResidentBooking):
     def validate_window(self) -> UpdateResidentReservationRequest:
         _validate_resident_window(self.starts_at, self.ends_at)
         return self
+
+
+class GpuBookingQuotaUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    limit: StrictInt | None = Field(ge=0, le=2**31 - 1)

@@ -1,4 +1,4 @@
-import { hubRunApi, HubRunError, type HubBuildIntent, type HubImageJob, type HubInstanceOptions, type HubRunAction, type HubRunInstance, type HubRunIntent, type HubRunOwner } from '$lib/api/palimpsestHubRun';
+import { hubRunApi, HubRunError, imageDeleteReason, type ImageDeleteReason, type HubBuildIntent, type HubImageJob, type HubInstanceOptions, type HubRunAction, type HubRunInstance, type HubRunIntent, type HubRunOwner } from '$lib/api/palimpsestHubRun';
 import type { HubMe } from '$lib/api/palimpsestHub';
 import { actionObserved, admissionJournal, instanceActions, observeInstance } from './hubRunRules';
 
@@ -6,7 +6,7 @@ const interval = 10_000;
 const idleLimit = 600_000;
 type Admission = 'build' | 'run';
 type Read = 'identity' | 'jobs' | 'instances' | 'options' | `job:${string}` | `instance:${string}` | `connection:${string}`;
-type Notice = { result: 'error' | 'unknown' | 'accepted'; detail?: string; id?: string };
+type Notice = { result: 'error' | 'unknown' | 'accepted'; detail?: string; id?: string; reason?: ImageDeleteReason };
 const jobActive = (job: HubImageJob) => ['queued', 'building'].includes(job.status);
 const text = (error: unknown) => error instanceof Error ? error.message : String(error);
 const retryAt = (error: unknown) => error instanceof HubRunError ? error.retryAt : 0;
@@ -333,14 +333,10 @@ export function createHubRunController(owner: HubRunOwner, canRead: () => boolea
       if (current()) forgetJob(id);
     } catch (error) {
       if (!current()) return;
-      // A retry after an unknown outcome finds the job already gone.
-      if (error instanceof HubRunError && error.status === 404) forgetJob(id);
-      else {
-        // 409 is a definite refusal (running or still referenced); transport or 5xx failures are unknown.
-        const unknown = !(error instanceof HubRunError) || error.status >= 500 || error.status === 408;
-        notices = { ...notices, [key]: { result: unknown ? 'unknown' : 'error', detail: text(error) } };
-        hold(key, error);
-      }
+      // A 404 may mean absent or not owned; a second 404 cannot prove deletion.
+      const reason = imageDeleteReason(error);
+      notices = { ...notices, [key]: { result: reason === 'unknown' ? 'unknown' : 'error', reason } };
+      hold(key, error);
     } finally {
       if (!abort.signal.aborted) { busy = { ...busy, [key]: false }; schedule(); }
     }

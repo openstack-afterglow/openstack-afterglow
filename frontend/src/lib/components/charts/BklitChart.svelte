@@ -26,8 +26,8 @@
 			return { ...$state.snapshot(data), onSelect, onHover };
 		}
 		if (spec.kind === 'time-series') {
-			const { formatTime, formatValue, ...data } = spec;
-			return { ...$state.snapshot(data), formatTime, formatValue };
+			const { formatTime, formatAxisTime, formatValue, ...data } = spec;
+			return { ...$state.snapshot(data), formatTime, formatAxisTime, formatValue };
 		}
 		if (spec.kind === 'bar') {
 			const { formatValue, formatCategory, ...data } = spec;

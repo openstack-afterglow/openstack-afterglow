@@ -34,6 +34,7 @@ from tests import test_gpu_resident as resident_tests
 from tests.test_gpu_resident import DOMAIN, ED25519, PROJECT, TOKEN, USER, _seed_mode
 
 pytestmark = pytest.mark.asyncio
+REQUIRE_LEAD = base.require_lead
 store = resident_tests.store
 HOUR = timedelta(hours=1)
 GPU = "CUSTOM_PCI_10DE_2330"
@@ -121,6 +122,8 @@ def cloud(monkeypatch):
     monkeypatch.setattr(reservation_compute, "run_native", direct)
     monkeypatch.setattr(gpu_access, "resolve_public_key", AsyncMock(return_value=ED25519))
     monkeypatch.setattr(high_performance, "load_policy", AsyncMock(return_value=high_performance.DEFAULT))
+    # These tests are about capacity and book from now on; the lead time has its own test below.
+    monkeypatch.setattr(base, "require_lead", lambda *_: None)
     return state
 
 
@@ -269,6 +272,12 @@ async def test_a_gpu_booking_and_a_system_share_cpu_and_memory(store, cloud):
     cloud.pool["limits"]["CPU"] = 24
     assert (await _book(OTHER))["status"] == "scheduled"
     assert await _refused(_book(flavor="gpu8")) == DOMAIN_FULL
+
+
+async def test_a_booking_that_creates_its_instance_starts_a_lead_time_ahead(store, cloud, monkeypatch):
+    monkeypatch.setattr(base, "require_lead", REQUIRE_LEAD)
+    assert await _refused(_book(start=0.4)) == (422, "gpu_reservation_start_too_soon")
+    assert (await _book(start=0.6))["status"] == "scheduled"
 
 
 async def test_the_server_of_a_booking_counts_only_until_its_end(store, cloud):

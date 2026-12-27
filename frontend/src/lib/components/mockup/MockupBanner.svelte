@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
-	import { MOCKUP_COOKIE, MOCKUP_QUERY_KEY, type MockupProfileId } from '$lib/mockup/contracts';
+	import type { MockupProfileId } from '$lib/mockup/contracts';
+	import { exitMockup } from '$lib/mockup/returnPath';
 	import { t } from '$lib/i18n/ns/shell';
 	import { isTourActive, onTourActivityChange } from '$lib/tutorial/engine';
 
@@ -12,11 +12,6 @@
 	let tourActive = $state(isTourActive());
 	$effect(() => onTourActivityChange((active) => { tourActive = active; }));
 
-	async function exitTutorialMode() {
-		const secure = location.protocol === 'https:' ? '; Secure' : '';
-		document.cookie = `${MOCKUP_COOKIE}=; path=/; SameSite=Strict${secure}; max-age=0`;
-		await goto(`/?${MOCKUP_QUERY_KEY}=off`, { replaceState: true, invalidateAll: true });
-	}
 </script>
 
 <div class="mockup-banner" class:in-tour={tourActive} role="status" aria-live="polite" data-bottom-bar>
@@ -25,7 +20,7 @@
 		<span class="mockup-message">{profile === 'admin' ? t('mockup.adminMessage') : t('mockup.tutorialMessage')}</span>
 	</div>
 	<div class="mockup-actions">
-		<Button variant="outline" size="xs" onclick={exitTutorialMode}>{t('mockup.exit')}</Button>
+		<Button variant="outline" size="xs" onclick={() => exitMockup()}>{t('mockup.exit')}</Button>
 	</div>
 </div>
 

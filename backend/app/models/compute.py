@@ -232,6 +232,7 @@ class InstanceInfo(BaseModel):
     ip_addresses: list[IpAddress] = []
     created_at: str | None = None
     last_boot_at: str | None = None
+    guest_tools: dict | None = None
     usage_expires_at: str | None = None
     usage_never_expires: bool = False
     metadata: dict = {}

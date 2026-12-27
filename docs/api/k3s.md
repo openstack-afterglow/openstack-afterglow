@@ -8,7 +8,7 @@ nav_order: 40
 
 k3s 프로비저너는 **Magnum 없이** OpenStack Nova VM + cloud-init 만으로 k3s(경량 Kubernetes)를 직접 설치·운영하는 서브시스템입니다. 클러스터 생성/삭제/스케일, kubeconfig 다운로드, HA(embedded-etcd) 부트스트랩, 인증서 회전, 노드그룹, Stampede 오토스케일, Cloud Provider OpenStack 플러그인 배포를 담당합니다.
 
-Drover는 자체적으로 OpenStack 리소스를 프로비저닝하며 매 GPU 워커 생성 전에 Afterglow의 `/api/v1/internal/k3s/gpu-admission`을 다시 확인합니다. Afterglow의 내부 K3s API는 GPU admission만 담당하며 Nova 생성 권한이나 용량 예약을 부여하지 않습니다.
+Drover Stampede는 Nova GPU 워커를 제출하기 전에 Afterglow에서 내구성 있는 GPU quota 예약을 받습니다. 기존 `/api/v1/internal/k3s/gpu-admission`은 조회 전용이며 생성 허가로 사용할 수 없습니다.
 
 클러스터 내부 Kubernetes 리소스(Pod/Deployment/ConfigMap/Secret/Cloud Shell 등)를 조회·조작하는 프록시성 API는 별도 문서 [k3s 리소스 관리](k3s-resources.md)를 참고하세요.
 
@@ -50,6 +50,25 @@ Drover는 자체적으로 OpenStack 리소스를 프로비저닝하며 매 GPU �
 | 정책·인증·가시성·metadata·DB quota·Nova usage 확인 불가 | 503 (fail closed) |
 
 소스: [`internal_k3s.py`](../../backend/app/api/internal_k3s.py)의 `_get_project_flavor`·`k3s_gpu_admission`, [`resource_policy_store.py`](../../backend/app/services/resource_policy_store.py)의 `get_service_project_connection`, [`gpu_inventory.py`](../../backend/app/services/gpu_inventory.py)의 `require_gpu_quota`, [`gpu_quota.py`](../../backend/app/services/gpu_quota.py)의 `get_effective_gpu_quotas`·`_get_project_gpu_usage`·`check_gpu_quota`. Focused64개와 관련 K3s/instances target은 **test-passed**다. Immutable1.30.13 backend의 운영 순차 배포와 실제 공개 HTTPS200/`gpu_required=true`, auth401·invalid-ID400·schema422·기존 비공유 flavor400은 별도 [tagged artifact·rollout·native 검증 기록](../testing.md#tagged-artifact-backend-only-rollout-and-deployed-http)에 기록했다. Admission 성공은 GPU VM/Pod·Stampede acceptance가 아니다.
+
+## Stampede GPU 예약 (Drover 전용)
+
+`POST /api/v1/internal/k3s/gpu-admission/reservations`는 기존 `X-Afterglow-K3s-Admission-Token`과 JSON을 사용합니다. 요청 예: `{"project_id":"project-123","flavor_id":"flavor-456","provisioning_key":"stampede-request-node-0"}`. 수량을 요청에서 받지 않습니다. Afterglow는 해당 프로젝트에 허용된 Nova flavor의 사양으로 한 서버에 필요한 모든 GPU 유형·수량을 계산합니다.
+
+| HTTP | JSON | 의미 |
+|---|---|---|
+| 201 | `{"gpu_required":true,"provisioning_key":"stampede-request-node-0"}` | 새 예약이 커밋됨. 요청 키를 바꾸지 않고 반환합니다. |
+| 409 | `{"code":"gpu_quota_exceeded"}` | 도메인 풀, 프로젝트 cap 또는 프로젝트 GPU quota가 부족합니다(0 포함). |
+| 409 | `{"code":"no_free_gpu"}` | 현재 Nova/Placement 조회로 해당 flavor의 물리 용량 부족을 확인했습니다. |
+| 409 | `{"code":"no_matching_gpu_flavor"}` | 요청 프로젝트에 허용된 GPU flavor를 확인할 수 없습니다. |
+| 409 | `{"code":"gpu_reservation_exists"}` | 이전에 발급된 키입니다. 전환·정리된 키도 재발급하지 않습니다. |
+| 503 | `{"code":"gpu_reservation_unavailable"}` | 한도·사용량을 확인하거나 예약을 커밋할 수 없습니다. |
+
+키는 대소문자를 구분하며 1~255자입니다(첫 글자는 영숫자, 이후 영숫자·`_`·`-`·`.`·`:`). 처음 `201`을 받았고 응답의 `gpu_required`가 boolean `true`, 키가 요청과 일치할 때만 Drover가 Nova POST를 한 번 제출합니다. 키는 서버의 `drover.provisioning_idempotency_key` 메타데이터에 기록합니다. Nova가 최종 배치를 결정합니다. 이 API는 호스트나 실제 GPU를 확보하지 않으며, 그 외 응답·유실·타임아웃에서 생성 또는 자동 재시도를 허가하지 않습니다.
+
+SQL 143의 공유 잠금 아래에서 도메인·프로젝트별 Placement 사용량에 미전환 예약과 요청을 더해 비교합니다. Managed GPU 생성에는 GPU resource class별 도메인 한도·명시적 프로젝트 cap 및 Afterglow `gpu_quotas` 값(프로젝트 override 또는 `__default__`, 유형은 검증된 alias/profile)이 필요합니다. 기존에 명시한 `-1`은 무제한이며 누락된 값은 무제한이 아닙니다. 같은 풀의 Afterglow 직접 생성도 이 원장을 사용합니다.
+
+Drover는 해제 API를 호출하지 않습니다. 이후 예약 평가에서 동일 프로젝트·키의 Nova 서버가 실제 Placement 할당 및 프로젝트 사용량에 포함된 것이 확인되면 SQL 트랜잭션에서 사용량으로 전환합니다. 서버 삭제 이후에는 Placement 사용량이 줄며, 키는 보존합니다. 서버가 아직 보이지 않거나 응답 유실·작업자 중단·정리 실패가 발생해도 보유분을 유지합니다. TTL이나 Cinder 볼륨 삭제만으로는 해제하지 않습니다. [업그레이드와 복구 절차](../deployment.md#stampede-gpu-예약-sql-143)를 참고하세요.
 
 ## Drover 서비스 권한과 자격 등급
 

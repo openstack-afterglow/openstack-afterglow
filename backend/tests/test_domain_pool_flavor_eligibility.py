@@ -81,11 +81,15 @@ async def test_domain_gpu_admission_preserves_gpu_initialization_without_legacy_
     )
     reserve = AsyncMock(side_effect=AssertionError("domain pool must not reserve through the legacy ledger"))
     monkeypatch.setattr(gpu_quota, "reserve_gpu_quota", reserve)
+    durable_reserve = AsyncMock(return_value="domain-key")
+    monkeypatch.setattr(flavor_eligibility.gpu_admission, "reserve_direct", durable_reserve)
 
     admitted = await flavor_eligibility.admit_flavor(MagicMock(), "project-a", flavor(), availability_zone="nova")
 
     assert admitted.gpu_requested == {GPU: 1}
     assert admitted.reservation_id is None
+    assert admitted.durable_key == "domain-key"
+    durable_reserve.assert_awaited_once()
     reserve.assert_not_awaited()
 
 

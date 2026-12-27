@@ -15,6 +15,8 @@
 		links?: EntryNavLink[];
 		/** `href` of the link to mark as the current location. */
 		activeHref?: string;
+		/** Align entry controls to the viewport edges on standalone auth surfaces. */
+		fullWidth?: boolean;
 		/** Right side: console action, locale, theme. */
 		actions?: Snippet;
 		/** Overlay copy of the same bar: no actions, not interactive. */
@@ -24,7 +26,7 @@
 		ariaLabel?: string;
 	}
 
-	let { siteName, logoPath, links = [], activeHref, actions, decorative = false, scenePart = 'route', ariaLabel }: Props = $props();
+	let { siteName, logoPath, links = [], activeHref, fullWidth = false, actions, decorative = false, scenePart = 'route', ariaLabel }: Props = $props();
 	let linksElement = $state<HTMLDivElement | null>(null);
 	const routePart = (part: string) => (scenePart === 'route' ? part : undefined);
 	const consolePart = (part: string) => (scenePart === 'console' ? part : undefined);
@@ -47,7 +49,7 @@
 	aria-hidden={decorative ? 'true' : undefined}
 	inert={decorative}
 >
-	<nav class="entry-nav" aria-label={decorative ? undefined : (ariaLabel ?? t('landing.nav.ariaLabel'))}>
+	<nav class="entry-nav" class:full-width={fullWidth} aria-label={decorative ? undefined : (ariaLabel ?? t('landing.nav.ariaLabel'))}>
 		<svelte:element
 			this={decorative ? 'span' : 'a'}
 			class="entry-brand"
@@ -96,6 +98,7 @@
 		margin-inline: auto;
 		padding-inline: 1rem;
 	}
+	.entry-nav.full-width { max-width: none; }
 	.entry-brand {
 		grid-area: brand;
 		display: flex; gap: 0.5rem; align-items: center;

@@ -22,6 +22,7 @@ from app.config import get_settings
 from app.database import get_session_factory
 from app.rate_limit import limiter
 from app.services.mcp_control_plane.authority import McpAuthorityError
+from app.services.mcp_control_plane.catalogue_version import LATEST_CATALOGUE_VERSION
 from app.services.mcp_control_plane.oauth import McpOAuthError, oauth_urls
 from app.services.mcp_control_plane.oauth_authority import (
     McpOAuthAuthorityError,
@@ -406,6 +407,7 @@ async def get_oauth_consent(ticket: str, token_info: dict = Depends(get_token_in
             "scopes": consent.scopes,
             "grant_deadline": consent.grant_deadline.isoformat(),
             "ongoing_supported": True,
+            "latest_catalogue_version": LATEST_CATALOGUE_VERSION,
             "domain_id": token_info.get("domain_id"),
             "domain_name": token_info.get("domain_name"),
         },

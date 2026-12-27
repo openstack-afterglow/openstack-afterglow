@@ -1,0 +1,3 @@
+- [x] Implement guest cleanup verification and exercise in Ubuntu containers.
+- [x] Persist bounded results and retain the overlap fence while unverified.
+- [x] Add localized manager and owner status, docs, catalogue and checks.

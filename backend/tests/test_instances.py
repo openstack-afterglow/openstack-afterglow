@@ -1148,9 +1148,11 @@ async def test_domain_pool_gpu_creation_keeps_gpu_initialization(client, mock_co
 
     fake_vol = MagicMock(id="vol-boot")
     attached_sgs = []
+    admission_markers = []
 
     def create_server(conn, name, flavor_id, network_id, boot_volume_id, **kwargs):
         attached_sgs.extend(kwargs.get("security_groups") or [])
+        admission_markers.append(kwargs["metadata"]["afterglow.gpu_admission_key"])
         return make_instance("srv-new")
 
     with (
@@ -1159,6 +1161,8 @@ async def test_domain_pool_gpu_creation_keeps_gpu_initialization(client, mock_co
         patch("app.services.flavor_eligibility.nova.get_project_quota", return_value=legacy_quota()),
         patch("app.services.instance_names.ensure_unique_instance_name", side_effect=lambda _conn, name: name),
         patch("app.services.gpu_quota.reserve_gpu_quota", new_callable=AsyncMock) as reserve,
+        patch("app.services.gpu_admission.reserve_direct", new_callable=AsyncMock, return_value="domain-key"),
+        patch("app.services.gpu_admission.release_unsubmitted_direct", new_callable=AsyncMock) as release,
         patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=fake_vol),
         patch("app.api.compute.instances.cinder.rename_volume"),
         patch("app.api.compute.instances.cloudinit.generate_userdata", return_value="dXNlcmRhdGE=") as generate,
@@ -1183,6 +1187,8 @@ async def test_domain_pool_gpu_creation_keeps_gpu_initialization(client, mock_co
     assert generate.call_args.kwargs["gpu_available"] is True
     assert "dcgm_exporter" in attached_sgs
     reserve.assert_not_awaited()
+    release.assert_not_awaited()
+    assert admission_markers == ["domain-key"]
 
 
 @pytest.mark.asyncio
@@ -1275,3 +1281,28 @@ async def test_create_instance_monitoring_sg_skipped_when_no_cidr(client, mock_c
 
     assert resp.status_code == 201, resp.text
     assert not ne_called, "scrape_cidr 미설정인데 ensure_node_exporter_sg 호출됨"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("marked", [True, False])
+async def test_reservation_tools_are_an_advisory_instance_detail(client, monkeypatch, marked):
+    server = make_instance(instance_id=_BOOT_SERVER_ID)
+    server.project_id = _BOOT_PROJECT_ID
+    if marked:
+        getattr(server, "meta" + "data")["afterglow_reservation_guest_tools"] = "1"
+    monkeypatch.setattr("app.api.compute.instances.nova.get_server", lambda *_: server)
+    monkeypatch.setattr("app.api.compute.instances.cached_call", AsyncMock(return_value=server.model_dump()))
+    monkeypatch.setattr("app.services.instance_boot.guest_last_boot_at", AsyncMock(return_value=None))
+    entry = {"state": "download", "after": 1893456000}
+    read = AsyncMock(return_value=entry)
+    monkeypatch.setattr("app.services.reservation_guest_tools._read", read)
+
+    result = await client.get(f"/api/v1/instances/{server.id}")
+
+    assert result.status_code == 200
+    assert result.json()["status"] == "ACTIVE"
+    assert result.json()["guest_tools"] == ({"state": "download", "retry_at": 1893456000} if marked else None)
+    if marked:
+        read.assert_awaited_once_with("on_demand", server.id)
+    else:
+        read.assert_not_called()

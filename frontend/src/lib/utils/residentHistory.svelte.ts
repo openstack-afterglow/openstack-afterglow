@@ -119,7 +119,7 @@ export class ResidentHistory {
 		const now = this.#clock();
 		const params = new URLSearchParams({
 			from: new Date(index * span).toISOString(), to: new Date((index + 1) * span).toISOString(),
-			step: String(step), metrics: (graph.key === 'use' ? READING_METRICS : graph.metrics).join(','),
+			step: String(step), metrics: [...new Set([...graph.metrics, 'cpu', 'memory'])].join(','),
 		});
 		try {
 			const tile = historyTile(await this.#read(params, request.signal), index, range);
@@ -148,7 +148,7 @@ export class ResidentHistory {
 		this.#latest?.abort();
 		const request = this.#latest = new AbortController();
 		const now = this.#clock();
-		const more = (this.#view?.graph.metrics ?? []).filter((metric) => !READING_METRICS.includes(metric));
+		const more = [...new Set(['gpu_mem_total', ...(this.#view?.graph.metrics ?? [])])].filter((metric) => !READING_METRICS.includes(metric));
 		try {
 			const answers = await Promise.all([READING_METRICS, more].filter((metrics) => metrics.length).map((metrics) => this.#read(new URLSearchParams({
 				from: new Date(now - READING_WINDOW_MS).toISOString(), to: new Date(now).toISOString(), step: '120', metrics: metrics.join(','),
