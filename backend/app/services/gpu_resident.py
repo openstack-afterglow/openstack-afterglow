@@ -914,6 +914,36 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
 # ---------------------------------------------------------------------------
 
 
+async def get_resident_settings(principal: dict, resident_id: str) -> dict[str, Any]:
+    from app.services import reservation_guest_tools
+
+    project_id, domain_id, _ = _scope(principal)
+    await base._verify_project_domain(project_id, domain_id)
+    async with base._storage() as session:
+        row = await session.scalar(
+            select(GpuResidentInstance).where(
+                GpuResidentInstance.resident_id == resident_id,
+                GpuResidentInstance.domain_id == domain_id,
+                GpuResidentInstance.status != "removing",
+            )
+        )
+        if row is None:
+            raise HTTPException(404, "gpu_resident_not_found")
+        result = {
+            "resident_id": row.resident_id,
+            "name": row.name,
+            "management": row.management,
+            "status": row.status,
+            "capabilities": gpu_resident_capabilities.capabilities(row),
+            "power": gpu_resident_power.dto(row),
+            "gpu_device_limit_enabled": gpu_resident_capabilities.gpu_device_limit_enabled(row),
+            "reboot_allowed": (
+                gpu_resident_capabilities.reboot_allowed(row) if gpu_resident_capabilities.is_external(row) else None
+            ),
+        }
+    return {**result, "guest_tools": await reservation_guest_tools.detail("resident", resident_id)}
+
+
 async def rename_resident(principal: dict, resident_id: str, name: str) -> dict[str, str]:
     _, domain_id, user_id = _scope(principal)
     async with base._storage() as session:

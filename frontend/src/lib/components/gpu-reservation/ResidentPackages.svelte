@@ -16,6 +16,9 @@
 	import PackageBookings from './PackageBookings.svelte';
 	import ResidentPackageDetail from './ResidentPackageDetail.svelte';
 	import ResidentPackagesReview from './ResidentPackagesReview.svelte';
+	import { residentSettingsHref } from './residentDetailLink';
+	import { t as tr } from '$lib/i18n/ns/gpu-resident';
+	import PackageRebootBlocked from './PackageRebootBlocked.svelte';
 
 	/** For domain managers. Mount it once per session scope; a renewed token is picked up by the next request. */
 	let { token, projectId }: { token: string; projectId: string } = $props();
@@ -34,7 +37,7 @@
 	let reviewing = $state.raw<string[] | null>(null);
 	let rebooting = $state<string | null>(null);
 	let rebootAgreed = $state('');
-	let opened = $state.raw<{ id: string; name: string; rebootAllowed: boolean } | null>(null);
+	let opened = $state.raw<{ id: string; residentId: string; name: string } | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let read = 0;
 
@@ -185,7 +188,16 @@
 				</label>
 				<p id={`${id}-gpu`} class="max-w-3xl text-sm text-ink-2">{t('includeGpu.help')}</p>
 			</div>
-			{#if kept.length}<Alert flat tone="warning">{t('includeGpu.blocked', { names: kept.map(row => row.name).join(', ') })}</Alert>{/if}
+			{#if kept.length}
+				<Alert flat tone="warning">
+					{t('includeGpu.blocked', { names: kept.map(row => row.name).join(', ') })}
+					{#snippet actions()}
+						{#each kept as row (row.resident_id)}
+							<Button variant="secondary" size="sm" href={residentSettingsHref(row.resident_id)}>{tr('settings.title')}: {row.name}</Button>
+						{/each}
+					{/snippet}
+				</Alert>
+			{/if}
 		</fieldset>
 
 		<div class="flex flex-wrap items-center gap-3 border-t border-line pt-4">
@@ -231,10 +243,10 @@
 						{:else if row.blocker && row.operation?.status !== 'working'}
 							<p class="text-sm text-ink-2">{packageErrorText(row.blocker)}</p>
 						{/if}
-						{#if report?.reboot_required && row.reboot_allowed === false}<Alert flat tone="warning">{t('reboot.blocked')}</Alert>{/if}
+						{#if report?.reboot_required && row.reboot_allowed === false}<PackageRebootBlocked flat residentId={row.resident_id} />{/if}
 						<div class="flex flex-wrap gap-2">
 							{#if row.operation}
-								<Button variant="secondary" size="sm" ariaLabel={`${t('details')} ${row.name}`} onclick={() => { opened = { id: row.operation!.id, name: row.name, rebootAllowed: row.reboot_allowed !== false }; }}>{t('details')}</Button>
+								<Button variant="secondary" size="sm" ariaLabel={`${t('details')} ${row.name}`} onclick={() => { opened = { id: row.operation!.id, residentId: row.resident_id, name: row.name }; }}>{t('details')}</Button>
 								{#if row.operation.status === 'working' && !row.operation.cancel_requested}
 									<Button variant="danger-outline" size="sm" ariaLabel={`${t('cancel')} ${row.name}`} disabled={sending} onclick={() => void send(`/${encodeURIComponent(row.operation!.id)}/cancel`, {})}>{t('cancel')}</Button>
 								{/if}
@@ -273,6 +285,6 @@
 {/if}
 {#if opened}
 	{#key opened.id}
-		<ResidentPackageDetail operationId={opened.id} name={opened.name} rebootAllowed={opened.rebootAllowed} {token} {projectId} onclose={() => { opened = null; }} />
+		<ResidentPackageDetail operationId={opened.id} name={opened.name} residentId={opened.residentId} rebootAllowed={rows.find(row => row.resident_id === opened?.residentId)?.reboot_allowed !== false} {token} {projectId} onclose={() => { opened = null; }} />
 	{/key}
 {/if}

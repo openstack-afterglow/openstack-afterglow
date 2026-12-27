@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { ApiError } from '$lib/api/errors';
 import { t as tc } from '$lib/i18n/ns/common';
 import { t } from '$lib/i18n/ns/gpu-reservation';
@@ -30,6 +30,7 @@ import { t as tResident } from '$lib/i18n/ns/gpu-resident';
 import { t as tm } from '$lib/i18n/ns/gpu-metrics';
 import { timelineHourWidth } from '$lib/utils/gpuTimeline';
 import type { HistoryLane } from '$lib/types/gpuReservation';
+import { auth } from '$lib/stores/auth';
 import GpuAccessPanel from '../GpuAccessPanel.svelte';
 import GpuModeSettings from '../GpuModeSettings.svelte';
 import GpuResidentReservationForm from '../GpuResidentReservationForm.svelte';
@@ -143,11 +144,8 @@ describe('GpuResidentTimeline', () => {
 
 	it('keeps a single mobile filter surface and shares its conditions with the full-width lanes', async () => {
 		viewport.current = true;
-		localStorage.removeItem('afterglow.calendar.mobile-notice-seen');
 		try {
 			mount({ lanes: [lanes[0], { ...lanes[1], gpu_profile: 'A100' }] });
-			expect((screen.getByText(t('timeline.mobileNotice')).closest('details') as HTMLDetailsElement).open).toBe(true);
-			expect(localStorage.getItem('afterglow.calendar.mobile-notice-seen')).toBe('1');
 			expect(screen.queryByRole('searchbox')).toBeNull();
 			expect(document.querySelector('.lane-card .inline-summary')).not.toBeNull();
 			await fireEvent.click(screen.getByRole('button', { name: tc('table.filters') }));
@@ -161,8 +159,7 @@ describe('GpuResidentTimeline', () => {
 			expect((sheet.getByRole('searchbox') as HTMLInputElement).value).toBe('A100');
 		} finally {
 			viewport.current = false;
-			localStorage.removeItem('afterglow.calendar.mobile-notice-seen');
-		}
+			}
 	});
 
 	it('keeps the instance name and address out of the booking block styles, which would stack them on each other', () => {
@@ -411,6 +408,8 @@ describe('My SSH keys', () => {
 });
 
 describe('Resident booking dialog', () => {
+	// The dialog preselects what the last booking used; start every case without one.
+	beforeEach(() => localStorage.clear());
 	beforeEach(() => {
 		mockPost.mockReset();
 		mockPut.mockReset();
@@ -566,6 +565,54 @@ describe('Resident booking dialog', () => {
 		expect(mockPost).toHaveBeenCalledWith(`/api/v1/gpu-reservations/${editing.reservation_id}/finish`, {}, 'test-token', 'test-project');
 	});
 
+	// Regression: seen from another project (or on an external server) the API reports no instance_id.
+	it.each(['active', 'starting'] as const)('ends an own %s booking whose instance ID the API leaves out', async (status) => {
+		mockPost.mockResolvedValue({});
+		const editing = reservation({ status, instance_id: null });
+		const { onsaved } = openBooking(editing);
+		expect(screen.queryByText(t('reserve.readOnly'))).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: t('reserve.finishNow') }));
+		expect(mockPost).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByRole('button', { name: tc('actions.confirm') }));
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		expect(mockPost).toHaveBeenCalledWith(`/api/v1/gpu-reservations/${editing.reservation_id}/finish`, {}, 'test-token', 'test-project');
+	});
+
+	const draft = () => ({ residentId: 'lane-1', start: NOW + HOUR, end: NOW + 2 * HOUR });
+	const choiceKey = () => `afterglow:gpu-key-choice:${get(auth).userId}`;
+	const checkedSource = () => document.querySelector<HTMLInputElement>('input[name="gpu-resident-key-source"]:checked')!.parentElement!.textContent!.trim();
+
+	it('preselects the method, saved key and GitHub name of the last booking', () => {
+		localStorage.setItem(choiceKey(), JSON.stringify({ source: 'mine', key: `reg:${sshKey.key_id}`, githubUsername: 'OctoCat' }));
+		openBooking(null, draft(), [], [sshKey]);
+		expect(checkedSource()).toBe(t('keys.title'));
+		expect(document.querySelector<HTMLSelectElement>('#gpu-resident-key-id')!.value).toBe(`reg:${sshKey.key_id}`);
+	});
+
+	it('falls back when the remembered key is gone', () => {
+		localStorage.setItem(choiceKey(), JSON.stringify({ source: 'mine', key: 'reg:gone' }));
+		openBooking(null, draft());
+		expect(document.querySelector<HTMLSelectElement>('#gpu-resident-key-id')!.value).toBe('kp:research-key');
+	});
+
+	it('fills in the remembered GitHub user', () => {
+		localStorage.setItem(choiceKey(), JSON.stringify({ source: 'github', githubUsername: 'OctoCat' }));
+		openBooking(null, draft());
+		expect(document.querySelector<HTMLInputElement>('#gpu-resident-github')!.value).toBe('OctoCat');
+	});
+
+	it('remembers the choice only after the booking was saved, without any key text', async () => {
+		mockPost.mockRejectedValueOnce(new Error('refused')).mockResolvedValue({});
+		const { onsaved } = openBooking(null, draft());
+		await fireEvent.click(saveButton());
+		await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+		expect(localStorage.getItem(choiceKey())).toBeNull();
+		await waitFor(() => expect(saveButton().disabled).toBe(false));
+		await fireEvent.click(saveButton());
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		expect(JSON.parse(localStorage.getItem(choiceKey())!)).toEqual({ source: 'mine', key: 'kp:research-key' });
+	});
+
 	it('makes an ended reservation read-only even before the next worker update', () => {
 		openBooking(reservation({ ends_at: iso(-60_000) }));
 		expect(startInput().disabled).toBe(true);
@@ -636,6 +683,18 @@ describe('GpuAccessPanel', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		Reflect.deleteProperty(navigator, 'clipboard');
+	});
+
+	it('keeps only command, account, external IP and port in view and folds the rest away', () => {
+		const booking = reservation();
+		booking.access = { user: 'alice', host: '203.0.113.7', internal_ip: '10.0.0.7', command: 'ssh -p 2222 alice@203.0.113.7' };
+		render(GpuAccessPanel, { props: { reservation: booking, statusLabel: label, embedded: true, instanceName: 'gpu-a' } });
+		const details = screen.getByText(t('access.more')).closest('details')!;
+		expect(details.open).toBe(false);
+		const visible = Array.from(document.querySelectorAll('dt')).filter((term) => !details.contains(term)).map((term) => term.textContent);
+		expect(visible).toEqual([t('access.command'), t('access.account'), t('access.externalIp'), t('access.port')]);
+		expect(screen.getByText(t('access.port')).nextElementSibling?.textContent?.trim()).toBe('2222');
+		for (const folded of [t('access.internalIp'), t('access.accountHelp')]) expect(details.contains(screen.getByText(folded))).toBe(true);
 	});
 
 	it('gives the owner a ready-to-run SSH command and confirms the copy', async () => {

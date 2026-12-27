@@ -64,5 +64,10 @@
 	"detail.noProvided": "Máy này không cung cấp: {items}",
 	"detail.noCollected": "Không thu thập trong khoảng thời gian này: {items}",
 	"detail.loadError": "Không tải được mức sử dụng.",
-	"detail.peak": "Cao nhất {value}"
+	"detail.peak": "Cao nhất {value}",
+	"shared.shared_gpu": "GPU đang dùng",
+	"shared.shared_system": "CPU và hệ thống",
+	"shared.shared_free": "Còn trống",
+	"shared.unknown": "Không rõ",
+	"shared.title": "Bộ nhớ dùng chung giữa CPU và GPU"
 }

@@ -303,5 +303,21 @@
 	"tools.unreachable": "ゲストへの接続または状態の取得ができませんでした。",
 	"tools.unreported": "ゲストはまだツールの状態を報告していません。",
 	"tools.unknown": "ツールの状態を確認できません。",
-	"tools.retry": "次回確認: {time}"
+	"tools.retry": "次回確認: {time}",
+	"settings.title": "インスタンス設定",
+	"settings.unavailable": "インスタンスの設定を開けませんでした。インスタンスが利用できないか、このドメインの管理権限がありません。",
+	"tools.docker_unsupported": "非対応の OS またはアーキテクチャ",
+	"tools.skipped": "不要",
+	"tools.docker_config": "ユーザーデーモンまたはサブ ID を設定できません",
+	"tools.docker_preserved": "既存エンジンを維持。互換性のある rootless ツールがありません",
+	"tools.docker_repo": "リポジトリまたは固定署名鍵を確認できません",
+	"tools.docker_ready": "設定済み。次回ログイン時に利用可能",
+	"tools.docker_gpu": "CPU は利用可能。NVIDIA CDI の設定に失敗",
+	"tools.docker_toolkit_repo": "NVIDIA Toolkit のリポジトリまたは署名鍵を確認できません",
+	"tools.docker_installed": "インストール済み",
+	"tools.docker_gpu_configured": "CDI 設定済み。GPU の動作は未確認",
+	"tools.docker_toolkit_packages": "既存パッケージを変更せず NVIDIA Toolkit をインストールできません",
+	"tools.docker_gpu_driver": "NVIDIA ドライバーを使用できません。変更は加えていません",
+	"tools.docker_interrupted": "インストール開始中または中断",
+	"tools.docker_packages": "パッケージを安全にインストールできません"
 }

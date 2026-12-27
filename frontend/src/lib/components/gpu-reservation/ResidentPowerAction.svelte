@@ -11,7 +11,7 @@
 	import { createPrivateViewScope } from '$lib/utils/privateViewScope';
 
 	let { resident, disabled = false, onchanged }: {
-		resident: ResidentInstance;
+		resident: Pick<ResidentInstance, 'resident_id' | 'name' | 'management' | 'capabilities' | 'status' | 'power'>;
 		disabled?: boolean;
 		onchanged: (power: ResidentPower) => void;
 	} = $props();

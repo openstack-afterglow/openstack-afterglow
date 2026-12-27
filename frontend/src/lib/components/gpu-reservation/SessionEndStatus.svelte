@@ -29,6 +29,7 @@
 				{#each report.issues as issue}<li>{t(`sessionEnd.${issue}`)}</li>{/each}
 			</ul>
 		{/if}
+		{#if report.rootless === 'stopped'}<p>{t('sessionEnd.rootless_stopped')}</p>{/if}
 		{@render processes(t('sessionEnd.found'), report.found)}
 		{@render processes(t('sessionEnd.cleared'), report.cleared)}
 		{@render processes(t('sessionEnd.remaining', { count: report.remaining_count }), report.remaining)}

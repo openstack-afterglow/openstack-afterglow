@@ -63,10 +63,17 @@ export function selectResidentWindow(anchor: number, cursor: number, now: number
 	};
 }
 
+/** The port of a command the server built (`ssh -p N user@host`); 22 when it names none. */
+export function sshPort(command: string): string {
+	return /^ssh -p (\d+) /.exec(command)?.[1] ?? '22';
+}
+
 export function residentMutationLevel(row: GpuReservation, now: number): 0 | 1 | 2 {
 	if (!row.can_manage || Date.parse(row.ends_at) <= now) return 2;
 	if (Date.parse(row.starts_at) <= now) {
-		const inUse = row.instance_id && (row.status === 'active' || row.status === 'starting');
+		// The API leaves instance_id out for a resident booking seen from another project and for a server
+		// outside of OpenStack, so only an on-demand booking can be judged by it.
+		const inUse = (row.mode === 'resident' || row.instance_id) && (row.status === 'active' || row.status === 'starting');
 		return inUse || row.status === 'scheduled' || row.status === 'waiting_capacity' ? 1 : 2;
 	}
 	return row.revision && !row.instance_id && (row.status === 'scheduled' || row.status === 'waiting_capacity') ? 0 : 2;

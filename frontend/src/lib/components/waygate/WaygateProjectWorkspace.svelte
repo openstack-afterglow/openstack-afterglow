@@ -1478,7 +1478,7 @@
 					onManualRefresh={() => { if (selectedServerId) { clientRequest += 1; void Promise.all([panelAr.refresh(), peerAr.refresh(), fetchNetworks()]); } }}
 				/>
 			</div>
-			<div class="mb-4 flex min-w-0 flex-wrap items-center gap-2 [&_.auto-refresh-control]:min-w-0 [&_.auto-refresh-control]:max-w-full [&_.auto-refresh-control]:flex-wrap [&_.toggle-group]:max-w-full [&_.toggle-group]:flex-wrap" role="group" aria-label={t('project.refresh.clients')}>
+			<div class="mb-4 flex min-w-0 flex-wrap items-center gap-2 [&_.toggle-group]:max-w-full [&_.toggle-group]:flex-wrap" role="group" aria-label={t('project.refresh.clients')}>
 				<span class="text-xs text-ink-2">{t('project.client.status')}</span>
 				<AutoRefreshControl
 					bind:active={peerAr.active}

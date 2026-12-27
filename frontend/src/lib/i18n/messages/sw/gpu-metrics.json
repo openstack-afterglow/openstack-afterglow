@@ -64,5 +64,10 @@
 	"detail.noProvided": "Hazitolewi na mashine hii: {items}",
 	"detail.noCollected": "Hazikukusanywa katika kipindi hiki: {items}",
 	"detail.loadError": "Matumizi hayakuweza kupakiwa.",
-	"detail.peak": "Juu zaidi {value}"
+	"detail.peak": "Juu zaidi {value}",
+	"shared.shared_gpu": "Inayotumiwa na GPU",
+	"shared.shared_system": "CPU na mfumo",
+	"shared.shared_free": "Haijatumika",
+	"shared.unknown": "Haijulikani",
+	"shared.title": "Kumbukumbu inayoshirikiwa na CPU na GPU"
 }

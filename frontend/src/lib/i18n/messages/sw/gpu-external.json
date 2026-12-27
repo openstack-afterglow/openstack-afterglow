@@ -145,5 +145,7 @@
 	"monitoring.reason.conflict": "Kuna mgongano na vifurushi au huduma zilizopo. Kiendeshi na huduma zilizopo hazitabadilishwa.",
 	"monitoring.reason.prerequisites": "Toleo linalotumika la Ubuntu, kiendeshi cha NVIDIA na zana za mfumo zinahitajika.",
 	"monitoring.reason.metrics_unavailable": "Kisafirishaji hakikurudisha sampuli halali za GPU.",
-	"monitoring.reason.other": "Usakinishaji haujakamilika. Kagua hali kwenye seva."
+	"monitoring.reason.other": "Usakinishaji haujakamilika. Kagua hali kwenye seva.",
+	"reboot.forbidTitle": "Zuia kuwashwa upya kwa {name}",
+	"reboot.policyOnly": "Kuhifadhi mpangilio huu hakuwashi upya seva."
 }

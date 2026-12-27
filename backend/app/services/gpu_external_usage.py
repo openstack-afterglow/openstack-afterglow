@@ -34,6 +34,9 @@ _MACHINE = (
     "load",
     "cpu_temp",
     "cpu_power",
+    "memory_gpu",
+    "memory_system",
+    "memory_total",
 )
 _GPU = (
     "gpu_util",
@@ -180,6 +183,9 @@ class History:
     machine: dict[str, list[float | None]] = field(default_factory=dict)
     devices: dict[str, dict[int, list[float | None]]] = field(default_factory=dict)
     asked: set[str] = field(default_factory=set)
+    # Only for one pool shared by CPU and GPU: bytes held by GPU processes, by everything else, and the pool.
+    memory_split: dict[str, list[float | None]] | None = None
+    sampled: bool = False
 
     def missing(self, metric: str) -> str:
         """The server was asked for it and had no answer, or nobody asked."""
@@ -210,6 +216,18 @@ async def history(resident, metrics: list[str], grid) -> History:
             if grid.step == 120 and not slots[slot] and slots[slot - 1] and slots[slot + 1]:
                 values[slot] = round((before + after) / 2, 1)
         return values
+
+    result.sampled = bool(rows)
+    if "memory" in metrics and (_unified(resident) or any(map(gpu_external_guest.unified_gpu, models.values()))):
+        result.memory_split = {}
+        for part in ("gpu", "system", "total"):
+            position = _MACHINE.index(f"memory_{part}")
+            found = [
+                (stamp, machine[position])
+                for stamp, machine, _ in rows
+                if len(machine) > position and machine[position] is not None
+            ]
+            result.memory_split[part] = series(found) if found else []
 
     for metric in metrics:
         if metric in gpu_external_guest.GPU_MEMORY_METRICS and _unified(resident):
