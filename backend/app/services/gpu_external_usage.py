@@ -198,7 +198,14 @@ async def history(resident, metrics: list[str], grid) -> History:
         for stamp, value in samples:
             if (slot := grid.slot(stamp)) is not None:
                 slots[slot].append(value)
-        return [round(sum(items) / len(items), 1) if items else None for items in slots]
+        values = [round(sum(items) / len(items), 1) if items else None for items in slots]
+        # A sample every two minutes drifts past a slot of two minutes now and then. One empty slot between
+        # two measured ones is that drift, not an outage.
+        for slot in range(1, len(values) - 1):
+            before, after = values[slot - 1], values[slot + 1]
+            if grid.step <= INTERVAL and not slots[slot] and slots[slot - 1] and slots[slot + 1]:
+                values[slot] = round((before + after) / 2, 1)
+        return values
 
     for metric in metrics:
         if metric in gpu_external_guest.GPU_MEMORY_METRICS and _unified(resident):

@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 예약 일정표에서 GPU가 1개인 서버의 GPU 줄에 값이 나오지 않던 문제와, 외부 서버 그래프가 규칙적으로 끊기던 문제를 고쳤습니다.
+- The calendar shows the GPU line of servers with one GPU, and graphs of external servers no longer break when a sample arrives a few seconds late.
+
 ### Added
 
 - 관리자 라이브러리에 **Hub 쿼터** 화면을 추가했습니다. Palimpsest Hub의 무료·유료 등급별 이미지 게시 한도를 보고 바꾸며, 공개 게시는 사용자별, 내부 게시는 프로젝트별 재정의를 설정하거나 되돌릴 수 있습니다. 한도를 낮춰도 기존 이미지는 삭제되지 않습니다. OpenStack 프로젝트 쿼터와는 별개입니다.
