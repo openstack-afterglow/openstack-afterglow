@@ -57,12 +57,12 @@
 		const context = canvas.getContext('2d');
 		if (!context) return '';
 		const sky = context.createLinearGradient(0, 0, 0, 772);
-		sky.addColorStop(0, '#1d2b64');
-		sky.addColorStop(0.6, '#f8a170');
-		sky.addColorStop(1, '#2b5876');
+		sky.addColorStop(0, 'rgb(29 43 100)');
+		sky.addColorStop(0.6, 'rgb(248 161 112)');
+		sky.addColorStop(1, 'rgb(43 88 118)');
 		context.fillStyle = sky;
 		context.fillRect(0, 0, 600, 772);
-		context.fillStyle = '#fff1c1';
+		context.fillStyle = 'rgb(255 241 193)';
 		context.beginPath();
 		context.arc(300, 330, 120, 0, Math.PI * 2);
 		context.fill();

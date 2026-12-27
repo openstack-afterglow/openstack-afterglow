@@ -35,7 +35,7 @@ export function cssReveal(reveal: RevealName, R: number, params: EffectParams): 
 	const pct = (value: number) => `${Math.round(value * 1000) / 10}%`;
 	let mask = 'none';
 	let opacity = 1;
-	const radial = (front: number) => `radial-gradient(circle farthest-corner at 50% 50%, #000 ${pct(front)}, transparent ${pct(front + 0.02)})`;
+	const radial = (front: number) => `radial-gradient(circle farthest-corner at 50% 50%, black ${pct(front)}, transparent ${pct(front + 0.02)})`;
 	switch (reveal) {
 		case 'lens': mask = radial(1.3 * R - 0.1); break;
 		case 'cell':
@@ -45,11 +45,11 @@ export function cssReveal(reveal: RevealName, R: number, params: EffectParams): 
 		case 'denoise': opacity = smoothstep(0, 0.6, R); break;
 		case 'unzip': {
 			const half = 0.57 * R;
-			mask = `linear-gradient(180deg, transparent ${pct(0.5 - half)}, #000 ${pct(0.5 - half)}, #000 ${pct(0.5 + half)}, transparent ${pct(0.5 + half)})`;
+			mask = `linear-gradient(180deg, transparent ${pct(0.5 - half)}, black ${pct(0.5 - half)}, black ${pct(0.5 + half)}, transparent ${pct(0.5 + half)})`;
 			break;
 		}
-		case 'spiralWipe': mask = `conic-gradient(#000 ${pct(1.12 * R - 0.06)}, transparent ${pct(1.12 * R - 0.04)})`; break;
-		case 'stream': mask = `linear-gradient(180deg, #000 ${pct(1.22 * R - 0.06)}, transparent ${pct(1.22 * R - 0.05)})`; break;
+		case 'spiralWipe': mask = `conic-gradient(black ${pct(1.12 * R - 0.06)}, transparent ${pct(1.12 * R - 0.04)})`; break;
+		case 'stream': mask = `linear-gradient(180deg, black ${pct(1.22 * R - 0.06)}, transparent ${pct(1.22 * R - 0.05)})`; break;
 	}
 	if (R >= 1) mask = 'none';
 	const blur = (params.blur / 100) * 16 * Math.pow(Math.max(0, 1 - R), 0.8);
