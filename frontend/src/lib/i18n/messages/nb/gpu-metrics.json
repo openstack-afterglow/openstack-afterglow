@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "CPU-bruk: gjennomsnitt for alle kjerner",
-	"navigation.interval": "Intervall for forrige / neste",
 	"graph.label": "Graf",
 	"graph.gpu": "GPU",
 	"graph.machine": "Hele instansen",
@@ -62,7 +61,6 @@
 	"detail.device": "Velg GPU",
 	"detail.whole": "Alle",
 	"detail.range": "Periode",
-	"detail.time": "Tidspunkt for verdiene",
 	"detail.noProvided": "Oppgis ikke av denne maskinen: {items}",
 	"detail.noCollected": "Ikke samlet inn i denne perioden: {items}",
 	"detail.loadError": "Kunne ikke laste bruken.",

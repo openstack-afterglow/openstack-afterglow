@@ -101,7 +101,8 @@ describe('reservation of systems without a GPU', () => {
 		from('?flavor=system-b');
 		render(Page);
 		expect(await screen.findByText(tr('hpc.chosenResident', { size: systemSize(16, 65536) }))).toBeTruthy();
-		expect(await screen.findByText('16 vCPU / 64 GiB')).toBeTruthy();
+		expect(await screen.findByText(tr('timeline.vcpu', { count: 16 }))).toBeTruthy();
+		expect(screen.getByText(tr('timeline.ramGiB', { value: '64' }))).toBeTruthy();
 		await waitFor(() => expect(screen.getAllByText(/37/).length).toBeGreaterThan(0));
 		expect(screen.queryByText('GPU')).toBeNull();
 	});

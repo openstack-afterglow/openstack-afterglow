@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "CPU使用率：全コアの平均",
-	"navigation.interval": "前後の移動間隔",
 	"graph.label": "グラフ",
 	"graph.gpu": "GPU",
 	"graph.machine": "インスタンス全体",
@@ -62,7 +61,6 @@
 	"detail.device": "GPU を選択",
 	"detail.whole": "全体",
 	"detail.range": "期間",
-	"detail.time": "値を表示する時刻",
 	"detail.noProvided": "この機器では提供されない値: {items}",
 	"detail.noCollected": "この期間に収集されていない値: {items}",
 	"detail.loadError": "使用量を読み込めませんでした。",

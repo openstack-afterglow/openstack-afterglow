@@ -21,15 +21,6 @@ export function timelineHourWidth(availableWidth: number): number {
 	return Math.max(44, Math.floor(availableWidth / 24));
 }
 
-/** Calendar days in browser time: keep the local clock time when moving across DST. */
-export function timelineJump(at: number, range: TimelineRange, direction: -1 | 1): number {
-	const duration = RANGES[range].past + RANGES[range].future;
-	if (duration < DAY) return at + direction * duration;
-	const date = new Date(at);
-	date.setDate(date.getDate() + direction * (duration / DAY));
-	return date.getTime();
-}
-
 /** Stable rolling 24-hour request keys, with a day of reserve on either side. */
 export function bookingHistoryWindows(from: number, to: number, anchor: number, earliest: number): [number, number][] {
 	const start = Math.max(from - DAY, earliest);

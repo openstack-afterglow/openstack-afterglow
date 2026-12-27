@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "CPU ব্যবহার: সব কোরের গড়",
-	"navigation.interval": "আগের / পরের ধাপের ব্যবধান",
 	"graph.label": "গ্রাফ",
 	"graph.gpu": "GPU",
 	"graph.machine": "পুরো ইনস্ট্যান্স",
@@ -62,7 +61,6 @@
 	"detail.device": "GPU নির্বাচন",
 	"detail.whole": "সব",
 	"detail.range": "সময়কাল",
-	"detail.time": "মান দেখার সময়",
 	"detail.noProvided": "এই মেশিন দেয় না: {items}",
 	"detail.noCollected": "এই সময়ে সংগ্রহ করা হয়নি: {items}",
 	"detail.loadError": "ব্যবহার লোড করা যায়নি।",

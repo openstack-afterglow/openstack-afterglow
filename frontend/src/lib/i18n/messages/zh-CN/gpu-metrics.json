@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "CPU 使用率：所有核心的平均值",
-	"navigation.interval": "上一段／下一段的间隔",
 	"graph.label": "图表",
 	"graph.gpu": "GPU",
 	"graph.machine": "整个实例",
@@ -62,7 +61,6 @@
 	"detail.device": "选择 GPU",
 	"detail.whole": "全部",
 	"detail.range": "时间范围",
-	"detail.time": "查看数值的时间",
 	"detail.noProvided": "此设备不提供：{items}",
 	"detail.noCollected": "此期间未采集：{items}",
 	"detail.loadError": "无法加载用量。",

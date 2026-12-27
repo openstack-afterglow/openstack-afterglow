@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "CPU utilization: average across all cores",
-	"navigation.interval": "Previous / next step",
 	"graph.label": "Graph",
 	"graph.gpu": "GPU",
 	"graph.machine": "Whole instance",
@@ -62,7 +61,6 @@
 	"detail.device": "Choose a GPU",
 	"detail.whole": "All",
 	"detail.range": "Period",
-	"detail.time": "Time to read values at",
 	"detail.noProvided": "Not provided by this machine: {items}",
 	"detail.noCollected": "Not collected in this period: {items}",
 	"detail.loadError": "The usage could not be loaded.",

@@ -169,11 +169,10 @@ describe('resident detail panel on the GPU schedule', () => {
 		expect(window.location.search).toBe('');
 	});
 
-	it('keeps range, filter and scroll while the panel opens, refreshes and closes', async () => {
+	it('keeps zoom, filter and scroll while the panel opens, refreshes and closes', async () => {
 		const { container } = render(Page);
 		const link = await timelineName('Lab one');
-		await fireEvent.click(screen.getByRole('button', { name: tr('timeline.rangeThreeDays') }));
-		await fireEvent.click(screen.getByRole('button', { name: tr('timeline.previous') }));
+		await fireEvent.click(screen.getByRole('button', { name: tr('timeline.zoomIn') }));
 		const search = screen.getByRole('searchbox') as HTMLInputElement;
 		await fireEvent.input(search, { target: { value: 'H100' } });
 		const scroller = container.querySelector('.timeline-grid')!.parentElement!;

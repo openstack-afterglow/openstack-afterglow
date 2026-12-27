@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "Matumizi ya CPU: wastani wa viini vyote",
-	"navigation.interval": "Muda wa kuruka mbele / nyuma",
 	"graph.label": "Grafu",
 	"graph.gpu": "GPU",
 	"graph.machine": "Mashine nzima",
@@ -62,7 +61,6 @@
 	"detail.device": "Chagua GPU",
 	"detail.whole": "Zote",
 	"detail.range": "Kipindi",
-	"detail.time": "Wakati wa kuona thamani",
 	"detail.noProvided": "Hazitolewi na mashine hii: {items}",
 	"detail.noCollected": "Hazikukusanywa katika kipindi hiki: {items}",
 	"detail.loadError": "Matumizi hayakuweza kupakiwa.",

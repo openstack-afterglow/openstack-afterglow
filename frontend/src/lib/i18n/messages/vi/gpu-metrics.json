@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "Mức sử dụng CPU: trung bình của tất cả lõi",
-	"navigation.interval": "Bước lùi / tiến",
 	"graph.label": "Biểu đồ",
 	"graph.gpu": "GPU",
 	"graph.machine": "Toàn bộ máy ảo",
@@ -62,7 +61,6 @@
 	"detail.device": "Chọn GPU",
 	"detail.whole": "Tất cả",
 	"detail.range": "Khoảng thời gian",
-	"detail.time": "Thời điểm xem giá trị",
 	"detail.noProvided": "Máy này không cung cấp: {items}",
 	"detail.noCollected": "Không thu thập trong khoảng thời gian này: {items}",
 	"detail.loadError": "Không tải được mức sử dụng.",

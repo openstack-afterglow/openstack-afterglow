@@ -68,7 +68,7 @@ describe('loading while scrolling', () => {
 		history.show('1d', 'power', NOW - 30.4 * DAY, NOW - 29.6 * DAY);
 		expect(history.tiles.size).toBe(0);
 		await settle();
-		expect(calls.some((call) => call.params.get('metrics') === 'gpu_power,gpu_power_limit')).toBe(true);
+		expect(calls.some((call) => call.params.get('metrics') === 'gpu_power,gpu_power_limit,cpu,memory')).toBe(true);
 		const asked = calls.length;
 		history.show('1d', 'use', NOW - 30.4 * DAY, NOW - 29.6 * DAY);
 		expect(history.tiles.size).toBe(loaded);

@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "CPU 사용률: 전체 코어 평균",
-	"navigation.interval": "이전·다음 이동 간격",
 	"graph.label": "그래프",
 	"graph.gpu": "GPU",
 	"graph.machine": "인스턴스 전체",
@@ -62,7 +61,6 @@
 	"detail.device": "GPU 선택",
 	"detail.whole": "전체",
 	"detail.range": "기간",
-	"detail.time": "값을 볼 시점",
 	"detail.noProvided": "이 기기가 제공하지 않는 값: {items}",
 	"detail.noCollected": "이 기간에 수집되지 않은 값: {items}",
 	"detail.loadError": "사용량을 불러오지 못했습니다.",

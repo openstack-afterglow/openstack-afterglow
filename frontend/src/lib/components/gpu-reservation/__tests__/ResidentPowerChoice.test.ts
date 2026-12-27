@@ -39,7 +39,7 @@ describe('power mode in the booking form', () => {
 
 		await fireEvent.click(radio(t('power.onDemand')));
 		const lanes = document.querySelector<HTMLSelectElement>('#gpu-resident-lane')!;
-		expect([...lanes.options].map((option) => option.value)).toEqual(['sleeping']);
+		expect([...lanes.options].map((option) => option.value).filter(Boolean)).toEqual(['sleeping']);
 		expect(start()).toBeGreaterThanOrEqual(Date.now() + 29 * 60_000);
 		expect(screen.getByText(t('power.lead', { minutes: 30 }))).toBeTruthy();
 		expect(screen.queryByText(tr('error.gpu_reservation_start_must_be_future'))).toBeNull();

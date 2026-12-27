@@ -16,7 +16,7 @@
 		HOUR_MS, MAX_HORIZON_MS, QUARTER_HOUR_MS, defaultResidentSelection, residentWindowConflict, residentWindowTaken, selectResidentWindow,
 		statusHoldsResidentWindow, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
-	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineTickSize, timelineZoomStart, clampTimelineZoom, MAX_TIMELINE_ZOOM, MIN_TIMELINE_ZOOM, timelineTicks } from '$lib/utils/gpuTimeline';
+	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineTickSize, timelineZoomStart, timelineHistoryResolution, clampTimelineZoom, MAX_TIMELINE_ZOOM, MIN_TIMELINE_ZOOM, timelineTicks } from '$lib/utils/gpuTimeline';
 	import {
 		HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, niceMax, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
 	} from '$lib/utils/residentMetrics';
@@ -275,11 +275,13 @@
 	}
 
 	const graph = $derived(residentGraph(graphKey));
-	const graphStep = HISTORY_TILES['1d'].step * 1000;
+	/** The distance between two measured values, which is wider when the axis is zoomed out. */
+	const graphStep = $derived(HISTORY_TILES[timelineHistoryResolution(viewSpan)].step * 1000);
 	const drawnTiles = $derived([...tiles.values()].filter((tile) => tile.end > drawnFrom && tile.start < drawnTo).sort((a, b) => a.start - b.start));
 	const unit = $derived.by(() => {
 		for (const lane of [...[...tiles.values()].flatMap((tile) => [...tile.lanes.values()]), ...readings.values()]) {
-			const found = graph.metrics.map((metric) => lane.metrics[metric]?.unit).find(Boolean);
+			const devices = [lane.metrics, ...Object.values(lane.gpu_metrics ?? {})];
+			const found = devices.flatMap((device) => graph.metrics.map((metric) => device[metric]?.unit)).find(Boolean);
 			if (found) return found;
 		}
 		return '';
@@ -513,9 +515,6 @@
 			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomIn')} title={t('timeline.zoomIn')} disabled={zoom >= MAX_TIMELINE_ZOOM} onclick={() => changeZoom(zoom * 1.4)}>+</Button>
 		</div>
 		<p class="text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
-		<div class="flex flex-wrap items-center gap-1 text-xs text-ink-2">
-			<span>{tm('navigation.interval')}</span>
-		</div>
 		<div class="ms-auto flex flex-wrap items-center gap-2">
 			{#if canRegister}
 				<span data-tour="gpu-booking-open"><Button size="sm" class="register-pill" ariaLabel={t('reserve.title')} disabled={!firstBookableLane} onclick={() => { selectionError = ''; onregister(firstBookableLane?.resident_id); }}>+ {t('reserve.title')}</Button></span>

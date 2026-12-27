@@ -105,7 +105,8 @@
 	const laneAvailable = $derived(Boolean(editing || candidateWindows.has(residentId)));
 	const chosen = $derived(residents.find((row) => row.resident_id === (editing?.resident_id ?? residentId)));
 	/** 1 when single GPUs cannot be chosen, so that the whole instance is booked. */
-	const nonResident = $derived(laneMode(chosen) === 'on_demand');
+	// A new booking follows the chosen method, also before an instance is picked.
+	const nonResident = $derived((editing ? laneMode(chosen) : powerMode) === 'on_demand');
 	const startUnchanged = $derived(Boolean(editing && Date.parse(editing.starts_at) === start));
 	const minStart = $derived(nonResident && !startUnchanged ? Math.ceil((now + leadMinutes * 60_000) / 60_000) * 60_000 : now);
 	function choosePowerMode(mode: GpuReservationMode) {
