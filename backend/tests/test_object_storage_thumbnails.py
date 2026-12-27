@@ -97,6 +97,122 @@ def test_refuses_decompression_bomb_dimensions():
     assert thumbnails.render_thumbnail(buffer.getvalue(), "image/png") is None
 
 
+def open_thumbnail(data: bytes, content_type: str) -> Image.Image:
+    thumbnail = thumbnails.render_thumbnail(data, content_type)
+    assert thumbnail is not None
+    rendered = Image.open(io.BytesIO(thumbnail))
+    rendered.load()
+    assert rendered.format == "WEBP"
+    return rendered
+
+
+def assert_close(actual: tuple[int, ...], expected: tuple[int, ...], tolerance: int = 12) -> None:
+    """Compare decoded pixels, allowing for lossy JPEG and WebP encoding."""
+    assert len(actual) == len(expected)
+    assert all(abs(a - b) <= tolerance for a, b in zip(actual, expected, strict=True)), (actual, expected)
+
+
+def test_keeps_aspect_ratio_and_does_not_enlarge_small_sources():
+    assert open_thumbnail(image_bytes((1000, 500)), "image/png").size == (320, 160)
+    assert open_thumbnail(image_bytes((40, 20)), "image/png").size == (40, 20)
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP", "TIFF"])
+def test_applies_exif_orientation(fmt):
+    source = Image.new("RGB", (400, 200), (0, 0, 255))
+    source.paste((255, 0, 0), (0, 0, 200, 200))
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Shown rotated 90 degrees clockwise: the left half becomes the top half.
+    buffer = io.BytesIO()
+    source.save(buffer, format=fmt, exif=exif)
+
+    rendered = open_thumbnail(buffer.getvalue(), f"image/{fmt.lower()}")
+    assert rendered.size == (160, 320)
+    assert_close(rendered.convert("RGB").getpixel((80, 40)), (255, 0, 0))
+    assert_close(rendered.convert("RGB").getpixel((80, 280)), (0, 0, 255))
+
+
+@pytest.mark.parametrize("fmt", ["GIF", "PNG", "WEBP", "TIFF"])
+def test_renders_the_first_frame_of_a_multi_frame_source(fmt):
+    frames = [Image.new("RGB", (64, 48), color) for color in ((255, 0, 0), (0, 0, 255), (0, 255, 0))]
+    buffer = io.BytesIO()
+    frames[0].save(buffer, format=fmt, save_all=True, append_images=frames[1:])
+    with Image.open(io.BytesIO(buffer.getvalue())) as source:
+        assert source.n_frames == 3
+
+    rendered = open_thumbnail(buffer.getvalue(), f"image/{fmt.lower()}")
+    assert getattr(rendered, "n_frames", 1) == 1
+    assert_close(rendered.convert("RGB").getpixel((32, 24)), (255, 0, 0))
+
+
+@pytest.mark.parametrize("fmt", ["GIF", "PNG"])
+def test_preserves_palette_transparency(fmt):
+    source = Image.new("P", (64, 64), 0)
+    source.putpalette([0, 0, 0, 255, 0, 0])
+    source.paste(1, (32, 0, 64, 64))
+    buffer = io.BytesIO()
+    source.save(buffer, format=fmt, transparency=0)
+
+    rendered = open_thumbnail(buffer.getvalue(), f"image/{fmt.lower()}").convert("RGBA")
+    assert rendered.getpixel((8, 32))[3] == 0
+    assert_close(rendered.getpixel((56, 32)), (255, 0, 0, 255))
+
+
+def test_downscaling_keeps_transparent_and_opaque_areas_apart():
+    """Pillow 13 reduces RGBA sources in two steps when making a thumbnail."""
+    source = Image.new("RGBA", (2000, 1000), (0, 255, 0, 0))
+    source.paste((255, 0, 0, 255), (1000, 0, 2000, 1000))
+    buffer = io.BytesIO()
+    source.save(buffer, format="PNG")
+
+    rendered = open_thumbnail(buffer.getvalue(), "image/png").convert("RGBA")
+    assert rendered.size == (320, 160)
+    assert rendered.getpixel((40, 80))[3] == 0
+    assert_close(rendered.getpixel((280, 80)), (255, 0, 0, 255))
+
+
+@pytest.mark.parametrize("compression", ["raw", "tiff_lzw", "tiff_adobe_deflate", "jpeg"])
+def test_renders_compressed_tiff(compression):
+    buffer = io.BytesIO()
+    Image.new("RGB", (640, 480), (0, 128, 96)).save(buffer, format="TIFF", compression=compression)
+    rendered = open_thumbnail(buffer.getvalue(), "image/tiff")
+    assert rendered.size == (320, 240)
+    assert_close(rendered.convert("RGB").getpixel((160, 120)), (0, 128, 96))
+
+
+@pytest.mark.parametrize(
+    ("mode", "color", "fmt", "expected"),
+    [
+        ("L", 128, "PNG", (128, 128, 128)),
+        ("1", 1, "PNG", (255, 255, 255)),
+        ("LA", (128, 255), "PNG", (128, 128, 128)),
+        ("L", 128, "JPEG", (128, 128, 128)),
+        ("CMYK", (0, 255, 255, 0), "JPEG", (255, 0, 0)),
+    ],
+)
+def test_converts_other_color_modes(mode, color, fmt, expected):
+    buffer = io.BytesIO()
+    Image.new(mode, (64, 64), color).save(buffer, format=fmt)
+    rendered = open_thumbnail(buffer.getvalue(), f"image/{fmt.lower()}")
+    assert_close(rendered.convert("RGB").getpixel((32, 32)), expected)
+
+
+@pytest.mark.parametrize("fmt", ["PNG", "JPEG", "WEBP", "BMP", "TIFF"])
+def test_returns_none_for_a_truncated_source(fmt):
+    noise = Image.effect_noise((256, 256), 80).convert("RGB")
+    buffer = io.BytesIO()
+    noise.save(buffer, format=fmt)
+    data = buffer.getvalue()
+    assert thumbnails.render_thumbnail(data, f"image/{fmt.lower()}") is not None
+    assert thumbnails.render_thumbnail(data[: len(data) // 2], f"image/{fmt.lower()}") is None
+
+
+def test_pixel_limit_is_inclusive(monkeypatch):
+    monkeypatch.setattr(thumbnails, "MAX_IMAGE_PIXELS", 100 * 100)
+    assert thumbnails.render_thumbnail(image_bytes((100, 100)), "image/png") is not None
+    assert thumbnails.render_thumbnail(image_bytes((101, 100)), "image/png") is None
+
+
 # ---------------------------------------------------------------------------
 # GET /{container}/objects/{name}/thumbnail
 # ---------------------------------------------------------------------------
