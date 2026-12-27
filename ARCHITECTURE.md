@@ -2697,9 +2697,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ef4f4c9854e7df09b2db06123d934b5904c02ab58d235f42e96c6031017630a0",
-  "reviewed_at": "2026-12-27T04:40:35Z",
-  "summary": "System graphs fetch actual CPU and RAM samples in every history tile with an explicit adaptive percent scale."
+  "source_sha256": "7f87bf3a37599fc173d11e6fd1cd25c9451d9859ad65a463d4d6a440d5274929",
+  "reviewed_at": "2026-12-27T04:55:34Z",
+  "summary": "Booking options reflect time and accelerator overlap; server admission remains authoritative."
 }
 ```
 <!-- architecture-review:end -->

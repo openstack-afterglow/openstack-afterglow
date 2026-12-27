@@ -2,5 +2,5 @@
 - [x] Continuous zoom and navigation
 - [x] Drag-only booking and lane separation
 - [x] CPU and RAM graphs
-- [ ] Time-based booking options
+- [x] Time-based booking options
 - [ ] Localization, docs and verification

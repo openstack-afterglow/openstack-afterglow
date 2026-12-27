@@ -1,4 +1,5 @@
 {
+	"timeline.noBookableWindow": "নির্বাচিত পুরো সময়ে কোনো ইনস্ট্যান্স বা GPU খালি নেই। অন্য সময় বা বুকিং মোড চেষ্টা করুন।",
 	"timeline.zoomIn": "সময় অক্ষ বড় করুন",
 	"timeline.zoomOut": "সময় অক্ষ ছোট করুন",
 	"timeline.zoomReset": "সময় অক্ষের জুম রিসেট করুন",

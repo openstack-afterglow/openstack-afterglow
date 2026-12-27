@@ -1,4 +1,5 @@
 {
+	"timeline.noBookableWindow": "没有实例或 GPU 在所选的整个时段内可用。请更改时间或预约模式。",
 	"timeline.zoomIn": "放大时间轴",
 	"timeline.zoomOut": "缩小时间轴",
 	"timeline.zoomReset": "重置时间轴缩放",

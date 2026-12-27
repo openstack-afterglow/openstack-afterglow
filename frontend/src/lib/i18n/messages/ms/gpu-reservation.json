@@ -1,4 +1,5 @@
 {
+	"timeline.noBookableWindow": "Tiada tika atau GPU yang kosong sepanjang tempoh dipilih. Cuba masa atau mod tempahan lain.",
 	"timeline.zoomIn": "Zum masuk pada paksi masa",
 	"timeline.zoomOut": "Zum keluar pada paksi masa",
 	"timeline.zoomReset": "Tetapkan semula zum masa",

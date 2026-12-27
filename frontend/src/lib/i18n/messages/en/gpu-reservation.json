@@ -1,4 +1,5 @@
 {
+	"timeline.noBookableWindow": "No instance or GPU is free for the entire selected window. Try another time or booking mode.",
 	"timeline.zoomIn": "Zoom in on time",
 	"timeline.zoomOut": "Zoom out on time",
 	"timeline.zoomReset": "Reset time zoom",

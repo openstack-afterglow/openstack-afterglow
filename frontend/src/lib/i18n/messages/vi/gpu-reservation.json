@@ -1,4 +1,5 @@
 {
+	"timeline.noBookableWindow": "Không có máy ảo hay GPU nào rảnh trong toàn bộ khung giờ đã chọn. Hãy thử giờ hoặc chế độ đặt khác.",
 	"timeline.zoomIn": "Phóng to trục thời gian",
 	"timeline.zoomOut": "Thu nhỏ trục thời gian",
 	"timeline.zoomReset": "Đặt lại mức thu phóng",

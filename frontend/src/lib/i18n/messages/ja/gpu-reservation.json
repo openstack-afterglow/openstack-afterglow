@@ -1,4 +1,5 @@
 {
+	"timeline.noBookableWindow": "選択した時間帯全体で空いているインスタンスや GPU がありません。時間または予約方式を変更してください。",
 	"timeline.zoomIn": "時間軸を拡大",
 	"timeline.zoomOut": "時間軸を縮小",
 	"timeline.zoomReset": "標準倍率に戻す",
