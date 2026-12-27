@@ -2721,9 +2721,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "2f47c798c3b86955f0250442ddd7ce7bef2585899dcdbcb370637cbc237797f3",
-  "reviewed_at": "2026-12-27T15:14:59Z",
-  "summary": "Reviewed manager-only power controls, per-instance booking lead defaults and nine-locale experience catalog"
+  "source_sha256": "862546f0dbeefaf76be208f04b014718fd0f48dc9df9589c34f1e60c1bbcd7df",
+  "reviewed_at": "2026-12-27T15:16:12Z",
+  "summary": "Reviewed power-policy retry recovery and existing active, near-booking and capability guards"
 }
 ```
 <!-- architecture-review:end -->

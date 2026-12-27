@@ -251,7 +251,7 @@ async def _tell(session, row: GpuResidentInstance, now: datetime) -> None:
 def _next(row: GpuResidentInstance, state: str, now: datetime, retry) -> dict[str, Any]:
     """The record of the next request. A repeated one counts up and keeps the time of the first."""
     power, at = record(row), base._db_time(now)
-    again = power.get("state") == state
+    again = power.get("state") == state and power.get("attempts", 0) > 0
     attempts = power["attempts"] + 1 if again else 1
     return {
         "state": state,
@@ -456,6 +456,18 @@ async def set_mode(principal: dict, resident_id: str, request: UpdateResidentPow
                 raise HTTPException(409, "gpu_resident_power_unsupported")
             if not request.confirm_shutdown:
                 raise HTTPException(409, CONFIRMATION)
-        row.instance_request = {**row.instance_request, MODE_KEY: request.mode.value}
+        manifest = {**row.instance_request, MODE_KEY: request.mode.value}
+        power = record(row)
+        if (
+            request.mode is GpuReservationMode.RESIDENT
+            and switched(row)
+            and power.get("state") == STARTING
+            and power.get("attempts", 0) >= START_ATTEMPTS
+            and row.last_error_code == FAILED
+        ):
+            # A manager explicitly asking to keep the instance on gets a fresh retry budget, without
+            # skipping the cooldown or overwriting a start that is still in flight.
+            manifest[KEY] = {**power, "attempts": 0}
+        row.instance_request = manifest
         await session.commit()
         return dto(row)
