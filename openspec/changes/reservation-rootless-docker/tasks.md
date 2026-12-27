@@ -1,0 +1,3 @@
+- [ ] Provision rootless Docker and advisory state without changing an existing engine.
+- [ ] Integrate booking account enrollment, GPU isolation and end audit.
+- [ ] Verify local guest behavior and document test limits, ownership, and user instructions.

@@ -2726,8 +2726,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "6bec5c685514181ae6a58bd0c97ac29df1ee414e8d2912f896e11a315cf8e909",
-  "reviewed_at": "2026-12-27T16:01:10Z",
-  "summary": "Release 1.58.31: manager-only power mode, mobile schedule, GPU metric lines"
+  "reviewed_at": "2026-12-27T16:38:24Z",
+  "summary": "Plan optional reservation Rootless Docker and booking-slice containment"
 }
 ```
 <!-- architecture-review:end -->
