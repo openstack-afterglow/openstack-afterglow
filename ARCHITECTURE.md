@@ -2740,9 +2740,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9ee013459cb6da2cbaa8df7c9767240980d9437e4e0c25982de2d22d0a6f7382",
-  "reviewed_at": "2026-12-27T21:19:51Z",
-  "summary": "Review volume, backup, snapshot and quota section scheduling, retained values and local list placeholders."
+  "source_sha256": "65587fcd9324d23d9006db48f386e824df81ac14f6e197f76824307d171350be",
+  "reviewed_at": "2026-12-27T21:19:53Z",
+  "summary": "Review independent usage statistics and trends with labeled period retention and scope invalidation."
 }
 ```
 <!-- architecture-review:end -->
