@@ -3,3 +3,7 @@
 - [x] Verify local guest behavior and document test limits, ownership, and user instructions.
 
 GPU hardware execution, Spark, and Ubuntu AppArmor policy enforcement were not verified locally.
+
+## Local verification
+
+- [x] Focused backend pytest (guest tools, external servers, resident access/end/limit, resident and reservation APIs): 7 files, 234 passed, 4 skipped, 5 warnings.
