@@ -2,6 +2,7 @@
 	import { gpuModelAt, gpuModels } from '$lib/utils/residentGpu';
 	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
 	import GpuSpec from './GpuSpec.svelte';
+	import ResidentHardwareSpec from './ResidentHardwareSpec.svelte';
 	import ResidentGraphLane from './ResidentGraphLane.svelte';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { Alert, Button, Pill, SelectInput, TextInput, ToggleGroup } from '$lib/components/ui';
@@ -348,7 +349,7 @@
 	/** Bookings of each instance in the visible period, for the filter and the order. */
 	const bookingCounts = $derived.by(() => {
 		const counts = new Map<string, number>();
-		if (!bookedOnly) return counts;
+		if (!bookedOnly && sort !== 'bookings') return counts;
 		for (const [id, items] of blocksByLane) {
 			const visible = items.filter(({ row }) => Date.parse(row.starts_at) < viewEnd && Date.parse(row.ends_at) > viewStart).length;
 			if (visible) counts.set(id, visible);
@@ -367,6 +368,7 @@
 			], intlLocale());
 		});
 		const collator = new Intl.Collator(intlLocale(), { numeric: true });
+		const specs = new Map(visible.map((lane) => [lane, hardwareSpec(lane)]));
 		return visible.sort((a, b) => (sort === 'bookings'
 			? (ascending === 'asc' ? 1 : -1) * ((bookingCounts.get(a.resident_id) ?? 0) - (bookingCounts.get(b.resident_id) ?? 0))
 			: sort === 'name' ? (ascending === 'asc' ? 1 : -1) * collator.compare(a.name, b.name)
@@ -636,8 +638,8 @@
 							{#if lane.floating_ip}<span class="block text-xs tabular-nums text-ink-2 [overflow-wrap:anywhere]">{lane.floating_ip}</span>{/if}
 							<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>
 							{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'), tm('metric.cpuAverage'), spec?.vcpus != null ? `${numberFormat.format(spec.vcpus)} vCPU` : '—')}
-							{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'), undefined, spec?.ram_mb != null ? `${numberFormat.format(spec.ram_mb / 1024)} GiB` : '—')}
-							{#if lane.gpu_count > 0}<div class="mt-1 flex min-w-0 flex-wrap gap-1"><GpuSpec row={lane} limit={compact ? 1 : 3} /></div>{/if}
+							{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'), undefined, spec?.ram_mb != null && lane.memory_kind !== 'unified' ? `${numberFormat.format(spec.ram_mb / 1024)} GiB` : '—')}
+							{#if lane.gpu_count > 0}<div class="mt-1 flex min-w-0 flex-wrap gap-1"><GpuSpec row={lane} limit={compact ? 1 : 3} /></div>{:else}<ResidentHardwareSpec hardware={lane} />{/if}
 						</div>
 					</div>
 					{@render gpuTrack(lane)}

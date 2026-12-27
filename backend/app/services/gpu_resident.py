@@ -36,6 +36,7 @@ from app.services import (
     compute_pools,
     gpu_access,
     gpu_booking_quota,
+    gpu_external_guest,
     gpu_external_policy,
     gpu_github_keys,
     gpu_keys,

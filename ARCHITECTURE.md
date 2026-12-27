@@ -2713,9 +2713,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "227d474a637ea252e254b201ef2b20779f1bc162b559127943715c8a68c1f7f4",
-  "reviewed_at": "2026-12-27T08:46:16Z",
-  "summary": "Integrate MCP reservation catalogue, preserving ordered SQL 143, 144 and 147 bootstrap and verification"
+  "source_sha256": "6b047db8392ef5279f3cf49c55aa4ae8f5537ddce661d3eab54cd8b6ec298610",
+  "reviewed_at": "2026-12-27T08:49:17Z",
+  "summary": "Verify integrated calendar sort and ARM hardware rendering, preserving guest facts and migration order 143/144/147"
 }
 ```
 <!-- architecture-review:end -->
