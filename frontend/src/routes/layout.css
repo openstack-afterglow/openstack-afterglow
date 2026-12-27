@@ -414,6 +414,32 @@ body {
   }
 }
 
+/* A phone's full menu lies under the page: the page slides off like the cover of a slider phone. */
+@media (max-width: 767px) {
+  :root[data-mobile-menu] #main-content {
+    z-index: 2;
+    background: var(--color-surface-canvas);
+    transition: transform 680ms var(--motion-ease-sidebar);
+  }
+
+  :root[data-mobile-menu='open'] #main-content {
+    transform: translateX(100%);
+    visibility: hidden;
+    transition: transform 680ms var(--motion-ease-sidebar), visibility 0s linear 680ms;
+  }
+}
+
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  :root[data-mobile-menu] #main-content {
+    transition: opacity 150ms linear, visibility 0s linear 150ms;
+  }
+
+  :root[data-mobile-menu='open'] #main-content {
+    transform: none;
+    opacity: 0;
+  }
+}
+
 @media (forced-colors: active) {
   :focus-visible {
     outline: 2px solid CanvasText !important;

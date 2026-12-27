@@ -613,10 +613,13 @@ describe('Sidebar mobile drawer', () => {
 		const menu = await openDrawer();
 		const panel = document.getElementById('app-navigation-menu')!;
 		expect(panel.dataset.navigationLayout).toBe('mobile');
-		expect(panel.classList.contains('w-full')).toBe(true);
-		expect(panel.classList.contains('h-[100dvh]')).toBe(true);
+		// The menu fills the screen under the header, and the page slides off it.
+		for (const name of ['inset-x-0', 'bottom-0', 'top-[var(--app-header-height)]']) expect(panel.classList.contains(name)).toBe(true);
+		expect(document.documentElement.dataset.mobileMenu).toBe('open');
 		await fireEvent.click(menu.getByRole('button', { name: t('accessibility.closeAllMenu') }));
 		expect(get(sidebarOpen)).toBe(false);
+		await tick();
+		expect(document.documentElement.dataset.mobileMenu).toBe('closing');
 		const reopened = await openDrawer();
 		expect(reopened.getAllByRole('searchbox').map(input => input.id)).toEqual(['console-navigation-search']);
 		reopened.getByRole('searchbox', { name: t('actions.searchAll') });

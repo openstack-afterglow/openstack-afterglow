@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { cubicOut } from 'svelte/easing';
+	import { goto, pushState } from '$app/navigation';
+	import { prefersReducedMotion } from '$lib/utils/motion';
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/stores';
 	import type { NavItem, NavSection } from '$lib/config/nav';
@@ -217,6 +220,57 @@
 		}
 	});
 
+	/**
+	 * A phone menu lies under the page: the page slides off to the right while the menu grows into place,
+	 * and slides back on close. The header's button stays where it is (spec: more links than a drawer holds).
+	 */
+	$effect(() => {
+		if (!mobile || !$sidebarOpen) return;
+		const root = document.documentElement;
+		root.dataset.mobileMenu = 'open';
+		return () => {
+			root.dataset.mobileMenu = 'closing';
+			setTimeout(() => { if (root.dataset.mobileMenu === 'closing') delete root.dataset.mobileMenu; }, 700);
+		};
+	});
+	function menuMotion(node: Element) {
+		// Without Web Animations (SSR, jsdom) the menu simply appears.
+		if (!('animate' in node)) return { duration: 0 };
+		// Reduced motion keeps a short fade and nothing moves or scales.
+		if (prefersReducedMotion()) return { duration: 150, css: (t: number) => `opacity: ${t}` };
+		return { duration: 680, easing: cubicOut, css: (t: number) => `transform: scale(${0.72 + 0.28 * t})` };
+	}
+	// The system's back gesture closes an open phone menu before it leaves the page.
+	let menuEntry = false;
+	$effect(() => {
+		const open = mobile && $sidebarOpen;
+		untrack(() => {
+			if (open && !menuEntry) {
+				try {
+					pushState('', { ...$page.state, mobileMenu: true });
+					menuEntry = true;
+				} catch { /* Before the router starts there is no history entry to add. */ }
+			} else if (!open && menuEntry) {
+				menuEntry = false;
+				history.back();
+			}
+		});
+	});
+	function closeMenuOnBack() {
+		if (!menuEntry) return;
+		menuEntry = false;
+		sidebarOpen.close();
+	}
+	/** A chosen destination replaces the menu's history entry, so one back step returns to the previous page. */
+	function followMenuLink(event: MouseEvent) {
+		if (!menuEntry || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]');
+		if (!link || link.target || link.origin !== location.origin) return;
+		event.preventDefault();
+		menuEntry = false;
+		void goto(link.pathname + link.search + link.hash, { replaceState: true });
+	}
+
 	function selectPage() {
 		sidebarOpen.close();
 		serviceQuery = '';
@@ -227,7 +281,7 @@
 	}
 </script>
 
-<svelte:window onkeydown={(event) => { closeDockedMenu(event); toggleByShortcut(event); }} />
+<svelte:window onkeydown={(event) => { closeDockedMenu(event); toggleByShortcut(event); }} onpopstate={closeMenuOnBack} />
 
 <!-- One docked column: it takes its own width, pushes the content and is separated by a single divider. -->
 <div class="console-sidebar-space hidden w-[var(--app-sidebar-offset)] shrink-0 md:block" data-motion={motionReady ? 'ready' : undefined} aria-hidden="true"></div>
@@ -332,18 +386,21 @@
 {/if}
 
 {#if mobile && $sidebarOpen}
-	<div use:dialogFocus={{ enabled: true, onEscape: () => sidebarOpen.close(), initialFocus: '#app-navigation-close' }} role="dialog" aria-modal="true" aria-label={t('accessibility.allMenu')} tabindex="-1" class="fixed inset-0 z-[var(--z-modal)]">
-		<div onclick={() => sidebarOpen.close()} aria-hidden="true" data-navigation-backdrop class="motion-fade absolute inset-0 cursor-default bg-surface-scrim-soft"></div>
-		<aside id="app-navigation-menu" aria-label={rootHref === '/admin' ? t('accessibility.adminNavigation') : t('accessibility.userNavigation')} data-navigation-layout="mobile" class="motion-enter relative flex h-[100dvh] w-full flex-col bg-surface-base">
-			<div class="flex h-[var(--app-header-height)] shrink-0 items-center justify-between gap-2 border-b border-line px-3">
-				<a href={rootHref} onclick={selectPage} class="flex min-w-0 items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink-0 transition-colors hover:text-ink-1" title={$siteConfig.site_name}>
+	<!-- No box of its own: the header row sits over the app header, the menu under the page that slides away. -->
+	<div use:dialogFocus={{ enabled: true, onEscape: () => sidebarOpen.close(), initialFocus: '#app-navigation-close' }} role="dialog" aria-modal="true" aria-label={t('accessibility.allMenu')} tabindex="-1">
+		<!-- Same button and logo positions as the app header: they hold still and the button turns into a close. -->
+		<div class="console-menu-header fixed inset-x-0 top-0 z-[var(--z-modal)] flex h-[var(--app-header-height)] items-center gap-1 border-b border-line bg-surface-base px-2 sm:gap-3 sm:px-3">
+			<div class="flex min-w-0 items-center gap-2 sm:gap-3">
+				<button id="app-navigation-close" type="button" onclick={() => sidebarOpen.close()} aria-label={t('accessibility.closeAllMenu')} title={t('accessibility.closeAllMenu')} class="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-surface-sunken hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+					<svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 6 12 12M6 18 18 6" /></svg>
+				</button>
+				<a href={rootHref} onclick={(event) => { followMenuLink(event); selectPage(); }} class="flex min-w-0 items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink-0 transition-colors hover:text-ink-1" title={$siteConfig.site_name}>
 					<img src="/afterglow-symbol.svg" alt="" width="24" height="24" class="shrink-0" />
 					<span class="min-w-0 truncate">{$siteConfig.site_name}</span>
 				</a>
-				<button id="app-navigation-close" type="button" onclick={() => sidebarOpen.close()} aria-label={t('accessibility.closeAllMenu')} title={t('accessibility.closeAllMenu')} class="-mr-1 flex size-11 shrink-0 items-center justify-center rounded-md border border-line text-ink-1 transition-colors hover:bg-surface-sunken hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
-					<svg class="size-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 6 12 12M6 18 18 6" /></svg>
-				</button>
 			</div>
+		</div>
+		<aside id="app-navigation-menu" transition:menuMotion|global aria-label={rootHref === '/admin' ? t('accessibility.adminNavigation') : t('accessibility.userNavigation')} data-navigation-layout="mobile" onclickcapture={followMenuLink} class="console-mobile-menu fixed inset-x-0 bottom-0 top-[var(--app-header-height)] z-[1] flex flex-col bg-surface-canvas pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
 			<div class="shrink-0 border-b border-line px-3 py-3">
 				<label for="console-navigation-search" class="sr-only">{t('actions.searchAll')}</label>
 				<TextInput id="console-navigation-search" type="search" bind:value={serviceQuery} placeholder={t('actions.searchAll')} autocomplete="off" onkeydown={selectFirstResult} class="w-full" />
