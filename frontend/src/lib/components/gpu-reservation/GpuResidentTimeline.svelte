@@ -634,8 +634,8 @@
 					{@const spec = computeSpec(lane)}
 					<div class="timeline-label lane-label">
 						<div class="lane-card">
-							<a class="block text-sm font-semibold text-accent underline underline-offset-2 [overflow-wrap:anywhere]" href={residentDetailHref(lane.resident_id)} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
-							{#if lane.floating_ip}<span class="block text-xs tabular-nums text-ink-2 [overflow-wrap:anywhere]">{lane.floating_ip}</span>{/if}
+							<a class="[display:block] text-sm font-semibold text-accent underline underline-offset-2 [overflow-wrap:anywhere]" href={residentDetailHref(lane.resident_id)} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
+							{#if lane.floating_ip}<span class="[display:block] text-xs tabular-nums text-ink-2 [overflow-wrap:anywhere]">{lane.floating_ip}</span>{/if}
 							<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>
 							{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'), tm('metric.cpuAverage'), spec?.vcpus != null ? `${numberFormat.format(spec.vcpus)} vCPU` : '—')}
 							{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'), undefined, spec?.ram_mb != null && lane.memory_kind !== 'unified' ? `${numberFormat.format(spec.ram_mb / 1024)} GiB` : '—')}

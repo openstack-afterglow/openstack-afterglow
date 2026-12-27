@@ -12,6 +12,15 @@
 - 관리자 라이브러리에 **Hub 쿼터** 화면을 추가했습니다. Palimpsest Hub의 무료·유료 등급별 이미지 게시 한도를 보고 바꾸며, 공개 게시는 사용자별, 내부 게시는 프로젝트별 재정의를 설정하거나 되돌릴 수 있습니다. 한도를 낮춰도 기존 이미지는 삭제되지 않습니다. OpenStack 프로젝트 쿼터와는 별개입니다.
 - Added **Hub Quotas** to the administrator Libraries page. It shows and changes the image publication limits of the Palimpsest Hub by tier, and sets or resets overrides per user (public) or project (internal). Lowering a limit deletes nothing. These are not OpenStack project quotas.
 
+## [1.58.30] - 2026-12-27 (UTC)
+
+### Fixed
+
+- 예약 일정표의 인스턴스 이름과 IP 주소가 겹쳐 보이지 않던 문제를 고쳤습니다.
+- The instance name and IP address no longer overlap in the booking timeline.
+- DB 초기화가 예약 종료 보고 열(SQL148)을 적용하지 않아, 1.58.28로 업그레이드하면 예약 화면이 503이 되던 문제를 고쳤습니다.
+- The database bootstrap now applies SQL148; upgrading to 1.58.28 left the reservation pages failing with 503.
+
 ## [1.58.29] - 2026-12-27 (UTC)
 
 ### Changed
