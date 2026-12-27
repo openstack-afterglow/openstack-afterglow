@@ -49,7 +49,9 @@
     const isEnglish = (link) => !link.hasAttribute('href') ? english : /\/en(\/|$)/.test(link.pathname);
     // The language's home comes first, so the first article links back to it (the theme sorts by title).
     const root = header.querySelector('.site-title').pathname;
-    const isHome = (link) => link.pathname === (english ? `${root}en/` : root);
+    // The theme drops the href of the current page's link, so that one is compared by the address.
+    const path = (link) => (link.hasAttribute('href') ? link.pathname : location.pathname).replace(/index\.html$/, '');
+    const isHome = (link) => path(link) === (english ? `${root}en/` : root);
     const pages = links.filter((link) => isEnglish(link) === english).sort((a, b) => isHome(b) - isHome(a));
     const index = pages.indexOf(current);
     const pagerLink = (link, rel) => el('a', { class: `ag-pager-link ag-pager-${rel}`, href: link.getAttribute('href'), rel },
