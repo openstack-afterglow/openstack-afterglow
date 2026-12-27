@@ -9,3 +9,4 @@ GPU hardware execution, Spark, and Ubuntu AppArmor policy enforcement were not v
 - [x] Focused backend pytest (guest tools, external servers, resident access/end/limit, resident and reservation APIs): 7 files, 234 passed, 4 skipped, 5 warnings.
 - [x] Backend Ruff lint and format checks passed; 1,159 files already formatted.
 - [x] Frontend i18n check: 0 errors, 0 warnings, 73 namespaces, 17,174 source messages. Scan: 0 hard-coded Korean lines across 1,681 files.
+- [x] Regenerated the experience catalogue and passed its consistency check; regeneration produced no diff.
