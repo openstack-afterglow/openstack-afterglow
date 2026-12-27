@@ -2727,9 +2727,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "534780e69429c2159139f7d3f8f0f857119a0fae42ed78bb2c8269218e3f8d92",
-  "reviewed_at": "2026-12-27T16:49:05Z",
-  "summary": "Release 1.58.32: end-of-booking GPU check, DCGM exporter on external servers"
+  "source_sha256": "726cbfe9398d3b8f0fed04600cbb9e5d8380b4e3b4de9498bec1f90ec720f751",
+  "reviewed_at": "2026-12-27T17:44:48Z",
+  "summary": "Booking access: resident bookings can be ended without a disclosed instance_id (frontend level check only; API authorization unchanged), connection details reduced to command/account/IP/port, booking notices carry instance_name, SSH key method/ID/GitHub name remembered per user in localStorage (no key text). No structural change to components, schema or deployment."
 }
 ```
 <!-- architecture-review:end -->

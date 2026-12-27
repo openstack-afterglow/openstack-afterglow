@@ -2,7 +2,7 @@
 
 On the high-performance computing reservation page, **Connect** lists your currently accessible bookings. Copy the SSH account, address, or command from any row. Connect to the reservation VPN first if the row requires one. The page uses the same booking feed as the profile badge and dashboard card, reads it again on entry and then about once a minute; closing a card on the dashboard does not remove its connection details here. **Later** stops prompting for the listed ready bookings for that browser login session; **Connection details** still opens them.
 
-`GET /api/v1/gpu-reservations/mine` is an owner-only, no-store feed for the caller's current domain: resident (registered instance and external server) bookings from any project, and per-booking VM bookings of the current project only. It never returns another domain's bookings. Active bookings within their time window with an SSH username and address include `access: { user, host, command }` alongside the existing `ssh_command`. Other entries have null access and do not trigger the notice.
+`GET /api/v1/gpu-reservations/mine` is an owner-only, no-store feed for the caller's current domain: resident (registered instance and external server) bookings from any project, and per-booking VM bookings of the current project only. It never returns another domain's bookings. Active bookings within their time window with an SSH username and address include `access: { user, host, command }` alongside the existing `ssh_command`. Each entry also carries `instance_name` (the registered instance, or null). Other entries have null access and do not trigger the notice.
 
 ## Phone schedule and booking form
 
