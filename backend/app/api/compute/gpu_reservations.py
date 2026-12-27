@@ -92,6 +92,8 @@ async def list_gpu_reservations(
     starts_at: AwareDatetime | None = Query(default=None, alias="from"),
     ends_at: AwareDatetime | None = Query(default=None, alias="to"),
     cursor: str | None = Query(default=None, max_length=128),
+    include_session_end_reports: bool = False,
+    resident_id: UUID | None = None,
     conn=Depends(get_os_conn),
     token_info: dict = Depends(get_token_info),
 ):
@@ -102,6 +104,8 @@ async def list_gpu_reservations(
         starts_at=starts_at or now - timedelta(days=1),
         ends_at=ends_at or now + timedelta(days=14),
         cursor=cursor,
+        include_session_end_reports=include_session_end_reports,
+        resident_id=str(resident_id) if resident_id else None,
     )
 
 

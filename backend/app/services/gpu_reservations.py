@@ -342,6 +342,14 @@ def _gpu_device_limit_dto(row: GpuReservation, now: datetime) -> dict:
     return {"state": "unknown", "reason": None, "ways": [], "observed_at": None}
 
 
+def _session_end_status(row: GpuReservation) -> str | None:
+    if row.mode != "resident" or row.status != "completed" or not row.instance_id:
+        return None
+    if row.resource_released_at is None:
+        return "checking"
+    return "ended" if row.session_end_report and row.session_end_report.get("clean") else None
+
+
 def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | None = None) -> dict[str, Any]:
     own_project = row.project_id == project_id
     own_reservation = own_project and row.user_id == user_id
@@ -370,6 +378,7 @@ def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | 
             own_project and row.mode == "on_demand" and ended and row.instance_id and row.resource_released_at is None
         ),
         "can_manage": own_reservation,
+        "session_end_status": _session_end_status(row) if own_reservation else None,
         "access": _access_dto(row) if own_reservation and row.status not in {"cancelled", "failed"} else None,
         "extension": _extension_dto(row) if own_reservation and row.status == "active" else None,
         "ssh_access": gpu_github_keys.access_dto(row) if own_reservation and row.mode == "resident" else None,
@@ -573,6 +582,8 @@ async def list_reservations(
     starts_at: datetime,
     ends_at: datetime,
     cursor: str | None = None,
+    include_session_end_reports: bool = False,
+    resident_id: str | None = None,
 ) -> dict[str, Any]:
     project_id = token_info.get("project_id")
     domain_id = token_info.get("domain_id")
@@ -594,11 +605,25 @@ async def list_reservations(
         if not separator or cursor_id != raw_id or cursor_time >= end:
             raise HTTPException(422, "gpu_reservation_cursor_invalid")
     await _verify_project_domain(project_id, domain_id)
-    statement = select(GpuReservation).where(
-        GpuReservation.domain_id == domain_id,
-        GpuReservation.starts_at < _db_time(end),
-        GpuReservation.ends_at > _db_time(start),
-    )
+    window = and_(GpuReservation.starts_at < _db_time(end), GpuReservation.ends_at > _db_time(start))
+    if include_session_end_reports:
+        from app.services.domain_scope import principal_is_domain_manager
+
+        if not await principal_is_domain_manager(token_info):
+            raise HTTPException(403, "domain_manager_required")
+        if resident_id is not None:
+            # An old unresolved cleanup must not disappear when its booking leaves the display window.
+            window = or_(
+                window,
+                and_(
+                    GpuReservation.status == "completed",
+                    GpuReservation.instance_id.is_not(None),
+                    GpuReservation.resource_released_at.is_(None),
+                ),
+            )
+    statement = select(GpuReservation).where(GpuReservation.domain_id == domain_id, window)
+    if resident_id is not None:
+        statement = statement.where(GpuReservation.resident_id == resident_id)
     if cursor_time is not None:
         statement = statement.where(
             or_(
@@ -623,10 +648,12 @@ async def list_reservations(
     rows = rows[:_PAGE_LIMIT]
     next_cursor = f"{_iso(rows[-1].starts_at)}|{rows[-1].reservation_id}" if has_more and rows else None
     now = _clock()
-    return {
-        "items": [_dto(row, project_id=project_id, user_id=user_id, now=now) for row in rows],
-        "next_cursor": next_cursor,
-    }
+    items = [_dto(row, project_id=project_id, user_id=user_id, now=now) for row in rows]
+    if include_session_end_reports:
+        for item, row in zip(items, rows, strict=True):
+            item["session_end_status"] = _session_end_status(row)
+            item["session_end_report"] = row.session_end_report
+    return {"items": items, "next_cursor": next_cursor}
 
 
 async def capacity_snapshot(conn, token_info: dict) -> dict[str, Any]:
@@ -900,6 +927,7 @@ async def _transition(
     ends_at: datetime | None = None,
     floating_ip: str | None = None,
     fixed_ip: str | None = None,
+    session_end_report: dict | None = None,
 ) -> GpuReservation | None:
     async with _storage() as session:
         row = (
@@ -916,6 +944,8 @@ async def _transition(
         if floating_ip is not None:
             row.floating_ip = floating_ip
             row.fixed_ip = fixed_ip
+        if session_end_report is not None and row.resource_released_at is None:
+            row.session_end_report = {**session_end_report, "observed_at": _iso(_db_time(now))}
         if released:
             row.resource_released_at = _db_time(now)
         if ends_at is not None:
