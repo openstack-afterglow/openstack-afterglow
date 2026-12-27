@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.config import Settings, get_settings
 from app.database import Base
 from app.models.db import (
+    GpuBookingQuota,
     GpuReservation,
     GpuReservationCapacityLock,
     GpuReservationDomainSettings,
@@ -69,6 +70,7 @@ KEY = "ssh-ed25519 " + "A" * 68
 TABLES = [
     model.__table__
     for model in (
+        GpuBookingQuota,
         GpuReservationCapacityLock,
         GpuReservation,
         GpuResidentInstance,
