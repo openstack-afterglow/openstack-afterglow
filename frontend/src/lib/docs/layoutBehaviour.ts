@@ -51,16 +51,19 @@ export function floatingHeader(header: HTMLElement) {
 		header.dataset.state = next;
 	};
 	apply(state);
-	const stop = onFrame(() => {
+	const openingLeft = () => {
 		const opening = document.querySelector('[data-docs-opening]') ?? header.parentElement!;
-		const past = window.scrollY > 0 && opening.getBoundingClientRect().bottom <= 0;
-		const next = nextHeaderState(state, past, reducedMotion());
+		return window.scrollY > 0 && opening.getBoundingClientRect().bottom <= 0;
+	};
+	const stop = onFrame(() => {
+		const next = nextHeaderState(state, openingLeft(), reducedMotion());
 		if (next !== state) apply(next);
 	});
 	const finished = (event: Event) => {
 		if (event.target !== header) return;
 		if (state === 'entering') apply('floating');
-		else if (state === 'leaving') apply('top');
+		// Animation events run before frame callbacks: the reader may already be back past the opening.
+		else if (state === 'leaving') apply(openingLeft() ? 'floating' : 'top');
 	};
 	header.addEventListener('animationend', finished);
 	return {
