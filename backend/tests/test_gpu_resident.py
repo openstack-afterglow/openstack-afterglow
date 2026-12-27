@@ -420,7 +420,7 @@ async def test_management_key_and_account_are_domain_isolated(store, vm):
     booking = await _reservation_row(store, lane, status="scheduled", start=NOW, end=NOW + timedelta(hours=1))
     await gpu_resident._grant(booking, NOW)
     await gpu_resident._revoke(await base._read_reservation(booking.reservation_id), NOW + timedelta(hours=1))
-    assert vm.ssh_auth == [(lane.floating_ip, lane.ssh_user, public_b)] * 4  # probe, sync, grant, revoke
+    assert vm.ssh_auth == [(lane.floating_ip, lane.ssh_user, public_b)] * 5  # probe, sync, resolve, grant, revoke
     async with store() as session:
         key_b = await session.get(GpuResidentManagementKey, domain_b)
         assert "PRIVATE KEY" not in key_b.encrypted_private_key
@@ -1217,7 +1217,7 @@ async def test_a_reservation_note_is_trimmed_shown_to_everyone_and_replaced_on_e
         )
     )["items"]
     assert [row["note"] for row in rows] == ["LLM 파인튜닝"]
-    assert created["booked_by"] is None and rows[0]["booked_by"] is None
+    assert created["booked_by"].startswith("alice") and rows[0]["booked_by"] == created["booked_by"]
     assert (
         rows[0]["access"] is None and rows[0]["revision"] is None
     )  # identity label only; key, IP and command stay private

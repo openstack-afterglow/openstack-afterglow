@@ -351,5 +351,30 @@ check 'data in original managed home survives' login "$alternate" alice 'grep -F
 check 'explicit cleanup closes only the resolved account' revoke "$alternate" "$D"
 check 'renamed foreign account remains open' login localowner_old admin true
 
+echo "# leftovers, deletion and replacement"
+picks() { [ "$(resolve "$1" "$2" "$3")" = "account $4" ]; }
+identity3=$(printf 'fixture-user-3' | sha256sum | cut -d' ' -f1)
+identity4=$(printf 'fixture-user-4' | sha256sum | cut -d' ' -f1)
+install -d -m 0700 /home/oldhome
+printf 'kept\n' > /home/oldhome/data
+oldhome_before=$(stat -c '%u:%g:%a:%i' /home/oldhome; sha256sum /home/oldhome/data)
+check 'a leftover home takes the name' picks oldhome "oldhome_${identity3:0:8}" "$identity3" "oldhome_${identity3:0:8}"
+check 'the leftover home is unchanged' test "$oldhome_before" = "$(stat -c '%u:%g:%a:%i' /home/oldhome; sha256sum /home/oldhome/data)"
+groupadd onlygroup
+check 'a group of the same name takes the name' picks onlygroup "onlygroup_${identity4:0:8}" "$identity4" "onlygroup_${identity4:0:8}"
+identity5=$(printf 'fixture-user-5' | sha256sum | cut -d' ' -f1)
+check 'a free name is used as is' picks dave "dave_${identity5:0:8}" "$identity5" dave
+userdel --remove dave
+check 'a deleted booking account comes back' picks dave "dave_${identity5:0:8}" "$identity5" dave
+check 'and can be opened again' grant dave "$A" alice
+check 'its key works' login dave alice true
+check 'and closed' revoke dave "$A"
+userdel --remove dave
+useradd --create-home --shell /bin/bash --uid 4321 dave
+replaced_before=$(getent passwd dave; getent shadow dave | sha256sum)
+check 'a replacement of the account is left alone' picks dave "dave_${identity5:0:8}" "$identity5" "dave_${identity5:0:8}"
+check 'the replacement is unchanged' test "$replaced_before" = "$(getent passwd dave; getent shadow dave | sha256sum)"
+check 'the choice is stable' picks dave "dave_${identity5:0:8}" "$identity5" "dave_${identity5:0:8}"
+
 [ "$failed" = 0 ] && echo ALL-OK
 exit "$failed"

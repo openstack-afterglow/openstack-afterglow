@@ -89,21 +89,29 @@ bind_account() { # 1: not an account of ours, 2: no such account
     [[ $(getent passwd | awk -F: -v uid="$uid" '$3 == uid { n++ } END { print n + 0 }') == 1 ]]
 }
 
+# A name is free only when no account, group or home directory has it.
+free_name() {
+    local directory
+    directory=$(useradd -D | sed -n 's/^HOME=//p') || return 1
+    [[ $directory == /* ]] || return 1
+    account_dir=${directory%/}/$user
+    ! getent passwd "$user" >/dev/null && ! getent group "$user" >/dev/null &&
+        [[ ! -e $account_dir && ! -L $account_dir ]]
+}
+
 # Do not recover a half-finished useradd by adopting what now occupies the name. Only a successful
 # useradd in this invocation can establish UID ownership. An interruption in that gap fails closed.
 new_account() {
-    local directory
-    directory=$(useradd -D | sed -n 's/^HOME=//p') || return 67
-    [[ $directory == /* ]] || return 67
-    directory=${directory%/}/$user
-    [[ ! -e $directory && ! -L $directory ]] || return 67
-    useradd --create-home --home-dir "$directory" --shell /bin/bash --expiredate 1 -- "$user" || return 67
+    free_name || return 67
+    # Records of an account that was deleted under this name do not belong to the new one.
+    if [ "${1-}" ]; then rm -f -- "$active" "$ends" "$key_file" || return 1; fi
+    useradd --create-home --home-dir "$account_dir" --shell /bin/bash --expiredate 1 -- "$user" || return 67
     id -u -- "$user" | put "$managed" 0600 || return 1
     bind_account || return 67
 }
 
 resolve_account() { # preferred, fallback, full owner digest, eligible legacy name, management user
-    local wanted=$1 fallback=$2 identity=$3 legacy_user=$4 admin=$5 file found= candidate
+    local wanted=$1 fallback=$2 identity=$3 legacy_user=$4 admin=$5 file found= candidate entry
     [[ $identity =~ ^[a-f0-9]{64}$ ]] || return 1
     config_supported || return 64
     # Per-guest identity index, protected by the same lock as grant/extend/revoke/sync.
@@ -115,20 +123,31 @@ resolve_account() { # preferred, fallback, full owner digest, eligible legacy na
     done
     if [[ $found ]]; then
         select_user "${found%.owner}"
-        [[ $user != "$admin" ]] && bind_account || return 67
-        printf 'account %s\n' "$user"
-        return
+        [[ $user != "$admin" ]] || return 67
+        if ! entry=$(getent passwd "$user"); then
+            # Deleted by an administrator. It comes back under the same name only if nothing is left of it.
+            new_account stale || return $?
+        elif [[ -f $managed && $(cut -d: -f3 <<< "$entry") != "$(cat -- "$managed")" ]]; then
+            # Replaced by somebody else's account, which stays as it is. Another name is chosen below.
+            rm -f -- "$owner" || return 1
+            found=
+        else
+            bind_account || return 67
+        fi
+        if [[ $found ]]; then
+            printf 'account %s\n' "$user"
+            return
+        fi
     fi
     for candidate in "$wanted" "$fallback"; do
         select_user "$candidate"
         [[ $user != "$admin" && $user != "${SUDO_USER:-root}" && ! -e $owner ]] || continue
-        if [[ -e $managed ]]; then
+        if getent passwd "$user" >/dev/null; then
             # Legacy UID records had no Keystone identity. Only use one with unambiguous booking history.
             [[ $user == "$legacy_user" ]] && bind_account || continue
-        elif getent passwd "$user" >/dev/null; then
-            continue
         else
-            new_account || return $?
+            free_name || continue
+            new_account stale || return $?
         fi
         printf '%s\n' "$identity" | put "$owner" 0600 || return 1
         printf 'account %s\n' "$user"

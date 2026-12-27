@@ -291,11 +291,7 @@ def _extension_dto(row: GpuReservation) -> dict[str, Any] | None:
 
 
 def _access_dto(row: GpuReservation) -> dict[str, Any] | None:
-    if (
-        not row.access_user
-        or not row.floating_ip
-        or (row.mode == "resident" and row.status not in {"active", "completed"})
-    ):
+    if not row.access_user or not row.floating_ip:
         return None
     port = row.instance_request.get("ssh_port", 22)  # Only a server outside of OpenStack uses another one.
     return {
@@ -361,7 +357,7 @@ def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | 
         "starts_at": _iso(row.starts_at),
         "ends_at": _iso(row.ends_at),
         "note": row.note,
-        "booked_by": row.access_user if row.mode == "resident" and row.instance_id else None,
+        "booked_by": row.access_user if row.mode == "resident" else None,
         "status": row.status if own_project else ("reserved" if row.status in _HELD else "closed"),
         "revision": row.revision if own_reservation else None,
         # A server outside of OpenStack has no instance page; its own ID only marks that access was opened.
