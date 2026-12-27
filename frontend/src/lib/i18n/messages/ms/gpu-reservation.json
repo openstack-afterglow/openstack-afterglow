@@ -304,6 +304,7 @@
 	"quota.unavailable": "Kuota tempahan tidak tersedia.",
 	"quota.default": "Lalai domain bagi setiap pengguna",
 	"quota.systemDefault": "Lalai sistem ({limit})",
+	"quota.search": "Cari mengikut nama atau ID pengguna",
 	"quota.user": "Pengguna",
 	"quota.override": "Had khusus pengguna",
 	"quota.inherit": "Guna lalai domain",

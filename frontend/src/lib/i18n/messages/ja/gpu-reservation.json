@@ -304,6 +304,7 @@
 	"quota.unavailable": "予約上限を取得できません。",
 	"quota.default": "ユーザーごとのドメイン既定値",
 	"quota.systemDefault": "システム既定値（{limit}件）",
+	"quota.search": "名前またはユーザー ID で検索",
 	"quota.user": "ユーザー",
 	"quota.override": "ユーザー別の上限",
 	"quota.inherit": "ドメインの既定値を使用",

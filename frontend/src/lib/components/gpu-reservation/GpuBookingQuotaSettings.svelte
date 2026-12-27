@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { api } from '$lib/api/client';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { apiMut } from '$lib/api/mutations';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
 	import { t as ti } from '$lib/i18n/ns/instance';
@@ -16,6 +17,16 @@
 	let saving = $state(false);
 	let error = $state('');
 	let generation = 0;
+	let query = $state('');
+	let pageIndex = $state(0);
+	const pageSize = 25;
+	const matches = $derived.by(() => {
+		const term = query.trim().toLowerCase();
+		return settings?.users.filter((user) => !term || user.name?.toLowerCase().includes(term)
+			|| user.user_id.toLowerCase().includes(term)) ?? [];
+	});
+	const offset = $derived(pageIndex * pageSize);
+	const visible = $derived(matches.slice(offset, offset + pageSize));
 
 	function load() {
 		const { token, projectId } = $auth;
@@ -40,6 +51,8 @@
 
 	$effect(() => {
 		settings = null;
+		query = '';
+		pageIndex = 0;
 		saving = false;
 		error = '';
 		load();
@@ -97,21 +110,27 @@
 			<Button type="submit" disabled={saving || defaultValue === String(settings.default_limit ?? '')}>{ti('gpuReservation.save')}</Button>
 		</form>
 		{#if settings.users.length}
-			<div class="overflow-x-auto">
-				<table class="w-full text-left text-sm">
+			<label class="grid max-w-sm gap-1 text-sm text-ink-1">
+				{t('quota.search')}
+				<TextInput type="search" bind:value={query} oninput={() => { pageIndex = 0; }} />
+			</label>
+			{#if matches.length}
+				<table class="w-full table-fixed text-left text-sm [overflow-wrap:anywhere]" aria-label={t('quota.title')}>
 					<thead class="border-b border-line text-ink-1"><tr>
-						<th scope="col" class="p-2">{t('quota.user')}</th>
-						<th scope="col" class="p-2">{t('quota.title')}</th>
-						<th scope="col" class="p-2">{t('quota.override')}</th>
+						<th scope="col" class="px-1 py-2 sm:px-2">{t('quota.user')}</th>
+						<th scope="col" class="px-1 py-2 sm:px-2">{t('quota.title')}</th>
+						<th scope="col" class="px-1 py-2 sm:px-2">{t('quota.override')}</th>
 					</tr></thead>
 					<tbody class="divide-y divide-line">
-						{#each settings.users as user (user.user_id)}
+						{#each visible as user (user.user_id)}
 							<tr>
-								<th scope="row" class="p-2 font-medium text-ink-0">{user.name || user.user_id}</th>
-								<td class="p-2 text-ink-2">{quotaUsageText(user.used, user.limit)}</td>
-								<td class="p-2">
-									<form class="flex min-w-40 flex-wrap items-center gap-2" onsubmit={(event) => { event.preventDefault(); void save(overrides[user.user_id], user.user_id); }}>
-										<TextInput class="w-32" bind:value={overrides[user.user_id]} inputmode="numeric" placeholder={t('quota.inherit')} ariaLabel={t('quota.userOverride', { user: user.name || user.user_id })} disabled={saving} />
+								<th scope="row" class="px-1 py-2 font-medium text-ink-0 sm:px-2">{user.name || user.user_id}
+								{#if user.name}<span class="block text-xs font-normal text-ink-2">{user.user_id}</span>{/if}
+							</th>
+								<td class="px-1 py-2 text-ink-2 sm:px-2">{quotaUsageText(user.used, user.limit)}</td>
+								<td class="px-1 py-2 sm:px-2">
+									<form class="flex flex-wrap items-center gap-1 sm:gap-2" onsubmit={(event) => { event.preventDefault(); void save(overrides[user.user_id], user.user_id); }}>
+										<TextInput class="w-full min-w-0 sm:max-w-32" bind:value={overrides[user.user_id]} inputmode="numeric" placeholder={t('quota.inherit')} ariaLabel={t('quota.userOverride', { user: user.name || user.user_id })} disabled={saving} />
 										<Button type="submit" size="sm" variant="secondary" disabled={saving || overrides[user.user_id] === String(user.override ?? '')}>{ti('gpuReservation.save')}</Button>
 									</form>
 								</td>
@@ -119,7 +138,16 @@
 						{/each}
 					</tbody>
 				</table>
-			</div>
+				<div class="flex flex-wrap items-center gap-2 text-sm text-ink-2">
+					<span role="status">{tc('pagination.range', { start: offset + 1, end: offset + visible.length, total: matches.length })}</span>
+					{#if matches.length > pageSize}
+						<Button size="sm" variant="secondary" disabled={pageIndex === 0} onclick={() => { pageIndex -= 1; }}>{tc('pagination.previous')}</Button>
+						<Button size="sm" variant="secondary" disabled={offset + pageSize >= matches.length} onclick={() => { pageIndex += 1; }}>{tc('pagination.next')}</Button>
+					{/if}
+				</div>
+			{:else}
+				<p role="status" class="text-sm text-ink-2">{tc('search.noMatch')}</p>
+			{/if}
 		{:else}
 			<p class="text-sm text-ink-2">{t('quota.noUsers')}</p>
 		{/if}

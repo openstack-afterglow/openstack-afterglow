@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 고성능 컴퓨팅 예약의 관리자용 예약 한도를 별도 탭으로 옮기고, 이름·사용자 ID 검색과 페이지 탐색을 추가했습니다.
+- Moved booking limits to a dedicated manager tab with name and user ID search and pagination.
+
 ## [1.58.31] - 2026-12-27 (UTC)
 
 ### Fixed

@@ -890,7 +890,7 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 요청 DB transaction은 짧은 대기 한도를 두고 실패를503으로 보낸다. SQL commit 응답 유실은 실패·미저장으로 단정하지 않으며 검토 전 새 목록을 확인하고 자동 재전송하지 않는다. 외부 Keystone 관리자나 직접 SQL 쓰기는 Afterglow graph lease에 참여하지 않아 서로 다른 시스템의 마지막 readback과 commit을 원자적으로 묶지 못한다.
 
-**예약 건수 한도(SQL 147).** `gpu_booking_quota`에 도메인 기본값과 사용자별 재정의를 기록한다. 정책 미설정은 4건(종전 고정 상한 6을 대체), 0은 신규 차단이며 우선순위는 사용자 재정의 > 도메인 기본값 > 4다. 상주/비상주 생성 함수는 도메인 모드 잠금을 첫 일관 읽기 전에 획득하고 사용량 검사와 INSERT를 같은 SQL 트랜잭션에서 수행한다. 정책 쓰기도 같은 잠금을 획득한다. 종료·취소·실패 또는 종료 시각이 지난 행을 제외하고 프로젝트·GPU 수와 무관하게 예약 하나를 한 건으로 센다. 기존 예약의 편집·연장은 신규 한도를 소비하지 않는다. 사용자는 자기 사용량만 조회하며, 설정 API는 도메인 매니저 및 현재 도메인의 디렉터리 사용자만 대상으로 한다. [API 계약](docs/api/booking-quota.md).
+**예약 건수 한도(SQL 147).** `?tab=quota`는 관리자 권한이 확인된 뒤에만 보이는 독립 탭이다. 기존 설정 API에서 받은 도메인 사용자 목록을 이름·ID로 검색하고 페이지당 25명씩 표시한다. `gpu_booking_quota`에 도메인 기본값과 사용자별 재정의를 기록한다. 정책 미설정은 4건(종전 고정 상한 6을 대체), 0은 신규 차단이며 우선순위는 사용자 재정의 > 도메인 기본값 > 4다. 상주/비상주 생성 함수는 도메인 모드 잠금을 첫 일관 읽기 전에 획득하고 사용량 검사와 INSERT를 같은 SQL 트랜잭션에서 수행한다. 정책 쓰기도 같은 잠금을 획득한다. 종료·취소·실패 또는 종료 시각이 지난 행을 제외하고 프로젝트·GPU 수와 무관하게 예약 하나를 한 건으로 센다. 기존 예약의 편집·연장은 신규 한도를 소비하지 않는다. 사용자는 자기 사용량만 조회하며, 설정 API는 도메인 매니저 및 현재 도메인의 디렉터리 사용자만 대상으로 한다. [API 계약](docs/api/booking-quota.md).
 
 **예약 소유 범위.** `gpu_reservations._owned_by`/`_owned_scope`가 소유 판정이다. 본인·도메인이 같아야 하고, `mode='resident'` 예약은 프로젝트를 묻지 않으며 `on_demand` 예약은 `project_id`까지 같아야 한다(그 프로젝트의 서비스 연결·quota로 VM을 다루기 때문). 변경 route는 요청 프로젝트의 `require_project_write`와 `_verify_project_writer`를 확인하고, 변경은 요청 프로젝트의 `activity_logs` 행에 `extra.booking_project_id`를 남긴다. 상주 접속 워커는 `_verify_booking_owner`로 예약 프로젝트를 먼저 보고, 아니면 `project_service.assigned_project_ids` 중 예약 도메인의 프로젝트에 `member` 이상이 있는지 확인한다. 없으면 열지 않거나 회수하며 조회 실패도 거부한다. 키페어 이름은 요청 연결에서 읽는다. VPN gateway의 클라우드 호출은 사용자 token으로 gateway 프로젝트에서만 한다.
 
@@ -2725,9 +2725,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6bec5c685514181ae6a58bd0c97ac29df1ee414e8d2912f896e11a315cf8e909",
-  "reviewed_at": "2026-12-27T16:01:10Z",
-  "summary": "Release 1.58.31: manager-only power mode, mobile schedule, GPU metric lines"
+  "source_sha256": "5f6fbb27bc46a632c3b57c40b29d92592bb1c7f898756c484d27473692be2ab4",
+  "reviewed_at": "2026-12-27T16:46:32Z",
+  "summary": "Separate domain booking quota tab with scoped API reuse, search and pagination"
 }
 ```
 <!-- architecture-review:end -->

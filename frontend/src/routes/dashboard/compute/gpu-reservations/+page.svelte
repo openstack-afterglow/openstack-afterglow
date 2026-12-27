@@ -161,13 +161,14 @@
 	let vpnAvailable = $state(false);
 	let vpnOnlyAvailable = $state(false);
 	let vpnRelevance = $state<VpnRelevance | null>(null);
-	type PageTab = 'reservations' | 'vpn' | 'manage';
+	type PageTab = 'reservations' | 'vpn' | 'manage' | 'quota';
 	const canManage = $derived(Boolean(settings?.can_manage));
 	const resident = $derived(mode === 'resident');
 	const tabItems = $derived([
 		{ value: 'reservations', label: to('tab.reservations'), panelId: 'gpu-panel-reservations' },
 		...(resident && vpnRelevance?.shown ? [{ value: 'vpn', label: to('tab.vpn'), panelId: 'gpu-panel-vpn', dataTour: 'gpu-tab-vpn' }] : []),
-		...(canManage ? [{ value: 'manage', label: to('tab.manage'), panelId: 'gpu-panel-manage', dataTour: 'gpu-tab-manage' }] : []),
+		...(canManage ? [{ value: 'manage', label: to('tab.manage'), panelId: 'gpu-panel-manage', dataTour: 'gpu-tab-manage' },
+			{ value: 'quota', label: tr('quota.title'), panelId: 'gpu-panel-quota' }] : []),
 	]);
 	const requestedTab = $derived(page.url.searchParams.get('tab'));
 	/** A tab this person cannot see is never shown, not even for a moment: until the role is known only the default exists. */
@@ -833,7 +834,7 @@
 				{#if !resident && $auth.token && $auth.projectId}
 					<Button variant="secondary" onclick={openPersonalKeys}>{tr('keys.title')}</Button>
 				{/if}
-				{#if resident && tab !== 'manage'}<GpuTutorialStart tour="gpu-reservation" />{/if}
+				{#if resident && tab === 'reservations'}<GpuTutorialStart tour="gpu-reservation" />{/if}
 			{/snippet}
 		</PageHeader>
 		{#if tabItems.length > 1}
@@ -878,6 +879,10 @@
 				<GpuResidentManager {residents} {vpnAvailable} {vpnOnlyAvailable} {canManage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} externalEnabled={settings.external_servers_enabled ?? false} externalSetupCommand={settings.external_setup_command} setupAvailable={settings.server_setup_available ?? false} onchanged={() => refreshBookings()} onopendetail={$authReady ? openResidentDetail : undefined} />
 			{/if}
 			{#if settings.mode === 'on_demand'}<GpuModeSettings mode={settings.mode} onchanged={loadData} />{/if}
+		</div>
+	{/if}
+	{#if canManage && tab === 'quota'}
+		<div id="gpu-panel-quota" role="tabpanel" aria-labelledby="gpu-tabs-quota" tabindex="0">
 			<GpuBookingQuotaSettings onchanged={loadBookingQuota} />
 		</div>
 	{/if}

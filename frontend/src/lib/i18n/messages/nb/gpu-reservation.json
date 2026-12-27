@@ -304,6 +304,7 @@
 	"quota.unavailable": "Bestillingskvoten er utilgjengelig.",
 	"quota.default": "Domenets standard per bruker",
 	"quota.systemDefault": "Systemstandard ({limit})",
+	"quota.search": "Søk etter navn eller bruker-ID",
 	"quota.user": "Bruker",
 	"quota.override": "Brukerens egen grense",
 	"quota.inherit": "Bruk domenets standard",
