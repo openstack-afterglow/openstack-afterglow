@@ -4,7 +4,7 @@ import { siteConfig } from '$lib/config/site';
 import { auth, authRestoring, clearSessionMarker, getAuthVerificationEpoch, hasSessionMarker, isMockAuthActive, logoutInProgress, projectSwitching, recordAuthServiceFailure, requestSharedAuth, setAuth, setLoginAuth } from '$lib/stores/auth';
 import type { AuthState } from '$lib/stores/auth';
 import { refreshAuthState, restoredAuthState, sessionScopeKey, type SessionStateUpdate } from '$lib/utils/authSession';
-import { ApiError, decodeImagePricingNotReady, decodeProviderCallbackError, decodeSecondFactorTickets, type ImagePricingNotReady, type ProviderEntryTicket, type ProviderSignupTicket } from '$lib/api/errors';
+import { ApiError, decodeBookingQuota, decodeImagePricingNotReady, decodeProviderCallbackError, decodeSecondFactorTickets, type ImagePricingNotReady, type ProviderEntryTicket, type ProviderSignupTicket } from '$lib/api/errors';
 import { holdSecondFactorResult, secondFactorResultPending } from '$lib/stores/secondFactorResult';
 import { isDocsPath } from '$lib/docs/paths';
 import { t as tt } from '$lib/i18n/ns/tutorial';
@@ -673,12 +673,14 @@ async function request<T>(
 		let signupTicket: ProviderSignupTicket | undefined;
 		let secondFactorTickets: ReturnType<typeof decodeSecondFactorTickets> | undefined;
 		let imagePricingNotReady: ImagePricingNotReady | undefined;
+		let bookingQuota: ReturnType<typeof decodeBookingQuota>;
 		try {
 			const body = await res.json();
 			detail = formatErrorDetail(body, res.statusText);
 			({ code, linkTicket, entryTicket, signupTicket } = decodeProviderCallbackError(body));
 			secondFactorTickets = decodeSecondFactorTickets(body, code);
 			imagePricingNotReady = decodeImagePricingNotReady(body);
+			if (res.status === 409) bookingQuota = decodeBookingQuota(body);
 			if (!code && res.status === 403 && (body?.detail === 'signup_approval_pending' || body?.detail === 'signup_approval_rejected')) code = body.detail;
 			// Never serialize a bearer ticket into an error message or alert, even if malformed.
 			if (code?.startsWith('second_factor_') || code === 'account_link_required' || code === 'account_entry_required' || code === 'account_signup_required') detail = code;
@@ -691,7 +693,7 @@ async function request<T>(
 		if (res.status === 403 && code === 'system_admin_required' && /^\/api\/v1\/admin(?:\/|$|[?#])/.test(path)) {
 			void handleAdminForbidden();
 		}
-		throw new ApiError(res.status, detail, code, linkTicket, entryTicket, imagePricingNotReady, signupTicket, secondFactorTickets);
+		throw new ApiError(res.status, detail, code, linkTicket, entryTicket, imagePricingNotReady, signupTicket, secondFactorTickets, bookingQuota);
 	}
 
 	if (res.status === 204) return accepted(undefined as T);

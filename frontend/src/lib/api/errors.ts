@@ -1,3 +1,5 @@
+import type { BookingQuotaUsage } from '$lib/types/gpuReservation';
+
 export interface ProviderEntryTicket {
 	entry_token: string;
 	domain_id: string;
@@ -80,6 +82,17 @@ export function decodeImagePricingNotReady(body: unknown): ImagePricingNotReady 
 	return { reason, unsupported_variants: variants.filter((value): value is string => typeof value === 'string') };
 }
 
+/** Decode only the fields of our booking quota refusal, not arbitrary server detail. */
+export function decodeBookingQuota(body: unknown): BookingQuotaUsage | undefined {
+	if (!body || typeof body !== 'object' || !('detail' in body) || !body.detail || typeof body.detail !== 'object') return;
+	const detail = body.detail as Record<string, unknown>;
+	const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+	const time = (value: unknown): value is string | null => value === null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
+	if (detail.code !== 'gpu_booking_quota_exceeded' || !count(detail.used) || !count(detail.limit)
+		|| !time(detail.next_release_at) || !time(detail.next_available_at)) return;
+	return { used: detail.used, limit: detail.limit, next_release_at: detail.next_release_at, next_available_at: detail.next_available_at };
+}
+
 export class ApiError extends Error {
 	status: number;
 	declare readonly secondFactorTicket?: string;
@@ -87,7 +100,7 @@ export class ApiError extends Error {
 	/** Stable JSON `code`, including known signup-approval codes returned as HTTP 403 `detail`. */
 	code?: string;
 
-	constructor(status: number, message: string, code?: string, public linkTicket?: { link_token: string; domain_id: string }, public entryTicket?: ProviderEntryTicket, public imagePricingNotReady?: ImagePricingNotReady, public signupTicket?: ProviderSignupTicket, tickets?: ReturnType<typeof decodeSecondFactorTickets>) {
+	constructor(status: number, message: string, code?: string, public linkTicket?: { link_token: string; domain_id: string }, public entryTicket?: ProviderEntryTicket, public imagePricingNotReady?: ImagePricingNotReady, public signupTicket?: ProviderSignupTicket, tickets?: ReturnType<typeof decodeSecondFactorTickets>, public bookingQuota?: BookingQuotaUsage) {
 		super(message);
 		this.status = status;
 		this.code = code;

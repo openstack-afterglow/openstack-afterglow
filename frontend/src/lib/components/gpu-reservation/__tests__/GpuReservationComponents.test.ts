@@ -125,15 +125,11 @@ describe('GpuResidentTimeline', () => {
 				reservation({ reservation_id: 'res-cancelled', status: 'cancelled' }),
 				reservation({ reservation_id: 'res-far', starts_at: iso(30 * 24 * HOUR), ends_at: iso(30 * 24 * HOUR + HOUR), status: 'scheduled' }),
 			],
-			range: '3d' as const,
 			now: NOW,
-			offset: 0,
 			historyMs: 120 * 24 * HOUR,
 			canRegister: true,
 			selectedId: null,
 			statusLabel: label,
-			onrange: vi.fn(),
-			onnavigate: vi.fn(),
 			onregister: vi.fn(),
 			onselect: vi.fn(),
 			...extra,
@@ -190,12 +186,15 @@ describe('GpuResidentTimeline', () => {
 	});
 
 	it('shows the latest measured value and never invents numbers for a lane without data', () => {
-		mount();
-		const first = laneTrack('gpu-a');
-		const second = laneTrack('gpu-b');
-		expect(first.previousElementSibling?.textContent).toContain('50%');
-		expect(second.previousElementSibling?.textContent).toContain('—');
-		expect(second.previousElementSibling?.querySelector('.summary-value')?.textContent).not.toMatch(/\d%/);
+		const gpu_util = metrics[0].metrics.gpu_util!;
+		mount({ readings: readings([{ ...metrics[0], metrics: { cpu: gpu_util }, gpu_metrics: { 0: { gpu_util } } }]) });
+		const summary = (name: string) => laneTrack(name).previousElementSibling!;
+		expect(summary('gpu-a · GPU 0').textContent).toContain('50%');
+		expect(summary('gpu-a').textContent).toContain('50%');
+		for (const name of ['gpu-b', 'gpu-b · GPU 0']) {
+			expect(summary(name).textContent).toContain('—');
+			expect(summary(name).querySelector('.summary-value')?.textContent).not.toMatch(/\d%/);
+		}
 	});
 
 	it('keeps the schedule visible and warns when measurements failed to load', () => {
@@ -204,10 +203,27 @@ describe('GpuResidentTimeline', () => {
 		expect(blocks()).toHaveLength(2);
 	});
 
-	it('changes the visible range from the toggle', async () => {
-		const props = mount();
-		await fireEvent.click(screen.getByRole('button', { name: t('timeline.rangeWeek') }));
-		expect(props.onrange).toHaveBeenCalledWith('1w');
+	it('has no range or step buttons, and zooms with its own controls, keys and Ctrl and wheel', async () => {
+		localStorage.clear();
+		mount({ zoomUser: 'zoom-user' });
+		for (const name of ['timeline.rangeWeek', 'timeline.previous', 'timeline.next'] as const) {
+			expect(screen.queryByRole('button', { name: t(name) })).toBeNull();
+		}
+		const region = screen.getByRole('region', { name: t('timeline.gridView') });
+		Object.defineProperty(region, 'clientWidth', { configurable: true, value: 1000 });
+		const reset = screen.getByRole('button', { name: t('timeline.zoomReset') });
+		expect(reset.textContent).toContain('100');
+		// Without a measured width nothing is zoomed; the next resize measurement comes from the observer.
+		await fireEvent.click(screen.getByRole('button', { name: t('timeline.zoomIn') }));
+		const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 });
+		region.dispatchEvent(wheel);
+		expect(wheel.defaultPrevented).toBe(true);
+		const plain = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 100 });
+		region.dispatchEvent(plain);
+		expect(plain.defaultPrevented).toBe(false);
+		const sideways = new WheelEvent('wheel', { bubbles: true, cancelable: true, altKey: true, deltaY: 100 });
+		region.dispatchEvent(sideways);
+		expect(sideways.defaultPrevented).toBe(true);
 	});
 
 	function scheduleTrack(name: string) {
@@ -216,21 +232,16 @@ describe('GpuResidentTimeline', () => {
 		return track;
 	}
 
-	it('opens a booking from a lane click with the right resident and snapped time', async () => {
-		mount({
-			onregister: (residentId: string, window: ReservationSelection) => openBooking(null, { ...window, residentId }),
-		});
+	it('opens nothing from a click on empty time: a booking is drawn by dragging', async () => {
+		const props = mount({ reservations: [] });
 		await fireEvent.click(scheduleTrack('gpu-b'), { clientX: 8.25 * timelineHourWidth(0), detail: 1 });
-		const dialog = screen.getByRole('dialog', { name: t('reserve.title') });
-		expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: t('reserve.lane') }).value).toBe('lane-2');
-		expect(startInput().value).toBe(toLocalDateTime(iso(8.25 * HOUR)));
-		expect(endInput().value).toBe(toLocalDateTime(iso(11.25 * HOUR)));
+		expect(props.onregister).not.toHaveBeenCalled();
 	});
 
 	async function drag(track: HTMLElement) {
 		const pointer = (type: string, clientX: number) => Object.assign(
 			new MouseEvent(type, { bubbles: true, button: 0, clientX }),
-			{ pointerId: 1, pointerType: 'mouse' },
+			{ pointerId: 1, pointerType: 'mouse', isPrimary: true },
 		);
 		await fireEvent(track, pointer('pointerdown', 3.25 * timelineHourWidth(0)));
 		await fireEvent(track, pointer('pointermove', 7 * timelineHourWidth(0)));
@@ -275,12 +286,13 @@ describe('GpuResidentTimeline', () => {
 		expect(dialog.getByText(t('reserve.gpuAdvisory'))).toBeTruthy();
 	});
 
-	it('preselects a GPU on touch-style taps and on keyboard activation', async () => {
+	it('ignores a tap on a GPU lane and preselects that GPU on keyboard activation', async () => {
 		const props = mount({ lanes: [{ ...lanes[0], gpu_count: 2 }], reservations: [] });
 		const track = scheduleTrack('gpu-a · GPU 1');
-		await fireEvent(track, Object.assign(new MouseEvent('pointerdown', { bubbles: true, clientX: 320 }), { pointerType: 'touch' }));
+		await fireEvent(track, Object.assign(new MouseEvent('pointerdown', { bubbles: true, clientX: 320 }), { pointerType: 'touch', isPrimary: true }));
+		await fireEvent(track, Object.assign(new MouseEvent('pointerup', { bubbles: true, clientX: 320 }), { pointerType: 'touch', isPrimary: true }));
 		await fireEvent.click(track, { clientX: 320, detail: 1 });
-		expect(props.onregister).toHaveBeenLastCalledWith('lane-1', expect.objectContaining({ gpuIndices: [1] }));
+		expect(props.onregister).not.toHaveBeenCalled();
 		await fireEvent.click(track, { detail: 0 });
 		expect(props.onregister).toHaveBeenLastCalledWith('lane-1', { ...defaultResidentSelection(NOW), gpuIndices: [1] });
 	});
@@ -402,11 +414,13 @@ describe('Resident booking dialog', () => {
 		expect(mockPost.mock.calls[0][1]).toMatchObject({ gpu_indices: [0, 2] });
 	});
 
-	it('asks the user to combine overlapping bookings even on different GPUs', () => {
+	it('does not offer an instance that the user already books at that time, even on another GPU', () => {
 		const multi = { ...lane('lane-1', 'gpu-a'), gpu_count: 2 };
 		const draft = { ...defaultResidentSelection(NOW + HOUR), residentId: multi.resident_id, gpuIndices: [1] };
 		openBooking(null, draft, [reservation({ gpu_count: 2, gpu_indices: [0], ends_at: iso(6 * HOUR) })], [], [multi]);
-		expect(screen.getByText(t('error.gpu_resident_user_window_taken'))).toBeTruthy();
+		const offered = [...document.querySelector<HTMLSelectElement>('#gpu-resident-lane')!.options].map((option) => option.value).filter(Boolean);
+		expect(offered).toEqual([]);
+		expect(screen.getByText(t('timeline.noBookableWindow'))).toBeTruthy();
 		expect(saveButton().disabled).toBe(true);
 	});
 
@@ -572,6 +586,15 @@ describe('Resident booking dialog', () => {
 });
 
 describe('GpuAccessPanel', () => {
+	it('shows a recent bypass without using the clipboard status region', () => {
+		const now = Date.parse(reservation().starts_at) + 1000;
+		render(GpuAccessPanel, { props: { reservation: reservation({ gpu_device_limit: {
+			state: 'not_enforced', reason: 'bypass', ways: ['docker', 'sudo'], observed_at: new Date(now).toISOString(),
+		} }), statusLabel: (status: string) => status, now } });
+		expect(screen.getByText('(docker, sudo)')).toBeTruthy();
+		expect(screen.getAllByRole('status')).toHaveLength(1);
+	});
+
 	const writeText = vi.fn();
 	beforeEach(() => {
 		writeText.mockReset();

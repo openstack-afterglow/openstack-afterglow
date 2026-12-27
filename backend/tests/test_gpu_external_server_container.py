@@ -17,7 +17,7 @@ from uuid import uuid4
 import asyncssh
 import pytest
 
-from app.services import gpu_external_servers, gpu_resident, gpu_resident_ssh
+from app.services import gpu_access, gpu_external_servers, gpu_resident, gpu_resident_ssh
 from tests.test_gpu_external_servers import (  # noqa: F401 — env and lab are fixtures
     ALICE,
     BOB,
@@ -57,6 +57,7 @@ def server(tmp_path):
     try:
         docker(
             "run", "-d", "--name", name, "--label", label, "--cgroupns=private", "--cap-add", "SYS_ADMIN",
+            "--cap-add", "SYS_PTRACE",  # Match the audit visibility of root on a real guest.
             "--security-opt", "apparmor=unconfined", "--security-opt", "seccomp=unconfined",
             "--tmpfs", "/run", "--tmpfs", "/run/lock", "-p", "127.0.0.1::22", name,
         )  # fmt: skip
@@ -135,17 +136,21 @@ async def test_a_bare_metal_server_from_first_contact_to_removal(lab, server, mo
 
     await tick(start=NOW + timedelta(hours=3))
     ended = await booking(lab, created["reservation_id"])
-    assert ended.status == "completed" and ended.resource_released_at is not None
+    assert ended.status == "completed"
+    assert ended.resource_released_at is not None, (ended.last_error_code, ended.session_end_report)
+    assert ended.session_end_report["clean"] is True
     assert await login(lab.server.port, "alice", alice) is None
 
-    # bob exists on the server and is not ours: his booking is refused and his account stays as it was.
-    refused = await book(row, BOB, start=NOW + timedelta(hours=4))
+    # bob exists on the server and is not ours: his booking gets a suffixed account and his own stays as it was.
+    other = await book(row, BOB, start=NOW + timedelta(hours=4))
     await tick(start=NOW + timedelta(hours=4))
-    waiting = await booking(lab, refused["reservation_id"])
-    assert (waiting.status, waiting.last_error_code) == ("waiting_capacity", gpu_resident_ssh.ACCOUNT_REFUSED)
+    opened = await booking(lab, other["reservation_id"])
+    resolved = gpu_access.suffixed_linux_username("bob", BOB["user_id"])
+    assert (opened.status, opened.access_user) == ("active", resolved)
+    assert await login(lab.server.port, resolved, alice) == resolved
     assert await login(lab.server.port, "bob", alice) is None
-    assert (await read(lab.env, row_id)).status == "ready"
     await tick(start=NOW + timedelta(hours=7))
+    assert await login(lab.server.port, resolved, alice) is None
 
     # Another booking is open when the management ends: the removal waits for it.
     last = await book(row, ALICE, start=NOW + timedelta(hours=8))
@@ -168,6 +173,8 @@ async def test_a_bare_metal_server_from_first_contact_to_removal(lab, server, mo
         "kept",
     ]
     assert docker("inspect", "-f", "{{.State.Running}}", server).stdout.strip() == "true"
+    # logind may keep the management user manager briefly after the last SSH session.
+    shell(server, f"timeout 30 bash -c 'while pgrep -u {account} >/dev/null; do sleep 0.25; done'")
     # What the page tells the manager to run after the removal.
     shell(server, gpu_external_servers.cleanup_command(MANAGER["domain_id"], account, public))
     assert shell(server, f"getent passwd {account} || echo gone").strip() == "gone"

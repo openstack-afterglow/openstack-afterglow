@@ -29,7 +29,7 @@
 </script>
 
 <div class="auth-studio" data-variant={variant} class:auth-wide={wide}>
-	<EntryTopbar siteName={site} logoPath={logo} {links}>
+	<EntryTopbar fullWidth siteName={site} logoPath={logo} {links}>
 		{#snippet actions()}
 			<LocaleSelect id={localeId} variant="compact" />
 			<ThemeSelect id={themeId} />
@@ -63,13 +63,12 @@
 		height: 100dvh;
 		min-width: 0;
 		display: grid;
-		grid-template-rows: minmax(0, 1fr);
-		padding-top: var(--entry-nav-height);
+		grid-template-rows: var(--entry-nav-height) minmax(0, 1fr);
 		background: var(--color-surface-canvas);
 		color: var(--color-ink-0);
 	}
 	/* Column split mirrors `--entry-stage-narrow-width` (layout.css), the stage artwork's scale frame. */
-	.auth-layout { display: grid; grid-template-columns: 1fr 1fr; min-height: 0; min-width: 0; height: 100%; }
+	.auth-layout { grid-row: 2; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; min-width: 0; }
 	.auth-identity { position: relative; min-width: 0; min-height: 0; }
 
 	.auth-panel {
@@ -97,13 +96,13 @@
 	.auth-panel-note { margin: 0.75rem 0 0; color: var(--color-ink-2); font-size: var(--type-identifier); line-height: 1.6; }
 
 	@media (min-width: 1600px) {
-		.auth-layout { grid-template-columns: 1.2fr 1fr; }
+		.auth-layout { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
 		.auth-panel-content { max-width: 416px; }
 	}
 	/* Below 1024px: the stage is the whole background (exactly the landing hero) and the task is a centered
 	   card, so the picture stays visible above and below it. Short viewports shrink the margins first. */
 	@media (max-width: 1023px) {
-		.auth-layout { position: relative; grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); }
+		.auth-layout { position: relative; grid-template-columns: 1fr; }
 		.auth-identity { position: absolute; inset: 0; }
 		.auth-identity :global(.entry-stage-caption) { display: none; }
 		.auth-panel {

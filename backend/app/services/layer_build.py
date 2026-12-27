@@ -2314,6 +2314,7 @@ async def run_layer_consume(
     transport: str = "nfs",
     usage_schedule: dict | UsageScheduleRequest | None = None,
     usage_requester: dict | None = None,
+    gpu_admission=None,
 ) -> str:
     """Create a layer consumer VM.
 
@@ -2910,9 +2911,15 @@ async def run_layer_consume(
         require_creation_schedule_current(usage_metadata)
 
         def create_consumer(**kwargs):
+            from app.services.flavor_eligibility import mark_admission_dispatched
+
             # SQL/Redis intent persistence and lease checks above the native send
             # can cross expiry. Recheck in the sending thread after those waits.
             require_creation_schedule_current(kwargs["metadata"])
+            marker = mark_admission_dispatched(gpu_admission)
+            if marker:
+                kwargs["metadata"] = {**kwargs["metadata"], **marker}
+                return nova.submit_server(compute_proxy, **kwargs)
             return consume_resources._create_once(compute_proxy.create_server, **kwargs)
 
         if run_id:

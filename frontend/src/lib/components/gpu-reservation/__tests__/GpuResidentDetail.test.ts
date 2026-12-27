@@ -10,8 +10,9 @@ import { intlLocale } from '$lib/i18n/runtime.svelte';
 import { auth, authReady } from '$lib/stores/auth';
 import type { GpuReservation, ResidentInstance } from '$lib/types/gpuReservation';
 import Detail from '../../../../routes/dashboard/compute/gpu-reservations/resident/[id]/+page.svelte';
+import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), params: { id: 'resident-one' } }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), params: { id: 'resident-one' } }));
 vi.mock('$app/stores', () => ({
 	page: {
 		subscribe(run: (value: { params: typeof mocks.params }) => void) {
@@ -20,7 +21,7 @@ vi.mock('$app/stores', () => ({
 		},
 	},
 }));
-vi.mock('$lib/api/client', () => ({ api: { get: mocks.get } }));
+vi.mock('$lib/api/client', () => ({ api: { get: mocks.get, put: mocks.put } }));
 
 const initialAuth = get(auth);
 const settingsPath = '/api/v1/gpu-reservations/settings';
@@ -28,6 +29,7 @@ const now = Date.parse('2026-12-06T10:00:00Z');
 const resident: ResidentInstance = {
 	resident_id: 'resident-one', name: 'Lab station', project_id: 'alpha', instance_id: 'server-one',
 	gpu_profile: 'H100', gpu_count: 2, status: 'error', ready: false, flavor_id: 'gpu-alpha',
+	guest_tools: { state: 'checksum', retry_at: 1800000000 },
 	image_id: 'image-alpha', network_id: 'net-alpha', boot_volume_size_gb: 128,
 	floating_ip: '203.0.113.4', last_error_code: 'gpu_resident_instance_missing',
 };
@@ -41,6 +43,7 @@ const booking: GpuReservation = {
 
 beforeEach(() => {
 	mocks.params.id = 'resident-one';
+	mocks.put.mockReset().mockResolvedValue({});
 	vi.spyOn(Date, 'now').mockReturnValue(now);
 	auth.set({ ...initialAuth, token: 'access', userId: 'manager', sessionId: 'test', projectId: 'alpha', projectName: 'Research', availableProjects: [{ id: 'alpha', name: 'Research' }] });
 	authReady.set(true);
@@ -86,8 +89,39 @@ it('shows exact project metadata and current and upcoming bookings across cursor
 	}).format(new Date(booking.starts_at));
 	expect(bookings.getByText(formattedStart).getAttribute('datetime')).toBe(booking.starts_at);
 	expect(mocks.get.mock.calls.map(([path]) => path)).toContain(`/api/v1/gpu-reservations?${new URLSearchParams({
-		from: '2026-12-06T10:00:00.000Z', to: '2026-12-20T10:00:00.000Z', cursor: 'next',
+		from: '2026-11-29T10:00:00.000Z', resident_id: 'resident-one', to: '2026-12-20T10:00:00.000Z',
+		include_session_end_reports: 'true', cursor: 'next',
 	})}`);
+});
+
+const ended: GpuReservation = {
+	...booking, reservation_id: 'booking-ended', booked_by: 'ended-booker', status: 'completed',
+	starts_at: '2026-12-06T07:00:00Z', ends_at: '2026-12-06T08:00:00Z', session_end_status: 'checking',
+	session_end_report: {
+		clean: false, found: [{ pid: 41, name: 'train' }], cleared: [], remaining: [{ pid: 42, name: 'holder' }],
+		remaining_count: 1, issues: ['booked_gpu_busy'], observed_at: '2026-12-06T08:00:10Z',
+	},
+};
+
+it.each([true, false])('shows the session end report only to a manager: %s', async (manager) => {
+	mocks.get.mockImplementation(async (path: string) => {
+		if (path === settingsPath) return { mode: 'resident', can_manage: manager, resident_instances: [{ ...resident, project_id: 'beta' }] };
+		if (path.startsWith('/api/v1/gpu-reservations?')) return { items: [ended], next_cursor: null };
+		throw new Error(`Unexpected path: ${path}`);
+	});
+	render(Detail);
+	await screen.findByRole('heading', { name: 'Lab station' });
+	if (manager) {
+		expect(await screen.findByText(tr('sessionEnd.checking'))).toBeTruthy();
+		for (const text of [tr('sessionEnd.report'), tr('sessionEnd.booked_gpu_busy'), 'train (41)', 'holder (42)']) {
+			expect(screen.getByText(text)).toBeTruthy();
+		}
+	} else {
+		expect(await screen.findByText(t('detail.emptyBookings'))).toBeTruthy();
+		expect(screen.queryByText('holder (42)')).toBeNull();
+		const paths = mocks.get.mock.calls.map(([path]) => String(path));
+		expect(paths.some((path) => path.includes('include_session_end_reports'))).toBe(false);
+	}
 });
 
 it('shows linked metadata and translates the management error before readiness', async () => {
@@ -188,4 +222,59 @@ it('shows the restart setting of an external server to managers only', async () 
 	render(Detail);
 	await screen.findByRole('heading', { name: 'Lab station' });
 	expect(screen.queryByText(te('reboot.title'))).toBeNull();
+});
+
+
+it('warns before enabling, sends explicit confirmation only after acceptance, and disables without a prompt', async () => {
+	let enabled = false;
+	const read = mocks.get.getMockImplementation()!;
+	mocks.get.mockImplementation(async (path: string) => path === settingsPath
+		? { mode: 'resident', can_manage: true, resident_instances: [{ ...resident, gpu_device_limit_enabled: enabled }] }
+		: read(path));
+	mocks.put.mockImplementation(async (_path, body) => { enabled = body.enabled; });
+	render(Detail);
+	render(ConfirmDialog);
+	const enable = await screen.findByRole('button', { name: t('deviceLimit.turnOn') });
+	await fireEvent.click(enable);
+	let dialog = within(await screen.findByRole('dialog', { name: t('deviceLimit.confirmEnable') }));
+	expect(mocks.put).not.toHaveBeenCalled();
+	await fireEvent.click(dialog.getByRole('button', { name: tc('actions.cancel') }));
+	expect(mocks.put).not.toHaveBeenCalled();
+	await fireEvent.click(enable);
+	dialog = within(await screen.findByRole('dialog', { name: t('deviceLimit.confirmEnable') }));
+	await fireEvent.click(dialog.getByRole('button', { name: t('deviceLimit.turnOn') }));
+	const disable = await screen.findByRole('button', { name: t('deviceLimit.turnOff') });
+	const path = '/api/v1/gpu-reservations/resident-instances/resident-one/gpu-device-limit';
+	expect(mocks.put).toHaveBeenCalledWith(path, { enabled: true, confirm_active_bookings: true }, expect.any(String), 'alpha');
+	await fireEvent.click(disable);
+	await screen.findByRole('button', { name: t('deviceLimit.turnOn') });
+	expect(screen.queryByRole('dialog')).toBeNull();
+	expect(mocks.put).toHaveBeenLastCalledWith(path, { enabled: false }, expect.any(String), 'alpha');
+});
+
+it('keeps the resident mode selected when the manager does not confirm the shutdown', async () => {
+	mocks.get.mockImplementationOnce(async () => ({
+		mode: 'resident', can_manage: true, resident_instances: [{
+			...resident, status: 'ready', capabilities: { power: true },
+			power: { mode: 'resident', state: 'on', failed: false, kept_on: null },
+		}],
+	}));
+	render(Detail);
+	render(ConfirmDialog);
+	const radio = (label: string) => screen.getByRole<HTMLInputElement>('radio', { name: new RegExp(`^${label}`) });
+	await screen.findByRole('heading', { name: 'Lab station' });
+	await fireEvent.click(radio(t('power.onDemand')));
+	const dialog = within(await screen.findByRole('dialog'));
+	await fireEvent.click(dialog.getByRole('button', { name: tc('actions.cancel') }));
+	await vi.waitFor(() => expect(radio(t('power.resident')).checked).toBe(true));
+	expect(radio(t('power.onDemand')).checked).toBe(false);
+});
+
+
+it('shows the optional tool failure and next check separately from instance access', async () => {
+	render(Detail);
+	expect(await screen.findByText(t('tools.title'))).toBeTruthy();
+	expect(screen.getByText(t('tools.checksum'))).toBeTruthy();
+	const time = new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(1800000000000);
+	expect(screen.getByText(t('tools.retry', { time }))).toBeTruthy();
 });

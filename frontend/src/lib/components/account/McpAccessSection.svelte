@@ -24,6 +24,8 @@
 		authorization_domain_name?: string | null;
 		source: string;
 		access_level: string;
+		catalogue_version?: number;
+		latest_catalogue_version?: number;
 		project_scope: 'current' | 'selected' | 'all';
 		project_ids: string[];
 		projects: McpProject[];
@@ -43,7 +45,7 @@
 	import { t } from '$lib/i18n/ns/account';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { getLocale, intlLocale } from '$lib/i18n/runtime.svelte';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { derived } from 'svelte/store';
 	import { api, ApiError, getBaseUrl } from '$lib/api/client';
 	import { siteConfig } from '$lib/config/site';
@@ -129,6 +131,14 @@
 	type CopyTarget = 'oauth' | 'setup' | 'token' | 'config';
 	let method = $state<AccessMethod>('oauth');
 	let methodSequence = 0;
+	let reconnectHelp = $state<AccessMethod | null>(null);
+	let reconnectTarget = $state<HTMLElement>();
+
+	async function showReconnect(kind: AccessMethod) {
+		reconnectHelp = kind;
+		await tick();
+		reconnectTarget?.focus();
+	}
 	let lifetime = $state<Lifetime>('1m');
 	let copyStates = $state<Partial<Record<CopyTarget, 'copied' | 'failed'>>>({});
 	const copySequences: Record<CopyTarget, number> = { oauth: 0, setup: 0, token: 0, config: 0 };
@@ -477,6 +487,7 @@
 		clearOwnedConfirmation();
 		methodSequence += 1;
 		method = next;
+		reconnectHelp = null;
 		invalidateIssuance();
 		issuedToken = null;
 		showIssuedToken = false;
@@ -723,6 +734,15 @@
 	</Alert>
 {/snippet}
 
+{#snippet catalogue(record: McpAccessRecord, kind: AccessMethod)}
+	{#if record.catalogue_version !== undefined && record.latest_catalogue_version !== undefined}
+		<p>{t('mcp.catalogueVersion', { current: record.catalogue_version, latest: record.latest_catalogue_version })}</p>
+		{#if record.catalogue_version < record.latest_catalogue_version && record.status === 'active'}
+			<Button variant="outline" size="xs" onclick={() => showReconnect(kind)}>{t('mcp.reconnect')}</Button>
+		{/if}
+	{/if}
+{/snippet}
+
 {#snippet connectionFeedback()}
 	{#if verificationError}
 		<Alert tone="danger" title={t('mcp.verifyFailed')}>
@@ -802,6 +822,17 @@
 			<Button class="method-card" variant={method === 'oauth' ? 'secondary' : 'outline'} ariaPressed={method === 'oauth'} onclick={() => selectMethod('oauth')}>{t('mcp.methodOAuth')}</Button>
 			<Button class="method-card" variant={method === 'api' ? 'secondary' : 'outline'} ariaPressed={method === 'api'} onclick={() => selectMethod('api')} dataTour="mcp-method-api">{t('mcp.methodApiKey')}</Button>
 		</div>
+
+		{#if reconnectHelp === method}
+			<div tabindex="-1" bind:this={reconnectTarget}>
+				<Alert tone="info" title={t('mcp.reconnect')}>
+					{#snippet children()}
+						<p>{t('mcp.catalogueFeatures')}</p>
+						<p>{t(method === 'oauth' ? 'mcp.reconnectOAuth' : 'mcp.reconnectKey')}</p>
+					{/snippet}
+				</Alert>
+			</div>
+		{/if}
 
 		{#if method === 'oauth'}
 		<section aria-labelledby="mcp-oauth-setup-heading" class="connection-section">
@@ -965,6 +996,7 @@
 								<p>{t('mcp.recordDetails', { prefix: record.visible_prefix ?? t('mcp.noPrefix'), access: record.access_level === 'manage' ? t('mcp.manage') : t('mcp.read'), lastUsed: formatDate(record.last_used_at), expires: record.expires_at ? formatDate(record.expires_at) : t('mcp.expiryNever') })}</p>
 								{@render savedRestrictions(record)}
 								{@render clientObservations(record)}
+								{@render catalogue(record, 'api')}
 								{#if record.is_lumen_default}<p class="default-note">{t('mcp.lumenDefault')}</p>{/if}
 							</div>
 							<div class="record-actions">
@@ -1008,6 +1040,7 @@
 								<p>{t('mcp.oauthDetails', { access: record.access_level === 'manage' ? t('mcp.manage') : t('mcp.read'), expires: record.expires_at ? formatDate(record.expires_at) : t('mcp.expiryNever') })}</p>
 								{@render savedRestrictions(record, true)}
 								{@render clientObservations(record, 'oauth')}
+								{@render catalogue(record, 'oauth')}
 							</div>
 							<Button class="min-h-11 md:min-h-0" variant="danger-outline" size="xs" onclick={revokeOAuthGrant.bind(null, owner, record, `${t('mcp.oauth')} ${oauthGrants.indexOf(record) + 1}`)} disabled={mutatingId !== null || !ownsGrant(owner, record)}>{t('mcp.revokeAccess')}</Button>
 						</div>

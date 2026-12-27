@@ -22,7 +22,7 @@ MAX_ROWS = 1000
 # An unattended change of one of these can take the GPU away until a reboot, or for good. The same expression is used
 # by Python, bash and awk, so it only contains what all three understand.
 PROTECTED = (
-    r"nvidia"
+    r"nvidia|^dgx(-|$)"
     r"|^linux-(image|headers|modules|objects|signatures|buildinfo|tools|cloud-tools|hwe|source|restricted|generic"
     r"|virtual|lowlatency|kvm|oem|aws|azure|gcp|gke|gkeop|ibm|oracle|raspi|realtime|crashdump|compiler|kbuild)(-|$)"
     r"|^(lib)?cuda"

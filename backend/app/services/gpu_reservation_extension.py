@@ -121,7 +121,7 @@ async def _latest_end(session, row: GpuReservation, claim: base._Claim | None, *
         )
         return shortage or (latest, reason)
     for other in rows:
-        same_account = gpu_resident._same_account(other, row.user_id, row.access_user)
+        same_account = gpu_resident._same_account(other, row.user_id)
         if not same_account and not gpu_resident._shares_gpu(other, row.gpu_indices):
             continue
         start = max(other.starts_at, row.ends_at)
@@ -281,7 +281,7 @@ async def extend(conn, principal: dict, reservation_id: str, request: ExtendGpuR
 
 async def _apply_resident(row: GpuReservation) -> str | None:
     """Move the expiry of the keys. It changes only an account that is open for exactly this booking."""
-    from app.services import gpu_resident_ssh
+    from app.services import gpu_resident, gpu_resident_ssh
 
     async with base._storage() as session:
         resident = await session.get(GpuResidentInstance, row.resident_id)
@@ -299,6 +299,7 @@ async def _apply_resident(row: GpuReservation) -> str | None:
             row.access_user,
             gpu_github_keys.granted_keys(row),
             row.ends_at,
+            gpu_resident._chosen_gpus(row, resident),
         )
     except gpu_resident_ssh.ManagementSshError as exc:
         return str(exc)

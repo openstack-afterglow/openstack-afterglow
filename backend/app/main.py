@@ -80,6 +80,7 @@ from app.api.compute import (
     keypairs_router,
 )
 from app.api.compute.gpu_reservations import router as gpu_reservations_router
+from app.api.compute.gpu_server_setup import public_router as gpu_server_setup_router
 
 _mark("api.compute")
 
@@ -352,6 +353,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 # 긴 prefix 를 먼저 두어 longest-prefix 매칭이 단순 순회로 동작하도록 정렬.
 # 등록되지 않은 경로는 자동 로깅 제외 (allowlist 방식 — denylist 누락 위험 없음).
 _AUDIT_PREFIX_MAP: list[tuple[str, str]] = [
+    ("/api/v1/gpu-reservations/settings/booking-quota/users", "gpu_booking_quota_user"),
+    ("/api/v1/gpu-reservations/settings/booking-quota", "gpu_booking_quota_domain"),
     ("/api/v1/chat/admin/providers", "llm_provider"),
     ("/api/v1/chat/admin/domain-pools", "chat_domain_pool"),
     ("/api/v1/chat/admin/title-model", "llm_model"),
@@ -837,6 +840,7 @@ app.include_router(admin_flavors_router, prefix="/api/v1/admin", tags=["admin-fl
 app.include_router(compute_pools_router, prefix="/api/v1", tags=["compute-pools"])
 app.include_router(gpu_quota_requests_router, prefix="/api/v1", tags=["gpu-quota-requests"])
 app.include_router(gpu_reservations_router, prefix="/api/v1", tags=["gpu-reservations"])
+app.include_router(gpu_server_setup_router, prefix="/api/v1/setup", tags=["gpu-reservations"])
 app.include_router(managed_flavors_router, prefix="/api/v1", tags=["flavor-automation"])
 app.include_router(admin_identity_router, prefix="/api/v1/admin", tags=["admin-identity"])
 app.include_router(admin_backup_account_router, prefix="/api/v1/admin", tags=["admin-backup-system-account"])
@@ -1592,6 +1596,9 @@ async def start_background_workers():
         from app.services.gpu_reservation_extension import loop as gpu_reservation_extension_loop
 
         roles["gpu-reservation-extensions"] = gpu_reservation_extension_loop
+        from app.services.reservation_guest_tools import loop as reservation_guest_tools_loop
+
+        roles["reservation-guest-tools"] = reservation_guest_tools_loop
     if _db_cfg.openstack_notifications_enabled:
         if not _db_cfg.database_url:
             raise RuntimeError("OpenStack notification collection requires a persistent database")

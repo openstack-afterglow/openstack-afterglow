@@ -1,3 +1,4 @@
+import { quotaBlockedText, quotaUsageText } from './gpuBookingQuota';
 import { ApiError } from '$lib/api/errors';
 import { t } from '$lib/i18n/ns/gpu-reservation';
 import { t as resident } from '$lib/i18n/ns/gpu-resident';
@@ -14,7 +15,6 @@ const KNOWN: ReadonlySet<string> = new Set([
 	'gpu_resident_window_taken',
 	'gpu_resident_user_window_taken',
 	'gpu_resident_gpu_indices_invalid',
-	'gpu_reservation_user_limit_reached',
 	'gpu_reservation_mode_has_open_reservations',
 	'gpu_reservation_mode_has_resident_instances',
 	'gpu_reservation_mode_resident',
@@ -64,6 +64,8 @@ type ExternalKey = Parameters<typeof external>[0];
 const EXTERNAL: ReadonlySet<string> = new Set([
 	'address_refused', 'address_openstack', 'address_unverified', 'unreachable', 'login_failed', 'sudo', 'systemd', 'sshd_layout',
 	'sshd_allow_list', 'tools', 'reply_invalid', 'too_many_checks', 'already_registered', 'still_reachable', 'server_removed', 'reboot_confirmation',
+	'setup_no_address', 'setup_too_many', 'setup_busy', 'setup_not_found', 'setup_unavailable', 'setup_interrupted', 'setup_failed', 'setup_port',
+	'setup_not_manager', 'setup_packages_later', 'setup_packages_failed',
 ]);
 
 function externalErrorText(code: string): string {
@@ -74,6 +76,11 @@ function externalErrorText(code: string): string {
 }
 
 export function reservationErrorCodeText(code: string): string | undefined {
+	if (code === 'gpu_resident_power_starting') return resident('power.starting');
+	if (code === 'gpu_resident_power_on_failed') return resident('power.failed');
+	if (code === 'gpu_resident_power_unsupported') return resident('power.unsupported');
+	if (code === 'gpu_reservation_power_off_confirmation') return resident('power.confirm');
+	if (code === 'gpu_reservation_start_too_soon') return resident('power.tooSoon');
 	if (code === 'gpu_resident_external_unsupported') return external('error.unsupported');
 	if (code === 'gpu_resident_account_refused') return external('error.account');
 	if (code.startsWith('gpu_external_')) return externalErrorText(code);
@@ -90,6 +97,10 @@ export function reservationErrorCodeText(code: string): string | undefined {
 /** Localized text for a reservation API failure; raw server codes are never shown to people. */
 export function reservationErrorText(error: unknown, fallback: string): string {
 	if (error instanceof ApiError) {
+		if (error.bookingQuota) {
+			const { used, limit } = error.bookingQuota;
+			return [quotaUsageText(used, limit), quotaBlockedText(error.bookingQuota)].filter(Boolean).join(' ');
+		}
 		const text = reservationErrorCodeText(error.message);
 		if (text) return text;
 		if (error.status >= 400 && error.status < 500 && /^gpu_(reservation|resident|ssh_key)_[a-z_]+$/.test(error.message)) {

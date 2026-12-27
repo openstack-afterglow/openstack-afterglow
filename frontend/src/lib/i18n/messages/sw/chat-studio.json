@@ -668,5 +668,9 @@
 	"adminUserStats.requestSplit": "Wavuti {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "Matumizi ya funguo binafsi za API (bila kikoa)",
 	"adminDomainStats.personalKeysHelp": "Ufunguo binafsi wa API ni wa mmiliki wake, si wa kikoa, na hukatwa kwenye pochi ya mmiliki. Hauhesabiwi kwenye hazina ya salio ya kikoa wala jumla za vikoa hapo juu.",
-	"adminDomainStats.personalKeyOwners": "Watumiaji wa funguo hizi"
+	"adminDomainStats.personalKeyOwners": "Watumiaji wa funguo hizi",
+	"imageProgress.queued": "Inasubiri utengenezaji wa picha uanze…",
+	"imageProgress.running": "Inatengeneza picha…",
+	"imageProgress.failed": "Imeshindwa kutengeneza picha.",
+	"imageProgress.canceled": "Utengenezaji wa picha umeghairiwa."
 }

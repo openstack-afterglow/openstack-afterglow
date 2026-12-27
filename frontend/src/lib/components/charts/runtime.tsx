@@ -1,3 +1,4 @@
+import { TIME_CHART_INSETS } from './types';
 import { createRoot } from 'react-dom/client';
 import { useMemo, type CSSProperties, type ReactNode } from 'react';
 import { MotionConfig } from 'motion/react';
@@ -45,7 +46,7 @@ function SeriesChart({ spec, options }: { spec: SeriesSpec; options: ChartRender
 		? { month: 'short', day: 'numeric', ...(span >= 366 * 86_400_000 ? { year: 'numeric' as const } : {}) }
 		: { hour: '2-digit', minute: '2-digit' }), [options.locale, span]);
 	const formatValue = spec.formatValue ?? ((value: number) => numberFormat.format(value));
-	const formatTime = spec.kind === 'time-series' ? spec.formatTime ?? ((value: number) => axisDateFormat.format(value)) : undefined;
+	const formatTime = spec.kind === 'time-series' ? spec.formatAxisTime ?? spec.formatTime ?? ((value: number) => axisDateFormat.format(value)) : undefined;
 	const formatTooltipTime = spec.kind === 'time-series' ? spec.formatTime ?? ((value: number) => dateFormat.format(value)) : undefined;
 	const tooltip = spec.tooltips ?? !spec.compact;
 	const rows = (point: Record<string, unknown>) => spec.series.filter((series) => isNumber(point[series.key])).map((series) => ({ color: series.color, label: series.label, value: formatValue(point[series.key] as number) }));
@@ -59,7 +60,7 @@ function SeriesChart({ spec, options }: { spec: SeriesSpec; options: ChartRender
 			rows={rows(point)}
 		/>}
 	/> : null;
-	const margin = spec.compact ? { top: 0, right: 0, bottom: 0, left: 0 } : { top: 12, right: 16, bottom: 32, left: spec.kind === 'bar' && spec.orientation === 'horizontal' ? 88 : 80 };
+	const margin = spec.compact ? { top: 0, right: 0, bottom: 0, left: 0 } : { ...TIME_CHART_INSETS, left: spec.kind === 'bar' && spec.orientation === 'horizontal' ? 88 : TIME_CHART_INSETS.left };
 	let plot: ReactNode;
 	if (spec.kind === 'bar') {
 		plot = <BarChart data={data} xDataKey={spec.xKey} orientation={spec.orientation} stacked={spec.stacked}
@@ -84,7 +85,7 @@ function SeriesChart({ spec, options }: { spec: SeriesSpec; options: ChartRender
 					dashFromIndex: series.dashed ? 0 : undefined };
 				return series.area ? <Area key={series.key} {...common} fill={series.color} fillOpacity={0.08} /> : <Line key={series.key} {...common} />;
 			})}
-			{!spec.compact && <><XAxis tickMode="data" /><YAxis formatValue={formatValue} /></>}
+			{!spec.compact && <><XAxis tickMode={spec.timeTickCount ? "domain" : "data"} numTicks={spec.timeTickCount} /><YAxis formatValue={formatValue} /></>}
 			{nativeTooltip}
 		</Chart>;
 	}

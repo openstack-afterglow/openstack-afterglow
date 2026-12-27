@@ -10,6 +10,7 @@
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import ImageDetailPanel from '$lib/components/ImageDetailPanel.svelte';
   import ImageUploadModal from '$lib/components/ImageUploadModal.svelte';
+  import P2vImportModal, { type P2vImportedImage } from '$lib/components/dashboard/images/P2vImportModal.svelte';
   import SlidePanel from '$lib/components/SlidePanel.svelte';
   import ImageCatalogToolbar, { type CatalogViewMode } from '$lib/components/dashboard/images/ImageCatalogToolbar.svelte';
   import ImageRepositoryCard from '$lib/components/dashboard/images/ImageRepositoryCard.svelte';
@@ -19,6 +20,7 @@
   import ImageDropOverlay from '$lib/components/dashboard/images/ImageDropOverlay.svelte';
   import { confirmDialog } from '$lib/stores/confirm.svelte';
   import { toast } from '$lib/stores/toast';
+  import { openWizard } from '$lib/stores/wizard';
   import { partitionBulkIds } from '$lib/utils/bulkActions';
   import { Alert, BulkSelectionOverlay, Button, EmptyState, PageHeader, PageShell, ResourceToolbar, SelectionToolbar } from '$lib/components/ui';
 
@@ -28,12 +30,27 @@
     projectId: () => $auth.projectId ?? undefined,
     viewOwner: () => viewOwner,
   });
+  let showP2vModal = $state(false);
+  let p2vImported = $state<P2vImportedImage | null>(null);
   let viewMode = $state<CatalogViewMode>('repositories');
   let selectedRepository = $state<string | null>(null);
   const selectedRepositoryGroup = $derived(
     ctrl.allRepositoryGroups.find((group) => group.repository === selectedRepository) ?? null
   );
   const currentImageIds = $derived(new Set(ctrl.allRepositoryGroups.flatMap((group) => group.tags.map((version) => version.current.id))));
+
+  function onP2vImported(image: P2vImportedImage) {
+    if (image.projectId !== $auth.projectId) return;
+    p2vImported = image;
+    void ctrl.fetchImages({ refresh: true });
+  }
+
+  function createVmFromImport(image: P2vImportedImage) {
+    openWizard({
+      prefill: { step: 2, bootSource: 'image', imageId: image.id, imageName: image.name, bootVolumeId: null, bootVolumeName: null },
+    });
+    p2vImported = null;
+  }
 
   function changeViewMode(mode: CatalogViewMode) {
     viewMode = mode;
@@ -53,7 +70,7 @@
 
   $effect(() => {
     void viewOwner;
-    untrack(() => { selectedRepository = null; });
+    untrack(() => { p2vImported = null; showP2vModal = false; selectedRepository = null; });
   });
 
   const ar = createAutoRefresh(() => ctrl.fetchImages(), {
@@ -139,6 +156,9 @@
   <PageHeader breadcrumb={t('imagesPage.breadcrumb')} title={t('imagesPage.title')}>
     {#snippet actions()}
       <TutorialStartButton tour="images" />
+      <Button onclick={() => { showP2vModal = true; }} variant="secondary">
+        {t('imagesPage.importP2v')}
+      </Button>
       <Button onclick={() => { ctrl.uploadInitialFile = null; ctrl.showUploadModal = true; }} variant="primary">
         {t('imagesPage.upload')}
       </Button>
@@ -156,6 +176,17 @@
       />
     {/snippet}
   </ResourceToolbar>
+
+  {#if p2vImported}
+    {@const imported = p2vImported}
+    <Alert tone="success" title={t('p2vImport.ready.title', { name: imported.name })}>
+      {t('p2vImport.ready.body')}
+      {#snippet actions()}
+        <Button size="sm" variant="secondary" onclick={() => { p2vImported = null; }}>{t('p2vImport.ready.dismiss')}</Button>
+        <Button size="sm" onclick={() => createVmFromImport(imported)}>{t('p2vImport.ready.createVm')}</Button>
+      {/snippet}
+    </Alert>
+  {/if}
 
   {#if ctrl.error}<Alert tone="danger">{ctrl.error}</Alert>{/if}
 
@@ -257,6 +288,13 @@
   />
   {/if}
 </PageShell>
+
+<P2vImportModal
+  bind:open={showP2vModal}
+  token={$auth.token ?? undefined}
+  projectId={$auth.projectId ?? undefined}
+  onImported={onP2vImported}
+/>
 
 <ImageUploadModal
   bind:open={ctrl.showUploadModal}

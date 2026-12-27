@@ -51,23 +51,27 @@ def is_protected_linux_username(name: str) -> bool:
     return name in _RESERVED_USERNAMES or name.startswith(("systemd", "agm_"))
 
 
+def suffixed_linux_username(name: str, user_id: str) -> str:
+    suffix = hashlib.sha256(user_id.encode("utf-8")).hexdigest()[:8]
+    return f"{name[:23]}_{suffix}"
+
+
 def linux_username(username: str | None, user_id: str) -> str:
     """Map a Keystone user name to a valid, collision-resistant Linux account name.
 
     A name already valid on Linux is used as is, which keeps the SSH command recognisable. Anything that needed
-    rewriting, or that collides with a system account, gets a stable suffix from the Keystone user ID so two
-    different people can never land on the same home directory.
+    rewriting, or that collides with a protected name, gets a stable suffix from the Keystone user ID. The
+    resident guest checks actual account ownership before its first grant.
     """
     raw = (username or "").strip()
     if _USERNAME.fullmatch(raw) and not is_protected_linux_username(raw):
         return raw
-    suffix = hashlib.sha256(user_id.encode("utf-8")).hexdigest()[:8]
     cleaned = re.sub(r"[^a-z0-9_-]", "_", raw.lower()).strip("-")
     if cleaned.startswith(("systemd", "agm_")):
         cleaned = f"u_{cleaned}"
     if not cleaned or not re.match(r"[a-z_]", cleaned[0]):
         cleaned = f"u_{cleaned}"
-    return f"{cleaned[:23]}_{suffix}"
+    return suffixed_linux_username(cleaned, user_id)
 
 
 def ssh_command(user: str, host: str | None, port: int = 22) -> str | None:

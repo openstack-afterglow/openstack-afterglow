@@ -9,6 +9,7 @@ export interface BookingNotice {
 	gpu_count: number;
 	compute: { vcpus: number; ram_mb: number } | null;
 	ssh_command: string | null;
+	access?: { user: string; host: string; command: string } | null;
 	vpn_required: boolean;
 }
 
@@ -19,6 +20,8 @@ const storageKey = (user: string) => `afterglow.booking-dismissals.${user}`;
 
 export function createBookingNotices(load: (signal: AbortSignal) => Promise<{ items: BookingNotice[] }>) {
 	const visible = writable<BookingNotice[]>([]);
+	// Every unexpired row, including ones dismissed on the dashboard: connection details stay reachable.
+	const current = writable<BookingNotice[]>([]);
 	let owner: Owner | null = null;
 	let rows: BookingNotice[] = [];
 	let dismissed = new Set<string>();
@@ -32,8 +35,9 @@ export function createBookingNotices(load: (signal: AbortSignal) => Promise<{ it
 		rows = rows.filter(row => Date.parse(row.ends_at) > now);
 		const items = rows.filter(row => !dismissed.has(row.reservation_id));
 		visible.set(items);
-		if (items.length) {
-			const next = Math.min(...items.map(row => Date.parse(row.ends_at)));
+		current.set(rows);
+		if (rows.length) {
+			const next = Math.min(...rows.map(row => Date.parse(row.ends_at)));
 			expiry = setTimeout(publish, Math.min(next - now, 2_147_483_647));
 		}
 	}
@@ -56,6 +60,12 @@ export function createBookingNotices(load: (signal: AbortSignal) => Promise<{ it
 		} finally {
 			if (request === pending) request = undefined;
 		}
+	}
+
+	/** A page that shows connection details reads again on entry instead of waiting for the poll. */
+	function reload() {
+		lastPoll = -Infinity;
+		return refresh();
 	}
 
 	function setOwner(next: Owner | null) {
@@ -95,7 +105,7 @@ export function createBookingNotices(load: (signal: AbortSignal) => Promise<{ it
 		};
 	}
 
-	return { visible, setOwner, refresh, dismiss, start };
+	return { visible, current, setOwner, refresh, reload, dismiss, start };
 }
 
 export function provideBookingNotices(feed: ReturnType<typeof createBookingNotices>) {
@@ -104,6 +114,7 @@ export function provideBookingNotices(feed: ReturnType<typeof createBookingNotic
 
 export function useBookingNotices() {
 	return getContext<ReturnType<typeof createBookingNotices> | undefined>(KEY) ?? {
-		visible: readable<BookingNotice[]>([]), dismiss: (_id: string) => {},
+		visible: readable<BookingNotice[]>([]), current: readable<BookingNotice[]>([]),
+		dismiss: (_id: string) => {}, reload: async () => {},
 	};
 }

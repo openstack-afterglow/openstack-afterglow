@@ -1,0 +1,5 @@
+- [x] Ready owner access, dismissal and copy
+- [x] Scoped display name editing and wrapping
+- [x] Guest CPU and detail layout
+- [x] Related backend/frontend suites, catalog and architecture check
+- Browser screenshot acceptance, full Svelte typecheck and full project gate were not verified in this worktree.

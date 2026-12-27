@@ -208,6 +208,8 @@ async def _validate_current_roles(conn: object, principal: McpPrincipal) -> None
             raise McpConsumerConnectionError("MCP credential differs from the issued role ceiling")
     # Nova flavor ACL inspection is admin-only. A restricted token can still
     # carry native admin, even though MCP never gains logical system authority.
+    conn._afterglow_roles = names
+    conn._afterglow_username = getattr(access, "username", None)
     conn._afterglow_compute_admin = any(name.lower() == "admin" for name in names)
 
 

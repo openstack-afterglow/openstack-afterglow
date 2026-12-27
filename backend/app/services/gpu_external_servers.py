@@ -32,6 +32,7 @@ from app.services import (
     gpu_external_policy,
     gpu_external_usage,
     gpu_resident,
+    gpu_resident_cpu,
     gpu_resident_ssh,
     identity_roles,
 )
@@ -68,10 +69,8 @@ class HostKeyRequest(_Strict):
     ssh_port: int = Field(default=22, ge=1, le=65535, strict=True)
 
 
-class CheckRequest(HostKeyRequest):
+class LoginRequest(HostKeyRequest):
     ssh_user: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
-    # What the manager compared with the server itself, as ``ssh-keygen -l`` prints it.
-    host_key_fingerprint: str = Field(pattern=r"^SHA256:[A-Za-z0-9+/]{43}$")
 
     @field_validator("ssh_user")
     @classmethod
@@ -81,7 +80,14 @@ class CheckRequest(HostKeyRequest):
         return value
 
 
-class AddRequest(CheckRequest):
+class CheckRequest(LoginRequest):
+    # What the manager compared with the server itself, as ``ssh-keygen -l`` prints it.
+    host_key_fingerprint: str = Field(pattern=r"^SHA256:[A-Za-z0-9+/]{43}$")
+
+
+class Registration(LoginRequest):
+    """What the manager decides about a server. The setup command knows it before the host key is known."""
+
     resident_id: UUID = Field(default_factory=uuid4)
     name: str
     # The manager read that Afterglow gets root on this server.
@@ -109,6 +115,10 @@ class AddRequest(CheckRequest):
         if self.reboot_allowed and self.reboot_confirmation != self.name:
             raise ValueError("allowing restarts needs the name of the server")
         return self
+
+
+class AddRequest(CheckRequest, Registration):
+    pass
 
 
 class RebootSettingRequest(_Strict):
@@ -351,14 +361,17 @@ async def check(principal: dict, request: CheckRequest) -> dict:
 
 
 def _stored_facts(facts: dict) -> dict:
-    return {key: facts[key] for key in ("os", "gpus", "gpu_source", "packages")}
+    return {
+        key: facts[key]
+        for key in ("os", "gpus", "gpu_source", "packages", "hardware", *gpu_external_guest.HARDWARE_FIELDS)
+    }
 
 
 def _same(row: GpuResidentInstance, domain: str, request: AddRequest) -> bool:
     return (
         row.domain_id == domain
         and is_external(row)
-        and row.name == request.name
+        and row.instance_request.get("instance_name", row.name) == request.name
         and row.floating_ip == str(gpu_external_policy.canonical(request.address))
         and row.instance_request["ssh_port"] == request.ssh_port
         and row.ssh_user == (request.ssh_user or gpu_resident_ssh.management_account(domain))
@@ -402,8 +415,6 @@ async def _store(candidate, facts: dict, keys: set[str], project: str, user: str
     domain, resident_id, stamp = candidate.domain_id, str(request.resident_id), base._db_time(base._clock())
     async with base._storage() as session:
         await base._lock_profiles(session, domain, {base._MODE_LOCK})
-        if await base.domain_mode(session, domain) != "resident":
-            raise HTTPException(409, "gpu_resident_mode_required")
         count = await session.scalar(
             select(func.count()).select_from(GpuResidentInstance).where(GpuResidentInstance.domain_id == domain)
         )
@@ -586,7 +597,9 @@ async def advance(row: GpuResidentInstance, now: datetime) -> None:
         note_failure(row.resident_id, str(exc))
         await gpu_resident._set_resident(row.resident_id, {row.status}, "starting", now=now, error_code=str(exc))
         return
-    await gpu_resident._set_resident(row.resident_id, {row.status}, "ready", now=now)
+    ready = await gpu_resident._set_resident(row.resident_id, {row.status}, "ready", now=now)
+    if ready is not None and ready.status == "ready":
+        await gpu_resident_cpu.observe(ready, now)
     await gpu_external_usage.sample(row)
 
 

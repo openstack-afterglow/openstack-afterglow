@@ -351,7 +351,7 @@ async def _project_usages(projects, resource_kinds, deadline):
     return usages
 
 
-async def _snapshot(client, domain_id, capabilities, *, project_id=None, allow_stale_caps=False):
+async def _snapshot(client, domain_id, capabilities, *, project_id=None, allow_stale_caps=False, before_usage=None):
     domain = await asyncio.to_thread(client.exact, "domains", domain_id)
     if domain["enabled"] is not True:
         raise ComputePoolUnavailable("compute_pool_domain_disabled")
@@ -381,6 +381,8 @@ async def _snapshot(client, domain_id, capabilities, *, project_id=None, allow_s
         rc not in {"CPU", "MEMORY_MB"} and rc not in qualified for rc in policy_resources
     )
     resource_kinds = _resource_kinds(capabilities)
+    if before_usage is not None:
+        await before_usage(client, domain_id, ids)
     usages = await _project_usages(projects, resource_kinds, client.deadline)
     keys = {"CPU", "MEMORY_MB"} | set(policy["limits"]) | {k for usage in usages.values() for k in usage}
     usage = {key: sum(row.get(key, 0) for row in usages.values()) for key in keys}
@@ -407,6 +409,7 @@ async def _snapshot(client, domain_id, capabilities, *, project_id=None, allow_s
             _aliases=capabilities["aliases"],
             _pci_aliases=capabilities["pci_aliases"],
             _resource_kinds=resource_kinds,
+            _project_usages=usages,
         )
     return result
 
@@ -428,12 +431,12 @@ async def _read_pool(conn, domain_id):
         raise ComputePoolUnavailable("compute_pool_native_unavailable") from exc
 
 
-async def project_pool_snapshot(conn, project_id):
+async def project_pool_snapshot(conn, project_id, *, before_usage=None):
     """Fresh operator proof; cancellation drains all independently owned reads."""
-    return await identity_roles._to_completion(_project_pool_snapshot(conn, project_id))
+    return await identity_roles._to_completion(_project_pool_snapshot(conn, project_id, before_usage=before_usage))
 
 
-async def _project_pool_snapshot(conn, project_id):
+async def _project_pool_snapshot(conn, project_id, *, before_usage=None):
     _identifier(project_id)
     try:
         async with _operator() as operator:
@@ -483,7 +486,7 @@ async def _project_pool_snapshot(conn, project_id):
             if project["enabled"] is not True:
                 raise ComputePoolUnavailable("compute_pool_project_disabled")
             capabilities = await flavor_automation_policy.capabilities()
-            return await _snapshot(client, domain_id, capabilities, project_id=project_id)
+            return await _snapshot(client, domain_id, capabilities, project_id=project_id, before_usage=before_usage)
     except ComputePoolUnavailable:
         raise
     except Exception as exc:

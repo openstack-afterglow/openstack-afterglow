@@ -15,7 +15,7 @@ from app.api.deps import CacheMode, cache_mode, get_os_conn, get_token_info
 from app.config import get_settings
 from app.models.compute import ImageDetail, ImageInfo
 from app.rate_limit import limiter
-from app.services import glance, image_verification
+from app.services import glance, image_verification, p2v_image
 from app.services.cache import cached_call, invalidate, ttl_static
 from app.services.image_refs import ImageReferenceError, image_reference_fields, normalize_image_reference
 
@@ -69,10 +69,16 @@ async def upload_image(
     os_distro: str | None = Form(None),
     gpu_vendor: glance.GpuVendor | None = Form(None),
     gpu_driver: glance.GpuDriver | None = Form(None),
+    hw_firmware_type: p2v_image.FirmwareType | None = Form(None),
+    import_source: p2v_image.ImportSource | None = Form(None),
     conn: openstack.connection.Connection = Depends(get_os_conn),
     token_info: dict = Depends(get_token_info),
 ):
-    """이미지 파일 업로드 (multipart/form-data). raw / qcow2 / vmdk 등 주요 포맷 지원."""
+    """이미지 파일 업로드 (multipart/form-data). raw / qcow2 / vmdk 등 주요 포맷 지원.
+
+    `import_source=p2v`는 물리 서버의 오프라인 전체 디스크 이미지다. private 가시성과 펌웨어 선택이
+    필수이며 raw/qcow2 헤더를 확인한 뒤 최소 부팅 볼륨 크기를 기록한다.
+    """
     pid = conn._afterglow_project_id
     if disk_format not in glance._ALLOWED_DISK_FORMATS:
         raise HTTPException(
@@ -84,6 +90,16 @@ async def upload_image(
     is_admin = token_info.get("is_system_admin", False)
     if visibility in {"public", "community"} and not is_admin:
         raise HTTPException(status_code=403, detail="public/community 가시성은 시스템 관리자만 설정할 수 있습니다")
+    if import_source == "p2v":
+        if visibility != "private":
+            raise HTTPException(status_code=400, detail="P2V 이미지는 private 가시성만 사용할 수 있습니다")
+        if hw_firmware_type is None:
+            raise HTTPException(status_code=400, detail="P2V 이미지는 BIOS 또는 UEFI 펌웨어를 선택해야 합니다")
+        if disk_format not in p2v_image.P2V_DISK_FORMATS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"P2V 가져오기에서 지원하지 않는 disk_format입니다. 허용: {sorted(p2v_image.P2V_DISK_FORMATS)}",
+            )
     if not (name or "").strip():
         raise HTTPException(status_code=400, detail="이미지 이름이 비어 있습니다")
     try:
@@ -100,6 +116,13 @@ async def upload_image(
             detail=f"파일이 최대 허용 크기({settings.app_max_upload_gb}GB)를 초과합니다",
         )
 
+    min_disk: int | None = None
+    if import_source == "p2v":
+        try:
+            min_disk = await asyncio.to_thread(p2v_image.required_disk_gib, file.file, disk_format)
+        except p2v_image.P2vImageError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     props: dict = {}
     if os_distro:
         props["os_distro"] = os_distro
@@ -107,6 +130,10 @@ async def upload_image(
         props["gpu_vendor"] = gpu_vendor
     if gpu_driver is not None:
         props["gpu_driver"] = gpu_driver
+    if hw_firmware_type is not None:
+        props["hw_firmware_type"] = hw_firmware_type
+    if import_source is not None:
+        props[p2v_image.IMPORT_SOURCE_PROPERTY] = import_source
 
     try:
         img = await asyncio.to_thread(
@@ -117,6 +144,7 @@ async def upload_image(
             visibility=visibility,
             data=file.file,
             properties=props or None,
+            **({"min_disk": min_disk} if min_disk is not None else {}),
         )
     except Exception as e:
         await rec(
@@ -242,6 +270,8 @@ async def update_image(
         )
         await invalidate("afterglow:glance:*:images")
         return (await image_verification.enrich([result]))[0]
+    except p2v_image.PrivateImportError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception:
         raise HTTPException(status_code=500, detail="이미지 메타데이터 수정 실패")
 

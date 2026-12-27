@@ -30,6 +30,18 @@ export interface HubImageJob {
   result?: unknown;
   devcontainer?: unknown;
 }
+/** Publications the caller can see, including those of other users and projects. */
+export interface HubPublishedImage {
+  id: string;
+  name: string;
+  project_id: string;
+  visibility: HubVisibility;
+  created_at: string;
+  /** The Hub sends the creator only when it is the caller. */
+  created_by?: string | null;
+  migration?: unknown;
+  composition?: unknown;
+}
 export interface HubInstanceOptions {
   images: { id: string; name: string; min_disk_gib: number; size_bytes: number; disk_format: string }[];
   flavors: { id: string; name: string; vcpus: number; ram_mib: number }[];
@@ -80,7 +92,27 @@ const buildPaths = { registry: '/registry-imports', dockerfile: '/dockerfile-bui
 const instancePath = (id: string) => `/instances/${encodeURIComponent(id)}`;
 
 export class HubRunError extends Error {
-  constructor(readonly status: number, readonly retryAt: number, message: string) { super(message); }
+  constructor(readonly status: number, readonly retryAt: number, message: string, readonly code = '') { super(message); }
+}
+
+const refusals = {
+  IMAGE_IN_USE: 'inUse', IMAGE_HAS_JOB: 'hasJob', IMAGE_MANAGED: 'managed', IMAGE_REFERENCED: 'referenced',
+  IMAGE_JOB_RUNNING: 'jobRunning', PROJECT_SCOPE_MISMATCH: 'scope',
+} as const;
+export type ImageDeleteReason = (typeof refusals)[keyof typeof refusals]
+  | 'conflict' | 'notFound' | 'rateLimited' | 'denied' | 'signedOut' | 'rejected' | 'unknown';
+/** Why a deletion did not succeed. `unknown` means it may still have happened. */
+export function imageDeleteReason(error: unknown): ImageDeleteReason {
+  if (!(error instanceof HubRunError) || error.status >= 500 || error.status === 408) return 'unknown';
+  if (Object.hasOwn(refusals, error.code)) return refusals[error.code as keyof typeof refusals];
+  switch (error.status) {
+    case 401: return 'signedOut';
+    case 403: return 'denied';
+    case 404: return 'notFound';
+    case 409: return 'conflict';
+    case 429: return 'rateLimited';
+    default: return 'rejected';
+  }
 }
 
 function retryDeadline(header: string | null): number {
@@ -124,7 +156,8 @@ async function request<T>(owner: HubRunOwner, signal: AbortSignal, path: string,
       bounded.throwIfAborted();
       const detail = envelope?.error?.message ?? envelope?.detail ?? response.statusText;
       throw new HubRunError(response.status, retryDeadline(response.headers.get('Retry-After')),
-        (typeof detail === 'string' ? detail : JSON.stringify(detail)) || String(response.status));
+        (typeof detail === 'string' ? detail : JSON.stringify(detail)) || String(response.status),
+        typeof envelope?.error?.code === 'string' ? envelope.error.code : '');
     }
     // A delete answers 204 with no body.
     if (response.status === 204) { accepted(undefined); return undefined as T; }
@@ -135,6 +168,24 @@ async function request<T>(owner: HubRunOwner, signal: AbortSignal, path: string,
   } finally { stop.forEach(unsubscribe => unsubscribe()); }
 }
 
+export const PUBLISHED_IMAGE_PAGE = 200;
+const publishedImagePages = 5;
+/** The Hub lists oldest first and has no owner filter, so read a bounded number of pages. */
+async function publishedImages(read: <T>(path: string) => Promise<T>): Promise<{ images: HubPublishedImage[]; truncated: boolean }> {
+  const images = new Map<string, HubPublishedImage>();
+  for (let page = 0; page < publishedImagePages; page++) {
+    const items = (await read<{ items?: HubPublishedImage[] } | null>(
+      `/published-images?limit=${PUBLISHED_IMAGE_PAGE}&offset=${page * PUBLISHED_IMAGE_PAGE}`))?.items;
+    if (!Array.isArray(items) || items.length > PUBLISHED_IMAGE_PAGE
+      || !items.every(row => (['id', 'name', 'project_id', 'visibility', 'created_at'] as const).every(key => typeof row?.[key] === 'string'))) {
+      throw new Error('Unexpected published image list');
+    }
+    for (const row of items) images.set(row.id, row);
+    if (items.length < PUBLISHED_IMAGE_PAGE) return { images: [...images.values()], truncated: false };
+  }
+  return { images: [...images.values()], truncated: true };
+}
+
 export function hubRunApi(owner: HubRunOwner, signal: AbortSignal) {
   const read = <T>(path: string) => request<T>(owner, signal, path);
   return {
@@ -142,6 +193,8 @@ export function hubRunApi(owner: HubRunOwner, signal: AbortSignal) {
     jobs: () => read<HubImageJob[]>('/image-jobs?limit=100'),
     job: (id: string) => read<HubImageJob>(`/image-jobs/${encodeURIComponent(id)}`),
     deleteJob: (id: string) => request<void>(owner, signal, `/image-jobs/${encodeURIComponent(id)}`, 'DELETE'),
+    publishedImages: () => publishedImages(read),
+    deletePublishedImage: (id: string) => request<void>(owner, signal, `/published-images/${encodeURIComponent(id)}`, 'DELETE'),
     build: (intent: HubBuildIntent, request_id: string) => request<HubImageJob>(owner, signal, buildPaths[intent.kind], 'POST', { ...intent.body, request_id }),
     options: () => read<HubInstanceOptions>('/instance-options'),
     instances: () => read<HubRunInstance[]>('/instances?limit=100'),
