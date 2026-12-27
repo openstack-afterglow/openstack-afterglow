@@ -2721,9 +2721,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "56ad8c4926045354dd80eb5b908d41121fdd5f928b5c21684bab9ee529bf7ae4",
-  "reviewed_at": "2026-12-27T14:02:06Z",
-  "summary": "Release 1.58.30: timeline name overlap, apply SQL148 in the bootstrap"
+  "source_sha256": "cc76c182166bd1a9d5ddbe816e94969c975fd44db3084a280f3822fa6baddff9",
+  "reviewed_at": "2026-12-27T15:12:28Z",
+  "summary": "Review mobile resident reservation toolbar, disclosures, full-width lanes and localized experience messages; desktop and API contracts unchanged."
 }
 ```
 <!-- architecture-review:end -->

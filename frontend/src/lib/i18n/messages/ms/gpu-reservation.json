@@ -193,6 +193,8 @@
 	"timeline.collection": "Sampel terakhir {time}",
 	"timeline.sampleStep": "Penggunaan direkod setiap {seconds} saat",
 	"timeline.filters": "Penapis jadual",
+	"timeline.mobileHelp": "Bantuan",
+	"timeline.mobileNotice": "Sebelum menempah",
 	"timeline.sort": "Isih",
 	"timeline.sortName": "Nama (lalai)",
 	"timeline.sortGpu": "GPU terbanyak",

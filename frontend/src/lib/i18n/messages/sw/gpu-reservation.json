@@ -193,6 +193,8 @@
 	"timeline.collection": "Sampuli ya mwisho {time}",
 	"timeline.sampleStep": "Matumizi hurekodiwa kila sekunde {seconds}",
 	"timeline.filters": "Vichujio vya ratiba",
+	"timeline.mobileHelp": "Msaada",
+	"timeline.mobileNotice": "Kabla ya kuweka nafasi",
 	"timeline.sort": "Panga",
 	"timeline.sortName": "Kwa jina (chaguomsingi)",
 	"timeline.sortGpu": "GPU nyingi zaidi",

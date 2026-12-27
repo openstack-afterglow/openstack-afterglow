@@ -193,6 +193,8 @@
 	"timeline.collection": "Last sample {time}",
 	"timeline.sampleStep": "Usage sampled every {seconds} s",
 	"timeline.filters": "Schedule filters",
+	"timeline.mobileHelp": "Help",
+	"timeline.mobileNotice": "Before you book",
 	"timeline.sort": "Sort",
 	"timeline.sortName": "Name (default)",
 	"timeline.sortGpu": "Most GPUs",
