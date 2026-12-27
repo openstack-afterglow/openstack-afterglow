@@ -9,7 +9,7 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import type { HistoryLane, HistoryResponse, HistoryStatus, ResidentInstance } from '$lib/types/gpuReservation';
 	import { gpuModelAt } from '$lib/utils/residentGpu';
-	import { HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, graphMax, laneSeries, type ResidentGraph } from '$lib/utils/residentMetrics';
+	import { HISTORY_TILES, RESIDENT_GRAPHS, SHARED_PARTS, formatMeasure, withSharedMemory, graphMax, laneSeries, type ResidentGraph } from '$lib/utils/residentMetrics';
 
 	/** Every measurement of one instance, large. It reads one period at a time and only for this instance. */
 	let { resident, token, projectId }: { resident: ResidentInstance; token: string; projectId: string } = $props();
@@ -52,7 +52,7 @@
 		return () => { request.abort(); clearInterval(timer); };
 	});
 
-	const lane = $derived<HistoryLane | undefined>(answer?.lanes[0]);
+	const lane = $derived<HistoryLane | undefined>(answer?.lanes[0] && withSharedMemory(answer.lanes[0]));
 	const gpu = $derived(device === 'all' ? undefined : Number(device));
 	const last = $derived(Math.max(0, (answer?.count ?? 1) - 1));
 	const index = $derived(Math.min(point ?? last, last));
@@ -84,6 +84,28 @@
 				at: (start + slot * step) * 1000, ...Object.fromEntries(graph.metrics.map((metric, position) => [metric, found[position]?.values[slot] ?? null])),
 			})),
 			formatValue: (value) => formatMeasure(value, unit, intlLocale()),
+			formatTime: (time) => timeFormat.format(time),
+			formatAxisTime: (time) => axisFormat.format(time),
+		};
+	}
+
+	/** The shared pool: the whole use drawn in the GPU colour, and the system's part over it, up to the size of the pool. */
+	const poolSize = $derived(Math.max(0, ...(lane?.memory_split?.total.values.filter((value) => value !== null) ?? [])));
+
+	function sharedChart(): ChartSpec {
+		const { gpu: held, system } = lane!.memory_split!;
+		return {
+			kind: 'time-series', xKey: 'at', domain: [0, poolSize || 1], tooltips: false, timeTickCount: 3,
+			series: [
+				{ key: 'used', label: t('shared.shared_gpu'), color: 'var(--color-chart-2)', area: true },
+				{ key: 'system', label: t('shared.shared_system'), color: 'var(--color-chart-3)', area: true },
+			],
+			data: Array.from({ length: answer!.count }, (_, slot) => {
+				const rest = system.values[slot] ?? null;
+				const gpuPart = held.values[slot] ?? null;
+				return { at: (answer!.start + slot * answer!.step_s) * 1000, system: rest, used: rest === null || gpuPart === null ? null : rest + gpuPart };
+			}),
+			formatValue: (value) => formatMeasure(value, 'B', intlLocale()),
 			formatTime: (time) => timeFormat.format(time),
 			formatAxisTime: (time) => axisFormat.format(time),
 		};
@@ -138,6 +160,18 @@
 			{#if drawn.length}
 				<p class="text-sm tabular-nums text-ink-2" id={`${id}-readout`} aria-live={point === null ? 'off' : 'polite'}>{timeFormat.format(at)}</p>
 				<div class="mt-2 grid min-w-0 gap-6 lg:grid-cols-2">
+					{#if lane.memory_split}
+						<div class="min-w-0" data-graph="shared">
+							<h3 class="text-sm font-semibold text-ink-0">{t('shared.title')}{poolSize ? ` · ${formatMeasure(poolSize, 'B', intlLocale())}` : ''}</h3>
+							<ul class="mb-1 flex flex-wrap gap-x-4 text-xs text-ink-1">
+								{#each SHARED_PARTS as part (part)}
+									{@const amount = lane.metrics[part]?.values[index]}
+									<li class="flex items-center gap-1.5"><span class="swatch swatch-{part}" aria-hidden="true"></span>{t(`shared.${part}`)} <strong class="tabular-nums">{amount == null ? t('shared.unknown') : formatMeasure(amount, 'B', intlLocale())}</strong></li>
+								{/each}
+							</ul>
+							{#if lane.memory_split.gpu.status === 'available'}<BklitChart spec={sharedChart()} height={200} label={t('shared.title')} />{/if}
+						</div>
+					{/if}
 					{#each drawn as graph (graph.key)}
 						<div class="min-w-0" data-graph={graph.key}>
 							<h3 class="text-sm font-semibold text-ink-0">{t(`graph.${graph.key}`)}</h3>
@@ -172,5 +206,8 @@
 	.graph-pointer:focus-visible { outline: 2px solid var(--color-accent); }
 	.graph-cursor { position: absolute; inset-block: 0; border-inline-start: 1px solid var(--color-accent); pointer-events: none; }
 	.mark { flex: none; width: 1rem; border-top: 0.1875rem solid var(--color-chart-1); }
+	.swatch { flex: none; width: 1rem; height: 0.625rem; border: 1px solid var(--color-line-2); }
+	.swatch-shared_gpu { background: var(--color-chart-2); }
+	.swatch-shared_system { background: var(--color-chart-3); }
 	.mark-second { border-top: 0.1875rem dashed var(--color-warm); }
 </style>

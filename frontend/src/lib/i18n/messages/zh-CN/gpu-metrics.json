@@ -64,5 +64,10 @@
 	"detail.noProvided": "此设备不提供：{items}",
 	"detail.noCollected": "此期间未采集：{items}",
 	"detail.loadError": "无法加载用量。",
-	"detail.peak": "最高 {value}"
+	"detail.peak": "最高 {value}",
+	"shared.shared_gpu": "GPU 占用",
+	"shared.shared_system": "CPU 与系统",
+	"shared.shared_free": "空闲",
+	"shared.unknown": "未知",
+	"shared.title": "CPU 与 GPU 共享内存"
 }

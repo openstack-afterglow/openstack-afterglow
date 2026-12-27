@@ -21,7 +21,7 @@
 	} from '$lib/utils/gpuReservationWindow';
 	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineTickSize, timelineZoomStart, timelineHistoryResolution, clampTimelineZoom, MAX_TIMELINE_ZOOM, MIN_TIMELINE_ZOOM, timelineTicks } from '$lib/utils/gpuTimeline';
 	import {
-		HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
+		HISTORY_TILES, RESIDENT_GRAPHS, SHARED_PARTS, formatMeasure, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
 	} from '$lib/utils/residentMetrics';
 
 	interface Props {
@@ -713,6 +713,12 @@
 					{#each hoverGraph.metrics as metric (metric)}
 						<p>{tm(`metric.${metric}`)}: {formatMeasure(valueAt(tiles, preview.residentId, metric, preview.at, preview.gpuIndex), hoverGraph.key === 'cpu' ? '%' : unit, intlLocale())}</p>
 					{/each}
+					{#if hoverGraph.key === 'cpu' && preview.gpuIndex === undefined && readings.get(preview.residentId)?.memory_split}
+						{#each SHARED_PARTS as part (part)}
+							{@const value = valueAt(tiles, preview.residentId, part, preview.at)}
+							<p>{tm(`shared.${part}`)}: {value === null ? tm('shared.unknown') : formatMeasure(value, 'B', intlLocale())}</p>
+						{/each}
+					{/if}
 				{/if}
 				<p>{t('timeline.dragHint')}</p>
 			</div>
@@ -752,6 +758,11 @@
 				{#each graph.metrics as metric, index (metric)}
 					<li class="flex items-center gap-1"><span class="mark" class:mark-second={index === 1}></span>{tm(`metric.${metric}`)}{unit && unit !== '%' && !unit.startsWith('B') ? ` (${unit})` : ''}</li>
 				{/each}
+				{#if [...readings.values()].some((lane) => lane.memory_split)}
+					{#each SHARED_PARTS as part (part)}
+						<li class="flex items-center gap-1"><span class="swatch swatch-{part}" aria-hidden="true"></span>{tm(`shared.${part}`)}</li>
+					{/each}
+				{/if}
 				<li class="flex items-center gap-1"><span class="legend-now"></span>{t('timeline.now')}</li>
 			</ul>
 			<p>{canRegister ? t('timeline.interactions') : t('timeline.description')}</p>
@@ -772,6 +783,12 @@
 			{#each shownGraph.metrics as metric, index (metric)}
 				<p class="summary-value" title={tm(`metric.${metric}`)}><span class="mark" class:mark-second={index === 1} aria-hidden="true"></span><span class="sr-only">{tm(`metric.${metric}`)}</span><span>{measured(residentId, metric, gpu, measureUnit)}</span></p>
 			{/each}
+			{#if shownGraph.key === 'cpu' && gpu === undefined && readings.get(residentId)?.memory_split}
+				{#each SHARED_PARTS as part (part)}
+					{@const value = measured(residentId, part, undefined, 'B')}
+					<p class="summary-value" data-shared={part} title={tm(`shared.${part}`)}><span class="swatch swatch-{part}" aria-hidden="true"></span><span class="sr-only">{tm(`shared.${part}`)}</span><span>{value === '—' ? tm('shared.unknown') : value}</span></p>
+				{/each}
+			{/if}
 			{#if max}<p class="summary-scale">0–{formatMeasure(max, measureUnit, intlLocale())}</p>{/if}
 		{:else}<p class="summary-scale">{tm('lane.machineOnly')}</p>{/if}
 	</div>
@@ -868,6 +885,9 @@
 	.summary-scale { color: var(--color-ink-2); font-size: var(--type-identifier); overflow-wrap: anywhere; }
 	/* A continuous and a dashed line: the colour is never the only difference. */
 	.mark { flex: none; width: 0.875rem; border-top: 0.1875rem solid var(--color-chart-1); }
+	.swatch { flex: none; width: 0.875rem; height: 0.625rem; border: 1px solid var(--color-line-2); }
+	.swatch-shared_gpu { background: color-mix(in oklab, var(--color-chart-2) 55%, transparent); }
+	.swatch-shared_system { background: color-mix(in oklab, var(--color-chart-3) 40%, transparent); }
 	.mark-second { border-top: 0.1875rem dashed var(--color-warm); }
 	.axis-label.axis-corner {
 		top: 0;

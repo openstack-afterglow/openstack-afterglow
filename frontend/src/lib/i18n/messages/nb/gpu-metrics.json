@@ -64,5 +64,10 @@
 	"detail.noProvided": "Oppgis ikke av denne maskinen: {items}",
 	"detail.noCollected": "Ikke samlet inn i denne perioden: {items}",
 	"detail.loadError": "Kunne ikke laste bruken.",
-	"detail.peak": "Høyest {value}"
+	"detail.peak": "Høyest {value}",
+	"shared.shared_gpu": "GPU",
+	"shared.shared_system": "CPU og system",
+	"shared.shared_free": "Ledig",
+	"shared.unknown": "Ukjent",
+	"shared.title": "Minne delt mellom CPU og GPU"
 }

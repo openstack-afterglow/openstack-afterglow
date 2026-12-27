@@ -1,4 +1,4 @@
-import type { HistoryLane, HistoryMetricKey, HistoryResponse, HistorySeries, HistoryStatus } from '$lib/types/gpuReservation';
+import type { CollectedMetricKey, HistoryLane, HistoryMetricKey, HistoryResponse, HistorySeries, HistoryStatus } from '$lib/types/gpuReservation';
 import type { TimelineRange } from './gpuTimeline';
 
 /** What the calendar can draw. A second line of the same graph is dashed and has the same unit. */
@@ -6,7 +6,7 @@ export interface ResidentGraph {
 	key: string;
 	/** `gpu`: one value for each GPU and a total. `machine`: only for the machine as a whole. */
 	scope: 'gpu' | 'machine';
-	metrics: readonly [HistoryMetricKey] | readonly [HistoryMetricKey, HistoryMetricKey];
+	metrics: readonly [CollectedMetricKey] | readonly [CollectedMetricKey, CollectedMetricKey];
 	/** Fixed upper end of the scale; without it the largest value that is loaded decides. */
 	max?: number;
 }
@@ -55,11 +55,58 @@ export interface HistoryTile {
 	lanes: ReadonlyMap<string, HistoryLane>;
 }
 
+export const SHARED_PARTS = ['shared_gpu', 'shared_system', 'shared_free'] as const;
+
+/**
+ * One pool shared by CPU and GPU: its parts as measurements of the machine, and the share of a single GPU where a
+ * dedicated GPU would show its VRAM. What was not measured stays null.
+ */
+export function withSharedMemory(lane: HistoryLane): HistoryLane {
+	const split = lane.memory_split;
+	if (!split) return lane;
+	const { gpu, system, total } = split;
+	const length = Math.max(gpu.values.length, system.values.length, total.values.length);
+	const derive = (unit: string, value: (index: number) => number | null): HistorySeries => {
+		const values = Array.from({ length }, (_, index) => value(index));
+		return values.some((item) => item !== null) ? { unit, status: 'available', values }
+			: { unit, status: gpu.status === 'available' ? 'not_collected' : gpu.status, values: [] };
+	};
+	const parts = {
+		shared_gpu: derive('B', (index) => gpu.values[index] ?? null),
+		shared_system: derive('B', (index) => system.values[index] ?? null),
+		shared_free: derive('B', (index) => {
+			const [held, rest, pool] = [gpu.values[index], system.values[index], total.values[index]];
+			return held == null || rest == null || pool == null ? null : Math.max(0, pool - held - rest);
+		}),
+	};
+	const gpu_metrics = { ...lane.gpu_metrics };
+	if (lane.gpu_count === 1) {
+		const shown = { ...gpu_metrics[0] };
+		const own = {
+			gpu_mem: derive('%', (index) => {
+				const [held, pool] = [gpu.values[index], total.values[index]];
+				return held == null || !pool ? null : Math.round(held / pool * 1000) / 10;
+			}),
+			gpu_mem_used: parts.shared_gpu,
+			gpu_mem_total: derive('B', (index) => total.values[index] ?? null),
+		};
+		for (const [metric, series] of Object.entries(own) as [HistoryMetricKey, HistorySeries][]) {
+			if (shown[metric]?.status !== 'available') shown[metric] = series;
+		}
+		gpu_metrics[0] = shown;
+	}
+	const metrics = { ...lane.metrics, ...parts };
+	if (lane.gpu_count === 1) for (const metric of ['gpu_mem', 'gpu_mem_used', 'gpu_mem_total'] as const) {
+		if (metrics[metric]?.status !== 'available' && gpu_metrics[0][metric]) metrics[metric] = gpu_metrics[0][metric];
+	}
+	return { ...lane, metrics, gpu_metrics };
+}
+
 export function historyTile(answer: HistoryResponse, index: number, range: TimelineRange): HistoryTile {
 	const { span } = HISTORY_TILES[range];
 	return {
 		start: answer.start * 1000, step: answer.step_s * 1000, end: (index + 1) * span, count: answer.count,
-		lanes: new Map(answer.lanes.map((lane) => [lane.resident_id, lane])),
+		lanes: new Map(answer.lanes.map((lane) => [lane.resident_id, withSharedMemory(lane)])),
 	};
 }
 
@@ -135,6 +182,24 @@ export function scaleMax(tiles: Iterable<HistoryTile>, graph: ResidentGraph, per
 		}
 	}
 	return largest < 0 ? 0 : graphMax(largest, graph, unit);
+}
+
+/**
+ * The shared pool as two stacked areas, one rectangle for each value: the system from 0, the GPU above it. Where the
+ * split is unknown nothing is filled.
+ */
+export function stackPaths(
+	gpu: readonly (number | null)[], system: readonly (number | null)[], total: readonly (number | null)[], height: number,
+): { gpu: string; system: string } {
+	const paths = { gpu: '', system: '' };
+	for (let index = 0; index < total.length; index += 1) {
+		const [held, rest, pool] = [gpu[index], system[index], total[index]];
+		if (held == null || rest == null || !pool) continue;
+		const y = (value: number) => (height - Math.min(Math.max(value, 0), pool) / pool * height).toFixed(1);
+		paths.system += `M${index},${y(0)}V${y(rest)}h1V${y(0)}Z`;
+		paths.gpu += `M${index},${y(rest)}V${y(rest + held)}h1V${y(rest)}Z`;
+	}
+	return paths;
 }
 
 export interface GraphPath { line: string; area: string }

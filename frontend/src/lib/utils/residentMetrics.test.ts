@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryLane, HistorySeries } from '$lib/types/gpuReservation';
 import {
-	HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, graphMax, graphPath, historyTile, historyTilesFor, lastValue, missingReason, niceMax, residentGraph, scaleMax, valueAt,
+	HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, graphMax, graphPath, historyTile, historyTilesFor, lastValue, missingReason, niceMax, residentGraph, scaleMax, stackPaths, valueAt, withSharedMemory,
 } from './residentMetrics';
 
 const HOUR = 3_600_000;
@@ -101,4 +101,23 @@ it('writes units exactly', () => {
 it('falls back to the first graph for a name that is no longer known', () => {
 	expect(residentGraph('gone')).toBe(RESIDENT_GRAPHS[0]);
 	expect(RESIDENT_GRAPHS.every((graph) => graph.metrics.length <= 2)).toBe(true);
+});
+
+describe('one memory pool shared by CPU and GPU', () => {
+	const bytes = (values: (number | null)[]) => ({ unit: 'B', status: 'available' as const, values });
+	const lane = withSharedMemory({
+		resident_id: 'spark', gpu_count: 1, gpu_models: {}, gpu_metrics: { 0: { gpu_mem: { unit: '%', status: 'not_provided', values: [] } } }, metrics: {},
+		memory_split: { gpu: bytes([80, null]), system: bytes([10, null]), total: bytes([100, 100]) },
+	});
+
+	it('shows the share of the GPU on its row and keeps unknown as null, not zero', () => {
+		expect(lane.metrics.shared_free?.values).toEqual([10, null]);
+		expect(lane.gpu_metrics[0]?.gpu_mem?.values).toEqual([80, null]);
+		expect(lane.gpu_metrics[0]?.gpu_mem_used?.values).toEqual([80, null]);
+		expect(lane.metrics.gpu_mem_total?.values).toEqual([100, 100]);
+	});
+
+	it('stacks the GPU on top of the system over the whole height', () => {
+		expect(stackPaths([80, null], [10, null], [100, 100], 48)).toEqual({ system: 'M0,48.0V43.2h1V48.0Z', gpu: 'M0,43.2V4.8h1V43.2Z' });
+	});
 });
