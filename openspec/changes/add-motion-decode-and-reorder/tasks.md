@@ -1,0 +1,4 @@
+- [ ] 1. Decode effect and tests
+- [ ] 2. Reorder action, handle, adoption and tests
+- [ ] 3. Localization, DESIGN.md Motion, ARCHITECTURE.md, CHANGELOG
+- [ ] 4. svelte-check, vitest, headless Chrome verification
