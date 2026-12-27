@@ -1,4 +1,6 @@
 {
+	"cpu.model": "CPU 型号",
+	"cpu.cores": "来宾系统 CPU 核心数",
 	"column.project": "项目",
 	"column.spec": "实例规格",
 	"column.image": "操作系统镜像",

@@ -1,4 +1,6 @@
 {
+	"cpu.model": "Model CPU",
+	"cpu.cores": "Teras CPU tetamu",
 	"column.project": "Projek",
 	"column.spec": "Spesifikasi tika",
 	"column.image": "Imej sistem operasi",

@@ -1,4 +1,6 @@
 {
+	"cpu.model": "CPU モデル",
+	"cpu.cores": "ゲスト CPU コア数",
 	"column.project": "プロジェクト",
 	"column.spec": "インスタンスの仕様",
 	"column.image": "OS イメージ",

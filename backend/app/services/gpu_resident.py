@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
+from app.models.activity import ActivityLog
 from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResidentInstance
 from app.models.gpu_reservations import (
     MAX_OPEN_RESERVATIONS_PER_USER,
@@ -40,6 +41,7 @@ from app.services import (
     gpu_keys,
     gpu_management,
     gpu_resident_capabilities,
+    gpu_resident_cpu,
     gpu_resident_expiry,
     gpu_resident_power,
     gpu_resident_ssh,
@@ -84,6 +86,7 @@ def _resident_dto(row: GpuResidentInstance, *, manager: bool, vpn: GpuResidentVp
         "gpu_count": row.gpu_count,
         # Of a server without a GPU in OpenStack; its size is what it is booked for.
         "compute": reservation_compute.size(row.instance_request),
+        "cpu": gpu_resident_cpu.dto(row),
         "status": row.status,
         "ready": row.status == "ready",
         "gpu_device_limit_enabled": gpu_resident_capabilities.gpu_device_limit_enabled(row),
@@ -346,6 +349,7 @@ def _requested_manifest(row: GpuResidentInstance) -> dict[str, Any]:
     from app.services import gpu_resident_protection, gpu_resident_removal
 
     recorded = {
+        gpu_resident_cpu.KEY,
         gpu_resident_power.KEY,
         gpu_resident_power.MODE_KEY,
         gpu_resident_protection.KEY,
@@ -891,6 +895,42 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
 # ---------------------------------------------------------------------------
 
 
+async def rename_resident(principal: dict, resident_id: str, name: str) -> dict[str, str]:
+    _, domain_id, user_id = _scope(principal)
+    async with base._storage() as session:
+        row = await session.scalar(
+            select(GpuResidentInstance)
+            .where(GpuResidentInstance.resident_id == resident_id, GpuResidentInstance.domain_id == domain_id)
+            .with_for_update()
+        )
+        if row is None or row.status == "removing":
+            raise HTTPException(404, "gpu_resident_not_found")
+        if row.name != name:
+            previous = row.name
+            row.name = name
+            try:
+                await session.flush()
+            except IntegrityError as exc:
+                raise HTTPException(409, "gpu_resident_name_taken") from exc
+            session.add(
+                ActivityLog(
+                    project_id=row.project_id,
+                    user_id=user_id,
+                    username=str(principal.get("username") or user_id)[:255],
+                    resource_type="instance",
+                    resource_id=resident_id,
+                    resource_name=name,
+                    action="gpu.resident_rename",
+                    status="success",
+                    service="afterglow",
+                    source="afterglow",
+                    extra={"previous_name": previous},
+                )
+            )
+            await session.commit()
+    return {"resident_id": resident_id, "name": name}
+
+
 async def set_gpu_device_limit(
     principal: dict, resident_id: str, enabled: bool, *, confirm_active_bookings: bool = False
 ) -> dict:
@@ -1381,6 +1421,7 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
             )
             if ready is not None and ready.status == "ready":
                 await gpu_resident_power.came_up(ready, now)
+                await gpu_resident_cpu.observe(ready, now)
         else:
             await _set_resident(row.resident_id, {row.status}, "starting", now=now)
 

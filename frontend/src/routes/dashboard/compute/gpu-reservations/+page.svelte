@@ -6,6 +6,7 @@
 	import { api } from '$lib/api/client';
 	import { apiMut } from '$lib/api/mutations';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
+	import GpuConnectionNotice from '$lib/components/gpu-reservation/GpuConnectionNotice.svelte';
 	import GpuAccessPanel from '$lib/components/gpu-reservation/GpuAccessPanel.svelte';
 	import GpuModeSettings from '$lib/components/gpu-reservation/GpuModeSettings.svelte';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
@@ -820,6 +821,8 @@
 		{/if}
 	{/if}
 
+	<GpuConnectionNotice />
+
 	{#if error}
 		<Alert tone="danger">{error}</Alert>
 		<Button variant="secondary" onclick={() => void loadData()}>{tc('autoRefresh.refreshNow')}</Button>
@@ -1148,9 +1151,9 @@
 {/if}
 
 {#if residentDetailId}
-	<SlidePanel onClose={closeResidentDetail} ariaLabel={td('detail.title')}>
+	<SlidePanel closePlacement="overlay" onClose={closeResidentDetail} ariaLabel={td('detail.title')}>
 		{#key residentDetailId}
-			<GpuResidentDetail residentId={residentDetailId} inPanel />
+			<GpuResidentDetail residentId={residentDetailId} inPanel onrenamed={() => void refreshBookings(true)} />
 		{/key}
 	</SlidePanel>
 {/if}

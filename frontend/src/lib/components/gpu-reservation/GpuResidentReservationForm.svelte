@@ -321,7 +321,10 @@
 				</SelectInput>
 			</Field>
 			{#if !editing && !loading && !periodError(now) && !modeLanes.length}<Alert tone="warning">{t('timeline.noBookableWindow')}</Alert>{/if}
-			{#if chosen && laneAvailable}<GpuSpec row={chosen} />{/if}
+			{#if chosen && laneAvailable}
+				<p class="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{chosen.name}</p>
+				<GpuSpec row={chosen} />
+			{/if}
 			{#if gpuCount > 1 && laneAvailable}
 				{#if editable}
 					<fieldset disabled={blocked}>

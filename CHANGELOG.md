@@ -15,6 +15,12 @@
 - Instances are ordered by vCPU, memory, total VRAM, largest single VRAM and GPU count (each selectable), with name, IP, status, usage and sizes. External server sizes are filled in by usage collection.
 - 예약 창은 고른 시간에 비어 있는 인스턴스·GPU만 보여 주며, CPU·RAM 줄에는 실제 수집값 그래프를 그립니다.
 - The booking form offers only instances and GPUs free in the chosen window, and CPU/RAM rows graph collected samples.
+- 등록된 인스턴스와 외부 서버의 상세 화면에 게스트가 보고한 CPU 모델과 코어 수를 표시합니다.
+- Registered instance and external server details show guest-reported CPU model and core count.
+
+- 고성능 컴퓨팅 예약 페이지에서 접속 가능한 본인 예약의 SSH 안내를 바로 열거나 나중에 다시 열 수 있습니다.
+- Open SSH details for your ready high-performance bookings on entry, or dismiss the notice and reopen them later.
+
 - 고성능 컴퓨팅 예약 인스턴스에 누락된 `curl`, `wget`, CA 인증서와 검증된 `uv`/`uvx`를 백그라운드에서 설치하고 상세 화면에 결과를 표시합니다. 기존 uv와 사용자별 환경은 유지됩니다.
 - High-performance reservation guests get missing `curl`, `wget`, CA certificates and verified `uv`/`uvx` in the background, with advisory status in instance details. Existing uv and per-user environments are preserved.
 
@@ -33,6 +39,12 @@
 
 - 상주 캘린더의 예약은 드래그로만 만듭니다(한 번 누르기로는 열리지 않음). 이동 간격 선택과 이전·다음 버튼, 상세 그래프의 '값을 볼 시점' 슬라이더를 없애고 그래프 위를 가리켜 값을 읽습니다.
 - Resident calendar bookings are drawn by dragging only. The interval choice, previous/next buttons and the detail graphs’ time slider are removed; point at a graph to read a value.
+- 인스턴스 상세 패널에서 닫기 버튼 위쪽 여백을 줄이고 사용량 그래프 축의 날짜 표기를 짧게 표시합니다.
+- The instance detail panel removes the extra close-button row and shortens usage graph date labels.
+
+- 도메인 매니저가 등록된 인스턴스와 외부 서버의 표시 이름을 수정할 수 있으며, 화면은 전체 이름을 줄바꿈해 표시합니다.
+- Domain managers can edit registered instance and external server display names; views wrap the full name.
+
 - 비상주 예약(비상주 인스턴스와 예약마다 생성하는 방식)은 지금부터 30분 뒤 이후에만 시작할 수 있습니다(`[gpu] on_demand_lead_minutes`). 상주 예약과 연장은 그대로입니다.
 - Non-resident bookings must start at least 30 minutes ahead. Resident bookings and extensions are unchanged.
 - Drover 클러스터 생성에서 워크로드를 먼저 선택하고, 앱 목록 상태·최소 사양·스키마 입력을 표시합니다.

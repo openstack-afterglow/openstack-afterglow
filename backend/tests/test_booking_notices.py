@@ -71,8 +71,10 @@ async def test_only_own_bookings_across_projects_and_domains(store, monkeypatch,
         "compute": {"vcpus": 16, "ram_mb": 65536},
         "ssh_command": "ssh -p 2222 alice@203.0.113.5",
         "vpn_required": False,
+        "access": {"user": "alice", "host": "203.0.113.5", "command": "ssh -p 2222 alice@203.0.113.5"},
     }
     assert items[1]["ssh_command"] is None
+    assert items[1]["access"] is None
 
 
 @pytest.mark.parametrize("missing", ["access_user", "floating_ip"])

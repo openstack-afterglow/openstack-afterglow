@@ -2,6 +2,12 @@
 
 ## Overview
 
+**Resident CPU and detail layout (source/local):** A successful readiness pass may read bounded `lscpu -J` output as the management account over pinned SSH. The existing registry JSON stores advisory guest CPU model and topology; generic models and missing facts remain unknown. The detail panel places its close button next to the title, and resident graph axes use compact labels independently of detailed timestamps. No SQL migration is needed.
+
+**Resident display names (source/local):** Domain managers update the domain-scoped registry name with an atomic activity entry. The 63-character rule and domain uniqueness remain; Nova and guest registration parameters are left untouched.
+
+**Booking connection notice (source/local):** The reservation page shares the root layout's owner-only `/api/v1/gpu-reservations/mine` notice feed (60-second poll while visible, one extra read on entry); dashboard-card dismissals do not remove connection details there. Only active bookings in their time window with complete access expose structured SSH fields; the existing command field is retained. Session storage records only dismissed booking IDs, not access details.
+
 **Stampede GPU admission (source/local):** `POST /api/v1/internal/k3s/gpu-admission/reservations` uses the existing K3s internal token and commits one globally single-use Drover key per VM (SQL 143). `gpu_admission` serializes fresh native Placement usage, pending holds, domain GPU pool, explicit project cap and effective project GPU quota in one InnoDB transaction. Managed Afterglow Nova create paths use the same ledger and send a dedicated marker; only pre-dispatch local cancellation can release an unused direct key. Reconciliation proves an exact Nova project/marker and matching Placement allocations included in usage before changing pending to converted. Terminal keys stay, uncertain holds have no TTL, and physical fit is not a reservation. The original endpoint remains advisory; deployment requires SQL 143 before enabling the new Drover writer.
 
 **Palimpsest Hub 게시 이미지 삭제 (source/local):** 프로젝트 Hub 화면은 caller identity로 게시 이미지와 종료 빌드 작업을 정리한다. BFF는 프로젝트 불일치를 차단하고 Hub가 소유권·쓰기 권한·참조 충돌을 최종 판정한다. 거부 사유와 미확정 결과를 구분하며 레이어 바이트는 삭제하지 않는다.
@@ -2697,9 +2703,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9974f4d47d868f7510e18070c3578b306a87410bb62d8943a935ecb8796b3f45",
-  "reviewed_at": "2026-12-27T07:03:23Z",
-  "summary": "resident calendar spec labels show plain vCPU and GiB sizes"
+  "source_sha256": "a2c4252d00370374ddfb916a9dd916912504bf4001d1fec5874e6117ee7da5a2",
+  "reviewed_at": "2026-12-27T08:25:46Z",
+  "summary": "Integrate names, SSH connection guidance and guest hardware with the zoomable drag-to-book calendar"
 }
 ```
 <!-- architecture-review:end -->

@@ -33,6 +33,7 @@ from app.models.gpu_reservations import (
     ExtendGpuReservationRequest,
     GpuGithubAccountRequest,
     GpuResidentInstanceRequest,
+    ResidentDisplayName,
     UpdateGpuReservationRequest,
     UpdateGpuReservationSettingsRequest,
     UpdateResidentPowerRequest,
@@ -188,6 +189,15 @@ async def add_gpu_resident_instance(
 class GpuDeviceLimitRequest(BaseModel):
     enabled: StrictBool
     confirm_active_bookings: StrictBool = False
+
+
+@router.put("/gpu-reservations/resident-instances/{resident_id}/display-name")
+async def rename_gpu_resident(
+    resident_id: UUID,
+    request: ResidentDisplayName,
+    principal: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident.rename_resident(principal, str(resident_id), request.name)
 
 
 @router.put("/gpu-reservations/resident-instances/{resident_id}/gpu-device-limit")

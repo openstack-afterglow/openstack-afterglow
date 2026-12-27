@@ -47,8 +47,8 @@
 	<section class={SECTION} aria-labelledby={`${id}-connect`}>
 		{@render heading(1, 'connect', t('connect.title'))}
 		<div class="grid gap-4 md:grid-cols-2">
-			<Field label={tn('resident.name')} for={`${id}-name`} help={tc('disk.nameHelp')} required>
-				<TextInput id={`${id}-name`} name="name" value={draft.name} maxlength={64} autocomplete="off" required oninput={(event) => typed(event, (value) => { draft.name = value; })} />
+			<Field label={tn('resident.name')} for={`${id}-name`} help={tc('disk.nameHelp') + ' ' + tn('resident.nameHint', { count: draft.name.length, max: 63 })} required>
+				<TextInput id={`${id}-name`} name="name" value={draft.name} maxlength={63} autocomplete="off" required oninput={(event) => typed(event, (value) => { draft.name = value; })} />
 			</Field>
 			<Field label={tr('management.sshUser')} for={`${id}-user`} help={tr('management.sshUserHelp')} required>
 				<TextInput id={`${id}-user`} name="ssh_user" value={server.user} maxlength={32} autocomplete="off" required oninput={(event) => typed(event, (value) => { server.user = value; })} />

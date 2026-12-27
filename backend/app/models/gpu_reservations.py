@@ -289,13 +289,24 @@ class ResidentProtectionChoice(BaseModel):
         return self
 
 
-class GpuResidentInstanceRequest(BaseModel):
-    """Non-secret VM shape for one always-on pooled GPU instance."""
-
+class ResidentDisplayName(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
-    resident_id: UUID = Field(default_factory=uuid4)
     name: str
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        normalized = normalize_requested_instance_name(value)
+        if not normalized:
+            raise ValueError("name is required")
+        return normalized
+
+
+class GpuResidentInstanceRequest(ResidentDisplayName):
+    """Non-secret VM shape for one always-on pooled GPU instance."""
+
+    resident_id: UUID = Field(default_factory=uuid4)
     management: Literal["managed", "linked"] = "managed"
     power_mode: GpuReservationMode = GpuReservationMode.RESIDENT
     ssh_user: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
@@ -310,14 +321,6 @@ class GpuResidentInstanceRequest(BaseModel):
     vpn_only: bool = Field(default=False, strict=True)
     # Without it, as from older clients, nothing is scheduled: copying a disk in use needs an explicit choice.
     protection: ResidentProtectionChoice | None = None
-
-    @field_validator("name")
-    @classmethod
-    def normalize_name(cls, value: str) -> str:
-        normalized = normalize_requested_instance_name(value)
-        if not normalized:
-            raise ValueError("name is required")
-        return normalized
 
     @field_validator("image_id", "flavor_id", "instance_id", "network_id", "availability_zone")
     @classmethod

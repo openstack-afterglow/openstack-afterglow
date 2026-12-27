@@ -32,6 +32,7 @@ from app.services import (
     gpu_external_policy,
     gpu_external_usage,
     gpu_resident,
+    gpu_resident_cpu,
     gpu_resident_ssh,
     identity_roles,
 )
@@ -367,7 +368,7 @@ def _same(row: GpuResidentInstance, domain: str, request: AddRequest) -> bool:
     return (
         row.domain_id == domain
         and is_external(row)
-        and row.name == request.name
+        and row.instance_request.get("instance_name", row.name) == request.name
         and row.floating_ip == str(gpu_external_policy.canonical(request.address))
         and row.instance_request["ssh_port"] == request.ssh_port
         and row.ssh_user == (request.ssh_user or gpu_resident_ssh.management_account(domain))
@@ -593,7 +594,9 @@ async def advance(row: GpuResidentInstance, now: datetime) -> None:
         note_failure(row.resident_id, str(exc))
         await gpu_resident._set_resident(row.resident_id, {row.status}, "starting", now=now, error_code=str(exc))
         return
-    await gpu_resident._set_resident(row.resident_id, {row.status}, "ready", now=now)
+    ready = await gpu_resident._set_resident(row.resident_id, {row.status}, "ready", now=now)
+    if ready is not None and ready.status == "ready":
+        await gpu_resident_cpu.observe(ready, now)
     await gpu_external_usage.sample(row)
 
 

@@ -58,7 +58,7 @@
 	const index = $derived(Math.min(point ?? last, last));
 	const at = $derived(answer ? (answer.start + index * answer.step_s) * 1000 : 0);
 	const timeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
-	const shortTimeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), period === '1d'
+	const axisFormat = $derived(new Intl.DateTimeFormat(intlLocale(), period === '1d'
 		? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : { month: 'numeric', day: 'numeric' }));
 	const graphs = $derived(RESIDENT_GRAPHS.filter((graph) => (graph.scope === 'gpu' ? resident.gpu_count > 0 : gpu === undefined)));
 	const scopeOf = (graph: ResidentGraph): number | undefined => (graph.scope === 'gpu' ? gpu : undefined);
@@ -84,7 +84,8 @@
 				at: (start + slot * step) * 1000, ...Object.fromEntries(graph.metrics.map((metric, position) => [metric, found[position]?.values[slot] ?? null])),
 			})),
 			formatValue: (value) => formatMeasure(value, unit, intlLocale()),
-			formatTime: (time) => shortTimeFormat.format(time),
+			formatTime: (time) => timeFormat.format(time),
+			formatAxisTime: (time) => axisFormat.format(time),
 		};
 	}
 

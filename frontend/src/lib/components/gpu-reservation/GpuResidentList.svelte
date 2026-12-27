@@ -92,7 +92,7 @@
 {/snippet}
 
 {#snippet instanceName({ resident }: Row)}
-	<a class="break-words font-medium text-accent underline underline-offset-2" href={residentDetailHref(resident.resident_id)} onclick={(event) => interceptResidentDetail(event, resident.resident_id, onopendetail)}>{resident.name}</a>
+	<a class="block min-w-0 whitespace-normal [overflow-wrap:anywhere] font-medium text-accent underline underline-offset-2" href={residentDetailHref(resident.resident_id)} onclick={(event) => interceptResidentDetail(event, resident.resident_id, onopendetail)}>{resident.name}</a>
 	<span class="block text-xs font-normal text-ink-2">{residentOriginLabel(resident.management)}</span>
 {/snippet}
 

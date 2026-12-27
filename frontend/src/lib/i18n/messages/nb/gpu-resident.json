@@ -1,4 +1,6 @@
 {
+	"cpu.model": "Prosessormodell",
+	"cpu.cores": "CPU-kjerner i gjesten",
 	"column.project": "Prosjekt",
 	"column.spec": "Instansspesifikasjoner",
 	"column.image": "Operativsystemavbildning",

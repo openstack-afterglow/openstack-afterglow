@@ -276,6 +276,7 @@ async def my_current_and_upcoming(principal: dict) -> dict[str, Any]:
                     "gpu_count": row.gpu_count,
                     "compute": reservation_compute.size(row.instance_request),
                     "ssh_command": access["command"] if access else None,
+                    "access": {k: access[k] for k in ("user", "host", "command")} if access else None,
                     "vpn_required": bool(private_only),
                 }
             )

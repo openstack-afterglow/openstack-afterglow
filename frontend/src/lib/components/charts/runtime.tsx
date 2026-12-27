@@ -46,7 +46,7 @@ function SeriesChart({ spec, options }: { spec: SeriesSpec; options: ChartRender
 		? { month: 'short', day: 'numeric', ...(span >= 366 * 86_400_000 ? { year: 'numeric' as const } : {}) }
 		: { hour: '2-digit', minute: '2-digit' }), [options.locale, span]);
 	const formatValue = spec.formatValue ?? ((value: number) => numberFormat.format(value));
-	const formatTime = spec.kind === 'time-series' ? spec.formatTime ?? ((value: number) => axisDateFormat.format(value)) : undefined;
+	const formatTime = spec.kind === 'time-series' ? spec.formatAxisTime ?? spec.formatTime ?? ((value: number) => axisDateFormat.format(value)) : undefined;
 	const formatTooltipTime = spec.kind === 'time-series' ? spec.formatTime ?? ((value: number) => dateFormat.format(value)) : undefined;
 	const tooltip = spec.tooltips ?? !spec.compact;
 	const rows = (point: Record<string, unknown>) => spec.series.filter((series) => isNumber(point[series.key])).map((series) => ({ color: series.color, label: series.label, value: formatValue(point[series.key] as number) }));

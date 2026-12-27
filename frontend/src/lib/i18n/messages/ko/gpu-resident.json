@@ -1,4 +1,6 @@
 {
+	"cpu.model": "CPU 모델",
+	"cpu.cores": "게스트 CPU 코어 수",
 	"column.project": "프로젝트",
 	"column.spec": "인스턴스 사양",
 	"column.image": "OS 이미지",
