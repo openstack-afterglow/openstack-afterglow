@@ -2699,9 +2699,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6ca230c228edd8670107771a0d8b79d4d8cd11c9304aa970b0ad890e99b6b0cb",
-  "reviewed_at": "2026-12-27T07:06:48Z",
-  "summary": "고성능 컴퓨팅 예약 건수 한도(기본 4, SQL 147): 두 생성 경로의 원자적 검사와 매니저 설정 API/UI 검토"
+  "source_sha256": "7504de903e7724f46ebaff6378c8f1d15a4b686f6a91a7abb3b56e5e5725d5ee",
+  "reviewed_at": "2026-12-27T07:45:48Z",
+  "summary": "고성능 컴퓨팅 예약 건수 한도(기본 4, SQL 147): 두 생성 경로의 MariaDB 경합·부트스트랩 검증 반영"
 }
 ```
 <!-- architecture-review:end -->
