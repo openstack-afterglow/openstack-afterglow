@@ -28,6 +28,7 @@ from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_external_server import GpuExternalServer
 from app.models.gpu_reservations import ssh_key_identity
 from app.services import (
+    gpu_external_dcgm,
     gpu_external_guest,
     gpu_external_policy,
     gpu_external_usage,
@@ -443,6 +444,7 @@ async def _store(candidate, facts: dict, keys: set[str], project: str, user: str
                 "instance_name": request.name,
                 "ssh_port": request.ssh_port,
                 REBOOT_ALLOWED: request.reboot_allowed,
+                gpu_external_dcgm.KEY: {"state": "queued", "reason": None},
                 **_stored_facts(facts),
             },
             status="starting",
@@ -543,6 +545,20 @@ async def recheck(principal: dict, resident_id: str) -> dict:
 
 
 @identity_roles._complete_mutation
+async def install_monitoring(principal: dict, resident_id: str) -> dict:
+    """Queue an idempotent manager request; the worker is the only installer."""
+    _, domain, user = gpu_resident._scope(principal)
+    async with base._storage() as session:
+        row = await _owned(session, domain, resident_id, lock=True)
+        if row.status == "removing":
+            raise HTTPException(404, "gpu_resident_not_found")
+        if gpu_external_dcgm.dto(row)["state"] not in {"queued", "installed"}:
+            gpu_external_dcgm.set_state(row, "queued")
+            session.add(_activity(row, user, "gpu.external_dcgm_install"))
+            await session.commit()
+        return gpu_external_dcgm.dto(row)
+
+
 async def set_reboot_allowed(principal: dict, resident_id: str, request: RebootSettingRequest) -> dict:
     """Allow or forbid restarts of one server. Forbidding needs no confirmation and also stops what is not done yet."""
     from app.services import gpu_resident_packages
@@ -597,20 +613,36 @@ async def advance(row: GpuResidentInstance, now: datetime) -> None:
         note_failure(row.resident_id, str(exc))
         await gpu_resident._set_resident(row.resident_id, {row.status}, "starting", now=now, error_code=str(exc))
         return
-    ready = await gpu_resident._set_resident(row.resident_id, {row.status}, "ready", now=now)
+    ready = (
+        row
+        if row.status == "ready" and row.last_error_code is None
+        else await gpu_resident._set_resident(row.resident_id, {row.status}, "ready", now=now)
+    )
     if ready is not None and ready.status == "ready":
         await gpu_resident_cpu.observe(ready, now)
     await gpu_external_usage.sample(row)
 
 
 async def _withdraw(row: GpuResidentInstance, now: datetime) -> None:
-    """Close every booking account on the server, then forget it. Nothing else on it is touched."""
+    """Close booking accounts and remove owned monitoring before forgetting the host."""
     try:
         await gpu_resident_ssh.sync(row, row.floating_ip, [])
     except gpu_resident_ssh.ManagementSshError as exc:
         note_failure(row.resident_id, str(exc))
         await gpu_resident._set_resident(row.resident_id, {"removing"}, "removing", now=now, error_code=str(exc))
         return
+    if gpu_external_dcgm.dto(row)["state"] != "not_installed":
+        result = await gpu_external_dcgm.run(row, "remove")
+        if result != "removed":
+            await gpu_resident._set_resident(
+                row.resident_id,
+                {"removing"},
+                "removing",
+                now=now,
+                error_code="gpu_external_dcgm_" + result,
+            )
+            _retry_at[row.resident_id] = time.monotonic() + RETRY_SECONDS
+            return
     await checkpoint()
     async with base._storage() as session:
         stored = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True)

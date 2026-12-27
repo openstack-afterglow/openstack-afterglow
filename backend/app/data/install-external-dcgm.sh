@@ -24,6 +24,12 @@ version() {
     record=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$1" 2>/dev/null) || return 0
     case $record in 'not-installed '*) ;; *) printf '%s' "${record#* }" ;; esac
 }
+package_identity() {
+    local binary
+    binary=$(dpkg-query -W -f='${binary:Package}' "$1") || return 1
+    [[ $binary =~ ^[a-z0-9.+:-]+$ ]] || return 1
+    stat -c '%d:%i:%y' "/var/lib/dpkg/info/$binary.list"
+}
 owned() { [[ ! -L $state && -f $state/owner && $(cat "$state/owner") == "$owner" ]]; }
 owned_link() { [[ -L $1 && $(readlink "$1") == "$2" ]]; }
 unused() { [[ ! -e $1 && ! -L $1 ]]; }
@@ -60,6 +66,9 @@ if [[ $mode == remove ]]; then
             current=$(version "$package")
             [[ -n $current ]] || continue
             grep -Fxq "$package $current" "$state/packages" || fail ownership_conflict
+            identity=$(package_identity "$package") || fail ownership_conflict
+            [[ -f $state/package-identities ]] &&
+                grep -Fxq "$package $identity" "$state/package-identities" || fail ownership_conflict
             installed+=("$package")
         done
     fi
@@ -145,7 +154,7 @@ while IFS= read -r archive; do
     package=$(dpkg-deb -f "$archive" Package)
     version=$(dpkg-deb -f "$archive" Version)
     grep -Fxq "$package $version" "$manifest"
-    ! dpkg-query -W -f='${db:Status-Status}\n' "$package" 2>/dev/null | grep -qvx 'not-installed'
+    if dpkg-query -W -f='${db:Status-Status}\n' "$package" 2>/dev/null | grep -qvx 'not-installed'; then exit 1; fi
     seen+=("$package")
 done
 [[ ${#seen[@]} == 2 && ${seen[0]} != "${seen[1]}" ]]
@@ -157,6 +166,13 @@ chmod 700 "$state/apt-guard"
 for unit in "${vendor[@]}"; do ln -s /dev/null "$units/$unit"; done
 systemctl daemon-reload
 apt-get install -y "${options[@]}" -o "DPkg::Pre-Install-Pkgs::=$state/apt-guard" "${pinned[@]}" >&2 || fail apt_failed
+# A manually reinstalled package, even at the same version, will have a different dpkg list file.
+# If APT was interrupted before we could record ownership, fail closed on cleanup.
+for package in "${packages[@]}"; do
+    identity=$(package_identity "$package") || fail ownership_conflict
+    printf '%s %s\n' "$package" "$identity"
+done > "$state/package-identities.tmp"
+mv -T "$state/package-identities.tmp" "$state/package-identities"
 [[ -x /usr/bin/dcgm-exporter && -r /etc/dcgm-exporter/default-counters.csv ]] || fail package_layout
 
 # Keep the vendor list intact. Extend a private copy with the same optional fields as the guest installer.

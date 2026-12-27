@@ -1,6 +1,6 @@
 """Usage of servers outside of OpenStack, which no Prometheus scrapes.
 
-The worker reads it over the same SSH path every two minutes and keeps it in the shared cache for as long as the timeline
+The worker reads it over the same SSH path every minute and keeps it in the shared cache for as long as the timeline
 goes back. A server without a sample has a gap; nothing is guessed.
 
 Samples are kept twice: every one of them in pieces of six hours, and averages of half an hour in pieces of a day, so that
@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from app.services import cache, gpu_external_guest, gpu_resident_ssh
 
 LOG = logging.getLogger(__name__)
-INTERVAL = 120
+INTERVAL = 60
 _CHUNK = 6 * 3600
 _DAY = 24 * 3600
 _AVERAGE = 1800
@@ -123,11 +123,15 @@ async def sample(resident, now: float | None = None) -> None:
         return
     try:
         status, output = await gpu_resident_ssh.run_output(
-            resident, resident.floating_ip, gpu_external_guest.USAGE, stdin="", limit=gpu_external_guest.MAX_OUTPUT
+            resident,
+            resident.floating_ip,
+            gpu_external_guest.USAGE,
+            stdin="",
+            limit=gpu_external_guest.MAX_USAGE_OUTPUT,
         )
-    except gpu_resident_ssh.ManagementSshError:
+    except (gpu_resident_ssh.ManagementSshError, TimeoutError):
         return
-    usage = gpu_external_guest.parse_usage(output if status == 0 else b"")
+    usage = gpu_external_guest.parse_usage(output if status == 0 else b"", unified=_unified(resident))
     _sampled[resident.resident_id] = (clock, usage["counters"])
     machine = {**usage["gauges"], **gpu_external_guest.rates(counters, usage["counters"])}
     stamp = int(clock)
@@ -203,7 +207,7 @@ async def history(resident, metrics: list[str], grid) -> History:
         # two measured ones is that drift, not an outage.
         for slot in range(1, len(values) - 1):
             before, after = values[slot - 1], values[slot + 1]
-            if grid.step <= INTERVAL and not slots[slot] and slots[slot - 1] and slots[slot + 1]:
+            if grid.step == 120 and not slots[slot] and slots[slot - 1] and slots[slot + 1]:
                 values[slot] = round((before + after) / 2, 1)
         return values
 
