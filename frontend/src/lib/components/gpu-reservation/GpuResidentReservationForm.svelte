@@ -276,8 +276,8 @@
 	}
 </script>
 
-<Modal open={true} onClose={oncancel} dismissible={!saving} labelledBy={titleId}>
-	<Card surface="modal" padding="md" class="w-[min(33rem,calc(100vw_-_2rem))]">
+<Modal open={true} mobileFullscreen onClose={oncancel} dismissible={!saving} labelledBy={titleId}>
+	<Card surface="modal" padding="md" class="resident-booking-sheet w-[min(33rem,calc(100vw_-_2rem))]">
 		<h2 id={titleId} class="text-lg font-semibold text-ink-0">{editing ? t('reserve.editTitle') : t('reserve.title')}</h2>
 		<p class="mt-1 text-sm text-ink-2">{ti('gpuReservation.timezone', { zone: timezone })}</p>
 		<form class="mt-4 space-y-3" data-tour="gpu-booking-form" aria-busy={saving} onsubmit={submit}>
@@ -335,7 +335,7 @@
 				{#if editable}
 					<fieldset disabled={blocked}>
 						<legend class="text-sm font-medium text-ink-1">{t('reserve.resource')}</legend>
-						<div class="flex flex-wrap gap-x-4">
+						<div class="booking-gpus flex flex-wrap gap-x-4">
 							{#each choices as index (index)}
 								<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" checked={indices.includes(index)} onchange={(event) => toggleGpu(index, event.currentTarget.checked)} /><span class="min-w-0 break-words">GPU {index}{modelOf(index)}</span></label>
 							{/each}
@@ -401,7 +401,7 @@
 			{#if confirming}
 				<Alert tone="warning">{t(confirming === 'cancel' ? 'reserve.confirmCancel' : 'reserve.confirmFinish')}</Alert>
 			{/if}
-			<div class="flex flex-wrap justify-end gap-2">
+			<div class="booking-actions flex flex-wrap justify-end gap-2">
 				{#if confirming && (confirming === 'finish' ? finishable : editable)}
 					<Button variant="secondary" disabled={saving} onclick={() => (confirming = null)}>{tc('actions.cancel')}</Button>
 					<Button variant="danger" disabled={blocked} ariaBusy={saving} onclick={() => confirming && updateStatus(confirming)}>{tc('actions.confirm')}</Button>
@@ -436,5 +436,34 @@
 	.booking-time:disabled {
 		background: var(--color-surface-input-disabled);
 		border-color: var(--color-line);
+	}
+	@media (max-width: 40rem) {
+		:global(.resident-booking-sheet.card) {
+			--sheet-padding: 1rem;
+			width: 100%;
+			min-height: 100%;
+			padding: max(var(--sheet-padding), env(safe-area-inset-top)) var(--sheet-padding) 0;
+			overflow: visible;
+			border: 0;
+			border-radius: 0;
+			display: flex;
+			flex-direction: column;
+		}
+		:global(.resident-booking-sheet) form { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+		:global(.resident-booking-sheet) form :global(button),
+		:global(.resident-booking-sheet) form :global(select),
+		:global(.resident-booking-sheet) form :global(input:not([type=checkbox], [type=radio])) { min-height: var(--control-touch-height); }
+		.booking-gpus { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 0.625rem; }
+		.booking-gpus label { cursor: pointer; line-height: 1.2; }
+		.booking-gpus input { flex: none; }
+		.booking-actions {
+			position: sticky;
+			bottom: 0;
+			z-index: 2;
+			margin: auto calc(-1 * var(--sheet-padding)) 0;
+			padding: 0.625rem var(--sheet-padding) max(0.625rem, env(safe-area-inset-bottom));
+			border-top: 1px solid var(--color-line);
+			background: var(--color-surface-raised);
+		}
 	}
 </style>

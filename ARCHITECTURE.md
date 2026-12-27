@@ -2721,9 +2721,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "cc76c182166bd1a9d5ddbe816e94969c975fd44db3084a280f3822fa6baddff9",
-  "reviewed_at": "2026-12-27T15:12:28Z",
-  "summary": "Review mobile resident reservation toolbar, disclosures, full-width lanes and localized experience messages; desktop and API contracts unchanged."
+  "source_sha256": "efc5a3621e6e1faa34698cd6dfb21fe552cc802ca58c9eb6c418b1c19b94d0da",
+  "reviewed_at": "2026-12-27T15:22:44Z",
+  "summary": "Review the opt-in full-screen mobile reservation dialog, checklist and sticky booking controls; no power-mode or API edits."
 }
 ```
 <!-- architecture-review:end -->
