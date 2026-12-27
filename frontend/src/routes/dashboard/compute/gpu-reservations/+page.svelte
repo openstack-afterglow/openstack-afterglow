@@ -877,7 +877,7 @@
 			{#if resident}
 				<GpuResidentManager {residents} {vpnAvailable} {vpnOnlyAvailable} {canManage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} externalEnabled={settings.external_servers_enabled ?? false} externalSetupCommand={settings.external_setup_command} setupAvailable={settings.server_setup_available ?? false} onchanged={() => refreshBookings()} onopendetail={$authReady ? openResidentDetail : undefined} />
 			{/if}
-			<GpuModeSettings mode={settings.mode} onchanged={loadData} />
+			{#if settings.mode === 'on_demand'}<GpuModeSettings mode={settings.mode} onchanged={loadData} />{/if}
 			<GpuBookingQuotaSettings onchanged={loadBookingQuota} />
 		</div>
 	{/if}
@@ -970,7 +970,7 @@
 				</div>
 				<form class="space-y-5" onsubmit={submitReservation}>
 					{#if !editing}<GpuBookingQuotaSummary quota={bookingQuota} />{/if}
-					<p class="text-sm text-ink-2">{td('power.lead', { minutes: leadMinutes })}</p>
+					{#if legacyTooSoon}<p class="text-sm text-state-danger-text" role="alert">{td('power.lead', { minutes: leadMinutes })}</p>{/if}
 					<input type="hidden" name="starts_at" value={fromLocalDateTime(startsLocal) ?? ''} />
 					<input type="hidden" name="ends_at" value={fromLocalDateTime(endsLocal) ?? ''} />
 					<div class="grid gap-4 md:grid-cols-2">
@@ -1177,7 +1177,7 @@
 {#if residentDetailId}
 	<SlidePanel closePlacement="overlay" onClose={closeResidentDetail} ariaLabel={td('detail.title')}>
 		{#key residentDetailId}
-			<GpuResidentDetail residentId={residentDetailId} inPanel onrenamed={() => void refreshBookings(true)} />
+			<GpuResidentDetail residentId={residentDetailId} inPanel onrenamed={() => void refreshBookings(true)} onpowerchanged={() => void refreshBookings(true)} />
 		{/key}
 	</SlidePanel>
 {/if}

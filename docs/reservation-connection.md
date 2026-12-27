@@ -17,6 +17,14 @@ Create and change requests (`POST /api/v1/gpu-reservations`, `POST …/resident`
 
 Domain managers can edit the display name from the registered resource detail. `PUT /api/v1/gpu-reservations/resident-instances/{id}/display-name` accepts `{ "name": "short-label" }` and only updates the registry name and activity log. Names must be unique within the working domain and are limited to 63 characters. This does not rename the underlying server.
 
+## Registered instance power policy
+
+Bookings do not select a power mode. For registered instances the form uses the chosen instance’s lead time in suggested times and explains the minimum only when the start is too early. The backend still enforces the minimum lead time (30 minutes by default) for a new or rescheduled non-resident booking.
+
+Domain managers can select the mode in the create wizard or confirm a later change in the instance management row or detail panel. The existing `PUT /api/v1/gpu-reservations/resident-instances/{id}/power` accepts `{ "mode": "resident" }` or `{ "mode": "on_demand", "confirm_shutdown": true }`. Linked instances, external servers and instances that disallow restart cannot opt in. Changing the policy does not change an existing booking. Reconciliation starts an off instance after a switch to resident; switching the other way does not shut down an instance in use or when a booking is near. Powering off does not release allocated GPU capacity.
+
+The domain’s separate booking mode and settings API are unchanged. The manager’s booking-mode card is shown only for domains still using per-booking VM creation.
+
 ## CPU details
 
 The detail page shows the guest-reported CPU model and the core count derived from its reported sockets and cores per socket. This is guest topology, not the physical host inventory or a count of logical threads. Generic hypervisor models and unreported fields are shown as unknown. The background worker uses a bounded, unprivileged `lscpu -J` read on the existing pinned SSH connection path for registered VMs and external servers. Details arrive after a successful management check; no schema migration is required.

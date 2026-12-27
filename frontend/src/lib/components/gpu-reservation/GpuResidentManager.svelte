@@ -10,7 +10,7 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
-	import type { ResidentInstance, ResidentLaneMetrics, ResidentMetricsResponse, ResidentStatus, ResidentStatusResponse } from '$lib/types/gpuReservation';
+	import type { ResidentInstance, ResidentLaneMetrics, ResidentMetricsResponse, ResidentStatus, ResidentPower, ResidentStatusResponse } from '$lib/types/gpuReservation';
 	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
 	import { READ_STALE_MS } from '$lib/utils/residentState';
@@ -128,6 +128,11 @@
 		}
 	}
 
+	function powerChanged(id: string, power: ResidentPower) {
+		rows = rows?.map(row => row.resident_id === id ? { ...row, power } : row) ?? null;
+		void changed();
+	}
+
 	async function changed(): Promise<void> {
 		await Promise.all([refresh(), onchanged()]);
 	}
@@ -185,7 +190,7 @@
 		{/if}
 		{#if rows !== null || !readFailed}
 			<div class="min-w-0" data-tour="gpu-resident-list">
-				<GpuResidentList {rows} {usage} {projects} {now} {fresh} {removing} onremove={remove} {onopendetail} />
+				<GpuResidentList {rows} {usage} {projects} {now} {fresh} {removing} onremove={remove} {onopendetail} powerDisabled={!authorized} onpowerchanged={powerChanged} />
 			</div>
 		{/if}
 		{#if readAt !== null && !readFailed}

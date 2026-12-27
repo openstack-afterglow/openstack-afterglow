@@ -2,10 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: { PUBLIC_API_BASE: 'http://localhost:8000' } }));
 vi.mock('$lib/api/client', () => ({
-	api: { get: mocks.get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), withExperience() { return this; } },
+	api: { get: mocks.get, post: vi.fn(), put: mocks.put, patch: vi.fn(), delete: vi.fn(), withExperience() { return this; } },
 	ApiError: class extends Error { status = 500; },
 	getBaseUrl: () => 'http://localhost:8000',
 }));
@@ -77,7 +77,20 @@ describe('tabs of the GPU reservation page', () => {
 		answer.resolve(settings(true));
 		await waitFor(() => expect(selected()).toBe(t('tab.manage')));
 		expect(manage()).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: tr('mode.title') })).toBeNull();
 		expect(address()).toBe(`${base}?tab=manage`);
+	});
+
+	it('lets only a legacy per-booking domain move to the instance schedule', async () => {
+		role = Promise.resolve({ ...settings(true), mode: 'on_demand' });
+		mocks.put.mockReset().mockImplementation(async () => { role = Promise.resolve(settings(true)); });
+		loadDocument(`${base}?tab=manage`);
+		render(Page);
+		await screen.findByRole('heading', { name: tr('mode.title') });
+		await fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${tr('mode.resident.name')}`) }));
+		await fireEvent.click(screen.getByRole('button', { name: tr('mode.apply') }));
+		expect(mocks.put).toHaveBeenCalledWith('/api/v1/gpu-reservations/settings', { mode: 'resident' }, 'test', 'alpha');
+		await waitFor(() => expect(screen.queryByRole('heading', { name: tr('mode.title') })).toBeNull());
 	});
 
 	it.each(['manage', 'vpn', 'nonsense'])('leads someone who may not see ?tab=%s to the default tab', async (tab) => {

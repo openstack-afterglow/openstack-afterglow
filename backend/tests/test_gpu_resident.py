@@ -1776,6 +1776,13 @@ async def test_gpu_device_limit_opt_in_without_active_booking(store, monkeypatch
 async def test_registered_power_requires_manager_confirmation_and_managed_instance(store, monkeypatch):
     local = await _seed_resident(store)
     linked = await _seed_resident(store, name="linked", management="linked")
+    external = await _seed_resident(store, name="external", management="external")
+    protected = await _seed_resident(store, name="reboot-protected")
+    removing = await _seed_resident(store, name="removing", status="removing")
+    async with store() as session:
+        row = await session.get(GpuResidentInstance, protected.resident_id)
+        row.instance_request = {**row.instance_request, "reboot_allowed": False}
+        await session.commit()
     foreign = await _seed_resident(store, name="foreign", domain_id="foreign")
 
     def path(resident):
@@ -1785,8 +1792,11 @@ async def test_registered_power_requires_manager_confirmation_and_managed_instan
     assert (await _call(_api(monkeypatch, manager=False), "PUT", path(local), json=body)).status_code == 403
     app = _api(monkeypatch, manager=True)
     assert (await _call(app, "PUT", path(local), json={"mode": "on_demand"})).status_code == 409
-    assert (await _call(app, "PUT", path(linked), json=body)).status_code == 409
-    assert (await _call(app, "PUT", path(foreign), json=body)).status_code == 404
+    for resident in (linked, external, protected):
+        rejected = await _call(app, "PUT", path(resident), json=body)
+        assert rejected.status_code == 409 and rejected.json()["detail"] == "gpu_resident_power_unsupported"
+    for resident in (foreign, removing):
+        assert (await _call(app, "PUT", path(resident), json=body)).status_code == 404
     response = await _call(app, "PUT", path(local), json=body)
     assert response.status_code == 200
     assert response.json()["mode"] == "on_demand"
@@ -1870,11 +1880,15 @@ async def test_two_workers_shut_an_idle_instance_down_once(store, vm, guest):
 )
 async def test_current_and_closely_following_bookings_keep_it_on(store, vm, guest, status, start, end):
     await _seed_mode(store)
-    lane = await _non_resident(store)
+    lane = await _seed_resident(store, ssh_host_key="pinned")
     now = datetime.now(UTC)
     await _reservation_row(
         store, lane, status=status, start=now + timedelta(minutes=start), end=now + timedelta(minutes=end)
     )
+    power = await gpu_resident_power.set_mode(
+        TOKEN, lane.resident_id, UpdateResidentPowerRequest(mode="on_demand", confirm_shutdown=True)
+    )
+    assert power["mode"] == "on_demand"
     assert (await _look(lane, vm, "ACTIVE", now)).status == "ready"
     guest.assert_not_awaited()
 
@@ -1927,6 +1941,49 @@ async def test_back_to_resident_switches_a_stopped_instance_on_again(store, vm, 
     await gpu_resident_power.set_mode(TOKEN, lane.resident_id, UpdateResidentPowerRequest(mode="resident"))
     assert (await _look(lane, vm, "SHUTOFF", now + timedelta(minutes=3))).status == "starting"
     assert vm.started == ["srv-a"]
+
+
+async def test_switch_to_resident_retries_an_exhausted_non_resident_start(store, vm):
+    await _seed_mode(store)
+    lane = await _non_resident(store, status="starting")
+    power = gpu_resident_power
+    now = datetime.now(UTC)
+    due = now + timedelta(seconds=30)
+    async with store() as session:
+        row = await session.get(GpuResidentInstance, lane.resident_id)
+        row.instance_request = {
+            **row.instance_request,
+            power.KEY: {
+                "state": power.STARTING,
+                "attempts": power.START_ATTEMPTS,
+                "since": base._db_time(now - timedelta(hours=1)).isoformat(),
+                "next_at": base._db_time(due).isoformat(),
+                "boots": [180],
+            },
+        }
+        row.last_error_code = power.FAILED
+        await session.commit()
+
+    await power.set_mode(TOKEN, lane.resident_id, UpdateResidentPowerRequest(mode="resident"))
+    await _look(lane, vm, "SHUTOFF", now)
+    assert vm.started == []  # Do not bypass the prior attempt's cooldown.
+    started = await _look(lane, vm, "SHUTOFF", due)
+    assert vm.started == ["srv-a"]
+    assert power.record(started)["attempts"] == 1
+    assert power.record(started)["since"] == base._db_time(due).isoformat()
+    assert power.record(started)["boots"] == [180]
+    assert started.last_error_code is None
+
+
+@pytest.mark.parametrize("status", ["pending", "starting", "resizing", "off", "stopping"])
+async def test_power_mode_changes_during_lifecycle_without_rewriting_the_status(store, status):
+    lane = await _seed_resident(store, status=status)
+    for mode in ("on_demand", "resident"):
+        result = await gpu_resident_power.set_mode(
+            TOKEN, lane.resident_id, UpdateResidentPowerRequest(mode=mode, confirm_shutdown=True)
+        )
+        assert result["mode"] == mode
+        assert (await gpu_resident._read_resident(lane.resident_id)).status == status
 
 
 async def test_the_account_the_guest_resolved_is_used_for_access_sync_and_withdrawal(store, vm):
