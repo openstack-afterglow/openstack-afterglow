@@ -1,4 +1,8 @@
 {
+	"timeline.zoomIn": "時間軸を拡大",
+	"timeline.zoomOut": "時間軸を縮小",
+	"timeline.zoomReset": "標準倍率に戻す",
+	"timeline.zoomHint": "Ctrl+ホイールまたはトラックパッドのピンチで拡大縮小します。Alt+ホイールまたは左右の矢印で移動し、+、−、0 キーで拡大、縮小、リセットします。",
 	"timeline.sortHardware": "ハードウェア優先順",
 	"timeline.hardware.cpu": "CPU コア",
 	"timeline.hardware.memory": "メモリ",

@@ -16,7 +16,7 @@
 		HOUR_MS, MAX_HORIZON_MS, QUARTER_HOUR_MS, defaultResidentSelection, residentWindowConflict, residentWindowTaken, selectResidentWindow,
 		statusHoldsResidentWindow, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
-	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineJump, timelineTicks, type TimelineRange } from '$lib/utils/gpuTimeline';
+	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineTickSize, timelineZoomStart, clampTimelineZoom, MAX_TIMELINE_ZOOM, MIN_TIMELINE_ZOOM, timelineTicks } from '$lib/utils/gpuTimeline';
 	import {
 		HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
 	} from '$lib/utils/residentMetrics';
@@ -35,14 +35,13 @@
 		readAt?: number | null;
 		metricsError?: boolean;
 		reservations: GpuReservation[];
-		range: TimelineRange;
+		zoomUser?: string | null;
 		graph?: string;
 		now: number;
 		historyMs: number;
 		canRegister: boolean;
 		selectedId: string | null;
 		statusLabel: (status: string) => string;
-		onrange: (range: TimelineRange) => void;
 		ongraph?: (graph: string) => void;
 		/** The visible period changed. Called often while scrolling. */
 		onview?: (from: number, to: number) => void;
@@ -63,14 +62,13 @@
 		readAt = null,
 		metricsError = false,
 		reservations,
-		range,
+		zoomUser,
 		graph: graphKey = 'use',
 		now,
 		historyMs,
 		canRegister,
 		selectedId,
 		statusLabel,
-		onrange,
 		ongraph,
 		onview,
 		onregister,
@@ -107,10 +105,16 @@
 	let scrollerWidth = $state(0);
 	let labelWidth = $state(0);
 	const trackWidth = $derived(Math.max(0, scrollerWidth - labelWidth));
-	// Choose the scale once, before placing the scroll position. Sidebar and data changes may resize the
-	// visible portion, but never the axis itself. Allow space for the desktop sidebar, labels and gutters.
-	const hourWidth = timelineHourWidth(typeof window === 'undefined' ? 0 : window.innerWidth - 570);
-	const scale = hourWidth / HOUR_MS;
+	const baseHourWidth = timelineHourWidth(typeof window === 'undefined' ? 0 : window.innerWidth - 570);
+	const zoomStorage = untrack(() => zoomUser ? `afterglow.calendar.zoom.${zoomUser}` : null);
+	let zoom = $state(untrack(() => {
+		try { return zoomStorage ? clampTimelineZoom(Number(localStorage.getItem(zoomStorage) ?? 1)) : 1; }
+		catch { return 1; }
+	}));
+	const hourWidth = $derived(baseHourWidth * zoom);
+	const scale = $derived(hourWidth / HOUR_MS);
+	let zoomStart: number | null = null;
+	const tickSize = $derived(timelineTickSize(hourWidth));
 	const viewSpan = $derived(trackWidth ? trackWidth / scale : DAY_MS);
 	const axisWidth = $derived((axisEnd - axisStart) * scale + 2 * EDGE);
 	const x = $derived.by(() => {
@@ -126,9 +130,9 @@
 	const drawnStep = $derived(Math.floor(viewStart / (viewSpan / 2)));
 	const drawnFrom = $derived(Math.max(axisStart, (drawnStep - 2) * (viewSpan / 2)));
 	const drawnTo = $derived(Math.min(axisEnd, (drawnStep + 5) * (viewSpan / 2)));
-	const ticks = $derived(timelineTicks({ start: drawnFrom, end: drawnTo, now, tick: HOUR_MS }));
+	const ticks = $derived(timelineTicks({ start: drawnFrom, end: drawnTo, now, tick: tickSize }));
 	const dates = $derived.by(() => {
-		const starts = timelineTicks({ start: Math.max(axisStart - DAY_MS, drawnFrom - 2 * DAY_MS), end: drawnTo + 2 * DAY_MS, now, tick: HOUR_MS })
+		const starts = timelineTicks({ start: Math.max(axisStart - DAY_MS, drawnFrom - 2 * DAY_MS), end: drawnTo + 2 * DAY_MS, now, tick: DAY_MS })
 			.filter((item) => item.major).map((item) => item.at);
 		return starts.slice(0, -1).flatMap((at, index) => {
 			const end = Math.min(axisEnd, starts[index + 1]);
@@ -151,8 +155,9 @@
 		untrack(() => {
 			cancelAnimationFrame(frame);
 			frame = 0;
-			const at = placedWidth ? viewStart + (placedWidth - width) / (2 * factor) : homeStart();
-			viewStart = Math.max(axisStart, Math.min(axisEnd - viewSpan, at));
+			const at = zoomStart ?? (placedWidth ? viewStart + (placedWidth - width) / (2 * factor) : homeStart());
+			zoomStart = null;
+			viewStart = Math.max(axisStart - EDGE / factor, Math.min(axisEnd - viewSpan + EDGE / factor, at));
 			placedWidth = width;
 			const left = EDGE + (viewStart - axisStart) * factor;
 			const ticket = ++placement;
@@ -179,18 +184,41 @@
 		// Once a booking is being drawn on a touch screen, the finger must not scroll any more.
 		const keepStill = (event: TouchEvent): void => { if (drag) event.preventDefault(); };
 		element.addEventListener('touchmove', keepStill, { passive: false });
-		const shiftWheel = (event: WheelEvent): void => {
-			if (!event.shiftKey || event.ctrlKey || event.deltaX || !event.deltaY || !event.cancelable) return;
-			const step = event.deltaMode === 1 ? hourWidth : event.deltaMode === 2 ? trackWidth : 1;
-			event.preventDefault();
-			element.scrollLeft += event.deltaY * step;
+		const wheel = (event: WheelEvent): void => {
+			if (!event.cancelable) return;
+			const step = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? trackWidth : 1;
+			if (event.ctrlKey) {
+				event.preventDefault();
+				changeZoom(zoom * Math.exp(-event.deltaY * step * 0.006), atPointer(event.clientX));
+			} else if ((event.altKey || event.shiftKey) && !event.deltaX && event.deltaY) {
+				event.preventDefault();
+				element.scrollLeft += event.deltaY * step;
+			}
 		};
-		element.addEventListener('wheel', shiftWheel, { passive: false });
+		let gestureZoom = 1;
+		let gestureAnchor = 0;
+		const startGesture = (event: Event): void => {
+			event.preventDefault();
+			gestureZoom = zoom;
+			gestureAnchor = atPointer((event as MouseEvent).clientX);
+		};
+		const pinch = (event: Event): void => {
+			event.preventDefault();
+			changeZoom(gestureZoom * (event as Event & { scale: number }).scale, gestureAnchor);
+		};
+		const endGesture = (event: Event): void => event.preventDefault();
+		element.addEventListener('wheel', wheel, { passive: false });
+		element.addEventListener('gesturestart', startGesture, { passive: false });
+		element.addEventListener('gesturechange', pinch, { passive: false });
+		element.addEventListener('gestureend', endGesture, { passive: false });
 		const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
 		observer?.observe(element);
 		return () => {
 			element.removeEventListener('touchmove', keepStill);
-			element.removeEventListener('wheel', shiftWheel);
+			element.removeEventListener('wheel', wheel);
+			element.removeEventListener('gesturestart', startGesture);
+			element.removeEventListener('gesturechange', pinch);
+			element.removeEventListener('gestureend', endGesture);
 			observer?.disconnect();
 		};
 	});
@@ -214,16 +242,35 @@
 		scroller?.scrollTo?.({ left: x(start), behavior: near && !still ? 'smooth' : 'instant' });
 	}
 
-	function navigate(direction: -1 | 0 | 1): void {
+	function atPointer(clientX: number): number {
+		if (!Number.isFinite(clientX)) return trackWidth / 2;
+		return Math.max(0, Math.min(trackWidth, clientX - (scroller?.getBoundingClientRect().left ?? 0) - labelWidth));
+	}
+
+	function changeZoom(value: number, anchor = trackWidth / 2): void {
+		const next = clampTimelineZoom(value);
+		if (!scroller || !trackWidth || next === zoom || drag) return;
+		const oldScale = baseHourWidth * zoom / HOUR_MS;
+		const start = zoomStart ?? (projecting ? viewStart : axisStart + (scroller.scrollLeft - EDGE) / oldScale);
+		zoomStart = timelineZoomStart(start, anchor, oldScale, baseHourWidth * next / HOUR_MS);
+		zoom = next;
+		preview = null;
+		try { if (zoomStorage) localStorage.setItem(zoomStorage, String(next)); } catch { /* optional preference */ }
+	}
+
+	function navigateToday(): void {
 		selectionError = '';
-		showFrom(direction === 0 ? homeStart() : timelineJump(viewStart, range, direction));
+		showFrom(homeStart());
 	}
 
 	function scrollKeys(event: KeyboardEvent): void {
 		if (event.target !== scroller || event.altKey || event.ctrlKey || event.metaKey) return;
 		if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-			showFrom(viewStart + (event.key === 'ArrowLeft' ? -1 : 1) * HOUR_MS);
-		} else if (event.key === 'Home') navigate(0);
+			showFrom(viewStart + (event.key === 'ArrowLeft' ? -1 : 1) * Math.min(tickSize, viewSpan / 3));
+		} else if (event.key === 'Home') navigateToday();
+		else if (event.key === '+' || event.key === '=') changeZoom(zoom * 1.4);
+		else if (event.key === '-') changeZoom(zoom / 1.4);
+		else if (event.key === '0') changeZoom(1);
 		else return;
 		event.preventDefault();
 	}
@@ -312,13 +359,6 @@
 			|| collator.compare(a.name, b.name) || a.resident_id.localeCompare(b.resident_id));
 	});
 	const firstBookableLane = $derived(visibleLanes.find((lane) => lane.status !== 'removing') ?? lanes.find((lane) => lane.status !== 'removing'));
-	const rangeOptions = $derived([
-		{ value: '1d', label: t('timeline.rangeDay') },
-		{ value: '3d', label: t('timeline.rangeThreeDays') },
-		{ value: '1w', label: t('timeline.rangeWeek') },
-		{ value: '2w', label: t('timeline.rangeTwoWeeks') },
-		{ value: '4w', label: t('timeline.rangeFourWeeks') },
-	]);
 
 	const dateFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', weekday: 'short' }));
 	const clockFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
@@ -461,14 +501,14 @@
 	<div class="flex flex-wrap items-center gap-2.5">
 		<h2 id="gpu-timeline-title" class="me-1 text-lg font-semibold text-ink-0">{t('timeline.title')}</h2>
 		<div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('timeline.navigation')}>
-			<Button variant="secondary" size="sm" ariaLabel={t('timeline.previous')} title={t('timeline.previous')} disabled={firstShown <= axisStart} onclick={() => navigate(-1)}>◀</Button>
-			<Button variant="secondary" size="sm" onclick={() => navigate(0)}>{t('timeline.today')}</Button>
-			<Button variant="secondary" size="sm" ariaLabel={t('timeline.next')} title={t('timeline.next')} disabled={viewEnd >= axisEnd - 60_000} onclick={() => navigate(1)}>▶</Button>
+			<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
+			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomOut')} title={t('timeline.zoomOut')} disabled={zoom <= MIN_TIMELINE_ZOOM} onclick={() => changeZoom(zoom / 1.4)}>−</Button>
+			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomReset')} title={t('timeline.zoomReset')} onclick={() => changeZoom(1)}>{numberFormat.format(Math.round(zoom * 100))}%</Button>
+			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomIn')} title={t('timeline.zoomIn')} disabled={zoom >= MAX_TIMELINE_ZOOM} onclick={() => changeZoom(zoom * 1.4)}>+</Button>
 		</div>
 		<p class="text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
 		<div class="flex flex-wrap items-center gap-1 text-xs text-ink-2">
 			<span>{tm('navigation.interval')}</span>
-			<ToggleGroup value={range} options={rangeOptions} onchange={(value) => onrange(value as TimelineRange)} ariaLabel={tm('navigation.interval')} />
 		</div>
 		<div class="ms-auto flex flex-wrap items-center gap-2">
 			{#if canRegister}
@@ -546,7 +586,8 @@
 			{#if cursor !== null}<Button variant="link" size="sm" onclick={() => (cursor = null)}>{tm('cursor.clear')}</Button>{/if}
 		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Keyboard users need to scroll the schedule independently of its booking buttons.) -->
-		<div bind:this={scroller} class="timeline-scroll rounded-md border border-line" role="region" aria-label={t('timeline.gridView')} tabindex="0" onscroll={scrolled} onkeydown={scrollKeys}>
+		<p id="timeline-zoom-help" class="sr-only">{t('timeline.zoomHint')}</p>
+		<div bind:this={scroller} class="timeline-scroll rounded-md border border-line" role="region" aria-label={t('timeline.gridView')} aria-describedby="timeline-zoom-help" tabindex="0" onscroll={scrolled} onkeydown={scrollKeys}>
 			<div class="timeline-grid" class:compact style:--axis-width="{axisWidth}px">
 				<div class="timeline-label axis-label axis-corner"><time class="visible-date" datetime={new Date(firstShown).toISOString()}>{dateFormat.format(firstShown)}</time>{t('reserve.lane')}</div>
 				<div class="lane-summary axis-label axis-corner">{cursor === null ? tm('column.latest') : clockFormat.format(cursor)}</div>
@@ -558,7 +599,7 @@
 						<span class="axis-day" style:left="{x(day.start)}px" style:width="{(day.end - day.start) * scale}px"><span class="axis-date">{dateFormat.format(day.at)}</span></span>
 					{/each}
 					{#each ticks as item (item.at)}
-						<time class="axis-tick" class:axis-midnight={item.major} datetime={new Date(item.at).toISOString()} style:left="{x(item.at)}px" style:width="{hourWidth}px">{clockFormat.format(item.at)}</time>
+						<time class="axis-tick" class:axis-midnight={item.major} datetime={new Date(item.at).toISOString()} style:left="{x(item.at)}px" style:width="{tickSize * scale}px">{tickSize >= DAY_MS ? dateFormat.format(item.at) : clockFormat.format(item.at)}</time>
 					{/each}
 					<span class="axis-now" style:left="{x(now)}px" title="{t('timeline.now')} {clockFormat.format(now)}"></span>
 				</div>

@@ -2697,9 +2697,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "07d610e1609d5f2f983200159bdec796623bb2dafe111635be8260719cb9eddf",
-  "reviewed_at": "2026-12-27T03:57:59Z",
-  "summary": "Calendar sorts real hardware; the external inspection records CPU, RAM and GPU memory separately from reservation capacity."
+  "source_sha256": "d85be01f9f26faceb73c980e3f651485457d9278be7bb0a467a86e0b62aa25d7",
+  "reviewed_at": "2026-12-27T04:19:35Z",
+  "summary": "Calendar zoom is pointer-anchored and keeps the viewport history requests bounded."
 }
 ```
 <!-- architecture-review:end -->

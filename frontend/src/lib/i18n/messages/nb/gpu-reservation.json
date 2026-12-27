@@ -1,4 +1,8 @@
 {
+	"timeline.zoomIn": "Zoom inn på tidsaksen",
+	"timeline.zoomOut": "Zoom ut på tidsaksen",
+	"timeline.zoomReset": "Tilbakestill zoom",
+	"timeline.zoomHint": "Bruk Ctrl+musehjul eller knip på styreflaten for å zoome. Bruk Alt+musehjul eller piltastene for å flytte. Trykk +, − eller 0 for å zoome inn, ut eller tilbakestille.",
 	"timeline.sortHardware": "Maskinvareprioritet",
 	"timeline.hardware.cpu": "CPU-kjerner",
 	"timeline.hardware.memory": "Minne",

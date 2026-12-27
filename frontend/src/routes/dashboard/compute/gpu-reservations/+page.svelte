@@ -50,7 +50,7 @@
 		MAX_HORIZON_MS, MAX_RESERVATION_MS, canExtend, endsSoon, defaultResidentSelection, nextQuarterHour, reservationWindowInvalid, residentMutationLevel,
 		type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
-	import { bookingGpuLabels, bookingHistoryWindows, type TimelineRange } from '$lib/utils/gpuTimeline';
+	import { bookingGpuLabels, bookingHistoryWindows, timelineHistoryResolution } from '$lib/utils/gpuTimeline';
 	import { ResidentHistory } from '$lib/utils/residentHistory.svelte';
 	import { HIGH_PERFORMANCE_RULE_PATH, carriedChoice, isSystem, systemSize, withoutChoice, type HighPerformanceRule } from '$lib/utils/highPerformance';
 	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
@@ -97,6 +97,8 @@
 	let bookingHistoryAnchor = Date.now() - REFRESH_HISTORY_DAYS * DAY_MS;
 	let allBookingHistory = false;
 	let loadingBookingList = $state(false);
+	let bookingHistoryTicket = 0;
+	let refillBookingHistory: (() => void) | undefined;
 	let bookingHistoryTimer: ReturnType<typeof setTimeout> | undefined;
 	const loadedBookingDays = new Set<number>();
 	const requestedBookingDays = new Map<number, AbortController>();
@@ -129,7 +131,6 @@
 		return api.get<HistoryResponse>(`/api/v1/gpu-reservations/resident-metrics/history?${params}`, token, projectId, { refresh: true, signal });
 	}, () => Date.now() - HISTORY_MS);
 	let graph = $state(typeof localStorage === 'undefined' ? 'use' : localStorage.getItem(GRAPH_KEY) ?? 'use');
-	let range = $state<TimelineRange>('1d');
 	let now = $state(Date.now());
 	let selectedId = $state<string | null>(null);
 	let bookingDraft = $state<(ReservationSelection & { residentId?: string }) | undefined>(undefined);
@@ -264,6 +265,8 @@
 	}
 
 	function stopBookingHistory(): void {
+		bookingHistoryTicket++;
+		refillBookingHistory = undefined;
 		clearTimeout(bookingHistoryTimer);
 		for (const controller of requestedBookingDays.values()) controller.abort();
 		requestedBookingDays.clear();
@@ -273,17 +276,23 @@
 	function scheduleBookingHistory(from: number, to: number): void {
 		if (allBookingHistory || loadingBookingList || !from || !to) return;
 		clearTimeout(bookingHistoryTimer);
+		const ticket = ++bookingHistoryTicket;
+		refillBookingHistory = undefined;
 		const wanted = bookingHistoryWindows(from, to, bookingHistoryAnchor, bookingHistoryAnchor + REFRESH_HISTORY_DAYS * DAY_MS - HISTORY_MS);
 		for (const [start, controller] of requestedBookingDays) {
 			if (wanted.some(([day]) => day === start)) continue;
 			controller.abort();
 			requestedBookingDays.delete(start);
 		}
-		bookingHistoryTimer = setTimeout(() => {
+		const attempted = new Set<number>();
+		const fill = (): void => {
+			if (ticket !== bookingHistoryTicket) return;
 			const { token, projectId } = $auth;
 			if (!token || !projectId) return;
 			for (const [start, end] of wanted) {
-				if (loadedBookingDays.has(start) || requestedBookingDays.has(start)) continue;
+				if (requestedBookingDays.size >= 3) break;
+				if (loadedBookingDays.has(start) || requestedBookingDays.has(start) || attempted.has(start)) continue;
+				attempted.add(start);
 				const controller = new AbortController();
 				requestedBookingDays.set(start, controller);
 				void readBookingWindow(token, projectId, start, end, controller.signal).then((rows) => {
@@ -296,9 +305,11 @@
 					if (!controller.signal.aborted) error = reservationErrorText(caught, t('gpuReservation.loadError'));
 				}).finally(() => {
 					if (requestedBookingDays.get(start) === controller) requestedBookingDays.delete(start);
+					refillBookingHistory?.();
 				});
 			}
-		}, 150);
+		};
+		bookingHistoryTimer = setTimeout(() => { refillBookingHistory = fill; fill(); }, 150);
 	}
 
 	async function showBookingList(): Promise<void> {
@@ -651,7 +662,7 @@
 	function showPeriod(from: number, to: number): void {
 		shown = { from, to };
 		if (settings?.mode === 'resident') {
-			measurements.show('1d', graph, from, to);
+			measurements.show(timelineHistoryResolution(to - from), graph, from, to);
 			scheduleBookingHistory(from, to);
 		}
 	}
@@ -864,6 +875,7 @@
 				</Alert>
 			</div>
 		{/if}
+		{#key $auth.userId}
 		<GpuResidentTimeline
 			lanes={residents}
 			{flavors}
@@ -877,19 +889,19 @@
 			readAt={measurements.readAt}
 			metricsError={measurements.failed}
 			reservations={residentReservations}
-			{range}
+			zoomUser={$auth.userId}
 			{now}
 			{graph}
 			historyMs={HISTORY_MS}
 			canRegister={$canWrite && !loading}
 			{selectedId}
 			{statusLabel}
-			onrange={(next) => (range = next)}
 			ongraph={changeGraph}
 			onview={showPeriod}
 			onregister={openRegistration}
 			onselect={selectReservation}
 		/>
+		{/key}
 	{:else}
 		<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{t('gpuReservation.intro')}</p>
 		<section aria-labelledby="gpu-capacity-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">

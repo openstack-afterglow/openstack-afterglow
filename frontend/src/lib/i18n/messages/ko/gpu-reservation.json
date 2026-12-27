@@ -1,4 +1,8 @@
 {
+	"timeline.zoomIn": "시간축 확대",
+	"timeline.zoomOut": "시간축 축소",
+	"timeline.zoomReset": "기본 배율로 복원",
+	"timeline.zoomHint": "Ctrl+휠 또는 트랙패드 핀치로 확대합니다. Alt+휠이나 좌우 화살표로 이동합니다. +, −, 0 키로 확대, 축소, 복원합니다.",
 	"timeline.sortHardware": "하드웨어 우선순위",
 	"timeline.hardware.cpu": "CPU 코어",
 	"timeline.hardware.memory": "메모리",

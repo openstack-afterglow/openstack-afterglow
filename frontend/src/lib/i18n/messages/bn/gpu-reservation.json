@@ -1,4 +1,8 @@
 {
+	"timeline.zoomIn": "সময় অক্ষ বড় করুন",
+	"timeline.zoomOut": "সময় অক্ষ ছোট করুন",
+	"timeline.zoomReset": "সময় অক্ষের জুম রিসেট করুন",
+	"timeline.zoomHint": "জুম করতে Ctrl+চাকা বা ট্র্যাকপ্যাডে পিঞ্চ করুন। সরাতে Alt+চাকা বা বাম ও ডান তীর ব্যবহার করুন। বড়, ছোট বা রিসেট করতে +, − বা 0 চাপুন।",
 	"timeline.sortHardware": "হার্ডওয়্যারের অগ্রাধিকার",
 	"timeline.hardware.cpu": "CPU কোর",
 	"timeline.hardware.memory": "মেমরি",

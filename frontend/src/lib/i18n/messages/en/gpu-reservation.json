@@ -1,4 +1,8 @@
 {
+	"timeline.zoomIn": "Zoom in on time",
+	"timeline.zoomOut": "Zoom out on time",
+	"timeline.zoomReset": "Reset time zoom",
+	"timeline.zoomHint": "Use Ctrl+wheel or trackpad pinch to zoom. Use Alt+wheel or left and right arrows to move. Press +, − or 0 to zoom in, zoom out or reset.",
 	"timeline.sortHardware": "Hardware priority",
 	"timeline.hardware.cpu": "CPU cores",
 	"timeline.hardware.memory": "Memory",

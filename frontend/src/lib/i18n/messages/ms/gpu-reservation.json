@@ -1,4 +1,8 @@
 {
+	"timeline.zoomIn": "Zum masuk pada paksi masa",
+	"timeline.zoomOut": "Zum keluar pada paksi masa",
+	"timeline.zoomReset": "Tetapkan semula zum masa",
+	"timeline.zoomHint": "Gunakan Ctrl+roda tetikus atau cubit pada pad sentuh untuk mengezum. Gunakan Alt+roda tetikus atau kekunci anak panah kiri dan kanan untuk bergerak. Tekan +, − atau 0 untuk zum masuk, keluar atau tetapkan semula.",
 	"timeline.sortHardware": "Keutamaan perkakasan",
 	"timeline.hardware.cpu": "Teras CPU",
 	"timeline.hardware.memory": "Memori",

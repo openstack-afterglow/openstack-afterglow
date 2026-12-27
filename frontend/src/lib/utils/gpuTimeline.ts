@@ -75,9 +75,11 @@ export function timelineTicks(window: TimelineWindow): TimelineTick[] {
 		first.setTime(first.getTime() - first.getMinutes() * 60_000 - first.getSeconds() * 1000 - first.getMilliseconds());
 		let at = first.getTime();
 		// Walk actual hours with local labels so daylight-saving transitions retain midnight ticks.
-		for (; at <= window.end; at += HOUR) {
-			const hour = new Date(at).getHours();
-			if (at >= window.start && hour % (window.tick / HOUR) === 0) ticks.push({ at, major: hour === 0 });
+		for (; at <= window.end; at += Math.min(window.tick, HOUR)) {
+			const date = new Date(at);
+			if (at >= window.start && (date.getHours() * HOUR + date.getMinutes() * 60_000) % window.tick === 0) {
+				ticks.push({ at, major: date.getHours() === 0 && date.getMinutes() === 0 });
+			}
 		}
 	}
 	return ticks;
@@ -170,4 +172,20 @@ export function vramSortValues(count: number, values: readonly (number | null)[]
 		return { totalVram: null, singleVram: null };
 	}
 	return { totalVram: values.reduce((sum, value) => sum + value, 0), singleVram: Math.max(...values) };
+}
+
+export const MIN_TIMELINE_ZOOM = 0.2;
+export const MAX_TIMELINE_ZOOM = 6;
+export const clampTimelineZoom = (zoom: number): number => Math.max(MIN_TIMELINE_ZOOM, Math.min(MAX_TIMELINE_ZOOM, Number.isFinite(zoom) ? zoom : 1));
+
+export function timelineZoomStart(start: number, anchor: number, oldScale: number, newScale: number): number {
+	return start + anchor * (1 / oldScale - 1 / newScale);
+}
+
+export function timelineTickSize(hourWidth: number): number {
+	return ([1 / 4, 1 / 2, 1, 2, 3, 6, 12, 24, 48].find((hours) => hours * hourWidth >= 44) ?? 48) * HOUR;
+}
+
+export function timelineHistoryResolution(span: number): TimelineRange {
+	return span <= 12 * HOUR ? '6h' : span <= 36 * HOUR ? '1d' : span <= 4 * DAY ? '3d' : '1w';
 }

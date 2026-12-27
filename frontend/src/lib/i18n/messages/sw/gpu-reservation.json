@@ -1,4 +1,8 @@
 {
+	"timeline.zoomIn": "Kuza mhimili wa muda",
+	"timeline.zoomOut": "Punguza mhimili wa muda",
+	"timeline.zoomReset": "Rejesha ukuzaji wa muda",
+	"timeline.zoomHint": "Tumia Ctrl+gurudumu au bana kwenye pedi mguso kukuza. Tumia Alt+gurudumu au mishale ya kushoto na kulia kusogeza. Bonyeza +, − au 0 kukuza, kupunguza au kurejesha.",
 	"timeline.sortHardware": "Kipaumbele cha maunzi",
 	"timeline.hardware.cpu": "Viini vya CPU",
 	"timeline.hardware.memory": "Kumbukumbu",

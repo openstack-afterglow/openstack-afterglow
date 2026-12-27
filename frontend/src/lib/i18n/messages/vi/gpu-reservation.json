@@ -1,4 +1,8 @@
 {
+	"timeline.zoomIn": "Phóng to trục thời gian",
+	"timeline.zoomOut": "Thu nhỏ trục thời gian",
+	"timeline.zoomReset": "Đặt lại mức thu phóng",
+	"timeline.zoomHint": "Dùng Ctrl+con lăn hoặc chụm ngón tay trên bàn di chuột để thu phóng. Dùng Alt+con lăn hoặc phím mũi tên trái và phải để di chuyển. Nhấn +, − hoặc 0 để phóng to, thu nhỏ hoặc đặt lại.",
 	"timeline.sortHardware": "Ưu tiên phần cứng",
 	"timeline.hardware.cpu": "Lõi CPU",
 	"timeline.hardware.memory": "Bộ nhớ",

@@ -1,5 +1,5 @@
 - [x] Hardware sorting and readable labels
-- [ ] Continuous zoom and navigation
+- [x] Continuous zoom and navigation
 - [ ] Drag-only booking and lane separation
 - [ ] CPU and RAM graphs
 - [ ] Time-based booking options

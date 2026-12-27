@@ -1,4 +1,8 @@
 {
+	"timeline.zoomIn": "放大时间轴",
+	"timeline.zoomOut": "缩小时间轴",
+	"timeline.zoomReset": "重置时间轴缩放",
+	"timeline.zoomHint": "按 Ctrl 滚动滚轮或用触控板捏合缩放。按 Alt 滚动滚轮或用左右方向键移动。按 +、− 或 0 放大、缩小或重置。",
 	"timeline.sortHardware": "硬件优先级",
 	"timeline.hardware.cpu": "CPU 核数",
 	"timeline.hardware.memory": "内存",

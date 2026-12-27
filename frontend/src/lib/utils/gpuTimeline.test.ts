@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareHardware, vramSortValues, bookingHistoryWindows, clipBlock, formatPercent, latestValue, matchesTimelineSpec, timelineHourWidth, timelineJump, timelineTicks, timelineWindow } from './gpuTimeline';
+import { timelineZoomStart, timelineTickSize, clampTimelineZoom, compareHardware, vramSortValues, bookingHistoryWindows, clipBlock, formatPercent, latestValue, matchesTimelineSpec, timelineHourWidth, timelineJump, timelineTicks, timelineWindow } from './gpuTimeline';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 
@@ -135,4 +135,13 @@ it('orders hardware by the stated priority and keeps unknown values last in both
 	}
 	expect(vramSortValues(2, [12, 24])).toEqual({ totalVram: 36, singleVram: 24 });
 	expect(vramSortValues(2, [12, null])).toEqual({ totalVram: null, singleVram: null });
+});
+
+it('keeps the pointer time stable through fractional zoom and selects readable ticks', () => {
+	const start = timelineZoomStart(1_000, 120, 0.1, 0.27);
+	expect(start + 120 / 0.27).toBeCloseTo(1_000 + 120 / 0.1);
+	expect(clampTimelineZoom(0)).toBe(0.2);
+	expect(clampTimelineZoom(9)).toBe(6);
+	expect(timelineTickSize(176)).toBe(15 * 60_000);
+	expect(timelineTickSize(8.8)).toBe(6 * 3600_000);
 });
