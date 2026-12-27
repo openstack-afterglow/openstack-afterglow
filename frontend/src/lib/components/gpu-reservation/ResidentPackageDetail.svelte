@@ -10,9 +10,11 @@
 		packageStatusTone, packageWarningText, type PackageDetail,
 	} from '$lib/utils/gpuPackages';
 	import PackageRows from './PackageRows.svelte';
+	import PackageRebootBlocked from './PackageRebootBlocked.svelte';
 
-	let { operationId, name, rebootAllowed = true, token, projectId, onclose }: {
+	let { operationId, residentId, name, rebootAllowed = true, token, projectId, onclose }: {
 		operationId: string;
+		residentId: string;
 		name: string;
 		rebootAllowed?: boolean;
 		token: string;
@@ -74,7 +76,7 @@
 			{#if detail.status === 'working'}<LoadingState variant="inline" label={packagePhaseText(detail)} />{/if}
 			{#if report?.reboot_required}<Pill tone="warning">{t('row.reboot')}</Pill>{/if}
 		</div>
-		{#if report?.reboot_required && !rebootAllowed}<Alert tone="warning">{t('reboot.blocked')}</Alert>{/if}
+		{#if report?.reboot_required && !rebootAllowed}<PackageRebootBlocked {residentId} />{/if}
 		{#if detail.error_code}
 			<Alert tone={detail.status === 'failed' ? 'danger' : 'warning'}>{packageErrorText(detail.error_code)}</Alert>
 		{/if}

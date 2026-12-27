@@ -145,5 +145,7 @@
 	"monitoring.reason.conflict": "기존 패키지 또는 서비스와 충돌합니다. 드라이버와 기존 서비스는 변경하지 않습니다.",
 	"monitoring.reason.prerequisites": "지원되는 Ubuntu와 NVIDIA 드라이버, 시스템 도구가 필요합니다.",
 	"monitoring.reason.metrics_unavailable": "Exporter에서 유효한 GPU 측정값을 읽지 못했습니다.",
-	"monitoring.reason.other": "설치가 완료되지 않았습니다. 호스트에서 설치 상태를 확인하세요."
+	"monitoring.reason.other": "설치가 완료되지 않았습니다. 호스트에서 설치 상태를 확인하세요.",
+	"reboot.forbidTitle": "{name}의 재부팅 금지",
+	"reboot.policyOnly": "이 설정을 저장하는 것만으로 서버가 재부팅되지는 않습니다."
 }

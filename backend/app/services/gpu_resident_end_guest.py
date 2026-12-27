@@ -247,6 +247,20 @@ if own:
     issues.add('booking_uid_active')
 if gpu:
     issues.add('booked_gpu_busy')
+rootless = None
+if uid and Path('/etc/systemd/user/afterglow-docker.service').is_file():
+    try:
+        socket = f'/run/user/{uid}/afterglow-docker/docker.sock'
+        sockets = Path('/proc/net/unix').read_text(errors='replace').splitlines()
+        marker = Path(f'/etc/afterglow-rootless/accounts/{user}-{uid}')
+        lingering = Path(f'/var/lib/systemd/linger/{user}')
+        if own or marker.exists() or lingering.exists() or any(line.endswith(' ' + socket) for line in sockets):
+            issues.add('rootless_cleanup_incomplete')
+        elif 'process_scan_incomplete' not in issues:
+            rootless = 'stopped'
+    except OSError:
+        issues.add('rootless_cleanup_incomplete')
+
 found = read(before_path) or {}
 present = {f'{pid}:{start}' for pid, start in own}
 remaining = {**gpu, **own}
@@ -254,6 +268,8 @@ report = {'clean': not issues, 'found': list(found.values()),
           'cleared': [entry for key, entry in found.items() if key not in present],
           'remaining': list(remaining.values())[:limit], 'remaining_count': len(remaining),
           'issues': sorted(issues)}
+if rootless:
+    report['rootless'] = rootless
 write(report_path, report)
 print('end ' + json.dumps(report, separators=(',', ':')))
 sys.exit(0 if report['clean'] else 75)

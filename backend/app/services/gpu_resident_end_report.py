@@ -12,6 +12,7 @@ _ISSUES = frozenset(
         "gpu_scan_incomplete",
         "process_scan_incomplete",
         "rootful_container_unattributed",
+        "rootless_cleanup_incomplete",
         "system_unit_active",
         "system_unit_scan_incomplete",
     }
@@ -26,7 +27,7 @@ def parse(output: bytes) -> dict | None:
         report = json.loads(output[4:])
     except (ValueError, RecursionError):
         return None
-    if not isinstance(report, dict) or report.keys() != {
+    if not isinstance(report, dict) or report.keys() - {"rootless"} != {
         "clean",
         "found",
         "cleared",
@@ -34,6 +35,8 @@ def parse(output: bytes) -> dict | None:
         "remaining_count",
         "issues",
     }:
+        return None
+    if "rootless" in report and report["rootless"] != "stopped":
         return None
     issues = report["issues"]
     if (

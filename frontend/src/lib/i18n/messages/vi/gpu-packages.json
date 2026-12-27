@@ -78,7 +78,7 @@
 	"reboot.action": "Khởi động lại",
 	"reboot.title": "Khởi động lại {name}",
 	"reboot.description": "Mọi công việc đang chạy sẽ kết thúc. Ổ đĩa, địa chỉ, tài khoản và khóa được giữ nguyên. nvidia-smi được kiểm tra sau khi khởi động lại.",
-	"reboot.blocked": "Cần khởi động lại nhưng thiết lập “Không khởi động lại máy chủ này” đang chặn. Afterglow sẽ không khởi động lại máy chủ. Người quản lý miền có thể thay đổi thiết lập trong chi tiết phiên bản.",
+	"reboot.blocked": "Cần khởi động lại nhưng cài đặt “Không khởi động lại máy chủ này” đang chặn thao tác. Người quản lý miền có thể đổi chính sách trong cài đặt phiên máy.",
 	"detail.title": "Thao tác gói trên {name}",
 	"detail.system": "Hệ điều hành",
 	"detail.kernel": "Nhân đang chạy",

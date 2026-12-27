@@ -12,6 +12,37 @@
 - 사용 가이드(`/docs`)와 GitHub Pages 문서의 배치를 바꿨습니다. 헤더는 스크롤하면 사라졌다가 떠 있는 바로 돌아오고, 문서 목록과 목차는 고정되며, 읽는 절이 표시됩니다. 글 끝에는 도움 요청 카드와 이전·다음 링크가 생겼고, 좁은 화면에서는 하단 바의 시트로 목록과 목차를 엽니다.
 - New documentation page layout for `/docs` and the GitHub Pages site: a header that returns as a floating bar, sticky page list and outline with the current section marked, a help card and previous/next links, and bottom-bar sheets on narrow screens.
 
+## [1.58.33] - 2026-12-27 (UTC)
+
+### Added
+
+- 도메인 매니저용 **인스턴스 설정** 화면을 추가했습니다. 인스턴스 목록·상세·패키지의 재부팅 차단 안내에서 열어, 외부 서버의 '이 서버를 재부팅하지 않음' 설정(확인 필요, 재부팅하지 않음)과 표시 이름·전원 방식·GPU 장치 제한을 바꾸고 게스트 도구 상태를 봅니다. 이름 변경·장치 제한·재부팅 설정은 상세에서 이 화면으로 옮겼습니다.
+- Added a per-instance settings page for domain managers, linked from the instance list, the detail and the blocked-restart notice in packages. It changes the external server's never-reboot setting (with confirmation; nothing is restarted), display name, power mode and GPU device limit, and shows guest tools status.
+- DGX Spark(GB10)처럼 CPU·GPU가 메모리를 공유하는 외부 서버에서 `GPU 점유`·`CPU·시스템`·`여유`를 측정해 누적 그래프로 보여 줍니다. 측정할 수 없으면 `알 수 없음`으로 표시합니다.
+- External servers whose CPU and GPU share memory (GB10) now show a stacked graph of GPU, CPU/system and free memory, measured from per-process GPU memory.
+- 예약 서버에서 `docker` 그룹 권한 없이 사용자별 Rootless Docker를 준비합니다. Docker, NVIDIA Toolkit, GPU 설정 상태를 구분하며 예약 종료 보고서에 Rootless Docker 정리 결과를 표시합니다.
+- Reservation guests can provision per-user Rootless Docker without `docker` group membership, with separate Docker, NVIDIA Toolkit and GPU setup status and a rootless cleanup result in the booking end report.
+
+### Changed
+
+- 예약의 접속 정보는 SSH 명령·계정·외부 IP·포트만 바로 보이고, SSH 키 지문·내부 IP·긴 안내는 "자세히"에 접혀 있습니다. 예약 알림에도 같은 항목과 인스턴스 이름을 표시합니다.
+- Connection details show the SSH command, account, external IP and port; fingerprints, the internal IP and long notes are folded away.
+- 예약 양식은 마지막 예약에 쓴 SSH 키 입력 방식, 저장된 키, GitHub 사용자 이름을 사용자별로 이 브라우저에 기억해 미리 선택합니다.
+- The reservation form preselects the SSH key method, saved key and GitHub user name of your last booking in this browser.
+- 고성능 컴퓨팅 예약의 관리자용 예약 한도를 별도 탭으로 옮기고, 이름·사용자 ID 검색과 페이지 탐색을 추가했습니다.
+- Moved booking limits to a dedicated manager tab with name and user ID search and pagination.
+- 고성능 컴퓨팅 예약 화면: 안내·경고 카드를 오른쪽 위 알림으로 옮기고(닫으면 다음 로그인 때 다시 표시, **1주일간 보지 않기**), 예약 한도는 **+ 사용 등록** 왼쪽의 작은 표시로 줄였으며, 일정표를 도구 줄 바로 아래에서 남은 높이만큼 보여 줍니다. 정렬·표시 옵션은 **보기 설정**으로 모았습니다.
+- HPC reservations: notices are now toasts, the booking quota is a short text beside the register button, and the schedule starts under the toolbar.
+- 모든 화면의 새로고침을 기호 버튼과 주기 선택이 붙은 하나의 컨트롤로 바꿨습니다.
+- Every refresh control is now one split button: force refresh plus the interval selector.
+- 상주 인스턴스 일정의 그래프가 레인 바닥의 좁은 높이에만 그려져 90% 위로 큰 빈 공간이 남던 문제를 고쳤습니다. 0–눈금 상한이 레인 전체 높이를 쓰고, CPU·메모리 눈금은 0–100%로 고정합니다. 용량 그래프(VRAM)는 용량이 상단입니다.
+- Resident schedule graphs now use the whole lane height, percentages always use a 0–100 scale, and capacity graphs end at the capacity.
+
+### Fixed
+
+- 다른 프로젝트에서 보거나 외부 서버에서 진행 중인 내 예약이 "보기만 할 수 있습니다"로 표시되고 "여기서 끝내기"가 나오지 않던 문제를 고쳤습니다.
+- Your own running booking can be ended again when it is viewed from another project or runs on an external server.
+
 ## [1.58.32] - 2026-12-27 (UTC)
 
 ### Fixed

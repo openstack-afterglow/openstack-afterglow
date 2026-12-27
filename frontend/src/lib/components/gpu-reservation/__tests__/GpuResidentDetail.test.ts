@@ -203,7 +203,7 @@ it('shows managers the size change and the owner the notice on the booking', asy
 	expect(within(screen.getByRole('region', { name: t('detail.bookings') })).getByText(t('resize.bookingWorking'))).toBeTruthy();
 });
 
-it('shows the restart setting of an external server to managers only', async () => {
+it('installs monitoring of an external server for managers only', async () => {
 	const { t: te } = await import('$lib/i18n/ns/gpu-external');
 	const external: ResidentInstance = {
 		...resident, management: 'external', instance_id: null, status: 'ready', ready: true, last_error_code: null,
@@ -215,47 +215,24 @@ it('shows the restart setting of an external server to managers only', async () 
 	mocks.get.mockImplementation(async (path: string) => path === settingsPath
 		? { mode: 'resident', can_manage: manager, resident_instances: [external] } : read(path));
 	const page = render(Detail);
-	// A server from before the setting has no value, which means that it is not restarted.
-	await screen.findByRole('button', { name: te('reboot.allow') });
 	mocks.post.mockResolvedValue({ state: 'queued', reason: null });
-	await fireEvent.click(screen.getByRole('button', { name: te('monitoring.install') }));
+	await fireEvent.click(await screen.findByRole('button', { name: te('monitoring.install') }));
 	expect(mocks.post.mock.calls[0][0]).toBe('/api/v1/gpu-reservations/external-servers/resident-one/monitoring');
 	await screen.findByText(te('monitoring.queued'));
-	expect(screen.getByText(te('reboot.off'))).toBeTruthy();
 	page.unmount();
 	manager = false;
 	render(Detail);
 	await screen.findByRole('heading', { name: 'Lab station' });
-	expect(screen.queryByText(te('reboot.title'))).toBeNull();
 	expect(screen.queryByText(te('monitoring.title'))).toBeNull();
 });
 
-
-it('warns before enabling, sends explicit confirmation only after acceptance, and disables without a prompt', async () => {
-	let enabled = false;
-	const read = mocks.get.getMockImplementation()!;
-	mocks.get.mockImplementation(async (path: string) => path === settingsPath
-		? { mode: 'resident', can_manage: true, resident_instances: [{ ...resident, gpu_device_limit_enabled: enabled }] }
-		: read(path));
-	mocks.put.mockImplementation(async (_path, body) => { enabled = body.enabled; });
+it.each([false, true])('links to instance settings only for managers (%s)', async (canManage) => {
+	mocks.get.mockImplementationOnce(async () => ({ mode: 'resident', can_manage: canManage, resident_instances: [resident] }));
 	render(Detail);
-	render(ConfirmDialog);
-	const enable = await screen.findByRole('button', { name: t('deviceLimit.turnOn') });
-	await fireEvent.click(enable);
-	let dialog = within(await screen.findByRole('dialog', { name: t('deviceLimit.confirmEnable') }));
-	expect(mocks.put).not.toHaveBeenCalled();
-	await fireEvent.click(dialog.getByRole('button', { name: tc('actions.cancel') }));
-	expect(mocks.put).not.toHaveBeenCalled();
-	await fireEvent.click(enable);
-	dialog = within(await screen.findByRole('dialog', { name: t('deviceLimit.confirmEnable') }));
-	await fireEvent.click(dialog.getByRole('button', { name: t('deviceLimit.turnOn') }));
-	const disable = await screen.findByRole('button', { name: t('deviceLimit.turnOff') });
-	const path = '/api/v1/gpu-reservations/resident-instances/resident-one/gpu-device-limit';
-	expect(mocks.put).toHaveBeenCalledWith(path, { enabled: true, confirm_active_bookings: true }, expect.any(String), 'alpha');
-	await fireEvent.click(disable);
-	await screen.findByRole('button', { name: t('deviceLimit.turnOn') });
-	expect(screen.queryByRole('dialog')).toBeNull();
-	expect(mocks.put).toHaveBeenLastCalledWith(path, { enabled: false }, expect.any(String), 'alpha');
+	await screen.findByRole('heading', { name: resident.name });
+	const link = screen.queryByRole('link', { name: t('settings.title') });
+	if (canManage) expect(link?.getAttribute('href')).toBe('/dashboard/compute/gpu-reservations/resident/resident-one/settings');
+	else expect(link).toBeNull();
 });
 
 it.each(['resident', 'on_demand'] as const)('confirms the change from %s in the detail panel', async (mode) => {

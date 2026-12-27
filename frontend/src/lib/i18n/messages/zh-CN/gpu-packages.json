@@ -78,7 +78,7 @@
 	"reboot.action": "重启",
 	"reboot.title": "重启 {name}",
 	"reboot.description": "所有正在运行的工作都会结束。磁盘、地址、账号和密钥会保留。重启后会检查 nvidia-smi。",
-	"reboot.blocked": "需要重启，但被“不要重启此服务器”设置阻止。Afterglow 不会重启此服务器。域管理员可以在实例详情中更改该设置。",
+	"reboot.blocked": "需要重启，但“不要重启此服务器”设置阻止了重启。域管理员可以在实例设置中更改此策略。",
 	"detail.title": "{name} 的软件包操作",
 	"detail.system": "操作系统",
 	"detail.kernel": "运行中的内核",

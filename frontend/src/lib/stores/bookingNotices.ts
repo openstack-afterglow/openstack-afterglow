@@ -9,6 +9,7 @@ export interface BookingNotice {
 	gpu_count: number;
 	compute: { vcpus: number; ram_mb: number } | null;
 	ssh_command: string | null;
+	instance_name?: string | null;
 	access?: { user: string; host: string; command: string } | null;
 	vpn_required: boolean;
 }

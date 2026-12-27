@@ -145,5 +145,7 @@
 	"monitoring.reason.conflict": "বিদ্যমান প্যাকেজ বা পরিষেবার সঙ্গে দ্বন্দ্ব রয়েছে। ড্রাইভার বা বিদ্যমান পরিষেবা পরিবর্তন করা হবে না।",
 	"monitoring.reason.prerequisites": "সমর্থিত Ubuntu সংস্করণ, NVIDIA ড্রাইভার ও সিস্টেম টুল প্রয়োজন।",
 	"monitoring.reason.metrics_unavailable": "এক্সপোর্টার বৈধ GPU নমুনা ফেরত দেয়নি।",
-	"monitoring.reason.other": "ইনস্টলেশন সম্পূর্ণ হয়নি। হোস্টে ইনস্টলেশনের অবস্থা পরীক্ষা করুন।"
+	"monitoring.reason.other": "ইনস্টলেশন সম্পূর্ণ হয়নি। হোস্টে ইনস্টলেশনের অবস্থা পরীক্ষা করুন।",
+	"reboot.forbidTitle": "{name} পুনরায় চালু করা নিষিদ্ধ করুন",
+	"reboot.policyOnly": "এই সেটিং সংরক্ষণ করলে সার্ভার পুনরায় চালু হয় না।"
 }

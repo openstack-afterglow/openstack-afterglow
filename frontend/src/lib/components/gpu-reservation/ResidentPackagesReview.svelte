@@ -10,6 +10,7 @@
 	} from '$lib/utils/gpuPackages';
 	import PackageBookings from './PackageBookings.svelte';
 	import PackageRows from './PackageRows.svelte';
+	import PackageRebootBlocked from './PackageRebootBlocked.svelte';
 
 	interface RunItem { resident_id: string; check_id: string; affected_ids: string[]; removals: string[] }
 	let { instances, skipped, request, token, projectId, sending, error, onclose, onstart }: {
@@ -94,7 +95,7 @@
 					<h3 id={`${id}-${row.resident_id}`} class="break-words font-medium text-ink-0">{row.name}</h3>
 					{#if report.reboot_required}<Pill tone="warning">{t('row.reboot')}</Pill>{/if}
 				</div>
-				{#if report.reboot_required && row.reboot_allowed === false}<Alert flat tone="warning">{t('reboot.blocked')}</Alert>{/if}
+				{#if report.reboot_required && row.reboot_allowed === false}<PackageRebootBlocked flat residentId={row.resident_id} />{/if}
 				<p class="text-sm text-ink-2">
 					{#if report.os}{packageOsText(report.os)} · {/if}{t('row.pending', { pending: report.totals?.pending ?? 0, security: report.totals?.security ?? 0 })}
 				</p>

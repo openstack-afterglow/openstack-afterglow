@@ -8,7 +8,9 @@
 
 **Resident display names (source/local):** Domain managers update the domain-scoped registry name with an atomic activity entry. The 63-character rule and domain uniqueness remain; Nova and guest registration parameters are left untouched.
 
-**Booking connection notice (source/local):** The reservation page shares the root layout's owner-only `/api/v1/gpu-reservations/mine` notice feed (60-second poll while visible, one extra read on entry); dashboard-card dismissals do not remove connection details there. Only active bookings in their time window with complete access expose structured SSH fields; the existing command field is retained. Session storage records only dismissed booking IDs, not access details.
+**Booking page notices (source/local):** `ui/NoticeToasts.svelte` renders page-owned notices and moves them into the `#toast-notices` slot of the global `Toast` column (inline when no slot exists). `utils/noticeDismissals.svelte.ts` keeps closed keys per user and login session and one-week mutes per user and notice kind in `localStorage`; nothing is stored on the server. The reservation page supplies connection, ending-soon, VPN, preparation and rule notices; connection details open in a `Modal`. Refresh controls everywhere remain the single shared `AutoRefreshControl`, now a split button. No API or schema change.
+
+**Booking connection notice (source/local):** The reservation page shares the root layout's owner-only `/api/v1/gpu-reservations/mine` notice feed (60-second poll while visible, one extra read on entry); dashboard-card dismissals do not remove connection details there. Only active bookings in their time window with complete access expose structured SSH fields; the existing command field is retained. Dismissals store only booking IDs (see the notice store above), not access details.
 
 **Stampede GPU admission (source/local):** `POST /api/v1/internal/k3s/gpu-admission/reservations` uses the existing K3s internal token and commits one globally single-use Drover key per VM (SQL 143). `gpu_admission` serializes fresh native Placement usage, pending holds, domain GPU pool, explicit project cap and effective project GPU quota in one InnoDB transaction. Managed Afterglow Nova create paths use the same ledger and send a dedicated marker; only pre-dispatch local cancellation can release an unused direct key. Reconciliation proves an exact Nova project/marker and matching Placement allocations included in usage before changing pending to converted. Terminal keys stay, uncertain holds have no TTL, and physical fit is not a reservation. The original endpoint remains advisory; deployment requires SQL 143 before enabling the new Drover writer.
 
@@ -890,7 +892,7 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 요청 DB transaction은 짧은 대기 한도를 두고 실패를503으로 보낸다. SQL commit 응답 유실은 실패·미저장으로 단정하지 않으며 검토 전 새 목록을 확인하고 자동 재전송하지 않는다. 외부 Keystone 관리자나 직접 SQL 쓰기는 Afterglow graph lease에 참여하지 않아 서로 다른 시스템의 마지막 readback과 commit을 원자적으로 묶지 못한다.
 
-**예약 건수 한도(SQL 147).** `gpu_booking_quota`에 도메인 기본값과 사용자별 재정의를 기록한다. 정책 미설정은 4건(종전 고정 상한 6을 대체), 0은 신규 차단이며 우선순위는 사용자 재정의 > 도메인 기본값 > 4다. 상주/비상주 생성 함수는 도메인 모드 잠금을 첫 일관 읽기 전에 획득하고 사용량 검사와 INSERT를 같은 SQL 트랜잭션에서 수행한다. 정책 쓰기도 같은 잠금을 획득한다. 종료·취소·실패 또는 종료 시각이 지난 행을 제외하고 프로젝트·GPU 수와 무관하게 예약 하나를 한 건으로 센다. 기존 예약의 편집·연장은 신규 한도를 소비하지 않는다. 사용자는 자기 사용량만 조회하며, 설정 API는 도메인 매니저 및 현재 도메인의 디렉터리 사용자만 대상으로 한다. [API 계약](docs/api/booking-quota.md).
+**예약 건수 한도(SQL 147).** `?tab=quota`는 관리자 권한이 확인된 뒤에만 보이는 독립 탭이다. 기존 설정 API에서 받은 도메인 사용자 목록을 이름·ID로 검색하고 페이지당 25명씩 표시한다. `gpu_booking_quota`에 도메인 기본값과 사용자별 재정의를 기록한다. 정책 미설정은 4건(종전 고정 상한 6을 대체), 0은 신규 차단이며 우선순위는 사용자 재정의 > 도메인 기본값 > 4다. 상주/비상주 생성 함수는 도메인 모드 잠금을 첫 일관 읽기 전에 획득하고 사용량 검사와 INSERT를 같은 SQL 트랜잭션에서 수행한다. 정책 쓰기도 같은 잠금을 획득한다. 종료·취소·실패 또는 종료 시각이 지난 행을 제외하고 프로젝트·GPU 수와 무관하게 예약 하나를 한 건으로 센다. 기존 예약의 편집·연장은 신규 한도를 소비하지 않는다. 사용자는 자기 사용량만 조회하며, 설정 API는 도메인 매니저 및 현재 도메인의 디렉터리 사용자만 대상으로 한다. [API 계약](docs/api/booking-quota.md).
 
 **예약 소유 범위.** `gpu_reservations._owned_by`/`_owned_scope`가 소유 판정이다. 본인·도메인이 같아야 하고, `mode='resident'` 예약은 프로젝트를 묻지 않으며 `on_demand` 예약은 `project_id`까지 같아야 한다(그 프로젝트의 서비스 연결·quota로 VM을 다루기 때문). 변경 route는 요청 프로젝트의 `require_project_write`와 `_verify_project_writer`를 확인하고, 변경은 요청 프로젝트의 `activity_logs` 행에 `extra.booking_project_id`를 남긴다. 상주 접속 워커는 `_verify_booking_owner`로 예약 프로젝트를 먼저 보고, 아니면 `project_service.assigned_project_ids` 중 예약 도메인의 프로젝트에 `member` 이상이 있는지 확인한다. 없으면 열지 않거나 회수하며 조회 실패도 거부한다. 키페어 이름은 요청 연결에서 읽는다. VPN gateway의 클라우드 호출은 사용자 token으로 gateway 프로젝트에서만 한다.
 
@@ -899,6 +901,9 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스는 기본으로 만료되지 않는다(아래 "상주 인스턴스의 만료 없음").
 
 **예약 게스트 기본 도구.** `reservation-guest-tools` 분산 background role은 접근 scheduler와 별개로 준비된 상주/연결/외부 게스트의 pinned 관리 SSH를 사용한다. 외부 설정 스크립트와 예약별 Linux cloud-init도 같은 root 전용 systemd timer를 준비한다. 설치·재시도 및 소유권은 게스트 파일에, advisory readback과 backoff는 Redis에 보관한다. 예약별 VM은 프로젝트와 예약 ID를 확인한 뒤 Nova 콘솔의 제한된 상태 코드만 읽는다. 기존 예약 설정/인스턴스 상세의 `guest_tools`는 접근 여부를 결정하지 않는다. 설치·연결 해제 계약: [예약 게스트 도구](docs/reservation-guest-tools.md).
+
+Rootless Docker uses a separate advisory status on the same guest timer. On supported Ubuntu guests it uses pinned APT sources, preserves existing engines and never grants booking accounts rootful Docker access. The root-owned booking enrollment controls the user service, whose socket is in the login runtime directory and whose data is per home. NVIDIA CDI is isolated from rootful defaults; the host UID slice remains the authority for device access. The local Ubuntu 22.04 arm64 fixture verified grant, rootless execution and inherited device filtering with synthetic nodes, shutdown, and same-account rebooking. Persistent container data can be used again when a later booking starts the same user daemon. The end audit verifies the booking UID and namespaces, socket and linger state; the external disconnect path withdraws only hash-matching integration files. See [guest tools](docs/reservation-guest-tools.md).
+
 
 **등록 인스턴스의 예약 전원 제어.** 도메인 예약 방식(`on_demand`/`resident`)과 별개로, 상주형 도메인의 `managed` 인스턴스는 `instance_request["power_mode"]="on_demand"`로 opt-in할 수 있다(`PUT …/resident-instances/{id}/power`, 도메인 매니저, 비상주형으로 바꿀 때 `confirm_shutdown` 필수). 값이 없으면 상주다. `gpu_resident_power`가 상주 worker의 유지 tick 안에서 Nova 상태를 보고 `ready→stopping→off→starting→ready`를 진행한다. 상태·시도 기록은 `instance_request["power"]`에 두고 schema migration은 없다. 요청은 보내기 전에 row lock과 이전 기록 비교로 선점해 여러 worker가 한 번만 보낸다. 종료는 선점 뒤 resident lock 아래에서 예약·작업·Nova 상태·디스크를 다시 읽고, 게스트 스크립트가 같은 SSH 명령 안에서 사용 여부를 확인한 직후 `systemctl poweroff`를 실행한다(`nova stop`은 timeout 뒤 강제 종료하므로 쓰지 않는다). 확인 불가는 켜 둔다. 기동은 최대 4회다. `off` 인스턴스도 GPU를 점유한다. 비상주 예약의 시작은 서버 시계 기준 `on_demand_lead_minutes` 이후여야 한다.
 
@@ -945,13 +950,17 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 **외부 ARM64 호스트와 GB10 통합 메모리.** 기존 SSH 점검이 `uname -m`, CPU 모델, Linux `MemTotal`, NVIDIA GPU 이름과 전용 용량을 읽는다. `architecture`, `cpu_model`, `memory_kind`, `system_memory_bytes`, `dedicated_vram_bytes`는 기존 외부 호스트의 점검·상주 인스턴스·타임라인 응답에 추가되고 미확인 값은 `null`이다. 알려진 GB10은 시스템 풀을 한 번만 표시·수집하고 VRAM 메트릭은 내보내지 않는다. VRAM 미지원만으로 통합 메모리라고 추정하지 않는다. SSH 계정·systemd 제약과 재부팅 opt-in은 그대로이며, 단일 GPU는 전체 예약이다. Ubuntu/DGX OS는 네이티브 APT 아키텍처를 사용하고 DGX 패키지에도 GPU/커널 변경 보호를 적용한다. 새 스키마 마이그레이션은 없다.
 
+**통합 메모리 분해.** GB10의 `gpu_external_guest.USAGE`는 `nvidia-smi -q -d PIDS`를 GPU별 `gpu_proc` 한 줄로 합산하고, `parse_usage`가 `/proc/meminfo`와 합쳐 `memory_gpu`/`memory_system`/`memory_total`(B)을 만든다. 저장 행의 machine 배열 끝에 덧붙이므로 짧은 옛 행도 읽힌다. history API는 `memory`를 요청한 공유 메모리 lane에만 `memory_split`을 싣고(새 metric 키나 PromQL 없음), 브라우저 `withSharedMemory`가 누적 그래프와 단일 GPU의 점유 비율을 파생한다. 하나라도 못 읽으면 null이며 0으로 채우지 않는다.
+
 **외부 DCGM 모니터링.** 새 외부 서버 등록과 도메인 매니저의 `POST /api/v1/gpu-reservations/external-servers/{id}/monitoring`은 resident JSON에 설치를 대기시킨다. GPU 예약 역할의 별도 워커가 동일한 SSH 정책·고정 호스트 키를 사용한다. Ubuntu 22.04/24.04의 기존 APT 인덱스에서 공식 DCGM 4 core 및 exporter만 설치하고, 실제 APT archive 목록도 dpkg 실행 직전에 검사한다. 게스트의 등록 UUID 소유권 기록과 전용 systemd 서비스로 관리하며, 정상 연결 해제 시 소유 패키지·설정만 제거한다. `gpu_external_usage`는 `127.0.0.1:9400`을 SSH로 약 60초마다 읽고, exporter를 읽지 못하면 `nvidia-smi`를 사용한다. 기존 SSH 캐시 구조를 유지하고 GB10 공유 메모리와 누락 카운터를 전용 VRAM이나 0으로 변환하지 않는다. 외부 대상은 Prometheus http_sd에 넣지 않는다.
 
 **외부 서버의 호스트 키와 화면 문구.** `gpu_resident_ssh.read_host_key`는 새 서버에 ED25519를 먼저 요청한다(`^ssh-ed25519`). 등록된 서버와의 접속은 저장된 키의 종류만 요청하므로 이 선호와 무관하다. 이전 릴리스는 라이브러리 기본 순서(RSA 우선)로 고정했으므로 `gpu_external_servers._confirmed`가 기본 순서의 키도 한 번 더 읽고 `_registered`가 두 키를 모두 비교해, 다른 주소로 같은 서버를 다시 등록하지 못하게 한다. 화면에서 작업 store의 `kind`는 연결과 추가가 모두 `link`이며, `gpuOperationView.noteExternalServer`가 접수 직후 tab storage에 남긴 id(최대 20개)로 문구만 구분한다.
 
 **서버 준비 명령.** `POST /gpu-reservations/server-setups`(도메인 매니저)가 서버 하나를 위한 `curl … | sudo bash`를 만든다. `gpu_server_script`는 종류와 무관한 전달 계층이다. 코드의 해시와 작업을 Redis에 30분 유효로 두고, `SCRIPTS[kind]`로 본문을 만들고, `REPORTS[kind]`로 보고를 넘긴다. 주소는 `public_api_base`에서만 오며 HTTPS가 아니면 만들지 않는다. `gpu_server_setup`은 `external`과 `linked`를 맡는다. 보고에는 공개 호스트 키와 포트만 있고 접속할 주소는 매니저가 입력한 값이다. 보고를 받은 프로세스가 임대(Redis 60초 갱신)를 잡고 매니저 권한을 다시 확인한 뒤 `gpu_external_servers`의 `check`·`add`와 `gpu_resident_packages.check`를 그대로 부른다. `decide`가 등록과 취소 중 하나만 받아들이고 등록은 미리 정한 `resident_id`로 멱등이다. 임대가 끊기면 중단으로 표시되고 같은 명령을 다시 실행할 수 있다. 공개 경로 `/api/v1/setup/{code}`는 실패해도 HTML이 아니라 1로 끝나는 스크립트를 보낸다. 게스트 스크립트 `app/data/server-setup.sh`는 마지막 줄에서만 실행을 시작하고, 만든 것을 `/var/lib/afterglow-management/<계정>.setup`에 적는다. HAProxy는 이 경로를 기록하지 않는다. DB 스키마는 바뀌지 않는다.
 
-**외부 서버의 재부팅.** `instance_request.reboot_allowed`가 정확히 `true`일 때만 `gpu_resident_capabilities.capabilities()["reboot"]`가 참이며, 이것이 재부팅에 대한 유일한 판정이다. 값이 없거나 형식이 다르면 금지다. `PUT /external-servers/{id}/reboot-setting`(도메인 매니저, 허용은 이름 확인)이 바꾸고 활동 로그에 남긴다. `gpu_resident_packages.denied`가 재부팅과 `include_gpu` 작업을 접수할 때, `gpu_resident_package_worker`가 큐를 떠날 때와 매 SSH 명령 전에 거부한다. 마지막 확인은 `gpu_resident_ssh._run(before=…)`이 로그인 뒤 명령 직전에 DB에서 읽는다. 이미 보낸 작업에는 취소를 전달하고, 게스트 job이 재부팅 직전에 취소를 본다. 게스트를 재부팅하는 스크립트는 패키지 job과 공유 볼륨 준비 둘뿐이며, 공유 볼륨 경로는 설정과 무관하게 외부 서버를 거부한다(`test_gpu_external_reboot.py`). OpenStack 상주 인스턴스의 동작은 바뀌지 않는다.
+**상주 인스턴스 설정 화면.** `GET /gpu-reservations/resident-instances/{id}/settings`(`require_domain_manager`, 현재 도메인의 행만, `removing` 제외)는 이름·관리 유형·capability·전원 방식·GPU 장치 제한·`reboot_allowed`(외부 서버가 아니면 `null`)·게스트 도구 상태를 돌려주는 읽기 전용 응답이다. 쓰기는 기존 display-name, power, gpu-device-limit, external-servers reboot-setting route를 그대로 쓴다. 화면 `resident/{id}/settings`는 인스턴스 목록·상세·패키지의 재부팅 차단 안내에서 연결되며, 상세에 있던 이름 변경·장치 제한·재부팅 설정은 이 화면으로 옮겼다.
+
+**외부 서버의 재부팅.** `instance_request.reboot_allowed`가 정확히 `true`일 때만 `gpu_resident_capabilities.capabilities()["reboot"]`가 참이며, 이것이 재부팅에 대한 유일한 판정이다. 값이 없거나 형식이 다르면 금지다. `PUT /external-servers/{id}/reboot-setting`(도메인 매니저, 허용은 이름 확인. 화면은 금지에도 확인 창을 띄운다)이 바꾸고 활동 로그에 남긴다. `gpu_resident_packages.denied`가 재부팅과 `include_gpu` 작업을 접수할 때, `gpu_resident_package_worker`가 큐를 떠날 때와 매 SSH 명령 전에 거부한다. 마지막 확인은 `gpu_resident_ssh._run(before=…)`이 로그인 뒤 명령 직전에 DB에서 읽는다. 이미 보낸 작업에는 취소를 전달하고, 게스트 job이 재부팅 직전에 취소를 본다. 게스트를 재부팅하는 스크립트는 패키지 job과 공유 볼륨 준비 둘뿐이며, 공유 볼륨 경로는 설정과 무관하게 외부 서버를 거부한다(`test_gpu_external_reboot.py`). OpenStack 상주 인스턴스의 동작은 바뀌지 않는다.
 
 비상주형은 cloud-config `users:`로 요청자 계정과 키를 만들고 예약 인스턴스에 floating IP를 연결한다. 한계: Windows 이미지는 지원하지 않는다.
 
@@ -2727,9 +2736,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "1f2273976022cb1d383c45fc4595c0a39f5f679e9adebf31127389a6c9debc99",
-  "reviewed_at": "2026-12-27T21:21:38Z",
-  "summary": "Docs page layout: shared /docs layout behaviour and GitHub Pages layout override"
+  "source_sha256": "0835238a431ff5730d13473bf537063e732a330e23a250dff8930cdb4399b206",
+  "reviewed_at": "2026-12-27T21:31:31Z",
+  "summary": "Docs page layout merged onto release 1.58.33"
 }
 ```
 <!-- architecture-review:end -->

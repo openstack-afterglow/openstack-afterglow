@@ -2,6 +2,7 @@
 
 import json
 import re
+import subprocess
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -385,3 +386,75 @@ def test_dcgm_overrides_smi_and_keeps_unavailable_metrics_missing():
         "gpu_throttle": 100,
     }
     assert "gpu_mem" not in gpu_external_guest.parse_usage(output, unified=True)["gpus"][0]
+
+
+GB10_USAGE = (
+    b"memory 127599384 12529348\n"
+    b"gpu_proc 0 104607\n"
+    b"gpu 0, NVIDIA GB10, 0, [N/A], [N/A], 11.1, [N/A], 47, [N/A], 2411, [N/A], [N/A], 0x0000000000000001\n"
+)
+
+
+def test_unified_memory_is_split_into_gpu_processes_and_the_rest():
+    gauges = gpu_external_guest.parse_usage(GB10_USAGE, unified=True)["gauges"]
+    used = (127599384 - 12529348) * 1024
+    assert gauges["memory_total"] == 127599384 * 1024
+    assert gauges["memory_gpu"] == 104607 * 1024**2
+    assert gauges["memory_system"] == used - gauges["memory_gpu"]
+    # The model alone says that the pool is shared, also for a server registered before that was recorded.
+    assert gpu_external_guest.parse_usage(GB10_USAGE)["gauges"]["memory_gpu"] == gauges["memory_gpu"]
+    # DCGM has no per-process values; the processes are read next to it.
+    dcgm = GB10_USAGE + b'dcgm_begin 1\ndcgm DCGM_FI_DEV_GPU_UTIL{gpu="0",modelName="NVIDIA GB10"} 5\n'
+    assert gpu_external_guest.parse_usage(dcgm)["gauges"]["memory_gpu"] == gauges["memory_gpu"]
+    # A GPU that could not be read is unknown, never 0; no process is a measured 0.
+    unknown = gpu_external_guest.parse_usage(GB10_USAGE.replace(b"gpu_proc 0 104607\n", b""), unified=True)["gauges"]
+    assert "memory_gpu" not in unknown and "memory_system" not in unknown and unknown["memory_total"]
+    idle = gpu_external_guest.parse_usage(GB10_USAGE.replace(b"104607", b"0"), unified=True)["gauges"]
+    assert idle["memory_gpu"] == 0 and idle["memory_system"] == used
+    dedicated = gpu_external_guest.parse_usage(GB10_USAGE.replace(b"GB10", b"RTX 4090"))["gauges"]
+    assert not {"memory_gpu", "memory_system", "memory_total"} & set(dedicated)
+
+
+@pytest.mark.parametrize(
+    ("report", "lines"),
+    [
+        (
+            ["Processes", "    Process ID : 1", "    Used GPU Memory : 100 MiB", "    Used GPU Memory : 43 MiB"],
+            ["gpu_proc 0 143"],
+        ),
+        (["Processes                             : None"], ["gpu_proc 0 0"]),
+        (["Processes", "    Used GPU Memory : N/A"], []),
+        (["Processes                             : N/A"], []),
+    ],
+)
+def test_the_usage_script_adds_up_the_memory_of_gpu_processes(tmp_path, report, lines):
+    start = gpu_external_guest.USAGE.index("if command -v nvidia-smi >/dev/null && pids=")
+    script = gpu_external_guest.USAGE[start : gpu_external_guest.USAGE.index("# No proxy", start)]
+    body = "\n".join(["GPU 0000000F:01:00.0", *(f"    {line}" for line in report)])
+    for name, text in (("nvidia-smi", f"cat <<'END'\n{body}\nEND"), ("timeout", 'shift 3; exec "$@"')):
+        (tmp_path / name).write_text(f"#!/bin/sh\n{text}\n")
+        (tmp_path / name).chmod(0o755)
+    run = subprocess.run(
+        ["/bin/sh", "-c", script], env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, capture_output=True, text=True
+    )
+    assert run.stdout.split("\n")[:-1] == lines
+
+
+async def test_the_split_of_unified_memory_reaches_the_calendar_and_old_samples_stay_unknown(server):
+    server.rows[0].instance_request = {**(server.rows[0].instance_request or {}), "memory_kind": "unified"}
+    stamp = T0 + 600
+    chunk = stamp // gpu_external_usage._CHUNK
+    old = [[stamp, [1.0, 90.0], []]]
+    server.backend.data[f"afterglow:gpu-external:usage2:id-x:all:{chunk}"] = json.dumps(old)
+    (lane,) = (await ask("memory", start=T0, end=T0 + 1800, step=300))["lanes"]
+    assert lane["metrics"]["memory"]["status"] == "available"
+    assert {part["status"] for part in lane["memory_split"].values()} == {"not_provided"}
+    machine = [None] * len(gpu_external_usage._MACHINE)
+    machine[1], machine[-3:] = 90.0, [80, 10, 100]
+    server.backend.data[f"afterglow:gpu-external:usage2:id-x:all:{chunk}"] = json.dumps(
+        [*old, [stamp + 300, machine, []]]
+    )
+    for step in (300, 3600):
+        (lane,) = (await ask("memory", start=T0, end=T0 + 3600, step=step))["lanes"]
+        found = {name: [v for v in part["values"] if v is not None] for name, part in lane["memory_split"].items()}
+        assert found == {"gpu": [80], "system": [10], "total": [100]}

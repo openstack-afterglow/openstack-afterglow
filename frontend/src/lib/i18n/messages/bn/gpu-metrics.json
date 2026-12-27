@@ -64,5 +64,10 @@
 	"detail.noProvided": "এই মেশিন দেয় না: {items}",
 	"detail.noCollected": "এই সময়ে সংগ্রহ করা হয়নি: {items}",
 	"detail.loadError": "ব্যবহার লোড করা যায়নি।",
-	"detail.peak": "সর্বোচ্চ {value}"
+	"detail.peak": "সর্বোচ্চ {value}",
+	"shared.shared_gpu": "GPU ব্যবহার",
+	"shared.shared_system": "CPU ও সিস্টেম",
+	"shared.shared_free": "খালি",
+	"shared.unknown": "অজানা",
+	"shared.title": "CPU ও GPU-এর ভাগ করা মেমরি"
 }

@@ -1,6 +1,6 @@
 import type { HistoryLane, HistoryResponse } from '$lib/types/gpuReservation';
 import type { TimelineRange } from './gpuTimeline';
-import { HISTORY_TILES, historyTile, historyTilesFor, residentGraph, type HistoryTile, type ResidentGraph } from './residentMetrics';
+import { HISTORY_TILES, historyTile, historyTilesFor, residentGraph, withSharedMemory, type HistoryTile, type ResidentGraph } from './residentMetrics';
 
 const SETTLE_MS = 150;
 const PARALLEL = 2;
@@ -160,10 +160,13 @@ export class ResidentHistory {
 					const known = lanes.get(lane.resident_id);
 					const devices = { ...known?.gpu_metrics };
 					for (const [index, metrics] of Object.entries(lane.gpu_metrics)) devices[Number(index)] = { ...devices[Number(index)], ...metrics };
-					lanes.set(lane.resident_id, { ...lane, metrics: { ...known?.metrics, ...lane.metrics }, gpu_metrics: devices });
+					lanes.set(lane.resident_id, {
+						...lane, metrics: { ...known?.metrics, ...lane.metrics }, gpu_metrics: devices,
+						memory_split: lane.memory_split ?? known?.memory_split,
+					});
 				}
 			}
-			this.readings = lanes;
+			this.readings = new Map([...lanes].map(([id, lane]) => [id, withSharedMemory(lane)]));
 			const seen = answers.flatMap((answer) => answer.lanes.flatMap((lane) => Object.values(lane.metrics)
 				.map((series) => answer.start + series.values.findLastIndex((value) => value !== null) * answer.step_s)
 				.filter((at) => at >= answer.start)));

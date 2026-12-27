@@ -65,20 +65,6 @@
 		justify-content: flex-start;
 	}
 	.resource-toolbar-controls[hidden] { display: none; }
-	.resource-toolbar-actions :global(.auto-refresh-control) {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		align-items: flex-end;
-		width: 100%;
-	}
-	.resource-toolbar-actions :global(.refresh-frequency .field) {
-		flex-direction: column;
-		align-items: stretch;
-	}
-	.resource-toolbar-actions :global(.refresh-frequency select) { width: 100%; }
-	@media (min-width: 768px) {
-		.resource-toolbar-actions :global(.auto-refresh-control) { width: auto; }
-	}
 	@media (min-width: 1024px) {
 		.resource-toolbar {
 			flex-direction: row;

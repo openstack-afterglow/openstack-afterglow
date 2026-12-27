@@ -199,6 +199,11 @@ async def update_booking_quota_override(
     return await gpu_booking_quota.set_override(principal, user_id, request.limit)
 
 
+@router.get("/gpu-reservations/resident-instances/{resident_id}/settings")
+async def get_gpu_resident_settings(resident_id: UUID, principal: dict = Depends(require_domain_manager)):
+    return await gpu_resident.get_resident_settings(principal, str(resident_id))
+
+
 @router.put("/gpu-reservations/resident-instances/{resident_id}/power")
 async def update_gpu_resident_power(
     resident_id: UUID,

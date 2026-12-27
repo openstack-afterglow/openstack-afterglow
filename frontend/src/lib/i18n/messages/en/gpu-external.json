@@ -145,5 +145,7 @@
 	"monitoring.reason.conflict": "Existing packages or services conflict. The driver and existing services are left alone.",
 	"monitoring.reason.prerequisites": "A supported Ubuntu version, NVIDIA driver and system tools are required.",
 	"monitoring.reason.metrics_unavailable": "The exporter did not return valid GPU samples.",
-	"monitoring.reason.other": "Installation did not complete. Check the installation on the host."
+	"monitoring.reason.other": "Installation did not complete. Check the installation on the host.",
+	"reboot.forbidTitle": "Forbid restarts of {name}",
+	"reboot.policyOnly": "Saving this setting does not restart the server."
 }
