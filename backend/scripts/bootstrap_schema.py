@@ -116,6 +116,10 @@ _SQL145_TABLES = (
     "gpu_package_repository_analyses",
     "gpu_package_requests",
 )
+_SQL146_ID = "146-gpu-apt-templates"
+_SQL146_PATH = "backend/migrations/146_gpu_apt_templates.sql"
+_SQL146_SHA256 = "4101cfc8f3db6b08d0b30f01313b0c6fe6b55b4ed41edfc1e78068b147e8bd13"
+_SQL146_TABLES = ("gpu_apt_template_versions",)
 _USAGE_REQUESTS = "instance_usage_extension_requests"
 _USAGE_GOVERNANCE_TABLES = frozenset({"instance_usage_policies", "instance_usage_extension_requests"})
 _EXPERIENCE_TABLES = frozenset(
@@ -926,6 +930,46 @@ async def ensure_sql145(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql145)
 
 
+def load_sql146() -> list[str]:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL146_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL146_PATH, _SQL146_SHA256):
+        raise MigrationLedgerError("SQL146 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "146_gpu_apt_templates.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL146_SHA256:
+        raise MigrationLedgerError("SQL146 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--"))
+    statements = [item.strip() for item in sql.split(";") if item.strip()]
+    if len(statements) != len(_SQL146_TABLES) or any(
+        not statement.startswith(f"CREATE TABLE IF NOT EXISTS {table} (")
+        for statement, table in zip(statements, _SQL146_TABLES, strict=True)
+    ):
+        raise MigrationLedgerError("SQL146 contains unsupported DDL")
+    return statements
+
+
+def _verify_sql146(sync) -> None:
+    from app.database import Base
+    from app.models import gpu_apt_template  # noqa: F401 — registration only
+
+    schema = inspect(sync)
+    for name in _SQL146_TABLES:
+        table = Base.metadata.tables[name]
+        if not schema.has_table(name):
+            raise MigrationLedgerError(f"SQL146 table is missing: {name}")
+        actual = {column["name"]: column for column in schema.get_columns(name)}
+        if any(
+            column.name not in actual or bool(actual[column.name]["nullable"]) != column.nullable
+            for column in table.columns
+        ) or schema.get_pk_constraint(name)["constrained_columns"] != [column.name for column in table.primary_key]:
+            raise MigrationLedgerError(f"SQL146 schema verification failed: {name} differs")
+
+
+async def ensure_sql146(conn: AsyncConnection) -> None:
+    for statement in load_sql146():
+        await conn.exec_driver_sql(statement)
+    await conn.run_sync(_verify_sql146)
+
+
 def _check_signature(expression: str) -> tuple:
     """Preserve grouping, accepting only known server spelling differences."""
     # Tokenize SQL, not a lowercased/unescaped string: literal content is part
@@ -1283,6 +1327,7 @@ def model_metadata() -> MetaData:
         enrollment_policy,
         experience,
         gpu_admission,
+        gpu_apt_template,
         gpu_external_server,
         gpu_package_request,
         gpu_quota_requests,
@@ -1521,6 +1566,7 @@ async def bootstrap_database(
         load_sql142()
         load_sql143()
         load_sql145()
+        load_sql146()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -1554,6 +1600,7 @@ async def bootstrap_database(
                 await ensure_sql142(conn)
                 await ensure_sql143(conn)
                 await ensure_sql145(conn)
+                await ensure_sql146(conn)
             return changed
     finally:
         await engine.dispose()
@@ -1583,6 +1630,7 @@ async def verify_database(database_url: str) -> None:
     load_sql142()
     load_sql143()
     load_sql145()
+    load_sql146()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -1619,6 +1667,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql142)
             await conn.run_sync(_verify_sql143)
             await conn.run_sync(_verify_sql145)
+            await conn.run_sync(_verify_sql146)
     finally:
         await engine.dispose()
 

@@ -2695,9 +2695,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "11665ca54a6e4033fb0cb40b0d186530556eb8a9e0804fd1613f2cfc2422e339",
-  "reviewed_at": "2026-12-27T03:04:57Z",
-  "summary": "Merge release/1.58.28, preserving independent GPU admission and package request schemas"
+  "source_sha256": "720c11f6095e5efb9caa4b3307ed35ef06cc447ea807877bef2f9551caa120bc",
+  "reviewed_at": "2026-12-27T03:15:35Z",
+  "summary": "Add immutable apt template version storage and system administrator confirmation service"
 }
 ```
 <!-- architecture-review:end -->
