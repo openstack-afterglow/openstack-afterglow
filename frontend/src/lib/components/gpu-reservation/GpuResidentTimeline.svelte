@@ -18,7 +18,7 @@
 	} from '$lib/utils/gpuReservationWindow';
 	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineTickSize, timelineZoomStart, clampTimelineZoom, MAX_TIMELINE_ZOOM, MIN_TIMELINE_ZOOM, timelineTicks } from '$lib/utils/gpuTimeline';
 	import {
-		HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
+		HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, niceMax, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
 	} from '$lib/utils/residentMetrics';
 
 	interface Props {
@@ -287,9 +287,20 @@
 	const gpuMax = $derived(scaleMax(drawnTiles, graph, true, unit));
 	const machineMax = $derived(scaleMax(drawnTiles, graph, false, unit));
 
-	function measured(residentId: string, metric: HistoryMetricKey, gpu?: number): string {
+	function measured(residentId: string, metric: HistoryMetricKey, gpu?: number, measureUnit = unit): string {
 		const value = cursor === null ? lastValue(laneSeries(readings.get(residentId), metric, gpu)) : valueAt(tiles, residentId, metric, cursor, gpu);
-		return formatMeasure(value, unit, intlLocale());
+		return formatMeasure(value, measureUnit, intlLocale());
+	}
+
+	function cpuMax(residentId: string): number {
+		let peak = Math.max(reading(residentId, 'cpu') ?? 0, reading(residentId, 'memory') ?? 0);
+		for (const tile of drawnTiles) {
+			for (const metric of ['cpu', 'memory'] as const) {
+				const series = laneSeries(tile.lanes.get(residentId), metric);
+				for (const value of series?.values ?? []) if (value !== null) peak = Math.max(peak, value);
+			}
+		}
+		return Math.max(5, niceMax(peak, '%'));
 	}
 
 	function setCursor(at: number): void {
@@ -631,12 +642,13 @@
 			</div>
 		</div>
 		{#if preview && !drag}
+			{@const hoverGraph = preview.gpuIndex === undefined && graph.scope === 'gpu' ? residentGraph('cpu') : graph}
 			<div class="preview-tip" style:left="{preview.x}px" style:top="{preview.y}px" aria-hidden="true">
-				<strong>{timeFormat.format(preview.at)}–{clockFormat.format(preview.at + 2 * QUARTER_HOUR_MS)}</strong>
+				<strong>{timeFormat.format(preview.at)}</strong>
 				{#if preview.at >= now}<p>{t('timeline.future')}</p>
-				{:else if graph.scope === 'gpu' || preview.gpuIndex === undefined}
-					{#each graph.metrics as metric (metric)}
-						<p>{tm(`metric.${metric}`)}: {formatMeasure(valueAt(tiles, preview.residentId, metric, preview.at, preview.gpuIndex), unit, intlLocale())}</p>
+				{:else if hoverGraph.scope === 'gpu' || preview.gpuIndex === undefined}
+					{#each hoverGraph.metrics as metric (metric)}
+						<p>{tm(`metric.${metric}`)}: {formatMeasure(valueAt(tiles, preview.residentId, metric, preview.at, preview.gpuIndex), hoverGraph.key === 'cpu' ? '%' : unit, intlLocale())}</p>
 					{/each}
 				{/if}
 				<p>{t('timeline.dragHint')}</p>
@@ -646,12 +658,13 @@
 </section>
 
 {#snippet summary(residentId: string, gpu: number | undefined, max: number, shownGraph = graph)}
+	{@const measureUnit = shownGraph.key === 'cpu' ? '%' : unit}
 	<div class="lane-summary">
 		{#if shownGraph.scope === 'gpu' || gpu === undefined}
 			{#each shownGraph.metrics as metric, index (metric)}
-				<p class="summary-value" title={tm(`metric.${metric}`)}><span class="mark" class:mark-second={index === 1} aria-hidden="true"></span><span class="sr-only">{tm(`metric.${metric}`)}</span><span>{measured(residentId, metric, gpu)}</span></p>
+				<p class="summary-value" title={tm(`metric.${metric}`)}><span class="mark" class:mark-second={index === 1} aria-hidden="true"></span><span class="sr-only">{tm(`metric.${metric}`)}</span><span>{measured(residentId, metric, gpu, measureUnit)}</span></p>
 			{/each}
-			{#if max}<p class="summary-scale">0–{formatMeasure(max, unit, intlLocale())}</p>{/if}
+			{#if max}<p class="summary-scale">0–{formatMeasure(max, measureUnit, intlLocale())}</p>{/if}
 		{:else}<p class="summary-scale">{tm('lane.machineOnly')}</p>{/if}
 	</div>
 {/snippet}
@@ -666,9 +679,9 @@
 	{@const trackName = index === undefined ? lane.name : `${lane.name} · GPU ${index}`}
 	{@const target = { residentId: lane.resident_id, gpuIndex: index }}
 	{@const shownGraph = index === undefined && graph.scope === 'gpu' ? residentGraph('cpu') : graph}
-	{@const max = shownGraph.scope === 'gpu' ? gpuMax : shownGraph.max ?? machineMax}
+	{@const max = shownGraph.key === 'cpu' ? cpuMax(lane.resident_id) : shownGraph.scope === 'gpu' ? gpuMax : shownGraph.max ?? machineMax}
 	{@render summary(lane.resident_id, index, max, shownGraph)}
-	<div class="track" class:gpu-track={index !== undefined} role="group" aria-label={t('timeline.lane', { name: trackName })}>
+	<div class="track" class:gpu-track={index !== undefined} class:cpu-track={shownGraph.key === 'cpu'} role="group" aria-label={t('timeline.lane', { name: trackName })}>
 		{#if shownGraph.scope === 'gpu' || index === undefined}
 			<ResidentGraphLane tiles={drawnTiles} residentId={lane.resident_id} gpu={index} graph={shownGraph} {max} {now} {x} />
 			{@render missing(lane.resident_id, index, shownGraph)}
@@ -723,6 +736,7 @@
 <style>
 	/* It scrolls in both directions itself, so that the dates and both label columns can stay in view. */
 	.timeline-scroll { max-height: 70dvh; overflow: auto; overscroll-behavior-x: contain; overflow-anchor: none; }
+	.cpu-track { --chart-height: 4.75rem; min-height: 5.25rem; }
 	.timeline-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 	.timeline-grid {
 		--lane-width: 15rem;

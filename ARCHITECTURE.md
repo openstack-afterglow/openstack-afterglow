@@ -2697,9 +2697,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "79769d8bcf7c555bb1cc29426c4a942b510cd0c4e53ac2574d704b6c23b34c78",
-  "reviewed_at": "2026-12-27T04:32:44Z",
-  "summary": "Systems and individual GPUs have distinct lanes, and pointer bookings require a real range drag."
+  "source_sha256": "ef4f4c9854e7df09b2db06123d934b5904c02ab58d235f42e96c6031017630a0",
+  "reviewed_at": "2026-12-27T04:40:35Z",
+  "summary": "System graphs fetch actual CPU and RAM samples in every history tile with an explicit adaptive percent scale."
 }
 ```
 <!-- architecture-review:end -->
