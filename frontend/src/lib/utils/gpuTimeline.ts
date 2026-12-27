@@ -1,4 +1,4 @@
-import type { GpuReservation, MetricPoint, ResidentLaneMetrics, TimelineMetricKey, TimelineMetrics } from '$lib/types/gpuReservation';
+import type { GpuReservation, MetricPoint } from '$lib/types/gpuReservation';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -15,6 +15,32 @@ const RANGES: Record<TimelineRange, { past: number; future: number; tick: number
 	'2w': { past: 5 * DAY, future: 9 * DAY, tick: 12 * HOUR },
 	'4w': { past: 14 * DAY, future: 14 * DAY, tick: 2 * DAY },
 };
+
+/** About 24 hours on wide screens, with a readable and draggable minimum everywhere. */
+export function timelineHourWidth(availableWidth: number): number {
+	return Math.max(44, Math.floor(availableWidth / 24));
+}
+
+/** Calendar days in browser time: keep the local clock time when moving across DST. */
+export function timelineJump(at: number, range: TimelineRange, direction: -1 | 1): number {
+	const duration = RANGES[range].past + RANGES[range].future;
+	if (duration < DAY) return at + direction * duration;
+	const date = new Date(at);
+	date.setDate(date.getDate() + direction * (duration / DAY));
+	return date.getTime();
+}
+
+/** Stable rolling 24-hour request keys, with a day of reserve on either side. */
+export function bookingHistoryWindows(from: number, to: number, anchor: number, earliest: number): [number, number][] {
+	const start = Math.max(from - DAY, earliest);
+	const end = Math.min(to + DAY, anchor);
+	const windows: [number, number][] = [];
+	if (end <= start) return windows;
+	for (let day = anchor + Math.floor((start - anchor) / DAY) * DAY; day < end; day += DAY) {
+		windows.push([Math.max(earliest, day), Math.min(anchor, day + DAY)]);
+	}
+	return windows;
+}
 
 export interface TimelineWindow {
 	start: number;
@@ -37,15 +63,17 @@ export interface TimelineTick {
 export function timelineTicks(window: TimelineWindow): TimelineTick[] {
 	const ticks: TimelineTick[] = [];
 	const first = new Date(window.start);
-	if (window.tick >= DAY) first.setHours(0, 0, 0, 0);
-	else first.setMinutes(0, 0, 0);
-	let at = first.getTime();
 	if (window.tick >= DAY) {
-		while (first.getTime() < window.start) first.setDate(first.getDate() + 1);
-		for (; first.getTime() <= window.end; first.setDate(first.getDate() + window.tick / DAY)) {
-			ticks.push({ at: first.getTime(), major: true });
+		first.setHours(0, 0, 0, 0);
+		// Counted from a fixed day, so that the labels stay where they are while the window moves.
+		for (; first.getTime() <= window.end; first.setDate(first.getDate() + 1)) {
+			const day = Date.UTC(first.getFullYear(), first.getMonth(), first.getDate()) / DAY;
+			if (first.getTime() >= window.start && day % (window.tick / DAY) === 0) ticks.push({ at: first.getTime(), major: true });
 		}
 	} else {
+		// Subtract rather than setting the local clock: the second 01:xx in a DST fold stays the second hour.
+		first.setTime(first.getTime() - first.getMinutes() * 60_000 - first.getSeconds() * 1000 - first.getMilliseconds());
+		let at = first.getTime();
 		// Walk actual hours with local labels so daylight-saving transitions retain midnight ticks.
 		for (; at <= window.end; at += HOUR) {
 			const hour = new Date(at).getHours();
@@ -57,6 +85,21 @@ export function timelineTicks(window: TimelineWindow): TimelineTick[] {
 
 export function percentAt(at: number, window: TimelineWindow): number {
 	return ((at - window.start) / (window.end - window.start)) * 100;
+}
+
+/** Only searchable hardware attributes, never an instance name or address. */
+export function matchesTimelineSpec(
+	query: string, models: readonly { model: string; count: number }[], count: number,
+	compute: { vcpus: number; ram_mb: number } | null, labels: readonly string[], locale: string,
+): boolean {
+	const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase(locale).replace(/[^\p{L}\p{N}.]+/gu, ' ').trim();
+	const tokens = normalize(query).split(/\s+/).filter(Boolean);
+	const text = normalize([
+		...models.map((model) => `${model.model} ${model.count} GPU`), `${count} GPU`, ...labels,
+		...(compute ? [`${compute.vcpus} vCPU`, `${compute.ram_mb / 1024} GiB GB RAM`, `${compute.ram_mb} MiB MB`] : []),
+	].join(' '));
+	const specWords = text.split(' ');
+	return tokens.every((token) => /^\d+(?:\.\d+)?$/.test(token) ? specWords.includes(token) : text.includes(token));
 }
 
 /** Display shorthand for a reported IPv4 address, never an invented internal address. */
@@ -86,48 +129,6 @@ export function clipBlock(startsAt: string, endsAt: string, window: TimelineWind
 	};
 }
 
-export interface Sparkline {
-	line: string[];
-	area: string[];
-}
-
-/**
- * SVG paths for a 0..max series on a viewBox of `width` x `height`.
- * A gap longer than three sample steps breaks the path so missing data is never drawn as a value.
- */
-export function sparkline(
-	series: MetricPoint[],
-	window: TimelineWindow,
-	width: number,
-	height: number,
-	options: { max?: number; stepSeconds?: number } = {},
-): Sparkline {
-	const max = options.max ?? 100;
-	const gap = (options.stepSeconds ?? 60) * 3;
-	const x = (ts: number) => ((ts * 1000 - window.start) / (window.end - window.start)) * width;
-	const y = (value: number) => height - (Math.min(Math.max(value, 0), max) / max) * height;
-	const runs: MetricPoint[][] = [];
-	for (const point of series) {
-		if (!Number.isFinite(point.ts) || !Number.isFinite(point.value)) continue;
-		if (point.ts * 1000 < window.start || point.ts * 1000 > window.end) continue;
-		const run = runs[runs.length - 1];
-		if (run && point.ts - run[run.length - 1].ts <= gap) run.push(point);
-		else runs.push([point]);
-	}
-	const line: string[] = [];
-	const area: string[] = [];
-	for (const run of runs) {
-		const points = run.map((point) => `${x(point.ts).toFixed(1)},${y(point.value).toFixed(1)}`);
-		// A lone sample still needs width to be visible.
-		const path = run.length === 1 ? [points[0], `${(x(run[0].ts) + 1).toFixed(1)},${y(run[0].value).toFixed(1)}`] : points;
-		line.push(`M${path.join(' L')}`);
-		const first = path[0].split(',')[0];
-		const last = path[path.length - 1].split(',')[0];
-		area.push(`M${first},${height} L${path.join(' L')} L${last},${height} Z`);
-	}
-	return { line, area };
-}
-
 export function latestValue(series: MetricPoint[] | undefined): number | null {
 	if (!series?.length) return null;
 	const last = series[series.length - 1];
@@ -144,36 +145,4 @@ export function gpuIndexes(count: number): number[] {
 
 export function bookingGpuLabels(row: GpuReservation): string {
 	return (row.gpu_indices ?? gpuIndexes(row.gpu_count)).map((index) => `GPU ${index}`).join(', ');
-}
-
-function mergeMetrics(earlier: TimelineMetrics, later: TimelineMetrics): TimelineMetrics {
-	const merged = { ...earlier };
-	for (const key of Object.keys(later) as TimelineMetricKey[]) {
-		const next = later[key];
-		const prior = earlier[key]?.series;
-		if (!next) continue;
-		if (!prior?.length) merged[key] = next;
-		else if (next.series.length) {
-			const last = prior[prior.length - 1].ts;
-			merged[key] = { ...next, series: [...prior, ...next.series.filter((point) => point.ts > last)] };
-		}
-	}
-	return merged;
-}
-
-export function mergeResidentMetrics(earlier: ResidentLaneMetrics[], later: ResidentLaneMetrics[]): ResidentLaneMetrics[] {
-	const byResident = new Map(earlier.map((lane) => [lane.resident_id, lane]));
-	for (const lane of later) {
-		const prior = byResident.get(lane.resident_id);
-		if (!prior) {
-			byResident.set(lane.resident_id, lane);
-			continue;
-		}
-		const gpuMetrics = { ...prior.gpu_metrics };
-		for (const [index, device] of Object.entries(lane.gpu_metrics ?? {})) {
-			gpuMetrics[Number(index)] = mergeMetrics(gpuMetrics[Number(index)] ?? {}, device);
-		}
-		byResident.set(lane.resident_id, { ...lane, metrics: mergeMetrics(prior.metrics, lane.metrics), gpu_metrics: gpuMetrics });
-	}
-	return [...byResident.values()];
 }

@@ -43,13 +43,39 @@ exit 0
 """
 ).replace("@TOOLS@", _TOOLS)
 
-# Runs as the management account; none of this needs root.
+# Runs as the management account; none of this needs root. What a machine does not expose to it is left out.
 USAGE = r"""export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
-awk '$1 == "cpu" { print "cpu", $2 + $3 + $4 + $6 + $7 + $8 + $9 + $5, $5 + $6; exit }' /proc/stat
+awk '{ print "uptime", $1; exit }' /proc/uptime
+awk '$1 == "cpu" { printf "cpu %.0f %.0f\n", $2 + $3 + $4 + $6 + $7 + $8 + $9 + $5, $5 + $6; exit }' /proc/stat
 awk '$1 == "MemTotal:" { t = $2 } $1 == "MemAvailable:" { a = $2 } END { print "memory", t, a }' /proc/meminfo
+awk '{ print "load", $1; exit }' /proc/loadavg
+timeout 5 df -P -k / 2>/dev/null | awk 'NR == 2 { print "root", $2, $4 }'
+# Only real devices: the traffic of a bridge, a container or a volume on top of them would count twice.
+for disk in /sys/block/*; do [ -e "$disk/device" ] && echo "${disk##*/}"; done |
+    awk 'FILENAME == "-" { known[$1]; next } $3 in known { n++; r += $6; w += $10 }
+        END { if (n) printf "disk %.0f %.0f\n", r * 512, w * 512 }' - /proc/diskstats
+for port in /sys/class/net/*; do [ -e "$port/device" ] && echo "${port##*/}"; done |
+    awk 'FILENAME == "-" { known[$1]; next } { sub(/:/, " ") } $1 in known { n++; r += $2; t += $10 }
+        END { if (n) printf "network %.0f %.0f\n", r, t }' - /proc/net/dev
+for sensor in /sys/class/hwmon/hwmon*; do
+    case $(cat "$sensor/name" 2>/dev/null) in
+        coretemp|k10temp|zenpower|cpu_thermal) cat "$sensor"/temp*_input 2>/dev/null | sed 's/^/cpu_temp /' ;;
+    esac
+done
+# Most kernels show the energy counter of the processor only to root.
+for zone in /sys/class/powercap/intel-rapl:*; do
+    case $(cat "$zone/name" 2>/dev/null) in
+        package-*) [ -r "$zone/energy_uj" ] && sed 's/^/energy /' "$zone/energy_uj" 2>/dev/null ;;
+    esac
+done
 if command -v nvidia-smi >/dev/null; then
-    timeout 10 nvidia-smi --query-gpu=index,utilization.gpu,memory.used,memory.total \
-        --format=csv,noheader,nounits 2>/dev/null | tr -d ' ' | tr ',' ' ' | sed 's/^/gpu /'
+    gpus() { timeout 10 nvidia-smi --query-gpu="index,name,$1" --format=csv,noheader,nounits 2>/dev/null; }
+    basic=utilization.gpu,memory.used,memory.total
+    more=power.draw,power.limit,temperature.gpu,temperature.memory,clocks.sm,clocks.mem,fan.speed
+    rows=$(gpus "$basic,$more,clocks_throttle_reasons.active")
+    # A driver that does not know one of the fields refuses the whole question; one that hangs is not asked again.
+    case $? in 0|124) ;; *) rows=$(gpus "$basic") || rows= ;; esac
+    [ -n "$rows" ] && printf '%s\n' "$rows" | sed 's/^/gpu /'
 fi
 exit 0
 """
@@ -121,14 +147,91 @@ def _percent(part: float, whole: float) -> float | None:
     return round(min(100.0, 100 * part / whole), 1) if whole > 0 and part >= 0 else None
 
 
+def _reading(text: str) -> float | None:
+    """nvidia-smi writes [N/A], [Not Supported] or [Unknown Error] for what a GPU does not have."""
+    return float(text) if re.fullmatch(r"\d{1,9}(\.\d{1,3})?", text) else None
+
+
+# Bits of the clock event reasons that mean power or heat: power cap, slowdown, thermal, thermal, power brake.
+_HELD_DOWN = 0x4 | 0x8 | 0x20 | 0x40 | 0x80
+_GPU_FIELDS = (
+    "gpu_util",
+    "gpu_mem_used",
+    "gpu_mem_total",
+    "gpu_power",
+    "gpu_power_limit",
+    "gpu_temp",
+    "gpu_mem_temp",
+    "gpu_clock",
+    "gpu_mem_clock",
+    "gpu_fan",
+)
+
+
+def _gpu(parts: list[str]) -> dict[str, float | None]:
+    values = dict(zip(_GPU_FIELDS, map(_reading, parts), strict=False))
+    found: dict[str, float | None] = {name: values.get(name) for name in _GPU_FIELDS}
+    used, total = found["gpu_mem_used"], found["gpu_mem_total"]
+    found["gpu_mem"] = _percent(used, total) if used is not None and total is not None else None
+    for name in ("gpu_mem_used", "gpu_mem_total"):  # MiB
+        found[name] = None if found[name] is None else found[name] * 1024 * 1024
+    if found["gpu_util"] is not None:
+        found["gpu_util"] = min(100.0, found["gpu_util"])
+    reasons = parts[len(_GPU_FIELDS)] if len(parts) > len(_GPU_FIELDS) else ""
+    active = int(reasons, 16) if re.fullmatch(r"0x[0-9A-Fa-f]{1,16}", reasons) else None
+    found["gpu_throttle"] = None if active is None else 100.0 if active & _HELD_DOWN else 0.0
+    return found
+
+
 def parse_usage(output: bytes) -> dict:
-    """CPU counters since the start of the server, and percentages of memory and of each GPU."""
-    result: dict = {"cpu": None, "memory": None, "gpus": {}}
+    """What the server measured now: ``gauges``, ``counters`` that only grow until it restarts, and its GPUs.
+
+    Everything that the server did not say, or not as expected, is absent.
+    """
+    gauges: dict[str, float] = {}
+    counters: dict[str, float] = {}
+    gpus: dict[int, dict[str, float | None]] = {}
+    models: dict[int, str] = {}
+    pairs = {
+        "cpu": ("cpu_total", "cpu_idle"),
+        "disk": ("disk_read", "disk_write"),
+        "network": ("network_rx", "network_tx"),
+    }
     for key, value in _lines(output):
-        if key == "cpu" and (numbers := _numbers(value, 2)):
-            result["cpu"] = numbers
-        elif key == "memory" and (numbers := _numbers(value, 2)):
-            result["memory"] = _percent(numbers[0] - numbers[1], numbers[0])
-        elif key == "gpu" and (numbers := _numbers(value, 4)) and numbers[0] < MAX_GPUS:
-            result["gpus"][int(numbers[0])] = [min(100.0, numbers[1]), _percent(numbers[2], numbers[3])]
-    return result
+        if key in pairs and (numbers := _numbers(value, 2)):
+            counters.update(zip(pairs[key], numbers, strict=True))
+        elif key == "uptime" and (numbers := _numbers(value, 1)):
+            counters["uptime"] = numbers[0]
+        elif key == "energy" and (numbers := _numbers(value, 1)):  # One line for each processor.
+            counters["cpu_energy"] = counters.get("cpu_energy", 0.0) + numbers[0]
+        elif key in {"memory", "root"} and (numbers := _numbers(value, 2)):
+            share = _percent(numbers[0] - numbers[1], numbers[0])
+            if share is not None:
+                gauges["memory" if key == "memory" else "disk_usage"] = share
+        elif key == "load" and (numbers := _numbers(value, 1)):
+            gauges["load"] = numbers[0]
+        elif key == "cpu_temp" and (numbers := _numbers(value, 1)) and 0 < numbers[0] < 200_000:
+            gauges["cpu_temp"] = max(gauges.get("cpu_temp", 0.0), numbers[0] / 1000)
+        elif key == "gpu":
+            index, name, *parts = [part.strip() for part in value.split(",")] + [""]
+            if re.fullmatch(r"\d{1,2}", index) and int(index) < MAX_GPUS:
+                gpus[int(index)] = _gpu(parts[:-1] if len(parts) > 1 else [])
+                if label := _label(name):
+                    models[int(index)] = label
+    return {"gauges": gauges, "counters": counters, "gpus": gpus, "models": models}
+
+
+def rates(before: dict[str, float], after: dict[str, float]) -> dict[str, float]:
+    """What changed per second between two samples. A server that restarted in between has none."""
+    seconds = after.get("uptime", 0.0) - before.get("uptime", 0.0)
+    if "uptime" not in before or seconds <= 0:
+        return {}
+    grown = {key: after[key] - before[key] for key in after if key in before and after[key] >= before[key]}
+    found = {
+        key: grown[key] / seconds for key in ("disk_read", "disk_write", "network_rx", "network_tx") if key in grown
+    }
+    if "cpu_energy" in grown:  # Microjoules
+        found["cpu_power"] = grown["cpu_energy"] / 1_000_000 / seconds
+    if grown.get("cpu_total") and "cpu_idle" in grown:
+        found["cpu"] = min(100.0, max(0.0, 100 * (1 - grown["cpu_idle"] / grown["cpu_total"])))
+    return {key: round(value, 1) for key, value in found.items()}

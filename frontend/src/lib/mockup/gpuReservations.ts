@@ -1,6 +1,6 @@
 import { ApiError } from '$lib/api/errors';
 import type {
-	GpuGithubKeys, GpuReservation, GpuReservationSettings, OwnGpuReservation, ResidentInstance, ResidentLaneMetrics, ResidentPhase, ResidentStatus,
+	GpuGithubKeys, GpuReservation, GpuReservationSettings, HistoryMetricKey, HistoryResponse, HistorySeries, OwnGpuReservation, ResidentInstance, ResidentLaneMetrics, ResidentPhase, ResidentStatus,
 	ReservationExtensionOptions,
 } from '$lib/types/gpuReservation';
 import type { VpnOverview } from '$lib/types/gpuVpn';
@@ -228,6 +228,39 @@ function metrics(params: URLSearchParams, now: number): { from: string; to: stri
 	};
 }
 
+/** Base value and swing of each measurement. A virtual machine has no sensors of its own, so those are not provided. */
+const HISTORY: Partial<Record<HistoryMetricKey, [unit: string, base: number, swing: number]>> = {
+	gpu_util: ['%', 62, 30], gpu_mem: ['%', 48, 6], gpu_mem_used: ['B', 11.5 * 1024 ** 3, 1.5 * 1024 ** 3], gpu_mem_total: ['B', 24 * 1024 ** 3, 0],
+	gpu_power: ['W', 105, 35], gpu_power_limit: ['W', 150, 0], gpu_temp: ['°C', 58, 9], gpu_clock: ['MHz', 1410, 160], gpu_mem_clock: ['MHz', 6251, 0],
+	gpu_throttle: ['%', 4, 4], cpu: ['%', 31, 9], memory: ['%', 40, 4], disk_usage: ['%', 53, 1], disk_read: ['B/s', 40e6, 40e6], disk_write: ['B/s', 25e6, 20e6],
+	network_rx: ['B/s', 12e6, 9e6], network_tx: ['B/s', 5e6, 4e6], load: ['', 3.2, 1.4],
+};
+
+function history(params: URLSearchParams, now: number): HistoryResponse {
+	const step = Number(params.get('step')) || 300;
+	const start = Math.floor(Date.parse(params.get('from') ?? '') / 1000 / step) * step;
+	const count = Math.max(0, Math.ceil((Math.min(Date.parse(params.get('to') ?? ''), now) / 1000 - start) / step));
+	const keys = (params.get('metrics') ?? '').split(',') as HistoryMetricKey[];
+	const wanted = params.get('resident_id');
+	const series = (key: HistoryMetricKey): HistorySeries => {
+		const shape = HISTORY[key];
+		if (!shape) return { unit: '', status: 'not_provided', values: [] };
+		const [unit, base, swing] = shape;
+		const values = Array.from({ length: count }, (_, index) => {
+			const hours = (start + index * step) / 3600;
+			// Every fourth day the collection pauses for three hours: a gap, not a zero.
+			return Math.floor(hours) % 96 >= 90 && Math.floor(hours) % 96 < 93 ? null : Math.round((base + swing * Math.sin(hours / 2.5) * Math.cos(hours / 9)) * 10) / 10;
+		});
+		return { unit, status: values.some((value) => value !== null) ? 'available' : 'not_collected', values };
+	};
+	return {
+		start, step_s: step, count,
+		lanes: data().examples.filter((example) => example.state === 'ready' && (!wanted || example.id === wanted)).map((example) => ({
+			resident_id: example.id, gpu_count: 1, gpu_models: {}, gpu_metrics: {}, metrics: Object.fromEntries(keys.map((key) => [key, series(key)])),
+		})),
+	};
+}
+
 export function mockGpuReservations(method: string, path: string, params: URLSearchParams, body: unknown, profile: MockupProfileId): unknown | undefined {
 	if (path !== BASE && !path.startsWith(`${BASE}/`)) return undefined;
 	const now = Date.now();
@@ -273,6 +306,7 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 	}
 	if (method === 'GET' && path === `${BASE}/vpn`) return vpn(profile, now);
 	if (method === 'GET' && path === `${BASE}/resident-metrics`) return metrics(params, now);
+	if (method === 'GET' && path === `${BASE}/resident-metrics/history`) return history(params, now);
 	if (method === 'GET' && path === BASE) {
 		const from = Date.parse(params.get('from') ?? '') || 0;
 		const to = Date.parse(params.get('to') ?? '') || Infinity;

@@ -42,6 +42,14 @@ function serve(mode: 'on_demand' | 'resident') {
 		if (path === '/api/v1/gpu-reservations/capacity') return { state: 'active', policy_ready: true, profiles: [], compute: {
 			vcpus: { domain_limit: 64, domain_in_use: 10, domain_available: 54 }, ram_mb: { domain_limit: -1, domain_in_use: 20480, domain_available: -1 },
 		} };
+		if (path.startsWith('/api/v1/gpu-reservations/resident-metrics/history')) {
+			const params = new URL(path, 'http://localhost').searchParams;
+			const step = Number(params.get('step'));
+			const start = Math.floor(Date.parse(params.get('from')!) / 1000 / step) * step;
+			return { start, step_s: step, count: 1, lanes: [{ ...resident, gpu_models: {}, gpu_metrics: {}, metrics: {
+				cpu: { unit: '%', status: 'available', values: [37] }, memory: { unit: '%', status: 'available', values: [52] },
+			} }] };
+		}
 		if (path.startsWith('/api/v1/gpu-reservations/resident-metrics')) return { step_s: 60, lanes: [{ ...resident, metrics: { cpu: metric(37), memory: metric(52) }, gpu_metrics: {} }] };
 		if (path.startsWith('/api/v1/gpu-reservations/keys')) return { keys: [] };
 		if (path.startsWith('/api/v1/gpu-reservations')) return { items: [], next_cursor: null };
