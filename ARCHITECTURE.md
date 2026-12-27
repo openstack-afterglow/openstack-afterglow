@@ -2740,9 +2740,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ba941d3ee0f0382574ae55b81948caff656bda21db050f5d20aa5b44e517f04f",
-  "reviewed_at": "2026-12-27T21:28:10Z",
-  "summary": "Review loading and read ownership on 19 touched dashboard routes, unchanged reservation paths, rollout follow-up, and accessible numeric summaries."
+  "source_sha256": "86f87ed8f3648c8204974f22f056ab9617da43b498646c6f5e05d5fb9aa47e1e",
+  "reviewed_at": "2026-12-27T21:49:45Z",
+  "summary": "Add scope-fenced independent content reads and shared localized, in-tile numeric loading."
 }
 ```
 <!-- architecture-review:end -->
