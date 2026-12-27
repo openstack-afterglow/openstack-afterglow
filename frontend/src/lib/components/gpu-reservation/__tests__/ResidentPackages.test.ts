@@ -140,7 +140,7 @@ describe('running', () => {
 		expect(button(t('run.start'), dialog).disabled).toBe(true);
 	});
 
-	it('removes nothing without the agreement to the exact list', async () => {
+	it('shows required removals but refuses to run', async () => {
 		const removal = { ...checked, report: { ...checked.report!, steps: { upgrade: { state: 'planned' as const, code: 'removal_required' } } } };
 		instances = [{ ...alpha, affected: [], reported: removal, operation: removal, removals: ['old-lib', 'old-tool'] }];
 		show();
@@ -148,9 +148,8 @@ describe('running', () => {
 		const dialog = await openReview();
 		await within(dialog).findByText('old-lib, old-tool');
 		expect(button(t('run.start'), dialog).disabled).toBe(true);
-		await fireEvent.click(box(t('removals.agree'), dialog));
-		await fireEvent.click(button(t('run.start'), dialog));
-		expect(api.post.mock.calls[0][1].instances[0].removals).toEqual(['old-lib', 'old-tool']);
+		expect(within(dialog).queryByRole('checkbox', { name: t('removals.agree') })).toBeNull();
+		expect(api.post).not.toHaveBeenCalled();
 	});
 
 	it('leaves removals out when they are optional and not agreed', async () => {

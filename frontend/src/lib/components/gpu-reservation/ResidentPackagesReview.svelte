@@ -30,7 +30,6 @@
 	let loadError = $state(false);
 	// Each confirmation is for exactly what was shown: other bookings or another check withdraw it.
 	let bookings = $state.raw<Record<string, string>>({});
-	let removals = $state.raw<Record<string, string>>({});
 	const loading: Record<string, true> = {};
 
 	$effect(() => () => controller.abort());
@@ -53,12 +52,11 @@
 	}
 
 	const bookingsAgreed = (row: PackageInstance) => (bookings[row.resident_id] ?? '') === bookingsKey(row.affected);
-	const removalsAgreed = (row: PackageInstance) => removals[row.resident_id] === row.check_id;
 	const removalRequired = (row: PackageInstance) =>
 		Object.values(row.reported?.report?.steps ?? {}).some(step => step.code === 'removal_required');
 	const valid = $derived(instances.length > 0
-		&& instances.every(row => details[row.check_id!] && bookingsAgreed(row) && (!removalRequired(row) || removalsAgreed(row)))
-		&& instances.some(row => details[row.check_id!].plan?.length || (row.removals.length && removalsAgreed(row))));
+		&& instances.every(row => details[row.check_id!] && bookingsAgreed(row) && (!removalRequired(row)))
+		&& instances.some(row => details[row.check_id!].plan?.length));
 
 	function start(): void {
 		if (!valid || sending) return;
@@ -66,7 +64,7 @@
 			resident_id: row.resident_id,
 			check_id: row.check_id!,
 			affected_ids: row.affected.map(booking => booking.id),
-			removals: row.removals.length && removalsAgreed(row) ? row.removals : [],
+			removals: [],
 		})));
 	}
 </script>
@@ -123,11 +121,7 @@
 						<Alert tone={removalRequired(row) ? 'danger' : 'warning'} title={t('removals.title', { count: row.removals.length })}>
 							<p class="break-words font-mono text-sm">{row.removals.join(', ')}</p>
 							<p class="mt-1">{removalRequired(row) ? t('removals.required') : t('removals.optional')}</p>
-							<label class="mt-2 flex min-h-11 items-start gap-2 text-sm">
-								<input type="checkbox" class="mt-1 shrink-0" checked={removalsAgreed(row)} disabled={sending}
-									onchange={(event) => { removals = { ...removals, [row.resident_id]: event.currentTarget.checked ? row.check_id! : '' }; }} />
-								{t('removals.agree')}
-							</label>
+
 						</Alert>
 					{/if}
 				{/if}

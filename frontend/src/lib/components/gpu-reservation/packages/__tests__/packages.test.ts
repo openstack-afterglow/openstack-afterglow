@@ -43,6 +43,10 @@ const analysis: RepositoryAnalysis = {
 	package_count: 300, replaces: [{ name: 'containerd.io', installed: '1.7', version: '2.0' }], replaces_total: 1,
 	warnings: [{ code: 'replaces_gpu', names: ['nvidia-x'], blocking: false }], usable: true,
 };
+const template = {
+	id: 'template-1', version: 2, name: 'Docker Engine', description: 'Docker CLI',
+	packages: ['docker-ce-cli'], fingerprint: FINGERPRINT, confirmed_at: '2026-12-25T08:00:00Z',
+};
 const simulated: SimulationDetail = {
 	id: 'check-1', resident_id: 'a', kind: 'check', status: 'succeeded', step: 'running', phase: null, error_code: null, cancel_requested: false,
 	request: { update: 'none', packages: ['docker-ce-cli'], include_gpu: false, removals: [] }, actor: 'manager', created_at: '', started_at: null, finished_at: null,
@@ -76,7 +80,7 @@ function reply(table: Record<string, unknown>, url: string): unknown {
 beforeEach(() => {
 	vi.resetAllMocks();
 	answers = {
-		'/instances/a': inventory, '/requests/mine': { items: [] }, '/requests': { items: [managed] }, '/check-1': simulated,
+		'/instances/a': inventory, '/templates': { items: [template], next_offset: null }, '/requests/mine': { items: [] }, '/requests': { items: [managed] }, '/check-1': simulated,
 		'': { instances: [{ resident_id: 'a', name: 'Lab A', affected: [booking], removals: [], blocker: null }], max_packages: 32 },
 		'/run-1': { ...simulated, id: 'run-1', kind: 'run', changed: [{ action: 'installed', name: 'docker-ce-cli', old: null, new: '5:29.0' }] },
 		'/instances/a/search': { items: [{ name: 'btop', version: '1.3', installed: null, update: null, held: false }], total: 1, offset: 0 },
@@ -111,7 +115,7 @@ describe('package view', () => {
 		render(PackageInventory, { residentId: 'a', ...props });
 		await screen.findByText('pkg-000');
 		expect(screen.queryByText('pkg-050')).toBeNull();
-		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'pkg-42' } });
+		await fireEvent.input(screen.getByRole('searchbox', { name: t('list.search') }), { target: { value: 'pkg-42' } });
 		expect(screen.getByText('pkg-429')).toBeTruthy();
 		await fireEvent.click(button(t('list.available', { count: '70,000' })));
 		await screen.findByText('btop');
@@ -139,13 +143,14 @@ describe('package view', () => {
 		expect(screen.queryByRole('button', { name: t('install') })).toBeNull();
 		const dialog = await screen.findByRole('dialog', { name: t('request') });
 		await fireEvent.input(within(dialog).getByRole('textbox', { name: new RegExp(tp('packages')) }), { target: { value: 'docker-ce-cli' } });
-		await fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'docker' } });
+		await within(dialog).findByRole('option', { name: 'Docker Engine · v2' });
+		await fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: template.id } });
 		await fireEvent.click(button(t('request.send'), dialog));
 		expect(api.post).not.toHaveBeenCalled(); // The purpose is missing.
 		await fireEvent.input(within(dialog).getByRole('textbox', { name: new RegExp(t('request.reason').replace('?', '\\?')) }), { target: { value: 'for the course' } });
 		await fireEvent.click(button(t('request.send'), dialog));
 		await waitFor(() => expect(lastBody('/requests')).toEqual({
-			resident_id: 'a', packages: ['docker-ce-cli'], repository: { address: 'docker', suite: '', parts: [], key_url: '' }, reason: 'for the course',
+			resident_id: 'a', template: { id: template.id, version: template.version }, reason: 'for the course',
 		}));
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 	});
@@ -175,20 +180,16 @@ describe('deciding a request', () => {
 	const review = () => render(PackageChange, { resident: { id: 'a', name: 'Lab A' }, request: managed, onclose: vi.fn(), ...props });
 
 	async function simulate(): Promise<void> {
-		await fireEvent.click(button(t('change.analyse')));
-		await screen.findByText(t('analysis.keyKnown'));
 		await fireEvent.click(button(t('change.simulate')));
 		await screen.findByText(tp('run.plan', { count: 1 }));
 	}
 
-	it('needs the analysis, then the simulation, then the bookings, and approves exactly what was shown', async () => {
+	it('needs a simulation and booking agreement and approves exactly what was shown', async () => {
 		review();
 		const approve = () => button(t('change.approve'));
-		expect(button(t('change.simulate')).disabled).toBe(true);
 		await fireEvent.click(box('htop'));
 		await simulate();
-		expect(lastBody('/analysis')).toMatchObject({ resident_id: 'a', packages: ['docker-ce-cli'], repository: { address: 'docker' } });
-		expect(lastBody('/requests/request-1/check')).toEqual({ packages: ['docker-ce-cli'], include_gpu: false, repository: { analysis_id: 'analysis-1', priority: 'low' } });
+		expect(lastBody('/requests/request-1/check')).toEqual({ packages: ['docker-ce-cli'], include_gpu: false });
 		expect(screen.getByText(t('change.services'), { exact: false })).toBeTruthy();
 		expect(screen.getByText(t('change.affectsNormal'))).toBeTruthy();
 		expect(approve().disabled).toBe(true);
@@ -203,22 +204,19 @@ describe('deciding a request', () => {
 		review();
 		await simulate();
 		await fireEvent.click(box(tp('bookings.agree')));
-		await fireEvent.click(screen.getByRole('radio', { name: t('change.normal') }));
+		await fireEvent.click(box(tp('includeGpu')));
 		expect(screen.getByText(t('change.stale'))).toBeTruthy();
 		expect(button(t('change.approve')).disabled).toBe(true);
-		await fireEvent.click(box('htop')); // Another package also needs another analysis.
-		expect(button(t('change.simulate')).disabled).toBe(true);
+		expect(button(t('change.simulate')).disabled).toBe(false);
 	});
 
-	it('needs a separate agreement to every removal', async () => {
+	it('reports removals but does not allow approving them', async () => {
 		answers['/check-1'] = { ...simulated, removals: [{ step: 'install', name: 'old-top' }] };
 		answers[''] = { instances: [{ resident_id: 'a', affected: [] }], max_packages: 32 };
 		review();
 		await simulate();
+		expect(screen.getByText('old-top')).toBeTruthy();
 		expect(button(t('change.approve')).disabled).toBe(true);
-		await fireEvent.click(box(tp('removals.agree')));
-		await fireEvent.click(button(t('change.approve')));
-		await waitFor(() => expect(lastBody('/requests/request-1/approve')).toMatchObject({ removals: ['old-top'], affected_ids: [] }));
 	});
 
 	it('shows a changed plan and asks for another look', async () => {
@@ -230,12 +228,12 @@ describe('deciding a request', () => {
 		await screen.findByText(tp('error.changed'));
 	});
 
-	it('cannot add a repository without a valid signature', async () => {
-		posts['/analysis'] = { ...analysis, signature: 'unsigned', usable: false, warnings: [{ code: 'signature_unsigned', names: [], blocking: true }] };
-		review();
-		await fireEvent.click(button(t('change.analyse')));
-		await screen.findByText(t('analysis.unusable'));
-		expect(button(t('change.simulate')).disabled).toBe(true);
+	it('previews exactly the requested approved template without fetching a key', async () => {
+		render(PackageChange, { resident: { id: 'a', name: 'Lab A' }, request: { ...managed, repository: null, template }, onclose: vi.fn(), ...props });
+		expect(screen.getByText('Docker Engine · v2')).toBeTruthy();
+		await simulate();
+		expect(lastBody('/requests/request-1/check')).toEqual({ include_gpu: false });
+		expect(api.post.mock.calls.some(([url]) => url.endsWith('/analysis'))).toBe(false);
 	});
 
 	it('rejects with a reason, also after the booking has ended', async () => {
@@ -252,13 +250,22 @@ describe('deciding a request', () => {
 });
 
 describe('direct installation', () => {
+	it('sends the approved template ID and version instead of repository data', async () => {
+		render(PackageChange, { resident: { id: 'a', name: 'Lab A' }, onclose: vi.fn(), ...props });
+		await screen.findByRole('option', { name: 'Docker Engine · v2' });
+		await fireEvent.change(screen.getByRole('combobox', { name: t('template.choice') }), { target: { value: template.id } });
+		await fireEvent.click(button(t('change.simulate')));
+		await screen.findByText(tp('run.plan', { count: 1 }));
+		expect(lastBody('/check')).toMatchObject({ template: { id: template.id, version: 2 }, resident_ids: ['a'] });
+	});
+
 	it('installs packages of the distribution without any repository', async () => {
 		render(PackageChange, { resident: { id: 'a', name: 'Lab A' }, onclose: vi.fn(), ...props });
 		expect(button(t('change.simulate')).disabled).toBe(true);
 		await fireEvent.input(screen.getByRole('textbox', { name: tp('packages') }), { target: { value: 'docker-ce-cli' } });
 		await fireEvent.click(button(t('change.simulate')));
 		await screen.findByText(tp('run.plan', { count: 1 }));
-		expect(lastBody('/check')).toEqual({ resident_ids: ['a'], update: 'none', packages: ['docker-ce-cli'], include_gpu: false, repository: null });
+		expect(lastBody('/check')).toEqual({ resident_ids: ['a'], update: 'none', packages: ['docker-ce-cli'], include_gpu: false });
 		await fireEvent.click(box(tp('bookings.agree')));
 		await fireEvent.click(button(t('change.install')));
 		await waitFor(() => expect(lastBody('/run')).toEqual({ instances: [{ resident_id: 'a', check_id: 'check-1', digest: 'd'.repeat(64), affected_ids: ['booking-1'], removals: [] }] }));

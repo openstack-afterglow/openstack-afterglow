@@ -15,6 +15,7 @@
 	import {
 		PACKAGES_PATH, packageOsText, packagePhaseText, type PackageAnswer, type PackageDetail, type PackageOperation,
 	} from '$lib/utils/gpuPackages';
+	import AptCacheSearch from './AptCacheSearch.svelte';
 	import PackageChange from './PackageChange.svelte';
 	import PackageRequestForm from './PackageRequestForm.svelte';
 	import PackageRequestList from './PackageRequestList.svelte';
@@ -152,7 +153,7 @@
 	async function check(): Promise<void> {
 		error = '';
 		try {
-			const answer = await api.post<PackageAnswer>(`${PACKAGES_PATH}/check`, { resident_ids: [residentId], update: 'all', packages: [], include_gpu: false }, token, projectId);
+			const answer = await api.post<PackageAnswer>(`${PACKAGES_PATH}/instances/${encodeURIComponent(residentId)}/apt-cache/refresh`, {}, token, projectId);
 			const [item] = answer.items;
 			if (item?.operation) void follow(item.operation);
 			else error = packageRequestErrorText(item?.error_code ?? null);
@@ -190,7 +191,7 @@
 					{#if view?.supported}
 						<div class="flex flex-wrap gap-2">
 							{#if view.manager}
-								<Button variant="secondary" disabled={Boolean(working)} onclick={() => void check()}>{tp('check')}</Button>
+								<Button variant="secondary" disabled={Boolean(working)} onclick={() => void check()}>{t('cache.refresh')}</Button>
 								<Button disabled={Boolean(working)} onclick={() => { changing = true; }}>{t('install')}</Button>
 							{:else}
 								<Button onclick={() => { asking = true; }}>{t('request')}</Button>
@@ -198,6 +199,7 @@
 						</div>
 					{/if}
 				</div>
+				{#if view?.supported}<AptCacheSearch {residentId} {token} {projectId} />{/if}
 				{#if loadError}
 					<Alert flat tone="warning">
 						{tp('loadFailed')}

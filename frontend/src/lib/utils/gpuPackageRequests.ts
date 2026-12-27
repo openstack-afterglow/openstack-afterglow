@@ -27,7 +27,7 @@ export interface PackageSource {
 	architectures?: string[];
 	key_file?: string | null;
 	keys?: KeyFact[];
-	managed?: { name: string; intact: boolean; added_at: string } | boolean | null;
+	managed?: { name: string; intact: boolean; added_at: string; template_id?: string; template_version?: number } | boolean | null;
 }
 export interface PackageUpdate {
 	name: string; old: string; new: string; security: boolean; hold: 'protected' | 'system' | null; origin?: string | null;
@@ -94,6 +94,7 @@ export interface RepositoryAnalysis {
 
 export type RequestState = 'requested' | 'approved' | 'rejected' | 'installing' | 'installed' | 'failed' | 'cancelled';
 export interface PackageRequestRow {
+	template?: { id: string; version: number; name: string } | null;
 	id: string;
 	resident_id: string;
 	name: string;

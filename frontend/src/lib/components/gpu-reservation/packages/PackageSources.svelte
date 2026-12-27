@@ -24,6 +24,7 @@
 					<span class="min-w-0 break-all font-medium text-ink-0">{title(source)}</span>
 					{#if source.enabled === false}<Pill tone="neutral">{t('source.off')}</Pill>{/if}
 					{#if source.managed}<Pill tone="info">{t('source.added')}</Pill>{/if}
+					{#if own?.template_version}<Pill tone="info">{t('template.version', { version: own.template_version })}</Pill>{/if}
 				</div>
 				{#if source.unreadable}
 					<p class="text-state-warning-text">{t('source.unreadable')}</p>
@@ -63,7 +64,7 @@
 				{#if manager && own}
 					{#if own.intact}
 						<div class="flex flex-wrap gap-2">
-							{#if source.enabled !== false}<Button size="sm" variant="secondary" {disabled} ariaLabel={`${t('source.disable')}: ${own.name}`} onclick={() => onaction(own.name, 'disable')}>{t('source.disable')}</Button>{/if}
+							{#if source.enabled !== false && !own.template_id}<Button size="sm" variant="secondary" {disabled} ariaLabel={`${t('source.disable')}: ${own.name}`} onclick={() => onaction(own.name, 'disable')}>{t('source.disable')}</Button>{/if}
 							<Button size="sm" variant="danger-outline" {disabled} ariaLabel={`${t('source.remove')}: ${own.name}`} onclick={() => onaction(own.name, 'remove')}>{t('source.remove')}</Button>
 						</div>
 					{:else}

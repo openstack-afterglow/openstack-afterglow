@@ -9,8 +9,8 @@
 	import { t as tp } from '$lib/i18n/ns/gpu-packages';
 	import { formatObjectSize } from '$lib/utils/format';
 	import {
-		REQUESTS_PATH, callErrorText, packageRequestErrorText, placeBody, type KnownSource, type ManagedPackageRequest, type PackageInventory,
-		type RepositoryAnalysis, type RepositoryPlace, type SimulationDetail,
+		REQUESTS_PATH, callErrorText, packageRequestErrorText, type ManagedPackageRequest,
+		type SimulationDetail,
 	} from '$lib/utils/gpuPackageRequests';
 	import {
 		PACKAGES_PATH, bookingsKey, packagePhaseText, packageStatusText, packageStatusTone, parsePackages,
@@ -18,11 +18,11 @@
 	} from '$lib/utils/gpuPackages';
 	import PackageBookings from '../PackageBookings.svelte';
 	import PackageRows from '../PackageRows.svelte';
-	import RepositoryFacts from './RepositoryFacts.svelte';
-	import RepositoryPlaceFields from './RepositoryPlaceFields.svelte';
+	import ApprovedAptTemplatePicker from './ApprovedAptTemplatePicker.svelte';
+	import type { AptTemplate } from '$lib/utils/gpuAptTemplates';
 
 	/**
-	 * A manager installs packages: analyse the repository, simulate on the instance, agree to exactly that.
+	 * A manager installs packages: choose an approved recipe or plain packages, simulate on the instance, agree to exactly that.
 	 * With a request the last step approves it. Every change of the input makes the simulation void.
 	 */
 	let { resident, request, token, projectId, onclose }: {
@@ -38,23 +38,15 @@
 	const options = { signal: controller.signal };
 	// svelte-ignore state_referenced_locally (one dialog is for one request)
 	const wanted = request?.packages ?? [];
-	// svelte-ignore state_referenced_locally
-	const asked = request?.repository ?? null;
 	const chosen = new SvelteSet<string>(wanted);
-
-	let known = $state.raw<KnownSource[]>([]);
 	let text = $state('');
-	let place = $state.raw<RepositoryPlace>({ address: '', suite: '', parts: [], key_url: '' });
-	let withRepository = $state(true);
-	let priority = $state<'low' | 'normal'>('low');
+	let template = $state.raw<AptTemplate | null>(null);
 	let includeGpu = $state(false);
-	let analysis = $state.raw<{ key: string; value: RepositoryAnalysis } | null>(null);
 	let simulated = $state.raw<{ key: string; detail: SimulationDetail; bookings: PackageBooking[] } | null>(null);
 	let running = $state.raw<PackageOperation | null>(null);
-	let busy = $state<'' | 'analysis' | 'simulation' | 'decision'>('');
+	let busy = $state<'' | 'simulation' | 'decision'>('');
 	let phase = $state('');
 	let error = $state('');
-	let removalsAgreed = $state(false);
 	let bookingsAgreed = $state('');
 	let rejecting = $state(false);
 	let reason = $state('');
@@ -63,24 +55,18 @@
 	const names = $derived(request ? wanted.filter(name => chosen.has(name)) : parsed.names);
 	const namesError = $derived(parsed.invalid.length ? tp('packages.invalid', { names: parsed.invalid.join(', ') })
 		: parsed.names.length > MAX ? tp('packages.tooMany', { max: MAX }) : undefined);
-	const repository = $derived(request ? (withRepository && asked ? { address: asked.address, suite: asked.suite, parts: asked.parts, key_url: asked.key_url } : null) : placeBody(place));
-	const placeKey = $derived(JSON.stringify([repository, names]));
-	const facts = $derived(repository && analysis?.key === placeKey ? analysis.value : null);
-	const inputKey = $derived(JSON.stringify([placeKey, priority, includeGpu, facts?.id]));
+	const recipe = $derived(request?.template ?? template);
+	const inputKey = $derived(JSON.stringify([recipe?.id, recipe?.version, recipe ? [] : names, includeGpu]));
 	const shown = $derived(simulated?.key === inputKey ? simulated : null);
 	const install = $derived(shown?.detail.report?.steps?.install);
 	const removals = $derived([...new Set((shown?.detail.removals ?? []).map(row => row.name))]);
-	const possible = $derived(Boolean(shown?.detail.digest && (names.length ? install && install.state !== 'failed' : repository)));
+	const possible = $derived(Boolean(shown?.detail.digest && install && install.state !== 'failed' && !removals.length));
 	const space = $derived(shown?.detail.space_kib?.install);
-	const canSimulate = $derived(!busy && !namesError && Boolean(names.length || (!request && repository)) && (!repository || Boolean(facts?.usable)));
-	const canStart = $derived(!busy && possible && (!removals.length || removalsAgreed) && bookingsAgreed === bookingsKey(shown?.bookings ?? []) + '.');
+	const canSimulate = $derived(!busy && Boolean(recipe || (!namesError && names.length)));
+	const canStart = $derived(!busy && possible && bookingsAgreed === bookingsKey(shown?.bookings ?? []) + '.');
 	const ended = $derived(Boolean(request && !request.booking));
 
-	onMount(() => {
-		api.get<PackageInventory>(`${PACKAGES_PATH}/instances/${encodeURIComponent(resident.id)}`, token, projectId, options)
-			.then(view => { known = view.known_sources ?? []; }).catch(() => undefined);
-		return () => controller.abort();
-	});
+	onMount(() => () => controller.abort());
 
 	async function attempt(step: typeof busy, work: () => Promise<void>): Promise<void> {
 		if (busy) return;
@@ -89,17 +75,12 @@
 		try {
 			await work();
 		} catch (caught) {
-			if (!controller.signal.aborted) error = callErrorText(caught, step === 'analysis');
+			if (!controller.signal.aborted) error = callErrorText(caught);
 		} finally {
 			busy = '';
 			phase = '';
 		}
 	}
-
-	const analyse = (refresh = false) => attempt('analysis', async () => {
-		const key = placeKey;
-		analysis = { key, value: await api.post<RepositoryAnalysis>(`${PACKAGES_PATH}/analysis`, { resident_id: resident.id, repository, packages: names, refresh }, token, projectId, options) };
-	});
 
 	/** Reads the operation until it ends. A lost answer is asked again: the instance works on without this page. */
 	async function finished(operation: PackageOperation, onstep: (row: PackageOperation) => void): Promise<SimulationDetail | null> {
@@ -129,9 +110,8 @@
 	const simulate = () => attempt('simulation', async () => {
 		const key = inputKey;
 		simulated = null;
-		removalsAgreed = false;
 		bookingsAgreed = '';
-		const choice = { packages: names, include_gpu: includeGpu, repository: facts ? { analysis_id: facts.id, priority } : null };
+		const choice = { include_gpu: includeGpu, ...(recipe ? (request ? {} : { template: { id: recipe.id, version: recipe.version } }) : { packages: names }) };
 		const operation = await accepted(request
 			? await api.post<PackageOperation>(`${REQUESTS_PATH}/${encodeURIComponent(request.id)}/check`, choice, token, projectId, options)
 			: await api.post<PackageAnswer>(`${PACKAGES_PATH}/check`, { ...choice, resident_ids: [resident.id], update: 'none' }, token, projectId, options));
@@ -191,7 +171,8 @@
 				{#if request}
 					<p class="text-sm text-ink-2">{request.name}</p>
 					<p class="whitespace-pre-wrap break-words text-sm text-ink-1">{request.reason}</p>
-					<fieldset class="min-w-0">
+					{#if recipe}<p class="break-words text-sm text-ink-1">{recipe.name} · v{recipe.version}</p>
+					{:else}<fieldset class="min-w-0">
 						<legend class="text-sm text-ink-2">{t('change.part')}</legend>
 						{#each wanted as name (name)}
 							<label class="flex min-h-11 items-center gap-2 text-sm">
@@ -199,44 +180,20 @@
 								<code class="break-all font-mono text-ink-0">{name}</code>
 							</label>
 						{/each}
-						{#if asked}
-							<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1">
-								<input type="checkbox" bind:checked={withRepository} disabled={Boolean(busy)} />
-								<span class="min-w-0 break-all">{t('request.repository', { address: asked.address })}</span>
-							</label>
-						{/if}
-					</fieldset>
+					</fieldset>{/if}
 				{:else}
-					<Field label={tp('packages')} for={`${id}-packages`} help={tp('packages.help', { max: MAX })} error={namesError}>
-						<TextInput id={`${id}-packages`} bind:value={text} maxlength={4000} autocomplete="off" spellcheck={false} disabled={Boolean(busy)} ariaInvalid={Boolean(namesError)} />
-					</Field>
-					<RepositoryPlaceFields {place} {known} disabled={Boolean(busy)} onchange={(next) => { place = next; }} />
+					<ApprovedAptTemplatePicker {token} {projectId} bind:value={template} disabled={Boolean(busy)} />
+					{#if !template}
+						<Field label={tp('packages')} for={`${id}-packages`} help={tp('packages.help', { max: MAX })} error={namesError}>
+							<TextInput id={`${id}-packages`} bind:value={text} maxlength={4000} autocomplete="off" spellcheck={false} disabled={Boolean(busy)} ariaInvalid={Boolean(namesError)} />
+						</Field>
+					{/if}
 				{/if}
 				<div>
 					<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" bind:checked={includeGpu} disabled={Boolean(busy)} />{tp('includeGpu')}</label>
 					{#if includeGpu}<Alert flat tone="danger">{tp('run.gpuIncluded')}</Alert>{/if}
 				</div>
 			</section>
-
-			{#if repository}
-				<section class="space-y-3 border-t border-line pt-4" aria-labelledby={`${id}-analysis`}>
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<h3 id={`${id}-analysis`} class="font-medium text-ink-0">{t('change.analysis')}</h3>
-						<Button size="sm" variant="secondary" disabled={Boolean(busy) || Boolean(namesError)} onclick={() => void analyse(Boolean(facts))}>{facts ? t('change.again') : t('change.analyse')}</Button>
-					</div>
-					{#if busy === 'analysis'}<LoadingState variant="inline" />{/if}
-					{#if facts}
-						<RepositoryFacts analysis={facts} />
-						{#if facts.usable}
-							<fieldset class="min-w-0">
-								<legend class="text-sm font-medium text-ink-1">{t('change.priority')}</legend>
-								<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name={`${id}-priority`} bind:group={priority} value="low" disabled={Boolean(busy)} />{t('change.low')}</label>
-								<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name={`${id}-priority`} bind:group={priority} value="normal" disabled={Boolean(busy)} />{t('change.normal')}</label>
-							</fieldset>
-						{/if}
-					{/if}
-				</section>
-			{/if}
 
 			<section class="space-y-3 border-t border-line pt-4" aria-labelledby={`${id}-simulation`}>
 				<div class="flex flex-wrap items-center justify-between gap-2">
@@ -261,11 +218,10 @@
 					{#if removals.length}
 						<Alert tone="danger" title={tp('removals.title', { count: removals.length })}>
 							<p class="break-words font-mono text-sm">{removals.join(', ')}</p>
-							<label class="mt-2 flex min-h-11 items-start gap-2 text-sm"><input type="checkbox" class="mt-1 shrink-0" bind:checked={removalsAgreed} disabled={Boolean(busy)} />{tp('removals.agree')}</label>
 						</Alert>
 					{/if}
 					{#if possible}
-						<Alert flat tone="warning">{t('change.services')}{#if repository} {t('change.rollback')}{/if}</Alert>
+						<Alert flat tone="warning">{t('change.services')}{#if recipe} {t('change.rollback')}{/if}</Alert>
 						<PackageBookings bookings={shown.bookings} agreed={bookingsAgreed === bookingsKey(shown.bookings) + '.'} disabled={Boolean(busy)}
 							onagree={(agreed) => { bookingsAgreed = agreed ? bookingsKey(shown!.bookings) + '.' : ''; }} />
 					{/if}
