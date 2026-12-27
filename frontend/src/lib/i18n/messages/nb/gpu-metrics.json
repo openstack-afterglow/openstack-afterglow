@@ -50,7 +50,7 @@
 	"column.latest": "Nyeste",
 	"edge.start": "Eldre data lagres ikke",
 	"edge.end": "Du kan reservere hit",
-	"hint.touch": "Sveip for å flytte deg mellom datoene, og trykk for å reservere. Hold inne og dra for å velge tid.",
+	"hint.touch": "Sveip for å bla gjennom datoene. Hold og dra for å velge et reservasjonstidsrom.",
 	"hint.scroll": "Sveip for å flytte deg mellom datoene.",
 	"step": "Snitt over {minutes} min",
 	"lane.whole": "{name}, hele instansen",

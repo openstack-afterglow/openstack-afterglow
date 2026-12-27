@@ -50,7 +50,7 @@
 	"column.latest": "Terkini",
 	"edge.start": "Rekod lebih lama tidak disimpan",
 	"edge.end": "Tempahan tamat di sini",
-	"hint.touch": "Leret untuk menukar tarikh dan ketik untuk menempah. Tahan kemudian seret untuk memilih masa.",
+	"hint.touch": "Leret untuk menelusuri tarikh. Tekan lama, kemudian seret untuk memilih tempoh tempahan.",
 	"hint.scroll": "Leret untuk menukar tarikh.",
 	"step": "Purata {minutes} minit",
 	"lane.whole": "{name}, seluruh tika",

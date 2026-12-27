@@ -50,7 +50,7 @@
 	"column.latest": "Latest",
 	"edge.start": "Older records are not kept",
 	"edge.end": "Bookings end here",
-	"hint.touch": "Swipe to move through the dates and tap to book. Hold and then drag to choose the time.",
+	"hint.touch": "Swipe to move through the dates. Hold, then drag to select a booking window.",
 	"hint.scroll": "Swipe to move through the dates.",
 	"step": "{minutes} min average",
 	"lane.whole": "{name}, whole instance",

@@ -50,7 +50,7 @@
 	"column.latest": "Mới nhất",
 	"edge.start": "Không lưu dữ liệu cũ hơn",
 	"edge.end": "Chỉ đặt được đến đây",
-	"hint.touch": "Vuốt để chuyển ngày, chạm để đặt. Nhấn giữ rồi kéo để chọn thời gian.",
+	"hint.touch": "Vuốt để di chuyển qua các ngày. Nhấn giữ rồi kéo để chọn khung giờ đặt.",
 	"hint.scroll": "Vuốt để chuyển ngày.",
 	"step": "Trung bình {minutes} phút",
 	"lane.whole": "{name}, toàn bộ máy ảo",

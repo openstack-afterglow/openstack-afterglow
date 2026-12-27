@@ -50,7 +50,7 @@
 	"column.latest": "最新数值",
 	"edge.start": "不保留更早的记录",
 	"edge.end": "最多可预约到此处",
-	"hint.touch": "滑动可移动日期，点按可预约。长按后拖动可选择时间。",
+	"hint.touch": "滑动以浏览日期。长按后拖动以选择预约时段。",
 	"hint.scroll": "滑动可移动日期。",
 	"step": "{minutes} 分钟平均",
 	"lane.whole": "{name} 整体",

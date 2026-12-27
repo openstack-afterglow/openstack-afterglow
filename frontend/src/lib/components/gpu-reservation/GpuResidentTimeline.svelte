@@ -94,7 +94,6 @@
 	let selectionError = $state('');
 	let drag = $state<(Target & { id: number; anchorX: number; anchor: number; selection: ReservationSelection | null }) | null>(null);
 	let hold: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
-	let suppressClick = false;
 	/** The time whose values the second column shows; null for the latest ones. */
 	let cursor = $state<number | null>(null);
 
@@ -397,14 +396,12 @@
 	}
 
 	/**
-	 * A mouse draws a booking by dragging. On a touch screen a movement scrolls, a tap opens the form, and only a finger that
-	 * was held still first draws a booking.
+	 * Drag horizontally to select a booking. Touch must first hold still; an ordinary swipe scrolls.
 	 */
 	function startDrag(event: PointerEvent, target: Target): void {
-		suppressClick = false;
 		preview = null;
 		endHold();
-		if (event.button !== 0 || drag) return;
+		if (event.button !== 0 || event.ctrlKey || !event.isPrimary || drag) return;
 		const track = event.currentTarget as HTMLElement;
 		const { pointerId, clientX, clientY } = event;
 		const begin = (): void => {
@@ -418,7 +415,6 @@
 		hold = { x: clientX, y: clientY, timer: setTimeout(() => {
 			hold = null;
 			begin();
-			drag!.selection = selectResidentWindow(drag!.anchor, drag!.anchor, Date.now(), true);
 			navigator.vibrate?.(15);
 		}, HOLD_MS) };
 	}
@@ -441,8 +437,12 @@
 			};
 			return;
 		}
-		if (event.pointerId !== drag.id || (!drag.selection && Math.abs(drag.anchorX - event.clientX) <= 4)) return;
-		drag.selection = selectResidentWindow(drag.anchor, trackTime(event.currentTarget, event.clientX), Date.now(), true);
+		if (event.pointerId !== drag.id) return;
+		const at = trackTime(event.currentTarget, event.clientX);
+		const earliest = Math.ceil(Date.now() / QUARTER_HOUR_MS);
+		const slot = (time: number) => Math.max(earliest, Math.round(time / QUARTER_HOUR_MS));
+		drag.selection = Math.abs(drag.anchorX - event.clientX) >= 8 && slot(at) !== slot(drag.anchor)
+			? selectResidentWindow(drag.anchor, at, Date.now(), true) : null;
 	}
 
 	function finishDrag(event: PointerEvent, target: Target): void {
@@ -452,7 +452,6 @@
 		const { selection, residentId, gpuIndex } = drag;
 		drag = null;
 		if (!selection) return;
-		suppressClick = true;
 		registerWindow(residentId, selection, gpuIndex);
 	}
 
@@ -476,16 +475,12 @@
 		}
 	}
 
-	function clickTrack(event: MouseEvent, { residentId, gpuIndex }: Target): void {
-		if (event.detail === 0) {
-			selectionError = '';
-			if (gpuIndex === undefined) onregister(residentId);
-			else onregister(residentId, { ...defaultResidentSelection(now), gpuIndices: [gpuIndex] });
-		} else if (!suppressClick) {
-			const at = trackTime(event.currentTarget, event.clientX);
-			registerWindow(residentId, selectResidentWindow(at, at, Date.now(), false), gpuIndex);
-		}
-		suppressClick = false;
+	function activateTrack(event: MouseEvent, { residentId, gpuIndex }: Target): void {
+		// Keyboard and assistive technology synthesize an activation without a pointer count.
+		if (event.detail !== 0) return;
+		selectionError = '';
+		if (gpuIndex === undefined) onregister(residentId);
+		else onregister(residentId, { ...defaultResidentSelection(now), gpuIndices: [gpuIndex] });
 	}
 
 	function laneBlocks(residentId: string, gpuIndex?: number): Block[] {
@@ -626,20 +621,12 @@
 							{#if lane.gpu_count > 0}<div class="mt-1 flex min-w-0 flex-wrap gap-1"><GpuSpec row={lane} limit={compact ? 1 : 3} /></div>{/if}
 						</div>
 					</div>
-					{#if lane.gpu_count > 1}
-						{@render summary(lane.resident_id, undefined, machineMax)}
-						<div class="track" role="group" aria-label={tm('lane.whole', { name: lane.name })}>
-							<ResidentGraphLane tiles={drawnTiles} residentId={lane.resident_id} {graph} max={machineMax} {now} {x} />
-							{@render missing(lane.resident_id)}
-						</div>
-						{#each gpuIndexes(lane.gpu_count) as index (index)}
-							{@const model = gpuModelAt(lane, index, readings.get(lane.resident_id)?.gpu_models)}
-							<div class="timeline-label gpu-lane-label"><p>GPU {index}</p>{#if model}<p class="gpu-lane-model">{model}</p>{/if}</div>
-							{@render gpuTrack(lane, index)}
-						{/each}
-					{:else}
-						{@render gpuTrack(lane)}
-					{/if}
+					{@render gpuTrack(lane)}
+					{#each gpuIndexes(lane.gpu_count) as index (index)}
+						{@const model = gpuModelAt(lane, index, readings.get(lane.resident_id)?.gpu_models)}
+						<div class="timeline-label gpu-lane-label"><p>GPU {index}</p>{#if model}<p class="gpu-lane-model">{model}</p>{/if}</div>
+						{@render gpuTrack(lane, index)}
+					{/each}
 				{/each}
 			</div>
 		</div>
@@ -678,7 +665,7 @@
 {#snippet gpuTrack(lane: ResidentInstance, index?: number)}
 	{@const trackName = index === undefined ? lane.name : `${lane.name} · GPU ${index}`}
 	{@const target = { residentId: lane.resident_id, gpuIndex: index }}
-	{@const shownGraph = lane.gpu_count === 0 && graph.scope === 'gpu' ? residentGraph('cpu') : graph}
+	{@const shownGraph = index === undefined && graph.scope === 'gpu' ? residentGraph('cpu') : graph}
 	{@const max = shownGraph.scope === 'gpu' ? gpuMax : shownGraph.max ?? machineMax}
 	{@render summary(lane.resident_id, index, max, shownGraph)}
 	<div class="track" class:gpu-track={index !== undefined} role="group" aria-label={t('timeline.lane', { name: trackName })}>
@@ -691,14 +678,14 @@
 				onpointerdown={(event) => startDrag(event, target)} onpointermove={(event) => moveDrag(event, target)} onpointerup={(event) => finishDrag(event, target)}
 				onpointerleave={() => (preview = null)} onpointercancel={cancelDrag} onlostpointercapture={() => (drag = null)}
 				oncontextmenu={(event) => { if (hold || drag) event.preventDefault(); }}
-				onclick={(event) => clickTrack(event, target)}
+				onclick={(event) => activateTrack(event, target)}
 			></button>
 		{/if}
 		{#if drag?.residentId === lane.resident_id && drag.gpuIndex === index && drag.selection}
 			<span class="selection" class:selection-taken={residentWindowTaken(reservations, lane.resident_id, drag.selection.start, drag.selection.end, undefined, index === undefined ? undefined : [index])}
 				style:left="{x(drag.selection.start)}px" style:width="{(drag.selection.end - drag.selection.start) * scale}px" aria-hidden="true"></span>
 		{/if}
-		{#each laneBlocks(lane.resident_id, index) as item (item.row.reservation_id)}
+		{#each (index === undefined && lane.gpu_count > 0 ? [] : laneBlocks(lane.resident_id, index)) as item (item.row.reservation_id)}
 			{@const own = item.row.can_manage}
 			{@const who = own ? t('timeline.ownReservation') : item.row.booked_by || t('timeline.otherReservation')}
 			{@const caption = item.row.note ? `${who} · ${item.row.note}` : who}
