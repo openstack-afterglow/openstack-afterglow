@@ -2715,9 +2715,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b575bd59176e305014b30afc909debff0419d6f0e2c32da4c134ebee1c17c34f",
-  "reviewed_at": "2026-12-27T09:51:58Z",
-  "summary": "Wait for the external fixture management session to close before testing manual cleanup"
+  "source_sha256": "5eb2e736a1631dc57e5a18519e77fc3beacb5ca870e18f06a447e87f7585fc69",
+  "reviewed_at": "2026-12-27T09:55:03Z",
+  "summary": "Release 1.58.28"
 }
 ```
 <!-- architecture-review:end -->
