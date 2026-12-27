@@ -33,7 +33,9 @@
 {/each}
 
 <style>
-	.chart { position: absolute; bottom: 0.25rem; height: var(--chart-height, 3.25rem); pointer-events: none; }
+	/* 0 to the upper end of the scale is the whole height of the lane. An SVG needs an explicit height to stretch,
+	   and it lies above the booking blocks so that high values stay visible. */
+	.chart { position: absolute; top: 0.1875rem; height: calc(100% - 0.375rem); overflow: visible; z-index: 2; pointer-events: none; }
 	.area { fill: color-mix(in oklab, var(--color-chart-1) 22%, transparent); }
 	.main, .second { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
 	.main { stroke: var(--color-chart-1); }

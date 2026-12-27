@@ -103,12 +103,21 @@ export function missingReason(tiles: Iterable<HistoryTile>, id: string, metric: 
 	return reason;
 }
 
-/** The next round number, so that the scale can be read: 1, 2, 5 or 10 times a power of ten, or a power of two for bytes. */
+/** The next round number, so that the scale can be read without leaving much of the graph empty above the values. */
 export function niceMax(value: number, unit: string): number {
 	if (!(value > 0)) return 1;
-	if (unit.startsWith('B')) return 2 ** Math.ceil(Math.log2(value));
+	// Bytes are read in powers of 1024, so their round numbers are fractions of a power of two.
+	if (unit.startsWith('B')) {
+		const binary = 2 ** Math.floor(Math.log2(value));
+		return binary * ([1, 1.25, 1.5, 1.75, 2].find((factor) => factor * binary >= value) ?? 2);
+	}
 	const power = 10 ** Math.floor(Math.log10(value));
-	return power * ([1, 1.5, 2, 3, 5, 7.5, 10].find((factor) => factor * power >= value) ?? 10);
+	return power * ([1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 8, 10].find((factor) => factor * power >= value) ?? 10);
+}
+
+/** A graph that shows a capacity ends exactly there, so that "full" is the top of the graph. */
+export function graphMax(largest: number, graph: ResidentGraph, unit: string): number {
+	return largest > 0 && graph.metrics.includes('gpu_mem_total') ? largest : niceMax(largest, unit);
 }
 
 /** The upper end of the scale, or 0 when nothing was measured and there is nothing to scale. */
@@ -125,7 +134,7 @@ export function scaleMax(tiles: Iterable<HistoryTile>, graph: ResidentGraph, per
 			}
 		}
 	}
-	return largest < 0 ? 0 : niceMax(largest, unit);
+	return largest < 0 ? 0 : graphMax(largest, graph, unit);
 }
 
 export interface GraphPath { line: string; area: string }

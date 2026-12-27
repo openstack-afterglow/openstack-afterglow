@@ -9,7 +9,7 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import type { HistoryLane, HistoryResponse, HistoryStatus, ResidentInstance } from '$lib/types/gpuReservation';
 	import { gpuModelAt } from '$lib/utils/residentGpu';
-	import { HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, laneSeries, niceMax, type ResidentGraph } from '$lib/utils/residentMetrics';
+	import { HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, graphMax, laneSeries, type ResidentGraph } from '$lib/utils/residentMetrics';
 
 	/** Every measurement of one instance, large. It reads one period at a time and only for this instance. */
 	let { resident, token, projectId }: { resident: ResidentInstance; token: string; projectId: string } = $props();
@@ -79,7 +79,7 @@
 			key: metric, label: t(`metric.${metric}`), color: position ? 'var(--color-warm)' : 'var(--color-chart-1)', area: position === 0, dashed: position === 1,
 		}] : []);
 		return {
-			kind: 'time-series', xKey: 'at', series, domain: [0, graph.max ?? niceMax(largest, unit)], tooltips: false, timeTickCount: 3,
+			kind: 'time-series', xKey: 'at', series, domain: [0, graph.max ?? graphMax(largest, graph, unit)], tooltips: false, timeTickCount: 3,
 			data: Array.from({ length: answer!.count }, (_, slot) => ({
 				at: (start + slot * step) * 1000, ...Object.fromEntries(graph.metrics.map((metric, position) => [metric, found[position]?.values[slot] ?? null])),
 			})),

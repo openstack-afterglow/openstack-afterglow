@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryLane, HistorySeries } from '$lib/types/gpuReservation';
 import {
-	HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, graphPath, historyTile, historyTilesFor, lastValue, missingReason, niceMax, residentGraph, scaleMax, valueAt,
+	HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, graphMax, graphPath, historyTile, historyTilesFor, lastValue, missingReason, niceMax, residentGraph, scaleMax, valueAt,
 } from './residentMetrics';
 
 const HOUR = 3_600_000;
@@ -79,7 +79,11 @@ describe('drawing', () => {
 		expect(scaleMax(parts, power, false, 'W')).toBe(750);
 		expect(scaleMax(parts, residentGraph('use'), true, '%')).toBe(100);
 		expect(scaleMax([], power, true, 'W')).toBe(0);
-		expect([niceMax(0, 'W'), niceMax(101, 'W'), niceMax(24 * 1024 ** 3, 'B')]).toEqual([1, 150, 32 * 1024 ** 3]);
+		expect([niceMax(0, 'W'), niceMax(101, 'W'), niceMax(24 * 1024 ** 3, 'B')]).toEqual([1, 120, 24 * 1024 ** 3]);
+		// A capacity is the top of its graph, and every percentage has the whole 0 to 100 scale.
+		expect(graphMax(121.7 * 1024 ** 3, residentGraph('vram'), 'B')).toBe(121.7 * 1024 ** 3);
+		expect(RESIDENT_GRAPHS.filter((graph) => ['use', 'cpu', 'fan', 'throttle', 'disk'].includes(graph.key)).map((graph) => ('max' in graph ? graph.max : 0))).toEqual([100, 100, 100, 100, 100]);
+		expect(graphPath([90], 100, 48).line).toBe('M0,4.8L1,4.8');
 	});
 });
 

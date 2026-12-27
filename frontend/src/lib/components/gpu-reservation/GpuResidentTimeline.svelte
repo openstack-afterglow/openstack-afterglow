@@ -21,7 +21,7 @@
 	} from '$lib/utils/gpuReservationWindow';
 	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineTickSize, timelineZoomStart, timelineHistoryResolution, clampTimelineZoom, MAX_TIMELINE_ZOOM, MIN_TIMELINE_ZOOM, timelineTicks } from '$lib/utils/gpuTimeline';
 	import {
-		HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, niceMax, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
+		HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
 	} from '$lib/utils/residentMetrics';
 
 	interface Props {
@@ -316,17 +316,6 @@
 	function measured(residentId: string, metric: HistoryMetricKey, gpu?: number, measureUnit = unit): string {
 		const value = cursor === null ? lastValue(laneSeries(readings.get(residentId), metric, gpu)) : valueAt(tiles, residentId, metric, cursor, gpu);
 		return formatMeasure(value, measureUnit, intlLocale());
-	}
-
-	function cpuMax(residentId: string): number {
-		let peak = Math.max(reading(residentId, 'cpu') ?? 0, reading(residentId, 'memory') ?? 0);
-		for (const tile of drawnTiles) {
-			for (const metric of ['cpu', 'memory'] as const) {
-				const series = laneSeries(tile.lanes.get(residentId), metric);
-				for (const value of series?.values ?? []) if (value !== null) peak = Math.max(peak, value);
-			}
-		}
-		return Math.max(5, niceMax(peak, '%'));
 	}
 
 	function setCursor(at: number): void {
@@ -694,7 +683,7 @@
 										<p class="mobile-gpu-models text-xs text-ink-2">{gpuModels(lane).map(({ model, count }) => `${model} × ${numberFormat.format(count)}`).join(' · ')}</p>
 									{/if}
 									<ResidentHardwareSpec hardware={lane} />
-									{@render summary(lane.resident_id, undefined, machineGraph.key === 'cpu' ? cpuMax(lane.resident_id) : machineGraph.max ?? machineMax, machineGraph)}
+									{@render summary(lane.resident_id, undefined, machineGraph.max ?? machineMax, machineGraph)}
 								</div>
 							{:else}
 								<a class="[display:block] text-sm font-semibold text-accent underline underline-offset-2 [overflow-wrap:anywhere]" href={residentDetailHref(lane.resident_id)} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
@@ -798,11 +787,11 @@
 	{@const trackName = index === undefined ? lane.name : `${lane.name} · GPU ${index}`}
 	{@const target = { residentId: lane.resident_id, gpuIndex: index }}
 	{@const shownGraph = index === undefined && graph.scope === 'gpu' ? residentGraph('cpu') : graph}
-	{@const max = shownGraph.key === 'cpu' ? cpuMax(lane.resident_id) : shownGraph.scope === 'gpu' ? gpuMax : shownGraph.max ?? machineMax}
+	{@const max = shownGraph.scope === 'gpu' ? gpuMax : shownGraph.max ?? machineMax}
 	{#if !mobile || index !== undefined}
 		{@render summary(lane.resident_id, index, max, shownGraph, mobile && index !== undefined ? gpuModelAt(lane, index, readings.get(lane.resident_id)?.gpu_models) : undefined)}
 	{/if}
-	<div class="track" class:gpu-track={index !== undefined} class:cpu-track={shownGraph.key === 'cpu'} role="group" aria-label={t('timeline.lane', { name: trackName })}>
+	<div class="track" class:gpu-track={index !== undefined} role="group" aria-label={t('timeline.lane', { name: trackName })}>
 		{#if shownGraph.scope === 'gpu' || index === undefined}
 			<ResidentGraphLane tiles={drawnTiles} residentId={lane.resident_id} gpu={index} graph={shownGraph} {max} {now} {x} />
 			{@render missing(lane.resident_id, index, shownGraph)}
@@ -857,7 +846,7 @@
 <style>
 	/* It scrolls in both directions itself, so that the dates and both label columns can stay in view. */
 	.timeline-scroll { max-height: 70dvh; overflow: auto; overscroll-behavior-x: contain; overflow-anchor: none; }
-	.cpu-track { --chart-height: 4.75rem; min-height: 5.25rem; }
+	/* The graph fills whatever height a lane has; these are only the smallest heights. */
 	.timeline-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 	.timeline-grid {
 		--lane-width: 15rem;
@@ -926,11 +915,10 @@
 	}
 	.axis-edge { position: absolute; bottom: 0.1875rem; padding-inline: 0.375rem; font-size: var(--type-identifier); line-height: 1.2; color: var(--color-ink-2); }
 	.track { position: relative; min-height: 4.5rem; border-top: 1px solid var(--color-line); overflow: clip; }
-	.compact .track { --chart-height: 1.5rem; }
-	.track.gpu-track { --chart-height: 1.125rem; min-height: 3.5rem; }
+	.track.gpu-track { min-height: 3.5rem; }
 	.gpu-track .block, .gpu-track .selection { top: 0.1875rem; }
 	@media (pointer: coarse) {
-		.track.gpu-track { --chart-height: 0.875rem; min-height: 4rem; }
+		.track.gpu-track { min-height: 4rem; }
 		.track .block, .track .selection { height: var(--control-touch-height); }
 	}
 	.backdrop, .foreground { position: absolute; top: 2.75rem; bottom: 0; left: var(--labels); width: var(--axis-width); pointer-events: none; }
