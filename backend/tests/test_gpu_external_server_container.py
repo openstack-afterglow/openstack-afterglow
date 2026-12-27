@@ -17,7 +17,7 @@ from uuid import uuid4
 import asyncssh
 import pytest
 
-from app.services import gpu_external_servers, gpu_resident, gpu_resident_ssh
+from app.services import gpu_access, gpu_external_servers, gpu_resident, gpu_resident_ssh
 from tests.test_gpu_external_servers import (  # noqa: F401 — env and lab are fixtures
     ALICE,
     BOB,
@@ -138,14 +138,16 @@ async def test_a_bare_metal_server_from_first_contact_to_removal(lab, server, mo
     assert ended.status == "completed" and ended.resource_released_at is not None
     assert await login(lab.server.port, "alice", alice) is None
 
-    # bob exists on the server and is not ours: his booking is refused and his account stays as it was.
-    refused = await book(row, BOB, start=NOW + timedelta(hours=4))
+    # bob exists on the server and is not ours: his booking gets a suffixed account and his own stays as it was.
+    other = await book(row, BOB, start=NOW + timedelta(hours=4))
     await tick(start=NOW + timedelta(hours=4))
-    waiting = await booking(lab, refused["reservation_id"])
-    assert (waiting.status, waiting.last_error_code) == ("waiting_capacity", gpu_resident_ssh.ACCOUNT_REFUSED)
+    opened = await booking(lab, other["reservation_id"])
+    resolved = gpu_access.suffixed_linux_username("bob", BOB["user_id"])
+    assert (opened.status, opened.access_user) == ("active", resolved)
+    assert await login(lab.server.port, resolved, alice) == resolved
     assert await login(lab.server.port, "bob", alice) is None
-    assert (await read(lab.env, row_id)).status == "ready"
     await tick(start=NOW + timedelta(hours=7))
+    assert await login(lab.server.port, resolved, alice) is None
 
     # Another booking is open when the management ends: the removal waits for it.
     last = await book(row, ALICE, start=NOW + timedelta(hours=8))

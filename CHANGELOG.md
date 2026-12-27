@@ -9,6 +9,8 @@
 
 ### Added
 
+- 외부 서버나 상주 인스턴스에 같은 이름의 계정이 이미 있으면 거부하지 않고 `이름_<8자리>` 계정을 만들어 씁니다. 기존 계정은 건드리지 않으며, 같은 사용자는 계속 같은 계정을 씁니다. 상주 예약의 계정과 SSH 명령은 접속이 열린 뒤 표시합니다.
+- When an account of the wanted name already exists on an external server or resident instance, a `name_<8 hex>` account is used instead of refusing. The existing account is untouched and a user keeps the same account. Resident bookings show the account and SSH command once access is open.
 - 고성능 컴퓨팅 예약 인스턴스에 누락된 `curl`, `wget`, CA 인증서와 검증된 `uv`/`uvx`를 백그라운드에서 설치하고 상세 화면에 결과를 표시합니다. 기존 uv와 사용자별 환경은 유지됩니다.
 - High-performance reservation guests get missing `curl`, `wget`, CA certificates and verified `uv`/`uvx` in the background, with advisory status in instance details. Existing uv and per-user environments are preserved.
 
