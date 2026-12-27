@@ -173,6 +173,9 @@ def test_script_with_real_logins(tmp_path):
                 "private",
                 "--cap-add",
                 "SYS_ADMIN",
+                # As root on a real guest: read which devices other accounts hold open.
+                "--cap-add",
+                "SYS_PTRACE",
             ),
             *("--security-opt", "apparmor=unconfined", "--security-opt", "seccomp=unconfined"),
             *("--tmpfs", "/run", "--tmpfs", "/run/lock", "-v", f"{tmp_path}:/t:ro", name),

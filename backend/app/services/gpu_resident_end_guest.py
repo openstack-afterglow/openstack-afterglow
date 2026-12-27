@@ -21,7 +21,7 @@ def command(args):
                           env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C', 'HOME': '/root'})
 
 
-def examine(p, devices):
+def examine(p, devices, computing):
     text = (p / 'status').read_text(errors='replace')
     fields = dict(line.split(':', 1) for line in text.splitlines() if ':' in line)
     if fields['State'].split()[0] in ('X', 'Z') and int(fields['Threads']) == 1:
@@ -32,7 +32,11 @@ def examine(p, devices):
     start = (p / 'stat').read_text(errors='replace').rsplit(')', 1)[1].split()[19]
     name = re.sub(r'[^a-zA-Z0-9_ .:+@-]', '?', fields['Name'].strip())[:15] or '?'
     gpu = False
-    if devices:
+    # System daemons (nvidia-persistenced, DCGM, ...) keep devices open for good. They count only when the
+    # driver lists them as computing on a booked device; every holder that is a login account counts.
+    if devices and int(ids[0]) < 1000:
+        gpu = int(p.name) in computing
+    elif devices:
         for fd in (p / 'fd').iterdir():
             try:
                 opened = fd.stat()
@@ -46,13 +50,13 @@ def examine(p, devices):
     return (int(p.name), start), {'pid': int(p.name), 'name': name}, owned, gpu
 
 
-def snapshot(devices=()):
+def snapshot(devices=(), computing=()):
     own, gpu = {}, {}
     for p in Path('/proc').iterdir():
         if not p.name.isdecimal():
             continue
         try:
-            result = examine(p, devices)
+            result = examine(p, devices, computing)
         except (FileNotFoundError, ProcessLookupError):
             continue
         except (PermissionError, KeyError, IndexError, ValueError):
@@ -69,12 +73,12 @@ def snapshot(devices=()):
 
 def gpu_devices():
     if not indices:
-        return set()
+        return set(), set()
     try:
         rows = command(['nvidia-smi', '--query-gpu=index,minor_number,pci.bus_id', '--format=csv,noheader,nounits'])
         if rows.returncode:
             raise ValueError
-        mapped = {}
+        mapped, buses = {}, {}
         for row in rows.stdout.splitlines():
             index, minor, pci = (part.strip().lower() for part in row.split(','))
             pci = pci[-12:]
@@ -82,13 +86,23 @@ def gpu_devices():
             nodes += [Path('/dev/dri') / path.name for path in Path('/sys/class/drm').glob('*')
                       if re.fullmatch(r'(card|renderD)\d+', path.name) and (path / 'device').resolve().name == pci]
             mapped[index] = {node.stat().st_rdev for node in nodes}
+            buses[index] = pci
         chosen = mapped if indices == 'all' else indices.split(',')
         if not chosen:
             raise ValueError
-        return set().union(*(mapped[index] for index in chosen))
+        booked = {buses[index] for index in chosen}
+        apps = command(['nvidia-smi', '--query-compute-apps=pid,gpu_bus_id', '--format=csv,noheader,nounits'])
+        if apps.returncode:
+            raise ValueError
+        computing = set()
+        for row in apps.stdout.splitlines():
+            pid, pci = (part.strip().lower() for part in row.split(','))
+            if pci[-12:] in booked:
+                computing.add(int(pid))
+        return set().union(*(mapped[index] for index in chosen)), computing
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
         issues.add('gpu_scan_incomplete')
-        return set()
+        return set(), set()
 
 
 def restarting_units():
@@ -134,7 +148,10 @@ def rootful_engines():
         # including supplemental groups and ACLs, before asking the local daemon for opaque IDs.
         socket_access |= any(command(['runuser', '-u', user, '--', '/usr/bin/test', '-w', str(path)]).returncode == 0
                              for path in sockets)
-        if sudo.returncode != 0 and not socket_access:
+        # `sudo -l -U` also succeeds for an account without any right, so read what it says.
+        if sudo.returncode != 0:
+            raise OSError
+        if 'may run the following commands' not in sudo.stdout and not socket_access:
             return
         for engine in engines:
             listed = command([*engine, 'ps', '-q', '--no-trunc'])
@@ -182,7 +199,7 @@ if phase == 'before':
 
 restarting_units()
 rootful_engines()
-own, gpu = snapshot(gpu_devices())
+own, gpu = snapshot(*gpu_devices())
 if status != '0':
     issues.add('account_cleanup_incomplete')
 if own:

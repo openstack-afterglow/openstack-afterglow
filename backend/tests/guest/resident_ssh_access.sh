@@ -313,5 +313,46 @@ check "and is closed afterwards" sync "active:bob:$B"
 check "no process and no login" not eval 'processes carol || login carol alice true'
 check "management, ubuntu, root and bob work" others_work
 
+echo "# shared container engines and GPU device holders"
+E=77badba3-a55d-4209-9055-e5ca55605a85
+state_has() { grep -q "\"$1\"" "$state/$E.end.json"; }
+# A rootful engine with a running container that was there before. It only records what it is asked.
+printf '#!/bin/sh\necho "$*" >> /w/engine.log\necho 0123456789abcdef\n' > /usr/bin/podman
+# Device 1:7 stands in for /dev/nvidia7 (GPU 3); nobody else opens it.
+mknod -m 666 /dev/nvidia7 c 1 7
+printf '#!/bin/sh\ncase "$1" in\n--query-gpu=*) echo "3, 7, 00000000:3B:00.0";;\n--query-compute-apps=*) sed "s/$/, 00000000:3B:00.0/" /w/compute;;\nesac\n' > /usr/bin/nvidia-smi
+chmod 755 /usr/bin/podman /usr/bin/nvidia-smi
+: > /w/compute
+end() { manage revoke erin "$E" "${1-}" </dev/null; }
+check "grant erin" grant erin "$E" alice "$later"
+check "without engine rights, others' containers do not matter" end
+check "and the engine is not asked" not test -e /w/engine.log
+echo 'erin ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/erin
+check "grant erin again" grant erin "$E" alice "$later"
+check "with sudo a running container cannot be attributed" status 75 end
+check "it is reported" state_has rootful_container_unattributed
+check "the engine was only asked to list" bash -c '! grep -vx -- "--remote=false ps -q --no-trunc" /w/engine.log'
+rm /etc/sudoers.d/erin
+printf '#!/bin/sh\n' > /usr/bin/podman
+check "clean once the right is gone" end
+
+# A system daemon (like nvidia-persistenced) always keeps the device open.
+useradd --system tarsus-gpud
+setpriv --reuid tarsus-gpud --regid tarsus-gpud --clear-groups setsid -f sleep 7601 3</dev/nvidia7
+check "grant erin for GPU 3" grant erin "$E" alice "$later" 3
+check "a system daemon holding the device does not block" end 3
+su bob -c 'setsid -f sleep 7602 3</dev/nvidia7'
+check "grant erin for GPU 3 again" grant erin "$E" alice "$later" 3
+check "another login account holding the device blocks" status 75 end 3
+check "it is reported" state_has booked_gpu_busy
+check "and is not killed" pgrep -f 'sleep 7602'
+pkill -f 'sleep 7602'
+pgrep -f 'sleep 7601' > /w/compute
+check "a system process computing on the device blocks" status 75 end 3
+check "and is not killed" pgrep -f 'sleep 7601'
+: > /w/compute
+pkill -f 'sleep 7601'
+check "clean once the device is free" end 3
+
 [ "$failed" = 0 ] && echo ALL-OK
 exit "$failed"
