@@ -566,6 +566,19 @@ describe('Resident booking dialog', () => {
 		expect(mockPost).toHaveBeenCalledWith(`/api/v1/gpu-reservations/${editing.reservation_id}/finish`, {}, 'test-token', 'test-project');
 	});
 
+	// Regression: seen from another project (or on an external server) the API reports no instance_id.
+	it.each(['active', 'starting'] as const)('ends an own %s booking whose instance ID the API leaves out', async (status) => {
+		mockPost.mockResolvedValue({});
+		const editing = reservation({ status, instance_id: null });
+		const { onsaved } = openBooking(editing);
+		expect(screen.queryByText(t('reserve.readOnly'))).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: t('reserve.finishNow') }));
+		expect(mockPost).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByRole('button', { name: tc('actions.confirm') }));
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		expect(mockPost).toHaveBeenCalledWith(`/api/v1/gpu-reservations/${editing.reservation_id}/finish`, {}, 'test-token', 'test-project');
+	});
+
 	it('makes an ended reservation read-only even before the next worker update', () => {
 		openBooking(reservation({ ends_at: iso(-60_000) }));
 		expect(startInput().disabled).toBe(true);

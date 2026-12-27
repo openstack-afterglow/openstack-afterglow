@@ -378,6 +378,14 @@ async def test_an_ended_booking_is_never_opened_again(store, vm):
     assert vm.ssh_commands == []
 
 
+async def test_an_owner_ends_a_resident_booking_from_another_project(store):
+    await _seed_mode(store)
+    row = await _active(store, await _seed_resident(store))
+    result = await base.finish_reservation(object(), {**TOKEN, "project_id": "project-2"}, row.reservation_id)
+    assert (result["status"], result["can_manage"]) == ("completed", True)
+    base._verify_project_writer.assert_awaited_with("project-2", TOKEN["user_id"])
+
+
 # --- the pool mode ---------------------------------------------------------------
 
 
