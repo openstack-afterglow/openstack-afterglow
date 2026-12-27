@@ -4,7 +4,7 @@ import base64
 import hashlib
 import re
 from typing import Annotated
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import func, select
@@ -79,6 +79,12 @@ class Recipe(BaseModel):
         if not re.fullmatch(guest.REPOSITORY_URI, url):
             raise ValueError("unsupported HTTPS URL")
         return url
+
+
+class Choice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    version: int = Field(ge=1, le=2147483647)
 
 
 class Confirmation(BaseModel):
@@ -229,4 +235,6 @@ async def for_guest(session, resident_id, template_id, version):
         "codename": target.codename,
         "architecture": target.architecture,
     }
+    if not guest.valid_repository(repository):
+        raise error("template_unsupported")
     return recipe["packages"], repository

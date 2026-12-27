@@ -336,7 +336,7 @@ async def test_a_run_needs_a_recent_check_of_the_same_instance(env, fault):
         await run(checked)
 
 
-async def test_removals_need_the_exact_list(env):
+async def test_removals_are_never_executed(env):
     env.guests.report = {
         "removals": [{"step": "install", "name": "old-a"}, {"step": "install", "name": "old-b"}],
         "steps": {"install": {"state": "planned", "code": "removal_required"}},
@@ -345,12 +345,10 @@ async def test_removals_need_the_exact_list(env):
     assert (await lane())["removals"] == ["old-a", "old-b"]
     with refused("removal_required"):
         await run(checked)
-    for wrong in (["old-a"], ["old-a", "old-b", "libc6"]):
-        with refused("removals_changed"):
-            await run(checked, removals=wrong)
-    await run(checked, removals=["old-b", "old-a"])
-    await tick(env)
-    assert env.guests.started[-1][2]["removals"] == ["old-a", "old-b"]
+    for removals in (["old-a"], ["old-a", "old-b", "libc6"], ["old-b", "old-a"]):
+        with refused("removal_required"):
+            await run(checked, removals=removals)
+    assert env.guests.started[-1][1] == "check"
 
 
 async def test_bookings_must_be_named_exactly_and_are_told(env):
@@ -491,11 +489,12 @@ async def test_http_contract(env):
         assert (await client.get(url + "/not-an-id")).status_code == 422
     # What people with a booking may call; everything else is for managers. ``test_gpu_package_requests`` has the roles.
     people = {"/instances/{resident_id}", "/instances/{resident_id}/search", "/requests/mine", "/requests"}
-    people |= {"/requests/{request_id}/cancel"}
+    people |= {"/requests/{request_id}/cancel", "/templates"}
     for route in routes.router.routes:
         manager = any(item.call is routes.require_domain_manager for item in route.dependant.dependencies)
         path = route.path.removeprefix(routes.router.prefix)
-        assert manager or path in people and (path != "/requests" or route.methods == {"POST"})
+        admin = any(item.call is routes.require_admin for item in route.dependant.dependencies)
+        assert admin or manager or path in people and (path != "/requests" or route.methods == {"POST"})
 
 
 # --- one at a time --------------------------------------------------------------------

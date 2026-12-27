@@ -7,9 +7,10 @@ others; ``gpu_resident_package_inventory`` and ``gpu_package_requests`` check th
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query
 
-from app.api.deps import get_token_info, require_domain_manager
+from app.api.deps import get_token_info, require_admin, require_domain_manager
+from app.services import gpu_apt_templates as templates
 from app.services import gpu_package_repositories as repositories
 from app.services import gpu_package_requests as requests
 from app.services import gpu_resident_package_inventory as inventory
@@ -93,6 +94,43 @@ async def reject_request(
     request_id: UUID, body: requests.RejectRequest, principal: dict = Depends(require_domain_manager)
 ):
     return await requests.reject(principal, str(request_id), body)
+
+
+@router.get("/templates")
+async def approved_templates(
+    offset: int = Query(default=0, ge=0, le=100_000), principal: dict = Depends(get_token_info)
+):
+    return await templates.listing(offset=offset)
+
+
+@router.get("/templates/admin")
+async def template_history(offset: int = Query(default=0, ge=0, le=100_000), principal: dict = Depends(require_admin)):
+    return await templates.listing(principal=principal, offset=offset)
+
+
+@router.get("/templates/prefill/docker")
+async def docker_prefill(principal: dict = Depends(require_admin)):
+    return templates.DOCKER
+
+
+@router.post("/templates/admin", status_code=201)
+async def draft_template(body: templates.Recipe, principal: dict = Depends(require_admin)):
+    return await templates.draft(principal, body)
+
+
+@router.post("/templates/admin/{template_id}", status_code=201)
+async def revise_template(template_id: UUID, body: templates.Recipe, principal: dict = Depends(require_admin)):
+    return await templates.draft(principal, body, str(template_id))
+
+
+@router.post("/templates/admin/{template_id}/{version}/confirm")
+async def confirm_template(
+    template_id: UUID,
+    body: templates.Confirmation,
+    version: int = Path(ge=1, le=2147483647),
+    principal: dict = Depends(require_admin),
+):
+    return await templates.confirm(principal, str(template_id), version, body.fingerprint)
 
 
 @router.get("/{operation_id}")

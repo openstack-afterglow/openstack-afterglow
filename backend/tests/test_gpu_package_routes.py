@@ -34,6 +34,14 @@ MANAGER_ROUTES = [
     ("POST", "/requests/{request_id}/approve", {"check_id": SOME, "digest": "0" * 64, "affected_ids": []}),
     ("POST", "/requests/{request_id}/reject", {"reason": "not now"}),
 ]
+TEMPLATE_ROUTES = [
+    ("GET", "/templates"),
+    ("GET", "/templates/admin"),
+    ("GET", "/templates/prefill/docker"),
+    ("POST", "/templates/admin"),
+    ("POST", "/templates/admin/{template_id}"),
+    ("POST", "/templates/admin/{template_id}/{version}/confirm"),
+]
 PEOPLE_ROUTES = [
     ("GET", "/instances/{resident_id}", None),
     ("GET", "/instances/{resident_id}/search", None),
@@ -65,7 +73,9 @@ async def everything(state):
 
 def test_every_route_is_in_one_of_the_lists():
     known = {(method, path) for method, path, _ in MANAGER_ROUTES + PEOPLE_ROUTES}
-    assert known == {(*route.methods, route.path.removeprefix(BASE)) for route in routes.router.routes}
+    assert known | set(TEMPLATE_ROUTES) == {
+        (*route.methods, route.path.removeprefix(BASE)) for route in routes.router.routes
+    }
 
 
 @pytest.mark.parametrize(("method", "path", "json"), MANAGER_ROUTES, ids=[f"{m} {p}" for m, p, _ in MANAGER_ROUTES])
@@ -123,5 +133,7 @@ async def test_routes_of_people(env, method, path, json):  # noqa: F811
 async def test_a_person_cannot_send_anything_else(env, extra):  # noqa: F811
     await scenarios.book(env)
     async with client(ALICE) as http:
-        assert (await http.post(BASE + "/requests", json={**ASKED, **extra})).status_code == 422
+        assert (await http.post(BASE + "/requests", json={**ASKED, **extra})).status_code == (
+            403 if "repository" in extra else 422
+        )
     assert (await everything(env))[1] == []

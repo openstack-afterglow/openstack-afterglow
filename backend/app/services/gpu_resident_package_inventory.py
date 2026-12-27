@@ -130,6 +130,14 @@ def _sources(text: str, results: dict, priorities: dict) -> list[dict]:
                         "name": name,
                         "intact": intact == "1",
                         "added_at": apt_formats.plain(fields.get("added", ""), 30),
+                        **(
+                            {"template_id": name[4:], "template_version": int(fields["template_version"])}
+                            if name.startswith("tpl-")
+                            and re.fullmatch(
+                                gpu_resident_package_guest.TEMPLATE_VERSION, fields.get("template_version", "")
+                            )
+                            else {}
+                        ),
                     }
     everywhere = [
         fact for path, data in keyrings.items() if path.startswith("/etc/apt/trusted") for fact in _key_facts(data)

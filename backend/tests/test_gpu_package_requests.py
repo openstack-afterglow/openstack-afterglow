@@ -324,12 +324,10 @@ async def test_removals_and_bookings_are_part_of_the_approval(env):
         await approve(request, checked)
     with refused("removal_required"):
         await approve(request, checked, booking)
-    with refused("removals_changed"):
-        await approve(request, checked, booking, removals=["old-top", "openssl"])
-    operation = await approve(request, checked, booking, removals=["old-top"])
-    assert operation["request"]["removals"] == ["old-top"]
-    row = await scenarios.read(env, Request, request["id"])
-    assert (row.approved["removals"], row.approved["digest"]) == (["old-top"], checked["digest"])
+    for removals in (["old-top", "openssl"], ["old-top"]):
+        with refused("removal_required"):
+            await approve(request, checked, booking, removals=removals)
+    assert await state(env, request) == "requested"
 
 
 @pytest.mark.parametrize("field", ["uri", "suite", "parts", "priority", "pin", "fingerprints", "key_sha256"])
@@ -356,28 +354,20 @@ def test_the_digest_covers_every_change(field):
 async def test_a_manager_checks_only_what_was_asked_for(env):
     await inspect(env)
     await later(env)
-    request = await ask(env, ["btop", "nvidia-driver-550"], repository=PPA)
+    request = await ask(env, ["btop", "nvidia-driver-550"])
     for names in (["curl"], ["btop", "curl"]):
         with refused("request_other_packages"):
             await requests.check(MANAGER, request["id"], requests.RequestCheck(packages=names))
     # A driver in a request is not a decision to change the driver.
     with refused("gpu_choice_required"):
         await requests.check(MANAGER, request["id"], requests.RequestCheck(packages=["nvidia-driver-550"]))
-    other = await analysis(env, place={"address": "ppa:other/ppa"})
-    with refused("request_other_repository"):
-        await look(env, request, names=["btop"], repository={"analysis_id": other["id"]})
     found = await analysis(env)
-    checked = await look(env, request, names=["btop"], repository={"analysis_id": found["id"]})
-    assert checked["request"]["repository"]["priority"] == "low"
-    assert checked["request"]["repository"]["fingerprints"] == [FINGERPRINT]
+    with refused("template_required", 403):
+        await look(env, request, names=["btop"], repository={"analysis_id": found["id"]})
+    checked = await look(env, request, names=["btop"])
     await approve(request, checked)
-    row = await scenarios.read(env, Request, request["id"])
-    assert row.approved["repository"]["uri"] == "https://ppa.launchpadcontent.net/tools/ppa/ubuntu"
-    assert "key" not in row.approved["repository"]
     await scenarios.tick(env)
-    sent = env.guests.started[-1][2]["repository"]
-    assert base64.b64decode(sent["key"]) == b"key bytes" and sent["priority"] == 100
-    assert (await events(env))["installed"].extra["repository"]["fingerprints"] == [FINGERPRINT]
+    assert env.guests.started[-1][2]["repository"] is None
 
 
 async def test_an_ended_booking_only_leaves_the_rejection(env):
@@ -472,13 +462,14 @@ async def test_an_address_that_is_never_fetched_is_not_stored(env, address):
     await scenarios.book(env)
     with pytest.raises(HTTPException) as raised:
         await ask(env, repository={"address": address})
-    assert raised.value.status_code == 422 and env.fetches == []
+    assert raised.value.status_code == 403 and env.fetches == []
 
 
 async def test_a_question_fetches_nothing(env):
     await scenarios.book(env)
-    request = await ask(env, repository=PPA)
-    assert request["repository"]["address"] == "ppa:tools/ppa" and env.fetches == []
+    with refused("template_required", 403):
+        await ask(env, repository=PPA)
+    assert env.fetches == []
 
 
 # --- analyses ---------------------------------------------------------------------------
@@ -515,25 +506,12 @@ async def test_a_failed_fetch_counts_too(env, monkeypatch):
         await analysis(env)
 
 
-async def test_only_a_fresh_usable_analysis_of_this_instance_is_added(env):
-    for resident in (RID, OTHER):
-        await inspect(env, resident)
+async def test_repository_analysis_does_not_authorize_installation(env):
+    await inspect(env)
     found = await analysis(env)
-
-    async def add(key, resident=RID):
-        choice = {"analysis_id": key}
-        request = packages.CheckRequest(resident_ids=[resident], packages=["btop"], repository=choice)
-        return (await packages.check(MANAGER, request))["items"][0]["error_code"]
-
-    assert await add(str(uuid4())) == CODE + "analysis_required"
-    assert await add(found["id"], OTHER) == CODE + "analysis_required"
-    for wrong in ({"usable": False}, {"uri": "http://archive.ubuntu.com/ubuntu"}, {"suite": "noble;id"}):
-        env.analysis = wrong
-        assert await add((await analysis(env, refresh=True))["id"]) == CODE + "repository_unusable"
-    env.now += repositories.USABLE
-    assert await add(found["id"]) == CODE + "analysis_required"
-    with pytest.raises(ValidationError):
-        packages.CheckRequest(resident_ids=[RID, OTHER], repository={"analysis_id": found["id"]})
+    for key in (str(uuid4()), found["id"]):
+        request = packages.CheckRequest(resident_ids=[RID], packages=["btop"], repository={"analysis_id": key})
+        assert (await packages.check(MANAGER, request))["items"][0]["error_code"] == CODE + "template_required"
 
 
 # --- the package view --------------------------------------------------------------------

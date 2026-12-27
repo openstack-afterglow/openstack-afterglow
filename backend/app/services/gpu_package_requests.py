@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select
 
 from app.models.activity import ActivityLog
@@ -19,6 +19,7 @@ from app.models.gpu_package_request import GpuPackageRequest as Request
 from app.services import (
     apt_formats,
     domain_projects,
+    gpu_apt_templates,
     gpu_package_repositories,
     gpu_resident,
     gpu_resident_capabilities,
@@ -50,11 +51,20 @@ def _text(value: str) -> str:
 
 class CreateRequest(_Strict):
     resident_id: UUID
-    packages: list[str] = Field(min_length=1, max_length=operations.MAX_PACKAGES)
+    packages: list[str] = Field(default_factory=list, max_length=operations.MAX_PACKAGES)
     repository: gpu_package_repositories.RepositoryAddress | None = None
+    template: gpu_apt_templates.Choice | None = None
     reason: str = Field(max_length=1000)
 
     _specs = field_validator("packages")(gpu_package_repositories.package_specs)
+
+    @model_validator(mode="after")
+    def exactly_one_choice(self):
+        if self.template and (self.packages or self.repository):
+            raise ValueError("choose a template or plain packages")
+        if not self.template and not self.packages:
+            raise ValueError("choose at least one package")
+        return self
 
     @field_validator("reason")
     @classmethod
@@ -68,7 +78,7 @@ class CreateRequest(_Strict):
 class RequestCheck(_Strict):
     """A manager may take a part of the packages, another version, or leave the repository out."""
 
-    packages: list[str] = Field(min_length=1, max_length=operations.MAX_PACKAGES)
+    packages: list[str] = Field(default_factory=list, max_length=operations.MAX_PACKAGES)
     repository: operations.RepositoryChoice | None = None
     include_gpu: bool = False
 
@@ -99,7 +109,7 @@ def _names(specs: list[str]) -> set[str]:
 
 
 def _address(place: dict | None) -> dict | None:
-    if not place:
+    if not place or place.get("kind") == "template":
         return None
     return {
         "address": f"ppa:{place['value']}" if place["kind"] == "ppa" else place["value"],
@@ -116,6 +126,7 @@ def dto(row: Request, name: str) -> dict:
         "state": row.state,
         "packages": row.packages,
         "repository": _address(row.repository),
+        "template": row.repository if (row.repository or {}).get("kind") == "template" else None,
         "reason": row.reason,
         "approved_packages": (row.approved or {}).get("packages"),
         "decision_note": row.decision_note,
@@ -168,6 +179,7 @@ def activity(row: Request, resident, *, actor: str, what: str, status: str = "su
             "decided_by": row.decided_by,
             "packages": approved.get("packages") or row.packages,
             "repository": approved.get("repository") or _address(row.repository),
+            "template": row.repository if (row.repository or {}).get("kind") == "template" else None,
             "operation_id": row.operation_id,
         },
     )
@@ -181,7 +193,10 @@ async def create(principal, body: CreateRequest) -> tuple[dict, bool]:
     """(the request, whether it is the first open one of the domain, which is when managers get a mail)"""
     project, domain, user = gpu_resident._scope(principal)
     resident_id = str(body.resident_id)
-    place = body.repository.canonical() if body.repository else None
+    if body.repository:
+        raise error("template_required", 403)
+    place = None
+    specs = body.packages
     now = base._db_time(base._clock())
     async with base._storage() as session:
         await base._lock_profiles(session, domain, {gpu_package_repositories.person_lock(user)})
@@ -195,6 +210,10 @@ async def create(principal, body: CreateRequest) -> tuple[dict, bool]:
             raise error("booking_required", 403)
         if not gpu_resident_capabilities.capabilities(resident)["packages"]:
             raise error("unsupported")
+        if choice := body.template:
+            template_id = str(choice.id)
+            specs, recipe = await gpu_apt_templates.for_guest(session, resident_id, template_id, choice.version)
+            place = {"kind": "template", "id": template_id, "version": choice.version, "name": recipe["title"]}
         mine = (
             await session.scalars(
                 select(Request).where(
@@ -209,7 +228,7 @@ async def create(principal, body: CreateRequest) -> tuple[dict, bool]:
         if any(
             row.state in OPEN
             and row.resident_id == resident_id
-            and sorted(row.packages) == sorted(body.packages)
+            and sorted(row.packages) == sorted(specs)
             and row.repository == place
             for row in mine
         ):
@@ -226,7 +245,7 @@ async def create(principal, body: CreateRequest) -> tuple[dict, bool]:
             user_id=user,
             user_name=apt_formats.plain(operations._actor(principal), 255) or user,
             state="requested",
-            packages=body.packages,
+            packages=specs,
             repository=place,
             reason=body.reason,
             revision=1,
@@ -329,7 +348,16 @@ async def check(principal, request_id: str, body: RequestCheck) -> dict:
         row = await _locked(session, domain, request_id)
         if row.state != "requested":
             raise error("request_decided")
-        if not _names(body.packages) <= _names(row.packages):
+        if (row.repository or {}).get("kind") == "template":
+            if body.repository or (body.packages and body.packages != row.packages):
+                raise error("request_other_packages")
+            choice = gpu_apt_templates.Choice(id=row.repository["id"], version=row.repository["version"])
+            request = operations.CheckRequest(
+                resident_ids=[UUID(resident_id)], template=choice, include_gpu=body.include_gpu
+            )
+            values = await operations.check_values(session, domain, resident_id, request, now)
+            return {**values, "request_id": request_id}
+        if not body.packages or not _names(body.packages) <= _names(row.packages):
             raise error("request_other_packages")
         if not body.include_gpu and any(map(operations.gpu_resident_package_guest.protected, body.packages)):
             raise error("gpu_choice_required")  # Asking for a driver is not yet the manager's choice to change it.
@@ -340,8 +368,6 @@ async def check(principal, request_id: str, body: RequestCheck) -> dict:
             include_gpu=body.include_gpu,
         )
         values = await operations.check_values(session, domain, resident_id, request, now)
-        if values["repository"] and values["repository"]["place"] != row.repository:
-            raise error("request_other_repository")
         return {**values, "request_id": request_id}
 
     return await operations._accept(principal, resident_id, "check", prepare)

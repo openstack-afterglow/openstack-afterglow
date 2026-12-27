@@ -9,13 +9,20 @@ import asyncio
 import logging
 from datetime import timedelta
 
+from fastapi import HTTPException
 from sqlalchemy import or_, select, update
 
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_package import GpuResidentPackageOperation as Operation
+from app.services import (
+    gpu_apt_templates,
+    gpu_resident,
+    gpu_resident_package_inventory,
+    gpu_resident_ssh,
+    mail_delivery,
+)
 from app.services import gpu_package_requests as requests
 from app.services import gpu_reservations as base
-from app.services import gpu_resident, gpu_resident_package_inventory, gpu_resident_ssh, mail_delivery
 from app.services import gpu_resident_package_guest as guest
 from app.services import gpu_resident_packages as packages
 from app.services import gpu_resident_resize as resize
@@ -123,6 +130,19 @@ async def _mail(row, event, message) -> None:
             LOG.warning("Resident package notice could not be queued (operation=%s)", row.id, exc_info=True)
 
 
+async def _template_denied(session, request) -> str | None:
+    if request.get("removals"):
+        return "removal_required"
+    if repository := request.get("repository"):
+        if not repository.get("template_id"):
+            return "template_required"
+        try:
+            await gpu_apt_templates.approved(session, repository["template_id"], repository["template_version"])
+        except HTTPException:
+            return "template_changed"
+    return None
+
+
 async def _begin(row, resident, now) -> bool:
     """Leave the queue, if what was confirmed still holds."""
     at = base._db_time(now)
@@ -135,7 +155,7 @@ async def _begin(row, resident, now) -> bool:
         if current is None:
             return False
         fresh = await session.get(GpuResidentInstance, row.resident_id, populate_existing=True)
-        refused = packages.denied(fresh, row.kind, row.request)
+        refused = packages.denied(fresh, row.kind, row.request) or await _template_denied(session, row.request)
         blocker = packages.resident_blocker(fresh)
         if refused is None and blocker is None and row.kind not in packages.QUIET:
             blocker = await packages.volumes_blocker(session, row.resident_id, reboot=row.kind == "reboot")
@@ -184,7 +204,9 @@ async def _denied(row) -> str | None:
     """Why this must not go on, from the setting as it is stored now and not as this pass read it."""
     async with base._storage() as session:
         fresh = await session.get(GpuResidentInstance, row.resident_id, populate_existing=True)
-        return packages.denied(fresh, row.kind, row.request) if fresh is not None else packages.REBOOT_DENIED
+        if fresh is None:
+            return packages.REBOOT_DENIED
+        return packages.denied(fresh, row.kind, row.request) or await _template_denied(session, row.request)
 
 
 async def _one(row, resident, now) -> None:
@@ -197,7 +219,9 @@ async def _one(row, resident, now) -> None:
     ):
         await _unreachable(row, now)
         return
-    asks = packages.needs_permission(resident, row.kind, row.request)
+    asks = packages.needs_permission(resident, row.kind, row.request) or any(
+        row.request.get(key) for key in ("repository", "removals")
+    )
     denied = await _denied(row) if asks else None
 
     async def permitted() -> bool:

@@ -25,6 +25,7 @@ from app.models.gpu_package_request import (
 from app.models.gpu_resident_package import GpuResidentPackageOperation as Operation
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
 from app.services import (
+    gpu_apt_templates,
     gpu_package_repositories,
     gpu_resident,
     gpu_resident_capabilities,
@@ -74,6 +75,7 @@ class CheckRequest(_Strict):
     packages: list[str] = Field(default_factory=list, max_length=MAX_PACKAGES)
     include_gpu: bool = False
     repository: RepositoryChoice | None = None
+    template: gpu_apt_templates.Choice | None = None
 
     @field_validator("resident_ids")
     @classmethod
@@ -86,7 +88,9 @@ class CheckRequest(_Strict):
     def _gpu_is_a_separate_choice(self):
         if not self.include_gpu and any(map(gpu_resident_package_guest.protected, self.packages)):
             raise ValueError("GPU and kernel packages must be included explicitly")
-        if self.repository and len(self.resident_ids) != 1:
+        if self.template and (self.packages or self.repository or self.update != "none"):
+            raise ValueError("a template supplies the repository and packages")
+        if (self.repository or self.template) and len(self.resident_ids) != 1:
             raise ValueError("a repository is analysed for one instance")
         return self
 
@@ -150,7 +154,22 @@ def digest(row: Operation) -> str:
         "include_gpu": bool(request.get("include_gpu")),
         "repository": {
             key: repository.get(key)
-            for key in ("name", "uri", "suite", "parts", "priority", "pin", "fingerprints", "key_sha256")
+            for key in (
+                "name",
+                "uri",
+                "suite",
+                "parts",
+                "priority",
+                "pin",
+                "fingerprints",
+                "key_sha256",
+                "template_id",
+                "template_version",
+                "architectures",
+                "release",
+                "codename",
+                "architecture",
+            )
         },
         "plan": sorted([item["action"], item["name"], item["old"], item["new"]] for item in report.get("plan", [])),
         "removals": sorted({item["name"] for item in report.get("removals", [])}),
@@ -452,16 +471,17 @@ async def _each(resident_ids, accept) -> dict:
 
 
 async def check_values(session, domain: str, resident_id: str, request: CheckRequest, now) -> dict:
-    choice = request.repository
+    if request.repository:
+        raise error("template_required", 403)
+    specs, repository = request.packages, None
+    if choice := request.template:
+        specs, repository = await gpu_apt_templates.for_guest(session, resident_id, str(choice.id), choice.version)
     return {
         "update": request.update,
-        "packages": request.packages,
+        "packages": specs,
         "include_gpu": request.include_gpu,
-        "repository": await gpu_package_repositories.for_guest(
-            session, domain, resident_id, str(choice.analysis_id), choice.priority, now
-        )
-        if choice
-        else None,
+        "repository": repository,
+        **({"strict": True} if repository else {}),
     }
 
 
@@ -483,15 +503,21 @@ async def run_values(session, resident_id: str, item: RunItem, affected: set[str
         raise error("request_decision_required")
     if item.digest is not None and item.digest != digest(checked):
         raise error("plan_changed")
-    planned = {key: checked.request.get(key) for key in ("update", "packages", "include_gpu", "repository")}
+    planned = {key: checked.request.get(key) for key in ("update", "packages", "include_gpu", "repository", "strict")}
+    if repo := planned["repository"]:
+        if not repo.get("template_id"):
+            raise error("template_required", 403)
+        await gpu_apt_templates.approved(session, repo["template_id"], repo["template_version"])
+        if item.digest != digest(checked):
+            raise error("plan_changed")
     if planned["update"] == "none" and not planned["packages"] and not planned["repository"]:
         raise error("nothing_requested")
     removals = sorted(set(item.removals))
+    if removals:
+        raise error("removal_required")
     steps = checked.report["steps"]
     if not removals and any(step["code"] == "removal_required" for step in steps.values()):
         raise error("removal_required")
-    if removals and removals != sorted({row["name"] for row in checked.report["removals"]}):
-        raise error("removals_changed")
     expected = []
     # With an update of everything in front, the plan of the installation is only known after that update.
     if planned["packages"] and planned["update"] == "none":
@@ -559,6 +585,8 @@ async def change_source(principal, request: SourceRequest) -> dict:
     """Switch off or remove a repository that Afterglow added. Installed packages stay as they are."""
 
     async def prepare(session, now, affected):
+        if request.source.startswith("tpl-") and request.action != "remove":
+            raise error("template_required", 403)
         return {"source": request.source, "action": request.action}
 
     return await _accept(principal, str(request.resident_id), "source", prepare)

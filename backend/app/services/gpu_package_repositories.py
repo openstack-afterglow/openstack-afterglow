@@ -242,6 +242,7 @@ def public(repository: dict | None) -> dict | None:
         return None
     return {
         **{key: repository[key] for key in ("name", "title", "uri", "suite", "signer", "fingerprints", "analysis_id")},
+        **{key: repository[key] for key in ("template_id", "template_version", "architectures") if key in repository},
         "parts": [] if repository["parts"] == "-" else repository["parts"].split(","),
         "priority": "low" if repository["priority"] == gpu_resident_package_guest.LOW else "normal",
     }

@@ -2695,9 +2695,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "720c11f6095e5efb9caa4b3307ed35ef06cc447ea807877bef2f9551caa120bc",
-  "reviewed_at": "2026-12-27T03:15:35Z",
-  "summary": "Add immutable apt template version storage and system administrator confirmation service"
+  "source_sha256": "d98eb1236eaad111fd8b471a09013f1f71545a2624ee7e68d56174a060096849",
+  "reviewed_at": "2026-12-27T03:29:53Z",
+  "summary": "Bind resident apt previews and approvals to confirmed recipes and refuse removals"
 }
 ```
 <!-- architecture-review:end -->

@@ -45,6 +45,11 @@ _BINARY = re.compile(rf"{NAME}(?::{ARCH})?")
 SOURCE_NAME = r"[a-z0-9][a-z0-9-]{1,59}"
 REPOSITORY_URI = r"https://[a-z0-9][a-z0-9.-]{0,252}(/[A-Za-z0-9._~+:@%=-]+)*"
 SUITE = r"([A-Za-z0-9][A-Za-z0-9._~+/-]{0,99}|/)"
+SUITES = rf"{SUITE}(,{SUITE}){{0,7}}"
+ARCHITECTURES = rf"{ARCH}(,{ARCH}){{0,7}}"
+RELEASE = r"(ubuntu|debian):[0-9]{1,3}(\.[0-9]{1,3}){0,2}"
+CODENAME = r"[a-z][a-z0-9-]{0,29}"
+TEMPLATE_VERSION = r"[1-9][0-9]{0,9}"
 COMPONENTS = r"([A-Za-z0-9][A-Za-z0-9._/-]{0,49}(,[A-Za-z0-9][A-Za-z0-9._/-]{0,49}){0,15}|-)"
 PIN = r"(host|release:[A-Za-z0-9][A-Za-z0-9.+_-]{0,149})"
 SOURCES_DIR = "/var/lib/afterglow-resident-sources"
@@ -79,7 +84,7 @@ set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 dir=${0%/*}
 awk -v with_gpu="$(<"$dir/include")" -v agreed="$dir/agreed" -v ours="$dir/ours" \
-    -v native="$(dpkg --print-architecture)" -v expected="$dir/expected" '
+    -v native="$(dpkg --print-architecture)" -v expected="$dir/expected" -v strict="$(cat "$dir/strict" 2>/dev/null || echo 0)" '
     BEGIN {
         while ((getline line < agreed) > 0) ok[line] = 1
         while ((getline line < expected) > 0) { bound = 1; split(line, word, " "); approved[word[2] " " word[4]] = 1 }
@@ -92,7 +97,7 @@ awk -v with_gpu="$(<"$dir/include")" -v agreed="$dir/agreed" -v ours="$dir/ours"
         name = $1 (arch == native || arch == "all" || arch == "-" ? "" : ":" arch)
         if (!(name in noted)) { noted[name] = 1; notes = notes name " " $2 "\n" }
         if ($9 == "**REMOVE**" && !(name in ok)) { print "Afterglow: removal not agreed: " name; bad = 1 }
-        if (bound && $9 != "**REMOVE**" && !((name " " $6) in approved)) {
+        if ((bound || strict == 1) && $9 != "**REMOVE**" && !((name " " $6) in approved)) {
             print "Afterglow: not in the plan: " name
             bad = 1
         }
@@ -125,6 +130,7 @@ update=none include=0 lock_wait=900
 specs=() removals=()
 failed=0 worked=0 code=
 repo= uri= suite= parts= priority= pin= key= action= settled=
+architectures=$native template_version= release= codename= architecture= strict=0
 sources=@SOURCES@
 view=/var/lib/apt/afterglow-view.${dir##*/}
 view_options=()
@@ -296,9 +302,9 @@ source_files() { # name
         "/etc/apt/keyrings/afterglow-$1.gpg"
 }
 render_source() { # keyring
-    printf '# Added by Afterglow. Remove it there.\nTypes: deb\nURIs: %s\nSuites: %s\n' "$uri" "$suite"
+    printf '# Added by Afterglow. Remove it there.\nTypes: deb\nURIs: %s\nSuites: %s\n' "$uri" "${suite//,/ }"
     if [[ $parts != - ]]; then printf 'Components: %s\n' "${parts//,/ }"; fi
-    printf 'Architectures: %s\nSigned-By: %s\n' "$native" "$1"
+    printf 'Architectures: %s\nSigned-By: %s\n' "${architectures//,/ }" "$1"
 }
 render_pin() { # priority
     local host=${uri#https://}
@@ -433,6 +439,7 @@ add_repository() {
     # The record comes first and the source last, so nothing is ever in use without being recorded.
     {
         printf 'afterglow-source 1\nname %s\noperation %s\nadded %s\n' "$repo" "${dir##*/}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        if [[ $template_version ]]; then printf 'template_version %s\n' "$template_version"; fi
         printf 'file %s /etc/apt/sources.list.d/%s\n' "$(digest "$view/new/afterglow-$repo.sources")" "afterglow-$repo.sources"
         printf 'file %s /etc/apt/preferences.d/%s\n' "$(digest "$view/prefs/afterglow-$repo.pref")" "afterglow-$repo.pref"
         printf 'file %s /etc/apt/keyrings/%s\n' "$(digest "$view/key.gpg")" "afterglow-$repo.gpg"
@@ -656,7 +663,7 @@ transaction() {
         awk '$1 != "remove" { print $2 }' "$dir/plan" | xargs -r apt-cache "${view_options[@]}" madison 2>/dev/null >"$dir/origins"
     fi
     # What was approved is a list of exact changes. Anything else, also a newer version, needs another look.
-    if [[ $kind == run && $label == install && -s $dir/expected ]] && ! cmp -s "$dir/plan" "$dir/expected"; then
+    if [[ $kind == run && $label == install && ( $strict == 1 || -s $dir/expected ) ]] && ! cmp -s "$dir/plan" "$dir/expected"; then
         step "$label" failed plan_changed
         return
     fi
@@ -712,11 +719,17 @@ while read -r field value rest; do
     case $field in
         repository) [[ $value =~ ^@SOURCE_NAME@$ ]] || fail request_invalid; repo=$value ;;
         uri) [[ $value =~ ^@URI@$ ]] || fail request_invalid; uri=$value ;;
-        suite) [[ $value =~ ^@SUITE@$ ]] || fail request_invalid; suite=$value ;;
+        suite) [[ $value =~ ^@SUITES@$ ]] || fail request_invalid; suite=$value ;;
         parts) [[ $value =~ ^@COMPONENTS@$ ]] || fail request_invalid; parts=$value ;;
         priority) [[ $value =~ ^(@LOW@|@NORMAL@)$ ]] || fail request_invalid; priority=$value ;;
         pin) [[ $value =~ ^@PIN@$ ]] || fail request_invalid; pin=$value ;;
         key) [[ $value =~ ^[A-Za-z0-9+/]+=*$ ]] || fail request_invalid; key=$value ;;
+        architectures) [[ $value =~ ^@ARCHITECTURES@$ ]] || fail request_invalid; architectures=$value ;;
+        architecture) [[ $value =~ ^@ARCH@$ ]] || fail request_invalid; architecture=$value ;;
+        release) [[ $value =~ ^@RELEASE@$ ]] || fail request_invalid; release=$value ;;
+        codename) [[ $value =~ ^@CODENAME@$ ]] || fail request_invalid; codename=$value ;;
+        template_version) [[ $value =~ ^@TEMPLATE_VERSION@$ ]] || fail request_invalid; template_version=$value ;;
+        strict) [[ $value == 1 ]] || fail request_invalid; strict=1 ;;
         action) [[ $value =~ ^(disable|remove)$ ]] || fail request_invalid; action=$value ;;
         update) [[ $value =~ ^(none|all|security)$ ]] || fail request_invalid; update=$value ;;
         include) [[ $value =~ ^[01]$ ]] || fail request_invalid; include=$value ;;
@@ -727,12 +740,22 @@ while read -r field value rest; do
     esac
 done <"$dir/request"
 printf '%s\n' "$include" >"$dir/include"
+printf '%s\n' "$strict" >"$dir/strict"
+touch "$dir/expected"
 : >"$dir/agreed"
 if (( ${#removals[@]} )); then printf '%s\n' "${removals[@]}" >"$dir/agreed"; fi
 if [[ -s $dir/expected.new ]]; then sort -u "$dir/expected.new" >"$dir/expected"; fi
 rm -f -- "$dir/expected.new"
 if [[ $kind == source ]]; then [[ $repo && $action ]] || fail request_invalid
 elif [[ $repo ]]; then [[ $uri && $suite && $parts && $priority && $pin && $key ]] || fail request_invalid
+fi
+if [[ $template_version ]]; then
+    [[ $kind == check || $kind == run ]] || fail request_invalid
+    [[ $repo == tpl-* && $update == none && ${#removals[@]} == 0 && $strict == 1 ]] || fail request_invalid
+    actual=$(awk -F= '$1 ~ /^(ID|VERSION_ID|VERSION_CODENAME)$/ {
+        gsub(/^["\047]|["\047]$/, "", $2); v[$1] = $2
+    } END { print v["ID"] ":" v["VERSION_ID"], v["VERSION_CODENAME"] }' /etc/os-release)
+    [[ $actual == "$release $codename" && $native == "$architecture" && ",$architectures," == *",$native,"* ]] || fail unsupported_os
 fi
 if damaged; then code=dpkg_interrupted; finish failed; fi
 
@@ -850,7 +873,11 @@ for _key, _value in {
     "ARCH": ARCH,
     "VERSION": PACKAGE_VERSION,
     "URI": REPOSITORY_URI,
-    "SUITE": SUITE,
+    "SUITES": SUITES,
+    "ARCHITECTURES": ARCHITECTURES,
+    "RELEASE": RELEASE,
+    "CODENAME": CODENAME,
+    "TEMPLATE_VERSION": TEMPLATE_VERSION,
     "COMPONENTS": COMPONENTS,
     "PIN": PIN,
     "SOURCES": SOURCES_DIR,
@@ -1009,7 +1036,7 @@ class GuestReplyInvalid(Exception):
 _REPOSITORY = {
     "name": re.compile(SOURCE_NAME),
     "uri": re.compile(REPOSITORY_URI),
-    "suite": re.compile(SUITE),
+    "suite": re.compile(SUITES),
     "parts": re.compile(COMPONENTS),
     "pin": re.compile(PIN),
 }
@@ -1035,6 +1062,8 @@ def request_text(request: dict, removals: list[str]) -> str:
             raise ValueError("invalid repository")
         return f"repository {name}\naction {action}\n"
     lines = [f"update {request.get('update', 'none')}", f"include {int(bool(request.get('include_gpu')))}"]
+    if request.get("strict"):
+        lines.append("strict 1")
     if repository := request.get("repository"):
         key = repository.get("key", "")
         if not valid_repository(repository) or not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", key):
@@ -1042,6 +1071,18 @@ def request_text(request: dict, removals: list[str]) -> str:
         lines.append(f"repository {repository['name']}")
         lines += [f"{name} {repository[name]}" for name in ("uri", "suite", "parts", "priority", "pin")]
         lines.append(f"key {key}")
+        if repository.get("template_id"):
+            for field, pattern in (
+                ("architectures", ARCHITECTURES),
+                ("architecture", ARCH),
+                ("release", RELEASE),
+                ("codename", CODENAME),
+                ("template_version", TEMPLATE_VERSION),
+            ):
+                value = str(repository.get(field, ""))
+                if not re.fullmatch(pattern, value):
+                    raise ValueError("invalid template target")
+                lines.append(f"{field} {value}")
     lines += [f"install {spec}" for spec in specs]
     lines += [f"remove {name}" for name in removals]
     for row in request.get("expected", []):
