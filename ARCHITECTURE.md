@@ -2738,9 +2738,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "0bc96c372ccd8a0abbccc5f46b79b050b5cd150e46309a81dd7eb74075ebe49f",
-  "reviewed_at": "2026-12-27T20:53:18Z",
-  "summary": "Separate project network, floating IP, and security-group section refresh; retain settled results."
+  "source_sha256": "f45406676f7618a921eca73e0514128775e63035ba6d6d9acdd26af7801a6edf",
+  "reviewed_at": "2026-12-27T21:13:55Z",
+  "summary": "Preserve the existing security-group quota read signature when no refresh options are supplied."
 }
 ```
 <!-- architecture-review:end -->

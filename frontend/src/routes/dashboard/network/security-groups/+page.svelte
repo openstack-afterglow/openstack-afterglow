@@ -109,7 +109,7 @@
 		const request = ++quotaRequest;
 		quotaBusy = true;
 		try {
-			const result = await api.get<SecurityGroupQuota>('/api/v1/security-groups/quota', $auth.token ?? undefined, project ?? undefined, opts);
+			const result = await api.get<SecurityGroupQuota>('/api/v1/security-groups/quota', $auth.token ?? undefined, project ?? undefined, ...(opts ? [opts] : []));
 			if (generation !== projectGeneration || request !== quotaRequest) return;
 			quota = result;
 			quotaError = '';
