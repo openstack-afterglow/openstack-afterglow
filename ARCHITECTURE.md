@@ -2697,9 +2697,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "aff91f83378b382bc9259bf90a65eb8f2c12e88128aad36a90962c40395e2cc6",
-  "reviewed_at": "2026-12-27T06:42:55Z",
-  "summary": "resident calendar: zoom and pan, hardware order, drag-only booking, external server sizes from usage sampling"
+  "source_sha256": "9974f4d47d868f7510e18070c3578b306a87410bb62d8943a935ecb8796b3f45",
+  "reviewed_at": "2026-12-27T07:03:23Z",
+  "summary": "resident calendar spec labels show plain vCPU and GiB sizes"
 }
 ```
 <!-- architecture-review:end -->
