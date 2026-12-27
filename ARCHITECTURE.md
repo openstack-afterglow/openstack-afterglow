@@ -856,6 +856,10 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 분산 `gpu-reservations` worker는 예약 10분 전부터 실제 Afterglow/Placement 용량이 확인될 때만 표준 `create_instance` 경로를 호출하고, 부족하면 예약 시각까지 대기한다. 기존 Afterglow flavor eligibility는 배정 전 reservation claim을 domain/project 잔여량에서 차감한다. 예약 시작 뒤 용량이 부족하면 같은 domain·resource class의 종료된 **예약 소유 인스턴스**만 reservation marker와 usage lease로 검증해 shelve-offload한다. 기존 disk는 보존하며 unrelated VM·볼륨을 중지·삭제하지 않는다. 생성 outcome이 불명확하면 exact reservation metadata로 reconcile하고 Nova 생성을 자동 재전송하지 않는다.
 
+개인 예약 알림의 `GET /api/v1/gpu-reservations/mine`은 현재 프로젝트·도메인과 관계없이 인증된 사용자 ID로만 예약을 조회한다. 보유 상태이며 1시간 안에 시작하고 아직 끝나지 않은 예약을 시작 시각·ID 순으로 최대 16건 반환한다. 응답은 캐시하지 않고 예약 시간·사양·VPN 필요 여부 및 활성 예약의 접속 명령만 제공한다. 계정이나 주소가 없으면 명령은 `null`이며 키나 인스턴스 요청 원문은 반환하지 않는다.
+
+브라우저의 루트 레이아웃이 개인 예약 피드 하나를 프로필 배지와 대시보드 카드에 공유한다. 표시 중인 탭에서 1분 간격으로 조회하고 종료 시각에는 로컬에서 항목을 제거한다. 세션이 바뀌면 진행 중인 읽기를 취소하고 이전 응답을 버린다. 브라우저 저장소에는 계정별로 닫은 예약 ID만 보관한다. 목업에서는 요청하지 않으며 갱신은 토스트를 띄우지 않는다.
+
 예약 종료는 자동 stop/delete가 아니다. 예약 VM에는 내부 `warn` expiry를 설정해 그대로 실행하고 disk를 보존한다. 같은 GPU 자원이 필요한 후속 예약이 있을 때만 이전 reservation-owned VM을 shelve-offload하며, 후속 예약이 없으면 사용자에게 경고한다. `/api/v1/gpu-reservations`는 현재 domain의 일정과 용량을 제공하되 다른 project의 요청자·project·instance identity를 숨긴다. 첫-party Afterglow create는 unlaunched reservation을 반영하지만 native Nova CLI/API의 직접 요청은 pool policy와 예약 검사를 우회할 수 있다. 이 기능은 global Nova enforcement나 물리 GPU의 독점 예약을 주장하지 않는다.
 
 **사용 중인 예약 연장.** `gpu_reservation_extension`은 본인의 `active` 예약의 `ends_at`만 뒤로 옮긴다. 요청은 새 종료 시각을 보내므로 반복해도 한 번만 바뀐다. 새 예약과 같은 SQL lock(상주는 resident, on-demand는 graph lease와 resource class) 안에서 잠금 읽기로 추가 구간의 겹침 또는 pool의 최고 동시 수요, 시작부터 48시간, 크기 변경을 검사하고 같은 transaction에서 쓴다. 이전 종료 시각의 3초 전까지만 저장한다. 종료 처리는 `_claim_end`가 같은 행을 잠그고 끝난 시각을 다시 확인해 `completed`로 확정한 뒤에만 VPN·계정·볼륨을 거두므로 연장과 종료 가운데 하나만 일어난다. VPN, 볼륨 대여, 공유 볼륨은 종료 시각을 복사하지 않고 매번 예약 행에서 읽는다.
@@ -1460,6 +1464,10 @@ Nova 서버의 `hypervisor_hostname`과 마이그레이션 `source_node`가 일�
 관리자는 확인한 대상·안전 증거·시나리오·순서 있는 단계의 `plan_fingerprint`를 제출한다. 잠금 아래 다시 분석한 fingerprint와 다르면 쓰기 없이 거부한다. Native 작업 예산은 105초이고 Nova 상태 관찰은 남은 예산에서 최대 55초다. 하드 리부트 작업이 진행 중인 `ERROR`는 실패가 아니다. 응답 유실로 쓰기 수락이 불확실하면 재전송하지 않고 새 작업 또는 action 증거를 읽으며, UI는 읽기 전용 상태 조회를 한시적으로 지속한다. 활동 기록은 fingerprint, 단계, 불확실성 및 관찰 상태를 보존한다. Nova `ACTIVE`는 게스트 애플리케이션 헬스 증명이 아니다. 새 DB schema나 컴퓨트 설정 변경은 없다. [응답 계약·CPU 모델 운영 예시](docs/api/admin.md#error-인스턴스-복구).
 
 ### GPU·고성능 인스턴스 사용 일정
+
+상주형 캘린더는 고정 시작 시각에 대한 경과 시간으로 예약·측정·시간 눈금의 좌표를 계산한다. 한 칸은 1시간이고 최소 44 CSS px이며, 넓은 화면에서는 약 24칸을 표시한다. 이전·다음 간격은 로컬 달력 일수이고 축 배율이나 조회 해상도에는 영향을 주지 않는다. 가시 구간 근처만 렌더링한다. 최근·예정 예약은 먼저 읽고 오래된 예약은 가시 구간 앞뒤의 하루 단위로 읽는다. 응답 도착은 축을 재배치하지 않는다.
+
+`GET /api/v1/gpu-reservations/resident-metrics/history`는 기존 도메인 조회 권한을 재사용한다. `from`, `to`, `step`, `metrics`, 선택적인 `resident_id`를 받고, 고정 시각 슬롯의 장비별·GPU별 값과 수집 상태를 반환한다. 캘린더는 5분 간격의 하루 타일을 요청한다. Prometheus는 GPU·인스턴스별로 일괄 조회하고 외부 서버 기록은 기존 SSH 수집의 읽기 전용 샘플을 사용한다. 전체 코어 CPU 사용률은 node exporter의 코어별 비유휴 평균, libvirt의 vCPU 수 정규화 또는 외부 서버 `/proc/stat` 집계 비율이며 누락된 샘플은 `null`이다. 기존 `/resident-metrics` 응답은 계속 지원한다.
 
 `models/instance_usage.py`와 `services/instance_usage.py`는 Nova 서버의 `afterglow_usage_*` metadata를 일정·종료일·동작·볼륨 동의·revision·최신 연장 사유·dispatch 상태의 유일한 정본으로 사용한다. SQL108의 도메인 승인 정책·요청 이력은 일정 정본이 아니며 Redis는 조정만 소유한다. GPU 전체 및12vCPU 이상 또는65536MiB 이상, 관리자 추가 extra spec 대상의 sync/SSE·admin SSE·MCP 생성은 최초 Nova CREATE에 일정을 싣는다. 기본은 달력 한 달(UTC 월말 보정)·shelve이고 한 달 초과 초기 기간은 사유를 요구한다. MCP는 승인 fingerprint의 날짜가 흔들리지 않도록 명시적인 aware expires_at을 요구한다.
 
@@ -2332,7 +2340,7 @@ Kolla Afterglow `deploy`·`reconfigure`·`upgrade`는 precheck → pull → 현�
 
 2026-10-06 Palimpsest endpoint 연결 검토: Kolla의 명시적 `palimpsest_public_endpoint_url`을 `afterglow_service_palimpsest_internal_url`의 기본값으로 사용하고, 활성·nonempty일 때 base/final `[services] palimpsest_internal_url`에 함께 렌더링한다. 별도 신뢰 HTTPS BFF URL은 해당 Afterglow 변수로 지정할 수 있고, URL이 없거나 비면 key를 생략해 기존 운영자 TOML을 보존한다. 형제 Palimpsest 역할은 공개 HAProxy hostname을 같은 URL에서 유도하며 sample globals에도 동일한 유도식을 넣어 기존 pinned 역할을 지원한다. 공개 노출 토글·기존 HTTPS origin 일치 precheck·원본 subject/no-catalog 경계·DNS/TLS·reader/protected-ID·Hub volume 소유권은 유지된다. 구조 영향은 두 배포 설정 경계의 연결뿐이며 API·인증·schema·애플리케이션 이미지는 변경하지 않는다. 실제 Ansible 11개 구성/거부 조건과 stock Kolla template/map을 렌더링했고, 격리 HAProxy 3.2.25의 amd64/arm64 실제 컨테이너에서 생성 TOML URL의 검증된 HTTPS host routing 200·다른 hostname 404를 확인했다. Upstream은 합성 HTTP fixture이며 운영 rollout·실제 Hub 패키지 인증 수용·이미지 업그레이드 증거가 아니다.
 
-오브젝트 축소본 렌더링은 backend 의존성 `Pillow`와 `pypdfium2==5.13.0`을 사용한다. 두 패키지 모두 `cp312` 대상의 `manylinux_2_17_{x86_64,aarch64}` wheel을 제공하므로 amd64 CI 이미지와 arm64 dev 소스 빌드가 같은 lock으로 설치되며 시스템 rasterizer 패키지를 추가하지 않는다.
+오브젝트 축소본 렌더링은 backend 의존성 `Pillow==13.0.0`과 `pypdfium2==5.13.0`을 사용한다. 두 패키지 모두 x86_64와 aarch64의 manylinux wheel을 제공하므로(Pillow는 `cp312` 대상 glibc 2.27 이상, pypdfium2는 `py3` 대상) amd64 CI 이미지와 arm64 dev 소스 빌드가 같은 lock으로 설치되며 시스템 rasterizer 패키지를 추가하지 않는다.
 
 Afterglow 1.27.0 operator 정본은 Drover `v0.2.25`, Lumen `v0.3.0`, Waygate `v0.2.0`, Palimpsest root `palimpsest-client` `v0.2.3`의 immutable Git tag와 이를 해석한 `deploy/kolla/operator/uv.lock`이다. Backend/worker의 Drover·Waygate SDK도 같은 서비스 릴리즈의 정확한 commit(Drover `v0.2.25` merge `a18f207a`, SDK `0.2.21`; Waygate `v0.2.0` merge `5723939`, SDK `0.1.2`)으로 고정하며 SDK 자체 버전은 형제 저장소의 독립 계약을 유지한다. Operator sync는 `--locked --inexact --no-install-project`로 기존 Kolla 도구를 보존한다. Palimpsest 0.2.2는 Hub volume root의 UID1000 소유권을 bootstrap 전에 설정하는 Kolla role 수정이고, 0.2.3은 같은 role을 유지한 채 root 배포판 이름을 `palimpsest-local`에서 `palimpsest-client`로 바꾼다. 두 배포판은 같은 role 파일을 설치하고 `--inexact` sync는 퇴역 배포판을 지우지 않으므로 `install.sh`는 `palimpsest-local` metadata가 남아 있으면 거부하고, operator README의 uninstall 후 `--reinstall-package palimpsest-client` 절차를 요구한다. 이 source promotion은 운영 이미지 발행·배포 완료의 증거가 아니며, rollout은 별도로 digest와 실제 인증 업로드 경로를 검증한다.
 
@@ -2675,9 +2683,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "81349b767c285054a40eba0837ecd7f7bf82cd4035a61299e5d86214d16726f8",
-  "reviewed_at": "2026-12-26T19:29:04Z",
-  "summary": "이미지 화면의 self-service P2V 가져오기: 기존 Glance 업로드 endpoint의 private 전용 import_source/hw_firmware_type 검증, RAW/qcow2 헤더 검사와 min_disk 기록, 사용자·관리자 경로의 public/community 전환 거부, VM wizard 이미지 선택 연결을 dev 1.58.26 source에서 검토했다."
+  "source_sha256": "e67f338ff2288e1b4a092d01504850adb000f144daaa3334e7f5e04836001038",
+  "reviewed_at": "2026-12-27T08:28:48Z",
+  "summary": "Reviewed private physical disk image import, validation and visibility boundaries against merged dev."
 }
 ```
 <!-- architecture-review:end -->

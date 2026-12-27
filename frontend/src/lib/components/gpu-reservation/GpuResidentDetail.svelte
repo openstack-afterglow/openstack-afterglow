@@ -3,6 +3,8 @@
 	import { untrack } from 'svelte';
 	import { api } from '$lib/api/client';
 	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
+	import GpuSpec from './GpuSpec.svelte';
+	import ResidentGraphs from './ResidentGraphs.svelte';
 	import ExternalServerCheck from './ExternalServerCheck.svelte';
 	import ExternalServerReboot from './ExternalServerReboot.svelte';
 	import ResidentProtection from './ResidentProtection.svelte';
@@ -26,7 +28,7 @@
 	import { MAX_HORIZON_MS, statusHoldsResidentWindow } from '$lib/utils/gpuReservationWindow';
 	import { createPrivateViewScope } from '$lib/utils/privateViewScope';
 	import { bookingResizeNotice, reservationStatusLabel, residentErrorText, residentAddress, residentShownStatus, residentStatusLabel } from '$lib/utils/residentStatus';
-	import { gpuLabel, residentCan } from '$lib/utils/residentGpu';
+	import { residentCan } from '$lib/utils/residentGpu';
 	import { residentOriginLabel } from '$lib/utils/residentState';
 
 	let { residentId, inPanel = false }: { residentId: string; inPanel?: boolean } = $props();
@@ -153,7 +155,10 @@
 		{@const disk = resident.boot_volume_size_gb ?? details.flavor?.disk}
 		<Card surface="base">
 			<dl class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-				{@render summaryRow(ti('gpuReservation.profile'), resident.gpu_profile ? t('row.gpu', { profile: resident.gpu_profile, count: number.format(resident.gpu_count) }) : gpuLabel(resident))}
+				<div class="min-w-0">
+					<dt class="text-sm text-ink-2">{ti('gpuReservation.profile')}</dt>
+					<dd class="mt-1"><GpuSpec row={resident} /></dd>
+				</div>
 				{#if details.canManage}
 					{@render summaryRow(t('column.project'), projectName)}
 					{#if resident.management === 'linked' && resident.instance_name}
@@ -191,6 +196,7 @@
 		</Card>
 		{#if $auth.token && $auth.projectId}
 			{#key $scope}
+				<ResidentGraphs {resident} token={$auth.token} projectId={$auth.projectId} />
 				{#if details.canManage && resident.external}
 					<ExternalServerCheck residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />
 					<ExternalServerReboot residentId={resident.resident_id} name={resident.name} allowed={resident.external.reboot_allowed === true}

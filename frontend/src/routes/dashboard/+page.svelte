@@ -22,6 +22,7 @@
 	import RecentInstancesCard from '$lib/components/dashboard/overview/RecentInstancesCard.svelte';
 	import QuotaUsageCard from '$lib/components/dashboard/overview/QuotaUsageCard.svelte';
 	import RangeToggle from '$lib/components/dashboard/overview/RangeToggle.svelte';
+	import BookingNoticesCard from '$lib/components/gpu-reservation/BookingNoticesCard.svelte';
 	import UsageScheduleReminders from '$lib/components/instance/UsageScheduleReminders.svelte';
 
 	type Range = '24h' | '7d' | '14d';
@@ -491,6 +492,7 @@
 		{k3sDisabled}
 	/>
 
+	<BookingNoticesCard />
 	<UsageScheduleReminders hideEmpty />
 
 	<section aria-label={t('overview.trend')} class="min-w-0 space-y-3">

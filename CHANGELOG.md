@@ -7,10 +7,28 @@
 
 ## [Unreleased]
 
+### Security
+
+- 이미지 처리 라이브러리 Pillow를 12.3.0에서 13.0.0으로, 인증서 묶음 certifi를 2026.10.19로 올려 공개된 보안 권고를 반영했습니다. Pillow의 GHSA-rr9w-vmjp-9cg9는 아직 수정 버전이 없으며, Afterglow는 해당 기능(`ImageMath`)을 쓰지 않습니다.
+- Pillow is updated from 12.3.0 to 13.0.0 and the certifi certificate bundle to 2026.10.19 for their published security advisories. GHSA-rr9w-vmjp-9cg9 has no fixed Pillow release yet; Afterglow does not use the affected `ImageMath` feature.
+
 ### Added
 
 - 이미지 화면에 `서버 가져오기 (P2V)`를 추가했습니다. 꺼진 물리 서버의 전체 디스크 파일(RAW 권장, qcow2 가능)을 비공개 이미지로 올리고 BIOS/UEFI를 지정한 뒤 기존 VM 생성 화면으로 이어갑니다. 이 이미지는 Afterglow에서 public/community로 바꿀 수 없습니다. 절차와 업로드 한도는 [안내서](docs/p2v-import.md)에 있습니다.
 - Added `Import server (P2V)` to the Images page. Upload a whole-disk file of a powered-off physical server (RAW recommended, or qcow2) as a private image, choose BIOS or UEFI, and continue in the existing VM wizard. Afterglow refuses to make these images public or community.
+
+## [1.58.27] - 2026-12-26 (UTC)
+
+### Added
+
+- 시작 한 시간 전부터 종료까지 프로필 옆 배지와 대시보드에 내 고성능 컴퓨팅 예약을 표시합니다. 프로젝트·도메인을 바꾸지 않고 예약 시간, 사양, 준비된 SSH 접속 명령을 확인하고 예약별로 알림을 닫을 수 있습니다.
+- Booking notices show your own high-performance computing bookings across projects and domains, starting one hour before each booking. The dashboard shows times, machine specs, and a copyable SSH command when access is ready.
+
+### Changed
+
+- 상주형 고성능 컴퓨팅 예약 캘린더에 최소 44px의 1시간 칸, 고정 날짜·인스턴스 열, 좌우 탐색과 터치 예약을 제공합니다. 일·주 단위 선택은 이전·다음 이동 간격만 바꿉니다.
+- 예약 화면이 콘솔 가로 폭을 사용하며 사양 검색, 내 예약 체크 표시, CPU·RAM 사용률 및 간결한 GPU 레인을 제공합니다.
+- 상주형 예약과 인스턴스 상세에서 VRAM·전력·온도 등 시간대별 지표를 실제 수집값으로 표시합니다. 미수집값을 0으로 표시하지 않습니다.
 
 ## [1.58.26] - 2026-12-26 (UTC)
 

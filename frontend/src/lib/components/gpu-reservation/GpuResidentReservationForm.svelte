@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { gpuLabel, residentCan } from '$lib/utils/residentGpu';
+	import { gpuLabel, gpuModelAt, residentCan } from '$lib/utils/residentGpu';
+	import GpuSpec from './GpuSpec.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { api } from '$lib/api/client';
 	import { ApiError } from '$lib/api/errors';
@@ -43,10 +44,12 @@
 		onopenvpn?: () => void;
 		onextended?: () => void | Promise<void>;
 		extending?: boolean;
+		/** Which model each GPU of an instance is, as far as the instance says so. */
+		gpuModels?: (residentId: string) => Record<number, string> | undefined;
 		oncancel: () => void;
 	}
 
-	let { residents, reservations, keypairs, registeredKeys, onopenkeys, onkeyregistered, editing, draft, loading, now, timezone, statusLabel, onsaved, oncancel, vpnResidents = [], onopenvpn, onextended, extending = false }: Props = $props();
+	let { residents, reservations, keypairs, registeredKeys, onopenkeys, onkeyregistered, editing, draft, loading, now, timezone, statusLabel, onsaved, oncancel, vpnResidents = [], onopenvpn, onextended, extending = false, gpuModels }: Props = $props();
 
 	// The parent mounts a fresh dialog per selection; refreshes must not overwrite its draft or revision.
 	const initial = untrack(() => ({
@@ -91,6 +94,12 @@
 	/** 1 when single GPUs cannot be chosen, so that the whole instance is booked. */
 	const gpuCount = $derived(chosen && !residentCan(chosen, 'gpu_selection') ? 1 : editing?.gpu_count ?? chosen?.gpu_count ?? 1);
 	const choices = $derived(gpuIndexes(gpuCount));
+	/** Only a machine with different GPUs needs the model beside each number. */
+	function modelOf(index: number): string {
+		if (!chosen?.gpus || chosen.gpus.length < 2) return '';
+		const model = gpuModelAt(chosen, index, gpuModels?.(chosen.resident_id));
+		return model ? ` · ${model}` : '';
+	}
 	const indices = $derived(gpuSelection ?? choices);
 	const blocked = $derived(loading || saving);
 	const endMax = $derived(Number.isFinite(start) ? toLocalDateTime(new Date(start + MAX_RESERVATION_MS).toISOString()) : undefined);
@@ -240,13 +249,14 @@
 					{/each}
 				</SelectInput>
 			</Field>
+			{#if chosen}<GpuSpec row={chosen} />{/if}
 			{#if gpuCount > 1}
 				{#if editable}
 					<fieldset disabled={blocked}>
 						<legend class="text-sm font-medium text-ink-1">{t('reserve.resource')}</legend>
 						<div class="flex flex-wrap gap-x-4">
 							{#each choices as index (index)}
-								<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" checked={indices.includes(index)} onchange={(event) => toggleGpu(index, event.currentTarget.checked)} />GPU {index}</label>
+								<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" checked={indices.includes(index)} onchange={(event) => toggleGpu(index, event.currentTarget.checked)} /><span class="min-w-0 break-words">GPU {index}{modelOf(index)}</span></label>
 							{/each}
 						</div>
 					</fieldset>
