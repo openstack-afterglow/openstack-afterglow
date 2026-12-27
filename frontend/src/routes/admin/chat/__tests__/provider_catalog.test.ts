@@ -80,22 +80,34 @@ function deferred<T>() {
 	return Promise.withResolvers<T>();
 }
 
-async function dragEvent(target: HTMLElement, type: string, properties: Record<string, unknown> = {}) {
-	const event = new Event(type, { bubbles: true, cancelable: true });
-	Object.assign(event, properties);
-	await fireEvent(target, event);
-	return event;
+/** jsdom has no layout: give the source's list 40 px rows on a 50 px pitch. */
+function layout(source: HTMLElement): HTMLElement[] {
+	const list = source.parentElement!;
+	const rows = [...list.children] as HTMLElement[];
+	list.getBoundingClientRect = () => new DOMRect(0, 0, 600, rows.length * 50);
+	rows.forEach((row, i) => { row.getBoundingClientRect = () => new DOMRect(0, i * 50, 600, 40); });
+	return rows;
 }
-async function startDrag(target: HTMLElement) {
-	await fireEvent.mouseDown(target, { button: 0 });
-	return dragEvent(target, 'dragstart', { dataTransfer: { setData: vi.fn(), effectAllowed: 'none' } });
+async function pointerEvent(target: EventTarget, type: string, y: number) {
+	const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 10, clientY: y });
+	Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: 'mouse' } });
+	await fireEvent(target as Element, event);
+}
+async function startDrag(source: HTMLElement) {
+	const rows = layout(source);
+	const y = rows.indexOf(source) * 50 + 20;
+	await pointerEvent(source, 'pointerdown', y);
+	await pointerEvent(window, 'pointermove', y + 6);
 }
 async function dragModel(source: HTMLElement, target: HTMLElement, edge: 'before' | 'after') {
 	await startDrag(source);
-	const clientY = edge === 'before' ? -1 : 1;
-	await dragEvent(target, 'dragover', { clientY, dataTransfer: {} });
-	await dragEvent(target, 'drop', { clientY });
-	await dragEvent(source, 'dragend');
+	const rows = [...source.parentElement!.children];
+	const at = rows.indexOf(target);
+	const y = at * 50 - (rows.indexOf(source) < at ? 50 : 0) + (edge === 'before' ? 5 : 35);
+	await pointerEvent(window, 'pointermove', y);
+	await pointerEvent(window, 'pointerup', y);
+	// The action swallows the click that follows a real drag until the next task.
+	await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 beforeEach(() => {
@@ -303,13 +315,13 @@ describe('provider catalog administration', () => {
 		expect(rowOrder(view.container)).toEqual([71, 70]);
 		await dragModel(modelRow(70), modelRow(71), 'before');
 		await waitFor(() => expect(rowOrder(view.container)).toEqual([70, 71]));
-		await waitFor(() => expect(modelRow(70).getAttribute('draggable')).toBe('true'));
+		await waitFor(() => expect(within(modelRow(70)).getByRole('button', { name: 'Nemotron 순서 바꾸기' }).getAttribute('aria-disabled')).toBe('false'));
 		expect(within(modelRow(70)).getByText(/입력 1.25 · 출력 5 USD/)).toBeTruthy();
 		expect(within(modelRow(70)).getByText('제목 요약')).toBeTruthy();
 		expect(within(modelRow(70)).getByRole('button', { name: '비활성화' })).toBeTruthy();
 		await dragModel(modelRow(70), modelRow(71), 'after');
 		await waitFor(() => expect(rowOrder(view.container)).toEqual([71, 70]));
-		await waitFor(() => expect(modelRow(70).getAttribute('draggable')).toBe('true'));
+		await waitFor(() => expect(within(modelRow(70)).getByRole('button', { name: 'Nemotron 순서 바꾸기' }).getAttribute('aria-disabled')).toBe('false'));
 		view.unmount();
 		const reloaded = render(ModelPage);
 		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
@@ -362,20 +374,28 @@ describe('provider catalog administration', () => {
 		const view = render(ModelPage);
 		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
 		const control = within(modelRow(70)).getByRole('button', { name: '수정' });
-		await fireEvent.mouseDown(control, { button: 0 });
-		expect((await dragEvent(modelRow(70), 'dragstart', { dataTransfer: { setData: vi.fn() } })).defaultPrevented).toBe(true);
+		layout(modelRow(70));
+		await pointerEvent(control, 'pointerdown', 70);
+		await pointerEvent(window, 'pointermove', 5);
+		expect(document.querySelector('.reorder-layer')).toBeNull();
+		await pointerEvent(window, 'pointerup', 5);
 		await startDrag(modelRow(70));
-		await dragEvent(modelRow(70), 'dragend');
-		await dragEvent(modelRow(71), 'drop', { clientY: -1 });
+		expect(document.querySelector('.reorder-layer')).not.toBeNull();
+		await fireEvent.keyDown(window, { key: 'Escape' });
+		await pointerEvent(window, 'pointerup', 5);
+		// Far outside this provider's list.
+		await startDrag(modelRow(70));
+		await pointerEvent(window, 'pointermove', 900);
+		await pointerEvent(window, 'pointerup', 900);
+		await new Promise((resolve) => setTimeout(resolve, 0));
 		await startDrag(modelRow(70));
 		await fireEvent.click(screen.getByRole('tab', { name: 'Other' }));
-		await dragEvent(modelRow(20), 'dragover', { clientY: -1 });
-		await dragEvent(modelRow(20), 'drop', { clientY: -1 });
+		await pointerEvent(window, 'pointerup', 5);
 		await fireEvent.click(screen.getByRole('tab', { name: 'NVIDIA NIM' }));
 		await startDrag(modelRow(70));
 		await fireEvent.click(screen.getByRole('button', { name: '텍스트 · 2', pressed: true }));
-		await dragEvent(modelRow(72), 'dragover', { clientY: -1 });
-		await dragEvent(modelRow(72), 'drop', { clientY: -1 });
+		await pointerEvent(window, 'pointerup', 5);
+		expect(document.querySelector('.reorder-layer')).toBeNull();
 		expect(rowOrder(view.container)).toEqual([72]);
 		expect(mocks.post).not.toHaveBeenCalled();
 		await fireEvent.click(screen.getByRole('button', { name: '텍스트 · 2', pressed: false }));

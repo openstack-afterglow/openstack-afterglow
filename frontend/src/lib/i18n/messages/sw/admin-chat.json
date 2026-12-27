@@ -640,7 +640,6 @@
 	"configuration.registeringAndActivating": "Inasajili na kuamilisha…",
 	"configuration.loadingProviders": "Inapakia watoa huduma…",
 	"configuration.loadingModels": "Inapakia modeli…",
-	"pricing.modelDragging": "Inahamisha {name}. Weka juu au chini ya kadi ya mtoa huduma yuleyule.",
 	"pricing.modelOrderSaving": "Inahifadhi mpangilio wa kuonyesha modeli…",
 	"pricing.modelOrderConflict": "Orodha imebadilika au kuna modeli inayoendeshwa. Kagua orodha ya sasa kabla ya kuhamisha tena.",
 	"pricing.modelOrderSaveFailed": "Imeshindwa kuhifadhi mpangilio{status}. Kagua orodha kabla ya kuhamisha tena.",

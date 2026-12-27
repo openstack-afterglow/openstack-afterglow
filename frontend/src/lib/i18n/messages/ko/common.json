@@ -134,5 +134,11 @@
 	"confirmText.copy": "복사",
 	"confirmText.copyLabel": "확인 문구 복사",
 	"confirmText.copied": "복사됨",
-	"confirmText.copyFailed": "복사하지 못했습니다. 선택된 문구를 직접 복사하거나 입력하세요."
+	"confirmText.copyFailed": "복사하지 못했습니다. 선택된 문구를 직접 복사하거나 입력하세요.",
+	"reorder.handle": "{name} 순서 바꾸기",
+	"reorder.help": "스페이스로 집고 방향키로 옮긴 뒤 스페이스로 놓습니다. Esc는 취소합니다.",
+	"reorder.picked": "{name}을(를) 집었습니다. {total}개 중 {position}번째",
+	"reorder.moved": "{name}: {total}개 중 {position}번째",
+	"reorder.dropped": "{name}을(를) {position}번째에 놓았습니다.",
+	"reorder.cancelled": "{name} 순서 변경을 취소했습니다."
 }

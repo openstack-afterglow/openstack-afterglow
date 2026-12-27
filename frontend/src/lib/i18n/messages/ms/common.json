@@ -134,5 +134,11 @@
 	"confirmText.copy": "Salin",
 	"confirmText.copyLabel": "Salin teks pengesahan",
 	"confirmText.copied": "Disalin",
-	"confirmText.copyFailed": "Tidak dapat menyalin. Salin sendiri teks yang diserlahkan atau taip teks itu."
+	"confirmText.copyFailed": "Tidak dapat menyalin. Salin sendiri teks yang diserlahkan atau taip teks itu.",
+	"reorder.handle": "Susun semula {name}",
+	"reorder.help": "Tekan Space untuk angkat, kekunci anak panah untuk gerak, Space untuk lepaskan. Escape membatalkan.",
+	"reorder.picked": "{name} diangkat, kedudukan {position} daripada {total}",
+	"reorder.moved": "{name}: kedudukan {position} daripada {total}",
+	"reorder.dropped": "{name} dilepaskan di kedudukan {position}",
+	"reorder.cancelled": "Susunan semula {name} dibatalkan"
 }

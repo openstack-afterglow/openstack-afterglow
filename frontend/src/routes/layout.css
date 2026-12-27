@@ -1254,3 +1254,76 @@ body.driver-active > :is(.search-select-popover, .table-column-popover) * { poin
   }
   .bklit-chart-plot { position: relative; width: 100%; min-width: 0; }
 }
+
+/* Streaming decode (utils/decodeStream.ts): the real text stays in place, transparent, under the glyph. */
+::highlight(afterglow-decode) {
+	color: transparent;
+}
+.decode-host {
+	position: relative;
+}
+.decode-layer {
+	position: absolute;
+	top: 0;
+	left: 0;
+	pointer-events: none;
+	user-select: none;
+}
+.decode-glyph {
+	position: absolute;
+	overflow: hidden;
+	text-align: center;
+	white-space: pre;
+}
+.decode-glyph::after {
+	content: attr(data-glyph);
+}
+
+/* Drag-to-reorder (utils/reorder.ts). */
+[data-reorder-enabled] > [data-reorder-item]:not(:only-of-type) {
+	cursor: pointer;
+}
+:root.reorder-grabbing,
+:root.reorder-grabbing * {
+	cursor: grabbing !important;
+	user-select: none;
+}
+.reorder-layer {
+	position: fixed;
+	top: 0;
+	left: 0;
+	z-index: 1000;
+	pointer-events: none;
+}
+.reorder-ghost,
+.reorder-line {
+	position: absolute;
+	top: 0;
+	left: 0;
+}
+.reorder-lift {
+	width: 100%;
+	height: 100%;
+	transform-origin: left center;
+	border-radius: var(--radius-md);
+	background: var(--color-surface-raised);
+	box-shadow: 0 10px 28px rgb(0 0 0 / 0.28);
+	list-style: none;
+}
+.reorder-line {
+	/* Above the lifted item, which must never hide where it will land. */
+	z-index: 1;
+	background: color-mix(in oklab, var(--color-ink-0) 15%, transparent);
+	opacity: 0;
+	scale: 0 1;
+}
+.reorder-line[data-axis='x'] {
+	scale: 1 0;
+}
+.reorder-line.is-visible {
+	opacity: 1;
+	scale: 1 1;
+}
+[data-reorder-picked] {
+	outline: 1px solid var(--color-line-2);
+}

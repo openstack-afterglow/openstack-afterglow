@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ReorderHandle from '$lib/components/ui/ReorderHandle.svelte';
+	import { moveItem, reorderable } from '$lib/utils/reorder';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
@@ -218,14 +220,15 @@
 		const nextPolicy = policy;
 		await mutate((ctx) => api.patch(ctx.base, { selection_policy: nextPolicy, selected_credential_id: nextPolicy === 'explicit' ? Number(selected) : null }, ctx.token, ctx.project), () => { savedPolicy = nextPolicy; });
 	}
-	function reorder(index: number, direction: -1 | 1, account?: ProviderAccount) {
-		const siblings = account?.credentials ?? accounts;
-		const destination = index + direction;
-		if (busy || loading || listFailed || destination < 0 || destination >= siblings.length) return;
-		const sorted: PoolEntry[] = [...siblings];
-		[sorted[index], sorted[destination]] = [sorted[destination], sorted[index]];
+	function reorder(from: number, destination: number, account?: ProviderAccount, dropped = false) {
+		const siblings: PoolEntry[] = account?.credentials ?? accounts;
+		if (busy || loading || listFailed || from === destination || destination < 0 || destination >= siblings.length) return;
+		const sorted = moveItem(siblings, from, destination);
 		const moved = sorted[destination];
 		orderStatus = '';
+		// A dropped row stays in its gap while saving; a failed save reloads the stored order.
+		if (dropped && account) account.credentials = sorted as ProviderCredential[];
+		else if (dropped) accounts = sorted as ProviderAccount[];
 		void mutate(async (ctx) => {
 			try {
 				for (const [priority, entry] of sorted.entries()) {
@@ -380,10 +383,10 @@
 {#snippet orderControls(entry: PoolEntry, index: number, account?: ProviderAccount)}
 	<div class="flex items-center gap-1">
 		<span class="tabular-nums text-xs text-[var(--color-ink-2)]">{t('accounts.selectionOrder', { order: index + 1 })}</span>
-		<button type="button" class="pool-move" aria-label={`${t('pricing.moveUp')}: ${entry.name}`} aria-disabled={busy || loading || listFailed || index === 0} onclick={() => reorder(index, -1, account)}>
+		<button type="button" class="pool-move" aria-label={`${t('pricing.moveUp')}: ${entry.name}`} aria-disabled={busy || loading || listFailed || index === 0} onclick={() => reorder(index, index - 1, account)}>
 			<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 10 4-4 4 4" /></svg>
 		</button>
-		<button type="button" class="pool-move" aria-label={`${t('pricing.moveDown')}: ${entry.name}`} aria-disabled={busy || loading || listFailed || index === (account?.credentials.length ?? accounts.length) - 1} onclick={() => reorder(index, 1, account)}>
+		<button type="button" class="pool-move" aria-label={`${t('pricing.moveDown')}: ${entry.name}`} aria-disabled={busy || loading || listFailed || index === (account?.credentials.length ?? accounts.length) - 1} onclick={() => reorder(index, index + 1, account)}>
 			<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
 		</button>
 	</div>
@@ -480,15 +483,16 @@
 		{/if}
 		{#if loading}<LoadingState variant={accounts.length ? 'inline' : 'section'} label={t('accounts.loading')} />{/if}
 		{#if !loading && !listFailed && accounts.length === 0}<p class="mt-4 text-sm text-[var(--color-ink-2)]">{t('accounts.empty')}</p>{/if}
-		<div class="mt-4 space-y-4">
+		<div class="mt-4 space-y-4" use:reorderable={{ disabled: busy || loading || listFailed, onReorder: (from, to) => reorder(from, to, undefined, true) }}>
 			{#each accounts as account, accountIndex (account.id)}
 				{@const usageRead = usage[account.id]}
 				{@const accountUsage = usageRead?.status === 'loaded' ? usageRead.summary : null}
 				{@const usageMonth = monthLabel(accountUsage?.period ?? null)}
-				<section aria-label={accountIdentity(account)}>
+				<section aria-label={accountIdentity(account)} data-reorder-item data-reorder-name={accountIdentity(account)}>
 					<header class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--color-surface-sunken)] px-3 py-2">
 						<div class="min-w-0">
 							<div class="flex flex-wrap items-center gap-2">
+								{#if accounts.length > 1}<ReorderHandle name={accountIdentity(account)} disabled={busy || loading || listFailed} />{/if}
 								<h4 class="font-semibold [overflow-wrap:anywhere] text-[var(--color-ink-0)]">{accountIdentity(account)}</h4>
 								<Pill tone={account.is_active ? 'success' : 'neutral'}>{account.is_active ? t('configuration.active') : t('configuration.inactive')}</Pill>
 							</div>
@@ -528,13 +532,13 @@
 					{:else}
 						<p class="px-1 py-3 text-sm text-[var(--color-ink-2)]">{t('accounts.noCredentials')}</p>
 					{/if}
-					<ul role="list">
+					<ul role="list" use:reorderable={{ disabled: busy || loading || listFailed, onReorder: (from, to) => reorder(from, to, account, true) }}>
 					{#each account.credentials as credential, keyIndex (credential.id)}
 						{@const observedProbe = probeResults[probeKey(credential)]}
 						{@const keyUsage = accountUsage?.keys.get(credential.id)}
-						<li class="pool-row border-b border-[var(--color-line)] px-1 py-2" data-credential-id={credential.id}>
+						<li class="pool-row border-b border-[var(--color-line)] px-1 py-2" data-credential-id={credential.id} data-reorder-item data-reorder-name={credentialIdentity(credential)}>
 							<div class="pool-grid text-sm text-[var(--color-ink-0)]">
-								<h5 class="min-w-0 font-semibold [overflow-wrap:anywhere]">{credentialIdentity(credential)}</h5>
+								<h5 class="flex min-w-0 items-center gap-1 font-semibold [overflow-wrap:anywhere]">{#if account.credentials.length > 1}<ReorderHandle name={credentialIdentity(credential)} disabled={busy || loading || listFailed} />{/if}{credentialIdentity(credential)}</h5>
 								<div class="min-w-0 text-xs [overflow-wrap:anywhere]"><span class="sr-only">{t('configuration.apiKey')}: </span><code>{displayKeyHint(credential)}</code></div>
 								<div><Pill size="xs" tone={credential.is_active ? 'success' : 'neutral'}>{credential.is_active ? t('configuration.active') : t('configuration.inactive')}</Pill></div>
 								<dl class="pool-usage min-w-0 text-xs [overflow-wrap:anywhere]">

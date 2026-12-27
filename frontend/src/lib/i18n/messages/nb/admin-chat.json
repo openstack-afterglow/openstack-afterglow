@@ -640,7 +640,6 @@
 	"configuration.registeringAndActivating": "Registrerer og aktiverer…",
 	"configuration.loadingProviders": "Laster inn leverandører…",
 	"configuration.loadingModels": "Laster inn modeller…",
-	"pricing.modelDragging": "Flytter {name}. Slipp over eller under et kort fra samme leverandør.",
 	"pricing.modelOrderSaving": "Lagrer visningsrekkefølge for modeller…",
 	"pricing.modelOrderConflict": "Listen er endret, eller en modell kjører. Kontroller den nyeste listen før du flytter igjen.",
 	"pricing.modelOrderSaveFailed": "Kunne ikke lagre rekkefølgen{status}. Kontroller listen før du flytter igjen.",

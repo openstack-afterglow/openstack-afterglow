@@ -4,6 +4,8 @@
 	import { t as nativeT } from '$lib/i18n/ns/native-providers';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import RichText from '$lib/i18n/RichText.svelte';
+	import ReorderHandle from '$lib/components/ui/ReorderHandle.svelte';
+	import { reorderable } from '$lib/utils/reorder';
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
@@ -514,9 +516,6 @@
 	let capSuggestedInputLimit = $state<number | null>(null);
 	let capSaving = $state(false);
 	let capError = $state('');
-	let draggedModelId = $state<number | null>(null);
-	let modelDropTarget = $state<{ id: number; edge: 'before' | 'after' } | null>(null);
-	let modelDragAllowedId: number | null = null;
 	let modelOrderGeneration = 0;
 	let modelOrderRevision = 0;
 	const pendingModelOrders = new Map<number, number[]>();
@@ -588,7 +587,6 @@
 	const modelOrderBusy = $derived(loading || modelOrderRecovering || deletingBulk);
 	function resetRegisteredSelection() {
 		selectedModelIds = {};
-		resetModelDrag();
 	}
 	function selectRegisteredProvider(providerId: string) {
 		if (providerId === activeProviderTab || deletingBulk || modelOrderSaving) return;
@@ -932,7 +930,6 @@
 		if (modelOrderSaveTask) await modelOrderSaveTask;
 		if (!token || !$authReady || $projectSwitching || requestScope !== accountScopeGeneration || scopeToken !== token || scopeProjectId !== projectId || destroyed) return;
 		const generation = ++loadGeneration;
-		resetModelDrag();
 		const requestToken = token;
 		const requestProjectId = projectId;
 		++billingRequestGeneration;
@@ -1049,72 +1046,12 @@
 		}
 	}
 
-	function resetModelDrag() {
-		if (draggedModelId !== null && !modelOrderSaving) modelOrderStatus = '';
-		draggedModelId = null;
-		modelDragAllowedId = null;
-		modelDropTarget = null;
-	}
-
 	function modelSiblings(model: Model) {
 		return visibleModels.filter((row) => row.provider_id === model.provider_id && registeredModelKind(row) === registeredModelKind(model));
 	}
-	function handleModelPointerDown(event: PointerEvent | MouseEvent, model: Model) {
-		const target = event.target instanceof Element ? event.target : null;
-		if (event.button === 0 && !target?.closest('button, input, select, textarea, a, [contenteditable="true"]')) {
-			modelDragAllowedId = model.id;
-		} else {
-			modelDragAllowedId = null;
-		}
-	}
-
-
-	function startModelDrag(event: DragEvent, model: Model) {
-		const target = event.target instanceof Element ? event.target : null;
-		if (
-			modelOrderBusy ||
-			modelDragAllowedId !== model.id ||
-			modelSiblings(model).length < 2 ||
-			!event.dataTransfer ||
-			Boolean(target?.closest('button, input, select, textarea, a, [contenteditable="true"]'))
-		) {
-			event.preventDefault();
-			return;
-		}
-		modelDragAllowedId = null;
-		event.dataTransfer.setData('text/plain', String(model.id));
-		draggedModelId = model.id;
-		modelDropTarget = null;
-		modelOrderStatus = t('pricing.modelDragging', { name: displayModelTitle(model) });
-	}
-
-	function modelDropEdge(event: DragEvent): 'before' | 'after' {
-		const targetElement = (event.currentTarget ?? event.target) as HTMLElement | null;
-		const rect = targetElement?.getBoundingClientRect?.();
-		if (!rect || rect.height <= 0) {
-			return typeof event.clientY === 'number' && event.clientY < 0 ? 'before' : 'after';
-		}
-		return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-	}
-
-	function allowModelDrop(event: DragEvent, target: Model) {
-		const source = modelSiblings(target).find((row) => row.id === draggedModelId);
-		if (modelOrderBusy || !source || source.id === target.id) {
-			modelDropTarget = null;
-			return;
-		}
-		event.preventDefault();
-		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-		modelDropTarget = { id: target.id, edge: modelDropEdge(event) };
-	}
-
-	function dropModel(event: DragEvent, target: Model) {
-		const source = modelSiblings(target).find((row) => row.id === draggedModelId);
-		const edge = modelDropTarget?.id === target.id ? modelDropTarget.edge : modelDropEdge(event);
-		resetModelDrag();
-		if (modelOrderBusy || !source || source.id === target.id) return;
-		event.preventDefault();
-		void reorderModel(source, target, edge);
+	function dropModel(siblings: Model[], from: number, to: number) {
+		const source = siblings[from], target = siblings[to];
+		if (source && target && from !== to) void reorderModel(source, target, from < to ? 'after' : 'before');
 	}
 
 	function moveModel(model: Model, direction: 'up' | 'down') {
@@ -1153,7 +1090,7 @@
 		const revision = modelOrderRevision;
 		try {
 			const rows = await api.get<Model[]>('/api/v1/chat/admin/models', token, projectId);
-			if (!current() || revision !== modelOrderRevision || draggedModelId !== null) return;
+			if (!current() || revision !== modelOrderRevision) return;
 			const sorted = sortModels(rows);
 			rememberModelOrders(sorted);
 			if (!sameModelData(models, sorted)) models = sorted;
@@ -1239,7 +1176,6 @@
 		modelOrderSaveError = '';
 		modelOrderStatus = t('pricing.modelOrderSaving');
 		if (!modelOrderSaveTask) modelOrderSaveTask = saveModelOrders();
-		resetModelDrag();
 		if (focusMove) {
 			await tick();
 			if (revision === modelOrderRevision && requestToken === token && requestProjectId === projectId && !destroyed) {
@@ -1944,7 +1880,7 @@
 		clearProviderSecrets(); closeBillingKeyModal();
 		++modelOrderGeneration; ++modelOrderRevision; pendingModelOrders.clear(); savedModelOrders.clear();
 		modelOrderSaveTask = null; modelOrderSaving = false; modelOrderRecovering = false; modelOrderStatus = ''; modelOrderSaveError = '';
-		selectedModelIds = {}; resetModelDrag();
+		selectedModelIds = {};
 	}
 	const unsubscribeAuthScope = auth.subscribe((state) => {
 		const identity = JSON.stringify([state.token, state.projectId, state.userId, state.sessionId, state.identityDomainId, state.domainId, state.isSystemAdmin, state.roles]);
@@ -1974,7 +1910,6 @@
 			modelOrderSaving = false;
 			modelOrderSaveError = '';
 			modelOrderStatus = '';
-			resetModelDrag();
 		}
 	});
 	const stopRegistryReady = authReady.subscribe((ready) => {
@@ -2340,26 +2275,19 @@
 			{#each visibleModelsByProvider as [providerId, allSiblings] (providerId)}
 				{@const siblings = allSiblings.filter((model) => registeredModelKind(model) === kind)}
 				{#if siblings.length}
-				<ul class="space-y-2" aria-label={`${providerName(providerId)} · ${modelKindLabel(kind)}`} aria-busy={modelOrderSaving}>
+				<ul class="space-y-2" aria-label={`${providerName(providerId)} · ${modelKindLabel(kind)}`} aria-busy={modelOrderSaving} use:reorderable={{ disabled: modelOrderBusy, onReorder: (from, to) => dropModel(siblings, from, to) }}>
 				{#each siblings as m, siblingIndex (m.id)}
 					{@const catalogPriced = m.price_origin === 'native_catalog'}
 					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 					<li
 						class="{cardCls} model-card flex flex-col items-stretch gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
 						data-model-id={m.id}
-						draggable={!modelOrderBusy && siblings.length > 1}
-						data-dragging={draggedModelId === m.id}
-						data-drop-edge={modelDropTarget?.id === m.id ? modelDropTarget.edge : undefined}
+						data-reorder-item
+						data-reorder-name={displayModelTitle(m)}
 						aria-describedby="model-reorder-help"
-						ondragstart={(event) => startModelDrag(event, m)}
-						onpointerdown={(event) => handleModelPointerDown(event, m)}
-						onmousedown={(event) => handleModelPointerDown(event, m)}
-						ondragover={(event) => allowModelDrop(event, m)}
-						ondragleave={(event) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) modelDropTarget = null; }}
-						ondrop={(event) => dropModel(event, m)}
-						ondragend={resetModelDrag}
 					>
 						<div class="flex min-w-0 items-start gap-3">
+							{#if siblings.length > 1}<ReorderHandle name={displayModelTitle(m)} disabled={modelOrderBusy} />{/if}
 							<div class="flex shrink-0 flex-col items-center text-[var(--color-ink-3)]" role="group" aria-label={t('pricing.moveModelOrder', { name: displayModelTitle(m) })}>
 								<svg class="mb-1 h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.5" /><circle cx="15" cy="5" r="1.5" /><circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" /><circle cx="9" cy="19" r="1.5" /><circle cx="15" cy="19" r="1.5" /></svg>
 								<span data-model-move="up"><Button variant="ghost" size="xs" class="!h-11 !w-11 !p-0" ariaLabel={t('pricing.moveModelUp', { name: displayModelTitle(m) })} title={t('pricing.moveUp')} disabled={modelOrderBusy || siblingIndex === 0} onclick={() => moveModel(m, 'up')}><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 12 6-6 6 6M12 6v12" /></svg></Button></span>
@@ -2806,7 +2734,7 @@
 		<ModelNameEditor model={editingName} {token} {projectId} onclose={() => (editingName = null)} onsaved={async () => { await load(); }} />
 	{/if}
 	{#if editingKind}
-		<ModelKindEditor model={editingKind} mediaSupported={mediaProviderSupported(editingKind.provider_id)} decisionSupported={decisionProviderSupported(editingKind.provider_id)} {token} {projectId} onclose={() => (editingKind = null)} onsaved={async () => { selectedModelIds = {}; resetModelDrag(); await load(); }} />
+		<ModelKindEditor model={editingKind} mediaSupported={mediaProviderSupported(editingKind.provider_id)} decisionSupported={decisionProviderSupported(editingKind.provider_id)} {token} {projectId} onclose={() => (editingKind = null)} onsaved={async () => { selectedModelIds = {}; await load(); }} />
 	{/if}
 
 	<Modal open={editingCapabilities !== null} onClose={() => { if (!capSaving) editingCapabilities = null; }} dismissible={!capSaving} ariaLabel={t('configuration.editModelCapabilities')}>
@@ -2853,17 +2781,4 @@
 
 <style>
 	.model-card { position: relative; }
-	.model-card[draggable='true'] { cursor: grab; }
-	.model-card[data-dragging='true'] { opacity: 0.45; }
-	.model-card[data-drop-edge] { border-color: var(--color-accent); }
-	.model-card[data-drop-edge]::before {
-		content: '';
-		position: absolute;
-		left: 0;
-		right: 0;
-		height: 2px;
-		background: var(--color-accent);
-	}
-	.model-card[data-drop-edge='before']::before { top: -6px; }
-	.model-card[data-drop-edge='after']::before { bottom: -6px; }
 </style>

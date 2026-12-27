@@ -1,4 +1,6 @@
 <script lang="ts" generics="T extends TierCandidate">
+	import ReorderHandle from '$lib/components/ui/ReorderHandle.svelte';
+	import { moveItem, reorderable } from '$lib/utils/reorder';
 	import { tick, untrack } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { t } from '$lib/i18n/ns/admin-chat';
@@ -200,6 +202,11 @@
 		config.tiers[tier] = moveInChain(config.tiers[tier], index, delta);
 	}
 
+	function dragEntry(tier: ModelTier, from: number, to: number) {
+		changing = null;
+		config.tiers[tier] = moveItem(config.tiers[tier], from, to);
+	}
+
 	/** Option text: the model list also says which models are about to disappear. */
 	function optionTitle(model: T): string {
 		return providerEndOfLife(model) ? t('configuration.modelOptionEnding', { model: title(model) }) : title(model);
@@ -297,10 +304,11 @@
 					{#if config.tiers[tier].length === 0}
 						<p class="mb-2 text-xs text-[var(--color-ink-2)]">{t('configuration.modelTierEmpty')}</p>
 					{:else}
-						<ol class="mb-2">
+						<ol class="mb-2" use:reorderable={{ disabled: busy, onReorder: (from, to) => dragEntry(tier, from, to) }}>
 							{#each config.tiers[tier] as id, index (id)}
-								<li class="border-b border-[var(--color-line)] py-1.5 text-sm text-[var(--color-ink-1)] last:border-b-0" data-tier-entry="{tier}-{index}">
+								<li class="border-b border-[var(--color-line)] py-1.5 text-sm text-[var(--color-ink-1)] last:border-b-0" data-tier-entry="{tier}-{index}" data-reorder-item data-reorder-name={modelTitle(id)}>
 									<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+										{#if config.tiers[tier].length > 1}<ReorderHandle name={modelTitle(id)} disabled={busy} />{/if}
 										<span class="w-16 shrink-0 text-xs text-[var(--color-ink-2)]">
 											{index === 0 ? t('configuration.modelTierPrimary') : t('configuration.modelTierFallbackN', { n: index })}
 										</span>

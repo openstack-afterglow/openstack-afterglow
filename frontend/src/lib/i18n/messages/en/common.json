@@ -134,5 +134,11 @@
 	"confirmText.copy": "Copy",
 	"confirmText.copyLabel": "Copy the confirmation text",
 	"confirmText.copied": "Copied",
-	"confirmText.copyFailed": "Could not copy. Copy the highlighted text yourself or type it."
+	"confirmText.copyFailed": "Could not copy. Copy the highlighted text yourself or type it.",
+	"reorder.handle": "Reorder {name}",
+	"reorder.help": "Press Space to pick up, arrow keys to move, Space to drop. Escape cancels.",
+	"reorder.picked": "Picked up {name}, position {position} of {total}",
+	"reorder.moved": "{name}: position {position} of {total}",
+	"reorder.dropped": "Dropped {name} at position {position}",
+	"reorder.cancelled": "Reordering {name} cancelled"
 }

@@ -134,5 +134,11 @@
 	"confirmText.copy": "Kopier",
 	"confirmText.copyLabel": "Kopier bekreftelsesteksten",
 	"confirmText.copied": "Kopiert",
-	"confirmText.copyFailed": "Kunne ikke kopiere. Kopier den markerte teksten selv, eller skriv den inn."
+	"confirmText.copyFailed": "Kunne ikke kopiere. Kopier den markerte teksten selv, eller skriv den inn.",
+	"reorder.handle": "Endre rekkefølgen på {name}",
+	"reorder.help": "Trykk mellomrom for å løfte, piltastene for å flytte, mellomrom for å slippe. Esc avbryter.",
+	"reorder.picked": "Løftet {name}, posisjon {position} av {total}",
+	"reorder.moved": "{name}: posisjon {position} av {total}",
+	"reorder.dropped": "Slapp {name} på posisjon {position}",
+	"reorder.cancelled": "Flytting av {name} avbrutt"
 }

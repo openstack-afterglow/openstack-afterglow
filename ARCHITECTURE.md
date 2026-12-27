@@ -1422,6 +1422,10 @@ Motion 변경의 scoped review summary: API·store 계약·권한·배포·데�
 
 2026-10-07 릴리스 통합 검토: motion primitive·실측 진행률·상태별 이미지 내보내기 문구를 네 언어 카탈로그와 함께 유지한다. `RichText`의 숫자 태그에는 실제 숫자를 전달하고 `AnimatedNumber`는 숫자만 그려 번역의 괄호·단위·순서를 보존한다. 같은 scope의 background refresh는 행을 유지하지만 file-storage 상세의 share/auth/project 및 계정의 auth/project가 바뀌면 이전 접근 키·멤버·초대·MCP token/grant/발급 secret을 즉시 비운다. 요청·확인·mutation 결과는 캡처한 scope 소유권으로 fence하여 ABA 전환과 오래된 응답이 다른 대상에 반영되지 않게 한다. 새 API·DB·권한 모델은 추가하지 않는다. 실제 source Chromium→loopback TCP fixture의 share A→B(B metadata 선행, rules 지연), 프로젝트 멤버/초대 A→B, MCP A→B와 다른 payload 조회 중 기존 secret 숨기기를 확인했다. Identity/provider와 DB sink는 합성이며 운영 인증·cloud mutation 증거가 아니다.
 
+### 스트리밍 디코드와 끌어서 순서 바꾸기
+
+[`decodeStream.ts`](frontend/src/lib/utils/decodeStream.ts)는 `MarkdownMessage`·`ThinkingBlock`의 스트리밍 중 DOM 변화를 관찰해 새 글자만 CSS Custom Highlight로 투명하게 두고 `aria-hidden` 겹층에 임시 글리프를 그린다. 메시지 DOM·SSE·저장 내용은 바꾸지 않는다. [`reorder.ts`](frontend/src/lib/utils/reorder.ts)의 `reorderable` action과 `ReorderHandle`이 모델 목록, 모델 등급 체인, 제공자 계정·키, 작업 공간 도메인·프로젝트 표시 순서의 pointer·키보드 정렬을 소유한다. action은 `(from, to)`만 알리고 저장은 기존 소유자가 한다: 모델은 직렬 CAS `models/reorder`, 계정·키는 항목별 priority PATCH 후 재조회, 등급은 폼 저장, 작업 공간은 브라우저 preference다. API·schema 변경은 없다.
+
 ### 관리자 기능별 탐색
 
 [`frontend/src/lib/config/nav.ts`](frontend/src/lib/config/nav.ts)의 `adminNavSections`는 모든 폭의 관리자 전체 메뉴·서비스 sidebar와 `CmdPalette`의 공유 route 분류다. 별도 서비스 그룹 없이 Drover·클러스터 템플릿은 컨테이너, Lumen·채팅 통계·사용자 쿼터·모델 설정·도구 설정은 Lumen, Waygate는 네트워크에 속한다. Palimpsest는 기존 `NavItem.topLevel`을 가진 단일 목적지로 독립 링크를 렌더링한다. 그룹 자동 확장은 선언된 item 경로와 slash descendant를 따르며, 기존 URL·개별 service/beta gate·API 권한·Waygate 프로젝트 범위·사용자 메뉴는 바뀌지 않는다.
@@ -2740,9 +2744,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a00a376b7e8ca7ff579e57da11fe9bf9c96a387e23649a8b8028840d9a32d41a",
-  "reviewed_at": "2026-12-27T22:15:57Z",
-  "summary": "1.58.34 통합: MCP 카탈로그 v3 프로젝트 서비스 도구(feat/mcp-services) 병합 검토"
+  "source_sha256": "1509f3abc2cc8f24da9240efe71e2195b81b89e9c4927a8a54d8e32abcd2ca13",
+  "reviewed_at": "2026-12-27T22:17:07Z",
+  "summary": "1.58.34 통합: 스트리밍 decode 효과·공용 drag-to-reorder(feat/design-motion) 병합 검토, API/스키마/배포 변경 없음"
 }
 ```
 <!-- architecture-review:end -->

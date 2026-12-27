@@ -134,5 +134,11 @@
 	"confirmText.copy": "Nakili",
 	"confirmText.copyLabel": "Nakili maandishi ya uthibitisho",
 	"confirmText.copied": "Imenakiliwa",
-	"confirmText.copyFailed": "Imeshindwa kunakili. Nakili mwenyewe maandishi yaliyoangaziwa au yaandike."
+	"confirmText.copyFailed": "Imeshindwa kunakili. Nakili mwenyewe maandishi yaliyoangaziwa au yaandike.",
+	"reorder.handle": "Panga upya {name}",
+	"reorder.help": "Bonyeza Space kuinua, vitufe vya mishale kusogeza, Space kuweka. Escape hughairi.",
+	"reorder.picked": "{name} imeinuliwa, nafasi {position} kati ya {total}",
+	"reorder.moved": "{name}: nafasi {position} kati ya {total}",
+	"reorder.dropped": "{name} imewekwa nafasi {position}",
+	"reorder.cancelled": "Upangaji upya wa {name} umeghairiwa"
 }

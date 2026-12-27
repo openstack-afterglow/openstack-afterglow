@@ -10,6 +10,10 @@
 ### Added
 
 - Afterglow MCP 카탈로그 v3에 Drover·Waygate·Palimpsest 프로젝트 도구 23개(조회 10개, 변경 13개)를 추가했습니다. 변경은 프로젝트 member 이상, 선택한 동의 작업, 서비스 네이티브 인가 및 미리보기 확인이 필요합니다. 기존 연결의 카탈로그 v1·v2 도구 목록은 유지됩니다.
+- 채팅 응답이 스트리밍되는 동안 새 글자가 잠깐 뒤섞였다가 왼쪽부터 풀리는 디코드 효과를 보여줍니다. 선택·복사·화면 읽기는 항상 실제 글자를 읽고, 이전 메시지와 동작 줄이기 설정에는 적용하지 않습니다.
+- Newly streamed chat characters briefly scramble and resolve left to right; selection, copy and screen readers always get the real text, and history and reduced motion are unaffected.
+- 모델 목록, 모델 등급 체인, 제공자 계정·키, 도메인·프로젝트 표시 순서를 끌어서 바꿀 수 있습니다. 키보드(스페이스·방향키·Esc)로도 됩니다.
+- Model lists, model tier chains, provider accounts and keys, and domain/project display order can be reordered by dragging or from the keyboard.
 
 ### Changed
 

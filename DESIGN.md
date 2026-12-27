@@ -860,3 +860,26 @@ An unfinished built-in `generate_image` call reserves a square placeholder (at m
 ### MCP connection access by service
 
 The project permission step summarizes the selected read/create/change-or-delete operations per service. It displays neither capability identifiers nor actions that cannot be enabled by the connection. Native policy failures retain the explicit unavailable state. The summary uses the existing disclosure, project layout and nine locale bundles.
+
+## Motion — streaming decode and drag-to-reorder
+
+Two owner-requested behaviors. They add to the Motion rules above and are the only place where springs may overshoot.
+
+### Streaming decode
+
+- Only characters that arrive while a chat answer or its live reasoning summary streams. Never history, never after the stream ends.
+- Each new character shows a scrambled glyph of the same script and resolves left to right within about 210ms. At most 24 are scrambled at once, so the effect never falls behind the stream.
+- The real text stays in the DOM: the glyph is painted by an `aria-hidden` overlay while the real character is transparent (CSS Custom Highlight). No layout shift; selection, copy and screen readers get the real text.
+- Code, math, links, diagrams, controls and emoji are shown directly. Reduced motion, or a browser without the Highlight API, shows plain text.
+- Owner: `frontend/src/lib/utils/decodeStream.ts`.
+
+### Drag-to-reorder
+
+- Every orderable list uses `use:reorderable` (`frontend/src/lib/utils/reorder.ts`) with `ReorderHandle`. Do not build another drag path.
+- Cursor: pointing hand over a draggable item, grabbing hand while dragging. Touch drags only from the handle so the list still scrolls.
+- Lift: the item follows the pointer with a short hand-like lag and a small pop; above a row (`axis: 'x'`), or pulled aside at 90% in a list. Its old slot closes.
+- Drop line: 1px, 15% of the text color, in the gap (vertical in a row, horizontal in a list), above the lifted item. It grows from its middle and glides between gaps. No line over the item's own slot or outside the list.
+- Ripple: the item n places from the line leans away by A×0.7ⁿ (A = 10px icons, 8px cards) after 24ms×n, on a spring that barely overshoots and settles in about 250ms.
+- Drop: every item springs into place. Escape or dropping outside cancels and springs back.
+- Keyboard: on the handle, Space/Enter picks up, arrows and Home/End move, Space/Enter drops, Escape cancels; each step is announced.
+- Reduced motion keeps only the line. Motion uses `translate` and `scale`, never layout properties.
