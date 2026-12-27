@@ -101,3 +101,58 @@ async def test_cancel_requires_matching_preview_and_project_consent(actor_connec
     ] == "cancelled"
     cancel.assert_awaited_once()
     assert all(call.kwargs["operation"] == "update" for call in bind.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_reservation_read_service_storage_isolates_user_and_project(actor_connection, monkeypatch):
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.models.db import GpuReservation
+    from app.services.gpu_resident_status import GpuResidentVpn
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    now = datetime.now(UTC)
+    records = {
+        ("user", "project", "domain"): str(uuid4()),
+        ("other-user", "project", "domain"): str(uuid4()),
+        ("user", "other-project", "domain"): str(uuid4()),
+        ("user", "project", "other-domain"): str(uuid4()),
+    }
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(GpuReservation.__table__.create)
+            await conn.run_sync(GpuResidentVpn.__table__.create)
+        async with sessions.begin() as session:
+            for (user, project, domain), booking in records.items():
+                session.add(
+                    GpuReservation(
+                        reservation_id=booking,
+                        domain_id=domain,
+                        user_id=user,
+                        project_id=project,
+                        gpu_profile="gpu",
+                        resource_class="GPU",
+                        profile_fingerprint="a" * 64,
+                        gpu_count=1,
+                        starts_at=now - timedelta(minutes=5),
+                        ends_at=now + timedelta(hours=1),
+                        status="active",
+                        instance_request={},
+                        revision="r",
+                        access_user=user,
+                        floating_ip="192.0.2.1",
+                    )
+                )
+        monkeypatch.setattr(tools.gpu_reservations, "_storage", sessions)
+        context = registry.ConsumerCloudContext(_principal())
+        own, *foreign = records.values()
+        assert [row.reservation_id for row in (await tools._mine(context, registry.McpDomainArguments())).items] == [
+            own
+        ]
+        assert (await tools._connection(context, tools.BookingId(reservation_id=own))).account == "user"
+        for booking in foreign:
+            with pytest.raises(ValueError, match="not_found"):
+                await tools._connection(context, tools.BookingId(reservation_id=booking))
+    finally:
+        await engine.dispose()

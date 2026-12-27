@@ -13,6 +13,7 @@ from contextlib import AbstractAsyncContextManager
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+import jsonschema
 from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -189,6 +190,8 @@ async def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     try:
         parsed = parse_entry_arguments(entry, domain_arguments)
     except Exception:
+        if entry.minimum_catalogue_version > LEGACY_CATALOGUE_VERSION:
+            raise ValueError("Invalid reservation tool arguments") from None
         if entry.effect == "read":
             await record_read_invocation(principal, entry=entry, arguments=domain_arguments, status="failed")
         raise
@@ -279,6 +282,33 @@ async def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         except McpInvocationError:
             pass
         raise exc
+
+
+_sdk_call_tool_handler = _server.request_handlers[types.CallToolRequest]
+
+
+async def _catalogue_call_tool_handler(request: types.CallToolRequest):
+    """Fence versioned calls before the SDK's shared schema cache or detailed validation errors."""
+    entry = entry_by_name(request.params.name)
+    if entry is not None and entry.minimum_catalogue_version > LEGACY_CATALOGUE_VERSION:
+        try:
+            entry.require_allowed(current_principal())
+        except ValueError as exc:
+            return types.ServerResult(
+                types.CallToolResult(isError=True, content=[types.TextContent(type="text", text=str(exc))])
+            )
+        try:
+            jsonschema.validate(request.params.arguments or {}, entry.mcp_input_schema())
+        except jsonschema.ValidationError:
+            return types.ServerResult(
+                types.CallToolResult(
+                    isError=True, content=[types.TextContent(type="text", text="Invalid reservation tool arguments")]
+                )
+            )
+    return await _sdk_call_tool_handler(request)
+
+
+_server.request_handlers[types.CallToolRequest] = _catalogue_call_tool_handler
 
 
 def _headers(scope: Scope) -> dict[str, str]:

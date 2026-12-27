@@ -16,7 +16,7 @@ MANAGE_TOKEN = "mcp-afgl-" + "m" * 43
 
 
 @pytest.fixture
-def running_mcp(monkeypatch):
+def running_mcp(monkeypatch, request):
     settings = get_settings().model_copy(
         update={
             "service_mcp_enabled": True,
@@ -36,6 +36,7 @@ def running_mcp(monkeypatch):
     )
     principals = {
         READ_TOKEN: McpPrincipal(
+            catalogue_version=getattr(request, "param", 1),
             grant_id="read-grant",
             user_id="reader",
             project_id="project-a",
@@ -167,3 +168,45 @@ async def test_legacy_catalogue_discovery_does_not_authorize_reservation_calls(r
         denied = await rpc(client, "tools/call", {"name": "afterglow_reservation_connection_get", "arguments": {}})
         assert denied["result"]["isError"] is True
         assert "reconnect" in denied["result"]["content"][0]["text"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("running_mcp", [2], indirect=True)
+async def test_new_catalogue_initializes_lists_and_calls_bookings(running_mcp, monkeypatch):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.services.mcp_control_plane import tools_reservations
+
+    @asynccontextmanager
+    async def connection(context):
+        yield SimpleNamespace(_afterglow_domain_id="domain", _afterglow_username="reader", _afterglow_roles=["reader"])
+
+    monkeypatch.setattr(registry.ConsumerCloudContext, "openstack_connection", connection)
+    monkeypatch.setattr(transport, "record_client_observation", AsyncMock())
+    mine = AsyncMock(return_value={"items": []})
+    monkeypatch.setattr(tools_reservations.gpu_resident_status, "my_current_and_upcoming", mine)
+    async with running_mcp() as client:
+        result = await rpc(
+            client,
+            "initialize",
+            {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": {"name": "test-client", "version": "1.0"},
+            },
+        )
+        assert "Tool catalogue version: 2." in result["result"]["instructions"]
+        first = (await rpc(client, "tools/list", {}))["result"]
+        assert first["tools"][0]["name"].startswith("afterglow_reservation_")
+        reply = await rpc(client, "tools/call", {"name": "afterglow_reservation_mine_list", "arguments": {}})
+        assert reply["result"]["structuredContent"] == {"items": []}
+        assert mine.await_args.kwargs == {"project_only": True}
+        reply = await rpc(
+            client,
+            "tools/call",
+            {"name": "afterglow_reservation_mine_list", "arguments": {"project_id": ["do-not-reflect-input"]}},
+        )
+        assert reply["result"]["isError"] is True
+        assert "do-not-reflect-input" not in str(reply)
