@@ -90,13 +90,14 @@ export function percentAt(at: number, window: TimelineWindow): number {
 /** Only searchable hardware attributes, never an instance name or address. */
 export function matchesTimelineSpec(
 	query: string, models: readonly { model: string; count: number }[], count: number,
-	compute: { vcpus: number; ram_mb: number } | null, labels: readonly string[], locale: string,
+	compute: { vcpus: number | null; ram_mb: number | null } | null, labels: readonly string[], locale: string,
 ): boolean {
 	const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase(locale).replace(/[^\p{L}\p{N}.]+/gu, ' ').trim();
 	const tokens = normalize(query).split(/\s+/).filter(Boolean);
 	const text = normalize([
 		...models.map((model) => `${model.model} ${model.count} GPU`), `${count} GPU`, ...labels,
-		...(compute ? [`${compute.vcpus} vCPU`, `${compute.ram_mb / 1024} GiB GB RAM`, `${compute.ram_mb} MiB MB`] : []),
+		...(compute?.vcpus != null ? [`${compute.vcpus} vCPU`] : []),
+		...(compute?.ram_mb != null ? [`${compute.ram_mb / 1024} GiB GB RAM`, `${compute.ram_mb} MiB MB`] : []),
 	].join(' '));
 	const specWords = text.split(' ');
 	return tokens.every((token) => /^\d+(?:\.\d+)?$/.test(token) ? specWords.includes(token) : text.includes(token));
@@ -145,4 +146,28 @@ export function gpuIndexes(count: number): number[] {
 
 export function bookingGpuLabels(row: GpuReservation): string {
 	return (row.gpu_indices ?? gpuIndexes(row.gpu_count)).map((index) => `GPU ${index}`).join(', ');
+}
+
+export const HARDWARE_SORT_KEYS = ['cpu', 'memory', 'totalVram', 'singleVram', 'gpus'] as const;
+export type HardwareSortKey = (typeof HARDWARE_SORT_KEYS)[number];
+export type HardwareSort = Record<HardwareSortKey, number | null>;
+
+export function compareHardware(a: HardwareSort, b: HardwareSort, key: HardwareSortKey | 'hardware', ascending: boolean): number {
+	for (const field of key === 'hardware' ? HARDWARE_SORT_KEYS : [key]) {
+		const left = a[field];
+		const right = b[field];
+		if (left === right) continue;
+		if (left === null) return 1;
+		if (right === null) return -1;
+		return ascending ? left - right : right - left;
+	}
+	return 0;
+}
+
+export function vramSortValues(count: number, values: readonly (number | null)[]): Pick<HardwareSort, 'totalVram' | 'singleVram'> {
+	if (!count) return { totalVram: 0, singleVram: 0 };
+	if (values.length !== count || !values.every((value): value is number => value !== null && Number.isFinite(value) && value > 0)) {
+		return { totalVram: null, singleVram: null };
+	}
+	return { totalVram: values.reduce((sum, value) => sum + value, 0), singleVram: Math.max(...values) };
 }

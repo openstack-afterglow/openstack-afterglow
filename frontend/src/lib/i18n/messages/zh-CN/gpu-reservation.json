@@ -1,4 +1,13 @@
 {
+	"timeline.sortHardware": "硬件优先级",
+	"timeline.hardware.cpu": "CPU 核数",
+	"timeline.hardware.memory": "内存",
+	"timeline.hardware.totalVram": "显存总量",
+	"timeline.hardware.singleVram": "单卡最大显存",
+	"timeline.hardware.gpus": "GPU 数量",
+	"timeline.sortDirection": "排序方向",
+	"timeline.sortDescending": "从大到小",
+	"timeline.sortAscending": "从小到大",
 	"intro.resident": "常驻实例始终保持运行。预约开始时，你的账户和 SSH 密钥会配置到实例上。预约结束后将无法再登录，所有正在运行的程序都会被终止。文件会保留。",
 	"mode.title": "预约方式",
 	"mode.description": "由域管理员选择此域高性能计算预约的提供方式。",

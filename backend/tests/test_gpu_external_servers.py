@@ -722,3 +722,15 @@ def test_what_a_server_prints_is_never_trusted():
         "gpu_mem_total": 0.0,
     }
     assert usage["gpus"] == {}
+
+
+def test_external_inspection_reports_real_hardware_without_inventing_missing_vram():
+    facts = gpu_external_guest.parse_inspection(
+        b"external 1\nvcpus 16\nram_mib 98304\nsource nvidia-smi\ngpu RTX 4070 Ti\ngpu RTX 4070 Ti\nvram 12282\nvram N/A\n"
+    )
+    assert facts["hardware"] == {"vcpus": 16, "ram_mb": 98304, "gpu_vram_mib": [12282, None]}
+    assert gpu_external_guest.parse_inspection(b"external 1\nvcpus 0\n")["hardware"] == {
+        "vcpus": None,
+        "ram_mb": None,
+        "gpu_vram_mib": None,
+    }

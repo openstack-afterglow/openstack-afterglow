@@ -1,4 +1,13 @@
 {
+	"timeline.sortHardware": "Kipaumbele cha maunzi",
+	"timeline.hardware.cpu": "Viini vya CPU",
+	"timeline.hardware.memory": "Kumbukumbu",
+	"timeline.hardware.totalVram": "Jumla ya VRAM",
+	"timeline.hardware.singleVram": "VRAM kubwa zaidi kwa GPU moja",
+	"timeline.hardware.gpus": "Idadi ya GPU",
+	"timeline.sortDirection": "Mwelekeo wa kupanga",
+	"timeline.sortDescending": "Kubwa kwanza",
+	"timeline.sortAscending": "Ndogo kwanza",
 	"intro.resident": "Mifano ya kudumu hubaki ikifanya kazi. Uhifadhi wako unapoanza, akaunti yako na ufunguo wa SSH huwekwa kwenye mfano. Unapoisha, huwezi kuingia tena na programu zako zote zinazoendelea husitishwa. Faili zako zinabaki.",
 	"mode.title": "Njia ya uhifadhi",
 	"mode.description": "Msimamizi wa kikoa huchagua jinsi uhifadhi wa kompyuta za utendaji wa juu katika kikoa hiki unavyotolewa.",

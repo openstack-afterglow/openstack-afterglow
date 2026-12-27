@@ -20,6 +20,8 @@ config_dir=/etc/ssh/sshd_config.d
 """
     + CONFIG_SUPPORTED
     + r"""echo 'external 1'
+awk '/^cpu[0-9]+ / { n++ } END { if (n) print "vcpus", n }' /proc/stat
+awk '$1 == "MemTotal:" { print "ram_mib", int($2 / 1024); exit }' /proc/meminfo
 [ "$(id -u)" = 0 ] && echo 'root 1'
 awk -F= '$1 == "PRETTY_NAME" { gsub(/["\\]/, "", $2); print "os " $2; exit }' /etc/os-release 2>/dev/null
 [ -d /run/systemd/system ] && echo 'systemd 1'
@@ -32,6 +34,7 @@ if grep -Eq '^ID="?(ubuntu|debian)"?$' /etc/os-release 2>/dev/null &&
 if command -v nvidia-smi >/dev/null &&
     names=$(timeout 20 nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null) && [ -n "$names" ]; then
     echo 'source nvidia-smi'
+    timeout 10 nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | sed 's/^/vram /'
     printf '%s\n' "$names" | sed 's/^/gpu /'
 elif command -v lspci >/dev/null; then
     # Display and 3D controllers of NVIDIA and AMD; not the graphics of a management controller.
@@ -125,7 +128,16 @@ def parse_inspection(output: bytes) -> dict:
         warnings.append("no_driver")
     if "packages" not in flags:
         warnings.append("packages")
+    def size(key: str, ceiling: int) -> int | None:
+        return next((int(v) for k, v in lines if k == key and re.fullmatch(r"[0-9]{1,10}", v) and 0 < int(v) <= ceiling), None)
+
+    vram = [int(v) if re.fullmatch(r"[0-9]{1,8}", v) and int(v) > 0 else None for k, v in lines if k == "vram"]
     return {
+        "hardware": {
+            "vcpus": size("vcpus", 1_000_000),
+            "ram_mb": size("ram_mib", 2**31 - 1),
+            "gpu_vram_mib": vram if source == "nvidia-smi" and len(vram) == len(names) else None,
+        },
         "os": next((_label(value) for key, value in lines if key == "os"), ""),
         "gpus": [{"model": model, "count": count} for model, count in models.items()],
         "gpu_count": len(names),

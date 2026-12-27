@@ -1,4 +1,13 @@
 {
+	"timeline.sortHardware": "Hardware priority",
+	"timeline.hardware.cpu": "CPU cores",
+	"timeline.hardware.memory": "Memory",
+	"timeline.hardware.totalVram": "Total VRAM",
+	"timeline.hardware.singleVram": "Largest single-GPU VRAM",
+	"timeline.hardware.gpus": "GPU count",
+	"timeline.sortDirection": "Sort direction",
+	"timeline.sortDescending": "Highest first",
+	"timeline.sortAscending": "Lowest first",
 	"intro.resident": "Resident instances stay running. When your reservation starts, your account and SSH key are set up on the instance. When it ends, you can no longer sign in and all your running programs end. Your files are kept.",
 	"mode.title": "Reservation mode",
 	"mode.description": "A domain manager chooses how high-performance computing reservations in this domain are served.",

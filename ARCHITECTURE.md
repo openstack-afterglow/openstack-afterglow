@@ -2697,9 +2697,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "cafc810d067ae4e95ca365f275f95663acc53c12604b0c52c4f136fd24adf0fd",
-  "reviewed_at": "2026-12-27T03:25:33Z",
-  "summary": "Archive reservation guest tools with Ubuntu, systemd and focused regression evidence"
+  "source_sha256": "07d610e1609d5f2f983200159bdec796623bb2dafe111635be8260719cb9eddf",
+  "reviewed_at": "2026-12-27T03:57:59Z",
+  "summary": "Calendar sorts real hardware; the external inspection records CPU, RAM and GPU memory separately from reservation capacity."
 }
 ```
 <!-- architecture-review:end -->

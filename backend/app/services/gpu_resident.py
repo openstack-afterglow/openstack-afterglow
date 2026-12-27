@@ -90,6 +90,7 @@ def _resident_dto(row: GpuResidentInstance, *, manager: bool, vpn: GpuResidentVp
         "capabilities": gpu_resident_capabilities.capabilities(row),
         # What an external server reported about itself. It is not an approved profile.
         "gpus": row.instance_request.get("gpus") if gpu_resident_capabilities.is_external(row) else None,
+        "hardware": row.instance_request.get("hardware") if gpu_resident_capabilities.is_external(row) else None,
         "power": gpu_resident_power.dto(row),
     }
     if manager:

@@ -1,4 +1,13 @@
 {
+	"timeline.sortHardware": "Keutamaan perkakasan",
+	"timeline.hardware.cpu": "Teras CPU",
+	"timeline.hardware.memory": "Memori",
+	"timeline.hardware.totalVram": "Jumlah VRAM",
+	"timeline.hardware.singleVram": "VRAM terbesar pada satu GPU",
+	"timeline.hardware.gpus": "Bilangan GPU",
+	"timeline.sortDirection": "Arah isihan",
+	"timeline.sortDescending": "Tertinggi dahulu",
+	"timeline.sortAscending": "Terendah dahulu",
 	"intro.resident": "Tika sentiasa hidup terus berjalan. Apabila tempahan anda bermula, akaun dan kunci SSH anda disediakan pada tika. Apabila tamat, anda tidak boleh log masuk lagi dan semua program anda yang sedang berjalan ditamatkan. Fail anda dikekalkan.",
 	"mode.title": "Mod tempahan",
 	"mode.description": "Pengurus domain memilih cara tempahan pengkomputeran prestasi tinggi dalam domain ini disediakan.",

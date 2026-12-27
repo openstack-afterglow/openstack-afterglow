@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingHistoryWindows, clipBlock, formatPercent, latestValue, matchesTimelineSpec, timelineHourWidth, timelineJump, timelineTicks, timelineWindow } from './gpuTimeline';
+import { compareHardware, vramSortValues, bookingHistoryWindows, clipBlock, formatPercent, latestValue, matchesTimelineSpec, timelineHourWidth, timelineJump, timelineTicks, timelineWindow } from './gpuTimeline';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 
@@ -123,4 +123,16 @@ it('filters by GPU model and count, vCPU or RAM rather than host names', () => {
 	const lookup = (q: string) => matchesTimelineSpec(q, [{ model: 'NVIDIA RTX 6000 Ada', count: 2 }], 2, { vcpus: 16, ram_mb: 65536 }, [], 'en');
 	for (const query of ['RTX 6000', 'GPU ２', 'vCPU 16', '64 GiB', 'RTX 16 vCPU']) expect(lookup(query)).toBe(true);
 	for (const query of ['node-example', '10.0.0.1', '15 vCPU', '164 GiB']) expect(lookup(query)).toBe(false);
+});
+
+it('orders hardware by the stated priority and keeps unknown values last in both directions', () => {
+	const known = { cpu: 16, memory: 96, totalVram: 24, singleVram: 12, gpus: 2 };
+	const other = { ...known, cpu: 8, memory: 128 };
+	expect(compareHardware(known, other, 'hardware', false)).toBeLessThan(0);
+	expect(compareHardware(known, other, 'memory', false)).toBeGreaterThan(0);
+	for (const ascending of [true, false]) {
+		expect(compareHardware(known, { ...known, cpu: null }, 'cpu', ascending)).toBeLessThan(0);
+	}
+	expect(vramSortValues(2, [12, 24])).toEqual({ totalVram: 36, singleVram: 24 });
+	expect(vramSortValues(2, [12, null])).toEqual({ totalVram: null, singleVram: null });
 });

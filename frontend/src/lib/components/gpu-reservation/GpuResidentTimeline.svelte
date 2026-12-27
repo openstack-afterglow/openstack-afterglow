@@ -16,7 +16,7 @@
 		HOUR_MS, MAX_HORIZON_MS, QUARTER_HOUR_MS, defaultResidentSelection, residentWindowConflict, residentWindowTaken, selectResidentWindow,
 		statusHoldsResidentWindow, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
-	import { formatPercent, gpuIndexes, residentIpSuffix, matchesTimelineSpec, timelineHourWidth, timelineJump, timelineTicks, type TimelineRange } from '$lib/utils/gpuTimeline';
+	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineJump, timelineTicks, type TimelineRange } from '$lib/utils/gpuTimeline';
 	import {
 		HISTORY_TILES, RESIDENT_GRAPHS, formatMeasure, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
 	} from '$lib/utils/residentMetrics';
@@ -87,7 +87,8 @@
 
 	let scroller = $state<HTMLDivElement>();
 	let search = $state('');
-	let sort = $state('name');
+	let sort = $state<HardwareSortKey | 'hardware'>('hardware');
+	let ascending = $state('desc');
 	let bookedOnly = $state(false);
 	let compact = $state(false);
 	let viewMode = $state('grid');
@@ -288,7 +289,7 @@
 	/** Bookings of each instance in the visible period, for the filter and the order. */
 	const bookingCounts = $derived.by(() => {
 		const counts = new Map<string, number>();
-		if (!bookedOnly && sort !== 'bookings') return counts;
+		if (!bookedOnly) return counts;
 		for (const [id, items] of blocksByLane) {
 			const visible = items.filter(({ row }) => Date.parse(row.starts_at) < viewEnd && Date.parse(row.ends_at) > viewStart).length;
 			if (visible) counts.set(id, visible);
@@ -300,14 +301,15 @@
 			if (bookedOnly && !bookingCounts.has(lane.resident_id)) return false;
 			const spec = computeSpec(lane);
 			return matchesTimelineSpec(search, gpuModels(lane), lane.gpu_count, spec, [
-				...(spec ? [ramLabel(spec.ram_mb), t('timeline.vcpu', { count: spec.vcpus })] : []),
+				...(spec?.ram_mb != null ? [ramLabel(spec.ram_mb)] : []),
+				...(spec?.vcpus != null ? [t('timeline.vcpu', { count: spec.vcpus })] : []),
 				...(lane.gpu_count === 0 ? [lane.gpu_profile] : []),
 			], intlLocale());
 		});
 		const collator = new Intl.Collator(intlLocale(), { numeric: true });
-		return visible.sort((a, b) => (sort === 'bookings'
-			? (bookingCounts.get(b.resident_id) ?? 0) - (bookingCounts.get(a.resident_id) ?? 0)
-			: sort === 'gpus' ? b.gpu_count - a.gpu_count : 0) || collator.compare(a.name, b.name));
+		const specs = new Map(visible.map((lane) => [lane, hardwareSpec(lane)]));
+		return visible.sort((a, b) => compareHardware(specs.get(a)!, specs.get(b)!, sort, ascending === 'asc')
+			|| collator.compare(a.name, b.name) || a.resident_id.localeCompare(b.resident_id));
 	});
 	const firstBookableLane = $derived(visibleLanes.find((lane) => lane.status !== 'removing') ?? lanes.find((lane) => lane.status !== 'removing'));
 	const rangeOptions = $derived([
@@ -326,7 +328,19 @@
 
 	function computeSpec(lane: ResidentInstance) {
 		const flavor = flavorById.get(lane.flavor_id ?? '');
-		return lane.compute ?? (flavor ? { vcpus: flavor.vcpus, ram_mb: flavor.ram } : null);
+		return lane.hardware ?? (flavor ? { vcpus: flavor.vcpus, ram_mb: flavor.ram } : lane.compute ?? null);
+	}
+
+	function hardwareSpec(lane: ResidentInstance) {
+		const compute = computeSpec(lane);
+		const latest = readings.get(lane.resident_id);
+		const measured = gpuIndexes(lane.gpu_count).map((index) => {
+			const value = lastValue(laneSeries(latest, 'gpu_mem_total', index))
+				?? (lane.gpu_count === 1 ? lastValue(laneSeries(latest, 'gpu_mem_total')) : null);
+			return value === null ? null : value / 1024 ** 2;
+		});
+		return { cpu: compute?.vcpus || null, memory: compute?.ram_mb || null, gpus: lane.gpu_count,
+			...vramSortValues(lane.gpu_count, measured.map((value, index) => lane.hardware?.gpu_vram_mib?.[index] ?? value)) };
 	}
 
 	function ramLabel(ram: number): string {
@@ -478,11 +492,14 @@
 				<label class="shrink-0 whitespace-nowrap" for="gpu-timeline-sort">{t('timeline.sort')}</label>
 				<div class="w-44">
 					<SelectInput id="gpu-timeline-sort" bind:value={sort}>
-						<option value="name">{t('timeline.sortName')}</option>
-						<option value="gpus">{t('timeline.sortGpu')}</option>
-						<option value="bookings">{t('timeline.sortBookings')}</option>
+						<option value="hardware">{t('timeline.sortHardware')}</option>
+						{#each HARDWARE_SORT_KEYS as key}<option value={key}>{t(`timeline.hardware.${key}`)}</option>{/each}
 					</SelectInput>
 				</div>
+				<SelectInput ariaLabel={t('timeline.sortDirection')} bind:value={ascending}>
+					<option value="desc">{t('timeline.sortDescending')}</option>
+					<option value="asc">{t('timeline.sortAscending')}</option>
+				</SelectInput>
 			</div>
 			<div class="flex items-center gap-2 text-sm text-ink-2">
 				<label class="shrink-0 whitespace-nowrap" for="gpu-timeline-graph">{tm('graph.label')}</label>
@@ -558,26 +575,14 @@
 
 				{#each visibleLanes as lane (lane.resident_id)}
 					{@const spec = computeSpec(lane)}
-					{@const suffix = residentIpSuffix(lane.floating_ip)}
 					<div class="timeline-label lane-label">
 						<div class="lane-card">
-							<div class="mb-1 flex min-w-0 flex-wrap gap-1">
-								{#if lane.gpu_count === 0 && lane.gpu_profile}
-									<span class="size-label">{lane.gpu_profile}</span>
-								{:else}<GpuSpec row={lane} limit={compact ? 1 : 3} />{/if}
-								{#if spec && !(lane.gpu_count === 0 && lane.gpu_profile)}
-									<Pill size="xs">{t('timeline.vcpu', { count: spec.vcpus })}</Pill>
-									<Pill size="xs">{ramLabel(spec.ram_mb)}</Pill>
-								{/if}
-							</div>
-							<div class="flex items-baseline justify-between gap-2">
-								<a class="truncate text-sm font-semibold text-accent underline underline-offset-2" href={residentDetailHref(lane.resident_id)} title={lane.name} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
-								{#if suffix}<span class="text-xs tabular-nums text-ink-2" title={lane.floating_ip ?? undefined}>{suffix}</span>{/if}
-							</div>
+							<a class="block text-sm font-semibold text-accent underline underline-offset-2 [overflow-wrap:anywhere]" href={residentDetailHref(lane.resident_id)} onclick={(event) => interceptResidentDetail(event, lane.resident_id, onopendetail)}>{lane.name}</a>
+							{#if lane.floating_ip}<span class="block text-xs tabular-nums text-ink-2 [overflow-wrap:anywhere]">{lane.floating_ip}</span>{/if}
 							<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>
-							{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'), tm('metric.cpuAverage'))}
-							{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'))}
-
+							{@render meter(t('timeline.cpu'), reading(lane.resident_id, 'cpu'), tm('metric.cpuAverage'), spec?.vcpus != null ? t('timeline.vcpu', { count: spec.vcpus }) : '—')}
+							{@render meter(t('timeline.memory'), reading(lane.resident_id, 'memory'), undefined, spec?.ram_mb != null ? ramLabel(spec.ram_mb) : '—')}
+							{#if lane.gpu_count > 0}<div class="mt-1 flex min-w-0 flex-wrap gap-1"><GpuSpec row={lane} limit={compact ? 1 : 3} /></div>{/if}
 						</div>
 					</div>
 					{#if lane.gpu_count > 1}
@@ -679,9 +684,9 @@
 	</div>
 {/snippet}
 
-{#snippet meter(label: string, value: number | null, explanation?: string)}
+{#snippet meter(label: string, value: number | null, explanation: string | undefined, spec: string)}
 	<div class="mini-meter" title={explanation}>
-		<span>{label}</span>
+		<span>{label} <span class="whitespace-nowrap">{spec}</span></span>
 		{#if value !== null}<meter aria-label={explanation ?? label} min="0" max="100" value={Math.max(0, Math.min(value, 100))}></meter>{:else}<span></span>{/if}
 		<span>{formatPercent(value)}</span>
 	</div>
@@ -692,7 +697,7 @@
 	.timeline-scroll { max-height: 70dvh; overflow: auto; overscroll-behavior-x: contain; overflow-anchor: none; }
 	.timeline-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 	.timeline-grid {
-		--lane-width: 12rem;
+		--lane-width: 15rem;
 		--summary-width: 5.5rem;
 		--labels: calc(var(--lane-width) + var(--summary-width));
 		position: relative;
@@ -708,7 +713,6 @@
 	.gpu-lane-label { align-content: center; padding-inline: 1rem 0.375rem; color: var(--color-ink-1); }
 	.gpu-lane-model { color: var(--color-ink-2); font-size: var(--type-support); line-height: 1.35; overflow-wrap: anywhere; }
 	.lane-label { overflow: hidden; }
-	.size-label { max-width: 100%; overflow-wrap: anywhere; font-size: var(--type-support); font-weight: 600; }
 	.lane-summary { display: flex; flex-direction: column; justify-content: center; gap: 0.125rem; }
 	.summary-value { display: flex; align-items: center; gap: 0.25rem; color: var(--color-ink-0); overflow-wrap: anywhere; }
 	.summary-scale { color: var(--color-ink-2); font-size: var(--type-identifier); overflow-wrap: anywhere; }

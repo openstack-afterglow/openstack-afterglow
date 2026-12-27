@@ -194,6 +194,7 @@ export interface ResidentInstance {
 	/** The size of an instance without a GPU in OpenStack. */
 	compute?: ReservedCompute | null;
 	gpus?: ResidentGpu[] | null;
+	hardware?: { vcpus: number | null; ram_mb: number | null; gpu_vram_mib: (number | null)[] | null } | null;
 	/** Managers only: a server outside of OpenStack. */
 	external?: { address: string; ssh_port: number; os: string | null; host_key_fingerprint: string | null; reboot_allowed?: boolean };
 	project_id?: string;

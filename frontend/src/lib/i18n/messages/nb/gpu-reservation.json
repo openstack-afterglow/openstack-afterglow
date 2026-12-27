@@ -1,4 +1,13 @@
 {
+	"timeline.sortHardware": "Maskinvareprioritet",
+	"timeline.hardware.cpu": "CPU-kjerner",
+	"timeline.hardware.memory": "Minne",
+	"timeline.hardware.totalVram": "Total VRAM",
+	"timeline.hardware.singleVram": "Størst VRAM på én GPU",
+	"timeline.hardware.gpus": "Antall GPU-er",
+	"timeline.sortDirection": "Sorteringsretning",
+	"timeline.sortDescending": "Størst først",
+	"timeline.sortAscending": "Minst først",
 	"intro.resident": "Faste instanser kjører hele tiden. Når reservasjonen din starter, settes kontoen og SSH-nøkkelen din opp på instansen. Når den slutter, kan du ikke lenger logge på, og alle programmene du kjører, avsluttes. Filene dine beholdes.",
 	"mode.title": "Reservasjonsmodus",
 	"mode.description": "En domeneleder velger hvordan reservasjon av høyytelsesberegning i dette domenet leveres.",
