@@ -281,7 +281,7 @@
 	"power.unsupported": "Afterglow 无法启动外部服务器和关联实例，因此它们保持常驻。",
 	"power.gpuHeld": "实例关机后不会释放已分配的 GPU。",
 	"power.lead": "至少需要 {minutes} 分钟准备时间。请选择更晚的开始时间。",
-	"power.tooSoon": "请选择更晚的非常驻预约开始时间。",
+	"power.tooSoon": "请选择更晚的开始时间。",
 	"power.confirm": "切换到非常驻模式？实例正在使用或预约即将开始时，不会关机。",
 	"power.starting": "正在为预约启动实例。",
 	"power.failed": "实例启动失败，预约记录已保留。请联系管理员。",

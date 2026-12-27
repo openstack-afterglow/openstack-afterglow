@@ -281,7 +281,7 @@
 	"power.unsupported": "External servers and linked instances stay resident because Afterglow cannot start them.",
 	"power.gpuHeld": "Allocated GPUs are not released when the instance is off.",
 	"power.lead": "At least {minutes} minutes of preparation are needed. Choose a later start.",
-	"power.tooSoon": "Choose a later start for this non-resident booking.",
+	"power.tooSoon": "Choose a later start.",
 	"power.confirm": "Switch to non-resident? The instance will not shut down while it is in use or a booking is near.",
 	"power.starting": "Starting the instance for the booking.",
 	"power.failed": "The instance failed to start. Your booking is retained. Contact a manager.",

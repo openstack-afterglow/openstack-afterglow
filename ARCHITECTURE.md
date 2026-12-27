@@ -892,13 +892,15 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 **예약 소유 범위.** `gpu_reservations._owned_by`/`_owned_scope`가 소유 판정이다. 본인·도메인이 같아야 하고, `mode='resident'` 예약은 프로젝트를 묻지 않으며 `on_demand` 예약은 `project_id`까지 같아야 한다(그 프로젝트의 서비스 연결·quota로 VM을 다루기 때문). 변경 route는 요청 프로젝트의 `require_project_write`와 `_verify_project_writer`를 확인하고, 변경은 요청 프로젝트의 `activity_logs` 행에 `extra.booking_project_id`를 남긴다. 상주 접속 워커는 `_verify_booking_owner`로 예약 프로젝트를 먼저 보고, 아니면 `project_service.assigned_project_ids` 중 예약 도메인의 프로젝트에 `member` 이상이 있는지 확인한다. 없으면 열지 않거나 회수하며 조회 실패도 거부한다. 키페어 이름은 요청 연결에서 읽는다. VPN gateway의 클라우드 호출은 사용자 token으로 gateway 프로젝트에서만 한다.
 
-**상주형 모드와 SSH 접속.** 도메인 매니저는 `gpu_reservation_domain_settings`에서 예약 방식을 `on_demand`(기본, 예약마다 인스턴스 생성) 또는 `resident`(상주형)로 고른다. 전환은 domain 단위 SQL lock 아래에서 다른 방식의 진행 중·예정 예약이나 상주 인스턴스가 남아 있으면 409로 거부한다. Migration `113`은 `gpu_reservation_domain_settings`·`gpu_resident_instances`와 `gpu_reservations`의 `mode`·`resident_id`·`access_user`·`ssh_public_key`·`floating_ip`를 추가한다. 비상주형 SQL 조회(용량 검사, 선점 후보, 미발사 claim, 스케줄러)는 `mode='on_demand'` 행만 본다.
+**상주형 모드와 SSH 접속.** `gpu_reservation_domain_settings`의 도메인 예약 방식은 `on_demand`(예약마다 인스턴스 생성) 또는 `resident`(등록 인스턴스 일정)다. 저장값과 API 동작은 유지하며, 관리 화면의 도메인 방식 카드는 `on_demand` 도메인의 매니저에게만 남긴다. 전환은 domain 단위 SQL lock 아래에서 다른 방식의 진행 중·예정 예약이나 상주 인스턴스가 남아 있으면 409로 거부한다. Migration `113`은 `gpu_reservation_domain_settings`·`gpu_resident_instances`와 `gpu_reservations`의 `mode`·`resident_id`·`access_user`·`ssh_public_key`·`floating_ip`를 추가한다. 비상주형 SQL 조회(용량 검사, 선점 후보, 미발사 claim, 스케줄러)는 `mode='on_demand'` 행만 본다.
 
 상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스는 기본으로 만료되지 않는다(아래 "상주 인스턴스의 만료 없음").
 
 **예약 게스트 기본 도구.** `reservation-guest-tools` 분산 background role은 접근 scheduler와 별개로 준비된 상주/연결/외부 게스트의 pinned 관리 SSH를 사용한다. 외부 설정 스크립트와 예약별 Linux cloud-init도 같은 root 전용 systemd timer를 준비한다. 설치·재시도 및 소유권은 게스트 파일에, advisory readback과 backoff는 Redis에 보관한다. 예약별 VM은 프로젝트와 예약 ID를 확인한 뒤 Nova 콘솔의 제한된 상태 코드만 읽는다. 기존 예약 설정/인스턴스 상세의 `guest_tools`는 접근 여부를 결정하지 않는다. 설치·연결 해제 계약: [예약 게스트 도구](docs/reservation-guest-tools.md).
 
-**등록 인스턴스의 예약 전원 제어.** 도메인 예약 방식(`on_demand`/`resident`)과 별개로, 상주형 도메인의 `managed` 인스턴스는 `instance_request["power_mode"]="on_demand"`로 opt-in할 수 있다(`PUT …/resident-instances/{id}/power`, 도메인 매니저, `confirm_shutdown` 필수). 값이 없으면 상주다. `gpu_resident_power`가 상주 worker의 유지 tick 안에서 Nova 상태를 보고 `ready→stopping→off→starting→ready`를 진행한다. 상태·시도 기록은 `instance_request["power"]`에 두고 schema migration은 없다. 요청은 보내기 전에 row lock과 이전 기록 비교로 선점해 여러 worker가 한 번만 보낸다. 종료는 선점 뒤 resident lock 아래에서 예약·작업·Nova 상태·디스크를 다시 읽고, 게스트 스크립트가 같은 SSH 명령 안에서 사용 여부를 확인한 직후 `systemctl poweroff`를 실행한다(`nova stop`은 timeout 뒤 강제 종료하므로 쓰지 않는다). 확인 불가는 켜 둔다. 기동은 최대 4회다. `off` 인스턴스도 GPU를 점유한다. 비상주 예약의 시작은 서버 시계 기준 `on_demand_lead_minutes` 이후여야 한다.
+**등록 인스턴스의 예약 전원 제어.** 도메인 예약 방식(`on_demand`/`resident`)과 별개로, 상주형 도메인의 `managed` 인스턴스는 `instance_request["power_mode"]="on_demand"`로 opt-in할 수 있다(`PUT …/resident-instances/{id}/power`, 도메인 매니저, 비상주형으로 바꿀 때 `confirm_shutdown` 필수). 값이 없으면 상주다. `gpu_resident_power`가 상주 worker의 유지 tick 안에서 Nova 상태를 보고 `ready→stopping→off→starting→ready`를 진행한다. 상태·시도 기록은 `instance_request["power"]`에 두고 schema migration은 없다. 요청은 보내기 전에 row lock과 이전 기록 비교로 선점해 여러 worker가 한 번만 보낸다. 종료는 선점 뒤 resident lock 아래에서 예약·작업·Nova 상태·디스크를 다시 읽고, 게스트 스크립트가 같은 SSH 명령 안에서 사용 여부를 확인한 직후 `systemctl poweroff`를 실행한다(`nova stop`은 timeout 뒤 강제 종료하므로 쓰지 않는다). 확인 불가는 켜 둔다. 기동은 최대 4회다. `off` 인스턴스도 GPU를 점유한다. 비상주 예약의 시작은 서버 시계 기준 `on_demand_lead_minutes` 이후여야 한다.
+
+`ResidentPowerChoice`는 등록 마법사 전용이며 `ResidentPowerAction`은 매니저 목록과 상세에서 현재 모드·확인·제한 사유를 표시한다. 예약 폼은 인스턴스의 전원 모드로 자동 제안 시간만 조정하며, 직접 고른 시간이 너무 이르면 제출 전에 준비 시간 오류를 표시한다. 진행 중 또는 임박한 예약과 인스턴스 작업은 정책 저장을 막지 않고 워커의 종료만 막는다. 제거 중인 인스턴스는 변경할 수 없다. 상주형으로 전환할 때 비상주 시작 실패가 재시도 한도를 이미 소진했다면 대기 시각은 보존하고 기존 실패의 시도 횟수만 초기화한다. Nova의 busy·오류 상태를 무시하거나 인스턴스를 재생성하지 않는다.
 
 **상주 인스턴스의 만료 없음.** 워커가 만드는(`managed`) 상주 인스턴스의 일정은 `source=gpu-reservation`, `action=warn`, `expires_at=9999-12-31T00:00:00+00:00`으로 Nova metadata에 저장하고 API에서는 `expires_at: null`로 읽는다. 이 세 값이 모두 맞을 때만 만료 없음이며 다른 일정의 같은 날짜는 평범한 날짜다. 일정 metadata를 비우지 않는 이유는 두 가지다. 일정이 없는 GPU 서버는 scheduler가 한 달 일정으로 다시 등록하고, rolling update나 rollback 중의 이전 버전도 이 값을 유효한 날짜로 읽어야 한다. 1.58.10까지는 `_creation_schedule`이 `expires_at=None`을 일반 요청의 "기본 한 달"로 해석해 상주 인스턴스에도 한 달을 채웠다.
 
@@ -1014,7 +1016,7 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 자세한 운영 조건과 한계는 [`docs/reservation-vpn.md`](docs/reservation-vpn.md)를 따른다.
 
-**GPU 예약 화면의 권한과 사양 선택.** `settings` 응답의 `can_manage`(도메인 매니저; 도메인 scope manager grant로 검증)일 때만 화면이 예약 방식 선택과 상주 인스턴스 관리를 그린다. 설정 응답이 오기 전에는 로딩 표시만 그리며, 일반 예약 모드의 머리말·안내문·도메인 예약 일정 목록을 포함한 모드별 화면을 표시하지 않는다. 쓰기는 서버의 `require_domain_manager`가 막으므로 화면 숨김은 표시 계약이다. 상주 인스턴스의 프로젝트는 요청의 `X-Project-Id`(선택한 프로젝트)이며 `require_project_write`·`_verify_project_writer`가 현재 멤버십과 쓰기 권한을 확인한다. 사양은 VM 생성과 같은 `FlavorComposer`(`createFlavorComposer(…, { projectScoped: true })`, `gpuOnly`)로 저장한 관리형 GPU flavor와 `boot_volume_size_gb`·이미지·네트워크이며, 임베드된 composer는 VM wizard의 영속 draft와 reset 방송을 공유하지 않는다. 관리자 응답(`_resident_dto`)은 `project_id`·`flavor_id`·`image_id`·`network_id`·`boot_volume_size_gb`를 더한다.
+**GPU 예약 화면의 권한과 사양 선택.** `settings` 응답의 `can_manage`(도메인 매니저; 도메인 scope manager grant로 검증)일 때만 화면이 레거시 도메인 예약 방식 카드 또는 등록 인스턴스 관리와 개별 전원 모드 제어를 그린다. 설정 응답이 오기 전에는 로딩 표시만 그리며, 일반 예약 모드의 머리말·안내문·도메인 예약 일정 목록을 포함한 모드별 화면을 표시하지 않는다. 쓰기는 서버의 `require_domain_manager`가 막으므로 화면 숨김은 표시 계약이다. 상주 인스턴스의 프로젝트는 요청의 `X-Project-Id`(선택한 프로젝트)이며 `require_project_write`·`_verify_project_writer`가 현재 멤버십과 쓰기 권한을 확인한다. 사양은 VM 생성과 같은 `FlavorComposer`(`createFlavorComposer(…, { projectScoped: true })`, `gpuOnly`)로 저장한 관리형 GPU flavor와 `boot_volume_size_gb`·이미지·네트워크이며, 임베드된 composer는 VM wizard의 영속 draft와 reset 방송을 공유하지 않는다. 관리자 응답(`_resident_dto`)은 `project_id`·`flavor_id`·`image_id`·`network_id`·`boot_volume_size_gb`를 더한다.
 
 프로젝트별 사용자·그룹 역할 할당/회수는 공유 role-graph lease를 대기자로 획득해 백그라운드 reconcile과 겹칠 때도 정해진 최대 대기 시간 내에서 처리한다. lease가 해제되지 않으면 기존 409 `Another role change is in progress`를 반환한다.
 
@@ -2721,9 +2723,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "862546f0dbeefaf76be208f04b014718fd0f48dc9df9589c34f1e60c1bbcd7df",
-  "reviewed_at": "2026-12-27T15:16:12Z",
-  "summary": "Reviewed power-policy retry recovery and existing active, near-booking and capability guards"
+  "source_sha256": "2dadd3878e12414d85ca5b32ea08fcdfb0263338ba3a328501a5b521ab922d3f",
+  "reviewed_at": "2026-12-27T15:20:09Z",
+  "summary": "Reviewed manager-only instance power changes, safe worker reconciliation, legacy domain compatibility and booking documentation"
 }
 ```
 <!-- architecture-review:end -->

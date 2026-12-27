@@ -1,5 +1,0 @@
-- [ ] Hide policy from booking and non-manager detail; apply per-instance lead time without hiding eligible lanes.
-- [ ] Keep the domain booking-mode control only for legacy per-booking domains.
-- [ ] Reuse the manager power endpoint in list and detail, with confirmation and disabled reasons.
-- [ ] Verify policy changes and worker safety across booking and lifecycle states.
-- [ ] Update nine locales, experience catalog, user docs, changelog and architecture; record validation.
