@@ -157,6 +157,9 @@ async def env(tmp_path, monkeypatch, request):
         if not env.booted or not cloud.listens(address, CONTROLLER):
             raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
         env.ssh.append((address, command))
+        if capture and " bash revoke" in command[-300:]:  # The verified end report releases the allocation.
+            report = b'end {"clean":true,"found":[],"cleared":[],"remaining":[],"remaining_count":0,"issues":[]}\n'
+            return 0, report
         return 0 if return_status else "ssh-ed25519 HOSTKEY"
 
     monkeypatch.setattr(gpu_resident_ssh, "_run", run)

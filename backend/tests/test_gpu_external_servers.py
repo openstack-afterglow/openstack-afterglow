@@ -109,6 +109,10 @@ class Server:
                 if action == "grant":  # The keys; the other actions get no input.
                     await process.stdin.read()
                 code = outer.status[action]
+                if action == "revoke" and code == 0:  # The verified end report releases the allocation.
+                    process.stdout.write(
+                        'end {"clean":true,"found":[],"cleared":[],"remaining":[],"remaining_count":0,"issues":[]}\n'
+                    )
             process.exit(code)
 
         self.listener = await asyncssh.create_server(

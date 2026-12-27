@@ -1,6 +1,6 @@
 """Embedded Ubuntu guest audit. The root helper never reads cmdline or environ."""
 
-END_AUDIT = r'''end_audit() { # phase, booking, GPU indices (or all), account shutdown status
+END_AUDIT = r"""end_audit() { # phase, booking, GPU indices (or all), account shutdown status
     timeout -s KILL 23 python3 -I - "$state" "$user" "${uid-}" "$@" 9>&- <<'PY'
 import json
 import os
@@ -72,7 +72,8 @@ def snapshot(devices=(), computing=()):
 
 
 def gpu_devices():
-    if not indices:
+    # Without a single NVIDIA device node nothing can hold one; a missing driver must not block for good.
+    if not indices or not any(Path('/dev').glob('nvidia[0-9]*')):
         return set(), set()
     try:
         rows = command(['nvidia-smi', '--query-gpu=index,minor_number,pci.bus_id', '--format=csv,noheader,nounits'])
@@ -218,4 +219,4 @@ print('end ' + json.dumps(report, separators=(',', ':')))
 sys.exit(0 if report['clean'] else 75)
 PY
 }
-'''
+"""

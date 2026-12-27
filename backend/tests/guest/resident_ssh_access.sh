@@ -353,6 +353,9 @@ check "and is not killed" pgrep -f 'sleep 7601'
 : > /w/compute
 pkill -f 'sleep 7601'
 check "clean once the device is free" end 3
+rm /dev/nvidia7 /usr/bin/nvidia-smi
+check "grant erin without any NVIDIA device" grant erin "$E" alice "$later" 3
+check "a server without the driver is not blocked" end 3
 
 [ "$failed" = 0 ] && echo ALL-OK
 exit "$failed"

@@ -78,7 +78,7 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
         assert script.count(old) == 1
         script = script.replace(old, new)
 
-    script = script.replace("case $action in\ngrant)", "end_audit() { return \"$4\"; }\ncase $action in\ngrant)")
+    script = script.replace("case $action in\ngrant)", 'end_audit() { return "$4"; }\ncase $action in\ngrant)')
 
     def run(*arguments, stdin=""):
         log.write_text("")
