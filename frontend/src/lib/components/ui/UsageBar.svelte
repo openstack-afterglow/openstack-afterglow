@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AnimatedNumber from './AnimatedNumber.svelte';
 	import BklitChart from '$lib/components/charts/BklitChart.svelte';
 	import { SURFACE_CSS_VAR, TONE_CSS_VAR, usageTone, type DesignTone } from '$lib/design/tokens';
 	import { t } from '$lib/i18n/ns/common';
@@ -66,12 +67,12 @@
 			{#if showValue}
 				<span class="usage-value">
 					{#if valueText}
-						<span class="usage-current">{valueText}</span>{#if maxText} / {maxText}{/if}
+						<span class="usage-current"><AnimatedNumber value={value!} format={(n) => `${n}${unit}`} /></span>{#if maxText} / {#if isUnlimited}{maxText}{:else}<AnimatedNumber value={max!} format={(n) => `${n}${unit}`} />{/if}{/if}
 					{:else if isUnlimited}
 						<span class="usage-current">{t('quota.unlimited')}</span>
 					{/if}
 					{#if !isUnlimited && percentText}
-						<span class="usage-percent">{percentText}</span>
+						<span class="usage-percent">{#if displayPercent === null}{percentText}{:else}<AnimatedNumber value={displayPercent} format={(n) => `${n.toLocaleString(intlLocale(), { maximumFractionDigits: 1 })}%`} />{/if}</span>
 					{/if}
 				</span>
 			{/if}

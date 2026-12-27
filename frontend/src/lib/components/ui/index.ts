@@ -66,3 +66,6 @@ export { default as UsageBar } from './UsageBar.svelte';
 export { default as UsageRing } from './UsageRing.svelte';
 
 export type { ProgressShape } from './ProgressTrack.svelte';
+
+export { default as ContentSlot } from './ContentSlot.svelte';
+export { default as TableLoadingRow } from './TableLoadingRow.svelte';

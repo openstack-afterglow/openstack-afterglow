@@ -2727,9 +2727,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a4c38d86932c548583de5c38a17f0a066c47e77fbde8a3ba3c32326859477472",
-  "reviewed_at": "2026-12-27T20:04:53Z",
-  "summary": "Dashboard summary and quota reads settle independently; polling skips in-flight slots and range selection retains prior telemetry."
+  "source_sha256": "074c1e6e4dd5e109ed234b6151bf9aa6fb5fa0a543b79770ef20fb6ced616256",
+  "reviewed_at": "2026-12-27T20:13:05Z",
+  "summary": "Shared content and table loading slots keep placeholders local; number reels keep settled values available to accessibility and respect reduced motion."
 }
 ```
 <!-- architecture-review:end -->

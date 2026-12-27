@@ -1,79 +1,86 @@
-<script module lang="ts">
-	/** Decimal places of a finite number as written, capped at 3, so counting keeps its precision. */
-	export function decimalsOf(value: number): number {
-		if (!Number.isFinite(value) || Number.isInteger(value)) return 0;
-		const text = String(value);
-		const point = text.indexOf('.');
-		return point < 0 ? 0 : Math.min(3, text.length - point - 1);
-	}
-</script>
-
 <script lang="ts">
 	import { MOTION_DURATION_MS } from '$lib/design/tokens';
 	import { canAnimate } from '$lib/utils/motion';
 
 	interface Props {
 		value: number;
-		/** Formats both intermediate and settled values; defaults to the number as written. */
 		format?: (value: number) => string;
 		duration?: number;
 		class?: string;
 	}
 
-	let { value, format, duration = MOTION_DURATION_MS.data, class: className = '' }: Props = $props();
+	let { value, format = String, duration = MOTION_DURATION_MS.data, class: className = '' }: Props = $props();
+	let node = $state<HTMLSpanElement>();
+	const text = $derived(format(value));
+	let previous: { value: number; text: string } | undefined;
+	const digit = /\p{Nd}/u;
 
-	let node = $state<HTMLSpanElement | null>(null);
-	/** Intermediate value while counting; `null` once settled. */
-	let shown = $state<number | null>(null);
-	let settled = 0;
-
-	const target = $derived(Number.isFinite(value) ? value : 0);
-	const render = (n: number) => {
-		if (format) return format(n);
-		const decimals = decimalsOf(target);
-		return n === target ? String(target) : n.toFixed(decimals);
-	};
 	$effect(() => {
-		const end = target;
-		const el = node;
-		// bind:this lands after the first effect pass; wait for it so the first count still starts at 0.
-		if (!el) return;
-		// Count only where it can be seen: reduced motion, no Web Animations (SSR/jsdom) or an
-		// element without layout boxes renders the settled value directly.
-		if (!canAnimate(el) || el.getClientRects().length === 0 || settled === end) {
-			settled = end;
-			shown = null;
-			return;
-		}
-		const start = settled;
-		const startedAt = performance.now();
-		shown = start;
-		let frame = requestAnimationFrame(function step(now) {
-			const t = Math.min(1, (now - startedAt) / duration);
-			if (t >= 1) {
-				settled = end;
-				shown = null;
-				return;
+		const host = node;
+		const next = { value, text };
+		const ms = duration;
+		if (!host) return;
+		const prior = previous;
+		previous = next;
+		if (!prior || !Number.isFinite(prior.value) || !Number.isFinite(next.value)
+			|| prior.value === next.value || prior.text === next.text || !(ms > 0)
+			|| !canAnimate(host) || !host.getClientRects().length) return;
+
+		// Keep the exact string in the accessibility tree and in layout. Only the
+		// visual copy rolls; never count from zero or announce intermediate digits.
+		const overlay = document.createElement('span');
+		overlay.className = 'number-reels';
+		overlay.setAttribute('aria-hidden', 'true');
+		const outgoing = Array.from(prior.text).filter((char) => digit.test(char));
+		let remaining = Array.from(next.text).filter((char) => digit.test(char)).length;
+		const direction = next.value > prior.value ? 1 : -1;
+		const animations: Animation[] = [];
+		for (const char of next.text) {
+			const from = digit.test(char) ? outgoing[outgoing.length - remaining--] : undefined;
+			if (from === undefined || from === char) {
+				overlay.append(char);
+				continue;
 			}
-			shown = start + (end - start) * (1 - (1 - t) ** 3);
-			frame = requestAnimationFrame(step);
-		});
+			const reel = document.createElement('span');
+			reel.className = 'number-reel';
+			const oldDigit = document.createElement('span');
+			oldDigit.textContent = from;
+			const newDigit = document.createElement('span');
+			newDigit.textContent = char;
+			reel.append(newDigit, oldDigit);
+			overlay.append(reel);
+			const options = { duration: ms, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' } as const;
+			animations.push(
+				oldDigit.animate([{ transform: 'translateY(0)' }, { transform: `translateY(${-direction * 100}%)` }], options),
+				newDigit.animate([{ transform: `translateY(${direction * 100}%)` }, { transform: 'translateY(0)' }], options),
+			);
+		}
+		if (!animations.length) return;
+		host.append(overlay);
+		host.dataset.rolling = '';
+		const remove = () => {
+			if (!overlay.parentNode) return;
+			overlay.remove();
+			delete host.dataset.rolling;
+		};
+		void Promise.allSettled(animations.map((animation) => animation.finished)).then(remove);
 		return () => {
-			cancelAnimationFrame(frame);
-			// Retargeting mid-count continues from what is on screen instead of jumping.
-			if (shown !== null) settled = shown;
+			remove();
+			for (const animation of animations) animation.cancel();
 		};
 	});
 </script>
 
-<span bind:this={node} class="animated-number {className}">
-	{#if shown === null}
-		{render(target)}
-	{:else}
-		<span aria-hidden="true">{render(shown)}</span><span class="sr-only">{render(target)}</span>
-	{/if}
-</span>
+<span bind:this={node} class="animated-number {className}"><span class="number-value">{text}</span></span>
 
 <style>
-	.animated-number { font-variant-numeric: tabular-nums; }
+	.animated-number { position: relative; display: inline-block; font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.animated-number[data-rolling] .number-value { opacity: 0; }
+	.animated-number :global(.number-reels) { position: absolute; inset: 0; pointer-events: none; }
+	.animated-number :global(.number-reel) { display: inline-grid; overflow: clip; vertical-align: top; }
+	.animated-number :global(.number-reel > span) { grid-area: 1 / 1; }
+	@media (prefers-reduced-motion: reduce) {
+		.animated-number[data-rolling] .number-value { opacity: 1; }
+		.animated-number :global(.number-reels) { display: none; }
+	}
 </style>

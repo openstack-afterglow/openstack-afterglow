@@ -3,7 +3,7 @@
 	import TablePlaceholderRow from './TablePlaceholderRow.svelte';
 
 	/** First-load placeholder inside `<tbody>`: header stays on top, loading sits right under it. */
-	let { colspan, label, variant = 'surface' }: { colspan: number; label?: string; variant?: LoadingVariant } = $props();
+	let { colspan, label, variant = 'table' }: { colspan: number; label?: string; variant?: LoadingVariant } = $props();
 </script>
 
 <TablePlaceholderRow {colspan}>
