@@ -7,6 +7,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 등록 인스턴스·외부 서버의 고성능 컴퓨팅 예약은 같은 도메인의 어느 프로젝트에서든 본인이 조회·접속 확인·변경·취소·종료·연장할 수 있습니다. 요청한 프로젝트의 `member` 이상 권한만 필요합니다. 예약할 때 VM을 만드는 예약은 그 프로젝트에 그대로 묶입니다. 예약 알림은 현재 도메인만 보여 주며, VM 예약은 현재 프로젝트 것만 보입니다.
+- Bookings on registered instances and external servers can be viewed, edited, cancelled, finished and extended by their owner from any project of the domain, with `member` or higher on the requesting project only. Per-booking VM bookings stay bound to their project. Booking notices now cover the current domain only, and VM bookings only for the current project.
+- 상주 예약의 접속은 사용자가 도메인의 어느 프로젝트에서든 `member` 이상인 동안 유지하고, 예약 변경은 요청 프로젝트와 예약 프로젝트를 활동 기록에 남깁니다.
+- Resident access lasts while the user has `member` or higher on some project of the domain, and booking changes record both the requesting and the booking project in the activity log.
+
 ## [1.58.28] - 2026-12-27 (UTC)
 
 ### Added

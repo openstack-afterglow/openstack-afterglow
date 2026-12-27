@@ -870,9 +870,9 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 분산 `gpu-reservations` worker는 예약 10분 전부터 실제 Afterglow/Placement 용량이 확인될 때만 표준 `create_instance` 경로를 호출하고, 부족하면 예약 시각까지 대기한다. 기존 Afterglow flavor eligibility는 배정 전 reservation claim을 domain/project 잔여량에서 차감한다. 예약 시작 뒤 용량이 부족하면 같은 domain·resource class의 종료된 **예약 소유 인스턴스**만 reservation marker와 usage lease로 검증해 shelve-offload한다. 기존 disk는 보존하며 unrelated VM·볼륨을 중지·삭제하지 않는다. 생성 outcome이 불명확하면 exact reservation metadata로 reconcile하고 Nova 생성을 자동 재전송하지 않는다.
 
-개인 예약 알림의 `GET /api/v1/gpu-reservations/mine`은 현재 프로젝트·도메인과 관계없이 인증된 사용자 ID로만 예약을 조회한다. 보유 상태이며 1시간 안에 시작하고 아직 끝나지 않은 예약을 시작 시각·ID 순으로 최대 16건 반환한다. 응답은 캐시하지 않고 예약 시간·사양·VPN 필요 여부 및 활성 예약의 접속 명령만 제공한다. 계정이나 주소가 없으면 명령은 `null`이며 키나 인스턴스 요청 원문은 반환하지 않는다.
+개인 예약 알림의 `GET /api/v1/gpu-reservations/mine`은 인증된 사용자 ID와 현재 도메인으로 예약을 조회한다. 상주 예약은 어느 프로젝트의 것이든, VM을 만드는 예약은 현재 프로젝트의 것만 포함한다. 보유 상태이며 1시간 안에 시작하고 아직 끝나지 않은 예약을 시작 시각·ID 순으로 최대 16건 반환한다. 응답은 캐시하지 않고 예약 시간·사양·VPN 필요 여부 및 활성 예약의 접속 명령만 제공한다. 계정이나 주소가 없으면 명령은 `null`이며 키나 인스턴스 요청 원문은 반환하지 않는다.
 
-브라우저의 루트 레이아웃이 개인 예약 피드 하나를 프로필 배지와 대시보드 카드에 공유한다. 표시 중인 탭에서 1분 간격으로 조회하고 종료 시각에는 로컬에서 항목을 제거한다. 세션이 바뀌면 진행 중인 읽기를 취소하고 이전 응답을 버린다. 브라우저 저장소에는 계정별로 닫은 예약 ID만 보관한다. 목업에서는 요청하지 않으며 갱신은 토스트를 띄우지 않는다.
+브라우저의 루트 레이아웃이 개인 예약 피드 하나를 프로필 배지와 대시보드 카드에 공유한다. 표시 중인 탭에서 1분 간격으로 조회하고 종료 시각에는 로컬에서 항목을 제거한다. 세션·프로젝트·도메인이 바뀌면 진행 중인 읽기를 취소하고 이전 응답을 버린다. 브라우저 저장소에는 계정별로 닫은 예약 ID만 보관한다. 목업에서는 요청하지 않으며 갱신은 토스트를 띄우지 않는다.
 
 예약 종료는 자동 stop/delete가 아니다. 예약 VM에는 내부 `warn` expiry를 설정해 그대로 실행하고 disk를 보존한다. 같은 GPU 자원이 필요한 후속 예약이 있을 때만 이전 reservation-owned VM을 shelve-offload하며, 후속 예약이 없으면 사용자에게 경고한다. `/api/v1/gpu-reservations`는 현재 domain의 일정과 용량을 제공하되 다른 project의 요청자·project·instance identity를 숨긴다. 첫-party Afterglow create는 unlaunched reservation을 반영하지만 native Nova CLI/API의 직접 요청은 pool policy와 예약 검사를 우회할 수 있다. 이 기능은 global Nova enforcement나 물리 GPU의 독점 예약을 주장하지 않는다.
 
@@ -887,6 +887,8 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 요청 DB transaction은 짧은 대기 한도를 두고 실패를503으로 보낸다. SQL commit 응답 유실은 실패·미저장으로 단정하지 않으며 검토 전 새 목록을 확인하고 자동 재전송하지 않는다. 외부 Keystone 관리자나 직접 SQL 쓰기는 Afterglow graph lease에 참여하지 않아 서로 다른 시스템의 마지막 readback과 commit을 원자적으로 묶지 못한다.
 
 **예약 건수 한도(SQL 147).** `gpu_booking_quota`에 도메인 기본값과 사용자별 재정의를 기록한다. 정책 미설정은 4건(종전 고정 상한 6을 대체), 0은 신규 차단이며 우선순위는 사용자 재정의 > 도메인 기본값 > 4다. 상주/비상주 생성 함수는 도메인 모드 잠금을 첫 일관 읽기 전에 획득하고 사용량 검사와 INSERT를 같은 SQL 트랜잭션에서 수행한다. 정책 쓰기도 같은 잠금을 획득한다. 종료·취소·실패 또는 종료 시각이 지난 행을 제외하고 프로젝트·GPU 수와 무관하게 예약 하나를 한 건으로 센다. 기존 예약의 편집·연장은 신규 한도를 소비하지 않는다. 사용자는 자기 사용량만 조회하며, 설정 API는 도메인 매니저 및 현재 도메인의 디렉터리 사용자만 대상으로 한다. [API 계약](docs/api/booking-quota.md).
+
+**예약 소유 범위.** `gpu_reservations._owned_by`/`_owned_scope`가 소유 판정이다. 본인·도메인이 같아야 하고, `mode='resident'` 예약은 프로젝트를 묻지 않으며 `on_demand` 예약은 `project_id`까지 같아야 한다(그 프로젝트의 서비스 연결·quota로 VM을 다루기 때문). 변경 route는 요청 프로젝트의 `require_project_write`와 `_verify_project_writer`를 확인하고, 변경은 요청 프로젝트의 `activity_logs` 행에 `extra.booking_project_id`를 남긴다. 상주 접속 워커는 `_verify_booking_owner`로 예약 프로젝트를 먼저 보고, 아니면 `project_service.assigned_project_ids` 중 예약 도메인의 프로젝트에 `member` 이상이 있는지 확인한다. 없으면 열지 않거나 회수하며 조회 실패도 거부한다. 키페어 이름은 요청 연결에서 읽는다. VPN gateway의 클라우드 호출은 사용자 token으로 gateway 프로젝트에서만 한다.
 
 **상주형 모드와 SSH 접속.** 도메인 매니저는 `gpu_reservation_domain_settings`에서 예약 방식을 `on_demand`(기본, 예약마다 인스턴스 생성) 또는 `resident`(상주형)로 고른다. 전환은 domain 단위 SQL lock 아래에서 다른 방식의 진행 중·예정 예약이나 상주 인스턴스가 남아 있으면 409로 거부한다. Migration `113`은 `gpu_reservation_domain_settings`·`gpu_resident_instances`와 `gpu_reservations`의 `mode`·`resident_id`·`access_user`·`ssh_public_key`·`floating_ip`를 추가한다. 비상주형 SQL 조회(용량 검사, 선점 후보, 미발사 claim, 스케줄러)는 `mode='on_demand'` 행만 본다.
 
@@ -2715,9 +2717,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "4932b174889e98bd48843668aeb97913998ce67bf9b09956f990605dbdb7baf2",
-  "reviewed_at": "2026-12-27T10:07:25Z",
-  "summary": "Release 1.58.28 with the Pillow and certifi security update"
+  "source_sha256": "bee8f7f5765aea284a7deda9f2cb0c19a526fef5d8aaac605d9d58d713a78175",
+  "reviewed_at": "2026-12-27T11:11:12Z",
+  "summary": "Resident bookings belong to user and domain across projects; per-booking VM bookings stay project bound; worker verifies a writer role in the booking domain"
 }
 ```
 <!-- architecture-review:end -->
