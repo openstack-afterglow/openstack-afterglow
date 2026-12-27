@@ -260,11 +260,11 @@
 		<h2 id={titleId} class="text-lg font-semibold text-ink-0">{editing ? t('reserve.editTitle') : t('reserve.title')}</h2>
 		<p class="mt-1 text-sm text-ink-2">{ti('gpuReservation.timezone', { zone: timezone })}</p>
 		<form class="mt-4 space-y-3" data-tour="gpu-booking-form" aria-busy={saving} onsubmit={submit}>
-			{#if !editing}<GpuBookingQuotaSummary {quota} />{/if}
 			<ResidentPowerChoice mode={editing ? laneMode(chosen) : powerMode} onselect={choosePowerMode} locked={Boolean(editing) || blocked}
 				residentAvailable={residents.some(row => laneMode(row) === 'resident' && row.status !== 'removing')}
 				onDemandAvailable={residents.some(row => laneMode(row) === 'on_demand' && row.status !== 'removing')} />
 			{#if nonResident}<p class="text-sm text-ink-2">{powerText('power.lead', { minutes: leadMinutes })}</p>{:else if chosen?.capabilities?.power === false}<p class="text-sm text-ink-2">{powerText('power.unsupported')}</p>{/if}
+			{#if !editing}<GpuBookingQuotaSummary {quota} />{/if}
 			{#if !editing && !hasReadyLane && !loading}<Alert tone="warning">{t('reserve.noLanes')}</Alert>{/if}
 			{#if bookerName}
 				<Field label={t('reserve.username')} for="gpu-resident-username">
