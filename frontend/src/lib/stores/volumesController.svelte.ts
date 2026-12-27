@@ -39,6 +39,12 @@ export function createVolumesController(opts: VolumesControllerOpts) {
   let snapshots = $state<Snapshot[]>([]);
   let loading = $state(true);
   let refreshing = $state(false);
+  let volumesKnown = $state(false);
+  let snapshotsKnown = $state(false);
+  let backupsKnown = $state(false);
+  let snapshotsPending = false;
+  let backupsPending = false;
+  let quotasPending = false;
   let error = $state('');
   let deleting = $state<string | null>(null);
   let snapshotsLoading = $state(true);
@@ -109,7 +115,7 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     const pending = pendingCreation;
     const readContext = explicitContext ?? pending?.context ?? loadContext;
     const cached = swrGet<Volume[]>(path);
-    if (cached && volumes.length === 0) volumes = cached;
+    if (cached && !volumesKnown) { volumes = cached; volumesKnown = true; loading = false; }
     if (manual) refreshing = true;
     // Revalidate at the regular cadence rather than resurrecting an older cached list.
     const refresh = manual || volumeListNeedsRefresh;
@@ -122,6 +128,7 @@ export function createVolumesController(opts: VolumesControllerOpts) {
         return;
       }
       volumes = fresh;
+      volumesKnown = true;
       volumeListNeedsRefresh = false;
       swrSet(path, volumes);
       error = '';
@@ -184,22 +191,28 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     const seq = ++snapshotsRequestSeq;
     const project = opts.projectId();
     const token = opts.token();
-    const owns = () => seq === snapshotsRequestSeq && project === opts.projectId() && token === opts.token();
+    const revision = scopeRevision;
+    const owner = readOwner();
+    const owns = () => !destroyed && revision === scopeRevision && owner === readOwner() && seq === snapshotsRequestSeq && project === opts.projectId() && token === opts.token();
     if (!volumeSnapshotsOn()) {
       snapshots = [];
+      snapshotsKnown = false;
+      snapshotsPending = false;
       snapshotsError = '';
       snapshotsLoading = false;
       return;
     }
+    snapshotsPending = true;
     try {
       const result = await api.get<Snapshot[]>('/api/v1/volume-snapshots', token, project, manual ? { refresh: true } : undefined);
       if (!owns()) return;
       snapshots = result;
+      snapshotsKnown = true;
       snapshotsError = '';
     } catch {
       if (owns()) snapshotsError = t('page.snapshotsUnavailable');
     } finally {
-      if (owns()) snapshotsLoading = false;
+      if (owns()) { snapshotsPending = false; snapshotsLoading = false; }
     }
   }
 
@@ -207,16 +220,20 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     const seq = ++backupsRequestSeq;
     const project = opts.projectId();
     const token = opts.token();
-    const owns = () => seq === backupsRequestSeq && project === opts.projectId() && token === opts.token();
+    const revision = scopeRevision;
+    const owner = readOwner();
+    const owns = () => !destroyed && revision === scopeRevision && owner === readOwner() && seq === backupsRequestSeq && project === opts.projectId() && token === opts.token();
+    backupsPending = true;
     try {
       const result = await api.get<VolumeBackup[]>('/api/v1/volumes/backups', token, project, manual ? { refresh: true } : undefined);
       if (!owns()) return;
       backups = result;
+      backupsKnown = true;
       backupsError = '';
     } catch {
       if (owns()) backupsError = t('page.backupsUnavailable');
     } finally {
-      if (owns()) backupsLoading = false;
+      if (owns()) { backupsPending = false; backupsLoading = false; }
     }
   }
 
@@ -224,19 +241,28 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     const seq = ++quotasRequestSeq;
     const project = opts.projectId();
     const token = opts.token();
-    const owns = () => seq === quotasRequestSeq && project === opts.projectId() && token === opts.token();
+    const revision = scopeRevision;
+    const owner = readOwner();
+    const owns = () => !destroyed && revision === scopeRevision && owner === readOwner() && seq === quotasRequestSeq && project === opts.projectId() && token === opts.token();
+    quotasPending = true;
     try {
       const result = await api.get<VolumeQuotas>('/api/v1/dashboard/quotas', token, project, manual ? { refresh: true } : undefined);
       if (!owns()) return;
       quotas = result;
       quotasError = '';
     } catch {
-      if (owns()) { quotas = null; quotasError = t('page.quotasUnavailable'); }
+      if (owns()) quotasError = t('page.quotasUnavailable');
+    } finally {
+      if (owns()) quotasPending = false;
     }
   }
 
-  async function fetchAll(manual = false) {
-    await Promise.allSettled([fetchVolumes(manual), fetchSnapshots(manual), fetchBackups(manual), fetchQuotas(manual)]);
+  function fetchAll(manual = false, skipPending = false) {
+    if (!opts.projectId() || !opts.token()) return;
+    if (!skipPending || !volumeReadPending) void fetchVolumes(manual);
+    if (!skipPending || !snapshotsPending) void fetchSnapshots(manual);
+    if (!skipPending || !backupsPending) void fetchBackups(manual);
+    if (!skipPending || !quotasPending) void fetchQuotas(manual);
   }
 
   function openVolumePanel(id: string) {
@@ -330,6 +356,9 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     scopeRevision += 1;
     volumesRequestSeq += 1;
     volumes = [];
+    error = '';
+    volumesKnown = snapshotsKnown = backupsKnown = false;
+    snapshotsPending = backupsPending = quotasPending = false;
     volumeReadPending = false;
     volumeListNeedsRefresh = false;
     experienceDiscarded(pendingCreation?.context, 'scope_changed');
@@ -363,6 +392,9 @@ export function createVolumesController(opts: VolumesControllerOpts) {
 
   return {
     get volumes() { return volumes; },
+    get volumesKnown() { return volumesKnown; },
+    get snapshotsKnown() { return snapshotsKnown; },
+    get backupsKnown() { return backupsKnown; },
     get volumeReadPending() { return volumeReadPending; },
     get volumesRequestSeq() { return volumesRequestSeq; },
     applyVolumeObservation,

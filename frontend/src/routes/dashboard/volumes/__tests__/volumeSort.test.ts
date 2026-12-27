@@ -17,7 +17,7 @@ vi.mock('$lib/stores/auth', () => ({
 	authReady: writable(true), getAuthVerificationEpoch: () => 1,
 }));
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({
-	createAutoRefresh: (refresh: (force?: boolean) => Promise<void>) => {
+	createAutoRefresh: (refresh: (force?: boolean) => void) => {
 		mocks.normalRefresh.mockImplementation(() => refresh());
 		return { active: mocks.active, intervalSeconds: 15, intervalOptions: [10, 15, 30, 60], refresh: () => refresh(true) };
 	},
@@ -135,8 +135,29 @@ describe('project volume list sorting', () => {
 		expect(mocks.get).toHaveBeenLastCalledWith('/api/v1/dashboard/quotas', 'token', 'project-a', undefined);
 		const listCalls = () => mocks.get.mock.calls.filter(([path]) => path === '/api/v1/volumes');
 		expect(listCalls().at(-1)?.[3]).toMatchObject({ refresh: true });
-		await mocks.normalRefresh();
+		// A tick during an active list read skips only that reader. Once it settles,
+		// the following automatic list read must not carry the old cache bypass.
+		await vi.advanceTimersByTimeAsync(0);
+		mocks.normalRefresh();
+		expect(listCalls()).toHaveLength(3);
 		expect(listCalls().at(-1)?.[3]).toBeUndefined();
+	});
+
+	it('shows a settled quota and snapshot inventory before a delayed volume list', async () => {
+		const pending = Promise.withResolvers<Volume[]>();
+		const previous = mocks.get.getMockImplementation()!;
+		mocks.get.mockImplementation((path: string) => {
+			if (path === '/api/v1/volumes') return pending.promise;
+			if (path === '/api/v1/volume-snapshots') return Promise.resolve([
+				{ id: 'saved', name: 'Recovered disk', volume_id: 'vol-a', size: 20, status: 'available', created_at: null },
+			]);
+			return previous(path);
+		});
+		render(Page);
+		expect(await screen.findByText('1,000')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('tab', { name: /스냅샷/ }));
+		expect(await screen.findByText('Recovered disk')).toBeTruthy();
+		pending.resolve(inventory);
 	});
 
 	it('does not present snapshot or quota failures as successful empty observations', async () => {

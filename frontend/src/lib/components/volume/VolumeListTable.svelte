@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
  import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
 	import { t } from '$lib/i18n/ns/volume';
 	import type { Volume } from '$lib/types/volume';
@@ -15,6 +16,7 @@
 	import { rowChanged, rowEnter, rowExit, rowReflow } from '$lib/utils/rowMotion';
 	let {
 		volumes,
+		loading = false,
 		view,
 		selectedVolumeId,
 		deleting,
@@ -38,6 +40,7 @@
 		onForceDelete,
 		onDelete,
 	}: {
+		loading?: boolean;
 		volumes: Volume[];
 		view: TableView<Volume>;
 		selectedVolumeId: string | null;
@@ -125,7 +128,9 @@
 					{@render volumeActions(vol)}
 				{/snippet}
 			</CompactResourceCard>
-		{/each}
+		{:else}
+	{#if loading}<CompactResourceCard><LoadingState variant="section" label={tl('state.loadingNamed', { name: t('page.title') })} /></CompactResourceCard>{/if}
+{/each}
 	{/snippet}
 <div class="min-w-0 max-w-full bg-surface-base border border-line rounded-lg overflow-x-auto" role="region" tabindex="0" aria-label={t('page.title')}>
 	<div class="{volumeGridClass} px-4 py-2.5 border-b border-line text-[13px] text-ink-2 font-medium">
@@ -200,6 +205,8 @@
 				{@render volumeActions(vol)}
 			</div>
 		</div>
-	{/each}
+	{:else}
+	{#if loading}<LoadingState variant="table" columns={9} label={tl('state.loadingNamed', { name: t('page.title') })} />{/if}
+{/each}
 </div>
 </ResponsiveTable>

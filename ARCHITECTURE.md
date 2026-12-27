@@ -343,6 +343,8 @@ Notion worker도 공유 work-runtime의 Trove backup scheduler를 실행하며 `
 
 **Dashboard content slots (source/local):** The home page now uses `GET /api/v1/dashboard/summary?view=overview&recent_limit=12` and `GET /api/v1/dashboard/quotas?view=overview` independently; the snapshot API remains available but is no longer the home page's render boundary. K3s, trends and announcements still start in parallel. Manual refresh dispatches reads independently, auto refresh skips only an in-flight slot, and range replacement retains the last graph until the current request settles. The Key Manager applies each tab's result inside its own owner- and generation-fenced reader. Shared `TableLoadingRow`, `ContentSlot`, `UsageBar` and `AnimatedNumber` keep loading local and expose exact number text with no first-render or reduced-motion roll. See [the route audit](docs/design-loading-audit.md) for coverage and follow-up.
 
+Project network sections fence reads to the logical session and scope. Security groups, volumes, and usage dispatch independent readers instead of holding polling behind the slowest response. A failed refresh is separate from an empty successful inventory. Usage retains the previous range with its own label while new stats or trends load, but clears private data on an authorization change. Inventory grids reuse in-body loading slots; volume totals retain unavailable sentinels rather than animating invented zeroes. The design-loading audit lists the partial placements and unmatched routes. No new HTTP endpoints or service topology are introduced by this rollout.
+
 Native Keystone 발행은 기존 Docker workflow의 수동 `publish_native_keystone` opt-in만 수행한다. `services/keystone-first-password/release-image.json`의 secret-free release asset SHA256·loaded image ID·linux/amd64와 실제28.1.0/installer build manifest를 검증한 뒤 독립 `keystone-first-password` repository에만 push하며 일반 app target/latest를 바꾸지 않는다. Package-write 자격은 해당 CI job GITHUB_TOKEN에만 부여하고 release asset에 credential/config/key를 넣지 않는다. 발행 성공은 multi-member native 안전 검증이나 운영 schema/cold cutover 완료 증거가 아니다.
 
 Access JWT 기본 수명은 3600초, refresh JWT는 미사용 허용 604800초이며 원래 로그인 기준 절대 수명은 최대 2592000초(30일)다. 더 짧은 명시 TOML/환경 정책을 보존하고 절대 수명을 30일보다 크게 설정하면 30일로 제한한다. 발급 JWT/Redis TTL은 configured TTL·원래 로그인 deadline·native root 만료의 최소값이며, 매 발급마다 refresh 만료가 지금부터 다시 계산되어 미끄러진다. Token exchange로 native 만료를 연장하거나 비밀번호·서비스 impersonation으로 재발급하지 않는다. 브라우저는 focus/visibility/pageshow/online에서 공유 갱신을 재검사하고 늦은 성공/실패는 token/epoch로 차단한다. Password·OIDC Personal 선택의 provenance·membership·scope readback과 mutation guard invalidate 경계는 유지한다.
@@ -2738,9 +2740,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f45406676f7618a921eca73e0514128775e63035ba6d6d9acdd26af7801a6edf",
-  "reviewed_at": "2026-12-27T21:13:55Z",
-  "summary": "Preserve the existing security-group quota read signature when no refresh options are supplied."
+  "source_sha256": "9ee013459cb6da2cbaa8df7c9767240980d9437e4e0c25982de2d22d0a6f7382",
+  "reviewed_at": "2026-12-27T21:19:51Z",
+  "summary": "Review volume, backup, snapshot and quota section scheduling, retained values and local list placeholders."
 }
 ```
 <!-- architecture-review:end -->

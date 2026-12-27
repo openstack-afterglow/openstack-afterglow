@@ -2,7 +2,6 @@
 	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
-	import { t as tl } from '$lib/i18n/ns/common';
   import { t } from '$lib/i18n/ns/volume';
   import { onDestroy, untrack } from 'svelte';
   import { auth, canWrite } from '$lib/stores/auth';
@@ -25,7 +24,6 @@
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import { Alert, Button, PageHeader, PageShell, ResourceToolbar } from '$lib/components/ui';
   import VolumesTabs from '$lib/components/volume/VolumesTabs.svelte';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import VolumesEmptyState from '$lib/components/volume/VolumesEmptyState.svelte';
   import VolumesModalStack from '$lib/components/volume/VolumesModalStack.svelte';
   import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
@@ -156,7 +154,7 @@
     { key: 'delete', label: t('page.delete'), tone: 'danger', disabled: [...snapshotSelection.ids].every((id) => !selectableSnapshotIds.has(id)), onAction: () => runBulkDelete('snapshot') },
   ]);
 
-  const ar = createAutoRefresh((force) => ctrl.fetchAll(force), {
+  const ar = createAutoRefresh((force) => ctrl.fetchAll(force, !force), {
     storageKey: 'dashboard-volumes',
     invokeOnMount: false,
     defaultActive: true,
@@ -196,8 +194,8 @@
       lastOwner = key;
       lastToken = token;
       if (!ready || !project) return;
-      ctrl.loading = true;
-      void ctrl.fetchAll();
+      if (!ctrl.volumesKnown && !ctrl.error) ctrl.loading = true;
+      ctrl.fetchAll();
     });
   });
 
@@ -233,10 +231,8 @@
       <Button variant="outline" disabled={!$canWrite} onclick={() => ctrl.openTransferModal('', '', 'list')}>{t('transferModal.listTitle')}</Button>
     {/snippet}
   </PageHeader>
-  {#if !ctrl.loading && !ctrl.error}
-    <VolumeSummaryCards volumes={ctrl.volumes} snapshots={ctrl.snapshots} quotas={ctrl.quotas} showSnapshots={$betaFeatures.volumeSnapshots} snapshotsKnown={!ctrl.snapshotsLoading && !ctrl.snapshotsError} backups={ctrl.backups} backupsKnown={!ctrl.backupsLoading && !ctrl.backupsError} />
-  {/if}
-  <VolumesTabs tab={ctrl.tab} onChange={changeTab} volumeCount={ctrl.loading || ctrl.error ? null : ctrl.volumes.length} snapshotCount={ctrl.snapshotsLoading || ctrl.snapshotsError ? null : ctrl.snapshots.length} showSnapshots={$betaFeatures.volumeSnapshots} />
+  <VolumeSummaryCards volumes={ctrl.volumes} volumesKnown={ctrl.volumesKnown} snapshots={ctrl.snapshots} quotas={ctrl.quotas} showSnapshots={$betaFeatures.volumeSnapshots} snapshotsKnown={ctrl.snapshotsKnown} backups={ctrl.backups} backupsKnown={ctrl.backupsKnown} />
+  <VolumesTabs tab={ctrl.tab} onChange={changeTab} volumeCount={ctrl.volumesKnown ? ctrl.volumes.length : null} snapshotCount={ctrl.snapshotsKnown ? ctrl.snapshots.length : null} showSnapshots={$betaFeatures.volumeSnapshots} />
   <ResourceToolbar label={t('page.toolbar')}>
     {#snippet filters()}
       {#if ctrl.tab === 'volumes'}
@@ -259,19 +255,16 @@
   {#if ctrl.error}<Alert tone="danger">{ctrl.error}</Alert>{/if}
   {#if ctrl.quotasError}<Alert tone="warning">{ctrl.quotasError}</Alert>{/if}
 
-  {#if ctrl.loading}
-    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('page.title') })} />
-  {:else if ctrl.error && ctrl.volumes.length === 0 && ctrl.tab === 'volumes'}
-    <!-- The failed request is represented by the alert, never an empty success. -->
-  {:else if ctrl.volumes.length === 0 && ctrl.tab === 'volumes'}
+  {#if ctrl.volumesKnown && ctrl.volumes.length === 0 && ctrl.tab === 'volumes'}
     <VolumesEmptyState onCreate={() => ctrl.showModal = true} />
   {:else}
 
     {#if ctrl.tab === 'volumes'}
       <div id="volume-resource-panel" role="tabpanel" aria-labelledby="volume-resource-tabs-volumes" tabindex="0" data-tour="volume-list">
-      {#if sortedVolumes.length === 0}<p class="py-6 text-sm text-ink-2" role="status">{t('page.noMatches')}</p>{/if}
+      {#if ctrl.volumesKnown && sortedVolumes.length === 0}<p class="py-6 text-sm text-ink-2" role="status">{t('page.noMatches')}</p>{/if}
       <VolumeListTable
         volumes={pageVolumes}
+        loading={ctrl.loading}
         view={volumeView}
         selectedVolumeId={ctrl.selectedVolumeId}
         deleting={ctrl.deleting}
@@ -305,9 +298,7 @@
       </div>
     {:else}
       <div id="snapshot-resource-panel" role="tabpanel" aria-labelledby="volume-resource-tabs-snapshots" tabindex="0">
-      {#if ctrl.snapshotsLoading}<LoadingState variant="section" label={tl('state.loadingNamed', { name: t('snapshotsPage.title') })} />
-      {:else if ctrl.snapshotsError}<Alert tone="danger">{ctrl.snapshotsError}<Button variant="outline" onclick={() => ctrl.fetchSnapshots(true)}>{t('page.retry')}</Button></Alert>
-      {:else}
+      {#if ctrl.snapshotsError}<Alert tone="danger">{ctrl.snapshotsError}<Button variant="outline" onclick={() => ctrl.fetchSnapshots(true)}>{t('page.retry')}</Button></Alert>{/if}
       <BulkSelectionOverlay
         count={snapshotSelection.count}
         ariaLabel={t('page.snapshotBulkLabel')}
@@ -317,6 +308,7 @@
       />
       <SnapshotListTable
         snapshots={pageSnapshots}
+        loading={ctrl.snapshotsLoading}
         view={snapshotView}
         deleting={ctrl.deleting}
         selectedIds={snapshotSelection.ids}
@@ -329,10 +321,9 @@
         onActionMenuClose={() => (ctrl.openSnapshotActionMenu = null)}
         onDelete={ctrl.deleteSnapshot}
       />
-      {/if}
       </div>
     {/if}
-    {#if ctrl.tab === 'volumes' || (!ctrl.snapshotsLoading && !ctrl.snapshotsError)}
+    {#if ctrl.tab === 'volumes' ? ctrl.volumesKnown : ctrl.snapshotsKnown}
     <footer class="flex flex-wrap items-end justify-between gap-3" data-testid="project-volume-footer">
       <Field label={t('page.pageSize')} for="project-volume-page-size"><SelectInput id="project-volume-page-size" value={String(pageSize)} onchange={(event) => { pageSize = Number((event.target as HTMLSelectElement).value); resetListPage(); }}>{#each [10, 20, 30] as size}<option value={String(size)}>{size}</option>{/each}</SelectInput></Field>
       <Pagination class="!mt-0" page={currentPage} totalPages={Math.max(1, Math.ceil(resultCount / pageSize))} hasPrev={currentPage > 1} hasNext={currentPage * pageSize < resultCount} note={t('page.resultCount', { filtered: resultCount, total: ctrl.tab === 'volumes' ? ctrl.volumes.length : ctrl.snapshots.length })} onPrev={() => { setPage(currentPage - 1); volumeSelection.clear(); snapshotSelection.clear(); }} onNext={() => { setPage(currentPage + 1); volumeSelection.clear(); snapshotSelection.clear(); }} />
