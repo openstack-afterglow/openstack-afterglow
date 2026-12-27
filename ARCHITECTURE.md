@@ -2697,9 +2697,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b40e459f424daa68032de28bd34740b0b2d7f42855f5aa5c0c2258fdeeeef676",
-  "reviewed_at": "2026-12-27T07:02:37Z",
-  "summary": "Verified MCP reservation catalogue (SQL 144) against source; noted built-in Lumen delegation stays on catalogue 1"
+  "source_sha256": "993f2cb73c34a00e7f12e3bf03f581a87a690aba3ba9edc1a249f3876a6f676b",
+  "reviewed_at": "2026-12-27T07:07:57Z",
+  "summary": "Added reservation create/extend preview-confirm coverage; architecture text unchanged"
 }
 ```
 <!-- architecture-review:end -->

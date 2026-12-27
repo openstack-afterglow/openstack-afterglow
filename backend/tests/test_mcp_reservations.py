@@ -156,3 +156,102 @@ async def test_reservation_read_service_storage_isolates_user_and_project(actor_
                 await tools._connection(context, tools.BookingId(reservation_id=booking))
     finally:
         await engine.dispose()
+
+
+def _mutation_harness(monkeypatch):
+    bind = AsyncMock(side_effect=lambda principal, project, *, operation: principal)
+    monkeypatch.setattr(registry, "resolve_principal_target", bind)
+    claim = AsyncMock(return_value=SimpleNamespace(state="claimed", invocation_id="invocation"))
+    monkeypatch.setattr(transport, "claim_mutation", claim)
+    monkeypatch.setattr(transport, "fail_pre_dispatch", AsyncMock())
+    monkeypatch.setattr(transport, "authorize_mutation_dispatch", AsyncMock(return_value=_principal(manage=True)))
+    monkeypatch.setattr(transport, "complete_mutation", AsyncMock())
+    monkeypatch.setattr(registry, "_refuse_held_resources", AsyncMock())
+    monkeypatch.setattr(transport, "current_principal", lambda: _principal(manage=True))
+    return bind, claim
+
+
+def _row(booking, start, end, status="scheduled"):
+    return {
+        "reservation_id": booking,
+        "status": status,
+        "instance_id": None,
+        "starts_at": start.isoformat(),
+        "ends_at": end.isoformat(),
+        "gpu_count": 1,
+        "gpu_profile": None,
+        "revision": "initial",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["resident", "on_demand"])
+async def test_create_previews_then_dispatches_to_the_matching_service(actor_connection, monkeypatch, mode):
+    bind, claim = _mutation_harness(monkeypatch)
+    booking, resident = str(uuid4()), str(uuid4())
+    start = datetime.now(UTC).replace(microsecond=0) + timedelta(days=1)
+    end = start + timedelta(hours=1)
+    request = {"reservation_id": booking, "starts_at": start.isoformat(), "ends_at": end.isoformat()}
+    if mode == "resident":
+        request.update(resident_id=resident, key_name="key")
+    else:
+        request["instance"] = {"image_id": "image", "flavor_id": "flavor", "key_name": "key"}
+    settings = {"mode": mode, "resident_instances": [{"resident_id": resident, "status": "ready"}]}
+    monkeypatch.setattr(tools.gpu_resident, "get_settings", AsyncMock(return_value=settings))
+    on_resident = AsyncMock(return_value=_row(booking, start, end))
+    on_demand = AsyncMock(return_value=_row(booking, start, end))
+    monkeypatch.setattr(tools.gpu_resident, "create_resident_reservation", on_resident)
+    monkeypatch.setattr(tools.gpu_reservations, "create_reservation", on_demand)
+    name = "afterglow_reservation_create"
+    args = {"booking": request, "idempotency_key": "test-create-1"}
+
+    preview = await transport._call_tool(name, args)
+    assert preview["preview"]["destructive"] is False
+    claim.assert_not_called()
+    on_resident.assert_not_called()
+    on_demand.assert_not_called()
+
+    result = await transport._call_tool(name, {**args, "confirmation": preview["confirmation"]})
+    assert result["reservation_id"] == booking
+    used, unused = (on_resident, on_demand) if mode == "resident" else (on_demand, on_resident)
+    used.assert_awaited_once()
+    unused.assert_not_called()
+    assert all(call.kwargs["operation"] == "create" for call in bind.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_extend_previews_own_booking_and_rejects_changed_arguments(actor_connection, monkeypatch):
+    bind, claim = _mutation_harness(monkeypatch)
+    booking = str(uuid4())
+    start = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=5)
+    end = start + timedelta(hours=1)
+    later = end + timedelta(hours=1)
+    own = AsyncMock(return_value=_row(booking, start, end, "active"))
+    monkeypatch.setattr(tools.gpu_resident_status, "own_reservation", own)
+    options = AsyncMock(return_value={"extendable": True, "latest_ends_at": later.isoformat()})
+    monkeypatch.setattr(tools.gpu_reservation_extension, "options", options)
+    extend = AsyncMock(return_value=_row(booking, start, later, "active"))
+    monkeypatch.setattr(tools.gpu_reservation_extension, "extend", extend)
+    name = "afterglow_reservation_extend"
+    args = {
+        "reservation_id": booking,
+        "extension": {"ends_at": later.isoformat()},
+        "idempotency_key": "test-extend-1",
+    }
+
+    preview = await transport._call_tool(name, args)
+    claim.assert_not_called()
+    extend.assert_not_called()
+    shorter = {"ends_at": (later - timedelta(minutes=1)).isoformat()}
+    with pytest.raises(ValueError, match="does not match"):
+        await transport._call_tool(name, {**args, "extension": shorter, "confirmation": preview["confirmation"]})
+    extend.assert_not_called()
+    result = await transport._call_tool(name, {**args, "confirmation": preview["confirmation"]})
+    assert result["ends_at"] == later.isoformat()
+    extend.assert_awaited_once()
+    assert all(call.kwargs["operation"] == "update" for call in bind.await_args_list)
+
+    own.side_effect = HTTPException(404, "gpu_reservation_not_found")
+    with pytest.raises(ValueError, match="not_found"):
+        await transport._call_tool(name, args)
+    extend.assert_awaited_once()
