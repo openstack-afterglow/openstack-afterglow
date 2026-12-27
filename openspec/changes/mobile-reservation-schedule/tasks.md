@@ -1,0 +1,3 @@
+- [ ] Mobile timeline, filters, notice and help.
+- [ ] Mobile booking sheet and compact device checklist.
+- [ ] Localize, verify, document and stamp the source.
