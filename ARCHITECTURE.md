@@ -2699,9 +2699,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9c2b2ab60a875e0eea00ae1fd6f02b2e85774d2da2867f380f364666283c8100",
-  "reviewed_at": "2026-12-27T07:01:14Z",
-  "summary": "Reviewed booking account resolution: guest ownership records, suffix fallback, access disclosure and propagation"
+  "source_sha256": "39176620822e43ce02763e06b379ea756a96dbd0069dd8c000c1223ffe41c0ea",
+  "reviewed_at": "2026-12-27T08:00:52Z",
+  "summary": "Reviewed booking account resolution: guest-owned name per user with name_<8 hex> fallback for foreign accounts, resolved before the grant claim; account shown only after access opens."
 }
 ```
 <!-- architecture-review:end -->
