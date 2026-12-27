@@ -2752,9 +2752,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "1be14af357b767ebcafe57fe60e6d09dc6490a9a2f4caa4627b896e482b4a881",
-  "reviewed_at": "2026-12-27T23:24:28Z",
-  "summary": "1.58.34 통합: 분할 사이드바·아이콘 레일·인셋 우측 패널·압축 페이지 셸(feat/design-layout) 병합 검토. 로딩 슬롯·이미지 스튜디오와 함께 유지되며 표시 전용으로 API·스키마·설정 변경 없음"
+  "source_sha256": "46ded9e5cc478702efc5c78768292d12fb6ef648f1f699871fc00c813b3feec3",
+  "reviewed_at": "2026-12-27T23:36:24Z",
+  "summary": "Release 1.58.34: MCP project service tools, design motion, loading, layout, image effects"
 }
 ```
 <!-- architecture-review:end -->
