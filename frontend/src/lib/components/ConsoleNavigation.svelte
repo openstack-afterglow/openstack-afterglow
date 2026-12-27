@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/stores';
 	import type { NavItem, NavSection } from '$lib/config/nav';
@@ -124,9 +124,44 @@
 		}
 		return match;
 	});
-	const hasContext = $derived(current !== null && $page.url.pathname !== rootHref && (current.items !== visibleOverview || !current.item.topLevel));
+	// Overview roots keep the column too (DESIGN.md rule 8); only standalone workspaces (topLevel hubs) give it up.
+	const hasContext = $derived(current !== null && (current.items !== visibleOverview || !current.item.topLevel));
+	// From 768px the all-services menu docks into the same column as the page menu (DESIGN.md rule 6).
+	const dockedMenu = $derived(!mobile && $sidebarOpen);
+	const sidebarState = $derived(dockedMenu ? 'expanded' : hasContext ? ($sidebarExpanded ? 'expanded' : 'collapsed') : 'hidden');
+	// Width transitions start after the first frame so that a restored or hidden state never animates on load.
+	let motionReady = $state(false);
+	onMount(() => {
+		const frame = requestAnimationFrame(() => { motionReady = true; });
+		return () => cancelAnimationFrame(frame);
+	});
+	let menuOpenerId = 'app-sidebar-trigger';
+	function openAllServices() {
+		menuOpenerId = 'app-service-all-services';
+		sidebarOpen.open();
+	}
+	/** Non-modal: focus moves into the docked menu and returns to its opener, the page stays usable. */
+	function dockedMenuFocus(node: HTMLElement) {
+		queueMicrotask(() => node.querySelector<HTMLElement>('#app-navigation-close')?.focus({ preventScroll: true }));
+		return {
+			destroy() {
+				const hadFocus = node.contains(document.activeElement) || document.activeElement === document.body;
+				const openerId = menuOpenerId;
+				menuOpenerId = 'app-sidebar-trigger';
+				if (hadFocus) queueMicrotask(() => (document.getElementById(openerId) ?? document.getElementById('app-sidebar-trigger'))?.focus({ preventScroll: true }));
+			},
+		};
+	}
+	function closeDockedMenu(event: KeyboardEvent) {
+		if (!dockedMenu || event.key !== 'Escape' || event.defaultPrevented) return;
+		const target = event.target as HTMLElement | null;
+		// A panel or field elsewhere owns its own Escape.
+		if (target && target !== document.body && target.id !== 'app-sidebar-trigger' && !target.closest('#app-service-sidebar')) return;
+		event.preventDefault();
+		sidebarOpen.close();
+	}
 	$effect(() => {
-		document.documentElement.dataset.consoleSidebar = hasContext ? ($sidebarExpanded ? 'expanded' : 'collapsed') : 'hidden';
+		document.documentElement.dataset.consoleSidebar = sidebarState;
 		return () => { delete document.documentElement.dataset.consoleSidebar; };
 	});
 	const pageTitle = $derived(current?.item.label ?? derivePageTitle($page.url.pathname));
@@ -158,9 +193,68 @@
 	}
 </script>
 
-{#if hasContext}
-	<div class="hidden w-[var(--app-sidebar-offset)] shrink-0 md:block" aria-hidden="true"></div>
-	<aside id="app-service-sidebar" aria-label={t('accessibility.pageMenu')} class="fixed bottom-0 left-0 top-[var(--app-header-height)] z-[var(--z-sidebar)] hidden w-[var(--app-sidebar-offset)] flex-col border-r border-line bg-surface-base md:flex">
+<svelte:window onkeydown={closeDockedMenu} />
+
+<!-- One docked column: it takes its own width, pushes the content and is separated by a single divider. -->
+<div class="console-sidebar-space hidden w-[var(--app-sidebar-offset)] shrink-0 md:block" data-motion={motionReady ? 'ready' : undefined} aria-hidden="true"></div>
+{#if !mobile}
+<aside id="app-service-sidebar" aria-label={dockedMenu ? t(rootHref === '/admin' ? 'accessibility.adminNavigation' : 'accessibility.userNavigation') : t('accessibility.pageMenu')} inert={sidebarState === 'hidden'} aria-hidden={sidebarState === 'hidden' ? 'true' : undefined} data-state={sidebarState} data-motion={motionReady ? 'ready' : undefined} class="console-sidebar fixed bottom-0 left-0 top-[var(--app-header-height)] z-[var(--z-sidebar)] hidden w-[var(--app-sidebar-offset)] flex-col overflow-hidden border-r border-line bg-surface-base md:flex">
+	<!-- Contents keep their final width while the column animates, so labels never wrap or squeeze. -->
+	<div class="console-sidebar-content flex h-full min-h-0 flex-col" data-collapsed={sidebarState === 'collapsed' ? '' : undefined}>
+	{#if dockedMenu}
+		<div id="app-navigation-menu" data-navigation-layout="docked" use:dockedMenuFocus class="flex min-h-0 flex-1 flex-col">
+			<div class="flex min-h-16 shrink-0 items-center gap-2 border-b border-line px-4 py-2">
+				<h2 class="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold text-ink-0">{t('accessibility.allMenu')}</h2>
+				<button id="app-navigation-close" type="button" onclick={() => sidebarOpen.close()} aria-label={t('accessibility.closeAllMenu')} title={t('accessibility.closeAllMenu')} class="flex size-11 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-surface-sunken hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+					<svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 6 12 12M6 18 18 6" /></svg>
+				</button>
+			</div>
+			<div class="flex min-h-0 flex-1 flex-col">
+			<div data-navigation-shortcuts class="min-h-0 max-h-[60%] shrink-0 overflow-y-auto border-b border-line px-3 py-3">
+				<nav aria-label={t('sections.hub')} class="space-y-0.5">
+					<h2 class="px-3 pb-1 text-xs font-medium text-ink-2">{t('sections.hub')}</h2>
+					{#each visibleOverview as item (item.href)}{@render destinationRow(item, false)}{/each}
+				</nav>
+				{#if pinned.length}
+					<section class="mt-3 space-y-0.5" aria-label={t('sections.favorites')}>
+						<h2 class="px-3 pb-1 text-xs font-medium text-ink-2">{t('sections.favorites')}</h2>
+						{#each pinned as item (item.href)}{@render destinationRow(item)}{/each}
+					</section>
+				{/if}
+			</div>
+			<div class="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+				<div class="mb-3 lg:hidden">
+					<Button variant="secondary" onclick={openSearch} class="w-full" ariaLabel={t('accessibility.search')}>
+						<svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-4.35-4.35M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0" /></svg>
+						{t('actions.searchResources')}
+					</Button>
+				</div>
+				<label for="console-service-search" class="mb-1 block text-xs text-ink-2">{t('actions.searchServices')}</label>
+				<TextInput id="console-service-search" type="search" bind:value={serviceQuery} class="mb-3 w-full" />
+				<p class="mb-3 break-words text-xs text-ink-2">{scopeLabel}</p>
+				{#if serviceQuery.trim()}
+					<nav aria-label={t('actions.searchServices')} class="mb-3 space-y-0.5">
+						{#each matchedDestinations as item (item.href)}{@render destinationRow(item)}{/each}
+						{#if matchedDestinations.length === 0}<p class="px-3 py-2 text-sm text-ink-2">{t('search.noMatches')}</p>{/if}
+					</nav>
+				{:else}
+				<button type="button" onclick={() => allServicesExpanded = !allServicesExpanded} aria-expanded={allServicesExpanded} aria-controls="console-service-catalog" class="nav-item w-full justify-between gap-2 text-left">
+					<span>{t('accessibility.allServices')}</span>
+					<svg class="nav-chevron size-3.5 shrink-0" class:rotate-90={allServicesExpanded} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m9 5 7 7-7 7" /></svg>
+				</button>
+				{#if allServicesExpanded}
+				{@render serviceCatalog()}
+				{/if}
+				{/if}
+			</div>
+			</div>
+			<p class="shrink-0 px-6 pb-3 text-xs text-ink-2">{$siteConfig.site_name === 'Afterglow' ? 'Afterglow' : `${$siteConfig.site_name} · Powered by Afterglow`}</p>
+			<div class="min-h-0 max-h-[35%] shrink-0 overflow-y-auto border-t border-line">
+				<ExperienceSupportCode />
+				{#if footer}{@render footer()}{/if}
+			</div>
+		</div>
+	{:else if hasContext}
 		<div class="flex min-h-16 shrink-0 items-center gap-2 py-2" class:px-4={$sidebarExpanded} class:justify-center={!$sidebarExpanded}>
 			{#if $sidebarExpanded}
 				{#if current?.icon}<svg class="size-5 shrink-0 text-ink-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d={current.icon} /></svg>{/if}
@@ -174,7 +268,7 @@
 			</button>
 		</div>
 		<div class="mb-2 shrink-0 border-b border-line pb-2" class:px-3={$sidebarExpanded}>
-			<button type="button" onclick={sidebarOpen.open} aria-haspopup="dialog" aria-controls="app-navigation-menu" aria-expanded={$sidebarOpen} title={t('accessibility.allServices')} class="nav-item service-nav-item w-full gap-3 text-left" class:nav-compact={!$sidebarExpanded}>
+			<button type="button" id="app-service-all-services" onclick={openAllServices} aria-controls="app-navigation-menu" aria-expanded={$sidebarOpen} title={t('accessibility.allServices')} class="nav-item service-nav-item w-full gap-3 text-left" class:nav-compact={!$sidebarExpanded}>
 				<svg class="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m10 6-6 6 6 6M4 12h16" /></svg>
 				<span class:sr-only={!$sidebarExpanded}>{t('accessibility.allServices')}</span>
 			</button>
@@ -193,13 +287,14 @@
 				{#if footer}{@render footer()}{/if}
 			</div>
 		{/if}
-	</aside>
+	{/if}
+	</div>
+</aside>
 {/if}
 
-{#if $sidebarOpen}
+{#if mobile && $sidebarOpen}
 	<div use:dialogFocus={{ enabled: true, onEscape: () => sidebarOpen.close(), initialFocus: '#app-navigation-close' }} role="dialog" aria-modal="true" aria-label={t('accessibility.allMenu')} tabindex="-1" class="fixed inset-0 z-[var(--z-modal)]">
 		<div onclick={() => sidebarOpen.close()} aria-hidden="true" data-navigation-backdrop class="motion-fade absolute inset-0 cursor-default bg-surface-scrim-soft"></div>
-		{#if mobile}
 		<aside id="app-navigation-menu" aria-label={rootHref === '/admin' ? t('accessibility.adminNavigation') : t('accessibility.userNavigation')} data-navigation-layout="mobile" class="motion-enter relative flex h-[100dvh] w-full flex-col bg-surface-base">
 			<div class="flex h-[var(--app-header-height)] shrink-0 items-center justify-between gap-2 border-b border-line px-3">
 				<a href={rootHref} onclick={selectPage} class="flex min-w-0 items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink-0 transition-colors hover:text-ink-1" title={$siteConfig.site_name}>
@@ -254,63 +349,6 @@
 				</div>
 			</div>
 		</aside>
-		{:else}
-		<aside id="app-navigation-menu" aria-label={rootHref === '/admin' ? t('accessibility.adminNavigation') : t('accessibility.userNavigation')} class="motion-enter relative flex h-[100dvh] w-[min(var(--app-sidebar-width),100vw)] flex-col bg-surface-base shadow-[var(--shadow-restraint)]">
-			<div class="flex h-[var(--app-header-height)] shrink-0 items-center gap-2 border-b border-line px-3 sm:gap-3 md:px-6">
-				<button id="app-navigation-close" type="button" onclick={() => sidebarOpen.close()} aria-label={t('accessibility.closeAllMenu')} class="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-surface-sunken hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] lg:size-9">
-					<svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 6 12 12M6 18 18 6" /></svg>
-				</button>
-				<a href={rootHref} onclick={selectPage} class="flex min-w-0 items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink-0 transition-colors hover:text-ink-1" title={$siteConfig.site_name}>
-					<img src="/afterglow-symbol.svg" alt="" width="24" height="24" class="shrink-0" />
-					<span class="max-w-36 truncate">{$siteConfig.site_name}</span>
-				</a>
-			</div>
-			<div class="flex min-h-0 flex-1 flex-col">
-			<div data-navigation-shortcuts class="min-h-0 max-h-[60%] shrink-0 overflow-y-auto border-b border-line px-3 py-3">
-				<nav aria-label={t('sections.hub')} class="space-y-0.5">
-					<h2 class="px-3 pb-1 text-xs font-medium text-ink-2">{t('sections.hub')}</h2>
-					{#each visibleOverview as item (item.href)}{@render destinationRow(item, false)}{/each}
-				</nav>
-				{#if pinned.length}
-					<section class="mt-3 space-y-0.5" aria-label={t('sections.favorites')}>
-						<h2 class="px-3 pb-1 text-xs font-medium text-ink-2">{t('sections.favorites')}</h2>
-						{#each pinned as item (item.href)}{@render destinationRow(item)}{/each}
-					</section>
-				{/if}
-			</div>
-			<div class="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-				<div class="mb-3 lg:hidden">
-					<Button variant="secondary" onclick={openSearch} class="w-full" ariaLabel={t('accessibility.search')}>
-						<svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-4.35-4.35M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0" /></svg>
-						{t('actions.searchResources')}
-					</Button>
-				</div>
-				<label for="console-service-search" class="mb-1 block text-xs text-ink-2">{t('actions.searchServices')}</label>
-				<TextInput id="console-service-search" type="search" bind:value={serviceQuery} class="mb-3 w-full" />
-				<p class="mb-3 break-words text-xs text-ink-2">{scopeLabel}</p>
-				{#if serviceQuery.trim()}
-					<nav aria-label={t('actions.searchServices')} class="mb-3 space-y-0.5">
-						{#each matchedDestinations as item (item.href)}{@render destinationRow(item)}{/each}
-						{#if matchedDestinations.length === 0}<p class="px-3 py-2 text-sm text-ink-2">{t('search.noMatches')}</p>{/if}
-					</nav>
-				{:else}
-				<button type="button" onclick={() => allServicesExpanded = !allServicesExpanded} aria-expanded={allServicesExpanded} aria-controls="console-service-catalog" class="nav-item w-full justify-between gap-2 text-left">
-					<span>{t('accessibility.allServices')}</span>
-					<svg class="nav-chevron size-3.5 shrink-0" class:rotate-90={allServicesExpanded} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m9 5 7 7-7 7" /></svg>
-				</button>
-				{#if allServicesExpanded}
-				{@render serviceCatalog()}
-				{/if}
-				{/if}
-			</div>
-			</div>
-			<p class="shrink-0 px-6 pb-3 text-xs text-ink-2">{$siteConfig.site_name === 'Afterglow' ? 'Afterglow' : `${$siteConfig.site_name} · Powered by Afterglow`}</p>
-			<div class="min-h-0 max-h-[35%] shrink-0 overflow-y-auto border-t border-line">
-				<ExperienceSupportCode />
-				{#if footer}{@render footer()}{/if}
-			</div>
-		</aside>
-		{/if}
 	</div>
 {/if}
 
@@ -353,6 +391,24 @@
 {/snippet}
 
 <style>
+	.console-sidebar-space[data-motion='ready'],
+	.console-sidebar[data-motion='ready'] {
+		transition: width var(--motion-duration-panel) var(--motion-ease-emphasized), visibility 0s;
+	}
+	/* The column and its divider leave the tree only after the collapse has finished. */
+	.console-sidebar[data-state='hidden'] {
+		visibility: hidden;
+	}
+	.console-sidebar[data-state='hidden'][data-motion='ready'] {
+		transition: width var(--motion-duration-panel) var(--motion-ease-emphasized), visibility 0s linear var(--motion-duration-panel);
+	}
+	.console-sidebar-content {
+		width: calc(var(--app-sidebar-width) - 1px);
+		flex-shrink: 0;
+	}
+	.console-sidebar-content[data-collapsed] {
+		width: calc(var(--app-sidebar-collapsed-width) - 1px);
+	}
 	.nav-item {
 		display: flex;
 		min-height: 2.25rem;
