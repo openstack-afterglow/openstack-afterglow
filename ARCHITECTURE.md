@@ -2727,9 +2727,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "534780e69429c2159139f7d3f8f0f857119a0fae42ed78bb2c8269218e3f8d92",
-  "reviewed_at": "2026-12-27T16:49:05Z",
-  "summary": "Release 1.58.32: end-of-booking GPU check, DCGM exporter on external servers"
+  "source_sha256": "e959d2edc2306959e9c61bde10c20a05f33c4c19871b63e7997bf555a818fbf0",
+  "reviewed_at": "2026-12-27T16:52:33Z",
+  "summary": "Booking progress card resumes near its start"
 }
 ```
 <!-- architecture-review:end -->
