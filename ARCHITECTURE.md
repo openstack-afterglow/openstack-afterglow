@@ -2715,9 +2715,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "93cd357f52c8b4413d50f4d7d7aaf7f4022c63e2cd5e5e62b6e5b8ecd00bea12",
-  "reviewed_at": "2026-12-27T09:14:07Z",
-  "summary": "Integrate resident session-end auditing with UID-bound account resolution, GPU limits and cross-architecture guest setup"
+  "source_sha256": "c5adb4ebec384ff2374b3edfaafd292879fb33e8276a302e0e9f105f354d8826",
+  "reviewed_at": "2026-12-27T09:20:55Z",
+  "summary": "Integrate resident session-end auditing with UID-bound account resolution and verify their shared test contracts"
 }
 ```
 <!-- architecture-review:end -->

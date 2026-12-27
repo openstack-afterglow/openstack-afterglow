@@ -1944,7 +1944,7 @@ async def test_the_account_the_guest_resolved_is_used_for_access_sync_and_withdr
     await gpu_resident._maintain_resident(await gpu_resident._read_resident(lane.resident_id), start)
     await gpu_resident._revoke(await base._read_reservation(row.reservation_id), start + timedelta(hours=1))
     assert _access_calls(vm, "sync") == [["sync", f"active:{resolved}:{row.reservation_id}:off"]]
-    assert _access_calls(vm, "revoke") == [["revoke", resolved, row.reservation_id]]
+    assert _access_calls(vm, "revoke") == [["revoke", resolved, row.reservation_id, "all"]]
 
 
 @pytest.mark.parametrize(

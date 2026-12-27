@@ -83,7 +83,9 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
         assert script.count(old) == 1
         script = script.replace(old, new)
 
-    script = script.replace("case $action in\ngrant)", 'end_audit() { return "$4"; }\ncase $action in\ngrant)')
+    dispatch = "case $action in\nresolve)"
+    assert script.count(dispatch) == 1
+    script = script.replace(dispatch, 'end_audit() { return "$4"; }\n' + dispatch)
 
     def run(*arguments, stdin=""):
         log.write_text("")
@@ -106,7 +108,7 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     state = log.parent / "state"
     # A leftover intent from an interrupted older grant cannot confer ownership.
     (state / "stranger.creating").touch()
-    assert run("revoke", "stranger", ours) == (0, [])
+    assert run("revoke", "stranger", ours) == (75, [])
     assert run("grant", "stranger", *grant[2:], stdin=key + "\n") == (67, [])
     assert not (state / "stranger.uid").exists()
     assert run(*grant, stdin=key + "\n") == (0, ["expire= key=yes"])
