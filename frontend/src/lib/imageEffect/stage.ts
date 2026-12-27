@@ -75,10 +75,16 @@ function rgb(color: string): RGB {
 	const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
 	return [r / 255, g / 255, b / 255];
 }
-/** The box carries the product's tokens as its background and text colour. */
+/**
+ * The box names the product's tokens as `--fx-bg` / `--fx-ink`. Custom properties hold the new theme as
+ * soon as the class changes; `background-color` itself is still mid-transition at that moment.
+ */
 function readTheme(host: HTMLElement): Theme {
 	const style = getComputedStyle(host);
-	return { bg: rgb(style.backgroundColor), ink: rgb(style.color) };
+	return {
+		bg: rgb(style.getPropertyValue('--fx-bg').trim() || style.backgroundColor),
+		ink: rgb(style.getPropertyValue('--fx-ink').trim() || style.color)
+	};
 }
 const lerp = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const luminance = ([r, g, b]: RGB) => 0.2126 * r + 0.7152 * g + 0.0722 * b;

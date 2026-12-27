@@ -128,8 +128,8 @@
 
 <style>
 	.image-effect { width: 100%; min-width: 0; }
-	/* The box's background and text colour are the theme of the dots. */
-	.stage { position: relative; width: 100%; margin-inline: auto; overflow: hidden; border-radius: 14px; background: var(--color-surface-canvas); color: var(--color-ink-0); isolation: isolate; transition: background-color .48s, color .48s; }
+	/* `--fx-bg` and `--fx-ink` are the theme of the dots. */
+	.stage { --fx-bg: var(--color-surface-canvas); --fx-ink: var(--color-ink-0); position: relative; width: 100%; margin-inline: auto; overflow: hidden; border-radius: 14px; background: var(--fx-bg); color: var(--fx-ink); isolation: isolate; transition: background-color .48s, color .48s; }
 	.cover .stage { border-radius: 0; }
 	canvas, img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 	img.pending { opacity: 0; }
