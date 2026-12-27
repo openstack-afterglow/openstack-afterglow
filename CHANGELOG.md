@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 외부 Ubuntu GPU 서버에 공식 NVIDIA DCGM exporter를 설치하고, 외부 포트를 열지 않고 관리 SSH로 약 60초마다 수집합니다. 상세 화면에서 설치 상태와 차단 이유를 확인할 수 있습니다.
+- External Ubuntu GPU servers can use the official NVIDIA DCGM exporter over management SSH at roughly 60-second intervals, without opening an inbound port. Server details show installation status and blockers.
+
 ## [1.58.31] - 2026-12-27 (UTC)
 
 ### Fixed

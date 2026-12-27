@@ -2727,9 +2727,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d94217bf9c7d603e2d28ebc9ef60d645f7ff992abe79171ab8fdf478cb4ce6bf",
-  "reviewed_at": "2026-12-27T16:41:11Z",
-  "summary": "External DCGM package ownership, pinned SSH worker, minute history and opt-in manager endpoint reviewed"
+  "source_sha256": "31ab87aed3150ab84bb2f9f9a857080802e7ec08b9c3a5cc78b5978ae32d09ea",
+  "reviewed_at": "2026-12-27T16:43:42Z",
+  "summary": "Reviewed external DCGM backend, manager detail, six-hour graphs, catalog and verification evidence"
 }
 ```
 <!-- architecture-review:end -->

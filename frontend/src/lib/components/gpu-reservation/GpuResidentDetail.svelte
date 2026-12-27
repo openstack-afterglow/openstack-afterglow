@@ -8,6 +8,7 @@
 	import GpuSpec from './GpuSpec.svelte';
 	import ResidentGraphs from './ResidentGraphs.svelte';
 	import ExternalServerCheck from './ExternalServerCheck.svelte';
+	import ExternalServerMonitoring from './ExternalServerMonitoring.svelte';
 	import ExternalServerReboot from './ExternalServerReboot.svelte';
 	import ResidentProtection from './ResidentProtection.svelte';
 	import ResidentResize from './ResidentResize.svelte';
@@ -317,6 +318,8 @@
 			{#key $scope}
 				<ResidentGraphs {resident} token={$auth.token} projectId={$auth.projectId} />
 				{#if details.canManage && resident.external}
+					<ExternalServerMonitoring residentId={resident.resident_id} status={resident.status}
+						monitoring={resident.external.monitoring} removalError={resident.last_error_code} token={$auth.token} projectId={$auth.projectId} />
 					<ExternalServerCheck residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />
 					<ExternalServerReboot residentId={resident.resident_id} name={resident.name} allowed={resident.external.reboot_allowed === true}
 						token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />

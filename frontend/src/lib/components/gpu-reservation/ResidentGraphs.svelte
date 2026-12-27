@@ -15,7 +15,7 @@
 	let { resident, token, projectId }: { resident: ResidentInstance; token: string; projectId: string } = $props();
 
 	const REFRESH_MS = 60_000;
-	const PERIODS = { '1d': 1, '3d': 3, '1w': 7, '2w': 14 } as const;
+	const PERIODS = { '6h': 0.25, '1d': 1, '3d': 3, '1w': 7, '2w': 14 } as const;
 	type Period = keyof typeof PERIODS;
 	const id = $props.id();
 	let period = $state<Period>('1d');
@@ -26,7 +26,7 @@
 
 	$effect(() => {
 		const days = PERIODS[period];
-		const step = HISTORY_TILES[period].step;
+		const step = period === '6h' ? 60 : HISTORY_TILES[period].step;
 		const path = resident.resident_id;
 		const request = new AbortController();
 		answer = null;
@@ -117,7 +117,7 @@
 		<p class="mt-1 text-sm text-ink-2">{t('detail.description')}</p>
 		<div class="my-3 flex flex-wrap items-center gap-3">
 			<ToggleGroup value={period} ariaLabel={t('detail.range')} onchange={(next) => (period = next as Period)} options={[
-				{ value: '1d', label: tr('timeline.rangeDay') }, { value: '3d', label: tr('timeline.rangeThreeDays') },
+				{ value: '6h', label: tr('timeline.rangeSixHours') }, { value: '1d', label: tr('timeline.rangeDay') }, { value: '3d', label: tr('timeline.rangeThreeDays') },
 				{ value: '1w', label: tr('timeline.rangeWeek') }, { value: '2w', label: tr('timeline.rangeTwoWeeks') },
 			]} />
 			{#if resident.gpu_count > 1}

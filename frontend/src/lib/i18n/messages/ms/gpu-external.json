@@ -132,5 +132,18 @@
 	"error.setup_port": "Port SSH yang dimasukkan tidak menjawab. SSH menggunakan port lain pada pelayan.",
 	"error.setup_not_manager": "Orang yang membuat arahan ini tidak lagi mengurus domain ini.",
 	"error.setup_packages_later": "Belum selesai. Lihat hasilnya pada skrin pakej.",
-	"error.setup_packages_failed": "Maklumat pakej tidak dapat dibaca. Anda boleh menyemak semula pada skrin pakej."
+	"error.setup_packages_failed": "Maklumat pakej tidak dapat dibaca. Anda boleh menyemak semula pada skrin pakej.",
+	"monitoring.title": "Pemantauan DCGM",
+	"monitoring.not_installed": "Belum dipasang",
+	"monitoring.queued": "Pemasangan dalam baris gilir",
+	"monitoring.installed": "Dipasang",
+	"monitoring.blocked": "Pemasangan disekat",
+	"monitoring.install": "Pasang pemantauan",
+	"monitoring.requestError": "Tidak dapat meminta pemasangan.",
+	"monitoring.reason.ssh_failed": "Semak sambungan SSH pengurusan.",
+	"monitoring.reason.repo_missing": "Pakej DCGM tiada dalam repositori APT sedia ada.",
+	"monitoring.reason.conflict": "Terdapat konflik dengan pakej atau perkhidmatan sedia ada. Pemacu dan perkhidmatan sedia ada tidak diubah.",
+	"monitoring.reason.prerequisites": "Versi Ubuntu yang disokong, pemacu NVIDIA dan alat sistem diperlukan.",
+	"monitoring.reason.metrics_unavailable": "Pengeksport tidak mengembalikan sampel GPU yang sah.",
+	"monitoring.reason.other": "Pemasangan tidak selesai. Semak status pada hos."
 }

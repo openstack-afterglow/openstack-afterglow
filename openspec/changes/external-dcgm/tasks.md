@@ -1,4 +1,0 @@
-- [x] Guard installation and removal with a guest ownership journal and narrowly scoped APT transaction.
-- [ ] Queue installation, sample DCGM over pinned SSH and expose manager-visible state.
-- [ ] Localize detail UI, document the feature, update catalog and architecture.
-- [ ] Verify fake SSH and isolated Ubuntu containers; no real hosts.
