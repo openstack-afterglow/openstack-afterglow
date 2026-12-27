@@ -1,0 +1,153 @@
+# Sourced in a subshell by the reservation guest tools installer; uses its safe apt transaction.
+rootless_install() {
+    local arch code docker_preexisting=0 distro version package
+    docker_reason=docker_unsupported
+    [[ -r /etc/os-release ]] || return 0
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    distro=$ID; version=$VERSION_ID; code=${VERSION_CODENAME-}
+    [[ $distro == ubuntu && ( $version == 22.04 || $version == 24.04 ) ]] || return 0
+    arch=$(dpkg --print-architecture)
+    [[ $arch == amd64 || $arch == arm64 ]] || return 0
+    docker_reason=docker_packages
+    if command -v docker >/dev/null || command -v dockerd >/dev/null || [[ -e /run/docker.sock ]] ||
+        systemctl cat docker.service docker.socket 2>/dev/null | grep '^# /' >/dev/null; then
+        docker_preexisting=1
+    fi
+    if (( ! docker_preexisting )); then
+        docker_reason=docker_repo
+        add_repo docker https://download.docker.com/linux/ubuntu/gpg '1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570' \
+            "deb [arch=$arch signed-by=/etc/apt/keyrings/afterglow-docker.asc] https://download.docker.com/linux/ubuntu $code stable" || return 1
+        docker_reason=docker_packages
+        packages=(docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras uidmap dbus-user-session slirp4netns)
+    else
+        # A package promising a different engine is not a remediation for an existing install.
+        # Permit already-installed extras (e.g. from Docker CE) or distro-provided rootless components.
+        docker_reason=docker_preserved
+        command -v docker >/dev/null || return 0
+        packages=(uidmap dbus-user-session slirp4netns)
+        if ! command -v dockerd-rootless.sh >/dev/null || ! command -v rootlesskit >/dev/null; then
+            # Only use an existing CE repository and only the matching extras version.
+            local engine_version
+            engine_version=$(dpkg-query -W -f='${Version}' docker-ce 2>/dev/null) || return 0
+            [[ -n $engine_version ]] || return 0
+            packages+=("docker-ce-rootless-extras=$engine_version")
+        fi
+        docker_reason=docker_packages
+    fi
+    apt_install_missing || return 1
+    docker_reason=docker_config
+    local tool
+    for tool in docker dockerd-rootless.sh rootlesskit newuidmap newgidmap; do command -v "$tool" >/dev/null || return 1; done
+    if [[ $version == 24.04 && $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null) == 1 ]]; then
+        local kit profile=/etc/apparmor.d/afterglow-rootlesskit
+        kit=$(readlink -f "$(command -v rootlesskit)") || return 1
+        [[ $kit == /usr/bin/rootlesskit ]] || return 1
+        if [[ ! -f /etc/apparmor.d/usr.bin.rootlesskit ]]; then
+            printf 'abi <abi/4.0>,\ninclude <tunables/global>\n%s flags=(unconfined) {\n  userns,\n}\n' "$kit" |
+                publish "$profile" 0644 || return 1
+            apparmor_parser -r "$profile" || return 1
+        fi
+    fi
+    install -d -m 0755 /etc/afterglow-rootless /etc/afterglow-rootless/accounts
+    publish /etc/systemd/user/afterglow-docker.service 0644 <<'UNIT' || return 1
+[Unit]
+Description=Afterglow booking Rootless Docker
+ConditionPathExists=/etc/afterglow-rootless/accounts/%u-%U
+
+[Service]
+Type=notify
+RuntimeDirectory=afterglow-docker
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=%t/afterglow-docker
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env dockerd-rootless.sh --host=unix://%t/afterglow-docker/docker.sock --data-root=%h/.local/share/afterglow-docker
+Delegate=yes
+KillMode=control-group
+Restart=on-failure
+TimeoutStopSec=15
+UNIT
+    publish /etc/profile.d/afterglow-rootless.sh 0644 <<'PROFILE' || return 1
+# An explicit Docker host or context still wins.
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}" ] &&
+    [ -f "/etc/afterglow-rootless/accounts/$(id -un)-$(id -u)" ]; then
+    export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/afterglow-docker/docker.sock"
+    systemctl --user start --no-block afterglow-docker.service >/dev/null 2>&1 || :
+fi
+PROFILE
+    # Intentionally no global unit enablement: only an enrolled user's own login starts it.
+    # Re-read active grants under the same lock used by grant and revoke.
+    local access=/var/lib/afterglow-resident-access file user uid bad=0
+    if [[ -d $access && ! -L $access ]]; then
+        (
+            flock -w 30 7 || exit 1
+            for file in "$access/"*.reservation; do
+                [[ -f $file && ! -L $file ]] || continue
+                user=${file##*/}; user=${user%.reservation}
+                uid=$(cat "$access/$user.uid" 2>/dev/null) || continue
+                [[ $(getent shadow "$user" | cut -d: -f8) != 1 ]] || continue
+                /bin/bash "$state/rootless-account.sh" "$user" "$uid" || bad=1
+            done
+            exit "$bad"
+        ) 7>"$access/lock" || return 1
+    fi
+    if [[ -f $state/rootless-cloud-user ]]; then
+        read -r user < "$state/rootless-cloud-user"
+        uid=$(id -u -- "$user") || return 1
+        /bin/bash "$state/rootless-account.sh" "$user" "$uid" || return 1
+    fi
+    docker_reason=docker_ready
+    if ! command -v nvidia-smi >/dev/null || ! timeout 8 nvidia-smi -L >/dev/null 2>&1; then return 0; fi
+    docker_reason=docker_gpu
+    if ! command -v nvidia-ctk >/dev/null; then
+        # Some Spark images already configure this repository. Use the same official upstream, pinned independently.
+        add_repo nvidia https://nvidia.github.io/libnvidia-container/gpgkey 'c880576d6cf75a48e5027a871bac70fd0421ab07d2b55f30877b21f1c87959c9' \
+            "deb [arch=$arch signed-by=/etc/apt/keyrings/afterglow-nvidia.asc] https://nvidia.github.io/libnvidia-container/stable/deb/$arch /" || return 1
+        packages=(nvidia-container-toolkit)
+        protect_driver=1 apt_install_missing || return 1
+    fi
+    # CDI is interpreted by Docker/runc; it doesn't use the legacy NVIDIA runtime or its global no-cgroups flag.
+    # Keep the spec out of the rootful engine's default search paths.
+    dockerd --help | grep -- '--cdi-spec-dir' >/dev/null || return 1
+    timeout 25 nvidia-ctk cdi generate > "$scratch/nvidia.yaml" || return 1
+    [[ -s $scratch/nvidia.yaml ]] || return 1
+    install -d -m 0755 /etc/afterglow-rootless/cdi /etc/systemd/user/afterglow-docker.service.d
+    publish /etc/afterglow-rootless/cdi/nvidia.yaml 0644 < "$scratch/nvidia.yaml" || return 1
+    publish /etc/systemd/user/afterglow-docker.service.d/10-cdi.conf 0644 <<'UNIT' || return 1
+[Service]
+ExecStart=
+ExecStart=/usr/bin/env dockerd-rootless.sh --host=unix://%t/afterglow-docker/docker.sock --data-root=%h/.local/share/afterglow-docker --feature=cdi=true --cdi-spec-dir=/etc/afterglow-rootless/cdi
+UNIT
+    docker_reason=docker_ready
+}
+
+publish() {
+    local path=$1 mode=$2 marker candidate=$scratch/publish digest
+    marker=$state/rootless-owned/${path//\//_}
+    cat > "$candidate" || return 1
+    digest=$(hash_file "$candidate") || return 1
+    if [[ -e $path || -L $path ]]; then
+        [[ -f $path && ! -L $path && -f $marker && $(hash_file "$path") == "$(cat "$marker")" ]] || return 1
+        if [[ $digest == "$(cat "$marker")" ]]; then return 0; fi
+    fi
+    # Same-filesystem publication, never follow a symlink or claim an unmarked existing file.
+    local stage
+    stage=$(mktemp "${path%/*}/.afterglow.XXXXXXXX") || return 1
+    if ! install -m "$mode" "$candidate" "$stage" ||
+        ! { if [[ -f $marker && -f $path ]]; then mv -fT "$stage" "$path"; else ln -T "$stage" "$path"; fi; }; then
+        rm -f -- "$stage"
+        return 1
+    fi
+    rm -f -- "$stage"
+    printf '%s\n' "$digest" > "$marker"
+}
+
+add_repo() {
+    local name=$1 url=$2 digest=$3 line=$4
+    install -d -m 0755 /etc/apt/keyrings
+    curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+        --connect-timeout 10 --max-time 25 "$url" -o "$scratch/key.asc" || return 1
+    [[ $(hash_file "$scratch/key.asc") == "$digest" ]] || return 1
+    publish "/etc/apt/keyrings/afterglow-$name.asc" 0644 < "$scratch/key.asc" || return 1
+    printf '%s\n' "$line" | publish "/etc/apt/sources.list.d/afterglow-$name.list" 0644
+}

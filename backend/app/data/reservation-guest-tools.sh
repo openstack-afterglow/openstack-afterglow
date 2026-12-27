@@ -7,45 +7,21 @@ state=/var/lib/afterglow-management/guest-tools
 bin=/usr/local/bin
 version=0.14.0
 install -d -m 0700 "$state"
+if [[ $# == 0 && $0 == "$state/install.sh" && -f $state/rootless-install.sh ]]; then
+    /bin/bash "$0" --rootless || :
+fi
 exec 9>"$state/lock"
 flock -n 9 || exit 0
-attempt=0 next=0
-if [[ -f $state/status ]]; then
-    read -r previous attempt next < "$state/status"
-    case $previous in ready|preserved|unsupported) exit 0 ;; esac
-fi
-now=$(date +%s)
-(( now >= next )) || exit 0
-attempt=$(( attempt + 1 > 16 ? 16 : attempt + 1 ))
-delay=$(( 60 * (1 << (attempt - 1)) ))
-(( delay <= 21600 )) || delay=21600
-next=$(( now + delay ))
-reason=interrupted
-scratch='' stage=''
-status() {
-    printf '%s %s %s\n' "$reason" "$attempt" "$next" > "$state/.status"
-    mv -fT "$state/.status" "$state/status"
-    # On-demand VMs have no Afterglow SSH management key. Expose only this advisory enum on their Nova console.
-    if [[ -c /dev/console && -f $state/console ]]; then
-        timeout 2 bash -c 'printf "\\nAFTERGLOW-GUEST-TOOLS/1 %s %s %s\\n" "$@" > /dev/console' bash \
-            "$reason" "$attempt" "$next" || :
-    fi
-}
-finish() {
-    [[ -z $scratch ]] || rm -rf -- "$scratch"
-    [[ -z $stage ]] || rm -rf -- "$stage"
-    status
-}
-status
-trap finish EXIT
-scratch=$(mktemp -d "$state/work.XXXXXXXX")
 packages=(curl wget ca-certificates)
 missing=()
 
 apt_install_missing() {
-    local pkg plan
+    local pkg plan name
+    missing=()
+    export protect_driver=${protect_driver:-0}
     for pkg in "${packages[@]}"; do
-        [[ $(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null) == 'install ok installed' ]] || missing+=("$pkg")
+        name=${pkg%%=*}
+        [[ $(dpkg-query -W -f='${Status}' "$name" 2>/dev/null) == 'install ok installed' ]] || missing+=("$pkg")
     done
     ((${#missing[@]})) || return 0
     export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1 APT_LISTCHANGES_FRONTEND=none
@@ -61,6 +37,11 @@ apt_install_missing() {
 set -euo pipefail
 while IFS= read -r deb; do
     pkg=$(dpkg-deb -f "$deb" Package)
+    if [[ ${protect_driver:-0} == 1 ]]; then
+        case $pkg in nvidia-container-toolkit|nvidia-container-toolkit-base|libnvidia-container1|libnvidia-container-tools) ;;
+            *) exit 1 ;;
+        esac
+    fi
     arch=$(dpkg-deb -f "$deb" Architecture)
     current=$(dpkg-query -W -f='${db:Status-Status}' "$pkg:$arch" 2>/dev/null || :)
     case $current in ''|not-installed|config-files) ;; *) exit 1 ;; esac
@@ -127,6 +108,55 @@ install_uv() {
     done
     reason=ready
 }
+
+attempt=0 next=0
+record=$state/status
+prefix=AFTERGLOW-GUEST-TOOLS/1
+if [[ ${1-} == --rootless ]]; then
+    record=$state/docker-status
+    prefix=AFTERGLOW-ROOTLESS-DOCKER/1
+    [[ ! -e $state/rootless-disabled ]] || exit 0
+fi
+if [[ -f $record ]]; then
+    read -r previous attempt next < "$record"
+    case $previous in ready|preserved|unsupported|docker_ready|docker_preserved|docker_unsupported) exit 0 ;; esac
+fi
+now=$(date +%s)
+(( now >= next )) || exit 0
+attempt=$(( attempt + 1 > 16 ? 16 : attempt + 1 ))
+delay=$(( 60 * (1 << (attempt - 1)) ))
+(( delay <= 21600 )) || delay=21600
+next=$(( now + delay ))
+reason=interrupted
+[[ ${1-} != --rootless ]] || reason=docker_interrupted
+scratch='' stage=''
+status() {
+    printf '%s %s %s\n' "$reason" "$attempt" "$next" > "$record.tmp"
+    mv -fT "$record.tmp" "$record"
+    # On-demand VMs have no Afterglow SSH management key. Expose only this advisory enum on their Nova console.
+    if [[ -c /dev/console && -f $state/console ]]; then
+        timeout 2 bash -c 'printf "\\n%s %s %s %s\\n" "$@" > /dev/console' bash \
+            "$prefix" "$reason" "$attempt" "$next" || :
+    fi
+}
+finish() {
+    [[ -z $scratch ]] || rm -rf -- "$scratch"
+    [[ -z $stage ]] || rm -rf -- "$stage"
+    status
+}
+status
+trap finish EXIT
+scratch=$(mktemp -d "$state/work.XXXXXXXX")
+
+if [[ ${1-} == --rootless ]]; then
+    install -d -m 0700 "$state/rootless-owned"
+    if ! command -v curl >/dev/null; then reason=docker_packages; packages=(curl ca-certificates); apt_install_missing || exit 1; fi
+    . "$state/rootless-install.sh"
+    docker_reason=docker_config
+    rootless_install || :
+    reason=$docker_reason
+    exit 0
+fi
 
 reason=packages
 if command -v apt-get >/dev/null && command -v dpkg-query >/dev/null; then

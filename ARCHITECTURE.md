@@ -2725,9 +2725,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6bec5c685514181ae6a58bd0c97ac29df1ee414e8d2912f896e11a315cf8e909",
-  "reviewed_at": "2026-12-27T16:38:24Z",
-  "summary": "Plan optional reservation Rootless Docker and booking-slice containment"
+  "source_sha256": "461187a854da09a19afdb65005098cabec65ef49083102c1df56b8fdb04c53c5",
+  "reviewed_at": "2026-12-27T16:47:22Z",
+  "summary": "Add optional, isolated reservation Rootless Docker provisioning and verified teardown"
 }
 ```
 <!-- architecture-review:end -->
