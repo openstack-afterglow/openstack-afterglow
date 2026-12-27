@@ -47,6 +47,18 @@ describe('dashboard file-storage refresh ownership', () => {
 		expect(api.get.mock.calls.filter(([path]) => path === '/api/v1/file-storage')).toHaveLength(1);
 	});
 
+	it('keeps refreshing the list while the quota read is still blocked', async () => {
+		const listing = api.get.getMockImplementation()!;
+		api.get.mockImplementation((path: string, ...args: unknown[]) => path === '/api/v1/file-storage/quota'
+			? new Promise(() => {}) : listing(path, ...args));
+		render(Page);
+		const lists = () => api.get.mock.calls.filter(([path]) => path === '/api/v1/file-storage').length;
+		await screen.findByRole('button', { name: '+ 파일 스토리지 생성' });
+		await waitFor(() => expect(screen.getByRole('button', { name: /새로고침/ })).toHaveProperty('disabled', false));
+		await fireEvent.click(screen.getByRole('button', { name: /새로고침/ }));
+		await waitFor(() => expect(lists()).toBe(2));
+	});
+
 	it('initializes the mounted wizard once and observes metadata failure and close without recording the draft', async () => {
 		const flow = captureFlowExperience('/dashboard/file-storage', () => get(auth));
 		flows.push(flow);

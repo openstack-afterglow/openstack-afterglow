@@ -20,6 +20,7 @@
   import FileStorageDetailPanel from '$lib/components/FileStorageDetailPanel.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
   import { createCoalescedRefresh } from '$lib/utils/coalescedRefresh';
+  import { createContentRead } from '$lib/utils/contentRead.svelte';
   import FileStorageWizard from '$lib/components/file-storage/wizard/FileStorageWizard.svelte';
   import FileStorageCard from '$lib/components/file-storage/FileStorageCard.svelte';
   import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
@@ -38,7 +39,6 @@
   }
 
   let fileStorages = $state<FileStorage[]>([]);
-  let quota = $state<Quota | null>(null);
   let loading = $state(true);
   let refreshing = $state(false);
   let error = $state('');
@@ -92,10 +92,13 @@
     }
   }
 
-  async function fetchQuota() {
-    try { quota = await api.get<Quota>('/api/v1/file-storage/quota', token, projectId); }
-    catch { quota = null; }
-  }
+  // Quota has its own queue so that it cannot delay the list, and keeps its value when a refresh fails.
+  const quotaRead = createContentRead(
+    () => $authDisplayContext,
+    () => api.get<Quota>('/api/v1/file-storage/quota', token, projectId),
+  );
+  const quota = $derived(quotaRead.value ?? null);
+  $effect(() => () => quotaRead.reset());
 
   async function copyExportPath(path: string, id: string) {
     await navigator.clipboard.writeText(path);
@@ -141,10 +144,8 @@
 
   const refresh = createCoalescedRefresh(async (force) => {
     if (selectedId && !force) return;
-    await Promise.allSettled([
-      fetchFileStorages(force ? { refresh: true } : undefined),
-      fetchQuota(),
-    ]);
+    void (force ? quotaRead.invalidate().catch(() => {}) : quotaRead.run());
+    await fetchFileStorages(force ? { refresh: true } : undefined);
   });
   $effect(() => () => refresh.dispose());
 
@@ -203,7 +204,11 @@
 
   <div data-tour="file-storage-list" class="space-y-4">
   {#if loading}
-    <LoadingState variant="surface" label={tc('state.loadingNamed', { name: t('list.title') })} />
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      <div class="min-h-40 rounded-xl border border-line-2 bg-surface-base">
+        <LoadingState variant="section" label={tc('state.loadingNamed', { name: t('list.title') })} />
+      </div>
+    </div>
   {:else if fileStorages.length === 0}
     <EmptyState headline={t('list.empty')} description={t('list.emptyDescription')}>
       {#snippet cta()}<Button onclick={() => (showWizard = true)} variant="primary">{t('list.createCta')}</Button>{/snippet}

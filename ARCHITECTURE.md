@@ -2740,9 +2740,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "86f87ed8f3648c8204974f22f056ab9617da43b498646c6f5e05d5fb9aa47e1e",
-  "reviewed_at": "2026-12-27T21:49:45Z",
-  "summary": "Add scope-fenced independent content reads and shared localized, in-tile numeric loading."
+  "source_sha256": "38827aee0aa767de0ae17a1cea0386453d0fde534c7393ba0999d733b898869f",
+  "reviewed_at": "2026-12-27T22:09:32Z",
+  "summary": "file-storage list and manage pages use independent owner-scoped reads"
 }
 ```
 <!-- architecture-review:end -->

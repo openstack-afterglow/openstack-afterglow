@@ -1,8 +1,8 @@
 # Design foundation B — loading, data, and numbers audit
 
-Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct changes: 19. Reservation exclusions: 3. Other entries: 148. This is a source audit; it does not certify layouts, drawers, redirects, or unchanged routes as compliant. Follow-up order below is a core-workflow proxy, not measured traffic. The owner references are `3.png` (floating loading surface) and `4.png`/`5.png` (dashboard before/after); no visual parity claim.
+Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct changes: 21. Reservation exclusions: 3. Other entries: 146. This is a source audit; it does not certify layouts, drawers, redirects, or unchanged routes as compliant. Follow-up order below is a core-workflow proxy, not measured traffic. The owner references are `3.png` (floating loading surface) and `4.png`/`5.png` (dashboard before/after); no visual parity claim.
 
-## Behavior and loading rollout (8)
+## Behavior and loading rollout (10)
 
 | Page | Applied | Follow-up |
 | --- | --- | --- |
@@ -14,6 +14,9 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 | `/dashboard/network/security-groups` | Group list, quota and selected-group instance reads run independently. Quota and instance sections retain settled data; quota values use the shared reel. | Localize and animate remaining rule/instance counts. |
 | `/dashboard/volumes` | Volume, snapshot, backup and quota reads no longer share an automatic refresh barrier; persistent table/grid bodies show initial loading. Available summary values roll independently. | Verify responsive measurements; review detail drawers and inline retry for each summary. |
 | `/dashboard/usage` | Trend cards and the stats table render and poll independently. Range changes retain previous labeled values; auth changes clear private data. Trend latest values use the shared reel. | Review trend min/max, localized result counts, and a manual refresh affordance. |
+
+| `/dashboard/file-storage` | Quota has its own owner-scoped read: a slow quota no longer holds back list refresh, and a failed refresh keeps the last value. First load sits in the card grid. | The list still uses its own fetch path (not owner-scoped like the quota); detail panel and wizard not reviewed. No number reel on cards. |
+| `/dashboard/file-storage/manage` | Storages and library catalogue load and refresh independently; settled storages survive a failed refresh. Prebuilt build actions appear only after the storage inventory is known (both reads are needed). | Browser check of placeholder sizes; surface an inline error/retry for the library catalogue. |
 
 ## Loading placement only (11)
 
@@ -32,18 +35,19 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 
 ## Local verification
 
-- Targeted Vitest: 221 passed in 24 files, including blocked sibling reads, retained refresh/range data and motion accommodations.
-- `svelte-check`: 0 errors, 17 warnings in 11 unchanged files. Working and staged architecture checks passed.
+- File-storage follow-up: 30 tests passed in 7 files (file-storage routes and components, StatTile).
+- Earlier rollout, targeted Vitest: 221 passed in 24 files, including blocked sibling reads, retained refresh/range data and motion accommodations.
+- `svelte-check` (rerun after the file-storage follow-up, 8 GB Node heap): 0 errors, 17 warnings in 11 files. Working and staged architecture checks passed.
 - Localization: 0 errors/warnings, 0 hard-coded Korean lines; the experience catalog check passed. No message catalog changes were needed.
 - No browser visual parity, full `test:gate`, live cloud or datastore verification; no external resources created.
 
-## Remaining (148) — inventory, not a compliance finding for every page
+## Remaining (146) — inventory, not a compliance finding for every page
 
-1. Project details and drawers, then remaining inventory: file storage root/manage, cluster details, object storage, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
+1. Project details and drawers, then remaining inventory: file storage details (`/dashboard/file-storage/[id]`), cluster details, object storage, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
 2. Usage report, observability, topology and admin resource pages: replace full-content art with local bodies, keep metrics on period changes, and use numeric props instead of formatted placeholder strings.
 3. Then IAM/settings, notifications, chat and outside-dashboard routes. Separate intentional standalone auth/redirect states from loading that replaces available chrome. Coordinate the admin auth gate with the layout owner rather than showing private content before authorization.
 
-### Dashboard (52)
+### Dashboard (50)
 
 - `/dashboard/account`
 - `/dashboard/account/activity`
@@ -69,9 +73,7 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/database/instances/[id]`
 - `/dashboard/drover`
 - `/dashboard/drover/[id]`
-- `/dashboard/file-storage`
 - `/dashboard/file-storage/[id]`
-- `/dashboard/file-storage/manage`
 - `/dashboard/iam`
 - `/dashboard/iam/api-keys`
 - `/dashboard/iam/groups`
