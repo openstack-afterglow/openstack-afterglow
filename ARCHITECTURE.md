@@ -2738,9 +2738,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a5827f199fd2aa5e3af9e5e343ba58fcae60bfcbd8868dc444e3255c518f1db2",
-  "reviewed_at": "2026-12-27T20:36:46Z",
-  "summary": "Integrate fetched dev 1.58.33 while preserving the independent dashboard and key-manager loading changes."
+  "source_sha256": "6fb9ae426ffccc4fa4a408a829855430586b2579f7994ea0b893e244916b815a",
+  "reviewed_at": "2026-12-27T20:47:16Z",
+  "summary": "Move common dashboard inventory loading into existing responsive table bodies and card grids."
 }
 ```
 <!-- architecture-review:end -->

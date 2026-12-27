@@ -163,7 +163,7 @@
 
 {#snippet listPlaceholder()}
 	{#if loading}
-				<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('networks.title') })} />
+				<LoadingState variant="table" label={tl('state.loadingNamed', { name: t('networks.title') })} />
 	{:else if error}
 	<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
 	{:else if networks.length === 0}

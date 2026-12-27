@@ -191,7 +191,7 @@
 
 {#snippet listPlaceholder()}
 	{#if listPending}
-			<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('backupsPage.title') })} />
+			<LoadingState variant="table" label={tl('state.loadingNamed', { name: t('backupsPage.title') })} />
 	{:else if error}
 	<Alert tone="danger">{error}</Alert>
 	{/if}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ContentSlot from '$lib/components/ui/ContentSlot.svelte';
+  import Card from '$lib/components/ui/Card.svelte';
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
   import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -9,7 +11,6 @@
   import { sessionScopeKey } from '$lib/utils/authSession';
   import { api, ApiError } from '$lib/api/client';
   import type { Router, Network } from '$lib/types/networks';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import SlidePanel from '$lib/components/SlidePanel.svelte';
@@ -198,7 +199,9 @@
 
   <div data-tour="routers-list-section">
   {#if loading}
-    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('routers.title') })} />
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      <Card><ContentSlot loading minBlockSize="10rem" label={tl('state.loadingNamed', { name: t('routers.title') })} /></Card>
+    </div>
   {:else if routers.length === 0}
     <RouterEmptyState />
   {:else}
