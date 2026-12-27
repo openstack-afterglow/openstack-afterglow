@@ -197,6 +197,7 @@
   {:else}
     <section class="space-y-3 min-w-0" aria-label={t('inventory')}>
       <h3 class="text-sm font-semibold">{t('inventory')}</h3>
+      <p class="text-xs text-ink-2">{t('layers.noDelete')}</p>
       {#if !hub.canInventory}
         <Alert tone="warning">{t('denied')}</Alert>
       {:else}

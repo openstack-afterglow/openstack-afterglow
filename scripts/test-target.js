@@ -611,7 +611,11 @@ const targets = {
 			selectors: [
 				"src/lib/components/k3s/__tests__/K3sStampedeTab.test.ts",
 				"src/lib/components/k3s/__tests__/K3sClusterNetworksCard.test.ts",
-				"src/lib/components/dashboard/drover/__tests__/K3sNodegroupCard.test.ts"
+				"src/lib/components/dashboard/drover/__tests__/K3sNodegroupCard.test.ts",
+				"src/lib/components/dashboard/drover/__tests__/K3sCreateClusterModal.test.ts",
+				"src/lib/components/dashboard/drover/__tests__/K3sApplications.test.ts",
+				"src/lib/components/dashboard/drover/__tests__/ApplicationInputs.test.ts",
+				"src/lib/components/admin/drover/K3sClusterTemplateModal.test.ts"
 			]
 		}
 	},

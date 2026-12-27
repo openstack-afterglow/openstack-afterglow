@@ -2,7 +2,19 @@
 
 ## Overview
 
+**Resident CPU and detail layout (source/local):** A successful readiness pass may read bounded `lscpu -J` output as the management account over pinned SSH. The existing registry JSON stores advisory guest CPU model and topology; generic models and missing facts remain unknown. The detail panel places its close button next to the title, and resident graph axes use compact labels independently of detailed timestamps. No SQL migration is needed.
+
+**Resident display names (source/local):** Domain managers update the domain-scoped registry name with an atomic activity entry. The 63-character rule and domain uniqueness remain; Nova and guest registration parameters are left untouched.
+
+**Booking connection notice (source/local):** The reservation page shares the root layout's owner-only `/api/v1/gpu-reservations/mine` notice feed (60-second poll while visible, one extra read on entry); dashboard-card dismissals do not remove connection details there. Only active bookings in their time window with complete access expose structured SSH fields; the existing command field is retained. Session storage records only dismissed booking IDs, not access details.
+
+**Stampede GPU admission (source/local):** `POST /api/v1/internal/k3s/gpu-admission/reservations` uses the existing K3s internal token and commits one globally single-use Drover key per VM (SQL 143). `gpu_admission` serializes fresh native Placement usage, pending holds, domain GPU pool, explicit project cap and effective project GPU quota in one InnoDB transaction. Managed Afterglow Nova create paths use the same ledger and send a dedicated marker; only pre-dispatch local cancellation can release an unused direct key. Reconciliation proves an exact Nova project/marker and matching Placement allocations included in usage before changing pending to converted. Terminal keys stay, uncertain holds have no TTL, and physical fit is not a reservation. The original endpoint remains advisory; deployment requires SQL 143 before enabling the new Drover writer.
+
+**Palimpsest Hub 게시 이미지 삭제 (source/local):** 프로젝트 Hub 화면은 caller identity로 게시 이미지와 종료 빌드 작업을 정리한다. BFF는 프로젝트 불일치를 차단하고 Hub가 소유권·쓰기 권한·참조 충돌을 최종 판정한다. 거부 사유와 미확정 결과를 구분하며 레이어 바이트는 삭제하지 않는다.
+
 **Drover 애플리케이션 템플릿 (source/local):** 프로젝트 k3s 생성과 상세 개요는 기존 `/api/v1/k3s` BFF 및 Drover 0.4.21 카탈로그·설치 상태를 사용한다. 권한과 설치 실행은 Drover가 소유하고, Afterglow에는 입력 저장소를 두지 않는다. BFF는 입력을 담은 요청의 upstream HTTP 오류를 고정 코드로 제한하며 활동 기록은 구조적 상태만 남긴다. 애플리케이션 경로의 쿼리는 제거 요청의 `delete_data=true|false`만 전달하고 나머지는 거부한다. 데이터 삭제는 템플릿 이름을 입력한 별도 확인 뒤에만 요청한다. 기존 템플릿 없는 생성 본문과 Magnum Containers API는 변경하지 않는다.
+
+Drover 생성은 목록 로딩·오류(재시도)·빈 상태를 구분하고, 일반 클러스터 또는 카탈로그 카드 선택 뒤 노드 설정을 연다. 앱 경로는 API 최소 노드 수와 프로젝트 flavor 목록(선택 가능 여부·vCPU·RAM)으로 에이전트를 채우고 `input_schema`에 따라 입력을 렌더링한다. 제어면 flavor는 Drover 설정으로, 생성 검증은 Drover가 담당한다. 관리자는 목록에서 프리셋의 기본 에이전트 flavor를 고르며 앱 연결을 저장하지 않는다(현재 프리셋 계약에 연결 필드 없음). 상세 개요는 진행 중·실패·준비 완료 앱을 먼저 표시하고, 진행 중인 설치 상태만 폴링하며, 준비 완료 후 템플릿별 접속 안내를 표시한다. 프록시 경로와 권한 경계는 유지한다.
 
 **Kolla backend file descriptors — source/local:** Afterglow의 실제 `community.docker.docker_container` 시작 루프는 `afterglow-backend`에만 Docker `ulimits`의 `nofile:65536:65536`을 전달하고 나머지 서비스에는 옵션을 생략한다. deploy·reconfigure·upgrade가 같은 시작 태스크를 사용하며, 기존 컨테이너의 불일치는 재생성과 연결 중단을 수반할 수 있다. 운영 반영은 별도 승인과 설치된 역할 갱신·호스트별 프로세스 검증이 필요하다.
 
@@ -660,6 +672,8 @@ graph LR
 
 ### 튜토리얼 투어 레지스트리
 
+목업 진입이 확정되면 루트 레이아웃이 탭별 시작 URL을 기록한다. 같은 탭은 이전 라우트, 새 `noopener` 탭은 같은 출처의 referrer를 사용한다. `returnPath.ts`는 목업 선택자와 투어 자동 시작 키를 제거하고, 단발성 인증 링크·로그아웃·외부 URL을 복귀 대상으로 사용하지 않는다. 종료 배너는 목업 프로필·합성 인증·복귀 기록만 제거하고 시작 페이지를 새 문서로 로드한다. SSR 보호 경로와 클라이언트의 세션 복원·검증 흐름은 그대로이며 시작 페이지를 알 수 없으면 `/`로 종료한다.
+
 투어 ID는 프론트 `frontend/src/lib/tutorial/tours.ts`의 `TOUR_IDS`와 백엔드 `backend/app/services/tutorial_status.py`의 `TOUR_IDS`가 같아야 한다. 단계 정의는 영역별 `frontend/src/lib/tutorial/steps/<area>.ts`에 두고 `tours.ts`는 등록만 한다. 각 단계는 `data-tour` 앵커로 실제 컨트롤을 가리키며, `ResponsiveTable`은 viewport에 따라 카드 또는 테이블 중 하나만 마운트하므로 두 snippet 모두에 앵커를 둔다. 생성·삭제 단계는 튜토리얼 모드(`?tutorial=on|admin`)에서 `frontend/src/lib/mockup/` 상태 기반 핸들러로 진행된다(`objectStorage.ts`: 버킷·휴지통·복원·영구삭제, `containers.ts`: 컨테이너 생성·시작/중지·삭제). 문구는 9개 로케일 `messages/*/tutorial.json`에 있어야 한다. 전체 페이지 확장 상태는 `openspec/changes/2026-11-08-complete-page-tutorials`를 따른다.
 
 튜토리얼 모드의 직접 `fetchWithAuth` 호출(비밀 값 보기, 객체 미리보기, 스트림 등)도 `frontend/src/lib/api/client.ts`의 중앙 가드를 통과한다. 목업 프로필이 활성이면 synthetic JSON 응답을 만들고, 맞는 fixture가 없으면 `409 mockup.unsupported`로 닫혀 실제 API에 요청하지 않는다. 모듈별 우회 경로는 두지 않는다. 엔진은 강조 직전의 전역 스크롤 보정을 하지 않는다. 등록된 투어는 각 단계 대상이 화면에 보이는지 실제 워킹으로 확인한다.
@@ -872,9 +886,15 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 요청 DB transaction은 짧은 대기 한도를 두고 실패를503으로 보낸다. SQL commit 응답 유실은 실패·미저장으로 단정하지 않으며 검토 전 새 목록을 확인하고 자동 재전송하지 않는다. 외부 Keystone 관리자나 직접 SQL 쓰기는 Afterglow graph lease에 참여하지 않아 서로 다른 시스템의 마지막 readback과 commit을 원자적으로 묶지 못한다.
 
+**예약 건수 한도(SQL 147).** `gpu_booking_quota`에 도메인 기본값과 사용자별 재정의를 기록한다. 정책 미설정은 4건(종전 고정 상한 6을 대체), 0은 신규 차단이며 우선순위는 사용자 재정의 > 도메인 기본값 > 4다. 상주/비상주 생성 함수는 도메인 모드 잠금을 첫 일관 읽기 전에 획득하고 사용량 검사와 INSERT를 같은 SQL 트랜잭션에서 수행한다. 정책 쓰기도 같은 잠금을 획득한다. 종료·취소·실패 또는 종료 시각이 지난 행을 제외하고 프로젝트·GPU 수와 무관하게 예약 하나를 한 건으로 센다. 기존 예약의 편집·연장은 신규 한도를 소비하지 않는다. 사용자는 자기 사용량만 조회하며, 설정 API는 도메인 매니저 및 현재 도메인의 디렉터리 사용자만 대상으로 한다. [API 계약](docs/api/booking-quota.md).
+
 **상주형 모드와 SSH 접속.** 도메인 매니저는 `gpu_reservation_domain_settings`에서 예약 방식을 `on_demand`(기본, 예약마다 인스턴스 생성) 또는 `resident`(상주형)로 고른다. 전환은 domain 단위 SQL lock 아래에서 다른 방식의 진행 중·예정 예약이나 상주 인스턴스가 남아 있으면 409로 거부한다. Migration `113`은 `gpu_reservation_domain_settings`·`gpu_resident_instances`와 `gpu_reservations`의 `mode`·`resident_id`·`access_user`·`ssh_public_key`·`floating_ip`를 추가한다. 비상주형 SQL 조회(용량 검사, 선점 후보, 미발사 claim, 스케줄러)는 `mode='on_demand'` 행만 본다.
 
 상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스는 기본으로 만료되지 않는다(아래 "상주 인스턴스의 만료 없음").
+
+**예약 게스트 기본 도구.** `reservation-guest-tools` 분산 background role은 접근 scheduler와 별개로 준비된 상주/연결/외부 게스트의 pinned 관리 SSH를 사용한다. 외부 설정 스크립트와 예약별 Linux cloud-init도 같은 root 전용 systemd timer를 준비한다. 설치·재시도 및 소유권은 게스트 파일에, advisory readback과 backoff는 Redis에 보관한다. 예약별 VM은 프로젝트와 예약 ID를 확인한 뒤 Nova 콘솔의 제한된 상태 코드만 읽는다. 기존 예약 설정/인스턴스 상세의 `guest_tools`는 접근 여부를 결정하지 않는다. 설치·연결 해제 계약: [예약 게스트 도구](docs/reservation-guest-tools.md).
+
+**등록 인스턴스의 예약 전원 제어.** 도메인 예약 방식(`on_demand`/`resident`)과 별개로, 상주형 도메인의 `managed` 인스턴스는 `instance_request["power_mode"]="on_demand"`로 opt-in할 수 있다(`PUT …/resident-instances/{id}/power`, 도메인 매니저, `confirm_shutdown` 필수). 값이 없으면 상주다. `gpu_resident_power`가 상주 worker의 유지 tick 안에서 Nova 상태를 보고 `ready→stopping→off→starting→ready`를 진행한다. 상태·시도 기록은 `instance_request["power"]`에 두고 schema migration은 없다. 요청은 보내기 전에 row lock과 이전 기록 비교로 선점해 여러 worker가 한 번만 보낸다. 종료는 선점 뒤 resident lock 아래에서 예약·작업·Nova 상태·디스크를 다시 읽고, 게스트 스크립트가 같은 SSH 명령 안에서 사용 여부를 확인한 직후 `systemctl poweroff`를 실행한다(`nova stop`은 timeout 뒤 강제 종료하므로 쓰지 않는다). 확인 불가는 켜 둔다. 기동은 최대 4회다. `off` 인스턴스도 GPU를 점유한다. 비상주 예약의 시작은 서버 시계 기준 `on_demand_lead_minutes` 이후여야 한다.
 
 **상주 인스턴스의 만료 없음.** 워커가 만드는(`managed`) 상주 인스턴스의 일정은 `source=gpu-reservation`, `action=warn`, `expires_at=9999-12-31T00:00:00+00:00`으로 Nova metadata에 저장하고 API에서는 `expires_at: null`로 읽는다. 이 세 값이 모두 맞을 때만 만료 없음이며 다른 일정의 같은 날짜는 평범한 날짜다. 일정 metadata를 비우지 않는 이유는 두 가지다. 일정이 없는 GPU 서버는 scheduler가 한 달 일정으로 다시 등록하고, rolling update나 rollback 중의 이전 버전도 이 값을 유효한 날짜로 읽어야 한다. 1.58.10까지는 `_creation_schedule`이 `expires_at=None`을 일반 요청의 "기본 한 달"로 해석해 상주 인스턴스에도 한 달을 채웠다.
 
@@ -896,11 +916,13 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 **상주 접근: SSH push와 도메인별 관리 계정·키.** 시작 시각에 worker(API 프로세스의 `gpu-reservations` dispatcher 역할, `asyncssh`)가 먼저 끝난 예약의 grant를 회수한 뒤 인스턴스 주소로 SSH 접속해 고정된 스크립트(`gpu_resident_access_guest.ACCESS_SCRIPT`, `sudo -n /bin/bash -c`)를 실행한다. 스크립트는 자신이 만든 계정(UID를 `/var/lib/afterglow-resident-access`에 기록)만 다루고 UID 1000 미만·보호 계정·관리 계정을 거부하며, 비밀번호를 잠그고 예약 키만(`expiry-time` 옵션 포함, 한 줄에 하나) root 소유 파일에 원자적으로 기록한다. 회수는 기록된 예약 ID가 일치할 때만 수행하므로 후속 예약을 건드리지 않는다. Nova metadata(`afterglow_access_*`)와 VM 안 폴링 에이전트는 더 이상 쓰지 않는다. 메타데이터 서비스가 없는 네트워크에서도 동작하게 하려는 것이다(2026-12-11 운영에서 `private_provider` VM이 메타데이터에 닿지 못해 에이전트가 설치되지 않았다).
 
+**예약 계정 이름.** 외부 서버와 상주 OpenStack 인스턴스는 같은 코드로 계정을 정한다. `_grant`는 게스트의 `resolve` 동작(전역 state lock 아래)으로 이름을 확정하고, `_claim_grant`가 `gpu_reservations.access_user`에 저장한 뒤에야 `grant`를 실행한다. 원하는 이름(`linux_username`)의 계정·그룹·홈이 있고 이 사용자의 것이 아니면 `suffixed_linux_username`(`이름_<sha256(user_id) 8자리>`)을 쓰고, 그것도 남의 것이면 67로 거부한다. 남의 계정은 변경하지 않는다. 안정성의 정본은 게스트의 root 전용 `<계정>.owner`(user_id SHA-256)이며 SQL 추가는 없다. `.owner`가 없는 이전 버전 계정은 그 인스턴스에서 해당 이름으로 접속이 열린 사용자가 본인 한 명일 때만 이어 쓴다(`_legacy_account_owner`). 볼륨·공유·대여 볼륨, GPU 장치 제한, 회수, 사용 기록은 확정된 `access_user`를 읽는다. 부여 전 예약의 `access`는 주소만 주고 `user`·`command`는 null이다. 같은 이름이 되는 서로 다른 사용자는 GPU가 겹치지 않으면 같은 시간에 예약할 수 있고 게스트가 계정을 나눈다.
+
 **예약 계정의 격리와 종료.** 스크립트의 동작은 `grant`·`revoke`·`sync` 세 가지이며 게스트의 `flock`으로 직렬화된다. `sync`는 상주 점검(`_maintain_resident`)마다 DB의 미회수 예약 목록을 받아 이전 릴리스의 계정을 옮기고, 예약이 없는 계정을 닫는다. 이전 릴리스의 활성 예약은 실행 중인 것을 끊지 않고 다시 grant한다. 불변식은 다음과 같다.
 
 - 예약 계정의 키는 `/etc/ssh/afterglow-resident-keys/<user>`에만 있고 계정마다 `00-afterglow-resident-<user>.conf`의 `Match User` 블록이 이 파일과 공개 키 인증만 허용한다. 블록은 회수 뒤에도 남겨 홈의 키가 다시 쓰이지 않게 한다. sshd는 처음 일치한 값을 쓰므로 앞선 `Match`가 있거나 `sshd_config.d`를 포함하지 않는 구성은 `gpu_resident_ssh_config_unsupported`로 거부한다.
 - 새 설정은 별도 파일에서 `sshd -t`를 통과한 뒤 설치하고, 그 계정의 `sshd -T` 결과가 기대와 같으며 root와 관리 계정의 결과가 바뀌지 않았을 때만 reload한다. 실패하면 이전 파일로 되돌린다.
-- 회수는 계정 만료(`usermod --expiredate`)와 키 삭제로 새 로그인을 먼저 막고 프로세스를 끝낸다. PID를 찾아 죽이지 않고 그 UID로 내려간 프로세스가 `kill -- -1`을 호출하므로 커널이 대상을 그 UID로 제한한다. 앞 단계가 실패해도 뒤 단계를 시도하고, 모두 확인된 뒤에만 `resource_released_at`을 기록한다. 남은 프로세스(`gpu_resident_processes_remain`)는 인스턴스를 `ready`에서 내리지 않는다.
+- 회수는 계정 만료(`usermod --expiredate`)와 키 삭제로 새 로그인을 먼저 막고 프로세스를 끝낸다. 생성 후 기록한 UID가 일치하고 다른 계정과 공유되지 않을 때만 종료한다. 예약 UID로 권한을 내려 `kill -- -1`을 호출하고 예약자의 systemd slice를 정리한다. 감사의 UID·cgroup·로그인 출처·user namespace 판정은 보고에만 쓰며, 관측한 PID에 별도 종료 신호를 보내지 않는다. 앞 단계가 실패해도 뒤 단계를 시도하고, 모두 확인된 뒤에만 `resource_released_at`을 기록한다. 남은 프로세스(`gpu_resident_processes_remain`)는 인스턴스를 `ready`에서 내리지 않는다.
 - **볼륨 순서:** 접속 차단 → 프로세스 종료 → 일반 umount → detach → 반환. 대여 worker는 예약 종료로 인한 반환에서 `resource_released_at`을 최대 2분 기다린다. 사용자의 프로세스가 끝나 파일이 닫히므로 일반 umount가 가능해지며, 강제·지연 umount는 여전히 하지 않는다. 다른 계정이 파일을 쓰고 있으면 마운트를 유지하고 재시도한다. 소유 데이터 볼륨(SQL126)은 예약 종료로 해제하지 않는다.
 
 실제 sshd와 systemd를 쓰는 검증은 `backend/tests/guest/resident_ssh_access.sh`에 있으며 `AFTERGLOW_TEST_GUEST_DOCKER=1`에서만 실행된다. [게스트 요구 사항과 막을 수 없는 것](docs/api/instances.md#예약-계정의-접속과-종료).
@@ -913,7 +935,11 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 모든 접속은 `gpu_resident_ssh._run`과 `read_host_key`를 지나고, 이 둘은 매번 `gpu_external_policy.require`에 묻는다. 정책은 `[gpu] resident_external_networks`(기본값 빈 문자열 = 꺼짐) 안의 IP 리터럴만 받고, 항상 거부하는 대역·`resident_external_denied_networks`·자신의 주소와 게이트웨이·설정과 Keystone 카탈로그의 호스트·Nova 하이퍼바이저와 서비스 호스트·Neutron이 아는 주소를 뺀다. 조회가 실패하면 등록을 거부하고, 이미 등록한 서버에만 최대 1시간 전 결과를 쓴다. 고정한 호스트 키와 다르면 행을 `error`로 만들고 매니저가 다시 점검할 때까지 접속하지 않는다. 주소 점검은 접속 전에 `project_id=""`인 활동 기록으로 세고 남겨, 사용자별로 제한하면서 프로젝트 구성원에게 주소를 보이지 않는다. 제거는 `sync`로 예약 계정을 닫은 뒤 행만 지우며, 접속할 수 없을 때만 매니저가 남는 항목을 확인하고 `abandon`한다. 사용량은 worker가 2분마다 SSH로 읽어 공용 캐시에 15일 보관한다(`gpu_external_usage`). [관리자 안내](docs/external-servers.md).
 
+**외부 ARM64 호스트와 GB10 통합 메모리.** 기존 SSH 점검이 `uname -m`, CPU 모델, Linux `MemTotal`, NVIDIA GPU 이름과 전용 용량을 읽는다. `architecture`, `cpu_model`, `memory_kind`, `system_memory_bytes`, `dedicated_vram_bytes`는 기존 외부 호스트의 점검·상주 인스턴스·타임라인 응답에 추가되고 미확인 값은 `null`이다. 알려진 GB10은 시스템 풀을 한 번만 표시·수집하고 VRAM 메트릭은 내보내지 않는다. VRAM 미지원만으로 통합 메모리라고 추정하지 않는다. SSH 계정·systemd 제약과 재부팅 opt-in은 그대로이며, 단일 GPU는 전체 예약이다. Ubuntu/DGX OS는 네이티브 APT 아키텍처를 사용하고 DGX 패키지에도 GPU/커널 변경 보호를 적용한다. 새 스키마 마이그레이션은 없다.
+
 **외부 서버의 호스트 키와 화면 문구.** `gpu_resident_ssh.read_host_key`는 새 서버에 ED25519를 먼저 요청한다(`^ssh-ed25519`). 등록된 서버와의 접속은 저장된 키의 종류만 요청하므로 이 선호와 무관하다. 이전 릴리스는 라이브러리 기본 순서(RSA 우선)로 고정했으므로 `gpu_external_servers._confirmed`가 기본 순서의 키도 한 번 더 읽고 `_registered`가 두 키를 모두 비교해, 다른 주소로 같은 서버를 다시 등록하지 못하게 한다. 화면에서 작업 store의 `kind`는 연결과 추가가 모두 `link`이며, `gpuOperationView.noteExternalServer`가 접수 직후 tab storage에 남긴 id(최대 20개)로 문구만 구분한다.
+
+**서버 준비 명령.** `POST /gpu-reservations/server-setups`(도메인 매니저)가 서버 하나를 위한 `curl … | sudo bash`를 만든다. `gpu_server_script`는 종류와 무관한 전달 계층이다. 코드의 해시와 작업을 Redis에 30분 유효로 두고, `SCRIPTS[kind]`로 본문을 만들고, `REPORTS[kind]`로 보고를 넘긴다. 주소는 `public_api_base`에서만 오며 HTTPS가 아니면 만들지 않는다. `gpu_server_setup`은 `external`과 `linked`를 맡는다. 보고에는 공개 호스트 키와 포트만 있고 접속할 주소는 매니저가 입력한 값이다. 보고를 받은 프로세스가 임대(Redis 60초 갱신)를 잡고 매니저 권한을 다시 확인한 뒤 `gpu_external_servers`의 `check`·`add`와 `gpu_resident_packages.check`를 그대로 부른다. `decide`가 등록과 취소 중 하나만 받아들이고 등록은 미리 정한 `resident_id`로 멱등이다. 임대가 끊기면 중단으로 표시되고 같은 명령을 다시 실행할 수 있다. 공개 경로 `/api/v1/setup/{code}`는 실패해도 HTML이 아니라 1로 끝나는 스크립트를 보낸다. 게스트 스크립트 `app/data/server-setup.sh`는 마지막 줄에서만 실행을 시작하고, 만든 것을 `/var/lib/afterglow-management/<계정>.setup`에 적는다. HAProxy는 이 경로를 기록하지 않는다. DB 스키마는 바뀌지 않는다.
 
 **외부 서버의 재부팅.** `instance_request.reboot_allowed`가 정확히 `true`일 때만 `gpu_resident_capabilities.capabilities()["reboot"]`가 참이며, 이것이 재부팅에 대한 유일한 판정이다. 값이 없거나 형식이 다르면 금지다. `PUT /external-servers/{id}/reboot-setting`(도메인 매니저, 허용은 이름 확인)이 바꾸고 활동 로그에 남긴다. `gpu_resident_packages.denied`가 재부팅과 `include_gpu` 작업을 접수할 때, `gpu_resident_package_worker`가 큐를 떠날 때와 매 SSH 명령 전에 거부한다. 마지막 확인은 `gpu_resident_ssh._run(before=…)`이 로그인 뒤 명령 직전에 DB에서 읽는다. 이미 보낸 작업에는 취소를 전달하고, 게스트 job이 재부팅 직전에 취소를 본다. 게스트를 재부팅하는 스크립트는 패키지 job과 공유 볼륨 준비 둘뿐이며, 공유 볼륨 경로는 설정과 무관하게 외부 서버를 거부한다(`test_gpu_external_reboot.py`). OpenStack 상주 인스턴스의 동작은 바뀌지 않는다.
 
@@ -1002,7 +1028,7 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 **예약 메모.** Migration `115`의 `gpu_reservations.note`(최대 120자, 앞뒤 공백 제거, 제어 문자 거부, 빈 값은 null)는 상주 예약 `POST/PUT`의 선택 필드이며 타임라인 막대 옆에 표시된다. 사용자가 일부러 적는 라벨이라 도메인 안의 모든 사용자에게 `note`로 노출하는 것이 다른 예약 응답 필드와 다른 점이다(상태·계정·키·IP는 기존대로 본인에게만).
 
-**예약자 표시.** 상주 예약 응답의 `booked_by`는 예약자의 Linux 계정 이름(`access_user`, Keystone 사용자 이름에서 유도한 값)이며 기준 일정표처럼 도메인 안의 모든 사용자에게 막대와 창에 표시된다. 같은 조직의 사용자끼리 누가 언제 쓰는지 조율하는 일정표의 목적 때문이며, 이전의 "다른 사용자 이름은 숨긴다" 설계를 상주 예약에 한해 바꾼 것이다. 상태 세부·`revision`·`access`(계정·키·IP·명령)는 여전히 본인에게만 나가고, 비상주(on-demand) 행의 `booked_by`는 항상 null이다.
+**예약자 표시.** 상주 예약 응답의 `booked_by`는 예약자의 Linux 계정 이름(`access_user`, Keystone 사용자 이름에서 유도한 값. 접속이 열린 뒤에는 서버에서 확정한 계정이라 접미사가 붙을 수 있다)이며 기준 일정표처럼 도메인 안의 모든 사용자에게 막대와 창에 표시된다. 같은 조직의 사용자끼리 누가 언제 쓰는지 조율하는 일정표의 목적 때문이며, 이전의 "다른 사용자 이름은 숨긴다" 설계를 상주 예약에 한해 바꾼 것이다. 상태 세부·`revision`·`access`(계정·키·IP·명령)는 여전히 본인에게만 나가고, 비상주(on-demand) 행의 `booked_by`는 항상 null이다.
 
 SQL과 Redis 세션 저장소 사이에 원자적 다중 저장소 commit은 없다. 쓰기 완료 직전 세션 서명과 graph lease를 다시 확인해 대기 중 회수를 차단하지만, 마지막 확인 뒤 외부 세션 회수나 native 정책 쓰기까지 같은 transaction으로 묶는 보장은 아니다.
 
@@ -1032,6 +1058,12 @@ Managed flavor의 관리자 목록과 사용자 생성/검토는 현재 승인 p
 
 IAM resource monitoring은 domain aggregate, project native quota/usage와 inventory, user membership 및 native user_id로 귀속 가능한 사용량을 분리한다. Per-user cloud quota를 만들어내지 않고 attribution 누락·지원 안 함·실패·partial과 실측0을 구분한다. UI는 현재 identity/working-domain 세대에 결과를 묶고 mutation 이후 새 quota readback 전 편집을 잠근다. Schema-before-writer·old writer drain·native/SQL 복구 경계는 [`docs/deployment.md`](docs/deployment.md), API DTO는 [`docs/api/iam.md`](docs/api/iam.md)를 따른다.
 
+
+**상주 예약 GPU 장치 제한.** 관리자가 인스턴스별로 명시적으로 켜기 전에는 기존·신규 인스턴스 모두 기본 꺼짐이다. 제한을 적용한 적 없는 활성 계정의 OFF 조정은 정책이나 작업을 건드리지 않는다. 기존 제한을 끄면 장치 정책과 작업 등록 차단만 해제하며 실행 중인 프로세스는 종료하지 않는다. 활성 예약이나 SSH 접근 부여 중인 예약이 있을 때 OFF→ON PUT은 `confirm_active_bookings: true`를 요구한다. 설정 변경과 접근 부여의 선점은 같은 상주 인스턴스 행 잠금으로 직렬화하며, 선점 전에 설정이 바뀌면 다음 워커 주기에 다시 읽는다. 관리 UI는 현재 예약 계정에 미치는 영향을 9개 로케일의 확인 대화상자에 표시한다. `gpu_resident_access_guest`가 계정 접근 개방 전에 `gpu_resident_limit_guest`의 NVIDIA PCI→minor 매핑 및 systemd cgroup v2 정책을 확인한다. 대상은 root가 기록한 예약 UID의 `user-UID.slice`이며 PTY·기본 의사 장치·TUN과 필요한 NVIDIA 노드만 허용하고 nvidia-caps·modeset·DRM은 허용하지 않는다. cron·at의 예약 계정 등록을 차단하고, 밖에서 실행되는 프로세스와 sudo·컨테이너 서비스 등 알려진 우회를 보고한다. 워커가 활성 예약을 재조정하며 최초 제한·장치 변경 시에는 제한이 적용·검증된 뒤에만, 기존 GPU 파일 핸들을 남기지 않도록 그 계정의 프로세스와 cron·at·linger를 정리한다(적용에 실패하면 아무것도 종료하지 않는다). 재부팅 시에는 디스크에 남긴 기본 차단 규칙으로 이전 장치 번호를 거부한다. 부팅 훅이 저장된 PCI 위치의 현재 minor를 확인하고 해당 슬라이스에만 런타임 허용 목록을 적용한다. 관리자가 추가한 장치 접근/실행 위임을 완전히 탐지한다는 계약은 아니다.
+
+`GpuResidentInstance.instance_request.gpu_device_limit_enabled`는 기본 활성인 매니저 설정이고, `GpuReservation.instance_request`의 내부 관측치는 활성 예약 소유자에게만 공개한다. 정책에 동의했다는 설정과 게스트가 반환한 확인 결과는 독립적이다. 미지원은 기존 SSH 동작을 유지하고 오래되거나 누락된 관측은 알 수 없음으로 표기한다. DB 마이그레이션이나 자동 재부팅은 없다.
+
+**상주 예약 종료 감사.** `gpu_resident_access_guest`는 Afterglow가 생성할 때 기록한 UID와 현재 계정이 일치할 때만 예약 계정을 잠그고 기존 UID 전체 신호, user unit, cron·at·linger 정리를 유지한다. 동일 UID 작업은 system slice 밖에서도 정리하되 system 서비스 자체를 정지하지 않는다. Ubuntu 게스트 감사는 예약 GPU 장치의 파일 디스크립터, 계정으로 활성화된 system service, 로컬 rootful 런타임의 소유권 미확인 작업을 검사한다. 관리자 권한이 있는 예약 사용자가 만든 rootful 작업은 런타임 메타데이터만으로 생성자를 증명할 수 없으므로 자동 정지하지 않는다. 게스트 보고서는 `/var/lib/afterglow-resident-access/<booking>.end.json`에 root 전용으로 덮어 쓰며, PID·comm 이름과 제한된 사유만 남긴다. 핀 검증된 SSH로 돌아온 제한된 JSON을 검증해 SQL 148의 `gpu_reservations.session_end_report`에 저장한다. 정상 보고서 저장과 `resource_released_at` 갱신은 한 트랜잭션에서 처리한다. 잔류·검사 실패·보고서 누락은 기존 `_claim_grant`의 계정/장치 중첩 차단을 유지한다. `include_session_end_reports`는 같은 도메인의 매니저만 요청할 수 있고, 예약자는 자신이 예약한 세션의 종료 상태만 받는다. 컨테이너 검사는 `sudo -l -U` 출력(권한이 없어도 종료 코드는 0이다)이나 엔진 소켓 쓰기 권한이 있는 계정에서만 엔진에 `ps`를 묻는다. 예약 GPU 장치의 점유자는 UID 1000 이상인 fd 보유 프로세스와 `nvidia-smi --query-compute-apps`의 연산 프로세스이며, 장치를 상시 여는 시스템 데몬은 제외한다. 회귀 검증은 `tests/guest/resident_ssh_access.sh`의 systemd·sshd 컨테이너(가짜 엔진·가짜 GPU 장치)다.
 
 ### 로그인·refresh·rescope
 
@@ -1123,6 +1155,8 @@ Shared mapped 재발 복구는 operator의 실제 Kolla 선언·mapping JSON·re
 Browser access/refresh 검증은 `jwt_service`의 `algorithms=["HS256"]` 단일 allow-list와 서버 secret을 사용한다. `iat`는 최대 30초 미래까지 허용해 round-robin 컨트롤러의 clock skew를 흡수하고, expiration 검증은 엄격하게 유지한다. JWT rejection 로그에는 토큰 값 없이 예외 종류만 기록한다. Backend dependency floor는 PyJWT `>=2.15.0`(PEM guard와 unsigned payload recursion), AnyIO `>=4.14.2`(IDNA hostname), urllib3 `>=2.8.0`(response/proxy TLS), AsyncSSH `>=2.24.0`과 pypdf `==6.19.0`이다. API 이미지는 이 runtime graph를 설치하고, Notion worker는 같은 lock에서 `--only-group worker`로 HTTPX/OpenStack에 필요한 AnyIO·urllib3만 선택하며 API-only JWT/SSH/PDF package를 추가하지 않는다. TLS verify·설정 CA·endpoint/project ownership은 바꾸지 않는다. Frontend의 sanitizer/TOML/SSR serializer·test-runner floor와 CLI/operator urllib3 floor도 각 manifest/lock에 동기화한다. 구조 영향 없는 authentication bugfix이며 상세는 [`docs/deployment.md`](docs/deployment.md)를 따른다.
 
 ### 개인 MCP 연결·공개 리소스
+
+**MCP 예약 카탈로그 (source/local):** SQL 144는 `mcp_delegated_grants.catalogue_version`의 기본값을 1로 두고 새 개인 키 및 OAuth 동의만 2로 발급한다. 갱신은 버전을 바꾸지 않는다. 카탈로그 1의 도구 목록과 커서를 유지하며 `afterglow_capabilities_get`·initialize는 새 기능을 안내한다. 카탈로그 2의 예약 도구는 승인 프로젝트와 현재 native 역할을 확인하고 웹 예약 서비스를 공유한다. 조회에는 다른 사용자의 예약·접속 식별 정보를 내보내지 않으며, 변경은 기존 `mcp:write`, 프로젝트별 작업 동의, 미리보기·확정 및 원장을 거친다. Lumen 내장 기본 위임(`mcp_control_plane/defaults.py`)은 버전을 지정하지 않아 1로 남는다.
 
 외부 AI → Afterglow의 inbound Streamable HTTP는 `mcp.public_url`이 지정되면 그 URL 자체를 리소스로 사용한다. DMSLAB의 요청 공개 주소는 `https://cloud.dmslab.re.kr/mcp`이며 같은 dashboard host의 `/mcp` exact·`/mcp/` 경계와 `/.well-known/` discovery를 backend로 전달한다. `/mcpevil`과 frontend 동의 화면 `/oauth/mcp/authorize`는 이 routing에 포함하지 않는다. Explicit root resource는 dedicated host에서만 exact `/`·`/oauth/` 경로를 backend로 전달하며 shared web/API host 전체를 빼앗지 않는다. Unset 설정은 기존 public API base의 `/api/v1/mcp`를 따른다. Helm·생성 Kubernetes·Kolla·canonical Compose proxy는 rewrite/credential redirect 없이 이 경계를 보존한다.
 
@@ -1465,7 +1499,7 @@ Nova 서버의 `hypervisor_hostname`과 마이그레이션 `source_node`가 일�
 
 ### GPU·고성능 인스턴스 사용 일정
 
-상주형 캘린더는 고정 시작 시각에 대한 경과 시간으로 예약·측정·시간 눈금의 좌표를 계산한다. 한 칸은 1시간이고 최소 44 CSS px이며, 넓은 화면에서는 약 24칸을 표시한다. 이전·다음 간격은 로컬 달력 일수이고 축 배율이나 조회 해상도에는 영향을 주지 않는다. 가시 구간 근처만 렌더링한다. 최근·예정 예약은 먼저 읽고 오래된 예약은 가시 구간 앞뒤의 하루 단위로 읽는다. 응답 도착은 축을 재배치하지 않는다.
+상주형 캘린더는 고정 시작 시각에 대한 경과 시간으로 예약·측정·시간 눈금의 좌표를 계산한다. 100%에서 한 칸은 1시간·최소 44 CSS px(넓은 화면에서 약 24칸)이고, Ctrl+휠·Safari gesture·버튼·키로 20~600%를 포인터 시각에 고정해 바꾸며 사용자별로 `localStorage`에 저장한다. 눈금 간격은 15분~48시간 중 44px 이상이 되는 값이고, 조회 해상도(120초~30분)는 보이는 시간 길이에서 정해 요청 수를 제한한다. 범위 선택과 이전·다음 버튼은 없고 Alt/Shift+휠이 가로 이동이다. 외부 서버의 vCPU·메모리·VRAM은 점검 결과에 SSH 사용량 수집값(공용 캐시)을 덮어써 `hardware`로 반환한다. 가시 구간 근처만 렌더링한다. 최근·예정 예약은 먼저 읽고 오래된 예약은 가시 구간 앞뒤의 하루 단위로 읽는다. 응답 도착은 축을 재배치하지 않는다.
 
 `GET /api/v1/gpu-reservations/resident-metrics/history`는 기존 도메인 조회 권한을 재사용한다. `from`, `to`, `step`, `metrics`, 선택적인 `resident_id`를 받고, 고정 시각 슬롯의 장비별·GPU별 값과 수집 상태를 반환한다. 캘린더는 5분 간격의 하루 타일을 요청한다. Prometheus는 GPU·인스턴스별로 일괄 조회하고 외부 서버 기록은 기존 SSH 수집의 읽기 전용 샘플을 사용한다. 전체 코어 CPU 사용률은 node exporter의 코어별 비유휴 평균, libvirt의 vCPU 수 정규화 또는 외부 서버 `/proc/stat` 집계 비율이며 누락된 샘플은 `null`이다. 기존 `/resident-metrics` 응답은 계속 지원한다.
 
@@ -2137,14 +2171,14 @@ Native key gateway는 `/api/v1/palimpsest/hub/...`에서 `Authorization: Bearer 
 
 | 메서드 | Hub `/v1` 기준 상대 경로 |
 | --- | --- |
-| GET | `/instance-options`, `/image-jobs`, `/image-jobs/{job_id}` |
+| GET | `/instance-options`, `/image-jobs`, `/image-jobs/{job_id}`, `/published-images` |
 | GET | `/instances`, `/instances/{instance_id}`, `/instances/{instance_id}/connection` |
 | POST | `/registry-imports` (8 KiB), `/dockerfile-builds` (2 MiB), `/git-builds` (64 KiB), `/instances` (256 KiB) |
 | POST | `/instances/{instance_id}/advance` (1 KiB) |
 | POST | `/instances/{instance_id}/stop`, `/instances/{instance_id}/resume`, `/instances/{instance_id}/lifecycle/renew` (본문 없음) |
-| DELETE | `/instances/{instance_id}`, `/image-jobs/{job_id}` (본문 없음) |
+| DELETE | `/instances/{instance_id}`, `/image-jobs/{job_id}`, `/published-images/{image_id}` (본문 없음) |
 
-표의 바이트 상한은 Afterglow 요청 본문 제한이다. 초과하면 upstream 호출 전에 413으로 거부한다. `/image-jobs`, `/instance-options`와 허용된 `/instances` 계열(연결 정보·액션 포함)은 `Cache-Control: private, no-store`다. `/published-images` 계열, 컨텍스트 업로드 및 guest callback은 확장하지 않는다.
+표의 바이트 상한은 Afterglow 요청 본문 제한이다. 초과하면 upstream 호출 전에 413으로 거부한다. `/image-jobs`, `/instance-options`와 허용된 `/instances` 계열(연결 정보·액션 포함)은 `Cache-Control: private, no-store`다. `/published-images`는 목록과 단건 삭제만 열며 프로젝트가 일치해야 한다. 그 밖의 하위 경로, 컨텍스트 업로드 및 guest callback은 확장하지 않는다.
 
 Registry·Dockerfile·pinned Git 폼의 제출 scope는 현재 브라우저 사용자/프로젝트에 묶인다. Hub가 configured host와 fresh 권한·job/instance ownership을 판정한다. Dockerfile은 기존 컨텍스트 digest만 받을 수 있다. 행의 상태·출력 digest·publication ID·오류는 Hub projection만 사용하며 live log transport는 추가하지 않는다. 완료/실패 잡 삭제는 작업 ID 확인 뒤 Hub 0.3.47 `DELETE /v1/image-jobs/{job_id}`를 호출하고, 204 또는 이미 없는 404만 행 제거로 확정한다. 409와 5xx·timeout은 행을 유지하며 늦은 목록 응답이 삭제한 행을 되살리지 않는다. VM은 create admission으로 전용 볼륨을 준비한 뒤 volume-ready/미시도 조건에서 별도 `advance(create-server)`를 명시적으로 요청한다. In-flight 및 불확실한 결과는 ID 단건 GET으로 관측한다. 주기적 GET은 mutation을 다시 보내지 않는다. 상세 폼·replay 규칙과 Hub 상위 계약은 [`docs/palimpsest.md`](docs/palimpsest.md#build--run-hub-이미지-빌드와-vm-실행)를 따른다.
 
@@ -2681,9 +2715,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a22647d5e6194f2231cc41fc7ac571fa9ebb26619e63d554bbc57b2e3b6b7740",
-  "reviewed_at": "2026-12-27T02:53:27Z",
-  "summary": "Pillow 13.0.0 and certifi 2026.10.19 on top of release 1.58.27; image decoding boundaries unchanged"
+  "source_sha256": "4932b174889e98bd48843668aeb97913998ce67bf9b09956f990605dbdb7baf2",
+  "reviewed_at": "2026-12-27T10:07:25Z",
+  "summary": "Release 1.58.28 with the Pillow and certifi security update"
 }
 ```
 <!-- architecture-review:end -->

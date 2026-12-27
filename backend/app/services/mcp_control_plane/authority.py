@@ -33,6 +33,7 @@ from app.models.mcp_authority import (
     McpProjectCredential,
     McpToolInvocation,
 )
+from app.services.mcp_control_plane.catalogue_version import LATEST_CATALOGUE_VERSION, LEGACY_CATALOGUE_VERSION
 from app.services.mcp_control_plane.clients import public_client_observations
 from app.services.mcp_control_plane.crypto import decrypt_application_credential, encrypt_application_credential
 from app.services.mcp_control_plane.sdk import _drain, gather_sdk, run_sdk
@@ -922,6 +923,7 @@ async def issue_personal_token(
                 raise McpGrantLimitError("the project already has the maximum number of active MCP personal tokens")
             session.add(
                 McpDelegatedGrant(
+                    catalogue_version=LATEST_CATALOGUE_VERSION,
                     id=grant_id,
                     owner_user_id=owner_user_id,
                     owner_project_id=owner_project_id,
@@ -1257,6 +1259,8 @@ def grant_public_view(
         "owner_project_id": grant.owner_project_id,
         "owner_project_name": owner_project_name,
         "access_level": grant.access_level,
+        "catalogue_version": getattr(grant, "catalogue_version", LEGACY_CATALOGUE_VERSION),
+        "latest_catalogue_version": LATEST_CATALOGUE_VERSION,
         "project_scope": getattr(grant, "project_scope", None) or "current",
         "project_ids": list(grant_project_ids(grant)),
         "projects": projects,

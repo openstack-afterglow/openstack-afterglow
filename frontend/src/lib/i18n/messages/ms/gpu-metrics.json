@@ -1,6 +1,5 @@
 {
 	"metric.cpuAverage": "Penggunaan CPU: purata semua teras",
-	"navigation.interval": "Selang sebelumnya / seterusnya",
 	"graph.label": "Graf",
 	"graph.gpu": "GPU",
 	"graph.machine": "Seluruh tika",
@@ -50,7 +49,7 @@
 	"column.latest": "Terkini",
 	"edge.start": "Rekod lebih lama tidak disimpan",
 	"edge.end": "Tempahan tamat di sini",
-	"hint.touch": "Leret untuk menukar tarikh dan ketik untuk menempah. Tahan kemudian seret untuk memilih masa.",
+	"hint.touch": "Leret untuk menelusuri tarikh. Tekan lama, kemudian seret untuk memilih tempoh tempahan.",
 	"hint.scroll": "Leret untuk menukar tarikh.",
 	"step": "Purata {minutes} minit",
 	"lane.whole": "{name}, seluruh tika",
@@ -62,7 +61,6 @@
 	"detail.device": "Pilih GPU",
 	"detail.whole": "Semua",
 	"detail.range": "Tempoh",
-	"detail.time": "Masa untuk melihat nilai",
 	"detail.noProvided": "Tidak disediakan oleh mesin ini: {items}",
 	"detail.noCollected": "Tidak dikumpul dalam tempoh ini: {items}",
 	"detail.loadError": "Penggunaan tidak dapat dimuatkan.",

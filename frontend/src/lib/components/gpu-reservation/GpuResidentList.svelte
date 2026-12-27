@@ -49,7 +49,7 @@
 	]);
 	const view = createTableView<Row>({
 		rows: () => rows, columns: () => columns, search: () => search, locale: intlLocale,
-		searchable: ({ resident, project, state }) => [resident.name, project, state.label, gpuLabel(resident), resident.floating_ip ?? '', resident.fixed_ip ?? ''],
+		searchable: ({ resident, project, state }) => [resident.name, project, state.label, gpuLabel(resident), resident.architecture ?? '', resident.cpu_model ?? '', resident.floating_ip ?? '', resident.fixed_ip ?? ''],
 	});
 
 	function accessLabel(resident: ResidentStatus): string {
@@ -92,7 +92,7 @@
 {/snippet}
 
 {#snippet instanceName({ resident }: Row)}
-	<a class="break-words font-medium text-accent underline underline-offset-2" href={residentDetailHref(resident.resident_id)} onclick={(event) => interceptResidentDetail(event, resident.resident_id, onopendetail)}>{resident.name}</a>
+	<a class="block min-w-0 whitespace-normal [overflow-wrap:anywhere] font-medium text-accent underline underline-offset-2" href={residentDetailHref(resident.resident_id)} onclick={(event) => interceptResidentDetail(event, resident.resident_id, onopendetail)}>{resident.name}</a>
 	<span class="block text-xs font-normal text-ink-2">{residentOriginLabel(resident.management)}</span>
 {/snippet}
 
@@ -122,10 +122,15 @@
 
 {#snippet load({ resident }: Row)}
 	{@const system = resident.gpu_count === 0}
+	{@const shared = resident.memory_kind === 'unified'}
 	{@const gpu = reading(resident, system ? 'cpu' : 'gpu_util')}
-	{@const memory = reading(resident, system ? 'memory' : 'gpu_mem')}
-	{#if gpu === null && memory === null}<span class="text-xs text-ink-2">{t('usage.none')}</span>
-	{:else}<p class="text-xs tabular-nums text-ink-2">{system ? tr('timeline.cpu') : 'GPU'} {formatPercent(gpu)}</p><p class="text-xs tabular-nums text-ink-2">{system ? tr('timeline.memory') : 'VRAM'} {formatPercent(memory)}</p>{/if}
+	{@const memory = reading(resident, system || shared ? 'memory' : 'gpu_mem')}
+	{#if gpu === null && memory === null}
+		<span class="text-xs text-ink-2">{t('usage.none')}</span>
+	{:else}
+		<p class="text-xs tabular-nums text-ink-2">{system ? tr('timeline.cpu') : 'GPU'} {formatPercent(gpu)}</p>
+		<p class="text-xs tabular-nums text-ink-2">{shared ? te('hardware.unified') : system ? tr('timeline.memory') : 'VRAM'} {formatPercent(memory)}</p>
+	{/if}
 {/snippet}
 
 {#snippet extras({ resident }: Row)}

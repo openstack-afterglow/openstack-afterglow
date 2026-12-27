@@ -110,9 +110,26 @@ for i in $(seq 100); do pgrep -u alice -f 'sleep 7104' >/dev/null && pgrep -u al
 check "cron and at jobs run" bash -c "pgrep -u alice -f 'sleep 7104' && pgrep -u alice -f 'sleep 7105'"
 
 echo "# withdrawal"
+check "out-of-slice booking service starts" systemd-run --quiet --unit=tarsus-alice --description='AgentOS test' --property=User=alice /usr/bin/sleep 7111
+check "other user's service starts" systemd-run --quiet --unit=tarsus-bob --description='AgentOS test' --property=User=bob /usr/bin/sleep 7112
+check "tmux detached" login alice alice 'tmux new -d -s tarsus sleep 7113'
+check "screen detached" login alice alice 'screen -dmS tarsus sleep 7114'
+check "nohup detached" login alice alice 'nohup sleep 7115 </dev/null >/dev/null 2>&1 &'
+check "out-of-slice booking PID recorded for verification" bash -c 'systemctl show -p MainPID --value tarsus-alice.service > /w/outside-pid; grep -Eq "^[1-9][0-9]*$" /w/outside-pid'
+
 check "a withdrawal for another booking changes nothing" revoke alice "$C"
 check "the booking key still works" login alice alice true
 check "revoke" revoke alice "$A"
+check "booking service process was reported without arguments" python3 -c '
+import json, pathlib, stat, sys
+root = pathlib.Path(sys.argv[1])
+path = root / (sys.argv[2] + ".end.json")
+report = json.loads(path.read_text())
+assert path.stat().st_uid == 0 and stat.S_IMODE(path.stat().st_mode) == 0o600
+assert report["clean"] and {"pid": int(pathlib.Path("/w/outside-pid").read_text()), "name": "sleep"} in report["cleared"]
+assert "7111" not in [item["name"] for item in report["found"]]
+' "$state" "$A"
+check "the other user's system service remains active" systemctl is-active tarsus-bob.service
 check "no process of the account is left" not processes alice
 check "no process with a subordinate UID is left" not pgrep -f 'sleep 7110'
 check "the booking key does not work" not login alice alice true
@@ -295,6 +312,173 @@ echo 20200101000000Z > $state/carol.expires
 check "and is closed afterwards" sync "active:bob:$B"
 check "no process and no login" not eval 'processes carol || login carol alice true'
 check "management, ubuntu, root and bob work" others_work
+
+echo "# collision-safe account selection"
+resolve() { manage resolve "$1" "$2" "$3" "" agm_test </dev/null; }
+selected() { [ "$(resolve "$1" "$2" "$3")" = "account $4" ]; }
+identity=$(printf 'keystone-user-1' | sha256sum | cut -d' ' -f1)
+identity2=$(printf 'keystone-user-2' | sha256sum | cut -d' ' -f1)
+alternate=localowner_${identity:0:8}
+alt2=localowner_${identity2:0:8}
+useradd --create-home --shell /bin/bash localowner
+useradd --create-home --shell /bin/bash "$alt2"
+printf 'localowner:fixture-passphrase\n' | chpasswd
+install -d -m 0700 -o localowner /home/localowner/.ssh
+install -m 0600 -o localowner admin.pub /home/localowner/.ssh/authorized_keys
+printf 'foreign home\n' > /home/localowner/data
+login localowner admin 'setsid -f sleep 7401 >/dev/null 2>&1'
+foreign_snapshot() {
+    getent passwd localowner
+    getent shadow localowner | sha256sum
+    sha256sum /home/localowner/{data,.ssh/authorized_keys}
+    stat -c '%u:%g:%a:%i' /home/localowner /home/localowner/{data,.ssh/authorized_keys}
+}
+foreign_before=$(foreign_snapshot)
+check 'preferred and fallback already used: refuse' status 67 resolve localowner "$alt2" "$identity2"
+resolve localowner "$alternate" "$identity" > /w/resolve.a & first_resolve=$!
+resolve localowner "$alternate" "$identity" > /w/resolve.b & second_resolve=$!
+check 'first concurrent resolution' wait "$first_resolve"
+check 'second concurrent resolution' wait "$second_resolve"
+check 'first resolution returned fallback' grep -Fx "account $alternate" /w/resolve.a
+check 'second resolution returned fallback' grep -Fx "account $alternate" /w/resolve.b
+check 'only the fallback can receive the booking key' grant "$alternate" "$C" alice "$later"
+check 'fallback login works' login "$alternate" alice true
+check 'booking key does not work for existing account' not login localowner alice true
+check 'foreign login still works' login localowner admin true
+login "$alternate" alice 'echo reserved > ~/proof; setsid -f sleep 7402 >/dev/null 2>&1'
+check 'repeat resolution keeps account' selected localowner "$alternate" "$identity" "$alternate"
+check 'repeat grant does not end processes' grant "$alternate" "$C" alice "$later"
+check 'extension affects fallback only' extend "$alternate" "$C" alice 20990102000000Z
+check 'fallback process survives extension' pgrep -u "$alternate" -x sleep
+check 'wrong name cannot release a live booking or revoke a foreign account' status 75 revoke localowner "$C"
+printf '20200101000000Z\n' > "$state/$alternate.expires"
+check 'expiry closes fallback through sync' sync "active:bob:$B"
+check 'fallback login is closed' not login "$alternate" alice true
+check 'fallback processes are gone' not processes "$alternate"
+check 'foreign identity, authentication, keys and home are unchanged' test "$foreign_before" = "$(foreign_snapshot)"
+check 'foreign process still running' pgrep -u localowner -x sleep
+check 'foreign login still works after expiry' login localowner admin true
+# The fixture administrator, not the booking helper, renames the foreign account.
+kill -TERM "$(pgrep -u localowner -x sleep)"
+retry not processes localowner
+check 'sync retains the marker until explicit verification' test -f "$state/$alternate.reservation"
+check 'explicit verification closes the expired booking' revoke "$alternate" "$C"
+check 'fixture administrator frees preferred name' usermod -l localowner_old localowner
+check 'resolution keeps old home after preferred name becomes free' selected localowner "$alternate" "$identity" "$alternate"
+check 'second booking opens old home' grant "$alternate" "$D" alice
+check 'data in original managed home survives' login "$alternate" alice 'grep -Fx reserved ~/proof'
+check 'explicit cleanup closes only the resolved account' revoke "$alternate" "$D"
+check 'renamed foreign account remains open' login localowner_old admin true
+
+echo "# leftovers, deletion and replacement"
+picks() { [ "$(resolve "$1" "$2" "$3")" = "account $4" ]; }
+identity3=$(printf 'fixture-user-3' | sha256sum | cut -d' ' -f1)
+identity4=$(printf 'fixture-user-4' | sha256sum | cut -d' ' -f1)
+install -d -m 0700 /home/oldhome
+printf 'kept\n' > /home/oldhome/data
+oldhome_before=$(stat -c '%u:%g:%a:%i' /home/oldhome; sha256sum /home/oldhome/data)
+check 'a leftover home takes the name' picks oldhome "oldhome_${identity3:0:8}" "$identity3" "oldhome_${identity3:0:8}"
+check 'the leftover home is unchanged' test "$oldhome_before" = "$(stat -c '%u:%g:%a:%i' /home/oldhome; sha256sum /home/oldhome/data)"
+groupadd onlygroup
+check 'a group of the same name takes the name' picks onlygroup "onlygroup_${identity4:0:8}" "$identity4" "onlygroup_${identity4:0:8}"
+identity5=$(printf 'fixture-user-5' | sha256sum | cut -d' ' -f1)
+check 'a free name is used as is' picks dave "dave_${identity5:0:8}" "$identity5" dave
+userdel --remove dave
+check 'a deleted booking account comes back' picks dave "dave_${identity5:0:8}" "$identity5" dave
+check 'and can be opened again' grant dave "$A" alice
+check 'its key works' login dave alice true
+check 'and closed' revoke dave "$A"
+userdel --remove dave
+useradd --create-home --shell /bin/bash --uid 4321 dave
+replaced_before=$(getent passwd dave; getent shadow dave | sha256sum)
+check 'a replacement of the account is left alone' picks dave "dave_${identity5:0:8}" "$identity5" "dave_${identity5:0:8}"
+check 'the replacement is unchanged' test "$replaced_before" = "$(getent passwd dave; getent shadow dave | sha256sum)"
+check 'the choice is stable' picks dave "dave_${identity5:0:8}" "$identity5" "dave_${identity5:0:8}"
+echo "# shared container engines and GPU device holders"
+E=77badba3-a55d-4209-9055-e5ca55605a85
+state_has() { grep -q "\"$1\"" "$state/$E.end.json"; }
+# A rootful engine with a running container that was there before. It only records what it is asked.
+printf '#!/bin/sh\necho "$*" >> /w/engine.log\necho 0123456789abcdef\n' > /usr/bin/podman
+# Device 1:7 stands in for /dev/nvidia7 (GPU 3); nobody else opens it.
+mknod -m 666 /dev/nvidia7 c 1 7
+printf '#!/bin/sh\ncase "$1" in\n--query-gpu=*) echo "3, 7, 00000000:3B:00.0";;\n--query-compute-apps=*) sed "s/$/, 00000000:3B:00.0/" /w/compute;;\nesac\n' > /usr/bin/nvidia-smi
+chmod 755 /usr/bin/podman /usr/bin/nvidia-smi
+: > /w/compute
+end() { manage revoke erin "$E" "${1-}" </dev/null; }
+check "grant erin" grant erin "$E" alice "$later"
+check "without engine rights, others' containers do not matter" end
+check "and the engine is not asked" not test -e /w/engine.log
+echo 'erin ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/erin
+check "grant erin again" grant erin "$E" alice "$later"
+check "with sudo a running container cannot be attributed" status 75 end
+check "it is reported" state_has rootful_container_unattributed
+check "the engine was only asked to list" bash -c '! grep -vx -- "--remote=false ps -q --no-trunc" /w/engine.log'
+rm /etc/sudoers.d/erin
+printf '#!/bin/sh\n' > /usr/bin/podman
+check "clean once the right is gone" end
+
+# A system daemon (like nvidia-persistenced) always keeps the device open.
+useradd --system tarsus-gpud
+setpriv --reuid tarsus-gpud --regid tarsus-gpud --clear-groups setsid -f sleep 7601 3</dev/nvidia7
+check "grant erin for GPU 3" grant erin "$E" alice "$later" 3
+check "a system daemon holding the device does not block" end 3
+su bob -c 'setsid -f sleep 7602 3</dev/nvidia7'
+check "grant erin for GPU 3 again" grant erin "$E" alice "$later" 3
+check "another login account holding the device blocks" status 75 end 3
+check "it is reported" state_has booked_gpu_busy
+check "and is not killed" pgrep -f 'sleep 7602'
+pkill -f 'sleep 7602'
+pgrep -f 'sleep 7601' > /w/compute
+check "a system process computing on the device blocks" status 75 end 3
+check "and is not killed" pgrep -f 'sleep 7601'
+: > /w/compute
+pkill -f 'sleep 7601'
+check "clean once the device is free" end 3
+rm /dev/nvidia7 /usr/bin/nvidia-smi
+check "grant erin without any NVIDIA device" grant erin "$E" alice "$later" 3
+check "a server without the driver is not blocked" end 3
+
+echo "# processes that no longer carry the account's UID"
+F=77badba3-a55d-4209-9055-e5ca55605a86
+U=77badba3-a55d-4209-9055-e5ca55605a87
+check "an administrator can create an unmanaged account" useradd --create-home --shell /bin/bash external
+setsid -f setpriv --reuid external --regid external --clear-groups sleep 7704 >/dev/null 2>&1
+check "the unmanaged account has a live process" retry pgrep -u external -xf 'sleep 7704'
+# Simulate an old interrupted grant that never recorded a UID.
+touch "$state/external.creating"
+check "revoke does not adopt an unmanaged account" revoke external "$U"
+check "grant does not adopt it either" status 67 grant external "$U" alice "$later"
+check "the unmanaged account still has no UID marker" not test -e "$state/external.uid"
+check "the unmanaged account's process survived" pgrep -u external -xf 'sleep 7704'
+check "an unrelated root process starts" systemd-run --quiet --unit=tarsus-unrelated-root /usr/bin/sleep 7705
+check "the unrelated root process is live" retry pgrep -u root -xf '/usr/bin/sleep 7705'
+check "grant frank" grant frank "$F" alice "$later"
+echo 'frank ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/frank
+check "a sudo process starts in the booking slice" login frank alice 'sudo setsid -f sleep 7701 >/dev/null 2>&1'
+setsid -f setpriv --reuid frank --regid frank --init-groups --inh-caps=+sys_admin --ambient-caps=+sys_admin \
+    unshare --user --map-root-user --map-auto setpriv --reuid 33 --regid 33 --clear-groups sleep 7702 >/w/unshare 2>&1
+# A root process of the account that left its session cgroup: only the login record still ties it to frank.
+login frank alice 'sudo setsid -f bash -c "echo \$\$ > /sys/fs/cgroup/system.slice/cron.service/cgroup.procs; exec sleep 7703" >/dev/null 2>&1'
+for n in 1 2 3; do
+    check "sleep 770$n starts" retry pgrep -xf "sleep 770$n"
+    pgrep -xf "sleep 770$n" > "/w/pid$n"
+done
+check "a root process outside the session blocks" status 75 revoke frank "$F"
+check "and is reported, not killed; the others are recorded as ended" python3 -c '
+import json, pathlib, sys
+report = json.loads(pathlib.Path(sys.argv[1]).read_text())
+pid = [int(pathlib.Path(f"/w/pid{n}").read_text()) for n in (1, 2, 3)]
+cleared, remaining = ([item["pid"] for item in report[key]] for key in ("cleared", "remaining"))
+assert pid[0] in cleared and pid[1] in cleared and remaining == [pid[2]], (pid, report)
+assert report["issues"] == ["booking_uid_active"] and not report["clean"], report
+' "$state/$F.end.json"
+check "it still runs" pgrep -u root -xf 'sleep 7703'
+check "the unrelated root process survived" pgrep -u root -xf '/usr/bin/sleep 7705'
+check "the unmanaged account is still running" pgrep -u external -xf 'sleep 7704'
+check "the sudo and subordinate UID processes are gone" not pgrep -f '^sleep 770[12]'
+pkill -f '^sleep 7703'
+check "clean once it is gone" revoke frank "$F"
+rm /etc/sudoers.d/frank
 
 [ "$failed" = 0 ] && echo ALL-OK
 exit "$failed"

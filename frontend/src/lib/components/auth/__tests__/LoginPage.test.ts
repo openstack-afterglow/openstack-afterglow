@@ -90,6 +90,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); clearAuth(); logoutInProgress.set(false); projectSwitching.set(false); sessionStorage.clear(); initLocale('ko'); });
 
 describe('public home-first login', () => {
+	it('uses viewport-wide entry navigation and keeps the form in the scrollable auth panel', () => {
+		const { container } = render(LoginPage);
+		expect(container.querySelector('.auth-studio .entry-nav.full-width')).not.toBeNull();
+		expect(container.querySelector('main.auth-layout .auth-panel form')).not.toBeNull();
+	});
+
 	it.each(['personal_project_retry_available', 'personal_project_recovery_required'] as const)(
 		'requires fresh password for explicit personal setup recovery: %s', async (code) => {
 		mocks.post.mockRejectedValueOnce(new ApiError(503, 'private-native-error', code));

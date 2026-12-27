@@ -42,7 +42,7 @@ async def test_lumen_bridge_returns_only_opaque_snapshot_and_closed_registry(bri
     snapshot = mcp_lumen.lumen.LumenGrantSnapshot(
         grant_id="grant", user_id="u", project_id="p", credential_epoch=2, selection_generation=3
     )
-    principal = SimpleNamespace()
+    principal = SimpleNamespace(catalogue_version=1)
     entry = SimpleNamespace(
         name="compute_list_servers",
         description="List servers",
@@ -57,7 +57,7 @@ async def test_lumen_bridge_returns_only_opaque_snapshot_and_closed_registry(bri
     monkeypatch.setattr(mcp_lumen.lumen, "selected_lumen_snapshots", lambda **_: _return([snapshot]))
     monkeypatch.setattr(mcp_lumen.lumen, "resolve_lumen_principal", lambda _: _return(principal))
     monkeypatch.setattr(mcp_lumen.registry, "enabled_entries", lambda _: (entry,))
-    monkeypatch.setattr(mcp_lumen.registry, "enabled_service_fingerprint", lambda: "a" * 64)
+    monkeypatch.setattr(mcp_lumen.registry, "enabled_service_fingerprint", lambda _version=1: "a" * 64)
 
     async with AsyncClient(transport=ASGITransport(bridge_app), base_url="http://test") as client:
         response = await client.post(
@@ -135,7 +135,7 @@ async def test_lumen_bridge_refuses_implicit_grants_and_pre_cutover_frozen_snaps
         "get_settings",
         lambda: SimpleNamespace(lumen_mcp_service_token="bridge-secret", service_mcp_enabled=True),
     )
-    monkeypatch.setattr(mcp_lumen.registry, "enabled_service_fingerprint", lambda: "a" * 64)
+    monkeypatch.setattr(mcp_lumen.registry, "enabled_service_fingerprint", lambda _version=1: "a" * 64)
     monkeypatch.setattr(mcp_lumen.registry, "enabled_entries", lambda _: ())
     dispatch = AsyncMock(side_effect=AssertionError("unconsented grant reached provider dispatch"))
     preview = AsyncMock(side_effect=AssertionError("unconsented grant reached preview"))
@@ -210,11 +210,11 @@ async def test_lumen_bridge_lists_each_valid_selected_grant_and_skips_only_the_i
     async def resolve(snapshot):
         if snapshot is broken:
             raise mcp_lumen.lumen.McpLumenAuthorityError("revoked")
-        return SimpleNamespace()
+        return SimpleNamespace(catalogue_version=1)
 
     monkeypatch.setattr(mcp_lumen.lumen, "resolve_lumen_principal", resolve)
     monkeypatch.setattr(mcp_lumen.registry, "enabled_entries", lambda _: (entry,))
-    monkeypatch.setattr(mcp_lumen.registry, "enabled_service_fingerprint", lambda: "a" * 64)
+    monkeypatch.setattr(mcp_lumen.registry, "enabled_service_fingerprint", lambda _version=1: "a" * 64)
 
     async with AsyncClient(transport=ASGITransport(bridge_app), base_url="http://test") as client:
         response = await client.post(

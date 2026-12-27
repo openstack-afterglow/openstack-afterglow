@@ -11,6 +11,8 @@
 	import WizardStepper from '$lib/components/wizard/WizardStepper.svelte';
 	import { t } from '$lib/i18n/ns/gpu-create';
 	import { t as te } from '$lib/i18n/ns/gpu-external';
+	import { t as tcommon } from '$lib/i18n/ns/common';
+	import { t as to } from '$lib/i18n/ns/gpu-operations';
 	import { t as tr } from '$lib/i18n/ns/gpu-resident';
 	import { t as tn } from '$lib/i18n/ns/gpu-reservation';
 	import { t as tw } from '$lib/i18n/ns/vm-wizard';
@@ -31,7 +33,7 @@
 	import ResidentNetworkStep from './ResidentNetworkStep.svelte';
 	import ResidentReviewStep from './ResidentReviewStep.svelte';
 
-	let { projects, projectId, residents, vpnAvailable = false, vpnOnlyAvailable = false, managementAccount, managementPublicKey, externalEnabled = false, externalSetupCommand, onclose, onaccepted, ondetail }: {
+	let { projects, projectId, residents, vpnAvailable = false, vpnOnlyAvailable = false, managementAccount, managementPublicKey, externalEnabled = false, externalSetupCommand, setupAvailable = false, onclose, onaccepted, ondetail }: {
 		projects: Project[];
 		projectId: string;
 		residents: ResidentInstance[];
@@ -41,6 +43,7 @@
 		managementPublicKey?: string | null;
 		externalEnabled?: boolean;
 		externalSetupCommand?: string | null;
+		setupAvailable?: boolean;
 		onclose: () => void;
 		onaccepted: () => void;
 		ondetail: (id: string) => void;
@@ -56,9 +59,12 @@
 		vpnAvailable: () => vpnAvailable,
 		vpnOnlyAvailable: () => vpnOnlyAvailable,
 		externalSetupCommand: () => externalSetupCommand,
+		setupAvailable: () => setupAvailable,
 		onaccepted: () => onaccepted(),
 	});
 	const operation = $derived(draft.submitted ? gpuOperations.find(draft.submitted) : null);
+	/** The setup command did everything: there is nothing left to go on to. */
+	const added = $derived(draft.management === 'external' ? draft.externalSetup.setup?.resident_id ?? null : null);
 	/** Nothing is created when a server is added. The name of the panel stays, so that it is not announced again. */
 	const title = $derived(draft.management === 'external' ? te('submit') : t('title'));
 	const labels = $derived(draft.steps.map((step) => stepLabel(step)));
@@ -194,7 +200,13 @@
 					</div>
 				{/if}
 			</div>
-			{#if !draft.submitted}
+			{#if added}
+				<div class="flex flex-none flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-base px-4 py-3 md:px-8 md:py-4">
+					<Button variant="secondary" onclick={() => draft.reset()}>{to('progress.anotherExternal')}</Button>
+					<Button variant="secondary" onclick={() => void close()}>{tcommon('actions.close')}</Button>
+					<Button variant="primary" onclick={() => { if (added) ondetail(added); }}>{tr('detail.action')}</Button>
+				</div>
+			{:else if !draft.submitted}
 				<p class="px-4 pb-2 text-sm text-ink-2 md:px-8" role="status" aria-live="polite">
 					{#if draft.saving}{t('sending')}{:else if draft.missing && !draft.loading && !draft.failed && !draft.blocks.length}{draft.missing === 'server' ? te('missing') : draft.missing === 'rebootName' ? te('reboot.confirm') : t(`missing.${draft.missing}`)}{/if}
 				</p>

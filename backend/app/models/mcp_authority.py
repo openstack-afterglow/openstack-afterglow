@@ -7,6 +7,7 @@ from sqlalchemy import (
     BIGINT,
     BOOLEAN,
     CHAR,
+    INTEGER,
     JSON,
     TEXT,
     VARCHAR,
@@ -51,6 +52,7 @@ class McpDelegatedGrant(Base):
     source: Mapped[str] = mapped_column(VARCHAR(20), nullable=False)
     access_level: Mapped[str] = mapped_column(VARCHAR(10), nullable=False)
     project_scope: Mapped[str] = mapped_column(VARCHAR(20), nullable=False, default="current", server_default="current")
+    catalogue_version: Mapped[int] = mapped_column(INTEGER, nullable=False, default=1, server_default="1")
     approved_projects: Mapped[list | None] = mapped_column(JSON)
     oauth_ongoing: Mapped[bool] = mapped_column(BOOLEAN, nullable=False, default=False, server_default="0")
     issued_role_ceiling: Mapped[dict | None] = mapped_column(JSON, nullable=True)

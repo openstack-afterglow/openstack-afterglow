@@ -1,0 +1,4 @@
+- [x] Add opt-in policy, authorization and server-clock validation.
+- [x] Harden the worker and test state transitions and concurrency.
+- [x] Localize wizard, booking and manager state.
+- [x] Verify and document the feature.

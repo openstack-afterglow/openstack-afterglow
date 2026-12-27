@@ -1,10 +1,15 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { t } from '$lib/i18n/ns/drover-pages';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
-	import type { K3sClusterTemplate } from '$lib/types/k3s';
+	import type { K3sClusterTemplate, K3sFlavor } from '$lib/types/k3s';
 	import { dialogFocus } from '$lib/utils/dialogFocus';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+
+	import Alert from '$lib/components/ui/Alert.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import SelectInput from '$lib/components/ui/SelectInput.svelte';
 
 	let {
 		template = null,
@@ -48,7 +53,24 @@
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 
+	let flavors = $state<K3sFlavor[]>([]);
+	let flavorState = $state<'loading' | 'ready' | 'error'>('loading');
+	let flavorAttempt = $state(0);
+	const canSave = $derived(!saving && !!form.name.trim() && flavorState === 'ready');
+	$effect(() => {
+		const project = projectId;
+		const refresh = flavorAttempt > 0;
+		let current = true;
+		flavorState = 'loading';
+		flavors = [];
+		void api.get<K3sFlavor[]>('/api/v1/flavors', untrack(() => token), project, { refresh })
+			.then(items => { if (current) { flavors = items; flavorState = 'ready'; } })
+			.catch(() => { if (current) flavorState = 'error'; });
+		return () => { current = false; };
+	});
+
 	async function save() {
+		if (!canSave) return;
 		saving = true;
 		error = '';
 		try {
@@ -84,7 +106,7 @@
 	tabindex="-1"
 >
 	<div
-		class="bg-surface-base border border-line-2 rounded-xl p-6 w-full max-w-lg mx-4 shadow-[var(--shadow-restraint)]"
+		class="bg-surface-base border border-line-2 rounded-xl p-6 w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto mx-4 shadow-[var(--shadow-restraint)]"
 	>
 		<h2 class="text-lg font-semibold text-ink-0 mb-5">{isEdit ? t('templateModal.editTitle') : t('templateModal.createTitle')}</h2>
 
@@ -131,15 +153,29 @@
 				/>
 			</label>
 
-			<label class="block text-xs text-ink-2 uppercase tracking-wide">
-				{t('templateModal.flavor')}
-				<input
-					bind:value={form.default_agent_flavor_id}
-					type="text"
-					placeholder="flavor-uuid"
-					class="w-full bg-surface-sunken border border-line-2 rounded-lg px-3 py-2 text-ink-0 text-sm font-mono focus:outline-none focus:border-action-warm mt-1.5"
-				/>
-			</label>
+			<Field label={t('templateModal.flavor')} for="drover-preset-flavor">
+				<SelectInput id="drover-preset-flavor" bind:value={form.default_agent_flavor_id} disabled={saving || flavorState !== 'ready'}>
+					<option value="">{t('create.defaultFlavor')}</option>
+					{#if template?.default_agent_flavor_id && !flavors.some(f => f.id === template?.default_agent_flavor_id)}
+						<option value={template.default_agent_flavor_id} disabled={form.default_agent_flavor_id !== template.default_agent_flavor_id}>
+							{t('templateModal.missingFlavor', { id: template.default_agent_flavor_id })}
+						</option>
+					{/if}
+					{#each flavors as f (f.id)}
+						<option value={f.id}>{t('create.flavorOption', { name: `${f.display_name || f.name} · ${f.id}`, cpus: f.vcpus, ram: f.ram / 1024 })}</option>
+					{/each}
+				</SelectInput>
+			</Field>
+			{#if flavorState === 'loading'}
+				<p role="status" class="text-sm text-ink-2">{t('apps.flavorsLoading')}</p>
+			{:else if flavorState === 'error'}
+				<Alert tone="danger">
+					{t('apps.flavorsError')}
+					{#snippet actions()}<button type="button" class="text-sm underline" onclick={() => flavorAttempt++}>{t('apps.retry')}</button>{/snippet}
+				</Alert>
+			{:else if !flavors.length}
+				<p role="status" class="text-sm text-ink-2">{t('templateModal.emptyFlavors')}</p>
+			{/if}
 
 			<div>
 				<span class="block text-xs text-ink-2 uppercase tracking-wide mb-1.5">{t('form.osType')}</span>
@@ -171,7 +207,7 @@
 			<button onclick={onClose} disabled={saving} class="px-4 py-2 text-sm text-ink-2 hover:text-ink-0">{t('actions.cancel')}</button>
 			<button
 				onclick={save}
-				disabled={saving || !form.name}
+				disabled={!canSave}
 				class="px-5 py-2 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected disabled:text-ink-3 text-action-on-warm text-sm font-medium rounded-lg"
 			>
 				{#if saving}<LoadingState variant="control" label="" aria-hidden="true" class="mr-1.5" />{/if}{saving ? t('state.saving') : isEdit ? t('actions.edit') : t('actions.create')}

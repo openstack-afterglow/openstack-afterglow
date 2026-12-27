@@ -63,7 +63,7 @@ class _Tool:
     def mcp_input_schema(self) -> dict:
         return {"type": "object", "properties": {}}
 
-    def output_schema(self) -> None:
+    def mcp_output_schema(self) -> None:
         return None
 
 
@@ -145,7 +145,7 @@ def root_mcp(monkeypatch):
     monkeypatch.setattr(transport, "grant_call_slot", no_slot)
     monkeypatch.setattr(transport, "record_client_observation", observe)
     monkeypatch.setattr(transport, "enabled_entries", lambda _principal: [_Tool(index) for index in range(5)])
-    monkeypatch.setattr(transport, "enabled_service_fingerprint", lambda: "services")
+    monkeypatch.setattr(transport, "enabled_service_fingerprint", lambda _version: "services")
 
     mcp_app = FastAPI()
     transport.install_mcp_route(mcp_app)

@@ -352,13 +352,15 @@ body {
 }
 
 /* Fixed tutorial chrome must never cover the last interactive row. */
-.mockup-active main {
+.mockup-active main:not(.auth-layout),
+.mockup-active .auth-panel {
   padding-bottom: 5rem;
   scroll-padding-bottom: 5rem;
 }
 
 @media (max-width: 640px) {
-  .mockup-active main {
+  .mockup-active main:not(.auth-layout),
+  .mockup-active .auth-panel {
     padding-bottom: 8rem;
     scroll-padding-bottom: 8rem;
   }

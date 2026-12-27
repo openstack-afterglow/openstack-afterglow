@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Path, Query, Request, Response
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, BaseModel, StrictBool
 
 from app.api.compute import (
     gpu_external_servers,
@@ -15,6 +15,7 @@ from app.api.compute import (
     gpu_resident_resize,
     gpu_resident_status,
     gpu_resident_volumes,
+    gpu_server_setup,
     gpu_shared_volumes,
     gpu_vpn,
 )
@@ -30,19 +31,24 @@ from app.models.gpu_reservations import (
     CreateGpuReservationRequest,
     CreateResidentReservationRequest,
     ExtendGpuReservationRequest,
+    GpuBookingQuotaUpdate,
     GpuGithubAccountRequest,
     GpuResidentInstanceRequest,
+    ResidentDisplayName,
     UpdateGpuReservationRequest,
     UpdateGpuReservationSettingsRequest,
+    UpdateResidentPowerRequest,
     UpdateResidentReservationRequest,
 )
 from app.rate_limit import limiter
 from app.services import (
+    gpu_booking_quota,
     gpu_github_keys,
     gpu_keys,
     gpu_reservation_extension,
     gpu_reservations,
     gpu_resident,
+    gpu_resident_power,
     gpu_resident_removal,
     resident_telemetry,
 )
@@ -63,6 +69,7 @@ router.include_router(gpu_resident_protection.router)
 router.include_router(gpu_resident_packages.router)
 router.include_router(gpu_vpn.router)
 router.include_router(gpu_external_servers.router)
+router.include_router(gpu_server_setup.router)
 
 
 @router.get("/gpu-reservations/capacity")
@@ -88,6 +95,8 @@ async def list_gpu_reservations(
     starts_at: AwareDatetime | None = Query(default=None, alias="from"),
     ends_at: AwareDatetime | None = Query(default=None, alias="to"),
     cursor: str | None = Query(default=None, max_length=128),
+    include_session_end_reports: bool = False,
+    resident_id: UUID | None = None,
     conn=Depends(get_os_conn),
     token_info: dict = Depends(get_token_info),
 ):
@@ -98,6 +107,8 @@ async def list_gpu_reservations(
         starts_at=starts_at or now - timedelta(days=1),
         ends_at=ends_at or now + timedelta(days=14),
         cursor=cursor,
+        include_session_end_reports=include_session_end_reports,
+        resident_id=str(resident_id) if resident_id else None,
     )
 
 
@@ -162,6 +173,41 @@ async def update_gpu_reservation_settings(
     return await gpu_resident.set_mode(token_info, request.mode)
 
 
+@router.get("/gpu-reservations/booking-quota")
+async def own_booking_quota(principal: dict = Depends(get_token_info)):
+    return await gpu_booking_quota.own_usage(principal)
+
+
+@router.get("/gpu-reservations/settings/booking-quota")
+async def booking_quota_settings(principal: dict = Depends(require_domain_manager)):
+    return await gpu_booking_quota.manager_settings(principal)
+
+
+@router.put("/gpu-reservations/settings/booking-quota")
+async def update_booking_quota_default(
+    request: GpuBookingQuotaUpdate, principal: dict = Depends(require_domain_manager)
+):
+    return await gpu_booking_quota.set_default(principal, request.limit)
+
+
+@router.put("/gpu-reservations/settings/booking-quota/users/{user_id}")
+async def update_booking_quota_override(
+    request: GpuBookingQuotaUpdate,
+    user_id: str = Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$"),
+    principal: dict = Depends(require_domain_manager),
+):
+    return await gpu_booking_quota.set_override(principal, user_id, request.limit)
+
+
+@router.put("/gpu-reservations/resident-instances/{resident_id}/power")
+async def update_gpu_resident_power(
+    resident_id: UUID,
+    request: UpdateResidentPowerRequest,
+    principal: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident_power.set_mode(principal, str(resident_id), request)
+
+
 @router.post("/gpu-reservations/resident-instances", status_code=201)
 async def add_gpu_resident_instance(
     request: GpuResidentInstanceRequest,
@@ -170,6 +216,31 @@ async def add_gpu_resident_instance(
     _manager: dict = Depends(require_domain_manager),
 ):
     return await gpu_resident.add_resident(conn, token_info, request)
+
+
+class GpuDeviceLimitRequest(BaseModel):
+    enabled: StrictBool
+    confirm_active_bookings: StrictBool = False
+
+
+@router.put("/gpu-reservations/resident-instances/{resident_id}/display-name")
+async def rename_gpu_resident(
+    resident_id: UUID,
+    request: ResidentDisplayName,
+    principal: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident.rename_resident(principal, str(resident_id), request.name)
+
+
+@router.put("/gpu-reservations/resident-instances/{resident_id}/gpu-device-limit")
+async def set_gpu_resident_device_limit(
+    resident_id: UUID,
+    request: GpuDeviceLimitRequest,
+    principal: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident.set_gpu_device_limit(
+        principal, str(resident_id), request.enabled, confirm_active_bookings=request.confirm_active_bookings
+    )
 
 
 @router.delete("/gpu-reservations/resident-instances/{resident_id}")

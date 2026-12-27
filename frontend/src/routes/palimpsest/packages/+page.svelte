@@ -29,6 +29,7 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import HubArtifactsPanel from '$lib/components/palimpsest/HubArtifactsPanel.svelte';
+  import HubPublishedImagesPanel from '$lib/components/palimpsest/HubPublishedImagesPanel.svelte';
   import HubBuildRunPanel from '$lib/components/palimpsest/HubBuildRunPanel.svelte';
   import PalimpsestLocalGuide from '$lib/components/palimpsest/PalimpsestLocalGuide.svelte';
   import AssetSearchPanel from '$lib/components/palimpsest/AssetSearchPanel.svelte';
@@ -242,7 +243,8 @@
         <HubBuildRunPanel active={workspace === 'build-run'} />
       </div>
     {#if workspace === 'hub'}
-      <div id="palimpsest-hub" role="tabpanel" aria-labelledby="palimpsest-workspace-tabs-hub" tabindex="0">
+      <div id="palimpsest-hub" role="tabpanel" aria-labelledby="palimpsest-workspace-tabs-hub" tabindex="0" class="space-y-4">
+        <HubPublishedImagesPanel />
         <HubArtifactsPanel identity={$selectedIdentity} />
       </div>
     {:else if workspace === 'local'}

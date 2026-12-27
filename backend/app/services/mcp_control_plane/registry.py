@@ -39,6 +39,7 @@ from app.services.mcp_control_plane import (
     tools_network_routing,
     tools_object_storage,
     tools_orchestration,
+    tools_reservations,
 )
 from app.services.mcp_control_plane.authentication import McpPrincipal, lock_principal_grant, resolve_principal_target
 from app.services.mcp_control_plane.authority import approved_project_metadata
@@ -50,6 +51,11 @@ from app.services.mcp_control_plane.catalog import (
     list_project_flavors,
     list_project_images,
     list_user_keypairs,
+)
+from app.services.mcp_control_plane.catalogue_version import (
+    LATEST_CATALOGUE_VERSION,
+    LEGACY_CATALOGUE_VERSION,
+    NEW_FEATURES,
 )
 from app.services.mcp_control_plane.compute import (
     McpComputeError,
@@ -185,6 +191,11 @@ class CapabilitiesGetArguments(McpDomainArguments):
 class CapabilitiesGetOutput(McpDomainOutput):
     registry_version: str
     enabled_domains: list[str]
+    catalogue_version: int
+    latest_catalogue_version: int
+    reconnect_required: bool
+    new_features: list[str]
+    latest_tools: list[str]
 
 
 class ProjectsListArguments(McpDomainArguments):
@@ -211,6 +222,7 @@ async def _projects_list(context: ConsumerCloudContext, _: ProjectsListArguments
 
 _TOOL_DOMAIN_PREFIXES: tuple[tuple[str, str], ...] = (
     ("afterglow_vm_", "compute"),
+    ("afterglow_reservation_", "reservations"),
     ("afterglow_flavor_", "compute"),
     ("afterglow_image_", "compute"),
     ("afterglow_keypair_", "compute"),
@@ -243,6 +255,7 @@ _INVENTORY_DOMAIN_PREFIXES: tuple[tuple[str, str], ...] = (
 )
 _INVENTORY_SERVICE_FLAGS = {
     "compute": None,
+    "reservations": None,
     "storage": None,
     "network": None,
     "database": "service_trove_enabled",
@@ -283,22 +296,29 @@ def validate_registry_inventory(entries: tuple[RegistryEntry, ...]) -> None:
         raise ValueError(f"MCP registry inventory has no registered tool for domains: {', '.join(missing_domains)}")
 
 
-def _registered_enabled_domains() -> list[str]:
+def _registered_enabled_domains(version: int) -> list[str]:
     return sorted(
         {
             domain
             for entry in _ENTRIES
-            if entry.enabled()
+            if entry.enabled() and entry.minimum_catalogue_version <= version
             for prefix, domain in _TOOL_DOMAIN_PREFIXES
             if entry.name.startswith(prefix)
         }
     )
 
 
-async def _capabilities_get(_: ConsumerCloudContext, __: CapabilitiesGetArguments) -> CapabilitiesGetOutput:
+async def _capabilities_get(context: ConsumerCloudContext, __: CapabilitiesGetArguments) -> CapabilitiesGetOutput:
+    current = context.principal.catalogue_version
+    latest = replace(context.principal, catalogue_version=LATEST_CATALOGUE_VERSION)
     return CapabilitiesGetOutput(
         registry_version=REGISTRY_VERSION,
-        enabled_domains=_registered_enabled_domains(),
+        enabled_domains=_registered_enabled_domains(current),
+        catalogue_version=current,
+        latest_catalogue_version=LATEST_CATALOGUE_VERSION,
+        reconnect_required=current < LATEST_CATALOGUE_VERSION,
+        new_features=list(NEW_FEATURES),
+        latest_tools=[entry.name for entry in enabled_entries(latest)],
     )
 
 
@@ -3597,6 +3617,7 @@ _ENTRIES = (
     *tools_orchestration.ENTRIES,
     *tools_load_balancer.ENTRIES,
     *tools_dns.ENTRIES,
+    *tools_reservations.ENTRIES,
 )
 
 
@@ -3634,8 +3655,7 @@ def parse_entry_arguments(entry: RegistryEntry, arguments: object) -> McpDomainA
 async def bind_entry_target(
     principal: McpPrincipal, *, entry: RegistryEntry, arguments: McpDomainArguments
 ) -> tuple[McpPrincipal, McpDomainArguments]:
-    if not entry.allowed_for(principal):
-        raise ValueError("MCP tool is unavailable")
+    entry.require_allowed(principal)
     resolved = await resolve_principal_target(principal, arguments.project_id, operation=entry.operation)
     return resolved, arguments.model_copy(update={"project_id": resolved.project_id})
 
@@ -3643,8 +3663,7 @@ async def bind_entry_target(
 async def dispatch(
     context: ConsumerCloudContext, *, entry: RegistryEntry, arguments: McpDomainArguments
 ) -> McpDomainOutput:
-    if not entry.allowed_for(context.principal):
-        raise ValueError("MCP tool is unavailable")
+    entry.require_allowed(context.principal)
     principal, arguments = await bind_entry_target(context.principal, entry=entry, arguments=arguments)
     context = replace(context, principal=principal)
     try:
@@ -3670,8 +3689,7 @@ async def build_mutation_preview(
     """Build a non-secret preview; handlers must independently revalidate before dispatch."""
     if entry.effect != "external_mutation" or entry.preview_builder is None:
         raise ValueError("MCP tool is not a mutation")
-    if not entry.allowed_for(context.principal):
-        raise ValueError("MCP tool is unavailable")
+    entry.require_allowed(context.principal)
     principal, arguments = await bind_entry_target(context.principal, entry=entry, arguments=arguments)
     context = replace(context, principal=principal)
     try:
@@ -3684,13 +3702,14 @@ async def build_mutation_preview(
     return McpMutationPreview.model_validate(preview)
 
 
-def enabled_service_fingerprint() -> str:
+def enabled_service_fingerprint(version: int = LEGACY_CATALOGUE_VERSION) -> str:
     settings = get_settings()
     payload = {
         "registry_version": REGISTRY_VERSION,
         "entries": [
             {"name": entry.name, "enabled": entry.enabled(), "scope": entry.minimum_scope, "effect": entry.effect}
             for entry in _ENTRIES
+            if entry.minimum_catalogue_version <= version
         ],
         "services": {
             key: getattr(settings, key)

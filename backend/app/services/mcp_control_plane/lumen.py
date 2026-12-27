@@ -259,5 +259,6 @@ async def resolve_lumen_principal(snapshot: LumenGrantSnapshot) -> McpPrincipal:
         credential_epoch=current.credential_epoch,
         scopes=scopes,
         source="lumen",
+        catalogue_version=getattr(grant, "catalogue_version", 1),
         selection_generation=current.selection_generation,
     )

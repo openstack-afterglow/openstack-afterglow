@@ -10,7 +10,7 @@ nav_order: 40
 
 The k3s provisioner is a subsystem that installs and operates k3s (lightweight Kubernetes) directly using only OpenStack Nova VMs + cloud-init, **without Magnum**. It handles cluster create/delete/scale, kubeconfig download, HA (embedded-etcd) bootstrap, certificate rotation, node groups, Stampede autoscale, and Cloud Provider OpenStack plugin deployment.
 
-Drover provisions OpenStack resources natively and re-checks Afterglow's `/api/v1/internal/k3s/gpu-admission` before each GPU worker create. Afterglow's internal K3s API handles GPU admission only; it grants neither Nova creation authority nor a capacity reservation.
+Before submitting a Stampede GPU worker to Nova, Drover obtains a durable GPU quota reservation. The existing `/api/v1/internal/k3s/gpu-admission` endpoint is advisory only.
 
 For the proxy-style API that queries/manipulates Kubernetes resources inside the cluster (Pod/Deployment/ConfigMap/Secret/Cloud Shell, etc.), see the separate document [k3s Resource Management](k3s-resources.md).
 
@@ -54,6 +54,23 @@ For the proxy-style API that queries/manipulates Kubernetes resources inside the
 Sources: `_get_project_flavor` and `k3s_gpu_admission` in [`internal_k3s.py`](../../../backend/app/api/internal_k3s.py), `get_service_project_connection` in [`resource_policy_store.py`](../../../backend/app/services/resource_policy_store.py), `require_gpu_quota` in [`gpu_inventory.py`](../../../backend/app/services/gpu_inventory.py), and `get_effective_gpu_quotas`, `_get_project_gpu_usage` and `check_gpu_quota` in [`gpu_quota.py`](../../../backend/app/services/gpu_quota.py). Focused64 regressions and related K3s/instances targets are **test-passed**. The immutable1.30.13 backend's sequential native rollout and real public HTTPS200/`gpu_required=true`, auth401, invalid-ID400, schema422 and existing unshared-flavor400 are recorded separately in the [tagged artifact, rollout and native verification receipt](../../testing.md#tagged-artifact-backend-only-rollout-and-deployed-http). Admission success does not prove GPU VM/Pod or Stampede acceptance.
 
 ---
+
+## Stampede GPU reservations (internal)
+
+`POST /api/v1/internal/k3s/gpu-admission/reservations` uses `X-Afterglow-K3s-Admission-Token` and JSON `{"project_id":"project-123","flavor_id":"flavor-456","provisioning_key":"stampede-request-node-0"}`. The exact target-project Nova flavor determines all GPU types and quantities for one VM. Keys are case-sensitive, 1–255 characters, and must start with an ASCII letter or digit; subsequent characters may also include `_`, `-`, `.`, and `:`.
+
+| HTTP | JSON |
+|---|---|
+| 201, new committed reservation | `{"gpu_required":true,"provisioning_key":"stampede-request-node-0"}` |
+| 409, insufficient domain pool/project cap/project GPU quota | `{"code":"gpu_quota_exceeded"}` |
+| 409, confirmed lack of physical fit | `{"code":"no_free_gpu"}` |
+| 409, no verifiable GPU flavor visible to the project | `{"code":"no_matching_gpu_flavor"}` |
+| 409, previously issued key (including settled keys) | `{"code":"gpu_reservation_exists"}` |
+| 503, limits/usage unknown or reservation unavailable | `{"code":"gpu_reservation_unavailable"}` |
+
+Only a matching first `201` authorizes one Nova POST with `drover.provisioning_idempotency_key` set to that exact key. This does not reserve a physical GPU; Nova remains the final scheduler. Afterglow counts unconverted holds under the same SQL admission lock used by its direct GPU creates in managed domains. Each GPU class requires a domain ceiling, explicit project cap and a known project/default GPU quota. Zero denies; a missing limit is not unlimited.
+
+There is no Drover release call. Afterglow converts a matching hold only when a same-project Nova server is confirmed in Placement allocations and project usage. Deletion then reduces live usage, not the set of issued keys. A timeout, missing server, worker crash, or Cinder cleanup is not proof of non-submission, and no TTL releases holds. See [SQL 143 rollout and recovery](../../deployment.md#stampede-gpu-예약-sql-143).
 
 ## Cluster State Flow
 

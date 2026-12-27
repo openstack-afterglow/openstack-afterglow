@@ -1,5 +1,5 @@
 import { t } from '$lib/i18n/ns/gpu-external';
-import type { ResidentCapability, ResidentGpu, ResidentManagement } from '$lib/types/gpuReservation';
+import type { ResidentCapability, ResidentGpu, ResidentHardware, ResidentManagement } from '$lib/types/gpuReservation';
 
 type GpuSpec = { gpu_profile: string; gpu_count: number; gpus?: ResidentGpu[] | null };
 
@@ -34,4 +34,13 @@ export function residentCan(
 	resident: { capabilities?: Partial<Record<ResidentCapability, boolean>>; management?: ResidentManagement }, name: ResidentCapability,
 ): boolean {
 	return resident.capabilities?.[name] ?? (!MANAGED_ONLY.has(name) || resident.management === 'managed');
+}
+
+/** Known dedicated capacity sorts first. Unified and unreported capacity are not zero VRAM. */
+export function compareDedicatedVram(a: ResidentHardware, b: ResidentHardware): number {
+	const av = a.memory_kind === 'unified' ? null : a.dedicated_vram_bytes;
+	const bv = b.memory_kind === 'unified' ? null : b.dedicated_vram_bytes;
+	if (av == null) return bv == null ? 0 : 1;
+	if (bv == null) return -1;
+	return bv - av;
 }
