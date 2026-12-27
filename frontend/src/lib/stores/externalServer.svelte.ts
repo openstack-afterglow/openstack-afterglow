@@ -8,6 +8,11 @@ import { reservationErrorCodeText, reservationErrorText } from '$lib/utils/gpuRe
 export const EXTERNAL_SERVERS = '/api/v1/gpu-reservations/external-servers';
 /** Prints every host key of the server, so the one that Afterglow saw can be found whatever its type is. */
 export const HOST_KEY_COMMAND = 'for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done';
+const KEY_NAMES: Readonly<Record<string, string>> = { 'ssh-ed25519': 'ED25519', 'ssh-rsa': 'RSA' };
+/** The name of a key type as `ssh-keygen -l` prints it at the end of the line. */
+export function hostKeyName(type: string): string {
+	return KEY_NAMES[type] ?? (type.startsWith('ecdsa-') ? 'ECDSA' : type);
+}
 const ACCOUNT = /^[a-z_][a-z0-9_-]{0,31}$/;
 
 export interface ExternalServerOptions {
@@ -73,6 +78,7 @@ export function createExternalServerDraft(options: ExternalServerOptions) {
 		}
 	}
 
+	const permission = () => ({ accept_root: accepted, reboot_allowed: !noReboot, ...(noReboot ? {} : { reboot_confirmation: rebootName }) });
 	const target = () => ({ address: address.trim(), ssh_port: port });
 	const login = () => ({ ...target(), ssh_user: user, host_key_fingerprint: key?.fingerprint });
 
@@ -114,8 +120,12 @@ export function createExternalServerDraft(options: ExternalServerOptions) {
 			facts = null;
 			facts = await run<ExternalServerFacts>('check', '/check', login());
 		},
+		/** What the setup command needs: everything but the host key, which the server itself reports. */
+		get registration(): Record<string, unknown> | null {
+			return addressReady && userReady && accepted ? { ...target(), ssh_user: user, ...permission() } : null;
+		},
 		body(): Record<string, unknown> {
-			return { ...login(), accept_root: accepted, reboot_allowed: !noReboot, ...(noReboot ? {} : { reboot_confirmation: rebootName }) };
+			return { ...login(), ...permission() };
 		},
 		reset(): void {
 			address = '';

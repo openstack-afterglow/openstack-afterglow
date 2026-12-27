@@ -139,3 +139,20 @@ describe('SlidePanel 자식은 자기 닫기 버튼을 그리지 않는다', () 
 		expect(tours).not.toMatch(/data-tour="[^"]*detail-close"/);
 	});
 });
+
+describe('panel frame and the page behind it', () => {
+	const rule = (css: string, selector: string) => css.slice(css.indexOf(`${selector} {`)).split('}')[0];
+
+	it('reaches the bottom of the window inside a spaced stack, and the page does not scroll', async () => {
+		const css = await readFile(path.join(sourceRoot, 'routes/layout.css'), 'utf8');
+		// `space-y-*` gives the panel a bottom margin, and `bottom: 0` then ends above the bottom of the window.
+		expect(rule(css, '.app-panel-frame')).toMatch(/inset: 0;\s+margin: 0;/);
+		expect(rule(css, ':root:has(.app-panel-frame) #main-content')).toContain('overflow: hidden;');
+	});
+
+	it.each(['dashboard', 'admin'])('contains absolutely placed labels in the scrolling main of %s', async (area) => {
+		const source = await readFile(path.join(sourceRoot, `routes/${area}/+layout.svelte`), 'utf8');
+		// Without it the document grows with the page and gets a second scrollbar.
+		expect(source.match(/<main[^>]*id="main-content"[^>]*class="([^"]*)"/)?.[1].split(' ')).toContain('relative');
+	});
+});

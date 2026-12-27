@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Path, Query, Request, Response
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, BaseModel, StrictBool
 
 from app.api.compute import (
     gpu_external_servers,
@@ -15,6 +15,7 @@ from app.api.compute import (
     gpu_resident_resize,
     gpu_resident_status,
     gpu_resident_volumes,
+    gpu_server_setup,
     gpu_shared_volumes,
     gpu_vpn,
 )
@@ -34,6 +35,7 @@ from app.models.gpu_reservations import (
     GpuResidentInstanceRequest,
     UpdateGpuReservationRequest,
     UpdateGpuReservationSettingsRequest,
+    UpdateResidentPowerRequest,
     UpdateResidentReservationRequest,
 )
 from app.rate_limit import limiter
@@ -43,7 +45,9 @@ from app.services import (
     gpu_reservation_extension,
     gpu_reservations,
     gpu_resident,
+    gpu_resident_power,
     gpu_resident_removal,
+    resident_telemetry,
 )
 from app.services import gpu_resident_status as resident_status_service
 from app.services import gpu_vpn as gpu_vpn_service
@@ -62,6 +66,7 @@ router.include_router(gpu_resident_protection.router)
 router.include_router(gpu_resident_packages.router)
 router.include_router(gpu_vpn.router)
 router.include_router(gpu_external_servers.router)
+router.include_router(gpu_server_setup.router)
 
 
 @router.get("/gpu-reservations/capacity")
@@ -70,6 +75,16 @@ async def get_gpu_reservation_capacity(
     token_info: dict = Depends(get_token_info),
 ):
     return await gpu_reservations.capacity_snapshot(conn, token_info)
+
+
+@router.get("/gpu-reservations/high-performance")
+async def get_high_performance_rule(
+    vcpus: int | None = Query(default=None, ge=1, le=4096),
+    ram_mb: int | None = Query(default=None, ge=1, le=2**31 - 1),
+    token_info: dict = Depends(get_token_info),
+):
+    """The rule for systems without a GPU, so that no client has to know it."""
+    return await gpu_reservations.high_performance_rule(token_info, vcpus, ram_mb)
 
 
 @router.get("/gpu-reservations")
@@ -151,6 +166,15 @@ async def update_gpu_reservation_settings(
     return await gpu_resident.set_mode(token_info, request.mode)
 
 
+@router.put("/gpu-reservations/resident-instances/{resident_id}/power")
+async def update_gpu_resident_power(
+    resident_id: UUID,
+    request: UpdateResidentPowerRequest,
+    principal: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident_power.set_mode(principal, str(resident_id), request)
+
+
 @router.post("/gpu-reservations/resident-instances", status_code=201)
 async def add_gpu_resident_instance(
     request: GpuResidentInstanceRequest,
@@ -159,6 +183,22 @@ async def add_gpu_resident_instance(
     _manager: dict = Depends(require_domain_manager),
 ):
     return await gpu_resident.add_resident(conn, token_info, request)
+
+
+class GpuDeviceLimitRequest(BaseModel):
+    enabled: StrictBool
+    confirm_active_bookings: StrictBool = False
+
+
+@router.put("/gpu-reservations/resident-instances/{resident_id}/gpu-device-limit")
+async def set_gpu_resident_device_limit(
+    resident_id: UUID,
+    request: GpuDeviceLimitRequest,
+    principal: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident.set_gpu_device_limit(
+        principal, str(resident_id), request.enabled, confirm_active_bookings=request.confirm_active_bookings
+    )
 
 
 @router.delete("/gpu-reservations/resident-instances/{resident_id}")
@@ -186,6 +226,26 @@ async def get_gpu_resident_metrics(
         token_info,
         starts_at or now - timedelta(days=1),
         ends_at or now,
+    )
+
+
+@router.get("/gpu-reservations/resident-metrics/history")
+async def get_gpu_resident_metrics_history(
+    starts_at: AwareDatetime = Query(alias="from"),
+    ends_at: AwareDatetime = Query(alias="to"),
+    step: int = Query(description="Seconds: " + ", ".join(map(str, resident_telemetry.STEPS))),
+    metrics: str = Query(max_length=400, description="Comma separated: " + ", ".join(resident_telemetry.METRICS)),
+    resident_id: UUID | None = Query(default=None),
+    principal: dict = Depends(get_token_info),
+):
+    """Averages on a fixed time grid for the graphs of the booking calendar; the same readers as resident-metrics."""
+    return await resident_telemetry.history(
+        principal,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        step=step,
+        metrics=metrics,
+        resident_id=str(resident_id) if resident_id else None,
     )
 
 
@@ -265,6 +325,11 @@ async def update_gpu_reservation(
     token_info: dict = Depends(require_project_write),
 ):
     return await gpu_reservations.update_reservation(conn, token_info, reservation_id, request)
+
+
+@router.get("/gpu-reservations/mine")
+async def list_my_gpu_bookings(principal: dict = Depends(get_token_info)):
+    return await resident_status_service.my_current_and_upcoming(principal)
 
 
 @router.get("/gpu-reservations/{reservation_id}")

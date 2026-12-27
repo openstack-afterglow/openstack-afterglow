@@ -35,8 +35,9 @@
 		vpnOnlyAvailable?: boolean;
 		externalEnabled?: boolean;
 		externalSetupCommand?: string | null;
+		setupAvailable?: boolean;
 	}
-	let { residents, canManage, onchanged, onopendetail, managementAccount, managementPublicKey, vpnAvailable = false, vpnOnlyAvailable = false, externalEnabled = false, externalSetupCommand }: Props = $props();
+	let { residents, canManage, onchanged, onopendetail, managementAccount, managementPublicKey, vpnAvailable = false, vpnOnlyAvailable = false, externalEnabled = false, externalSetupCommand, setupAvailable = false }: Props = $props();
 
 	const BASE = '/api/v1/gpu-reservations';
 	const BUSY_POLL_MS = 5000;
@@ -201,7 +202,7 @@
 
 {#if creating && authorized}
 	{#key scope}
-		<ResidentCreatePanel {projects} projectId={$auth.projectId ?? projects[0]?.id ?? ''} residents={rows ?? residents} {vpnAvailable} {vpnOnlyAvailable} {managementAccount} {managementPublicKey} {externalEnabled} {externalSetupCommand}
+		<ResidentCreatePanel {projects} projectId={$auth.projectId ?? projects[0]?.id ?? ''} residents={rows ?? residents} {vpnAvailable} {vpnOnlyAvailable} {managementAccount} {managementPublicKey} {externalEnabled} {externalSetupCommand} {setupAvailable}
 			onclose={() => { creating = false; }} onaccepted={() => void changed()} ondetail={(residentId) => { creating = false; onopendetail?.(residentId); }} />
 	{/key}
 {/if}

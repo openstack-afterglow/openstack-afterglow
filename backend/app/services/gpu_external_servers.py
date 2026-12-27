@@ -68,10 +68,8 @@ class HostKeyRequest(_Strict):
     ssh_port: int = Field(default=22, ge=1, le=65535, strict=True)
 
 
-class CheckRequest(HostKeyRequest):
+class LoginRequest(HostKeyRequest):
     ssh_user: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
-    # What the manager compared with the server itself, as ``ssh-keygen -l`` prints it.
-    host_key_fingerprint: str = Field(pattern=r"^SHA256:[A-Za-z0-9+/]{43}$")
 
     @field_validator("ssh_user")
     @classmethod
@@ -81,7 +79,14 @@ class CheckRequest(HostKeyRequest):
         return value
 
 
-class AddRequest(CheckRequest):
+class CheckRequest(LoginRequest):
+    # What the manager compared with the server itself, as ``ssh-keygen -l`` prints it.
+    host_key_fingerprint: str = Field(pattern=r"^SHA256:[A-Za-z0-9+/]{43}$")
+
+
+class Registration(LoginRequest):
+    """What the manager decides about a server. The setup command knows it before the host key is known."""
+
     resident_id: UUID = Field(default_factory=uuid4)
     name: str
     # The manager read that Afterglow gets root on this server.
@@ -109,6 +114,10 @@ class AddRequest(CheckRequest):
         if self.reboot_allowed and self.reboot_confirmation != self.name:
             raise ValueError("allowing restarts needs the name of the server")
         return self
+
+
+class AddRequest(CheckRequest, Registration):
+    pass
 
 
 class RebootSettingRequest(_Strict):
@@ -300,29 +309,34 @@ async def _inspect(candidate: GpuResidentInstance) -> dict:
         raise error("reply_invalid") from None
 
 
-async def _confirmed(principal: dict, request: CheckRequest) -> tuple[GpuResidentInstance, dict]:
-    """Read the host key again, and go on only when it is the one that the manager confirmed."""
+async def _confirmed(principal: dict, request: CheckRequest) -> tuple[GpuResidentInstance, dict, set[str]]:
+    """Read the host key again, and go on only when it is the one that the manager confirmed.
+
+    Also returns every key that this server may be registered with.
+    """
     _, domain, _ = gpu_resident._scope(principal)
     account = request.ssh_user or gpu_resident_ssh.management_account(domain)
     await gpu_resident_ssh.ensure_management_key(domain)
     host_key = await gpu_resident_ssh.read_host_key(request.address, request.ssh_port)
     if fingerprint(host_key) != request.host_key_fingerprint:
         raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.HOST_KEY_MISMATCH)
+    # Servers added before ED25519 was preferred are pinned to the type that the library asks for first.
+    keys = {host_key, await gpu_resident_ssh.read_host_key(request.address, request.ssh_port, "default")}
     address = str(gpu_external_policy.canonical(request.address))
     candidate = _candidate(domain, address, request.ssh_port, account, host_key)
-    return candidate, await _inspect(candidate)
+    return candidate, await _inspect(candidate), keys
 
 
-async def _registered(session, candidate: GpuResidentInstance) -> bool:
+async def _registered(session, candidate: GpuResidentInstance, keys: set[str]) -> bool:
     """Whether any domain already manages this server. The answer never says which."""
     known = select(GpuExternalServer.resident_id).where(
         or_(
             (GpuExternalServer.address == candidate.floating_ip)
             & (GpuExternalServer.ssh_port == candidate.instance_request["ssh_port"]),
-            GpuExternalServer.host_key_fingerprint == _stored_fingerprint(candidate.ssh_host_key),
+            GpuExternalServer.host_key_fingerprint.in_({_stored_fingerprint(key) for key in keys}),
         )
     )
-    same_key = select(GpuResidentInstance.resident_id).where(GpuResidentInstance.ssh_host_key == candidate.ssh_host_key)
+    same_key = select(GpuResidentInstance.resident_id).where(GpuResidentInstance.ssh_host_key.in_(keys))
     return bool(await session.scalar(known.limit(1)) or await session.scalar(same_key.limit(1)))
 
 
@@ -331,9 +345,9 @@ async def check(principal: dict, request: CheckRequest) -> dict:
     """What the manager sees before adding the server. Nothing is stored."""
 
     async def work():
-        candidate, facts = await _confirmed(principal, request)
+        candidate, facts, keys = await _confirmed(principal, request)
         async with base._storage() as session:
-            if await _registered(session, candidate):
+            if await _registered(session, candidate, keys):
                 raise error("already_registered")
         return {**facts, "address": candidate.floating_ip, "ssh_port": request.ssh_port, "ssh_user": candidate.ssh_user}
 
@@ -385,20 +399,18 @@ async def add(principal: dict, request: AddRequest) -> dict:
             return stored
 
     async def work():
-        candidate, facts = await _confirmed(principal, request)
+        candidate, facts, keys = await _confirmed(principal, request)
         if facts["problems"]:
             raise error(facts["problems"][0])
-        return await _store(candidate, facts, project, user, request)
+        return await _store(candidate, facts, keys, project, user, request)
 
     return await _recorded(principal, request.address, request.ssh_port, "add", work)
 
 
-async def _store(candidate, facts: dict, project: str, user: str, request: AddRequest) -> dict:
+async def _store(candidate, facts: dict, keys: set[str], project: str, user: str, request: AddRequest) -> dict:
     domain, resident_id, stamp = candidate.domain_id, str(request.resident_id), base._db_time(base._clock())
     async with base._storage() as session:
         await base._lock_profiles(session, domain, {base._MODE_LOCK})
-        if await base.domain_mode(session, domain) != "resident":
-            raise HTTPException(409, "gpu_resident_mode_required")
         count = await session.scalar(
             select(func.count()).select_from(GpuResidentInstance).where(GpuResidentInstance.domain_id == domain)
         )
@@ -410,7 +422,7 @@ async def _store(candidate, facts: dict, project: str, user: str, request: AddRe
             .limit(1)
         ):
             raise HTTPException(409, "gpu_resident_name_taken")
-        if await _registered(session, candidate):
+        if await _registered(session, candidate, keys):
             raise error("already_registered")
         row = GpuResidentInstance(
             resident_id=resident_id,

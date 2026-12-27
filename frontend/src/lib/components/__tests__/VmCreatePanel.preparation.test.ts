@@ -143,14 +143,14 @@ describe('VM create initial resource preparation', () => {
 		expect(view.container.querySelector('[data-tour="wizard-next"]')).toBeNull();
 		const close = view.container.querySelector<HTMLButtonElement>('[data-slide-panel-close]')!;
 		expect(close.classList.contains('absolute')).toBe(true);
-		expect(close.classList.contains('sticky')).toBe(false);
 		expect(close.getAttribute('aria-label')).toBeTruthy();
 		await tick();
 		expect(document.activeElement).toBe(close);
 		resolveRound(rounds.get('project-a')!);
 		await expectForm();
 		expect(view.container.querySelector('[data-vm-preparation-surface]')).toBeNull();
-		expect(close.classList.contains('sticky')).toBe(true);
+		expect(close.classList.contains('absolute')).toBe(false);
+		expect(document.activeElement).toBe(close);
 		expect(view.container.querySelector('[data-tour="wizard-stepper"]')).toBeTruthy();
 		expect(view.container.querySelector('[data-tour="wizard-next"]')).toBeTruthy();
 	});

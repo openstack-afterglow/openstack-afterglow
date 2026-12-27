@@ -2,6 +2,7 @@
 
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -16,6 +17,12 @@ _SNAPSHOT = {
     "description": None,
     "created_at": None,
 }
+
+
+def _manila_error(status: int) -> httpx.HTTPStatusError:
+    """What the Manila client raises for an error answer."""
+    request = httpx.Request("GET", "http://manila.test/v2/snapshots/x")
+    return httpx.HTTPStatusError("manila", request=request, response=httpx.Response(status, request=request))
 
 
 @pytest.mark.asyncio
@@ -70,9 +77,17 @@ async def test_get_share_snapshot_success(client):
 @pytest.mark.asyncio
 async def test_get_share_snapshot_not_found(client):
     with patch("app.api.storage.share_snapshots.asyncio") as mock_asyncio:
-        mock_asyncio.to_thread = AsyncMock(side_effect=Exception("not found"))
+        mock_asyncio.to_thread = AsyncMock(side_effect=_manila_error(404))
         resp = await client.get("/api/v1/share-snapshots/nonexistent")
     assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_get_share_snapshot_outage_is_not_an_absence(client):
+    with patch("app.api.storage.share_snapshots.asyncio") as mock_asyncio:
+        mock_asyncio.to_thread = AsyncMock(side_effect=_manila_error(502))
+        resp = await client.get("/api/v1/share-snapshots/snap-1")
+    assert resp.status_code == 503
 
 
 @pytest.mark.asyncio

@@ -13,7 +13,7 @@ from fastapi import HTTPException
 
 from app.models.compute import FlavorInfo
 from app.models.instance_usage import UsageScheduleRequest, UsageScheduleUpdate
-from app.services import flavor_eligibility, instance_usage_governance
+from app.services import flavor_eligibility, high_performance, instance_usage_governance, nova
 from app.services.gpu_inventory import is_gpu_flavor
 from app.services.instance_cleanup import delete_instance
 from app.services.instance_names import ensure_unique_instance_name, normalize_requested_instance_name
@@ -31,6 +31,10 @@ _logger = logging.getLogger(__name__)
 
 class McpComputeError(ValueError):
     """Nova data is unavailable or does not prove current-project ownership."""
+
+
+class McpReservationRequired(McpComputeError):
+    """The size has to be booked. The message says what to do instead and is shown as it is."""
 
 
 def _field(resource: Any, name: str) -> Any:
@@ -413,6 +417,7 @@ def _prepare_server_create(
     security_group_ids: list[str],
     delete_boot_volume_on_termination: bool,
     availability_zone: str | None,
+    hpc_policy: high_performance.Policy,
     usage_schedule: UsageScheduleRequest | None = None,
 ) -> tuple[dict[str, Any], FlavorInfo, dict[str, str], UsageScheduleUpdate | None]:
     from app.services.mcp_control_plane.instance_management import _get_security_group
@@ -467,6 +472,9 @@ def _prepare_server_create(
         value = _field(native_flavor, field_name)
         if type(value) is not int or value < (0 if field_name == "disk" else 1):
             raise McpComputeError("Nova flavor capacity is malformed")
+    # MCP tools have no exception for administrators: its reason belongs to a person at the dashboard.
+    if high_performance.reservation_required(flavor, hpc_policy):
+        raise McpReservationRequired(high_performance.guidance_en(flavor, hpc_policy))
     metadata, usage_intent = prepare_user_creation(flavor, usage_schedule)
     for field_name, available in (("min_disk", boot_volume_size_gb), ("min_ram", flavor.ram)):
         required = _field(image, field_name)
@@ -580,6 +588,7 @@ async def preview_project_server_create(
             security_group_ids=groups,
             availability_zone=zone,
             delete_boot_volume_on_termination=delete_boot_volume_on_termination,
+            hpc_policy=await high_performance.load_policy(),
             usage_schedule=schedule,
         )
         await _owned_policy_result(
@@ -634,7 +643,7 @@ def _add_gpu_monitoring(conn: Any, body: dict[str, Any], *, project_id: str, ima
 
 
 def _create_server(
-    conn: Any, *, project_id: str, expected_flavor: FlavorInfo, **arguments: Any
+    conn: Any, *, project_id: str, expected_flavor: FlavorInfo, admission=None, **arguments: Any
 ) -> tuple[dict[str, Any], UsageScheduleUpdate | None]:
     plan, flavor, metadata, usage_intent = _prepare_server_create(conn, project_id=project_id, **arguments)
     if flavor != expected_flavor:
@@ -665,7 +674,8 @@ def _create_server(
         check_mutation_dispatch()
         _add_gpu_monitoring(conn, body, project_id=project_id, image_id=plan["image_id"])
     check_mutation_dispatch()
-    created = conn.compute.create_server(**body)
+    body["metadata"].update(flavor_eligibility.mark_admission_dispatched(admission))
+    created = nova.submit_server(conn.compute, **body)
     server_id = _required_string(created, "id")
     for owner_field in ("project_id", "tenant_id"):
         owner = _field(created, owner_field)
@@ -719,6 +729,7 @@ async def request_project_server_create(
             availability_zone=zone,
             usage_schedule=schedule,
         )
+        arguments["hpc_policy"] = await high_performance.load_policy()
         arguments["delete_boot_volume_on_termination"] = delete_boot_volume_on_termination
         _, flavor, _, _ = await run_sdk(_prepare_server_create, conn, project_id=project_id, **arguments)
         admission_task = asyncio.create_task(
@@ -729,9 +740,9 @@ async def request_project_server_create(
                 availability_zone=zone,
             )
         )
-        await _owned_policy_result(admission_task)
+        admission = await _owned_policy_result(admission_task)
         server, usage_intent = await run_sdk(
-            _create_server, conn, project_id=project_id, expected_flavor=flavor, **arguments
+            _create_server, conn, project_id=project_id, expected_flavor=flavor, admission=admission, **arguments
         )
         usage_request = await instance_usage_governance.submit_creation_request(
             conn, server["id"], server["name"], usage_intent, {"project_id": project_id, "user_id": user_id}

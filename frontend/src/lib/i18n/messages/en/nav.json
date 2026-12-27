@@ -41,7 +41,7 @@
 	"items.activity": "Activity",
 	"items.topology": "Topology",
 	"items.instances": "Instances",
-	"items.gpuReservations": "GPU reservations",
+	"items.gpuReservations": "High-performance computing reservations",
 	"items.images": "Images",
 	"items.volumeList": "Volumes",
 	"items.volumeBackups": "Volume backups",
@@ -178,5 +178,6 @@
 	"search.resultCount": "{count} results",
 	"items.userStats": "User statistics",
 	"items.domainStats": "Domain statistics",
-	"items.accountApiAccess": "API credentials"
+	"items.accountApiAccess": "API credentials",
+	"items.gpuReservationsSearch": "GPU reservations HPC"
 }

@@ -36,7 +36,17 @@ from app.models.compute import (
 from app.models.flavor_composition import ComposerOptions, FlavorComposition, SavedCompositions
 from app.models.progress import ProgressMessage, ProgressStep
 from app.models.storage import ExtendVolumeRequest
-from app.services import cinder, cloudinit, instance_usage, keystone, manila, neutron, nova, vm_cloud_init_library
+from app.services import (
+    cinder,
+    cloudinit,
+    high_performance,
+    instance_usage,
+    keystone,
+    manila,
+    neutron,
+    nova,
+    vm_cloud_init_library,
+)
 from app.services import instance_orchestration as instance_orch
 from app.services.cache import invalidate
 from app.services.cache import invalidation as cache_invalidation
@@ -355,6 +365,9 @@ async def admin_create_instance_async(
         raise
 
     try:
+        await high_performance.require_ordinary(
+            token_info, req.project_id, sse_flavor, reason=req.high_performance_reason, resource_name=req.name
+        )
         usage_metadata = instance_usage.creation_metadata(sse_flavor, req.usage_schedule)
     except HTTPException:
         await close_preflight_connection()
@@ -404,6 +417,7 @@ async def admin_create_instance_async(
         FlavorEligibilityDenied,
         FlavorEligibilityUnavailable,
         admit_flavor,
+        mark_admission_dispatched,
         release_admission,
     )
     from app.services.gpu_quota import GpuQuotaDenied, GpuQuotaUnavailable
@@ -518,6 +532,7 @@ async def admin_create_instance_async(
             meta = github_ssh_metadata(req.github_username)
             meta.update(usage_metadata)
             instance_usage.require_creation_schedule_current(meta)
+            meta.update(mark_admission_dispatched(admission))
             server = await run_native(
                 nova.create_server,
                 conn,

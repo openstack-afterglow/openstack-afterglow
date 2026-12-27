@@ -2254,3 +2254,18 @@ AFTERGLOW_ENV=production AFTERGLOW_ALLOW_INSECURE=1 \
 
 - 별도 PR 로 제공될 마이그레이션 스크립트로 모든 v1/v2 ciphertext 를 v3 로 batch re-encrypt
 - 미실행 시 v1/v2 ciphertext 가 영구 복호화 불가
+
+
+## Stampede GPU 예약 (SQL 143)
+
+- `backend/migrations/143_k3s_gpu_admission.sql`은 InnoDB 잠금 행과 영구 예약 원장을 추가합니다. 정본 manifest에 있는 SQL 143을 포함한 `backend/scripts/bootstrap_schema.py` singleton bootstrap을 기존 Afterglow DB에 먼저 실행한 뒤 `--verify-only`로 스키마를 확인합니다. 기존 행의 backfill은 없습니다. 신규 설치에서도 ORM 초기화 후 같은 검증을 수행합니다.
+- 전환 전에 Drover GPU autoscale을 중지하고 기존 Afterglow GPU create writer(API·worker)와 이미 시작된 Nova 제출을 drain합니다. 새 writer가 아닌 구버전 replica를 섞어 사용하지 않습니다. 모든 writer가 같은 Afterglow DB 쓰기 목적지와 SQL 143을 사용하는지 확인하고, 관리형 도메인의 명시적 GPU pool/cap과 프로젝트 또는 `__default__` GPU quota를 준비합니다. 이후 별도 승인으로만 새 Drover GPU 예약 경로를 활성화합니다.
+- 응답 유실·타임아웃으로 남은 `pending`은 쿼터를 계속 차지합니다. 먼저 프로젝트·키와 Nova 생성/삭제·Placement 할당, Drover 작업 소유권과 미제출 요청의 차단 여부를 대조합니다. 같은 프로젝트·키의 서버가 실제 사용량에 포함되면 새 예약 평가에서 전환되며, 단순히 조회에 없거나 오래됐다는 이유로는 해제하지 않습니다. 제출/미제출이 입증되거나 지연된 요청이 제출되지 않도록 차단한 경우에만 별도 승인된 정산을 검토합니다. Drover 해제 API와 자동 만료는 없습니다. 발급된 키나 원장 테이블을 지우면 재발급 방지가 깨집니다.
+- 롤백 전에 새 GPU 제출을 중지하고 미확정 작업을 정산합니다. SQL 143 원장과 키를 보존해야 하며, 원장을 모르는 writer로 GPU 생성을 계속하면 기존 예약을 우회하므로 단순 이미지 롤백으로 재개하지 않습니다.
+
+## 등록 인스턴스의 예약 전원 제어
+
+- 설정은 `[gpu] on_demand_lead_minutes`(기본 30, 10~720)입니다. 비상주 예약의 가장 이른 시작 시각이자 부팅 기록이 없을 때의 선행 기동 시간입니다. API와 worker에 같은 값을 주십시오. K8s 생성(`generate_k8s.py`)은 이 값을 전달합니다. Helm 차트는 이 키를 만들지 않으므로 기본값 30을 씁니다.
+- SQL migration은 없습니다. 전원 방식과 상태는 `gpu_resident_instances.instance_request`의 `power_mode`·`power`에 저장하고 `status`에 `off`·`stopping`을 추가로 씁니다.
+- 게스트 요건: systemd/logind, cgroup v2, audit login UID, 관리 계정의 `sudo -n`. 다른 환경에서는 사용 여부를 판정할 수 없어 켜 둡니다.
+- 롤백: 이전 버전은 `off`·`stopping` 상태를 모릅니다. 내리기 전에 모든 비상주 인스턴스를 상주로 바꾸고 `ready`가 된 것을 확인하십시오.

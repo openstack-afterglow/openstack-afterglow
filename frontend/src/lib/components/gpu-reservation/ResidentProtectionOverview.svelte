@@ -83,18 +83,18 @@
 					onchange={(event) => { picked = new Set(event.currentTarget.checked ? selectable.map(row => row.resident_id) : []); }} />
 				{t('overview.selectAll')}
 			</label>
-			<ul class="divide-y divide-line border-y border-line" role="list">
+			<ul class="max-w-3xl divide-y divide-line border-y border-line" role="list">
 				{#each view.residents as row (row.resident_id)}
 					{@const next = nextRun(row)}
-					<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1 text-sm">
-						<label class="inline-flex min-h-11 min-w-0 flex-1 items-center gap-2 text-ink-0">
+					<li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-1 text-sm lg:grid-cols-[minmax(0,1fr)_6rem_18rem]">
+						<label class="inline-flex min-h-11 min-w-0 items-center gap-2 text-ink-0">
 							<input type="checkbox" class="shrink-0 accent-accent" checked={picked.has(row.resident_id)} disabled={row.status === 'removing'}
 								onchange={(event) => pick(row.resident_id, event.currentTarget.checked)} />
 							<span class="min-w-0 break-words">{row.name}</span>
 						</label>
-						<Pill tone={protectionStateTone(row.state)}>{protectionStateLabel(row.state)}</Pill>
-						{#if next}<span class="text-ink-2">{t('lane.next')} <time datetime={next}>{date.format(new Date(next))}</time></span>{/if}
-						{#if row.error_code}<p class="w-full text-state-danger-text">{protectionRunErrorText(row.error_code)}</p>{/if}
+						<div class="justify-self-end lg:justify-self-start"><Pill tone={protectionStateTone(row.state)}>{protectionStateLabel(row.state)}</Pill></div>
+						{#if next}<span class="col-span-full pb-2 text-ink-2 lg:col-span-1 lg:pb-0">{t('lane.next')} <time datetime={next}>{date.format(new Date(next))}</time></span>{/if}
+						{#if row.error_code}<p class="col-span-full pb-2 text-state-danger-text">{protectionRunErrorText(row.error_code)}</p>{/if}
 					</li>
 				{/each}
 			</ul>

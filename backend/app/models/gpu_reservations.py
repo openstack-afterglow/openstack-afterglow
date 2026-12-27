@@ -263,6 +263,13 @@ class UpdateGpuReservationSettingsRequest(BaseModel):
     mode: GpuReservationMode
 
 
+class UpdateResidentPowerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: GpuReservationMode
+    confirm_shutdown: bool = Field(default=False, strict=True)
+
+
 class ResidentProtectionChoice(BaseModel):
     """Periodic recovery points of a resident's boot disk: how many daily snapshots and weekly full backups to keep."""
 
@@ -290,6 +297,7 @@ class GpuResidentInstanceRequest(BaseModel):
     resident_id: UUID = Field(default_factory=uuid4)
     name: str
     management: Literal["managed", "linked"] = "managed"
+    power_mode: GpuReservationMode = GpuReservationMode.RESIDENT
     ssh_user: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
     instance_id: str | None = None
     image_id: str | None = None
@@ -326,6 +334,8 @@ class GpuResidentInstanceRequest(BaseModel):
     @model_validator(mode="after")
     def validate_management(self):
         if self.management == "linked":
+            if self.power_mode != GpuReservationMode.RESIDENT:
+                raise ValueError("linked instances must stay resident")
             if not self.instance_id:
                 raise ValueError("instance_id is required for linked management")
             if self.model_fields_set & {

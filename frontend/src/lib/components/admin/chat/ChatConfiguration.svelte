@@ -35,6 +35,8 @@
 	import type { ModelTierMembership } from '$lib/api/modelTiers';
 	import ModelKindEditor from './ModelKindEditor.svelte';
 	import ModelNameEditor from './ModelNameEditor.svelte';
+	import ModelEditDialog, { type EditEntry } from './ModelEditDialog.svelte';
+	import ModelReplaceDialog from './ModelReplaceDialog.svelte';
 	import { FOLLOW_NATIVE_CATALOG_PRICES, catalogSourceUrl, type ProviderFamily, type PriceOrigin, type NativeCatalogSummary, type NativeCatalogEntry } from '$lib/api/nativeCatalog';
 	import ProviderAccountsPanel from './ProviderAccountsPanel.svelte';
 	import {
@@ -947,6 +949,7 @@
 			if (mProviderId === '' && ps.length === 1) mProviderId = ps[0].id;
 			models = sortModels(ms);
 			rememberModelOrders(models);
+			tierSettings?.refresh();
 			uncertainRegistrations = Object.fromEntries(Object.entries(uncertainRegistrations).filter(([key]) => {
 				const [providerId, modelName] = JSON.parse(key) as [number, string];
 				return !registeredNames(providerId).has(modelName);
@@ -1897,6 +1900,32 @@
 			toast.error(e instanceof ApiError ? e.message : t('configuration.couldNotSetTheTitleGenerationModel'));
 		}
 	}
+	let tierSettings = $state<{ refresh: () => void } | null>(null);
+	let tiersUnsaved = $state(false);
+	let replacingModel = $state<Model | null>(null);
+	/** The model whose editing functions are listed. */
+	let editingModel = $state<Model | null>(null);
+
+	function editEntries(model: Model): EditEntry[] {
+		// Close the list first so that the editor returns the focus to the card.
+		const open = (run: () => void) => () => { editingModel = null; void tick().then(run); };
+		const kind = model.model_kind ?? 'text';
+		const price = inputTokenOnly(kind)
+			? `${t('configuration.input')}: ${displayPrice(model.effective_input_price_per_million)} ${t('configuration.usd1mTokens')}`
+			: kind === 'text'
+				? t('configuration.inputOutputPriceSummary', { v0: displayPrice(model.effective_input_price_per_million), v1: displayPrice(model.effective_output_price_per_million) })
+				: mediaPriceSummary(effectiveMediaPricing(model));
+		return [
+			{ id: 'name', label: t('configuration.displayName'), value: displayModelTitle(model), action: t('configuration.editName'), onselect: open(() => (editingName = model)) },
+			{ id: 'price', label: t('configuration.modelPrice'), value: price, action: t('configuration.editPricing'), onselect: open(() => openPriceEditor(model)) },
+			{ id: 'kind', label: t('configuration.modelType'), value: modelKindLabel(kind), action: t('pricing.editKind'), onselect: open(() => (editingKind = model)) },
+			...(kind === 'text' ? [
+				{ id: 'capabilities', label: t('configuration.modelCapabilities'), value: capabilityStatus(model), action: t('configuration.editCapabilities'), onselect: open(() => openCapabilityEditor(model)) },
+				{ id: 'title', label: t('configuration.titleGeneration'), value: t(model.is_title_model ? 'configuration.titleModelYes' : 'configuration.titleModelNo'), action: t(model.is_title_model ? 'configuration.unassignTitleModel' : 'configuration.assignTitleModel'), onselect: open(() => void setTitleModel(model)) }
+			] : [])
+		];
+	}
+
 	function tiersSaved() {
 		invalidateChatModels();
 		void load({ preserveRows: true });
@@ -1910,7 +1939,7 @@
 	function invalidateRegistryOwner() {
 		++accountScopeGeneration; ++registryScopeRevision; ++loadGeneration; ++billingRequestGeneration;
 		providers = []; models = []; billingByProvider = {}; billingLoading = false; billingError = ''; loading = true; error = '';
-		resetCreation(); editingKind = null; editingName = null; editingCapabilities = null; editingPrice = null; editingProvider = null;
+		resetCreation(); editingKind = null; editingName = null; editingModel = null; replacingModel = null; editingCapabilities = null; editingPrice = null; editingProvider = null;
 		capSaving = false; priceSaving = false; providerSaving = false; addingProvider = false;
 		clearProviderSecrets(); closeBillingKeyModal();
 		++modelOrderGeneration; ++modelOrderRevision; pendingModelOrders.clear(); savedModelOrders.clear();
@@ -2301,7 +2330,7 @@
 		<p class="mb-3 text-xs text-[var(--color-ink-2)]">
 			{t('configuration.apiModelIdsAreUsedForExternalOpenaiAnd')}
 		</p>
-		<ModelTiersSettings {models} {token} {projectId} title={displayModelTitle} disabled={loading} onSaved={tiersSaved} />
+		<ModelTiersSettings {models} {token} {projectId} title={displayModelTitle} disabled={loading} onSaved={tiersSaved} bind:this={tierSettings} bind:dirty={tiersUnsaved} onReplaceEverywhere={(model) => (replacingModel = model)} />
 		<div class="mb-4 flex flex-wrap items-end justify-between gap-3">
 			<Button onclick={openCreation} disabled={loading || providers.length === 0 || modelOrderBusy}>{t('configuration.addModel')}</Button>
 		</div>
@@ -2415,18 +2444,11 @@
 							{/if}
 						</div>
 						</div>
-						<div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-[var(--color-line)] pt-3 text-xs sm:shrink-0 sm:border-t-0 sm:pt-0">
-							{#if (m.model_kind ?? 'text') === 'text'}
-								<button class={rowActionCls} disabled={modelOrderSaving} onclick={() => setTitleModel(m)}>
-									{m.is_title_model ? t('configuration.unassignTitleModel') : t('configuration.assignTitleModel')}
-								</button>
-							{/if}
-							<button class={rowActionCls} disabled={modelOrderSaving} onclick={() => (editingName = m)}>{t('configuration.editName')}</button>
-							<button class={rowActionCls} disabled={modelOrderSaving} onclick={() => openPriceEditor(m)}>{t('configuration.editPricing')}</button>
-							<Button variant="ghost" size="xs" disabled={modelOrderSaving} onclick={() => (editingKind = m)}>{t('pricing.editKind')}</Button>
-							{#if (m.model_kind ?? 'text') === 'text'}<Button variant="ghost" size="xs" disabled={modelOrderSaving} onclick={() => openCapabilityEditor(m)}>{t('configuration.editCapabilities')}</Button>{/if}
-							<button class={rowActionCls} disabled={modelOrderSaving} onclick={() => toggleModel(m)}>{m.is_active ? t('configuration.deactivate') : t('configuration.activate')}</button>
-							<button class="text-[var(--color-state-danger)] transition-opacity hover:opacity-80" disabled={modelOrderSaving} onclick={() => deleteModel(m.id)}>{t('configuration.delete')}</button>
+						<div class="flex flex-wrap items-center gap-2 border-t border-[var(--color-line)] pt-3 sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0" role="group" aria-label={t('configuration.modelActions', { model: displayModelTitle(m) })} data-testid="model-card-actions">
+							<Button variant="outline" size="sm" disabled={modelOrderSaving} onclick={() => (editingModel = m)}>{t('configuration.editModel')}</Button>
+							<Button variant="outline" size="sm" disabled={modelOrderSaving} onclick={() => (replacingModel = m)}>{t('configuration.replaceEverywhere')}</Button>
+							<Button variant="outline" size="sm" disabled={modelOrderSaving} onclick={() => toggleModel(m)}>{m.is_active ? t('configuration.deactivate') : t('configuration.activate')}</Button>
+							<Button variant="danger-outline" size="sm" class="sm:ml-2" disabled={modelOrderSaving} onclick={() => deleteModel(m.id)}>{t('configuration.delete')}</Button>
 						</div>
 					</li>
 				{/each}
@@ -2774,6 +2796,12 @@
 		</div>
 	</Modal>
 
+	{#if editingModel}
+		<ModelEditDialog name={displayModelTitle(editingModel)} modelId={editingModel.model_name} entries={editEntries(editingModel)} onclose={() => (editingModel = null)} />
+	{/if}
+	{#if replacingModel}
+		<ModelReplaceDialog model={replacingModel} {providers} {token} {projectId} title={displayModelTitle} kindLabel={modelKindLabel} unsavedTiers={tiersUnsaved} onclose={() => (replacingModel = null)} onapplied={tiersSaved} />
+	{/if}
 	{#if editingName}
 		<ModelNameEditor model={editingName} {token} {projectId} onclose={() => (editingName = null)} onsaved={async () => { await load(); }} />
 	{/if}

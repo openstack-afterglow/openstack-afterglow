@@ -77,7 +77,7 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 | `ip_addresses` | array | `{addr, type("fixed"\|"floating"), network_name}` |
 | `created_at` | string \| null | 생성 일시 (ISO 8601) |
 | `usage_expires_at` | string \| null | 적용 중인 유효한 사용 일정의 만료 시각(UTC ISO 8601). 미등록·비활성·검증 실패는 null이며 승인 대기 요청의 날짜는 포함하지 않음 |
-| `usage_never_expires` | boolean | 만료되지 않는 상주 GPU 인스턴스이면 `true`. 이때 `usage_expires_at`은 null |
+| `usage_never_expires` | boolean | 만료되지 않는 상주 인스턴스이면 `true`. 이때 `usage_expires_at`은 null |
 | `last_boot_at` | string \| null | 상세 조회에서만 관측하는 게스트의 마지막 부팅 시각(UTC ISO 8601). 수집 불가 시 null |
 | `metadata` | object | Nova 서버 메타데이터 |
 | `union_libraries` | array[string] | Union Mount 라이브러리 목록 |
@@ -210,7 +210,7 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 - plain VM은 typed empty `packages`/`write_files`/`runcmd` cloud-config를 사용합니다. GPU-only와 `data_mounts`-only VM은 각 bootstrap만 유지하고 layer artifact 또는 `union_*` placeholder를 만들지 않습니다.
 - direct data mount lifecycle은 새 `afterglow_data_share_ids` metadata를 사용합니다. 기존 VM 정리를 위해 읽기 경로에서만 과거 `union_data_share_ids`를 fallback으로 허용합니다.
 - GPU VM은 생성 시 canonical 설치기(`backend/app/data/install-gpu-monitoring.sh`)를 공개 origin(`app.frontend_base_url`)으로 렌더링해 `/opt/afterglow/install-gpu-monitoring.sh`로 받아 `--unattended --reboot --migrate-dcgm`(공개 origin이 설정되어 있으면 `--afterglow-url` 포함)으로 실행합니다. 동작하는 NVIDIA 드라이버가 없으면 Ubuntu 권장 드라이버를 설치하고 필요하면 재부팅 후 이어서 진행하며, DCGM 4 exporter를 설치하고 service discovery에 인스턴스를 보고합니다. 로그는 `/var/log/afterglow-gpu-install.log`입니다. Prometheus가 exporter(9400)를 수집하려면 `[monitoring] scrape_cidr`가 설정되어 `dcgm_exporter` 보안 그룹이 붙어야 합니다.
-- **모든 GPU 생성 경로**: 일반 생성(sync·SSE), GPU 예약·상주 인스턴스(`create_instance_for_gpu_reservation`), 관리자 cross-project 생성, MCP `request_project_server_create` 모두 Linux 이미지면 같은 설치기 cloud-init을 넣고 `node_exporter`·`dcgm_exporter` 보안 그룹을 붙입니다. Windows 이미지는 Linux cloud-init을 받지 않습니다. 사용자·예약 계정 cloud-config(`userdata`)와 합칠 때는 사용자 part를 먼저, 관리 part를 마지막에 두고 `Merge-Type: list(append)+dict(no_replace,recurse_list)+str()`을 붙입니다. 사용자 `runcmd`/`write_files`가 설치기를 덮어쓰지 않고 뒤에 이어 붙으며, 사용자 스칼라 설정(예: `package_update`)이 유지됩니다.
+- **모든 GPU 생성 경로**: 일반 생성(sync·SSE), 고성능 컴퓨팅 예약·상주 인스턴스(`create_instance_for_gpu_reservation`), 관리자 cross-project 생성, MCP `request_project_server_create` 모두 Linux 이미지면 같은 설치기 cloud-init을 넣고 `node_exporter`·`dcgm_exporter` 보안 그룹을 붙입니다. Windows 이미지는 Linux cloud-init을 받지 않습니다. 사용자·예약 계정 cloud-config(`userdata`)와 합칠 때는 사용자 part를 먼저, 관리 part를 마지막에 두고 `Merge-Type: list(append)+dict(no_replace,recurse_list)+str()`을 붙입니다. 사용자 `runcmd`/`write_files`가 설치기를 덮어쓰지 않고 뒤에 이어 붙으며, 사용자 스칼라 설정(예: `package_update`)이 유지됩니다.
 - **보안 그룹 재부착**: `[monitoring] auto_sg_enabled`와 `scrape_cidr`가 설정되면 API background 역할 `gpu-monitoring-security-groups`가 10분마다 모든 프로젝트의 GPU 서버(flavor extra_specs 또는 `gpu_flavor_prefix`로 판정, BUILD·ERROR 제외)를 확인하고 빠진 exporter 보안 그룹을 프로젝트에 만들어 ID로 붙입니다. 생성 중 SG 부착 실패, GPU flavor로 리사이즈, 다른 클라이언트로 만든 VM, 이전부터 있던 VM이 대상입니다. 게스트 안의 설치는 바꾸지 않습니다.
 - **게스트 명령 `afterglow-gpu`**: root로 한 번 실행한 설치기는 자신을 `/opt/afterglow/install-gpu-monitoring.sh`에 보관하고 `/usr/local/bin/afterglow-gpu`로 연결하며 Afterglow URL을 `/opt/afterglow/gpu-monitoring.conf`에 기록합니다(설정 파일은 `AFTERGLOW_URL=` 한 줄만 형식 검사해 읽고 source하지 않습니다). 명령: `status`(=`--check`, root 불필요), `update`(Afterglow에서 최신 설치기를 받아 교체한 뒤 `--update`: 더 새로운 Ubuntu 권장 드라이버만 설치하고 낮추지 않음, DCGM 패키지를 최신으로 올려 재시작, 재등록), `reinstall`(드라이버·DCGM 패키지 재설치), `reinstall-monitoring`(DCGM만 재설치), `register`(재등록, 실패 시 종료 코드 1), `self-update`(설치기 교체만), `help`. 다운로드한 설치기는 Bash shebang·명령 세트 표식·`bash -n` 검사를 통과할 때만 교체합니다. 명령 뒤 옵션(`--yes`, `--reboot`, `--driver-version`)은 그대로 적용됩니다.
 - Ubuntu 22.04/24.04 GPU 게스트는 Afterglow와 같은 origin의 `https://cloud.dmslab.re.kr/install-gpu-monitoring.sh`에서 설치기를 받을 수 있습니다. 원본은 `backend/app/data/install-gpu-monitoring.sh`입니다. backend가 `GET /api/v1/install/install-gpu-monitoring.sh`에서 설정된 공개 origin(`app.frontend_base_url`)을 기본 Afterglow URL로 넣어 렌더링하고, frontend가 `/install-gpu-monitoring.sh`에서 로그인 없이 그대로 전달합니다. 새 GPU VM의 cloud-init도 같은 렌더링 결과를 사용합니다. 따라서 받아 온 서버에 `--afterglow-url` 없이 등록됩니다. 스크립트는 GPU 모델, OS release, architecture, NVIDIA 드라이버 상태를 표시합니다. 동작 중인 드라이버는 기본 유지하며, `--upgrade`는 Ubuntu 권장 드라이버를 선택하고 `--driver-version <branch>`는 지정한 branch를 요청합니다. 드라이버가 정상 동작한 뒤에만 DCGM을 설정하며, 변경 후 재부팅이 필요할 수 있습니다. 방화벽은 변경하지 않으며 TCP/9400은 기존 Prometheus scrape CIDR로 제한해야 합니다.
@@ -873,9 +873,9 @@ GitHub 공개키 SSH 접근을 선택한 VM 생성 전에 GitHub 사용자 존�
 
 도메인 정책은 `GET`/`PUT /api/v1/instances/usage-extension-policy`, 요청 목록은 `GET /api/v1/instances/usage-extension-requests`, 결정은 `POST /api/v1/instances/usage-extension-requests/{id}/review`입니다. 정책 변경은 해당 도메인의 현재 manager, 검토는 해당 도메인 manager 또는 해당 프로젝트의 현재 admin/owner 권한을 검증합니다. 목록은 `limit`/`cursor`와 `next_cursor`를 사용합니다. 정책·요청 revision과 현재 native 일정을 다시 확인하며, `applying`/`uncertain` 결과는 성공으로 간주하거나 자동 재전송하지 않습니다. SQL 정책·요청 저장소 장애는 자동 승인으로 대체하지 않습니다. 승인 시 대상 인스턴스가 이미 삭제되었으면(Nova 404) 요청을 종료 상태 `instance_deleted`로 닫고 `410`을 반환합니다(거절은 그대로 가능). Afterglow에서 인스턴스를 삭제하면 해당 인스턴스의 `pending`/`deferred` 요청도 `instance_deleted`로 닫힙니다. `503`은 실제 SQL 저장소 장애에만 쓰입니다.
 
-### 만료되지 않는 상주 GPU 인스턴스
+### 만료되지 않는 상주 인스턴스
 
-Afterglow가 만든 상주 GPU 인스턴스의 일정은 `expires_at: null`, `expiry_action: "warn"`, `source: "gpu-reservation"`입니다. 만료 처리, 경고, 메일의 대상이 아닙니다. 연장 요청은 `409`이며, 만료일을 함께 정하지 않고 `expiry_action`만 바꾸면 `422`입니다. 관리자는 `PUT /api/v1/admin/instances/{instance_id}/usage-schedule`에 `expires_at`을 보내 만료일을 정할 수 있고, Afterglow는 이 날짜를 바꾸지 않습니다.
+Afterglow가 만든 상주 인스턴스의 일정은 `expires_at: null`, `expiry_action: "warn"`, `source: "gpu-reservation"`입니다. 만료 처리, 경고, 메일의 대상이 아닙니다. 연장 요청은 `409`이며, 만료일을 함께 정하지 않고 `expiry_action`만 바꾸면 `422`입니다. 관리자는 `PUT /api/v1/admin/instances/{instance_id}/usage-schedule`에 `expires_at`을 보내 만료일을 정할 수 있고, Afterglow는 이 날짜를 바꾸지 않습니다.
 
 1.58.10까지 자동으로 들어간 한 달 만료일은 상주 등록 정보와 서버 ID·프로젝트가 모두 일치하는 인스턴스에서 한 번만 제거합니다. 연결한 기존 인스턴스는 사용자의 인스턴스이므로 일반 규칙을 따릅니다.
 
@@ -925,7 +925,34 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 
 잠금은 프로젝트 REST·MCP 표면에만 적용합니다. 시스템 관리자 `/api/v1/admin/*` 경로는 운영 복구를 위해 잠그지 않습니다. 단, 관리자 사용 일정 수정 `PUT /api/v1/admin/instances/{instance_id}/usage-schedule`은 같은 변경 경로를 공유하므로 게이트웨이에서 409이며 관리자 연장은 허용됩니다. Afterglow 밖에서 native OpenStack API를 직접 호출하는 변경은 이 잠금의 범위가 아닙니다. MCP 도구의 거부는 [인증 API의 MCP 관리 도구](auth.md#mcp-네트워크인터페이스데이터-볼륨-관리)를 참조하세요.
 
-## 15. GPU 예약 접속 정보
+## 고성능 컴퓨팅은 예약으로 생성
+
+GPU가 없는 고성능 크기([판정 필드](flavors.md#고성능-컴퓨팅-판정-필드))로 일반 생성(sync·SSE), 크기 조정, 관리자 생성·크기 조정, 레이어 소비 VM 생성을 요청하면 생성 전에 `409`를 반환합니다. `detail`은 `{code: "high_performance_reservation_required", message, high_performance: {min_vcpus, over_ram_gib, enforced, max_hours}}`입니다. MCP의 서버 생성·크기 조정·Heat 스택 도구도 거부하며, 서버 크기를 읽을 수 없는 Heat 템플릿도 거부합니다. 예약·상주 인스턴스와 서비스가 스스로 만드는 서버(k3s, 데이터베이스, 빌드)는 대상이 아닙니다.
+
+요청 필드 `high_performance_reason`(5–500자)은 시스템 관리자만 보낼 수 있습니다(그 밖에는 `403 high_performance_exception_admin_only`). 활동 기록(`instance.high_performance_exception`)에 저장한 뒤에 진행하며, 저장할 수 없으면 `high_performance_exception_not_recorded`로 거부합니다. MCP에는 이 예외가 없습니다.
+
+`GET /api/v1/gpu-reservations/high-performance?vcpus=&ram_mb=`는 `{min_vcpus, over_ram_gib, enforced, max_hours, mode, can_manage}`를 반환하고, 크기를 함께 주면 `qualifies`를 더합니다.
+
+예약 API 경로는 이름이 바뀐 뒤에도 `/api/v1/gpu-reservations` 그대로입니다. GPU가 없는 예약은 `gpu_count`가 0이고 `compute: {vcpus, ram_mb}`에 크기가 있습니다. GPU도 고성능 기준도 아닌 플레이버는 `422 gpu_reservation_requires_one_approved_gpu_profile`, 남은 용량보다 큰 크기는 `409 gpu_reservation_capacity_exceeded`, 시간대가 찬 경우는 `409 gpu_reservation_domain_window_full` 또는 `gpu_reservation_project_window_full`입니다.
+
+## 15. 고성능 컴퓨팅 예약 접속 정보
+
+#### 내 예약 알림
+
+`GET /api/v1/gpu-reservations/mine`은 로그인한 호출자 본인의 예약만 반환합니다. 현재 선택한 프로젝트·도메인 밖의 본인 예약도 포함하며, 사용자 ID나 기간을 지정하는 요청 매개변수는 없습니다. 응답은 `Cache-Control: no-store`입니다.
+
+서버 시각 기준으로 `starts_at <= 현재 + 1시간` 및 `ends_at > 현재`이고 예약이 유지되는 항목만 조회합니다. 종료 중·완료·실패·취소는 반환하지 않습니다. `items`는 시작 시각과 예약 ID 오름차순으로 최대 16건입니다. 빈 목록은 `{"items": []}`입니다.
+
+| 필드 | 의미 |
+| --- | --- |
+| `reservation_id` | 예약 ID |
+| `starts_at`, `ends_at` | UTC ISO 8601 시작·종료 시각 |
+| `gpu_profile`, `gpu_count` | 예약 GPU 프로필 및 개수(비GPU는 0) |
+| `compute` | 기록된 `{vcpus, ram_mb}` 또는 `null` |
+| `ssh_command` | 시작된 활성 예약에 접속 계정과 주소가 모두 있으면 SSH 명령, 그 밖에는 `null` |
+| `vpn_required` | 접속에 예약 VPN이 필요한지 여부 |
+
+SSH 키나 인스턴스 요청 원문은 반환하지 않습니다. 기존 도메인 일정과 프로젝트 범위 단건 상세 API의 동작은 바뀌지 않습니다.
 
 `GET /api/v1/gpu-reservations`의 각 예약에서 `access`는 접속 주소가 있는 예약의 요청자 본인에게만 제공됩니다. 취소되거나 실패한 예약, 다른 사용자의 예약, 접속 주소가 아직 없는 예약은 `access: null`을 반환합니다.
 
@@ -1019,9 +1046,27 @@ GitHub 계정의 키는 예약을 저장할 때 확인하고, 접속이 시작�
 
 `GET /api/v1/gpu-reservations/resident-metrics`의 `lanes[].metrics`에는 기존 CPU·RAM과 GPU 사용률·VRAM 집계가 유지됩니다. 다중 GPU 인스턴스의 `lanes[].gpu_metrics`는 DCGM `gpu` 라벨(문자열 인덱스)을 키로 하며 각 값에 `gpu_util`, `gpu_mem`이 있습니다. 두 항목 모두 `series: [{ts, value}]`, `unit: "%"`, `status` 형식입니다. 수집되지 않은 장치/항목은 `status: "unavailable"`, `series: []`이며 0으로 채우지 않습니다. 단일 GPU의 `gpu_metrics`는 빈 객체입니다.
 
-GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 게스트의 요구 사항과 예약이 끝날 때의 동작은 [예약 계정의 접속과 종료](#예약-계정의-접속과-종료)를 참조하세요. **이는 권고용 설정이지 장치 접근 제한이나 사용자 간 보안 격리가 아닙니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
+GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 게스트의 요구 사항과 예약이 끝날 때의 동작은 [예약 계정의 접속과 종료](#예약-계정의-접속과-종료)를 참조하세요. **이 환경변수 자체는 권고용이며 장치 접근을 막지 않습니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
 
 예약 인덱스는 DCGM exporter의 물리 GPU 인덱스가 게스트의 CUDA PCI 버스 순서와 동일하다는 가정에 의존합니다. DCGM/NVML 인덱스 순서는 PCI 순서와의 일치가 보장되지 않으며, MIG·장치 필터링·재부팅 등으로 달라질 수 있습니다. 공유 등록 전에 관리자 계정에서 `nvidia-smi --query-gpu=index,pci.bus_id,uuid --format=csv`로 인덱스/PCI 순서를 확인하고, DCGM의 `gpu`→GPU UUID 및 CUDA(`CUDA_DEVICE_ORDER=PCI_BUS_ID`) 장치 순서와 비교하세요. 일치하지 않는 VM에는 이 매핑을 신뢰하지 마세요.
+
+### 상주 인스턴스의 예약 GPU 장치 제한
+
+`PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/gpu-device-limit`는 같은 도메인의 매니저만 호출할 수 있습니다. 기존·신규 인스턴스 모두 기본값은 `false`이며, 저장된 값이 없거나 JSON 불리언 `true`가 아니면 꺼짐으로 처리합니다.
+
+| 동작 | 요청 JSON |
+| --- | --- |
+| 활성 예약이 없을 때 켜기 | `{"enabled": true}` |
+| 활성 예약이 있거나 SSH 접근을 부여 중인 예약이 있을 때 켜기 | `{"enabled": true, "confirm_active_bookings": true}` |
+| 끄기 | `{"enabled": false}` |
+
+`enabled`와 `confirm_active_bookings`는 JSON 불리언만 받습니다(다른 타입은 `422`). 확인이 필요한 OFF→ON 요청에서 확인이 생략되거나 `false`이면 `409` (`gpu_resident_gpu_limit_confirmation_required`)를 반환하고 설정은 유지됩니다. 이미 켜진 인스턴스에 같은 값을 다시 보내거나 설정을 끌 때는 확인이 필요 없습니다. 성공 응답과 예약 설정의 인스턴스 항목에는 `gpu_device_limit_enabled`가 포함됩니다. 이 값은 원하는 설정을 나타내며 실제 적용은 워커 점검에서 확인합니다.
+
+제한을 적용한 적 없는 인스턴스의 활성 예약에는 업그레이드만으로 장치 정책을 쓰거나 실행 중인 프로그램, crontab, at 작업, linger를 건드리지 않습니다. 적용 후 끄면 다음 점검에서 실행 중인 프로그램을 종료하지 않고 장치 정책과 작업 등록 차단을 해제합니다. 앞서 삭제된 작업은 복원되지 않습니다.
+
+활성 예약의 소유자에게는 `gpu_device_limit`이 반환됩니다. `state`는 `enforced`, `not_enforced`, `unknown`이며, `reason`은 안정적인 원인 코드 또는 `null`, `ways`는 탐지된 우회 경로 코드 배열(`sudo`, `docker` 등), `observed_at`은 UTC 시각 또는 `null`입니다. 5분이 지난 관측이나 설정 변경 전의 관측은 `unknown`입니다. 환경변수는 장치 제한을 적용할 수 없는 게스트나 매니저가 끈 인스턴스에서도 유지됩니다.
+
+게스트가 systemd·cgroup v2·물리 NVIDIA 장치 매핑을 지원하는 경우 예약 계정의 `user-UID.slice`만 제한합니다. GPU minor는 `/proc/driver/nvidia/gpus`에서 찾으며 DRM·modeset·nvidia-caps는 허용하지 않습니다. 사용자 cron·at을 차단하며 계정 밖에서 실행을 위임할 수 있는 시스템 서비스나 특권 계정은 신뢰 경계 밖입니다. cgroup 필터는 장치를 여는 동작을 막지만, 다른 프로세스가 이미 연 장치 파일 디스크립터를 전달하는 경우나 GPU 대리 서비스까지 격리하는 것은 아닙니다. 기존의 열린 장치 파일을 회수하기 위해, 최초 적용과 장치 재매핑에서 제한이 적용·검증된 뒤에만 해당 예약 계정의 작업을 종료합니다(crontab·at·linger 삭제 포함, 켤 때 활성 상태인 예약도 포함). 적용에 실패하면 아무것도 종료하지 않습니다.
 
 ### 예약 계정의 접속과 종료
 
@@ -1135,7 +1180,43 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 접속할 수 있는 서버의 관리는 `DELETE /resident-instances/{resident_id}`로 종료합니다. 워커가 예약 계정을 닫은 뒤 항목을 삭제합니다.
 
-`GET /settings`는 매니저에게 `external_servers_enabled`와 `external_setup_command`를 반환합니다. 상주 인스턴스 응답에는 모두에게 `capabilities`(`gpu_selection`, `packages`, `reboot`, `resize`, `disk_protection`, `delete_disk`, `volumes`, `shared_volumes`, `vpn`)와 외부 서버의 `gpus`가 있고, 매니저에게만 `external: {address, ssh_port, os, host_key_fingerprint, reboot_allowed}`가 있습니다. 외부 서버의 `management`는 `external`, `gpu_profile`은 빈 문자열, `instance_id`는 `null`입니다. 지원하지 않는 작업은 `409 gpu_resident_external_unsupported`로 거부합니다. 예약의 `access.command`와 `access.port`에 SSH 포트가 들어갑니다.
+#### 준비 명령
+
+기본 경로: `/api/v1/gpu-reservations/server-setups`. 도메인 매니저만 사용하며 자기 도메인의 명령만 볼 수 있습니다. [동작과 보안](../external-servers.md#한-줄-명령으로-추가)
+
+| 메서드 | 상대 경로 | 요청 본문과 동작 |
+|---|---|---|
+| POST | 기본 경로 | 외부 서버: `{"kind":"external","name":"gpu-01","address":"10.20.0.5","ssh_port":22,"accept_root":true}`와 선택 `ssh_user`, `reboot_allowed`, `reboot_confirmation`, `resident_id`. 기존 인스턴스: `{"kind":"linked","instance_id":"…"}`와 선택 `ssh_user`. `201`로 아래 상태와 `command`, `download_command`를 반환합니다. 명령은 이 응답에서만 볼 수 있습니다. |
+| GET | `/{id}` | `{id, kind, state, expires_at, account, fetched, stages, error_code, ports, host_keys, host_key_fingerprint, facts, packages, resident_id}`. `state`는 `waiting`, `checking`, `failed`, `done`, `cancelled`, `expired`입니다. `stages`는 `{name, status, error_code}`의 목록이며 `name`은 `setup`, `host_key`, `check`, `register`, `packages`(기존 인스턴스는 `setup`만), `status`는 `pending`, `running`, `done`, `failed`, `skipped`입니다. `expires_at`은 Unix 초입니다. |
+| DELETE | `/{id}` | 명령을 취소합니다. 등록을 시작했으면 `409 gpu_external_setup_busy`입니다. |
+
+`failed`이면 만료 전까지 같은 명령을 다시 실행할 수 있습니다. 기존 인스턴스의 `done`은 스크립트가 끝났다는 뜻이며, 접속은 연결한 뒤에 확인합니다.
+
+아래 경로는 로그인 없이 코드로만 접근합니다. 응답은 모두 `text/plain`이며 `Cache-Control: no-store`와 `X-Content-Type-Options: nosniff`가 붙습니다.
+
+| 메서드 | 경로 | 동작 |
+|---|---|---|
+| GET | `/api/v1/setup/{code}` | 준비 스크립트 |
+| POST | `/api/v1/setup/{code}/report` | 스크립트가 `port <번호>`와 `key <종류> <base64>` 줄로 알립니다. 최대 8 KiB. `202`, 형식이 틀리면 `400` |
+| GET | `/api/v1/setup/{code}/status` | 스크립트가 출력할 단계 |
+
+없는 코드, 만료·취소된 코드, 사용이 끝난 코드는 모두 같은 `404`입니다. 요청이 너무 많으면 `429`, 저장소를 쓸 수 없으면 `503`입니다. `/status`와 `202` 응답 외의 본문은 셸에서 실행해도 안내만 출력하고 1로 끝나는 스크립트입니다.
+
+| 코드 | 의미 |
+|---|---|
+| `gpu_external_setup_no_address` (`409`) | 공개 HTTPS 주소가 설정되어 있지 않습니다. |
+| `gpu_external_setup_too_many` (`429`) | 명령을 너무 많이 만들었습니다. |
+| `gpu_external_setup_unavailable` (`503`) | Redis를 사용할 수 없습니다. |
+| `gpu_external_setup_not_found` (`404`) | 이 도메인의 명령이 아니거나 이미 지워졌습니다. |
+| `gpu_external_setup_busy` (`409`) | 서버를 등록하고 있어 취소할 수 없습니다. |
+| `gpu_external_setup_port` | 입력한 포트로 접속할 수 없고 서버가 다른 포트를 알렸습니다. |
+| `gpu_external_setup_not_manager` | 명령을 만든 사람에게 관리 권한이 더 이상 없습니다. |
+| `gpu_external_setup_interrupted` | 백엔드가 다시 시작되어 중단되었습니다. |
+| `gpu_external_setup_packages_later`, `_packages_failed` | 등록은 끝났고 패키지 정보만 아직 없거나 읽지 못했습니다. |
+
+#### 설정과 응답
+
+`GET /settings`는 매니저에게 `external_servers_enabled`, `external_setup_command`(전체 명령), `server_setup_available`(공개 HTTPS 주소가 있어 준비 명령을 만들 수 있음)을 반환합니다. 상주 인스턴스 응답에는 모두에게 `capabilities`(`gpu_selection`, `packages`, `reboot`, `resize`, `disk_protection`, `delete_disk`, `volumes`, `shared_volumes`, `vpn`)와 외부 서버의 `gpus`가 있고, 매니저에게만 `external: {address, ssh_port, os, host_key_fingerprint, reboot_allowed}`가 있습니다. 외부 서버의 `management`는 `external`, `gpu_profile`은 빈 문자열, `instance_id`는 `null`입니다. 지원하지 않는 작업은 `409 gpu_resident_external_unsupported`로 거부합니다. 예약의 `access.command`와 `access.port`에 SSH 포트가 들어갑니다.
 
 | 코드 | 의미 |
 |---|---|

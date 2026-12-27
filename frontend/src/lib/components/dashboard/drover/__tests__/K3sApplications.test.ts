@@ -43,6 +43,29 @@ describe('Drover application management', () => {
     await vi.advanceTimersByTimeAsync(9000);
     expect(fetchWithAuth).toHaveBeenCalledTimes(6);
   });
+  it('retries a failed catalogue and keeps the empty state visible', async () => {
+    fetchWithAuth.mockResolvedValueOnce(Response.json({}, { status: 503 })).mockResolvedValueOnce(Response.json([]));
+    render(K3sApplications, { cluster, editable: false });
+    expect(screen.getByText('애플리케이션 템플릿을 불러오는 중…')).toBeTruthy();
+    await screen.findByRole('alert');
+    await fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByText('사용 가능한 애플리케이션 템플릿이 없습니다.')).toBeTruthy();
+  });
+  it('puts a running app first and reveals its access command only when ready', async () => {
+    vi.useFakeTimers();
+    fetchWithAuth.mockResolvedValueOnce(Response.json([template, { ...template, id: 'ray' }]))
+      .mockResolvedValueOnce(row('REMOVED', 'complete'))
+      .mockResolvedValueOnce(row('VERIFYING', 'health_checks'))
+      .mockResolvedValueOnce(row('READY', 'complete'));
+    render(K3sApplications, { cluster, editable: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getAllByRole('heading', { level: 3 })[0].textContent).toBe('Ray');
+    expect(screen.queryByText(/port-forward svc\/ray-cluster-head-svc/)).toBeNull();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(screen.getByRole('heading', { name: '애플리케이션 접속 방법' })).toBeTruthy();
+    expect(screen.getByText(/port-forward svc\/ray-cluster-head-svc/)).toBeTruthy();
+    expect(fetchWithAuth).toHaveBeenCalledTimes(4);
+  });
   it('distinguishes an absent installation from an absent route and installs on the existing API', async () => {
     fetchWithAuth.mockResolvedValueOnce(Response.json([template]))
       .mockResolvedValueOnce(Response.json({ detail: 'application_installation_not_found' }, { status: 404 }))

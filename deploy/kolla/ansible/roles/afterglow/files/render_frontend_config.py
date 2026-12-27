@@ -37,7 +37,7 @@ _PUBLIC_SCHEMA: dict[str, dict[str, type]] = {
         "mcp": bool,
     },
     "openstack": {"s3_endpoint": str},
-    "monitoring": {"grafana_base_url": str},
+    "monitoring": {"grafana_base_url": str, "grafana_sign_in_url": str},
     "chat": {"base_url": str},
     "mcp": {"public_url": str},
 }

@@ -11,18 +11,20 @@
 		experienceMessage?: ExperienceMessageMetadata;
 	} = $props();
 
+	/** So few steps are not pulled apart over the whole width. */
+	const COMPACT_STEPS = 3;
 	const progressFraction = $derived(Math.max(0, Math.min(1, (cur - 1) / Math.max(1, totalSteps - 1))));
 </script>
 
 <div use:experiencePresentation={{ context: experience, message: experienceMessage, state: 'ready', step: cur }} class="stepper-container hidden md:block">
-	<div class="full-stepper relative bg-surface-base border border-line rounded-xl px-5 py-2.5 mb-5">
+	<div class="full-stepper relative bg-surface-base border border-line rounded-xl px-5 py-2.5 mb-5 {totalSteps <= COMPACT_STEPS ? 'w-fit max-w-full' : ''}">
 		<!-- progress track (background) + fill (자식으로 좌표계 통일) -->
 		<div class="absolute left-5 right-5 top-1/2 h-[2px] bg-surface-sunken rounded-full -translate-y-1/2 overflow-hidden" aria-hidden="true">
 			<div class="h-full w-full progress-fill rounded-full" style:transform={`scaleX(${progressFraction})`}></div>
 		</div>
 
 		<!-- step dots + labels -->
-		<div class="relative flex justify-between">
+		<div class="relative flex justify-between {totalSteps <= COMPACT_STEPS ? 'gap-10' : ''}">
 			{#each stepLabels as label, i}
 				{@const step = i + 1}
 				{@const isDone = cur > step}

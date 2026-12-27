@@ -60,12 +60,23 @@ export interface ReservationSshAccess {
 	source?: 'booking' | 'start' | 'fallback';
 }
 
+export interface ReservedCompute { vcpus: number; ram_mb: number }
+export interface GpuDeviceLimit {
+	state: 'enforced' | 'not_enforced' | 'unknown';
+	reason: string | null;
+	ways: string[];
+	observed_at: string | null;
+}
+
 export interface GpuReservation {
 	reservation_id: string;
 	mode: GpuReservationMode;
 	resident_id: string | null;
 	gpu_profile: string;
+	/** 0: a high-performance system without a GPU, and `gpu_profile` is its size. */
 	gpu_count: number;
+	/** What the booking holds of CPU and memory. Missing for bookings of earlier releases. */
+	compute?: ReservedCompute | null;
 	/** Null or omitted means every GPU on the resident. */
 	gpu_indices?: number[] | null;
 	starts_at: string;
@@ -82,6 +93,7 @@ export interface GpuReservation {
 	can_manage: boolean;
 	access: ReservationAccess | null;
 	ssh_access?: ReservationSshAccess | null;
+	gpu_device_limit?: GpuDeviceLimit | null;
 	/** The caller's own active booking, once it was extended. */
 	extension?: ReservationExtension | null;
 }
@@ -110,7 +122,7 @@ export interface ReservationExtensionOptions {
 export type ResidentManagement = 'managed' | 'linked' | 'external';
 
 /** What Afterglow can do with an instance; decided by the server. */
-export type ResidentCapability = 'gpu_selection' | 'packages' | 'reboot' | 'resize' | 'disk_protection' | 'delete_disk' | 'volumes' | 'shared_volumes' | 'vpn';
+export type ResidentCapability = 'gpu_selection' | 'packages' | 'reboot' | 'resize' | 'disk_protection' | 'delete_disk' | 'volumes' | 'shared_volumes' | 'vpn' | 'power';
 
 /** A GPU that a server outside of OpenStack reported about itself. */
 export interface ResidentGpu { model: string; count: number }
@@ -126,6 +138,31 @@ export interface ExternalServerFacts {
 	warnings: ('no_gpu' | 'no_driver' | 'packages')[];
 }
 
+export type ServerSetupStage = 'setup' | 'host_key' | 'check' | 'register' | 'packages';
+
+/** One command for one server that joins, and how far that server is. */
+export interface ServerSetup {
+	id: string;
+	kind: 'external' | 'linked';
+	/** `failed`: the same command may run again. */
+	state: 'waiting' | 'checking' | 'failed' | 'done' | 'cancelled' | 'expired';
+	/** Seconds since 1970. */
+	expires_at: number;
+	account: string;
+	/** Only that a server downloaded the script, not that it worked. */
+	fetched: boolean;
+	stages: { name: ServerSetupStage; status: 'pending' | 'running' | 'done' | 'failed' | 'skipped'; error_code: string | null }[];
+	error_code: string | null;
+	ports: number[];
+	/** What the server said about itself. */
+	host_keys: { key_type: string; fingerprint: string }[];
+	/** The one of them that Afterglow then saw at the address. */
+	host_key_fingerprint: string | null;
+	facts: ExternalServerFacts | null;
+	packages: { pending: number; security: number } | null;
+	resident_id: string | null;
+}
+
 export interface ExternalServerRemovalPreview {
 	reachable: boolean;
 	error_code: string | null;
@@ -135,14 +172,25 @@ export interface ExternalServerRemovalPreview {
 	bookings: { id: string; user: string | null; status: string; starts_at: string; ends_at: string; access_open: boolean }[];
 }
 
+export interface ResidentPower {
+	mode: GpuReservationMode;
+	state: 'off' | 'stopping' | 'starting' | 'on';
+	failed: boolean;
+	kept_on: string | null;
+}
+
 export interface ResidentInstance {
+	gpu_device_limit_enabled?: boolean;
 	resident_id: string;
 	name: string;
 	gpu_profile: string;
 	gpu_count: number;
 	status: string;
 	ready: boolean;
+	power?: ResidentPower;
 	capabilities?: Partial<Record<ResidentCapability, boolean>>;
+	/** The size of an instance without a GPU in OpenStack. */
+	compute?: ReservedCompute | null;
 	gpus?: ResidentGpu[] | null;
 	/** Managers only: a server outside of OpenStack. */
 	external?: { address: string; ssh_port: number; os: string | null; host_key_fingerprint: string | null; reboot_allowed?: boolean };
@@ -167,10 +215,13 @@ export interface GpuReservationSettings {
 	domain_id: string;
 	mode: GpuReservationMode;
 	can_manage: boolean;
+	on_demand_lead_minutes?: number;
 	management_account?: string | null;
 	management_public_key?: string | null;
 	external_servers_enabled?: boolean;
 	external_setup_command?: string | null;
+	/** False without a public HTTPS address: there is no short command then. */
+	server_setup_available?: boolean;
 	resident_instances: ResidentInstance[];
 }
 
@@ -195,6 +246,7 @@ export interface ResidentLaneMetrics {
 	gpu_profile: string;
 	gpu_count: number;
 	status: string;
+	compute?: ReservedCompute | null;
 	gpus?: ResidentGpu[] | null;
 	metrics: TimelineMetrics;
 	gpu_metrics?: Record<number, TimelineMetrics>;
@@ -207,7 +259,36 @@ export interface ResidentMetricsResponse {
 	lanes: ResidentLaneMetrics[];
 }
 
-export type ResidentPhase = 'queued' | 'creating' | 'booting' | 'address' | 'ssh' | 'ready' | 'removing' | 'resizing';
+export type HistoryMetricKey =
+	| 'gpu_util' | 'gpu_mem' | 'gpu_mem_used' | 'gpu_mem_total' | 'gpu_power' | 'gpu_power_limit' | 'gpu_temp' | 'gpu_mem_temp'
+	| 'gpu_clock' | 'gpu_mem_clock' | 'gpu_fan' | 'gpu_throttle'
+	| 'cpu' | 'memory' | 'disk_usage' | 'disk_read' | 'disk_write' | 'network_rx' | 'network_tx' | 'load' | 'cpu_temp' | 'cpu_power';
+
+/** `not_provided`: the machine or its exporter has no such value. `not_collected`: there was no measurement. */
+export type HistoryStatus = 'available' | 'not_provided' | 'not_collected' | 'unavailable';
+
+/** Averages on the time grid of the answer; null where nothing was measured, and empty when there is nothing at all. */
+export interface HistorySeries { unit: string; status: HistoryStatus; values: (number | null)[] }
+
+export interface HistoryLane {
+	resident_id: string;
+	gpu_count: number;
+	/** Only a server outside of OpenStack says which model each GPU is. */
+	gpu_models: Record<number, string>;
+	metrics: Partial<Record<HistoryMetricKey, HistorySeries>>;
+	gpu_metrics: Record<number, Partial<Record<HistoryMetricKey, HistorySeries>>>;
+}
+
+/** `GET /gpu-reservations/resident-metrics/history` */
+export interface HistoryResponse {
+	/** Epoch seconds of the first value. */
+	start: number;
+	step_s: number;
+	count: number;
+	lanes: HistoryLane[];
+}
+
+export type ResidentPhase = 'queued' | 'creating' | 'booting' | 'address' | 'ssh' | 'ready' | 'removing' | 'resizing' | 'off' | 'stopping';
 
 export interface ResidentBookingSummary {
 	reservation_id: string;

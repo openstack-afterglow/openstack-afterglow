@@ -7,6 +7,7 @@
 	import type { ResidentDraft } from '$lib/stores/residentCreate.svelte';
 	import type { ResidentManagement } from '$lib/types/gpuReservation';
 	import { residentManagementLabel } from '$lib/utils/residentStatus';
+	import ResidentPowerChoice from '../ResidentPowerChoice.svelte';
 	import ResidentChecks from './ResidentChecks.svelte';
 
 	let { draft, projects, externalEnabled = false }: { draft: ResidentDraft; projects: Project[]; externalEnabled?: boolean } = $props();
@@ -17,7 +18,9 @@
 </script>
 
 <div class="space-y-5">
-	<Field label={tr('column.project')} for={`${id}-project`} help={t('method.projectHelp')} required>
+	<ResidentPowerChoice mode={draft.powerMode} onselect={draft.selectPowerMode} onDemandAvailable={draft.management === 'managed'} />
+	{#if draft.management !== 'managed'}<p class="text-sm text-ink-2">{tr('power.unsupported')}</p>{:else if draft.powerMode === 'on_demand'}<p class="text-sm text-ink-2">{tr('power.gpuHeld')}</p>{/if}
+	<Field label={tr('column.project')} for={`${id}-project`} help={draft.management === 'external' ? te('projectHelp') : draft.management === 'linked' ? t('method.projectLinkedHelp') : t('method.projectHelp')} required>
 		<SelectInput id={`${id}-project`} name="project_id" value={draft.projectId} required disabled={projects.length === 0} onchange={(event) => {
 			if (event.currentTarget instanceof HTMLSelectElement) draft.selectProject(event.currentTarget.value);
 		}}>
@@ -27,7 +30,7 @@
 	</Field>
 	<fieldset class="min-w-0" data-tour="gpu-create-method">
 		<legend class="mb-2 text-sm font-medium text-ink-0">{t('method.title')}</legend>
-		<div class="grid gap-3 md:grid-cols-3">
+		<div class="grid gap-3">
 			{#each choices as choice (choice)}
 				<label class="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg border p-4 {draft.management === choice ? 'border-accent bg-surface-selected' : 'border-line bg-surface-base'}">
 					<input type="radio" name={`${id}-management`} value={choice} checked={draft.management === choice} disabled={choice === 'external' && !externalEnabled} class="mt-1 accent-accent" aria-describedby={`${id}-${choice}`} onchange={() => draft.selectManagement(choice)} />

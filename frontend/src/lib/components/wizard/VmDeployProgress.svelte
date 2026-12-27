@@ -42,11 +42,6 @@
 	const percent = $derived(Math.max(0, Math.min(100, s.progress)));
 </script>
 
-<div class="mb-6">
-	<h1 class="text-xl font-bold text-ink-0">{t('progress.title')}</h1>
-	<p class="text-sm text-ink-2 mt-1">{t('progress.subtitle')}</p>
-</div>
-
 <section class="motion-enter bg-surface-base rounded-xl border border-line-2 p-4 md:p-6 mb-6" aria-labelledby="vm-deploy-progress-title">
 	<h2 id="vm-deploy-progress-title" class="text-lg font-semibold text-ink-0 mb-4">{t('progress.heading')}</h2>
 

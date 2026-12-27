@@ -40,18 +40,6 @@
 				? `clamp(${height}px, 85vh, ${desktopHeight}px)`
 				: `${height}px`,
 	);
-	const iframeHeight = $derived(
-		fill
-			? title
-				? 'calc(100% - 36px)'
-				: '100%'
-			: title
-				? desktopHeight && desktopHeight > height
-					? `clamp(${height - 36}px, calc(85vh - 36px), ${desktopHeight - 36}px)`
-					: `${height - 36}px`
-				: containerHeight,
-	);
-
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 	let authRevision = $state(0);
@@ -108,7 +96,7 @@
 	});
 </script>
 
-<div class="w-full rounded-xl overflow-hidden bg-surface-base border border-line" style="height: {containerHeight}">
+<div class="flex w-full flex-col rounded-xl overflow-hidden bg-surface-base border border-line" style="height: {containerHeight}">
 	{#if loading}
 		<LoadingState variant="section" label={tc('state.loadingNamed', { name: title ?? t('monitoring.page.title') })} />
 	{:else if contextError || loadError}
@@ -128,12 +116,15 @@
 		{/if}
 		<iframe
 			src={iframeUrl}
-			class="w-full border-0"
-			style="height: {iframeHeight}"
+			class="min-h-0 w-full flex-1 border-0"
 			sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
 			loading="lazy"
 			title={title ?? dashboardKey}
 			onerror={() => { loadError = true; }}
 		></iframe>
+		<p class="px-4 py-2 text-xs text-ink-2">
+			{t('monitoring.grafana.signInHint')}
+			<a class="text-primary underline" href={iframeUrl.replace('&kiosk', '')} target="_blank" rel="noopener noreferrer">{t('monitoring.grafana.openWindow')}</a>
+		</p>
 	{/if}
 </div>

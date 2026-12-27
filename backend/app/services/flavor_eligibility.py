@@ -20,7 +20,7 @@ from app.models.compute import (
     FlavorQuotaBlocker,
     FlavorRemainingInfo,
 )
-from app.services import compute_pools, gpu_quota, nova
+from app.services import compute_pools, gpu_admission, gpu_quota, high_performance, nova
 from app.services.gpu_inventory import is_gpu_flavor
 from app.services.work_dispatcher import run_native
 from app.utils import request_phases
@@ -65,11 +65,13 @@ class FlavorDemand:
     gpus: dict[str, int]
 
 
-@dataclass(frozen=True)
+@dataclass
 class FlavorAdmission:
     eligibility: FlavorEligibility
     gpu_requested: dict[str, int]
     reservation_id: str | None
+    durable_key: str | None = None
+    dispatched: bool = False
 
 
 def parse_gpu_demand(flavor: Any) -> dict[str, int]:
@@ -220,14 +222,15 @@ def evaluate_flavor(
     )
 
 
-def _with_eligibility(flavor: Any, eligibility: FlavorEligibility) -> Any:
+def _with_eligibility(flavor: Any, eligibility: FlavorEligibility, **values: Any) -> Any:
+    values["eligibility"] = eligibility
     if hasattr(flavor, "model_copy"):
-        return flavor.model_copy(update={"eligibility": eligibility})
+        return flavor.model_copy(update=values)
     if hasattr(flavor, "__dict__"):
-        flavor.eligibility = eligibility
+        vars(flavor).update(values)
         return flavor
     if isinstance(flavor, dict):
-        return {**flavor, "eligibility": eligibility}
+        return {**flavor, **values}
     return flavor
 
 
@@ -429,21 +432,23 @@ async def evaluate_project_flavors(
                 pool_snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
         except compute_pools.ComputePoolUnavailable:
             pool_unavailable = True
-        if pool_snapshot and pool_snapshot.get("enabled") and any(parse_gpu_demand(flavor) for flavor in flavor_list):
-            reservation_resources = {
-                resource: 1 for resource, kind in pool_snapshot.get("_resource_kinds", {}).items() if kind == "gpu"
-            }
-            if reservation_resources:
-                from app.services.gpu_reservations import reserve_unlaunched_gpu_capacity
+        if pool_snapshot and pool_snapshot.get("enabled"):
+            from app.services.gpu_reservations import reserve_unlaunched_gpu_capacity
 
-                try:
-                    pool_snapshot = await reserve_unlaunched_gpu_capacity(
-                        pool_snapshot,
-                        reservation_resources,
-                        exclude_reservation_id=exclude_gpu_reservation_id,
-                    )
-                except compute_pools.ComputePoolUnavailable:
-                    pool_unavailable = True
+            # Every instance takes CPU and memory, which a booking that starts now may have been promised.
+            reservation_resources = {"CPU": 1, "MEMORY_MB": 1}
+            if any(parse_gpu_demand(flavor) for flavor in flavor_list):
+                for resource, kind in pool_snapshot.get("_resource_kinds", {}).items():
+                    if kind == "gpu":
+                        reservation_resources[resource] = 1
+            try:
+                pool_snapshot = await reserve_unlaunched_gpu_capacity(
+                    pool_snapshot,
+                    reservation_resources,
+                    exclude_reservation_id=exclude_gpu_reservation_id,
+                )
+            except compute_pools.ComputePoolUnavailable:
+                pool_unavailable = True
         with request_phases.phase("quota"):
             compute_quota, compute_error = await quota_task
 
@@ -479,6 +484,7 @@ async def evaluate_project_flavors(
             if task is not None and not task.done():
                 task.cancel()
 
+    hpc_policy = await high_performance.load_policy()
     evaluated: list[FlavorInfo] = []
     loop_started = time.perf_counter()
     for flavor in flavor_list:
@@ -511,7 +517,9 @@ async def evaluate_project_flavors(
             eligibility = eligibility.model_copy(
                 update={"capacity": capacity, "blockers": blockers, "selectable": not blockers}
             )
-        flavor = _with_eligibility(flavor, eligibility)
+        flavor = _with_eligibility(
+            flavor, eligibility, **high_performance.describe(flavor, hpc_policy, current=current_flavor)
+        )
         if include_gpu_projection and flavor.extra_specs.get("afterglow:managed_by") == "domain-compute-v1":
             aliases = None
             if gpu_capabilities is not None:
@@ -585,11 +593,16 @@ async def admit_flavor(
         availability_zone=availability_zone,
         exclude_gpu_reservation_id=exclude_gpu_reservation_id,
     )
+    durable_key = None
     if eligibility.quota_scope == "domain":
-        # Pool admission already checked the exact approved resource classes.
-        # Preserve GPU initialization without writing a second, legacy quota reservation.
         requested = eligibility.requirements.gpus
         reservation_id = None
+        if requested and current_flavor is None:
+            if count != 1:
+                raise gpu_quota.GpuQuotaUnavailable("GPU creation admission is for exactly one server")
+            durable_key = await gpu_admission.reserve_direct(
+                conn, project_id, flavor, exclude_booking=exclude_gpu_reservation_id
+            )
     else:
         gpu_available = await require_gpu_quota(conn, flavor, project_id=project_id)
         requested = eligibility.requirements.gpus if gpu_available else {}
@@ -598,11 +611,25 @@ async def admit_flavor(
         eligibility=eligibility,
         gpu_requested=requested,
         reservation_id=reservation_id,
+        durable_key=durable_key,
     )
 
 
+def mark_admission_dispatched(admission: FlavorAdmission | None) -> dict[str, str]:
+    """Put the hold's marker in Nova's create body; release is no longer safe."""
+    if isinstance(admission, FlavorAdmission) and admission.durable_key:
+        if admission.dispatched:
+            raise gpu_quota.GpuQuotaUnavailable("GPU reservation was already dispatched")
+        admission.dispatched = True
+        return {gpu_admission.SERVER_MARKERS[gpu_admission.DIRECT]: admission.durable_key}
+    return {}
+
+
 async def release_admission(admission: FlavorAdmission | None) -> None:
-    if admission is not None:
+    if isinstance(admission, FlavorAdmission) and admission.durable_key:
+        if not admission.dispatched:
+            await gpu_admission.release_unsubmitted_direct(admission.durable_key)
+    elif admission is not None:
         await gpu_quota.release_gpu_reservation(admission.reservation_id)
 
 

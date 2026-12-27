@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { t } from '$lib/i18n/ns/drover';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -62,11 +63,13 @@
 			enabling = false;
 		}
 	}
+	let { applications }: { applications?: Snippet } = $props();
 </script>
 
 <K3sClusterHeader />
 {#if s.deleteProgress}<K3sDeleteProgress />{/if}
 <K3sClusterAuthorizationNotice />
+{@render applications?.()}
 
 {#if isStampede}
 	<div class="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2 bg-surface-selected/20 border border-action-warm/40 rounded-lg px-3 py-2.5">

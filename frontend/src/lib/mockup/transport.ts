@@ -16,6 +16,7 @@ import { mockComputePolicy } from '$lib/mockup/computePools';
 import { mockObjectStorage } from '$lib/mockup/objectStorage';
 import { mockGpuReservations } from '$lib/mockup/gpuReservations';
 import { mockComputeNetwork } from '$lib/mockup/computeNetwork';
+import { mockPalimpsestHubImages } from '$lib/mockup/palimpsestHubImages';
 import { mockStorageSecrets } from '$lib/mockup/storageSecrets';
 import { mockIdentity } from '$lib/mockup/identity';
 import { mockAdminAnnouncements } from '$lib/mockup/adminAnnouncements';
@@ -1280,6 +1281,9 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/owner$/.test(pathname)) return { display: 'Sample Cloud Demo / demo-user' };
 	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/storage-attachments$/.test(pathname)) return [{ file_storage_id: 'mock-share-1', name: 'demo-dataset', share_proto: 'CEPHFS', status: 'available', access_level: 'rw', access_to: '192.0.2.24', state: 'active', association_state: 'tracked' }];
 
+	const hubActor = buildMockAuth(profile, '/dashboard');
+	const hubImages = mockPalimpsestHubImages(method, pathname, hubActor.userId!, requestProjectId ?? hubActor.projectId!);
+	if (hubImages !== undefined) return hubImages;
 	const storageSecrets = mockStorageSecrets(method, pathname, body); if (storageSecrets !== undefined) return storageSecrets;
 	const storageFiles = mockStorageFiles(method, pathname, body); if (storageFiles !== undefined) return storageFiles;
 	if (method === 'GET' && pathname === '/api/v1/volumes') return state.volumes;
@@ -1298,6 +1302,11 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 		return volume;
 	}
 	const volumeId = pathname.match(/^\/api\/v1\/volumes\/([^/]+)$/)?.[1];
+	if (method === 'GET' && volumeId) {
+		const volume = state.volumes.find((item) => item.id === volumeId);
+		if (!volume) throw new ApiError(404, 'Volume not found.');
+		return volume;
+	}
 	if (method === 'DELETE' && volumeId) {
 		state.volumes = state.volumes.filter((item) => item.id !== volumeId);
 		return ok204();

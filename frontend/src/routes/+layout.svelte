@@ -2,7 +2,9 @@
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/stores';
-	import { get } from 'svelte/store';
+	import { derived, get } from 'svelte/store';
+	import { createBookingNotices, provideBookingNotices, type BookingNotice } from '$lib/stores/bookingNotices';
+	import BookingNoticeBadge from '$lib/components/gpu-reservation/BookingNoticeBadge.svelte';
 	import { auth, authReady, authRecovery, authRestoring, AUTH_SERVICE_FAILURE_LIMIT, isLoggedIn, isAdmin, logoutInProgress, enterMockAuth, exitMockAuth, getMockupProfile, isMockAuthActive } from '$lib/stores/auth';
 	import { toast } from '$lib/stores/toast';
 	import { createAuthVerificationController } from '$lib/utils/authVerification';
@@ -28,9 +30,7 @@
 	import Toast from '$lib/components/ui/Toast.svelte';
 	import ConsoleEntryTransition from '$lib/components/auth/ConsoleEntryTransition.svelte';
 	import { runRouteScene } from '$lib/utils/routeScene';
-	import K3sOperationDock from '$lib/components/dashboard/drover/K3sOperationDock.svelte';
-	import GpuOperationDock from '$lib/components/gpu-reservation/GpuOperationDock.svelte';
-	import UploadDock from '$lib/components/UploadDock.svelte';
+	import OperationDock from '$lib/components/operations/OperationDock.svelte';
 	import CmdPalette from '$lib/components/CmdPalette.svelte';
 	import { palette } from '$lib/stores/palette';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
@@ -274,6 +274,24 @@
 	const isOnboardingRoute = $derived($page.url.pathname.startsWith('/invitations/') || $page.url.pathname.startsWith('/registrations/') || $page.url.pathname.startsWith('/recover/'));
 	const shelllessRoutes = ['/', '/login', '/logout', '/signup', '/recover', '/auth/callback', '/select-project', '/select-domain', '/oauth/claude/authorize', '/oauth/mcp/authorize'];
 	const showAppChrome = $derived($isLoggedIn && !$logoutInProgress && !isDocumentationRoute && !shelllessRoutes.includes($page.url.pathname) && !isOnboardingRoute);
+	const bookingNotices = provideBookingNotices(createBookingNotices(async signal => {
+		const bootWait = criticalBootPending();
+		if (bootWait) await bootWait;
+		signal.throwIfAborted();
+		const { token, projectId } = get(auth);
+		return api.get<{ items: BookingNotice[] }>('/api/v1/gpu-reservations/mine', token ?? undefined, projectId ?? undefined, {
+			signal, cache: 'no-store', suppressAuthRedirect: true,
+		});
+	}));
+	const bookingOwner = derived([auth, authReady], ([state, ready]) =>
+		ready && state.token && state.userId ? { user: state.userId, session: state.sessionId } : null);
+	$effect(() => {
+		if (!showAppChrome || mockup.active || isMockAuthActive()) return;
+		const stopPolling = bookingNotices.start();
+		const unsubscribe = bookingOwner.subscribe(bookingNotices.setOwner);
+		return () => { unsubscribe(); stopPolling(); };
+	});
+
 	$effect(() => {
 		$page.url.pathname;
 		sidebarOpen.close();
@@ -481,6 +499,7 @@
 			{/if}
 
 			<LocaleSelect id="app-header-locale" />
+			<BookingNoticeBadge />
 			<HeaderAccountControls
 				username={$auth.username ?? ''}
 				title={$auth.domainName ? `${$auth.username ?? ''} @ ${$auth.domainName}` : ($auth.username ?? '')}
@@ -508,13 +527,7 @@
 {/if}
 <Toast />
 <ConsoleEntryTransition />
-<div data-background-operation-stack class="fixed bottom-4 right-4 z-[var(--z-toast)] flex max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-2rem)] flex-col items-end gap-2 overflow-y-auto">
-	<K3sOperationDock inline />
-	<GpuOperationDock />
-	{#if showAppChrome && !mockup.active}
-		<UploadDock inline />
-	{/if}
-</div>
+<OperationDock uploads={showAppChrome && !mockup.active} />
 
 <!-- Console and standalone auth flows retain state across locale changes.
      Remounting an entry page can replay a consumed inspection or discard an

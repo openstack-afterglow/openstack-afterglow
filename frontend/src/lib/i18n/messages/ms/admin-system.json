@@ -411,5 +411,11 @@
 	"secondFactorPolicy.setupFirst": "Sediakan pengesahan dua faktor pada akaun sendiri sebelum meluaskan penguatkuasaan.",
 	"secondFactorPolicy.saved": "Dasar pengesahan dua faktor telah disimpan.",
 	"secondFactorPolicy.confirmTitle": "Luaskan penguatkuasaan?",
-	"secondFactorPolicy.confirmRaise": "Ubah penguatkuasaan kepada “{scope}”? Pengguna yang baru tertakluk kepada dasar ini mesti menyediakan pengesahan dua faktor pada log masuk seterusnya."
+	"secondFactorPolicy.confirmRaise": "Ubah penguatkuasaan kepada “{scope}”? Pengguna yang baru tertakluk kepada dasar ini mesti menyediakan pengesahan dua faktor pada log masuk seterusnya.",
+	"policies.runtime.hpcVcpusTitle": "Pengkomputeran prestasi tinggi: vCPU",
+	"policies.runtime.hpcVcpusHelp": "Flavor tanpa GPU dianggap prestasi tinggi mulai bilangan vCPU ini jika memori juga melebihi had. Lalai ialah 12.",
+	"policies.runtime.hpcRamTitle": "Pengkomputeran prestasi tinggi: memori (GiB)",
+	"policies.runtime.hpcRamHelp": "Memori mesti melebihi nilai ini dan vCPU juga mencukupi. Tepat pada nilai ini ialah instans biasa. Lalai ialah 32.",
+	"policies.runtime.hpcRequireTitle": "Wajibkan tempahan untuk pengkomputeran prestasi tinggi",
+	"policies.runtime.hpcRequireHelp": "Hidup: saiz sedemikian tidak boleh dicipta atau ditukar sebagai instans biasa. Mati: hanya syor dipaparkan. Instans sedia ada tidak terjejas."
 }

@@ -7,7 +7,110 @@
 
 ## [Unreleased]
 
+### Added
+
+- Stampede가 GPU 워커마다 Afterglow에서 quota 예약을 받은 뒤 Nova에 제출합니다. 일반 GPU 생성과 같은 한도를 공유하고, 제출이 불확실한 예약은 만료시키지 않습니다(SQL 143).
+- Stampede reserves GPU quota per worker before submitting to Nova. Afterglow direct GPU creation shares the same accounting, and uncertain reservations do not expire (SQL 143).
+- 외부 서버를 한 줄 명령(`curl … | sudo bash`)으로 추가합니다. 마법사에서 서버 정보를 입력하고 동의한 뒤 서버에서 한 번 실행하면 준비, 호스트 키 확인, 접속 점검, 등록, 패키지 정보 확인이 이어지고 마법사에 단계가 표시됩니다. 스크립트는 없는 패키지만 설치하며 재부팅하거나 설치된 패키지, 커널, GPU 드라이버, SSH 설정을 바꾸지 않습니다. 명령은 30분 동안 서버 하나에만 쓸 수 있습니다. 기존 인스턴스를 연결할 때도 같은 방식으로 관리 계정을 준비합니다. `public_api_base`가 HTTPS가 아니면 지금처럼 전체 명령을 표시합니다. 데이터베이스 스키마는 바뀌지 않습니다. Kolla 배포는 코드가 접근 로그에 남지 않도록 HAProxy 설정을 함께 갱신하고, 다른 프록시를 쓰면 `/api/v1/setup/`의 접근 로그를 끄세요. [외부 서버 안내](docs/external-servers.md#한-줄-명령으로-추가)
+- External servers are added with one command (`curl … | sudo bash`). After the manager has entered the server and agreed, one run on the server prepares it, compares the host key, checks the connection, registers it and reads its package information, and the wizard shows each stage. The script installs only packages that are missing; it never restarts the server or changes installed packages, the kernel, GPU drivers or SSH settings. A command works for 30 minutes and for one server. Linking an existing instance uses the same way to prepare its management account. Without an HTTPS `public_api_base` the wizard shows the whole commands as before. No schema change. Kolla deployments must update the HAProxy configuration as well, so that codes stay out of access logs; turn off access logs of `/api/v1/setup/` in any other proxy.
+- 지원되는 상주 GPU 인스턴스에서 예약 계정에 배정된 NVIDIA 장치만 허용하는 인스턴스별 설정과 예약별 확인 상태를 제공합니다. 기존·신규 인스턴스 모두 기본값은 꺼짐이며, 업그레이드만으로 기존 예약 계정의 작업이나 장치 정책을 바꾸지 않습니다. 도메인 매니저가 활성 예약이 있는 인스턴스의 제한을 켜려면 실행 중인 프로그램 종료와 crontab·at·linger 삭제를 명시적으로 확인해야 합니다. 제한을 꺼도 실행 중인 프로그램은 계속 실행됩니다.
+- On supported resident GPU instances, managers can opt in to restricting booking accounts to their assigned NVIDIA devices. The default is off for both existing and new instances. Enabling the limit during a booking requires explicit confirmation before stopping its programs and removing crontab, at jobs and lingering. Disabling the limit leaves programs running; renters see the observed enforcement state.
+- 상주형 도메인의 등록 인스턴스에 상주·비상주 전원 방식이 생겼습니다. 비상주 인스턴스는 평소에 꺼 두고 예약 전에 켜며, 예약이 끝나고 아무도 쓰지 않을 때 정상 종료합니다. 꺼져 있어도 GPU는 계속 점유합니다. 기존 인스턴스는 모두 상주로 남습니다.
+- Registered instances can be non-resident: switched off when unused, started ahead of a booking and shut down gracefully afterwards. A switched-off instance still holds its GPU. Existing instances stay resident.
+- Palimpsest Hub 대시보드에서 같은 프로젝트의 본인이 만든 게시 이미지와 종료된 빌드 작업을 삭제할 수 있습니다. 사용 중인 이미지는 거부 사유를 표시하며 레이어 파일은 Hub에 남아 저장 공간이 줄지 않습니다.
+- The Palimpsest Hub dashboard can delete eligible own published images and finished build jobs. In-use images are refused with a reason; layer files remain on the Hub and storage does not shrink.
+
 ### Changed
+
+- 비상주 예약(비상주 인스턴스와 예약마다 생성하는 방식)은 지금부터 30분 뒤 이후에만 시작할 수 있습니다(`[gpu] on_demand_lead_minutes`). 상주 예약과 연장은 그대로입니다.
+- Non-resident bookings must start at least 30 minutes ahead. Resident bookings and extensions are unchanged.
+- Drover 클러스터 생성에서 워크로드를 먼저 선택하고, 앱 목록 상태·최소 사양·스키마 입력을 표시합니다.
+- Drover 관리자 프리셋에서 에이전트 플레이버를 목록으로 선택하고, 클러스터 상세 개요에서 앱 설치 단계와 준비 완료 후 접속 방법을 먼저 표시합니다.
+
+## [1.58.27] - 2026-12-26 (UTC)
+
+### Added
+
+- 시작 한 시간 전부터 종료까지 프로필 옆 배지와 대시보드에 내 고성능 컴퓨팅 예약을 표시합니다. 프로젝트·도메인을 바꾸지 않고 예약 시간, 사양, 준비된 SSH 접속 명령을 확인하고 예약별로 알림을 닫을 수 있습니다.
+- Booking notices show your own high-performance computing bookings across projects and domains, starting one hour before each booking. The dashboard shows times, machine specs, and a copyable SSH command when access is ready.
+
+### Changed
+
+- 상주형 고성능 컴퓨팅 예약 캘린더에 최소 44px의 1시간 칸, 고정 날짜·인스턴스 열, 좌우 탐색과 터치 예약을 제공합니다. 일·주 단위 선택은 이전·다음 이동 간격만 바꿉니다.
+- 예약 화면이 콘솔 가로 폭을 사용하며 사양 검색, 내 예약 체크 표시, CPU·RAM 사용률 및 간결한 GPU 레인을 제공합니다.
+- 상주형 예약과 인스턴스 상세에서 VRAM·전력·온도 등 시간대별 지표를 실제 수집값으로 표시합니다. 미수집값을 0으로 표시하지 않습니다.
+
+## [1.58.26] - 2026-12-26 (UTC)
+
+### Added
+
+- 오른쪽 아래 진행 카드가 GPU 예약뿐 아니라 인스턴스, 볼륨, 네트워크, 서브넷, 라우터, 로드 밸런서, 데이터베이스, 클러스터, 파일·객체 스토리지, VPN, Palimpsest 등 모든 리소스의 생성·변경·삭제에 나옵니다. 완료는 공급자가 확인했을 때만 표시하고, 실패는 이유와 함께 닫을 때까지 남으며, 읽지 못한 상태는 그렇다고 알립니다. 새로고침해도 이어지고 다른 계정이나 프로젝트에서는 보이지 않습니다. 범위는 [작업 카드 표](docs/operation-cards.md)에 있습니다.
+- The progress card at the bottom right now covers every resource type, not only GPU bookings. It says "done" only when the provider does, keeps failures with their reason until dismissed, and says so when a state cannot be read.
+- GPU가 없어도 vCPU 12개 이상이면서 메모리가 32 GiB를 초과하는 시스템(정확히 32 GiB는 일반 인스턴스)을 예약할 수 있습니다. 비상주형 예약과 상주 인스턴스 모두 지원하며, 관리자는 기준과 예약 필수 여부를 리소스 정책에서 바꿀 수 있습니다.
+- Systems without a GPU that have at least 12 vCPU and more than 32 GiB of memory can be booked, on demand or as resident instances. Administrators can change both limits and whether a reservation is required.
+
+### Changed
+
+- GPU, k3s, 업로드 카드를 하나의 카드 영역으로 합쳤습니다. 여러 작업이 겹치면 최근 카드만 펼치고 나머지는 접거나 요약하며, 대화상자, 여러 항목 선택 막대, 채팅 입력창의 버튼을 가리지 않습니다. 카드가 보이면 같은 내용의 성공 메시지는 따로 띄우지 않습니다.
+- 인스턴스를 만드는 중에 마법사를 닫아도 브라우저가 생성 연결을 끊지 않고 카드가 결과까지 이어서 알려 줍니다.
+- GPU, k3s and upload cards share one dock. Closing the creation wizard no longer ends the connection on which the instance is created; a card follows it to the end.
+- "GPU 예약"의 이름을 "고성능 컴퓨팅 예약"으로 바꿨습니다(9개 언어). 화면 주소와 API는 그대로입니다.
+- "GPU reservations" are now "High-performance computing reservations" in all nine languages. Page addresses and the API are unchanged.
+- 고성능 크기는 일반 생성과 크기 늘리기(관리자·MCP·Heat 포함)에서 `409 high_performance_reservation_required`로 거부하고 예약을 안내합니다. 기존 인스턴스와 k3s·데이터베이스·빌드처럼 서비스가 만드는 서버는 막지 않습니다. 계속 실행할 서버는 도메인 매니저가 상주 인스턴스로 만듭니다. 시스템 관리자만 사유를 남기고 예외를 둘 수 있습니다.
+- Ordinary creation and resizing up to such a size are refused and lead to the reservation. Existing instances and servers made by services are not blocked. Permanent servers of that size are made by a domain manager as resident instances. Only a system administrator may make an exception, with a recorded reason.
+
+### Fixed
+
+- 볼륨 스냅샷·백업, 파일 스토리지 스냅샷, 로드 밸런서, 컨테이너 클러스터, 시크릿 발급의 단건 조회가 공급자 장애를 404(없음)로 답하던 문제를 고쳤습니다. 이제 503으로 답합니다.
+- Single reads of volume snapshots and backups, share snapshots, load balancers, container clusters and secret orders answer 503 instead of 404 when the provider is down.
+
+## [1.58.25] - 2026-12-26 (UTC)
+
+### Added
+
+- 관리자 모델 설정의 모델 등급에서 주 모델과 fallback을 **변경** 버튼으로 바로 다른 모델로 바꿀 수 있습니다. 순서는 유지되고 같은 등급에 있는 모델은 고를 수 없습니다. 저장하지 않은 변경은 표시되고 되돌릴 수 있으며, 목록을 새로 고쳐도 유지되고, 페이지를 나갈 때 확인합니다.
+- 모델 카드의 **모든 곳에서 교체**로 등급, 역할 기본 모델, 제목 요약 모델, 메모리 추출 모델에서 쓰는 모델을 한 번에 바꿀 수 있습니다. 바뀌는 내용을 먼저 보여 주고, 도중에 실패하면 단계별 결과를 표시하며 이어서 진행할 수 있습니다. 원하면 기존 모델을 마지막에 비활성화하며 삭제하지는 않습니다. Lumen 0.6.56의 기존 API를 사용합니다.
+- 공급자가 지원 중단을 예고했거나 종료한 모델이 등급이나 역할에 남아 있으면 그 자리에 안내와 교체 버튼이 나옵니다.
+- Administrators can change the main model and every fallback of a tier in place, with unsaved changes marked, undoable and protected when leaving the page.
+- **Replace everywhere** on a model card changes a model in all tiers, role defaults, the title model and the memory model after a preview, reports each step, can continue after a failure, and optionally deactivates the old model. It never deletes it and uses the existing Lumen 0.6.56 API.
+- Tier entries and roles that still use a deprecated or retired model say so and offer the change.
+
+### Changed
+
+- 모델 카드의 작업을 같은 모양의 버튼 네 개(수정, 모든 곳에서 교체, 활성화/비활성화, 삭제)로 정리했습니다. 이름, 가격, 종류, 기능, 제목 요약 모델 지정은 **수정** 창에 모았습니다.
+- Model cards have four equal buttons: edit, replace everywhere, activate or deactivate, and delete. Name, price, kind, capabilities and the title model are grouped under edit.
+
+### Fixed
+
+- Grafana가 GitLab 같은 공급자로 자동 로그인할 때 모니터링 화면이 "차단된 콘텐츠"로 나오던 문제를 고쳤습니다. `[monitoring].grafana_sign_in_url`에 공급자 주소를 넣으면 그 주소로의 이동을 허용합니다.
+- The monitoring pages no longer show blocked content while Grafana signs in through a provider such as GitLab. `[monitoring].grafana_sign_in_url` names the provider whose redirects the frame may follow.
+
+## [1.58.24] - 2026-12-26 (UTC)
+
+### Changed
+
+- 관리자 모니터링의 Grafana 화면 아래에 새 창으로 여는 링크와 로그인 안내를 넣었습니다. Grafana의 GitLab 자동 로그인(`auto_login`)을 켜면 같은 GitLab 로그인을 그대로 사용합니다.
+- The Grafana frames of the monitoring pages have a link to a new window and a note on signing in. With `auto_login` of Grafana's GitLab sign-in they use the same GitLab session.
+
+### Fixed
+
+- 외부 접근을 제한한 환경에서 서비스 상태의 네트워크와 오케스트레이터(Heat) 목록이 비어 보이던 문제를 고쳤습니다. 공개 주소 대신 백엔드가 쓰는 내부 주소로 조회하고, 조회에 실패하면 "없음"이 아니라 조회 실패로 표시합니다.
+- The service status shows network agents and Heat services again when the public API addresses are restricted. It uses the interface of the backend, and a lookup that failed is shown as failed instead of as an empty list.
+
+## [1.58.23] - 2026-12-26 (UTC)
+
+### Fixed
+
+- 옆에서 열리는 상세·생성 패널에 스크롤바가 두세 개 겹치고, 패널이 창 아래에서 20px 위에 끝나 뒤 페이지가 보이고, 스크롤하면 닫기 버튼이 내용과 "새로 시작"을 가리던 문제를 고쳤습니다. 이제 제목 줄은 고정되고 내용 한 곳만 스크롤되며, 열려 있는 동안 뒤 페이지는 움직이지 않습니다. 콘솔 페이지에 스크롤바가 하나 더 생기던 문제도 고쳤습니다.
+- 외부 서버를 추가할 때 진행 화면과 카드가 "기존 인스턴스 연결"이라고 표시하던 문제를 고쳤습니다. 완료되면 "닫고 계속하기" 대신 상세와 닫기를 보여 줍니다.
+- 상주 인스턴스 만들기의 확인 단계에서 내용이 길면 "수정" 버튼이 왼쪽 아래로 밀리던 문제를 고쳤습니다.
+- Side panels have one scroll area below a fixed title row, reach the bottom of the window and keep the page behind them still. Console pages no longer get a second scrollbar. Adding an external server is reported as such, and the finished state offers actions that fit. "Edit" stays at the right of every review row.
+
+### Changed
+
+- 외부 서버 추가 화면을 번호가 있는 다섯 부분으로 나누었습니다. 준비 명령은 바로 복사하고 필요할 때 펼쳐 보며, 호스트 키의 종류와 비교 방법을 함께 안내합니다. 새 서버는 ED25519 호스트 키로 확인하고, 이미 등록한 서버는 확인했던 키를 그대로 사용합니다.
+- 상주 인스턴스의 진행 단계를 한 번만 표시하고, 관리 목록의 줄 간격과 부팅 디스크 보호 목록의 열을 맞췄습니다.
+- The external server form has five numbered sections, names the type of the host key, and asks new servers for their ED25519 key. Registered servers keep the key they were confirmed with. The progress of a resident instance shows its steps once.
 
 - S3 액세스 키 삭제 창과 사용자 가이드에서, 삭제한 키가 S3 서버에 반영되기까지 몇 분(보통 5분 안팎) 동안 쓰일 수 있다고 안내합니다.
 - The dialog that deletes an S3 access key and the user guide say that the deleted key may still work for a few minutes, usually about five.
@@ -851,7 +954,6 @@ No SQL migration or configuration change.
 
 - The operator session behind the flavor composer and the create-capacity evaluation did a new Keystone password login (about 400 ms); it now uses the same service token every authentication already renews. Same service credential and admin-project scope; the cost that the first evaluation on each worker paid serially before any read is gone (container first evaluation median 817 -> 414 ms, identical verdicts). A rejected token is renewed once and retried. No database impact.
 - The resize wizard's flavor composer (`/api/v1/flavors/composer-options?instance_id=`) spent about 0.9 s resolving the target instance before any other work. When the server carries Nova's flavor snapshot (all 63 production servers do) the project flavor catalog is no longer read, and the resolution overlaps the policy, directory and probe work and is awaited only right before the evaluation. A foreign, missing or non-resizable instance still fails with the same error (404/409), and no response is sent before the target is confirmed. The request log gains `ms_resize_wait`. No database impact.
-
 
 ## [1.49.0] - 2026-12-15 (UTC)
 

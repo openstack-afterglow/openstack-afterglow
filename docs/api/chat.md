@@ -35,6 +35,21 @@ The administrator configures four tiers and one default model per non-chat role 
 
 Every tier and role key is required. A tier is an ordered chain of at most 16 distinct active text models: the first is the tier's primary model and the rest are its fallbacks, as in omp's role models with `retry.fallbackChains`. A model may appear in several tiers. A role default is `null` or an active model of the matching kind (`search` needs a text model with web search). `GET` returns the same shape. The model catalog includes each model's `tiers` (`[{ "tier", "position" }]`) and `role_defaults`.
 
+### Replacing a model
+
+`/admin/chat/models` offers two ways. Both use the endpoints of Lumen 0.6.56; there is no new endpoint.
+
+- **Change** on a tier entry or role puts another model in the same position. The page keeps the change as a draft (marked, can be undone, survives a list refresh and a token renewal) until **Save model tiers** sends the whole configuration.
+- **Replace everywhere** on a model card reads the registry and the tiers, shows every place that names the model, and sends only what changed, in this order:
+  1. `GET /admin/models` and `GET /admin/model-tiers` again. When they differ from the confirmed preview nothing is sent and the new state is shown.
+  2. `PUT /admin/model-tiers`: all tiers and role defaults in one transaction.
+  3. `PUT /admin/title-model`, then `PUT /admin/memory-model`.
+  4. Only when chosen, and only after another read shows that nothing uses the old model: `PATCH /admin/models/{id}` with `{"is_active": false}`.
+
+The old model stays active until the last step, so a failure after any step leaves a working configuration. The dialog lists each step as done, refused or unknown (no answer), and **Continue** reads the state first and sends only the rest. The successor must be active and of the same kind. When it is already in a tier, the old entry is dropped there. A web search default stays when the successor has no web search, and the old model then cannot be deactivated. When model limits leave no active API key for the successor, the change is refused; limits themselves are never changed.
+
+Lumen does not report agents and conversations that name a model directly, so they are neither listed nor changed. `PUT /admin/model-tiers` has no revision check: two administrators who save at the same moment can still overwrite each other.
+
 The composer lists the tiers that have a usable primary model. Choosing a tier selects its primary and sends `features.model_tier`; choosing a model by name sends no tier and therefore no fallback. Without a saved selection the composer uses the first usable model of the `default` tier. Reasoning effort defaults to `auto`.
 
 During durable chat execution, Lumen may try the next usable model of the selected tier's chain, in order, and only before assistant output or tool calls begin. `model_fallback` is exposed as a named run SSE event and as a persisted `execution.activity` item. The response's `message.model_name` identifies the model that answered; `execution.model_row_id` retains the originally selected model.

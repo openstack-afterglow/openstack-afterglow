@@ -21,8 +21,9 @@ export function residentOriginLabel(management: ResidentManagement = 'managed'):
 	return t(`origin.${management}`);
 }
 
-export function operationStepLabel(step: OperationStep): string {
-	return t(`step.${step}`);
+/** `existing`: nothing is created, so the first step is not a wait for a creation. */
+export function operationStepLabel(step: OperationStep, existing = false): string {
+	return existing && step === 'queued' ? t('step.received') : t(`step.${step}`);
 }
 
 export function residentStep(phase: ResidentPhase, linked: boolean): OperationStep {
@@ -77,9 +78,10 @@ export function residentStateView(row: ResidentStatus, now: number, fresh: boole
 	if (row.status === 'removing') return view(residentRemovalStuck(row) ? 'danger' : 'neutral', residentStatusLabel('removing'));
 	if (row.status === 'resizing') return view('info', residentStatusLabel('resizing'));
 	if (!['pending', 'provisioning', 'starting'].includes(row.status)) return view('neutral', residentStatusLabel(row.status));
-	const steps = row.management && row.management !== 'managed' ? LINK_STEPS : CREATE_STEPS;
-	const step = residentStep(row.phase, Boolean(row.management && row.management !== 'managed'));
-	const position = { label: operationStepLabel(step), index: steps.indexOf(step) + 1, total: steps.length };
+	const existing = Boolean(row.management && row.management !== 'managed');
+	const steps = existing ? LINK_STEPS : CREATE_STEPS;
+	const step = residentStep(row.phase, existing);
+	const position = { label: operationStepLabel(step, existing), index: steps.indexOf(step) + 1, total: steps.length };
 	const unwatched = row.check.state === 'stale' ? t('check.staleHelp') : null;
 	return view(blocked(row) ? 'danger' : stalled || unwatched ? 'warning' : 'info', blocked(row) ? residentStatusLabel('error') : stalled ? t('state.needsAction') : residentStatusLabel(row.status), {
 		step: position, reason: problem?.reason ?? unwatched,

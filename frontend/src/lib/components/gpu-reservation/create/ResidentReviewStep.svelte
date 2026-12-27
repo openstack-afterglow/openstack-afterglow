@@ -8,6 +8,7 @@
 	import { t as tv } from '$lib/i18n/ns/gpu-vpn';
 	import { t as tw } from '$lib/i18n/ns/vm-wizard';
 	import type { Project } from '$lib/stores/auth';
+	import { hostKeyName } from '$lib/stores/externalServer.svelte';
 	import type { ResidentDraft, ResidentStep } from '$lib/stores/residentCreate.svelte';
 	import { consumerFlavorLabel } from '$lib/utils/flavorDisplay';
 	import { gpuLabel } from '$lib/utils/residentGpu';
@@ -28,7 +29,8 @@
 			return [
 				first,
 				{ step: 'server', label: tn('resident.name'), value: draft.name.trim() },
-				{ step: 'server', label: t('step.network'), value: `${address.trim()} · ${te('port')} ${port}`, detail: `${tr('management.sshUser')}: ${user} · ${te('hostKey')}: ${key?.fingerprint ?? '—'}` },
+				{ step: 'server', label: t('step.network'), value: `${address.trim()} · ${te('port')} ${port}`, detail: `${tr('management.sshUser')}: ${user}` },
+				{ step: 'server', label: te('hostKey'), value: key?.fingerprint ?? '—', detail: key ? hostKeyName(key.key_type) : undefined },
 				{ step: 'server', label: 'GPU', value: gpuLabel({ gpu_profile: '', gpu_count: facts?.gpu_count ?? 0, gpus: facts?.gpus }), detail: facts?.os || undefined },
 				{ step: 'server', label: te('reboot.title'), value: noReboot ? te('reboot.off') : te('reboot.stateOn'), detail: noReboot ? te('reboot.offHelp') : te('reboot.onHelp') },
 			];
@@ -61,7 +63,7 @@
 	<Card>
 		<dl class="divide-y divide-line">
 			{#each rows as row (row.label)}
-				<div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
+				<div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 py-3 first:pt-0 last:pb-0">
 					<div class="min-w-0">
 						<dt class="text-xs text-ink-2">{row.label}</dt>
 						<dd class="break-words text-sm font-medium text-ink-0 [overflow-wrap:anywhere]">{row.value}</dd>

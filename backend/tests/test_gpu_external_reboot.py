@@ -378,10 +378,10 @@ RESTARTS = re.compile(
 )
 
 
-def test_only_two_guest_scripts_can_restart_a_machine():
-    """Both ask for the setting. A new script that restarts something has to be added here, and has to ask too."""
+def test_only_known_guest_scripts_can_restart_or_shut_down_a_machine():
+    """All ask for the setting (power: through the ``power`` capability). A new script has to be added here."""
     found = {path.name for path in SERVICES.glob("gpu_*.py") if RESTARTS.search(path.read_text())}
-    assert found == {"gpu_resident_package_guest.py", "gpu_shared_volume_guest.py"}
+    assert found == {"gpu_resident_package_guest.py", "gpu_resident_power_guest.py", "gpu_shared_volume_guest.py"}
 
 
 @pytest.mark.parametrize("allowed", [False, True])

@@ -7,13 +7,16 @@ import { t as tw } from '$lib/i18n/ns/vm-wizard';
 import { auth } from '$lib/stores/auth';
 import { createFlavorComposer, type FlavorComposerController } from '$lib/stores/flavorComposer';
 import { createExternalServerDraft, EXTERNAL_SERVERS } from '$lib/stores/externalServer.svelte';
+import { createServerSetup } from '$lib/stores/serverSetup.svelte';
 import { gpuOperations } from '$lib/stores/gpuOperations.svelte';
 import type { ImageInfo, Instance } from '$lib/types/compute';
 import { flavorCreateBlock, type FlavorOption } from '$lib/types/flavor';
 import type { ResidentInstance, ResidentManagement, ResidentPreflight, SshReach } from '$lib/types/gpuReservation';
 import type { NetworkInfo } from '$lib/types/networks';
 import type { ProtectionChoice, ProtectionCreation } from '$lib/types/residentProtection';
+import { noteExternalServer } from '$lib/utils/gpuOperationView';
 import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
+import { HIGH_PERFORMANCE_RULE_PATH, isSystem, type HighPerformanceRule } from '$lib/utils/highPerformance';
 import { isWindowsImageMetadata } from '$lib/utils/instanceCreate';
 
 export type ResidentStep = 'method' | 'image' | 'flavor' | 'network' | 'disk' | 'instance' | 'server' | 'review';
@@ -25,7 +28,7 @@ const EXTERNAL_STEPS: readonly ResidentStep[] = ['method', 'server', 'review'];
 /** Conditions the server can already tell. They stop the wizard instead of leaving an instance that never becomes ready. */
 export type ResidentBlock = 'readOnly' | 'limit' | 'noGpu' | 'gpuInUse' | 'noFlavor' | 'instanceQuota' | 'sshClosed' | 'instanceSshClosed' | 'privateOnly';
 /** Conditions that cannot be proven either way. They are shown and do not stop anyone. */
-export type ResidentWarning = 'gpuUnknown' | 'quotaUnknown' | 'sshLimited' | 'sshUnknown' | 'privateUnknown';
+export type ResidentWarning = 'gpuUnknown' | 'noGpu' | 'gpuInUse' | 'quotaUnknown' | 'sshLimited' | 'sshUnknown' | 'privateUnknown';
 /** What is still missing in the current step. */
 export type ResidentMissing = 'project' | 'image' | 'windowsImage' | 'gpu' | 'flavor' | 'name' | 'nameTaken' | 'disk' | 'diskQuota' | 'protection' | 'instance' | 'sshUser' | 'server' | 'rebootName' | 'checking';
 
@@ -58,6 +61,9 @@ export function isGpuFlavor(flavor: FlavorOption): boolean {
 			&& alias.resource_class === aliases[0].resource_class && alias.count > 0));
 }
 
+/** Whether it can serve bookings: one kind of approved GPU, or without a GPU a size that the server calls high-performance. */
+export const isBookableFlavor = (flavor: FlavorOption): boolean => isGpuFlavor(flavor) || isSystem(flavor);
+
 /** Whether the chosen groups let the management SSH in. Groups only add access, so the widest one decides. */
 export function managementSshReach(preflight: ResidentPreflight | null, chosen: readonly string[]): SshReach {
 	const groups = preflight?.security_groups;
@@ -83,6 +89,8 @@ export interface ResidentCreateOptions {
 	vpnOnlyAvailable: () => boolean;
 	/** Null while a system administrator has not allowed any network. */
 	externalSetupCommand?: () => string | null | undefined;
+	/** Whether this Afterglow has a public address that a server can fetch its setup script from. */
+	setupAvailable?: () => boolean;
 	onaccepted?: () => void;
 }
 
@@ -95,6 +103,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 
 	let step = $state<ResidentStep>('method');
 	let management = $state<ResidentManagement>('managed');
+	let powerMode = $state<'resident' | 'on_demand'>('resident');
 	let projectId = $state(options.projectId);
 	let imageId = $state<string | null>(null);
 	let flavorId = $state<string | null>(null);
@@ -133,7 +142,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	const composer = createFlavorComposer({
 		invalidate: () => { flavorId = null; composed = null; },
 		select: (flavor) => {
-			if (!isGpuFlavor(flavor)) return;
+			if (!isBookableFlavor(flavor)) return;
 			composed = flavor;
 			flavorId = flavor.id;
 			if (step === 'flavor') step = 'network';
@@ -147,14 +156,44 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		projectId: () => projectId, managementAccount: options.managementAccount,
 		setupCommand: () => options.externalSetupCommand?.(), signal: lifetime.signal,
 	});
+	const externalSetup = createServerSetup({
+		projectId: () => projectId,
+		signal: lifetime.signal,
+		body: () => (missingName() === null && external.registration && (external.noReboot || external.rebootName === name.trim())
+			? { kind: 'external', name: name.trim(), ...external.registration } : null),
+		onregistered(residentId) {
+			noteExternalServer(residentId);
+			gpuOperations.track({ id: residentId, kind: 'link', name: name.trim(), residentId });
+			options.onaccepted?.();
+		},
+	});
+	const linkedSetup = createServerSetup({
+		projectId: () => projectId,
+		signal: lifetime.signal,
+		body: () => (instanceId && SSH_USER_PATTERN.test(sshUser) ? { kind: 'linked', instance_id: instanceId, ssh_user: sshUser } : null),
+	});
 	const steps = $derived(management === 'linked' ? LINKED_STEPS : management === 'external' ? EXTERNAL_STEPS : MANAGED_STEPS);
 	const index = $derived(Math.max(0, steps.indexOf(step)));
-	const gpuFlavors = $derived(flavors.filter(isGpuFlavor));
+	const gpuFlavors = $derived(flavors.filter(isBookableFlavor));
 	const flavor = $derived(composed ?? gpuFlavors.find((entry) => entry.id === flavorId) ?? null);
 	const image = $derived(images.find((entry) => entry.id === imageId) ?? null);
 	const minDisk = $derived(Math.max(1, Math.ceil(image?.min_disk ?? 0)));
 	const quota = $derived({ ...quotas?.native_compute, gigabytes: quotas?.storage?.gigabytes });
-	const needsGpu = $derived(size.mode === 'compose' && !size.composition.gpu_profile_id);
+	/** The server's answer for a size without a GPU, asked for while it is chosen. */
+	let sizeAnswer = $state.raw<{ key: string; qualifies: boolean } | null>(null);
+	const sizeKey = $derived(size.mode === 'compose' && !size.composition.gpu_profile_id && size.ready
+		? `vcpus=${size.composition.vcpus}&ram_mb=${size.composition.ram_mb}` : null);
+	const needsGpu = $derived(size.mode === 'compose' && !size.composition.gpu_profile_id
+		&& !(sizeAnswer !== null && sizeAnswer.key === sizeKey && sizeAnswer.qualifies));
+	$effect(() => {
+		const key = sizeKey;
+		if (!key || sizeAnswer?.key === key) return;
+		const timer = setTimeout(() => {
+			void readOptional<HighPerformanceRule>(`${HIGH_PERFORMANCE_RULE_PATH}?${key}`, lifetime.signal)
+				.then((rule) => { if (rule && key === sizeKey) sizeAnswer = { key, qualifies: rule.qualifies === true }; });
+		}, 200);
+		return () => clearTimeout(timer);
+	});
 	const sshUser = $derived(sshUserOverride ?? options.managementAccount() ?? '');
 	const linkChoices = $derived.by((): LinkChoice[] => {
 		const registered = new Set(options.residents().map((resident) => resident.instance_id));
@@ -177,21 +216,24 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	const privateKey = $derived(privateOnly ? JSON.stringify([projectId, networkId, securityGroups]) : null);
 	const privateAnswer = $derived(privateCheck?.key === privateKey ? privateCheck : null);
 
+	/** Why no GPU can be had. A system without one can still be created, so this alone stops nobody. */
+	const gpuShortage = $derived.by((): 'noGpu' | 'gpuInUse' | null => {
+		if (!capacity?.policy_ready) return null;
+		const granted = capacity.profiles.filter((profile) => profile.domain_limit !== 0 && profile.project_limit !== 0);
+		if (granted.some((profile) => profile.domain_available !== 0 && profile.project_available !== 0)) return null;
+		return granted.length ? 'gpuInUse' : 'noGpu';
+	});
 	const domainBlocks = $derived.by((): ResidentBlock[] => {
 		if (loading || failed) return [];
 		const found: ResidentBlock[] = [];
 		if (!canWrite) found.push('readOnly');
 		if (preflight?.limit_reached) found.push('limit');
 		if (management !== 'managed') return found;
-		if (capacity?.policy_ready) {
-			const granted = capacity.profiles.filter((profile) => profile.domain_limit !== 0 && profile.project_limit !== 0);
-			if (!granted.length) found.push('noGpu');
-			else if (granted.every((profile) => profile.domain_available === 0 || profile.project_available === 0)) found.push('gpuInUse');
-		}
 		const servers = quota.instances;
 		if (servers && servers.limit >= 0 && servers.in_use >= servers.limit) found.push('instanceQuota');
-		if (!found.includes('noGpu') && size.ready && !size.loading && !size.error && size.options && !size.options.gpu_profiles.length
-			&& !gpuFlavors.some((entry) => flavorCreateBlock(entry) === null)) found.push('noFlavor');
+		const composable = size.options?.status === 'available' || Boolean(size.options?.gpu_profiles.length);
+		if (size.ready && !size.loading && !size.error && size.options && !composable
+			&& !gpuFlavors.some((entry) => flavorCreateBlock(entry) === null)) found.push(gpuShortage ?? 'noFlavor');
 		return found;
 	});
 	const sshBlocks = $derived.by((): ResidentBlock[] => {
@@ -207,6 +249,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		const found: ResidentWarning[] = [];
 		if (management === 'managed' && (step === 'method' || step === 'review')) {
 			if (!capacity?.policy_ready) found.push('gpuUnknown');
+			else if (step === 'method' && gpuShortage && !domainBlocks.includes(gpuShortage)) found.push(gpuShortage);
 			if (!quotas?.native_compute) found.push('quotaUnknown');
 		}
 		if (step === 'network' || step === 'review' || step === 'instance' && linkChoice) {
@@ -228,7 +271,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			case 'flavor':
 				if (refreshing || refreshError || !size.ready || size.saving || size.unknown) return 'checking';
 				if (needsGpu && !flavor) return 'gpu';
-				return flavor && isGpuFlavor(flavor) && flavorCreateBlock(flavor) === null ? null : 'flavor';
+				return flavor && isBookableFlavor(flavor) && flavorCreateBlock(flavor) === null ? null : 'flavor';
 			case 'network': return privateOnly && !privateAnswer ? 'checking' : null;
 			case 'server': return missingName() ?? (!external.ready ? 'server' : external.noReboot || external.rebootName === name.trim() ? null : 'rebootName');
 			case 'disk':
@@ -248,7 +291,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 	const missing = $derived(missingIn(step));
 	const canNext = $derived(!saving && !rechecking && !loading && missing === null && blocks.length === 0);
 	/** True once the person has entered something that closing the wizard would lose. */
-	const dirty = $derived(submitted === null && Boolean(step !== 'method' || imageId || flavorId || name || instanceId
+	const dirty = $derived(submitted === null && !externalSetup.done && Boolean(step !== 'method' || powerMode === 'on_demand' || imageId || flavorId || name || instanceId
 		|| networkId || vpnOnly || securityGroups.length || sshUserOverride !== null || external.dirty));
 
 	function go(target: ResidentStep): void {
@@ -410,10 +453,10 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		const chosen = flavorId;
 		const latest = await refreshFlavors('manual', true);
 		const admitted = latest && (composed?.id === chosen ? composed : latest.find((entry) => entry.id === chosen));
-		if (!admitted || !isGpuFlavor(admitted) || flavorCreateBlock(admitted) !== null) return null;
+		if (!admitted || !isBookableFlavor(admitted) || flavorCreateBlock(admitted) !== null) return null;
 		const label = name.trim();
 		return { label, body: {
-			management, name: label, image_id: imageId, flavor_id: admitted.id, network_id: networkId || null,
+			management, ...(powerMode === 'on_demand' ? { power_mode: powerMode } : {}), name: label, image_id: imageId, flavor_id: admitted.id, network_id: networkId || null,
 			availability_zone: null, security_groups: [...securityGroups], boot_volume_size_gb: disk,
 			...(privateOnly ? { vpn_only: true } : {}),
 			...(protection.body ? { protection: protection.body } : {}),
@@ -442,6 +485,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			await apiMut(tr('resident.add'), () => withLocalizedReservationErrors(() => api.post(
 				management === 'external' ? EXTERNAL_SERVERS : RESIDENTS, { ...request.body, resident_id: residentId }, token, target, { idempotencyKey: residentId },
 			)));
+			if (management === 'external') noteExternalServer(residentId);
 			gpuOperations.track({ id: residentId, kind: management === 'managed' ? 'create' : 'link', name: request.label, residentId });
 			submitted = residentId;
 			options.onaccepted?.();
@@ -452,7 +496,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		}
 	}
 
-	// The wizard footer saves a composition itself. A size without a GPU never becomes a resident instance.
+	// The wizard footer saves a composition itself. An ordinary size without a GPU never becomes a resident instance.
 	const gpuComposer: FlavorComposerController = {
 		...composer,
 		canSave: () => !needsGpu && domainBlocks.length === 0 && composer.canSave(),
@@ -464,7 +508,16 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		get steps() { return steps; },
 		get index() { return index; },
 		get management() { return management; },
+		get powerMode() { return powerMode; },
+		selectPowerMode(mode: typeof powerMode) {
+			if (management === 'managed' && !saving) powerMode = mode;
+		},
 		external,
+		get setupAvailable() { return options.setupAvailable?.() ?? false; },
+		/** The command that prepares and adds an external server. */
+		externalSetup,
+		/** The command that prepares an instance before it is linked. */
+		linkedSetup,
 		get projectId() { return projectId; },
 		get images() { return images; },
 		get image() { return image; },
@@ -546,6 +599,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 		selectManagement(next: ResidentManagement) {
 			if (next === management || saving) return;
 			management = next;
+			if (next !== 'managed') powerMode = 'resident';
 			void load();
 		},
 		selectImage(id: string) {
@@ -569,6 +623,7 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			if (position >= 0 && position < index) go(target);
 		},
 		reset() {
+			powerMode = 'resident';
 			if (saving) return;
 			submitted = null;
 			clearProjectInput();
@@ -578,12 +633,16 @@ export function createResidentDraft(options: ResidentCreateOptions) {
 			protectionOn = true;
 			sshUserOverride = null;
 			external.reset();
+			externalSetup.reset();
+			linkedSetup.reset();
 			composer.setMode('compose');
 			composer.edit({ vcpus: 2, ram_mb: 1024, gpu_profile_id: null, gpu_count: 0 });
 			step = 'method';
 			void load();
 		},
 		destroy() {
+			externalSetup.destroy();
+			linkedSetup.destroy();
 			lifetime.abort();
 			unsubscribe();
 			composer.destroy();

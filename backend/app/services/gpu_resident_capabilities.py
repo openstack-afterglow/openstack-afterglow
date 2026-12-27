@@ -11,7 +11,8 @@ UNSUPPORTED = "gpu_resident_external_unsupported"
 # Facts about an external server that the last connection check recorded in ``instance_request``.
 GPU_SOURCE = "gpu_source"
 PACKAGES = "packages"
-# Set by a manager, not by a check. Whatever is not exactly ``True`` means that the server must not be restarted.
+# Explicit manager opt-in. An unset or malformed value must never enable guest enforcement.
+GPU_DEVICE_LIMIT = "gpu_device_limit_enabled"
 REBOOT_ALLOWED = "reboot_allowed"
 
 
@@ -21,6 +22,10 @@ def is_external(resident) -> bool:
 
 def _facts(resident) -> dict:
     return resident.instance_request if isinstance(resident.instance_request, dict) else {}
+
+
+def gpu_device_limit_enabled(resident) -> bool:
+    return _facts(resident).get(GPU_DEVICE_LIMIT) is True
 
 
 def reboot_allowed(resident) -> bool:
@@ -39,7 +44,9 @@ def capabilities(resident) -> dict[str, bool]:
         "packages": packages,
         # The only decision about restarts. Everything that restarts a guest, or makes a restart necessary, asks here.
         "reboot": packages and reboot_allowed(resident),
-        "resize": managed,
+        "power": managed and facts.get(REBOOT_ALLOWED) is not False,
+        # The sizes on offer are those that exist for the same GPUs.
+        "resize": managed and resident.gpu_count > 0,
         "disk_protection": managed,
         "delete_disk": managed,
         "volumes": not external,

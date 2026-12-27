@@ -223,7 +223,7 @@
 	"projectDelete.resources.instances": "Instans",
 	"projectDelete.resources.server_groups": "Kumpulan pelayan",
 	"projectDelete.resources.volumes": "Volum",
-	"projectDelete.resources.lent_volumes": "Volum yang dipinjamkan kepada tika GPU kekal",
+	"projectDelete.resources.lent_volumes": "Volum yang dipinjamkan kepada tika kekal",
 	"projectDelete.resources.volume_snapshots": "Petikan volum",
 	"projectDelete.resources.volume_backups": "Sandaran volum",
 	"projectDelete.resources.networks": "Rangkaian",

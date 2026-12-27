@@ -1,0 +1,3 @@
+- [ ] Implement safe shared guest installer
+- [ ] Integrate provisioning, retry and detail status
+- [ ] Localize, document and verify

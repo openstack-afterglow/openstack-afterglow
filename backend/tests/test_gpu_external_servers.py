@@ -70,11 +70,13 @@ class Server:
         self.status = {"grant": 0, "revoke": 0, "sync": 0, "sudo": 0}
         self.accepts = True
         self.packages = None  # Answers package commands, for the tests that use them.
+        self.more_keys = []
         self.listener = None
         self.port = 0
 
     async def start(self, key=None, port=0):
         self.key = key or new_key("ssh-ed25519")
+        keys = [self.key, *self.more_keys]
         outer = self
 
         class Login(asyncssh.SSHServer):
@@ -94,7 +96,9 @@ class Server:
             if command == "sudo -n true":
                 code = outer.status["sudo"]
             elif command == gpu_external_guest.USAGE:
-                process.stdout.write("cpu 1000 900\nmemory 1000 250\ngpu 0 50 10 100\ngpu 1 0 0 100\n")
+                process.stdout.write(
+                    "uptime 60\ncpu 1000 900\nmemory 1000 250\ngpu 0, A, 50, 10, 100\ngpu 1, B, 0, 0, 100\n"
+                )
             elif command == gpu_resident_ssh.root_script(gpu_external_guest.INSPECT):
                 process.stdout.write(outer.report.decode())
             elif PACKAGES in command:
@@ -108,7 +112,7 @@ class Server:
             process.exit(code)
 
         self.listener = await asyncssh.create_server(
-            Login, "127.0.0.1", port, server_host_keys=[self.key], process_factory=handle
+            Login, "127.0.0.1", port, server_host_keys=keys, process_factory=handle
         )
         self.port = self.listener.get_port()
         return self
@@ -241,6 +245,44 @@ async def test_the_check_shows_the_key_and_the_facts_and_stores_nothing(lab):
     assert facts["ssh_user"] == gpu_resident_ssh.management_account(DOMAIN)
     async with lab.factory() as session:
         assert (await session.scalars(select(GpuResidentInstance))).all() == []
+
+
+async def test_a_new_server_is_confirmed_by_its_ed25519_key(lab):
+    port, rsa = lab.server.port, new_key("ssh-rsa", key_size=2048)
+    await lab.server.stop()
+    lab.server.more_keys = [rsa]
+    await lab.server.start(port=port)
+    seen = await gpu_external_servers.read_host_key(MANAGER, key_request(lab))
+    assert (seen["key_type"], seen["fingerprint"]) == ("ssh-ed25519", lab.server.key.get_fingerprint())
+    # A server without one still shows what it has.
+    await lab.server.stop()
+    lab.server.more_keys = []
+    await lab.server.start(key=rsa, port=port)
+    seen = await gpu_external_servers.read_host_key(MANAGER, key_request(lab))
+    assert (seen["key_type"], seen["fingerprint"]) == ("ssh-rsa", rsa.get_fingerprint())
+
+
+async def test_a_server_pinned_to_its_rsa_key_keeps_working_and_is_not_added_twice(lab):
+    port, both = lab.server.port, new_key("ssh-ed25519")
+    await lab.server.stop()
+    rsa = new_key("ssh-rsa", key_size=2048)
+    await lab.server.start(key=rsa, port=port)
+    row = await ready(lab)
+    assert row.ssh_host_key.startswith("ssh-rsa ")
+    await lab.server.stop()
+    lab.server.more_keys = [both]
+    await lab.server.start(key=rsa, port=port)
+    await tick()
+    row = await read(lab.env, row.resident_id)
+    assert (row.status, row.last_error_code, row.ssh_host_key.split()[0]) == ("ready", None, "ssh-rsa")
+    # Under another address only the keys tell that it is the same server, and it now shows the other one.
+    async with lab.factory() as session:
+        stored = await session.get(GpuExternalServer, row.resident_id)
+        stored.address = "127.0.0.9"
+        await session.commit()
+    request = await confirmed(lab, name="again")
+    assert request.host_key_fingerprint == both.get_fingerprint()
+    assert await refusal(gpu_external_servers.add(MANAGER, request)) == (409, "gpu_external_already_registered")
 
 
 async def test_an_added_server_is_outside_of_openstack(lab):
@@ -392,13 +434,16 @@ async def test_a_booking_opens_and_closes_over_the_port_of_the_server(lab):
     assert lab.env.cloud.events == []
 
 
-async def test_two_people_share_a_server_by_gpu(lab):
+@pytest.mark.parametrize("enable_limit", [False, True])
+async def test_two_people_share_a_server_by_gpu(lab, enable_limit):
     row = await ready(lab)
+    if enable_limit:
+        await gpu_resident.set_gpu_device_limit(MANAGER, row.resident_id, True)
     await book(row, gpu_indices=[0])
     await book(row, BOB, gpu_indices=[1])
     await tick()
     grants = [command for command in lab.server.commands if " bash grant" in command]
-    assert sorted(command.rsplit(" ", 1)[1] for command in grants) == ["0", "1"]
+    assert sorted(command.rsplit(" ", 1)[1] for command in grants) == (["0", "1"] if enable_limit else ["off", "off"])
 
 
 async def test_without_a_driver_only_the_whole_server_is_offered(lab):
@@ -431,7 +476,7 @@ async def test_an_account_of_the_server_with_the_same_name_stops_only_that_booki
 
 async def test_usage_is_read_over_ssh(lab):
     row = await ready(lab)
-    gpu_external_usage._sampled[row.resident_id] = (0.0, [800.0, 800.0])
+    gpu_external_usage._sampled[row.resident_id] = (0.0, {"uptime": 0.0, "cpu_total": 800.0, "cpu_idle": 800.0})
     await tick()
     now = datetime.now(UTC)
     answer = await gpu_resident.resident_metrics(ALICE, now - timedelta(hours=1), now + timedelta(minutes=1))
@@ -554,7 +599,7 @@ def test_the_capabilities_of_every_kind():
 
     everywhere = {"gpu_selection", "packages", "reboot"}
     attached = {"volumes", "shared_volumes", "vpn"}
-    assert of("managed") == everywhere | attached | {"resize", "disk_protection", "delete_disk"}
+    assert of("managed") == everywhere | attached | {"resize", "disk_protection", "delete_disk", "power"}
     assert of("linked") == everywhere | attached
     assert of("external") == set()
     server = SimpleNamespace(management="external", gpu_count=2, instance_request={"packages": True})
@@ -667,5 +712,13 @@ def test_what_a_server_prints_is_never_trusted():
     assert facts["gpus"][1] == {"model": "img srcx", "count": 1}
     with pytest.raises(gpu_external_guest.ReplyInvalid):
         gpu_external_guest.parse_inspection(b"external 1\n" + b"gpu A\n" * 65)
-    usage = gpu_external_guest.parse_usage(b"cpu -1 5\nmemory a b\ngpu 99 1 1 1\ngpu 0 500 5 0\n")
-    assert usage == {"cpu": None, "memory": None, "gpus": {0: [100.0, None]}}
+    usage = gpu_external_guest.parse_usage(
+        b"cpu -1 5\nmemory a b\nenergy x\ncpu_temp 9999999\ngpu 99, A, 1\ngpu 0, <b>, 500, 5, 0\ngpu\n"
+    )
+    assert (usage["gauges"], usage["counters"], usage["models"]) == ({}, {}, {0: "b"})
+    assert {key: value for key, value in usage["gpus"].pop(0).items() if value is not None} == {
+        "gpu_util": 100.0,
+        "gpu_mem_used": 5 * 1024**2,
+        "gpu_mem_total": 0.0,
+    }
+    assert usage["gpus"] == {}

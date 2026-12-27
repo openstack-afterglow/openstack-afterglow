@@ -24,7 +24,8 @@ from app.services import gpu_access, k3s_crypto
 from app.services import gpu_external_policy as external_policy
 from app.services import gpu_reservations as base
 from app.services.gpu_resident_access_guest import ACCESS_SCRIPT
-from app.services.gpu_resident_capabilities import is_external
+from app.services.gpu_resident_capabilities import gpu_device_limit_enabled, is_external
+from app.services.gpu_resident_limit_guest import parse
 
 UNAVAILABLE = "gpu_resident_management_ssh_unavailable"
 HOST_KEY_MISMATCH = "gpu_resident_host_key_mismatch"
@@ -140,7 +141,11 @@ async def _external_target(resident: GpuResidentInstance, address: str) -> tuple
     return host, int(resident.instance_request["ssh_port"])
 
 
-async def read_host_key(address: str, port: int) -> str:
+# A server has one key per type. People are usually given the ED25519 one, and asyncssh would ask for RSA first.
+_NEW_SERVER_ALGORITHMS = "^ssh-ed25519"
+
+
+async def read_host_key(address: str, port: int, algorithms: str = _NEW_SERVER_ALGORITHMS) -> str:
     """The key an external server presents, for its manager to confirm. Nothing is sent that could identify us."""
     try:
         host = await external_policy.require(address, registering=True)
@@ -148,7 +153,7 @@ async def read_host_key(address: str, port: int) -> str:
         raise ManagementSshError(str(exc)) from None
     try:
         async with asyncio.timeout(12):
-            key = await asyncssh.get_server_host_key(host, port, config=None, server_host_key_algs="default")
+            key = await asyncssh.get_server_host_key(host, port, config=None, server_host_key_algs=algorithms)
         presented = key.export_public_key().decode().strip() if key is not None else ""
     except (asyncssh.Error, ValueError, OSError):
         presented = ""
@@ -273,15 +278,26 @@ async def run_output(
     return result
 
 
-async def _access(resident: GpuResidentInstance, address: str, *arguments: str, stdin: str = "") -> int:
+async def _access(
+    resident: GpuResidentInstance, address: str, *arguments: str, stdin: str = "", reports: bool = False
+) -> tuple[int, dict]:
     """Run the account script; a failure has a stable code and never carries guest output."""
     if not resident.ssh_host_key:
         raise ManagementSshError(UNAVAILABLE)
     command = root_script(ACCESS_SCRIPT, *arguments)
-    status = await _run(resident, address, command, stdin=stdin, return_status=True, limit=_ACCESS_TIMEOUT)
+    result = await _run(
+        resident,
+        address,
+        command,
+        stdin=stdin,
+        return_status=True,
+        limit=_ACCESS_TIMEOUT,
+        capture=128 * 1024 if reports else 0,
+    )
+    status, output = result if isinstance(result, tuple) else (result, b"")
     if status not in (0, _GRANT_AGAIN):
         raise ManagementSshError(_ACCESS_FAILURES.get(status, UNAVAILABLE))
-    return status
+    return status, parse(output)
 
 
 def _booking_account(resident: GpuResidentInstance, user: str) -> str:
@@ -298,6 +314,12 @@ def _expiry(value: datetime) -> str:
     return (value.astimezone(UTC) if value.tzinfo else value).strftime("%Y%m%d%H%M%SZ")
 
 
+def _limit_argument(resident: GpuResidentInstance, indices: list[int] | None) -> str:
+    if not gpu_device_limit_enabled(resident):
+        return "off"
+    return ",".join(map(str, indices or range(resident.gpu_count)))
+
+
 async def grant(
     resident: GpuResidentInstance,
     address: str,
@@ -306,15 +328,17 @@ async def grant(
     public_keys: str,
     expires_at: datetime,
     gpu_indices: list[int] | None = None,
-) -> None:
+) -> dict | None:
     """Open the account for this booking. ``public_keys`` has one key per line; all of them work.
 
     Repeating it for the same booking ends nothing that runs.
     """
     arguments = ["grant", _booking_account(resident, user), str(UUID(reservation_id)), _expiry(expires_at)]
-    if gpu_indices:
-        arguments.append(",".join(map(str, gpu_indices)))
-    await _access(resident, address, *arguments, stdin=normalize_ssh_public_keys(public_keys))
+    arguments.extend([",".join(map(str, gpu_indices or [])), _limit_argument(resident, gpu_indices)])
+    _, results = await _access(
+        resident, address, *arguments, stdin=normalize_ssh_public_keys(public_keys), reports=True
+    )
+    return results.get((user, str(UUID(reservation_id))))
 
 
 async def extend(
@@ -324,17 +348,29 @@ async def extend(
     user: str,
     public_keys: str,
     expires_at: datetime,
+    gpu_indices: list[int] | None = None,
 ) -> bool:
     """Move the end of the keys of an open account. False when the account is not open for this booking."""
-    status = await _access(
+    status, results = await _access(
         resident,
         address,
         "extend",
         _booking_account(resident, user),
         str(UUID(reservation_id)),
         _expiry(expires_at),
+        _limit_argument(resident, gpu_indices),
         stdin=normalize_ssh_public_keys(public_keys),
+        reports=True,
     )
+    if status == 0:
+        await base._record_gpu_limit(
+            reservation_id,
+            resident.resident_id,
+            user,
+            gpu_device_limit_enabled(resident),
+            results.get((user, str(UUID(reservation_id)))),
+            datetime.now(UTC),
+        )
     return status != _GRANT_AGAIN
 
 
@@ -343,13 +379,17 @@ async def revoke(resident: GpuResidentInstance, address: str, reservation_id: st
     await _access(resident, address, "revoke", _booking_account(resident, user), str(UUID(reservation_id)))
 
 
-async def sync(resident: GpuResidentInstance, address: str, bookings: list[tuple[str, str, bool]]) -> bool:
+async def sync(
+    resident: GpuResidentInstance, address: str, bookings: list[tuple[str, str, bool, list[int] | None]]
+) -> tuple[bool, dict]:
     """Close every account without a booking; ``bookings`` are (user, reservation, active) not withdrawn yet.
 
     Returns True when the access of an active booking is not in place as root-owned files and must be granted again.
     """
     entries = [
         f"{'active' if active else 'held'}:{_booking_account(resident, user)}:{UUID(reservation_id)}"
-        for user, reservation_id, active in bookings
+        + (f":{_limit_argument(resident, indices)}" if active else "")
+        for user, reservation_id, active, indices in bookings
     ]
-    return await _access(resident, address, "sync", *entries) == _GRANT_AGAIN
+    status, results = await _access(resident, address, "sync", *entries, reports=bool(entries))
+    return status == _GRANT_AGAIN, results

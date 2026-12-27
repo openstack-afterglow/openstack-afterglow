@@ -10,8 +10,7 @@
 	const server = $derived(draft.external);
 </script>
 
-<section class="min-w-0 space-y-3" aria-labelledby={`${id}-title`}>
-	<h3 id={`${id}-title`} class="text-sm font-semibold text-ink-0">{t('reboot.title')}</h3>
+<div class="min-w-0 space-y-3">
 	<div>
 		<label class="flex min-h-11 items-center gap-2 text-sm text-ink-0">
 			<input type="checkbox" role="switch" class="shrink-0 accent-accent" checked={server.noReboot} aria-describedby={`${id}-help`}
@@ -26,4 +25,4 @@
 			<ConfirmTextField id={`${id}-name`} expected={draft.name.trim()} bind:value={server.rebootName} help={t('reboot.confirm')} />
 		{/if}
 	{/if}
-</section>
+</div>

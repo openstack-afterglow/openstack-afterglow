@@ -53,7 +53,7 @@
 {:else}
 	<div class="flex h-[100dvh] overflow-hidden">
 		<AdminSidebar />
-		<main bind:this={mainEl} id="main-content" tabindex="-1" class="min-w-0 flex-1 overflow-y-auto pt-[var(--app-header-height)] focus:outline-none focus-visible:shadow-[var(--focus-ring)]">
+		<main bind:this={mainEl} id="main-content" tabindex="-1" class="relative min-w-0 flex-1 overflow-y-auto pt-[var(--app-header-height)] focus:outline-none focus-visible:shadow-[var(--focus-ring)]">
 			{#key `${pageLocaleKey}:${$privateViewScope}`}
 				{#if hasAdminInventoryScope($page.url.pathname)}
 					<AdminInventoryScope historical={['/admin/instances', '/admin/volumes', '/admin/networks', '/admin/file-storage'].includes($page.url.pathname)} traffic={$page.url.pathname === '/admin/topology'}>

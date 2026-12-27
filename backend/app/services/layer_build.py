@@ -28,7 +28,7 @@ from pydantic import ValidationError
 
 from app.config import get_settings
 from app.models.instance_usage import UsageScheduleRequest
-from app.services import cinder, cloudinit, layer_consume_ssh, manila, neutron, nova
+from app.services import cinder, cloudinit, high_performance, layer_consume_ssh, manila, neutron, nova
 from app.services.cloud_init_builder import render_user_data
 from app.services.layer_base_images import legacy_snapshot_for_ubuntu_base
 from app.services.layer_block_guest import LAYER_BLOCK_DEVICE_SH, LAYER_UPPER_DEVICE_SH
@@ -2098,6 +2098,9 @@ async def resolve_layer_consume_resource_snapshot(
     flavor_ref: str,
     network_id: str | None,
     usage_schedule: dict | UsageScheduleRequest | None = None,
+    principal: dict | None = None,
+    high_performance_reason: str | None = None,
+    server_name: str | None = None,
 ) -> dict[str, dict[str, str]]:
     """Validate and freeze consumer placement before creating its DB row."""
     from app.services.resource_policies import ResourcePolicyValidationError, validate_existing_selection
@@ -2119,6 +2122,19 @@ async def resolve_layer_consume_resource_snapshot(
             raise ResourcePolicyValidationError("required resource policy is not configured: openstack.service_project")
     except ResourcePolicyValidationError as exc:
         raise RuntimeError(str(exc)) from exc
+    await high_performance.require_ordinary(
+        principal or {},
+        service_project["id"],
+        {
+            "id": flavor.id,
+            "name": flavor.name,
+            "vcpus": flavor.vcpus,
+            "ram": flavor.ram,
+            "extra_specs": dict(await _consume_sdk(nova.flavor_extra_specs, conn.compute, flavor)),
+        },
+        reason=high_performance_reason,
+        resource_name=server_name,
+    )
     return {
         "network": {"id": network["id"], "name": network["name"]},
         "flavor": {"id": str(flavor.id), "name": str(getattr(flavor, "name", flavor.id))},
@@ -2298,6 +2314,7 @@ async def run_layer_consume(
     transport: str = "nfs",
     usage_schedule: dict | UsageScheduleRequest | None = None,
     usage_requester: dict | None = None,
+    gpu_admission=None,
 ) -> str:
     """Create a layer consumer VM.
 
@@ -2894,9 +2911,15 @@ async def run_layer_consume(
         require_creation_schedule_current(usage_metadata)
 
         def create_consumer(**kwargs):
+            from app.services.flavor_eligibility import mark_admission_dispatched
+
             # SQL/Redis intent persistence and lease checks above the native send
             # can cross expiry. Recheck in the sending thread after those waits.
             require_creation_schedule_current(kwargs["metadata"])
+            marker = mark_admission_dispatched(gpu_admission)
+            if marker:
+                kwargs["metadata"] = {**kwargs["metadata"], **marker}
+                return nova.submit_server(compute_proxy, **kwargs)
             return consume_resources._create_once(compute_proxy.create_server, **kwargs)
 
         if run_id:

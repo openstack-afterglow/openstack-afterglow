@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import { t } from '$lib/i18n/ns/palimpsest-hub-run';
+  import { t as imageText } from '$lib/i18n/ns/palimpsest-hub';
   import { t as common } from '$lib/i18n/ns/common';
   import { intlLocale } from '$lib/i18n/runtime.svelte';
   import type { HubBuildIntent, HubBuildKind, HubImageJob, HubRunOwner, HubRunInstance, HubRunAction, HubVisibility } from '$lib/api/palimpsestHubRun';
@@ -391,6 +392,7 @@
     {#if notice}
       <p>{t(notice.result)}</p>
       {#if notice.id}<code class="block break-all text-xs">{notice.id}</code>{/if}
+      {#if notice.reason && notice.reason !== 'unknown'}<p class="text-ink-2">{imageText(`images.reason.${notice.reason}`)}</p>{/if}
       {#if notice.detail}<p class="text-ink-2">{notice.detail}</p>{/if}
     {/if}
     {#if hub.cooldown[id]}<p>{t('cooldown')}</p>{/if}
