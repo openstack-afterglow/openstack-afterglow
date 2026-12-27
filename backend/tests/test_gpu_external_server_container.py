@@ -173,6 +173,8 @@ async def test_a_bare_metal_server_from_first_contact_to_removal(lab, server, mo
         "kept",
     ]
     assert docker("inspect", "-f", "{{.State.Running}}", server).stdout.strip() == "true"
+    # logind may keep the management user manager briefly after the last SSH session.
+    shell(server, f"timeout 30 bash -c 'while pgrep -u {account} >/dev/null; do sleep 0.25; done'")
     # What the page tells the manager to run after the removal.
     shell(server, gpu_external_servers.cleanup_command(MANAGER["domain_id"], account, public))
     assert shell(server, f"getent passwd {account} || echo gone").strip() == "gone"

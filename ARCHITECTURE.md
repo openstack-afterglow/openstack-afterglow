@@ -2715,9 +2715,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fa4c244fa3a7e8b68a3456e1ec780b88deb6aa8508750dfd64a866fa970a213c",
-  "reviewed_at": "2026-12-27T09:44:30Z",
-  "summary": "Provide Python standard library and root process visibility to Ubuntu end-audit fixtures"
+  "source_sha256": "b575bd59176e305014b30afc909debff0419d6f0e2c32da4c134ebee1c17c34f",
+  "reviewed_at": "2026-12-27T09:51:58Z",
+  "summary": "Wait for the external fixture management session to close before testing manual cleanup"
 }
 ```
 <!-- architecture-review:end -->
