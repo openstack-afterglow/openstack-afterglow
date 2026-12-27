@@ -143,11 +143,8 @@ describe('GpuResidentTimeline', () => {
 
 	it('keeps a single mobile filter surface and shares its conditions with the full-width lanes', async () => {
 		viewport.current = true;
-		localStorage.removeItem('afterglow.calendar.mobile-notice-seen');
 		try {
 			mount({ lanes: [lanes[0], { ...lanes[1], gpu_profile: 'A100' }] });
-			expect((screen.getByText(t('timeline.mobileNotice')).closest('details') as HTMLDetailsElement).open).toBe(true);
-			expect(localStorage.getItem('afterglow.calendar.mobile-notice-seen')).toBe('1');
 			expect(screen.queryByRole('searchbox')).toBeNull();
 			expect(document.querySelector('.lane-card .inline-summary')).not.toBeNull();
 			await fireEvent.click(screen.getByRole('button', { name: tc('table.filters') }));
@@ -161,8 +158,7 @@ describe('GpuResidentTimeline', () => {
 			expect((sheet.getByRole('searchbox') as HTMLInputElement).value).toBe('A100');
 		} finally {
 			viewport.current = false;
-			localStorage.removeItem('afterglow.calendar.mobile-notice-seen');
-		}
+			}
 	});
 
 	it('keeps the instance name and address out of the booking block styles, which would stack them on each other', () => {

@@ -95,18 +95,6 @@
 	let search = $state('');
 	const mobile = $derived(mobileViewport.current);
 	let mobileSheet = $state<'filters' | 'help' | null>(null);
-	let noticeOpen = $state(false);
-	let initializedNotice = false;
-	$effect(() => {
-		if (!mobile) { mobileSheet = null; return; }
-		if (initializedNotice) return;
-		initializedNotice = true;
-		try {
-			const key = 'afterglow.calendar.mobile-notice-seen';
-			noticeOpen = !localStorage.getItem(key);
-			localStorage.setItem(key, '1');
-		} catch { noticeOpen = true; }
-	});
 	let sort = $state<HardwareSortKey | 'hardware' | 'name' | 'bookings'>('hardware');
 	let ascending = $state('desc');
 	let bookedOnly = $state(false);
@@ -552,17 +540,12 @@
 			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomIn')} title={t('timeline.zoomIn')} disabled={zoom >= MAX_TIMELINE_ZOOM} onclick={() => changeZoom(zoom * 1.4)}>+</Button>
 {/snippet}
 
-{#snippet noticeText()}
-		<div><strong>{t('notice.ready')}</strong> {t('notice.prepare')}</div>
-		<div><strong>{t('notice.resources')}</strong> {t('notice.lightWork')}</div>
-{/snippet}
-
 {#snippet filters()}
-	<div class="flex flex-wrap items-center gap-x-3 gap-y-2" class:sheet-controls={mobile} role="group" aria-label={t('timeline.filters')}>
+	<div class={mobile ? 'sheet-controls flex flex-wrap items-center gap-x-3 gap-y-2' : 'contents'} role="group" aria-label={t('timeline.filters')}>
 		{#if viewMode === 'grid'}
-			<div class="w-full sm:w-56"><TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} /></div>
+			<div class="w-full sm:w-44"><TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} /></div>
 			<div class="flex items-center gap-2 text-sm text-ink-2">
-				<label class="shrink-0 whitespace-nowrap" for="gpu-timeline-sort">{t('timeline.sort')}</label>
+				<label class={mobile ? 'shrink-0 whitespace-nowrap' : 'sr-only'} for="gpu-timeline-sort">{t('timeline.sort')}</label>
 				<div class="w-44">
 					<SelectInput id="gpu-timeline-sort" bind:value={sort}>
 						<option value="hardware">{t('timeline.sortHardware')}</option>
@@ -577,7 +560,7 @@
 				</SelectInput>
 			</div>
 			<div class="flex items-center gap-2 text-sm text-ink-2">
-				<label class="shrink-0 whitespace-nowrap" for="gpu-timeline-graph">{tm('graph.label')}</label>
+				<label class={mobile ? 'shrink-0 whitespace-nowrap' : 'sr-only'} for="gpu-timeline-graph">{tm('graph.label')}</label>
 				<div class="w-52">
 					<SelectInput id="gpu-timeline-graph" value={graph.key} onchange={(event) => ongraph?.((event.currentTarget as HTMLSelectElement).value)}>
 						{#each ['gpu', 'machine'] as scope (scope)}
@@ -592,7 +575,7 @@
 			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={compact} />{t('timeline.compact')}</label>
 		{/if}
 		{#if list}
-			<div class="ms-auto view-switch">
+			<div class="view-switch" class:ms-auto={mobile}>
 				<ToggleGroup value={viewMode} options={[{ value: 'grid', label: t('timeline.gridView') }, { value: 'list', label: t('timeline.listView') }]} onchange={(value) => { viewMode = value; if (value === 'list') onlist?.(); }} ariaLabel={t('timeline.view')} />
 			</div>
 		{/if}
@@ -614,12 +597,6 @@
 				{@render registerButton()}
 			</div>
 		</div>
-		<details class="mobile-notice" bind:open={noticeOpen}>
-			<summary>{t('timeline.mobileNotice')}</summary>
-			<Alert tone="warning" class="schedule-notice">
-				{@render noticeText()}
-			</Alert>
-		</details>
 	{:else}
 	<div class="flex flex-wrap items-center gap-2.5">
 		<h2 id="gpu-timeline-title" class="me-1 text-lg font-semibold text-ink-0">{t('timeline.title')}</h2>
@@ -628,6 +605,7 @@
 			{@render zoomButtons()}
 		</div>
 		<p class="text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
+		{@render filters()}
 		<div class="ms-auto flex flex-wrap items-center gap-2">
 			{#if quota}{@render quota()}{/if}
 			{@render registerButton()}
@@ -635,11 +613,9 @@
 			{#if onopenkeys}<Button variant="link" size="sm" onclick={onopenkeys}>{t('keys.title')}</Button>{/if}
 		</div>
 	</div>
-		<Alert tone="warning" class="schedule-notice">{@render noticeText()}</Alert>
 	{/if}
 	{#if metricsError}<Alert tone="warning">{t('timeline.metricsError')}</Alert>{/if}
 	{#if selectionError}<Alert tone="warning">{selectionError}</Alert>{/if}
-	{#if !mobile}{@render filters()}{/if}
 
 	{#if viewMode === 'list' && list}
 		{@render list()}
@@ -647,9 +623,7 @@
 		<p class="text-sm text-ink-2">{t('timeline.empty')}</p>
 	{:else}
 		{#if visibleLanes.length === 0}<p class="text-sm text-ink-2">{t('timeline.noMatches')}</p>{/if}
-		{#if !mobile}
-			{@render helpText()}
-		{:else if cursor !== null}
+		{#if mobile && cursor !== null}
 			<div class="mobile-cursor">{@render cursorStatus()}</div>
 		{/if}
 		<p id="timeline-zoom-help" class="sr-only">{t('timeline.zoomHint')}</p>
@@ -733,6 +707,7 @@
 				<p>{t('timeline.dragHint')}</p>
 			</div>
 		{/if}
+		{#if !mobile}{@render helpText()}{/if}
 	{/if}
 </section>
 
@@ -861,7 +836,8 @@
 
 <style>
 	/* It scrolls in both directions itself, so that the dates and both label columns can stay in view. */
-	.timeline-scroll { max-height: 70dvh; overflow: auto; overscroll-behavior-x: contain; overflow-anchor: none; }
+	/* The rest of the window below the header, the tabs and the toolbar. */
+	.timeline-scroll { max-height: max(24rem, calc(100dvh - 17rem)); overflow: auto; overscroll-behavior-x: contain; overflow-anchor: none; }
 	.cpu-track { --chart-height: 4.75rem; min-height: 5.25rem; }
 	.timeline-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 	.timeline-grid {
@@ -984,7 +960,6 @@
 	}
 	.mini-meter meter { width: 100%; min-width: 0; height: 0.5rem; }
 	:global(.register-pill) { border-radius: 999px; }
-	:global(.schedule-notice) { padding-block: 0.5rem; }
 	.preview-tip {
 		position: fixed;
 		z-index: 5;
@@ -1093,8 +1068,6 @@
 			min-width: var(--control-touch-height);
 		}
 		.mobile-toolbar-actions :global(button) { white-space: normal; }
-		.mobile-notice { border: 1px solid var(--color-line); border-radius: var(--radius-md); }
-		.mobile-notice summary { min-height: var(--control-touch-height); align-content: center; padding: 0.375rem 0.625rem; cursor: pointer; color: var(--color-ink-1); font-size: var(--type-support); }
 		.mobile-cursor { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; color: var(--color-ink-2); font-size: var(--type-support); }
 		.mobile-help .touch-hint { display: block; }
 		.sheet-controls, .sheet-controls > div:not(.view-switch) { display: flex; flex-direction: column; align-items: stretch; }

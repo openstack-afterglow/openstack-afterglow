@@ -12,6 +12,7 @@
 	import GpuAccessPanel from '$lib/components/gpu-reservation/GpuAccessPanel.svelte';
 	import GpuModeSettings from '$lib/components/gpu-reservation/GpuModeSettings.svelte';
 	import GpuBookingQuotaSettings from '$lib/components/gpu-reservation/GpuBookingQuotaSettings.svelte';
+	import NoticeToasts, { type Notice } from '$lib/components/ui/NoticeToasts.svelte';
 	import GpuBookingQuotaSummary from '$lib/components/gpu-reservation/GpuBookingQuotaSummary.svelte';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
 	import GpuResidentDetail from '$lib/components/gpu-reservation/GpuResidentDetail.svelte';
@@ -180,6 +181,37 @@
 	const selected = $derived(reservations.find((row) => row.reservation_id === selectedId) ?? null);
 	/** Own bookings whose end is near; it is time to decide whether to extend them. */
 	const endingSoon = $derived($canWrite ? reservations.filter((row) => endsSoon(row, now)) : []);
+	// Notices are toasts, so that the schedule starts right under the toolbar.
+	const notices = $derived.by((): Notice[] => {
+		const list: Notice[] = [];
+		if (settings && carried) list.push({
+			kind: 'gpu-carried', keys: [`carried:${carried.size}:${carried.gone}`], tone: carried.gone ? 'warning' : 'info',
+			lines: [carried.gone ? tr('hpc.chosenGone') : tr(resident ? 'hpc.chosenResident' : 'hpc.chosen', { size: carried.size })],
+			actions: resident && canManage && tab !== 'manage' ? [{ label: tr('hpc.manage'), onclick: () => openTab('manage') }] : [],
+		});
+		if (!settings || tab !== 'reservations') return list;
+		// One key per booking and end time: closing one warning never silences another.
+		for (const row of endingSoon) list.push({
+			kind: `gpu-ending:${row.reservation_id}`, keys: [`ending:${row.reservation_id}:${row.ends_at}`], tone: 'warning', urgent: true,
+			lines: [tr('extend.soon', { name: residentName(row.resident_id) ?? row.instance_request?.name ?? row.gpu_profile, time: formatDate(row.ends_at) })],
+			actions: [{ label: tr('extend.action'), onclick: () => selectReservation(row.reservation_id, true) }],
+		});
+		if (resident && vpnRequired.length) list.push({
+			kind: 'gpu-vpn', keys: vpnRequired.map((row) => `vpn:${row.id}`), tone: 'info', tour: 'gpu-vpn-pointer',
+			lines: [to('vpn.needed', { names: vpnRequired.map((row) => row.name).join(', ') })],
+			actions: [{ label: to('vpn.open'), onclick: openVpn }],
+		});
+		if (resident) list.push({
+			kind: 'gpu-preparation', keys: ['preparation'], tone: 'warning',
+			lines: [`${tr('notice.ready')} ${tr('notice.prepare')}`, `${tr('notice.resources')} ${tr('notice.lightWork')}`],
+		});
+		else list.push({ kind: 'gpu-intro', keys: ['intro'], tone: 'info', lines: [t('gpuReservation.intro')] });
+		if (rule) list.push({
+			kind: 'gpu-hpc-rule', keys: ['hpc-rule'], tone: 'info',
+			lines: [tr('hpc.rule', { vcpus: rule.min_vcpus, ram: rule.over_ram_gib, hours: rule.max_hours })],
+		});
+		return list;
+	});
 	const profileNames = $derived(new Set(
 		(capacity?.profiles ?? [])
 			.filter((profile) => profile.policy_ready && profile.domain_limit > 0 && (profile.project_limit > 0 || profile.project_limit === -1))
@@ -833,6 +865,7 @@
 				{#if !resident && $auth.token && $auth.projectId}
 					<Button variant="secondary" onclick={openPersonalKeys}>{tr('keys.title')}</Button>
 				{/if}
+				<GpuConnectionNotice />
 				{#if resident && tab !== 'manage'}<GpuTutorialStart tour="gpu-reservation" />{/if}
 			{/snippet}
 		</PageHeader>
@@ -841,8 +874,6 @@
 		{/if}
 	{/if}
 
-	<GpuConnectionNotice />
-
 	{#if error}
 		<Alert tone="danger">{error}</Alert>
 		<Button variant="secondary" onclick={() => void loadData()}>{tc('autoRefresh.refreshNow')}</Button>
@@ -850,14 +881,7 @@
 	{#if actionError}<Alert tone="danger">{actionError}</Alert>{/if}
 
 
-	{#if settings && carried}
-		<Alert tone={carried.gone ? 'warning' : 'info'}>
-			{carried.gone ? tr('hpc.chosenGone') : tr(resident ? 'hpc.chosenResident' : 'hpc.chosen', { size: carried.size })}
-			{#snippet actions()}
-				{#if resident && canManage && tab !== 'manage'}<Button variant="secondary" size="sm" onclick={() => openTab('manage')}>{tr('hpc.manage')}</Button>{/if}
-			{/snippet}
-		</Alert>
-	{/if}
+	<NoticeToasts {notices} />
 
 	{#if !settings}
 		{#if loading}
@@ -882,23 +906,8 @@
 		</div>
 	{/if}
 	{#if tab === 'reservations'}
-	{#if rule}<p class:resident-rule={resident} class="max-w-3xl text-sm leading-relaxed text-ink-2">{tr('hpc.rule', { vcpus: rule.min_vcpus, ram: rule.over_ram_gib, hours: rule.max_hours })}</p>{/if}
 	<div id="gpu-panel-reservations" class:resident-schedule={resident} class="space-y-5" {...(tabItems.length > 1 ? { role: 'tabpanel', 'aria-labelledby': 'gpu-tabs-reservations', tabindex: 0 } : {})}>
-	{#each endingSoon as row (row.reservation_id)}
-		<Alert tone="warning">
-			{tr('extend.soon', { name: residentName(row.resident_id) ?? row.instance_request?.name ?? row.gpu_profile, time: formatDate(row.ends_at) })}
-			{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => selectReservation(row.reservation_id, true)}>{tr('extend.action')}</Button>{/snippet}
-		</Alert>
-	{/each}
 	{#if resident}
-		{#if vpnRequired.length}
-			<div data-tour="gpu-vpn-pointer">
-				<Alert tone="info">
-					{to('vpn.needed', { names: vpnRequired.map((row) => row.name).join(', ') })}
-					{#snippet actions()}<Button variant="secondary" size="sm" onclick={openVpn}>{to('vpn.open')}</Button>{/snippet}
-				</Alert>
-			</div>
-		{/if}
 		{#key $auth.userId}
 		<GpuResidentTimeline
 			lanes={residents}
@@ -932,7 +941,6 @@
 		</GpuResidentTimeline>
 		{/key}
 	{:else}
-		<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{t('gpuReservation.intro')}</p>
 		<section aria-labelledby="gpu-capacity-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
 			<h2 id="gpu-capacity-title" class="mb-3 text-lg font-semibold text-ink-0">{t('gpuReservation.capacity')}</h2>
 			{#if loading}
@@ -1192,7 +1200,6 @@
 
 <style>
 	@media (width < 48rem) {
-		.resident-rule { display: none; }
 		#gpu-panel-reservations.resident-schedule > :global(:not(:last-child)) { margin-block-end: 0.5rem; }
 	}
 </style>
