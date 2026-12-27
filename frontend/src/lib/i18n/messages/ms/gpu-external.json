@@ -132,5 +132,7 @@
 	"error.setup_port": "Port SSH yang dimasukkan tidak menjawab. SSH menggunakan port lain pada pelayan.",
 	"error.setup_not_manager": "Orang yang membuat arahan ini tidak lagi mengurus domain ini.",
 	"error.setup_packages_later": "Belum selesai. Lihat hasilnya pada skrin pakej.",
-	"error.setup_packages_failed": "Maklumat pakej tidak dapat dibaca. Anda boleh menyemak semula pada skrin pakej."
+	"error.setup_packages_failed": "Maklumat pakej tidak dapat dibaca. Anda boleh menyemak semula pada skrin pakej.",
+	"reboot.forbidTitle": "Larang mula semula {name}",
+	"reboot.policyOnly": "Menyimpan tetapan ini tidak memulakan semula pelayan."
 }

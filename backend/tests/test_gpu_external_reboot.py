@@ -369,6 +369,62 @@ async def test_only_a_manager_of_the_domain_changes_it(lab, monkeypatch):  # noq
         assert (await put(MANAGER, allowed=False)).json()["external"]["reboot_allowed"] is False
 
 
+@pytest.mark.parametrize("management", ["external", "linked", "managed"])
+async def test_instance_settings_uses_domain_permission_and_reports_only_applicable_policy(
+    lab, monkeypatch, management
+):  # noqa: F811
+    from app.api.compute import gpu_reservations as reservation_routes
+    from app.services import reservation_guest_tools
+
+    row = await ready(lab)
+    async with lab.factory() as session:
+        saved = await session.get(GpuResidentInstance, row.resident_id)
+        saved.management = management
+        # Ordinary managed and linked registrations don't persist the external reboot flag.
+        if management != "external":
+            saved.instance_request = {}
+        await session.commit()
+
+    app = FastAPI()
+    app.include_router(reservation_routes.router)
+    app.include_router(routes.router)
+    who = {**ALICE, "is_system_admin": True}
+    app.dependency_overrides[deps.get_token_info] = lambda: who
+    monkeypatch.setattr(
+        domain_scope, "domain_context", lambda user, _domain: {"is_domain_manager": user != ALICE["user_id"]}
+    )
+    verify = AsyncMock()
+    monkeypatch.setattr(gpu_resident.base, "_verify_project_domain", verify)
+    guest_status = AsyncMock(return_value={"state": "ready", "retry_at": None})
+    monkeypatch.setattr(reservation_guest_tools, "detail", guest_status)
+    lab.server.commands.clear()
+    url = f"/gpu-reservations/resident-instances/{row.resident_id}/settings"
+    reboot_url = f"/gpu-reservations/external-servers/{row.resident_id}/reboot-setting"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.get(url)).status_code == 403
+        who.update(OTHER_DOMAIN)
+        assert (await client.get(url)).status_code == 404
+        guest_status.assert_not_awaited()
+        who.update(MANAGER)
+        response = await client.get(url)
+        assert response.status_code == 200
+        verify.assert_awaited_with(MANAGER["project_id"], MANAGER["domain_id"])
+        data = response.json()
+        assert data["management"] == management and data["name"] == row.name
+        assert data["guest_tools"] == {"state": "ready", "retry_at": None}
+        assert data["capabilities"]["power"] is (management == "managed")
+        assert data["reboot_allowed"] is (False if management == "external" else None)
+        guest_status.assert_awaited_once_with("resident", row.resident_id)
+        if management != "external":
+            assert (await client.put(reboot_url, json={"allowed": True, "confirmation": row.name})).status_code == 404
+        async with lab.factory() as session:
+            saved = await session.get(GpuResidentInstance, row.resident_id)
+            saved.status = "removing"
+            await session.commit()
+        assert (await client.get(url)).status_code == 404
+    assert lab.server.commands == []
+
+
 # --- every other way ----------------------------------------------------------------
 
 RESTARTS = re.compile(

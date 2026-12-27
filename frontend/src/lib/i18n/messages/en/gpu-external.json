@@ -132,5 +132,7 @@
 	"error.setup_port": "The SSH port you entered does not answer. SSH uses another port on the server.",
 	"error.setup_not_manager": "The person who made the command no longer manages this domain.",
 	"error.setup_packages_later": "Not finished yet. See the result on the package screen.",
-	"error.setup_packages_failed": "The package information could not be read. You can check again on the package screen."
+	"error.setup_packages_failed": "The package information could not be read. You can check again on the package screen.",
+	"reboot.forbidTitle": "Forbid restarts of {name}",
+	"reboot.policyOnly": "Saving this setting does not restart the server."
 }

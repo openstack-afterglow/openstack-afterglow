@@ -372,6 +372,10 @@ export interface BookingQuotaUsage {
 	next_available_at: string | null;
 }
 
+export type ResidentSettings = Pick<ResidentInstance,
+	'resident_id' | 'name' | 'management' | 'status' | 'capabilities' | 'power' | 'gpu_device_limit_enabled' | 'guest_tools'
+> & { reboot_allowed: boolean | null };
+
 export interface BookingQuotaSettings {
 	default_limit: number | null;
 	system_default: number;

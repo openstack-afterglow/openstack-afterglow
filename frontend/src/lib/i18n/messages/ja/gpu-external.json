@@ -132,5 +132,7 @@
 	"error.setup_port": "入力したSSHポートに接続できません。サーバーのSSHは別のポートを使っています。",
 	"error.setup_not_manager": "コマンドを作成した人は、このドメインの管理権限を失っています。",
 	"error.setup_packages_later": "まだ完了していません。結果はパッケージ画面で確認してください。",
-	"error.setup_packages_failed": "パッケージ情報を確認できませんでした。パッケージ画面でもう一度確認できます。"
+	"error.setup_packages_failed": "パッケージ情報を確認できませんでした。パッケージ画面でもう一度確認できます。",
+	"reboot.forbidTitle": "{name} の再起動を禁止",
+	"reboot.policyOnly": "この設定を保存してもサーバーは再起動しません。"
 }

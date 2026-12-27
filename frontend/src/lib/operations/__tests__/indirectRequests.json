@@ -166,6 +166,10 @@
 	"lib/components/gpu-reservation/ExternalServerReboot.svelte": [
 		"PUT /api/v1/gpu-reservations/external-servers/x/reboot-setting"
 	],
+	"lib/components/gpu-reservation/GpuResidentSettings.svelte": [
+		"PUT /api/v1/gpu-reservations/resident-instances/x/display-name",
+		"PUT /api/v1/gpu-reservations/resident-instances/x/gpu-device-limit"
+	],
 	"lib/components/gpu-reservation/ExternalServerRemoval.svelte": [
 		"POST /api/v1/gpu-reservations/external-servers/x/abandon"
 	],

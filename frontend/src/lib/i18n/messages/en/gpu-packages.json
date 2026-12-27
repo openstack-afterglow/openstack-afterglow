@@ -78,7 +78,7 @@
 	"reboot.action": "Restart",
 	"reboot.title": "Restart {name}",
 	"reboot.description": "All running work ends. Disks, address, accounts and keys are kept. nvidia-smi is checked after the restart.",
-	"reboot.blocked": "A restart is needed, but the setting “Do not reboot this server” blocks it. Afterglow will not restart the server. A domain manager can change the setting in the instance details.",
+	"reboot.blocked": "A restart is required but blocked by “Do not reboot this server”. A domain manager can change this policy in Instance settings.",
 	"detail.title": "Package operation on {name}",
 	"detail.system": "Operating system",
 	"detail.kernel": "Running kernel",

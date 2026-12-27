@@ -78,7 +78,7 @@
 	"reboot.action": "Start på nytt",
 	"reboot.title": "Start {name} på nytt",
 	"reboot.description": "Alt arbeid som kjører, avsluttes. Disker, adresse, kontoer og nøkler beholdes. nvidia-smi kontrolleres etter omstarten.",
-	"reboot.blocked": "Omstart er nødvendig, men innstillingen «Ikke start denne serveren på nytt» hindrer det. Afterglow starter ikke serveren på nytt. En domeneansvarlig kan endre innstillingen i detaljene for instansen.",
+	"reboot.blocked": "Omstart er nødvendig, men blokkeres av «Ikke start denne serveren på nytt». En domeneadministrator kan endre regelen i instansinnstillingene.",
 	"detail.title": "Pakkeoperasjon på {name}",
 	"detail.system": "Operativsystem",
 	"detail.kernel": "Kjerne som kjører",

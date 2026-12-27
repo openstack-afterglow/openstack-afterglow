@@ -303,5 +303,7 @@
 	"tools.unreachable": "Kunne ikke nå gjesten eller lese statusen.",
 	"tools.unreported": "Gjesten har ikke rapportert verktøystatus.",
 	"tools.unknown": "Verktøystatus er utilgjengelig.",
-	"tools.retry": "Neste kontroll: {time}"
+	"tools.retry": "Neste kontroll: {time}",
+	"settings.title": "Instansinnstillinger",
+	"settings.unavailable": "Kunne ikke åpne innstillingene. Instansen kan være utilgjengelig, eller du mangler tillatelse til å administrere domenet."
 }

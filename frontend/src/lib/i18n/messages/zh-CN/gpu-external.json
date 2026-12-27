@@ -132,5 +132,7 @@
 	"error.setup_port": "无法连接到输入的 SSH 端口。服务器的 SSH 使用其他端口。",
 	"error.setup_not_manager": "生成命令的人已不再拥有此域的管理权限。",
 	"error.setup_packages_later": "尚未完成，请在软件包页面查看结果。",
-	"error.setup_packages_failed": "未能读取软件包信息。可在软件包页面重新检查。"
+	"error.setup_packages_failed": "未能读取软件包信息。可在软件包页面重新检查。",
+	"reboot.forbidTitle": "禁止重启 {name}",
+	"reboot.policyOnly": "保存此设置不会重启服务器。"
 }

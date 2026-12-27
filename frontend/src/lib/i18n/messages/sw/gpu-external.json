@@ -132,5 +132,7 @@
 	"error.setup_port": "Mlango wa SSH uliouingiza haujibu. SSH hutumia mlango mwingine kwenye seva.",
 	"error.setup_not_manager": "Aliyeunda amri hasimamii tena kikoa hiki.",
 	"error.setup_packages_later": "Bado haijakamilika. Tazama matokeo kwenye skrini ya vifurushi.",
-	"error.setup_packages_failed": "Maelezo ya vifurushi hayakusomeka. Unaweza kukagua tena kwenye skrini ya vifurushi."
+	"error.setup_packages_failed": "Maelezo ya vifurushi hayakusomeka. Unaweza kukagua tena kwenye skrini ya vifurushi.",
+	"reboot.forbidTitle": "Zuia kuwashwa upya kwa {name}",
+	"reboot.policyOnly": "Kuhifadhi mpangilio huu hakuwashi upya seva."
 }

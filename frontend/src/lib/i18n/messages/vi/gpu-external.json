@@ -132,5 +132,7 @@
 	"error.setup_port": "Cổng SSH đã nhập không phản hồi. SSH trên máy chủ dùng cổng khác.",
 	"error.setup_not_manager": "Người tạo lệnh không còn quyền quản lý miền này.",
 	"error.setup_packages_later": "Chưa xong. Xem kết quả ở màn hình gói.",
-	"error.setup_packages_failed": "Không đọc được thông tin gói. Bạn có thể kiểm tra lại ở màn hình gói."
+	"error.setup_packages_failed": "Không đọc được thông tin gói. Bạn có thể kiểm tra lại ở màn hình gói.",
+	"reboot.forbidTitle": "Cấm khởi động lại {name}",
+	"reboot.policyOnly": "Lưu cài đặt này không khởi động lại máy chủ."
 }

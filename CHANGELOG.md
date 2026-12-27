@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 도메인 매니저용 **인스턴스 설정** 화면을 추가했습니다. 인스턴스 목록·상세·패키지의 재부팅 차단 안내에서 열어, 외부 서버의 '이 서버를 재부팅하지 않음' 설정(확인 필요, 재부팅하지 않음)과 표시 이름·전원 방식·GPU 장치 제한을 바꾸고 게스트 도구 상태를 봅니다. 이름 변경·장치 제한·재부팅 설정은 상세에서 이 화면으로 옮겼습니다.
+- Added a per-instance settings page for domain managers, linked from the instance list, the detail and the blocked-restart notice in packages. It changes the external server's never-reboot setting (with confirmation; nothing is restarted), display name, power mode and GPU device limit, and shows guest tools status.
+
 ### Changed
 
 - 고성능 컴퓨팅 예약의 관리자용 예약 한도를 별도 탭으로 옮기고, 이름·사용자 ID 검색과 페이지 탐색을 추가했습니다.

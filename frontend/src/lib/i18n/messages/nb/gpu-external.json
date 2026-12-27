@@ -132,5 +132,7 @@
 	"error.setup_port": "SSH-porten du oppga, svarer ikke. SSH bruker en annen port på serveren.",
 	"error.setup_not_manager": "Personen som laget kommandoen, administrerer ikke lenger dette domenet.",
 	"error.setup_packages_later": "Ikke ferdig ennå. Se resultatet på pakkesiden.",
-	"error.setup_packages_failed": "Pakkeinformasjonen kunne ikke leses. Du kan prøve igjen på pakkesiden."
+	"error.setup_packages_failed": "Pakkeinformasjonen kunne ikke leses. Du kan prøve igjen på pakkesiden.",
+	"reboot.forbidTitle": "Forby omstart av {name}",
+	"reboot.policyOnly": "Lagring av denne innstillingen starter ikke serveren på nytt."
 }

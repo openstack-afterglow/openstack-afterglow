@@ -132,5 +132,7 @@
 	"error.setup_port": "입력한 SSH 포트로 접속할 수 없습니다. 서버의 SSH는 다른 포트를 사용합니다.",
 	"error.setup_not_manager": "명령을 만든 사람에게 이 도메인의 관리 권한이 더 이상 없습니다.",
 	"error.setup_packages_later": "아직 끝나지 않았습니다. 결과는 패키지 화면에서 확인하세요.",
-	"error.setup_packages_failed": "패키지 정보를 확인하지 못했습니다. 패키지 화면에서 다시 확인할 수 있습니다."
+	"error.setup_packages_failed": "패키지 정보를 확인하지 못했습니다. 패키지 화면에서 다시 확인할 수 있습니다.",
+	"reboot.forbidTitle": "{name}의 재부팅 금지",
+	"reboot.policyOnly": "이 설정을 저장하는 것만으로 서버가 재부팅되지는 않습니다."
 }
