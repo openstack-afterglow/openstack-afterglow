@@ -26,6 +26,8 @@
 - High-performance computing reservations now limit how many running and upcoming bookings each user may hold across the domain: 4 by default (replacing the fixed limit of 6), adjustable by domain managers per domain and per user. Usage is shown in the booking form and calendar; existing bookings are never cancelled (SQL 147).
 - 고성능 컴퓨팅 예약에 사용자별 건수 한도를 추가했습니다. 진행 중·예정 예약을 도메인 전체에서 세며 기본 4건(기존 고정 상한 6건 대체)이고, 도메인 매니저가 도메인 기본값과 사용자별 값을 정합니다. 예약 화면과 달력에 사용량을 표시하며 기존 예약은 취소하지 않습니다(SQL 147).
 
+- 외부 서버나 상주 인스턴스에 같은 이름의 계정이 이미 있으면 거부하지 않고 `이름_<8자리>` 계정을 만들어 씁니다. 기존 계정은 건드리지 않으며, 같은 사용자는 계속 같은 계정을 씁니다. 상주 예약의 계정과 SSH 명령은 접속이 열린 뒤 표시합니다.
+- When an account of the wanted name already exists on an external server or resident instance, a `name_<8 hex>` account is used instead of refusing. The existing account is untouched and a user keeps the same account. Resident bookings show the account and SSH command once access is open.
 - 고성능 컴퓨팅 예약 인스턴스에 누락된 `curl`, `wget`, CA 인증서와 검증된 `uv`/`uvx`를 백그라운드에서 설치하고 상세 화면에 결과를 표시합니다. 기존 uv와 사용자별 환경은 유지됩니다.
 - High-performance reservation guests get missing `curl`, `wget`, CA certificates and verified `uv`/`uvx` in the background, with advisory status in instance details. Existing uv and per-user environments are preserved.
 

@@ -224,7 +224,7 @@ async def _bookings(session, domain: str, user: str, now: datetime) -> dict[str,
     found: dict[str, tuple[str, str | None]] = {}
     for resident_id, status, access_user in rows:
         if resident_id and found.get(resident_id, ("",))[0] != "active":
-            found[resident_id] = ("active" if status == "active" else "scheduled", access_user)
+            found[resident_id] = ("active", access_user) if status == "active" else ("scheduled", None)
     return found
 
 

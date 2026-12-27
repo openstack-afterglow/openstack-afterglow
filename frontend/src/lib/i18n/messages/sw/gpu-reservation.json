@@ -97,6 +97,7 @@
 	"access.copied": "Imenakiliwa.",
 	"access.copyFailed": "Imeshindwa kunakili. Chagua thamani na unakili mwenyewe.",
 	"access.account": "Akaunti",
+	"access.accountHelp": "Tumia jina la akaunti lililo hapo juu kuunganisha kwa SSH. Linaweza kutofautiana na jina lako la kuingia kwenye Afterglow ikiwa jina hilo tayari linatumika kwenye seva.",
 	"access.host": "Floating IP",
 	"access.scheduled": "Akaunti na ufunguo wa SSH huwekwa uhifadhi unapoanza; unaweza kuunganisha kuanzia hapo.",
 	"access.active": "Unaweza kuunganisha sasa.",

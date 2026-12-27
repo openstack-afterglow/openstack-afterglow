@@ -97,6 +97,7 @@
 	"access.copied": "Disalin.",
 	"access.copyFailed": "Tidak dapat menyalin. Pilih nilai dan salin secara manual.",
 	"access.account": "Akaun",
+	"access.accountHelp": "Gunakan nama akaun di atas untuk menyambung melalui SSH. Nama ini mungkin berbeza daripada nama log masuk Afterglow anda jika nama itu sudah digunakan pada pelayan.",
 	"access.host": "Floating IP",
 	"access.scheduled": "Akaun dan kunci SSH disediakan apabila tempahan bermula; anda boleh bersambung dari ketika itu.",
 	"access.active": "Anda boleh bersambung sekarang.",

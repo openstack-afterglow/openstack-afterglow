@@ -97,6 +97,7 @@
 	"access.copied": "Kopiert.",
 	"access.copyFailed": "Kunne ikke kopiere. Marker verdien og kopier manuelt.",
 	"access.account": "Konto",
+	"access.accountHelp": "Bruk kontonavnet ovenfor når du kobler til med SSH. Det kan avvike fra Afterglow-brukernavnet ditt hvis navnet allerede er i bruk på serveren.",
 	"access.host": "Floating IP",
 	"access.scheduled": "Kontoen og SSH-nøkkelen settes opp når reservasjonen starter, og du kan koble til fra da av.",
 	"access.active": "Du kan koble til nå.",

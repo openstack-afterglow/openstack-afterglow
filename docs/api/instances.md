@@ -954,11 +954,11 @@ GPU가 없는 고성능 크기([판정 필드](flavors.md#고성능-컴퓨팅-�
 
 SSH 키나 인스턴스 요청 원문은 반환하지 않습니다. 기존 도메인 일정과 프로젝트 범위 단건 상세 API의 동작은 바뀌지 않습니다.
 
-`GET /api/v1/gpu-reservations`의 각 예약에서 `access`는 접속 주소가 있는 예약의 요청자 본인에게만 제공됩니다. 취소되거나 실패한 예약, 다른 사용자의 예약, 접속 주소가 아직 없는 예약은 `access: null`을 반환합니다.
+`GET /api/v1/gpu-reservations`의 각 예약에서 `access`는 접속 주소가 있는 예약의 요청자 본인에게만 제공됩니다. 취소되거나 실패한 예약, 다른 사용자의 예약, 접속 주소가 아직 없는 예약은 `access: null`을 반환합니다. 상주 예약은 접속이 열리기 전까지 주소만 주고 `user`와 `command`는 `null`입니다. 서버에 같은 이름의 다른 계정이 있으면 접속을 열 때 [접미사 이름](../external-servers.md#예약-계정-이름)으로 바뀔 수 있기 때문입니다. 같은 이유로 `booked_by`와 관리 화면의 예약 목록은 접속이 열린 뒤 바뀔 수 있습니다.
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
-| `user` | string | SSH 로그인 계정 |
+| `user` | string \| null | SSH 로그인 계정. 로그인 이름과 다를 수 있습니다. 상주 예약은 접속이 열리기 전까지 `null` |
 | `host` | string | SSH 접속 대상: floating IP 또는 외부 네트워크에서 직접 연결 가능한 고정 IP |
 | `internal_ip` | string \| null | 인스턴스 NIC의 고정 IPv4. 조회할 수 없거나 아직 기록되지 않은 경우 `null` |
 | `command` | string \| null | `host`로 접속하는 SSH 명령. `internal_ip`는 이 명령에 사용하지 않습니다. |
@@ -1233,7 +1233,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 | `gpu_external_reboot_confirmation` | 다시 시작을 허용하려면 서버 이름을 정확히 보내야 합니다. |
 | `gpu_external_too_many_checks` (`429`) | 한 사용자의 점검이 1분에 6번 또는 1시간에 40번을 넘었습니다. |
 | `gpu_external_still_reachable`, `gpu_external_removal_changed`, `gpu_external_removal_confirmation` | 접속할 수 있는 서버이거나 미리 본 내용과 다릅니다. |
-| `gpu_resident_account_refused` | 서버에 같은 이름의 다른 계정이 있거나 계정을 만들 수 없습니다. 이 예약만 기다립니다. 모든 상주 인스턴스에 적용됩니다. |
+| `gpu_resident_account_refused` | 원하는 이름과 접미사 이름이 모두 남의 것이거나 계정을 만들 수 없습니다. 이 예약만 기다립니다. 모든 상주 인스턴스에 적용됩니다. |
 
 ### 상주 인스턴스 공유 볼륨
 

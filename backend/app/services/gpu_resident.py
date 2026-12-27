@@ -35,11 +35,7 @@ from app.models.gpu_vpn import GpuResidentVpn
 from app.services import (
     compute_pools,
     gpu_access,
-<<<<<<< HEAD
-    gpu_external_guest,
-=======
     gpu_booking_quota,
->>>>>>> feat/booking-quota
     gpu_external_policy,
     gpu_github_keys,
     gpu_keys,
@@ -596,8 +592,8 @@ def _validate_gpu_indices(indices: list[int] | None, count: int) -> list[int] | 
     return sorted(set(indices))
 
 
-def _same_account(candidate: GpuReservation, user_id: str, access_user: str | None) -> bool:
-    return candidate.user_id == user_id or (access_user is not None and candidate.access_user == access_user)
+def _same_account(candidate: GpuReservation, user_id: str) -> bool:
+    return candidate.user_id == user_id
 
 
 def _shares_gpu(candidate: GpuReservation, indices: list[int] | None) -> bool:
@@ -611,7 +607,6 @@ async def _check_lane_overlap(
     end: datetime,
     *,
     user_id: str,
-    access_user: str,
     indices: list[int] | None,
     exclude: str | None = None,
 ) -> None:
@@ -625,7 +620,7 @@ async def _check_lane_overlap(
         statement = statement.where(GpuReservation.reservation_id != exclude)
     # A locking read sees fresh rows even if update already opened a REPEATABLE READ snapshot.
     rows = (await session.scalars(statement.with_for_update())).all()
-    if any(_same_account(row, user_id, access_user) for row in rows):
+    if any(_same_account(row, user_id) for row in rows):
         raise HTTPException(409, "gpu_resident_user_window_taken")
     if any(_shares_gpu(row, indices) for row in rows):
         raise HTTPException(409, "gpu_resident_window_taken")
@@ -680,9 +675,7 @@ async def create_resident_reservation(
         await gpu_booking_quota.require_available(session, domain_id, user_id, base._clock())
         if gpu_resident_power.switched(resident):
             base.require_lead(start, base._clock())
-        await _check_lane_overlap(
-            session, resident_id, start, end, user_id=user_id, access_user=access_user, indices=indices
-        )
+        await _check_lane_overlap(session, resident_id, start, end, user_id=user_id, indices=indices)
         row = GpuReservation(
             reservation_id=reservation_id,
             domain_id=domain_id,
@@ -762,7 +755,6 @@ async def update_resident_reservation(
             start,
             end,
             user_id=user_id,
-            access_user=access_user,
             indices=indices,
             exclude=reservation_id,
         )
@@ -1566,8 +1558,30 @@ async def _revoke(row: GpuReservation, now: datetime) -> None:
         await _mark_revocation_pending(row, now, "gpu_resident_access_unavailable")
 
 
+async def _legacy_account_owner(row: GpuReservation) -> bool:
+    """Pre-upgrade guest UID files have no owner; never infer one from a new booking alone."""
+    async with base._storage() as session:
+        history = (
+            await session.execute(
+                select(GpuReservation.user_id, GpuReservation.floating_ip)
+                .distinct()
+                .where(
+                    GpuReservation.resident_id == row.resident_id,
+                    GpuReservation.access_user == row.access_user,
+                    GpuReservation.instance_id.is_not(None),
+                )
+            )
+        ).all()
+    return {user_id for user_id, _ in history} == {row.user_id} and any(address for _, address in history)
+
+
 async def _claim_grant(
-    row: GpuReservation, resident: GpuResidentInstance, now: datetime, github: dict[str, Any] | None = None
+    row: GpuReservation,
+    resident: GpuResidentInstance,
+    now: datetime,
+    github: dict[str, Any] | None = None,
+    *,
+    resolved_user: str | None = None,
 ) -> bool:
     """Freeze the key/window before SSH so an ambiguous reply can still be revoked."""
     async with base._storage() as session:
@@ -1603,11 +1617,15 @@ async def _claim_grant(
                 .with_for_update()
             )
         ).all()
+        access_user = resolved_user or stored.access_user
         if any(
-            _same_account(other, stored.user_id, stored.access_user) or _shares_gpu(other, stored.gpu_indices)
+            _same_account(other, stored.user_id)
+            or other.access_user == access_user
+            or _shares_gpu(other, stored.gpu_indices)
             for other in pending
         ):
             return False
+        stored.access_user = access_user
         stored.instance_id = resident.instance_id
         if github:
             stored.ssh_public_key = github["keys"][0]
@@ -1681,13 +1699,19 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
                     row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code=refused
                 )
                 return
-        if not await _claim_grant(row, resident, now, github):
+        if row.instance_id is not None:
+            # A previous grant may have reached the guest; keep its exact account for withdrawal.
+            return
+        access_user = await gpu_resident_ssh.resolve_account(
+            resident, resident.floating_ip, row.access_user, row.user_id, legacy=await _legacy_account_owner(row)
+        )
+        if not await _claim_grant(row, resident, now, github, resolved_user=access_user):
             return
         limit_observation = await gpu_resident_ssh.grant(
             resident,
             resident.floating_ip,
             row.reservation_id,
-            row.access_user,
+            access_user,
             gpu_github_keys.granted_keys(row, github),
             row.ends_at,
             _chosen_gpus(row, resident),
@@ -1719,7 +1743,7 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
     await base._record_gpu_limit(
         row.reservation_id,
         resident.resident_id,
-        row.access_user,
+        access_user,
         gpu_resident_capabilities.gpu_device_limit_enabled(resident),
         limit_observation,
         now,

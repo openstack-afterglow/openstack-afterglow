@@ -172,6 +172,9 @@
 				{@render row(t(embedded && access?.host !== access?.internal_ip ? 'access.externalIp' : 'access.host'), access?.host)}
 				{#if access?.command}{@render row(t('access.command'), access.command, t('access.copy'))}{/if}
 			</dl>
+			{#if reservation.mode === 'resident' && access?.user}
+				<p class="mt-2 text-sm text-ink-2">{t('access.accountHelp')}</p>
+			{/if}
 			{#if access?.user || access?.command}
 				<p class="mt-1 min-h-5 text-sm text-ink-2" role="status">
 					{#if copyState === 'copied'}{t('access.copied')}{:else if copyState === 'failed'}{t('access.copyFailed')}{/if}

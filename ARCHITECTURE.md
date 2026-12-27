@@ -916,6 +916,8 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 **상주 접근: SSH push와 도메인별 관리 계정·키.** 시작 시각에 worker(API 프로세스의 `gpu-reservations` dispatcher 역할, `asyncssh`)가 먼저 끝난 예약의 grant를 회수한 뒤 인스턴스 주소로 SSH 접속해 고정된 스크립트(`gpu_resident_access_guest.ACCESS_SCRIPT`, `sudo -n /bin/bash -c`)를 실행한다. 스크립트는 자신이 만든 계정(UID를 `/var/lib/afterglow-resident-access`에 기록)만 다루고 UID 1000 미만·보호 계정·관리 계정을 거부하며, 비밀번호를 잠그고 예약 키만(`expiry-time` 옵션 포함, 한 줄에 하나) root 소유 파일에 원자적으로 기록한다. 회수는 기록된 예약 ID가 일치할 때만 수행하므로 후속 예약을 건드리지 않는다. Nova metadata(`afterglow_access_*`)와 VM 안 폴링 에이전트는 더 이상 쓰지 않는다. 메타데이터 서비스가 없는 네트워크에서도 동작하게 하려는 것이다(2026-12-11 운영에서 `private_provider` VM이 메타데이터에 닿지 못해 에이전트가 설치되지 않았다).
 
+**예약 계정 이름.** 외부 서버와 상주 OpenStack 인스턴스는 같은 코드로 계정을 정한다. `_grant`는 게스트의 `resolve` 동작(전역 state lock 아래)으로 이름을 확정하고, `_claim_grant`가 `gpu_reservations.access_user`에 저장한 뒤에야 `grant`를 실행한다. 원하는 이름(`linux_username`)의 계정·그룹·홈이 있고 이 사용자의 것이 아니면 `suffixed_linux_username`(`이름_<sha256(user_id) 8자리>`)을 쓰고, 그것도 남의 것이면 67로 거부한다. 남의 계정은 변경하지 않는다. 안정성의 정본은 게스트의 root 전용 `<계정>.owner`(user_id SHA-256)이며 SQL 추가는 없다. `.owner`가 없는 이전 버전 계정은 그 인스턴스에서 해당 이름으로 접속이 열린 사용자가 본인 한 명일 때만 이어 쓴다(`_legacy_account_owner`). 볼륨·공유·대여 볼륨, GPU 장치 제한, 회수, 사용 기록은 확정된 `access_user`를 읽는다. 부여 전 예약의 `access`는 주소만 주고 `user`·`command`는 null이다. 같은 이름이 되는 서로 다른 사용자는 GPU가 겹치지 않으면 같은 시간에 예약할 수 있고 게스트가 계정을 나눈다.
+
 **예약 계정의 격리와 종료.** 스크립트의 동작은 `grant`·`revoke`·`sync` 세 가지이며 게스트의 `flock`으로 직렬화된다. `sync`는 상주 점검(`_maintain_resident`)마다 DB의 미회수 예약 목록을 받아 이전 릴리스의 계정을 옮기고, 예약이 없는 계정을 닫는다. 이전 릴리스의 활성 예약은 실행 중인 것을 끊지 않고 다시 grant한다. 불변식은 다음과 같다.
 
 - 예약 계정의 키는 `/etc/ssh/afterglow-resident-keys/<user>`에만 있고 계정마다 `00-afterglow-resident-<user>.conf`의 `Match User` 블록이 이 파일과 공개 키 인증만 허용한다. 블록은 회수 뒤에도 남겨 홈의 키가 다시 쓰이지 않게 한다. sshd는 처음 일치한 값을 쓰므로 앞선 `Match`가 있거나 `sshd_config.d`를 포함하지 않는 구성은 `gpu_resident_ssh_config_unsupported`로 거부한다.
@@ -1026,7 +1028,7 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 **예약 메모.** Migration `115`의 `gpu_reservations.note`(최대 120자, 앞뒤 공백 제거, 제어 문자 거부, 빈 값은 null)는 상주 예약 `POST/PUT`의 선택 필드이며 타임라인 막대 옆에 표시된다. 사용자가 일부러 적는 라벨이라 도메인 안의 모든 사용자에게 `note`로 노출하는 것이 다른 예약 응답 필드와 다른 점이다(상태·계정·키·IP는 기존대로 본인에게만).
 
-**예약자 표시.** 상주 예약 응답의 `booked_by`는 예약자의 Linux 계정 이름(`access_user`, Keystone 사용자 이름에서 유도한 값)이며 기준 일정표처럼 도메인 안의 모든 사용자에게 막대와 창에 표시된다. 같은 조직의 사용자끼리 누가 언제 쓰는지 조율하는 일정표의 목적 때문이며, 이전의 "다른 사용자 이름은 숨긴다" 설계를 상주 예약에 한해 바꾼 것이다. 상태 세부·`revision`·`access`(계정·키·IP·명령)는 여전히 본인에게만 나가고, 비상주(on-demand) 행의 `booked_by`는 항상 null이다.
+**예약자 표시.** 상주 예약 응답의 `booked_by`는 예약자의 Linux 계정 이름(`access_user`, Keystone 사용자 이름에서 유도한 값. 접속이 열린 뒤에는 서버에서 확정한 계정이라 접미사가 붙을 수 있다)이며 기준 일정표처럼 도메인 안의 모든 사용자에게 막대와 창에 표시된다. 같은 조직의 사용자끼리 누가 언제 쓰는지 조율하는 일정표의 목적 때문이며, 이전의 "다른 사용자 이름은 숨긴다" 설계를 상주 예약에 한해 바꾼 것이다. 상태 세부·`revision`·`access`(계정·키·IP·명령)는 여전히 본인에게만 나가고, 비상주(on-demand) 행의 `booked_by`는 항상 null이다.
 
 SQL과 Redis 세션 저장소 사이에 원자적 다중 저장소 commit은 없다. 쓰기 완료 직전 세션 서명과 graph lease를 다시 확인해 대기 중 회수를 차단하지만, 마지막 확인 뒤 외부 세션 회수나 native 정책 쓰기까지 같은 transaction으로 묶는 보장은 아니다.
 
@@ -2709,9 +2711,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "33a31fe118744dbdac8cc6f567f6f5c0578ab9e2a5102820154cddd31a2c95f2",
-  "reviewed_at": "2026-12-27T08:42:24Z",
-  "summary": "Combine booking quota policy and SQL 147 with resident inventory and calendar"
+  "source_sha256": "0d65ac86368af752177198facde25a61522fbcc189c317fbc8205f456981a8b4",
+  "reviewed_at": "2026-12-27T08:45:52Z",
+  "summary": "Preserve scoped booking quotas while resolving stable same-name SSH accounts on the guest"
 }
 ```
 <!-- architecture-review:end -->

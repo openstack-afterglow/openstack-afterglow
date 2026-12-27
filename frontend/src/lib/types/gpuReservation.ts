@@ -14,7 +14,8 @@ export interface ReservationInstance {
 }
 
 export interface ReservationAccess {
-	user: string;
+	/** Null on a resident booking until access is granted; the server may already have an account of the wanted name. */
+	user: string | null;
 	host: string;
 	internal_ip?: string | null;
 	command: string | null;
