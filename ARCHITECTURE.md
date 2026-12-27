@@ -2727,9 +2727,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "2c9d180cac56b9089c3e87a801bec16f0a1af73fa8d19dce13a22c343d2ed639",
-  "reviewed_at": "2026-12-27T17:44:55Z",
-  "summary": "Booking quota tab and per-instance settings page with a manager-only settings read endpoint"
+  "source_sha256": "8ede85b77838e29c2c24e0bd4cdfa23e0721b2dc5190ef5d65ea20856f8cf65c",
+  "reviewed_at": "2026-12-27T18:05:30Z",
+  "summary": "Booking quota tab and per-instance settings page; test lint fix"
 }
 ```
 <!-- architecture-review:end -->

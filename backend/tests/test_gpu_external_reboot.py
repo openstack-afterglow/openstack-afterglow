@@ -371,8 +371,10 @@ async def test_only_a_manager_of_the_domain_changes_it(lab, monkeypatch):  # noq
 
 @pytest.mark.parametrize("management", ["external", "linked", "managed"])
 async def test_instance_settings_uses_domain_permission_and_reports_only_applicable_policy(
-    lab, monkeypatch, management
-):  # noqa: F811
+    lab,  # noqa: F811
+    monkeypatch,
+    management,
+):
     from app.api.compute import gpu_reservations as reservation_routes
     from app.services import reservation_guest_tools
 
