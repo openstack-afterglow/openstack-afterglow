@@ -672,5 +672,9 @@
 	"imageProgress.queued": "正在等待开始生成图片…",
 	"imageProgress.running": "正在生成图片…",
 	"imageProgress.failed": "图片生成失败。",
-	"imageProgress.canceled": "图片生成已取消。"
+	"imageProgress.canceled": "图片生成已取消。",
+	"imageEffect.draft": "正在生成初稿…",
+	"imageEffect.refining": "正在完善细节…",
+	"imageEffect.done": "完成",
+	"imageEffect.errorCode": "错误代码：{code}"
 }

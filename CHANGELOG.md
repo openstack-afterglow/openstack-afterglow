@@ -15,10 +15,14 @@
 - 모델 목록, 모델 등급 체인, 제공자 계정·키, 도메인·프로젝트 표시 순서를 끌어서 바꿀 수 있습니다. 키보드(스페이스·방향키·Esc)로도 됩니다.
 - Model lists, model tier chains, provider accounts and keys, and domain/project display order can be reordered by dragging or from the keyboard.
 - 갱신으로 바뀐 요약 숫자에 공용 숫자 릴을 적용합니다. 첫 값과 모션 감소 설정에서는 즉시 표시하고, 보조 기술에는 정확한 최종값을 제공합니다.
+- 생성 이미지(채팅 메시지, 이미지 스튜디오의 대기 상자·결과·갤러리·상세 창)에 대기·도착 효과를 추가했습니다. 만드는 동안 이미지 비율의 상자에서 점이 호흡하며 진행 문구를 보여 주고, 디코딩이 끝난 이미지는 점을 지나 나타납니다. 0.3초 안에 준비되면 바로 보이고, 실패하면 점이 멈춘 채 이유와 **다시 시도**를 보여 줍니다. 동작 줄이기에서는 200ms 페이드만 씁니다.
+- Generated images now wait and arrive with an effect in chat messages and Image Studio (waiting box, results, gallery and detail dialog): a breathing dot grid with a status line while the image is made, then a reveal once it is decoded. Images ready within 0.3s appear directly, failures stop the dots and offer a reason and retry, and reduced motion uses a 200ms fade.
 
 ### Changed
 
 - MCP 동의 화면은 내부 권한 ID 대신 서비스별 연결 범위를 9개 언어로 설명합니다.
+- 채팅 이미지 생성의 정사각형 자리표시자(문자 스피너와 sweep)를 위 효과로 바꿨습니다.
+- The square chat image-generation placeholder (character spinner and sweep) is replaced by that effect.
 
 ### Fixed
 

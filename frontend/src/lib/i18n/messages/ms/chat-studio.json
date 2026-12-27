@@ -672,5 +672,9 @@
 	"imageProgress.queued": "Menunggu penjanaan imej bermula…",
 	"imageProgress.running": "Menjana imej…",
 	"imageProgress.failed": "Penjanaan imej gagal.",
-	"imageProgress.canceled": "Penjanaan imej telah dibatalkan."
+	"imageProgress.canceled": "Penjanaan imej telah dibatalkan.",
+	"imageEffect.draft": "Sedang membuat draf pertama…",
+	"imageEffect.refining": "Sedang memperhalus butiran…",
+	"imageEffect.done": "Selesai",
+	"imageEffect.errorCode": "Kod ralat: {code}"
 }

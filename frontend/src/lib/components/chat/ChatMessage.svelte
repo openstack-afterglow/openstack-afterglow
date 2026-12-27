@@ -27,6 +27,7 @@
 	import { auth, projectSwitching } from '$lib/stores/auth';
 	import GeneratedImagePreview from './GeneratedImagePreview.svelte';
 	import { imageAssetExtension } from './imageStudioOptions';
+	import { batchDelay } from '$lib/imageEffect/config';
 
 	interface Props {
 		message: ChatMessage & { streaming?: boolean };
@@ -110,7 +111,7 @@
 	const imageScope = $derived(!$projectSwitching && $auth.token && $auth.projectId ? { token: $auth.token, projectId: $auth.projectId } : null);
 	const imageScopeKey = $derived(JSON.stringify([$auth.userId, $auth.projectId]));
 	const generatedImages = $derived.by(() => {
-		const images = new Map<string, { asset_id: string; mime_type: string; alt: string }>();
+		const images = new Map<string, { asset_id: string; mime_type: string; alt: string; width?: number; height?: number }>();
 		if (isUser) return images;
 		function collect(raw: unknown, allowFile: boolean) {
 			if (!raw || typeof raw !== 'object') return;
@@ -128,7 +129,9 @@
 				typeof part.asset_id !== 'string' || typeof part.mime_type !== 'string' ||
 				!imageAssetExtension(part.mime_type)) return;
 			const alt = typeof part.alt_text === 'string' && part.alt_text ? part.alt_text : '';
-			images.set(part.asset_id, { asset_id: part.asset_id, mime_type: part.mime_type, alt });
+			const size = typeof part.width === 'number' && typeof part.height === 'number' && part.width > 0 && part.height > 0
+				? { width: part.width, height: part.height } : {};
+			images.set(part.asset_id, { asset_id: part.asset_id, mime_type: part.mime_type, alt, ...size });
 		}
 		if (Array.isArray(message.parts)) {
 			const fromImageTool = isTool && toolNameFromResultMeta(message.tool_calls) === 'generate_image';
@@ -141,6 +144,11 @@
 		}
 		return images;
 	});
+	/** Images produced by a tool call in this followed run (they arrive from the waiting dots). */
+	const activityAssets = $derived(new Set(activityItems.flatMap((item) =>
+		item.kind === 'tool' && item.name === 'generate_image' && item.status === 'completed'
+			? item.content.flatMap((part) => ('asset_id' in part && typeof part.asset_id === 'string' ? [part.asset_id] : []))
+			: [])));
 	const hasProgress = $derived(
 		progressElsewhere || visibleActivity.length > 0 || pendingApprovals.length > 0 ||
 		(!visibleActivity.length && (Boolean(reasoning && reasoningActive) || toolItems.some((item) => item.running)))
@@ -192,8 +200,9 @@
 {#snippet generatedImageParts()}
 	{#if imageScope}
 		{#key imageScopeKey}
-			{#each generatedImages.values() as asset (asset.asset_id)}
-				<GeneratedImagePreview {asset} scope={imageScope} alt={asset.alt || studioText('imageStudio.generatedImage')} detail />
+			{#each [...generatedImages.values()] as asset, index (asset.asset_id)}
+				<GeneratedImagePreview {asset} scope={imageScope} alt={asset.alt || studioText('imageStudio.generatedImage')} detail
+					live={streaming && activityAssets.has(asset.asset_id)} delay={batchDelay(index)} />
 			{/each}
 		{/key}
 	{/if}
@@ -300,7 +309,8 @@
 			{/if}
 			<MarkdownMessage content={message.content} {streaming} {citations} />
 			{#each imageProgress as image (image.callId)}
-				<ChatImageProgress phase={image.phase} />
+				<ChatImageProgress phase={image.phase} ratio={image.ratio} reason={image.reason}
+					onRetry={busy || runDisabled || streaming ? undefined : () => onRegenerate(null)} />
 			{/each}
 			{@render generatedImageParts()}
 			{#if streaming && message.content.length === 0 && !hasProgress}

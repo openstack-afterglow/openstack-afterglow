@@ -672,5 +672,9 @@
 	"imageProgress.queued": "ছবি তৈরি শুরু হওয়ার অপেক্ষায়…",
 	"imageProgress.running": "ছবি তৈরি হচ্ছে…",
 	"imageProgress.failed": "ছবি তৈরি করা যায়নি।",
-	"imageProgress.canceled": "ছবি তৈরি বাতিল করা হয়েছে।"
+	"imageProgress.canceled": "ছবি তৈরি বাতিল করা হয়েছে।",
+	"imageEffect.draft": "প্রথম খসড়া তৈরি হচ্ছে…",
+	"imageEffect.refining": "খুঁটিনাটি পরিমার্জন করা হচ্ছে…",
+	"imageEffect.done": "সম্পন্ন",
+	"imageEffect.errorCode": "ত্রুটি কোড: {code}"
 }

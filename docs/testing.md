@@ -4917,3 +4917,11 @@ Effective settings를 기존 production/isolated candidate에서 비밀 출력 �
 - 한계: `GET /api/v1/chat/cloud-tools`는 첫 번째 유효 선택 하나만 요약한다. 실제 Lumen이 여러 권한의 도구를 합쳐 쓰는지는 Lumen 저장소 bridge 문서와 실행 증거로 따로 확인해야 한다. 운영 DB 적용과 실제 브라우저 확인은 수행하지 않았다.
 - 브랜치 병합: `feat/mcp-multi-grant`(`f6aaf971`)를 `dev`에 병합했다(merge `ddcc42ae`). 110 SQL은 브랜치 파일과 바이트 단위로 같다(sha256 `7f2d0e78…`, manifest 등록 일치). 병합 후 발견된 결함 세 가지를 바로잡았다: 내부 기본 선택 흐름과 해제가 첫 번째 선택(개인 키일 수 있음)을 지우던 문제, 실행 검사(`_resolve_snapshot_grant`)가 grant ID 없이 조회해 다중 grant에서 `MultipleResultsFound`가 나던 문제.
 - 마이그레이션 실행 검증(063→110, MariaDB 11.4.13 일회용 컨테이너): `063_mcp_control_plane.sql` 적용 후 레거시 grant와 단일 선택 행을 넣고 `110_mcp_lumen_multigrant.sql` 적용. 결과: 기본키가 `(owner_user_id, owner_project_id, grant_id)`로 바뀌었고, 레거시 행은 그대로 남았으며, 같은 사용자·프로젝트에 두 번째 grant 선택이 허용되고, 같은 세 값의 중복은 `ERROR 1062`로 거부됐다. 컨테이너는 정리했다. 이 SQL은 비멱등(`DROP PRIMARY KEY`)이므로 ledger 기록 뒤에만 재실행하지 않는다.
+
+## 생성 이미지 대기·도착 효과 (2026-12-28, local)
+
+- 대상: 채팅의 `generate_image` 대기·결과 이미지, Image Studio의 대기 상자·실행 결과·갤러리·상세 창.
+- 자동 검사: 프런트 전체 `npm test` 737 files·9989 tests와 node test 9건 통과, `svelte-check` 오류 0(경고 17건은 변경 파일 밖, `NODE_OPTIONS=--max-old-space-size=8192` 필요), `i18n:check` 0 errors, `i18n:scan` 0건, `experience:catalog` 재생성, 운영 `build` 통과와 빌드 산출물에 조정 패널 문자열이 없음.
+- 실제 Chrome(headless, Apple M1 Metal), 컴포넌트와 가짜 API: 9패턴(큰·작은 상자)과 9리빌, decode 전 대기 유지, 80ms 이미지의 직접 표시, 실패 시 점 정지, 동작 줄이기 정지 패턴·200ms 페이드, 화면 밖 frame 0, 도착 후 RAF 0·canvas 0, 상자 9개에서 WebGL context 1개, 2D fallback, 밝음→어두움 전환.
+- 상자 9개(240×309, DPR 2) 대기의 1배속 CPU frame 시간 중앙값은 3.3~4.1ms(p95 7.2~12.3ms), GPU는 300×386 한 상자에 약 1.7ms였다. headless의 기본 rAF는 빈 페이지에서도 17fps여서 그 fps로는 판단할 수 없었고, frame 제한을 끈 실행에서는 9개 대기가 초당 119 frame(callback 중앙값 6.1ms, p95 9.3ms, 다른 작업이 함께 돌던 장비)이었다. 휴대전화의 60fps는 확인하지 않았다.
+- 미검증: 실제 Lumen 생성 run, 실제 휴대전화, Safari·Firefox, 스크린 리더, context 유실의 실제 발생.

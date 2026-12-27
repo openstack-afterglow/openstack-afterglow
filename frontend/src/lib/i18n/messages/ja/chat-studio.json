@@ -672,5 +672,9 @@
 	"imageProgress.queued": "画像生成の開始を待っています…",
 	"imageProgress.running": "画像を生成中…",
 	"imageProgress.failed": "画像を生成できませんでした。",
-	"imageProgress.canceled": "画像の生成はキャンセルされました。"
+	"imageProgress.canceled": "画像の生成はキャンセルされました。",
+	"imageEffect.draft": "下書きを作成中…",
+	"imageEffect.refining": "細部を仕上げています…",
+	"imageEffect.done": "完了",
+	"imageEffect.errorCode": "エラーコード: {code}"
 }

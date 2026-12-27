@@ -2,6 +2,8 @@
 
 ## Overview
 
+**생성 이미지 대기·도착 효과 (source/local):** `frontend/src/lib/imageEffect/`가 설정(`config.ts`: 기본 조합 `fbm`+`halftone`, 패턴·리빌 각 9종), 패턴 필드(`patterns.ts`), WebGL 2 셰이더(`renderer.ts`), 단일 애니메이션 루프(`stage.ts`)와 WebGL 2 없는 2D/CSS 경로(`fallback.ts`)를 소유한다. 화면 경계는 `ImageEffectBox.svelte` 하나이며 채팅(`ChatImageProgress`, `GeneratedImagePreview`)과 Image Studio(대기·결과·갤러리·상세)가 사용한다. 페이지의 WebGL 2 context 하나가 화면 밖 canvas에 그린 결과를 상자별 2D canvas로 복사하고, 화면 밖 상자는 그리지 않으며, 도착이 끝난 상자는 canvas와 texture를 해제해 `<img>`만 남긴다. 상태는 기존 run journal과 Image Studio run에서만 파생하며 백엔드·API·Lumen 계약은 바뀌지 않는다. 조정 패널은 `dashboard/chat/+layout.svelte`의 `dev` 분기에서만 동적 import한다.
+
 **Mobile HPC reservations (source/local):** The resident timeline uses the shared mobile viewport and the measured scrollport to show six hours by default without side labels. A filter sheet binds to the same schedule state; help and a browser-local first-visit disclosure retain the existing guidance. The resident booking form opts into the mobile full-screen `Modal`; its sticky actions, GPU checklist, mutation contracts and power-mode logic remain independent. No API or schema change.
 
 **Resident CPU and detail layout (source/local):** A successful readiness pass may read bounded `lscpu -J` output as the management account over pinned SSH. The existing registry JSON stores advisory guest CPU model and topology; generic models and missing facts remain unknown. The detail panel places its close button next to the title, and resident graph axes use compact labels independently of detailed timestamps. No SQL migration is needed.
@@ -2748,9 +2750,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "278cb3358d38d807a88f19834d4658e4a6563ab55c0a7569eee8f7c953743bb6",
-  "reviewed_at": "2026-12-27T22:55:13Z",
-  "summary": "1.58.34 통합 검증: MCP 권한 요약 구분 공백 수정과 병합 동작에 맞춘 테스트 갱신, 구조·API·스키마 영향 없음"
+  "source_sha256": "bef534631f4e1994704482e39ab28e070100df279990f3e95881b9e79fb9f9ee",
+  "reviewed_at": "2026-12-27T23:02:16Z",
+  "summary": "1.58.34 통합: 생성 이미지 대기·도착 효과(feat/image-effects) 병합 검토, 프런트 표시만 변경하며 백엔드 API·스키마·배포 변경 없음"
 }
 ```
 <!-- architecture-review:end -->
