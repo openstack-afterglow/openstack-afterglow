@@ -279,5 +279,19 @@
 	"power.stopping": "Đang tắt",
 	"power.guestBusy": "Máy vẫn bật vì có phiên đăng nhập hoặc tiến trình của người dùng.",
 	"power.unknown": "Máy vẫn bật vì không xác minh được trạng thái rảnh hoặc việc tắt đúng quy trình.",
-	"power.workBusy": "Máy vẫn bật để thu hồi quyền truy cập, sử dụng thủ công hoặc hoàn tất thao tác."
+	"power.workBusy": "Máy vẫn bật để thu hồi quyền truy cập, sử dụng thủ công hoặc hoàn tất thao tác.",
+	"tools.title": "Công cụ đặt chỗ",
+	"tools.pending": "Đang chờ thiết lập.",
+	"tools.ready": "Đã sẵn sàng: curl, wget, chứng chỉ CA, uv và uvx.",
+	"tools.preserved": "Không thay đổi uv hoặc uvx hiện có.",
+	"tools.unsupported": "Không hỗ trợ hệ điều hành hoặc kiến trúc này.",
+	"tools.interrupted": "Quá trình cài đặt bị gián đoạn.",
+	"tools.packages": "Không thể cài các gói còn thiếu. Trình quản lý gói có thể đang bị khóa hoặc không truy cập được kho gói.",
+	"tools.download": "Không thể tải uv xuống.",
+	"tools.checksum": "Tổng kiểm của tệp nén uv không khớp.",
+	"tools.install": "Không thể đặt tệp thực thi uv.",
+	"tools.unreachable": "Không thể kết nối với máy khách hoặc đọc trạng thái.",
+	"tools.unreported": "Máy khách chưa báo cáo trạng thái công cụ.",
+	"tools.unknown": "Không thể xem trạng thái công cụ.",
+	"tools.retry": "Lần kiểm tra tiếp theo: {time}"
 }

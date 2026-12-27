@@ -882,6 +882,8 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스는 기본으로 만료되지 않는다(아래 "상주 인스턴스의 만료 없음").
 
+**예약 게스트 기본 도구.** `reservation-guest-tools` 분산 background role은 접근 scheduler와 별개로 준비된 상주/연결/외부 게스트의 pinned 관리 SSH를 사용한다. 외부 설정 스크립트와 예약별 Linux cloud-init도 같은 root 전용 systemd timer를 준비한다. 설치·재시도 및 소유권은 게스트 파일에, advisory readback과 backoff는 Redis에 보관한다. 예약별 VM은 프로젝트와 예약 ID를 확인한 뒤 Nova 콘솔의 제한된 상태 코드만 읽는다. 기존 예약 설정/인스턴스 상세의 `guest_tools`는 접근 여부를 결정하지 않는다. 설치·연결 해제 계약: [예약 게스트 도구](docs/reservation-guest-tools.md).
+
 **등록 인스턴스의 예약 전원 제어.** 도메인 예약 방식(`on_demand`/`resident`)과 별개로, 상주형 도메인의 `managed` 인스턴스는 `instance_request["power_mode"]="on_demand"`로 opt-in할 수 있다(`PUT …/resident-instances/{id}/power`, 도메인 매니저, `confirm_shutdown` 필수). 값이 없으면 상주다. `gpu_resident_power`가 상주 worker의 유지 tick 안에서 Nova 상태를 보고 `ready→stopping→off→starting→ready`를 진행한다. 상태·시도 기록은 `instance_request["power"]`에 두고 schema migration은 없다. 요청은 보내기 전에 row lock과 이전 기록 비교로 선점해 여러 worker가 한 번만 보낸다. 종료는 선점 뒤 resident lock 아래에서 예약·작업·Nova 상태·디스크를 다시 읽고, 게스트 스크립트가 같은 SSH 명령 안에서 사용 여부를 확인한 직후 `systemctl poweroff`를 실행한다(`nova stop`은 timeout 뒤 강제 종료하므로 쓰지 않는다). 확인 불가는 켜 둔다. 기동은 최대 4회다. `off` 인스턴스도 GPU를 점유한다. 비상주 예약의 시작은 서버 시계 기준 `on_demand_lead_minutes` 이후여야 한다.
 
 **상주 인스턴스의 만료 없음.** 워커가 만드는(`managed`) 상주 인스턴스의 일정은 `source=gpu-reservation`, `action=warn`, `expires_at=9999-12-31T00:00:00+00:00`으로 Nova metadata에 저장하고 API에서는 `expires_at: null`로 읽는다. 이 세 값이 모두 맞을 때만 만료 없음이며 다른 일정의 같은 날짜는 평범한 날짜다. 일정 metadata를 비우지 않는 이유는 두 가지다. 일정이 없는 GPU 서버는 scheduler가 한 달 일정으로 다시 등록하고, rolling update나 rollback 중의 이전 버전도 이 값을 유효한 날짜로 읽어야 한다. 1.58.10까지는 `_creation_schedule`이 `expires_at=None`을 일반 요청의 "기본 한 달"로 해석해 상주 인스턴스에도 한 달을 채웠다.
@@ -2695,9 +2697,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "23db4dabdaa95a052936519ad22857234d3f387b50c8c8fd51d82d5e9776ad13",
-  "reviewed_at": "2026-12-27T03:00:42Z",
-  "summary": "Isolate reservation tool scheduling and advisory status from SSH access"
+  "source_sha256": "c048c74e0f48e1498eebf784ff2ec749e1e62d00ddeecc10cc4c286e4bc5201f",
+  "reviewed_at": "2026-12-27T03:06:56Z",
+  "summary": "Document tool status, per-user environments and conservative disconnect ownership"
 }
 ```
 <!-- architecture-review:end -->

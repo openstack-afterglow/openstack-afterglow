@@ -462,7 +462,7 @@ main() {
     finished=1
 }
 
-# Optional tools run in their own unit; do not wait for the package manager or download.
+# Optional tools run in their own unit; do not wait for package installation or downloads.
 queue_guest_tools() {
 __AFTERGLOW_GUEST_TOOLS__
 }

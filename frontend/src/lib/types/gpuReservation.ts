@@ -1,3 +1,4 @@
+import type { GuestToolsStatus } from './compute';
 export type GpuReservationMode = 'on_demand' | 'resident';
 
 export interface ReservationInstance {
@@ -180,6 +181,7 @@ export interface ResidentPower {
 }
 
 export interface ResidentInstance {
+	guest_tools?: GuestToolsStatus | null;
 	gpu_device_limit_enabled?: boolean;
 	resident_id: string;
 	name: string;

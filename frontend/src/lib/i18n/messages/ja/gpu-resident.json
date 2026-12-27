@@ -279,5 +279,19 @@
 	"power.stopping": "シャットダウン中",
 	"power.guestBusy": "ログインセッションまたはユーザープロセスがあるため起動したままにします。",
 	"power.unknown": "未使用または正常終了を確認できないため起動したままにします。",
-	"power.workBusy": "アクセスの整理、手動使用、または処理中の作業のため起動したままにします。"
+	"power.workBusy": "アクセスの整理、手動使用、または処理中の作業のため起動したままにします。",
+	"tools.title": "予約用ツール",
+	"tools.pending": "セットアップを待っています。",
+	"tools.ready": "curl、wget、CA 証明書、uv、uvx を利用できます。",
+	"tools.preserved": "既存の uv または uvx は変更していません。",
+	"tools.unsupported": "この OS またはアーキテクチャには対応していません。",
+	"tools.interrupted": "インストールが中断されました。",
+	"tools.packages": "不足パッケージをインストールできませんでした。パッケージ管理のロックやリポジトリへの接続を確認してください。",
+	"tools.download": "uv をダウンロードできませんでした。",
+	"tools.checksum": "uv アーカイブのチェックサムが一致しません。",
+	"tools.install": "uv の実行ファイルを配置できませんでした。",
+	"tools.unreachable": "ゲストへの接続または状態の取得ができませんでした。",
+	"tools.unreported": "ゲストはまだツールの状態を報告していません。",
+	"tools.unknown": "ツールの状態を確認できません。",
+	"tools.retry": "次回確認: {time}"
 }
