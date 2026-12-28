@@ -2754,8 +2754,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "180d5655385a1bb3df45debf7f8628d95ef1ed792456d562fba6d56cd90dd847",
-  "reviewed_at": "2026-12-28T10:02:52Z",
+  "source_sha256": "2f5e7f58e7898bdb1dab4177255cb8e61799cafdac0000edbbe81d2d2dd3776a",
+  "reviewed_at": "2026-12-28T10:26:35Z",
   "summary": "Docs: MCP API-style reference, permission selector and in-docs release notes"
 }
 ```
