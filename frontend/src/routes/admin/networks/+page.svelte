@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableState from '$lib/components/ui/TableState.svelte';
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -38,7 +39,6 @@
 	let ownerNames = $state<ReadonlyMap<string, string>>(new Map());
 	let ownerDomains = $state<ReadonlyMap<string, string>>(new Map());
 	let ownerWarning = $state(false);
-	let search = $state('');
 	let displayPage = $state(1);
 	let pageSize = $state(20);
 	let analyticsOpen = $state(false);
@@ -46,28 +46,27 @@
 	let timeseriesGeneration = 0;
 	let scopeGeneration = 0;
 	const columns: TableColumn<AdminNetwork>[] = $derived([
-		{ key: 'name', label: t('adminNetworkTable.name'), value: (row) => row.name || row.id },
+		{ key: 'name', label: t('adminNetworkTable.name'), value: (row) => row.name || row.id, searchText: (row) => [row.id] },
 		{ key: 'owner', label: t('adminNetworkTable.owner'), value: (row) => row.project_id, format: (_value, row) => row.project_id ? ownerNames.get(row.project_id) ?? row.project_name ?? row.project_id : '—' },
 		{ key: 'status', label: t('adminNetworkTable.status'), value: (row) => row.status },
 		{ key: 'type', label: t('adminNetworkTable.type'), value: (row) => `${row.is_external ? t('adminNetworkTable.external') : t('adminNetworkTable.internal')}${row.is_shared ? ` · ${t('adminNetworkTable.shared')}` : ''}` },
 		{ key: 'subnets', label: t('adminNetworkTable.subnets'), value: (row) => row.subnets.length },
 	]);
-	const view = createTableView({ locale: intlLocale, rows: () => networks, columns: () => columns, search: () => search,
-		searchable: (row) => [row.name, row.id, row.project_id, row.project_name, row.project_id ? ownerNames.get(row.project_id) : '', row.status, row.is_external ? t('adminNetworkTable.external') : t('adminNetworkTable.internal'), row.is_shared ? t('adminNetworkTable.shared') : ''].filter((value) => value != null).map(String) });
+	const view = createTableView({ locale: intlLocale, rows: () => networks, columns: () => columns});
 	let viewOwner = '';
 	$effect(() => {
 		const owner = JSON.stringify([$auth.userId, $auth.projectId, Boolean($auth.token)]);
-		if (owner !== viewOwner) { viewOwner = owner; search = ''; view.reset(); }
+		if (owner !== viewOwner) { viewOwner = owner; view.reset(); }
 	});
 	const filteredNetworks = $derived(view.rows);
-	const hasFilters = $derived(Boolean(search || Object.keys(view.filters).length || view.sort));
+	const hasFilters = $derived(Boolean(Object.keys(view.filters).length || view.sort));
 	const pageCount = $derived(Math.max(1, Math.ceil(filteredNetworks.length / pageSize)));
 	const visibleNetworks = $derived(filteredNetworks.slice((Math.min(displayPage, pageCount) - 1) * pageSize, Math.min(displayPage, pageCount) * pageSize));
-	$effect(() => { search; view.filters; view.sort; pageSize; displayPage = 1; });
+	$effect(() => { view.filters; view.sort; pageSize; displayPage = 1; });
 	$effect(() => { if (displayPage > pageCount) displayPage = pageCount; });
 
 	function resetFilters() {
-		search = '';
+
 		view.reset();
 	}
 
@@ -226,6 +225,12 @@
 
 </script>
 
+{#snippet tableState()}
+	<TableState loading={loading && !hasInventory} {error} total={networks.length} empty={t('networksPage.empty')} label={t('networksPage.loading')}>
+		{#snippet actions()}{#if error}<Button variant="secondary" size="sm" onclick={() => refreshAll(true)}>{t('networksPage.retry')}</Button>{/if}{/snippet}
+	</TableState>
+{/snippet}
+
 <PageShell>
 	<PageHeader breadcrumb={t('networksPage.breadcrumb')} title={hasInventory ? `${t('networksPage.title')} (${networks.length})` : t('networksPage.title')}>
 		{#snippet meta()}
@@ -243,29 +248,26 @@
 	</PageHeader>
 
 	<ResourceToolbar label={t('networksPage.filters.label')} class="mb-3">
-		<TableControls {view} id="network-search" bind:search label={t('networksPage.filters.search')} placeholder={t('networksPage.filters.searchPlaceholder')} class="lg:hidden" />
+		<TableControls {view} class="lg:hidden" />
 		<Button variant="ghost" size="sm" disabled={!hasFilters} onclick={resetFilters}>{t('networksPage.filters.reset')}</Button>
 		{#snippet actions()}
 			<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={loading} onManualRefresh={() => refreshAll(true)} />
 		{/snippet}
 	</ResourceToolbar>
-	
-	{#if error}
+
+	{#if error && visibleNetworks.length}
 		<Alert tone="danger" title={t('networksPage.error.loadTitle')}>
 			{error}
 			{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => refreshAll(true)}>{t('networksPage.retry')}</Button>{/snippet}
 		</Alert>
 	{/if}
 	{#if ownerWarning}<Alert tone="warning" title={t('networksPage.ownerWarning')}>{t('networksPage.ownerWarningBody')}</Alert>{/if}
-	{#if loading && !hasInventory}
-		<LoadingState variant="surface" label={t('networksPage.loading')} />
-	{:else}
 	<AdminNetworkTable
+		placeholder={tableState}
 		networks={visibleNetworks}
 		{view}
 		{ownerNames}
 		{ownerDomains}
-		emptyMessage={hasInventory ? (hasFilters ? t('networksPage.noMatches') : t('networksPage.empty')) : ''}
 		onRowClick={(id) => goto(`/admin/networks/${id}`)}
 		onEdit={(n) => { editNet = n; }}
 		onDelete={(n) => { deleteNet = n; }}
@@ -277,7 +279,6 @@
 		</Field>
 		<Pagination class="!mt-0" page={displayPage} totalPages={pageCount} hasPrev={displayPage > 1} hasNext={displayPage < pageCount} onPrev={() => displayPage--} onNext={() => displayPage++} />
 	</div>
-	{/if}
 	{#if !api.scoped}
 		<details class="mt-4 rounded-lg border border-line bg-surface-base" bind:open={analyticsOpen}>
 			<summary class="cursor-pointer px-4 py-3 text-sm font-medium text-ink-1">{t('list.analytics')}</summary>

@@ -71,6 +71,7 @@ class Keystone:
             {"id": "tenant-b", "name": "Beta", "enabled": True},
         ]
         self.users, self.projects, self.assignments = [], [], []
+        self.group_rows = []
         self.groups = {}
         self.roles = {"r-admin": "admin", "r-member": "member", "r-reader": "reader", "r-service": "service"}
         self.providers = []
@@ -103,6 +104,17 @@ class Keystone:
             key, rows = "domains", self.domains
         elif path == "/projects":
             key, rows = "projects", self.projects
+        elif path == "/groups":
+            key = "groups"
+            rows = [
+                r
+                for r in self.group_rows
+                if (
+                    r["domain_id"] == params["domain_id"]
+                    if "domain_id" in params
+                    else r["domain_id"] not in self.separate_drivers
+                )
+            ]
         elif path == "/roles":
             # Roles owned by a domain are left out, as Keystone does.
             key, rows = "roles", [{"id": i, "name": n} for i, n in self.roles.items() if not i.startswith("d-")]
@@ -490,6 +502,57 @@ async def test_projects_of_every_domain_newest_first(app, native, monkeypatch):
     assert {p["domain_id"] for p in body["items"]} == {"tenant-a", "tenant-b"}
 
 
+def group(group_id, domain="tenant-a", **extra):
+    return {"id": group_id, "name": group_id, "domain_id": domain, "description": "", **extra}
+
+
+async def test_groups_of_every_domain_newest_first_without_projections(app, native, monkeypatch):
+    from app.services import domain_projects
+
+    native.group_rows = [
+        group("g1", name="ops"),
+        group("g2", "tenant-b", name="ops", description="b"),
+        group("hidden", "tenant-b", name=domain_projects._PROJECTION_PREFIX + "x"),
+    ]
+    times = {"g2": "2026-06-02T00:00:00+00:00", "g1": "2026-06-01T00:00:00+00:00"}
+    monkeypatch.setattr(activity, "get_resource_creation_times", AsyncMock(return_value=times))
+    response = await get(app, "/groups/directory")
+    body = response.json()
+    assert response.headers["cache-control"] == "no-store, private"
+    assert [(g["id"], g["domain_id"]) for g in body["items"]] == [("g2", "tenant-b"), ("g1", "tenant-a")]
+    assert body["total"] == 2 and body["complete"] is True and body["domains_complete"] is True
+    assert [d["id"] for d in body["domains"]] == ["tenant-a", "tenant-b"]
+
+
+async def test_groups_are_cached_complete_and_need_few_calls(app, native, cache):
+    native.page_size = 1000
+    native.group_rows = [group(f"g{i}", "tenant-a" if i % 2 else "tenant-b") for i in range(3000)]
+    assert (await get(app, "/groups/directory")).json()["total"] == 3000
+    assert len([1 for path, _ in native.calls if path == "/groups"]) == 3
+    native.calls.clear()
+    await get(app, "/groups/directory")
+    assert not [1 for path, _ in native.calls if path == "/groups"]
+    assert identity_directory.GROUPS_KEY.startswith("afterglow:admin:groups:")
+    native.truncate.add("/groups")
+    assert (await get(app, "/groups/directory", refresh="true")).json()["complete"] is False
+    native.fail.add("/groups")
+    failed = await get(app, "/groups/directory", refresh="true")
+    assert failed.status_code == 503 and "native-secret-detail" not in failed.text
+
+
+async def test_groups_of_separate_domain_drivers_are_included(app, native):
+    native.separate_drivers = {"tenant-b"}
+    native.group_rows = [group("g1"), group("g2", "tenant-b")]
+    assert {g["id"] for g in (await get(app, "/groups/directory")).json()["items"]} == {"g1", "g2"}
+
+
+async def test_unreadable_domain_names_do_not_block_groups(app, native, monkeypatch):
+    native.group_rows = [group("g1")]
+    monkeypatch.setattr(identity_directory, "read_domains", lambda conn: {"items": [], "complete": False})
+    body = (await get(app, "/groups/directory")).json()
+    assert body["total"] == 1 and body["domains_complete"] is False
+
+
 async def test_activity_card_covers_all_domains_without_a_filter(app, monkeypatch):
     events = AsyncMock(return_value=[])
     monkeypatch.setattr(activity, "list_user_management_events", events)
@@ -497,7 +560,9 @@ async def test_activity_card_covers_all_domains_without_a_filter(app, monkeypatc
     events.assert_awaited_once_with(limit=10, before_id=None)
 
 
-@pytest.mark.parametrize("path", ["/users/directory", "/projects/directory", "/users/activity"])
+@pytest.mark.parametrize(
+    "path", ["/users/directory", "/projects/directory", "/groups/directory", "/domains/quotas", "/users/activity"]
+)
 async def test_only_system_administrators_read_the_listing(non_admin_client, path):
     assert (await non_admin_client.get(f"/api/v1/admin{path}")).status_code == 403
 
@@ -505,6 +570,7 @@ async def test_only_system_administrators_read_the_listing(non_admin_client, pat
 async def test_single_domain_routes_still_require_a_domain(app):
     assert (await get(app, "/users")).status_code == 422
     assert (await get(app, "/projects")).status_code == 422
+    assert (await get(app, "/groups")).status_code == 422
 
 
 async def test_row_domain_guard(monkeypatch):

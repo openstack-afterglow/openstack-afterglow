@@ -33,11 +33,8 @@
 
 	let showForm = $state(false);
 	let newUser = $state({ name: '', password: '', databases: '' });
-	let search = $state('');
 	const view = createTableView<DbUser>({
 		rows: () => users,
-		search: () => search,
-		searchable: (u) => [u.name, u.host ?? '', ...(u.databases?.map((db) => db.name) ?? [])],
 		locale: intlLocale,
 		columns: () => [
 			{ key: 'name', label: tr('labels.name'), value: (u) => u.name },
@@ -80,7 +77,7 @@
 		</div>
 	{/if}
 	<div class="mb-3 space-y-3">
-		<TableControls {view} id="admin-database-users-search" label={tc('table.search')} bind:search class={view.rows.length ? 'lg:hidden' : ''} />
+		<TableControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
 	{#if loadError}
 		<p role="alert" class="text-state-danger-text text-sm">{loadError}</p>

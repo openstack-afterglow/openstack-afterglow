@@ -45,24 +45,21 @@
 		return time === null ? value : times.format(time);
 	}
 
-	let applicationSearch = $state(''), keySearch = $state('');
 	const applicationColumns = $derived<TableColumn<OwnApplication>[]>([
-		{ key: 'name', label: t('keypairs.name'), value: row => row.name, filterable: false },
+		{ key: 'name', label: t('keypairs.name'), value: row => row.name, searchText: row => [row.id, row.description] },
 		{ key: 'roles', label: t('apiAccess.roles'), value: row => roleNames(row).join(', '), filterValues: roleNames },
 		{ key: 'expiry', label: t('apiAccess.expiry'), value: row => expiryTime(row.expires_at), filterValues: row => [credentialExpiry(row.expires_at)], format: (_, row) => expiryLabel(credentialExpiry(row.expires_at)) },
 	]);
 	const keyColumns = $derived<TableColumn<OwnAccessKey>[]>([
-		{ key: 'name', label: t('keypairs.name'), value: keyName, filterable: false },
-		{ key: 'access', label: t('apiAccess.key.access'), value: row => row.access, filterable: false },
+		{ key: 'name', label: t('keypairs.name'), value: keyName },
+		{ key: 'access', label: t('apiAccess.key.access'), value: row => row.access },
 		{ key: 'created', label: t('apiAccess.key.created'), value: row => expiryTime(row.created_at), format: (_, row) => row.created_at ? timeLabel(row.created_at) : '—' },
 	]);
 	const applicationView = createTableView<OwnApplication>({
-		locale: () => intlLocale(), rows: () => ctrl.rows.application ?? [], columns: () => applicationColumns, search: () => applicationSearch,
-		searchable: row => [row.name, row.description, row.id, ...roleNames(row)],
+		locale: () => intlLocale(), rows: () => ctrl.rows.application ?? [], columns: () => applicationColumns,
 	});
 	const keyView = createTableView<OwnAccessKey>({
-		locale: () => intlLocale(), rows: () => ctrl.rows.key ?? [], columns: () => keyColumns, search: () => keySearch,
-		searchable: row => [keyName(row), row.access],
+		locale: () => intlLocale(), rows: () => ctrl.rows.key ?? [], columns: () => keyColumns,
 	});
 
 	// The tutorial deletes only what this page issued during its life.
@@ -147,7 +144,7 @@
 					<Alert class="mb-3">{ctrl.listErrors[kind]} <Button variant="ghost" size="sm" onclick={() => void ctrl.load()}>{t('apiAccess.retry')}</Button></Alert>
 				{/if}
 				{#if kind === 'application'}
-					<TableControls view={applicationView} id={`${uid}-application-search`} bind:search={applicationSearch} label={t('apiAccess.application.search')} class="mb-3" />
+					<TableControls view={applicationView} class="mb-3" />
 					<ResponsiveTable>
 						{#snippet cards()}
 							{#each applicationView.rows as row (row.id)}
@@ -172,7 +169,7 @@
 						</table></TableShell>
 					</ResponsiveTable>
 				{:else}
-					<TableControls view={keyView} id={`${uid}-key-search`} bind:search={keySearch} label={t('apiAccess.key.search')} class="mb-3" />
+					<TableControls view={keyView} class="mb-3" />
 					<ResponsiveTable>
 						{#snippet cards()}
 							{#each keyView.rows as row (row.id)}

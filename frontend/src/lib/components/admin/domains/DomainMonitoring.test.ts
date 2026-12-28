@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auth } from '$lib/stores/auth';
@@ -43,7 +44,7 @@ describe('whole-domain observations', () => {
     mocks.monitoring.mockResolvedValueOnce({ ...snapshot, requests: { ...snapshot.requests, services: [{ service: 'nova-api', requests: 4, errors: 1 }] } }).mockResolvedValue(snapshot);
     render(DomainMonitoringComponent, { domainId: 'tenant-a', domainName: 'Research' });
     const section = (await screen.findByText('nova-api')).closest('section')!;
-    await fireEvent.input(within(section).getByRole('searchbox', { name: common('table.search') }), { target: { value: '^nova-api$' } });
+    await filterRows('^nova-api$', { root: section });
     const filterName = common('table.filterColumn', { column: t('monitor.service') });
     await fireEvent.click(within(section).getByRole('button', { name: filterName }));
     let popup = screen.getByRole('dialog', { name: filterName });
@@ -55,7 +56,7 @@ describe('whole-domain observations', () => {
     const table = within(section).getByRole('table') as HTMLTableElement;
     expect(empty.closest('tr')).toBe(table.tBodies[0].rows[0]);
     expect(empty.closest('td')?.colSpan).toBe(table.tHead?.rows[0].cells.length);
-    expect((within(section).getByRole('searchbox', { name: common('table.search') }) as HTMLInputElement).value).toBe('^nova-api$');
+    expect(activeFilters(section)).toHaveLength(1);
     await fireEvent.click(within(section).getByRole('button', { name: filterName }));
     popup = screen.getByRole('dialog', { name: filterName });
     expect((within(popup).getByRole('checkbox', { name: 'nova-api' }) as HTMLInputElement).checked).toBe(true);

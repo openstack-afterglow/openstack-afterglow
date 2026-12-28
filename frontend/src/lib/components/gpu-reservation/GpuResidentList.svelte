@@ -38,21 +38,19 @@
 
 	interface Row { resident: ResidentStatus; state: ResidentStateView; project: string }
 	const METRIC_MAX_AGE_MS = 10 * 60_000;
-	let search = $state('');
 	const rows = $derived((residents ?? []).map((resident): Row => ({
 		resident, state: residentStateView(resident, now, fresh),
 		project: projects.find((entry) => entry.id === resident.project_id)?.name ?? resident.project_id ?? '—',
 	})));
 	const columns = $derived.by((): TableColumn<Row>[] => [
-		{ key: 'name', label: tr('resident.name'), value: (row) => row.resident.name, filterable: false },
+		{ key: 'name', label: tr('resident.name'), value: (row) => row.resident.name, searchText: ({ resident }) => [resident.floating_ip, resident.fixed_ip] },
 		{ key: 'project', label: tg('column.project'), value: (row) => row.project },
 		{ key: 'gpu', label: 'GPU', value: (row) => row.resident.gpu_profile || gpuLabel(row.resident) },
 		{ key: 'state', label: tg('column.status'), value: (row) => row.state.label },
 		{ key: 'access', label: t('list.address'), value: (row) => accessLabel(row.resident) },
 	]);
 	const view = createTableView<Row>({
-		rows: () => rows, columns: () => columns, search: () => search, locale: intlLocale,
-		searchable: ({ resident, project, state }) => [resident.name, project, state.label, gpuLabel(resident), resident.architecture ?? '', resident.cpu_model ?? '', resident.floating_ip ?? '', resident.fixed_ip ?? ''],
+		rows: () => rows, columns: () => columns, locale: intlLocale,
 	});
 
 	function accessLabel(resident: ResidentStatus): string {
@@ -152,7 +150,7 @@
 	</div>
 {/snippet}
 
-<TableControls {view} id="gpu-resident-search" bind:search class="lg:hidden" />
+<TableControls {view} class="lg:hidden" />
 <ResponsiveTable embedded>
 	{#snippet cards()}
 		{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}

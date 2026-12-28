@@ -12,17 +12,17 @@
 	import { ResponsiveTable, CompactResourceCard } from '$lib/components/ui';
 
 	const s = useFileStorageDetailController();
- let { search = $bindable(''), tableState }: { search?: string; tableState: TableViewState } = $props();
+ let { tableState }: { tableState: TableViewState } = $props();
  const searchId = $props.id();
  const entries = $derived(Object.entries(s.fileStorage?.metadata ?? {}));
  const columns = $derived<TableColumn<[string,string]>[]>([{ key: 'key', label: commonT('table.key'), value: row => row[0] },{ key: 'value', label: commonT('table.value'), value: row => row[1] }]);
  // Parent retains this object across error-gated remounts; scope resets mutate it in place.
- const view = createTableView({ state: untrack(() => tableState), locale: intlLocale,rows: () => entries, columns: () => columns, search: () => search, searchable: row => row});
+ const view = createTableView({ state: untrack(() => tableState), locale: intlLocale,rows: () => entries, columns: () => columns});
 </script>
 
 <div class="bg-surface-base border border-line rounded-lg p-5">
 	<h3 class="text-xs font-semibold text-ink-2 uppercase tracking-wide mb-3">{t('metadata.title')}</h3>
-	<TableControls {view} id={searchId} bind:search class="lg:hidden" />
+	<TableControls {view} class="lg:hidden" />
 {#if entries.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{commonT('table.missing')}</p>
 {:else if view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
 <ResponsiveTable>

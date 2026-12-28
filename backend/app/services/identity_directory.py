@@ -1,4 +1,4 @@
-"""Complete cross-domain user and project listings for system administrators.
+"""Complete cross-domain user, project and group listings for system administrators.
 
 Cost model: one Keystone call per collection, one per identity provider and one per group that
 holds a role. Nothing here is proportional to the number of users. Browsers receive the whole
@@ -32,6 +32,7 @@ USERS_KEY = "afterglow:admin:users:directory"
 ROLES_KEY = "afterglow:admin:users:roles"
 FEDERATION_KEY = "afterglow:admin:users:federation"
 PROJECTS_KEY = "afterglow:admin:projects:*all"
+GROUPS_KEY = "afterglow:admin:groups:directory"
 # Changes made outside Afterglow (Horizon, CLI) become visible after at most this long.
 TTL_SECONDS = 60
 
@@ -98,9 +99,19 @@ def _identified(rows: list[dict], kind: str) -> list[dict]:
 # --------------------------------------------------------------------------- domains
 
 
+def domain_name(row: dict) -> str:
+    """The displayed name, or the ID when the stored name cannot be shown."""
+    from app.services import domain_display
+
+    try:
+        return domain_display.display_name(row)
+    except HTTPException:
+        return row["id"]
+
+
 def read_domains(conn) -> dict:
     """Domain names for the column, the filter and the create dialogs. Never blocks the listing."""
-    from app.services import account_spaces, domain_display
+    from app.services import account_spaces
 
     try:
         rows, complete = _collection(conn, "/domains", "domains")
@@ -112,14 +123,10 @@ def read_domains(conn) -> dict:
         if not _text(row.get("id")):
             complete = False
             continue
-        try:
-            name = domain_display.display_name(row)
-        except HTTPException:
-            name = row["id"]
         items.append(
             {
                 "id": row["id"],
-                "name": name,
+                "name": domain_name(row),
                 "enabled": row.get("enabled") is True,
                 "kind": account_spaces.domain_kind(row),
             }
@@ -138,29 +145,33 @@ def _parallel(call, values: list) -> list:
         return list(pool.map(call, values))
 
 
-def _read_users(conn) -> dict:
-    """One listing, plus one per domain it does not mention.
+def _every_domain(conn, path: str, key: str, kind: str) -> tuple[list[dict], bool, set[str]]:
+    """One listing, plus one per domain it does not mention. The set names those separate domains.
 
     A Keystone with a separate identity driver per domain silently answers the unfiltered request
     with the caller's own domain. Domains without rows are therefore asked for by name.
     """
-    rows, complete = _collection(conn, "/users", "users")
+    rows, complete = _collection(conn, path, key)
     domains, domains_complete = _collection(conn, "/domains", "domains")
     covered = {row.get("domain_id") for row in rows}
     others = sorted({_text(row.get("id")) for row in domains} - covered - {""})
     separate = set()
     for domain_id, (extra, extra_complete) in zip(
         others,
-        _parallel(lambda domain_id: _collection(conn, "/users", "users", domain_id=domain_id), others),
+        _parallel(lambda domain_id: _collection(conn, path, key, domain_id=domain_id), others),
         strict=True,
     ):
         complete = complete and extra_complete
         if any(row.get("domain_id") != domain_id for row in extra):
-            raise ValueError("Keystone returned a user of another domain")
+            raise ValueError(f"Keystone returned a {kind} of another domain")
         if extra:
             separate.add(domain_id)
             rows.extend(extra)
-    complete = complete and domains_complete
+    return rows, complete and domains_complete, separate
+
+
+def _read_users(conn) -> dict:
+    rows, complete, separate = _every_domain(conn, "/users", "users", "user")
     users = []
     for row in _identified(rows, "user"):
         users.append(
@@ -585,7 +596,7 @@ async def home_domain_guard(user_id: str, domain_id: str | None = Query(None, mi
         await assert_home_domain([user_id], domain_id)
 
 
-# --------------------------------------------------------------------------- projects
+# --------------------------------------------------------------------------- projects and groups
 
 
 def _read_projects(conn) -> dict:
@@ -606,28 +617,69 @@ def _read_projects(conn) -> dict:
     }
 
 
-async def project_directory(conn, *, refresh: bool = False) -> dict:
+def _read_groups(conn) -> dict:
+    rows, complete, _ = _every_domain(conn, "/groups", "groups", "group")
+    return {
+        "items": [
+            {
+                "id": row["id"],
+                "name": _text(row.get("name")),
+                "description": _text(row.get("description")),
+                "domain_id": row["domain_id"],
+                "created_at": row.get("created_at"),
+            }
+            for row in _identified(rows, "group")
+        ],
+        "complete": complete,
+    }
+
+
+async def _inventory(conn, key: str, read, *, refresh: bool) -> dict:
+    """The cached listing. An incomplete one is returned but never stored."""
+
     def load():
-        result = _read_projects(conn)
+        result = read(conn)
         if not result["complete"]:
             raise _Partial(result)
         return result
 
-    async def inventory():
-        try:
-            return await cached_call(PROJECTS_KEY, TTL_SECONDS, load, refresh=refresh)
-        except _Partial as partial:
-            return partial.value
-
     try:
-        listing, domains = await asyncio.gather(inventory(), asyncio.to_thread(read_domains, conn))
+        return await cached_call(key, TTL_SECONDS, load, refresh=refresh)
+    except _Partial as partial:
+        return partial.value
+
+
+async def _directory(conn, key: str, read, *, refresh: bool, keep=None) -> dict:
+    try:
+        listing, domains = await asyncio.gather(
+            _inventory(conn, key, read, refresh=refresh), asyncio.to_thread(read_domains, conn)
+        )
+        items = [item for item in listing["items"] if keep is None or keep(item)]
     except Exception as exc:
-        _logger.warning("Project directory is unavailable (%s)", type(exc).__name__)
+        _logger.warning("Identity directory %s is unavailable (%s)", key, type(exc).__name__)
         raise public_service_error(503, "identity_unavailable") from exc
     return {
-        "items": listing["items"],
-        "total": len(listing["items"]),
+        "items": items,
+        "total": len(items),
         "complete": listing["complete"],
         "domains": domains["items"],
         "domains_complete": domains["complete"],
     }
+
+
+async def project_directory(conn, *, refresh: bool = False) -> dict:
+    return await _directory(conn, PROJECTS_KEY, _read_projects, refresh=refresh)
+
+
+async def group_directory(conn, *, refresh: bool = False) -> dict:
+    """Every group of every domain except the internal manager projections."""
+    from app.services import domain_projects
+
+    # Filtered after the cache as well: the marker decides, not the age of the snapshot.
+    return await _directory(
+        conn,
+        GROUPS_KEY,
+        _read_groups,
+        refresh=refresh,
+        keep=lambda group: not domain_projects._is_projection_group(group),
+    )

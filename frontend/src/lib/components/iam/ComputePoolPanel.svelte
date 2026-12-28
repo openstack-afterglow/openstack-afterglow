@@ -13,7 +13,7 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { Alert, Button, Card, Field, TextInput, SearchSelect } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
-	let { domainId, adminMode = false, session, blocked = false }: { domainId: string; adminMode?: boolean; session?: IamSession; blocked?: boolean } = $props();
+	let { domainId, adminMode = false, session, blocked = false, onSaved }: { domainId: string; adminMode?: boolean; session?: IamSession; blocked?: boolean; onSaved?: () => void } = $props();
 	const uid = $props.id();
 	let data = $state<ComputePool | null>(null);
 	let loading = $state(false), busy = $state(false), reloadRequired = $state(false);
@@ -77,7 +77,7 @@
 		try {
 			const snapshot = kind === 'pool' ? await owner.client.save(revision, enabled, limits as ComputeLimits) : kind === 'cap' ? await owner.client.saveProject(target, revision, limits as ComputeLimits) : await owner.client.removeProject(target, revision);
 			if (!owner.current()) return;
-			accept(snapshot); outcome = t('saved');
+			accept(snapshot); outcome = t('saved'); onSaved?.();
 		} catch (cause) { if (owner.current()) { fail(cause); reloadRequired = true; outcome = cause instanceof ApiError && cause.status < 500 ? '' : t('unknownOutcome'); } }
 		finally { if (owner.current()) busy = false; }
 	}
@@ -87,7 +87,7 @@
 		busy = true; error = ''; outcome = '';
 		try {
 			const snapshot = await owner.client.removeProject(projectId, revision);
-			if (owner.current()) { accept(snapshot); outcome = t('saved'); }
+			if (owner.current()) { accept(snapshot); outcome = t('saved'); onSaved?.(); }
 		} catch (cause) {
 			if (owner.current()) { fail(cause); reloadRequired = true; outcome = cause instanceof ApiError && cause.status < 500 ? '' : t('unknownOutcome'); }
 		} finally { if (owner.current()) busy = false; }
@@ -98,25 +98,22 @@
 	const poolValues = $derived(parseComputeLimits(poolDraft));
 	const capValues = $derived(data ? parseComputeLimits(capDraft, data.limits) : null);
 	const locked = $derived(blocked || loading || busy || reloadRequired || !allowed(true) || !data?.policy_ready || data.control_scope !== 'afterglow');
-	let poolSearch = $state('');
-	const poolView = createTableView<string>({ rows: () => data ? resources(data) : [], locale: () => intlLocale(), search: () => poolSearch, columns: () => [
+	const poolView = createTableView<string>({ rows: () => data ? resources(data) : [], locale: () => intlLocale(), columns: () => [
 		{ key: 'resource', label: tc('table.key'), value: key => label(key) },
 		{ key: 'usage', label: t('usage'), value: key => data?.usage[key] },
 		{ key: 'limit', label: t('limit'), value: key => data ? computePoolLimit(data.limits, key) : null },
 		{ key: 'remaining', label: t('remaining'), value: key => data?.available[key] }
 	] });
-	let capSearch = $state('');
-	const capView = createTableView<string>({ rows: () => data ? resources(data) : [], locale: () => intlLocale(), search: () => capSearch, columns: () => [
+	const capView = createTableView<string>({ rows: () => data ? resources(data) : [], locale: () => intlLocale(), columns: () => [
 		{ key: 'resource', label: tc('table.key'), value: key => label(key) },
 		{ key: 'limit', label: t('limit'), value: key => capDraft[key] ? Number(capDraft[key]) : null }
 	] });
-	let staleSearch = $state('');
-	const staleView = createTableView<string>({ rows: () => data?.stale_project_caps ?? [], locale: () => intlLocale(), search: () => staleSearch, columns: () => [
+	const staleView = createTableView<string>({ rows: () => data?.stale_project_caps ?? [], locale: () => intlLocale(), columns: () => [
 		{ key: 'project', label: t('project'), value: project => project }
 	] });
-	$effect(() => { void project; void lifecycleKey; void activeSession; untrack(() => { capSearch = ''; capView.reset(); }); });
-	$effect(() => { void lifecycleKey; void activeSession; untrack(() => { staleSearch = ''; staleView.reset(); }); });
-	$effect(() => { void lifecycleKey; void activeSession; untrack(() => { poolSearch = ''; poolView.reset(); }); });
+	$effect(() => { void project; void lifecycleKey; void activeSession; untrack(() => { capView.reset(); }); });
+	$effect(() => { void lifecycleKey; void activeSession; untrack(() => { staleView.reset(); }); });
+	$effect(() => { void lifecycleKey; void activeSession; untrack(() => { poolView.reset(); }); });
 </script>
 
 <Card surface="base" class="min-w-0">
@@ -131,12 +128,12 @@
 			<div class="flex flex-wrap gap-2 text-sm text-ink-2"><span>{t(`poolState.${data.state}`)}</span><span>{t('revision', { revision: data.revision })}</span><code class="break-all">{data.domain_id}</code></div>
 			<Alert tone={data.policy_ready && data.control_scope === 'afterglow' ? 'info' : 'warning'}>{data.policy_ready && data.control_scope === 'afterglow' ? t('policyReady') : t('policyUnavailable')}<p class="mt-1 break-words">{t('scopeHelp')}</p></Alert>
 			{#if data.state === 'paused'}<Alert tone="warning">{t('pauseHelp')}</Alert>{/if}
-			{#if data.stale_project_caps?.length || staleSearch || Object.keys(staleView.filters).length || staleView.sort}
+			{#if data.stale_project_caps?.length || Object.keys(staleView.filters).length || staleView.sort}
 				{#if data.stale_project_caps?.length}<Alert tone="warning">{t('staleCapHelp')}</Alert>{/if}
-				<TableControls view={staleView} id={`${uid}-stale-search`} bind:search={staleSearch} />
+				<TableControls view={staleView} />
 				<ul class="divide-y divide-line">{#each staleView.rows as id (id)}<li class="flex flex-wrap items-center justify-between gap-2 py-3"><code class="min-w-0 break-all text-xs text-ink-1">{id}</code><Button variant="secondary" disabled={blocked || loading || busy || reloadRequired || !allowed(true) || data.control_scope !== 'afterglow'} onclick={() => removeStaleCap(id)}>{t('verifyRemoveCap')}</Button></li>{/each}</ul>
 			{/if}
-			<TableControls view={poolView} id={`${uid}-pool-search`} bind:search={poolSearch} />
+			<TableControls view={poolView} />
 			<div class="divide-y divide-line">
 				{#each poolView.rows as key (key)}
 					<div class="grid min-w-0 grid-cols-1 gap-3 py-3 md:grid-cols-2">
@@ -149,7 +146,7 @@
 			<div class="space-y-3 border-t border-line pt-4">
 				<h3 class="text-sm font-semibold text-ink-0">{t('projectCaps')}</h3><p class="text-sm text-ink-2">{t('capHelp')}</p>
 				<Field for={`${uid}-project`} label={t('project')}><SearchSelect id={`${uid}-project`} value={project} options={data.projects.map(row => ({ value: row.id, label: row.name || row.id, description: row.enabled ? row.id : `${row.id} · ${t('disabled')}` }))} disabled={blocked || loading || busy || reloadRequired || !allowed() || data.state === 'unmanaged'} placeholder={t('chooseProject')} ariaLabel={t('project')} onchange={selectProject} /></Field>
-				<TableControls view={capView} id={`${uid}-cap-search`} bind:search={capSearch} />
+				<TableControls view={capView} />
 				{#if project}<code class="block break-all text-xs text-ink-2">{project}</code><div class="grid grid-cols-1 gap-3 md:grid-cols-2">{#each capView.rows as key (key)}<Field for={`${uid}-cap-${key}`} label={label(key)} help={t('capLimitHelp', { limit: number(computePoolLimit(data.limits, key)) })} error={capValues === null ? t('invalidCap') : ''}><TextInput id={`${uid}-cap-${key}`} bind:value={capDraft[key]} disabled={locked || data.state === 'unmanaged' || !data.projects.some(row => row.id === project && row.enabled)} inputmode="numeric" ariaInvalid={capValues === null} /></Field>{/each}</div><div class="flex flex-wrap gap-2"><Button variant="accent" disabled={locked || data.state === 'unmanaged' || capValues === null || !data.projects.some(row => row.id === project && row.enabled)} onclick={() => save('cap')}>{t('saveCap')}</Button><Button variant="secondary" disabled={locked || data.state === 'unmanaged' || !data.project_limits[project]} onclick={() => save('remove')}>{t('removeCap')}</Button></div>{/if}
 			</div>
 		{/if}

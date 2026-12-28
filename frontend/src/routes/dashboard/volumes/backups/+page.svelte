@@ -49,7 +49,7 @@
 	const groups = $derived(groupRecoveryPoints(volumes, backups, policies.policies));
 	const selectedGroup = $derived(groups.find(group => group.id === selectedVolumeId));
 	const volumeColumns = $derived<TableColumn<RecoveryGroup>[]>([
-		{ key: 'name', label: t('backupGroups.volume'), value: group => recoveryVolumeName(group, policies.settled && !policies.volumesError) },
+		{ key: 'name', label: t('backupGroups.volume'), value: group => recoveryVolumeName(group, policies.settled && !policies.volumesError), searchText: group => [group.id] },
 		{ key: 'status', label: t('listTable.status'), value: group => group.volume?.status },
 		{ key: 'size', label: t('backupGroups.volumeSize'), value: group => group.volume?.size },
 		{ key: 'count', label: t('backupGroups.count'), value: group => group.points.length },
@@ -57,7 +57,7 @@
 		{ key: 'policy', label: t('backupGroups.policy'), value: group => policies.error ? null : group.policy ? group.policy.enabled ? t('backupGroups.policyActive') : t('backupGroups.policyPaused') : t('backupGroups.noPolicy') },
 	]);
 	const listedGroups = $derived(listedRecoveryGroups(groups));
-	const groupView = createTableView({ locale: intlLocale, rows: () => listedGroups, columns: () => volumeColumns, search: () => search, searchable: group => [group.id, recoveryVolumeName(group, policies.settled && !policies.volumesError)] });
+	const groupView = createTableView({ locale: intlLocale, rows: () => listedGroups, columns: () => volumeColumns});
 	let creatorNames = $state<Record<string, string>>({});
 	function selectVolume(id: string | null) {
 		selection.clear();
@@ -77,9 +77,8 @@
 	let generation = 0;
 	let consumedLink = $state('');
 	const selection = createResourceSelection();
-	let search = $state('');
  const columns = $derived<TableColumn<VolumeBackup>[]>([
-  { key: 'name', label: t('backupListTable.name'), value: row => row.name },
+  { key: 'name', label: t('backupListTable.name'), value: row => row.name, searchText: row => [row.id] },
   { key: 'status', label: t('backupListTable.status'), value: row => row.status },
   { key: 'size', label: t('backupListTable.size'), value: row => row.size },
   { key: 'incremental', label: t('backupListTable.incremental'), value: row => row.is_incremental },
@@ -184,7 +183,7 @@
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); groupView.reset(); });
+  untrack(() => { view.reset(); groupView.reset(); });
  }));
 	const listPending = $derived(loading || (!policies.settled && !!$auth.projectId && !!$auth.token));
 </script>
@@ -207,8 +206,8 @@
 		{/snippet}
 	</PageHeader>
 	<ResourceToolbar label={t('backupsPage.toolbar')}>
- <!-- Detail view has no volume search; the toolbar carries the way back and the selected volume instead of an empty panel. -->
- {#snippet filters()}{#if selectedVolumeId}<div class="flex min-w-0 flex-wrap items-center gap-3"><Button variant="secondary" size="sm" onclick={() => selectVolume(null)}>{t('backupGroups.back')}</Button><h2 class="min-w-0 break-all text-lg font-semibold">{selectedGroup ? recoveryVolumeName(selectedGroup, policies.settled && !policies.volumesError) : selectedVolumeId}</h2></div>{:else}<TableControls view={groupView} id="VolumeBackupListTable-search" bind:search class="lg:hidden" />{/if}{/snippet}
+ <!-- The toolbar carries the way back and the selected volume instead of an empty panel. -->
+ {#snippet filters()}{#if selectedVolumeId}<div class="flex min-w-0 flex-wrap items-center gap-3"><Button variant="secondary" size="sm" onclick={() => selectVolume(null)}>{t('backupGroups.back')}</Button><h2 class="min-w-0 break-all text-lg font-semibold">{selectedGroup ? recoveryVolumeName(selectedGroup, policies.settled && !policies.volumesError) : selectedVolumeId}</h2></div>{:else}<TableControls view={groupView} class="lg:hidden" />{/if}{/snippet}
 		{#snippet actions()}<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={refreshing} onManualRefresh={forceRefresh} />{/snippet}
 	</ResourceToolbar>
 	{#if error && (!selectedVolumeId || view.rows.length > 0)}<Alert tone="danger">{error}</Alert>{/if}
@@ -226,7 +225,7 @@
 	{:else}
 		{#if policies.volumesError}<Alert tone="danger">{policies.volumesError}</Alert>{/if}
 		{#if policies.error}<Alert tone="danger">{policies.error}</Alert>{/if}
-		{#if groupView.rows.length === 0 && !error && !policies.error && !policies.volumesError && policies.settled}<EmptyState headline={search.trim() ? t('page.noMatches') : t('backupGroups.empty')} />{/if}
+		{#if groupView.rows.length === 0 && !error && !policies.error && !policies.volumesError && policies.settled}<EmptyState headline={listedGroups.length ? t('page.noMatches') : t('backupGroups.empty')} />{/if}
 		<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
 			{#each groupView.rows as group (group.id)}<RecoveryVolumeCard {group} kind="backup" inventoryKnown={policies.settled && !policies.volumesError} policyKnown={policies.settled && !policies.error} onOpen={() => selectVolume(group.id)} />{/each}
 		</div>

@@ -17,7 +17,7 @@
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 
 	const s = useFileStorageDetailController();
- let { search = $bindable(''), tableState }: { search?: string; tableState: TableViewState } = $props();
+ let { tableState }: { tableState: TableViewState } = $props();
  const searchId = $props.id();
  const columns = $derived<TableColumn<AccessRule>[]>([
   { key: 'target', label: t('accessRules.target'), value: row => row.access_to },
@@ -25,7 +25,7 @@
   { key: 'status', label: t('accessRules.status'), value: row => row.state },
  ]);
  // Parent retains this object across error-gated remounts; scope resets mutate it in place.
- const view = createTableView({ state: untrack(() => tableState), locale: intlLocale,rows: () => s.accessRules, columns: () => columns, search: () => search, searchable: row => [row.id, row.access_to, row.access_level, row.state].map(value => String(value ?? ''))});
+ const view = createTableView({ state: untrack(() => tableState), locale: intlLocale,rows: () => s.accessRules, columns: () => columns});
 </script>
 
 {#snippet accessPlaceholder()}
@@ -94,7 +94,7 @@
 		</div>
 	{/if}
 
-<TableControls {view} id={searchId} bind:search class={s.accessRules.length === 0 ? '' : 'lg:hidden'} />
+<TableControls {view} class={s.accessRules.length === 0 ? '' : 'lg:hidden'} />
 	{#if s.accessLoading && s.accessRules.length > 0}<LoadingState variant="inline" label={t('accessRules.loading')} />{/if}
 	{#if s.accessError && view.rows.length > 0}
 		<div class="flex items-center gap-2 py-3 px-3 bg-red-900/20 border border-red-800/50 rounded-md">

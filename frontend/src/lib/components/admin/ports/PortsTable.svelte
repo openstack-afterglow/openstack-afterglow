@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -12,20 +14,17 @@
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import { t as commonT } from '$lib/i18n/ns/common';
-	const id = $props.id();
-	let search = $state('');
 	const columns: TableColumn<PortInfo>[] = $derived([
-		{ key: 'name', label: t('portsTable.nameId'), value: (row) => row.name || row.id },
+		{ key: 'name', label: t('portsTable.nameId'), value: (row) => row.name || row.id, searchText: (row) => [row.id] },
 		{ key: 'status', label: t('portsTable.status'), value: (row) => row.status },
 		{ key: 'owner', label: t('portsTable.deviceOwner'), value: (row) => row.device_owner },
 		{ key: 'ip', label: t('portsTable.ipAddress'), filterValues: (row) => row.fixed_ips.map((ip) => ip.ip_address), value: (row) => row.fixed_ips.map((ip) => ip.ip_address).join(', ') || null },
 		{ key: 'project', label: t('portsTable.project'), value: (row) => row.project_id, format: (_value, row) => row.project_id ? $projectNames.get(row.project_id) ?? row.project_id : '—' },
 	]);
-	const view = createTableView({ locale: intlLocale, rows: () => ports, columns: () => columns, search: () => search,
-		searchable: (row) => [row.id, row.name, row.status, row.device_owner, row.project_id, row.project_id ? $projectNames.get(row.project_id) : '', ...row.fixed_ips.map((ip) => ip.ip_address)].filter((value) => value != null).map(String) });
+	const view = createTableView({ locale: intlLocale, rows: () => ports, columns: () => columns});
 
 	let {
+		placeholder,
 		ports,
 		markerStack,
 		nextMarker,
@@ -37,6 +36,8 @@
 		onNext,
 		onintent,
 	}: {
+		/** Shown in the body and in the card view while there are no rows. */
+		placeholder: Snippet;
 		ports: PortInfo[];
 		markerStack: string[];
 		nextMarker: string | null;
@@ -50,12 +51,12 @@
 	} = $props();
 </script>
 
-<TableControls {view} id="{id}-search" bind:search class="lg:hidden" />
-<p class="mb-3 text-xs text-ink-2">{commonT('table.loadedScope')}</p>
+<TableControls {view} class="lg:hidden" />
+<p class="mb-3 text-xs text-ink-2">{tc('table.loadedScope')}</p>
 
-	{#if ports.length > 0 && view.rows.length === 0}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
 <ResponsiveTable>
 	{#snippet cards()}
+		{#if !view.rows.length}{@render placeholder()}{/if}
 		{#each view.rows as p (p.id)}
 			<CompactResourceCard>
 				<div class="flex items-start justify-between gap-2"><h2 class="break-all font-medium text-ink-0">{p.name || p.id.slice(0, 12)}</h2><StatusChip status={p.status} /></div>
@@ -74,6 +75,7 @@
 			</tr>
 		</thead>
 		<tbody>
+			{#if !view.rows.length}<TablePlaceholderRow colspan={columns.length + 1}>{@render placeholder()}</TablePlaceholderRow>{/if}
 			{#each view.rows as p (p.id)}
 				<tr class="border-b border-line/50 text-xs hover:bg-surface-sunken/30 transition-colors" in:rowEnter out:rowExit use:rowChanged={p}>
 					<td class="py-2 pr-4">

@@ -12,8 +12,8 @@
   import type { TableView } from '$lib/utils/tableView.svelte';
   import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 
-  let { resources, view, search = $bindable(''), loading, onRefresh }: {
-    resources: StackResource[]; view: TableView<StackResource>; search?: string; loading: boolean; onRefresh: () => void;
+  let { resources, view, loading, onRefresh }: {
+    resources: StackResource[]; view: TableView<StackResource>; loading: boolean; onRefresh: () => void;
   } = $props();
 </script>
 
@@ -31,7 +31,7 @@
   <div class="text-sm text-ink-2">{t('clusters.resources.count', { count: resources.length })}</div>
   <button onclick={onRefresh} class="text-xs text-ink-2 hover:text-ink-0 transition-colors">{t('clusters.actions.refresh')}</button>
 </div>
-<TableControls {view} id="legacy-cluster-resources-search" bind:search class="lg:hidden" />
+<TableControls {view} class="lg:hidden" />
 {#if loading && resources.length > 0}<LoadingState variant="inline" />{/if}
  <ResponsiveTable>
   {#snippet cards()}

@@ -120,7 +120,7 @@
 		{ key: 'peers', label: t('project.server.peerCount'), value: row => row.peer_count },
 		{ key: 'created', label: t('project.details.createdAt'), value: row => row.created_at ? Date.parse(row.created_at) : null, format: (_value, row) => formatDate(row.created_at) },
 	]);
-	const serverView = createTableView({ rows: () => servers, columns: () => serverColumns, search: () => display.servers.search, state: display.servers, locale: intlLocale });
+	const serverView = createTableView({ rows: () => servers, columns: () => serverColumns, state: display.servers, locale: intlLocale });
 	let loading = $state(true);
 	let refreshing = $state(false);
 	let error = $state('');
@@ -252,10 +252,10 @@
 		let key: string = target.kind;
 		if (target.kind === 'peer') {
 			key = `peer-${target.id}`;
-			if (!clientView.rows.some(client => client.id === target.id)) { display.clients.search = ''; clientView.reset(); }
+			if (!clientView.rows.some(client => client.id === target.id)) { clientView.reset(); }
 		} else if (target.kind === 'attachment') {
 			key = `attachment-${target.id}`;
-			if (!attachmentView.rows.some(attachment => attachment.id === target.id)) { display.attachments.search = ''; attachmentView.reset(); }
+			if (!attachmentView.rows.some(attachment => attachment.id === target.id)) { attachmentView.reset(); }
 		}
 		revealedFromGrid = id;
 		await tick();
@@ -480,7 +480,7 @@
 	function openPanel(id: string) {
 		if (!isCurrent() || !servers.some((server) => server.id === id)) return;
 		if (display.detailTarget !== id) {
-			display.clients.search = ''; clientView.reset(); display.attachments.search = ''; attachmentView.reset();
+			clientView.reset(); attachmentView.reset();
 			display.detailTarget = id;
 		}
 		resetDetail();
@@ -508,7 +508,7 @@
 		{ key: 'handshake', label: t('project.client.lastHandshake'), value: row => row.last_handshake_at ? Date.parse(row.last_handshake_at) : null, format: (_value, row) => formatDate(row.last_handshake_at) },
 		{ key: 'created', label: t('project.details.createdAt'), value: row => row.created_at ? Date.parse(row.created_at) : null, format: (_value, row) => formatDate(row.created_at) },
 	]);
-	const clientView = createTableView({ rows: () => clients, columns: () => clientColumns, search: () => display.clients.search, state: display.clients, locale: intlLocale });
+	const clientView = createTableView({ rows: () => clients, columns: () => clientColumns, state: display.clients, locale: intlLocale });
 	let clientsLoading = $state(false);
 	let clientsLoaded = $state(false);
 	let clientsError = $state('');
@@ -916,8 +916,8 @@
 		{ key: 'nat', label: t('project.network.natLabel'), value: row => row.nat_mode },
 		{ key: 'status', label: t('project.table.status'), value: row => row.status },
 	]);
-	const attachmentView = createTableView({ rows: () => attachments, columns: () => attachmentColumns, search: () => display.attachments.search, state: display.attachments,
-		searchable: row => [attachmentNetworkName(row.network_id), row.network_id, row.cidr ?? '', ...(row.allowed_ips ?? []), row.nat_mode, row.status], locale: intlLocale });
+	const attachmentView = createTableView({ rows: () => attachments, columns: () => attachmentColumns, state: display.attachments,
+		locale: intlLocale });
 	/** Older Waygate attachments have no routing field; never present the interface CIDR as a route. */
 	function allowedIpsLabel(attachment: WaygateNetworkAttachment): string {
 		if (!attachment.allowed_ips) return '-';
@@ -1381,7 +1381,7 @@
 	{/if}
 
 	<div data-tour="waygate-list">
-	<TableControls view={serverView} id="waygate-server-regex" bind:search={display.servers.search} class={servers.length ? 'lg:hidden' : ''} />
+	<TableControls view={serverView} class={servers.length ? 'lg:hidden' : ''} />
 	<div data-tour={!loading && !error ? 'waygate-ready' : undefined}>
   <ResponsiveTable>
    {#snippet cards()}
@@ -1581,7 +1581,7 @@
 				{/if}
 			</div>
 
-			<TableControls view={clientView} id="waygate-client-regex" bind:search={display.clients.search} />
+			<TableControls view={clientView} />
 			{#if clients.length && !clientView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
 
 			{#if clientsError}
@@ -1701,7 +1701,7 @@
 				>{t('project.actions.attachNetwork')}</Button>
 				{/if}
 			</div>
-			<TableControls view={attachmentView} id="waygate-attachment-regex" bind:search={display.attachments.search} />
+			<TableControls view={attachmentView} />
 			{#if attachments.length && !attachmentView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
 
 			{#if attachmentsError}

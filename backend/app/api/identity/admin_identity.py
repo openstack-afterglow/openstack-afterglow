@@ -695,6 +695,15 @@ async def _identity_creation_dates(items: list[dict], resource_type: str) -> lis
     return result
 
 
+async def _dated_directory(result: dict, resource_type: str) -> dict:
+    items = []
+    # One IN clause per thousand rows.
+    for start in range(0, len(result["items"]), 1000):
+        items += await _identity_creation_dates(result["items"][start : start + 1000], resource_type)
+    items.sort(key=lambda item: (item["created_at"] or "", item["id"]), reverse=True)
+    return {**result, "items": items}
+
+
 @router.get("/projects/directory", dependencies=[Depends(require_admin)])
 async def list_project_directory(
     response: Response,
@@ -703,13 +712,7 @@ async def list_project_directory(
 ):
     """Every project of every domain, newest first, in one answer."""
     response.headers["Cache-Control"] = "no-store, private"
-    result = await identity_directory.project_directory(conn, refresh=cm.refresh)
-    items = []
-    # One IN clause per thousand projects.
-    for start in range(0, len(result["items"]), 1000):
-        items += await _identity_creation_dates(result["items"][start : start + 1000], "project")
-    items.sort(key=lambda item: (item["created_at"] or "", item["id"]), reverse=True)
-    return {**result, "items": items}
+    return await _dated_directory(await identity_directory.project_directory(conn, refresh=cm.refresh), "project")
 
 
 @router.get("/projects", dependencies=[Depends(require_admin), Depends(_selected_objects)])
@@ -1465,6 +1468,17 @@ async def list_groups(
         return await _identity_creation_dates(inventory, "group")
     except Exception as exc:
         raise _identity_error(exc) from exc
+
+
+@router.get("/groups/directory", dependencies=[Depends(require_admin)])
+async def list_group_directory(
+    response: Response,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+):
+    """Every group of every domain, newest first, in one answer. Manager projections stay hidden."""
+    response.headers["Cache-Control"] = "no-store, private"
+    return await _dated_directory(await identity_directory.group_directory(conn, refresh=cm.refresh), "group")
 
 
 class CreateGroupRequest(BaseModel):

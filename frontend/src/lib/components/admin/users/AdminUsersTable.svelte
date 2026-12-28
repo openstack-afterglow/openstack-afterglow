@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
   import { isSystemAccount } from '$lib/utils/systemAccount';
   import SystemAccountNotice from '$lib/components/identity/SystemAccountNotice.svelte';
@@ -16,6 +18,7 @@
   import Pill from '$lib/components/ui/Pill.svelte';
 
   let {
+    placeholder,
     users,
     view,
     domainName,
@@ -34,6 +37,8 @@
     tourDeleteId = null,
     embedded = false,
   }: {
+    /** Shown in the body and in the card view while there are no rows. */
+    placeholder: Snippet;
     users: User[];
     view: TableView<User>;
     domainName: (id: string) => string;
@@ -56,6 +61,7 @@
 
   <ResponsiveTable {embedded}>
     {#snippet cards()}
+		{#if !users.length}{@render placeholder()}{/if}
       {#each users as u, index (u.id)}
         <CompactResourceCard>
           <div data-tour={index === 0 ? 'admin-identity-row' : undefined} class="flex flex-wrap items-center justify-between gap-2">
@@ -97,6 +103,7 @@
         </tr>
       </thead>
       <tbody>
+			{#if !users.length}<TablePlaceholderRow colspan={ROLE_SCOPES.length + 8}>{@render placeholder()}</TablePlaceholderRow>{/if}
         {#each users as u, index (u.id)}
           <tr
             class="border-b border-line/50 text-xs hover:bg-surface-sunken/50 transition-colors cursor-pointer"

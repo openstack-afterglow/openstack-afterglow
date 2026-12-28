@@ -69,7 +69,7 @@
 	const columns = $derived<TableColumn<(typeof s.configMaps)[number]>[]>([
 		{ key: 'name', label: tableT('table.name'), value: row => row.name },
 	]);
-	const view = createTableView({ rows: () => s.configMaps, columns: () => columns, search: () => tableState.search, state: tableState.state });
+	const view = createTableView({ rows: () => s.configMaps, columns: () => columns, state: tableState.state });
 </script>
 
 <div class="bg-surface-base border border-line rounded-xl p-4 mt-3">
@@ -104,7 +104,7 @@
     </div>
   {/if}
 
-  <TableControls {view} id="k3s-configmaps-search" bind:search={tableState.search} compact />
+  <TableControls {view} compact />
 	{#if loading}
     <LoadingState variant="inline" label={commonT('state.loadingNamed', { name: 'ConfigMaps' })} />
   {/if}

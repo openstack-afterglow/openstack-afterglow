@@ -6,12 +6,11 @@
 	import { createAdminQuotasController } from '$lib/stores/adminQuotasController.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import DomainQuotaTable from '$lib/components/admin/quotas/DomainQuotaTable.svelte';
 	import ProjectSelector from '$lib/components/admin/quotas/ProjectSelector.svelte';
 	import ProjectQuotaForm from '$lib/components/admin/quotas/ProjectQuotaForm.svelte';
 	import { t } from '$lib/i18n/ns/admin-identity';
 	import { t as td } from '$lib/i18n/ns/domain-admin';
-	import Field from '$lib/components/ui/Field.svelte';
-	import SearchSelect from '$lib/components/ui/SearchSelect.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { t as tp } from '$lib/i18n/ns/compute-pools';
@@ -24,9 +23,18 @@
 		projectId: () => get(auth).projectId ?? undefined,
 		userId: () => get(auth).userId ?? undefined,
 	});
-	const selectedDomain = $derived(ctrl.selectedDomainId || ctrl.projects.find(project => project.id === ctrl.selectedProjectId)?.domain_id || '');
-	const domainKind = $derived(ctrl.domains.find(domain => domain.id === selectedDomain)?.kind);
-	const budgeted = $derived(!!selectedDomain && domainKind !== 'account' && domainKind !== 'personal');
+	/** The domain whose editors are open: opened in the table, or the owner of the project that is edited as an exception. */
+	const openDomain = $derived(ctrl.selectedDomainId || ctrl.projects.find(project => project.id === ctrl.selectedProjectId)?.domain_id || '');
+	const budgeted = $derived(!!openDomain && ctrl.domains.find(domain => domain.id === openDomain)?.managed !== false);
+	async function openDomainEditor(id: string, target = 'quota-domain-editor') {
+		ctrl.selectedDomainId = id;
+		if (ctrl.selectedProjectId) void ctrl.loadQuotas();
+		if (!id) return;
+		await tick();
+		const editor = document.getElementById(target);
+		editor?.scrollIntoView?.({ block: 'start' });
+		editor?.focus({ preventScroll: true });
+	}
 	let exceptionOpen = $state(false);
 	function closeException() { exceptionOpen = false; ctrl.selectedProjectId = ''; }
 
@@ -47,40 +55,29 @@
 
 <PageShell>
 	<PageHeader breadcrumb={t('quotaPage.breadcrumb')} title={t('quotaPage.title')} />
-	<GpuQuotaRequests adminMode onSelectDomain={async (domainId) => { ctrl.selectedDomainId = domainId; await tick(); document.getElementById('gpu-request-domain-editor')?.focus(); }} />
+	<GpuQuotaRequests adminMode onSelectDomain={(domainId) => openDomainEditor(domainId, 'gpu-request-domain-editor')} />
 
-	{#if ctrl.loading}
-		<LoadingState variant="surface" />
-	{:else}
-		<p class="mb-4 max-w-3xl text-sm text-ink-2">{t('quotaPage.domainFirst')}</p>
-		<div class="mb-6 max-w-md">
-			<Field for="quota-domain-scope" label={td('scope.domain')}>
-				<SearchSelect
-					id="quota-domain-scope"
-					value={ctrl.selectedDomainId}
-					options={ctrl.domains.map(domain => ({ value: domain.id, label: domain.name, description: domain.id }))}
-					loading={ctrl.domainsLoading}
-					disabled={!!ctrl.domainsError}
-					placeholder={td('scope.choose')}
-					ariaLabel={td('scope.domain')}
-					onchange={(id) => { ctrl.selectedDomainId = id; if (ctrl.selectedProjectId) void ctrl.loadQuotas(); }}
-				/>
-				{#if ctrl.selectedDomainId}
-					<Button variant="ghost" size="sm" onclick={() => { ctrl.selectedDomainId = ''; if (ctrl.selectedProjectId) void ctrl.loadQuotas(); }}>{td('scope.clear')}</Button>
-				{/if}
-			</Field>
-		</div>
-		{#if ctrl.domainsError}
-			<Alert class="mb-4">{ctrl.domainsError}</Alert>
-			<Button variant="secondary" size="sm" disabled={ctrl.domainsLoading} onclick={() => ctrl.loadDomains()}>{td('actions.refresh')}</Button>
-		{/if}
+	<section class="mb-8" aria-labelledby="quota-domains-title">
+		<h2 id="quota-domains-title" class="text-lg font-semibold text-ink-0">{t('quotaPage.domainsTitle')}</h2>
+		<p class="mb-4 mt-2 max-w-3xl text-sm text-ink-2">{t('quotaPage.domainFirst')}</p>
+		<DomainQuotaTable
+			domains={ctrl.domains}
+			loading={ctrl.domainsLoading && !ctrl.domains.length}
+			error={ctrl.domainsError}
+			partial={ctrl.domainsPartial}
+			openId={openDomain}
+			onOpen={openDomainEditor}
+			onRetry={() => ctrl.loadDomains(true)}
+		/>
+	</section>
+	{#if openDomain}<h2 id="quota-domain-editor" tabindex="-1" class="mb-4 scroll-mt-4 break-words border-t border-line pt-6 text-lg font-semibold text-ink-0">{t('quotaPage.editorTitle', { name: ctrl.domains.find((domain) => domain.id === openDomain)?.name ?? openDomain })}</h2>{/if}
 		{#if budgeted}
-			<section id="quota-domain-limits" class="mb-8">{#key selectedDomain}<DomainBudgetEditor domainId={selectedDomain} embedded />{/key}</section>
-		{:else if selectedDomain}
+			<section id="quota-domain-limits" class="mb-8">{#key openDomain}<DomainBudgetEditor domainId={openDomain} embedded onSaved={() => ctrl.loadDomains()} />{/key}</section>
+		{:else if openDomain}
 			<Alert tone="info" class="mb-6">{t('quotaPage.domainNotManaged')}</Alert>
 		{/if}
-		<Alert tone="info" class="mb-4">{tp('legacyHelp')}<div class="mt-2"><Button variant="link" href={selectedDomain ? `/admin/domains/${encodeURIComponent(selectedDomain)}?tab=compute` : '/admin/domains'}>{tp('managePools')}</Button></div></Alert>
-		{#if selectedDomain}<div id="gpu-request-domain-editor" tabindex="-1" class="mb-6 scroll-mt-4">{#key `${ctrl.scopeRevision}:${selectedDomain}`}<ComputePoolPanel domainId={selectedDomain} adminMode />{/key}</div>{/if}
+		<Alert tone="info" class="mb-4">{tp('legacyHelp')}<div class="mt-2"><Button variant="link" href={openDomain ? `/admin/domains/${encodeURIComponent(openDomain)}?tab=compute` : '/admin/domains'}>{tp('managePools')}</Button></div></Alert>
+		{#if openDomain}<div id="gpu-request-domain-editor" tabindex="-1" class="mb-6 scroll-mt-4">{#key `${ctrl.scopeRevision}:${openDomain}`}<ComputePoolPanel domainId={openDomain} adminMode onSaved={() => ctrl.loadDomains()} />{/key}</div>{/if}
 
 		<section class="border-t border-line pt-6" aria-labelledby="quota-exception-title">
 			<div class="flex flex-wrap items-center gap-2">
@@ -93,7 +90,7 @@
 					<ProjectSelector
 						projects={ctrl.projects}
 						selectedId={ctrl.selectedProjectId}
-						loading={ctrl.refreshing}
+						loading={ctrl.loading || ctrl.refreshing}
 						disabled={!!ctrl.projectsError}
 						onSelected={(id) => { ctrl.selectedProjectId = id; void ctrl.loadQuotas(); }}
 					/>
@@ -123,5 +120,4 @@
 				{/key}
 			{/if}
 		</section>
-	{/if}
 </PageShell>

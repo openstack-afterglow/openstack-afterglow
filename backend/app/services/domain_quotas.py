@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -570,6 +571,79 @@ async def assert_project_allocation(conn, domain_id: str, project_id: str, *, le
         await _proposal(conn, projects, ceilings, project_id, {}, admitting=True)
         await lease.assert_owned()
         return {"domain_id": domain_id, "project_id": project_id, "status": "verified"}
+
+
+async def directory(conn, *, refresh: bool = False) -> dict:
+    """What is stored for every domain, in one answer.
+
+    Cost: one Keystone domain listing, the cached project listing and two queries. Native use is
+    left out on purpose: it needs several calls per project and is read for one opened domain.
+    """
+    from app.services import compute_pools, identity_directory
+    from app.services.account_spaces import domain_kind
+
+    def native():
+        domains, complete = identity_directory._collection(conn, "/domains", "domains")
+        return identity_directory._identified(
+            [{**row, "domain_id": row.get("id")} for row in domains], "domain"
+        ), complete
+
+    async def stored():
+        async with _session() as session:
+            policies = (await session.execute(select(DomainQuotaPolicy))).scalars().all()
+            unsettled = await session.execute(
+                select(DomainQuotaOperation.domain_id)
+                .where(DomainQuotaOperation.status.in_(_OPEN_STATUSES))
+                .group_by(DomainQuotaOperation.domain_id)
+            )
+            return {row.domain_id: dict(row.ceilings) for row in policies}, set(unsettled.scalars())
+
+    names, projects, policies = await asyncio.gather(
+        asyncio.to_thread(native),
+        identity_directory.project_directory(conn, refresh=refresh),
+        stored(),
+        return_exceptions=True,
+    )
+    if isinstance(names, BaseException):
+        raise public_service_error(503, "quota_domain_directory_unavailable") from names
+    counts = None
+    if not isinstance(projects, BaseException) and projects["complete"]:
+        counts = Counter(project["domain_id"] for project in projects["items"])
+    limits, unsettled = (None, None) if isinstance(policies, BaseException) else policies
+    items = []
+    for row in names[0]:
+        kind = domain_kind(row)
+        managed = kind not in {"account", "personal"}
+        pool = None
+        if managed:
+            try:
+                pool = {
+                    "state": compute_pools.domain_pool_state(row),
+                    "limits": compute_pools.parse_domain_policy(row)["limits"],
+                }
+            except compute_pools.ComputePoolUnavailable:
+                pool = {"state": "unavailable", "limits": {}}
+        items.append(
+            {
+                "id": row["id"],
+                "name": identity_directory.domain_name(row),
+                "enabled": row.get("enabled") is True,
+                "kind": kind,
+                "managed": managed,
+                # None always means "could not be read", never zero or unlimited.
+                "projects": None if counts is None else counts[row["id"]],
+                "ceilings": None if limits is None else limits.get(row["id"], {}) if managed else {},
+                "unsettled": None if unsettled is None else row["id"] in unsettled,
+                "pool": pool,
+            }
+        )
+    items.sort(key=lambda item: (item["name"].casefold(), item["id"]))
+    return {
+        "items": items,
+        "complete": names[1],
+        "projects_complete": counts is not None,
+        "limits_complete": limits is not None,
+    }
 
 
 async def snapshot(conn, domain_id):

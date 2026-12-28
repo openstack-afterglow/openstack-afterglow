@@ -27,11 +27,9 @@
   let error = $state('');
   let defaultMsg = $state('');
   const uid = $props.id();
-  let search = $state('');
   const view = createTableView<Project>({
     locale: () => intlLocale(),
     rows: () => projects,
-    search: () => search,
     columns: () => [
       { key: 'name', label: t('keypairs.name'), value: row => row.name },
       { key: 'id', label: 'ID', value: row => row.id },
@@ -43,7 +41,7 @@
   let viewOwner = '';
   const unsubscribeView = auth.subscribe(state => {
     const next = sessionScopeKey(state);
-    if (viewOwner !== next) { viewOwner = next; search = ''; view.reset(); }
+    if (viewOwner !== next) { viewOwner = next; view.reset(); }
   });
   onDestroy(unsubscribeView);
 
@@ -113,7 +111,7 @@
   {#if defaultMsg}
     <div class="text-green-400 text-xs mb-2">{defaultMsg}</div>
   {/if}
-  <TableControls {view} id={`${uid}-search`} bind:search compact />
+  <TableControls {view} compact />
 
   {#if loading}
     <LoadingState variant="section" label={tc('state.loading')}  />

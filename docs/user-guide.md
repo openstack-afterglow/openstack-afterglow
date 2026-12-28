@@ -560,3 +560,7 @@ Afterglow는 외부 스킬을 검토하지 않습니다. 채팅에서 선택하�
 - `frontend/static/docs/screenshots/`: 개인정보를 제거한 공개 WebP. 한국어 정본의 `screenshots`에 연결하고 alt·caption 변경은 모든 번역 dictionary에 함께 반영한다. 경로·원본 크기는 번역하지 않는다.
 
 본문은 Svelte text node로 escape되며 raw HTML을 주입하지 않는다. 외부 URL·내부 콘솔 링크·명령을 추가할 때 현재 route/component/API를 확인하고 실 credential, 운영 내부 주소, 개인 데이터를 예시에 넣지 않는다. 서비스의 API 계약은 [API 참고 자료](api-reference.md), 시각 계약은 [디자인 시스템](https://github.com/openstack-afterglow/openstack-afterglow/blob/dev/DESIGN.md)을 따른다. 사용자 문서 변경만으로 API 실행·데이터 플레인·운영 배포 성공을 기록하지 않는다.
+
+### 목록의 열 필터
+
+넓은 화면에서는 열 머리글, 좁은 화면에서는 필터 시트에서 조건을 선택합니다. 값 선택을 모두 해제하면 그 열의 모든 값이 보입니다. 필터를 닫았다가 다시 열어도 선택은 유지됩니다.

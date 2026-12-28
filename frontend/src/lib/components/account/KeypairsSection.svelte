@@ -46,11 +46,9 @@
   let createdPrivateKey = $state<string | null>(null);
   let form = $state({ name: '', public_key: '' });
   const uid = $props.id();
-  let search = $state('');
   const view = createTableView<Keypair>({
     locale: () => intlLocale(),
     rows: () => keypairs,
-    search: () => search,
     columns: () => [
       { key: 'name', label: t('keypairs.name'), value: row => row.name },
       { key: 'fingerprint', label: tc('table.fingerprint'), value: row => row.fingerprint },
@@ -175,7 +173,7 @@
       preferenceError = ''; error = ''; deleting = null; loading = true;
       showModal = false; creating = false; createError = ''; createdPrivateKey = null;
       form = { name: '', public_key: '' };
-      search = ''; view.reset();
+      view.reset();
       void fetchKeypairs();
     };
     const stops = [auth.subscribe(changed), authReady.subscribe(changed), logoutInProgress.subscribe(changed), projectSwitching.subscribe(changed)];
@@ -235,7 +233,7 @@
   {#if preferenceError}
     <div role="alert" class="mb-3 text-sm text-state-danger-text">{preferenceError} <Button variant="secondary" size="sm" onclick={fetchKeypairs}>{t('keypairs.defaultReload')}</Button></div>
   {/if}
-  <TableControls {view} id={`${uid}-search`} bind:search class="lg:hidden" />
+  <TableControls {view} class="lg:hidden" />
 
   {#if loading}
     <LoadingState variant="section" label={tc('state.loading')}  />

@@ -114,7 +114,6 @@
 			source = '';
 			detail = null;
 			for (const model of [observationView0, observationView1]) {
-				model.search = '';
 				model.view.reset();
 			}
 			void load(true);

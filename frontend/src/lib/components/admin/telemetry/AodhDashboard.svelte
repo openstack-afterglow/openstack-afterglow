@@ -176,7 +176,6 @@
 			markers = [null];
 			pageIndex = 0;
 			for (const model of [observationView0, observationView1]) {
-				model.search = '';
 				model.view.reset();
 			}
 			allowed = context?.allowed() ?? false;
@@ -267,7 +266,7 @@
 		<section aria-label={t('aodh.alarms')} class="space-y-3">
 			<div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
 				<h2 class="text-sm font-semibold text-ink-0">{t('aodh.alarms')}</h2>
-				
+
 			</div>
 			<Card>
 				<section aria-label={t('aodh.loadedCounts')}>

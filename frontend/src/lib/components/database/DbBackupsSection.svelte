@@ -213,7 +213,7 @@
 			</button>
 		</div>
 	{/if}
-	<TableControls view={s.backupView} id="database-detail-backups-search" bind:search={s.backupSearch} class="lg:hidden" />
+	<TableControls view={s.backupView} class="lg:hidden" />
 	<div data-tour="database-backups-list">
     <ResponsiveTable embedded>
       {#snippet cards()}

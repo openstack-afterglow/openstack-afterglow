@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { tick } from 'svelte';
 import { setTimeout as nextTurn } from 'node:timers/promises';
 import { writable } from 'svelte/store';
@@ -273,14 +274,13 @@ describe('unified current-domain monitoring', () => {
 		await screen.findByText(t('monitoringAllMetrics'));
 		const inventory = screen.getByText(t('inventory')).closest('details')!;
 		await fireEvent.click(within(inventory).getByText(t('inventory')));
-		const search = within(inventory).getByRole('searchbox', { name: tc('table.search') }) as HTMLInputElement;
-		await fireEvent.input(search, { target: { value: '^not-a-resource$' } });
+		await filterRows('^not-a-resource$', { root: inventory });
 		expect(within(inventory).getByText(tc('table.noMatches'))).toBeTruthy();
 		expect(within(inventory).queryByText(t('noObservations'))).toBeNull();
 		api.get.mockResolvedValueOnce({ ...resources, inventory: [] });
 		await fireEvent.click(screen.getByRole('button', { name: t('reload') }));
 		await waitFor(() => expect(within(inventory).getByText(t('noObservations'))).toBeTruthy());
-		expect(search.value).toBe('^not-a-resource$');
+		expect(activeFilters(inventory)).toHaveLength(1);
 		const pending = Promise.withResolvers<IamResourceWorkspace>(); api.get.mockReturnValueOnce(pending.promise);
 		await fireEvent.click(screen.getByRole('button', { name: t('reload') }));
 		expect(within(inventory).queryByText(t('noObservations'))).toBeNull();

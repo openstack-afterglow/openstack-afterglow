@@ -9,18 +9,18 @@
 
 	import { t } from '$lib/i18n/ns/file-storage';
 	import { ResponsiveTable, CompactResourceCard } from '$lib/components/ui';
-	let { metadata, search = $bindable(''), tableState }: { metadata: Record<string, string>; search?: string; tableState: TableViewState } = $props();
+	let { metadata, tableState }: { metadata: Record<string, string>; tableState: TableViewState } = $props();
  const searchId = $props.id();
  const entries = $derived(Object.entries(metadata));
  const columns = $derived<TableColumn<[string,string]>[]>([{ key: 'key', label: commonT('table.key'), value: row => row[0] },{ key: 'value', label: commonT('table.value'), value: row => row[1] }]);
  // Parent retains this object across error-gated remounts; scope resets mutate it in place.
- const view = createTableView({ state: untrack(() => tableState), locale: intlLocale,rows: () => entries, columns: () => columns, search: () => search, searchable: row => row});
+ const view = createTableView({ state: untrack(() => tableState), locale: intlLocale,rows: () => entries, columns: () => columns});
 </script>
 
-{#if Object.keys(metadata).length > 0 || search || Object.keys(view.filters).length > 0 || view.sort}
+{#if Object.keys(metadata).length > 0 || Object.keys(view.filters).length > 0 || view.sort}
 	<div class="bg-surface-base border border-line rounded-lg p-6">
 		<h2 class="text-sm font-semibold text-ink-2 uppercase tracking-wide mb-4">{t('metadata.title')}</h2>
-		<TableControls {view} id={searchId} bind:search class="lg:hidden" />
+		<TableControls {view} class="lg:hidden" />
 {#if entries.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{commonT('table.missing')}</p>
 {:else if view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
 <ResponsiveTable>

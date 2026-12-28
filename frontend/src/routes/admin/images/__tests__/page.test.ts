@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { writable } from 'svelte/store';
 import type { AdminImage } from '$lib/types/adminImage';
 import type * as Reactivity from 'svelte/reactivity';
@@ -137,12 +138,11 @@ describe.each([true, false])('administrator image catalog (desktop=%s)', desktop
 		mocks.get.mockResolvedValue({ items: [ubuntuOld, debian], next_marker: null });
 		render(Page);
 		await fireEvent.click(await screen.findByRole('button', { name: 'ubuntu' }));
-		const search = screen.getByRole('searchbox') as HTMLInputElement;
-		await fireEvent.input(search, { target: { value: '^ubuntu:22[.]04$' } });
+		await filterRows('^ubuntu:22[.]04$');
 		mocks.get.mockResolvedValue({ items: [], next_marker: null });
 		await fireEvent.click(screen.getByRole('button', { name: commonT('autoRefresh.refreshNow') }));
 		await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'ubuntu:22.04 (u-old) 상세' })).toBeNull());
-		expect(search.value).toBe('^ubuntu:22[.]04$');
+		expect(activeFilters()).toHaveLength(1);
 		expect(screen.getByRole('button', { name: computeT('images.repositoryBack') })).toBeTruthy();
 		mocks.get.mockResolvedValue({ items: [ubuntuOld, debian], next_marker: null });
 		await fireEvent.click(screen.getByRole('button', { name: commonT('autoRefresh.refreshNow') }));

@@ -28,11 +28,8 @@
 	const projectId = $derived($auth.projectId ?? undefined);
 
 	let devices = $state<GpuCatalogDevice[]>([]);
-	let search = $state('');
 	const view = createTableView<GpuCatalogDevice>({
 		rows: () => devices.filter((device) => !device.is_audio),
-		search: () => search,
-		searchable: (device) => [device.vendor_id, device.device_id, device.vendor_name, device.name, ...device.aliases],
 		columns: () => [
 			{ key: 'device', label: t('gpuCatalog.fields.vendorDevice'), value: (device) => `${device.vendor_id}:${device.device_id}` },
 			{ key: 'name', label: t('flavors.fields.name'), value: (device) => device.name },
@@ -212,7 +209,7 @@
 				<!-- 카탈로그 목록 -->
 				<div>
 					<div class="text-xs text-ink-2 uppercase tracking-wide mb-2">{t('gpuCatalog.devices', { count: devices.length })}</div>
-					<TableControls {view} id="gpu-catalog-search" bind:search class="lg:hidden" />
+					<TableControls {view} class="lg:hidden" />
 					{#if loading && view.rows.length}<LoadingState variant="inline" label={t('flavors.loading')} />{/if}
 					{#snippet catalogState()}
 						{#if error}

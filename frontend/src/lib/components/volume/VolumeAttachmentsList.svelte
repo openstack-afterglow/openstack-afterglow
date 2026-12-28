@@ -13,25 +13,24 @@
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 
   const s = useVolumeDetailController();
- let search = $state('');
  const searchId = $props.id();
  const columns = $derived<TableColumn<Record<string,unknown>>[]>([
  {key:'instance',label:t('attachmentsList.title'),value:row=>{const id=attachmentServerId(row);const name=s.attachmentName(id);return name.state==='resolved'?name.name:id||null;}},
  {key:'device',label:commonT('table.device'),value:row=>typeof row.device==='string'?row.device:null}
  ]);
- const view = createTableView({ locale: intlLocale,rows:()=>s.volume?.attachments??[],columns:()=>columns,search:()=>search,searchable:row=>columns.map(column=>String(column.value(row) ?? ''))});
+ const view = createTableView({ locale: intlLocale,rows:()=>s.volume?.attachments??[],columns:()=>columns});
  let viewOwner = '';
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
-{#if s.volume!.attachments.length > 0 || search || Object.keys(view.filters).length > 0 || view.sort}
+{#if s.volume!.attachments.length > 0 || Object.keys(view.filters).length > 0 || view.sort}
   <div class="mb-4">
     <h3 class="text-xs text-ink-2 uppercase tracking-wide mb-2">{t('attachmentsList.title')}</h3>
-    <TableControls {view} id={searchId} bind:search compact />
+    <TableControls {view} compact />
 {#if view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
     <ResponsiveTable>
       {#snippet cards()}

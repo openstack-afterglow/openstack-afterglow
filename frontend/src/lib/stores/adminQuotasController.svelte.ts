@@ -1,7 +1,7 @@
 import { onDestroy } from 'svelte';
 import { auth, projectSwitching, logoutInProgress } from '$lib/stores/auth';
 import { projectNames, type AdminProjectName } from '$lib/stores/projectNames';
-import { domainsApi, type AdminDomain } from '$lib/api/domains';
+import type { DomainQuotaDirectory, DomainQuotaRow } from '$lib/types/domainQuotaDirectory';
 import { t as td } from '$lib/i18n/ns/domain-admin';
 import { api, ApiError } from '$lib/api/client';
 import type { Quotas, QuotaUpdateResponse } from '$lib/types/quotas';
@@ -17,13 +17,15 @@ export interface AdminQuotasControllerOpts {
 
 export interface AdminQuotasController {
   readonly projects: AdminProjectName[];
-  readonly domains: AdminDomain[];
+  /** Every domain with its stored limits. */
+  readonly domains: DomainQuotaRow[];
+  readonly domainsPartial: boolean;
   selectedDomainId: string;
   readonly scopeRevision: number;
   readonly domainsLoading: boolean;
   readonly domainsError: string;
   readonly projectsError: string;
-  loadDomains: () => Promise<void>;
+  loadDomains: (fresh?: boolean) => Promise<void>;
   selectedProjectId: string;
   readonly quotas: Quotas | null;
   readonly loading: boolean;
@@ -65,7 +67,8 @@ function quotaSaveErrorMessage(e: unknown): string {
 
 export function createAdminQuotasController(opts: AdminQuotasControllerOpts): AdminQuotasController {
   let directory = $state<AdminProjectName[]>([]);
-  let domains = $state<AdminDomain[]>([]);
+  let domains = $state.raw<DomainQuotaRow[]>([]);
+  let domainsPartial = $state(false);
   let selectedDomainId = $state('');
   let scopeRevision = $state(0);
   let domainsLoading = $state(false);
@@ -126,23 +129,25 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
     ++authorityEpoch;
     clearProjectResults();
     directory = []; domains = []; selectedDomainId = ''; selectedProjectId = '';
-    projectsError = ''; domainsError = ''; domainsLoading = false; loading = false; refreshing = false;
+    projectsError = ''; domainsError = ''; domainsPartial = false; domainsLoading = false; loading = false; refreshing = false;
   }
   onDestroy(() => {
     disposed = true; ++authorityEpoch;
     unsubscribeAuth(); unsubscribeSwitching(); unsubscribeLogout();
   });
 
-  async function loadDomains() {
+  async function loadDomains(fresh = false) {
     const context = captureContext(false), generation = ++domainsGeneration;
     const owns = () => context.owns() && generation === domainsGeneration;
     const experience = beginExperienceLoad('iam', 'resource.list');
     experienceState(experience, 'loading');
     domainsLoading = true; domainsError = '';
     try {
-      const response = experience ? await domainsApi.list(context, { experience }) : await domainsApi.list(context);
+      const request = experience ? api.withExperience(experience) : api;
+      const response = await request.get<DomainQuotaDirectory>('/api/v1/admin/domains/quotas', context.token, context.projectId, { refresh: fresh });
       if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
       domains = response.items;
+      domainsPartial = !response.complete || !response.projects_complete || !response.limits_complete;
       experienceState(experience, domains.length ? 'ready' : 'empty');
       void experienceApplied(experience, {}, owns);
     } catch (error) {
@@ -318,6 +323,7 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
   return {
     get projects() { return projects; },
     get domains() { return domains; },
+    get domainsPartial() { return domainsPartial; },
     get domainsLoading() { return domainsLoading; },
     get domainsError() { return domainsError; },
     get projectsError() { return projectsError; },

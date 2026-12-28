@@ -26,6 +26,7 @@ vi.mock('$lib/api/waygate', () => ({
   listClients: vi.fn(async () => []),
 }));
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { describe, expect, it, vi } from 'vitest';
 import { writable, type Writable } from 'svelte/store';
 import { observedProjectPermissions, serviceCapabilities } from '$lib/stores/servicePermissions';
@@ -198,7 +199,7 @@ describe('network bulk selection controls', () => {
     const selectAll = screen.getByRole('checkbox', { name: '전체 로드밸런서 선택' });
     selectAll.click();
     expect(await screen.findByRole('region', { name: '선택한 로드밸런서 일괄 작업' })).toBeTruthy();
-    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '^drover-k3s$' } });
+    await filterRows('^drover-k3s$');
     expect(screen.queryByRole('checkbox', { name: 'edge 선택' })).toBeNull();
     expect(screen.getByRole('checkbox', { name: 'drover-k3s 선택' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: '선택한 로드밸런서 일괄 작업' })).toBeNull();
@@ -209,14 +210,14 @@ describe('network bulk selection controls', () => {
     await fireEvent.keyDown(screen.getByRole('dialog', { name: statusFilter }), { key: 'Escape' });
     auth.update(state => ({ ...state, token: 'rotated-token' }));
     await tick();
-    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('^drover-k3s$');
+    expect(activeFilters()).toHaveLength(1);
     expect(screen.getByRole('button', { name: tc('table.sortColumn', { column: tn('network.labels.name'), direction: tc('table.ascending') }) })).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: 'drover-k3s 선택' })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: statusFilter }));
     await fireEvent.click(screen.getByRole('button', { name: tc('table.resetFilter') }));
     await fireEvent.keyDown(screen.getByRole('dialog', { name: statusFilter }), { key: 'Escape' });
     expect(screen.getByRole('checkbox', { name: 'drover-k3s 선택' })).toBeTruthy();
-    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '[' } });
+    await filterRows('[');
     expect(screen.queryByRole('checkbox', { name: 'drover-k3s 선택' })).toBeNull();
     expect(screen.getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
   });

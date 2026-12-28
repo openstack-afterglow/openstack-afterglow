@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { writable } from 'svelte/store';
 import { tick } from 'svelte';
 import { t as tc } from '$lib/i18n/ns/common';
@@ -85,18 +86,17 @@ describe('project detail loading boundaries', () => {
     await screen.findByRole('heading', { name: project.name });
     await fireEvent.click(screen.getByRole('button', { name: ti('projectDetail.activityTab') }));
     await screen.findByText('keep-user');
-    const search = screen.getByRole('searchbox', { name: tc('table.search') }) as HTMLInputElement;
-    await fireEvent.input(search, { target: { value: '^keep-user$' } });
+    await filterRows('^keep-user$');
     auth.update(state => ({ ...state, token: 'renewed-token' }));
     await tick();
-    expect(search.isConnected).toBe(true); expect(search.value).toBe('^keep-user$');
+    expect(search.isConnected).toBe(true); expect(activeFilters()).toHaveLength(1);
     pending.resolve(project);
     await waitFor(() => expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/projects/project-1/members?domain_id=domain-a', 'renewed-token', 'admin-project'));
     expect(screen.getByRole('searchbox', { name: tc('table.search') })).toBe(search);
     mockGet.mockImplementation((path: string) => path.includes('/activity?') ? Promise.resolve([log]) : Promise.reject(new Error('temporary detail failure')));
     auth.update(state => ({ ...state, token: 'renewed-again' }));
     await screen.findByText(ti('projectDetail.loadFailed'));
-    expect(search.isConnected).toBe(true); expect(search.value).toBe('^keep-user$');
+    expect(search.isConnected).toBe(true); expect(activeFilters()).toHaveLength(1);
     mockGet.mockImplementation((path: string) => path.includes('/activity?') ? Promise.resolve([log]) : Promise.reject(new ApiError(403, 'detail denied')));
     auth.update(state => ({ ...state, token: 'denied-token' }));
     await screen.findByText('detail denied');

@@ -71,7 +71,7 @@
 		{ key: 'min_size', label: tableT('table.minimum'), value: row => row.min_size },
 		{ key: 'max_size', label: tableT('table.maximum'), value: row => row.max_size },
 	]);
-	const view = createTableView({ rows: () => nodegroups, columns: () => columns, search: () => tableState.search, state: tableState.state });
+	const view = createTableView({ rows: () => nodegroups, columns: () => columns, state: tableState.state });
 </script>
 
 <div class="bg-surface-base border border-line rounded-xl p-4">
@@ -84,7 +84,7 @@
 		>{t('overview.nodegroups.add')}</button>
 	</div>
 
-	<TableControls {view} id="k3s-nodegroups-search" bind:search={tableState.search} compact />
+	<TableControls {view} compact />
 	{#if loading && nodegroups.length === 0}
 		<div class="text-xs text-ink-2 py-2"><LoadingState variant="control" label={t('overview.nodegroups.loading')} /></div>
 	{:else if nodegroups.length === 0}

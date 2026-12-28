@@ -72,11 +72,11 @@ export function createImageDetailController(opts: ImageDetailControllerOpts): Im
 	let loading = $state(true);
 	let error = $state('');
 	let deleting = $state(false);
-	let tableStates = $state<Record<string, { search: string; state: TableViewState }>>({});
+	let tableStates = $state<Record<string, { state: TableViewState }>>({});
 	let tableViewScope: Pick<ImageDetailScope, 'imageId' | 'projectId' | 'isAdmin'> | null = null;
 	function tableState(key: string) {
 		tableViewScope ??= { imageId: opts.imageId(), projectId: opts.projectId(), isAdmin: opts.isAdmin() };
-		if (!tableStates[key]) tableStates[key] = { search: '', state: { sort: null, filters: {} } };
+		if (!tableStates[key]) tableStates[key] = { state: { sort: null, filters: {} } };
 		return tableStates[key];
 	}
 
@@ -476,7 +476,7 @@ export function createImageDetailController(opts: ImageDetailControllerOpts): Im
 		tableState,
 		get hasPropertyViewConditions() {
 			const table = tableStates.properties;
-			return !!table && (!!table.search || table.state.sort !== null || Object.keys(table.state.filters).length > 0);
+			return !!table && (table.state.sort !== null || Object.keys(table.state.filters).length > 0);
 		},
 		// State getters
 		get image() { return sameContext(loadedScope) ? image : null; },
@@ -547,7 +547,7 @@ export function createImageDetailController(opts: ImageDetailControllerOpts): Im
 }
 
 export interface ImageDetailController {
-	tableState(key: string): { search: string; state: TableViewState };
+	tableState(key: string): { state: TableViewState };
 	readonly hasPropertyViewConditions: boolean;
 	readonly image: ImageDetail | null;
 	readonly members: ImageMember[];

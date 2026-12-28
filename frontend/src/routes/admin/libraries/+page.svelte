@@ -319,7 +319,7 @@
     const stop = auth.subscribe(state => {
       const next = sessionScopeKey(state);
       if (owner !== next) {
-        profileSearch = ''; artifactSearch = ''; importSearch = ''; buildSearch = ''; consumeSearch = '';
+
         profileView.reset(); artifactView.reset(); importView.reset(); buildView.reset(); consumeView.reset();
         ++consumerScopeGeneration; ++consumerFlavorRequest;
         consumerFlavors = []; consumerFlavorError = ''; consumerFlavorsLoading = false;
@@ -1183,29 +1183,28 @@
     }
     return build.pip_packages?.length ? `pip: ${build.pip_packages.join(', ')}` : '—';
   }
-  let profileSearch = $state(''), artifactSearch = $state(''), importSearch = $state(''), buildSearch = $state(''), consumeSearch = $state('');
   const profileColumns = $derived<TableColumn<LayerProfile>[]>([
     { key: 'name', label: t('columns.name'), value: row => row.name },
     { key: 'chain', label: t('columns.layerChain'), value: row => row.layers.join(' → ') },
     { key: 'active', label: t('columns.activeConsumes'), value: row => blockingConsumesForProfile(row.name).length },
     { key: 'published', label: t('publication.public'), value: row => row.is_published, format: value => t(value ? 'publication.public' : 'publication.private') },
   ]);
-  const profileView = createTableView({ rows: () => profiles, columns: () => profileColumns, search: () => profileSearch, locale: intlLocale });
+  const profileView = createTableView({ rows: () => profiles, columns: () => profileColumns, locale: intlLocale });
   const artifactColumns = $derived<TableColumn<LayerArtifact>[]>([
     { key: 'name', label: t('columns.artifact'), value: row => row.name },
     { key: 'lineage', label: t('columns.lineage'), value: row => artifactChainLabel(row) },
     { key: 'packages', label: t('columns.packages'), value: row => packageLabel(row) },
     { key: 'deletion', label: t('columns.deletion'), value: row => row.can_delete, format: (_value, row) => row.can_delete ? t('artifacts.deletable') : t('artifacts.blocked', { count: row.delete_blockers.length }) },
   ]);
-  const artifactView = createTableView({ rows: () => artifacts, columns: () => artifactColumns, search: () => artifactSearch,
-    searchable: row => [String(row.id), row.name, row.kind, row.python_version ?? '', ubuntuBaseLabel(row), artifactChainLabel(row), packageLabel(row)], locale: intlLocale });
+  const artifactView = createTableView({ rows: () => artifacts, columns: () => artifactColumns,
+    locale: intlLocale });
   const importColumns = $derived<TableColumn<LayerImportJob>[]>([
     { key: 'id', label: 'ID', value: row => row.id },
     { key: 'profile', label: t('columns.profileEnglish'), value: row => row.profile_name },
     { key: 'base', label: t('columns.baseImage'), value: row => row.base_image_name || row.base_image_id },
     { key: 'status', label: t('columns.statusEnglish'), value: row => row.status },
   ]);
-  const importView = createTableView({ rows: () => importJobs, columns: () => importColumns, search: () => importSearch, locale: intlLocale });
+  const importView = createTableView({ rows: () => importJobs, columns: () => importColumns, locale: intlLocale });
   const buildColumns = $derived<TableColumn<LayerBuild>[]>([
     { key: 'name', label: t('columns.layerName'), value: row => row.layer_name },
     { key: 'kind', label: t('columns.kindPython'), value: row => [row.kind, row.python_version, ubuntuBaseLabel(row)].filter(Boolean).join(' · '),
@@ -1217,8 +1216,8 @@
     { key: 'vm', label: t('labels.vm'), value: row => row.server_id },
     { key: 'started', label: t('columns.started'), value: row => row.started_at ? Date.parse(row.started_at) : null, format: (_value, row) => fmtDate(row.started_at) },
   ]);
-  const buildView = createTableView({ rows: () => builds, columns: () => buildColumns, search: () => buildSearch,
-    searchable: row => [row.layer_name, row.status, row.kind, row.python_version ?? '', row.progress_step, row.server_id ?? '', buildPackageLabel(row), ubuntuBaseLabel(row)], locale: intlLocale });
+  const buildView = createTableView({ rows: () => builds, columns: () => buildColumns,
+    locale: intlLocale });
   const consumeColumns = $derived<TableColumn<LayerConsume>[]>([
     { key: 'name', label: t('columns.serverName'), value: row => row.server_name },
     { key: 'profile', label: t('columns.profile'), value: row => row.profile_name },
@@ -1226,7 +1225,7 @@
     { key: 'server', label: t('columns.serverId'), value: row => row.server_id },
     { key: 'created', label: t('columns.created'), value: row => row.created_at ? Date.parse(row.created_at) : null, format: (_value, row) => fmtDate(row.created_at) },
   ]);
-  const consumeView = createTableView({ rows: () => consumes, columns: () => consumeColumns, search: () => consumeSearch, locale: intlLocale });
+  const consumeView = createTableView({ rows: () => consumes, columns: () => consumeColumns, locale: intlLocale });
 
 </script>
 
@@ -1575,7 +1574,7 @@
             <p>{t('profiles.timestamps', { created: fmtDate(selectedHistoricalProfile.created_at), updated: fmtDate(selectedHistoricalProfile.updated_at) })}</p>
           </div>
         {/if}
-        <TableControls view={profileView} id="library-profile-regex" bind:search={profileSearch} class={profiles.length ? 'lg:hidden' : ''} />
+        <TableControls view={profileView} class={profiles.length ? 'lg:hidden' : ''} />
         <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
               <div class="pt-3 border-t border-line-2">
                 <p class="text-xs text-ink-2 mb-2">{t('summary.profiles')}</p>
@@ -1647,7 +1646,7 @@
     {#if workspace === 'artifacts'}
     <div id="library-artifacts" role="tabpanel" tabindex="0" aria-labelledby="library-workspace-tabs-artifacts" class="mb-6" data-tour="admin-library-artifacts">
       <h3 class="text-xs font-semibold text-ink-2 uppercase tracking-wide mb-2">{t('artifacts.title')}</h3>
-      <TableControls view={artifactView} id="library-artifact-regex" bind:search={artifactSearch} class={artifacts.length ? 'lg:hidden' : ''} />
+      <TableControls view={artifactView} class={artifacts.length ? 'lg:hidden' : ''} />
       <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
         <ResponsiveTable>{#snippet cards()}{#if !artifactView.rows.length}{@render libraryTableState(artifacts.length, t('artifacts.empty'))}{/if}{#each artifactView.rows as a (a.id)}<CompactResourceCard>
           <div class="flex flex-wrap justify-between gap-2"><h4 class="text-sm font-medium">#{a.id} {a.name}</h4><span class="text-xs">{a.is_sealed ? t('artifacts.sealed') : t('artifacts.unsealed')}</span></div><p class="text-xs">{a.kind}{#if a.python_version} · py{a.python_version}{/if} · {a.can_delete ? t('artifacts.deletable') : t('artifacts.blocked', { count: a.delete_blockers.length })}</p>
@@ -1781,7 +1780,7 @@
               {/each}
             </section>
           {/if}
-          <TableControls view={importView} id="library-import-regex" bind:search={importSearch} class={importJobs.length ? 'lg:hidden' : ''} />
+          <TableControls view={importView} class={importJobs.length ? 'lg:hidden' : ''} />
           <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
             <ResponsiveTable class="mt-3">{#snippet cards()}{#if !importView.rows.length}{@render libraryTableState(importJobs.length, undefined, importLoadError)}{/if}{#each importView.rows as job (job.id)}<CompactResourceCard>
               <div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">#{job.id} {job.profile_name}</h3><StatusChip status={job.status} /></div><p class="text-xs">{job.progress_step || job.status} · {job.progress_pct}%</p>
@@ -1816,7 +1815,7 @@
           <span class="ml-2 text-warm-text normal-case">{t('builds.autoRefresh')}</span>
         {/if}
       </h3>
-      <TableControls view={buildView} id="library-build-regex" bind:search={buildSearch} class={builds.length ? 'lg:hidden' : ''} />
+      <TableControls view={buildView} class={builds.length ? 'lg:hidden' : ''} />
       <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
         <ResponsiveTable>{#snippet cards()}{#if !buildView.rows.length}{@render libraryTableState(builds.length, t('builds.empty'))}{/if}{#each buildView.rows as build (build.id)}{@const isDone = TERMINAL.has(build.status)}<CompactResourceCard>
           <div class="flex flex-wrap justify-between gap-2"><h4 class="text-sm font-medium">{build.layer_name}</h4><StatusChip status={build.status} /></div><p class="text-xs">{build.progress_step || '—'} · {build.progress_pct}%</p>
@@ -1903,7 +1902,7 @@
     {#if workspace === 'instances'}
     <div id="library-instances" role="tabpanel" tabindex="0" aria-labelledby="library-workspace-tabs-instances" data-tour="admin-library-consumes">
       <h3 class="text-xs font-semibold text-ink-2 uppercase tracking-wide mb-2">{t('consumes.title')}</h3>
-      <TableControls view={consumeView} id="library-consume-regex" bind:search={consumeSearch} class={consumes.length ? 'lg:hidden' : ''} />
+      <TableControls view={consumeView} class={consumes.length ? 'lg:hidden' : ''} />
       <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
         <ResponsiveTable>{#snippet cards()}{#if !consumeView.rows.length}{@render libraryTableState(consumes.length, t('consumes.empty'))}{/if}{#each consumeView.rows as c (c.id)}<CompactResourceCard>
           <div class="flex flex-wrap justify-between gap-2"><h4 class="text-sm font-medium">{c.server_name ?? '—'}</h4><StatusChip status={c.status} /></div><p class="text-xs">{c.profile_name}</p>

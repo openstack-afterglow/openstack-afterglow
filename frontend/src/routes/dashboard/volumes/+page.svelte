@@ -24,6 +24,7 @@
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import { Alert, Button, PageHeader, PageShell, ResourceToolbar } from '$lib/components/ui';
   import VolumesTabs from '$lib/components/volume/VolumesTabs.svelte';
+	import TableState from '$lib/components/ui/TableState.svelte';
   import VolumesEmptyState from '$lib/components/volume/VolumesEmptyState.svelte';
   import VolumesModalStack from '$lib/components/volume/VolumesModalStack.svelte';
   import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
@@ -48,12 +49,11 @@
   const volumeSelection = createResourceSelection();
   const snapshotSelection = createResourceSelection();
   let bulkBusy = $state(false);
-  let search = $state('');
   let pageSize = $state(20);
   let currentPage = $state(1);
   let pageRevision = $state(0);
   const volumeColumns = $derived<TableColumn<Volume>[]>([
-    { key: 'name', label: t('listTable.name'), value: row => row.name },
+    { key: 'name', label: t('listTable.name'), value: row => row.name, searchText: row => [row.id] },
     { key: 'size', label: t('listTable.size'), value: row => row.size },
     { key: 'type', label: t('listTable.type'), value: row => row.volume_type },
     { key: 'status', label: t('listTable.status'), value: row => row.status, format: value => getStatusLabel(String(value), 'volume') },
@@ -61,14 +61,14 @@
     { key: 'bootable', label: t('listTable.boot'), value: row => row.bootable },
   ]);
   const snapshotColumns = $derived<TableColumn<VolumeSnapshot>[]>([
-    { key: 'name', label: t('snapshotListTable.name'), value: row => row.name },
+    { key: 'name', label: t('snapshotListTable.name'), value: row => row.name, searchText: row => [row.id] },
     { key: 'volume', label: t('snapshotListTable.sourceVolume'), value: row => row.volume_id },
     { key: 'size', label: t('snapshotListTable.size'), value: row => row.size },
     { key: 'created', label: t('snapshotListTable.created'), value: row => row.created_at },
     { key: 'status', label: t('snapshotListTable.status'), value: row => row.status },
   ]);
-  const volumeView = createTableView({ locale: intlLocale, rows: () => sortResources(ctrl.volumes, 'created_desc'), columns: () => volumeColumns, search: () => search, searchable: row => [row.name,row.id] });
-  const snapshotView = createTableView({ locale: intlLocale, rows: () => ctrl.snapshots, columns: () => snapshotColumns, search: () => search, searchable: row => [row.name,row.id,row.volume_id] });
+  const volumeView = createTableView({ locale: intlLocale, rows: () => sortResources(ctrl.volumes, 'created_desc'), columns: () => volumeColumns});
+  const snapshotView = createTableView({ locale: intlLocale, rows: () => ctrl.snapshots, columns: () => snapshotColumns});
   const sortedVolumes = $derived(volumeView.rows);
   const pageVolumes = $derived(sortedVolumes.slice((currentPage - 1) * pageSize, currentPage * pageSize));
   const pageSnapshots = $derived(snapshotView.rows.slice((currentPage - 1) * pageSize, currentPage * pageSize));
@@ -103,8 +103,7 @@
     ctrl.tab = requested === 'snapshots' && $betaFeatures.volumeSnapshots ? 'snapshots' : 'volumes';
     untrack(resetListPage);
   });
-  $effect(() => {
-    search; volumeView.sort; volumeView.filters; snapshotView.sort; snapshotView.filters;
+  $effect(() => { volumeView.sort; volumeView.filters; snapshotView.sort; snapshotView.filters;
     untrack(resetListPage);
   });
   $effect(() => {
@@ -165,7 +164,7 @@
     enabled: () => ar.active && $authDisplayContext.ready && ctrl.tab === 'volumes'
       && !ctrl.loading && !ctrl.error && !ctrl.volumeReadPending,
     scope: () => JSON.stringify([$authDisplayContext.key, ctrl.volumesRequestSeq, ctrl.tab, pageRevision,
-      pageSize, search, volumeView.sort, volumeView.filters]),
+      pageSize, volumeView.sort, volumeView.filters]),
     targets: () => pageVolumes.filter(volume => isVolumeTransition(volume.status)).map(volume => volume.id),
     read: (id, signal) => readVolumeForRefresh(id, $auth.token ?? undefined, $auth.projectId ?? undefined, signal),
     apply: ctrl.applyVolumeObservation,
@@ -212,7 +211,7 @@
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; volumeView.reset(); snapshotView.reset(); });
+  untrack(() => { volumeView.reset(); snapshotView.reset(); });
  }));
 </script>
 
@@ -221,6 +220,18 @@
 />
 
 <VolumeCreateModal bind:open={ctrl.showModal} onCreated={(context, createdVolumeId) => ctrl.fetchVolumes(false, context, createdVolumeId)} />
+
+{#snippet volumeState()}
+  {#if ctrl.loading || ctrl.error || ctrl.volumes.length}
+    <TableState loading={ctrl.loading} error={ctrl.error} total={ctrl.volumes.length} empty="" label={tl('state.loadingNamed', { name: t('page.title') })} />
+  {:else}<VolumesEmptyState onCreate={() => ctrl.showModal = true} />{/if}
+{/snippet}
+
+{#snippet snapshotState()}
+  <TableState loading={ctrl.snapshotsLoading || !ctrl.snapshotsKnown && !ctrl.snapshotsError} error={ctrl.snapshotsError} total={ctrl.snapshots.length} empty={t('snapshotListTable.empty')} label={tl('state.loadingNamed', { name: t('snapshotsPage.title') })}>
+    {#snippet actions()}{#if ctrl.snapshotsError}<Button variant="outline" onclick={() => ctrl.fetchSnapshots(true)}>{t('page.retry')}</Button>{/if}{/snippet}
+  </TableState>
+{/snippet}
 
 <PageShell class="bulk-selection-page space-y-4">
   <PageHeader breadcrumb={t('page.breadcrumb')} title={ctrl.loading || ctrl.error ? t('page.title') : t('page.titleWithCount', { title: t('page.title'), count: ctrl.volumes.length })}>
@@ -236,9 +247,9 @@
   <ResourceToolbar label={t('page.toolbar')}>
     {#snippet filters()}
       {#if ctrl.tab === 'volumes'}
-        <TableControls view={volumeView} id="project-volume-search" bind:search label={t('page.search')} class="lg:hidden" />
+        <TableControls view={volumeView} class="lg:hidden" />
       {:else}
-        <TableControls view={snapshotView} id="project-volume-search" bind:search label={t('page.search')} class="lg:hidden" />
+        <TableControls view={snapshotView} class="lg:hidden" />
       {/if}
     {/snippet}
     {#snippet actions()}
@@ -252,17 +263,13 @@
     {/snippet}
   </ResourceToolbar>
 
-  {#if ctrl.error}<Alert tone="danger">{ctrl.error}</Alert>{/if}
+  {#if ctrl.error && (ctrl.tab !== 'volumes' || ctrl.volumes.length)}<Alert tone="danger">{ctrl.error}</Alert>{/if}
   {#if ctrl.quotasError}<Alert tone="warning">{ctrl.quotasError}</Alert>{/if}
 
-  {#if ctrl.volumesKnown && ctrl.volumes.length === 0 && ctrl.tab === 'volumes'}
-    <VolumesEmptyState onCreate={() => ctrl.showModal = true} />
-  {:else}
-
     {#if ctrl.tab === 'volumes'}
-      <div id="volume-resource-panel" role="tabpanel" aria-labelledby="volume-resource-tabs-volumes" tabindex="0" data-tour="volume-list">
-      {#if ctrl.volumesKnown && sortedVolumes.length === 0}<p class="py-6 text-sm text-ink-2" role="status">{t('page.noMatches')}</p>{/if}
+      <div id="volume-resource-panel" role="tabpanel" aria-labelledby="volume-resource-tabs-volumes" tabindex="0" data-tour={ctrl.loading ? undefined : 'volume-list'}>
       <VolumeListTable
+        placeholder={volumeState}
         volumes={pageVolumes}
         loading={ctrl.loading}
         view={volumeView}
@@ -298,7 +305,6 @@
       </div>
     {:else}
       <div id="snapshot-resource-panel" role="tabpanel" aria-labelledby="volume-resource-tabs-snapshots" tabindex="0">
-      {#if ctrl.snapshotsError}<Alert tone="danger">{ctrl.snapshotsError}<Button variant="outline" onclick={() => ctrl.fetchSnapshots(true)}>{t('page.retry')}</Button></Alert>{/if}
       <BulkSelectionOverlay
         count={snapshotSelection.count}
         ariaLabel={t('page.snapshotBulkLabel')}
@@ -307,6 +313,7 @@
         onClear={() => snapshotSelection.clear()}
       />
       <SnapshotListTable
+        placeholder={snapshotState}
         snapshots={pageSnapshots}
         loading={ctrl.snapshotsLoading}
         view={snapshotView}
@@ -329,7 +336,6 @@
       <Pagination class="!mt-0" page={currentPage} totalPages={Math.max(1, Math.ceil(resultCount / pageSize))} hasPrev={currentPage > 1} hasNext={currentPage * pageSize < resultCount} note={t('page.resultCount', { filtered: resultCount, total: ctrl.tab === 'volumes' ? ctrl.volumes.length : ctrl.snapshots.length })} onPrev={() => { setPage(currentPage - 1); volumeSelection.clear(); snapshotSelection.clear(); }} onNext={() => { setPage(currentPage + 1); volumeSelection.clear(); snapshotSelection.clear(); }} />
     </footer>
     {/if}
-  {/if}
 </PageShell>
 
 {#if ctrl.selectedVolumeId}

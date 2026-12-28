@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { derived, get, writable, type Writable } from 'svelte/store';
 import type { Instance } from '$lib/types/compute';
 
@@ -205,16 +206,15 @@ describe('consumer instance list lifecycle safety', () => {
 		await fireEvent.click(screen.getByRole('button', { name: commonT('pagination.next') }));
 		expect(screen.queryByRole('button', { name: 'vm-00' })).toBeNull();
 		expect(screen.queryByRole('region', { name: t('list.bulkActions') })).toBeNull();
-		const search = screen.getByRole('searchbox', { name: t('list.search') });
-		await fireEvent.input(search, { target: { value: rows[22].id } });
+		await filterRows(rows[22].id);
 		expect(screen.getByRole('button', { name: 'vm-22' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: commonT('pagination.previous') }).hasAttribute('disabled')).toBe(true);
-		await fireEvent.input(search, { target: { value: 'vm-0' } });
+		await filterRows('vm-0');
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.filterColumn', { column: t('table.status') }) }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: getStatusLabel('SHUTOFF', 'server') }).closest('label')!);
 		await fireEvent.click(screen.getByRole('button', { name: commonT('actions.close') }));
 		expect(screen.getAllByRole('button', { name: /^vm-\d\d$/ })).toHaveLength(5);
-		await fireEvent.input(search, { target: { value: 'missing-resource' } });
+		await filterRows('missing-resource');
 		expect(screen.getByText(t('list.filteredEmpty'))).toBeTruthy();
 		expect(screen.queryByText(t('list.emptyTitle'))).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: t('list.clearFilters') }));
@@ -224,8 +224,7 @@ describe('consumer instance list lifecycle safety', () => {
 
 	it('retains regex, column choices and descending order across repeated refresh and invalid searches', async () => {
 		await mount();
-		const search = screen.getByRole('searchbox', { name: t('list.search') });
-		await fireEvent.input(search, { target: { value: '^vm-(a|b)$' } });
+		await filterRows('^vm-(a|b)$');
 		const nameHeader = screen.getAllByRole('columnheader').find(header => within(header).queryByText(t('table.name')))!;
 		await fireEvent.click(within(nameHeader).getAllByRole('button')[0]);
 		await fireEvent.click(within(nameHeader).getAllByRole('button')[0]);
@@ -244,7 +243,7 @@ describe('consumer instance list lifecycle safety', () => {
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.filterColumn', { column: t('table.status') }) }));
 		expect((screen.getByRole('checkbox', { name: 'SHUTOFF' }) as HTMLInputElement).checked).toBe(true);
 		await fireEvent.click(screen.getByRole('button', { name: commonT('actions.close') }));
-		await fireEvent.input(search, { target: { value: '[' } });
+		await filterRows('[');
 		await mocks.refresh!();
 		expect(screen.getByText(commonT('table.regexError'))).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'vm-a' })).toBeNull();

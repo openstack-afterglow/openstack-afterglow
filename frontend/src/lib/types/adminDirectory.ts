@@ -1,4 +1,5 @@
 import type { AdminDomain } from '$lib/api/domains';
+import type { Group } from './adminGroup';
 import type { Project } from './project';
 import type { SystemAccountIdentity } from './common';
 
@@ -44,3 +45,4 @@ export interface UserDirectory extends Directory<DirectoryUser> {
 }
 export type DirectoryProject = Project & { domain_id: string };
 export type ProjectDirectory = Directory<DirectoryProject>;
+export type GroupDirectory = Directory<Group>;

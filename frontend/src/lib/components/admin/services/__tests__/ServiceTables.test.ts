@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Reactivity from 'svelte/reactivity';
 import type { NetworkAgent, Service } from '$lib/types/adminServices';
@@ -74,7 +75,7 @@ describe('NetworkAgentTable', () => {
 
 	it('retains regex, filters and descending sort through loading and absent-value refresh', async () => {
 		const rendered = render(NetworkAgentTable, { props: { agents, loading: false, emptyMessage: 'No data' } });
-		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '^host-(a|b)$' } });
+		await filterRows('^host-(a|b)$');
 		await setColumnValues(t('services.columns.host'), ['host-a']);
 		await sortColumn(t('services.columns.updated'));
 		await sortColumn(t('services.columns.updated'));
@@ -83,7 +84,7 @@ describe('NetworkAgentTable', () => {
 		expect(tableColumn(2)).toEqual([]);
 		await clearColumn(t('services.columns.host'));
 		expect(tableColumn(2)).toEqual(['host-b']);
-		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '[' } });
+		await filterRows('[');
 		expect(tableColumn(2)).toEqual([]);
 		expect(screen.getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
 	});

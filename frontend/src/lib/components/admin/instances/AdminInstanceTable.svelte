@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
@@ -18,6 +20,7 @@
 		owner_status?: 'known' | 'unknown_owner' | 'deleted_project' | 'deleted_domain';
 	};
 	let {
+		placeholder,
 		instances,
 		view,
 		selectedIds,
@@ -28,6 +31,8 @@
 		onToggleSelect,
 		onToggleAll,
 	}: {
+		/** Shown in the body and in the card view while there are no rows. */
+		placeholder: Snippet;
 		instances: OwnedInstance[];
 		view: TableView<OwnedInstance>;
 		selectedIds: ReadonlySet<string>;
@@ -72,6 +77,7 @@
 
 <ResponsiveTable>
 	{#snippet cards()}
+		{#if !instances.length}{@render placeholder()}{/if}
 		<div class="responsive-card-toolbar min-h-11 text-xs text-ink-2"><SelectionCheckbox checked={allSelected} indeterminate={partiallySelected} disabled={selectionDisabled || selectableIds.size === 0} onclick={onToggleAll} ariaLabel={t('instances.table.selectAll')} />{t('instances.table.selectAll')}</div>
 		{#each instances as s, index (s.id)}
 			<CompactResourceCard selected={selectedIds.has(s.id)}>
@@ -108,6 +114,7 @@
 			</tr>
 		</thead>
 		<tbody>
+			{#if !instances.length}<TablePlaceholderRow colspan={view.columns.length + 3}>{@render placeholder()}</TablePlaceholderRow>{/if}
 			{#each instances as s, index (s.id)}
 				<tr
 					in:rowEnter out:rowExit use:rowChanged={s}

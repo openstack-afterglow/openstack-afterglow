@@ -67,18 +67,15 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 	}
 	let autoBackupConfig = $state<AutoBackupConfig | null>(null);
 	let savingAutoBackup = $state(false);
-	let backupSearch = $state('');
-	let userSearch = $state('');
-	let databaseSearch = $state('');
 	const backupView = createTableView({
-		rows: () => backups, columns: () => dbBackupColumns(), search: () => backupSearch,
-		searchable: (row) => [row.name, row.id, row.status, String(row.size ?? ''), row.created_at, row.description ?? ''], locale: intlLocale,
+		rows: () => backups, columns: () => dbBackupColumns(),
+		locale: intlLocale,
 	});
 	const userView = createTableView({
-		rows: () => users, columns: dbUserColumns, search: () => userSearch, locale: intlLocale,
+		rows: () => users, columns: dbUserColumns, locale: intlLocale,
 	});
 	const databaseView = createTableView({
-		rows: () => databases, columns: dbDatabaseColumns, search: () => databaseSearch, locale: intlLocale,
+		rows: () => databases, columns: dbDatabaseColumns, locale: intlLocale,
 	});
 	function observe(action: ExperienceAction, parent?: ExperienceContext) {
 		const ctx = parent ? experienceRequest(parent).context ?? parent : (action === 'load' ? beginExperienceLoad('database', 'resource.detail') : beginExperienceAction('database', action, 'resource.detail'));
@@ -286,9 +283,9 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 		lastCreatedBackupId = null;
 		rootInfo = null;
 		loading = true;
-		backupSearch = '';
-		userSearch = '';
-		databaseSearch = '';
+
+
+
 		backupView.reset();
 		userView.reset();
 		databaseView.reset();
@@ -516,12 +513,6 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 		backupView,
 		userView,
 		databaseView,
-		get backupSearch() { return backupSearch; },
-		set backupSearch(value: string) { backupSearch = value; },
-		get userSearch() { return userSearch; },
-		set userSearch(value: string) { userSearch = value; },
-		get databaseSearch() { return databaseSearch; },
-		set databaseSearch(value: string) { databaseSearch = value; },
 
 		// State getters
 		get instance() { return instance; },

@@ -55,18 +55,15 @@
 	let loaded = $state<Record<Tab, boolean>>({ secrets: false, containers: false, orders: false, quota: false });
 	let readErrors = $state<Record<Tab, string>>({ secrets: '', containers: '', orders: '', quota: '' });
 	const error = $derived(readErrors[activeTab]);
-	let secretSearch = $state('');
-	let containerSearch = $state('');
-	let orderSearch = $state('');
 	const secretColumns = (): TableColumn<SecretInfo>[] => [
-		{ key: 'name', label: t('secrets.form.name'), value: row => row.name || row.id },
+		{ key: 'name', label: t('secrets.form.name'), value: row => row.name || row.id, searchText: row => [row.id] },
 		{ key: 'type', label: t('secrets.form.type'), value: row => row.secret_type, format: value => SECRET_TYPE_LABEL[String(value)] ?? String(value) },
 		{ key: 'status', label: t('secrets.table.status'), value: row => row.status },
 		{ key: 'created', label: t('secrets.table.created'), value: row => row.created ? Date.parse(row.created) : null, format: (_value, row) => row.created ? new Date(row.created).toLocaleDateString(intlLocale()) : '—' },
 		{ key: 'expires', label: t('secrets.table.expires'), value: row => row.expires ? Date.parse(row.expires) : null, format: (_value, row) => row.expires ? new Date(row.expires).toLocaleDateString(intlLocale()) : t('secrets.secret.noExpiry') },
 	];
 	const containerColumns = (): TableColumn<ContainerInfo>[] => [
-		{ key: 'name', label: t('secrets.form.name'), value: row => row.name || row.id },
+		{ key: 'name', label: t('secrets.form.name'), value: row => row.name || row.id, searchText: row => [row.id] },
 		{ key: 'type', label: t('secrets.form.type'), value: row => row.type },
 		{ key: 'status', label: t('secrets.table.status'), value: row => row.status },
 		{ key: 'secrets', label: t('secrets.table.secrets'), value: row => row.secret_refs.length },
@@ -78,9 +75,9 @@
 		{ key: 'created', label: t('secrets.table.created'), value: row => row.created ? Date.parse(row.created) : null, format: (_value, row) => row.created ? new Date(row.created).toLocaleDateString(intlLocale()) : '—' },
 		{ key: 'result', label: t('secrets.table.result'), value: row => row.secret_ref ? t('secrets.order.secretCreated') : row.error_reason || t('secrets.order.pending') },
 	];
-	const secretView = createTableView({ rows: () => secrets, columns: secretColumns, search: () => secretSearch, searchable: row => [row.name ?? '', row.id, row.secret_type, row.status ?? ''] });
-	const containerView = createTableView({ rows: () => containers, columns: containerColumns, search: () => containerSearch, searchable: row => [row.name ?? '', row.id, row.type, row.status ?? ''] });
-	const orderView = createTableView({ rows: () => orders, columns: orderColumns, search: () => orderSearch, searchable: row => [row.id, row.type, row.status ?? '', row.error_reason ?? ''] });
+	const secretView = createTableView({ rows: () => secrets, columns: secretColumns});
+	const containerView = createTableView({ rows: () => containers, columns: containerColumns});
+	const orderView = createTableView({ rows: () => orders, columns: orderColumns});
 	$effect(() => { const ids = selectableIds(); untrack(() => selection.retain(ids)); });
 
 	// 비밀 생성 모달
@@ -137,7 +134,7 @@
 		selection.clear();
 		payloadVisible = {};
 		lastCreatedSecretId = null;
-		secretSearch = ''; containerSearch = ''; orderSearch = '';
+
 		secretView.reset(); containerView.reset(); orderView.reset();
 	}
 
@@ -578,11 +575,11 @@
 	{#if activeTab === 'quota' || (activeTab === 'secrets' ? secretView.rows.length : activeTab === 'containers' ? containerView.rows.length : orderView.rows.length)}{@render readError()}{/if}
 
 	{#if activeTab === 'secrets'}
-		<TableControls view={secretView} id="secret-search" bind:search={secretSearch} class={loaded.secrets && secrets.length ? 'lg:hidden' : ''} />
+		<TableControls view={secretView} class={loaded.secrets && secrets.length ? 'lg:hidden' : ''} />
 	{:else if activeTab === 'containers'}
-		<TableControls view={containerView} id="secret-container-search" bind:search={containerSearch} class={loaded.containers && containers.length ? 'lg:hidden' : ''} />
+		<TableControls view={containerView} class={loaded.containers && containers.length ? 'lg:hidden' : ''} />
 	{:else if activeTab === 'orders'}
-		<TableControls view={orderView} id="secret-order-search" bind:search={orderSearch} class={loaded.orders && orders.length ? 'lg:hidden' : ''} />
+		<TableControls view={orderView} class={loaded.orders && orders.length ? 'lg:hidden' : ''} />
 	{/if}
 	{#if activeTab === 'secrets'}
 		<div data-tour="secrets-list">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableState from '$lib/components/ui/TableState.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { t as scopeT } from '$lib/i18n/ns/domain-admin';
 	let inventoryError = $state('');
@@ -52,7 +53,6 @@
 	$effect(() => { pageSizeInput = String(pageSize); });
 	let markerStack = $state<string[]>([]);
 	let nextMarker = $state<string | null>(null);
-	let nameSearch = $state('');
 	let nativeName = $state('');
 	let nativeStatus = $state('');
 	let nativeHost = $state('');
@@ -67,8 +67,6 @@
 	type OwnedInstance = AdminInstance & { project_name?: string | null; domain_name?: string | null; domain_id?: string | null };
 	const view = createTableView<OwnedInstance>({
 		rows: () => allInstances,
-		search: () => nameSearch,
-		searchable: (row) => [row.id, row.name, row.status, row.flavor_display_name ?? '', row.flavor, row.host ?? '', row.project_name ?? '', row.project_id ?? '', row.domain_name ?? '', row.domain_id ?? '', ...(row.fixed_ips ?? []), ...(row.floating_ips ?? [])],
 		columns: () => [
 			{ key: 'name', label: t('instances.table.name'), value: (row) => row.name,
 				filterMode: 'single', filterFreeValue: true, filterOptions: () => [],
@@ -83,7 +81,7 @@
 				filterMode: 'single', filterFreeValue: true, filterOptions: () => availableHosts.map(value => ({ value, label: value, count: null })),
 				filterSelection: () => nativeHost ? [nativeHost] : null,
 				onFilterChange: (values) => { const next = values?.[0] ?? ''; if (next === nativeHost) return; nativeHost = next; onFilterChange(); } },
-			{ key: 'project', label: t('instances.table.project'), value: (row) => row.project_name ?? row.project_id },
+			{ key: 'project', label: t('instances.table.project'), value: (row) => row.project_name ?? row.project_id, searchText: (row) => [row.project_id, row.domain_name, row.domain_id] },
 			{ key: 'created', label: t('instances.table.createdAt'), value: (row) => row.created_at },
 		],
 		onSortChange: (sort) => {
@@ -260,9 +258,9 @@
 		ipError = null;
 		onFilterChange();
 	}
-	const hasFilters = $derived(!!(nameSearch || nativeName || nativeStatus || nativeHost || nativeIp || nativeCidr || Object.keys(view.filters).length));
+	const hasFilters = $derived(!!(nativeName || nativeStatus || nativeHost || nativeIp || nativeCidr || Object.keys(view.filters).length));
 	function clearFilters() {
-		nameSearch = ''; nativeName = ''; nativeStatus = ''; nativeHost = ''; nativeSort = 'created_desc';
+		nativeName = ''; nativeStatus = ''; nativeHost = ''; nativeSort = 'created_desc';
 		ip = ''; cidr = '';
 		view.reset();
 		applyIpFilters();
@@ -402,6 +400,16 @@
 	onDestroy(() => { unsubscribeAuth(); scopeRevision += 1; loadGeneration += 1; nextPrefetch.cancel(); invalidateInstanceDetailSelection(); });
 </script>
 
+{#snippet tableState()}
+	<!-- The filters of this page run on the server, so an empty answer does not mean an empty cloud. -->
+	{#if loading || inventoryError}<TableState {loading} error={inventoryError} empty="" />
+	{:else}
+		<EmptyState headline={t(hasFilters ? 'instances.page.filteredEmpty' : 'instances.page.empty')} description={t(hasFilters ? 'instances.page.filteredEmptyDescription' : 'instances.page.emptyDescription')}>
+			{#snippet cta()}{#if hasFilters}<Button variant="secondary" onclick={clearFilters}>{t('instances.page.clearFilters')}</Button>{/if}{/snippet}
+		</EmptyState>
+	{/if}
+{/snippet}
+
 <PageShell class="bulk-selection-page space-y-4">
 	<div data-tour="admin-compute-header">
 	<PageHeader breadcrumb={t('instances.page.breadcrumb')} title={health ? t('instances.page.titleWithCount', { count: health.total }) : t('instances.page.title')}>
@@ -421,7 +429,7 @@
 	</div>
 
 	<div data-tour="admin-compute-filters">
-	<AdminInstanceFilters {view} controlsClass={loading || inventoryError || ipError ? '' : 'lg:hidden'} bind:nameSearch bind:ip bind:cidr {cidrs} {ipError} onApply={applyIpFilters}>
+	<AdminInstanceFilters {view} controlsClass={loading || inventoryError || ipError ? '' : 'lg:hidden'} bind:ip bind:cidr {cidrs} {ipError} onApply={applyIpFilters}>
 		{#snippet actions()}
 			<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={loading || refreshing} onManualRefresh={() => { void load(markerStack.at(-1), { refresh: true }); void loadHealth(); }} />
 		{/snippet}
@@ -434,17 +442,10 @@
 		</Alert>
 	{/if}
 	<div data-tour="admin-compute-list">
-	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
-	{:else if loading}
-		<LoadingState variant="surface" />
-	{:else if !ipError}
-		{#if visibleInstances.length === 0}
-			<EmptyState headline={t(hasFilters ? 'instances.page.filteredEmpty' : 'instances.page.empty')} description={t(hasFilters ? 'instances.page.filteredEmptyDescription' : 'instances.page.emptyDescription')}>
-				{#snippet cta()}{#if hasFilters}<Button variant="secondary" onclick={clearFilters}>{t('instances.page.clearFilters')}</Button>{/if}{/snippet}
-			</EmptyState>
-		{/if}
-		<div data-tour="admin-compute-ready">
+	{#if !ipError}
+		<div data-tour={loading || inventoryError ? undefined : 'admin-compute-ready'}>
 		<AdminInstanceTable
+			placeholder={tableState}
 			instances={visibleInstances}
 			{view}
 			selectedIds={selection.ids}

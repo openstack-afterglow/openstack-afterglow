@@ -9,9 +9,8 @@
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 
 	let { attachments }: { attachments: AdminVolumeDetail['attachments'] } = $props();
-	let search = $state('');
 	const view = createTableView<AdminVolumeDetail['attachments'][number]>({
-		rows: () => attachments, search: () => search,
+		rows: () => attachments,
 		columns: () => [
 			{ key: 'server', label: t('volumeDetail.instanceId'), value: (row) => row.server_id },
 			{ key: 'device', label: t('volumeDetail.device'), value: (row) => row.device },
@@ -22,7 +21,7 @@
 {#if attachments.length > 0}
 	<div class="bg-surface-base border border-line rounded-xl p-4 mb-4">
 		<h3 class="text-xs text-ink-2 uppercase tracking-wide mb-3">{t('volumeDetail.attachments')}</h3>
-		<TableControls {view} id="admin-volume-attachments-search" bind:search class="lg:hidden" />
+		<TableControls {view} class="lg:hidden" />
 		<ResponsiveTable>
 			{#snippet cards()}
 				{#each view.rows as att}

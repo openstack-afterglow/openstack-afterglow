@@ -47,11 +47,9 @@
   let deletingJti = $state<string | null>(null); // 삭제 확인 대기 중인 jti
   let removingJti = $state<string | null>(null); // API 요청 진행 중인 jti
   const uid = $props.id();
-  let search = $state('');
   const view = createTableView<Session>({
     locale: () => intlLocale(),
     rows: () => sessions,
-    search: () => search,
     columns: () => [
       { key: 'ip', label: 'IP', value: row => [row.origin_ip, countryLabel(row.country_code)].filter(Boolean).join(' · ') },
       { key: 'device', label: tc('table.device'), value: row => deviceLabel(row) },
@@ -63,7 +61,7 @@
   let viewOwner = '';
   const unsubscribeView = auth.subscribe(state => {
     const next = sessionScopeKey(state);
-    if (viewOwner !== next) { viewOwner = next; search = ''; view.reset(); }
+    if (viewOwner !== next) { viewOwner = next; view.reset(); }
   });
   onDestroy(unsubscribeView);
 
@@ -163,7 +161,7 @@
 
   <!-- 활성 세션 목록 -->
   {#if removingJti}<LoadingState variant="control" label={t('security.deleting')}  />{/if}
-  <TableControls {view} id={`${uid}-search`} bind:search compact />
+  <TableControls {view} compact />
   {#if sessions.length > 0}
     <div class="mb-4 space-y-2">
       <p class="text-xs text-ink-2 mb-2"><RichText segments={t.rich('security.count', { count: sessions.length })} tags={{ count: sessionCount }} /></p>

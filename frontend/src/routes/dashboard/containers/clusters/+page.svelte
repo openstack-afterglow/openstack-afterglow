@@ -27,17 +27,16 @@
   import { intlLocale } from '$lib/i18n/runtime.svelte';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
   let clusters = $state<Cluster[]>([]);
-  let search = $state('');
   const columns = (): TableColumn<Cluster>[] => [
-    { key: 'name', label: td('overview.table.name'), value: row => row.name },
+    { key: 'name', label: td('overview.table.name'), value: row => row.name, searchText: row => [row.id] },
     { key: 'status', label: td('overview.table.status'), value: row => row.status },
     { key: 'master_count', label: td('overview.table.master'), value: row => row.master_count },
     { key: 'node_count', label: td('overview.table.worker'), value: row => row.node_count },
     { key: 'api_address', label: td('overview.table.apiAddress'), value: row => row.api_address },
     { key: 'created_at', label: td('overview.table.createdAt'), value: row => row.created_at },
   ];
-  const view = createTableView({ rows: () => clusters, columns, search: () => search,
-    searchable: row => [row.id, row.name, row.status, row.master_count, row.node_count, row.api_address, row.created_at].map(value => String(value ?? '')), locale: intlLocale });
+  const view = createTableView({ rows: () => clusters, columns,
+    locale: intlLocale });
   let templates = $state<ClusterTemplate[]>([]);
   let loading = $state(true);
   let error = $state('');
@@ -159,7 +158,7 @@
     const projectId = $auth.projectId;
     untrack(() => {
       selection.clear();
-      search = '';
+
       view.reset();
       if (!projectId) return;
       loading = true;
@@ -201,7 +200,7 @@
   </PageHeader>
 
   {#if error && !loading && (serviceUnavailable || view.rows.length > 0)}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
-  <TableControls {view} id="legacy-cluster-search" bind:search class="lg:hidden" />
+  <TableControls {view} class="lg:hidden" />
 
   {#if serviceUnavailable}
     <div class="text-center py-20 text-ink-2">

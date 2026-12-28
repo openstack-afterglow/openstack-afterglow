@@ -1,6 +1,6 @@
 <script lang="ts">
+	import TableState from '$lib/components/ui/TableState.svelte';
 	import TableControls from '$lib/components/ui/TableControls.svelte';
-	import Alert from '$lib/components/ui/Alert.svelte';
 	import { t as scopeT } from '$lib/i18n/ns/domain-admin';
 	let inventoryError = $state('');
 	import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -12,7 +12,6 @@
 	onDestroy(api.dispose);
 	import type { TsPoint } from '$lib/types/common';
 	import type { AdminFileStorage } from '$lib/types/fileStorage';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import { createCoalescedRefresh } from '$lib/utils/coalescedRefresh';
@@ -35,23 +34,20 @@
 	let pageSize = $state(20);
 	let currentPage = $state(0);
 	let selectedFileStorageId = $state<string | null>(null);
-	let search = $state('');
 	const view = createTableView<AdminFileStorage>({
 		rows: () => fileStorages,
-		search: () => search,
-		searchable: (row) => [row.id, row.name, row.status, row.share_proto, row.metadata?.union_type ?? '', row.project_id ?? '', ...row.export_locations],
 		columns: () => [
-			{ key: 'name', label: t('fileTable.column.name'), value: (row) => row.name },
+			{ key: 'name', label: t('fileTable.column.name'), value: (row) => row.name, searchText: (row) => [row.id] },
 			{ key: 'status', label: t('fileTable.column.status'), value: (row) => row.status },
 			{ key: 'size', label: t('fileTable.column.size'), value: (row) => row.size },
 			{ key: 'protocol', label: t('fileTable.column.protocol'), value: (row) => row.share_proto },
 			{ key: 'type', label: t('fileTable.column.type'), value: (row) => row.metadata?.union_type },
-			{ key: 'project', label: t('fileTable.column.project'), value: (row) => row.project_id ? ($projectNames.get(row.project_id) ?? row.project_id) : null },
+			{ key: 'project', label: t('fileTable.column.project'), value: (row) => row.project_id ? ($projectNames.get(row.project_id) ?? row.project_id) : null, searchText: (row) => [row.project_id] },
 			{ key: 'created', label: t('fileTable.column.createdAt'), value: (row) => row.created_at },
 			{ key: 'export', label: t('fileTable.column.exportPath'), value: (row) => row.export_locations.join(', ') },
 		],
 	});
-	$effect(() => { void search; void view.filters; void view.sort; currentPage = 0; });
+	$effect(() => { void view.filters; void view.sort; currentPage = 0; });
 	$effect(() => { if (currentPage >= totalPages) currentPage = Math.max(0, totalPages - 1); });
 
 	const token = $derived($auth.token ?? undefined);
@@ -125,6 +121,10 @@
 	});
 </script>
 
+{#snippet tableState()}
+	<TableState {loading} error={inventoryError} total={fileStorages.length} empty={t('filePage.empty')} />
+{/snippet}
+
 <PageShell>
 	<PageHeader breadcrumb={t('filePage.breadcrumb')} title={t('filePage.title')}>
 		{#snippet actions()}
@@ -147,7 +147,7 @@
 		{/snippet}
 	</PageHeader>
 
-	<TableControls {view} id="admin-file-storage-search" bind:search class={loading || inventoryError ? '' : 'lg:hidden'} />
+	<TableControls {view} class={loading || inventoryError ? '' : 'lg:hidden'} />
 	{#if !api.scoped}
 	<div class="mb-6">
 		<AdminFileStorageTimeseries
@@ -159,12 +159,7 @@
 	</div>
 	{/if}
 
-	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
-	{:else if loading}
-		<LoadingState variant="surface" />
-	{:else}
-		{#if view.rows.length === 0}<div class="text-ink-2 text-sm">{t('filePage.empty')}</div>{/if}
-			<AdminFileStorageTable storages={displayedStorages} {view} selectedId={selectedFileStorageId} onOpen={openDetail} />
+			<AdminFileStorageTable placeholder={tableState} storages={displayedStorages} {view} selectedId={selectedFileStorageId} onOpen={openDetail} />
 			{#if totalPages > 1}
 				<Pagination
 					page={currentPage + 1}
@@ -177,7 +172,6 @@
 					onNext={() => { currentPage++; }}
 				/>
 			{/if}
-	{/if}
 </PageShell>
 
 {#if selectedFileStorageId}

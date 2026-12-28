@@ -28,14 +28,13 @@
 		userId: () => $auth.userId,
 	});
 
-	let search = $state('');
 	const columns = $derived<TableColumn<K3sCluster>[]>([
-		{ key: 'name', label: td('overview.table.name'), value: row => row.name },
+		{ key: 'name', label: td('overview.table.name'), value: row => row.name, searchText: row => [row.id] },
 		{ key: 'status', label: td('overview.table.status'), value: row => row.status },
 		{ key: 'agents', label: td('overview.table.worker'), value: row => row.agent_count },
 		{ key: 'created_at', label: td('overview.table.createdAt'), value: row => row.created_at ? Date.parse(row.created_at) : null },
 	]);
-	const view = createTableView({ rows: () => ctrl.clusters, columns: () => columns, search: () => search });
+	const view = createTableView({ rows: () => ctrl.clusters, columns: () => columns});
 	function prefetchCreateDependencies() {
 		if (!$k3sPermissions.editClusters) return;
 		const token = $auth.token ?? undefined;
@@ -94,7 +93,7 @@
 
 	<p class="text-sm text-ink-2 mb-6 text-balance break-keep">{t('dashboard.description')}</p>
 
-	<TableControls {view} id="drover-cluster-search" bind:search />
+	<TableControls {view} />
 	{#if ctrl.error}
 		<Alert tone="danger" title={t('clusterError.loadFailed')} class="mb-4">{ctrl.error}{#snippet actions()}<Button variant="secondary" size="sm" onclick={ctrl.forceRefresh} disabled={ctrl.refreshing}>{t('clusterError.reload')}</Button>{/snippet}</Alert>
 	{/if}

@@ -15,8 +15,7 @@
   import Button from '$lib/components/ui/Button.svelte';
   import Alert from '$lib/components/ui/Alert.svelte';
   import Field from '$lib/components/ui/Field.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-  import { compileRegexSearch, matchesRegexSearch } from '$lib/utils/regexSearch';
+  import SearchSelect from '$lib/components/ui/SearchSelect.svelte';
   import SelectInput from '$lib/components/ui/SelectInput.svelte';
   import TableShell from '$lib/components/ui/TableShell.svelte';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -26,9 +25,6 @@
   import { intlLocale } from '$lib/i18n/runtime.svelte';
   import type { LoginWindow } from '$lib/types/loginMonitoring';
   const ctrl = createLoginMonitoringController();
-  let search = $state('');
-  const compiledSearch = $derived(compileRegexSearch(search));
-  const filtered = $derived(ctrl.users.filter(user => matchesRegexSearch(compiledSearch, [user.name, user.id])));
   const date = (value: string | null) => value ? new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeStyle: 'medium' }).format(new Date(value)) : t('unknown');
   const number = (value: number | null) => value === null ? t('unknown') : new Intl.NumberFormat(intlLocale()).format(value);
   function errorMessage(code: string) {
@@ -76,11 +72,8 @@
   <Alert tone="info" class="mb-4">{t('notice')}</Alert>
   {#if $authReady && !$projectSwitching && !$auth.isSystemAdmin}<Alert class="mb-4">{t('adminDenied')}</Alert>{/if}
   <Card surface="base" class="mb-4">
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-      <div><RegexSearch id="login-user-search" bind:value={search} label={t('search')} /><p class="mt-1 text-xs text-ink-2">{t('searchNotice')}</p></div>
-      <Field label={t('user')}><SelectInput value={ctrl.selectedUser} ariaLabel={t('user')} disabled={!ctrl.allowed} onchange={event => ctrl.selectUser((event.currentTarget as HTMLSelectElement).value)}>
-        <option value="">{t('select')}</option>{#each filtered as user (user.id)}<option value={user.id}>{user.name} · {user.id}</option>{/each}
-      </SelectInput></Field>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <Field for="login-user" label={t('user')} help={ctrl.nextMarker ? t('searchNotice') : undefined}><SearchSelect id="login-user" value={ctrl.selectedUser} ariaLabel={t('user')} placeholder={t('select')} searchPlaceholder={t('search')} emptyText={t('noMatches')} disabled={!ctrl.allowed} loading={ctrl.directoryLoading} options={ctrl.users.map(user => ({ value: user.id, label: user.name, description: user.id }))} onchange={ctrl.selectUser} /></Field>
       <Field label={t('range')}><SelectInput value={ctrl.window} ariaLabel={t('range')} onchange={event => ctrl.selectWindow((event.currentTarget as HTMLSelectElement).value as LoginWindow)}>
         <option value="24h">{t('range24h')}</option><option value="7d">{t('range7d')}</option><option value="30d">{t('range30d')}</option>
       </SelectInput></Field>
@@ -89,7 +82,6 @@
       <Button variant="ghost" disabled={!ctrl.allowed || ctrl.directoryLoading} onclick={() => ctrl.loadUsers()}>{t('refresh')}</Button>
       {#if ctrl.nextMarker}<Button variant="secondary" disabled={ctrl.directoryLoading} onclick={() => ctrl.loadUsers(true)}>{t('more')}</Button>{/if}
       {#if ctrl.directoryLoading}<LoadingState variant="inline" label={t('directoryLoading')} />{/if}
-      {#if search && !filtered.length && !ctrl.directoryLoading}<p class="text-sm text-ink-2">{t('noMatches')}</p>{/if}
     </div>
     {#if ctrl.directoryError}<Alert class="mt-3">{errorMessage(ctrl.directoryError)}<Button variant="ghost" onclick={() => ctrl.loadUsers(!!ctrl.nextMarker)}>{t('retry')}</Button></Alert>{/if}
   </Card>

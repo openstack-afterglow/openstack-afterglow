@@ -91,8 +91,7 @@
 	onMount(() => { void load(); });
 	onDestroy(() => { live = false; revision++; members = []; catalog = null; editing = null; });
 	const tableSearchId = `${uid}-search`;
-	let tableSearch = $state('');
-	const tableView = createTableView<(typeof members)[number]>({ rows: () => members, locale: () => intlLocale(), search: () => tableSearch, searchable: row => [row.username || row.user_id, row.user_id, ...row.roles], columns: () => [{ key: 'user', label: t('user'), value: row => row.username || row.user_id }, { key: 'roles', label: t('roles'), value: row => row.roles.join(', '), filterValues: row => row.roles }, { key: 'source', label: t('source'), value: row => row.source ? t(row.source) : null }] });
+	const tableView = createTableView<(typeof members)[number]>({ rows: () => members, locale: () => intlLocale(), columns: () => [{ key: 'user', label: t('user'), value: row => row.username || row.user_id }, { key: 'roles', label: t('roles'), value: row => row.roles.join(', '), filterValues: row => row.roles }, { key: 'source', label: t('source'), value: row => row.source ? t(row.source) : null }] });
 </script>
 
 <div class="space-y-4">
@@ -107,7 +106,7 @@
 			<div><Button variant="primary" disabled={blocked || !session.canSubmit() || busy || loading || !user} onclick={assign}>{t('assignRoles')}</Button></div>
 		</div>
 	{/if}
-	<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
+	<TableControls view={tableView} class="lg:hidden" />
 	<ResponsiveTable>
 		{#snippet cards()}
 			{#each tableView.rows as member (`${member.user_id}-${member.source ?? ''}`)}<CompactResourceCard>

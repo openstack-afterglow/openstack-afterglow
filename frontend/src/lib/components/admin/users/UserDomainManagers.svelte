@@ -28,12 +28,11 @@
   const grants = $derived(data?.items.filter(item => item.user_id === userId) ?? []);
   const isOwner = $derived(!!data?.owner_user_id && data.owner_user_id === userId);
   const isManager = $derived(grants.length > 0);
-  let search = $state('');
-  const view = createTableView<(typeof grants)[number]>({ rows: () => grants, locale: () => intlLocale(), search: () => search, columns: () => [
+  const view = createTableView<(typeof grants)[number]>({ rows: () => grants, locale: () => intlLocale(), columns: () => [
     { key: 'role', label: t('managers.role'), value: row => row.role_name },
     { key: 'id', label: tc('table.key'), value: row => row.role_id }
   ] });
-  $effect(() => { void userId; void domainId; void $auth.sessionId; void $auth.userId; void $auth.projectId; void $auth.isSystemAdmin; untrack(() => { search = ''; view.reset(); }); });
+  $effect(() => { void userId; void domainId; void $auth.sessionId; void $auth.userId; void $auth.projectId; void $auth.isSystemAdmin; untrack(() => { view.reset(); }); });
   $effect(() => {
     const scope = authority;
     revision;
@@ -95,7 +94,7 @@
   <h3 id={`${id}-title`} class="text-sm font-medium text-ink-0 mb-2">{t('managers.title')}</h3>
   <p class="text-xs text-ink-2 mb-3">{t('managers.help')}</p>
   {#if error}<Alert class="mb-3">{error}</Alert>{/if}
-  <TableControls {view} id={`${id}-search`} bind:search />
+  <TableControls {view} />
   {#if loading}<LoadingState variant="section" label={t('state.loading')} />
   {:else if data}
     {#if view.rows.length}

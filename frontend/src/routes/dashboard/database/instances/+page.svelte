@@ -40,12 +40,9 @@
 	const selectedInstanceId = $derived(page.state.dbDetail?.id);
 	const selection = createResourceSelection();
 	let bulkBusy = $state(false);
-	let search = $state('');
 	const view = createTableView({
 		rows: () => instances,
 		columns: dbInstanceColumns,
-		search: () => search,
-		searchable: (row) => [row.name, row.id, row.status, row.datastore?.type ?? '', row.datastore?.version ?? '', String(row.size ?? ''), row.created_at],
 		locale: intlLocale,
 	});
 	const selectableIds = $derived(new Set(view.rows.map((instance) => instance.id)));
@@ -209,7 +206,7 @@
 			loadGeneration += 1;
 			refreshing = false;
 			loading = $authDisplayContext.ready;
-			search = '';
+
 			view.reset();
 			selection.clear();
 			if ($authDisplayContext.ready) void load();
@@ -241,7 +238,7 @@
 		{/snippet}
 	</PageHeader>
 	<ResourceToolbar label={tr('instances.toolbar')}>
-		<TableControls {view} id="database-instances-search" bind:search class="lg:hidden" />
+		<TableControls {view} class="lg:hidden" />
 		{#snippet actions()}
 			<AutoRefreshControl
 				bind:active={ar.active}

@@ -46,7 +46,6 @@
 	let domainsError = $state('');
 	let loadedAuthority = $state('');
 	let allUsers = $state<User[]>([]);
-	let query = $state('');
 	let loadingUsers = $state(false);
 	let usersError = $state('');
 	let nextMarker = $state<string | null>(null);
@@ -63,7 +62,7 @@
 	let previousOwner = '';
 	const domainsReady = $derived(loadedAuthority === authority && !loadingDomains && !domainsError);
 	const selectedDomain = $derived(domainsReady ? domains.find(domain => domain.id === domainId) : undefined);
-	const tableView = createTableView<User>({ rows: () => allUsers.filter(user => !isSystemAccount(user)), locale: () => intlLocale(), search: () => query, columns: () => [
+	const tableView = createTableView<User>({ rows: () => allUsers.filter(user => !isSystemAccount(user)), locale: () => intlLocale(), columns: () => [
 		{ key: 'name', label: t('systemTable.name'), value: row => row.name },
 		{ key: 'email', label: t('systemTable.email'), value: row => row.email },
 		{ key: 'id', label: t('systemTable.userId'), value: row => row.id }
@@ -74,7 +73,7 @@
 		usersGeneration++;
 		grantGeneration++;
 		allUsers = [];
-		if (clearView) { query = ''; tableView.reset(); }
+		if (clearView) { tableView.reset(); }
 		nextMarker = null;
 		usersError = '';
 		grantError = '';
@@ -212,7 +211,7 @@
 		{#if grantError}<Alert tone="danger" class="my-3">{grantError}</Alert>{/if}
 		{#if usersError && filtered.length}{@render usersFailure()}{/if}
 
-		<TableControls view={tableView} id={`${id}-search`} bind:search={query} class="lg:hidden" />
+		<TableControls view={tableView} class="lg:hidden" />
 		<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
 
 		{#if granting}<div class="mb-3"><LoadingState variant="inline" label={t('systemGrant.granting')} /></div>{/if}

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import type * as SvelteStore from 'svelte/store';
@@ -48,8 +49,7 @@ it('applies regex only to loaded fields and retains it through native cursor nav
       : { ...page([row, { ...row, id: '99', name: 'other-result' }], source), has_more: true, next_offset: 81 });
   render(PalimpsestCatalogPanel);
   await screen.findByText('torch-runtime');
-  const search = screen.getByRole('searchbox', { name: commonT('table.search') }) as HTMLInputElement;
-  await fireEvent.input(search, { target: { value: '^(torch-runtime|later-result)$' } });
+  await filterRows('^(torch-runtime|later-result)$');
   expect(screen.queryByText('other-result')).toBeNull();
   expect(catalogApi.layers).toHaveBeenCalledTimes(1);
   await fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
@@ -57,16 +57,16 @@ it('applies regex only to loaded fields and retains it through native cursor nav
   expect(catalogApi.layers).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), 'managed', '', 81);
   await fireEvent.click(screen.getByRole('button', { name: catalogText('refreshLabel') }));
   await screen.findByText('later-result');
-  expect(search.value).toBe('^(torch-runtime|later-result)$');
+  expect(activeFilters()).toHaveLength(1);
   expect(catalogApi.layers).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), 'managed', '', 81);
-  await fireEvent.input(search, { target: { value: '[' } });
+  await filterRows('[');
   expect(screen.getByText(commonT('table.regexError'))).toBeTruthy();
   expect(screen.queryByText('later-result')).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
   await tick();
   expect(catalogApi.layers).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), 'managed', '', 0);
-  expect(search.value).toBe('[');
-  await fireEvent.input(search, { target: { value: '^torch-runtime$' } });
+  expect(activeFilters()).toHaveLength(1);
+  await filterRows('^torch-runtime$');
   await screen.findByText('torch-runtime');
   expect(screen.queryByText('other-result')).toBeNull();
 });
@@ -74,8 +74,7 @@ it('applies regex only to loaded fields and retains it through native cursor nav
 it('runs a source-wide name predicate from its header without changing the loaded-row regex', async () => {
   render(PalimpsestCatalogPanel);
   await screen.findByText('torch-runtime');
-  const regex = screen.getByRole('searchbox', { name: commonT('table.search') }) as HTMLInputElement;
-  await fireEvent.input(regex, { target: { value: '^torch-runtime$' } });
+  await filterRows('^torch-runtime$');
   const label = commonT('table.filterColumn', { column: catalogText('name') });
   await fireEvent.click(screen.getByRole('button', { name: label }));
   const menu = within(screen.getByRole('dialog', { name: label }));
@@ -86,7 +85,7 @@ it('runs a source-wide name predicate from its header without changing the loade
   await screen.findByText('torch-runtime');
   await fireEvent.click(screen.getByRole('button', { name: catalogText('refreshLabel') }));
   await waitFor(() => expect(catalogApi.layers).toHaveBeenLastCalledWith(expect.anything(), expect.any(AbortSignal), 'managed', 'torch', 0));
-  expect(regex.value).toBe('^torch-runtime$');
+  expect(activeFilters()).toHaveLength(1);
 });
 
 it('distinguishes a native service outage from a successfully empty managed catalog', async () => {

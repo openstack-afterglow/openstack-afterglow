@@ -21,13 +21,12 @@
 	let loading = $state(true);
 	let sgError = $state('');
 	let showSgModal = $state(false);
-	let search = $state('');
 	const columns = (): TableColumn<SecurityGroup>[] => [
-		{ key: 'name', label: t('network.labels.name'), value: row => row.name },
+		{ key: 'name', label: t('network.labels.name'), value: row => row.name, searchText: row => [row.id] },
 		{ key: 'description', label: t('securityGroup.create.description'), value: row => row.description },
 		{ key: 'rules', label: tp('securityGroupRules.rulesLabel'), value: row => row.rules.length },
 	];
-	const view = createTableView({ rows: () => securityGroups, columns, search: () => search, searchable: row => [row.name, row.id, row.description ?? ''] });
+	const view = createTableView({ rows: () => securityGroups, columns});
 
 	function mutationMessage(e: unknown): string {
 		if (e instanceof ApiError && e.code === 'waygate_managed_resource') return tp('securityGroups.waygateManagedNote');
@@ -106,7 +105,7 @@
 		viewOwner;
 		const projectId = untrack(() => $auth.projectId);
 		untrack(() => {
-			search = ''; view.reset();
+			view.reset();
 			if (projectId) void fetchSecurityGroups();
 		});
 	});
@@ -128,7 +127,7 @@
 		>{t('securityGroup.page.create')}</button>
 	</div>
 
-	<TableControls {view} id="legacy-security-group-search" bind:search />
+	<TableControls {view} />
 	{#if securityGroups.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
 	{#if sgError}
 		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{sgError}</div>

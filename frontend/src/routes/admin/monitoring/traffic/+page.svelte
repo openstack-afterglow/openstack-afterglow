@@ -126,9 +126,9 @@
 				<p class="mt-2 text-xs text-ink-2">{t('routes.note')}</p>
 				<Button variant="link" href="/admin/infrastructure-topology">{t('routes.topology')}</Button>
 				{#if !stale}
-					<TableControls view={routesView.view} id="traffic-route-regex" bind:search={routesView.search} class="lg:hidden" />
+					<TableControls view={routesView.view} class="lg:hidden" />
 					<p class="text-xs text-ink-2">{commonT('table.loadedScope')}</p>
-					
+
 				{/if}
 <ResponsiveTable class="mt-3">
 						{#snippet cards()}

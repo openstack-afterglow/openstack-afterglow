@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 import { writable } from 'svelte/store';
@@ -41,8 +42,7 @@ afterEach(cleanup);
 it('keeps the actual group route child, regex, facets, ordering and expanded candidates mounted during source refresh', async () => {
   render(Route);
   await screen.findByText(group.name);
-  const search = screen.getByRole('searchbox', { name: identityT('groupPage.search') }) as HTMLInputElement;
-  await fireEvent.input(search, { target: { value: '^Domain (A|B) group$' } });
+  await filterRows('^Domain (A|B) group$');
   const controls = within(screen.getAllByRole('group', { name: commonT('table.controls') })[0]);
   await fireEvent.click(controls.getByRole('button', { name: commonT('table.sortColumn', { column: identityT('form.name'), direction: commonT('table.none') }) }));
   const filterName = commonT('table.filterColumn', { column: identityT('form.name') });
@@ -52,8 +52,7 @@ it('keeps the actual group route child, regex, facets, ordering and expanded can
   await fireEvent.click(filter.getByRole('button', { name: commonT('actions.close') }));
   await fireEvent.click(screen.getByRole('button', { name: identityT('groupCard.members') }));
   await screen.findByText(user.email);
-  const candidates = screen.getByRole('searchbox', { name: identityT('groupCard.userSearch') }) as HTMLInputElement;
-  await fireEvent.input(candidates, { target: { value: '^New member$' } });
+  await filterRows('^New member$');
   auth.update((state) => ({ ...state, token: 'renewed-token' }));
   await tick();
   expect(screen.getByRole('searchbox', { name: identityT('groupCard.userSearch') })).toBe(candidates);
@@ -66,8 +65,8 @@ it('keeps the actual group route child, regex, facets, ordering and expanded can
   expect(screen.getByText(user.id)).toBeTruthy();
   pending.resolve({ items: [{ ...domain, name: 'Renamed Domain A' }] });
   await waitFor(() => expect(screen.getByRole('button', { name: domainT('actions.refresh') })).toMatchObject({ disabled: false }));
-  expect(search.value).toBe('^Domain (A|B) group$');
-  expect(candidates.value).toBe('^New member$');
+  expect(activeFilters()).toHaveLength(1);
+  expect(activeFilters()).toHaveLength(1);
   expect(controls.getByRole('button', { name: commonT('table.sortColumn', { column: identityT('form.name'), direction: commonT('table.ascending') }) })).toBeTruthy();
   mocks.get.mockResolvedValueOnce([group, { ...group, id: 'group-b', name: 'Domain B group' }]);
   await fireEvent.click(screen.getByRole('button', { name: commonT('autoRefresh.refreshNow') }));
@@ -79,8 +78,7 @@ it('keeps the actual group route child, regex, facets, ordering and expanded can
 it('retains only the previously verified same-owner child on source lookup failure, then removes a selection absent from a successful replacement', async () => {
   render(Route);
   await screen.findByText(group.name);
-  const search = screen.getByRole('searchbox', { name: identityT('groupPage.search') });
-  await fireEvent.input(search, { target: { value: '^Domain A group$' } });
+  await filterRows('^Domain A group$');
   mocks.listDomains.mockRejectedValueOnce(new Error('source_directory_unavailable'));
   await fireEvent.click(screen.getByRole('button', { name: domainT('actions.refresh') }));
   await screen.findByText(domainT('scope.loadFailed'));

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import type { AdminFileStorage } from '$lib/types/fileStorage';
 	import { projectNames } from '$lib/stores/projectNames';
@@ -12,11 +14,14 @@
 	import type { TableView } from '$lib/utils/tableView.svelte';
 
 	let {
+		placeholder,
 		storages,
 		view,
 		selectedId = null,
 		onOpen,
 	}: {
+		/** Shown in the body and in the card view while there are no rows. */
+		placeholder: Snippet;
 		storages: AdminFileStorage[];
 		view: TableView<AdminFileStorage>;
 		selectedId?: string | null;
@@ -39,6 +44,7 @@
 
 <ResponsiveTable>
 	{#snippet cards()}
+		{#if !storages.length}{@render placeholder()}{/if}
 		{#each storages as fs (fs.id)}
 			<CompactResourceCard selected={selectedId === fs.id}>
 				<div class="flex items-start justify-between gap-2"><button type="button" class="min-h-11 break-all text-left font-medium text-ink-0" onclick={() => onOpen(fs)}>{fs.name || fs.id.slice(0, 8)}</button><StatusChip status={fs.status} /></div>
@@ -65,6 +71,7 @@
 			</tr>
 		</thead>
 		<tbody>
+			{#if !storages.length}<TablePlaceholderRow colspan={view.columns.length + 1}>{@render placeholder()}</TablePlaceholderRow>{/if}
 			{#each storages as fs (fs.id)}
 				<tr class="border-b border-line/50 text-xs transition-colors {selectedId === fs.id ? 'bg-surface-selected/10' : 'hover:bg-surface-sunken/20'}" in:rowEnter out:rowExit use:rowChanged={fs}>
 					<td class="p-0"><button type="button" onclick={() => onOpen(fs)} class="block w-full py-2 pr-4 font-medium text-ink-0 hover:text-warm-text-hover transition-colors text-left" title={fs.name || fs.id}><span class="max-md:block max-md:max-w-[66vw] max-md:truncate">{fs.name || fs.id.slice(0, 8)}</span></button></td>

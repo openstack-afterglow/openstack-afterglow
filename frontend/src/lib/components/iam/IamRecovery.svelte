@@ -50,8 +50,7 @@
 	onMount(() => { void load(); });
 	onDestroy(() => { live = false; sequence++; rows = []; });
 	const tableSearchId = $props.id();
-	let tableSearch = $state('');
-	const tableView = createTableView<(typeof rows)[number]>({ rows: () => rows, locale: () => intlLocale(), search: () => tableSearch, columns: () => [{ key: 'email', label: t('email'), value: row => row.email }, { key: 'operationKind', label: t('operationKind'), value: row => row.kind }, { key: 'status', label: t('status'), value: row => enrollmentStatusLabel(row.status) }, { key: 'created', label: t('created'), value: row => row.created_at }] });
+	const tableView = createTableView<(typeof rows)[number]>({ rows: () => rows, locale: () => intlLocale(), columns: () => [{ key: 'email', label: t('email'), value: row => row.email }, { key: 'operationKind', label: t('operationKind'), value: row => row.kind }, { key: 'status', label: t('status'), value: row => enrollmentStatusLabel(row.status) }, { key: 'created', label: t('created'), value: row => row.created_at }] });
 </script>
 
 <div class="space-y-4">
@@ -60,7 +59,7 @@
 	{#if busy || (loading && rows.length)}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if error}<Alert tone="danger">{error}</Alert>{/if}
 	{#if notice}<Alert tone="success">{notice}</Alert>{/if}
-	<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
+	<TableControls view={tableView} class="lg:hidden" />
 <ResponsiveTable>
 		{#snippet cards()}
 			{#each tableView.rows as row (row.id)}<CompactResourceCard>

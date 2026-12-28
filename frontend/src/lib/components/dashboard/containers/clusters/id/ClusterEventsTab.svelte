@@ -11,8 +11,8 @@
   import type { TableView } from '$lib/utils/tableView.svelte';
   import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 
-  let { events, view, search = $bindable(''), loading, onRefresh }: {
-    events: StackEvent[]; view: TableView<StackEvent>; search?: string; loading: boolean; onRefresh: () => void;
+  let { events, view, loading, onRefresh }: {
+    events: StackEvent[]; view: TableView<StackEvent>; loading: boolean; onRefresh: () => void;
   } = $props();
 </script>
 
@@ -30,7 +30,7 @@
   <div class="text-sm text-ink-2">{tc('table.loadedScope')}</div>
   <button onclick={onRefresh} class="text-xs text-ink-2 hover:text-ink-0 transition-colors">{t('clusters.actions.refresh')}</button>
 </div>
-<TableControls {view} id="legacy-cluster-events-search" bind:search class="lg:hidden" />
+<TableControls {view} class="lg:hidden" />
 {#if loading && events.length > 0}<LoadingState variant="inline" />{/if}
  <ResponsiveTable>
   {#snippet cards()}

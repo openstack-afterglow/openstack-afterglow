@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { tick } from 'svelte';
 import { writable } from 'svelte/store';
 import { ApiError } from '$lib/api/errors';
@@ -48,7 +49,7 @@ describe('administrator image detail with a Personal project context', () => {
 		boundary.get.mockImplementation(async () => image);
 		render(Panel, { imageId: 'image-a', isAdmin: false });
 		const properties = await screen.findByTestId('image-properties-section');
-		await fireEvent.input(within(properties).getByRole('searchbox'), { target: { value: '^audit$' } });
+		await filterRows('^audit$', { root: properties });
 		await fireEvent.click(within(properties).getByRole('button', { name: tc('table.filterColumn', { column: tc('table.key') }) }));
 		await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'audit' }).closest('label')!);
@@ -60,20 +61,20 @@ describe('administrator image detail with a Personal project context', () => {
 		const emptyProperties = screen.getByTestId('image-properties-section');
 		expect(within(emptyProperties).getByText(imageText('propertiesSection.empty'))).toBeTruthy();
 		expect(within(emptyProperties).getByText(imageText('propertiesSection.readonly'))).toBeTruthy();
-		expect((within(emptyProperties).getByRole('searchbox') as HTMLInputElement).value).toBe('^audit$');
+		expect(activeFilters(emptyProperties)).toHaveLength(1);
 		await fireEvent.click(within(emptyProperties).getByRole('button', { name: tc('table.filterColumn', { column: tc('table.key') }) }));
 		expect((screen.getByRole('checkbox', { name: 'audit' }) as HTMLInputElement).checked).toBe(true);
 		await fireEvent.click(screen.getByRole('button', { name: tc('table.resetFilter') }));
 		await fireEvent.click(screen.getByRole('button', { name: tc('actions.close') }));
 		await fireEvent.click(within(emptyProperties).getByRole('button', { name: tc('table.sortColumn', { column: tc('table.value'), direction: tc('table.descending') }) }));
-		await fireEvent.input(within(emptyProperties).getByRole('searchbox'), { target: { value: '' } });
+		await filterRows('', { root: emptyProperties });
 		expect(screen.queryByTestId('image-properties-section')).toBeNull();
 		expect(boundary.patch).not.toHaveBeenCalled();
 	});
 	it('keeps property regex, exact key filter and sort when reload remounts the section', async () => {
 		const { controller } = await mount();
 		const properties = () => screen.getByRole('region', { name: 'Image properties consumer' });
-		await fireEvent.input(within(properties()).getByRole('searchbox'), { target: { value: '^support_ticket$' } });
+		await filterRows('^support_ticket$', { root: properties() });
 		await fireEvent.click(within(properties()).getByRole('button', { name: tc('table.filterColumn', { column: tc('table.key') }) }));
 		await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'support_ticket' }).closest('label')!);
@@ -82,10 +83,10 @@ describe('administrator image detail with a Personal project context', () => {
 		await fireEvent.click(within(properties()).getByRole('button', { name: tc('table.sortColumn', { column: tc('table.value'), direction: tc('table.ascending') }) }));
 		await controller.loadImage();
 		await waitFor(() => expect(within(properties()).getByRole('searchbox')).toBeTruthy());
-		expect((within(properties()).getByRole('searchbox') as HTMLInputElement).value).toBe('^support_ticket$');
+		expect(activeFilters(properties())).toHaveLength(1);
 		expect(controller.tableState('properties').state.filters).toEqual({ key: ['support_ticket'] });
 		expect(controller.tableState('properties').state.sort).toEqual({ key: 'value', direction: 'desc' });
-		await fireEvent.input(within(properties()).getByRole('searchbox'), { target: { value: '[' } });
+		await filterRows('[', { root: properties() });
 		await controller.loadImage();
 		expect(await screen.findByText(tc('table.regexError'))).toBeTruthy();
 		expect(boundary.patch).not.toHaveBeenCalled();

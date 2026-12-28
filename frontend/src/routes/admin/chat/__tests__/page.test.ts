@@ -1090,7 +1090,7 @@ describe("admin chat model pricing", () => {
     }));
     expect(await screen.findByText("static-model")).toBeTruthy();
     expect(screen.getByText("Visible Label")).toBeTruthy();
-    await fireEvent.input(screen.getByRole("searchbox", { name: "후보 모델 필터" }), { target: { value: "visible label" } });
+    await filterRows("visible label");
     expect(screen.getByRole("checkbox", { name: "static-model" })).toBeTruthy();
   });
   it("uses independent regex fields and a shared candidate-kind control without widening malformed searches", async () => {

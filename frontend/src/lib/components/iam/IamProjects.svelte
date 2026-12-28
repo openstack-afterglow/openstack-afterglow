@@ -91,12 +91,10 @@
 	onDestroy(() => { live = false; revision++; projects = []; panel = null; deleting = null; });
 
 	const tableSearchId = `${uid}-search`;
-	let tableSearch = $state('');
 	const tableView = createTableView<Project>({
-		rows: () => projects, locale: () => intlLocale(), search: () => tableSearch,
-		searchable: row => [row.name, row.description ?? '', row.id],
+		rows: () => projects, locale: () => intlLocale(),
 		columns: () => [
-			{ key: 'name', label: t('name'), value: row => row.name },
+			{ key: 'name', label: t('name'), value: row => row.name, searchText: row => [row.id] },
 			{ key: 'description', label: t('description'), value: row => row.description ?? '' },
 			{ key: 'status', label: t('status'), value: row => row.enabled, format: (_, row) => t(row.enabled ? 'enabled' : 'disabled') },
 			{ key: 'created', label: t('createdAt'), value: row => row.created_at ?? '', format: (_, row) => row.created_at?.slice(0, 10) ?? '—' }
@@ -112,7 +110,7 @@
 	{#if loading && projects.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if error}<Alert tone="danger">{error}</Alert>{/if}
 	{#if !loading && !error && !projects.length}<Alert tone="info">{t('emptyProjects')}</Alert>{/if}
-	<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
+	<TableControls view={tableView} class="lg:hidden" />
 	<div data-tour="iam-projects-list">
 	<ResponsiveTable>
 		{#snippet cards()}

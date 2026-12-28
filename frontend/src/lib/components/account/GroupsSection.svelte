@@ -24,11 +24,9 @@
   let error = $state('');
   let noPermission = $state(false);
   const uid = $props.id();
-  let search = $state('');
   const view = createTableView<Group>({
     locale: () => intlLocale(),
     rows: () => groups,
-    search: () => search,
     columns: () => [
       { key: 'name', label: t('keypairs.name'), value: row => row.name },
       { key: 'id', label: 'ID', value: row => row.id },
@@ -38,7 +36,7 @@
   let viewOwner = '';
   const unsubscribeView = auth.subscribe(state => {
     const next = sessionScopeKey(state);
-    if (viewOwner !== next) { viewOwner = next; search = ''; view.reset(); }
+    if (viewOwner !== next) { viewOwner = next; view.reset(); }
   });
   onDestroy(unsubscribeView);
 
@@ -63,7 +61,7 @@
 
 <div class="motion-fade bg-surface-base border border-line rounded-xl p-5">
   <h3 class="text-sm font-semibold text-ink-0 mb-4">{t('groups.title')}</h3>
-  <TableControls {view} id={`${uid}-search`} bind:search compact />
+  <TableControls {view} compact />
 
   {#if error}
     <div class="text-red-400 text-xs">{error}</div>

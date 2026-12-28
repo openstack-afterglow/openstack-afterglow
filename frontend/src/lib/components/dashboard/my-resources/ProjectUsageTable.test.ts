@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, expect, it, vi } from 'vitest';
 import type * as Reactivity from 'svelte/reactivity';
 import { RESOURCE_CATEGORIES } from '$lib/types/userDashboard';
@@ -59,14 +60,13 @@ it('retains regex and ordering while refreshed project totals replace the rows',
 	const first = project();
 	const second = { ...project(), project_id: 'project-b', project_name: 'Project B' };
 	const rendered = render(ProjectUsageTable, { projects: [first, second] });
-	const search = screen.getByRole('searchbox', { name: tc('table.search') });
-	await fireEvent.input(search, { target: { value: '^Project (A|B)$' } });
+	await filterRows('^Project (A|B)$');
 	await fireEvent.click(screen.getByRole('button', { name: tc('table.sortColumn', { column: t('projectUsage.project'), direction: tc('table.none') }) }));
 	await fireEvent.click(screen.getByRole('button', { name: tc('table.sortColumn', { column: t('projectUsage.project'), direction: tc('table.ascending') }) }));
 	await rendered.rerender({ projects: [{ ...first, usage: { ...first.usage, vcpus: 8 } }, second] });
 	expect((search as HTMLInputElement).value).toBe('^Project (A|B)$');
 	expect(screen.getAllByRole('rowheader').map(cell => cell.textContent)).toEqual(['Project B', 'Project A']);
-	await fireEvent.input(search, { target: { value: '[' } });
+	await filterRows('[');
 	await rendered.rerender({ projects: [] });
 	expect(screen.getByText(tc('table.regexError'))).toBeTruthy();
 	expect(screen.queryByRole('rowheader')).toBeNull();

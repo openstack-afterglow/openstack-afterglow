@@ -8,11 +8,10 @@
 	import { Button, Field, TextInput } from '$lib/components/ui';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	let {
-		view, controlsClass = 'lg:hidden', nameSearch = $bindable(''), ip = $bindable(''), cidr = $bindable(''), cidrs, ipError, onApply, actions,
+		view, controlsClass = 'lg:hidden', ip = $bindable(''), cidr = $bindable(''), cidrs, ipError, onApply, actions,
 	}: {
 		view: TableView<Row>;
 		controlsClass?: string;
-		nameSearch: string;
 		ip: string;
 		cidr: string;
 		cidrs: string[];
@@ -40,7 +39,7 @@
 
 <ResourceToolbar label={t('instances.filters.toolbar')} {actions}>
 	{#snippet filters()}
-		<TableControls {view} id="admin-instance-search" bind:search={nameSearch} class={controlsClass} />
+		<TableControls {view} class={controlsClass} />
 		{#if mobileViewport.current}
 			<!-- A phone keeps the address filters folded so that the list stays on the first screen. -->
 			<details class="w-full" open={Boolean(ip || cidr || ipError)}>

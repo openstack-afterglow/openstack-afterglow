@@ -29,13 +29,13 @@ function createNetworkDetailController(opts: Options) {
 	let addingSubnet = $state(false);
 	let subnetError = $state('');
 	const subnetColumns = (): TableColumn<NetworkDetail['subnet_details'][number]>[] => [
-		{ key: 'name', label: t('network.labels.name'), value: row => row.name || row.id },
+		{ key: 'name', label: t('network.labels.name'), value: row => row.name || row.id, searchText: row => [row.id] },
 		{ key: 'cidr', label: 'CIDR', value: row => row.cidr },
 		{ key: 'gateway', label: t('network.labels.gateway'), value: row => row.gateway_ip },
 		{ key: 'dhcp', label: 'DHCP', value: row => row.dhcp_enabled, format: value => t(value === true ? 'network.state.enabled' : 'network.state.disabled') },
 	];
 	const routerColumns = (): TableColumn<NetworkRouterInfo>[] => [
-		{ key: 'name', label: t('network.labels.name'), value: row => row.name || row.id },
+		{ key: 'name', label: t('network.labels.name'), value: row => row.name || row.id, searchText: row => [row.id] },
 		{ key: 'status', label: t('network.labels.status'), value: row => row.status },
 	];
 	const subnetView = createTableView({ rows: () => network?.subnet_details ?? [], columns: subnetColumns });

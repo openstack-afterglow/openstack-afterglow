@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableState from '$lib/components/ui/TableState.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { t as volumeT } from '$lib/i18n/ns/volume';
@@ -15,7 +16,6 @@
 	onDestroy(api.dispose);
 	import type { PagedResponse, TsPoint } from '$lib/types/common';
 	import type { AdminVolume, AdminVolumeStatusSummary as VolumeStatusSummary } from '$lib/types/volume';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { projectNames } from '$lib/stores/projectNames';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ResourceToolbar from '$lib/components/ui/ResourceToolbar.svelte';
@@ -78,7 +78,6 @@
 	let openActionMenu = $state<string | null>(null);
 	let selectedVolumeId = $state<string | null>(null);
 
-	let nameSearch = $state('');
 	let statusFilter = $state('');
 	let nativeName = $state('');
 	let nativeType = $state('');
@@ -87,8 +86,6 @@
 	let nativeSort = $state<ResourceSort>('created_desc');
 	const tableView = createTableView<AdminVolume>({
 		rows: () => allVolumes,
-		search: () => nameSearch,
-		searchable: (row) => [row.name, row.id, row.status, row.volume_type ?? '', row.domain_name ?? '', row.domain_id ?? '', row.project_name ?? '', row.project_id ?? ''],
 		columns: () => [
 			{ key: 'name', label: t('volumeList.column.name'), value: (row) => row.name,
 				filterMode: 'single', filterFreeValue: true, filterOptions: () => [],
@@ -243,7 +240,7 @@
 		url.searchParams.delete('project_id');
 		url.searchParams.delete('tab');
 		if (api.filter.domainId === domainId && !api.filter.projectId) {
-			statusFilter = ''; nativeName = ''; nativeType = ''; minSize = ''; maxSize = ''; nativeSort = 'created_desc'; nameSearch = ''; tableView.reset();
+			statusFilter = ''; nativeName = ''; nativeType = ''; minSize = ''; maxSize = ''; nativeSort = 'created_desc'; tableView.reset();
 			onFilterChange();
 		}
 		view = 'volumes';
@@ -380,7 +377,7 @@
 			&& publishedOwner === $authDisplayContext.key && view === 'volumes'
 			&& !loading && !refreshing && !inventoryError,
 		scope: () => JSON.stringify([$authDisplayContext.key, scopeRevision, loadGeneration, view,
-			listPath(markerStack[markerStack.length - 1]), nameSearch, tableView.sort, tableView.filters]),
+			listPath(markerStack[markerStack.length - 1]), tableView.sort, tableView.filters]),
 		targets: () => tableView.rows.filter(volume => isVolumeTransition(volume.status)).map(volume => volume.id),
 		read: (id, signal) => readVolumeForRefresh(id, token, projectId, signal, true),
 		apply: (id, result) => {
@@ -437,6 +434,10 @@
 	onDestroy(() => { resultBoundary += 1; loadGeneration += 1; statusSummaryGeneration += 1; timeseriesGeneration += 1; nextPrefetch.cancel(); });
 </script>
 
+{#snippet tableState()}
+	<TableState {loading} error={inventoryError} total={allVolumes.length} empty={t('volumeList.empty')} />
+{/snippet}
+
 <PageShell class="bulk-selection-page">
 	<div data-tour="admin-storage-header">
 	<PageHeader breadcrumb={t('volumeList.breadcrumb')} title={statusSummaryLoading || !statusSummary ? t('volumeList.title') : t('volumeList.titleWithCount', { title: t('volumeList.title'), count: statusSummary.total })}>
@@ -460,7 +461,7 @@
 	<Tabs id="admin-volume-tabs" value={view} items={[{ value: 'volumes', label: t('volumeList.resourceTab'), panelId: 'admin-volume-list-panel' }, { value: 'capacity', label: t('volumeList.capacityTab'), panelId: 'admin-volume-capacity-panel' }]} onchange={changeView} ariaLabel={t('volumeList.views')} />
 	<div data-tour="admin-storage-filters">
 	{#snippet volumeFilters()}
-		<AdminVolumeFilters view={tableView} bind:nameSearch class={loading || inventoryError ? '' : 'lg:hidden'} />
+		<AdminVolumeFilters view={tableView} class={loading || inventoryError ? '' : 'lg:hidden'} />
 	{/snippet}
 	<ResourceToolbar label={volumeT('page.toolbar')} class="mb-4" filters={volumeFilters} controlsHidden={view !== 'volumes'}>
 	{#snippet actions()}
@@ -481,13 +482,9 @@
 		</Alert>
 	{/if}
 	<div data-tour="admin-storage-list">
-	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
-	{:else if loading}
-		<LoadingState variant="surface" />
-	{:else}
-		<div data-tour="admin-storage-ready">
-		{#if tableView.rows.length === 0}<p class="py-6 text-sm text-ink-2" role="status">{t('volumeList.empty')}</p>{/if}
+		<div data-tour={loading || inventoryError ? undefined : 'admin-storage-ready'}>
 			<AdminVolumeTable
+				placeholder={tableState}
 				volumes={tableView.rows}
 				view={tableView}
 				{selectedVolumeId}
@@ -513,7 +510,6 @@
 					})}
 			/>
 		</div>
-	{/if}
 	</div>
 		<footer class="flex flex-wrap items-end justify-between gap-3" data-testid="admin-volume-footer">
 			<AdminVolumePageSizeToggle value={pageSize} onChange={(n) => { pageSize = n; resetResultBoundary(); void load(undefined, { clearSelection: true }); }} />

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import { tick, type ComponentProps } from 'svelte';
 import type { User } from '$lib/types/adminGroup';
-import GroupCard from '../GroupCard.svelte';
+import GroupMembers from '../GroupMembers.svelte';
 
 afterEach(cleanup);
 
@@ -25,7 +25,7 @@ const candidate = (id: string) => screen.getByText(id).closest('li')!;
 it('announces only the member whose removal is in flight and clears activity on settlement', async () => {
 	const request = Promise.withResolvers<void>();
 	const onRemoveMember = vi.fn(() => request.promise);
-	render(GroupCard, {
+	render(GroupMembers, {
 		group: { id: 'group-1', name: 'Operators', description: '', domain_id: null, created_at: null },
 		expanded: true,
 		members: [
@@ -60,7 +60,7 @@ it('announces only the member whose removal is in flight and clears activity on 
 
 it('shows same-name users with their email, full UUID and native home domain and adds the exact UUID', async () => {
 	const onAddMember = vi.fn().mockResolvedValue(true);
-	render(GroupCard, props({ onAddMember }));
+	render(GroupMembers, props({ onAddMember }));
 	await search('^PiErOoT$');
 	expect(screen.getAllByText('pieroot')).toHaveLength(2);
 	for (const user of [firstUser, secondUser]) {
@@ -75,7 +75,7 @@ it('shows same-name users with their email, full UUID and native home domain and
 });
 
 it('matches case-insensitive regex on email, full UUID and home domain without matching only by name', async () => {
-	render(GroupCard, props());
+	render(GroupMembers, props());
 	for (const query of [`^${secondUser.email.toUpperCase().replaceAll('.', '\\.')}$`, `^${secondUser.id.toUpperCase()}$`, '^HOME-SECOND$']) {
 		await search(query);
 		expect(screen.queryByText(firstUser.id)).toBeNull();
@@ -86,7 +86,7 @@ it('matches case-insensitive regex on email, full UUID and home domain without m
 });
 
 it('exposes invalid regex without showing candidates, and preserves it across same-owner refresh', async () => {
-	const view = render(GroupCard, props());
+	const view = render(GroupMembers, props());
 	await search('[');
 	expect(screen.getByRole('searchbox', { name: '사용자 검색' }).getAttribute('aria-invalid')).toBe('true');
 	expect(screen.queryByText(firstUser.id)).toBeNull();
@@ -99,7 +99,7 @@ it('exposes invalid regex without showing candidates, and preserves it across sa
 });
 
 it('excludes only the existing member UUID and keeps a same-name user from another domain selectable', async () => {
-	render(GroupCard, props({ members: [{ ...firstUser, identity_read_only: true }] }));
+	render(GroupMembers, props({ members: [{ ...firstUser, identity_read_only: true }] }));
 	await search('pieroot');
 	const memberRow = screen.getByText(firstUser.id).closest('li')!;
 	expect(within(memberRow).getByText(firstUser.email)).toBeTruthy();
@@ -110,7 +110,7 @@ it('excludes only the existing member UUID and keeps a same-name user from anoth
 });
 
 it('states missing email and unavailable member home domain honestly', async () => {
-	render(GroupCard, props({
+	render(GroupMembers, props({
 		members: [{ ...firstUser, email: '', domain_id: null, identity_read_only: false }],
 		allUsers: [{ ...secondUser, email: '' }],
 	}));
@@ -122,7 +122,7 @@ it('states missing email and unavailable member home domain honestly', async () 
 it('keeps matches beyond the eighth result reachable instead of silently slicing them away', async () => {
 	const users = Array.from({ length: 12 }, (_, index) => ({ ...firstUser, id: `candidate-${index}`, email: `person-${index}@example.test` }));
 	const onAddMember = vi.fn().mockResolvedValue(true);
-	render(GroupCard, props({ allUsers: users, onAddMember }));
+	render(GroupMembers, props({ allUsers: users, onAddMember }));
 	await search('pieroot');
 	expect(screen.getAllByRole('button', { name: '추가' })).toHaveLength(12);
 	await fireEvent.click(within(candidate('candidate-11')).getByRole('button', { name: '추가' }));
@@ -131,7 +131,7 @@ it('keeps matches beyond the eighth result reachable instead of silently slicing
 
 it('never offers stale candidates or a no-match state while lookup is pending or failed and exposes retry', async () => {
 	const onRetryUsers = vi.fn().mockResolvedValue(undefined);
-	const view = render(GroupCard, props({ members: [{ ...firstUser, identity_read_only: false }], usersLoading: true, onRetryUsers }));
+	const view = render(GroupMembers, props({ members: [{ ...firstUser, identity_read_only: false }], usersLoading: true, onRetryUsers }));
 	await search('pieroot');
 	expect(screen.getByText('추가 가능한 사용자 확인 중...')).toBeTruthy();
 	expect(screen.getByText(firstUser.email)).toBeTruthy();
@@ -153,7 +153,7 @@ it('never offers stale candidates or a no-match state while lookup is pending or
 
 it('preserves the new source search when a previous source add settles late', async () => {
 	const request = Promise.withResolvers<boolean>();
-	const view = render(GroupCard, props({ userDomainId: 'home-first', sourceGeneration: 1, onAddMember: vi.fn(() => request.promise) }));
+	const view = render(GroupMembers, props({ userDomainId: 'home-first', sourceGeneration: 1, onAddMember: vi.fn(() => request.promise) }));
 	await search(firstUser.email);
 	await fireEvent.click(within(candidate(firstUser.id)).getByRole('button', { name: '추가' }));
 	await view.rerender({ userDomainId: 'home-second', sourceGeneration: 2 });
@@ -165,7 +165,7 @@ it('preserves the new source search when a previous source add settles late', as
 
 it('shows candidates before searching and adds selected users across filters, stopping on failure', async () => {
 	const onAddMember = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-	render(GroupCard, props({ onAddMember }));
+	render(GroupMembers, props({ onAddMember }));
 	expect(screen.getByText(firstUser.id)).toBeTruthy();
 	expect(screen.getByText(secondUser.id)).toBeTruthy();
 	await fireEvent.click(within(candidate(firstUser.id)).getByRole('checkbox'));
@@ -179,7 +179,7 @@ it('shows candidates before searching and adds selected users across filters, st
 });
 
 it('clears selected candidates when the source changes', async () => {
-	const view = render(GroupCard, props({ sourceGeneration: 1 }));
+	const view = render(GroupMembers, props({ sourceGeneration: 1 }));
 	await fireEvent.click(within(candidate(firstUser.id)).getByRole('checkbox'));
 	await view.rerender({ sourceGeneration: 2, userDomainId: 'other' });
 	expect((within(candidate(firstUser.id)).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
@@ -191,7 +191,7 @@ it('excludes marked candidates and blocks marked member removal without matching
 	const nonMember = { ...marked, id: 'marked-non-member', name: 'Unassigned backup worker', email: 'unassigned@example.test' };
 	const onAddMember = vi.fn().mockResolvedValue(true);
 	const onRemoveMember = vi.fn();
-	render(GroupCard, props({
+	render(GroupMembers, props({
 		allUsers: [marked, nonMember, { ...secondUser, name: marked.name }],
 		members: [{ ...marked, identity_read_only: false }],
 		onAddMember, onRemoveMember,

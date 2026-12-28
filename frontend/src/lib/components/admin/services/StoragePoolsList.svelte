@@ -25,20 +25,18 @@
 		pools,
 		loading,
 		emptyMessage,
-		search = $bindable(''),
 	}: {
 		pools: StoragePool[];
 		loading: boolean;
 		emptyMessage: string;
-		search?: string;
 	} = $props();
 
-	const view = createTableView({ locale: intlLocale, rows: () => pools, columns: () => poolFields, search: () => search });
+	const view = createTableView({ locale: intlLocale, rows: () => pools, columns: () => poolFields});
 	const visiblePools = $derived(view.rows);
 </script>
 
 <div>
-	<TableControls {view} id="{id}-search" bind:search placeholder={t('services.pools.searchPlaceholder')} />
+	<TableControls {view} />
 	{#if loading && pools.length === 0}
 		<LoadingState variant="section" />
 	{:else if pools.length === 0}

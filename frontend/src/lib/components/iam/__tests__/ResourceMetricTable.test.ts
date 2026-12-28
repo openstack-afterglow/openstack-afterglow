@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, expect, it, vi } from 'vitest';
 import type * as Reactivity from 'svelte/reactivity';
 import type { WorkspaceMetric } from '$lib/api/workspaceIam';
@@ -18,8 +19,7 @@ afterEach(() => { cleanup(); viewport.desktop = true; });
 it.each([true, false])('distinguishes filtered zero matches from settled empty observations without claiming pending/error data is empty (desktop=%s)', async desktop => {
 	viewport.desktop = desktop;
 	const view = render(ResourceMetricTable, { metrics: [metric] });
-	const search = screen.getByRole('searchbox', { name: tc('table.search') });
-	await fireEvent.input(search, { target: { value: '^not-a-metric$' } });
+	await filterRows('^not-a-metric$');
 	expect(screen.getByText(tc('table.noMatches'))).toBeTruthy();
 	expect(screen.queryByText(t('noObservations'))).toBeNull();
 	await view.rerender({ metrics: [], settled: false });

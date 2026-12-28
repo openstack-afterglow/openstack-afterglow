@@ -44,10 +44,8 @@
 	let preset = $state<PresetPreview | null>(null);
 	let presetLoading = $state(false);
 	let presetVersion = 0;
-	let presetQuery = $state('');
 	const presetRoleView = createTableView<RolePreset>({
 		rows: () => preset ? [...preset.project_roles, ...preset.roles].filter((item) => !isRetiredRole(item)) : [],
-		search: () => presetQuery,
 		locale: intlLocale,
 		columns: () => [
 			{ key: 'name', label: t('form.name'), value: (item) => item.name },
@@ -61,11 +59,11 @@
 	];
 	const presetEdgeView = createTableView<PresetEdge>({
 		rows: () => preset?.implications.filter((edge) => !isRetiredRole({ name: edge.prior }) && !isRetiredRole({ name: edge.implied })) ?? [],
-		search: () => presetQuery, columns: edgeColumns, locale: intlLocale,
+		columns: edgeColumns, locale: intlLocale,
 	});
 	const retiredEdgeView = createTableView<PresetEdge>({
 		rows: () => preset?.retired_implications ?? [],
-		search: () => presetQuery, columns: edgeColumns, locale: intlLocale,
+		columns: edgeColumns, locale: intlLocale,
 	});
 
 	function identityKey(state: AuthState, verified: boolean, switching: boolean, revision: number): string | null {
@@ -83,8 +81,7 @@
 	let actionError = $state('');
 	let notice = $state('');
 	let busy = $state(false);
-	let query = $state('');
-	const roleView = createTableView<ManagedRole>({ rows: () => roles, columns: roleColumns, search: () => query, locale: intlLocale });
+	const roleView = createTableView<ManagedRole>({ rows: () => roles, columns: roleColumns, locale: intlLocale });
 	let view = $state('list');
 	let selectedId = $state<string | null>(null);
 	let editor = $state<'create' | 'edit' | null>(null);
@@ -154,12 +151,12 @@
 			++operationVersion;
 			controller?.abort(); controller = null;
 			loadedScope = key;
-			query = ''; roleView.reset();
+			roleView.reset();
 			roles = []; fresh = false; loading = false; refreshing = false; busy = false;
 			selectedId = null; editor = null; editId = null; deleteId = null; confirmation = ''; createdRoleId = null;
 			preset = null; presetLoading = false; ++presetVersion;
 			loadError = ''; actionError = ''; notice = '';
-			presetQuery = ''; presetRoleView.reset(); presetEdgeView.reset(); retiredEdgeView.reset();
+			presetRoleView.reset(); presetEdgeView.reset(); retiredEdgeView.reset();
 			if (key) void load();
 		});
 		return () => { mounted = false; ++requestVersion; ++operationVersion; controller?.abort(); unsubscribe(); };
@@ -220,7 +217,7 @@
 		const key = loadedScope;
 		if (!isCurrent(key) || !canMutate || presetLoading) return;
 		const version = ++presetVersion;
-		presetQuery = ''; presetRoleView.reset(); presetEdgeView.reset(); retiredEdgeView.reset();
+		presetRoleView.reset(); presetEdgeView.reset(); retiredEdgeView.reset();
 		presetLoading = true; actionError = '';
 		const state = get(auth);
 		try {
@@ -267,14 +264,14 @@
 		<div class="space-y-4 min-w-0">
 			<Card surface="base" padding="md" class="min-w-0">
 				<div class="flex min-w-0 flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
-					<div class="min-w-0 flex-1"><TableControls view={roleView} id="admin-role-search" bind:search={query} label={t('rolePage.searchLabel')} class={view === 'tree' ? '' : 'lg:hidden'} /></div>
+					<div class="min-w-0 flex-1"><TableControls view={roleView} class={view === 'tree' ? '' : 'lg:hidden'} /></div>
 					<ToggleGroup value={view} options={[{ value: 'list', label: t('rolePage.viewList') }, { value: 'tree', label: t('rolePage.viewTree') }]} onchange={(value) => { view = value; }} ariaLabel={t('rolePage.viewLabel')} />
 				</div>
 				<div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-2" data-tour="admin-roles-summary">
 					<span aria-live="polite">{t('rolePage.count', { shown: filtered.length, total: roles.length })}</span>
 				</div>
 			</Card>
-			
+
 			<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
 			{#if loadError && (view === 'tree' || filtered.length)}{@render roleLoadError()}{/if}
 			{#if actionError && !editor && !deleteId && !selected}<Alert tone="danger">{actionError}</Alert>{/if}
@@ -284,7 +281,7 @@
 				{#if loading}<LoadingState variant="surface" />
 				{:else if roles.length === 0 && !loadError}<EmptyState headline={t('rolePage.empty')} description={t('rolePage.emptyDescription')} />
 				{:else}
-				{#if filtered.length === 0 && roles.length > 0}<EmptyState headline={t('rolePage.noResults')} description={t('rolePage.noResultsDescription')}>{#snippet cta()}<Button variant="secondary" onclick={() => { query = ''; roleView.reset(); }}>{t('rolePage.clearSearch')}</Button>{/snippet}</EmptyState>{/if}
+				{#if filtered.length === 0 && roles.length > 0}<EmptyState headline={t('rolePage.noResults')} description={t('rolePage.noResultsDescription')}>{#snippet cta()}<Button variant="secondary" onclick={() => { roleView.reset(); }}>{t('rolePage.clearSearch')}</Button>{/snippet}</EmptyState>{/if}
 				<RoleTree {roles} view={roleView} onSelect={selectRole} tourRoleId={createdRoleId} />
 				{/if}
 			{:else}
@@ -341,7 +338,7 @@
 			<div class="space-y-4 min-w-0">
 				<Alert tone="info">{t('rolePresets.previewHelp')}</Alert>
 				{#if actionError || loadError}<Alert tone="danger">{actionError || loadError}</Alert>{/if}
-				<TableControls view={presetRoleView} id="role-preset-search" label={tc('table.search')} bind:search={presetQuery} />
+				<TableControls view={presetRoleView} />
 				<ul class="space-y-2 text-sm">{#each presetRoleView.rows as item (item.name)}<li class="[overflow-wrap:anywhere]"><code>{item.name}</code><span class="text-ink-2"> — {item.description}</span></li>{:else}<li class="text-ink-2">{tc('table.noMatches')}</li>{/each}</ul>
 				<h3 class="text-sm font-semibold">{t('rolePresets.directImplications')}</h3>
 				<TableControls view={presetEdgeView} compact />

@@ -31,14 +31,13 @@
 	function getFirstIp(instance: DashboardRecentInstance): string {
 		return instance.ip_addresses?.[0]?.addr ?? '—';
 	}
-	let search = $state('');
 	const columns = $derived<TableColumn<DashboardRecentInstance>[]>([
 		{ key: 'name', label: t('recentInstances.name'), value: row => row.name },
 		{ key: 'status', label: t('recentInstances.status'), value: row => row.status },
 		{ key: 'ip', label: 'IP', value: row => row.ip_addresses?.[0]?.addr },
 		{ key: 'flavor', label: t('recentInstances.flavor'), value: consumerInstanceFlavorLabel },
 	]);
-	const view = createTableView({ rows: () => instances, columns: () => columns, search: () => search });
+	const view = createTableView({ rows: () => instances, columns: () => columns});
 </script>
 
 {#snippet tableState()}
@@ -59,7 +58,7 @@
 		<a href="/dashboard/compute/instances" class="ml-auto text-[13px] text-[var(--color-ink-2)] hover:text-[var(--color-ink-0)] transition-colors">{t('recentInstances.viewAll')}</a>
 	</div>
 
-	<TableControls {view} id="recent-instance-search" bind:search class="lg:hidden" />
+	<TableControls {view} class="lg:hidden" />
 	{#if error && instances.length > 0 && view.rows.length > 0}
 		<Alert tone="danger" class="mb-3">
 			<span>{t('recentInstances.loadFailed')}</span>

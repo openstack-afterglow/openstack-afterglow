@@ -54,22 +54,20 @@
   let activeDomain = $state<'networks' | 'floating-ips' | null>(null);
   let selection = createResourceSelection();
   let busy = $state(false);
-  let search = $state('');
   const columns = (): TableColumn<Network>[] => [
-    { key: 'name', label: tl('table.name'), value: row => row.name || row.id },
+    { key: 'name', label: tl('table.name'), value: row => row.name || row.id, searchText: row => [row.id] },
     { key: 'cidr', label: 'CIDR', value: row => row.cidrs?.join(', ') || null, filterValues: row => row.cidrs?.length ? row.cidrs : [null] },
     { key: 'type', label: t('networksTable.type'), value: row => row.is_external ? 'external' : row.is_shared ? 'shared' : 'internal', format: (_value, row) => row.is_external ? t('networksTable.external') : row.is_shared ? t('networksTable.shared') : t('networksTable.internal') },
     { key: 'subnets', label: t('networksTable.subnets'), value: row => row.subnets.length },
     { key: 'status', label: t('networksTable.status'), value: row => row.status },
   ];
-  const view = createTableView({ rows: () => networks, columns, search: () => search, searchable: row => [row.name, row.id, ...(row.cidrs ?? [])] });
-  let floatingSearch = $state('');
+  const view = createTableView({ rows: () => networks, columns});
   const floatingColumns = (): TableColumn<FloatingIp>[] => [
-    { key: 'address', label: t('floatingIpCard.title'), value: row => row.floating_ip_address },
+    { key: 'address', label: t('floatingIpCard.title'), value: row => row.floating_ip_address, searchText: row => [row.id] },
     { key: 'fixed', label: t('floatingIps.columns.fixedIp'), value: row => row.fixed_ip_address },
     { key: 'status', label: t('floatingIps.columns.status'), value: row => row.status },
   ];
-  const floatingView = createTableView({ rows: () => floatingIps, columns: floatingColumns, search: () => floatingSearch, searchable: row => [row.id, row.floating_ip_address, row.fixed_ip_address ?? '', row.status] });
+  const floatingView = createTableView({ rows: () => floatingIps, columns: floatingColumns});
   const visibleFloatingIds = $derived(new Set(floatingView.rows.map(row => row.id)));
   $effect(() => { const ids = visibleFloatingIds; untrack(() => { if (activeDomain === 'floating-ips') selection.retain(ids); }); });
   let displayPage = $state(1);
@@ -80,11 +78,11 @@
   const filteredNetworks = $derived(view.rows);
   const pageCount = $derived(Math.max(1, Math.ceil(filteredNetworks.length / pageSize)));
   const visibleNetworks = $derived(filteredNetworks.slice((Math.min(displayPage, pageCount) - 1) * pageSize, Math.min(displayPage, pageCount) * pageSize));
-  $effect(() => { search; view.sort; view.filters; pageSize; displayPage = 1; });
+  $effect(() => { view.sort; view.filters; pageSize; displayPage = 1; });
   $effect(() => { if (displayPage > pageCount) displayPage = pageCount; });
   let selectableNetworkIds = $derived(new Set(networks.filter((network) => network.project_id === $auth.projectId && !network.is_external).map((network) => network.id)));
   const visibleSelectableIds = $derived(new Set(visibleNetworks.filter((network) => selectableNetworkIds.has(network.id)).map((network) => network.id)));
-  $effect(() => { search; view.sort; view.filters; displayPage; pageSize; untrack(() => { if (activeDomain === 'networks') selection.clear(); }); });
+  $effect(() => { view.sort; view.filters; displayPage; pageSize; untrack(() => { if (activeDomain === 'networks') selection.clear(); }); });
   $effect(() => { const ids = visibleSelectableIds; untrack(() => { if (activeDomain === 'networks') selection.retain(ids); }); });
   let selectableFloatingIpIds = $derived(new Set(floatingIps.map((fip) => fip.id)));
 
@@ -340,9 +338,9 @@
       loading = floatingLoading = !!projectId;
       hasInventory = false;
       displayPage = 1;
-      search = '';
+
       view.reset();
-      floatingSearch = '';
+
       floatingView.reset();
       if (!projectId) return;
       void fetchNetworks();
@@ -377,8 +375,8 @@
     {/snippet}
   </PageHeader>
   <ResourceToolbar label={t('networks.toolbar')}>
-    <TableControls {view} id="user-network-search" bind:search label={t('list.search')} placeholder={t('list.searchPlaceholder')} class={networks.length && !loading ? 'lg:hidden' : ''} />
-    <Button variant="ghost" onclick={() => { search = ''; view.reset(); }}>{t('list.reset')}</Button>
+    <TableControls {view} class={networks.length && !loading ? 'lg:hidden' : ''} />
+    <Button variant="ghost" onclick={() => { view.reset(); }}>{t('list.reset')}</Button>
     {#snippet actions()}
       <AutoRefreshControl
         bind:active={ar.active}
@@ -415,7 +413,7 @@
     </div>
   </div>
   <section class="space-y-3">
-    <TableControls view={floatingView} id="network-floating-search" label={t('floatingIpCard.title')} bind:search={floatingSearch} />
+    <TableControls view={floatingView} />
       <FloatingIpCard
         loading={floatingLoading} busy={floatingBusy} error={floatingError}
         emptyLabel={floatingIps.length ? tl('table.noMatches') : undefined}

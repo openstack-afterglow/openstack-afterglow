@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { writable } from 'svelte/store';
 import { t as commonT } from '$lib/i18n/ns/common';
 import { t } from '$lib/i18n/ns/admin-compute';
@@ -76,13 +77,12 @@ describe('admin instances mobile filter sheet', () => {
 		const floating = within(screen.getByText(`${t('instances.table.floatingIp')}:`));
 		for (const address of row.fixed_ips) expect(fixed.getByText(address)).toBeTruthy();
 		for (const address of row.floating_ips) expect(floating.getByText(address)).toBeTruthy();
-		const search = screen.getByRole('searchbox');
 		const before = listRequests().length;
-		await fireEvent.input(search, { target: { value: '^2001:db8::' } });
+		await filterRows('^2001:db8::');
 		expect(screen.getByText(row.name)).toBeTruthy();
-		await fireEvent.input(search, { target: { value: '^2001:db8:2::' } });
+		await filterRows('^2001:db8:2::');
 		expect(screen.getByText(row.name)).toBeTruthy();
-		await fireEvent.input(search, { target: { value: 'no-ip-matches' } });
+		await filterRows('no-ip-matches');
 		await waitFor(() => expect(screen.queryByText(row.name)).toBeNull());
 		expect(listRequests()).toHaveLength(before);
 	});

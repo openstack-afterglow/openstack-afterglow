@@ -1019,3 +1019,89 @@ async def test_volume_count_defaults_and_backup_repair_report_volume_once(budget
         ("b", "volume", {"volumes": 5}),
         ("b", "volume", {"backup_gigabytes": 30}),
     ]
+
+
+class _Domains:
+    """The raw Keystone collections that the quota directory reads."""
+
+    def __init__(self, domains, projects):
+        self.rows = {"/domains": ("domains", domains), "/projects": ("projects", projects)}
+        self.fail, self.calls = set(), []
+
+    def get(self, path, params=None):
+        self.calls.append(path)
+        key, rows = self.rows[path]
+        failed = path in self.fail
+
+        def check():
+            if failed:
+                raise RuntimeError("native-secret-detail")
+
+        return SimpleNamespace(raise_for_status=check, json=lambda: {key: rows, "links": {"next": None}})
+
+
+@pytest.fixture
+def quota_directory(budget, monkeypatch):
+
+    async def uncached(key, ttl, call, **_):
+        return call()
+
+    monkeypatch.setattr("app.services.identity_directory.cached_call", uncached)
+    policy = {"schema": 1, "revision": 2, "enabled": True, "limits": {"CPU": 64}, "project_limits": {}}
+    native = _Domains(
+        [
+            {"id": DOMAIN, "name": "Alpha", "enabled": True, "afterglow_compute_pool": policy},
+            {"id": "domain-b", "name": "Beta", "enabled": False, "afterglow_compute_pool": {"schema": 9}},
+            {"id": "accounts-id", "name": "accounts", "enabled": True},
+        ],
+        [
+            {"id": pid, "name": pid, "domain_id": domain}
+            for pid, domain in (("a", DOMAIN), ("b", DOMAIN), ("c", "accounts-id"))
+        ],
+    )
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api/v1")
+    app.dependency_overrides[get_admin_os_conn] = lambda: SimpleNamespace(identity=native)
+    app.dependency_overrides[require_admin] = lambda: {"user_id": "root"}
+
+    async def read():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            return await client.get("/api/v1/admin/domains/quotas")
+
+    return SimpleNamespace(native=native, read=read, app=app)
+
+
+@pytest.mark.asyncio
+async def test_quota_directory_lists_every_domain_without_reading_project_use(budget, quota_directory, monkeypatch):
+    await policy(budget, ceiling=6)
+    async with budget.factory() as session:
+        session.add(DomainQuotaOperation(id="op", domain_id=DOMAIN, project_id="a", status="unknown", requested={}))
+        await session.commit()
+    reads = MagicMock(side_effect=AssertionError("no native quota call"))
+    monkeypatch.setattr(service.quota_native, "get_section", reads)
+    response = await quota_directory.read()
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store, private"
+    body = response.json()
+    rows = {row["id"]: row for row in body["items"]}
+    assert body["complete"] and body["projects_complete"] and body["limits_complete"]
+    assert rows[DOMAIN]["ceilings"] == {"instances": 6} and rows[DOMAIN]["projects"] == 2
+    assert rows[DOMAIN]["pool"] == {"state": "active", "limits": {"CPU": 64}} and rows[DOMAIN]["unsettled"] is True
+    # A broken policy is named, and does not hide the other domains.
+    assert rows["domain-b"]["pool"]["state"] == "unavailable" and rows["domain-b"]["projects"] == 0
+    assert rows["accounts-id"]["managed"] is False and rows["accounts-id"]["pool"] is None
+    assert quota_directory.native.calls.count("/projects") == 1
+    assert len(quota_directory.native.calls) <= 3
+
+
+@pytest.mark.asyncio
+async def test_quota_directory_names_what_could_not_be_read(budget, quota_directory, monkeypatch):
+    quota_directory.native.fail.add("/projects")
+    monkeypatch.setattr(service, "get_session_factory", lambda: None)
+    body = (await quota_directory.read()).json()
+    assert body["projects_complete"] is False and body["limits_complete"] is False
+    assert all(row["projects"] is None and row["unsettled"] is None for row in body["items"])
+    assert next(row for row in body["items"] if row["id"] == DOMAIN)["ceilings"] is None
+    quota_directory.native.fail.add("/domains")
+    failed = await quota_directory.read()
+    assert failed.status_code == 503 and "native-secret-detail" not in failed.text

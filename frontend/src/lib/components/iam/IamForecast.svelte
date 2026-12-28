@@ -44,8 +44,7 @@
 	$effect(() => { if (!blocked) untrack(() => { if (!started && session.isCurrent()) { started = true; void load(); } }); });
 	onDestroy(() => { live = false; generation++; data = null; });
 	const tableSearchId = $props.id();
-	let tableSearch = $state('');
-	const tableView = createTableView<DomainForecast['entries'][number]>({ rows: () => data?.entries ?? [], locale: () => intlLocale(), search: () => tableSearch, columns: () => [
+	const tableView = createTableView<DomainForecast['entries'][number]>({ rows: () => data?.entries ?? [], locale: () => intlLocale(), columns: () => [
 		{ key: 'metric', label: t('metric'), value: row => resourceLabel(row.metric) },
 		{ key: 'inUse', label: t('inUse'), value: row => row.current },
 		{ key: 'allocated', label: t('allocated'), value: row => row.limit },
@@ -79,7 +78,7 @@
 			{:else}<p>{t('monitoringForecastUnavailable')}</p>{/if}
 			{#if entry.error}<code class="text-xs [overflow-wrap:anywhere]">{entry.error}</code>{/if}
 		{/snippet}
-		<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
+		<TableControls view={tableView} class="lg:hidden" />
 <ResponsiveTable>
 			{#snippet cards()}
 				{#each tableView.rows as entry}<CompactResourceCard>

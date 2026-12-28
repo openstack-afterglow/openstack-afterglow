@@ -1678,6 +1678,10 @@ Ubuntu22.04 스토리지의 격리 CPython3.12.11은 원 standalone executable�
 
 후속 `npm run test:gate`에서 docs freshness와 unit(backend 3393·frontend 1813), contract 136, 실제 격리 datastore functional 28 tests가 통과했다. `ruff check`는 통과했으나 `ruff format --check`가 변경 범위 밖의 `backend/app/main.py`, `backend/app/services/layer_build.py`, `backend/tests/test_logging_contract.py` 3개 파일을 지적해 전체 gate는 실패했다. 해당 파일은 수정하지 않았고 앞선 frontend import 오류를 현재 실패로 보고하지 않는다.
 
+### 공용 목록 필터
+
+`TableColumnHeader`의 메뉴와 좁은 화면의 필터 시트는 공용 필터 본문과 `createTableView` 상태를 사용한다. 값 선택이 없으면 해당 열은 제한하지 않는다. `TableState`는 행 영역에서 로딩·오류·빈 결과를 구분한다. 관리자 그룹 디렉터리와 저장된 도메인 쿼터 상한은 도메인 선택 없이 읽는다.
+
 ### 관리자 서비스 목록 필터·정렬
 
 `/admin/services`는 기존 category별 lazy load·hover prefetch·선택 탭 refresh를 유지한다. `ServiceTabPanel`이 9개 탭의 `ServiceListState`를 각각 소유하고, `serviceList.ts`가 응답 배열을 변경하지 않는 AND 필터·자연/숫자/UTC 시각 정렬을 적용한다. `Status`와 `State`, Network의 `Alive`와 `Admin State`는 독립된 조건이며 미확인 값은 실제 down과 구분하고 정렬 방향과 관계없이 마지막에 둔다. API Endpoints는 이름/서비스 유형/리전과 URL 검색을, Storage Pools는 backend/protocol/vendor와 숫자 용량 정렬을 제공한다.
@@ -2758,9 +2762,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "765c71ff44c5271889adf198f862c90f7e261f55f9af7cb46286939aaa1c8996",
-  "reviewed_at": "2026-12-28T11:14:15Z",
-  "summary": "Release 1.58.36: on-time booking start, server clock, 15-minute bookings, GPU UUID selection"
+  "source_sha256": "23872409921aa65a6d83281b3a2f6c025c6b8aad8694282a6bda672f45336fb8",
+  "reviewed_at": "2026-12-28T13:19:39Z",
+  "summary": "Restore shared column filters, table body states and cross-domain admin directories"
 }
 ```
 <!-- architecture-review:end -->

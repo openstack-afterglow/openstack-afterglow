@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { writable } from 'svelte/store';
 import { t as common } from '$lib/i18n/ns/common';
 import { t as database } from '$lib/i18n/ns/database';
@@ -82,8 +83,7 @@ describe('database backup view refresh', () => {
 		] : []));
 		render(Page);
 		await screen.findByText('daily-a');
-		const search = screen.getByRole('searchbox', { name: common('table.search') }) as HTMLInputElement;
-		await fireEvent.input(search, { target: { value: '^daily' } });
+		await filterRows('^daily');
 		const table = screen.getByRole('table');
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.sortColumn', { column: database('labels.size'), direction: common('table.none') }) }));
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.sortColumn', { column: database('labels.size'), direction: common('table.ascending') }) }));
@@ -95,7 +95,7 @@ describe('database backup view refresh', () => {
 		] : []));
 		await fireEvent.click(screen.getByRole('button', { name: common('autoRefresh.refreshNow') }));
 		await screen.findByText(common('table.noMatches'));
-		expect(search.value).toBe('^daily');
+		expect(activeFilters()).toHaveLength(1);
 		expect(table.querySelector('th[aria-sort="descending"]')).toBeTruthy();
 		expect(within(table).queryByText('daily-new')).toBeNull();
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.filterColumn', { column: database('labels.status') }) }));
@@ -103,7 +103,7 @@ describe('database backup view refresh', () => {
 		await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: common('table.resetFilter') }));
 		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 		await waitFor(() => expect(within(table).getByText('daily-new')).toBeTruthy());
-		await fireEvent.input(search, { target: { value: '[' } });
+		await filterRows('[');
 		expect(screen.getByText(common('table.regexError'))).toBeTruthy();
 		expect(within(table).getByText(common('table.noMatches')).closest('td')?.colSpan).toBe(8);
 	});
@@ -120,7 +120,7 @@ describe('database backup visible selection', () => {
 		await screen.findByText('daily-a');
 		await fireEvent.click(screen.getByRole('checkbox', { name: database('selection.item', { name: 'daily-a' }) }));
 		expect(screen.getByRole('region', { name: database('backups.bulkLabel') })).toBeTruthy();
-		await fireEvent.input(screen.getByRole('searchbox', { name: common('table.search') }), { target: { value: '^weekly-b$' } });
+		await filterRows('^weekly-b$');
 		await waitFor(() => expect(screen.queryByRole('region', { name: database('backups.bulkLabel') })).toBeNull());
 		await fireEvent.click(screen.getByRole('checkbox', { name: database('selection.item', { name: 'weekly-b' }) }));
 		await fireEvent.click(within(screen.getByRole('region', { name: database('backups.bulkLabel') })).getByRole('button', { name: database('actions.delete') }));

@@ -76,7 +76,6 @@
     });
   });
 
-  let search = $state('');
   let currentPage = $state(1);
   // Tutorial delete anchors target only the credential issued or created in this page instance.
   let lastIssuedId = $state<string | null>(null);
@@ -107,7 +106,7 @@
 
   const columns = $derived<TableColumn<Row>[]>([
     ...(application
-      ? [{ key: 'name', label: t('form.name'), value: rowTitle, filterable: false } satisfies TableColumn<Row>]
+      ? [{ key: 'name', label: t('form.name'), value: rowTitle, searchText: row => [row.id, 'description' in row ? row.description : null] } satisfies TableColumn<Row>]
       : [{ key: 'type', label: t('credentials.type'), value: rowTitle } satisfies TableColumn<Row>]),
     { key: 'user', label: t('credentials.userName'), value: row => row.user_name || row.user_id, filterValues: row => [row.user_id], format: (_, row) => ownerLabel(row.user_id, row.user_name, row.user_domain_name) },
     { key: 'userDomain', label: t('credentials.userDomain'), value: row => row.user_domain_name || row.user_domain_id, filterValues: row => [row.user_domain_id], format: (_, row) => row.user_domain_name || row.user_domain_id || '' },
@@ -121,8 +120,7 @@
     } satisfies TableColumn<Row>] : []),
   ]);
   const tableView = createTableView<Row>({
-    rows: () => ctrl.items as Row[], state: tableState, locale: () => intlLocale(), search: () => search, columns: () => columns,
-    searchable: row => [row.id, rowLabel(row), 'description' in row ? row.description : '', row.user_id, row.user_name, row.user_domain_name, row.project_id, row.project_name, row.project_domain_name].map(value => String(value ?? '')),
+    rows: () => ctrl.items as Row[], state: tableState, locale: () => intlLocale(), columns: () => columns,
   });
   // While a tour runs, keep the row it just created on the first page so the delete step can find it.
   const filtered = $derived.by(() => {
@@ -132,10 +130,10 @@
   });
   const totalPages = $derived(Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
   const shown = $derived(filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE));
-  const condition = $derived(JSON.stringify([search, tableView.filters, tableView.sort]));
+  const condition = $derived(JSON.stringify([tableView.filters, tableView.sort]));
   $effect(() => { condition; untrack(() => { currentPage = 1; }); });
   $effect(() => { if (currentPage > totalPages) currentPage = totalPages; });
-  const hasFilters = $derived(Boolean(search || Object.keys(tableView.filters).length));
+  const hasFilters = $derived(Boolean(Object.keys(tableView.filters).length));
 
   const managedTotal = $derived(Object.values(ctrl.managed).reduce((sum, count) => sum + count, 0));
   const managedDetail = $derived(Object.entries(ctrl.managed).map(([type, count]) => `${type === 'system-account' ? t('credentials.systemAccount') : type} ${numbers.format(count)}`).join(', '));
@@ -210,7 +208,7 @@
   {:else if ctrl.allowed}
     {@render settings?.()}
     <ResourceToolbar label={t('credentials.filters')} class="mb-4">
-      <TableControls view={tableView} id="credential-search" bind:search label={t('credentials.search')} class="lg:hidden" />
+      <TableControls view={tableView} class="lg:hidden" />
     </ResourceToolbar>
     {#if ctrl.loading && ctrl.progress && ctrl.progress.total > 0}
       <div class="mb-3 space-y-1 text-sm text-ink-2" role="status">

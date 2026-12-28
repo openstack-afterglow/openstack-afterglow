@@ -26,12 +26,9 @@
 
 	let refresh!: CoalescedRefresh;
 	let refreshing = $state(false);
-	let accessSearch = $state('');
-	let metadataSearch = $state('');
 	const accessTableState = $state<TableViewState>({ sort: null, filters: {} });
 	const metadataTableState = $state<TableViewState>({ sort: null, filters: {} });
 	function resetTableState() {
-		accessSearch = ''; metadataSearch = '';
 		accessTableState.sort = null; accessTableState.filters = {};
 		metadataTableState.sort = null; metadataTableState.filters = {};
 	}
@@ -112,8 +109,8 @@
 
 			<FileStorageInfoSection />
 			{#if (s.fileStorage.export_location_details?.length ?? 0) > 0 || s.fileStorage.export_locations.length > 0}<FileStorageExportLocationsSection />{/if}
-			<FileStorageAccessRulesSection tableState={accessTableState} bind:search={accessSearch} />
-			<FileStorageMetadataSection tableState={metadataTableState} bind:search={metadataSearch} />
+			<FileStorageAccessRulesSection tableState={accessTableState} />
+			<FileStorageMetadataSection tableState={metadataTableState} />
 		</div>
 	{/if}
 </div>

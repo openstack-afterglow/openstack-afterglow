@@ -20,7 +20,7 @@
 		{ key: 'role', label: tc('table.type'), value: row => row.role },
 		{ key: 'version', label: tc('table.version'), value: row => row.kubelet_version },
 	]);
-	const view = createTableView({ rows: () => s.health?.nodes ?? [], columns: () => columns, search: () => tableState.search, state: tableState.state });
+	const view = createTableView({ rows: () => s.health?.nodes ?? [], columns: () => columns, state: tableState.state });
 </script>
 
 <div class="bg-surface-base border border-line rounded-xl p-4">
@@ -38,7 +38,7 @@
     {/if}
   </div>
 
-  <TableControls {view} id="k3s-nodes-search" bind:search={tableState.search} compact />
+  <TableControls {view} compact />
   {#if s.health && s.health.nodes.length > 0}
 
    <ResponsiveTable embedded>

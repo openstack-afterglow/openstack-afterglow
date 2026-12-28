@@ -1609,3 +1609,8 @@ Nova·Cinder·Neutron·Manila·Heat 서비스 상태, API 엔드포인트, 스�
 | `GET` | `/api/v1/admin/k3s-cluster-templates` | k3s 클러스터 템플릿 목록 |
 
 **주의**: `delete`/`delete-async`는 VM·볼륨·네트워크 등 클러스터 리소스를 함께 정리하며 되돌릴 수 없습니다. `rotate-certs`는 진행 중 클러스터 접속에 일시적 영향을 줄 수 있습니다.
+
+### 전체 도메인 목록 조회
+
+- `GET /api/v1/admin/groups/directory`: 시스템 관리자용 그룹 디렉터리. 도메인 이름과 그룹 생성 시각도 반환합니다.
+- `GET /api/v1/admin/domains/quotas`: 시스템 관리자용 도메인별 저장 쿼터 상한 목록입니다. 배분·사용량은 기존 단일 도메인 API에서 조회합니다.

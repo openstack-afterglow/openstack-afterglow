@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.deps import get_admin_os_conn, require_admin, require_domain_manager
+from app.api.deps import CacheMode, cache_mode, get_admin_os_conn, require_admin, require_domain_manager
 from app.api.identity.iam import IamRoute
 from app.models.domain_quotas import DefaultsUpdate, OperationReconcile, PolicyUpdate, ProjectQuotaUpdate
 from app.services import activity, domain_monitoring, domain_quotas, quota_native
@@ -118,6 +118,12 @@ async def monitoring(token_info: dict = Depends(require_domain_manager)):
 async def monitoring_forecast(token_info: dict = Depends(require_domain_manager)):
     async with domain_quotas.manager_connection(token_info) as (conn, domain_id):
         return await domain_monitoring.manager_forecast(conn, domain_id)
+
+
+@router.get("/admin/domains/quotas", dependencies=[Depends(require_admin)])
+async def admin_domain_quota_directory(conn=Depends(get_admin_os_conn), cm: CacheMode = Depends(cache_mode)):
+    """Stored limits of every domain. Use and allocations belong to the single-domain answer."""
+    return await domain_quotas.directory(conn, refresh=cm.refresh)
 
 
 @router.get("/admin/domains/{domain_id}/quotas", dependencies=[Depends(require_admin)])

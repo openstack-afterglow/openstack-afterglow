@@ -27,7 +27,6 @@
 
   let { identity }: { identity: PackageIdentity | null } = $props();
   const hub = createPalimpsestHubController(() => identity);
-  let localSearch = $state('');
   let nativeFilters = $state<HubFilters>({});
   // Several column conditions applied together query the Hub once with the final filters.
   const queryNativeFilters = coalesceReload(() => void hub.setFilters(nativeFilters));
@@ -64,23 +63,22 @@
       filterSelection: () => nativeFilters.digest_prefix ? [nativeFilters.digest_prefix] : null,
       onFilterChange: values => { if (!values || values.length === 1) setNativeFilter('digest_prefix', values?.[0]); } },
   ]);
-  const view = createTableView({ rows: () => hub.inventory ?? [], columns: () => columns, search: () => localSearch,
-    searchable: row => [row.name, row.kind, row.arch ?? '', row.disk_format ?? '', row.blob_digest], locale: intlLocale });
-  let buildSearch = $state(''), exportSearch = $state('');
+  const view = createTableView({ rows: () => hub.inventory ?? [], columns: () => columns,
+    locale: intlLocale });
   const buildColumns = $derived<TableColumn<HubBuild>[]>([
     { key: 'name', label: t('name'), value: row => row.name },
     { key: 'status', label: commonText('table.status'), value: row => row.status },
     { key: 'created', label: t('jobs.created'), value: row => timestampInstant(row.created_at), format: (_value, row) => timestamp(row.created_at) },
     { key: 'size', label: t('size'), value: row => row.output_size_bytes, format: (_value, row) => bytes(row.output_size_bytes) },
   ]);
-  const buildView = createTableView({ rows: () => hub.builds ?? [], columns: () => buildColumns, search: () => buildSearch, locale: intlLocale });
+  const buildView = createTableView({ rows: () => hub.builds ?? [], columns: () => buildColumns, locale: intlLocale });
   const exportColumns = $derived<TableColumn<HubExport>[]>([
     { key: 'name', label: t('name'), value: row => row.source_name },
     { key: 'status', label: commonText('table.status'), value: row => row.status },
     { key: 'created', label: t('jobs.created'), value: row => timestampInstant(row.created_at), format: (_value, row) => timestamp(row.created_at) },
     { key: 'size', label: t('size'), value: row => row.size_bytes, format: (_value, row) => bytes(row.size_bytes) },
   ]);
-  const exportView = createTableView({ rows: () => hub.exports ?? [], columns: () => exportColumns, search: () => exportSearch, locale: intlLocale });
+  const exportView = createTableView({ rows: () => hub.exports ?? [], columns: () => exportColumns, locale: intlLocale });
   let autoRefresh = $state(false);
   let copyNotice = $state<'copied' | 'copyFailed' | null>(null);
   const permissionReady = $derived(!!$projectPermissions.permissions && !$projectPermissions.loading && !$projectPermissions.error);
@@ -96,7 +94,7 @@
     const owner = identity ? `${identity.projectId}:${identity.userId}` : '';
     if (owner !== previousOwner) {
       previousOwner = owner;
-      untrack(() => { localSearch = ''; buildSearch = ''; exportSearch = ''; nativeFilters = {}; void hub.setFilters({}); view.reset(); buildView.reset(); exportView.reset(); });
+      untrack(() => { nativeFilters = {}; void hub.setFilters({}); view.reset(); buildView.reset(); exportView.reset(); });
     }
   });
 
@@ -201,10 +199,10 @@
       {#if !hub.canInventory}
         <Alert tone="warning">{t('denied')}</Alert>
       {:else}
-        <TableControls {view} id="hub-artifact-regex" bind:search={localSearch} class={hub.inventory?.length ? 'lg:hidden' : ''} />
+        <TableControls {view} class={hub.inventory?.length ? 'lg:hidden' : ''} />
         <p class="text-xs text-ink-2">{commonText('table.mixedScope')}</p>
         <p class="text-xs text-ink-2">{t('filter.help')}</p>
-        
+
         <p class="text-xs text-ink-2">{hub.observed.inventory ? t('observed', { time: timestamp(hub.observed.inventory) }) : t('neverObserved')}</p>
         {#if hub.errors.inventory && view.rows.length}<Alert>{hub.errors.inventory}</Alert><Button variant="secondary" size="sm" disabled={hub.busy.inventory} onclick={() => hub.loadInventory()}>{t('retry')}</Button>{/if}
         {#if hub.busy.inventory && hub.inventory?.length}<LoadingState variant="inline" label={t('loading')} />{/if}
@@ -260,9 +258,9 @@
           <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="text-sm font-semibold">{t('builds')}</h3><Button variant="ghost" size="sm" disabled={!hub.canBuilds || hub.busy.builds} onclick={() => hub.loadBuilds()}>{t('refresh')}</Button></div>
           <p class="text-xs text-ink-2">{hub.observed.builds ? t('observed', { time: timestamp(hub.observed.builds) }) : t('neverObserved')}</p>
           {#if !hub.canBuilds}<Alert tone="warning">{t('denied')}</Alert>{:else}
-            <TableControls view={buildView} id="hub-build-regex" bind:search={buildSearch} />
+            <TableControls view={buildView} />
             <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-            
+
             {#if hub.builds?.length && !buildView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
             {#if hub.errors.builds}<Alert>{hub.errors.builds}</Alert>{/if}
             {#if hub.busy.builds}<LoadingState variant={hub.builds ? 'inline' : 'section'} label={t('loading')} />{/if}
@@ -280,9 +278,9 @@
           <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="text-sm font-semibold">{t('exports')}</h3><Button variant="ghost" size="sm" disabled={!hub.canInventory || hub.busy.exports} onclick={() => hub.loadExports()}>{t('refresh')}</Button></div>
           <p class="text-xs text-ink-2">{hub.observed.exports ? t('observed', { time: timestamp(hub.observed.exports) }) : t('neverObserved')}</p>
           {#if !hub.canInventory}<Alert tone="warning">{t('denied')}</Alert>{:else}
-            <TableControls view={exportView} id="hub-export-regex" bind:search={exportSearch} />
+            <TableControls view={exportView} />
             <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-            
+
             {#if hub.exports?.length && !exportView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
             {#if hub.errors.exports}<Alert>{hub.errors.exports}</Alert>{/if}
             {#if hub.busy.exports}<LoadingState variant={hub.exports ? 'inline' : 'section'} label={t('loading')} />{/if}

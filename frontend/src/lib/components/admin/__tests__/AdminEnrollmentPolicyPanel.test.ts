@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { tick } from 'svelte';
 import { get, writable } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -378,8 +379,7 @@ describe('AdminEnrollmentPolicyPanel consumer', () => {
 		render(AdminEnrollmentPolicyPanel); await loaded();
 		await chooseStatus('approved');
 		await screen.findByRole('article', { name: t('enrollment.requestLabel', { email: request().email, id: request().id }) });
-		const search = screen.getByRole('searchbox', { name: tc('table.search') });
-		await fireEvent.input(search, { target: { value: '^request-a@example\\.test$' } });
+		await filterRows('^request-a@example\\.test$');
 		expect(screen.queryByRole('article', { name: t('enrollment.requestLabel', { email: request('request-b').email, id: request('request-b').id }) })).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: tc('table.sortColumn', { column: tc('table.email'), direction: tc('table.none') }) }));
 		await fireEvent.click(button('enrollment.reloadQueue'));
@@ -388,7 +388,7 @@ describe('AdminEnrollmentPolicyPanel consumer', () => {
 		expect(mocks.get.mock.calls.at(-1)?.[0]).toBe(`${queuePath}?status=approved`);
 		expect(screen.getByRole('button', { name: tc('table.sortColumn', { column: tc('table.email'), direction: tc('table.ascending') }) })).toBeTruthy();
 		expect(screen.queryByRole('article', { name: t('enrollment.requestLabel', { email: request('request-b').email, id: request('request-b').id }) })).toBeNull();
-		await fireEvent.input(search, { target: { value: '[' } });
+		await filterRows('[');
 		await screen.findByText(tc('table.regexError'));
 		expect(screen.queryByRole('article')).toBeNull();
 	});

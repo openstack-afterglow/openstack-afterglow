@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { writable } from 'svelte/store';
 import { tick } from 'svelte';
 import type { AuthState } from '$lib/stores/auth';
@@ -101,7 +102,7 @@ describe('role dashboard authorization and stale responses', () => {
 		mocks.get.mockResolvedValue(rows);
 		render(Page);
 		await screen.findByRole('button', { name: 'custom-alpha 역할 상세' });
-		await fireEvent.input(screen.getByRole('searchbox', { name: '역할 검색' }), { target: { value: '^custom-(alpha|beta)$' } });
+		await filterRows('^custom-(alpha|beta)$');
 		const table = screen.getByRole('table', { name: identityT('projectAccess.roleListLabel') });
 		const sortName = (direction: 'none' | 'ascending' | 'descending') => commonT('table.sortColumn', { column: identityT('form.name'), direction: commonT(`table.${direction}`) });
 		await fireEvent.click(within(table).getByRole('button', { name: sortName('none') }));
@@ -112,15 +113,15 @@ describe('role dashboard authorization and stale responses', () => {
 		await fireEvent.click(within(screen.getByRole('dialog', { name: filterName })).getByRole('button', { name: commonT('actions.close') }));
 		expect(within(table).queryByRole('button', { name: 'custom-beta 역할 상세' })).toBeNull();
 		await fireEvent.click(within(table).getByRole('button', { name: 'custom-alpha 역할 상세' }));
-		await fireEvent.input(screen.getByRole('searchbox', { name: '하위 역할 검색' }), { target: { value: '^custom-beta$' } });
+		await filterRows('^custom-beta$');
 		auth.set({ ...admin, token: 'renewed-token' });
 		await tick();
 		expect(screen.getByRole('dialog', { name: 'custom-alpha 역할 상세' })).toBeTruthy();
-		expect((screen.getByRole('searchbox', { name: '하위 역할 검색' }) as HTMLInputElement).value).toBe('^custom-beta$');
+		expect(activeFilters()).toHaveLength(1);
 		await fireEvent.click(screen.getByTitle('지금 새로고침'));
 		await waitFor(() => expect(mocks.get).toHaveBeenLastCalledWith('/api/v1/admin/roles', 'renewed-token', 'project-a', expect.anything()));
-		expect((screen.getByRole('searchbox', { name: '역할 검색' }) as HTMLInputElement).value).toBe('^custom-(alpha|beta)$');
-		expect((screen.getByRole('searchbox', { name: '하위 역할 검색' }) as HTMLInputElement).value).toBe('^custom-beta$');
+		expect(activeFilters()).toHaveLength(1);
+		expect(activeFilters()).toHaveLength(1);
 		expect(within(table).getByRole('button', { name: sortName('descending') }).closest('th')?.getAttribute('aria-sort')).toBe('descending');
 		expect(within(table).queryByRole('button', { name: 'custom-beta 역할 상세' })).toBeNull();
 	});

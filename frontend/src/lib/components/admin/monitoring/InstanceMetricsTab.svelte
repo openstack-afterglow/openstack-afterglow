@@ -40,7 +40,6 @@
 
 	let instanceList = $state<AdminInstance[]>([]);
 	let nextMarker = $state<string | null>(null);
-	let search = $state('');
 	let selectedInst = $state<AdminInstance | null>(null);
 	let listContext = $state('');
 	let requestVersion = 0;
@@ -50,8 +49,6 @@
 	onDestroy(() => { requestVersion++; });
 	const instanceView = createTableView({
 		rows: () => listContext === context ? instanceList : [],
-		search: () => search,
-		searchable: row => [row.name, row.id, row.project_id ?? ''],
 		columns: () => [
 			{ key: 'name', label: common('table.name'), value: row => row.name },
 			{ key: 'id', label: common('table.key'), value: row => row.id },
@@ -97,7 +94,7 @@
 
 	$effect(() => {
 		void context;
-		untrack(() => { search = ''; instanceView.reset(); void loadInstances(true); });
+		untrack(() => { instanceView.reset(); void loadInstances(true); });
 	});
 </script>
 
@@ -106,7 +103,7 @@
 	<div data-tour="admin-monitoring-list" class="w-full md:w-72 flex-shrink-0 bg-surface-base border border-line rounded-xl overflow-hidden flex flex-col
 		{selected ? 'hidden md:flex' : 'flex'}">
 		<div class="p-3 border-b border-line">
-			<TableControls view={instanceView} id="admin-metrics-instance-search" bind:search label={t('monitoring.instances.search')} />
+			<TableControls view={instanceView} />
 			<p class="mt-2 text-xs text-ink-2">{common('table.loadedScope')}</p>
 		</div>
 
@@ -115,7 +112,7 @@
 				<LoadingState variant="surface" label={t('monitoring.instances.loadingList')} />
 			{:else if filtered.length === 0}
 				<div class="p-4 text-ink-2 text-sm text-center" data-tour="admin-monitoring-list-ready">
-					{search ? t('monitoring.instances.noResults') : t('monitoring.instances.empty')}
+					{instanceList.length ? t('monitoring.instances.noResults') : t('monitoring.instances.empty')}
 				</div>
 			{:else}
 				<div data-tour="admin-monitoring-list-ready"></div>

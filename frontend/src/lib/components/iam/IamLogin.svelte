@@ -148,8 +148,7 @@
 	onMount(() => { void load(); });
 	onDestroy(() => { live = false; revision++; secret = ''; providers = []; policy = null; });
 	const tableSearchId = `${uid}-search`;
-	let tableSearch = $state('');
-	const tableView = createTableView<(typeof providers)[number]>({ rows: () => providers, locale: () => intlLocale(), search: () => tableSearch, columns: () => [{ key: 'name', label: t('name'), value: row => row.name }, { key: 'kind', label: t('kind'), value: row => row.kind, format: (_, row) => t(row.kind === 'oidc' ? 'oidc' : 'github') }, { key: 'status', label: t('status'), value: row => row.enabled, format: (_, row) => t(row.enabled ? 'enabled' : 'disabled') }, { key: 'secretStatus', label: t('secretStatus'), value: row => row.client_secret_configured, format: (_, row) => t(row.client_secret_configured ? 'configured' : 'notConfigured') }] });
+	const tableView = createTableView<(typeof providers)[number]>({ rows: () => providers, locale: () => intlLocale(), columns: () => [{ key: 'name', label: t('name'), value: row => row.name }, { key: 'kind', label: t('kind'), value: row => row.kind, format: (_, row) => t(row.kind === 'oidc' ? 'oidc' : 'github') }, { key: 'status', label: t('status'), value: row => row.enabled, format: (_, row) => t(row.enabled ? 'enabled' : 'disabled') }, { key: 'secretStatus', label: t('secretStatus'), value: row => row.client_secret_configured, format: (_, row) => t(row.client_secret_configured ? 'configured' : 'notConfigured') }] });
 </script>
 
 {#snippet providerTableState()}
@@ -185,7 +184,7 @@
 		<Alert tone="info">{t('federationHelp')}</Alert>
 		{#if policy}<p class="my-3 text-sm text-ink-2">{t('usableProviders', { count: policy.usable_provider_count })}</p>{/if}
 		<p class="mb-3 text-sm text-ink-2">{t('verificationHelp')}</p>
-		<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
+		<TableControls view={tableView} class="lg:hidden" />
 <ResponsiveTable>{#snippet cards()}
 			{#each tableView.rows as provider (provider.id)}<CompactResourceCard>
 				<div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">{provider.name}</h3><span class="text-xs">{provider.enabled ? t('enabled') : t('disabled')}</span></div><p class="text-xs">{provider.kind === 'oidc' ? t('oidc') : t('github')} · {provider.verified && provider.verified_revision === provider.revision ? t('verifiedProvider') : t('unverifiedProvider')}</p>

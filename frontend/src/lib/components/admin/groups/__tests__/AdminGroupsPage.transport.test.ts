@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { tick } from 'svelte';
@@ -42,7 +43,7 @@ it('a source ABA gets a fresh directory rather than rejoining its earlier pendin
 	let requests = 0;
 	vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
 		const url = new URL(String(input));
-		if (url.pathname === '/api/v1/admin/groups') return reply([group]);
+		if (url.pathname === '/api/v1/admin/groups/directory') return reply(directory([group]));
 		if (url.pathname === '/api/v1/admin/groups/g1/users') return reply([]);
 		if (url.pathname === '/api/v1/admin/domains/organization/members') return reply({ domain_id: 'organization', items: [] });
 		if (url.pathname === '/api/v1/admin/domains') return reply({ items: [
@@ -70,7 +71,7 @@ it('a source ABA gets a fresh directory rather than rejoining its earlier pendin
 	}
 
 	try {
-		render(Page, { domainId: 'organization', domainName: 'Organization' });
+		render(Page);
 		await screen.findByText(group.name);
 		await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
 		await waitFor(() => expect((screen.getByRole('button', { name: '계정 홈 도메인' }) as HTMLButtonElement).disabled).toBe(false));
@@ -78,7 +79,7 @@ it('a source ABA gets a fresh directory rather than rejoining its earlier pendin
 		await started.promise;
 		await source('Research research');
 		await source('Accounts accounts');
-		await fireEvent.input(screen.getByRole('searchbox', { name: '사용자 검색' }), { target: { value: 'pieroot' } });
+		await filterRows('pieroot');
 		await screen.findByText('new_source_unavailable');
 		old.resolve(reply({ domain_id: 'organization', user_domain_id: 'accounts', items: [{ ...fresh, id: 'stale-native-uuid', email: 'stale@accounts.invalid' }] }));
 		await old.promise;
@@ -103,10 +104,10 @@ it('keeps group inventory when a successful refresh overlaps adding a member', a
 	let groupReads = 0;
 	vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = new URL(String(input));
-		if (url.pathname === '/api/v1/admin/groups') {
+		if (url.pathname === '/api/v1/admin/groups/directory') {
 			groupReads++;
 			if (groupReads === 2) { started.resolve(); return old.promise; }
-			return reply([group]);
+			return reply(directory([group]));
 		}
 		if (url.pathname === '/api/v1/admin/groups/g1/users/user1' && init?.method === 'PUT') return new Response(null, { status: 204 });
 		if (url.pathname === '/api/v1/admin/groups/g1/users') return reply([]);
@@ -119,17 +120,17 @@ it('keeps group inventory when a successful refresh overlaps adding a member', a
 		domainId: 'organization', projectId: 'operator-project', isSystemAdmin: true });
 	authReady.set(true);
 	try {
-		render(Page, { domainId: 'organization', domainName: 'Organization' });
+		render(Page);
 		await screen.findByText('Team');
 		await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
 		await screen.findByText(user.email);
 		await fireEvent.click(screen.getByRole('button', { name: commonT('autoRefresh.refreshNow') }));
 		await started.promise;
 		await fireEvent.click(screen.getByRole('button', { name: '추가' }));
-		old.resolve(reply([group]));
+		old.resolve(reply(directory([group])));
 		await old.promise;
 		await waitFor(() => expect(groupReads).toBe(3));
 		expect(screen.getByText('Team')).toBeTruthy();
 		expect(screen.queryByText('그룹 목록 조회 실패')).toBeNull();
-	} finally { old.resolve(reply([group])); }
+	} finally { old.resolve(reply(directory([group]))); }
 });

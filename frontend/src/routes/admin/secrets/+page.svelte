@@ -43,11 +43,8 @@
 	let loading = $state(true);
 	let refreshing = $state(false);
 	let error = $state('');
-	let search = $state('');
 	const view = createTableView<ProjectQuota>({
 		rows: () => quotas,
-		search: () => search,
-		searchable: (q) => [q.project_id, q.project_quotas.secrets ?? -1, q.project_quotas.orders ?? -1, q.project_quotas.containers ?? -1].map(String),
 		locale: intlLocale,
 		columns: () => [
 			{ key: 'project', label: t('secrets.projectId'), value: (q) => q.project_id },
@@ -239,7 +236,7 @@
 
 	<div data-tour="admin-key-manager-table">
 	<div class="mb-4 space-y-3">
-		<TableControls {view} id="admin-secrets-search" label={tc('table.search')} bind:search class={view.rows.length ? 'lg:hidden' : ''} />
+		<TableControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
 		<div data-tour={view.rows.length ? 'admin-key-manager-ready' : undefined}>
 		<ResponsiveTable>

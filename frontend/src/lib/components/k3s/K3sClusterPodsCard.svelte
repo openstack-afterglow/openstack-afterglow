@@ -46,7 +46,7 @@
 		{ key: 'restarts', label: t('pods.restarts'), value: row => row.restarts },
 		{ key: 'node', label: t('pods.node'), value: row => row.node },
 	]);
-	const view = createTableView({ rows: () => s.pods, columns: () => viewColumns, search: () => tableState.search, state: tableState.state });
+	const view = createTableView({ rows: () => s.pods, columns: () => viewColumns, state: tableState.state });
 </script>
 
 {#snippet workloadPlaceholder()}
@@ -67,7 +67,7 @@
 
 <div class="bg-surface-base border border-line rounded-lg p-5 mb-4">
 	<SectionHeader title="Pod" meta={t('pods.count', { count: s.pods.length })} />
-	<TableControls view={view} id="cluster-pods-search" bind:search={tableState.search} class="lg:hidden" />
+	<TableControls view={view} class="lg:hidden" />
 
   <ResponsiveTable embedded>
    {#snippet cards()}
