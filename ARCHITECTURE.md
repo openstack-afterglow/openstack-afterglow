@@ -2796,9 +2796,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9dc8f67b859ec78cbcd7d2647e169895a1bc79cc73ead399578598e1aacea80a",
-  "reviewed_at": "2026-12-28T15:11:17Z",
-  "summary": "Accept a permission refusal as a closed device in the guest GPU limit check"
+  "source_sha256": "9981a7070005c666d6b7573e88493a0a5337d82ab07555276a7c7d1c264de8c1",
+  "reviewed_at": "2026-12-28T16:30:55Z",
+  "summary": "Integrate package requests (SQL145/146), quota pages, resident disconnect (including 1.58.38 login windows and volume loans) and table filters into 1.58.39"
 }
 ```
 <!-- architecture-review:end -->
