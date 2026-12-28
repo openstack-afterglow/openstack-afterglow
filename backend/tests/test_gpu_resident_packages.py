@@ -336,7 +336,7 @@ async def test_a_run_needs_a_recent_check_of_the_same_instance(env, fault):
         await run(checked)
 
 
-async def test_removals_are_never_executed(env):
+async def test_removals_need_the_exact_list(env):
     env.guests.report = {
         "removals": [{"step": "install", "name": "old-a"}, {"step": "install", "name": "old-b"}],
         "steps": {"install": {"state": "planned", "code": "removal_required"}},
@@ -345,10 +345,12 @@ async def test_removals_are_never_executed(env):
     assert (await lane())["removals"] == ["old-a", "old-b"]
     with refused("removal_required"):
         await run(checked)
-    for removals in (["old-a"], ["old-a", "old-b", "libc6"], ["old-b", "old-a"]):
-        with refused("removal_required"):
-            await run(checked, removals=removals)
-    assert env.guests.started[-1][1] == "check"
+    for wrong in (["old-a"], ["old-a", "old-b", "libc6"]):
+        with refused("removals_changed"):
+            await run(checked, removals=wrong)
+    await run(checked, removals=["old-b", "old-a"])
+    await tick(env)
+    assert env.guests.started[-1][2]["removals"] == ["old-a", "old-b"]
 
 
 async def test_bookings_must_be_named_exactly_and_are_told(env):

@@ -513,14 +513,17 @@ async def run_values(session, resident_id: str, item: RunItem, affected: set[str
     if planned["update"] == "none" and not planned["packages"] and not planned["repository"]:
         raise error("nothing_requested")
     removals = sorted(set(item.removals))
-    if removals:
+    # A template or somebody's request never removes a package. A manager's own run may, with the exact list.
+    if removals and (planned["repository"] or request_id):
         raise error("removal_required")
     steps = checked.report["steps"]
     if not removals and any(step["code"] == "removal_required" for step in steps.values()):
         raise error("removal_required")
+    if removals and removals != sorted({row["name"] for row in checked.report["removals"]}):
+        raise error("removals_changed")
     expected = []
     # With an update of everything in front, the plan of the installation is only known after that update.
-    if planned["packages"] and planned["update"] == "none":
+    if planned["packages"] and planned["update"] == "none" and not removals:
         if (step := steps.get("install")) and step["state"] == "failed":
             raise error("check_required")
         expected = [
@@ -528,7 +531,6 @@ async def run_values(session, resident_id: str, item: RunItem, affected: set[str
             for row in checked.report["plan"]
             if row["step"] == "install"
         ]
-        expected += [{"action": "remove", "name": name, "old": None, "new": None} for name in removals]
         if len(expected) >= gpu_resident_package_guest.MAX_ROWS:
             raise error("too_many_changes")
     return {**planned, "removals": removals, "expected": expected, **({"request_id": request_id} if request_id else {})}

@@ -60,7 +60,7 @@ async def env(monkeypatch):
         cases.test_a_manager_checks_only_what_was_asked_for,
         cases.test_limits_of_one_person,
         cases.test_what_managers_and_people_with_a_booking_see,
-        cases.test_only_a_fresh_usable_analysis_of_this_instance_is_added,
+        cases.test_repository_analysis_does_not_authorize_installation,
         cases.test_nothing_is_left_when_an_instance_is_removed,
     ],
     ids=lambda scenario: scenario.__name__.removeprefix("test_"),

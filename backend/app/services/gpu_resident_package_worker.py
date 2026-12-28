@@ -131,7 +131,7 @@ async def _mail(row, event, message) -> None:
 
 
 async def _template_denied(session, request) -> str | None:
-    if request.get("removals"):
+    if request.get("removals") and (request.get("repository") or request.get("request_id")):
         return "removal_required"
     if repository := request.get("repository"):
         if not repository.get("template_id"):

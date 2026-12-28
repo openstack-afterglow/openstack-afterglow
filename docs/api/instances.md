@@ -1352,7 +1352,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 **실행.** `check_id`는 그 인스턴스의 가장 최근 보고여야 하고, 끝난 지 2시간이 지나지 않은 `succeeded` 또는 `partial` 확인이어야 합니다. GET 목록의 `check_id`가 `null`이 아니면 쓸 수 있습니다. 실행 내용은 확인할 때의 `update`, `packages`, `include_gpu`를 그대로 쓰며 다시 보내지 않습니다.
 
 - `affected_ids`는 GET의 `affected`에 있는 예약 ID 전체와 정확히 같아야 합니다. 진행 중인 예약과 2시간 안에 시작할 예약이 들어갑니다. 다르면 `confirmation`입니다.
-- 제거는 미리보기에만 표시됩니다. `removals`는 비워야 하며, 제거 없이는 실행할 수 없는 계획은 `removal_required`로 거부합니다.
+- `removals`는 비우거나 GET의 `removals` 전체와 정확히 같아야 합니다. 비우면 패키지를 제거하지 않습니다. 제거 없이는 실행할 수 없는 계획이면 `removal_required`, 목록이 다르면 `removals_changed`입니다. 승인된 템플릿과 패키지 요청의 승인은 제거를 허용하지 않습니다.
 
 **다시 시작.** 마지막 보고의 `reboot_required`가 `true`일 때만 받습니다. 실행이 끝나도 자동으로 다시 시작하지 않습니다.
 
@@ -1362,7 +1362,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 | 시점 | `gpu_resident_packages_` 접두사의 코드 |
 |---|---|
-| 접수 거부 | `account`, `not_ready`, `in_progress`, `volume_busy`, `volumes_borrowed`, `volumes_shared`, `confirmation`, `check_required`, `nothing_requested`, `removal_required`, `template_required`, `template_changed`, `template_unsupported`, `reboot_not_required` |
+| 접수 거부 | `account`, `not_ready`, `in_progress`, `volume_busy`, `volumes_borrowed`, `volumes_shared`, `confirmation`, `check_required`, `nothing_requested`, `removal_required`, `removals_changed`, `template_required`, `template_changed`, `template_unsupported`, `reboot_not_required` |
 | 진행 중 | `unreachable`, `reply_invalid`, `slow` |
 | 결과 | `cancelled`, `interrupted`, `state_lost`, `dpkg_interrupted`, `dpkg_failed`, `locked`, `disk_space`, `download_failed`, `refresh_incomplete`, `unauthenticated`, `dependencies`, `held_changed`, `downgrade`, `package_unknown`, `version_unknown`, `protected_package`, `protected_dependency`, `plan_changed`, `gpu_broken`, `reboot_failed`, `unsupported_os`, `unsupported_guest`, `request_invalid`, `apt_failed` |
 
