@@ -9,18 +9,20 @@
 	import AdminEnrollmentPolicyPanel from '$lib/components/admin/AdminEnrollmentPolicyPanel.svelte';
 	import AdminSecondFactorPolicyPanel from '$lib/components/admin/AdminSecondFactorPolicyPanel.svelte';
 	import AdminEmailSettingsPanel from '$lib/components/admin/AdminEmailSettingsPanel.svelte';
+	import AdminAptTemplatesPanel from '$lib/components/admin/AdminAptTemplatesPanel.svelte';
+	import { t as apt } from '$lib/i18n/ns/gpu-package-requests';
 	import { PageHeader, PageShell, Tabs } from '$lib/components/ui';
 
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
-	const destinations = ['branding', 'infrastructure', 'enrollment', 'quotas', 'requests', 'email', 'security'] as const;
+	const destinations = ['branding', 'infrastructure', 'enrollment', 'quotas', 'requests', 'email', 'security', 'apt'] as const;
 	type Destination = typeof destinations[number];
 	const selected = $derived(destinations.includes(page.url.searchParams.get('tab') as Destination)
 		? page.url.searchParams.get('tab') as Destination : 'branding');
 	const enrollmentSelected = $derived(selected === 'enrollment' || selected === 'quotas' || selected === 'requests');
-	const tabs = $derived(destinations.map(value => ({ value, label: t(`settings.tab.${value}`),
+	const tabs = $derived(destinations.map(value => ({ value, label: value === 'apt' ? apt('template.admin') : t(`settings.tab.${value}`),
 		dataTour: `admin-settings-tab-${value}`,
-		panelId: value === 'branding' || value === 'infrastructure' || value === 'email' || value === 'security' ? `settings-${value}-panel` : 'settings-enrollment-panel' })));
+		panelId: value === 'branding' || value === 'infrastructure' || value === 'email' || value === 'security' || value === 'apt' ? `settings-${value}-panel` : 'settings-enrollment-panel' })));
 	function selectDestination(value: string) {
 		const url = new URL(page.url);
 		url.searchParams.set('tab', value);
@@ -61,6 +63,11 @@
 		<div id="settings-security-panel" role="tabpanel" aria-labelledby="settings-tabs-security" hidden={selected !== 'security'}>
 			<AdminSecondFactorPolicyPanel />
 		</div>
+		{#if page.url.searchParams.get('tab') === 'apt' && $isAdmin && token && projectId}
+			<div id="settings-apt-panel" role="tabpanel" aria-labelledby="settings-tabs-apt">
+				{#key `${$auth.userId}:${projectId}`}<AdminAptTemplatesPanel {token} {projectId} />{/key}
+			</div>
+		{/if}
 	</div>
 </PageShell>
 

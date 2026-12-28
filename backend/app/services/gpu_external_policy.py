@@ -280,6 +280,15 @@ async def _lookup(key, function, *arguments, registering: bool):
         return value
 
 
+async def refuse_own(value: str) -> None:
+    """For public addresses that somebody typed: never one of our own servers, nor an instance of this cloud."""
+    address = canonical(value)
+    if _within(address, _NEVER) or address in await _lookup("infrastructure", _infrastructure_sync, registering=False):
+        raise Refused(REFUSED)
+    if code := await _lookup(address, _cloud_use_sync, address, registering=False):
+        raise Refused(code)
+
+
 async def require(value: str, *, registering: bool = False) -> str:
     """The canonical address to connect to, or ``Refused``. Call this before every connection."""
     address = canonical(value)
