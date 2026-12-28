@@ -2717,8 +2717,8 @@ async def test_expired_preview_lease_commits_known_failure_and_requires_new_key(
     from fastapi import HTTPException
 
     from app.api import mcp_lumen
-    from app.services.mcp_control_plane.catalogue_version import LATEST_CATALOGUE_VERSION
     from app.services.mcp_control_plane import authentication, authority, ledger, registry, transport
+    from app.services.mcp_control_plane.catalogue_version import LATEST_CATALOGUE_VERSION
 
     consent = oauth_consent
     issued = await authority.issue_personal_token(
@@ -2975,8 +2975,8 @@ async def test_oauth_consent_never_combines_projects_from_multiple_domains(oauth
 
 
 async def test_new_grants_get_latest_catalogue_and_refresh_never_changes_it(oauth_consent):
-    from app.services.mcp_control_plane.catalogue_version import LATEST_CATALOGUE_VERSION
     from app.services.mcp_control_plane import authority
+    from app.services.mcp_control_plane.catalogue_version import LATEST_CATALOGUE_VERSION
 
     consent = oauth_consent
     _, tokens, grant_id = await approve_and_exchange(consent, project_scope="all", access_level="read")

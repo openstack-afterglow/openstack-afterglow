@@ -2752,9 +2752,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "2f25711e03474173e667260054f3a2401d38a59ed5017e3eb673b7f0fec56c47",
-  "reviewed_at": "2026-12-28T04:08:59Z",
-  "summary": "Release 1.58.34: MCP refresh tests follow catalogue 3"
+  "source_sha256": "75068092b5b3a4b9d1c822d93336de46b693f7dfff9672c2cf45d0c8cdf4c62b",
+  "reviewed_at": "2026-12-28T04:20:46Z",
+  "summary": "Release 1.58.34 test updates for catalogue 3"
 }
 ```
 <!-- architecture-review:end -->
