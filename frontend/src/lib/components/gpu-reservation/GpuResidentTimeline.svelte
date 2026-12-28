@@ -19,7 +19,7 @@
 		HOUR_MS, MAX_HORIZON_MS, QUARTER_HOUR_MS, defaultResidentSelection, residentWindowConflict, residentWindowTaken, selectResidentWindow,
 		statusHoldsResidentWindow, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
-	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineTickSize, timelineZoomStart, timelineHistoryResolution, clampTimelineZoom, MAX_TIMELINE_ZOOM, MIN_TIMELINE_ZOOM, timelineTicks } from '$lib/utils/gpuTimeline';
+	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineTickSize, timelineZoomStart, timelineHistoryResolution, clampTimelineZoom, MAX_TIMELINE_ZOOM, MIN_TIMELINE_ZOOM, timelineTicks, blockWidths, MIN_BLOCK_PX } from '$lib/utils/gpuTimeline';
 	import {
 		HISTORY_TILES, RESIDENT_GRAPHS, SHARED_PARTS, formatMeasure, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
 	} from '$lib/utils/residentMetrics';
@@ -338,11 +338,13 @@
 	/** Bookings near the view, with their place on the axis. */
 	const blocksByLane = $derived.by(() => {
 		const found = new Map<string, Block[]>();
+		// A booking just past the drawn part still limits how far a short one before it may be widened.
+		const reach = drawnTo + MIN_BLOCK_PX / scale;
 		for (const row of reservations) {
 			if (!row.resident_id || !shownStatus(row.status)) continue;
 			const start = Date.parse(row.starts_at);
 			const end = Date.parse(row.ends_at);
-			if (!(end > drawnFrom && start < drawnTo && end > start)) continue;
+			if (!(end > drawnFrom && start < reach && end > start)) continue;
 			const from = Math.max(axisStart, start);
 			const to = Math.min(axisEnd, end);
 			const items = found.get(row.resident_id) ?? [];
@@ -511,7 +513,9 @@
 	}
 
 	function laneBlocks(residentId: string, gpuIndex?: number): Block[] {
-		return (blocksByLane.get(residentId) ?? []).filter(({ row }) => gpuIndex === undefined || !row.gpu_indices || row.gpu_indices.includes(gpuIndex));
+		const items = (blocksByLane.get(residentId) ?? []).filter(({ row }) => gpuIndex === undefined || !row.gpu_indices || row.gpu_indices.includes(gpuIndex));
+		const widths = blockWidths(items, [x(now), x(axisEnd)]);
+		return items.map((item, index) => ({ ...item, width: widths[index] }));
 	}
 
 	function reading(residentId: string, metric: HistoryMetricKey): number | null {
@@ -833,6 +837,7 @@
 				class="block"
 				class:block-own={own}
 				class:block-narrow={item.width < 24}
+				class:block-tiny={item.width < 16}
 				class:block-selected={selectedId === item.row.reservation_id}
 				class:block-cut-start={item.cutStart}
 				class:block-cut-end={item.cutEnd}
@@ -1037,17 +1042,20 @@
 		outline-offset: -2px;
 	}
 	.selection {
+		box-sizing: border-box;
 		position: absolute;
 		top: 0.5rem;
 		height: 1.875rem;
 		background: color-mix(in oklab, var(--color-accent) 30%, transparent);
-		border: 1px dashed var(--color-accent);
+		/* An outline takes no room: the preview is as wide as the time, however short. */
+		outline: 1px dashed var(--color-accent);
+		outline-offset: -1px;
 		border-radius: 0.375rem;
 		pointer-events: none;
 	}
 	.selection-taken {
 		background: color-mix(in oklab, var(--color-state-danger) 30%, transparent);
-		border-color: var(--color-state-danger);
+		outline-color: var(--color-state-danger);
 	}
 	.legend-swatch {
 		display: inline-block;
@@ -1059,10 +1067,12 @@
 	.legend-own { width: auto; height: auto; padding-inline: 0.25rem; font-weight: 700; color: var(--color-ink-0); background: color-mix(in oklab, var(--color-accent) 24%, var(--color-surface-base)); }
 	.legend-now { height: 0.75rem; width: 2px; background: var(--color-state-danger); }
 	.block {
+		box-sizing: border-box;
 		position: absolute;
 		top: 0.5rem;
 		height: 1.875rem;
-		min-width: 0.5rem;
+		/* The width comes from blockWidths alone: a minimum here would reach into the next booking. */
+		min-width: 0;
 		padding: 0 0.5rem;
 		border: 1px solid var(--color-line-2);
 		border-radius: 0.375rem;
@@ -1074,8 +1084,6 @@
 		z-index: 1;
 		cursor: pointer;
 	}
-	/* A quarter hour zoomed out: padding must not make it reach into the booking that follows. */
-	.block.block-narrow { min-width: 0.25rem; padding-inline: 0; }
 	.block-own {
 		background: color-mix(in oklab, var(--color-accent) 24%, var(--color-surface-base));
 		border-color: var(--color-accent);
@@ -1090,7 +1098,17 @@
 	.block:focus-visible {
 		outline: 2px solid var(--color-accent);
 		outline-offset: 2px;
+		z-index: 2;
 	}
+	/* Padding and borders set a floor to the width of a box, so a short booking draws its edge inside itself. */
+	.block.block-narrow {
+		padding-inline: 0;
+		border-width: 0;
+		border-radius: 0.125rem;
+		box-shadow: inset 0 0 0 1px var(--color-line-2);
+	}
+	.block.block-narrow.block-own { box-shadow: inset 0.1875rem 0 0 var(--color-accent), inset 0 0 0 1px var(--color-accent); }
+	.block-tiny .block-text { visibility: hidden; }
 	.block-cut-start {
 		border-top-left-radius: 0;
 		border-bottom-left-radius: 0;

@@ -142,6 +142,29 @@ describe('GpuResidentTimeline', () => {
 		return props;
 	}
 
+	it('draws short back-to-back bookings at their exact width and widens only one with room', () => {
+		localStorage.setItem('afterglow.calendar.zoom.dense', '0.2');
+		try {
+			const quarter = HOUR / 4;
+			mount({
+				zoomUser: 'dense',
+				reservations: [4, 5, 40].map((slot) => reservation({
+					reservation_id: `q-${slot}`, starts_at: iso(slot * quarter), ends_at: iso((slot + 1) * quarter), status: 'reserved',
+				})),
+			});
+			const exact = timelineHourWidth(window.innerWidth - 570) * 0.2 / 4;
+			const widths = blocks().map((block) => parseFloat(block.style.width));
+			expect(widths[0]).toBeCloseTo(exact, 3);
+			expect(parseFloat(blocks()[0].style.left) + widths[0]).toBeCloseTo(parseFloat(blocks()[1].style.left), 3);
+			expect(widths[1]).toBe(8);
+			expect(widths[2]).toBe(8);
+			expect(blocks()[0].classList.contains('block-tiny')).toBe(true);
+			expect(blocks()[0].getAttribute('aria-label')).toBeTruthy();
+		} finally {
+			localStorage.removeItem('afterglow.calendar.zoom.dense');
+		}
+	});
+
 	it('keeps a single mobile filter surface and shares its conditions with the full-width lanes', async () => {
 		viewport.current = true;
 		try {

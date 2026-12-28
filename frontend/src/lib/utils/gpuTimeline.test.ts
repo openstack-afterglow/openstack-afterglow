@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { timelineZoomStart, timelineTickSize, clampTimelineZoom, compareHardware, vramSortValues, bookingHistoryWindows, clipBlock, formatPercent, latestValue, matchesTimelineSpec, timelineHourWidth, timelineTicks, timelineWindow } from './gpuTimeline';
+import { timelineZoomStart, timelineTickSize, clampTimelineZoom, compareHardware, vramSortValues, bookingHistoryWindows, clipBlock, formatPercent, latestValue, matchesTimelineSpec, timelineHourWidth, timelineTicks, timelineWindow, blockWidths, MIN_BLOCK_PX, MIN_TIMELINE_ZOOM, MAX_TIMELINE_ZOOM } from './gpuTimeline';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 
@@ -135,4 +135,39 @@ it('keeps the pointer time stable through fractional zoom and selects readable t
 	expect(clampTimelineZoom(9)).toBe(6);
 	expect(timelineTickSize(176)).toBe(15 * 60_000);
 	expect(timelineTickSize(8.8)).toBe(6 * 3600_000);
+});
+
+describe('block widths', () => {
+	const QUARTER = 900_000;
+	// Desktop's narrowest hour, a wide desktop, and a sixth of a 320px and a 390px phone.
+	const hourWidths = [44, 56, 320 / 6, 390 / 6];
+	const zooms = [MIN_TIMELINE_ZOOM, 0.35, 0.5, 1, 2, MAX_TIMELINE_ZOOM];
+	// Twelve back-to-back quarters, a gap, then one quarter alone.
+	const slots = [...Array.from({ length: 12 }, (_, index) => index), 40];
+
+	it.each(hourWidths.flatMap((hourWidth) => zooms.map((zoom) => [hourWidth, zoom] as const)))(
+		'never lets dense bookings overlap (hour %f px at zoom %f)', (hourWidth, zoom) => {
+			const quarter = (hourWidth * zoom) / 4;
+			const blocks = slots.map((slot) => ({ left: slot * quarter, width: quarter }));
+			const widths = blockWidths(blocks, []);
+			blocks.slice(0, -1).forEach((block, index) => expect(block.left + widths[index]).toBeLessThanOrEqual(blocks[index + 1].left + 1e-9));
+			for (let index = 0; index < 11; index += 1) expect(widths[index]).toBeCloseTo(quarter, 9);
+			// Nothing follows the last one, and the gap is long enough for the one before it.
+			for (const index of [11, 12]) expect(widths[index]).toBeCloseTo(Math.max(quarter, MIN_BLOCK_PX), 9);
+		});
+
+	it('widens only up to the next block or boundary, in any order of the list', () => {
+		expect(blockWidths([{ left: 5, width: 2 }, { left: 0, width: 2 }], [])).toEqual([8, 5]);
+		expect(blockWidths([{ left: 0, width: 2 }], [6])).toEqual([6]);
+		// A boundary inside or before a block does not shorten it, and one behind it is ignored.
+		expect(blockWidths([{ left: 10, width: 4 }], [3, 11])).toEqual([4]);
+		expect(blockWidths([{ left: 10, width: 2 }], [3])).toEqual([8]);
+		// A booking that begins right at the present has the future to widen into.
+		expect(blockWidths([{ left: 10, width: 2 }], [10])).toEqual([8]);
+	});
+
+	it('keeps the exact width of bookings that start together and of long ones', () => {
+		expect(blockWidths([{ left: 0, width: 2 }, { left: 0, width: 3 }], [])).toEqual([2, 3]);
+		expect(blockWidths([{ left: 0, width: 100 }, { left: 100, width: 1 }], [101])).toEqual([100, 1]);
+	});
 });
