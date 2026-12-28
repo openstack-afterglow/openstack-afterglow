@@ -17,7 +17,7 @@ const nb: typeof ko = {
 	ovPickerLink: 'Velg verktøy og se tillatelsene de krever', ovGuideLink: 'Veiledning for oppsett per klient', ovServicesTitle: 'Referanse per tjeneste', toolCount: '{n} verktøy',
 	ovErrorsTitle: 'Vanlige feil',
 	err: {
-		token: '⟦secret:token:2038⟧', rate: 'Forespørselsgrensen er overskredet. Prøv igjen om litt.', unavailable: 'Verktøyet er av i dette miljøet, eller finnes ikke i tilkoblingens scope eller katalog.',
+		token: 'Tokenet er ugyldig, utløpt eller tilbakekalt. Koble til på nytt.', rate: 'Forespørselsgrensen er overskredet. Prøv igjen om litt.', unavailable: 'Verktøyet er av i dette miljøet, eller finnes ikke i tilkoblingens scope eller katalog.',
 		catalogue: 'Tilkoblingens katalogversjon er for gammel. Koble til på nytt og godkjenn igjen.', consent: 'Denne operasjonen (lese, opprette eller endre) er ikke godkjent for prosjektet.', timeout: 'Tidsgrensen ble overskredet.', size: 'Resultatet overskred den trygge grensen og ble avvist. Reduser limit.',
 		held: 'En størrelsesendring av en fast GPU pågår, så dette kan ikke endres.', dispatch: 'Avvist av tillatelseskontrollen rett før kjøring.', unknown: 'Utfallet kan ikke bekreftes. Slå opp tilstanden med samme idempotency_key.', confirmation: 'confirmation samsvarer ikke med argumentene og nøkkelen. Forhåndsvis på nytt med en ny idempotency_key.',
 	},

@@ -17,7 +17,7 @@ const vi: typeof ko = {
 	ovPickerLink: 'Chọn công cụ và xem quyền cần có', ovGuideLink: 'Hướng dẫn thiết lập kết nối cho từng ứng dụng', ovServicesTitle: 'Tham chiếu theo dịch vụ', toolCount: '{n} công cụ',
 	ovErrorsTitle: 'Lỗi thường gặp',
 	err: {
-		token: '⟦secret:token:2040⟧', rate: 'Vượt quá giới hạn yêu cầu. Hãy thử lại sau ít phút.', unavailable: 'Công cụ đang tắt trong môi trường này hoặc không nằm trong scope/danh mục của kết nối.',
+		token: 'Token không hợp lệ, đã hết hạn hoặc bị thu hồi. Hãy kết nối lại.', rate: 'Vượt quá giới hạn yêu cầu. Hãy thử lại sau ít phút.', unavailable: 'Công cụ đang tắt trong môi trường này hoặc không nằm trong scope/danh mục của kết nối.',
 		catalogue: 'Phiên bản danh mục của kết nối quá cũ. Hãy kết nối lại và phê duyệt lần nữa.', consent: 'Thao tác này (đọc, tạo hoặc thay đổi) chưa được duyệt cho dự án.', timeout: 'Vượt quá thời gian cho phép.', size: 'Kết quả vượt giới hạn an toàn nên bị từ chối. Hãy giảm limit.',
 		held: 'Đang đổi cấu hình GPU thường trú nên không thể thay đổi.', dispatch: 'Bị từ chối khi kiểm tra lại quyền ngay trước khi chạy.', unknown: 'Không thể xác nhận kết quả. Hãy truy vấn trạng thái bằng cùng idempotency_key.', confirmation: 'confirmation không khớp với tham số và khóa. Hãy xem trước lại với idempotency_key mới.',
 	},

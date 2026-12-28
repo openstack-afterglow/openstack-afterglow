@@ -17,7 +17,7 @@ const ms: typeof ko = {
 	ovPickerLink: 'Pilih alat dan lihat kebenaran yang diperlukan', ovGuideLink: 'Panduan tetapan sambungan bagi setiap klien', ovServicesTitle: 'Rujukan mengikut perkhidmatan', toolCount: '{n} alat',
 	ovErrorsTitle: 'Ralat biasa',
 	err: {
-		token: '⟦secret:token:2039⟧', rate: 'Had permintaan dilampaui. Cuba lagi sebentar lagi.', unavailable: 'Alat dimatikan dalam persekitaran ini, atau tiada dalam skop atau katalog sambungan.',
+		token: 'Token tidak sah, tamat tempoh atau telah dibatalkan. Sambung semula.', rate: 'Had permintaan dilampaui. Cuba lagi sebentar lagi.', unavailable: 'Alat dimatikan dalam persekitaran ini, atau tiada dalam skop atau katalog sambungan.',
 		catalogue: 'Versi katalog sambungan terlalu lama. Sambung semula dan luluskan sekali lagi.', consent: 'Operasi ini (baca, cipta atau ubah) tidak diluluskan untuk projek.', timeout: 'Had masa dilampaui.', size: 'Hasil melebihi had selamat dan ditolak. Kurangkan limit.',
 		held: 'Perubahan saiz GPU kekal sedang berjalan, jadi ini tidak boleh diubah.', dispatch: 'Ditolak oleh semakan semula kebenaran sebelum dijalankan.', unknown: 'Hasil tidak dapat disahkan. Tanya keadaan dengan idempotency_key yang sama.', confirmation: 'confirmation tidak sepadan dengan argumen dan kunci. Pratonton semula dengan idempotency_key baharu.',
 	},

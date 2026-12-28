@@ -2786,8 +2786,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6088a59a365849174b6e36fd03fdeaef588a4f9aa0aa0c55d99e9d82d64b6c45",
-  "reviewed_at": "2026-12-28T13:52:40Z",
+  "source_sha256": "3d820c01af0e52b5bdf1c909e50caaad74ee2368bc15505ac3b10d8c34ecbf1d",
+  "reviewed_at": "2026-12-28T14:01:47Z",
   "summary": "Integration of nine feature branches on dev 1.58.37: SSH around bookings on the on-time access loop, docs tabs and MCP reference, service tutorials, reservation volumes with multiattach creation off"
 }
 ```
