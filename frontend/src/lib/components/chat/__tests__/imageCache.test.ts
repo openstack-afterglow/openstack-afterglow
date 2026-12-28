@@ -49,6 +49,16 @@ describe('image cache', () => {
 		expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:1');
 	});
 
+	it('keeps bytes downloaded elsewhere without loading them again', () => {
+		const cache = createImageCache();
+		const load = vi.fn(async () => png());
+		const listener = vi.fn();
+		cache.put('a', png());
+		cache.subscribe('a', 'image/png', load, listener);
+		expect(listener).toHaveBeenCalledWith({ url: 'blob:1' });
+		expect(load).not.toHaveBeenCalled();
+	});
+
 	it('evicts only unused entries and does not remember failures', async () => {
 		const cache = createImageCache({ limit: 1 });
 		cache.subscribe('a', 'image/png', async () => png(), () => {})();

@@ -138,7 +138,7 @@
 		selected = null;
 	}
 	const gallerySource = (item: ImageGalleryItem, asset: ImageGalleryItem['images'][number]) => {
-		const preview = imageStudioApi.galleryThumbnail?.(item.run_id, asset) ?? { thumbnail: false, load: (current: ImageApiScope, signal: AbortSignal) => imageStudioApi.galleryAsset(item.run_id, asset.asset_id, current, signal) };
+		const preview = imageStudioApi.galleryThumbnail(item.run_id, asset);
 		return { key: preview.thumbnail ? `thumbnail:${asset.asset_id}` : `asset:${asset.asset_id}`, load: (signal: AbortSignal) => preview.load(scope, signal) };
 	};
 	const fullSource = (target: ViewerTarget) => target.source ?? { key: `asset:${target.asset.asset_id}`, load: (signal: AbortSignal) => imageStudioApi.galleryAsset(target.runId, target.asset.asset_id, scope, signal) };
@@ -265,7 +265,7 @@
 		<aside class="viewer-side">
 			<header class="detail-heading">
 				<h2 id={`${uid}-details`}>{t('imageStudio.gallery.details')}</h2>
-				<Button size="sm" variant="ghost" onclick={close}>{commonT('dialog.close')}</Button>
+				<Button size="sm" variant="ghost" onclick={close}>{commonT('actions.close')}</Button>
 			</header>
 			{#if item}<p class="byline"><strong>{item.owner_name || t('imageStudio.gallery.unknownOwner')}</strong><time datetime={item.created_at}>{displayDate(item.created_at)}</time></p>{/if}
 			{#if viewerUrl && extension && !viewerFailure}<a class="download" href={viewerUrl} download={`image-${target.asset.asset_id}.${extension}`}>{t('imageStudio.download')}</a>{/if}
@@ -357,8 +357,8 @@
 	.share input { accent-color: var(--color-action-warm); }
 	.download { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--color-ink-1); text-decoration: underline; text-underline-offset: .2em; }
 	@media (max-width: 767.98px) {
-		.gallery-bar h1 { flex: 1; }
-		.bar-actions { margin-inline-start: 0; }
+		/* The tabs name the page on a phone; the heading stays for assistive technology. */
+		.gallery-bar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 		.grid { --row: 8.5rem; gap: 2px; padding: 2px; }
 		.viewer[open] { display: block; }
 		.viewer-stage { height: min(70dvh, calc(100vw / var(--r) + 2rem)); min-height: 14rem; }

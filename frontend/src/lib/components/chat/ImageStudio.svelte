@@ -43,7 +43,6 @@
 	let galleryRevision = $state(0);
 	// One cache for the page: tabs, the viewer and restored jobs share its object URLs.
 	const imageCache = createImageCache();
-	const previewBlobs = new Map<string, Blob>();
 	let galleryView = $state<ImageGalleryView>('shared');
 	let mineRunIds = $state<string[] | null>(null);
 	/** Earlier jobs of this browser that the gallery does not list. */
@@ -327,7 +326,6 @@
 		downloadAbort = null;
 		for (const url of Object.values(previewUrls)) URL.revokeObjectURL(url);
 		previewUrls = {};
-		previewBlobs.clear();
 		brokenPreviews = [];
 		usageAbort?.abort();
 		usageAbort = null;
@@ -500,7 +498,7 @@
 				const blob = await imageStudioApi.download(asset.asset_id, { ...scope, experience: requestScope.experience }, controller.signal);
 				if (generation !== operation || controller.signal.aborted || !canPublish(requestScope)) { experienceDiscarded(requestScope.experience, 'stale'); return; }
 				if (imageAssetExtension(asset.mime_type) && blob.type === asset.mime_type) {
-					previewBlobs.set(asset.asset_id, blob);
+					imageCache.put(`asset:${asset.asset_id}`, blob);
 					previewUrls = { ...previewUrls, [asset.asset_id]: URL.createObjectURL(blob) };
 					void experienceApplied(requestScope.experience, {}, () => generation === operation && !controller.signal.aborted && canPublish(requestScope));
 				} else brokenPreviews = [...brokenPreviews, asset.asset_id];
@@ -715,7 +713,7 @@
 			selectedRunId = descriptor.run_id;
 			void experienceApplied(requestScope.experience, {}, () => generation === operation && canPublish(requestScope));
 			void loadRun(descriptor.run_id, requestScope, generation);
-			if (expanded) void closeComposer(true);
+			void closeComposer(true);
 		} catch (cause) {
 			if (generation === operation && canPublish(requestScope)) {
 				error = message(cause);
@@ -757,8 +755,9 @@
 		if (accepted && (!document.activeElement || document.activeElement === document.body || (document.activeElement as HTMLTextAreaElement).disabled)) {
 			const panel = document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])');
 			panel?.focus({ preventScroll: true });
-			panel?.scrollIntoView?.({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
 		}
+		// The new tiles are at the top of the grid.
+		if (accepted) document.getElementById('main-content')?.scrollTo?.({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
 	}
 	function openComposer() {
 		if (imagesAllowed) expanded = true;
@@ -810,8 +809,6 @@
 	const assetSource = (assetId: string) => ({
 		key: `asset:${assetId}`,
 		load: (signal: AbortSignal) => {
-			const blob = previewBlobs.get(assetId);
-			if (blob) return Promise.resolve(blob);
 			if (!scope) return Promise.reject(new Error('signed out'));
 			return imageStudioApi.download(assetId, scope, signal);
 		}
@@ -957,14 +954,14 @@
 	<div class="dock-slot" class:expanded>
 		<div class="composer-layer" use:dialogFocus={{ enabled: expanded, onEscape: escapeComposer, initialFocus: '#studio-prompt' }}
 			role={expanded ? 'dialog' : undefined} aria-modal={expanded ? 'true' : undefined} aria-labelledby={expanded ? `${uid}-composer` : undefined} tabindex="-1">
-			{#if expanded}<button type="button" class="scrim" tabindex="-1" aria-label={commonT('dialog.close')} onclick={() => closeComposer()}></button>{/if}
+			{#if expanded}<button type="button" class="scrim" tabindex="-1" aria-label={commonT('actions.close')} onclick={() => closeComposer()}></button>{/if}
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Ctrl/Cmd+Enter submits from the prompt) -->
 			<form class="composer" aria-label={t('imageStudio.request')} onsubmit={(event) => { event.preventDefault(); void submit(); }}
 				onkeydown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) { event.preventDefault(); void submit(); } }}>
 				{#if expanded}
 					<header class="composer-heading">
 						<h2 id={`${uid}-composer`}>{t('imageStudio.newImage')}</h2>
-						<Button variant="ghost" size="sm" onclick={() => closeComposer()}>{commonT('dialog.close')}</Button>
+						<Button variant="ghost" size="sm" onclick={() => closeComposer()}>{commonT('actions.close')}</Button>
 					</header>
 				{/if}
 				{#if modelsError}<Alert tone="danger" title={t('imageStudio.modelsLoadFailed')}>{modelsError} <Button variant="subtle" disabled={!imagesAllowed} onclick={() => imagesAllowed && scope && loadModels(scope, ++modelRequest, true)}>{t('imageStudio.retry')}</Button></Alert>{/if}

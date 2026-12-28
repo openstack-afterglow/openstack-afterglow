@@ -14,7 +14,7 @@ import { tick } from 'svelte';
 import { captureFlowExperience, type CapturedFlowExperience } from '$lib/stores/__tests__/experienceFlowHarness';
 
 const api = vi.hoisted(() => ({
-	models: vi.fn(), capabilities: vi.fn(), submit: vi.fn(), run: vi.fn(), usage: vi.fn(), cancel: vi.fn(), upload: vi.fn(), download: vi.fn(), gallery: vi.fn(), galleryAsset: vi.fn(), share: vi.fn()
+	models: vi.fn(), capabilities: vi.fn(), submit: vi.fn(), run: vi.fn(), usage: vi.fn(), cancel: vi.fn(), upload: vi.fn(), download: vi.fn(), gallery: vi.fn(), galleryAsset: vi.fn(), galleryThumbnail: vi.fn(), share: vi.fn()
 }));
 vi.mock('$lib/api/client', () => ({
 	ApiError: class ApiError extends Error {
@@ -69,6 +69,7 @@ beforeEach(() => {
 	api.download.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
 	api.gallery.mockResolvedValue({ items: [], next: null });
 	api.galleryAsset.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
+	api.galleryThumbnail.mockImplementation((runId: string, asset: ImageStudioModule.ImageGalleryAsset) => ({ thumbnail: false, load: (scope: ImageStudioModule.ImageApiScope, signal: AbortSignal) => api.galleryAsset(runId, asset.asset_id, scope, signal) }));
 	const OriginalURL = URL;
 	vi.stubGlobal('URL', Object.assign(class extends OriginalURL {}, {
 		createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn()
@@ -588,7 +589,8 @@ describe('Image Studio', () => {
 		else if (transition === 'user') setVerifiedLumenActor({ ...owner, userId: 'another-user' });
 		else if (transition === 'logout') authReady.set(false);
 		else projectSwitching.set(true);
-		await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2));
+		// The input preview, the result preview and its cached copy for the viewer and gallery.
+		await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(3));
 		expect(screen.queryByRole('img', { name: t('imageStudio.generatedImage') })).toBeNull();
 		expect(screen.queryByRole('img', { name: t('imageStudio.inputPreview') })).toBeNull();
 		expect(screen.queryByRole('button', { name: /run-1/ })).toBeNull();

@@ -94,6 +94,12 @@ export function createImageCache({ concurrency = 4, limit = 240 }: { concurrency
 			};
 		},
 		peek: (key: string): string => entries.get(key)?.url ?? '',
+		/** Keeps bytes that were already downloaded elsewhere, so their tile does not fetch them again. */
+		put(key: string, blob: Blob): void {
+			if (entries.has(key)) return;
+			entries.set(key, { load: () => Promise.resolve(blob), mime: blob.type, listeners: new Set(), url: URL.createObjectURL(blob) });
+			evict();
+		},
 		clear() {
 			queue.length = 0;
 			const dropped = [...entries.values()];
