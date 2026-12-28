@@ -207,7 +207,7 @@ home_link add "$name" "$path" || exit 74
 """
 )
 
-BORROW_SCRIPT = (
+_BORROW_FIND = (
     r"""set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 umask 077
@@ -275,6 +275,30 @@ if [[ $action == borrow_unmount ]]; then
     exit 0
 fi
 [[ $action == borrow_mount ]]
+"""
+)
+
+# Only for a volume that Afterglow created for this loan and never mounted. A disk with any signature is left to the
+# checks after this block, which mount one ext4 or XFS file system and refuse everything else. A disk without one must
+# have the created size and be all zero at both ends and in the middle, or it is not formatted either.
+_INITIALIZE = r"""
+if [[ ! $actual && $(wc -l <<< "$tree") -eq 1 && ! $(wipefs --noheadings --output TYPE -- "$disk") ]]; then
+    rc=0
+    blkid -p -- "$disk" >/dev/null || rc=$?
+    [[ $rc == 2 ]] || exit 79
+    bytes=$(blockdev --getsize64 "$disk")
+    [[ $bytes -eq $((size * 1073741824)) ]] || exit 79
+    span=$((16 * 1048576))
+    for offset in 0 $((bytes / 2)) $((bytes - span)); do
+        cmp -s -n "$span" -i "$offset:0" -- "$disk" /dev/zero || exit 79
+    done
+    uid=$(id -u -- "$user")
+    [[ $uid =~ ^[0-9]+$ && $uid -ge 1000 ]]
+    mkfs.ext4 -q -U "${name#loan-}" -E "nodiscard,root_owner=$uid:$(id -g -- "$user")" -- "$disk"
+fi
+"""
+
+_BORROW_MOUNT = r"""
 # The disk and optionally exactly one direct partition. Reject signatures
 # coexisting with the filesystem, holders, RAID, LVM, swap and unknown content.
 mapfile -t nodes <<< "$tree"
@@ -320,7 +344,10 @@ if [[ ! -e $wrapper ]]; then mkdir -m 0700 -- "$wrapper"; fi
 root_dir "$wrapper"
 if [[ ! -e $path ]]; then mkdir -m 0755 -- "$path"; fi
 root_dir "$path"
-mount -t "$fs" -o nosuid,nodev -- "$device" "$path"
+options=nosuid,nodev
+# A clone has the UUID of its original, and XFS refuses to mount both on one machine.
+if [[ $fs == xfs ]]; then options+=,nouuid; fi
+mount -t "$fs" -o "$options" -- "$device" "$path"
 # Files keep their stored IDs. If they belong to one non-root account, swap that
 # account with the reservation user in this mount only (idmapped mount): the user
 # can use them and new files are stored under the previous owner. Never map root.
@@ -340,15 +367,17 @@ if [[ $owner =~ ^([0-9]+):([0-9]+)$ && ${BASH_REMATCH[1]} != 0 && ${BASH_REMATCH
     map="$(swap_ids u "${BASH_REMATCH[1]}" "$uid") $(swap_ids g "${BASH_REMATCH[2]}" "$(id -g -- "$user")")"
     umount -- "$path"
     # Old util-linux ignores X-mount.*; an old kernel rejects it. Both keep plain IDs.
-    if ! mount -t "$fs" -o "nosuid,nodev,X-mount.idmap=$map" -- "$device" "$path"; then
-        if ! findmnt -rn -M "$path" >/dev/null; then mount -t "$fs" -o nosuid,nodev -- "$device" "$path"; fi
+    if ! mount -t "$fs" -o "$options,X-mount.idmap=$map" -- "$device" "$path"; then
+        if ! findmnt -rn -M "$path" >/dev/null; then mount -t "$fs" -o "$options" -- "$device" "$path"; fi
     fi
 fi
 [[ $(findmnt -rn -M "$path" -o MAJ:MIN,FSTYPE) == "$dev $fs" ]]
 grant
 home_link add "$leaf" "$path" || exit 74
 """
-)
+
+BORROW_SCRIPT = _BORROW_FIND + _BORROW_MOUNT
+INITIALIZE_SCRIPT = _BORROW_FIND + _INITIALIZE + _BORROW_MOUNT
 
 # Start without waiting for fsck/resize, then poll the exit status. systemd owns
 # the process across an SSH/worker crash. /run loss on reboot simply replays the
@@ -392,7 +421,8 @@ exit 78
 async def run(resident, row, volume_id: str, action: str, size: int) -> int:
     if gpu_access.is_protected_linux_username(row.access_user) or row.access_user == resident.ssh_user:
         raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
-    borrowed = action in {"borrow_mount", "borrow_unmount"}
+    borrowed = action in {"borrow_init", "borrow_mount", "borrow_unmount"}
+    script = INITIALIZE_SCRIPT if action == "borrow_init" else BORROW_SCRIPT if borrowed else SCRIPT
     command = shlex.join(
         [
             "sudo",
@@ -405,9 +435,9 @@ async def run(resident, row, volume_id: str, action: str, size: int) -> int:
             str(row.revision),
             "/bin/bash",
             "-c",
-            BORROW_SCRIPT if borrowed else SCRIPT,
+            script,
             "bash",
-            action,
+            "borrow_mount" if action == "borrow_init" else action,
             row.access_user,
             f"loan-{row.id}" if borrowed else row.name,
             str(UUID(volume_id)),

@@ -1257,6 +1257,12 @@ describe('mockup transport', () => {
 		)) as Array<{ id: string }>;
 		expect(afterCreate.some((volume) => volume.id === created.id)).toBe(true);
 
+		const copy = (await maybeMockJson<{ id: string; size: number; attachments: unknown[] }>(
+			'POST', '/api/v1/volumes/mock-volume-1/clone', { name: 'copy', size_gb: 90, allow_in_use: true }, 'mock-token-tutorial-scoped', 'mock-project-1',
+		)) as { id: string; size: number; attachments: unknown[] };
+		expect(copy).toMatchObject({ name: 'copy', size: 90, attachments: [] });
+		expect(copy.id).not.toBe('mock-volume-1');
+
 		await maybeMockJson('DELETE', `/api/v1/volumes/${created.id}`, undefined, 'mock-token-tutorial-scoped', 'mock-project-1');
 		const afterDelete = (await maybeMockJson<Array<{ id: string }>>(
 			'GET', '/api/v1/volumes', undefined, 'mock-token-tutorial-scoped', 'mock-project-1',

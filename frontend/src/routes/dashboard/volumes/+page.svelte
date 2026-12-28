@@ -48,6 +48,7 @@
   const volumeSelection = createResourceSelection();
   const snapshotSelection = createResourceSelection();
   let bulkBusy = $state(false);
+  let cloneTarget = $state<Volume | null>(null);
   let search = $state('');
   let pageSize = $state(20);
   let currentPage = $state(1);
@@ -281,6 +282,7 @@
         onRename={(vol) => (ctrl.renameTargetVol = vol)}
         onBoot={ctrl.bootFromVolume}
         onExtend={(vol) => (ctrl.extendTargetVol = vol)}
+        onClone={(vol) => (cloneTarget = vol)}
         onBackup={(vol) => (ctrl.backupTargetVol = vol)}
         onSnapshot={(vol) => (ctrl.snapshotTargetVol = vol)}
         onTransfer={ctrl.openTransferModal}
@@ -351,6 +353,7 @@
   showTransfer={ctrl.showTransferModal}
   transferMode={ctrl.transferMode}
   extendTarget={ctrl.extendTargetVol}
+  {cloneTarget}
   projectId={$auth.projectId ?? undefined}
   backupTarget={ctrl.backupTargetVol}
   snapshotTarget={ctrl.snapshotTargetVol}
@@ -360,6 +363,8 @@
   onTransferred={() => { ctrl.fetchVolumes(); ctrl.showTransferModal = false; }}
   onCloseExtend={() => ctrl.extendTargetVol = null}
   onExtendSuccess={() => { ctrl.extendTargetVol = null; ctrl.fetchVolumes(true); ctrl.refreshSelectedDetail(); }}
+  onCloseClone={() => cloneTarget = null}
+  onCloned={() => { cloneTarget = null; void ctrl.fetchVolumes(true); }}
   onCloseBackup={() => ctrl.backupTargetVol = null}
   onCloseSnapshot={() => ctrl.snapshotTargetVol = null}
   onSnapshotSuccess={() => { ctrl.snapshotTargetVol = null; ctrl.fetchSnapshots(); ctrl.refreshSelectedDetail(); }}

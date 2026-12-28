@@ -1188,6 +1188,7 @@
 								{#if $canWrite && canExtend(row, now)}<Button variant="secondary" ariaLabel={`${tr('extend.action')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id, true)}>{tr('extend.action')}</Button>{/if}
 								{#if row.mode === 'resident'}
 									<Button variant="secondary" ariaLabel={`${tr('reserve.view')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id)}>{tr('reserve.view')}</Button>
+									{#if $canWrite && row.can_manage && row.status === 'active'}<Button variant="secondary" ariaLabel={`${td('loans.open')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id)}>{td('loans.open')}</Button>{/if}
 									{#if $canWrite && residentMutationLevel(row, now) === 1}<Button variant="danger-outline" ariaLabel={`${tr('reserve.finishNow')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => void finishResident(row)}>{tr('reserve.finishNow')}</Button>{/if}
 								{:else if row.can_manage && row.status !== 'cancelled'}
 									<Button variant="secondary" ariaLabel={`${tr('access.details')} ${gpuLabel(row)} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id)}>{tr('access.details')}</Button>

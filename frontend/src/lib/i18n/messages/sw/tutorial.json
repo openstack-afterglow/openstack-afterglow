@@ -704,5 +704,17 @@
 	"tours.accountApiAccess.step5.title": "Thibitisha ufutaji",
 	"tours.accountApiAccess.step5.description": "Thibitisha kwenye kidirisha. Zana zilizokitumia haziwezi kuingia tena.",
 	"tours.accountApiAccess.step6.title": "Kagua matokeo",
-	"tours.accountApiAccess.step6.description": "Hakikisha kimeondoka kwenye orodha. Funguo za ufikiaji za S3 hapa chini huundwa na kufutwa vivyo hivyo."
+	"tours.accountApiAccess.step6.description": "Hakikisha kimeondoka kwenye orodha. Funguo za ufikiaji za S3 hapa chini huundwa na kufutwa vivyo hivyo.",
+	"tours.gpuVolume.label": "Ongeza volumu kwenye nafasi",
+	"tours.gpuVolume.summary": "Unda au unganisha volumu ya mradi katika nafasi yako inayoendelea.",
+	"tours.gpuVolume.step1.title": "Fungua nafasi yako",
+	"tours.gpuVolume.step1.description": "Chagua nafasi yako inayoendelea kwenye ratiba. Volumu zinaweza kuongezwa baada ya nafasi kuanza.",
+	"tours.gpuVolume.step2.title": "Angalia volumu za mradi",
+	"tours.gpuVolume.step2.description": "Kila volumu huonyesha aina yake na kama instansi kadhaa zinaweza kuiunganisha. Nyingi huunganishwa na instansi moja kwa wakati. Volumu zilizopo huunganishwa bila kuumbizwa.",
+	"tours.gpuVolume.step3.title": "Anza volumu mpya",
+	"tours.gpuVolume.step3.description": "Chagua Unda volumu. Kutumia volumu yenye data tayari, chagua kitufe cha kuunganisha kilicho kando.",
+	"tours.gpuVolume.step4.title": "Jina, ukubwa na idhini",
+	"tours.gpuVolume.step4.description": "Weka jina na ukubwa, kubali volumu ihamie mradi wa instansi wakati wa nafasi, kisha uiunde. Hii ni data ya mfano, kwa hiyo hakuna volumu halisi inayoundwa.",
+	"tours.gpuVolume.step5.title": "Tumia njia na umalize",
+	"tours.gpuVolume.step5.description": "Ikiwa tayari, hifadhi faili katika njia ya ~/data iliyoonyeshwa hapa. Nafasi ikiisha, volumu hutenganishwa na kurudi katika mradi huu. Kutumia data ileile kwenye instansi kadhaa, inakili kwenye ukurasa wa volumu."
 }

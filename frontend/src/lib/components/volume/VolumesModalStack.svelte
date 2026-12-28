@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Volume } from '$lib/types/volume';
 	import VolumeTransferModal from '$lib/components/volume/VolumeTransferModal.svelte';
+	import VolumeCloneModal from './VolumeCloneModal.svelte';
 	import VolumeExtendModal from '$lib/components/volume/VolumeExtendModal.svelte';
 	import VolumeBackupModal from '$lib/components/volume/VolumeBackupModal.svelte';
 	import VolumeSnapshotModal from '$lib/components/volume/VolumeSnapshotModal.svelte';
@@ -12,6 +13,7 @@
 		showTransfer,
 		transferMode = 'create',
 		extendTarget,
+		cloneTarget,
 		projectId,
 		backupTarget,
 		snapshotTarget,
@@ -22,6 +24,8 @@
 		onTransferChanged,
 		onCloseExtend,
 		onExtendSuccess,
+		onCloseClone,
+		onCloned,
 		onCloseBackup,
 		onBackupSuccess,
 		onCloseSnapshot,
@@ -34,6 +38,7 @@
 		showTransfer: boolean;
 		transferMode?: 'create' | 'receive' | 'list';
 		extendTarget: Volume | null;
+		cloneTarget: Volume | null;
 		projectId: string | undefined;
 		backupTarget: Volume | null;
 		snapshotTarget: Volume | null;
@@ -44,6 +49,8 @@
 		onTransferChanged?: () => void;
 		onCloseExtend: () => void;
 		onExtendSuccess: () => void;
+		onCloseClone: () => void;
+		onCloned: () => void;
 		onBackupSuccess?: () => void;
 		onCloseBackup: () => void;
 		onCloseSnapshot: () => void;
@@ -76,6 +83,8 @@
 	onclose={onCloseExtend}
 	onsuccess={onExtendSuccess}
 />
+
+<VolumeCloneModal volume={cloneTarget} {projectId} onclose={onCloseClone} onsuccess={onCloned} />
 
 <VolumeBackupModal
 	volume={backupTarget}

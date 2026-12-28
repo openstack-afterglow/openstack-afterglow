@@ -2,7 +2,12 @@
 
 from pathlib import Path
 
+import pytest
+from sqlalchemy import create_engine
+
+from app.models.gpu_resident_volume import GpuResidentVolumeLoan
 from scripts import bootstrap_schema
+from scripts.baseline_migrations import MigrationLedgerError
 
 
 def test_every_recent_manifest_migration_is_loaded_by_the_bootstrap():
@@ -25,3 +30,22 @@ def test_sql149_is_applied_and_verified():
     assert "CREATE TABLE IF NOT EXISTS gpu_booking_access_window" in ddl
     assert "pre_minutes BETWEEN 0 AND 120" in ddl
     assert "post_minutes BETWEEN 0 AND 120" in ddl
+
+
+def test_sql147_does_not_ask_for_the_column_that_sql148_adds():
+    source = Path(bootstrap_schema.__file__).read_text(encoding="utf-8")
+    body = source[source.index("async def ensure_sql147") : source.index("_SQL148_ID")]
+    assert "_verify_sql148" not in body
+
+
+def test_sql150_matches_the_model_and_its_absence_is_noticed():
+    assert bootstrap_schema.load_sql150().endswith("ADD COLUMN initialize BOOLEAN NOT NULL DEFAULT FALSE")
+    engine = create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE gpu_resident_volume_loans (id CHAR(36))")
+        with pytest.raises(MigrationLedgerError, match="SQL150"):
+            bootstrap_schema._verify_sql150(conn)
+        conn.exec_driver_sql(bootstrap_schema.load_sql150())
+        bootstrap_schema._verify_sql150(conn)
+    assert "initialize" in GpuResidentVolumeLoan.__table__.columns
+    engine.dispose()

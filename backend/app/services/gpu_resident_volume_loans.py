@@ -3,13 +3,15 @@ the instance's own project is attached directly. The request project comes from 
 
 import logging
 import re
+from types import SimpleNamespace
 from uuid import uuid4
 
 from fastapi import HTTPException
-from openstack.exceptions import ResourceNotFound
+from openstack.exceptions import HttpException, ResourceNotFound
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from app.config import get_settings
 from app.database import get_session_factory
 from app.models.db import GpuReservation
 from app.models.gpu_resident_volume import GpuResidentVolume as OwnedVolume
@@ -17,6 +19,7 @@ from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
 from app.models.gpu_shared_volume import GpuSharedVolumeMember as SharedMember
 from app.services import (
     cinder,
+    cluster_filesystem,
     domain_scope,
     gpu_resident,
     gpu_resident_capabilities,
@@ -28,18 +31,20 @@ from app.services import (
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_volume_loan_access as source_access
 from app.services import gpu_resident_volumes as owned
+from app.services.cache import invalidate
 from app.services.gpu_resident_volume_loan_access import Refused, connection, prove_scope  # noqa: F401 — worker API
 from app.services.service_permissions import PROJECT_WRITE_ROLE_NAMES
 from app.services.work_dispatcher import run_native
 
 LOG = logging.getLogger(__name__)
 PREFIX = "gpu_volume_loan_"
+TAG = "afterglow_booking_loan"  # On a volume created for a booking: the loan that may format it.
 MAX_USER_LOANS = 4
 RETURN_PROBLEMS = ("busy", "return_quota", "return_blocked", "unmount_blocked", "volume_missing")
 
 
 def error(status, code):
-    return HTTPException(status, PREFIX + code)
+    return owned.public(HTTPException(status, PREFIX + code))
 
 
 def link_name(name, volume_id, taken):
@@ -62,6 +67,8 @@ def dto(row):
         "home_path": owned.home_path(row) if in_use else None,
         # The volume already belongs to the instance's project and never changes hands.
         "direct": row.source_project_id == row.project_id,
+        # Created for this booking; formatted once, when it is first mounted.
+        "initialize": row.initialize,
         "step": row.step,
         "release_requested": row.release_requested,
         "last_error_code": row.last_error_code,
@@ -147,16 +154,58 @@ async def list_loans(principal, resident_id):
             "can_borrow": can_borrow,
             # Attach directly or borrow; the project itself is named to managers only.
             "same_project": source == resident.project_id,
+            # Whether multiattach volumes can be used here; see cluster_filesystem.
+            "shared_writes": cluster_filesystem.current() is not None,
         }
 
 
-@identity_roles._complete_mutation
-async def borrow(principal, resident_id, volume_id):
-    source, domain, user = gpu_resident._scope(principal)
+def _refusal(exc):
+    return error(403 if str(exc) == "permission" else 404 if str(exc) == "not_found" else 409, str(exc))
+
+
+async def _destination(domain, source, resident_id, accept_transfer):
+    """Whether the volume has to change projects.
+
+    Attaching across projects would need an administrator token that bypasses the rules of both, so it is never done.
+    """
     async with base._storage() as session:
         resident = await owned._resident(session, domain, resident_id)
         gpu_resident_capabilities.require(resident, "volumes")
         moves = resident.project_id != source
+    if moves and not accept_transfer:
+        raise error(409, "transfer_consent")  # Ownership never changes without the user's explicit agreement.
+    return moves
+
+
+async def _hand_over(principal, resident_id, volume_id, source, name, size, *, new):
+    return await cluster_filesystem.current().attach(
+        cluster_filesystem.Attachment(principal, resident_id, volume_id, source, name, size, new)
+    )
+
+
+async def _delegate(principal, identifier, source, domain, user, roles, check):
+    """Prove the way back while the volume is still at home, or does not exist yet."""
+    try:
+        await source_access.delegate(
+            principal, identifier, project_id=source, domain_id=domain, user_id=user, roles=roles, check=check
+        )
+    except Exception as exc:
+        LOG.warning("Volume loan return path unavailable (project=%s, type=%s)", source, type(exc).__name__)
+        await source_access.forget(identifier)
+        raise error(503, "return_unavailable") from None
+
+
+async def _forget_list(project_id):
+    try:
+        await invalidate(f"afterglow:cinder:{project_id}:volumes*")
+    except Exception:
+        LOG.warning("Volume list refresh failed (project=%s)", project_id)
+
+
+@identity_roles._complete_mutation
+async def borrow(principal, resident_id, volume_id, *, accept_transfer=False):
+    source, domain, user = gpu_resident._scope(principal)
+    moves = await _destination(domain, source, resident_id, accept_transfer)
     try:
         roles = await source_write(domain, source, user)
 
@@ -166,6 +215,8 @@ async def borrow(principal, resident_id, volume_id):
             with volume_transfers.caller_connection(principal) as conn:
                 prove_scope(conn, source, domain)
                 volume = scoped_volume(conn, volume_id, source)
+                if cluster_filesystem.current() and volume_transfers.field(volume, "is_multiattach") is True:
+                    return volume
                 eligibility(conn, volume, moves=moves)
                 if moves:
                     return_quota(conn, source)
@@ -174,7 +225,7 @@ async def borrow(principal, resident_id, volume_id):
         volume = await run_native(inspect_caller)
         await volume_transfers.assert_unmanaged(volume, source)
     except Refused as exc:
-        raise error(403 if str(exc) == "permission" else 404 if str(exc) == "not_found" else 409, str(exc)) from None
+        raise _refusal(exc) from None
     except ResourceNotFound:
         raise error(404, "not_found") from None
     except volume_transfers.TransferError as exc:
@@ -184,24 +235,16 @@ async def borrow(principal, resident_id, volume_id):
     except Exception:
         raise error(503, "source_unavailable") from None
 
+    if volume_transfers.field(volume, "is_multiattach") is True:
+        return await _hand_over(
+            principal, resident_id, volume_id, source, volume.name or volume_id, volume.size, new=False
+        )
     identifier = str(uuid4())
     if not moves:
         return await _record(resident_id, source, domain, user, volume_id, volume, identifier, moves)
-    try:
-        # Prove the way back while the volume is still at home.
-        await source_access.delegate(
-            principal,
-            identifier,
-            project_id=source,
-            domain_id=domain,
-            user_id=user,
-            roles=roles,
-            check=lambda conn: scoped_volume(conn, volume_id, source),
-        )
-    except Exception as exc:
-        LOG.warning("Volume loan return path unavailable (project=%s, type=%s)", source, type(exc).__name__)
-        await source_access.forget(identifier)
-        raise error(503, "return_unavailable") from None
+    await _delegate(
+        principal, identifier, source, domain, user, roles, lambda conn: scoped_volume(conn, volume_id, source)
+    )
     try:
         return await _record(resident_id, source, domain, user, volume_id, volume, identifier, moves)
     except BaseException:
@@ -209,35 +252,132 @@ async def borrow(principal, resident_id, volume_id):
         raise
 
 
-async def _record(resident_id, source, domain, user, volume_id, volume, identifier, moves):
-    async with base._storage() as session:
-        await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
-        resident = await owned._resident(session, domain, resident_id, lock=True)
-        if moves == (source == resident.project_id):
-            raise owned.error(409, "resident_unavailable")
-        if resident.status != "ready" or not resident.trust_id or not resident.ssh_host_key:
-            raise owned.error(409, "resident_unavailable")
-        await gpu_resident_packages.assert_idle(session, resident_id)
-        await base._lock_profiles(session, domain, {f"volume-project:{resident.project_id}"})
-        now = base._db_time(base._clock())
-        booking = await session.scalar(
-            select(GpuReservation)
-            .where(
-                GpuReservation.resident_id == resident_id,
-                GpuReservation.domain_id == domain,
-                GpuReservation.user_id == user,
-                GpuReservation.status == "active",
-                GpuReservation.mode == "resident",
-                GpuReservation.starts_at <= now,
-                GpuReservation.ends_at > now,
-                GpuReservation.access_user.is_not(None),
-            )
-            .order_by(GpuReservation.ends_at.desc(), GpuReservation.reservation_id)
-            .limit(1)
-            .with_for_update()
+@identity_roles._complete_mutation
+async def create(principal, resident_id, name, size, *, multiattach=False, accept_transfer=False):
+    """Make a volume in the caller's own project and use it in the running booking.
+
+    It stays an ordinary volume of that project. The loan only remembers that Afterglow made it, which is what lets
+    the guest format it once, after the guest itself found the disk blank.
+    """
+    source, domain, user = gpu_resident._scope(principal)
+    moves = await _destination(domain, source, resident_id, accept_transfer)
+    if multiattach and cluster_filesystem.current() is None:
+        raise error(409, "cluster_filesystem_required")
+    identifier = str(uuid4())
+
+    def check_quota():
+        with volume_transfers.caller_connection(principal) as conn:
+            prove_scope(conn, source, domain)
+            if cinder.exceeds_quota(cinder.get_volume_quota(conn, source, strict=True), size):
+                raise Refused("project_quota")
+
+    try:
+        roles = await source_write(domain, source, user)
+        await run_native(check_quota)
+    except Refused as exc:
+        raise _refusal(exc) from None
+    except HTTPException as exc:
+        raise error(403 if exc.status_code in (403, 404) else 503, "source_unavailable") from None
+    except Exception:
+        raise error(503, "source_unavailable") from None
+    async with base._storage() as session:  # Refuse before anything is created; _record checks this again.
+        await _admit(session, resident_id, source, domain, user, size, moves)
+
+    delegated = moves and not multiattach
+    if delegated:
+        await _delegate(
+            principal, identifier, source, domain, user, roles, lambda conn: prove_scope(conn, source, domain)
         )
-        if not booking:
-            raise owned.error(409, "active_booking_required")
+    kwargs = {"volume_type": get_settings().gpu_resident_shared_volume_type} if multiattach else {}
+
+    def make():
+        with volume_transfers.caller_connection(principal) as conn:
+            prove_scope(conn, source, domain)
+            volume = conn.block_storage.create_volume(name=name, size=size, metadata={TAG: identifier}, **kwargs)
+            return volume_transfers.provider_uuid({"id": volume.id}, "id"), volume_transfers.field(
+                volume, "is_multiattach"
+            )
+
+    try:
+        volume_id, shared = await run_native(make)
+    except BaseException as exc:
+        if delegated:
+            await source_access.forget(identifier)
+        if not isinstance(exc, Exception):
+            raise
+        status = exc.status_code if isinstance(exc, HttpException) else None
+        if status == 413:
+            raise error(409, "project_quota") from None
+        if status in (400, 404) and multiattach:
+            raise error(409, "multiattach_type") from None
+        if status in (400, 401, 403, 404, 409):
+            raise error(403 if status in (401, 403) else 409, "create_refused") from None
+        # The answer was lost: the volume may exist in the project, empty and unattached. Never create a second one.
+        raise error(503, "create_unconfirmed") from None
+    await _forget_list(source)
+    try:
+        if multiattach:
+            if shared is not True:
+                raise Refused("multiattach_type")
+            return await _hand_over(principal, resident_id, volume_id, source, name, size, new=True)
+        volume = SimpleNamespace(name=name, size=size)
+        return await _record(resident_id, source, domain, user, volume_id, volume, identifier, moves, new=True)
+    except BaseException as exc:
+        if delegated:
+            await source_access.forget(identifier)
+        if not isinstance(exc, Exception):
+            raise
+        LOG.warning("Volume created but not attached (resident=%s, type=%s)", resident_id, type(exc).__name__)
+        # The booking may have ended meanwhile. The empty volume stays where the user can see and delete it.
+        raise error(409, "created_not_attached") from None
+
+
+async def _admit(session, resident_id, source, domain, user, size, moves):
+    """Lock the instance and check everything about it, the booking and the limits, but not the volume."""
+    await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
+    resident = await owned._resident(session, domain, resident_id, lock=True)
+    if moves == (source == resident.project_id):
+        raise owned.error(409, "resident_unavailable")
+    if resident.status != "ready" or not resident.trust_id or not resident.ssh_host_key:
+        raise owned.error(409, "resident_unavailable")
+    await gpu_resident_packages.assert_idle(session, resident_id)
+    await base._lock_profiles(session, domain, {f"volume-project:{resident.project_id}"})
+    now = base._db_time(base._clock())
+    booking = await session.scalar(
+        select(GpuReservation)
+        .where(
+            GpuReservation.resident_id == resident_id,
+            GpuReservation.domain_id == domain,
+            GpuReservation.user_id == user,
+            GpuReservation.status == "active",
+            GpuReservation.mode == "resident",
+            GpuReservation.starts_at <= now,
+            GpuReservation.ends_at > now,
+            GpuReservation.access_user.is_not(None),
+        )
+        .order_by(GpuReservation.ends_at.desc(), GpuReservation.reservation_id)
+        .limit(1)
+        .with_for_update()
+    )
+    if not booking:
+        raise owned.error(409, "active_booking_required")
+    paths = list(
+        await session.scalars(
+            select(Loan.mount_path).where(
+                Loan.resident_id == resident_id, Loan.user_id == user, Loan.active_volume_id.is_not(None)
+            )
+        )
+    )
+    if len(paths) >= MAX_USER_LOANS:
+        raise error(409, "count_limit")
+    if moves:
+        await owned._check_quota(session, resident, size)
+    return resident, booking, paths, now
+
+
+async def _record(resident_id, source, domain, user, volume_id, volume, identifier, moves, *, new=False):
+    async with base._storage() as session:
+        resident, booking, paths, now = await _admit(session, resident_id, source, domain, user, volume.size, moves)
         from app.services.gpu_shared_volumes import is_shared
 
         if await session.scalar(select(OwnedVolume.id).where(OwnedVolume.volume_id == volume_id)) or await is_shared(
@@ -246,17 +386,6 @@ async def _record(resident_id, source, domain, user, volume_id, volume, identifi
             raise error(409, "managed")
         if await session.scalar(select(Loan.id).where(Loan.active_volume_id == volume_id)):
             raise error(409, "already_borrowed")
-        paths = list(
-            await session.scalars(
-                select(Loan.mount_path).where(
-                    Loan.resident_id == resident_id, Loan.user_id == user, Loan.active_volume_id.is_not(None)
-                )
-            )
-        )
-        if len(paths) >= MAX_USER_LOANS:
-            raise error(409, "count_limit")
-        if moves:
-            await owned._check_quota(session, resident, volume.size)
         names = select(OwnedVolume.name).where(OwnedVolume.resident_id == resident_id, OwnedVolume.user_id == user)
         paths += await session.scalars(
             select(SharedMember.mount_path).where(
@@ -279,7 +408,8 @@ async def _record(resident_id, source, domain, user, volume_id, volume, identifi
             volume_id=volume_id,
             active_volume_id=volume_id,
             mount_path=f"/mnt/afterglow/{booking.access_user}/loan-{identifier}/{leaf}",
-            step="out_create" if moves else "attach",
+            step="new" if new else "out_create" if moves else "attach",
+            initialize=new,
             created_at=now,
             step_at=now,
             next_at=now,

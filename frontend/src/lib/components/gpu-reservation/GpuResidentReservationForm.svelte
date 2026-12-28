@@ -18,7 +18,7 @@
 	import type { Keypair } from '$lib/types/keypair';
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
 	import { nextQuarterHour,
-		HOUR_MS, MAX_HORIZON_MS, MAX_RESERVATION_MS, ceilQuarterHour, floorQuarterHour, isValidSshPublicKey, onQuarterHour, quarterHourInvalid, snapLocalQuarterHour,
+		HOUR_MS, MAX_HORIZON_MS, MAX_RESERVATION_MS, ceilQuarterHour, floorQuarterHour, isValidSshPublicKey, sshPort, onQuarterHour, quarterHourInvalid, snapLocalQuarterHour,
 		residentMutationLevel, residentWindowConflict, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
 	import { fromLocalDateTime, toLocalDateTime } from '$lib/utils/instanceUsage';
@@ -26,7 +26,9 @@
 	import { gpuOperations } from '$lib/stores/gpuOperations.svelte';
 	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
 	import GpuAccessPanel from './GpuAccessPanel.svelte';
+	import CommandBlock from './CommandBlock.svelte';
 	import GpuGithubKeys from './GpuGithubKeys.svelte';
+	import ResidentVolumeLoans from './ResidentVolumeLoans.svelte';
 	import { registerGpuSshKey } from './gpuSshKeys';
 	import { readGpuKeyChoice, rememberGpuKeyChoice } from './gpuKeyMemory';
 
@@ -96,6 +98,14 @@
 	const bookerName = $derived(!editing || editing.can_manage ? ($auth.username ?? '') : (editing.booked_by ?? ''));
 	// An extension moves the end of a running booking while this dialog stays open.
 	$effect(() => { if (editing && !editable) endsLocal = toLocalDateTime(editing.ends_at); });
+	const attachable = $derived(Boolean(editing?.can_manage && editing.resident_id && ['active', 'scheduled', 'starting'].includes(editing.status) && Date.parse(editing.ends_at) > now));
+	/** Copies a folder over the same SSH connection; `~` stays for the server to expand. */
+	const copyCommand = $derived.by(() => {
+		const access = editing?.access;
+		if (!access?.command || !access.host) return null;
+		const port = sshPort(access.command);
+		return `rsync -avP${port === '22' ? '' : ` -e 'ssh -p ${port}'`} ./data/ ${access.user}@${access.host}:data/`;
+	});
 	const finishable = $derived($canWrite && level === 1);
 	const start = $derived(Date.parse(fromLocalDateTime(startsLocal) ?? ''));
 	const end = $derived(Date.parse(fromLocalDateTime(endsLocal) ?? ''));
@@ -414,6 +424,17 @@
 			{/if}
 			{#if editing?.can_manage}
 				<GpuAccessPanel reservation={editing} onopenvpn={editing.resident_id && vpnResidents.includes(editing.resident_id) ? onopenvpn : undefined} {statusLabel} {now} onopenkeys={editable ? undefined : onopenkeys} {onextended} {extending} embedded />
+				{#if attachable && $auth.token && $auth.projectId}
+					{#if chosen && !residentCan(chosen, 'volumes')}
+						<section class="space-y-2" aria-label={powerText('loans.open')}>
+							<Alert tone="info">{powerText('loans.external')}</Alert>
+							{#if copyCommand}<CommandBlock command={copyCommand} label={powerText('loans.externalCommand')} />{/if}
+						</section>
+					{:else if chosen}
+						<ResidentVolumeLoans embedded waiting={Date.parse(editing.starts_at) > now} residentId={chosen.resident_id} token={$auth.token} projectId={$auth.projectId}
+							instanceProjectId={chosen.project_id} projects={$auth.availableProjects} />
+					{/if}
+				{/if}
 			{/if}
 			{#if error}<Alert tone="danger">{error}</Alert>{/if}
 			{#if confirming}

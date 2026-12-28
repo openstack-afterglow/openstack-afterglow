@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import CHAR, INT, VARCHAR, ForeignKey, Index, UniqueConstraint
+from sqlalchemy import CHAR, INT, VARCHAR, ForeignKey, Index, UniqueConstraint, false
 from sqlalchemy.dialects.mysql import DATETIME
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -73,6 +73,8 @@ class GpuResidentVolumeLoan(Base):
     mount_path: Mapped[str] = mapped_column(VARCHAR(128))
     step: Mapped[str] = mapped_column(VARCHAR(32))
     release_requested: Mapped[bool] = mapped_column(default=False)
+    # Afterglow created this volume for the booking and has not mounted it yet: the only state that allows a format.
+    initialize: Mapped[bool] = mapped_column(default=False, server_default=false())
     transfer_id: Mapped[str | None] = mapped_column(CHAR(36))
     transfer_ciphertext: Mapped[str | None] = mapped_column(VARCHAR(512))
     last_error_code: Mapped[str | None] = mapped_column(VARCHAR(96))

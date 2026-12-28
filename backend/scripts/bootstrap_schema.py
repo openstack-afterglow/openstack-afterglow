@@ -454,7 +454,11 @@ def _verify_sql127(sync) -> None:
     if not schema.has_table(table.name):
         raise MigrationLedgerError("SQL127 table is missing")
     actual = {column["name"]: column for column in schema.get_columns(table.name)}
-    columns_ok = all(name in actual and actual[name]["nullable"] == col.nullable for name, col in table.columns.items())
+    columns_ok = all(
+        name in actual and actual[name]["nullable"] == col.nullable
+        for name, col in table.columns.items()
+        if name != "initialize"  # SQL150 adds and verifies it.
+    )
     keys = {tuple(key["column_names"]) for key in schema.get_unique_constraints(table.name)}
     foreign = schema.get_foreign_keys(table.name)
     if (
@@ -1040,6 +1044,43 @@ def _verify_sql149(sync) -> None:
 async def ensure_sql149(conn: AsyncConnection) -> None:
     await conn.exec_driver_sql(load_sql149())
     await conn.run_sync(_verify_sql149)
+
+
+_SQL150_ID = "150-gpu-volume-loan-initialize"
+_SQL150_PATH = "backend/migrations/150_gpu_volume_loan_initialize.sql"
+_SQL150_SHA256 = "26a0f9cf042f5d875818e58806ec89c3e0469e9fee8cb957cdef6c31d3211fa3"
+_SQL150_DDL = "ALTER TABLE gpu_resident_volume_loans ADD COLUMN initialize BOOLEAN NOT NULL DEFAULT FALSE"
+
+
+def load_sql150() -> str:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL150_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL150_PATH, _SQL150_SHA256):
+        raise MigrationLedgerError("SQL150 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "150_gpu_volume_loan_initialize.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL150_SHA256:
+        raise MigrationLedgerError("SQL150 immutable payload checksum does not match")
+    lines = [line for line in payload.decode().splitlines() if not line.lstrip().startswith("--")]
+    if "\n".join(lines).strip().rstrip(";") != _SQL150_DDL:
+        raise MigrationLedgerError("SQL150 contains unsupported DDL")
+    return _SQL150_DDL
+
+
+def _sql150_column(sync):
+    columns = inspect(sync).get_columns("gpu_resident_volume_loans")
+    return next((item for item in columns if item["name"] == "initialize"), None)
+
+
+def _verify_sql150(sync) -> None:
+    column = _sql150_column(sync)
+    if column is None or column["nullable"]:
+        raise MigrationLedgerError("SQL150 volume loan initialize column is missing")
+
+
+async def ensure_sql150(conn: AsyncConnection) -> None:
+    ddl = load_sql150()
+    if await conn.run_sync(_sql150_column) is None:
+        await conn.exec_driver_sql(ddl)
+    await conn.run_sync(_verify_sql150)
 
 
 def _check_signature(expression: str) -> tuple:
@@ -1639,6 +1680,7 @@ async def bootstrap_database(
         load_sql147()
         load_sql148()
         load_sql149()
+        load_sql150()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -1675,6 +1717,7 @@ async def bootstrap_database(
                 await ensure_sql147(conn)
                 await ensure_sql148(conn)
                 await ensure_sql149(conn)
+                await ensure_sql150(conn)
             return changed
     finally:
         await engine.dispose()
@@ -1707,6 +1750,7 @@ async def verify_database(database_url: str) -> None:
     load_sql147()
     load_sql148()
     load_sql149()
+    load_sql150()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -1746,6 +1790,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql147)
             await conn.run_sync(_verify_sql148)
             await conn.run_sync(_verify_sql149)
+            await conn.run_sync(_verify_sql150)
     finally:
         await engine.dispose()
 

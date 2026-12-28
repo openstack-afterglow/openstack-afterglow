@@ -2,6 +2,7 @@
   import { t } from '$lib/i18n/ns/volume';
   import { useVolumeDetailController } from '$lib/stores/volumeDetailController.svelte';
   import { formatStorage } from '$lib/utils/format';
+  import { volumeModeText } from './volumeMode';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
   import StatusChip from '$lib/components/ui/StatusChip.svelte';
@@ -19,6 +20,7 @@
       <dl>
         <div><dt>{t('infoCard.size')}</dt><dd>{formatStorage(s.volume!.size)}</dd></div>
         <div><dt>{t('infoCard.type')}</dt><dd>{s.volume!.volume_type ?? '-'}</dd></div>
+        <div><dt>{t('mode.label')}</dt><dd>{volumeModeText(s.volume!)}</dd></div>
         <div><dt>{t('infoCard.attachments')}</dt><dd>{s.volume!.attachments.length > 0 ? t('infoCard.instanceCount', { count: s.volume!.attachments.length }) : t('infoCard.unattached')}</dd></div>
       </dl>
       {#snippet details()}
@@ -43,6 +45,10 @@
   <div class="flex justify-between">
     <span class="text-ink-2">{t('infoCard.type')}</span>
     <span class="text-ink-0">{s.volume!.volume_type ?? '-'}</span>
+  </div>
+  <div class="flex justify-between">
+    <span class="text-ink-2">{t('mode.label')}</span>
+    <span class="text-ink-0">{volumeModeText(s.volume!)}</span>
   </div>
   <div class="flex justify-between">
     <span class="text-ink-2">{t('infoCard.bootable')}</span>

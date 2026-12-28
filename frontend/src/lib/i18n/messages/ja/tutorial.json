@@ -704,5 +704,17 @@
 	"tours.accountApiAccess.step5.title": "削除を確認",
 	"tours.accountApiAccess.step5.description": "ダイアログで確認してください。使用していたツールは認証できなくなります。",
 	"tours.accountApiAccess.step6.title": "結果を確認",
-	"tours.accountApiAccess.step6.description": "一覧から消えたことを確認してください。下のS3アクセスキーも同じ方法で作成・削除します。"
+	"tours.accountApiAccess.step6.description": "一覧から消えたことを確認してください。下のS3アクセスキーも同じ方法で作成・削除します。",
+	"tours.gpuVolume.label": "予約にボリュームを追加",
+	"tours.gpuVolume.summary": "進行中の予約でプロジェクトのボリュームを作成または接続します。",
+	"tours.gpuVolume.step1.title": "自分の予約を開く",
+	"tours.gpuVolume.step1.description": "スケジュールで進行中の自分の予約を押してください。ボリュームは予約の開始後に追加できます。",
+	"tours.gpuVolume.step2.title": "プロジェクトのボリュームを確認",
+	"tours.gpuVolume.step2.description": "ボリュームごとにタイプと接続方式を表示します。ほとんどは一度に 1 つのインスタンスにだけ接続できます。既存のボリュームはフォーマットせずに接続します。",
+	"tours.gpuVolume.step3.title": "新しいボリュームを始める",
+	"tours.gpuVolume.step3.description": "「ボリュームを作成」を押してください。すでにデータがあるボリュームを使う場合は、隣の接続ボタンを押します。",
+	"tours.gpuVolume.step4.title": "名前、容量、同意",
+	"tours.gpuVolume.step4.description": "名前と容量を決め、予約中にボリュームがインスタンスのプロジェクトへ移ることに同意してから作成します。例示データなので、実際のボリュームは作成されません。",
+	"tours.gpuVolume.step5.title": "パスの確認と終了",
+	"tours.gpuVolume.step5.description": "準備ができたら、ここに表示される ~/data のパスにファイルを保存してください。予約が終わると自動的に切り離され、このプロジェクトに戻ります。同じデータを複数のインスタンスで使う場合は、ボリュームページで複製してください。"
 }

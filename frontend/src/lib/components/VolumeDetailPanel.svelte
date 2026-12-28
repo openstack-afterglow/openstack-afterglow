@@ -29,6 +29,7 @@
 
 	let { volumeId, onClose, onDeleted, onRenamed, onChanged, refreshKey = 0 }: Props = $props();
 	let extendTarget = $state<Volume | null>(null);
+	let cloneTarget = $state<Volume | null>(null);
 	let backupTarget = $state<Volume | null>(null);
 	let snapshotTarget = $state<Volume | null>(null);
 	let transferTarget = $state<Volume | null>(null);
@@ -79,6 +80,7 @@
 		loadedScope = scope;
 		untrack(() => {
 			extendTarget = null;
+			cloneTarget = null;
 			backupTarget = null;
 			snapshotTarget = null;
 			transferTarget = null;
@@ -116,6 +118,7 @@
 				{#if $betaFeatures.volumeSnapshots}<VolumeSnapshotsSection />{/if}
 				<VolumeActions
 					onExtend={(vol) => extendTarget = vol}
+					onClone={(vol) => cloneTarget = vol}
 					onBackup={(vol) => backupTarget = vol}
 					onSnapshot={(vol) => snapshotTarget = vol}
 					onTransfer={(vol) => transferTarget = vol}
@@ -134,6 +137,7 @@
 	transferVolumeName={transferTarget?.name ?? ''}
 	showTransfer={!!transferTarget}
 	{extendTarget}
+	{cloneTarget}
 	projectId={$auth.projectId ?? undefined}
 	{backupTarget}
 	{snapshotTarget}
@@ -144,6 +148,8 @@
 	onTransferred={finishTransfer}
 	onCloseExtend={() => extendTarget = null}
 	onExtendSuccess={() => { extendTarget = null; refreshAfterAction(); }}
+	onCloseClone={() => cloneTarget = null}
+	onCloned={() => { cloneTarget = null; onChanged?.(); }}
 	onCloseBackup={() => backupTarget = null}
 	onBackupSuccess={() => { backupTarget = null; refreshAfterAction(); }}
 	onCloseSnapshot={() => snapshotTarget = null}

@@ -10,6 +10,7 @@
 		onRename,
 		onBoot,
 		onExtend,
+		onClone,
 		onBackup,
 		onSnapshot,
 		onTransfer,
@@ -26,6 +27,7 @@
 		onRename?: (volume: Volume) => void;
 		onBoot: (volume: Volume) => void;
 		onExtend: (volume: Volume) => void;
+		onClone: (volume: Volume) => void;
 		onBackup: (volume: Volume) => void;
 		onSnapshot: (volume: Volume) => void;
 		onTransfer: (volume: Volume) => void;
@@ -61,6 +63,12 @@
 	<button onclick={() => run(onExtend)} class={itemClass}>
 		<svg class="w-3.5 h-3.5 text-state-info" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" /></svg>
 		{t('operationItems.extend')}
+	</button>
+{/if}
+{#if $canWrite && (volume.status === 'available' || volume.status === 'in-use')}
+	<button onclick={() => run(onClone)} class={itemClass}>
+		<svg class="w-3.5 h-3.5 text-state-info" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+		{t('operationItems.clone')}
 	</button>
 {/if}
 {#if volumeSnapshotsEnabled}

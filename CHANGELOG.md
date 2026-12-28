@@ -9,12 +9,18 @@
 
 ### Fixed
 
+- 예약 볼륨 API의 5xx 안내 코드가 "내부 서버 오류"로 가려지던 문제와, 같은 서버에서 XFS 볼륨과 그 복제본을 함께 마운트하지 못하던 문제를 고쳤습니다.
+- Reservation volume errors with a 5xx status keep their reason instead of a generic text, and an XFS volume and its clone can be mounted on the same server.
+- SQL148이 없는 데이터베이스를 업그레이드할 때 SQL147 단계가 아직 추가하지 않은 열을 확인하다 실패하던 순서를 고쳤습니다.
+- Upgrading a database without SQL148 no longer fails because the SQL147 step checked a column that is added later.
 - SQL147 직후 아직 적용하지 않은 SQL148을 검사해 기존 DB 업그레이드가 중단될 수 있던 부트스트랩 순서를 수정했습니다.
 - 이미지·채팅·미디어 모델 선택기와 관리자 레지스트리가 Lumen의 공통 표시 순위를 사용합니다. 공급자 그룹과 관리자 수동 순서는 유지하고, 자동 정렬은 높은 티어와 최신 버전을 우선합니다.
 - 예약 타임라인을 축소했을 때 짧은 예약 블록이 뒤 예약 영역까지 넘쳐 겹쳐 보이던 문제를 고쳤습니다. 블록 폭은 실제 시간과 같고, 뒤에 빈 자리가 있을 때만 누르기 쉽게 최대 8px까지(다음 예약·현재 시각을 넘지 않게) 넓힙니다. 끌어서 선택하는 미리보기도 테두리가 폭을 늘리지 않습니다.
 
 ### Changed
 
+- 다른 프로젝트의 인스턴스에 볼륨을 연결할 때 소유 프로젝트가 잠시 바뀌는 데 대한 명시적 동의가 필요합니다. API의 `POST …/volumes/loans`는 `accept_transfer: true`가 없으면 `409`를 반환합니다.
+- Attaching a volume to an instance of another project now needs explicit consent to the temporary change of ownership; `POST …/volumes/loans` answers `409` without `accept_transfer: true`.
 - 사용 가이드(`/docs`)와 GitHub Pages 문서의 배치를 바꿨습니다. 헤더는 스크롤하면 사라졌다가 떠 있는 바로 돌아오고, 문서 목록과 목차는 고정되며, 읽는 절이 표시됩니다. 글 끝에는 도움 요청 카드와 이전·다음 링크가 생겼고, 좁은 화면에서는 하단 바의 시트로 목록과 목차를 엽니다.
 - New documentation page layout for `/docs` and the GitHub Pages site: a header that returns as a floating bar, sticky page list and outline with the current section marked, a help card and previous/next links, and bottom-bar sheets on narrow screens.
 - 새로 만들거나 수정한 상주·외부 서버 예약은 게스트가 GPU 전체 차단을 확인하면 기본 15분 전부터 SSH로 접속할 수 있습니다. GPU 사용은 예약 시간에만 제공하며 시작 시 다시 접속해야 합니다. 주문형 VM은 더 일찍 부팅하지 않습니다.
@@ -30,6 +36,10 @@
 
 ### Added
 
+- 고성능 컴퓨팅 예약 창에서 내 프로젝트의 볼륨을 보고, 연결하거나 새로 만들 수 있습니다. 볼륨마다 유형과 연결 방식(한 번에 한 인스턴스, 여러 인스턴스에 동시 연결)을 표시하고, 따라 하는 튜토리얼과 외부 서버용 `rsync` 명령을 제공합니다. 새 볼륨은 사용자의 프로젝트에 만들며, 서버 원장·Cinder·게스트에서 모두 빈 새 볼륨임을 확인한 뒤 ext4로 한 번만 포맷합니다(SQL150).
+- The booking dialog for high-performance computing now lists the volumes of your project and lets you attach one or create a new one, shows the type and whether several instances may attach it, and comes with a tutorial and an `rsync` command for external servers. A new volume is made in your own project and formatted once with ext4, only after the server ledger, Cinder and the guest all agree that it is new and blank (SQL150).
+- 볼륨 목록과 상세에 **복제**를 추가했습니다. 할당량과 상태를 먼저 확인하고, 사용 중인 볼륨은 확인을 받은 뒤 복제합니다. 새 동시 연결(multiattach) 볼륨 만들기와 복제는 꺼 두었습니다. 격리 시험에서 데이터 손상이 확인되어 `[gpu] resident_shared_volumes_enabled`(기본 `false`)를 켠 경우에만 API가 허용합니다.
+- Volumes can be cloned from the list and the detail page, with quota and state checks and an explicit confirmation for a volume in use. Creating or cloning multiattach volumes is off unless `gpu.resident_shared_volumes_enabled` is set, because isolated tests showed data corruption.
 - 기능·API 문서와 분리한 공개 `/services` 튜토리얼을 추가했습니다. 첫 서비스는 고성능 컴퓨팅 예약이며, 한국어·영어로 예약과 SSH 접속, GPU 및 rootless Docker 사용, 종료 전 결과 보관과 문제 해결을 안내합니다.
 - Added public service tutorials at `/services`, separate from feature and API docs. The first Korean and English guides cover HPC booking, SSH access, GPU and rootless Docker usage, saving results and troubleshooting.
 - 사용 가이드(`/docs`)에 **가이드 / MCP / 변경 이력** 탭을 추가했습니다. MCP 탭은 API 문서처럼 개요와 연결 방법(OAuth 클라이언트·개인 키·카탈로그 버전과 재연결 이유), 서비스별 도구 레퍼런스(읽기/쓰기, 필요한 프로젝트 역할·OAuth scope, 인자·결과·오류, 미리보기·확인, 호출 예시, 대응하는 콘솔 화면)를 보여 줍니다. 도구 정보는 백엔드 MCP 레지스트리에서 스크립트로 생성하며, 어긋나면 테스트가 실패합니다.
