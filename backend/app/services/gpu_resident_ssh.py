@@ -34,14 +34,21 @@ HOST_KEY_MISMATCH = "gpu_resident_host_key_mismatch"
 CONFIG_UNSUPPORTED = "gpu_resident_ssh_config_unsupported"
 CONFIG_INVALID = "gpu_resident_ssh_config_invalid"
 PROCESSES_REMAIN = "gpu_resident_processes_remain"
+PRE_ACCESS_UNVERIFIED = "gpu_booking_pre_access_unverified"
 ACCOUNT_REFUSED = "gpu_resident_account_refused"
 # These concern one booking and say nothing about the instance itself.
-BOOKING_FAILURES = frozenset({PROCESSES_REMAIN, ACCOUNT_REFUSED})
+BOOKING_FAILURES = frozenset({PROCESSES_REMAIN, ACCOUNT_REFUSED, PRE_ACCESS_UNVERIFIED})
 # Only for a server outside of OpenStack, whose manager set the login up by hand.
 UNREACHABLE = "gpu_external_unreachable"
 LOGIN_FAILED = "gpu_external_login_failed"
 SUDO_REFUSED = "gpu_external_sudo"
-_ACCESS_FAILURES = {64: CONFIG_UNSUPPORTED, 66: CONFIG_INVALID, 67: ACCOUNT_REFUSED, 75: PROCESSES_REMAIN}
+_ACCESS_FAILURES = {
+    64: CONFIG_UNSUPPORTED,
+    66: CONFIG_INVALID,
+    67: ACCOUNT_REFUSED,
+    68: PRE_ACCESS_UNVERIFIED,
+    75: PROCESSES_REMAIN,
+}
 _GRANT_AGAIN = 65
 # Ending a booking gives its programs five seconds and may wait for another change of accounts on the same guest.
 _ACCESS_TIMEOUT = 75
@@ -51,6 +58,7 @@ class ManagementSshError(Exception):
     """A safe status code; never carry credentials or guest command output."""
 
     end_report: dict | None = None
+    limit_observation: dict | None = None
 
 
 def management_account(domain_id: str) -> str:
@@ -300,7 +308,10 @@ async def _access(
     )
     status, output = result if isinstance(result, tuple) else (result, b"")
     if status not in (0, _GRANT_AGAIN):
-        raise ManagementSshError(_ACCESS_FAILURES.get(status, UNAVAILABLE))
+        error = ManagementSshError(_ACCESS_FAILURES.get(status, UNAVAILABLE))
+        if status == 68:
+            error.limit_observation = next(iter(parse(output).values()), None)
+        raise error
     return status, parse(output)
 
 
@@ -369,6 +380,26 @@ async def grant(
     return results.get((user, str(UUID(reservation_id))))
 
 
+async def grant_pre_access(
+    resident: GpuResidentInstance, address: str, reservation_id: str, user: str, public_keys: str, starts_at: datetime
+) -> None:
+    booking, account = str(UUID(reservation_id)), _booking_account(resident, user)
+    status, results = await _access(
+        resident,
+        address,
+        "grant",
+        account,
+        booking,
+        _expiry(starts_at),
+        "",
+        "none",
+        stdin=normalize_ssh_public_keys(public_keys),
+        reports=True,
+    )
+    if status != 0 or results.get((account, booking), {}).get("state") != "enforced":
+        raise ManagementSshError(PRE_ACCESS_UNVERIFIED)
+
+
 async def extend(
     resident: GpuResidentInstance,
     address: str,
@@ -403,14 +434,24 @@ async def extend(
 
 
 async def revoke(
-    resident: GpuResidentInstance, address: str, reservation_id: str, user: str, indices: list[int] | None = None
+    resident: GpuResidentInstance,
+    address: str,
+    reservation_id: str,
+    user: str,
+    indices: list[int] | None = None,
+    *,
+    pre_only: bool = False,
 ) -> dict:
     """Only a successful, validated audit permits release of the allocation."""
     account = _booking_account(resident, user)
     if not resident.ssh_host_key:
         raise ManagementSshError(UNAVAILABLE)
     gpus = (",".join(map(str, indices)) if indices else "all") if resident.gpu_count else ""
-    command = root_script(ACCESS_SCRIPT, "revoke", account, str(UUID(reservation_id)), gpus)
+    args = ["revoke", account, str(UUID(reservation_id)), gpus]
+    if pre_only:
+        args[-1] = ""  # Other users' allocations are not part of an early SSH-only grant.
+        args.append("pre")
+    command = root_script(ACCESS_SCRIPT, *args)
     result = await _run(resident, address, command, return_status=True, limit=_ACCESS_TIMEOUT, capture=12_288)
     status, output = result if isinstance(result, tuple) else (result, b"")
     report = parse_end(output)

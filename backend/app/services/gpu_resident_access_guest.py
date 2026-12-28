@@ -445,6 +445,11 @@ grant)
         if [[ $gpus == none && $(cat -- "$grace" 2>/dev/null) != "$reservation" ]]; then exit 75; fi
     fi
     config_supported || exit 64
+    if [[ $gpus == none ]]; then
+        # Never reopen an already revoked grace grant, including a command delayed by the per-guest lock.
+        [[ $expires > $(date -u +%Y%m%d%H%M%SZ) ]] || exit 68
+        [[ ! -f $state/$reservation.grace-closed ]] || exit 68
+    fi
     created=
     if [[ ! -e $managed && ! -e $owner ]] && ! getent passwd "$user" >/dev/null; then
         new_account || exit $?
@@ -464,11 +469,17 @@ grant)
     if [[ $(cat -- "$ends" 2>/dev/null) != "$expires" ]]; then printf '%s\n' "$expires" | put "$ends" 0600; fi
     install -d -m 0711 -o root -g root -- "$keys"
     if [[ $gpus == none ]]; then
-        if ! deny_all_gpus "$reservation"; then
+        if ! install_config "" || ! effective "$user" | grep -Fxq 'usepam yes' || ! deny_all_gpus "$reservation"; then
             close_account || exit $?
-            exit 75
+            exit 68
+        fi
+        if [[ ! $expires > $(date -u +%Y%m%d%H%M%SZ) ]]; then
+            close_account || exit $?
+            exit 68
         fi
     else
+        # A connection opened before the booking must not become a compute connection in place.
+        if [[ -f $grace ]]; then close_account || exit $?; fi
         # Revoke the proof of non-exposure before a compute grant can touch a device policy.
         rm -f -- "$grace"
         if [ "$gpus" ]; then reconcile_limit "$reservation" "$gpus"; fi
@@ -505,7 +516,14 @@ extend)
 revoke)
     select_user "$1"
     reservation=$2 gpus=${3-}
+    pre_only=${4-}
+    [[ -z $pre_only || $pre_only == pre ]] || exit 1
     [[ $reservation =~ ^[a-f0-9-]{36}$ && $gpus =~ ^(all|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
+    if [[ $pre_only == pre ]]; then
+        # An ancient withdrawal cannot race an old grace key: no pre key lasts more than 120 minutes.
+        find "$state" -maxdepth 1 -type f -name '*.grace-closed' -mmin +180 -delete || exit 75
+        printf '\n' | put "$state/$reservation.grace-closed" 0600
+    fi
     if [ -f "$active" ]; then
         # Another booking of the same account is not ours to end.
         if [ "$(cat -- "$active")" != "$reservation" ]; then
@@ -522,6 +540,9 @@ revoke)
         done
         end_audit absent "$reservation" "$gpus" 0
         exit
+    fi
+    if [[ $pre_only == pre ]]; then
+        [[ ! -f $active || $(cat -- "$grace" 2>/dev/null) == "$reservation" ]] || exit 75
     fi
     rc=0
     bind_account || rc=$?

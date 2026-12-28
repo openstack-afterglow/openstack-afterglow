@@ -51,8 +51,31 @@ async def test_connection_is_project_and_user_bound_and_projects_safe_fields(act
     args = tools.BookingId(reservation_id=booking)
     result = await tools._connection(context, args)
     assert result.ssh_command == "ssh user@192.0.2.1"
-    assert set(result.model_dump()) == {"reservation_id", "state", "account", "address", "ssh_command", "vpn_required"}
-    own.assert_awaited_once_with(
+    assert set(result.model_dump()) == {
+        "reservation_id",
+        "state",
+        "account",
+        "address",
+        "ssh_command",
+        "vpn_required",
+        "login_phase",
+        "login_starts_at",
+        "login_ends_at",
+        "compute_starts_at",
+        "compute_ends_at",
+        "reconnect_at_compute_start",
+    }
+    own.return_value.update(
+        status="scheduled",
+        starts_at="2030-01-01T01:00:00+00:00",
+        ends_at="2030-01-01T02:00:00+00:00",
+        login_window={"phase": "pre", "starts_at": "2030-01-01T00:45:00+00:00", "ends_at": "2030-01-01T01:00:00+00:00"},
+    )
+    early = await tools._connection(context, args)
+    assert early.ssh_command == result.ssh_command
+    assert early.login_ends_at == early.compute_starts_at
+    assert early.reconnect_at_compute_start
+    own.assert_awaited_with(
         {"user_id": "user", "project_id": "project", "domain_id": "domain", "username": "user", "roles": ["member"]},
         booking,
     )

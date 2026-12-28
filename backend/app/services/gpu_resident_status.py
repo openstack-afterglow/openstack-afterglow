@@ -28,6 +28,7 @@ from app.services import (
     gpu_vpn,
     reservation_compute,
 )
+from app.services import gpu_booking_access_window as access_window
 from app.services import gpu_reservations as base
 
 _logger = logging.getLogger(__name__)
@@ -268,7 +269,9 @@ async def my_current_and_upcoming(principal: dict, *, include_future: bool = Fal
         items = []
         for row, private_only, instance_name in rows:
             # Do not suggest that access is ready before the worker opens it.
-            access = base._access_dto(row) if row.status == "active" and row.starts_at <= stamp else None
+            window = access_window.login_window(row, now)
+            ready = (row.status == "active" and row.starts_at <= stamp) or access_window.open_pre(row, stamp)
+            access = base._access_dto(row, now) if ready else None
             items.append(
                 {
                     "reservation_id": row.reservation_id,
@@ -282,6 +285,7 @@ async def my_current_and_upcoming(principal: dict, *, include_future: bool = Fal
                     "ssh_command": access["command"] if access else None,
                     "access": {k: access[k] for k in ("user", "host", "command")} if access else None,
                     "vpn_required": bool(private_only),
+                    **({"login_window": window} if window else {}),
                 }
             )
     return {"items": items}

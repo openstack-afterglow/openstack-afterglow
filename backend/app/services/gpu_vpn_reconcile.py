@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from app.config import get_settings
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
+from app.services import gpu_booking_access_window as access_window
 from app.services import gpu_reservations as base
 from app.services.gpu_vpn_waygate import Rejected, Unknown, Waygate
 from app.services.work_dispatcher import DispatcherUnavailable, checkpoint, run_native
@@ -300,10 +301,8 @@ async def plan_profiles(session, gateway: GpuVpnGateway, now: datetime) -> dict[
     # After an error the VM may be gone and its address may already belong to another one.
     residents = {vpn.resident_id: vpn for vpn, status in rows if vpn.enabled and status not in {"removing", "error"}}
     bookings = (
-        await session.execute(
-            select(
-                GpuReservation.user_id, GpuReservation.resident_id, GpuReservation.status, GpuReservation.starts_at
-            ).where(
+        await session.scalars(
+            select(GpuReservation).where(
                 GpuReservation.mode == "resident",
                 GpuReservation.domain_id == gateway.domain_id,
                 GpuReservation.resident_id.in_(list(residents) or [""]),
@@ -316,11 +315,14 @@ async def plan_profiles(session, gateway: GpuVpnGateway, now: datetime) -> dict[
     plans = {}
     for profile in profiles:
         plan, active = Plan(), set()
-        for user_id, resident_id, status, starts_at in bookings:
-            if user_id != profile.user_id or resident_id not in profile.resident_ids:
+        for booking in bookings:
+            resident_id = booking.resident_id
+            if booking.user_id != profile.user_id or resident_id not in profile.resident_ids:
                 continue
             plan.needed = True
-            if status == "active" and starts_at <= stamp and residents[resident_id].address:
+            if residents[resident_id].address and (
+                (booking.status == "active" and booking.starts_at <= stamp) or access_window.open_pre(booking, stamp)
+            ):
                 active.add(resident_id)
         plan.destinations = [destination(residents[key]) for key in sorted(active)]
         plans[profile.id] = plan

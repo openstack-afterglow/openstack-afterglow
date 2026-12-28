@@ -11,4 +11,4 @@
 - [x] Add an internal guest grant that requires verified GPU denial before opening a fresh booking account and cannot downgrade a live compute grant.
 - [ ] Enforce timed compute withdrawal while preserving non-GPU work. Changing `DeviceAllow` controls new opens, but does not revoke open or passed device files or GPU mappings. `/proc` and driver observations alone do not establish that a surviving process has no such reference.
 
-The worker does not call the new guest mode. Resident and external booking access remains unchanged; on-demand boot timing remains unchanged.
+The resident worker now uses the early mode for new or edited bookings on ready resident and external guests. Early connections end at promotion and require a fresh login. On-demand boot timing and full booking-end cleanup are unchanged. Post access deliberately remains closed rather than claiming GPU references were withdrawn.

@@ -77,6 +77,14 @@ async def test_only_own_bookings_in_current_domain_and_vm_project(store, monkeyp
         "ssh_command": "ssh -p 2222 alice@203.0.113.5",
         "vpn_required": False,
         "access": {"user": "alice", "host": "203.0.113.5", "command": "ssh -p 2222 alice@203.0.113.5"},
+        "login_window": {
+            "requested_start": gpu_reservations._iso(active.starts_at),
+            "starts_at": gpu_reservations._iso(active.starts_at),
+            "ends_at": gpu_reservations._iso(active.ends_at),
+            "phase": "compute",
+            "pre_limit": None,
+            "post_available": False,
+        },
     }
     assert items[1]["ssh_command"] is None
     assert items[1]["access"] is None
