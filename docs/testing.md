@@ -4933,3 +4933,12 @@ Effective settings를 기존 production/isolated candidate에서 비밀 출력 �
 - 실제 Chrome(headless, Apple M1 Metal), 컴포넌트와 가짜 API: 9패턴(큰·작은 상자)과 9리빌, decode 전 대기 유지, 80ms 이미지의 직접 표시, 실패 시 점 정지, 동작 줄이기 정지 패턴·200ms 페이드, 화면 밖 frame 0, 도착 후 RAF 0·canvas 0, 상자 9개에서 WebGL context 1개, 2D fallback, 밝음→어두움 전환.
 - 상자 9개(240×309, DPR 2) 대기의 1배속 CPU frame 시간 중앙값은 3.3~4.1ms(p95 7.2~12.3ms), GPU는 300×386 한 상자에 약 1.7ms였다. headless의 기본 rAF는 빈 페이지에서도 17fps여서 그 fps로는 판단할 수 없었고, frame 제한을 끈 실행에서는 9개 대기가 초당 119 frame(callback 중앙값 6.1ms, p95 9.3ms, 다른 작업이 함께 돌던 장비)이었다. 휴대전화의 60fps는 확인하지 않았다.
 - 미검증: 실제 Lumen 생성 run, 실제 휴대전화, Safari·Firefox, 스크린 리더, context 유실의 실제 발생.
+
+## 예약 종료 후 SSH 유예 (2026-12-28, local)
+
+- 게스트(Ubuntu 22.04·24.04 systemd 컨테이너, `AFTERGLOW_TEST_GUEST_DOCKER=1`): `test_gpu_booking_after_guest.py`, `test_gpu_resident_limit_guest.py`, `test_gpu_resident_access_guest.py` 9건 통과. 장치 이름만 GPU인 다른 문자 장치를 실제로 열거나 매핑한 프로세스(스레드, 소켓으로 보낸 fd, subuid 포함)만 종료되고, 같은 계정의 비 GPU 작업·진행 중 복사와 다른 사용자·root의 프로세스는 유지됐다. 종료 요청은 3.7~3.9초 걸렸다.
+- rootless Docker: `reservation_rootless_docker.sh 22.04`와 `24.04 docker.io`가 `ALL-OK`. GPU 컨테이너만 멈추고 `--restart=always`로도 다시 시작되지 않으며, 새 `--privileged` 컨테이너도 장치를 열지 못했다.
+- 스케줄러: `test_gpu_booking_after.py`가 다음 예약 시작, 같은 사용자의 연속 예약, 조기 종료, 확인 실패 시 전체 정리의 순서와 시각을 가짜 게스트 응답으로 검증한다.
+- 백엔드 단위 18,961 passed·54 skipped, 프런트 vitest 744 files·10,021 tests 통과, `svelte-check` 오류 0(경고 17), `i18n:check` 0 errors, ruff 0.15.10 check·format 통과.
+- 정정한 테스트: `test_only_the_bound_account_and_booking_are_opened_and_closed`는 실행 장비의 실제 `/proc`을 읽어, 가짜 UID를 쓰는 프로세스가 있으면 간헐적으로 실패했다(기준 커밋에서도 재현). 이제 실제 프로세스 목록을 읽지 않는다.
+- 미검증: 실제 NVIDIA GPU·드라이버·MIG, 실제 서버와 운영 워커, 이 변경의 `db`·`contract` 레인과 `npm run test:gate` 전체 실행.
