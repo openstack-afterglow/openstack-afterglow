@@ -211,7 +211,8 @@ systemctl set-property --runtime "user-$uid.slice" DevicePolicy=closed 'DeviceAl
 seen=$(login 'docker run --rm --name tarsus-rootless-device-check --label "agentos.test=AgentOS-test-rootless-Docker" --privileged -v /dev/nvidia0:/dev/booked -v /dev/nvidia1:/dev/other alpine:3.22 sh -c "cat /dev/booked; cat /dev/other; true" 2>&1') || fail "limited run: $seen"
 echo "$seen" | grep -E 'booked.*(No such device|such device)' >/dev/null || fail "the booked device was not passed: $seen"
 echo "$seen" | grep -E 'other.*not permitted' >/dev/null || fail "the other device was not refused: $seen"
-systemctl set-property --runtime "user-$uid.slice" DevicePolicy=auto DeviceAllow=
+# A slice in use keeps its last rules when the policy is only taken back.
+systemctl set-property --runtime "user-$uid.slice" DevicePolicy=auto DeviceAllow= 'DeviceAllow=char-* rwm' 'DeviceAllow=block-* rwm'
 # The fixture nodes have no driver and must not reach the real GPU cleanup audit.
 rm -- /dev/nvidia0 /dev/nvidia1
 echo 'ok   the slice device filter holds for a privileged rootless container'

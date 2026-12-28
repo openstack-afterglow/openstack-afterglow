@@ -77,7 +77,11 @@ async def test_connection_is_project_and_user_bound_and_projects_safe_fields(act
     assert early.reconnect_at_compute_start
     own.return_value.update(
         status="completed",
-        login_window={"phase": "post", "starts_at": "2030-01-01T02:00:00+00:00", "ends_at": "2030-01-01T02:15:00+00:00"},
+        login_window={
+            "phase": "post",
+            "starts_at": "2030-01-01T02:00:00+00:00",
+            "ends_at": "2030-01-01T02:15:00+00:00",
+        },
     )
     after = await tools._connection(context, args)
     assert (after.ssh_command, after.login_phase) == (result.ssh_command, "post")
