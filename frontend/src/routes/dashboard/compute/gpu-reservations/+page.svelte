@@ -68,9 +68,9 @@
 
 	let serverSample = $state<ServerClockSample | null>(null);
 	let serverClock = $state<ReturnType<typeof readServerClock> | null>(null);
-	const serverTimeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), {
-		hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC', hourCycle: 'h23',
-	}));
+	/* The same local time as the schedule, driven by the server's clock. */
+	const serverTimeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }));
+	const serverDateFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', weekday: 'short', timeZoneName: 'short' }));
 
 	$effect(() => {
 		const { token, projectId } = $auth;
@@ -917,11 +917,14 @@
 </svelte:head>
 
 {#snippet clockDisplay()}
-	{#if serverClock}
-		<time datetime={new Date(serverClock.serverMs).toISOString()} class="shrink-0 whitespace-nowrap text-xs tabular-nums text-ink-2">
-			<span class="sr-only">{tr('serverClock.label')} </span>{serverTimeFormat.format(serverClock.serverMs)} UTC
-		</time>
-	{/if}
+	<div class="server-clock" data-testid="server-clock">
+		<span class="server-clock-label">{tr('serverClock.label')}{#if serverClock} · {serverDateFormat.format(serverClock.serverMs)}{/if}</span>
+		{#if serverClock}
+			<time class="server-clock-time" datetime={new Date(serverClock.serverMs).toISOString()}>{serverTimeFormat.format(serverClock.serverMs)}</time>
+		{:else}
+			<span class="server-clock-time" aria-hidden="true">--:--:--</span>
+		{/if}
+	</div>
 {/snippet}
 
 <PageShell class="space-y-5 pb-24" wide={resident && tab === 'reservations'}>
@@ -931,9 +934,9 @@
 				{#if !resident && $auth.token && $auth.projectId}
 					<Button variant="secondary" onclick={openPersonalKeys}>{tr('keys.title')}</Button>
 				{/if}
-				{#if !resident || tab !== 'reservations'}{@render clockDisplay()}{/if}
 				<GpuConnectionNotice />
 				{#if resident && tab === 'reservations'}<GpuTutorialStart tour="gpu-reservation" />{/if}
+				{@render clockDisplay()}
 			{/snippet}
 		</PageHeader>
 		{#if tabItems.length > 1}
@@ -1010,7 +1013,6 @@
 			onview={showPeriod}
 			onregister={openRegistration}
 			onselect={selectReservation}
-			serverClockDisplay={serverClock ? clockDisplay : undefined}
 		>
 			{#snippet mobileHelpExtra()}
 				{#if rule}<p>{tr('hpc.rule', { vcpus: rule.min_vcpus, ram: rule.over_ram_gib, hours: rule.max_hours })}</p>{/if}
@@ -1280,4 +1282,7 @@
 	@media (width < 48rem) {
 		#gpu-panel-reservations.resident-schedule > :global(:not(:last-child)) { margin-block-end: 0.5rem; }
 	}
+	.server-clock { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.server-clock-label { font-size: var(--type-support); color: var(--color-ink-2); }
+	.server-clock-time { font-size: 1.5rem; font-weight: 700; color: var(--color-ink-0); }
 </style>

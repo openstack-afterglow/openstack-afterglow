@@ -9,6 +9,8 @@
 
 ### Fixed
 
+- 고성능 컴퓨팅 예약 화면 오른쪽 위에 서버 시각을 크게 표시합니다. 끝나거나 취소된 예약의 알림에서 진행 단계와 경과 시간을 없앴습니다.
+- The reservation page shows a large server clock at the top right; a finished or cancelled booking notice no longer shows steps or elapsed time.
 - 예약 볼륨 API의 5xx 안내 코드가 "내부 서버 오류"로 가려지던 문제와, 같은 서버에서 XFS 볼륨과 그 복제본을 함께 마운트하지 못하던 문제를 고쳤습니다.
 - Reservation volume errors with a 5xx status keep their reason instead of a generic text, and an XFS volume and its clone can be mounted on the same server.
 - SQL148이 없는 데이터베이스를 업그레이드할 때 SQL147 단계가 아직 추가하지 않은 열을 확인하다 실패하던 순서를 고쳤습니다.

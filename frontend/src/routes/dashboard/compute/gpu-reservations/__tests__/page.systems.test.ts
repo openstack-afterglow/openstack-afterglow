@@ -68,13 +68,15 @@ const from = (query: string) => { page.url = new URL(`http://localhost/dashboard
 describe('reservation of systems without a GPU', () => {
 	afterEach(() => { cleanup(); mocks.get.mockReset(); vi.mocked(goto).mockClear(); from(''); });
 
-	it('shows the uncached API time in the reservation toolbar and warns if the device clock differs', async () => {
+	it('shows the uncached API time at the top of the reservation page and warns if the device clock differs', async () => {
 		const serverTime = new Date(Date.now() - 30_000).toISOString();
 		serve('resident', serverTime);
 		render(Page);
-		const label = await screen.findByText(tr('serverClock.label'));
-		const reading = label.closest('time')!;
-		expect(reading.textContent).toContain('UTC');
+		const clock = await screen.findByTestId('server-clock');
+		await waitFor(() => expect(clock.querySelector('time')).toBeTruthy());
+		const reading = clock.querySelector('time')!;
+		expect(reading.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+		expect(clock.textContent).toContain(tr('serverClock.label'));
 		expect(Math.abs(Date.parse(reading.dateTime) - Date.parse(serverTime))).toBeLessThan(2_000);
 		expect(await screen.findByText(tr('serverClock.skew'))).toBeTruthy();
 		expect(mocks.get).toHaveBeenCalledWith('/api/v1/gpu-reservations/server-time', expect.any(String), 'project-a', expect.objectContaining({ cache: 'no-store' }));
