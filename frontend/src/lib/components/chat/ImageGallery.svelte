@@ -327,7 +327,7 @@
 	button.tile:focus-visible::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 3px var(--color-action-warm); pointer-events: none; }
 	.tile-failure { position: absolute; inset: 0; display: grid; place-content: center; padding: .5rem; text-align: center; font-size: .8125rem; color: var(--color-ink-2); }
 	/* Text over arbitrary pictures: a fixed dark wash and white ink in both themes. */
-	.caption { position: absolute; inset-inline: 0; bottom: 0; display: grid; gap: .25rem; padding: 2rem .625rem .5rem; background: linear-gradient(transparent, rgb(0 0 0 / 84%)); color: #fff; font-size: .75rem; line-height: 1.35; opacity: 0; transition: opacity var(--motion-duration-fast) var(--motion-ease-standard); }
+	.caption { position: absolute; inset-inline: 0; bottom: 0; display: grid; gap: .25rem; padding: 2rem .625rem .5rem; background: linear-gradient(transparent, var(--color-media-scrim)); color: var(--color-media-ink); font-size: .75rem; line-height: 1.35; opacity: 0; transition: opacity var(--motion-duration-fast) var(--motion-ease-standard); }
 	button.tile:hover .caption, button.tile:focus-visible .caption { opacity: 1; }
 	.caption-prompt { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: .8125rem; }
 	.caption-facts { display: flex; flex-wrap: wrap; gap: .125rem .5rem; overflow: hidden; max-height: 2.1rem; }

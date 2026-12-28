@@ -82,6 +82,9 @@
   --color-surface-input-disabled: var(--color-surface-base);
   --color-surface-scrim: rgb(0 0 0 / 60%);
   --color-surface-scrim-soft: rgb(0 0 0 / 50%);
+  /* Text drawn over a user's picture: the same in both themes, since the picture does not change with them. */
+  --color-media-scrim: rgb(0 0 0 / 84%);
+  --color-media-ink: #ffffff;
   /* Ink */
   --color-ink-0: #f4f4f5;
   --color-ink-1: #d5d6da;

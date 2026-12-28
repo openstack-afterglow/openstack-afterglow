@@ -1201,7 +1201,7 @@
 	.tile-open { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; text-align: start; border-radius: inherit; }
 	.tile-open:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--color-action-warm); }
 	.forget { position: absolute; z-index: 1; top: .375rem; inset-inline-end: .375rem; }
-	.caption { position: absolute; inset-inline: 0; bottom: 0; display: grid; gap: .25rem; padding: 2rem .625rem .5rem; background: linear-gradient(transparent, rgb(0 0 0 / 84%)); color: #fff; font-size: .75rem; line-height: 1.35; overflow-wrap: anywhere; opacity: 0; transition: opacity var(--motion-duration-fast) var(--motion-ease-standard); }
+	.caption { position: absolute; inset-inline: 0; bottom: 0; display: grid; gap: .25rem; padding: 2rem .625rem .5rem; background: linear-gradient(transparent, var(--color-media-scrim)); color: var(--color-media-ink); font-size: .75rem; line-height: 1.35; overflow-wrap: anywhere; opacity: 0; transition: opacity var(--motion-duration-fast) var(--motion-ease-standard); }
 	.caption-prompt { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 	.tile-open:hover .caption, .tile-open:focus-visible .caption, button.tile:hover .caption, button.tile:focus-visible .caption { opacity: 1; }
 
