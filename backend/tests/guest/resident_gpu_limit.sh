@@ -43,16 +43,22 @@ no_trace() {
         ! grep -x alice /etc/at.deny && [ ! -e /etc/cron.deny ]
 }
 
+uuid() { printf 'GPU-%08x-1111-2222-3333-%012x' "0x$1" "0x$1"; } # $1: PCI bus number of a made-up GPU
+
 fake_driver() { # also after a restart; $1: address and number of each GPU, $2: number of nvidia-uvm or nothing
     local entry
     mountpoint -q /proc/driver || mount -t tmpfs tmpfs /proc/driver
     rm -rf /proc/driver/nvidia
     : > /w/smi
+    : > /w/uuids
     for entry in $1; do
+        local bus=${entry%=*}
+        bus=${bus#*:}
         mkdir -p "/proc/driver/nvidia/gpus/${entry%=*}"
         printf 'Model: \t\t Test\nBus Location: \t %s\nDevice Minor: \t %s\nGPU Excluded:\t No\n' "${entry%=*}" "${entry#*=}" \
             > "/proc/driver/nvidia/gpus/${entry%=*}/information"
         [ -e "/dev/nvidia${entry#*=}" ] || mknod -m 666 "/dev/nvidia${entry#*=}" c 195 "${entry#*=}"
+        echo "$(wc -l < /w/smi), $(uuid "${bus%%:*}"), [N/A]" >> /w/uuids
         echo "$(wc -l < /w/smi), 0000$(tr a-z A-Z <<< "${entry%=*}")" >> /w/smi
     done
     [ -e /dev/nvidiactl ] || mknod -m 666 /dev/nvidiactl c 195 255
@@ -76,7 +82,15 @@ if [ "$2" = setup ]; then
     printf '127.0.0.1 %s\n' "$(hostname)" >> /etc/hosts
     printf '%s\n' "$devices" > /w/devices
     chmod 755 /w /w/devices
-    printf '#!/bin/sh\n[ ! -e /w/smi-broken ] && cat /w/smi\n' > /usr/bin/nvidia-smi
+    cat > /usr/bin/nvidia-smi <<'SMI'
+#!/bin/sh
+[ ! -e /w/smi-broken ] || exit 9
+case $1 in
+--query-gpu=index,pci.bus_id) cat /w/smi ;;
+--query-gpu=index,uuid,mig.mode.current) cat /w/uuids ;;
+*) exit 2 ;;
+esac
+SMI
     chmod 755 /usr/bin/nvidia-smi
     for key in manager alice bob carol; do ssh-keygen -q -t ed25519 -N '' -C '' -f "/w/$key"; done
     useradd --create-home --shell /bin/bash agm_test
@@ -107,7 +121,18 @@ if [ "$2" = main ]; then
     check "grant GPUs 0 and 2 to bob" says "limit bob $B enforced - -" grant bob "$B" 0,2
     check "alice has only her GPU" sees alice "refused passed refused passed passed refused refused open open"
     check "bob has only his GPUs" sees bob "passed refused passed passed passed refused refused open open"
-    check "the variables remain" says 1:1:PCI_BUS_ID login alice 'echo $CUDA_VISIBLE_DEVICES:$NVIDIA_VISIBLE_DEVICES:$CUDA_DEVICE_ORDER'
+    check "the variables name the booked GPU by UUID" says "$(uuid 41):$(uuid 41):PCI_BUS_ID" login alice 'echo $CUDA_VISIBLE_DEVICES:$NVIDIA_VISIBLE_DEVICES:$CUDA_DEVICE_ORDER'
+    check "and both of them for bob" says "$(uuid 1),$(uuid 81)" login bob 'echo $CUDA_VISIBLE_DEVICES'
+    check "the check accepts them" says "$(printf 'limit alice %s enforced - -\nlimit bob %s enforced - -' $A $B)" sync "active:alice:$A:1:1" "active:bob:$B:0,2:0,2"
+    # What the earlier release wrote: under the limit CUDA finds no GPU with a host index.
+    sed -i "s/$(uuid 41)/1/g" /etc/ssh/sshd_config.d/00-afterglow-resident-alice.conf
+    systemctl reload ssh.service
+    sleep 0.5
+    login alice 'setsid -f sleep 7007 >/dev/null 2>&1'
+    check "host indices are seen as stale" bash -c "$(declare -f manage sync); $(declare -p options script); sync active:alice:$A:1:1; [ \$? = 65 ]"
+    check "and replaced by a new grant" says "limit alice $A enforced - -" grant alice "$A" 1
+    check "with the UUID" says "$(uuid 41)" login alice 'echo $CUDA_VISIBLE_DEVICES'
+    check "without an end of anything" pgrep -u alice -f 'sleep 7007'
     check "changing the variables does not help" bash -c "$(declare -f login); $(declare -p options); login alice 'CUDA_VISIBLE_DEVICES=0,1,2 LC_ALL=C bash /w/devices nvidia22 nvidia20 nvidia21' | grep -q '^refused passed refused '"
     check "alice cannot open the capabilities node" says "refused user-$(id -u alice).slice"         login alice LC_ALL=C bash /w/devices nvidia-caps/nvidia-cap1
     check "root is not limited by the booking's capabilities policy" bash -c         'LC_ALL=C bash /w/devices nvidia-caps/nvidia-cap1 | grep -q "^passed "'
@@ -208,7 +233,10 @@ EOF
 
     echo "# without support"
     touch /w/smi-broken
-    check "a driver that does not answer" says "limit alice $A not_enforced driver -" grant alice "$A" 1
+    check "a driver that does not answer cannot name a part of the GPUs" bash -c "$(declare -f manage grant); $(declare -p options script later); grant alice $A 1; [ \$? = 68 ]"
+    check "so that booking stays closed" not login alice true
+    check "revoke" revoke alice "$A"
+    check "a booking of all of them opens" says "limit alice $A not_enforced driver -" manage grant alice "$A" "$later" "" 1 < /w/alice.pub
     check "the booking works as before" sees alice "passed passed passed passed passed passed passed open open"
     check "with cron" login alice 'echo "0 0 1 1 * true" | crontab -'
     rm /w/smi-broken

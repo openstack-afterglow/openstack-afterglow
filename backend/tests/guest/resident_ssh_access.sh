@@ -39,6 +39,11 @@ others_work() {
     login agm_test manager sudo -n true && login ubuntu admin true && login root admin true && login bob bob true
 }
 
+uuid() { printf 'GPU-%08x-1111-2222-3333-%012x' "$1" "$1"; }
+for i in 0 1 2 3 4 5 6 7; do echo "$i, $(uuid "$i"), [N/A]"; done > /w/smi
+printf '#!/bin/sh\n[ "$1" = --query-gpu=index,uuid,mig.mode.current ] && cat /w/smi\n' > /usr/bin/nvidia-smi
+chmod 755 /usr/bin/nvidia-smi
+
 for key in manager admin alice bob extra; do ssh-keygen -q -t ed25519 -N '' -C '' -f "/w/$key"; done
 useradd --create-home --shell /bin/bash agm_test
 id ubuntu >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ubuntu
@@ -63,7 +68,8 @@ check "the first key works" login alice alice true
 check "the second key works" login alice admin true
 check "granting one key again" grant alice "$A" alice "$later" 0,2
 check "removes the other" not login alice admin true
-check "GPU selection is set" status 0 login alice alice 'test "$CUDA_DEVICE_ORDER:$CUDA_VISIBLE_DEVICES:$NVIDIA_VISIBLE_DEVICES" = PCI_BUS_ID:0,2:0,2'
+names=$(uuid 0),$(uuid 2)
+check "GPU selection is set by UUID" status 0 login alice alice "test \"\$CUDA_DEVICE_ORDER:\$CUDA_VISIBLE_DEVICES:\$NVIDIA_VISIBLE_DEVICES\" = PCI_BUS_ID:$names:$names"
 login alice alice 'mkdir -p -m 700 ~/.ssh; echo kept > ~/data'
 su alice -c 'cat > ~/.ssh/authorized_keys2; cat ~/.ssh/authorized_keys2 >> ~/.ssh/authorized_keys; chmod 600 ~/.ssh/*' < /w/extra.pub
 check "the added key is really in both files" su alice -c "grep -qF '$(cut -d' ' -f2 extra.pub)' ~/.ssh/authorized_keys && grep -qF '$(cut -d' ' -f2 extra.pub)' ~/.ssh/authorized_keys2"
@@ -89,10 +95,23 @@ ssh "${options[@]}" -i /w/alice -M -S /w/mux -f -N -L 127.0.0.1:7201:127.0.0.1:2
 ssh "${options[@]}" -i /w/alice -f -N -R 127.0.0.1:7202:127.0.0.1:22 alice@127.0.0.1
 ssh "${options[@]}" -i /w/alice alice@127.0.0.1 'sleep 7109; echo survived > /tmp/session' </dev/null &
 login bob bob 'setsid -f sleep 7301 >/dev/null 2>&1; crontab - <<< "0 0 1 1 * true"'
+subordinate_sleep() { # account seconds; a sleep under one of the subordinate UIDs of the account
+    local user=$1 pid='' as=(setpriv --reuid "$1" --regid "$1" --init-groups --inh-caps=+sys_admin --ambient-caps=+sys_admin)
+    if unshare --help | grep -q -- --map-auto; then
+        setsid -f "${as[@]}" unshare --user --map-root-user --map-auto setpriv --reuid 33 --regid 33 --clear-groups sleep "$2" >/w/unshare 2>&1
+        return
+    fi
+    # util-linux of Ubuntu 22.04 cannot map subordinate IDs itself: the two helpers do it from outside.
+    setsid -f "${as[@]}" unshare --user bash -c 'for i in $(seq 100); do grep -q . /proc/self/gid_map && break; sleep 0.1; done
+        exec setpriv --reuid 33 --regid 33 --clear-groups sleep "$1"' subordinate "$2" >/w/unshare 2>&1
+    for i in $(seq 40); do pid=$(pgrep -f "subordinate $2\$") && break; sleep 0.1; done
+    sleep 0.2
+    "${as[@]}" newuidmap "$pid" 0 "$(id -u "$user")" 1 1 "$(awk -F: -v u="$user" '$1 == u { print $2 }' /etc/subuid)" 65536
+    "${as[@]}" newgidmap "$pid" 0 "$(id -g "$user")" 1 1 "$(awk -F: -v u="$user" '$1 == u { print $2 }' /etc/subgid)" 65536
+}
 # Rootless containers use the account's subordinate UIDs. The capability only gets past a kernel that restricts
 # unprivileged user namespaces; the namespace belongs to alice all the same.
-setsid -f setpriv --reuid alice --regid alice --init-groups --inh-caps=+sys_admin --ambient-caps=+sys_admin \
-    unshare --user --map-root-user --map-auto setpriv --reuid 33 --regid 33 --clear-groups sleep 7110 >/w/unshare 2>&1
+subordinate_sleep alice 7110
 check "a process with a subordinate UID runs" retry bash -c 'ps -o uid=,args= -C sleep | grep 7110 | grep -vw "$(id -u alice)"'
 login alice alice 'cp /bin/sleep /tmp/alice-sleep; chmod 4755 /tmp/alice-sleep'
 # Volumes that alice and bob work on.
@@ -170,7 +189,7 @@ for step in usermod rm mv timeout systemctl sleep sshd; do
 $full"
     check "interrupted at $step" not revoke alice "$C"
     script=$full
-    check "management works" login agm_test manager sudo -n true
+    check "management works" retry login agm_test manager sudo -n true
     check "revoke after an interruption at $step" revoke alice "$C"
     check "no process and no login" not eval 'processes alice || login alice alice true'
     grant alice "$C" alice || echo "FAIL grant after $step"
@@ -245,7 +264,7 @@ check "the time in the key file stays" test "$(cat /etc/ssh/afterglow-resident-k
 check "another booking cannot extend the account" status 65 extend alice "$D" alice "$later"
 check "an account without a booking is not opened" status 65 extend carol "$D" alice "$later"
 until_old_end
-check "a new login works after the old end" login alice alice 'test "$CUDA_VISIBLE_DEVICES" = 0'
+check "a new login works after the old end" login alice alice "test \"\$CUDA_VISIBLE_DEVICES\" = $(uuid 0)"
 check "the program from before still runs" pgrep -u alice -f 'sleep 7601'
 check "sshd was not restarted" test "$(systemctl show -p MainPID --value ssh.service)" = "$listener"
 check "the open session reaches its own end" retry bash -c 'sleep 1; [ -e /home/alice/session-finished ]'
@@ -301,10 +320,22 @@ check "sync asks for the active booking" status 65 sync "active:bob:$B" "active:
 check "the past account has no login and no process" not eval 'processes past || login past extra true'
 check "the active booking still works in between" login carol alice true
 check "grant moves the active booking" grant carol "$D" alice "$later" 3
-check "its key works" login carol alice 'test "$CUDA_VISIBLE_DEVICES" = 3'
+check "its key works" login carol alice "test \"\$CUDA_VISIBLE_DEVICES\" = $(uuid 3)"
 check "its added key does not" not login carol extra true
 check "sync agrees" sync "active:bob:$B" "active:carol:$D"
 check "its session was not interrupted" bash -c 'for i in $(seq 40); do [ -e /home/carol/finished ] && exit 0; sleep 1; done; exit 1'
+config=/etc/ssh/sshd_config.d/00-afterglow-resident-carol.conf
+sed -i "s/$(uuid 3)/3/g" $config # what an earlier release wrote
+systemctl reload ssh.service
+sleep 0.5
+check "host indices are stale" status 65 sync "active:bob:$B" "active:carol:$D:off:3"
+sed -i 's/^\(3, .*\), \[N\/A\]$/\1, Enabled/' /w/smi
+check "a GPU in MIG mode is refused" status 69 grant carol "$D" alice "$later" 3
+check "and the open booking stays" login carol alice 'test "$CUDA_VISIBLE_DEVICES" = 3'
+sed -i 's/, Enabled$/, Disabled/' /w/smi
+check "a new grant replaces the index" grant carol "$D" alice "$later" 3
+check "with the UUID" login carol alice "test \"\$CUDA_VISIBLE_DEVICES:\$NVIDIA_VISIBLE_DEVICES\" = $(uuid 3):$(uuid 3)"
+check "and the check agrees" sync "active:bob:$B" "active:carol:$D:off:3"
 check "a booking waiting for its withdrawal is left to it" sync "active:bob:$B" "held:carol:$D"
 check "an unknown booking keeps access until its end" sync "active:bob:$B"
 check "its key works" login carol alice true
@@ -401,7 +432,7 @@ state_has() { grep -q "\"$1\"" "$state/$E.end.json"; }
 printf '#!/bin/sh\necho "$*" >> /w/engine.log\necho 0123456789abcdef\n' > /usr/bin/podman
 # Device 1:7 stands in for /dev/nvidia7 (GPU 3); nobody else opens it.
 mknod -m 666 /dev/nvidia7 c 1 7
-printf '#!/bin/sh\ncase "$1" in\n--query-gpu=index,pci.bus_id) echo "3, 00000000:3B:00.0";;\n--query-gpu=*) echo "Field is not a valid field to query."; exit 2;;\n--query-compute-apps=*) sed "s/$/, 00000000:3B:00.0/" /w/compute;;\nesac\n' > /usr/bin/nvidia-smi
+printf '#!/bin/sh\ncase "$1" in\n--query-gpu=index,pci.bus_id) echo "3, 00000000:3B:00.0";;\n--query-gpu=index,uuid,mig.mode.current) echo "3, GPU-00000003-1111-2222-3333-000000000003, [N/A]";;\n--query-gpu=*) echo "Field is not a valid field to query."; exit 2;;\n--query-compute-apps=*) sed "s/$/, 00000000:3B:00.0/" /w/compute;;\nesac\n' > /usr/bin/nvidia-smi
 chmod 755 /usr/bin/podman /usr/bin/nvidia-smi
 mkdir -p /w/nvidia-gpus/0000:3b:00.0; printf 'Bus Location: \t 0000:3b:00.0\nDevice Minor: \t 7\n' > /w/nvidia-gpus/0000:3b:00.0/information
 : > /w/compute
@@ -436,7 +467,8 @@ check "and is not killed" pgrep -f 'sleep 7601'
 pkill -f 'sleep 7601'
 check "clean once the device is free" end 3
 rm /dev/nvidia7 /usr/bin/nvidia-smi
-check "grant erin without any NVIDIA device" grant erin "$E" alice "$later" 3
+check "a part of the GPUs cannot be named without the driver" status 68 grant erin "$E" alice "$later" 3
+check "grant erin without any NVIDIA device" grant erin "$E" alice "$later"
 check "a server without the driver is not blocked" end 3
 
 echo "# processes that no longer carry the account's UID"
@@ -456,8 +488,7 @@ check "the unrelated root process is live" retry pgrep -u root -xf '/usr/bin/sle
 check "grant frank" grant frank "$F" alice "$later"
 echo 'frank ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/frank
 check "a sudo process starts in the booking slice" login frank alice 'sudo setsid -f sleep 7701 >/dev/null 2>&1'
-setsid -f setpriv --reuid frank --regid frank --init-groups --inh-caps=+sys_admin --ambient-caps=+sys_admin \
-    unshare --user --map-root-user --map-auto setpriv --reuid 33 --regid 33 --clear-groups sleep 7702 >/w/unshare 2>&1
+subordinate_sleep frank 7702
 # A root process of the account that left its session cgroup: only the login record still ties it to frank.
 login frank alice 'sudo setsid -f bash -c "echo \$\$ > /sys/fs/cgroup/system.slice/cron.service/cgroup.procs; exec sleep 7703" >/dev/null 2>&1'
 for n in 1 2 3; do

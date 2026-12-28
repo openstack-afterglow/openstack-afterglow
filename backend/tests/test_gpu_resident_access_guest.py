@@ -272,7 +272,8 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     os.environ.get("AFTERGLOW_TEST_GUEST_DOCKER") != "1" or not shutil.which("docker"),
     reason="set AFTERGLOW_TEST_GUEST_DOCKER=1 to run a throwaway systemd container",
 )
-def test_script_with_real_logins(tmp_path):
+@pytest.mark.parametrize("release", ["22.04", "24.04"])
+def test_script_with_real_logins(tmp_path, release):
     (tmp_path / "access.sh").write_text(ACCESS_SCRIPT.replace("/proc/driver/nvidia/gpus", "/w/nvidia-gpus"))
     shutil.copy(GUEST / "resident_ssh_access.sh", tmp_path / "harness.sh")
     name = f"tarsus-resident-access-{uuid4().hex[:12]}"
@@ -281,7 +282,8 @@ def test_script_with_real_logins(tmp_path):
         return subprocess.run(["docker", *arguments], check=check, capture_output=True, text=True, timeout=timeout)
 
     dockerfile = GUEST / "resident_ssh_access.Dockerfile"
-    docker("build", "-q", "--label", "purpose=AgentOS test", "-t", name, "-f", str(dockerfile), str(tmp_path))
+    build = ("build", "-q", "--build-arg", f"RELEASE={release}", "--label", "purpose=AgentOS test", "-t", name)
+    docker(*build, "-f", str(dockerfile), str(tmp_path))
     try:
         docker(
             *(
