@@ -117,3 +117,27 @@ async def test_unverified_early_login_stays_closed_but_compute_can_start(window_
     await gpu_resident._grant(row, start)
     compute.assert_awaited_once()
     assert (await base._read_reservation(row.reservation_id)).status == "active"
+
+
+async def test_adjacent_bookings_of_same_user_do_not_open_parallel_keys(window_store, monkeypatch):
+    await _seed_mode(window_store)
+    resident = await _seed_resident(window_store)
+    start = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=2)
+    before = await gpu_resident.create_resident_reservation(
+        None, TOKEN, _request(resident.resident_id, start=start - timedelta(hours=1), hours=1)
+    )
+    after = await gpu_resident.create_resident_reservation(None, TOKEN, _request(resident.resident_id, start=start))
+    monkeypatch.setattr(base, "_verify_booking_owner", AsyncMock())
+    monkeypatch.setattr(gpu_resident, "_server_blocker", AsyncMock(return_value=None))
+    monkeypatch.setattr(gpu_resident_ssh, "resolve_account", AsyncMock(return_value=before["booked_by"]))
+    monkeypatch.setattr(gpu_resident_ssh, "grant", compute := AsyncMock(return_value=None))
+    monkeypatch.setattr(gpu_resident_ssh, "grant_pre_access", pre := AsyncMock())
+    first = await base._read_reservation(before["reservation_id"])
+    second = await base._read_reservation(after["reservation_id"])
+    await gpu_resident._grant(first, start - timedelta(hours=1))
+    await gpu_resident._grant(second, start - timedelta(minutes=10), pre=True)
+    pre.assert_not_awaited()
+    await base._transition(first.reservation_id, {"active"}, "completed", now=start, released=True)
+    await gpu_resident._grant(second, start)
+    assert compute.await_count == 2
+    assert (await base._read_reservation(second.reservation_id)).status == "active"

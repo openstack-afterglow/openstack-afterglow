@@ -1,10 +1,11 @@
 # Tasks
 
 - [x] Reserve migration and wire immutable bootstrap/verification.
-- [ ] Store and surface domain policy and reservation login bounds.
-- [ ] Enforce pre/start/end/post transitions, cancellation and same-account handoff.
-- [ ] Update console and MCP connection guidance and API docs.
-- [ ] Verify with backend and Ubuntu guest tests and console checks.
+- [x] Store and surface domain policy and actual early/compute login bounds.
+- [x] Enforce early/compute transitions, early cancellation, and same-account precedence.
+- [ ] Preserve non-GPU sessions and open a verified post window after compute.
+- [x] Update console and MCP connection guidance and API docs.
+- [x] Verify the implemented early path with backend, Ubuntu guest and console checks.
 
 ### Implementation checkpoint
 

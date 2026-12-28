@@ -11,7 +11,7 @@ from datetime import datetime
 
 import pytest
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from scripts.baseline_migrations import MigrationLedgerError
@@ -341,8 +341,11 @@ async def test_booking_access_window_upgrades_database_without_sql148_or_sql149(
         result = await conn.exec_driver_sql("SELECT pre_minutes, post_minutes FROM gpu_booking_access_window")
         assert result.one() == (0, 120)
         for pre, post in ((-1, 0), (121, 0), (0, -1), (0, 121)):
-            with pytest.raises(IntegrityError):
+            with pytest.raises(DBAPIError) as refusal:
                 await conn.execute(
                     text("INSERT INTO gpu_booking_access_window VALUES ('invalid', TRUE, :pre, TRUE, :post)"),
                     {"pre": pre, "post": post},
                 )
+            assert refusal.value.orig.args[0] == 4025  # MariaDB CHECK constraint violation.
+            expected = "pre" if pre not in range(121) else "post"
+            assert f"ck_gpu_booking_{expected}_minutes" in str(refusal.value.orig)

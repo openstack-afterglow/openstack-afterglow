@@ -301,6 +301,16 @@ sudo_way() {
     case $answer in '' | *"not allowed to run sudo"*) ;; *) add_way sudo ;; esac
 }
 
+grace_has_no_sudo() {
+    local answer rc=0
+    answer=$(timeout 10 sudo -n -l -U "$user" 2>&1 </dev/null) || rc=$?
+    # A timeout, missing command, broken sudoers or unknown response is not proof of a safe grant.
+    if [[ $rc == 0 || $rc == 1 ]]; then
+        case $answer in *"User $user is not allowed to run sudo on "*) return 0 ;; esac
+    fi
+    return 1
+}
+
 outside() { # a program of the account runs outside of its slice
     local pid
     for pid in $(cat /proc/[0-9]*/status 2>/dev/null | awk -v uid="$uid" '
@@ -413,7 +423,8 @@ deny_all_gpus() { # booking
                 if install_boot; then limit_reason=''; fi
             fi
             if [[ ! $limit_reason ]]; then
-                sudo_way
+                if ! grace_has_no_sudo; then add_way sudo; fi
+                if ! id -nG -- "$user" >/dev/null 2>&1; then limit_reason=verify; fi
                 account_ways
                 host_ways
                 if outside; then limit_reason=outside; fi

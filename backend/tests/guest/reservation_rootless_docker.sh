@@ -137,6 +137,48 @@ login() { ssh "${options[@]}" alice@127.0.0.1 "bash -lc $(printf '%q' "$1")" </d
 ready() { login 'for i in $(seq 60); do docker info >/dev/null 2>&1 && exit 0; sleep 1; done; docker info; exit 1'; }
 grant() { bash -c "$access" bash grant alice "$1" 20990101000000Z '' '' < /w/alice.pub; }
 
+# Run the production grace grant over a managed SSH session so the real cgroup/PAM check runs.
+useradd -m -s /bin/bash agm_test
+usermod --lock --expiredate '' agm_test
+ssh-keygen -q -t ed25519 -N '' -C '' -f /w/manager
+install -d -m 0700 -o agm_test -g agm_test /home/agm_test/.ssh
+install -m 0600 -o agm_test -g agm_test /w/manager.pub /home/agm_test/.ssh/authorized_keys
+printf 'agm_test ALL=(root) NOPASSWD: /bin/bash\n' >/etc/sudoers.d/90-agentos-test
+chmod 0440 /etc/sudoers.d/90-agentos-test
+manage() {
+    ssh "${options[@]:0:${#options[@]}-2}" -i /w/manager agm_test@127.0.0.1 \
+        "$(printf '%q ' sudo -n /bin/bash -c "$access" bash "$@")"
+}
+mknod -m 666 /dev/nvidia0 c 195 0
+mknod -m 666 /dev/nvidia1 c 195 1
+if [[ $case_name == docker.io ]]; then
+    # Apply a CDI mount of the same device node. CDI may expose a path, but it cannot grant permission to open it.
+    cat >/etc/afterglow-rootless/cdi/agentos-grace.yaml <<'CDI'
+cdiVersion: "0.5.0"
+kind: afterglow.test/gpu
+devices:
+  - name: zero
+    containerEdits:
+      mounts:
+        - hostPath: /dev/nvidia0
+          containerPath: /dev/from-cdi
+          options: [bind]
+CDI
+fi
+pre_end=$(date -ud '+15 min' +%Y%m%d%H%M%SZ)
+pre_result=$(manage grant alice "$A" "$pre_end" '' none </w/alice.pub) || fail "grace grant: $pre_result"
+grep -Fqx "limit alice $A enforced - -" <<< "$pre_result" || fail "unverified grace: $pre_result"
+ready || fail 'rootless daemon not ready in grace'
+probe='cat /dev/first; cat /dev/second; true'
+seen=$(login "docker run --rm --name tarsus-rootless-grace --label agentos.test=rootless-grace --privileged -v /dev/nvidia0:/dev/first -v /dev/nvidia1:/dev/second alpine:3.22 sh -c '$probe' 2>&1") || fail "grace rootless container: $seen"
+grep -qE 'first.*not permitted' <<< "$seen" && grep -qE 'second.*not permitted' <<< "$seen" || fail "grace GPU access: $seen"
+if [[ $case_name == docker.io ]]; then
+    seen=$(login 'docker run --rm --name tarsus-rootless-grace-cdi --label agentos.test=rootless-grace --device afterglow.test/gpu=zero alpine:3.22 sh -c "cat /dev/from-cdi; true" 2>&1') || fail "grace CDI failed: $seen"
+    grep -qE 'from-cdi.*not permitted' <<< "$seen" || fail "grace CDI GPU access: $seen"
+fi
+rm -- /dev/nvidia0 /dev/nvidia1
+echo 'ok   grace grant blocks fake GPU devices in rootless containers'
+
 grant "$A" >/dev/null || fail 'grant'
 uid=$(id -u alice)
 socket=/run/user/$uid/afterglow-docker/docker.sock

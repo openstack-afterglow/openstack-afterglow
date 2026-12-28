@@ -8,6 +8,13 @@ nav_order: 8
 
 > **2026-12-20 (1.58.0) 안내:** OpenStack Zun(컨테이너 서비스)과 이를 사용하던 전역 Cloud Shell 구현은 제거되었습니다. 아래 날짜별 검증 기록에 남은 Zun·Cloud Shell·Kuryr 관련 내용은 당시의 과거 증거이며 현재 지원 범위나 실행 가능한 테스트 명령이 아닙니다(`test:cloud-shell`, `test:live:cloud-shell` 등은 더 이상 없음).
 
+## HPC 예약 전 SSH 검증 (2026-12-28, source/local)
+
+- 예약·정책·외부 서버·VPN·MCP·부트스트랩 관련 pytest 332 통과, 1건 건너뜀. 별도 MariaDB 11.4 빈 스키마에서 SQL148/149 적용 전 상태의 업그레이드·재실행·`CHECK` 거부 테스트 1건 통과.
+- `AFTERGLOW_TEST_GUEST_DOCKER=1 pytest tests/test_gpu_resident_limit_guest.py`: 4건 통과(그중 Ubuntu 22.04와 24.04 게스트 2건). 합성 GPU 장치, SSH/SFTP, 다른 사용자의 GPU 정책 유지, 우회 권한 감지 및 재접속을 검사했다. 실제 NVIDIA 하드웨어를 검증한 것은 아니다.
+- 관련 Vitest 4파일 21건, 9개 언어 현지화 검사 및 experience catalogue, ruff check/format, 아키텍처 검사 통과. Svelte는 오류 0개, 이번 변경 범위 밖의 경고 17개.
+- 종료 뒤 기존 GPU 참조를 회수하면서 비GPU 작업을 안전하게 유지하는 것은 증명되지 않았다. 정규 종료·조기 종료 후 유예를 열지 않으며 주문형 VM의 부팅 시각도 변경하지 않았다. 운영 서버와 전체 `test:gate`는 실행하지 않았다.
+
 ## 운영 1.32.28 릴리스·롤아웃
 
 - Afterglow: 불변 tag `1.32.28` → `83b7cf88830805eb177b50c6b5b924447a5b6d91`(PR #113, 검토한 `a1de3680`과 트리 동일). [Tag 빌드](https://github.com/openstack-afterglow/openstack-afterglow/actions/runs/44328818195)(테스트·amd64 이미지)와 [Helm](https://github.com/openstack-afterglow/openstack-afterglow/actions/runs/44328820625) 통과. [GitHub Release](https://github.com/openstack-afterglow/openstack-afterglow/releases/tag/1.32.28)는 2026-11-18 15:35:16 UTC에 공개했다.
