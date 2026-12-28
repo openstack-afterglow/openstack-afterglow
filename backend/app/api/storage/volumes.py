@@ -25,12 +25,14 @@ from app.api.deps import (
     require_admin,
     require_project_write,
 )
-from app.models.storage import CreateVolumeRequest, ExtendVolumeRequest, VolumeInfo
+from app.config import get_settings
+from app.models.storage import CloneVolumeRequest, CreateVolumeRequest, ExtendVolumeRequest, VolumeInfo
 from app.rate_limit import limiter
 from app.services import cinder, volume_transfers
 from app.services.cache import cached_call, invalidate, invalidate_project, invalidation, ttl_fast
 from app.services.experience_context import capture_experience_context, emit_experience
 from app.services.gpu_resident_volume_loans import assert_not_borrowed
+from app.services.gpu_resident_volumes import public
 
 logger = logging.getLogger(__name__)
 
@@ -210,9 +212,10 @@ async def create_volume(
 ):
     pid = conn._afterglow_project_id
     experience = capture_experience_context(feature="block_storage", action="create", component="block_storage.create")
+    options = {"volume_type": get_settings().gpu_resident_shared_volume_type} if req.multiattach else {}
     try:
         await emit_experience(experience, "stage.started", stage="native", status="running")
-        result = await asyncio.to_thread(cinder.create_empty_volume, conn, req.name, req.size_gb, req.availability_zone)
+        result = await asyncio.to_thread(cinder.create_empty_volume, conn, req.name, req.size_gb, req.availability_zone, **options)
         await invalidate(f"afterglow:cinder:{pid}:volumes:v3")
         await rec(
             token_info,
@@ -236,7 +239,42 @@ async def create_volume(
             resource_name=req.name,
             error_message=str(e)[:500],
         )
+        if req.multiattach and isinstance(e, HttpException) and e.status_code in (400, 404):
+            raise HTTPException(status_code=409, detail="volume_multiattach_type_unavailable") from e
         raise HTTPException(status_code=500, detail="볼륨 생성 실패")
+
+
+@router.post("/{volume_id}/clone", response_model=VolumeInfo, status_code=202)
+@limiter.limit("10/minute")
+async def clone_volume(
+    request: Request,
+    volume_id: str,
+    req: CloneVolumeRequest,
+    conn: openstack.connection.Connection = Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
+):
+    """Copy a volume of this project into a new one. The source is only read."""
+    await _assert_volume_owner(conn, volume_id, token_info, strict=True)
+    # A booking may be writing to a volume on loan right now, and its project may differ.
+    await assert_not_borrowed(volume_id)
+    pid = conn._afterglow_project_id
+    record = {"resource_type": "volume", "action": "volume.clone", "resource_name": req.name}
+    try:
+        result = await asyncio.to_thread(
+            cinder.clone_volume, conn, volume_id, req.name, req.size_gb, pid, allow_in_use=req.allow_in_use
+        )
+    except Exception as exc:
+        await rec(
+            token_info, conn, **record, status="failed", resource_id=volume_id, error_message=str(exc)[:500]
+        )
+        if isinstance(exc, cinder.VolumeCloneError):
+            raise public(HTTPException(status_code=exc.status_code, detail=str(exc))) from exc
+        logger.warning("Volume clone failed (volume=%s)", volume_id, exc_info=True)
+        raise public(HTTPException(status_code=502, detail="volume_clone_unconfirmed")) from exc
+    await invalidate(f"afterglow:cinder:{pid}:volumes:v3")
+    extra = {"source_volume_id": volume_id, "size_gb": result.size}
+    await rec(token_info, conn, **record, status="success", resource_id=result.id, extra=extra)
+    return result
 
 
 class ProjectExtendVolumeRequest(ExtendVolumeRequest):

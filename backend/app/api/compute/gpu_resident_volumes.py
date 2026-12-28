@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.api.deps import get_token_info, require_project_write
 from app.services import gpu_resident_volume_loans as loans
@@ -30,6 +30,22 @@ class RemoveVolume(BaseModel):
 
 class BorrowVolume(BaseModel):
     volume_id: UUID
+    # The caller agrees that the volume belongs to the instance's project until it is returned.
+    accept_transfer: bool = Field(default=False, strict=True)
+
+
+class CreateProjectVolume(BaseModel):
+    name: str = Field(min_length=1, max_length=255, pattern=r"^[^\x00-\x1f\x7f]+$")
+    size_gb: int = Field(strict=True, ge=1, le=16384)
+    multiattach: bool = Field(default=False, strict=True)
+    accept_transfer: bool = Field(default=False, strict=True)
+
+    @field_validator("name")
+    @classmethod
+    def nonblank_name(cls, name: str) -> str:
+        if not name.strip():
+            raise ValueError("name is blank")
+        return name.strip()
 
 
 @router.get("/loans")
@@ -40,7 +56,23 @@ async def list_loans(resident_id: UUID, response: Response, principal: dict = De
 
 @router.post("/loans", status_code=202)
 async def borrow_volume(resident_id: UUID, body: BorrowVolume, principal: dict = Depends(require_project_write)):
-    return await loans.borrow(principal, str(resident_id), str(body.volume_id))
+    return await loans.borrow(
+        principal, str(resident_id), str(body.volume_id), accept_transfer=body.accept_transfer
+    )
+
+
+@router.post("/loans/new", status_code=202)
+async def create_project_volume(
+    resident_id: UUID, body: CreateProjectVolume, principal: dict = Depends(require_project_write)
+):
+    return await loans.create(
+        principal,
+        str(resident_id),
+        body.name,
+        body.size_gb,
+        multiattach=body.multiattach,
+        accept_transfer=body.accept_transfer,
+    )
 
 
 @router.post("/loans/{loan_id}/release", status_code=202)

@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, IPvAnyAddress, model_validator
+from pydantic import BaseModel, ConfigDict, Field, IPvAnyAddress, field_validator, model_validator
 
 
 class ExportLocation(BaseModel):
@@ -86,6 +86,8 @@ class VolumeInfo(BaseModel):
     volume_type: str | None = None
     attachments: list[dict] = []
     bootable: bool = False
+    # Whether several instances may attach it at once; decided by its type. None when Cinder does not say.
+    multiattach: bool | None = None
     volume_image_metadata: dict | None = None
     created_at: str | None = None
 
@@ -402,6 +404,22 @@ class CreateVolumeRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     size_gb: int = Field(..., ge=1, le=16384)
     availability_zone: str | None = None
+    # Use the volume type that several instances can attach at once. Afterglow never formats such a volume.
+    multiattach: bool = False
+
+
+class CloneVolumeRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    size_gb: int | None = Field(None, strict=True, ge=1, le=16384)
+    # A volume in use is copied as after a power cut, so the caller has to accept that.
+    allow_in_use: bool = Field(False, strict=True)
+
+    @field_validator("name")
+    @classmethod
+    def nonblank_name(cls, name: str) -> str:
+        if not name.strip():
+            raise ValueError("volume_clone_name")
+        return name.strip()
 
 
 class ExtendVolumeRequest(BaseModel):
