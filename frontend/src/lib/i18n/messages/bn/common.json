@@ -140,5 +140,6 @@
 	"reorder.picked": "{name} তোলা হয়েছে, {total}টির মধ্যে {position} নম্বরে",
 	"reorder.moved": "{name}: {total}টির মধ্যে {position} নম্বরে",
 	"reorder.dropped": "{name} {position} নম্বরে রাখা হয়েছে",
-	"reorder.cancelled": "{name}-এর ক্রম বদল বাতিল হয়েছে"
+	"reorder.cancelled": "{name}-এর ক্রম বদল বাতিল হয়েছে",
+	"table.applyQuery": "অনুসন্ধান করুন"
 }

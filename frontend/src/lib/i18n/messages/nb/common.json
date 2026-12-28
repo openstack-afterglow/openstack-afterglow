@@ -140,5 +140,6 @@
 	"reorder.picked": "Løftet {name}, posisjon {position} av {total}",
 	"reorder.moved": "{name}: posisjon {position} av {total}",
 	"reorder.dropped": "Slapp {name} på posisjon {position}",
-	"reorder.cancelled": "Flytting av {name} avbrutt"
+	"reorder.cancelled": "Flytting av {name} avbrutt",
+	"table.applyQuery": "Søk"
 }

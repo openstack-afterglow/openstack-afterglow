@@ -140,5 +140,6 @@
 	"reorder.picked": "{name}을(를) 집었습니다. {total}개 중 {position}번째",
 	"reorder.moved": "{name}: {total}개 중 {position}번째",
 	"reorder.dropped": "{name}을(를) {position}번째에 놓았습니다.",
-	"reorder.cancelled": "{name} 순서 변경을 취소했습니다."
+	"reorder.cancelled": "{name} 순서 변경을 취소했습니다.",
+	"table.applyQuery": "조회하기"
 }

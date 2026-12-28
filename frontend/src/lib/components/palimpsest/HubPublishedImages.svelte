@@ -18,7 +18,6 @@
   let { owner, canRead, canWrite }: { owner: HubRunOwner; canRead: boolean; canWrite: boolean } = $props();
   // The parent keys this component by the logical session owner.
   const hub = createPublishedImagesController(untrack(() => owner), () => canRead, () => canWrite);
-  let search = $state('');
   let marked = $state.raw<ReadonlySet<string>>(new Set());
   let confirmation = $state<number | null>(null);
   let resultTarget = $state<HTMLElement>();
@@ -46,8 +45,7 @@
     { key: 'created', label: t('jobs.created'), value: row => row.created_at, format: (_value, row) => created(row.created_at) },
   ]);
   const ownFirst = $derived((hub.images ?? []).toSorted((a, b) => Number(isMine(b)) - Number(isMine(a))));
-  const view = createTableView({ rows: () => ownFirst, columns: () => columns, search: () => search,
-    searchable: row => [row.name, row.id], locale: intlLocale });
+  const view = createTableView({ rows: () => ownFirst, columns: () => columns, locale: intlLocale });
   const visible = $derived(canRead && hub.images ? view.rows : []);
   const deletable = $derived(visible.filter(row => hub.blocked(row) === null));
   // Rows hidden by a search or removed by a refresh are never deleted.
@@ -119,7 +117,7 @@
         {#if !hub.images.length}
           <p class="text-sm text-ink-2">{t('images.empty')}</p>
         {:else}
-          <TableControls {view} id="hub-published-images" bind:search />
+          <TableControls {view} />
           {#if !visible.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
           {#if deletable.length > 1}
             <div class="flex flex-wrap items-center gap-3">

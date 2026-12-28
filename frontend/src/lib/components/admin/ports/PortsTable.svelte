@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t as tc } from '$lib/i18n/ns/common';
 	import type { Snippet } from 'svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import TableControls from '$lib/components/ui/TableControls.svelte';

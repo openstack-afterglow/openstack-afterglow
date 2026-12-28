@@ -140,5 +140,6 @@
 	"reorder.picked": "{name}を持ち上げました。{total}件中{position}番目",
 	"reorder.moved": "{name}：{total}件中{position}番目",
 	"reorder.dropped": "{name}を{position}番目に置きました",
-	"reorder.cancelled": "{name}の並べ替えをキャンセルしました"
+	"reorder.cancelled": "{name}の並べ替えをキャンセルしました",
+	"table.applyQuery": "照会する"
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as tl } from '$lib/i18n/ns/common';
 	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';

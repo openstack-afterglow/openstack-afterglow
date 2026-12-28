@@ -61,7 +61,8 @@ async function openFilter(column: string) {
 }
 async function keepOnly(column: string, value: string) {
 	const filter = await openFilter(column);
-	await fireEvent.click(filter.getByRole('button', { name: tc('table.selectNone') }));
+	const reset = filter.getByRole<HTMLButtonElement>('button', { name: tc('table.resetFilter') });
+	if (!reset.disabled) await fireEvent.click(reset);
 	await fireEvent.click(filter.getByRole('checkbox', { name: value }));
 	await fireEvent.click(filter.getByRole('button', { name: tc('actions.close') }));
 }
@@ -198,9 +199,12 @@ describe('users of every domain', () => {
 		expect(results()).toBe('5,000 of 5,000 users');
 		expect(shown()[0]).toBe('bulk-04999');
 		expect(shown()).toHaveLength(20);
-		await fireEvent.input(screen.getByPlaceholderText(t('userPage.searchPlaceholder')), { target: { value: '^bulk-00000$' } });
+		const nameFilter = await openFilter(t('userTable.name'));
+		await fireEvent.input(nameFilter.getByRole('searchbox'), { target: { value: '^bulk-00000$' } });
+		await fireEvent.click(nameFilter.getByRole('checkbox', { name: 'bulk-00000' }));
 		await waitFor(() => expect(shown()).toEqual(['bulk-00000']));
-		await fireEvent.input(screen.getByPlaceholderText(t('userPage.searchPlaceholder')), { target: { value: '' } });
+		await fireEvent.click(nameFilter.getByRole('button', { name: tc('table.resetFilter') }));
+		await fireEvent.click(nameFilter.getByRole('button', { name: tc('actions.close') }));
 		await waitFor(() => expect(shown()).toHaveLength(20));
 		await keepOnly('Project roles', 'auditor');
 		expect(shown()).toEqual(['bulk-04000', 'bulk-03000', 'bulk-02000', 'bulk-01000', 'bulk-00000']);

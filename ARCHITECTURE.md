@@ -1680,7 +1680,7 @@ Ubuntu22.04 스토리지의 격리 CPython3.12.11은 원 standalone executable�
 
 ### 공용 목록 필터
 
-`TableColumnHeader`의 메뉴와 좁은 화면의 필터 시트는 공용 필터 본문과 `createTableView` 상태를 사용한다. 값 선택이 없으면 해당 열은 제한하지 않는다. `TableState`는 행 영역에서 로딩·오류·빈 결과를 구분한다. 관리자 그룹 디렉터리와 저장된 도메인 쿼터 상한은 도메인 선택 없이 읽는다.
+`TableColumnHeader`의 메뉴와 좁은 화면의 필터 시트는 공용 필터 본문과 `createTableView` 상태를 사용한다. 값 선택이 없으면 해당 열은 제한하지 않는다. 서버 조회형 시트는 정렬과 서버 필터 선택을 모아 한 번에 적용하고, 로컬 열 필터는 즉시 반영한다. `TableState`는 행 영역에서 로딩·오류·빈 결과를 구분한다. 관리자 그룹 디렉터리와 저장된 도메인 쿼터 상한은 도메인 선택 없이 읽는다.
 
 ### 관리자 서비스 목록 필터·정렬
 
@@ -2762,9 +2762,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "23872409921aa65a6d83281b3a2f6c025c6b8aad8694282a6bda672f45336fb8",
-  "reviewed_at": "2026-12-28T13:19:39Z",
-  "summary": "Restore shared column filters, table body states and cross-domain admin directories"
+  "source_sha256": "072a92f3b8ccde942c9db788a95fbf77af2bcd943b9503a87c41da6b37054377",
+  "reviewed_at": "2026-12-28T13:43:09Z",
+  "summary": "Preserve batched provider queries in mobile filters and repair table migration regressions"
 }
 ```
 <!-- architecture-review:end -->

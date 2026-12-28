@@ -8,9 +8,9 @@ import { t } from '$lib/i18n/ns/common';
 type Scope = HTMLElement;
 
 const SUFFIX = 'COLUMN';
-const [before, after] = t('table.filterColumn', { column: SUFFIX }).split(SUFFIX);
 
 function triggers(root: Scope): { column: string; button: HTMLButtonElement }[] {
+	const [before, after = ''] = t('table.filterColumn', { column: SUFFIX }).split(SUFFIX);
 	return [...root.querySelectorAll<HTMLButtonElement>('button.column-filter')].flatMap((button) => {
 		const name = button.getAttribute('aria-label') ?? '';
 		return name.startsWith(before) && name.endsWith(after) ? [{ column: name.slice(before.length, name.length - after.length), button }] : [];

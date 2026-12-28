@@ -2,7 +2,7 @@
 	import { getContext } from 'svelte';
 	import { t } from '$lib/i18n/ns/common';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
-	import { TABLE_VIEW_VISIBILITY, type TableColumn, type TableView } from '$lib/utils/tableView.svelte';
+	import { TABLE_VIEW_VISIBILITY, type TableColumn, type TableSort, type TableView } from '$lib/utils/tableView.svelte';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import SelectInput from './SelectInput.svelte';
@@ -11,7 +11,7 @@
 
 	/**
 	 * Mobile card-mode replacement for the per-column control row: one trigger opens a full-width
-	 * sheet. Every choice changes the rows at once, as in the column headings.
+	 * sheet. Local choices change rows immediately; provider queries are applied together.
 	 */
 	let { view }: { view: TableView<Row> } = $props();
 
@@ -19,6 +19,43 @@
 	const ownerVisible = getContext<(() => boolean) | undefined>(TABLE_VIEW_VISIBILITY);
 	let open = $state(false);
 	let expanded = $state<string | null>(null);
+	let draftSort = $state<TableSort | null>(null);
+	let draftFilters = $state<Record<string, string[]>>({});
+	const nativeQuery = $derived(view.columns.some((column) => column.onFilterChange));
+	const currentSort = $derived(open && nativeQuery ? draftSort : view.sort);
+
+	function changeSort(sort: TableSort | null) {
+		if (nativeQuery) draftSort = sort;
+		else view.setSort(sort);
+	}
+
+	function chosen(key: string): string[] {
+		return (open ? draftFilters[key] : undefined) ?? view.selected(key);
+	}
+
+	const sheetView = new Proxy<TableView<Row>>({} as TableView<Row>, {
+		get(_target, key) {
+			if (key === 'selected') return chosen;
+			if (key === 'setFilter' || key === 'clearFilter') return (columnKey: string, values: string[] = []) => {
+				if (view.columns.some((column) => column.key === columnKey && column.onFilterChange)) {
+					draftFilters = { ...draftFilters, [columnKey]: values };
+				} else view.setFilter(columnKey, values);
+			};
+			return Reflect.get(view, key);
+		},
+	});
+
+	function applyQuery() {
+		for (const [key, values] of Object.entries(draftFilters)) view.setFilter(key, values);
+		view.setSort(draftSort);
+		closeSheet();
+	}
+
+	function resetSheet() {
+		if (!nativeQuery) return view.reset();
+		draftSort = null;
+		for (const column of filterColumns) sheetView.clearFilter(column.key);
+	}
 
 	const sortColumns = $derived(view.columns.filter((column) => column.sortable !== false));
 	const filterColumns = $derived(view.columns.filter((column) => column.filterable !== false));
@@ -27,10 +64,12 @@
 
 	function conditionCount(column: TableColumn<Row>): number {
 		const range = column.rangeFilter;
-		return view.selected(column.key).length + (range && (range.min() || range.max()) ? 1 : 0);
+		return chosen(column.key).length + (range && (range.min() || range.max()) ? 1 : 0);
 	}
 
 	function openSheet() {
+		draftSort = view.sort;
+		draftFilters = {};
 		expanded = (filterColumns.find((column) => conditionCount(column) > 0) ?? (filterColumns.length === 1 ? filterColumns[0] : undefined))?.key ?? null;
 		open = true;
 	}
@@ -62,16 +101,16 @@
 				<section class="sheet-section" aria-labelledby={`${uid}-sort-heading`}>
 					<h3 id={`${uid}-sort-heading`} class="sheet-heading">{t('table.sortOrder')}</h3>
 					<Field label={t('table.sortBy')} for={`${uid}-sort-key`}>
-						<SelectInput id={`${uid}-sort-key`} value={view.sort?.key ?? ''} onchange={(event) => { const key = (event.currentTarget as HTMLSelectElement).value; view.setSort(key ? { key, direction: view.sort?.direction ?? 'asc' } : null); }}>
+						<SelectInput id={`${uid}-sort-key`} value={currentSort?.key ?? ''} onchange={(event) => { const key = (event.currentTarget as HTMLSelectElement).value; changeSort(key ? { key, direction: currentSort?.direction ?? 'asc' } : null); }}>
 							<option value="">{t('table.none')}</option>
 							{#each sortColumns as column (column.key)}<option value={column.key}>{column.label}</option>{/each}
 						</SelectInput>
 					</Field>
-					{#if view.sort}
-						{@const sort = view.sort}
+					{#if currentSort}
+						{@const sort = currentSort}
 						<div class="sort-direction" role="group" aria-label={t('table.sortOrder')}>
-							<Button variant="ghost" size="sm" ariaPressed={sort.direction === 'asc'} onclick={() => view.setSort({ key: sort.key, direction: 'asc' })}>{t('table.ascending')}</Button>
-							<Button variant="ghost" size="sm" ariaPressed={sort.direction === 'desc'} onclick={() => view.setSort({ key: sort.key, direction: 'desc' })}>{t('table.descending')}</Button>
+							<Button variant="ghost" size="sm" ariaPressed={sort.direction === 'asc'} onclick={() => changeSort({ key: sort.key, direction: 'asc' })}>{t('table.ascending')}</Button>
+							<Button variant="ghost" size="sm" ariaPressed={sort.direction === 'desc'} onclick={() => changeSort({ key: sort.key, direction: 'desc' })}>{t('table.descending')}</Button>
 						</div>
 					{/if}
 				</section>
@@ -87,12 +126,13 @@
 							<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
 						</button>
 					</h3>
-					{#if expanded === column.key}<TableColumnFilter {view} {column} layout="sheet" />{/if}
+					{#if expanded === column.key}<TableColumnFilter view={sheetView} {column} layout="sheet" />{/if}
 				</section>
 			{/each}
 			{#snippet footer()}
-				<Button variant="ghost" size="md" disabled={!activeCount && !view.sort} onclick={() => view.reset()}>{t('table.resetView')}</Button>
-				<Button variant="primary" size="md" onclick={closeSheet}>{t('table.showRows', { count: view.rows.length.toLocaleString(intlLocale()) })}</Button>
+				<Button variant="ghost" size="md" disabled={!activeCount && !currentSort} onclick={resetSheet}>{t('table.resetView')}</Button>
+				{#if nativeQuery}<Button variant="primary" size="md" onclick={applyQuery}>{t('table.applyQuery')}</Button>
+				{:else}<Button variant="primary" size="md" onclick={closeSheet}>{t('table.showRows', { count: view.rows.length.toLocaleString(intlLocale()) })}</Button>{/if}
 			{/snippet}
 		</SlideOver>
 	</div>

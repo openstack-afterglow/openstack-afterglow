@@ -140,5 +140,6 @@
 	"reorder.picked": "Đã nhấc {name}, vị trí {position} trên {total}",
 	"reorder.moved": "{name}: vị trí {position} trên {total}",
 	"reorder.dropped": "Đã thả {name} ở vị trí {position}",
-	"reorder.cancelled": "Đã hủy sắp xếp {name}"
+	"reorder.cancelled": "Đã hủy sắp xếp {name}",
+	"table.applyQuery": "Tra cứu"
 }

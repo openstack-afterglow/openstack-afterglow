@@ -52,7 +52,8 @@ async function keepOnly(column: string, value: string) {
 	const name = tc('table.filterColumn', { column });
 	await fireEvent.click(header().getByRole('button', { name }));
 	const filter = within(await screen.findByRole('dialog', { name }));
-	await fireEvent.click(filter.getByRole('button', { name: tc('table.selectNone') }));
+	const reset = filter.getByRole<HTMLButtonElement>('button', { name: tc('table.resetFilter') });
+	if (!reset.disabled) await fireEvent.click(reset);
 	await fireEvent.click(filter.getByRole('checkbox', { name: value }));
 	await fireEvent.click(filter.getByRole('button', { name: tc('actions.close') }));
 }

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { writable } from 'svelte/store';
 import { t as commonT } from '$lib/i18n/ns/common';
 import { t } from '$lib/i18n/ns/admin-compute';
@@ -33,6 +32,7 @@ const listRequests = () => mockGet.mock.calls.map(([path]) => String(path)).filt
 
 const query = (path: string) => new URL(path, 'https://example.test').searchParams;
 const row = { id: 'vm', name: 'Listed instance', status: 'ACTIVE', project_id: 'project', fixed_ips: ['10.0.0.1', '2001:db8::1'], floating_ips: ['203.0.113.5', '2001:db8:2::5'] };
+const expand = (sheet: HTMLElement, column: string) => fireEvent.click(within(sheet).getByRole('button', { name: commonT('table.filterColumn', { column }) }));
 const apply = () => fireEvent.click(screen.getByRole('button', { name: commonT('table.apply') }));
 
 describe('admin instances mobile filter sheet', () => {
@@ -56,9 +56,11 @@ describe('admin instances mobile filter sheet', () => {
 		const sheet = screen.getByRole('dialog', { name: commonT('table.filtersTitle') });
 		await fireEvent.change(within(sheet).getByRole('combobox', { name: commonT('table.sortBy') }), { target: { value: 'name' } });
 		await fireEvent.click(within(sheet).getByRole('button', { name: commonT('table.descending') }));
+		await expand(sheet, t('instances.table.status'));
 		await fireEvent.click(within(sheet).getByRole('checkbox', { name: 'SHUTOFF' }));
-		const nameSection = within(within(sheet).getByText(commonT('table.filterColumn', { column: t('instances.table.name') })).closest('details') as HTMLElement);
-		await fireEvent.input(nameSection.getByRole('textbox', { name: commonT('table.filterValue') }), { target: { value: 'web' } });
+		await expand(sheet, t('instances.table.name'));
+		await fireEvent.input(within(sheet).getByRole('textbox', { name: commonT('table.filterValue') }), { target: { value: 'web' } });
+		await fireEvent.click(within(sheet).getByRole('button', { name: commonT('table.apply') }));
 		expect(listRequests()).toHaveLength(before);
 
 		await fireEvent.click(within(sheet).getByRole('button', { name: commonT('table.applyQuery') }));
@@ -78,12 +80,15 @@ describe('admin instances mobile filter sheet', () => {
 		for (const address of row.fixed_ips) expect(fixed.getByText(address)).toBeTruthy();
 		for (const address of row.floating_ips) expect(floating.getByText(address)).toBeTruthy();
 		const before = listRequests().length;
-		await filterRows('^2001:db8::');
-		expect(screen.getByText(row.name)).toBeTruthy();
-		await filterRows('^2001:db8:2::');
-		expect(screen.getByText(row.name)).toBeTruthy();
-		await filterRows('no-ip-matches');
-		await waitFor(() => expect(screen.queryByText(row.name)).toBeNull());
+		await fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${commonT('table.filters')}`) }));
+		const sheet = screen.getByRole('dialog', { name: commonT('table.filtersTitle') });
+		for (const [column, address] of [[t('instances.table.fixedIp'), row.fixed_ips[1]], [t('instances.table.floatingIp'), row.floating_ips[1]]]) {
+			await expand(sheet, column);
+			await fireEvent.input(within(sheet).getByRole('searchbox'), { target: { value: address } });
+			await fireEvent.click(within(sheet).getByRole('checkbox', { name: address }));
+			expect(screen.getByText(row.name)).toBeTruthy();
+		}
+		await fireEvent.click(within(sheet).getByRole('button', { name: commonT('table.applyQuery') }));
 		expect(listRequests()).toHaveLength(before);
 	});
 

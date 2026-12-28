@@ -100,15 +100,17 @@ describe('mobile card-mode table filter sheet', () => {
 		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Active' }));
 		await openSection('Name');
 		await fireEvent.input(within(dialog).getByRole('textbox', { name: t('table.filterValue') }), { target: { value: 'provider-id' } });
-		expect(onNativeChange.mock.calls).toEqual([['status', ['paused']], ['status', ['active']]]);
+		expect(onNativeChange).not.toHaveBeenCalled();
 		await fireEvent.click(within(dialog).getByRole('button', { name: t('table.apply') }));
-		expect(onNativeChange).toHaveBeenLastCalledWith('name', ['provider-id']);
+		expect(onNativeChange).not.toHaveBeenCalled();
 		await openSection('Size');
 		await fireEvent.input(within(dialog).getByRole('textbox', { name: t('table.minimum') }), { target: { value: '10' } });
 		expect(onRangeChange).not.toHaveBeenCalled();
 		await fireEvent.click(within(dialog).getByRole('button', { name: t('table.apply') }));
 		await fireEvent.click(within(dialog).getByRole('button', { name: t('table.apply') }));
 		expect(onRangeChange.mock.calls).toEqual([['10', '']]);
+		await fireEvent.click(within(dialog).getByRole('button', { name: t('table.applyQuery') }));
+		expect(onNativeChange.mock.calls).toEqual([['status', ['active']], ['name', ['provider-id']]]);
 		expect(trigger().getAttribute('aria-label')).toBe(t('table.filtersActive', { count: '3' }));
 	});
 

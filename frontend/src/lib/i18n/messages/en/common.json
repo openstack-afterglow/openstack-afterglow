@@ -140,5 +140,6 @@
 	"reorder.picked": "Picked up {name}, position {position} of {total}",
 	"reorder.moved": "{name}: position {position} of {total}",
 	"reorder.dropped": "Dropped {name} at position {position}",
-	"reorder.cancelled": "Reordering {name} cancelled"
+	"reorder.cancelled": "Reordering {name} cancelled",
+	"table.applyQuery": "Search"
 }

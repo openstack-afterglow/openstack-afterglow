@@ -140,5 +140,6 @@
 	"reorder.picked": "{name} diangkat, kedudukan {position} daripada {total}",
 	"reorder.moved": "{name}: kedudukan {position} daripada {total}",
 	"reorder.dropped": "{name} dilepaskan di kedudukan {position}",
-	"reorder.cancelled": "Susunan semula {name} dibatalkan"
+	"reorder.cancelled": "Susunan semula {name} dibatalkan",
+	"table.applyQuery": "Cari"
 }
