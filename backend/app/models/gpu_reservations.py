@@ -488,3 +488,12 @@ class GpuBookingQuotaUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     limit: StrictInt | None = Field(ge=0, le=2**31 - 1)
+
+
+class GpuBookingAccessWindowUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    pre_enabled: bool
+    pre_minutes: int = Field(ge=0, le=120)
+    post_enabled: bool
+    post_minutes: int = Field(ge=0, le=120)

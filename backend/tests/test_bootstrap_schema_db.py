@@ -11,6 +11,7 @@ from datetime import datetime
 
 import pytest
 from sqlalchemy import inspect, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from scripts.baseline_migrations import MigrationLedgerError
@@ -318,3 +319,33 @@ async def test_sql134_uses_the_database_character_set_on_both_creation_paths(can
     await bootstrap_database(url)  # The upgrade of a release without shared volumes.
     await bootstrap_database(url)
     await verify_database(url)
+
+
+async def test_booking_access_window_upgrades_database_without_sql148_or_sql149(canonical_schema):
+    url, engine, _ = canonical_schema
+    await bootstrap_database(url)
+    async with engine.begin() as conn:
+        await conn.exec_driver_sql("DROP TABLE gpu_booking_access_window")
+        await conn.exec_driver_sql("ALTER TABLE gpu_reservations DROP COLUMN session_end_report")
+    with pytest.raises(MigrationLedgerError):
+        await verify_database(url)
+    await bootstrap_database(url)
+    await verify_database(url)
+
+    async with engine.begin() as conn:
+        await conn.exec_driver_sql(
+            "INSERT INTO gpu_booking_access_window VALUES ('booking-domain', TRUE, 0, FALSE, 120)"
+        )
+    await bootstrap_database(url)
+    async with engine.connect() as conn:
+        result = await conn.exec_driver_sql("SELECT pre_minutes, post_minutes FROM gpu_booking_access_window")
+        assert result.one() == (0, 120)
+        for pre, post in ((-1, 0), (121, 0), (0, -1), (0, 121)):
+            with pytest.raises(DBAPIError) as refusal:
+                await conn.execute(
+                    text("INSERT INTO gpu_booking_access_window VALUES ('invalid', TRUE, :pre, TRUE, :post)"),
+                    {"pre": pre, "post": post},
+                )
+            assert refusal.value.orig.args[0] == 4025  # MariaDB CHECK constraint violation.
+            expected = "pre" if pre not in range(121) else "post"
+            assert f"ck_gpu_booking_{expected}_minutes" in str(refusal.value.orig)

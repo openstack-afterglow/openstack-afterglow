@@ -329,6 +329,7 @@
 	"quota.saveFailed": "Could not save the booking quota.",
 	"quota.noUsers": "No users to display.",
 	"sessionEnd.checking": "Session cleanup is being retried. The allocation remains blocked.",
+	"sessionEnd.login_open": "The GPUs have been released. Only SSH for copying files is still open for a while.",
 	"sessionEnd.ended": "Your session has ended.",
 	"sessionEnd.report": "Session end report",
 	"sessionEnd.found": "Processes found (sample)",
@@ -344,5 +345,19 @@
 	"sessionEnd.system_unit_active": "A system service configured for this account is still active.",
 	"sessionEnd.system_unit_scan_incomplete": "System service inspection could not be completed.",
 	"sessionEnd.rootless_stopped": "Rootless Docker daemon and containers verified stopped",
-	"sessionEnd.rootless_cleanup_incomplete": "Could not verify Rootless Docker shutdown."
+	"sessionEnd.rootless_cleanup_incomplete": "Could not verify Rootless Docker shutdown.",
+	"loginWindow.title": "SSH access window",
+	"loginWindow.policy": "Applies to new or edited resident and external bookings. GPU time stays the same.",
+	"loginWindow.pre": "Allow early SSH access",
+	"loginWindow.post": "Allow SSH after the booking",
+	"loginWindow.minutes": "Minutes (0–120)",
+	"loginWindow.postNote": "When a booking ends, only programs and containers using a GPU are stopped and GPUs are blocked. SSH stays open for this long to copy files. If the release of the GPUs cannot be verified, access closes at once. The setting at the end of the booking applies.",
+	"loginWindow.after": "The booking has ended. You can copy files over SSH until {time}. GPUs are not available.",
+	"loginWindow.load": "Could not load the SSH policy.",
+	"loginWindow.save": "Could not save the SSH policy.",
+	"loginWindow.invalid": "Enter a whole number from 0 to 120 in each field.",
+	"loginWindow.range": "SSH: {start} – {end}",
+	"loginWindow.reconnect": "Reconnect when the booking starts. GPUs are available only from {start} to {end}.",
+	"loginWindow.pending": "Early SSH requested from {time}; waiting for the server to verify GPU isolation.",
+	"loginWindow.blocked": "Early SSH did not open. The server could not verify safe access or another booking has priority."
 }

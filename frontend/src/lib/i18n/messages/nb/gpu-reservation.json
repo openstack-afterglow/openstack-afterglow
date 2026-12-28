@@ -329,6 +329,7 @@
 	"quota.saveFailed": "Kunne ikke lagre bestillingskvoten.",
 	"quota.noUsers": "Ingen brukere å vise.",
 	"sessionEnd.checking": "Øktoppryddingen prøves på nytt. Ressursen kan ennå ikke tildeles.",
+	"sessionEnd.login_open": "GPU-ene er frigitt. Bare SSH for å kopiere filer er åpen en stund til.",
 	"sessionEnd.ended": "Økten din er avsluttet.",
 	"sessionEnd.report": "Rapport om øktavslutning",
 	"sessionEnd.found": "Prosesser funnet (utvalg)",
@@ -344,5 +345,19 @@
 	"sessionEnd.system_unit_active": "En systemtjeneste konfigurert for denne kontoen er fortsatt aktiv.",
 	"sessionEnd.system_unit_scan_incomplete": "Kunne ikke fullføre kontrollen av systemtjenester.",
 	"sessionEnd.rootless_stopped": "Bekreftet at Rootless Docker-tjenesten og containerne er stoppet",
-	"sessionEnd.rootless_cleanup_incomplete": "Kunne ikke bekrefte at Rootless Docker er stoppet."
+	"sessionEnd.rootless_cleanup_incomplete": "Kunne ikke bekrefte at Rootless Docker er stoppet.",
+	"loginWindow.title": "Tidsrom for SSH-tilgang",
+	"loginWindow.policy": "Gjelder nye eller endrede reservasjoner av faste og eksterne servere. GPU-tiden endres ikke.",
+	"loginWindow.pre": "Tillat tidlig SSH-tilgang",
+	"loginWindow.post": "Tillat SSH-tilgang etter reservasjonen",
+	"loginWindow.minutes": "Minutter (0–120)",
+	"loginWindow.postNote": "Når en reservasjon slutter, stoppes bare programmer og containere som bruker en GPU, og GPU-ene sperres. SSH holdes åpen så lenge for å kopiere filer. Hvis det ikke kan bekreftes at GPU-ene er frigitt, stenges tilgangen med en gang. Innstillingen når reservasjonen slutter, gjelder.",
+	"loginWindow.after": "Reservasjonen er avsluttet. Du kan kopiere filer over SSH til {time}. GPU-er er ikke tilgjengelige.",
+	"loginWindow.load": "Kunne ikke laste reglene for SSH-tilgang.",
+	"loginWindow.save": "Kunne ikke lagre reglene for SSH-tilgang.",
+	"loginWindow.invalid": "Skriv inn et heltall fra 0 til 120 i hvert felt.",
+	"loginWindow.range": "SSH: {start}–{end}",
+	"loginWindow.reconnect": "Koble til på nytt når reservasjonen starter. GPU-er kan bare brukes fra {start} til {end}.",
+	"loginWindow.pending": "Tidlig SSH-tilgang er forespurt fra {time}. Venter på bekreftelse av GPU-isolering.",
+	"loginWindow.blocked": "Tidlig SSH-tilgang ble ikke åpnet. Serveren kunne ikke bekrefte sikker tilgang, eller en annen reservasjon har prioritet."
 }

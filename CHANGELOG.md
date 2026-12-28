@@ -9,11 +9,13 @@
 
 ### Fixed
 
+- SQL147 직후 아직 적용하지 않은 SQL148을 검사해 기존 DB 업그레이드가 중단될 수 있던 부트스트랩 순서를 수정했습니다.
 - 이미지·채팅·미디어 모델 선택기와 관리자 레지스트리가 Lumen의 공통 표시 순위를 사용합니다. 공급자 그룹과 관리자 수동 순서는 유지하고, 자동 정렬은 높은 티어와 최신 버전을 우선합니다.
 - 예약 타임라인을 축소했을 때 짧은 예약 블록이 뒤 예약 영역까지 넘쳐 겹쳐 보이던 문제를 고쳤습니다. 블록 폭은 실제 시간과 같고, 뒤에 빈 자리가 있을 때만 누르기 쉽게 최대 8px까지(다음 예약·현재 시각을 넘지 않게) 넓힙니다. 끌어서 선택하는 미리보기도 테두리가 폭을 늘리지 않습니다.
 
 ### Changed
 
+- 새로 만들거나 수정한 상주·외부 서버 예약은 게스트가 GPU 전체 차단을 확인하면 기본 15분 전부터 SSH로 접속할 수 있습니다. GPU 사용은 예약 시간에만 제공하며 시작 시 다시 접속해야 합니다. 주문형 VM은 더 일찍 부팅하지 않습니다.
 - 이미지 스튜디오를 화면 전체를 쓰는 갤러리로 다시 설계했습니다. 이미지는 저장된 가로·세로 비율 그대로 자르지 않고 정렬된 행으로 보이며, 프롬프트·작성자·비용은 가리키거나 초점을 두었을 때와 큰 상세 화면에만 보입니다. 입력창은 아래에 작게 붙어 있다가 입력을 시작하면 화면 가운데(휴대폰은 전체 화면)로 올라와 모델·크기·품질·개수·스타일·고급 설정·공유를 고를 수 있고, `Esc`로 닫아도 초안이 남습니다. 진행·실패·취소 작업은 갤러리 타일로 보이며 "작업 결과"와 "이 브라우저의 작업" 영역은 없앴습니다.
 - Image Studio is now an edge-to-edge gallery: pictures keep their own aspect ratio in justified rows without cropping, details appear on hover, focus or in a large viewer, and a small docked prompt moves to a centered (full screen on phones) overlay with all options when you start typing. Running, failed and canceled jobs are tiles in the grid; the separate result and browser-job sections are gone.
 - 갤러리 이미지는 화면 근처에 온 것만 한 번에 최대 4개씩 내려받고, 받은 이미지는 탭을 바꿔도 다시 받지 않습니다. 완성된 이미지에는 점 효과 대신 단순한 자리 표시를 씁니다.
@@ -26,6 +28,8 @@
 
 ### Added
 
+- 도메인 관리자용 예약 SSH 유예 정책 API를 추가했습니다. 예약 전과 후를 각각 0–120분으로 조절하거나 끌 수 있습니다.
+- 상주·외부 서버 예약이 끝나거나 **지금 끝내기**를 눌러도 기본 15분 동안 SSH로 파일을 복사할 수 있습니다. GPU를 쓰는 프로그램과 컨테이너만 종료하고 GPU를 차단하며, 반납이 확인되면 같은 GPU의 다음 예약이 바로 시작됩니다. 확인할 수 없으면 기존처럼 즉시 전체 정리합니다.
 - 예약 서버에 원래 있던 로그인 계정(이후에 만든 계정 포함)도 rootless Docker를 선택해 쓸 수 있습니다. `docker --context rootless`로 사용하며 기본 `docker`, 시스템 데몬과 컨테이너, `docker` 그룹은 바뀌지 않습니다. linger 없이 첫 명령에서 데몬이 시작하고, 추가한 항목은 서버에 기록되어 되돌릴 수 있습니다.
 - Existing login accounts on reservation servers (and accounts created later) can opt into rootless Docker with `docker --context rootless`. The default `docker`, the system daemon and its containers and the `docker` group are unchanged; the daemon starts on first use without lingering, and every addition is recorded and reversible.
 

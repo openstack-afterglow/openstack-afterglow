@@ -115,12 +115,13 @@ devices_seen() {
     awk '$2 == "nvidia-uvm" { print }' /proc/devices
 }
 
-limit_properties() { # for $booked; no wholesale character or block access
+limit_properties() { # allocation selector; for $booked; no wholesale character or block access
     local entry minor
     # Keep the standard pseudo-devices (systemd's closed baseline), PTYs and TUN.
     # Never grant DRM, modeset, MIG capability nodes or arbitrary device classes.
-    props=(DevicePolicy=closed DeviceAllow= 'DeviceAllow=char-pts rw' 'DeviceAllow=/dev/char/10:200 rw'
-        'DeviceAllow=/dev/char/195:255 rw' 'DeviceAllow=char-nvidia-uvm rw')
+    props=(DevicePolicy=closed DeviceAllow= 'DeviceAllow=char-pts rw' 'DeviceAllow=/dev/char/10:200 rw')
+    [ "${1-}" != none ] || return 0
+    props+=('DeviceAllow=/dev/char/195:255 rw' 'DeviceAllow=char-nvidia-uvm rw')
     # Do not declare support if UVM could not be initialized.
     [ -c /dev/nvidia-uvm ] && [ -c /dev/nvidiactl ] && grep -q ' nvidia-uvm$' /proc/devices || return 1
     for entry in "${booked[@]}"; do
@@ -159,19 +160,25 @@ probe='for path; do
 done
 cat /proc/self/cgroup'
 
-verify_limit() { # for $uid and $booked
+verify_limit() { # allocation selector; for $uid and $booked
     local file minor answer entry open=() closed=("$test_node")
     # A number of the driver without a device: refused with the limit, and only with it.
     rm -f -- "$test_node"
     mknod -m 0666 "$test_node" c 195 253 2>/dev/null || return 1
-    for file in "$nvidia"/gpus/*; do
-        minor=$(gpu_minor "${file##*/}") || { rm -f -- "$test_node"; return 1; }
-        case " ${booked[*]} " in
-        *" ${file##*/} "*) open+=("/dev/nvidia$minor") ;;
-        *) closed+=("/dev/nvidia$minor") ;;
-        esac
-    done
-    for file in /dev/nvidiactl /dev/nvidia-uvm; do if [ -c "$file" ]; then open+=("$file"); fi; done
+    if [[ ${1-} == none ]]; then
+        for file in /dev/nvidia* /dev/nvidia-caps/* /dev/dri/* /dev/kfd /dev/vfio/*; do
+            if [ -c "$file" ]; then closed+=("$file"); fi
+        done
+    else
+        for file in "$nvidia"/gpus/*; do
+            minor=$(gpu_minor "${file##*/}") || { rm -f -- "$test_node"; return 1; }
+            case " ${booked[*]} " in
+            *" ${file##*/} "*) open+=("/dev/nvidia$minor") ;;
+            *) closed+=("/dev/nvidia$minor") ;;
+            esac
+        done
+        for file in /dev/nvidiactl /dev/nvidia-uvm; do if [ -c "$file" ]; then open+=("$file"); fi; done
+    fi
     answer=$(in_slice /bin/bash -c "$probe" bash "${open[@]}" "${closed[@]}") || answer=''
     rm -f -- "$test_node"
     grep -q "/user-$uid\.slice/" <<< "$answer" || return 1
@@ -202,7 +209,7 @@ limit_supported() {
     limit_reason=cgroup
     [ "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs ] || return 1
     limit_reason=driver
-    [ -d "$nvidia/gpus" ] || return 1
+    [[ ${1-} == none || -d $nvidia/gpus ]] || return 1
     limit_reason=login
     grep -q "/user-${SUDO_UID:-none}\.slice/" /proc/self/cgroup || return 1
     limit_reason=''
@@ -294,6 +301,16 @@ sudo_way() {
     case $answer in '' | *"not allowed to run sudo"*) ;; *) add_way sudo ;; esac
 }
 
+grace_has_no_sudo() {
+    local answer rc=0
+    answer=$(timeout 10 sudo -n -l -U "$user" 2>&1 </dev/null) || rc=$?
+    # A timeout, missing command, broken sudoers or unknown response is not proof of a safe grant.
+    if [[ $rc == 0 || $rc == 1 ]]; then
+        case $answer in *"User $user is not allowed to run sudo on "*) return 0 ;; esac
+    fi
+    return 1
+}
+
 outside() { # a program of the account runs outside of its slice
     local pid
     for pid in $(cat /proc/[0-9]*/status 2>/dev/null | awk -v uid="$uid" '
@@ -349,7 +366,7 @@ record_limit() { # booking indices
 
 apply_limit() { # booking indices; for $booked
     limit_reason=mapping
-    (( ${#booked[@]} > 0 )) && limit_properties || return 1
+    { [[ $2 == none ]] || (( ${#booked[@]} > 0 )); } && limit_properties "$2" || return 1
     limit_reason=apply
     # The record comes first: whatever is interrupted after it can be found and taken back.
     local directory=$boot_slices/user-$uid.slice.d
@@ -358,7 +375,7 @@ apply_limit() { # booking indices; for $booked
         printf '%s\n' '# Written by Afterglow' '[Slice]' 'DevicePolicy=closed' 'DeviceAllow=' 'DeviceAllow=char-pts rw' |
         put "$directory/40-afterglow-gpu-limit.conf" 0644 && set_limit --runtime || return 1
     limit_reason=verify
-    verify_limit || return 1
+    verify_limit "$2" || return 1
     { record_limit "$1" "$2" && printf 'seen %s\n' "$(devices_seen | sha256sum)"; } |
         put "$state/$user.gpu-limit" 0600 || return 1
     limit_reason=''
@@ -388,6 +405,36 @@ clear_limit() {
     allow_jobs || return 1
     rm -f -- "$state/$user.gpu-limit" "$state/$user.gpu-state"
     remove_boot
+}
+
+# Updating the device policy does not revoke open files or contexts. The account must not have had compute access for the
+# marked booking, or the caller ends every holder afterwards (``end_audit release``). The caller closes the account on any
+# failure, without clearing the deny policy.
+deny_all_gpus() { # booking
+    local booking_id=$1
+    booked=() ways='' limit_reason=''
+    if limit_supported none; then
+        limit_reason=jobs
+        if deny_jobs; then
+            if [[ $(record_of booking) == "$booking_id" && $(record_of indices) == none ]] && limit_current; then
+                limit_reason=verify
+                if verify_limit none; then limit_reason=''; fi
+            elif apply_limit "$booking_id" none; then
+                limit_reason=apply
+                if install_boot; then limit_reason=''; fi
+            fi
+            if [[ ! $limit_reason ]]; then
+                if ! grace_has_no_sudo; then add_way sudo; fi
+                if ! id -nG -- "$user" >/dev/null 2>&1; then limit_reason=verify; fi
+                account_ways
+                host_ways
+                if outside; then limit_reason=outside; fi
+            fi
+        fi
+    fi
+    write_state "$booking_id" || return 1
+    print_state
+    [[ ! $limit_reason && ! $ways ]]
 }
 
 # Without the limit the booking works as before, and the state says so.
@@ -448,7 +495,7 @@ boot_limits() {
             select_user "${file%.gpu-limit}"
             bind_account || continue
             if limit_current; then continue; fi
-            if ! grep -q ' nvidia-uvm$' /proc/devices; then left=1; continue; fi
+            if [[ $(record_of indices) != none ]] && ! grep -q ' nvidia-uvm$' /proc/devices; then left=1; continue; fi
             entry=$(record_of booking)
             mapfile -t booked < <(record_of gpu)
             if ! apply_limit "$entry" "$(record_of indices)"; then

@@ -12,6 +12,7 @@
 	import GpuAccessPanel from '$lib/components/gpu-reservation/GpuAccessPanel.svelte';
 	import GpuModeSettings from '$lib/components/gpu-reservation/GpuModeSettings.svelte';
 	import GpuBookingQuotaSettings from '$lib/components/gpu-reservation/GpuBookingQuotaSettings.svelte';
+	import GpuBookingAccessWindowSettings from '$lib/components/gpu-reservation/GpuBookingAccessWindowSettings.svelte';
 	import NoticeToasts, { type Notice } from '$lib/components/ui/NoticeToasts.svelte';
 	import GpuBookingQuotaSummary from '$lib/components/gpu-reservation/GpuBookingQuotaSummary.svelte';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
@@ -975,8 +976,9 @@
 		</div>
 	{/if}
 	{#if canManage && tab === 'quota'}
-		<div id="gpu-panel-quota" role="tabpanel" aria-labelledby="gpu-tabs-quota" tabindex="0">
+		<div id="gpu-panel-quota" role="tabpanel" aria-labelledby="gpu-tabs-quota" tabindex="0" class="space-y-4">
 			<GpuBookingQuotaSettings onchanged={loadBookingQuota} />
+			<GpuBookingAccessWindowSettings />
 		</div>
 	{/if}
 	{#if tab === 'reservations'}

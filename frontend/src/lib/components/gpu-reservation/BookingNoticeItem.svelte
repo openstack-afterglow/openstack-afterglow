@@ -32,6 +32,9 @@
 		<div class="flex flex-wrap gap-x-1.5"><dt class="font-medium">{t('reserve.start')}</dt><dd><time datetime={booking.starts_at}>{start}</time></dd></div>
 		<div class="flex flex-wrap gap-x-1.5"><dt class="font-medium">{t('reserve.end')}</dt><dd><time datetime={booking.ends_at}>{date.format(new Date(booking.ends_at))}</time></dd></div>
 	</dl>
+	{#if booking.login_window?.phase === 'post' && booking.login_window.ends_at}
+		<p class="text-sm text-ink-2">{t('loginWindow.after', { time: date.format(new Date(booking.login_window.ends_at)) })}</p>
+	{/if}
 	{#if booking.ssh_command}
 		{#if booking.vpn_required}<p class="text-sm text-ink-2">{t('notice.vpn')}</p>{/if}
 		<code class="rounded-md bg-surface-sunken px-2 py-1.5 text-sm break-all text-ink-1" dir="ltr">{booking.ssh_command}</code>

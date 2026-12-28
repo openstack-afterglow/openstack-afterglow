@@ -329,6 +329,7 @@
 	"quota.saveFailed": "Tidak dapat menyimpan kuota tempahan.",
 	"quota.noUsers": "Tiada pengguna untuk dipaparkan.",
 	"sessionEnd.checking": "Pembersihan sesi sedang dicuba semula. Sumber masih belum boleh diperuntukkan.",
+	"sessionEnd.login_open": "GPU telah dilepaskan. Hanya SSH untuk menyalin fail masih dibuka buat sementara.",
 	"sessionEnd.ended": "Sesi anda telah tamat.",
 	"sessionEnd.report": "Laporan penamatan sesi",
 	"sessionEnd.found": "Proses yang ditemui (sampel)",
@@ -344,5 +345,19 @@
 	"sessionEnd.system_unit_active": "Perkhidmatan sistem yang dikonfigurasi untuk akaun ini masih aktif.",
 	"sessionEnd.system_unit_scan_incomplete": "Pemeriksaan perkhidmatan sistem tidak dapat diselesaikan.",
 	"sessionEnd.rootless_stopped": "Daemon dan bekas Rootless Docker disahkan berhenti",
-	"sessionEnd.rootless_cleanup_incomplete": "Penghentian Rootless Docker tidak dapat disahkan."
+	"sessionEnd.rootless_cleanup_incomplete": "Penghentian Rootless Docker tidak dapat disahkan.",
+	"loginWindow.title": "Tempoh akses SSH",
+	"loginWindow.policy": "Terpakai pada tempahan baharu atau disunting untuk pelayan tetap dan luaran. Masa GPU tidak berubah.",
+	"loginWindow.pre": "Benarkan akses SSH awal",
+	"loginWindow.post": "Benarkan akses SSH selepas tempahan",
+	"loginWindow.minutes": "Minit (0–120)",
+	"loginWindow.postNote": "Apabila tempahan tamat, hanya program dan kontena yang menggunakan GPU dihentikan dan GPU disekat. SSH kekal dibuka selama tempoh ini untuk menyalin fail. Jika pelepasan GPU tidak dapat disahkan, akses ditutup serta-merta. Tetapan semasa tempahan tamat akan digunakan.",
+	"loginWindow.after": "Tempahan telah tamat. Anda boleh menyalin fail melalui SSH hingga {time}. GPU tidak boleh digunakan.",
+	"loginWindow.load": "Dasar akses SSH tidak dapat dimuatkan.",
+	"loginWindow.save": "Dasar akses SSH tidak dapat disimpan.",
+	"loginWindow.invalid": "Masukkan nombor bulat antara 0 hingga 120 dalam setiap medan.",
+	"loginWindow.range": "SSH: {start} hingga {end}",
+	"loginWindow.reconnect": "Sambung semula apabila tempahan bermula. GPU hanya boleh digunakan dari {start} hingga {end}.",
+	"loginWindow.pending": "Akses SSH awal diminta mulai {time}. Menunggu pengesahan pengasingan GPU.",
+	"loginWindow.blocked": "Akses SSH awal tidak dibuka. Pelayan tidak dapat mengesahkan akses selamat atau tempahan lain diberi keutamaan."
 }

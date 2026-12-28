@@ -277,6 +277,13 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 		const ends = current.bookings.filter((row) => row.mine && row.end > now && bookingStatus(row, now) !== 'cancelled').map((row) => row.end);
 		return { used: ends.length, limit: 4, next_release_at: ends.length ? new Date(Math.min(...ends)).toISOString() : null, next_available_at: null };
 	}
+	if ((method === 'GET' || method === 'PUT') && path === `${BASE}/settings/booking-access-window`) {
+		requireManager();
+		return {
+			pre_enabled: true, pre_minutes: 15, post_enabled: true, post_minutes: 15,
+			...(method === 'PUT' ? payload : {}), post_available: true,
+		};
+	}
 	if (method === 'GET' && path === `${BASE}/settings/booking-quota`) {
 		requireManager();
 		return { default_limit: null, system_default: 4, users: [] };

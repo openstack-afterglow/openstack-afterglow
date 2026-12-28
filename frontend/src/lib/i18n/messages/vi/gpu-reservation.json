@@ -329,6 +329,7 @@
 	"quota.saveFailed": "Không lưu được hạn mức đặt chỗ.",
 	"quota.noUsers": "Không có người dùng để hiển thị.",
 	"sessionEnd.checking": "Đang thử dọn dẹp phiên lại. Tài nguyên vẫn chưa thể cấp phát.",
+	"sessionEnd.login_open": "GPU đã được giải phóng. Chỉ còn SSH để sao chép tệp được mở trong thời gian ngắn.",
 	"sessionEnd.ended": "Phiên của bạn đã kết thúc.",
 	"sessionEnd.report": "Báo cáo kết thúc phiên",
 	"sessionEnd.found": "Tiến trình tìm thấy (một phần)",
@@ -344,5 +345,19 @@
 	"sessionEnd.system_unit_active": "Dịch vụ hệ thống được cấu hình cho tài khoản này vẫn đang hoạt động.",
 	"sessionEnd.system_unit_scan_incomplete": "Không thể hoàn tất kiểm tra dịch vụ hệ thống.",
 	"sessionEnd.rootless_stopped": "Đã xác nhận daemon và container Rootless Docker dừng",
-	"sessionEnd.rootless_cleanup_incomplete": "Không thể xác nhận Rootless Docker đã dừng."
+	"sessionEnd.rootless_cleanup_incomplete": "Không thể xác nhận Rootless Docker đã dừng.",
+	"loginWindow.title": "Khung giờ truy cập SSH",
+	"loginWindow.policy": "Áp dụng cho lượt đặt mới hoặc đã chỉnh sửa trên máy chủ thường trực và máy chủ bên ngoài. Thời gian GPU không đổi.",
+	"loginWindow.pre": "Cho phép truy cập SSH sớm",
+	"loginWindow.post": "Cho phép truy cập SSH sau lượt đặt",
+	"loginWindow.minutes": "Phút (0–120)",
+	"loginWindow.postNote": "Khi lượt đặt kết thúc, chỉ các chương trình và container đang dùng GPU bị dừng và GPU bị chặn. SSH vẫn mở trong khoảng thời gian này để sao chép tệp. Nếu không thể xác nhận GPU đã được giải phóng, quyền truy cập sẽ đóng ngay. Áp dụng cài đặt tại thời điểm lượt đặt kết thúc.",
+	"loginWindow.after": "Lượt đặt đã kết thúc. Bạn có thể sao chép tệp qua SSH đến {time}. Không thể sử dụng GPU.",
+	"loginWindow.load": "Không thể tải chính sách SSH.",
+	"loginWindow.save": "Không thể lưu chính sách SSH.",
+	"loginWindow.invalid": "Nhập số nguyên từ 0 đến 120 vào mỗi trường.",
+	"loginWindow.range": "SSH: {start} – {end}",
+	"loginWindow.reconnect": "Kết nối lại khi lượt đặt bắt đầu. Chỉ được dùng GPU từ {start} đến {end}.",
+	"loginWindow.pending": "Đã yêu cầu truy cập SSH sớm từ {time}. Đang chờ xác minh việc cô lập GPU.",
+	"loginWindow.blocked": "Chưa mở truy cập SSH sớm. Máy chủ không xác minh được truy cập an toàn hoặc một lượt đặt khác được ưu tiên."
 }

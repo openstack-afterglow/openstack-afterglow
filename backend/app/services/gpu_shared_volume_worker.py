@@ -22,6 +22,7 @@ from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_shared_volume import GpuSharedVolume as Volume
 from app.models.gpu_shared_volume import GpuSharedVolumeMember as Member
 from app.models.gpu_shared_volume import GpuSharedVolumeNode as Node
+from app.services import gpu_booking_access_window as access_window
 from app.services import gpu_reservations as base
 from app.services import (
     gpu_resident,
@@ -787,12 +788,15 @@ async def _read(now) -> Work | None:
         )
         current = and_(GpuReservation.status == "active", GpuReservation.ends_at > at)
         # Ended, but the account is not withdrawn yet. That only delays an unmount for a while, because an
-        # ordinary unmount is safe without it too.
-        closing = used.where(
+        # ordinary unmount is safe without it too. While login goes on after a booking, data can still be copied.
+        closing = select(GpuReservation).where(
+            GpuReservation.resident_id.in_([row.resident_id for row in members]),
+            GpuReservation.mode == "resident",
+            GpuReservation.starts_at <= at,
             ~current,
             GpuReservation.instance_id.is_not(None),
             GpuReservation.resource_released_at.is_(None),
-            GpuReservation.ends_at > base._db_time(now - SETTLE),
+            GpuReservation.ends_at > base._db_time(now - SETTLE - timedelta(minutes=120)),
         )
         changing = select(Node.resident_id).where(gpu_resident_packages.changing(Node.resident_id))
         return Work(
@@ -801,7 +805,11 @@ async def _read(now) -> Work | None:
             volumes,
             members,
             bookings={tuple(row) for row in await session.execute(used.where(current))},
-            closing={tuple(row) for row in await session.execute(closing)},
+            closing={
+                (row.resident_id, row.user_id)
+                for row in await session.scalars(closing)
+                if access_window.withdraw_until(row) > base._db_time(now - SETTLE)
+            },
             changing=set(await session.scalars(changing)),
         )
 

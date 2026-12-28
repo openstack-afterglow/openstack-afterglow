@@ -217,6 +217,48 @@ enrolled erin
 grep -q '^context created ' "$state"/users/erin-* || fail 'erin has no recorded context'
 echo 'ok   an account created later is covered by the next run'
 
+# Run the production grace grant over a managed SSH session so the real cgroup/PAM check runs.
+useradd -m -s /bin/bash agm_test
+usermod --lock --expiredate '' agm_test
+ssh-keygen -q -t ed25519 -N '' -C '' -f /w/manager
+install -d -m 0700 -o agm_test -g agm_test /home/agm_test/.ssh
+install -m 0600 -o agm_test -g agm_test /w/manager.pub /home/agm_test/.ssh/authorized_keys
+printf 'agm_test ALL=(root) NOPASSWD: /bin/bash\n' >/etc/sudoers.d/90-agentos-test
+chmod 0440 /etc/sudoers.d/90-agentos-test
+manage() {
+    ssh "${options[@]:0:${#options[@]}-2}" -i /w/manager agm_test@127.0.0.1 \
+        "$(printf '%q ' sudo -n /bin/bash -c "$access" bash "$@")"
+}
+mknod -m 666 /dev/nvidia0 c 195 0
+mknod -m 666 /dev/nvidia1 c 195 1
+if [[ $case_name == docker.io ]]; then
+    # Apply a CDI mount of the same device node. CDI may expose a path, but it cannot grant permission to open it.
+    cat >/etc/afterglow-rootless/cdi/agentos-grace.yaml <<'CDI'
+cdiVersion: "0.5.0"
+kind: afterglow.test/gpu
+devices:
+  - name: zero
+    containerEdits:
+      mounts:
+        - hostPath: /dev/nvidia0
+          containerPath: /dev/from-cdi
+          options: [bind]
+CDI
+fi
+pre_end=$(date -ud '+15 min' +%Y%m%d%H%M%SZ)
+pre_result=$(manage grant alice "$A" "$pre_end" '' none </w/alice.pub) || fail "grace grant: $pre_result"
+grep -Fqx "limit alice $A enforced - -" <<< "$pre_result" || fail "unverified grace: $pre_result"
+ready || fail 'rootless daemon not ready in grace'
+probe='cat /dev/first; cat /dev/second; true'
+seen=$(login "docker run --rm --name tarsus-rootless-grace --label agentos.test=rootless-grace --privileged -v /dev/nvidia0:/dev/first -v /dev/nvidia1:/dev/second alpine:3.22 sh -c '$probe' 2>&1") || fail "grace rootless container: $seen"
+grep -qE 'first.*not permitted' <<< "$seen" && grep -qE 'second.*not permitted' <<< "$seen" || fail "grace GPU access: $seen"
+if [[ $case_name == docker.io ]]; then
+    seen=$(login 'docker run --rm --name tarsus-rootless-grace-cdi --label agentos.test=rootless-grace --device afterglow.test/gpu=zero alpine:3.22 sh -c "cat /dev/from-cdi; true" 2>&1') || fail "grace CDI failed: $seen"
+    grep -qE 'from-cdi.*not permitted' <<< "$seen" || fail "grace CDI GPU access: $seen"
+fi
+rm -- /dev/nvidia0 /dev/nvidia1
+echo 'ok   grace grant blocks fake GPU devices in rootless containers'
+
 grant "$A" >/dev/null || fail 'grant'
 ! compgen -G '/etc/afterglow-rootless/users/alice-*' >/dev/null || fail 'a booking account got the opt-in enrollment'
 uid=$(id -u alice)
@@ -250,10 +292,45 @@ systemctl set-property --runtime "user-$uid.slice" DevicePolicy=closed 'DeviceAl
 seen=$(login 'docker run --rm --name tarsus-rootless-device-check --label "agentos.test=AgentOS-test-rootless-Docker" --privileged -v /dev/nvidia0:/dev/booked -v /dev/nvidia1:/dev/other alpine:3.22 sh -c "cat /dev/booked; cat /dev/other; true" 2>&1') || fail "limited run: $seen"
 echo "$seen" | grep -E 'booked.*(No such device|such device)' >/dev/null || fail "the booked device was not passed: $seen"
 echo "$seen" | grep -E 'other.*not permitted' >/dev/null || fail "the other device was not refused: $seen"
-systemctl set-property --runtime "user-$uid.slice" DevicePolicy=auto DeviceAllow=
+# A slice in use keeps its last rules when the policy is only taken back.
+systemctl set-property --runtime "user-$uid.slice" DevicePolicy=auto DeviceAllow= 'DeviceAllow=char-* rwm' 'DeviceAllow=block-* rwm'
 # The fixture nodes have no driver and must not reach the real GPU cleanup audit.
 rm -- /dev/nvidia0 /dev/nvidia1
 echo 'ok   the slice device filter holds for a privileged rootless container'
+
+# The end of the booking with login going on. /dev/nvidia0 is the FUSE device here, because a program can really hold it.
+mknod -m 666 /dev/nvidia0 c 10 229
+printf '#!/bin/sh\ncase "$*" in *compute-apps*) ;; *index,pci*) echo "0, 00000000:01:00.0" ;; *) echo "GPU 0: Test GPU" ;; esac\n' \
+    > /usr/bin/nvidia-smi  # The audit does not look in /usr/local.
+chmod 755 /usr/bin/nvidia-smi
+mkdir -p /w/driver/nvidia/gpus/0000:01:00.0
+printf 'Device Minor: \t 0\n' > /w/driver/nvidia/gpus/0000:01:00.0/information
+mount --bind /w/driver /proc/driver
+run='docker run -d --restart=always --label agentos.test=AgentOS-test-rootless-Docker --name'
+login "$run tarsus-gpu-busy -v /dev/nvidia0:/dev/renamed alpine:3.22 sh -c 'exec 3<>/dev/renamed; trap : TERM; while :; do sleep 1; done'" >/dev/null ||
+    fail 'GPU container'
+login "$run tarsus-gpu-idle -v /dev/nvidia0:/dev/nvidia0 alpine:3.22 sleep 3100" >/dev/null || fail 'idle GPU container'
+sleep 2
+busy=$(login 'docker inspect -f "{{.State.Pid}}" tarsus-gpu-busy')
+ls -l "/proc/$busy/fd" | grep renamed >/dev/null || fail 'the container does not hold the device'
+payload=$(login 'docker inspect -f "{{.State.Pid}}" tarsus-rootless-payload')
+daemon=$(systemctl --user --machine=alice@.host show -p MainPID --value afterglow-docker 2>/dev/null || pgrep -u "$uid" -o rootlesskit)
+seen=$(manage post alice "$A" "$(date -ud '+15 min' +%Y%m%d%H%M%SZ)" 0 </w/alice.pub) || fail "post: $? $seen"
+grep -Fqx "limit alice $A enforced - -" <<< "$seen" || fail "unverified end: $seen"
+sleep 3
+[[ ! -d /proc/$busy ]] || fail 'the container that held the GPU goes on'
+for name in tarsus-gpu-busy tarsus-gpu-idle; do
+    [[ $(login "docker inspect -f '{{.State.Running}}' $name") == false ]] || fail "$name runs again"
+done
+[[ $(login 'docker inspect -f "{{.State.Pid}} {{.State.Running}}" tarsus-rootless-payload') == "$payload true" ]] ||
+    fail 'the container without a GPU was ended'
+[[ -d /proc/$daemon ]] || fail 'the daemon was ended'
+seen=$(login 'docker run --rm --name tarsus-gpu-again --privileged -v /dev/nvidia0:/dev/again alpine:3.22 sh -c "cat /dev/again; true" 2>&1') ||
+    fail "container after the end: $seen"
+grep -q 'again.*not permitted' <<< "$seen" || fail "GPU access after the end: $seen"
+echo 'ok   the end of a booking stops GPU containers only, and new ones get no GPU'
+umount /proc/driver
+rm -- /dev/nvidia0 /usr/bin/nvidia-smi
 
 report=$(bash -c "$access" bash revoke alice "$A" all </dev/null) || { echo "$report"; fail 'revoke'; }
 echo "$report" | grep '^end ' || fail 'no end report'

@@ -329,6 +329,7 @@
 	"quota.saveFailed": "বুকিং কোটা সংরক্ষণ করা যায়নি।",
 	"quota.noUsers": "দেখানোর মতো ব্যবহারকারী নেই।",
 	"sessionEnd.checking": "সেশন পরিষ্কার করার চেষ্টা আবার চলছে। সম্পদটি এখনো বরাদ্দ করা যাবে না।",
+	"sessionEnd.login_open": "GPU ছেড়ে দেওয়া হয়েছে। শুধু ফাইল কপি করার SSH কিছু সময়ের জন্য খোলা আছে।",
 	"sessionEnd.ended": "আপনার সেশন শেষ হয়েছে।",
 	"sessionEnd.report": "সেশন সমাপ্তির প্রতিবেদন",
 	"sessionEnd.found": "পাওয়া প্রসেস (নমুনা)",
@@ -344,5 +345,19 @@
 	"sessionEnd.system_unit_active": "এই অ্যাকাউন্টের জন্য কনফিগার করা একটি সিস্টেম পরিষেবা এখনো সক্রিয়।",
 	"sessionEnd.system_unit_scan_incomplete": "সিস্টেম পরিষেবার পরীক্ষা সম্পন্ন করা যায়নি।",
 	"sessionEnd.rootless_stopped": "Rootless Docker ডেমন ও কনটেইনার বন্ধ হয়েছে বলে নিশ্চিত",
-	"sessionEnd.rootless_cleanup_incomplete": "Rootless Docker বন্ধ হয়েছে কি না যাচাই করা যায়নি।"
+	"sessionEnd.rootless_cleanup_incomplete": "Rootless Docker বন্ধ হয়েছে কি না যাচাই করা যায়নি।",
+	"loginWindow.title": "SSH ব্যবহারের সময়সীমা",
+	"loginWindow.policy": "স্থায়ী ও বাইরের সার্ভারে নতুন বা সম্পাদিত বুকিংয়ে প্রযোজ্য। GPU ব্যবহারের সময় অপরিবর্তিত থাকবে।",
+	"loginWindow.pre": "বুকিংয়ের আগে SSH ব্যবহারের অনুমতি দিন",
+	"loginWindow.post": "বুকিংয়ের পরে SSH ব্যবহারের অনুমতি দিন",
+	"loginWindow.minutes": "মিনিট (০–১২০)",
+	"loginWindow.postNote": "বুকিং শেষ হলে শুধু GPU ব্যবহার করা প্রোগ্রাম ও কন্টেইনার বন্ধ হয় এবং GPU ব্লক করা হয়। ফাইল কপি করার জন্য SSH এই সময় পর্যন্ত খোলা থাকে। GPU ছাড়া হয়েছে কি না নিশ্চিত করা না গেলে প্রবেশ সঙ্গে সঙ্গে বন্ধ হয়। বুকিং শেষ হওয়ার সময়ের সেটিং প্রযোজ্য।",
+	"loginWindow.after": "বুকিং শেষ হয়েছে। {time} পর্যন্ত SSH দিয়ে ফাইল কপি করতে পারবেন। GPU ব্যবহার করা যাবে না।",
+	"loginWindow.load": "SSH ব্যবহারের নীতি লোড করা যায়নি।",
+	"loginWindow.save": "SSH ব্যবহারের নীতি সংরক্ষণ করা যায়নি।",
+	"loginWindow.invalid": "প্রতিটি ঘরে ০ থেকে ১২০-এর মধ্যে একটি পূর্ণসংখ্যা লিখুন।",
+	"loginWindow.range": "SSH: {start} থেকে {end}",
+	"loginWindow.reconnect": "বুকিং শুরু হলে আবার সংযোগ করুন। শুধু {start} থেকে {end} পর্যন্ত GPU ব্যবহার করা যাবে।",
+	"loginWindow.pending": "{time} থেকে আগাম SSH ব্যবহারের অনুরোধ করা হয়েছে। GPU বিচ্ছিন্নকরণ যাচাইয়ের অপেক্ষায়।",
+	"loginWindow.blocked": "আগাম SSH চালু হয়নি। সার্ভার নিরাপদ প্রবেশ যাচাই করতে পারেনি অথবা অন্য বুকিং অগ্রাধিকার পেয়েছে।"
 }
