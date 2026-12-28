@@ -180,5 +180,6 @@
 	"items.userStats": "Thống kê người dùng",
 	"items.domainStats": "Thống kê miền",
 	"items.accountApiAccess": "Thông tin xác thực API",
-	"items.gpuReservationsSearch": "Đặt chỗ GPU GPU reservations HPC"
+	"items.gpuReservationsSearch": "Đặt chỗ GPU GPU reservations HPC",
+	"items.iamQuotas": "Hạn mức dự án"
 }

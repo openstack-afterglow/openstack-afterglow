@@ -29,10 +29,12 @@
 	import IamProjectEdit from './IamProjectEdit.svelte';
 	import IamProjectMembers from './IamProjectMembers.svelte';
 
-	let { session, canCreate = true, blocked = false, onDenied, highlightId = null, onCreated }: {
+	let { session, canCreate = true, blocked = false, onDenied, highlightId = null, onCreated, canEditQuota = false }: {
 		session: IamSession; canCreate?: boolean; blocked?: boolean; onDenied: () => void;
 		// The tutorial delete anchor targets only the project the page just created.
 		highlightId?: string | null; onCreated?: (projectId: string) => void;
+		/** Domain managers open the quota page of one project. */
+		canEditQuota?: boolean;
 	} = $props();
 	const client = untrack(() => domainIam(session));
 	const authority = untrack(() => projectAuthority(session));
@@ -123,7 +125,7 @@
 				{#if isDefault(project)}<p class="text-xs text-ink-2">{t('defaultProtected')}</p>{/if}
 				{#snippet actions()}
 					<Button variant="secondary" size="sm" disabled={actionsDisabled || isDefault(project)} onclick={() => { panel = { mode: 'edit', project }; }}>{t('projectEdit')}</Button>
-					<Button variant="secondary" size="sm" disabled={actionsDisabled} onclick={() => { panel = { mode: 'members', project }; }}>{t('projectMembers')}</Button>
+					<Button variant="secondary" size="sm" disabled={actionsDisabled} onclick={() => { panel = { mode: 'members', project }; }}>{t('projectMembers')}</Button>{#if canEditQuota}<Button variant="secondary" size="sm" disabled={actionsDisabled} href={`/dashboard/iam/quotas?project=${encodeURIComponent(project.id)}`}>{t('projectQuota')}</Button>{/if}
 					<Button variant="danger-outline" size="sm" disabled={actionsDisabled || isDefault(project)} onclick={() => { deleting = project; }} dataTour={project.id === highlightId ? 'iam-projects-delete' : undefined}>{t('projectRemove')}</Button>
 				{/snippet}
 			</CompactResourceCard>{/each}
@@ -138,7 +140,7 @@
 					<td>{project.created_at?.slice(0, 10) ?? '—'}</td>
 					<td><div class="flex flex-wrap gap-2">
 						<Button variant="secondary" size="sm" disabled={actionsDisabled || isDefault(project)} onclick={() => { panel = { mode: 'edit', project }; }}>{t('projectEdit')}</Button>
-						<Button variant="secondary" size="sm" disabled={actionsDisabled} onclick={() => { panel = { mode: 'members', project }; }}>{t('projectMembers')}</Button>
+						<Button variant="secondary" size="sm" disabled={actionsDisabled} onclick={() => { panel = { mode: 'members', project }; }}>{t('projectMembers')}</Button>{#if canEditQuota}<Button variant="secondary" size="sm" disabled={actionsDisabled} href={`/dashboard/iam/quotas?project=${encodeURIComponent(project.id)}`}>{t('projectQuota')}</Button>{/if}
 						<Button variant="danger-outline" size="sm" disabled={actionsDisabled || isDefault(project)} onclick={() => { deleting = project; }} dataTour={project.id === highlightId ? 'iam-projects-delete' : undefined}>{t('projectRemove')}</Button>
 					</div></td>
 				</tr>{/each}

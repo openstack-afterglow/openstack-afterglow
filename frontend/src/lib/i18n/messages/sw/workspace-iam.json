@@ -207,5 +207,6 @@
 	"problem.native_outcome_unknown": "Huduma haikujibu, kwa hiyo matokeo hayajulikani.",
 	"problem.native_readback_mismatch": "Huduma inaripoti kikomo tofauti na kilichoombwa.",
 	"problem.native_readback_unavailable": "Vikomo havikuweza kusomwa tena, kwa hiyo matokeo hayajathibitishwa.",
-	"problem.not_attempted": "Haikujaribiwa kwa sababu huduma ya awali ina matokeo yasiyojulikana."
+	"problem.not_attempted": "Haikujaribiwa kwa sababu huduma ya awali ina matokeo yasiyojulikana.",
+	"problem.quota_changed_elsewhere": "{field}: mtu mwingine alibadilisha kikomo hiki kwanza. Hakuna kilichohifadhiwa. Kagua thamani ya sasa na uhifadhi tena."
 }

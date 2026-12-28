@@ -207,5 +207,6 @@
 	"problem.native_outcome_unknown": "Tjenesten svarte ikke, så resultatet er ukjent.",
 	"problem.native_readback_mismatch": "Tjenesten rapporterer en annen grense enn ønsket.",
 	"problem.native_readback_unavailable": "Grensene kunne ikke leses på nytt, så resultatet er ikke bekreftet.",
-	"problem.not_attempted": "Ikke forsøkt fordi en tidligere tjeneste har ukjent resultat."
+	"problem.not_attempted": "Ikke forsøkt fordi en tidligere tjeneste har ukjent resultat.",
+	"problem.quota_changed_elsewhere": "{field}: noen andre endret denne grensen først. Ingenting ble lagret. Kontroller verdien og lagre igjen."
 }

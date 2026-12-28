@@ -15,7 +15,7 @@
 	import { Alert, Button, Card, Field, TextInput, TextareaInput, SelectInput, Pill } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 
-	let { adminMode = false, session, blocked = false, onDenied, onSelectDomain }: { adminMode?: boolean; session?: IamSession; blocked?: boolean; onDenied?: () => void; onSelectDomain?: (domainId: string) => void } = $props();
+	let { adminMode = false, session, blocked = false, onDenied, onSelectDomain, onReviewed }: { adminMode?: boolean; session?: IamSession; blocked?: boolean; onDenied?: () => void; onSelectDomain?: (domainId: string) => void; /** The open-request count changed. */ onReviewed?: () => void } = $props();
 	const uid = $props.id();
 	let rows = $state<GpuQuotaRequest[]>([]), next = $state<string | null>(null);
 	let pool = $state<ComputePool | null>(null);
@@ -109,6 +109,7 @@
 			const result = await owner.client.resolve(row.id, decision, note);
 			if (!owner.current()) return;
 			if (!validRow(result) || result.id !== row.id || result.domain_id !== row.domain_id || result.project_id !== row.project_id || result.resource_class !== row.resource_class || result.target_limit !== row.target_limit || result.status !== decision) throw new Error('scope');
+			onReviewed?.();
 			outcome = t('decided'); busy = false; await load(undefined, true);
 		} catch (cause) { if (owner.current()) { error = fail(cause, true); reloadRequired = true; outcome = cause instanceof ApiError && cause.status < 500 ? '' : t('unknownOutcome'); } }
 		finally { if (owner.current()) busy = false; }

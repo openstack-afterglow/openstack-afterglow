@@ -111,6 +111,7 @@
 		{#if loading}<LoadingState variant="inline" label={t('state.loading')} />{/if}
 		<PageHeader breadcrumb={t('projectDetail.breadcrumb')} title={project.name} subtitle={t('projectDetail.subtitle')}>
 			{#snippet actions()}
+				<a class="text-sm text-ink-1 underline hover:text-ink-0" href={`/admin/quotas?domain=${encodeURIComponent(domainId)}&project=${encodeURIComponent(project!.id)}`}>{t('projectTable.quota')}</a>
 				<a href={`/admin/projects?domain_id=${encodeURIComponent(domainId)}`} class="text-sm text-ink-2 hover:text-ink-0 transition-colors">{t('projectDetail.back')}</a>
 			{/snippet}
 		</PageHeader>

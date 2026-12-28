@@ -13,6 +13,13 @@
 - Booked users can search installed and candidate package versions on resident GPU instances and request packages for a domain manager to review (SQL 145).
 - 시스템 관리자가 저장소 서명 키를 확인해 버전별 apt 템플릿을 게시할 수 있습니다(SQL 146). 예약자는 요청하고 도메인 매니저는 상주 Ubuntu/Debian 인스턴스에서 변경을 미리 확인한 뒤 설치합니다. 게스트의 apt 캐시 검색과 후보·설치 버전 조회를 지원합니다.
 - System administrators can publish versioned APT templates after verifying the repository signing key (SQL 146). Booked users can request them, and domain managers can preview changes before installation on resident Ubuntu/Debian instances. Guest APT cache search shows candidate and installed versions.
+- **Quota administration:** the quota page of the system administrator starts with every domain (domain limit, sum of project quotas and use), opens a domain's projects and edits the quotas of each project. Project management links to it again.
+- Domain managers have a **Project quotas** page and a quota action for each project in project management.
+
+### Changed
+
+- GPU limit requests moved to their own tab, which shows the number of open requests.
+- A project quota save names the limits that were shown; if someone else changed one in between, nothing is saved. A value below current use asks for confirmation.
 
 ## [1.58.38] - 2026-12-28 (UTC)
 

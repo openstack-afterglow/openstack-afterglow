@@ -139,7 +139,7 @@ def _section_values(section, values):
     return selected
 
 
-async def _entries(conn, projects, keys):
+async def _entries(conn, projects, keys, *, gate=None):
     """Read only relevant services, but every exact project including disabled.
 
     Returns ``{(project_id, key): entry | None}``; None means unobserved, which
@@ -154,7 +154,7 @@ async def _entries(conn, projects, keys):
     if "backup_gigabytes" in keys:
         located["backup_gigabytes"] = ("volume", "backup_gigabytes")
     sections = {section for section, _ in located.values()}
-    gate = asyncio.Semaphore(8)
+    gate = gate or asyncio.Semaphore(8)
 
     async def read(project, section):
         async with gate:
@@ -292,7 +292,14 @@ async def _assert_settled(session, domain_id, *, project_id=None, except_id=None
         raise HTTPException(409, "quota_native_operation_unresolved")
 
 
-async def _invalidate(project_id):
+def summary_key(domain_id: str) -> str:
+    """Cached totals of one domain in the administrator overview."""
+    return f"afterglow:admin:domain-quota-totals:{domain_id}"
+
+
+async def _invalidate(project_id, domain_id=None):
+    if domain_id:
+        await invalidate(summary_key(domain_id))
     for suffix in (
         f"afterglow:dashboard:{project_id}:quotas",
         f"afterglow:dashboard:{project_id}:quotas:native-v2",
@@ -308,7 +315,7 @@ def _refused(exc) -> bool:
     return status in _REFUSED_STATUSES
 
 
-async def _apply(conn, domain_id, project_id, values, *, lease, require_disabled=False, supersedes=None):
+async def _apply(conn, domain_id, project_id, values, *, lease, require_disabled=False, supersedes=None, expected=None):
     await lease.assert_owned()
     from app.services.account_spaces import domain_kind
 
@@ -342,6 +349,11 @@ async def _apply(conn, domain_id, project_id, values, *, lease, require_disabled
         await _assert_settled(session, domain_id, project_id=project_id if personal else None, except_id=supersedes)
         current = await _proposal(conn, projects, ceilings, project_id, values, admitting=require_disabled)
         previous = {key: current[project_id, key]["limit"] for key in values}
+        # The editor names the limits it showed. Someone else's later change is
+        # reported instead of silently overwritten (all writers hold the lease).
+        for key, limit in (expected or {}).items():
+            if key in previous and previous[key] != limit:
+                raise HTTPException(409, f"quota_changed_elsewhere:{key}")
         if not values:
             return {
                 "project_id": project_id,
@@ -432,7 +444,7 @@ async def _apply(conn, domain_id, project_id, values, *, lease, require_disabled
                     errors[section] = "not_attempted"
             await _commit(session, lease)
         finally:
-            await _invalidate(project_id)
+            await _invalidate(project_id, domain_id)
         return {
             "project_id": project_id,
             "domain_id": domain_id,
@@ -445,7 +457,7 @@ async def _apply(conn, domain_id, project_id, values, *, lease, require_disabled
 
 
 @identity_roles._complete_mutation
-async def update_project(conn, project_id, values, *, domain_id=None, token_info=None):
+async def update_project(conn, project_id, values, *, domain_id=None, token_info=None, expected=None):
     values = validate_limits(values, allow_empty=False, project=True)
     # Background reconcilers hold this lease for whole passes and only yield to
     # registered waiters, so a fail-fast writer was rejected for the full pass.
@@ -457,7 +469,7 @@ async def update_project(conn, project_id, values, *, domain_id=None, token_info
         native_domain = await project_domain(conn, project_id)
         if domain_id is not None and domain_id != native_domain:
             raise HTTPException(403, "quota_project_domain_mismatch")
-        return await _apply(conn, native_domain, project_id, values, lease=lease)
+        return await _apply(conn, native_domain, project_id, values, lease=lease, expected=expected)
 
 
 def _age_seconds(value) -> float:
@@ -533,7 +545,7 @@ async def apply_project_defaults(conn, domain_id: str, project_id: str, *, lease
         if changed:
             if "volume" not in result["updated"]:
                 result["updated"].append("volume")
-            await _invalidate(project_id)
+            await _invalidate(project_id, domain_id)
     return result
 
 
@@ -785,7 +797,7 @@ async def reconcile_operation(conn, domain_id, operation_id):
             operation.status = "reconciled"
             operation.updated_at = datetime.now(UTC)
             await _commit(session, lease)
-            await _invalidate(operation.project_id)
+            await _invalidate(operation.project_id, domain_id)
         if personal:
             return {
                 "domain_id": domain_id,

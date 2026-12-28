@@ -180,5 +180,6 @@
 	"items.userStats": "Brukerstatistikk",
 	"items.domainStats": "Domenestatistikk",
 	"items.accountApiAccess": "API-legitimasjon",
-	"items.gpuReservationsSearch": "GPU-reservasjoner GPU reservations HPC"
+	"items.gpuReservationsSearch": "GPU-reservasjoner GPU reservations HPC",
+	"items.iamQuotas": "Prosjektkvoter"
 }

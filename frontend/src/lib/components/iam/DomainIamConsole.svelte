@@ -20,6 +20,8 @@
 	import IamForecast from './IamForecast.svelte';
 	import VpnReservedRangesPanel from './VpnReservedRangesPanel.svelte';
 	import { t as networkT } from '$lib/i18n/ns/vpn-reserved-ranges';
+	/** `quotas` is the project quota page of a domain manager; `project` preselects one project. */
+	let { view = 'iam', project = '' }: { view?: 'iam' | 'quotas'; project?: string } = $props();
 	let session = $state.raw<IamSession | null>(null);
 	let verifiedSession = $state.raw<IamSession | null>(null);
 	let context = $state<IamContext | null>(null);
@@ -74,13 +76,16 @@
 <svelte:window onfocus={focus} />
 <svelte:document onvisibilitychange={visible} />
 <PageShell>
-	<PageHeader breadcrumb={t('title')} title={t('usersTitle')} subtitle={t('usersSubtitle')}>
+	<PageHeader breadcrumb={t('title')} title={view === 'quotas' ? t('quotasTitle') : t('usersTitle')} subtitle={view === 'quotas' ? t('quotasSubtitle') : t('usersSubtitle')}>
 		{#snippet actions()}<Button variant="secondary" disabled={checking || !session} onclick={focus}>{t('refresh')}</Button>{/snippet}
 	</PageHeader>
 	{#if checking}<LoadingState variant={context && verifiedSession ? 'inline' : 'surface'} label={t('verifying')}  />
 	{:else if error}<Alert tone="danger">{error}</Alert>
 	{:else if !session}<Alert tone="warning">{t('denied')}</Alert>{/if}
 	{#if session && context && verifiedSession}
+		{#if view === 'quotas'}
+			{#key `${revision}:${project}`}<IamQuotas session={verifiedSession} blocked={checking || !!error} onDenied={focus} projectPage initialProject={project} />{/key}
+		{:else}
 		<nav class="mb-4 flex flex-wrap gap-2" aria-label={t('sections')}>
 			{#each ['users', 'invitations', 'login', 'recovery'] as section}
 				<Button variant={tab === section ? 'secondary' : 'ghost'} ariaPressed={tab === section} onclick={() => tab = section as typeof tab}>{t(section as 'users' | 'invitations' | 'login' | 'recovery')}</Button>
@@ -107,5 +112,6 @@
 				</div>
 			{:else}<IamRecovery session={verifiedSession} blocked={checking || !!error} onDenied={() => revoked()} />{/if}
 		{/key}
+		{/if}
 	{/if}
 </PageShell>

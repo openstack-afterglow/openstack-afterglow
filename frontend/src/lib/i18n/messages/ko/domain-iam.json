@@ -209,5 +209,9 @@
 	"errorOwnerTransferRequired": "소유자는 먼저 다른 관리자에게 소유권을 이전해야 비활성화하거나 도메인에서 내보낼 수 있습니다.",
 	"errorOwnerTargetManager": "소유권은 현재 도메인 관리자에게만 이전할 수 있습니다.",
 	"errorOwnerAlready": "이미 소유자입니다.",
-	"errorGradeNotDirect": "그룹·상속으로 부여되었거나 확인할 수 없는 등급이라 여기서 변경할 수 없습니다."
+	"errorGradeNotDirect": "그룹·상속으로 부여되었거나 확인할 수 없는 등급이라 여기서 변경할 수 없습니다.",
+	"quotasTitle": "프로젝트 할당량",
+	"quotasSubtitle": "시스템 관리자가 정한 상한 안에서 내 도메인의 프로젝트 할당량을 수정합니다.",
+	"projectQuota": "할당량",
+	"quotaProjectMissing": "해당 프로젝트는 내 도메인에 없습니다."
 }

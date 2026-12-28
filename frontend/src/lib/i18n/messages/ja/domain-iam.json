@@ -209,5 +209,9 @@
 	"errorOwnerTransferRequired": "所有者は、無効化またはドメインから削除する前に、他の manager へ所有権を移譲する必要があります。",
 	"errorOwnerTargetManager": "所有権は現在のドメイン manager にのみ移譲できます。",
 	"errorOwnerAlready": "すでに所有者です。",
-	"errorGradeNotDirect": "グループや継承によって付与された、または確認できない等級のため、ここでは変更できません。"
+	"errorGradeNotDirect": "グループや継承によって付与された、または確認できない等級のため、ここでは変更できません。",
+	"quotasTitle": "プロジェクトのクォータ",
+	"quotasSubtitle": "システム管理者が定めた上限の範囲で、自分のドメインのプロジェクトクォータを編集します。",
+	"projectQuota": "クォータ",
+	"quotaProjectMissing": "そのプロジェクトは自分のドメインにありません。"
 }

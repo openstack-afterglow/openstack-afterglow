@@ -44,7 +44,7 @@ def test_quota_fields_cover_every_existing_request_field():
     request_keys = [key for section in fields.values() for key in section]
     assert len(request_keys) == len(set(request_keys))
     project_only = {key for section in quota_native.PROJECT_ONLY_FIELDS.values() for key in section}
-    assert set(request_keys) | project_only == set(admin_identity.QuotaUpdateRequest.model_fields)
+    assert set(request_keys) | project_only | {"expected"} == set(admin_identity.QuotaUpdateRequest.model_fields)
     assert fields["file_storage"] == {
         "shares": "shares",
         "share_gigabytes": "gigabytes",

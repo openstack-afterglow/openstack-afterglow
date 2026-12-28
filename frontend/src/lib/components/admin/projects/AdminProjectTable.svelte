@@ -30,6 +30,7 @@
 		onDelete: (p: Project) => void;
 		tourDeleteId?: string | null;
 	} = $props();
+	const quotaHref = (project: Project) => `/admin/quotas?domain=${encodeURIComponent(project.domain_id)}&project=${encodeURIComponent(project.id)}`;
 </script>
 
 <ResponsiveTable>
@@ -45,6 +46,7 @@
         {#snippet actions()}
           <Button variant="secondary" size="sm" onclick={() => onEdit(p)}>{t('actions.edit')}</Button>
           <Button variant="secondary" size="sm" onclick={() => onAccess(p)}>{t('projectTable.permissions')}</Button>
+          <Button variant="secondary" size="sm" href={quotaHref(p)}>{t('projectTable.quota')}</Button>
           <Button variant="danger" size="sm" onclick={() => onDelete(p)} dataTour={p.id === tourDeleteId ? 'admin-projects-delete' : undefined}>{t('actions.delete')}</Button>
         {/snippet}
         {#snippet details()}
@@ -103,6 +105,7 @@
 								onclick={() => onAccess(p)}
 								class="px-2 py-0.5 text-xs bg-surface-selected/40 hover:bg-surface-selected/40 text-warm-text rounded"
 							>{t('projectTable.permissions')}</button>
+							<a class="inline-flex min-h-8 items-center px-2 text-xs text-ink-1 underline hover:text-ink-0" href={quotaHref(p)}>{t('projectTable.quota')}</a>
 							<button
 								onclick={() => onDelete(p)}
 								data-tour={p.id === tourDeleteId ? 'admin-projects-delete' : undefined}

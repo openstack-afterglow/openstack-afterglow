@@ -209,5 +209,9 @@
 	"errorOwnerTransferRequired": "所有者必须先将所有权转让给其他 manager,才能被停用或移出该域。",
 	"errorOwnerTargetManager": "所有权只能转让给当前的域 manager。",
 	"errorOwnerAlready": "该用户已是所有者。",
-	"errorGradeNotDirect": "该等级来自组或继承,或无法确认,因此无法在此更改。"
+	"errorGradeNotDirect": "该等级来自组或继承,或无法确认,因此无法在此更改。",
+	"quotasTitle": "项目配额",
+	"quotasSubtitle": "在系统管理员设定的上限内编辑本域项目的配额。",
+	"projectQuota": "配额",
+	"quotaProjectMissing": "该项目不在您的域中。"
 }

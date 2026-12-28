@@ -222,6 +222,7 @@ export const userNavSections: NavSection[] = [
       withLabel('items.iamProjects', { href: '/dashboard/iam/projects', icon: navIcons.folder, service: null, capability: 'projectManagement' as const }),
       withLabel('items.iamGroups', { href: '/dashboard/iam/groups', icon: navIcons.cluster, service: null, capability: 'domainManager' as const }),
       withLabel('items.iamApiKeys', { href: '/dashboard/iam/api-keys', icon: navIcons.key, service: null, capability: 'domainManager' as const }),
+      withLabel('items.iamQuotas', { href: '/dashboard/iam/quotas', icon: navIcons.quota, service: null, capability: 'domainManager' as const }),
     ],
   }),
   accountNavSection,

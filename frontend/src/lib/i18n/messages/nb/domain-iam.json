@@ -209,5 +209,9 @@
 	"errorOwnerTransferRequired": "Eieren må overføre eierskapet til en annen manager før vedkommende kan deaktiveres eller fjernes fra domenet.",
 	"errorOwnerTargetManager": "Eierskap kan bare overføres til en nåværende domene-manager.",
 	"errorOwnerAlready": "Denne brukeren er allerede eier.",
-	"errorGradeNotDirect": "Dette nivået kommer fra en gruppe eller arv, eller kan ikke bekreftes, og kan derfor ikke endres her."
+	"errorGradeNotDirect": "Dette nivået kommer fra en gruppe eller arv, eller kan ikke bekreftes, og kan derfor ikke endres her.",
+	"quotasTitle": "Prosjektkvoter",
+	"quotasSubtitle": "Rediger kvotene til prosjektene i domenet ditt innenfor grensen systemadministratoren har satt.",
+	"projectQuota": "Kvote",
+	"quotaProjectMissing": "Prosjektet finnes ikke i domenet ditt."
 }

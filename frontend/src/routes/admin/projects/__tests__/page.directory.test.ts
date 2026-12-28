@@ -43,7 +43,7 @@ const seeds = [
 	project('p-undated', { name: 'legacy' }),
 ];
 let answer: ProjectDirectory;
-const links = () => [...document.querySelectorAll<HTMLAnchorElement>('tbody a')].map(link => link.getAttribute('href'));
+const links = () => [...document.querySelectorAll<HTMLAnchorElement>('tbody a[href^="/admin/projects/"]')].map(link => link.getAttribute('href'));
 const reads = () => mocks.get.mock.calls.filter(([path]) => path === LISTING).length;
 const loaded = () => waitFor(() => expect(links().length).toBeGreaterThan(0));
 const header = () => within(document.querySelector('thead') as HTMLElement);
@@ -89,6 +89,13 @@ describe('projects of every domain', () => {
 		expect(links()).toHaveLength(3);
 		await waitFor(() => expect(page.url.searchParams.has('domain_id')).toBe(false));
 		expect(reads()).toBe(1);
+	});
+
+	it('offers the quota editor of each project with its own domain', async () => {
+		render(Route); await loaded();
+		const quota = [...document.querySelectorAll<HTMLAnchorElement>('tbody a[href^="/admin/quotas"]')].map(link => link.getAttribute('href'));
+		expect(quota).toHaveLength(links().length);
+		for (const href of quota) expect(href).toMatch(/^\/admin\/quotas\?domain=[^&]+&project=[^&]+$/);
 	});
 
 	it('opens a link that names a domain already filtered', async () => {

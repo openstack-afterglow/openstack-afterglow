@@ -207,5 +207,6 @@
 	"problem.native_outcome_unknown": "Dịch vụ không phản hồi nên chưa rõ kết quả.",
 	"problem.native_readback_mismatch": "Dịch vụ báo hạn mức khác với yêu cầu.",
 	"problem.native_readback_unavailable": "Không đọc lại được hạn mức nên kết quả chưa được xác minh.",
-	"problem.not_attempted": "Chưa thử vì dịch vụ trước đó chưa rõ kết quả."
+	"problem.not_attempted": "Chưa thử vì dịch vụ trước đó chưa rõ kết quả.",
+	"problem.quota_changed_elsewhere": "{field}: người khác đã đổi giới hạn này trước. Chưa lưu gì. Kiểm tra giá trị hiện tại rồi lưu lại."
 }
