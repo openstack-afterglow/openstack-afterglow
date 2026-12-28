@@ -3,7 +3,7 @@ import type ko from './ko';
 const ms: typeof ko = {
 	tabsLabel: 'Jenis dokumentasi', tabGuide: 'Panduan', tabMcp: 'MCP', tabChangelog: 'Nota keluaran',
 	navOverview: 'Gambaran · Cara menyambung', navSelector: 'Pemilih kebenaran', navServices: 'Alat mengikut perkhidmatan', navChangelog: 'Versi',
-	mcpTitle: 'Rujukan alat MCP', mcpSummary: 'Alat MCP yang boleh dipanggil oleh klien AI dalam Afterglow, ditulis seperti dokumentasi API. Bagi setiap perkhidmatan, lihat peranan projek dan skop OAuth yang diperlukan, argumen dan hasil, pratonton dan pengesahan, serta skrin konsol yang sepadan.',
+	mcpTitle: 'Rujukan alat MCP', mcpSummary: 'Semua alat MCP yang boleh dipanggil klien AI, dengan kebenaran, argumen, hasil dan skrin konsol yang sepadan, mengikut perkhidmatan.',
 	ovWhatTitle: 'Apa yang boleh dilakukan MCP',
 	ovWhat1: 'Pelayan MCP Afterglow menyediakan senarai alat tertutup pada satu alamat HTTPS (Streamable HTTP, JSON-RPC). Alat memanggil ciri OpenStack dan Afterglow yang sama seperti konsol, dan tidak melebihi peranan pengguna dan projek yang meluluskan sambungan.',
 	ovWhat2: 'Hanya alat yang namanya bermula dengan afterglow_ wujud. Alat baca hanya membaca; alat tulis sentiasa melalui pratonton dan pengesahan (atau kunci idempotensi). Alat hanya disenaraikan di tempat perkhidmatannya diaktifkan.',
@@ -28,7 +28,7 @@ const ms: typeof ko = {
 	roles: { project_reader: 'project_reader atau lebih tinggi', project_member: 'project_member atau lebih tinggi', project_admin: 'project_admin atau lebih tinggi' },
 	ops: { read: 'Baca', create: 'Cipta', update: 'Ubah · padam' },
 	svc: { platform: 'Platform · penjejakan operasi', compute: 'Pengkomputeran', reservations: 'Tempahan HPC', storage: 'Storan blok', network: 'Rangkaian', load_balancer: 'Pengimbang beban', dns: 'DNS', file_storage: 'Storan fail', object_storage: 'Storan objek', database: 'Pangkalan data', key_manager: 'Kunci · rahsia', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'Orkestrasi', identity: 'Identiti' },
-	selTitle: 'Pemilih kebenaran', selSummary: 'Pilih perkhidmatan atau alat untuk melihat peranan projek, skop OAuth dan operasi diluluskan yang diperlukan. Setelah log masuk, anda juga boleh menyemak alat yang sebenarnya dibenarkan oleh peranan projek semasa dan sambungan MCP anda.',
+	selTitle: 'Pemilih kebenaran', selSummary: 'Pilih alat untuk melihat peranan dan skop yang diperlukan; setelah log masuk, semak apa yang dibenarkan oleh kebenaran anda.',
 	selServices: 'Perkhidmatan', selSearch: 'Cari alat', selSearchHelp: 'Tapis mengikut nama atau penerangan.', selAll: 'Pilih semua', selNone: 'Kosongkan', selSelected: '{n} daripada {total} alat dipilih', selNoTools: 'Tiada alat yang sepadan.',
 	selNeeds: 'Apa yang diperlukan oleh alat terpilih', selNeedScopes: 'Skop OAuth', selNeedRole: 'Peranan projek tertinggi', selNeedOps: 'Operasi diluluskan bagi setiap projek', selNeedCatalogue: 'Versi katalog', selNeedService: 'Kebenaran perkhidmatan',
 	selCheck: 'Semak kebenaran saya', selChecking: 'Menyemak…', selSignedOut: 'Anda belum log masuk. Jadual di bawah ialah jadual statik yang sama untuk semua orang. Log masuk untuk menyemaknya dengan peranan dan sambungan anda.', selSignedIn: 'Anda telah log masuk. Semakan hanya membaca; tiada apa-apa yang diubah.',

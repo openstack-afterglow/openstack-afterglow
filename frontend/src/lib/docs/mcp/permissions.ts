@@ -99,7 +99,7 @@ export function requirementsFor(tools: McpTool[]): Requirements {
 	return {
 		scopes: tools.some(({ scope }) => scope === 'mcp:write') ? ['mcp:read', 'mcp:write'] : ['mcp:read'],
 		role: rank[Math.max(0, ...tools.map(({ role }) => rank.indexOf(role)))],
-		operations: unique(tools.map(({ operation }) => operation)),
+		operations: (['read', 'create', 'update'] as const).filter((operation) => tools.some((tool) => tool.operation === operation)),
 		catalogueVersion: Math.max(1, ...tools.map(({ catalogueVersion }) => catalogueVersion)),
 		servicePermissions: unique(tools.map(({ servicePermission }) => servicePermission)),
 	};

@@ -3,7 +3,7 @@ import type ko from './ko';
 const ja: typeof ko = {
 	tabsLabel: 'ドキュメントの種類', tabGuide: 'ガイド', tabMcp: 'MCP', tabChangelog: '変更履歴',
 	navOverview: '概要・接続方法', navSelector: '権限の選択・確認', navServices: 'サービス別ツール', navChangelog: 'バージョン',
-	mcpTitle: 'MCP ツールリファレンス', mcpSummary: 'AI クライアントが Afterglow で呼び出せる MCP ツールを API ドキュメントの形でまとめました。サービスごとに、必要なプロジェクトロールと OAuth スコープ、引数と結果、プレビューと確認、対応するコンソール画面を確認できます。',
+	mcpTitle: 'MCP ツールリファレンス', mcpSummary: 'AI クライアントが呼び出せる MCP ツールの権限・引数・結果と対応するコンソール画面を、サービス別にまとめました。',
 	ovWhatTitle: 'MCP でできること',
 	ovWhat1: 'Afterglow MCP サーバーは、1 つの HTTPS アドレス(Streamable HTTP、JSON-RPC)で固定のツール一覧を提供します。ツールはコンソールと同じ OpenStack・Afterglow の機能を呼び出し、接続を承認したユーザーとプロジェクトのロールを超えることはありません。',
 	ovWhat2: '名前が afterglow_ で始まるツールだけが存在します。参照ツールは読み取りのみで、変更ツールは必ずプレビューと確認(または冪等キー)を経ます。サービスが有効な環境でのみ表示されます。',
@@ -28,7 +28,7 @@ const ja: typeof ko = {
 	roles: { project_reader: 'project_reader 以上', project_member: 'project_member 以上', project_admin: 'project_admin 以上' },
 	ops: { read: '参照', create: '作成', update: '変更・削除' },
 	svc: { platform: 'プラットフォーム・操作追跡', compute: 'コンピュート', reservations: 'HPC 予約', storage: 'ブロックストレージ', network: 'ネットワーク', load_balancer: 'ロードバランサー', dns: 'DNS', file_storage: 'ファイルストレージ', object_storage: 'オブジェクトストレージ', database: 'データベース', key_manager: 'キー・シークレット', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'オーケストレーション', identity: 'アイデンティティ' },
-	selTitle: '権限の選択・確認', selSummary: 'サービスやツールを選ぶと、必要なプロジェクトロール、OAuth スコープ、承認操作が表示されます。ログインすると、現在のプロジェクトロールと自分の MCP 接続で実際に使えるツールを確認できます。',
+	selTitle: '権限の選択・確認', selSummary: 'ツールを選ぶと必要なロールとスコープが分かり、ログインすると自分の権限で使えるか確認できます。',
 	selServices: 'サービス', selSearch: 'ツールを検索', selSearchHelp: '名前や説明で絞り込みます。', selAll: 'すべて選択', selNone: '選択解除', selSelected: '選択中 {n} 個 / 全 {total} 個', selNoTools: '該当するツールがありません。',
 	selNeeds: '選択したツールに必要なもの', selNeedScopes: 'OAuth スコープ', selNeedRole: '最も高いプロジェクトロール', selNeedOps: 'プロジェクトごとの承認操作', selNeedCatalogue: 'カタログバージョン', selNeedService: 'サービス認可',
 	selCheck: '自分の権限を確認', selChecking: '確認中…', selSignedOut: 'ログインしていません。下の表は全員共通の静的な表です。ログインすると自分のロールと接続で確認できます。', selSignedIn: 'ログイン中です。確認は参照のみで、何も変更しません。',

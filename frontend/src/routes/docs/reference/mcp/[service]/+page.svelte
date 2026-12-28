@@ -56,11 +56,11 @@
 
 <style>
 	.ref { min-width: 0; max-width: 56rem; font-size: 0.875rem; line-height: 1.85; overflow-wrap: anywhere; }
-	.heading { padding: 0.25rem 0 1rem; border-bottom: 1px solid var(--color-line); }
+	.heading { padding: 0 0 0.5rem; border-bottom: 1px solid var(--color-line); }
 	.crumbs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; color: var(--color-ink-2); font-size: 0.75rem; }
 	.crumbs a { color: var(--color-ink-2); }
-	h1 { margin: 0.75rem 0 0; color: var(--color-ink-0); font-family: var(--font-display); font-size: clamp(1.5rem, 3vw, 2.25rem); font-weight: 500; line-height: 1.4; letter-spacing: -0.025em; }
-	.summary { margin: 0.5rem 0 0; color: var(--color-ink-2); }
+	h1 { margin: 0.25rem 0 0; color: var(--color-ink-0); font-family: var(--font-display); font-size: clamp(1.375rem, 2.4vw, 1.75rem); font-weight: 500; line-height: 1.3; letter-spacing: -0.025em; }
+	.summary { margin: 0.25rem 0 0; font-size: 0.8125rem; line-height: 1.6; color: var(--color-ink-2); }
 	.links { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin: 0.25rem 0 0; }
 	.links a { display: inline-flex; min-height: 2.75rem; align-items: center; color: var(--color-accent); text-underline-offset: 0.25rem; }
 	.index { padding-block: 1.25rem 0.5rem; }

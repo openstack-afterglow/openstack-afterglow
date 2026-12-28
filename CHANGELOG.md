@@ -7,6 +7,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- 사용 가이드(`/docs`)에 **가이드 / MCP / 변경 이력** 탭을 추가했습니다. MCP 탭은 API 문서처럼 개요와 연결 방법(OAuth 클라이언트·개인 키·카탈로그 버전과 재연결 이유), 서비스별 도구 레퍼런스(읽기/쓰기, 필요한 프로젝트 역할·OAuth scope, 인자·결과·오류, 미리보기·확인, 호출 예시, 대응하는 콘솔 화면)를 보여 줍니다. 도구 정보는 백엔드 MCP 레지스트리에서 스크립트로 생성하며, 어긋나면 테스트가 실패합니다.
+- **권한 선택·확인**: 서비스·도구를 고르면 필요한 역할·scope·승인 작업을 보여 주고, 로그인하면 현재 프로젝트 역할과 내 MCP 연결(OAuth·개인 키)로 실제 사용 가능한 도구를 확인합니다(조회 전용). 로그인하지 않으면 정적 표를 보여 줍니다.
+- **변경 이력** 탭: `CHANGELOG.md`에서 빌드할 때 만든 버전별 변경 사항(추가·변경·수정, 한국어·영어)을 최신순으로 보여 주며 버전마다 주소(`#v-1.58.34`)가 있습니다. 모든 안내는 9개 언어입니다.
+- `GET /api/v1/auth/mcp-tokens`·`/mcp-oauth/grants`의 `projects`에 프로젝트별 승인 작업(`operations`)을 포함합니다(Keystone 역할은 노출하지 않습니다).
+- A **Guides / MCP / Release notes** tab bar in the docs. The MCP tab is an API-style reference (overview, how to connect with an OAuth client or personal key, catalogue versions and why to reconnect, and per-service tool pages with read/write, required project role and OAuth scope, arguments, results, errors, preview and confirmation, an example call and the matching console screen), generated from the backend registry with a test that fails on drift.
+- A permission selector: choose services or tools to see the role, scope and approved operations they need; signed in, check which tools your project role and MCP connections actually allow (read-only). Signed-out readers see the static table.
+- A release-notes tab generated from `CHANGELOG.md` at build time, newest first, with an anchor per version (`#v-1.58.34`), in all nine languages.
+- `GET /api/v1/auth/mcp-tokens` and `/mcp-oauth/grants` now include each project's consented `operations` in `projects` (never Keystone roles).
+
 ### Changed
 
 - 사용 가이드(`/docs`)와 GitHub Pages 문서의 배치를 바꿨습니다. 헤더는 스크롤하면 사라졌다가 떠 있는 바로 돌아오고, 문서 목록과 목차는 고정되며, 읽는 절이 표시됩니다. 글 끝에는 도움 요청 카드와 이전·다음 링크가 생겼고, 좁은 화면에서는 하단 바의 시트로 목록과 목차를 엽니다.

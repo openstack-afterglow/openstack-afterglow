@@ -3,7 +3,7 @@ import type ko from './ko';
 const zhCN: typeof ko = {
 	tabsLabel: '文档类型', tabGuide: '指南', tabMcp: 'MCP', tabChangelog: '更新日志',
 	navOverview: '概览·连接方法', navSelector: '权限选择·检查', navServices: '按服务查看工具', navChangelog: '版本',
-	mcpTitle: 'MCP 工具参考', mcpSummary: '以 API 文档的形式整理了 AI 客户端可在 Afterglow 中调用的 MCP 工具。按服务查看所需的项目角色与 OAuth scope、参数与结果、预览与确认方式,以及对应的控制台页面。',
+	mcpTitle: 'MCP 工具参考', mcpSummary: '按服务整理了 AI 客户端可调用的 MCP 工具的权限、参数、结果及对应的控制台页面。',
 	ovWhatTitle: 'MCP 能做什么',
 	ovWhat1: 'Afterglow MCP 服务器通过一个 HTTPS 地址(Streamable HTTP、JSON-RPC)提供一份封闭的工具列表。工具调用与控制台相同的 OpenStack 和 Afterglow 功能,权限不会超过批准该连接的用户和项目的角色。',
 	ovWhat2: '只存在名称以 afterglow_ 开头的工具。查询工具只读;变更工具始终要经过预览和确认(或幂等键)。只有启用了相应服务的环境才会列出。',
@@ -28,7 +28,7 @@ const zhCN: typeof ko = {
 	roles: { project_reader: 'project_reader 及以上', project_member: 'project_member 及以上', project_admin: 'project_admin 及以上' },
 	ops: { read: '读取', create: '创建', update: '变更·删除' },
 	svc: { platform: '平台·操作跟踪', compute: '计算', reservations: 'HPC 预约', storage: '块存储', network: '网络', load_balancer: '负载均衡器', dns: 'DNS', file_storage: '文件存储', object_storage: '对象存储', database: '数据库', key_manager: '密钥·机密', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: '编排', identity: '身份' },
-	selTitle: '权限选择·检查', selSummary: '选择服务或工具,即可看到所需的项目角色、OAuth scope 和批准的操作。登录后还可以检查当前项目角色和您的 MCP 连接实际允许哪些工具。',
+	selTitle: '权限选择·检查', selSummary: '选择工具即可查看所需角色和 scope;登录后可检查自己的权限是否允许使用。',
 	selServices: '服务', selSearch: '搜索工具', selSearchHelp: '按名称或说明筛选。', selAll: '全选', selNone: '取消选择', selSelected: '已选 {n} 个 / 共 {total} 个工具', selNoTools: '没有符合条件的工具。',
 	selNeeds: '所选工具需要的条件', selNeedScopes: 'OAuth scope', selNeedRole: '最高项目角色', selNeedOps: '各项目已批准的操作', selNeedCatalogue: '目录版本', selNeedService: '服务授权',
 	selCheck: '检查我的权限', selChecking: '正在检查…', selSignedOut: '您尚未登录。下表是对所有人相同的静态表。登录后可按您的角色和连接进行检查。', selSignedIn: '已登录。检查只读取信息,不会更改任何内容。',

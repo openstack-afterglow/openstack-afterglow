@@ -1366,6 +1366,8 @@ Hero는 `LandingMotionGraphic kind="hero"`의 네 workload 탑이 하나의 기�
 
 `frontend/src/routes/docs/`는 공개 `/docs` 허브와 `/docs/[slug]` 서비스 가이드를 SSR 및 client navigation으로 렌더링한다. `frontend/src/lib/docs/types.ts`의 typed static content와 `catalog.ts`가 시작하기·OpenStack core/추가 서비스·Afterglow 서비스의 단일 정본이며, 검색은 이름·키워드·준비 사항·본문·명령을 NFC/case-normalized AND 검색한다. 본문은 Svelte text node로 escape하고 별도 Markdown/HTML runtime·DB·문서 API를 만들지 않는다. 미등록 slug는 SvelteKit 404와 docs 전용 안내를 반환한다. 페이지 배치와 스크롤 동작은 `+layout.svelte`와 `lib/docs/layoutBehaviour.ts`·`structure.ts`, `lib/components/docs/DocsArticleEnd.svelte`·`DocsBottomBar.svelte`가 모든 문서 페이지에 공통으로 적용한다. GitHub Pages(`docs/`)는 `_layouts/default.html`로 고정 버전 테마의 기본 layout을 덮고 `assets/js/docs-layout.js`로 같은 규칙([`DESIGN.md`](DESIGN.md) `Docs pages`)을 적용한다. API·DB·인증 변화는 없다.
 
+**Docs MCP·변경 이력 탭 (2026-12-28):** `/docs`는 가이드(`/docs`·`/docs/[slug]`), MCP(`/docs/reference/mcp`, `/permissions`, `/[service]`), 변경 이력(`/docs/changelog`) 세 탭을 실제 URL로 제공하며 `lib/docs/ref/pages.ts`가 탭·MCP 페이지 목록의 정본이다. MCP 도구 정보는 손으로 옮기지 않고 `backend/scripts/generate_mcp_reference.py`가 닫힌 레지스트리(`registry_entries()`, 입력·출력 JSON Schema, scope, effect, 서비스 게이트, 확인 방식)와 `RegistryEntry.service_permission`·`management_role_required` 메타데이터에서 `frontend/src/lib/docs/mcp/reference.json`을 생성하고, `backend/tests/test_mcp_reference.py`가 불일치·누락된 도구·잘못된 예시를 실패시킨다. 서비스 페이지는 서비스가 하나라도 도구를 가진 경우에만 있으며 `McpToolDoc.svelte`가 도구별 역할·scope·승인 작업·미리보기·인자·결과·오류·예시·콘솔 화면을 그린다. 권한 선택기(`McpSelector.svelte`, `lib/docs/mcp/permissions.ts`)는 로그아웃 상태에서 정적 표만 보이고, 로그인하면 사용자가 누를 때만 기존 읽기 API(`GET /auth/mcp-projects?preview=true`, `/auth/mcp-tokens`, `/auth/mcp-oauth/grants`)로 현재 프로젝트 역할·서비스 인가·연결의 상태·만료·카탈로그·scope·프로젝트별 승인 작업을 표시용으로 평가한다. 서버 검사는 그대로이며 이 API들은 쓰기·새 endpoint를 만들지 않는다. 연결 목록의 `projects[]`에는 승인 작업(`operations`)만 추가했고 Keystone 역할은 노출하지 않는다. 변경 이력은 `frontend/scripts/changelog-data.mjs`가 `CHANGELOG.md`를 `src/lib/docs/changelog/releases.json`으로 파싱(`npm run build`에서 실행, Docker 컨텍스트는 `*.md`를 제외하므로 결과를 커밋하고 `changelog.test.ts`가 최신성을 검사)하며 `#v-<version>` 앵커와 한국어·영어 항목 선택(없으면 영어→한국어)을 제공한다. 안내 문구는 `lib/docs/ref/<locale>.ts` 9개 언어다. DB·마이그레이션·의존성 변경은 없다.
+
 `iamGuide.ts`는 공개 `/docs/iam`의 `IAM · 프로젝트 권한`에서 조직 manager·프로젝트의 실제 core 역할 연결과 네 서비스 공통 `reader` 조회/`member` 이상 생성·관리 모델을 설명한다. 서비스별16등급·30leaf의 별도 배정 안내와 가짜 서비스 상속 그래프를 제거한다. 사용자/private 소유권·원래 key/credential scope·자격 발급 GET·native 조회 장애·전역 관리 경계를 구분하고, 한국어 정본과8locale dictionary·검색·관련 문서 링크를 함께 유지한다. 현재 source 기본 정책 문서이며 운영 역할·정책·서비스 전환의 성공 증거는 아니다.
 
 `DocSection.hierarchy`의 `DocRoleHierarchy`는 프로젝트의 실제 역할 연결과 선택적 native `member`/`reader` 가지를 SSR 정적 노드·화살표와 접근 가능한 방향 관계로 렌더링한다. 역할 이름·연결은 번역하지 않고 설명은 strict dictionary/search에 포함한다. 별도 서비스 등급/leaf 상속선을 만들거나 UI graph로 권한을 추론하지 않는다. 기존 semantic token과768px 배치·화면낭독기 계약은 유지하며 새 시각 primitive·라이브러리·API/schema를 도입하지 않는다.
@@ -2752,9 +2754,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d9d98ab7401764f8cb2e83901f391d3e99255335eefd4d878578c5d106bf7422",
-  "reviewed_at": "2026-12-28T04:53:58Z",
-  "summary": "Release 1.58.35: rootless Docker on existing and Spark servers"
+  "source_sha256": "ed666ba52d56f70e1b3ef481fd6e24b302dab02415c6f8fd7dd60bc36697f145",
+  "reviewed_at": "2026-12-28T09:20:08Z",
+  "summary": "Docs: MCP API-style reference, permission selector and in-docs release notes"
 }
 ```
 <!-- architecture-review:end -->

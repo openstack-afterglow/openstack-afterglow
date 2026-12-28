@@ -3,7 +3,7 @@ import type ko from './ko';
 const sw: typeof ko = {
 	tabsLabel: 'Aina ya nyaraka', tabGuide: 'Miongozo', tabMcp: 'MCP', tabChangelog: 'Madokezo ya toleo',
 	navOverview: 'Muhtasari · Jinsi ya kuunganisha', navSelector: 'Kuchagua na kukagua ruhusa', navServices: 'Zana kwa huduma', navChangelog: 'Matoleo',
-	mcpTitle: 'Marejeleo ya zana za MCP', mcpSummary: 'Zana za MCP ambazo mteja wa AI anaweza kuziita katika Afterglow, zimeandikwa kama nyaraka za API. Kwa kila huduma tazama jukumu la mradi na wigo wa OAuth unaohitajika, hoja na matokeo, hakiki na uthibitisho, na skrini ya kiweko inayolingana.',
+	mcpTitle: 'Marejeleo ya zana za MCP', mcpSummary: 'Zana zote za MCP ambazo mteja wa AI anaweza kuita, zikiwa na ruhusa, hoja, matokeo na skrini ya kiweko, kwa huduma.',
 	ovWhatTitle: 'MCP inaweza kufanya nini',
 	ovWhat1: 'Seva ya MCP ya Afterglow hutoa orodha funge ya zana kwenye anwani moja ya HTTPS (Streamable HTTP, JSON-RPC). Zana huita vipengele vilevile vya OpenStack na Afterglow kama kiweko, na hazizidi jukumu la mtumiaji na mradi uliokubali muunganisho.',
 	ovWhat2: 'Zana zenye majina yanayoanza na afterglow_ pekee ndizo zipo. Zana za kusoma husoma tu; zana za kubadilisha hupitia hakiki na uthibitisho (au ufunguo wa idempotency) kila wakati. Zana huorodheshwa pale huduma yake imewashwa tu.',
@@ -28,7 +28,7 @@ const sw: typeof ko = {
 	roles: { project_reader: 'project_reader au zaidi', project_member: 'project_member au zaidi', project_admin: 'project_admin au zaidi' },
 	ops: { read: 'Kusoma', create: 'Kuunda', update: 'Kubadilisha · kufuta' },
 	svc: { platform: 'Jukwaa · ufuatiliaji wa shughuli', compute: 'Kompyuta', reservations: 'Uhifadhi wa HPC', storage: 'Hifadhi ya kizuizi', network: 'Mtandao', load_balancer: 'Kisawazisha mzigo', dns: 'DNS', file_storage: 'Hifadhi ya faili', object_storage: 'Hifadhi ya vitu', database: 'Hifadhidata', key_manager: 'Funguo · siri', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'Upangaji', identity: 'Utambulisho' },
-	selTitle: 'Kuchagua na kukagua ruhusa', selSummary: 'Chagua huduma au zana uone jukumu la mradi, wigo wa OAuth na shughuli zilizokubaliwa zinazohitajika. Ukiwa umeingia, unaweza pia kukagua zana ambazo jukumu lako la sasa la mradi na miunganisho yako ya MCP inaruhusu kweli.',
+	selTitle: 'Kuchagua na kukagua ruhusa', selSummary: 'Chagua zana uone jukumu na wigo zinazohitaji; ukiwa umeingia, kagua kama ruhusa zako zinaruhusu.',
 	selServices: 'Huduma', selSearch: 'Tafuta zana', selSearchHelp: 'Chuja kwa jina au maelezo.', selAll: 'Chagua zote', selNone: 'Futa uteuzi', selSelected: 'Zana {n} kati ya {total} zimechaguliwa', selNoTools: 'Hakuna zana zinazolingana.',
 	selNeeds: 'Kinachohitajika na zana zilizochaguliwa', selNeedScopes: 'Wigo wa OAuth', selNeedRole: 'Jukumu la juu zaidi la mradi', selNeedOps: 'Shughuli zilizokubaliwa kwa kila mradi', selNeedCatalogue: 'Toleo la katalogi', selNeedService: 'Idhini ya huduma',
 	selCheck: 'Kagua ruhusa zangu', selChecking: 'Inakagua…', selSignedOut: 'Hujaingia. Jedwali hapa chini ni la kudumu, sawa kwa kila mtu. Ingia ili kukagua kwa jukumu na miunganisho yako.', selSignedIn: 'Umeingia. Ukaguzi husoma tu; hakuna kinachobadilishwa.',

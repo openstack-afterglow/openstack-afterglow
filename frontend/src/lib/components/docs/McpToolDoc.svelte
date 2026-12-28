@@ -55,7 +55,10 @@
 			</table>
 		</div>
 	{/if}
-	<DocCodeBlock command={{ label: `${m.exampleTitle} · ${tool.name}`, code: JSON.stringify(tool.example, null, 2) }} {locale} />
+	<details class="errors">
+		<summary>{m.exampleTitle}</summary>
+		<div class="example"><DocCodeBlock command={{ label: `${m.exampleTitle} · ${tool.name}`, code: JSON.stringify(tool.example, null, 2) }} {locale} /></div>
+	</details>
 	<details class="errors">
 		<summary>{m.errorsTitle} ({errors.length})</summary>
 		<ul>{#each errors as error (error.id)}<li><code>{error.message}</code><span>{m.err[error.id]}</span></li>{/each}</ul>
@@ -90,7 +93,8 @@
 	thead th { color: var(--color-ink-2); font-size: 0.75rem; font-weight: 600; }
 	tbody tr:last-child > * { border-bottom: 0; }
 	tbody th { font-weight: 500; white-space: nowrap; }
-	.errors { margin-top: 1rem; border: 1px solid var(--color-line); border-radius: var(--radius-lg); }
+	.example { padding: 0 0.75rem 0.5rem; }
+	.errors { margin-top: 0.75rem; border: 1px solid var(--color-line); border-radius: var(--radius-lg); }
 	.errors summary { min-height: 2.75rem; padding: 0.75rem 1rem; cursor: pointer; font-size: 0.8125rem; font-weight: 500; }
 	.errors summary:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-lg); }
 	.errors ul { margin: 0; padding: 0 1rem 0.75rem; list-style: none; }

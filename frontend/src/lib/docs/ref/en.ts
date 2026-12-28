@@ -3,7 +3,7 @@ import type ko from './ko';
 const en: typeof ko = {
 	tabsLabel: 'Documentation type', tabGuide: 'Guides', tabMcp: 'MCP', tabChangelog: 'Release notes',
 	navOverview: 'Overview · How to connect', navSelector: 'Permission selector', navServices: 'Tools by service', navChangelog: 'Versions',
-	mcpTitle: 'MCP tool reference', mcpSummary: 'The MCP tools an AI client can call in Afterglow, written like API documentation. For each service see the required project role and OAuth scope, arguments and results, preview and confirmation, and the matching console screen.',
+	mcpTitle: 'MCP tool reference', mcpSummary: 'Every MCP tool an AI client can call, with its permissions, arguments, results and matching console screen, by service.',
 	ovWhatTitle: 'What MCP can do',
 	ovWhat1: 'The Afterglow MCP server offers a closed list of tools at one HTTPS address (Streamable HTTP, JSON-RPC). Tools call the same OpenStack and Afterglow features as the console, and never exceed the role of the user and project that approved the connection.',
 	ovWhat2: 'Only tools whose names start with afterglow_ exist. Read tools only read; write tools always go through a preview and confirmation (or an idempotency key). A tool is listed only where its service is enabled.',
@@ -28,7 +28,7 @@ const en: typeof ko = {
 	roles: { project_reader: 'project_reader or higher', project_member: 'project_member or higher', project_admin: 'project_admin or higher' },
 	ops: { read: 'Read', create: 'Create', update: 'Change · delete' },
 	svc: { platform: 'Platform · operation tracking', compute: 'Compute', reservations: 'HPC reservations', storage: 'Block storage', network: 'Network', load_balancer: 'Load balancer', dns: 'DNS', file_storage: 'File storage', object_storage: 'Object storage', database: 'Database', key_manager: 'Key manager', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'Orchestration', identity: 'Identity' },
-	selTitle: 'Permission selector', selSummary: 'Choose services or tools to see the project role, OAuth scope and approved operations they need. Signed in, you can also check which tools your current project role and MCP connections actually allow.',
+	selTitle: 'Permission selector', selSummary: 'Pick tools to see the role and scope they need; signed in, check what your own permissions allow.',
 	selServices: 'Services', selSearch: 'Search tools', selSearchHelp: 'Filter by name or description.', selAll: 'Select all', selNone: 'Clear', selSelected: '{n} of {total} tools selected', selNoTools: 'No tools match.',
 	selNeeds: 'What the selected tools need', selNeedScopes: 'OAuth scope', selNeedRole: 'Highest project role', selNeedOps: 'Approved operations per project', selNeedCatalogue: 'Catalogue version', selNeedService: 'Service authorization',
 	selCheck: 'Check my permissions', selChecking: 'Checking…', selSignedOut: 'You are signed out. The table below is the same static table for everyone. Sign in to check it against your role and connections.', selSignedIn: 'You are signed in. Checking only reads; nothing is changed.',

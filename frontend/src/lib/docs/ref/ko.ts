@@ -1,7 +1,7 @@
 const ko = {
 	tabsLabel: '문서 종류', tabGuide: '가이드', tabMcp: 'MCP', tabChangelog: '변경 이력',
 	navOverview: '개요·연결 방법', navSelector: '권한 선택·확인', navServices: '서비스별 도구', navChangelog: '버전',
-	mcpTitle: 'MCP 도구 레퍼런스', mcpSummary: 'AI 클라이언트가 Afterglow에서 호출할 수 있는 MCP 도구를 API 문서처럼 정리했습니다. 필요한 프로젝트 역할·OAuth scope, 인자와 결과, 미리보기·확인 방식, 대응하는 콘솔 화면을 서비스별로 확인하세요.',
+	mcpTitle: 'MCP 도구 레퍼런스', mcpSummary: 'AI 클라이언트가 호출할 수 있는 MCP 도구의 권한·인자·결과와 대응 콘솔 화면을 서비스별로 정리했습니다.',
 	ovWhatTitle: 'MCP로 할 수 있는 일',
 	ovWhat1: 'Afterglow MCP 서버는 하나의 HTTPS 주소(Streamable HTTP, JSON-RPC)로 닫힌 도구 목록을 제공합니다. 도구는 콘솔과 같은 OpenStack·Afterglow 기능을 호출하며, 호출 권한은 연결을 승인한 사용자와 프로젝트의 역할을 넘지 않습니다.',
 	ovWhat2: '이름이 afterglow_로 시작하는 도구만 존재합니다. 조회 도구는 읽기만 하고, 변경 도구는 항상 미리보기 후 확인(또는 멱등 키)을 거칩니다. 목록은 서비스를 켠 환경에서만 보입니다.',
@@ -26,7 +26,7 @@ const ko = {
 	roles: { project_reader: 'project_reader 이상', project_member: 'project_member 이상', project_admin: 'project_admin 이상' },
 	ops: { read: '조회', create: '생성', update: '변경·삭제' },
 	svc: { platform: '플랫폼·작업 추적', compute: '컴퓨트', reservations: '고성능 컴퓨팅 예약', storage: '블록 스토리지', network: '네트워크', load_balancer: '로드밸런서', dns: 'DNS', file_storage: '파일 스토리지', object_storage: '오브젝트 스토리지', database: '데이터베이스', key_manager: '키·시크릿', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: '오케스트레이션', identity: '아이덴티티' },
-	selTitle: '권한 선택·확인', selSummary: '서비스나 도구를 고르면 필요한 프로젝트 역할, OAuth scope, 승인 작업을 보여 줍니다. 로그인하면 현재 프로젝트 역할과 내 MCP 연결로 실제 사용할 수 있는 도구를 확인할 수 있습니다.',
+	selTitle: '권한 선택·확인', selSummary: '도구를 고르면 필요한 역할·scope를 보여 주고, 로그인하면 내 권한으로 쓸 수 있는지 확인합니다.',
 	selServices: '서비스', selSearch: '도구 검색', selSearchHelp: '이름이나 설명으로 거릅니다.', selAll: '모두 선택', selNone: '선택 해제', selSelected: '선택한 도구 {n}개 · 전체 {total}개', selNoTools: '조건에 맞는 도구가 없습니다.',
 	selNeeds: '선택한 도구에 필요한 것', selNeedScopes: 'OAuth scope', selNeedRole: '가장 높은 프로젝트 역할', selNeedOps: '프로젝트별 승인 작업', selNeedCatalogue: '카탈로그 버전', selNeedService: '서비스 인가',
 	selCheck: '내 권한 확인', selChecking: '확인하는 중…', selSignedOut: '로그인하지 않았습니다. 아래는 모든 사용자에게 같은 정적 표입니다. 로그인하면 내 역할과 연결로 확인할 수 있습니다.', selSignedIn: '로그인 상태입니다. 확인은 조회만 하며 아무것도 바꾸지 않습니다.',

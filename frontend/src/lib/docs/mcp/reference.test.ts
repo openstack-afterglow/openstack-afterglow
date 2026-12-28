@@ -109,7 +109,7 @@ describe('permission check', () => {
 	it('summarizes what selected tools need', () => {
 		const need = requirementsFor([tool('afterglow_vm_list'), tool('afterglow_reservation_create'), tool('afterglow_palimpsest_key_revoke')]);
 		expect(need).toMatchObject({ scopes: ['mcp:read', 'mcp:write'], role: 'project_member', catalogueVersion: 3, servicePermissions: ['palimpsest-keys_admin'] });
-		expect(need.operations).toEqual(['create', 'read', 'update']);
+		expect(need.operations).toEqual(['read', 'create', 'update']);
 		expect(requirementsFor([tool('afterglow_vm_list')])).toMatchObject({ scopes: ['mcp:read'], role: 'project_reader' });
 	});
 });

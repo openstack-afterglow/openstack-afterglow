@@ -182,7 +182,7 @@
 	.console-label { display: none; }
 	.docs-shell:is(:lang(ja), :lang(zh-CN)) :global(:is(h1, h2, h3, p, a, li)) { word-break: normal; overflow-wrap: anywhere; }
 	.docs-frame { display: grid; flex: 1; align-content: start; width: 100%; max-width: var(--app-content-max-width); gap: 1.5rem; margin-inline: auto; padding: 1rem; }
-	.docs-tabs { grid-column: 1 / -1; display: flex; gap: 0.25rem; overflow-x: auto; overflow-y: hidden; margin: -0.25rem 0 -0.5rem; border-bottom: 1px solid var(--color-line); scrollbar-width: none; }
+	.docs-tabs { grid-column: 1 / -1; display: flex; gap: 0.25rem; overflow-x: auto; overflow-y: hidden; margin: -0.75rem 0 -1rem; border-bottom: 1px solid var(--color-line); scrollbar-width: none; }
 	.docs-tabs::-webkit-scrollbar { display: none; }
 	.docs-tabs a { display: flex; min-height: 2.75rem; flex-shrink: 0; align-items: center; margin-bottom: -1px; border-bottom: 2px solid transparent; padding: 0 0.875rem; color: var(--color-ink-2); font-size: 0.8125rem; text-decoration: none; }
 	.docs-tabs a:hover { color: var(--color-ink-0); }

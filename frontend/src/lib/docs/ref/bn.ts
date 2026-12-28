@@ -3,7 +3,7 @@ import type ko from './ko';
 const bn: typeof ko = {
 	tabsLabel: 'নথির ধরন', tabGuide: 'নির্দেশিকা', tabMcp: 'MCP', tabChangelog: 'রিলিজ নোট',
 	navOverview: 'সারসংক্ষেপ · সংযোগের পদ্ধতি', navSelector: 'অনুমতি নির্বাচন ও যাচাই', navServices: 'সেবা অনুযায়ী টুল', navChangelog: 'সংস্করণ',
-	mcpTitle: 'MCP টুল রেফারেন্স', mcpSummary: 'Afterglow-এ AI ক্লায়েন্ট যেসব MCP টুল কল করতে পারে, API নথির মতো করে সাজানো হয়েছে। প্রতিটি সেবার জন্য প্রয়োজনীয় প্রকল্প ভূমিকা ও OAuth স্কোপ, আর্গুমেন্ট ও ফলাফল, প্রিভিউ ও নিশ্চিতকরণ এবং সংশ্লিষ্ট কনসোল পর্দা দেখুন।',
+	mcpTitle: 'MCP টুল রেফারেন্স', mcpSummary: 'AI ক্লায়েন্ট যেসব MCP টুল কল করতে পারে, অনুমতি, আর্গুমেন্ট, ফলাফল ও সংশ্লিষ্ট কনসোল পর্দাসহ, সেবা অনুযায়ী।',
 	ovWhatTitle: 'MCP দিয়ে কী করা যায়',
 	ovWhat1: 'Afterglow MCP সার্ভার একটি HTTPS ঠিকানায় (Streamable HTTP, JSON-RPC) টুলের একটি বন্ধ তালিকা দেয়। টুলগুলো কনসোলের মতোই OpenStack ও Afterglow-এর সুবিধা কল করে এবং সংযোগ অনুমোদনকারী ব্যবহারকারী ও প্রকল্পের ভূমিকার বেশি কিছু করতে পারে না।',
 	ovWhat2: 'শুধু afterglow_ দিয়ে শুরু হওয়া নামের টুল আছে। পঠন টুল শুধু পড়ে; পরিবর্তনের টুল সবসময় প্রিভিউ ও নিশ্চিতকরণ (বা idempotency কী) পেরিয়ে চলে। সেবা চালু থাকলেই টুল তালিকায় আসে।',
@@ -28,7 +28,7 @@ const bn: typeof ko = {
 	roles: { project_reader: 'project_reader বা তার বেশি', project_member: 'project_member বা তার বেশি', project_admin: 'project_admin বা তার বেশি' },
 	ops: { read: 'পঠন', create: 'তৈরি', update: 'পরিবর্তন · মুছে ফেলা' },
 	svc: { platform: 'প্ল্যাটফর্ম · কাজ ট্র্যাকিং', compute: 'কম্পিউট', reservations: 'HPC রিজার্ভেশন', storage: 'ব্লক স্টোরেজ', network: 'নেটওয়ার্ক', load_balancer: 'লোড ব্যালান্সার', dns: 'DNS', file_storage: 'ফাইল স্টোরেজ', object_storage: 'অবজেক্ট স্টোরেজ', database: 'ডাটাবেস', key_manager: 'কী · সিক্রেট', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'অর্কেস্ট্রেশন', identity: 'আইডেন্টিটি' },
-	selTitle: 'অনুমতি নির্বাচন ও যাচাই', selSummary: 'সেবা বা টুল বাছলে প্রয়োজনীয় প্রকল্প ভূমিকা, OAuth স্কোপ ও অনুমোদিত কাজ দেখা যায়। লগইন করলে আপনার বর্তমান প্রকল্প ভূমিকা ও MCP সংযোগ বাস্তবে কোন টুল অনুমতি দেয় তাও যাচাই করতে পারবেন।',
+	selTitle: 'অনুমতি নির্বাচন ও যাচাই', selSummary: 'টুল বাছলে প্রয়োজনীয় ভূমিকা ও স্কোপ দেখা যায়; লগইন করলে নিজের অনুমতিতে চলবে কি না যাচাই করা যায়।',
 	selServices: 'সেবা', selSearch: 'টুল খুঁজুন', selSearchHelp: 'নাম বা বিবরণ দিয়ে ছাঁকুন।', selAll: 'সব বাছুন', selNone: 'বাছাই মুছুন', selSelected: '{total}টির মধ্যে {n}টি টুল বাছা হয়েছে', selNoTools: 'মেলে এমন টুল নেই।',
 	selNeeds: 'বাছা টুলগুলোর যা দরকার', selNeedScopes: 'OAuth স্কোপ', selNeedRole: 'সর্বোচ্চ প্রকল্প ভূমিকা', selNeedOps: 'প্রতি প্রকল্পে অনুমোদিত কাজ', selNeedCatalogue: 'ক্যাটালগ সংস্করণ', selNeedService: 'সেবার অনুমোদন',
 	selCheck: 'আমার অনুমতি যাচাই করুন', selChecking: 'যাচাই চলছে…', selSignedOut: 'আপনি লগইন করেননি। নিচের টেবিলটি সবার জন্য একই স্থির টেবিল। লগইন করলে নিজের ভূমিকা ও সংযোগ দিয়ে যাচাই করতে পারবেন।', selSignedIn: 'আপনি লগইন করেছেন। যাচাই শুধু পড়ে; কিছু বদলায় না।',

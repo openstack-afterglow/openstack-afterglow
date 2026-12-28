@@ -913,6 +913,8 @@ Two owner-requested behaviors. They add to the Motion rules above and are the on
 
 ## Docs pages
 
+**Tabs.** `/docs` has a tab row directly under the header: Guides (`/docs`), MCP (`/docs/reference/mcp`) and Release notes (`/docs/changelog`). Tabs are real links (`aria-current="page"`), keep the language and tutorial query, scroll horizontally on phones without a scrollbar, and give the page list and outline of their own tab. MCP reference pages and release notes keep the first-screen rule: one title row, a one-line summary, then content.
+
 Applies to every rendered documentation page: the console's `/docs` (`routes/docs/+layout.svelte`, `lib/docs/layoutBehaviour.ts`) and the GitHub Pages site (`docs/_layouts/default.html`, `docs/assets/js/docs-layout.js`). CSS and plain JS only.
 
 - **Layers.** Article and footer scroll with the page. Page list and outline are `position: sticky` at the offset where they start (5.5rem), so they never jump, and the end of the layout pushes them up. The header is part of the page until the page opening (article heading or hero) has left the screen.

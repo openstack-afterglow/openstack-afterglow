@@ -71,9 +71,9 @@
 
 <style>
 	.notes { min-width: 0; max-width: 56rem; font-size: 0.875rem; line-height: 1.8; overflow-wrap: anywhere; }
-	.heading { padding: 0.25rem 0 1rem; border-bottom: 1px solid var(--color-line); }
-	h1 { margin: 0; color: var(--color-ink-0); font-family: var(--font-display); font-size: clamp(1.5rem, 3vw, 2.25rem); font-weight: 500; line-height: 1.4; letter-spacing: -0.025em; }
-	.summary { margin: 0.5rem 0 0; max-inline-size: 72ch; color: var(--color-ink-2); }
+	.heading { padding: 0 0 0.5rem; border-bottom: 1px solid var(--color-line); }
+	h1 { margin: 0; color: var(--color-ink-0); font-family: var(--font-display); font-size: clamp(1.375rem, 2.4vw, 1.75rem); font-weight: 500; line-height: 1.3; letter-spacing: -0.025em; }
+	.summary { margin: 0.25rem 0 0; font-size: 0.8125rem; line-height: 1.6; max-inline-size: 72ch; color: var(--color-ink-2); }
 	.note { margin: 0.25rem 0 0; color: var(--color-ink-2); font-size: 0.75rem; }
 	.release { padding-block: 1.5rem; border-bottom: 1px solid var(--color-line); scroll-margin-top: 5.5rem; }
 	h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.875rem; margin: 0 0 0.5rem; color: var(--color-ink-0); font-size: 1.25rem; font-weight: 600; line-height: 1.5; }

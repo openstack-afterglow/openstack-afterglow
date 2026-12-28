@@ -3,7 +3,7 @@ import type ko from './ko';
 const nb: typeof ko = {
 	tabsLabel: 'Dokumentasjonstype', tabGuide: 'Veiledninger', tabMcp: 'MCP', tabChangelog: 'Utgivelsesnotater',
 	navOverview: 'Oversikt · Slik kobler du til', navSelector: 'Tillatelsesvelger', navServices: 'Verktøy per tjeneste', navChangelog: 'Versjoner',
-	mcpTitle: 'MCP-verktøyreferanse', mcpSummary: 'MCP-verktøyene en AI-klient kan kalle i Afterglow, skrevet som API-dokumentasjon. For hver tjeneste ser du nødvendig prosjektrolle og OAuth-scope, argumenter og resultater, forhåndsvisning og bekreftelse, og tilhørende konsollskjerm.',
+	mcpTitle: 'MCP-verktøyreferanse', mcpSummary: 'Alle MCP-verktøy en AI-klient kan kalle, med tillatelser, argumenter, resultater og tilhørende konsollskjerm, per tjeneste.',
 	ovWhatTitle: 'Hva MCP kan gjøre',
 	ovWhat1: 'Afterglow MCP-serveren tilbyr en lukket liste med verktøy på én HTTPS-adresse (Streamable HTTP, JSON-RPC). Verktøyene kaller de samme OpenStack- og Afterglow-funksjonene som konsollen, og går aldri ut over rollen til brukeren og prosjektet som godkjente tilkoblingen.',
 	ovWhat2: 'Bare verktøy med navn som begynner på afterglow_ finnes. Lesevektøy leser bare; skriveverktøy går alltid gjennom forhåndsvisning og bekreftelse (eller en idempotensnøkkel). Et verktøy vises bare der tjenesten er aktivert.',
@@ -28,7 +28,7 @@ const nb: typeof ko = {
 	roles: { project_reader: 'project_reader eller høyere', project_member: 'project_member eller høyere', project_admin: 'project_admin eller høyere' },
 	ops: { read: 'Lese', create: 'Opprette', update: 'Endre · slette' },
 	svc: { platform: 'Plattform · operasjonssporing', compute: 'Databehandling', reservations: 'HPC-reservasjoner', storage: 'Blokklagring', network: 'Nettverk', load_balancer: 'Lastbalanserer', dns: 'DNS', file_storage: 'Fillagring', object_storage: 'Objektlagring', database: 'Database', key_manager: 'Nøkler · hemmeligheter', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'Orkestrering', identity: 'Identitet' },
-	selTitle: 'Tillatelsesvelger', selSummary: 'Velg tjenester eller verktøy for å se nødvendig prosjektrolle, OAuth-scope og godkjente operasjoner. Når du er innlogget, kan du også sjekke hvilke verktøy din nåværende prosjektrolle og dine MCP-tilkoblinger faktisk tillater.',
+	selTitle: 'Tillatelsesvelger', selSummary: 'Velg verktøy for å se rollen og scope de krever; når du er innlogget, kan du sjekke hva dine egne tillatelser tillater.',
 	selServices: 'Tjenester', selSearch: 'Søk i verktøy', selSearchHelp: 'Filtrer på navn eller beskrivelse.', selAll: 'Velg alle', selNone: 'Fjern valg', selSelected: '{n} av {total} verktøy valgt', selNoTools: 'Ingen verktøy samsvarer.',
 	selNeeds: 'Dette trenger de valgte verktøyene', selNeedScopes: 'OAuth-scope', selNeedRole: 'Høyeste prosjektrolle', selNeedOps: 'Godkjente operasjoner per prosjekt', selNeedCatalogue: 'Katalogversjon', selNeedService: 'Tjenesteautorisasjon',
 	selCheck: 'Sjekk mine tillatelser', selChecking: 'Sjekker…', selSignedOut: 'Du er ikke innlogget. Tabellen under er den samme statiske tabellen for alle. Logg inn for å sjekke den mot din rolle og dine tilkoblinger.', selSignedIn: 'Du er innlogget. Sjekken leser bare; ingenting endres.',

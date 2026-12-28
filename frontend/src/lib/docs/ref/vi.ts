@@ -3,7 +3,7 @@ import type ko from './ko';
 const vi: typeof ko = {
 	tabsLabel: 'Loại tài liệu', tabGuide: 'Hướng dẫn', tabMcp: 'MCP', tabChangelog: 'Ghi chú phát hành',
 	navOverview: 'Tổng quan · Cách kết nối', navSelector: 'Chọn và kiểm tra quyền', navServices: 'Công cụ theo dịch vụ', navChangelog: 'Phiên bản',
-	mcpTitle: 'Tham chiếu công cụ MCP', mcpSummary: 'Các công cụ MCP mà ứng dụng AI có thể gọi trong Afterglow, trình bày như tài liệu API. Với mỗi dịch vụ, bạn xem vai trò dự án và phạm vi OAuth cần có, tham số và kết quả, xem trước và xác nhận, cùng màn hình bảng điều khiển tương ứng.',
+	mcpTitle: 'Tham chiếu công cụ MCP', mcpSummary: 'Mọi công cụ MCP mà ứng dụng AI có thể gọi, kèm quyền, tham số, kết quả và màn hình bảng điều khiển tương ứng, theo dịch vụ.',
 	ovWhatTitle: 'MCP có thể làm gì',
 	ovWhat1: 'Máy chủ MCP của Afterglow cung cấp một danh sách công cụ đóng tại một địa chỉ HTTPS (Streamable HTTP, JSON-RPC). Công cụ gọi cùng các tính năng OpenStack và Afterglow như bảng điều khiển và không bao giờ vượt quá vai trò của người dùng và dự án đã phê duyệt kết nối.',
 	ovWhat2: 'Chỉ có các công cụ có tên bắt đầu bằng afterglow_. Công cụ đọc chỉ đọc; công cụ ghi luôn qua bước xem trước và xác nhận (hoặc khóa idempotency). Công cụ chỉ được liệt kê khi dịch vụ của nó được bật.',
@@ -28,7 +28,7 @@ const vi: typeof ko = {
 	roles: { project_reader: 'project_reader trở lên', project_member: 'project_member trở lên', project_admin: 'project_admin trở lên' },
 	ops: { read: 'Đọc', create: 'Tạo', update: 'Thay đổi · xóa' },
 	svc: { platform: 'Nền tảng · theo dõi thao tác', compute: 'Điện toán', reservations: 'Đặt chỗ HPC', storage: 'Lưu trữ khối', network: 'Mạng', load_balancer: 'Cân bằng tải', dns: 'DNS', file_storage: 'Lưu trữ tệp', object_storage: 'Lưu trữ đối tượng', database: 'Cơ sở dữ liệu', key_manager: 'Khóa · bí mật', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'Điều phối', identity: 'Danh tính' },
-	selTitle: 'Chọn và kiểm tra quyền', selSummary: 'Chọn dịch vụ hoặc công cụ để xem vai trò dự án, scope OAuth và thao tác được duyệt cần có. Khi đã đăng nhập, bạn cũng có thể kiểm tra công cụ nào thực sự được vai trò dự án hiện tại và các kết nối MCP của bạn cho phép.',
+	selTitle: 'Chọn và kiểm tra quyền', selSummary: 'Chọn công cụ để xem vai trò và scope cần có; khi đã đăng nhập, kiểm tra quyền của chính bạn có cho phép không.',
 	selServices: 'Dịch vụ', selSearch: 'Tìm công cụ', selSearchHelp: 'Lọc theo tên hoặc mô tả.', selAll: 'Chọn tất cả', selNone: 'Bỏ chọn', selSelected: 'Đã chọn {n} / {total} công cụ', selNoTools: 'Không có công cụ phù hợp.',
 	selNeeds: 'Những gì các công cụ đã chọn cần', selNeedScopes: 'Scope OAuth', selNeedRole: 'Vai trò dự án cao nhất', selNeedOps: 'Thao tác được duyệt cho từng dự án', selNeedCatalogue: 'Phiên bản danh mục', selNeedService: 'Phân quyền dịch vụ',
 	selCheck: 'Kiểm tra quyền của tôi', selChecking: 'Đang kiểm tra…', selSignedOut: 'Bạn chưa đăng nhập. Bảng dưới đây là bảng tĩnh giống nhau cho mọi người. Hãy đăng nhập để kiểm tra theo vai trò và kết nối của bạn.', selSignedIn: 'Bạn đã đăng nhập. Việc kiểm tra chỉ đọc; không có gì bị thay đổi.',

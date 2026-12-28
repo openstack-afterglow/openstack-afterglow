@@ -66,9 +66,9 @@
 
 <style>
 	.ref { min-width: 0; max-width: 56rem; font-size: 0.875rem; line-height: 1.85; overflow-wrap: anywhere; }
-	.heading { padding: 0.25rem 0 1.25rem; border-bottom: 1px solid var(--color-line); }
-	h1 { margin: 0; color: var(--color-ink-0); font-family: var(--font-display); font-size: clamp(1.5rem, 3vw, 2.25rem); font-weight: 500; line-height: 1.4; letter-spacing: -0.025em; word-break: keep-all; }
-	.summary { margin: 0.75rem 0 0; max-inline-size: 72ch; color: var(--color-ink-2); }
+	.heading { padding: 0 0 0.75rem; border-bottom: 1px solid var(--color-line); }
+	h1 { margin: 0; color: var(--color-ink-0); font-family: var(--font-display); font-size: clamp(1.375rem, 2.4vw, 1.75rem); font-weight: 500; line-height: 1.3; letter-spacing: -0.025em; word-break: keep-all; }
+	.summary { margin: 0.25rem 0 0; font-size: 0.8125rem; line-height: 1.6; max-inline-size: 72ch; color: var(--color-ink-2); }
 	.links { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin: 0.5rem 0 0; }
 	.links a, .service-list a { color: var(--color-accent); text-underline-offset: 0.25rem; }
 	.links a { display: inline-flex; min-height: 2.75rem; align-items: center; }
