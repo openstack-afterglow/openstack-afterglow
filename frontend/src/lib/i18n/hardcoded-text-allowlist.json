@@ -1489,5 +1489,13 @@
 			"\"VS Code 공식 MCP 문서\": \"VS Code 官方 MCP 文档\",",
 			"\"Codex 공식 MCP 문서\": \"Codex 官方 MCP 文档\""
 		]
+	},
+	"src/lib/services/catalog.ts": {
+		"reason": "Public service tutorial content, written per locale (ko and en) in typed static data, like the documentation guides. Other locales read English.",
+		"lines": "all"
+	},
+	"src/lib/services/hpc.ts": {
+		"reason": "Public service tutorial content, written per locale (ko and en) in typed static data, like the documentation guides. Other locales read English.",
+		"lines": "all"
 	}
 }
