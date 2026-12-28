@@ -15,7 +15,7 @@
 	} = $props();
 </script>
 
-<div class="mt-4 flex gap-6 text-xs text-ink-2 px-1">
+<div class="flex flex-wrap gap-x-4">
 	<span>{t('topologySummary.networks', { count: visibleNetworkCount })}</span>
 	<span>{t('topologySummary.routers', { count: projectRouterCount })}</span>
 	<span>{t('topologySummary.instances', { count: instanceCount })}</span>

@@ -9,7 +9,7 @@
 	import TopologySidebar from './topology/TopologySidebar.svelte';
 	import { createTopologyDerivedController } from './topology/topologyDerivedController.svelte.ts';
 	import { createFirstArrival } from './topology/firstArrival.svelte.ts';
-	import { LANE_W, LANE_GAP, LANE_PAD, SIDEBAR_W } from './topology/topologyHelpers.ts';
+	import { LANE_GAP, LANE_PAD, SIDEBAR_W, SIDEBAR_W_NARROW, fitLaneWidth } from './topology/topologyHelpers.ts';
 	import type {
 		TopologyData, TopologyTraffic, TopologyLoadBalancer, ItemRow,
 	} from './topology/types.ts';
@@ -58,7 +58,14 @@
 	let sidebarEl = $state<HTMLElement | null>(null);
 	let sidebarHeight = $state(0);
 	let scrollEl = $state<HTMLElement | null>(null);
+	let headEl = $state<HTMLElement | null>(null);
 	let scrollLeft = $state(0);
+	// 작업 영역 크기: 레인은 남는 폭을 나눠 갖고, 레일은 최소한 영역 바닥까지 내려간다.
+	let areaW = $state(0);
+	let areaH = $state(0);
+	let headH = $state(0);
+	// 좁은 화면에서는 고정 리소스 열을 줄여 레인이 보이게 한다.
+	const sidebarW = $derived(areaW > 0 && areaW < 640 ? SIDEBAR_W_NARROW : SIDEBAR_W);
 	let anchors = $state(new Map<string, { x: number; y: number }>());
 
 	function onBodyScroll() { scrollLeft = scrollEl?.scrollLeft ?? 0; }
@@ -74,6 +81,9 @@
 		anchors: () => anchors,
 		sidebarHeight: () => sidebarHeight,
 		searchTerm: () => searchTerm,
+		sidebarW: () => sidebarW,
+		laneWidth: (count) => fitLaneWidth(areaW, sidebarW, count),
+		minLaneHeight: () => (areaH > headH ? areaH - headH : 0),
 	});
 
 	// 진입 모션은 스코프(프로젝트·전체 보기)별 첫 도착에만 켠다. 자동 갱신·재측정·스크롤·검색·그룹 접기는 다시 켜지 않는다.
@@ -107,6 +117,14 @@
 		untrack(() => { anchors = m; });
 	}
 
+	function measureArea() {
+		untrack(() => {
+			areaW = scrollEl?.clientWidth ?? 0;
+			areaH = scrollEl?.clientHeight ?? 0;
+			headH = headEl?.offsetHeight ?? 0;
+		});
+	}
+
 	let raf = 0;
 	function scheduleMeasure() {
 		cancelAnimationFrame(raf);
@@ -126,13 +144,16 @@
 					untrack(() => { sidebarHeight = entry.contentRect.height; });
 				}
 			}
+			measureArea();
 			scheduleMeasure();
 		});
 		if (containerEl) ro.observe(containerEl);
 		if (sidebarEl) ro.observe(sidebarEl);
+		if (scrollEl) ro.observe(scrollEl);
 
 		tick().then(() => {
 			if (sidebarEl) sidebarHeight = sidebarEl.offsetHeight;
+			measureArea();
 			measureAnchors();
 		});
 
@@ -142,6 +163,12 @@
 	$effect(() => {
 		void ctrl.filteredRows; void ctrl.filteredLbItems;
 		scheduleMeasure();
+	});
+
+	// 헤더 행은 네트워크가 도착한 뒤에 생기고, 폭이 바뀌면 카드 열 위치도 다시 잰다.
+	$effect(() => {
+		void headEl; void ctrl.laneW; void sidebarW; void ctrl.orderedNetworks.length;
+		tick().then(() => { measureArea(); scheduleMeasure(); });
 	});
 
 
@@ -170,118 +197,130 @@
 </script>
 
 
-<div class="w-full" bind:this={containerEl}>
-	<TopologyHeader
-		bind:searchTerm
-		{isLight}
-		{traffic}
-		totalTraffic={ctrl.totalTraffic}
-	/>
+<!-- 검색 줄은 고정하고, 레인은 이 컴포넌트 안에서만 두 방향으로 스크롤한다. -->
+<div class="lane-view" bind:this={containerEl}>
+	<div class="lane-search">
+		<TopologyHeader
+			bind:searchTerm
+			{isLight}
+			{traffic}
+			totalTraffic={ctrl.totalTraffic}
+		/>
+	</div>
 
-	{#if ctrl.orderedNetworks.length > 0}
-		<div class="sticky top-0 z-30 overflow-hidden -mx-6 px-0 mb-1"
-		     style="background: var(--color-surface-base)">
-			<div class="flex" style="width: max-content; transform: translateX({-scrollLeft}px); will-change: transform">
-				<div style="width: {SIDEBAR_W + 24}px; flex-shrink: 0"></div>
+	<div class="lane-scroll" data-lane-scroll bind:this={scrollEl} onscroll={onBodyScroll}>
+		<div class="lane-content">
+			{#if ctrl.orderedNetworks.length > 0}
+				<!-- 네트워크 헤더 행: 세로 스크롤에도 위에 남고, 왼쪽 빈칸은 가로 스크롤에도 남는다. -->
+				<div class="lane-head" bind:this={headEl}>
+					<div class="lane-corner" style="width: {sidebarW}px"></div>
+					<div class="flex-shrink-0" style="width: {ctrl.canvasContentW}px">
+						{#if adminView}
+							<div class="flex text-xs text-ink-1" style="gap: {LANE_GAP}px; padding: 0.5rem {LANE_PAD}px 0">
+								{#each groupNetworksByDomain(ctrl.orderedNetworks) as group (group.id)}
+									<div class="truncate rounded border border-line-2 px-2 py-1" data-lane-domain={group.id} style="width: {group.netIds.length * (ctrl.laneW + LANE_GAP) - LANE_GAP}px" title="{domainGroupLabel(group)} — {t('domain.ownershipOnly')}">{domainGroupLabel(group)}</div>
+								{/each}
+							</div>
+						{/if}
+						<div class="flex py-2" style="gap: {LANE_GAP}px; padding-left: {LANE_PAD}px; padding-right: {LANE_PAD}px">
+							{#each ctrl.orderedNetworks as net, i (net.id)}
+								<div style="width: {ctrl.laneW}px; flex-shrink: 0">
+									<NetworkLane
+										mode="card"
+										{net}
+										color={ctrl.netColors.get(net.id) ?? '#3b82f6'}
+										{traffic}
+										highlighted={highlightedNetId === net.id}
+										dimmed={highlightedNetId !== null && highlightedNetId !== net.id}
+										laneHeight={ctrl.laneHeight}
+										onSelect={() => { highlightedNetId = highlightedNetId === net.id ? null : net.id; }}
+										entering={arrival.active}
+										enterIndex={i}
+									/>
+								</div>
+							{/each}
+						</div>
+					</div>
+				</div>
+			{/if}
+
+			<div class="flex items-start relative">
+				<!-- 사이드바: sticky left, sidebarEl 에 바인딩하여 anchor 측정 기준점 확보 -->
+				<div
+					class="sticky left-0 z-20 flex-shrink-0 flex flex-col gap-3 pl-2 pr-4"
+					style="width: {sidebarW}px; background: var(--color-surface-base)"
+					bind:this={sidebarEl}
+				>
+					<TopologySidebar
+						routerRows={ctrl.routerRows}
+						filteredLbItems={ctrl.filteredLbItems}
+						instanceRows={ctrl.instanceRows}
+						{selectedId}
+						bind:hoveredId
+						netColors={ctrl.netColors}
+						instNetBps={ctrl.instNetBps}
+						{isLight}
+						bind:groupCollapsed
+						onSelectRow={selectRow}
+						onSelectLb={selectLb}
+						onScheduleMeasure={scheduleMeasure}
+						onIntentRow={intentRow}
+						{onCancelIntent}
+						entering={arrival.active}
+						sidebarOrder={ctrl.sidebarOrder}
+					/>
+				</div>
+
+				<!-- 네트워크 레인 (rail 모드: 헤더 카드는 sticky 행에 별도) -->
 				<div class="flex-shrink-0" style="width: {ctrl.canvasContentW}px">
-					{#if adminView}
-						<div class="flex text-xs text-ink-1" style="gap: {LANE_GAP}px; padding: 0 {LANE_PAD}px">
-							{#each groupNetworksByDomain(ctrl.orderedNetworks) as group (group.id)}
-								<div class="truncate rounded border border-line-2 px-2 py-2" data-lane-domain={group.id} style="width: {group.netIds.length * (LANE_W + LANE_GAP) - LANE_GAP}px" title="{domainGroupLabel(group)} — {t('domain.ownershipOnly')}">{domainGroupLabel(group)}</div>
+					{#if ctrl.orderedNetworks.length === 0}
+						<div class="flex items-center justify-center h-40 text-sm"
+						     style="color: {isLight ? '#9ca3af' : '#4b5563'}">
+							{t('empty.networks')}
+						</div>
+					{:else}
+						<div class="flex" style="gap: {LANE_GAP}px; padding: 0 {LANE_PAD}px">
+							{#each ctrl.orderedNetworks as net, i (net.id)}
+								<div style="width: {ctrl.laneW}px; flex-shrink: 0">
+									<NetworkLane
+										mode="rail"
+										{net}
+										color={ctrl.netColors.get(net.id) ?? '#3b82f6'}
+										{traffic}
+										highlighted={highlightedNetId === net.id}
+										dimmed={highlightedNetId !== null && highlightedNetId !== net.id}
+										laneHeight={ctrl.laneHeight}
+										entering={arrival.active}
+										enterIndex={i}
+									/>
+								</div>
 							{/each}
 						</div>
 					{/if}
-					<div class="flex py-2" style="gap: {LANE_GAP}px; padding-left: {LANE_PAD}px; padding-right: {LANE_PAD}px">
-						{#each ctrl.orderedNetworks as net, i (net.id)}
-							<div style="width: {LANE_W}px; flex-shrink: 0">
-								<NetworkLane
-									mode="card"
-									{net}
-									color={ctrl.netColors.get(net.id) ?? '#3b82f6'}
-									{traffic}
-									highlighted={highlightedNetId === net.id}
-									dimmed={highlightedNetId !== null && highlightedNetId !== net.id}
-									laneHeight={ctrl.laneHeight}
-									onSelect={() => { highlightedNetId = highlightedNetId === net.id ? null : net.id; }}
-									entering={arrival.active}
-									enterIndex={i}
-								/>
-							</div>
-						{/each}
-					</div>
 				</div>
-			</div>
-		</div>
-	{/if}
 
-	<!-- 가로 스크롤 뷰포트: 이 박스 안에서만 horizontal scroll -->
-	<div class="overflow-x-auto" bind:this={scrollEl} onscroll={onBodyScroll}>
-		<div class="flex items-start relative" style="min-width: max-content">
-			<!-- 사이드바: sticky left, sidebarEl 에 바인딩하여 anchor 측정 기준점 확보 -->
-			<div
-				class="sticky left-0 z-20 flex-shrink-0 flex flex-col gap-3 pr-4"
-				style="width: {SIDEBAR_W}px; background: var(--color-surface-base)"
-				bind:this={sidebarEl}
-			>
-				<TopologySidebar
-					routerRows={ctrl.routerRows}
-					filteredLbItems={ctrl.filteredLbItems}
-					instanceRows={ctrl.instanceRows}
-					{selectedId}
-					bind:hoveredId
-					netColors={ctrl.netColors}
-					instNetBps={ctrl.instNetBps}
-					{isLight}
-					bind:groupCollapsed
-					onSelectRow={selectRow}
-					onSelectLb={selectLb}
-					onScheduleMeasure={scheduleMeasure}
-					onIntentRow={intentRow}
-					{onCancelIntent}
+				<ConnectionOverlay
+					width={sidebarW + ctrl.canvasContentW}
+					height={sidebarHeight || 400}
+					connections={ctrl.connections}
+					laneXMap={ctrl.laneXMap}
+					{anchors}
+					lbCurves={ctrl.lbCurves}
+					stickyOffsetX={scrollLeft}
+					selectedKey={selectedId}
+					hoveredKey={hoveredId}
 					entering={arrival.active}
-					sidebarOrder={ctrl.sidebarOrder}
 				/>
 			</div>
-
-			<!-- 네트워크 레인 (rail 모드: 헤더 카드는 sticky 행에 별도) -->
-			<div class="flex-shrink-0" style="width: {ctrl.canvasContentW}px">
-				{#if ctrl.orderedNetworks.length === 0}
-					<div class="flex items-center justify-center h-40 text-sm"
-					     style="color: {isLight ? '#9ca3af' : '#4b5563'}">
-						{t('empty.networks')}
-					</div>
-				{:else}
-					<div class="flex" style="gap: {LANE_GAP}px; padding: 0 {LANE_PAD}px">
-						{#each ctrl.orderedNetworks as net, i (net.id)}
-							<div style="width: {LANE_W}px; flex-shrink: 0">
-								<NetworkLane
-									mode="rail"
-									{net}
-									color={ctrl.netColors.get(net.id) ?? '#3b82f6'}
-									{traffic}
-									highlighted={highlightedNetId === net.id}
-									dimmed={highlightedNetId !== null && highlightedNetId !== net.id}
-									laneHeight={ctrl.laneHeight}
-									entering={arrival.active}
-									enterIndex={i}
-								/>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</div>
-
-			<ConnectionOverlay
-				width={SIDEBAR_W + ctrl.canvasContentW}
-				height={sidebarHeight || 400}
-				connections={ctrl.connections}
-				laneXMap={ctrl.laneXMap}
-				{anchors}
-				lbCurves={ctrl.lbCurves}
-				selectedKey={selectedId}
-				hoveredKey={hoveredId}
-				entering={arrival.active}
-			/>
 		</div>
 	</div>
 </div>
+
+<style>
+	.lane-view { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; }
+	.lane-search { flex: none; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--color-line); }
+	.lane-scroll { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+	.lane-content { width: max-content; min-width: 100%; }
+	.lane-head { position: sticky; top: 0; z-index: 30; display: flex; align-items: stretch; margin-bottom: 0.25rem; background: var(--color-surface-base); }
+	.lane-corner { position: sticky; left: 0; z-index: 1; flex: none; background: var(--color-surface-base); }
+</style>

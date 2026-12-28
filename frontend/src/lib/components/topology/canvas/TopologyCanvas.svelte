@@ -38,6 +38,7 @@
 	import { FIT_K_MAX, K_MAX, K_MIN, applyManualPositions, autoLayout, center, computeGeometry, contentBounds, orthogonal, fitTransform, nodeBounds, packDomainGroups, resolveManualOverlap, sideFor, slotAnchor, zoomAt as zoomAtPure } from './topologyLayout';
 	import type { CanvasEdge, CanvasNet, EdgeStyle, ManualPositions, Pt, Rect, Side, ViewState } from './types';
 	import { createViewport, easeEmphasized, interpolateView } from './viewport.svelte';
+	import { createRefitTrigger } from '$lib/utils/surfaceRefit';
 	import { createFirstArrival, enterStep } from '../firstArrival.svelte';
 	import { canLink, linkRequest, type TopologyLinkRequest } from './link-types';
 	import { canStartLink, linkTargets, resolveLink, type LinkRequest } from './topologyLink';
@@ -627,9 +628,12 @@
 	}
 
 	// ───────── 뷰 조작
+	/** 마지막 화면 맞춤의 뷰. 현재 뷰가 그대로면 사용자가 카메라를 건드리지 않은 것이다. */
+	let fittedView: ViewState | null = null;
 	function fitAll(animate = true) {
 		const { w, h } = measure();
 		const target = fitTransform(contentBounds(geometry.zones, pos, geometry.domains), w, h, 40, K_MIN, FIT_K_MAX);
+		fittedView = target;
 		if (animate) moveCamera(target, MOTION_DURATION_MS.data);
 		else { cancelCamera(); pendingView = null; vp.set(target); }
 	}
@@ -1100,12 +1104,23 @@
 	// ───────── 뷰포트 크기·초기 맞춤
 	onMount(() => {
 		// 뷰포트가 아직 측정되지 않았으면(k=1 유지) 크기가 잡힌 뒤 첫 화면 맞춤을 수행한다
+		const refit = createRefitTrigger();
 		const sync = () => {
 			const { w, h } = measure();
+			const prevW = vw, prevH = vh;
 			vw = w;
 			vh = h;
+			if (w <= 0 || h <= 0) return;
 			// 첫 화면 맞춤은 진입 모션과 겹치지 않도록 카메라 전환 없이 바로 맞춘다
-			if (needsInitialFit && w > 0 && h > 0) { needsInitialFit = false; fitAll(false); }
+			if (needsInitialFit) { needsInitialFit = false; fitAll(false); return; }
+			if (prevW <= 0 || prevH <= 0 || (prevW === w && prevH === h)) return;
+			const view = cameraTarget ?? currentView();
+			const untouched = fittedView !== null && view.k === fittedView.k && view.panX === fittedView.panX && view.panY === fittedView.panY;
+			if (refit.armed || untouched) { fitAll(false); return; }
+			// 사용자가 확대·이동한 화면은 배율을 유지하고 가운데만 따라간다
+			cancelCamera();
+			pendingView = null;
+			vp.set({ k: view.k, panX: view.panX + (w - prevW) / 2, panY: view.panY + (h - prevH) / 2 });
 		};
 		sync();
 		let ro: ResizeObserver | null = null;
@@ -1123,6 +1138,7 @@
 		}
 		return () => {
 			ro?.disconnect();
+			refit.destroy();
 			document.removeEventListener('visibilitychange', onVis);
 			mq?.removeEventListener?.('change', onMq);
 			stopFlow();
@@ -1236,7 +1252,7 @@
 
 {#snippet keyboardKey(text: string)}<span class="mono">{text}</span>{/snippet}
 
-<div class="canvas-root">
+<div class="canvas-view">
 	<CanvasToolbar
 		bind:query
 		bind:flowOn
@@ -1261,9 +1277,9 @@
 		onlegend={() => { legendOpen = !legendOpen; }}
 		onreset={() => withVisibleGraph(resetLayout)}
 	/>
-	{#if legendOpen}<CanvasLegend />{/if}
 
 	<div class="stage">
+		{#if legendOpen}<div class="stage-legend"><CanvasLegend /></div>{/if}
 		{#if ownershipOverview}<CanvasOwnershipOverview {graph} {query} onopen={openResource} />{/if}
 		<!-- role=application 은 WAI-ARIA 위젯 컨테이너이며 포커스를 받아 키보드 조작을 위임한다. aria-query 분류 때문에 svelte 가 오탐한다. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -1350,17 +1366,46 @@
 </div>
 
 <style>
-	.canvas-root { display: grid; gap: 0.75rem; }
-	.selection-note { margin: 0; font-size: 0.8125rem; color: var(--color-ink-2); }
+	/* 작업 영역을 가득 채운다: 툴바 한 줄 + 남는 높이를 모두 쓰는 면. 범례·안내·도움말은 면 위에 얹는다. */
+	.canvas-view { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; }
+	.selection-note {
+		position: absolute;
+		left: 50%;
+		bottom: 3.5rem;
+		transform: translateX(-50%);
+		width: max-content;
+		max-width: calc(100% - 1rem);
+		margin: 0;
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-lg);
+		background: var(--color-surface-base);
+		padding: 0.25rem 0.625rem;
+		font-size: 0.8125rem;
+		color: var(--color-ink-2);
+		pointer-events: none;
+	}
+	.stage-legend {
+		position: absolute;
+		top: 0.5rem;
+		right: 0.5rem;
+		z-index: 6;
+		max-width: min(40rem, calc(100% - 1rem));
+		max-height: calc(100% - 1rem);
+		overflow: auto;
+		border: 1px solid var(--color-line-2);
+		border-radius: var(--radius-lg);
+		background: var(--color-surface-base);
+		padding: 0.75rem;
+		box-shadow: var(--shadow-restraint);
+	}
 	.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-	.stage { position: relative; }
+	.stage { position: relative; display: flex; flex: 1 1 0; flex-direction: column; min-height: 8rem; overflow: hidden; }
 	:global(.light) .viewport { background-color: var(--color-surface-base); }
 	.viewport {
 		position: relative;
 		overflow: hidden;
-		height: clamp(420px, 68dvh, 820px);
-		border: 1px solid var(--color-line);
-		border-radius: 0.5rem;
+		flex: 1 1 0;
+		min-height: 0;
 		background-color: var(--color-surface-canvas);
 		background-image:
 			linear-gradient(var(--color-topology-grid-major) 1px, transparent 1px),
@@ -1373,9 +1418,8 @@
 		-webkit-user-select: none;
 		outline: none;
 	}
-	.viewport:focus-visible { box-shadow: var(--focus-ring); }
+	.viewport:focus-visible { box-shadow: inset 0 0 0 2px var(--color-line-2); }
 	.viewport.is-panning { cursor: grabbing; }
-	@media (max-width: 767px) { .viewport { height: min(62dvh, 560px); } }
 	.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 	.world.is-gesturing { will-change: transform; }
 	.layer-flow { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
@@ -1396,7 +1440,21 @@
 	.layer-nodes { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 	.offscreen-hint { position: absolute; left: 50%; top: 0.75rem; transform: translateX(-50%); }
 	.manual-chip { position: absolute; left: 0.75rem; bottom: 0.75rem; }
-	.stage-help { margin: 0.375rem 0.25rem 0; font-size: 0.8125rem; color: var(--color-ink-2); }
+	.stage-help {
+		position: absolute;
+		right: 0.5rem;
+		bottom: 0.5rem;
+		z-index: 5;
+		max-width: min(32rem, calc(100% - 1rem));
+		max-height: calc(100% - 1rem);
+		overflow: auto;
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-lg);
+		background: var(--color-surface-base);
+		padding: 0 0.625rem;
+		font-size: 0.8125rem;
+		color: var(--color-ink-2);
+	}
 	.stage-help summary { cursor: pointer; min-height: 36px; display: list-item; align-content: center; }
 	.stage-help summary:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 	.stage-help p { max-width: 75ch; margin: 0.375rem 0; }
