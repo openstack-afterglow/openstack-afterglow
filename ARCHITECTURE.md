@@ -2752,9 +2752,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d9d98ab7401764f8cb2e83901f391d3e99255335eefd4d878578c5d106bf7422",
-  "reviewed_at": "2026-12-28T04:53:58Z",
-  "summary": "Release 1.58.35: rootless Docker on existing and Spark servers"
+  "source_sha256": "4c24561eaa0497729f4799f5f16afd620d59b675179bd49fcdab7adfa060582e",
+  "reviewed_at": "2026-12-28T09:29:55Z",
+  "summary": "Image Studio redesign: edge-to-edge justified gallery, job tiles, docked/overlay composer, bounded object-URL cache, one thumbnail source function; no API change."
 }
 ```
 <!-- architecture-review:end -->
