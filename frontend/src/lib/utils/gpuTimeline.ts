@@ -180,3 +180,23 @@ export function timelineTickSize(hourWidth: number): number {
 export function timelineHistoryResolution(span: number): TimelineRange {
 	return span <= 12 * HOUR ? '6h' : span <= 36 * HOUR ? '1d' : span <= 4 * DAY ? '3d' : '1w';
 }
+
+/** The width a short booking is widened to, so that it can still be pointed at, when there is room. */
+export const MIN_BLOCK_PX = 8;
+
+/**
+ * The drawn width of each block of one track, in the unit of `left` and `width` (the exact span of time).
+ * A short block is widened to `minimum` only as far as the next block of the track or the next boundary
+ * (the present, the end of the axis); without that room it keeps its exact width, so that it never
+ * reaches into its neighbour.
+ */
+export function blockWidths(
+	blocks: readonly { left: number; width: number }[], boundaries: readonly number[], minimum = MIN_BLOCK_PX,
+): number[] {
+	return blocks.map((block, index) => {
+		let wall = Infinity;
+		for (const boundary of boundaries) if (boundary > block.left) wall = Math.min(wall, boundary);
+		blocks.forEach((other, at) => { if (at !== index && other.left >= block.left) wall = Math.min(wall, other.left); });
+		return Math.max(block.width, Math.min(minimum, wall - block.left));
+	});
+}
