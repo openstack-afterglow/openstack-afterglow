@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.activity import ActivityLog
 from app.models.db import (
+    GpuBookingAccessWindow,
     GpuBookingQuota,
     GpuReservation,
     GpuReservationDomainSettings,
@@ -77,6 +78,7 @@ async def store(tmp_path, monkeypatch):
             audit.c.id.type = Integer()
         await conn.run_sync(audit.create)
         for model in (
+            GpuBookingAccessWindow,
             GpuBookingQuota,
             GpuReservation,
             GpuResidentInstance,

@@ -2,6 +2,8 @@
 
 ## Overview
 
+**HPC SSH access policy (source/local):** SQL149 stores pre/post SSH policy by authenticated domain. The no-store manager GET/PUT authorizes domain-local reads and replacement under the booking mode lock. The API reports post access unavailable while preserving the requested preference; an ordinary cgroup device policy cannot revoke live GPU references. See [booking access API](docs/api/booking-access-window.md).
+
 **생성 이미지 대기·도착 효과 (source/local):** `frontend/src/lib/imageEffect/`가 설정(`config.ts`: 기본 조합 `fbm`+`halftone`, 패턴·리빌 각 9종), 패턴 필드(`patterns.ts`), WebGL 2 셰이더(`renderer.ts`), 단일 애니메이션 루프(`stage.ts`)와 WebGL 2 없는 2D/CSS 경로(`fallback.ts`)를 소유한다. 화면 경계는 `ImageEffectBox.svelte` 하나이며 채팅(`ChatImageProgress`, `GeneratedImagePreview`)과 Image Studio(대기·결과·갤러리·상세)가 사용한다. 페이지의 WebGL 2 context 하나가 화면 밖 canvas에 그린 결과를 상자별 2D canvas로 복사하고, 화면 밖 상자는 그리지 않으며, 도착이 끝난 상자는 canvas와 texture를 해제해 `<img>`만 남긴다. 상태는 기존 run journal과 Image Studio run에서만 파생하며 백엔드·API·Lumen 계약은 바뀌지 않는다. 조정 패널은 `dashboard/chat/+layout.svelte`의 `dev` 분기에서만 동적 import한다.
 
 **Mobile HPC reservations (source/local):** The resident timeline uses the shared mobile viewport and the measured scrollport to show six hours by default without side labels. A filter sheet binds to the same schedule state; help and a browser-local first-visit disclosure retain the existing guidance. The resident booking form opts into the mobile full-screen `Modal`; its sticky actions, GPU checklist, mutation contracts and power-mode logic remain independent. No API or schema change.
@@ -2756,9 +2758,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "782f11e4edb7da68a565f141ccc29c7be68c8d389be16c88a56cee0b351e557e",
-  "reviewed_at": "2026-12-28T06:00:57Z",
-  "summary": "Document the unconnected resident guest GPU-deny grant and its fail-closed boundary"
+  "source_sha256": "7817a37ce0527f53f9d4156506a8c7a61b31583e2f0cd1d2b33d18e311020777",
+  "reviewed_at": "2026-12-28T06:08:36Z",
+  "summary": "Review domain SSH access policy API, scope and SQL149/bootstrap contract; guest is not opened by this step."
 }
 ```
 <!-- architecture-review:end -->

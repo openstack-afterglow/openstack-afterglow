@@ -31,6 +31,7 @@ from app.models.gpu_reservations import (
     CreateGpuReservationRequest,
     CreateResidentReservationRequest,
     ExtendGpuReservationRequest,
+    GpuBookingAccessWindowUpdate,
     GpuBookingQuotaUpdate,
     GpuGithubAccountRequest,
     GpuResidentInstanceRequest,
@@ -42,6 +43,7 @@ from app.models.gpu_reservations import (
 )
 from app.rate_limit import limiter
 from app.services import (
+    gpu_booking_access_window,
     gpu_booking_quota,
     gpu_github_keys,
     gpu_keys,
@@ -176,6 +178,18 @@ async def update_gpu_reservation_settings(
 @router.get("/gpu-reservations/booking-quota")
 async def own_booking_quota(principal: dict = Depends(get_token_info)):
     return await gpu_booking_quota.own_usage(principal)
+
+
+@router.get("/gpu-reservations/settings/booking-access-window")
+async def booking_access_window_settings(principal: dict = Depends(require_domain_manager)):
+    return await gpu_booking_access_window.get_settings(principal)
+
+
+@router.put("/gpu-reservations/settings/booking-access-window")
+async def update_booking_access_window(
+    request: GpuBookingAccessWindowUpdate, principal: dict = Depends(require_domain_manager)
+):
+    return await gpu_booking_access_window.update_settings(principal, request)
 
 
 @router.get("/gpu-reservations/settings/booking-quota")
