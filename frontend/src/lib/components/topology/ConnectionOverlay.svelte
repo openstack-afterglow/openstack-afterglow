@@ -15,9 +15,11 @@
 		hoveredKey: string | null;       // hovered resource id
 		/** 스코프 첫 도착의 진입 창. 참이면 연결선이 카드 순서대로 그려지고 LB 곡선·흐름은 그 뒤에 나타난다. */
 		entering?: boolean;
+		/** 가로 스크롤한 거리. LB 곡선은 고정 열의 카드끼리 잇기 때문에 열과 함께 머문다. */
+		stickyOffsetX?: number;
 	}
 
-	let { width, height, connections, laneXMap, anchors, lbCurves, selectedKey, hoveredKey, entering = false }: Props = $props();
+	let { width, height, connections, laneXMap, anchors, lbCurves, selectedKey, hoveredKey, entering = false, stickyOffsetX = 0 }: Props = $props();
 
 	interface Line {
 		x1: number; y1: number; x2: number; y2: number;
@@ -110,6 +112,7 @@
 	style="position:absolute;inset:0;pointer-events:none;overflow:visible;z-index:25"
 	xmlns="http://www.w3.org/2000/svg"
 >
+	<g transform="translate({stickyOffsetX} 0)">
 	<!-- LB → member instance curves: dashed amber bezier. 점선이라 그리지 않고 페이드한다. -->
 	{#each lbCurves as curve (curve.key)}
 		<path
@@ -132,6 +135,7 @@
 			<circle cx={curve.x2} cy={curve.y2} r="3" fill="#f59e0b" />
 		</g>
 	{/each}
+	</g>
 </svg>
 
 <style>

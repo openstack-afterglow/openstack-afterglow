@@ -6,6 +6,15 @@ export const LANE_W = 180;
 export const LANE_GAP = 16;
 export const LANE_PAD = 16;
 export const SIDEBAR_W = 300;
+export const SIDEBAR_W_NARROW = 216;
+export const LANE_MAX_W = 360;
+
+/** 영역 폭을 레인에 나눠 준다. 다 못 담으면 최소 폭을 지키고 영역 안에서 가로로 스크롤한다. */
+export function fitLaneWidth(areaW: number, sidebarW: number, count: number): number {
+	if (!(areaW > 0) || count <= 0) return LANE_W;
+	const free = areaW - sidebarW - LANE_PAD * 2 - (count - 1) * LANE_GAP;
+	return Math.max(LANE_W, Math.min(LANE_MAX_W, Math.floor(free / count)));
+}
 
 export function _ipToNum(ip: string): number | null {
 	const parts = ip.split('.');

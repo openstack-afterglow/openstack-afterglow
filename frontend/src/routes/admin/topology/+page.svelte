@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TopologyFrame from '$lib/components/topology/TopologyFrame.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/topology';
 	import { onDestroy, onMount, untrack } from 'svelte';
@@ -107,7 +108,7 @@
 	});
 </script>
 
-<PageShell>
+<PageShell fill>
 	<div data-tour="admin-network-header">
 	<PageHeader breadcrumb={t('topology.breadcrumb')} title={t('topology.title')}>
 		{#snippet actions()}
@@ -124,21 +125,30 @@
 	</PageHeader>
 	</div>
 
-
-	<!-- 갱신 실패는 그려진 토폴로지를 내리지 않는다(다시 마운트되면 자동 갱신이 진입 모션을 재생한다) -->
+<!-- 갱신 실패는 그려진 토폴로지를 내리지 않는다(다시 마운트되면 자동 갱신이 진입 모션을 재생한다) -->
 	{#if ctrl.error}
 		{#if ctrl.data}
-			<div role="status" class="mb-4 rounded-lg border border-state-danger/30 bg-state-danger/10 px-4 py-3 text-sm text-state-danger">{ctrl.error}</div>
+			<div role="status" class="mb-2 rounded-lg border border-state-danger/30 bg-state-danger/10 px-3 py-2 text-sm text-state-danger">{ctrl.error}</div>
 		{:else}
-			<Alert tone="danger" class="mb-4">{ctrl.error}</Alert>
+			<Alert tone="danger" class="mb-2">{ctrl.error}</Alert>
 		{/if}
 	{/if}
-	{#if ctrl.loading}
-		<LoadingState variant="surface" />
-	{:else if ctrl.data}
-		<div class="bg-surface-base border border-line rounded-lg p-3 md:p-6 mb-4" data-tour="admin-network-canvas">
-			<div data-tour="admin-network-ready">
-			<p class="mb-3 text-xs text-ink-2">{t('domain.ownershipOnly')}</p>
+	{#snippet counts()}
+		{#if ctrl.data}
+			<span>{t('summary.networks', { count: ctrl.data.networks.length })}</span>
+			<span>{t('summary.routers', { count: ctrl.data.routers.length })}</span>
+			<span>{t('summary.instances', { count: ctrl.data.instances.length })}</span>
+			<span>{t('summary.floatingIps', { count: ctrl.data.floating_ips.length })}</span>
+			<span>{t('summary.loadBalancers', { count: (ctrl.data.load_balancers ?? []).length })}</span>
+			<span>{t('domain.ownershipOnly')}</span>
+		{/if}
+	{/snippet}
+	{#snippet laneLegend()}<TopologyLegend {isLight} />{/snippet}
+	<TopologyFrame summary={counts} legend={view === 'lane' && ctrl.data ? laneLegend : undefined} dataTour="admin-network-canvas" footerTour="admin-network-legend">
+		{#if ctrl.loading}
+			<LoadingState variant="surface" class="min-h-0" />
+		{:else if ctrl.data}
+			<div data-tour="admin-network-ready" class="flex min-h-0 flex-1 flex-col">
 			{#if view === 'canvas'}
 				<TopologyCanvas
 					data={ctrl.data}
@@ -169,23 +179,8 @@
 				/>
 			{/if}
 			</div>
-		</div>
-
-		<div data-tour="admin-network-legend">
-		{#if view === 'lane'}
-			<TopologyLegend {isLight} />
 		{/if}
-
-		<!-- 전체 요약 -->
-		<div class="mt-4 flex gap-6 text-xs text-ink-2 px-1">
-			<span>{t('summary.networks', { count: ctrl.data.networks.length })}</span>
-			<span>{t('summary.routers', { count: ctrl.data.routers.length })}</span>
-			<span>{t('summary.instances', { count: ctrl.data.instances.length })}</span>
-			<span>{t('summary.floatingIps', { count: ctrl.data.floating_ips.length })}</span>
-			<span>{t('summary.loadBalancers', { count: (ctrl.data.load_balancers ?? []).length })}</span>
-		</div>
-		</div>
-	{/if}
+	</TopologyFrame>
 </PageShell>
 
 {#if ctrl.selectedInstanceId}

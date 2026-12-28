@@ -24,6 +24,12 @@ export interface TopologyDerivedControllerOpts {
 	hoveredId: () => string | null;
 	anchors: () => Map<string, Anchor>;
 	sidebarHeight: () => number;
+	/** 고정 리소스 열의 폭. 기본 SIDEBAR_W. */
+	sidebarW?: () => number;
+	/** 네트워크 수에 맞춘 레인 폭. 기본 LANE_W. */
+	laneWidth?: (count: number) => number;
+	/** 레일이 채워야 하는 높이(측정 전 0). */
+	minLaneHeight?: () => number;
 	searchTerm: () => string;
 	adminView?: () => boolean;
 }
@@ -301,19 +307,22 @@ export function createTopologyDerivedController(opts: TopologyDerivedControllerO
 		return result;
 	});
 
+	const laneW = $derived(opts.laneWidth?.(orderedNetworks.length) ?? LANE_W);
+
 	const canvasContentW = $derived(
-		LANE_PAD * 2 + orderedNetworks.length * LANE_W + Math.max(0, orderedNetworks.length - 1) * LANE_GAP
+		LANE_PAD * 2 + orderedNetworks.length * laneW + Math.max(0, orderedNetworks.length - 1) * LANE_GAP
 	);
 
 	const laneXMap = $derived.by(() => {
 		const m = new Map<string, number>();
+		const left = opts.sidebarW?.() ?? SIDEBAR_W;
 		orderedNetworks.forEach((n, i) => {
-			m.set(n.id, SIDEBAR_W + LANE_PAD + i * (LANE_W + LANE_GAP) + LANE_W / 2);
+			m.set(n.id, left + LANE_PAD + i * (laneW + LANE_GAP) + laneW / 2);
 		});
 		return m;
 	});
 
-	const laneHeight = $derived(Math.max(400, opts.sidebarHeight()));
+	const laneHeight = $derived(Math.max(opts.minLaneHeight?.() || 400, opts.sidebarHeight()));
 
 	return {
 		get orderedNetworks() { return orderedNetworks; },
@@ -328,6 +337,7 @@ export function createTopologyDerivedController(opts: TopologyDerivedControllerO
 		get connections() { return connections; },
 		get lbCurves() { return lbCurves; },
 		get canvasContentW() { return canvasContentW; },
+		get laneW() { return laneW; },
 		get laneXMap() { return laneXMap; },
 		get laneHeight() { return laneHeight; },
 	};
