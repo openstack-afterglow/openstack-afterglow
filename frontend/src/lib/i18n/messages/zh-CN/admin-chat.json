@@ -640,7 +640,6 @@
 	"configuration.registeringAndActivating": "正在注册并启用…",
 	"configuration.loadingProviders": "正在加载提供商…",
 	"configuration.loadingModels": "正在加载模型…",
-	"pricing.modelDragging": "正在移动 {name}。请放到同一提供商的卡片上方或下方。",
 	"pricing.modelOrderSaving": "正在保存模型显示顺序…",
 	"pricing.modelOrderConflict": "列表已更改或有模型正在运行。请检查最新列表后再移动。",
 	"pricing.modelOrderSaveFailed": "无法保存顺序{status}。请检查列表后再移动。",

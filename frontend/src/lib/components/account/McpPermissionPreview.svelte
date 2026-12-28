@@ -3,7 +3,7 @@
 	import { t } from '$lib/i18n/ns/public-entry';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import {
-		consentCloudAccess, nativeCloudAccess, consentServiceAccess, consentServiceLabelKey, consentServiceReasonKey,
+		consentCloudAccess, nativeCloudAccess, consentServiceAccess, consentServiceReasonKey,
 		operationsAccess, MCP_CONSENT_SERVICES, type McpConsentProject, type McpOperation,
 	} from '$lib/utils/mcpConsentPermissions';
 
@@ -25,6 +25,22 @@
 		return new Intl.ListFormat(intlLocale(), { type: 'conjunction', style: 'narrow' })
 			.format(chosen.map((operation) => t(`mcpConsent.operations.${operation}`)));
 	}
+	function serviceOperations(project: McpConsentProject, service: string, leaves: string[]): string {
+		const chosen = operations?.[project.id] ?? (accessFor(project) === 'manage' ? ['read', 'create', 'update'] : ['read']);
+		const known = {
+			drover: { create: ['drover-clusters_editor'], update: ['drover-clusters_editor', 'drover-clusters_admin'] },
+			waygate: { create: ['waygate-gateways_editor', 'waygate-clients_editor'], update: ['waygate-gateways_editor', 'waygate-clients_editor', 'waygate-gateways_admin', 'waygate-clients_admin'] },
+			palimpsest: { create: [], update: ['palimpsest-keys_admin'] },
+		}[service as 'drover' | 'waygate' | 'palimpsest'];
+		const permitted = chosen.filter((operation) => operation === 'read' ? leaves.includes(`${service}-inventory_reader`)
+			: project.can_write === true && known[operation as 'create' | 'update'].some((leaf) => leaves.includes(leaf)));
+		return new Intl.ListFormat(intlLocale(), { type: 'conjunction', style: 'narrow' }).format(
+			permitted.map((operation) => service === 'palimpsest'
+				? t(operation === 'read' ? 'mcpConsent.preview.resources.palimpsest' : 'mcpConsent.preview.palimpsestRevoke')
+				: t(`mcpConsent.operations.${operation}Help`)),
+		);
+	}
+
 </script>
 
 <section class="permission-preview" aria-labelledby={headingId}>
@@ -67,12 +83,12 @@
 								<dt>{service.name}</dt>
 								<dd>
 									{#if native.state === 'allowed'}
-										<ul class="permission-leaves">
-											{#each native.leaves as leaf}
-												{@const labelKey = consentServiceLabelKey(leaf)}
-												<li>{#if labelKey}<span>{t(labelKey)}</span>{/if}<code>{leaf}</code></li>
-											{/each}
-										</ul>
+										{@const summary = serviceOperations(project, service.id, native.leaves)}
+										{#if summary}
+											<span>{summary}{#if service.id !== 'palimpsest'}{' — '}{t(`mcpConsent.preview.resources.${service.id}`)}{/if}</span>
+										{:else}
+											<span>{t('mcpConsent.preview.service.denied')}</span>
+										{/if}
 									{:else}
 										<span class:permission-unavailable={native.state === 'unavailable'}>{native.state === 'unavailable' ? t(consentServiceReasonKey(native.reason)) : t(`mcpConsent.preview.service.${native.state}`)}</span>
 									{/if}
@@ -107,10 +123,6 @@
 	.service-permission { display: grid; grid-template-columns: minmax(0, 6rem) minmax(0, 1fr); gap: 0.75rem; }
 	.service-permission dt { color: var(--color-ink-1); font-weight: 600; overflow-wrap: anywhere; }
 	.service-permission dd { min-width: 0; margin: 0; color: var(--color-ink-2); overflow-wrap: anywhere; }
-	.permission-leaves { display: grid; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
-	.permission-leaves li { display: grid; gap: 0.125rem; }
-	.permission-leaves span { color: var(--color-ink-1); }
-	.permission-leaves code { color: var(--color-ink-2); font-size: var(--type-identifier); }
 	.permission-unavailable { color: var(--color-state-warning-text); }
 	.preview-project > p { margin: 0.75rem 0 0; font-size: var(--type-support); line-height: 1.5; overflow-wrap: anywhere; }
 	@media (max-width: 767px) {

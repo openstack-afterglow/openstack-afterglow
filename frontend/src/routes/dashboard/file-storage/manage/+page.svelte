@@ -8,7 +8,8 @@
   import type { FileStorage } from '$lib/types/fileStorage';
   import type { LibraryConfig } from '$lib/types/library';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
-  import { createCoalescedRefresh } from '$lib/utils/coalescedRefresh';
+  import { createContentRead } from '$lib/utils/contentRead.svelte';
+  import { authDisplayContext } from '$lib/stores/authDisplayContext';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -16,11 +17,7 @@
   import PrebuiltLibraryGrid from '$lib/components/file-storage/manage/PrebuiltLibraryGrid.svelte';
   import FileStorageManageGrid from '$lib/components/file-storage/manage/FileStorageManageGrid.svelte';
 
-  let fileStorages = $state<FileStorage[]>([]);
-  let libraries = $state<LibraryConfig[]>([]);
   let building = $state<string | null>(null);
-  let loading = $state(true);
-  let refreshing = $state(false);
   let error = $state('');
   let message = $state('');
   let autoInstall = $state(true);
@@ -28,25 +25,21 @@
   const token = $derived($auth.token ?? undefined);
   const projectId = $derived($auth.projectId ?? undefined);
 
-  let inventoryLoaded = $state(false);
-  async function loadData(opts?: { refresh?: boolean }) {
-    if (!inventoryLoaded) loading = true;
-    else refreshing = true;
-    await Promise.allSettled([
-      api.get<FileStorage[]>('/api/v1/admin/file-storage', token, projectId, opts)
-        .then(v => { fileStorages = v; inventoryLoaded = true; loading = false; })
-        .catch(e => {
-          error = e instanceof ApiError ? t('manage.loadFailed', { message: e.message }) : t('errors.server');
-          fileStorages = [];
-          loading = false;
-        }),
-      api.get<LibraryConfig[]>('/api/v1/libraries', token, projectId, opts)
-        .then(v => { libraries = v; })
-        .catch(() => {}),
-    ]);
-    loading = false;
-    refreshing = false;
-  }
+  // Each inventory owns its queue: a slow catalogue never holds back the storage list or its refresh.
+  const storages = createContentRead(
+    () => $authDisplayContext,
+    (force) => api.get<FileStorage[]>('/api/v1/admin/file-storage', token, projectId, force ? { refresh: true } : undefined),
+  );
+  const catalogue = createContentRead(
+    () => $authDisplayContext,
+    (force) => api.get<LibraryConfig[]>('/api/v1/libraries', token, projectId, force ? { refresh: true } : undefined),
+  );
+  const fileStorages = $derived(storages.value ?? []);
+  const libraries = $derived(catalogue.value ?? []);
+  const loadError = $derived(
+    storages.error === undefined ? ''
+      : storages.error instanceof ApiError ? t('manage.loadFailed', { message: storages.error.message }) : t('errors.server'),
+  );
 
   async function buildFileStorage(libId: string) {
     building = libId;
@@ -63,7 +56,7 @@
       } else {
         message = t('manage.createStarted', { id: res.file_storage_id });
       }
-      await refresh.invalidate();
+      await Promise.all([storages.invalidate(), catalogue.invalidate()]);
     } catch (e) {
       error = e instanceof ApiError ? t('manage.buildFailed', { message: e.message }) : t('errors.server');
     } finally {
@@ -71,17 +64,19 @@
     }
   }
 
-  const refresh = createCoalescedRefresh((force) => loadData(force ? { refresh: true } : undefined));
-  $effect(() => () => refresh.dispose());
+  function refreshAll(force: boolean) {
+    void storages.run(force);
+    void catalogue.run(force);
+  }
+  $effect(() => () => { storages.reset(); catalogue.reset(); });
 
   $effect(() => {
-    if (!$auth.projectId) return;
-    fileStorages = [];
-    inventoryLoaded = false;
-    untrack(() => void refresh.run(false));
+    if (!$authDisplayContext.ready) return;
+    void $authDisplayContext.key;
+    untrack(() => { error = ''; message = ''; refreshAll(false); });
   });
 
-  const ar = createAutoRefresh(() => refresh.run(false), {
+  const ar = createAutoRefresh(async () => refreshAll(false), {
     storageKey: 'dashboard-file-storage',
     defaultActive: true,
     defaultInterval: 30,
@@ -101,12 +96,15 @@
         bind:active={ar.active}
         bind:intervalSeconds={ar.intervalSeconds}
         intervalOptions={ar.intervalOptions}
-        refreshing={loading || refreshing}
-        onManualRefresh={() => refresh.run(true)}
+        refreshing={storages.pending}
+        onManualRefresh={() => refreshAll(true)}
       />
     {/snippet}
   </PageHeader>
 
+  {#if loadError}
+    <Alert tone="danger" class="mb-4">{loadError}</Alert>
+  {/if}
   {#if error}
     <Alert tone="danger" class="mb-4">{error}</Alert>
   {/if}
@@ -114,20 +112,29 @@
     <Alert tone="success" class="mb-4">{message}</Alert>
   {/if}
 
-  {#if loading}
-    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('manage.title') })} />
-  {:else}
-      <div class="mb-8">
-        <h2 class="text-base font-semibold text-ink-0 mb-3">{t('manage.prebuiltStatus')}</h2>
-        <PrebuiltLibraryGrid {libraries} {fileStorages} {building} onBuild={buildFileStorage} />
+  <div class="mb-8">
+    <h2 class="text-base font-semibold text-ink-0 mb-3">{t('manage.prebuiltStatus')}</h2>
+    {#if storages.loading || catalogue.loading}
+      <div class="min-h-40 rounded-xl border border-line-2 bg-surface-base" data-loading="prebuilt">
+        <LoadingState variant="section" label={tl('state.loadingNamed', { name: t('manage.prebuiltStatus') })} />
       </div>
+    {:else if storages.value !== undefined}
+      <!-- Build state needs the storage inventory; without it a build button could create a duplicate. -->
+      <PrebuiltLibraryGrid {libraries} {fileStorages} {building} onBuild={buildFileStorage} />
+    {/if}
+  </div>
 
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-base font-semibold text-ink-0">{t('manage.allStorages')}</h2>
-      </div>
-      {#if fileStorages.length === 0}
-        <div class="text-ink-2 text-sm py-8 text-center">{t('list.empty')}</div>
-      {/if}
-      <FileStorageManageGrid {fileStorages} />
+  <div class="flex items-center justify-between mb-3">
+    <h2 class="text-base font-semibold text-ink-0">{t('manage.allStorages')}</h2>
+  </div>
+  {#if storages.loading}
+    <div class="min-h-40 rounded-xl border border-line-2 bg-surface-base" data-loading="storages">
+      <LoadingState variant="table" label={tl('state.loadingNamed', { name: t('manage.allStorages') })} />
+    </div>
+  {:else if storages.value !== undefined}
+    {#if fileStorages.length === 0}
+      <div class="text-ink-2 text-sm py-8 text-center">{t('list.empty')}</div>
+    {/if}
+    <FileStorageManageGrid {fileStorages} />
   {/if}
 </PageShell>

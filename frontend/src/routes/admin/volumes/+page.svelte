@@ -470,7 +470,6 @@
 	</div>
 	<div id="admin-volume-list-panel" role="tabpanel" aria-labelledby="admin-volume-tabs-volumes" tabindex="0" hidden={view !== 'volumes'}>
 
-	<p class="text-xs text-ink-2">{commonT('table.mixedScope')}</p>
 	{#if creationDeleteFailures.length}
 		<Alert tone="warning">
 			<p>{t('volumeList.bulkDelete.creationFailure', { count: creationDeleteFailures.length })}</p>
@@ -541,6 +540,7 @@
 		/>
 		</footer>
 
+	<p class="text-xs text-ink-2">{commonT('table.mixedScope')}</p>
 	<BulkSelectionOverlay
 		count={selection.count}
 		ariaLabel={t('volumeList.bulkActions')}

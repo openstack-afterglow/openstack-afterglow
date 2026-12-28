@@ -54,8 +54,12 @@ function destination(scope: LinkScope, href: string) {
 function activeDestinations(scope: LinkScope) {
 	return [...new Set(scope.queryAllByRole('link').filter(link => link.getAttribute('aria-current') === 'page').map(link => link.getAttribute('href')))];
 }
+/** The all-services menu is a docked region from 768px and a full-screen dialog below it. */
+function menuElement(): HTMLElement | null {
+	return viewport.mobile ? screen.queryByRole('dialog') : document.getElementById('app-navigation-menu');
+}
 function drawer() {
-	return within(screen.getByRole('dialog'));
+	return within(menuElement()!);
 }
 function globalServices() {
 	return within(drawer().getByRole('navigation', { name: t('accessibility.allServices') }));
@@ -156,29 +160,30 @@ describe('Sidebar global navigation', () => {
 		expect(JSON.parse(localStorage.getItem(preferenceKey)!).pinned).toEqual(['/dashboard/compute/images', '/dashboard/compute/instances']);
 		await fireEvent.click(within(menu.getByRole('region', { name: t('sections.favorites') })).getByRole('button', { name: t('actions.unpin', { name: t('items.images') }) }));
 		expect(JSON.parse(localStorage.getItem(preferenceKey)!).pinned).toEqual(['/dashboard/compute/instances']);
-		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+		await fireEvent.keyDown(menuElement()!, { key: 'Escape' });
 		const reopened = await openDrawer();
 		expect(within(reopened.getByRole('region', { name: t('sections.favorites') })).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/dashboard/compute/instances']);
 		expect(reopened.getByRole('navigation', { name: t('accessibility.allServices') })).toBeTruthy();
 		expect(get(page).url.pathname).toBe('/dashboard');
 	});
-	it('restores visible categories and clears search on Escape, backdrop dismissal, and route transitions', async () => {
+	it('restores visible categories and clears search on Escape, the close button, and route transitions', async () => {
 		render(Sidebar);
 		let menu = await openDrawer();
 		await fireEvent.click(menu.getByRole('button', { name: t('accessibility.allServices') }));
-		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+		await fireEvent.keyDown(menuElement()!, { key: 'Escape' });
 		menu = await openDrawer();
 		expect(menu.getByRole('navigation', { name: t('accessibility.allServices') })).toBeTruthy();
 		await fireEvent.input(menu.getByRole('searchbox'), { target: { value: t('items.images') } });
-		await fireEvent.click(document.querySelector('[data-navigation-backdrop]')!);
+		await fireEvent.click(menu.getByRole('button', { name: t('accessibility.closeAllMenu') }));
 		menu = await openDrawer();
 		expect((menu.getByRole('searchbox') as HTMLInputElement).value).toBe('');
 		await expandGlobalSections();
 		await navigate('/dashboard/volumes/volume-1');
-		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(menuElement()).toBeNull();
 		menu = await openDrawer();
 		expect(menu.getByRole('navigation', { name: t('accessibility.allServices') })).toBeTruthy();
 		expect(queryDestination(menu, '/dashboard/volumes')).toBeNull();
+		await fireEvent.click(menu.getByRole('button', { name: t('accessibility.closeAllMenu') }));
 		expect(destination(within(screen.getByRole('navigation', { name: t('accessibility.currentService') })), '/dashboard/volumes').getAttribute('aria-current')).toBe('page');
 	});
 	it('filters saved pins through current authority, service and beta gates in saved order', async () => {
@@ -237,9 +242,10 @@ describe('Sidebar global navigation', () => {
 	it('keeps global service destinations closed until the global menu opens', async () => {
 		render(Sidebar);
 		await tick();
-		expect(screen.queryByRole('dialog')).toBeNull();
-		expect(screen.queryByRole('complementary')).toBeNull();
-		for (const href of ['/dashboard/compute/instances', '/dashboard/network/topology']) expect(queryDestination(screen, href)).toBeNull();
+		expect(menuElement()).toBeNull();
+		// The overview keeps its own column; other services wait for the all-services menu.
+		destination(within(screen.getByRole('complementary')), '/dashboard/usage');
+		expect(queryDestination(screen, '/dashboard/compute/instances')).toBeNull();
 		const menu = await openCatalog();
 		for (const href of ['/dashboard/compute/instances', '/dashboard/network/topology']) destination(menu, href);
 	});
@@ -332,7 +338,7 @@ describe('Sidebar account navigation', () => {
 			sidebarOpen.open();
 			await tick();
 			const menu = drawer();
-			expect(document.getElementById('app-navigation-menu')!.dataset.navigationLayout).toBe(width < 768 ? 'mobile' : undefined);
+			expect(document.getElementById('app-navigation-menu')!.dataset.navigationLayout).toBe(width < 768 ? 'mobile' : 'docked');
 			expect(menu.getByRole('navigation', { name: t('accessibility.allServices') })).toBeTruthy();
 			for (const href of accountDestinations) expect(queryDestination(menu, href)).toBeNull();
 			await expandGlobalSections();
@@ -341,7 +347,9 @@ describe('Sidebar account navigation', () => {
 			await fireEvent.click(destination(globalServices(), '/dashboard/account/beta'));
 			expect(get(sidebarOpen)).toBe(false);
 			await navigate('/dashboard/compute/instances');
-			expect(destination(screen, '/dashboard/compute/instances').getAttribute('aria-current')).toBe('page');
+			// A phone has no sidebar beside the page; its menu carries the destinations.
+			if (width < 768) expect(screen.queryByRole('complementary')).toBeNull();
+			else expect(destination(screen, '/dashboard/compute/instances').getAttribute('aria-current')).toBe('page');
 		} finally {
 			Object.defineProperty(window, 'innerWidth', { configurable: true, value: previousWidth });
 			viewport.mobile = false;
@@ -367,7 +375,7 @@ describe('Sidebar navigation ownership', () => {
 		await fireEvent.click(toggle);
 		expect(toggle.getAttribute('aria-expanded')).toBe('true');
 		expect(document.activeElement).toBe(toggle);
-		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(menuElement()).toBeNull();
 		expect(get(auth)).toEqual(authBefore);
 		expect(get(page).url.pathname).toBe('/dashboard/compute/instances/instance-1');
 	});
@@ -376,9 +384,7 @@ describe('Sidebar navigation ownership', () => {
 		render(Sidebar);
 		await tick();
 		const panel = document.getElementById('app-service-sidebar')!;
-		const toggle = document.getElementById('app-service-sidebar-toggle')!;
-		const volumeLink = destination(within(panel), '/dashboard/volumes');
-		await fireEvent.click(toggle);
+		await fireEvent.click(document.getElementById('app-service-sidebar-toggle')!);
 		await openCatalog();
 		const menu = document.getElementById('app-navigation-menu')!;
 		const volumeGroup = globalServices().getByRole('button', { name: t('sections.volumes') });
@@ -388,9 +394,7 @@ describe('Sidebar navigation ownership', () => {
 			await tick();
 			expect(document.getElementById('app-service-sidebar')).toBe(panel);
 			expect(document.getElementById('app-navigation-menu')).toBe(menu);
-			expect(destination(within(panel), '/dashboard/volumes')).toBe(volumeLink);
-			expect(volumeLink.getAttribute('aria-current')).toBe('page');
-			expect(toggle.getAttribute('aria-expanded')).toBe('false');
+			expect(get(sidebarExpanded)).toBe(false);
 			expect(within(menu).getByRole('button', { name: t('sections.volumes') })).toBe(volumeGroup);
 			expect(volumeGroup.getAttribute('aria-expanded')).toBe('false');
 			destination(within(menu), '/palimpsest/packages');
@@ -413,41 +417,59 @@ describe('Sidebar navigation ownership', () => {
 		render(Sidebar);
 		await tick();
 		const parent = screen.getByRole('button', { name: t('accessibility.allServices') });
+		expect(parent.getAttribute('aria-controls')).toBe('app-navigation-menu');
+		expect(parent.getAttribute('aria-expanded')).toBe('false');
 		parent.focus();
 		await fireEvent.click(parent);
-		expect(parent.getAttribute('aria-haspopup')).toBe('dialog');
 		expect(document.activeElement).toBe(drawer().getByRole('button', { name: t('accessibility.closeAllMenu') }));
-		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-		expect(screen.queryByRole('dialog')).toBeNull();
-		expect(document.activeElement).toBe(parent);
+		await fireEvent.keyDown(menuElement()!, { key: 'Escape' });
+		expect(menuElement()).toBeNull();
+		// The page menu is rebuilt under the closing menu, so its opener is a new node with the same identity.
+		await tick();
+		expect(document.activeElement).toBe(screen.getByRole('button', { name: t('accessibility.allServices') }));
 		expect(get(wizardOpen)).toBe(false);
 		expect(get(auth)).toEqual(authBefore);
 		expect(get(page).url.pathname).toBe('/dashboard/compute/instances/instance-1');
 		expect(get(sidebarExpanded)).toBe(expanded);
 	});
-	it('keeps the pointer backdrop unfocusable and restores its opener after dismissal', async () => {
+	it('docks the all-services menu without a scrim and returns focus to its opener', async () => {
 		await navigate('/dashboard/compute/instances/instance-1');
 		render(Sidebar);
 		await tick();
 		const opener = screen.getByRole('button', { name: t('accessibility.allServices') });
 		opener.focus();
 		await fireEvent.click(opener);
-		const dialog = screen.getByRole('dialog');
-		const close = within(dialog).getByRole('button', { name: t('accessibility.closeAllMenu') });
-		const backdrop = dialog.querySelector<HTMLElement>('[data-navigation-backdrop]')!;
-		expect(document.activeElement).toBe(close);
-		backdrop.focus();
-		expect(document.activeElement).toBe(close);
-		const search = within(dialog).getByRole('searchbox');
-		await fireEvent.click(search);
-		expect(screen.getByRole('dialog')).toBe(dialog);
-		await fireEvent.mouseDown(backdrop);
-		expect(document.activeElement).not.toBe(backdrop);
-		await fireEvent.mouseUp(backdrop);
-		await fireEvent.click(backdrop);
+		const menu = menuElement()!;
+		expect(menu.closest('#app-service-sidebar')).not.toBeNull();
 		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(document.querySelector('[data-navigation-backdrop]')).toBeNull();
+		const close = within(menu).getByRole('button', { name: t('accessibility.closeAllMenu') });
+		expect(document.activeElement).toBe(close);
+		await fireEvent.click(close);
+		await tick();
+		expect(menuElement()).toBeNull();
 		expect(get(sidebarOpen)).toBe(false);
-		expect(document.activeElement).toBe(opener);
+		expect(document.activeElement).toBe(document.getElementById('app-service-all-services'));
+	});
+	it('folds with the keyboard shortcut, remembers the choice and leaves text fields alone', async () => {
+		await navigate('/dashboard/compute/instances');
+		render(Sidebar);
+		await tick();
+		const toggle = document.getElementById('app-service-sidebar-toggle')!;
+		await fireEvent.keyDown(window, { code: 'Backslash', ctrlKey: true });
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+		expect(localStorage.getItem('afterglow.sidebar.expanded')).toBe('0');
+		expect(localStorage.getItem('afterglow.sidebar.expanded.home.sidebar-user')).toBe('0');
+		const field = document.body.appendChild(document.createElement('input'));
+		await fireEvent.keyDown(field, { code: 'Backslash', ctrlKey: true });
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+		field.remove();
+		await fireEvent.keyDown(window, { code: 'Backslash', ctrlKey: true });
+		expect(toggle.getAttribute('aria-expanded')).toBe('true');
+		// Choosing a page never unfolds a sidebar that the person folded.
+		sidebarExpanded.close();
+		await fireEvent.click(destination(await openCatalog(), '/dashboard/compute/instances'));
+		expect(get(sidebarExpanded)).toBe(false);
 	});
 	it('keeps topology standalone rather than showing Network contextual destinations', async () => {
 		await navigate('/dashboard/network/topology');
@@ -591,10 +613,13 @@ describe('Sidebar mobile drawer', () => {
 		const menu = await openDrawer();
 		const panel = document.getElementById('app-navigation-menu')!;
 		expect(panel.dataset.navigationLayout).toBe('mobile');
-		expect(panel.classList.contains('w-full')).toBe(true);
-		expect(panel.classList.contains('h-[100dvh]')).toBe(true);
+		// The menu fills the screen under the header, and the page slides off it.
+		for (const name of ['inset-x-0', 'bottom-0', 'top-[var(--app-header-height)]']) expect(panel.classList.contains(name)).toBe(true);
+		expect(document.documentElement.dataset.mobileMenu).toBe('open');
 		await fireEvent.click(menu.getByRole('button', { name: t('accessibility.closeAllMenu') }));
 		expect(get(sidebarOpen)).toBe(false);
+		await tick();
+		expect(document.documentElement.dataset.mobileMenu).toBe('closing');
 		const reopened = await openDrawer();
 		expect(reopened.getAllByRole('searchbox').map(input => input.id)).toEqual(['console-navigation-search']);
 		reopened.getByRole('searchbox', { name: t('actions.searchAll') });
@@ -681,7 +706,7 @@ describe('Sidebar mobile drawer', () => {
 		viewport.mobile = false;
 		render(Sidebar);
 		const menu = await openDrawer();
-		expect(document.getElementById('app-navigation-menu')!.dataset.navigationLayout).toBeUndefined();
+		expect(document.getElementById('app-navigation-menu')!.dataset.navigationLayout).toBe('docked');
 		expect(menu.getByRole('button', { name: t('accessibility.search') })).toBeTruthy();
 		expect(menu.getByRole('searchbox', { name: t('actions.searchServices') })).toBeTruthy();
 		expect(within(menu.getByRole('navigation', { name: t('sections.hub') })).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/dashboard', '/dashboard/usage', '/dashboard/usage-report', '/dashboard/activity', '/dashboard/network/topology']);

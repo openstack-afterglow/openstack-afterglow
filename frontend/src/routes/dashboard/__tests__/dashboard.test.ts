@@ -93,7 +93,8 @@ const announcements: unknown[] = [];
 const authContext = { token: 'token-a', sessionId: 'session-a', userId: 'user-a', identityDomainId: 'domain-a', domainId: 'working-a', username: 'tester', projectId: 'project-a', projectName: 'Project A', roles: ['member'], isSystemAdmin: false };
 
 function resolveOverview(path: string, metrics: unknown = trend): unknown {
-	if (path.includes('/snapshot')) return { summary: { data: summary, error: null }, quotas: { data: quotas, error: null } };
+	if (path.includes('/summary')) return summary;
+	if (path.includes('/quotas')) return quotas;
 	if (path.includes('/k3s-stats')) return { total: 1, active: 1, available: true };
 	if (path.includes('/announcements')) return announcements;
 	return metrics;
@@ -123,12 +124,12 @@ describe('dashboard overview loading', () => {
 		const oldSignals = mocks.apiGet.mock.calls.map(call => call[3].signal as AbortSignal);
 		mocks.auth.update(state => ({ ...state, token: 'token-renewed' }));
 		await waitFor(() => expect(screen.getByText('newest')).toBeTruthy());
-		expect(mocks.apiGet).toHaveBeenCalledTimes(4);
+		expect(mocks.apiGet).toHaveBeenCalledTimes(5);
 		expect(oldSignals.every(signal => !signal.aborted)).toBe(true);
 		pendingTrend.resolve(trend);
 		await screen.findByText('최근 동기화', { exact: false });
 		await mocks.autoCallback?.();
-		expect(mocks.apiGet.mock.calls.slice(4).map(call => call[1])).toEqual(Array(4).fill('token-renewed'));
+		expect(mocks.apiGet.mock.calls.slice(5).map(call => call[1])).toEqual(Array(5).fill('token-renewed'));
 	});
 
 	it.each(['sessionId', 'domainId', 'userId', 'projectId', 'identityDomainId', 'isSystemAdmin'] as const)(
@@ -143,12 +144,12 @@ describe('dashboard overview loading', () => {
 			mocks.auth.set({ ...prior, [field]: field === 'isSystemAdmin' ? true : 'other-owner' });
 			mocks.auth.set(prior);
 			await waitFor(() => expect(screen.queryByText('newest')).toBeNull());
-			late.resolve(resolveOverview('/snapshot'));
-			await waitFor(() => expect(mocks.apiGet.mock.calls.length).toBeGreaterThan(8));
+			late.resolve(summary);
+			await waitFor(() => expect(mocks.apiGet.mock.calls.length).toBeGreaterThan(10));
 			expect(screen.queryByText('newest')).toBeNull();
 		});
 
-	it('starts four reads sharing native summary/quota proof and renders before slow independent domains settle', async () => {
+	it('starts five reads and renders summary before slow quotas and metrics', async () => {
 		const requests = new Map<string, Deferred<unknown>>();
 		mocks.apiGet.mockImplementation((path: string) => {
 			const pending = deferred<unknown>();
@@ -159,10 +160,11 @@ describe('dashboard overview loading', () => {
 		const rendered = render(Page);
 		expect(screen.queryByText('인스턴스가 없습니다')).toBeNull();
 		expect(screen.queryByText('메트릭 수집 미설정')).toBeNull();
-		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(4));
+		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(5));
 		const paths = mocks.apiGet.mock.calls.map(([path]) => path);
 		expect(paths).toEqual(expect.arrayContaining([
-			'/api/v1/dashboard/snapshot?recent_limit=12',
+			'/api/v1/dashboard/summary?view=overview&recent_limit=12',
+			'/api/v1/dashboard/quotas?view=overview',
 			'/api/v1/dashboard/k3s-stats',
 			'/api/v1/dashboard/metrics/trend?range=14d&include_network=false',
 			'/api/v1/announcements',
@@ -172,10 +174,12 @@ describe('dashboard overview loading', () => {
 		expect(paths.join(' ')).not.toContain('/api/v1/dashboard/notifications');
 		expect(paths.join(' ')).not.toContain('/api/v1/k3s/clusters');
 
-		requests.get('/api/v1/dashboard/snapshot?recent_limit=12')!.resolve(resolveOverview('/snapshot'));
+		requests.get('/api/v1/dashboard/summary?view=overview&recent_limit=12')!.resolve(summary);
 		await screen.findByText('newest');
 		expect(screen.getByText('일부 동기화', { exact: false })).toBeTruthy();
 
+		expect(screen.queryByText('/ 0')).toBeNull();
+		requests.get('/api/v1/dashboard/quotas?view=overview')!.resolve(quotas);
 		requests.get('/api/v1/dashboard/k3s-stats')!.resolve({ total: 1, active: 1, available: true });
 		requests.get('/api/v1/dashboard/metrics/trend?range=14d&include_network=false')!.resolve(trend);
 		requests.get('/api/v1/announcements')!.resolve(announcements);
@@ -185,27 +189,42 @@ describe('dashboard overview loading', () => {
 		rendered.unmount();
 	});
 
-	it('publishes readable snapshot summary while quotas fail without inventing empty usage', async () => {
-		mocks.apiGet.mockImplementation((path: string) => Promise.resolve(path.includes('/snapshot')
-			? { summary: { data: summary, error: null }, quotas: { data: null, error: 'quotas_unavailable' } }
-			: resolveOverview(path)));
+	it('polls an already settled summary while the first quota request is still pending', async () => {
+		const pendingQuota = deferred<unknown>();
+		mocks.apiGet.mockImplementation((path: string) => path.includes('/quotas')
+			? pendingQuota.promise : Promise.resolve(resolveOverview(path)));
+		render(Page);
+		await screen.findByText('newest');
+		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(5));
+		const firstQuota = mocks.apiGet.mock.calls.find(([path]) => path.includes('/quotas'))!;
+		mocks.autoCallback!();
+		await waitFor(() => expect(mocks.apiGet.mock.calls.filter(([path]) => path.includes('/summary'))).toHaveLength(2));
+		expect(mocks.apiGet.mock.calls.filter(([path]) => path.includes('/quotas'))).toHaveLength(1);
+		expect(firstQuota[3].signal.aborted).toBe(false);
+		expect(screen.getByText('newest')).toBeTruthy();
+		pendingQuota.resolve(quotas);
+	});
+
+	it('publishes summary when quotas fail without inventing empty usage', async () => {
+		mocks.apiGet.mockImplementation((path: string) => path.includes('/quotas')
+			? Promise.reject(new Error('quotas_unavailable'))
+			: Promise.resolve(resolveOverview(path)));
 		render(Page);
 		await screen.findByText('newest');
 		await screen.findByText('일부 동기화', { exact: false });
-		expect(mocks.apiGet.mock.calls.filter(([path]) => path.includes('/snapshot'))).toHaveLength(1);
 		expect(screen.queryByText('/ 0')).toBeNull();
 	});
 
-	it('skips K3s when disabled and requests exactly three reads', async () => {
+	it('skips K3s when disabled and requests exactly four reads', async () => {
 		mocks.siteConfig.set({ services: { k3s: false } });
 		mocks.apiGet.mockImplementation((path: string) => {
-			if (path.includes('/snapshot')) return Promise.resolve(resolveOverview(path));
+			if ((path.includes('/summary') || path.includes('/quotas'))) return Promise.resolve(resolveOverview(path));
 			if (path.includes('/announcements')) return Promise.resolve(announcements);
 			return Promise.resolve(trend);
 		});
 
 		render(Page);
-		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(3));
+		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(4));
 		expect(mocks.apiGet.mock.calls.map(([path]) => path)).not.toContain('/api/v1/dashboard/k3s-stats');
 		expect(screen.getByText('N/A')).toBeTruthy();
 	});
@@ -213,7 +232,7 @@ describe('dashboard overview loading', () => {
 	it('keeps terminal states hidden and makes no request until auth hydration completes', async () => {
 		mocks.authReady.set(false);
 		mocks.apiGet.mockImplementation((path: string) => {
-			if (path.includes('/snapshot')) return Promise.resolve(resolveOverview(path));
+			if ((path.includes('/summary') || path.includes('/quotas'))) return Promise.resolve(resolveOverview(path));
 			if (path.includes('/k3s-stats')) return Promise.resolve({ total: 1, active: 1, available: true });
 			if (path.includes('/announcements')) return Promise.resolve(announcements);
 			return Promise.resolve(trend);
@@ -227,7 +246,7 @@ describe('dashboard overview loading', () => {
 		expect(screen.queryByText('메트릭 수집 미설정')).toBeNull();
 
 		mocks.authReady.set(true);
-		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(4));
+		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(5));
 		await screen.findByText('newest');
 	});
 
@@ -251,25 +270,20 @@ describe('dashboard overview loading', () => {
 		});
 
 		render(Page);
-		await waitFor(() => expect(requests).toHaveLength(4));
+		await waitFor(() => expect(requests).toHaveLength(5));
 		const oldRequests = [...requests];
 		mocks.auth.set({ ...authContext, token: 'token-b', projectId: 'project-b', projectName: 'Project B' });
-		await waitFor(() => expect(requests).toHaveLength(8));
+		await waitFor(() => expect(requests).toHaveLength(10));
 		expect(oldRequests.every((request) => request.signal?.aborted)).toBe(true);
-		expect(requests.slice(4).every((request) => request.projectId === 'project-b')).toBe(true);
+		expect(requests.slice(5).every((request) => request.projectId === 'project-b')).toBe(true);
 
-		oldRequests.find((request) => request.path.includes('/snapshot'))!.pending.resolve({
-			summary: { data: { ...summary, recent_instances: [{ ...summary.recent_instances[0], name: 'old-project-instance' }] }, error: null },
-			quotas: { data: quotas, error: null },
-		});
+		oldRequests.find((request) => request.path.includes('/summary'))!.pending.resolve({ ...summary, recent_instances: [{ ...summary.recent_instances[0], name: 'old-project-instance' }] });
 		await Promise.resolve();
 		expect(screen.queryByText('old-project-instance')).toBeNull();
 
-		for (const request of requests.slice(4)) {
-			if (request.path.includes('/snapshot')) request.pending.resolve({
-				summary: { data: { ...summary, recent_instances: [{ ...summary.recent_instances[0], name: 'new-project-instance' }] }, error: null },
-				quotas: { data: quotas, error: null },
-			});
+		for (const request of requests.slice(5)) {
+			if (request.path.includes('/summary')) request.pending.resolve({ ...summary, recent_instances: [{ ...summary.recent_instances[0], name: 'new-project-instance' }] });
+			else if (request.path.includes('/quotas')) request.pending.resolve(quotas);
 			else if (request.path.includes('/k3s-stats')) request.pending.resolve({ total: 1, active: 1, available: true });
 			else if (request.path.includes('/announcements')) request.pending.resolve(announcements);
 			else request.pending.resolve(trend);
@@ -283,8 +297,8 @@ describe('dashboard overview loading', () => {
 		let callCount = 0;
 		mocks.apiGet.mockImplementation((path: string, _token: string | undefined, _project: string | undefined, options: Request['options']) => {
 			callCount += 1;
-			if (callCount <= 4) {
-				if (path.includes('/snapshot')) return Promise.resolve(resolveOverview(path));
+			if (callCount <= 5) {
+				if ((path.includes('/summary') || path.includes('/quotas'))) return Promise.resolve(resolveOverview(path));
 				if (path.includes('/k3s-stats')) return Promise.resolve({ total: 1, active: 1, available: true });
 				if (path.includes('/announcements')) return Promise.resolve(announcements);
 				return Promise.resolve(trend);
@@ -295,31 +309,31 @@ describe('dashboard overview loading', () => {
 		});
 
 		render(Page);
-		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(4));
+		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(5));
 		await screen.findByText('최근 동기화', { exact: false });
 		await fireEvent.click(screen.getByTitle('지금 새로고침'));
-		await waitFor(() => expect(manualRequests).toHaveLength(4));
+		await waitFor(() => expect(manualRequests).toHaveLength(5));
 		expect(manualRequests.every((request) => request.options.refresh === true)).toBe(true);
 		expect(screen.getByTitle('로딩 중…')).toBeTruthy();
 
 		const originalTrend = manualRequests.find((request) => request.path.includes('/metrics/trend'))!;
 		await fireEvent.click(screen.getByRole('button', { name: '24h' }));
-		await waitFor(() => expect(manualRequests).toHaveLength(5));
+		await waitFor(() => expect(manualRequests).toHaveLength(6));
 		const replacementTrend = manualRequests.at(-1)!;
 		expect(originalTrend.options.signal?.aborted).toBe(true);
 		expect(replacementTrend.path).toContain('range=24h');
 		expect(replacementTrend.options.refresh).toBe(true);
-		expect(screen.queryByText('10.0')).toBeNull();
+		expect(screen.getByText('10.0')).toBeTruthy();
 		originalTrend.pending.resolve({ ...trend, vcpu: { ...trend.vcpu, data: [99] } });
 		await Promise.resolve();
 		expect(screen.queryByText('99.0')).toBeNull();
 
 		const auto = mocks.autoCallback!();
 		await Promise.resolve();
-		expect(manualRequests).toHaveLength(5);
+		expect(manualRequests).toHaveLength(6);
 		for (const request of manualRequests) {
 			if (request === originalTrend) continue;
-			if (request.path.includes('/snapshot')) request.pending.resolve(resolveOverview(request.path));
+			if ((request.path.includes('/summary') || request.path.includes('/quotas'))) request.pending.resolve(resolveOverview(request.path));
 			else if (request.path.includes('/k3s-stats')) request.pending.resolve({ total: 1, active: 1, available: true });
 			else if (request.path.includes('/announcements')) request.pending.resolve(announcements);
 			else request.pending.resolve({ ...trend, range: '24h' });
@@ -344,14 +358,14 @@ describe('dashboard overview loading', () => {
 		});
 
 		render(Page);
-		await waitFor(() => expect(requests).toHaveLength(4));
+		await waitFor(() => expect(requests).toHaveLength(5));
 		const originalTrend = requests.find((request) => request.path.includes('/metrics/trend'))!;
 		await fireEvent.click(screen.getByRole('button', { name: '24h' }));
-		await waitFor(() => expect(requests).toHaveLength(5));
+		await waitFor(() => expect(requests).toHaveLength(6));
 		expect(originalTrend.signal?.aborted).toBe(true);
-		for (const request of requests.slice(0, 4)) {
+		for (const request of requests.slice(0, 5)) {
 			if (request === originalTrend) continue;
-			if (request.path.includes('/snapshot')) request.pending.resolve(resolveOverview(request.path));
+			if ((request.path.includes('/summary') || request.path.includes('/quotas'))) request.pending.resolve(resolveOverview(request.path));
 			else if (request.path.includes('/announcements')) request.pending.resolve(announcements);
 			else request.pending.resolve({ total: 1, active: 1, available: true });
 		}
@@ -362,8 +376,8 @@ describe('dashboard overview loading', () => {
 		let callCount = 0;
 		mocks.apiGet.mockImplementation((path: string) => {
 			callCount += 1;
-			if (callCount > 4) return Promise.reject(new Error(`failed ${path}`));
-			if (path.includes('/snapshot')) return Promise.resolve(resolveOverview(path));
+			if (callCount > 5) return Promise.reject(new Error(`failed ${path}`));
+			if ((path.includes('/summary') || path.includes('/quotas'))) return Promise.resolve(resolveOverview(path));
 			if (path.includes('/k3s-stats')) return Promise.resolve({ total: 1, active: 1, available: true });
 			if (path.includes('/announcements')) return Promise.resolve(announcements);
 			return Promise.resolve(trend);
@@ -373,7 +387,7 @@ describe('dashboard overview loading', () => {
 		await screen.findByText('newest');
 		await screen.findByText('최근 동기화', { exact: false });
 		await fireEvent.click(screen.getByTitle('지금 새로고침'));
-		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(8));
+		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(10));
 		expect(screen.getByText('newest')).toBeTruthy();
 		expect(screen.getByText('최근 동기화', { exact: false })).toBeTruthy();
 		await waitFor(() => expect(screen.getByTitle('지금 새로고침')).toBeTruthy());
@@ -381,7 +395,7 @@ describe('dashboard overview loading', () => {
 
 	it('renders exact Korean unavailable text when K3s stats return available false', async () => {
 		mocks.apiGet.mockImplementation((path: string) => {
-			if (path.includes('/snapshot')) return Promise.resolve(resolveOverview(path));
+			if ((path.includes('/summary') || path.includes('/quotas'))) return Promise.resolve(resolveOverview(path));
 			if (path.includes('/k3s-stats')) return Promise.resolve({ total: 0, active: 0, available: false });
 			if (path.includes('/announcements')) return Promise.resolve(announcements);
 			return Promise.resolve(trend);
@@ -405,7 +419,7 @@ describe('dashboard overview loading', () => {
 		});
 
 		const rendered = render(Page);
-		await waitFor(() => expect(requests).toHaveLength(4));
+		await waitFor(() => expect(requests).toHaveLength(5));
 		rendered.unmount();
 		expect(requests.every((request) => request.signal?.aborted)).toBe(true);
 	});
@@ -452,7 +466,7 @@ describe('dashboard overview loading', () => {
 			const requests: Array<{ path: string; signal: AbortSignal; pending: Deferred<unknown> }> = [];
 			let calls = 0;
 			mocks.apiGet.mockImplementation((path: string, _token: string, _project: string, options: { signal: AbortSignal }) => {
-				if (++calls <= 4) return Promise.resolve(resolveOverview(path));
+				if (++calls <= 5) return Promise.resolve(resolveOverview(path));
 				const pending = deferred<unknown>();
 				requests.push({ path, signal: options.signal, pending });
 				return pending.promise;
@@ -460,17 +474,17 @@ describe('dashboard overview loading', () => {
 			render(Page);
 			await screen.findByText('10.0');
 			void mocks.autoCallback!();
-			await waitFor(() => expect(requests).toHaveLength(4));
+			await waitFor(() => expect(requests).toHaveLength(5));
 			const stale = [...requests];
 			mocks.auth.set({ ...authContext, [field]: 'changed-context' });
-			await waitFor(() => expect(requests).toHaveLength(8));
+			await waitFor(() => expect(requests).toHaveLength(10));
 			expect(screen.queryByText('10.0')).toBeNull();
 			expect(screen.queryByText('newest')).toBeNull();
 			expect(stale.every(({ signal }) => signal.aborted)).toBe(true);
 			for (const request of stale) {
 				request.pending.resolve(resolveOverview(request.path, { ...trend, vcpu: { ...trend.vcpu, data: [91] } }));
 			}
-			for (const request of requests.slice(4)) {
+			for (const request of requests.slice(5)) {
 				request.pending.resolve(resolveOverview(request.path, { ...trend, vcpu: { ...trend.vcpu, data: [7] } }));
 			}
 			await screen.findByText('7.0');
@@ -481,17 +495,17 @@ describe('dashboard overview loading', () => {
 	it('clears loaded trends when the session is removed and ignores a pending refresh', async () => {
 		const pending = deferred<unknown>();
 		let calls = 0;
-		mocks.apiGet.mockImplementation((path: string) => ++calls <= 4 ? Promise.resolve(resolveOverview(path)) : pending.promise);
+		mocks.apiGet.mockImplementation((path: string) => ++calls <= 5 ? Promise.resolve(resolveOverview(path)) : pending.promise);
 		render(Page);
 		await screen.findByText('10.0');
 		void mocks.autoCallback!();
-		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(8));
+		await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(10));
 		mocks.auth.set({ ...authContext, token: null });
 		await waitFor(() => expect(screen.queryByText('10.0')).toBeNull());
 		pending.resolve(trend);
 		await Promise.resolve();
 		expect(screen.queryByText('10.0')).toBeNull();
-		expect(mocks.apiGet).toHaveBeenCalledTimes(8);
+		expect(mocks.apiGet).toHaveBeenCalledTimes(10);
 	});
 
 	it('keeps the same metric slots through first load, all-missing data, mixed coverage and refresh failure', async () => {
@@ -517,7 +531,7 @@ describe('dashboard overview loading', () => {
 		const refreshing = mocks.autoCallback!();
 		await waitFor(() => expect(metricReads).toBe(2));
 		expect(within(slots[0]).getByText('해당 메트릭의 텔레메트리 미수집')).toBeTruthy();
-		expect(slots[0].getAttribute('aria-busy')).toBe('false');
+		expect(slots[0].getAttribute('aria-busy')).toBe('true');
 		nextMetrics.resolve({ ...trend, vcpu: { ...trend.vcpu, data: [0, 12] }, storage: unavailable });
 		await refreshing;
 		await within(slots[0]).findByText('12.0');
@@ -526,16 +540,16 @@ describe('dashboard overview loading', () => {
 		expect(within(slots[0]).getByText('12.0')).toBeTruthy();
 		for (let index = 0; index < labels.length; index++) {
 			expect(screen.getByRole('group', { name: labels[index] })).toBe(slots[index]);
-			expect(within(slots[index]).getByText('갱신 실패')).toBeTruthy();
+			expect(await within(slots[index]).findByText('갱신 실패')).toBeTruthy();
 		}
 	});
 
 	it('keeps successful empty onboarding and notifications mounted during background refresh', async () => {
 		const refreshRequests: Array<{ path: string; result: Deferred<unknown> }> = [];
-		const emptySnapshot = { summary: { data: { instances: { total: 0, active: 0, shutoff: 0, error: 0 }, recent_instances: [] }, error: null }, quotas: { data: quotas, error: null } };
+		const emptySummary = { instances: { total: 0, active: 0, shutoff: 0, error: 0 }, recent_instances: [] };
 		let initial = true;
 		mocks.apiGet.mockImplementation((path: string) => {
-			if (initial) return Promise.resolve(path.includes('/snapshot') ? emptySnapshot : resolveOverview(path));
+			if (initial) return Promise.resolve(path.includes('/summary') ? emptySummary : resolveOverview(path));
 			const result = deferred<unknown>();
 			refreshRequests.push({ path, result });
 			return result.promise;
@@ -546,14 +560,14 @@ describe('dashboard overview loading', () => {
 		await screen.findByText('최근 동기화', { exact: false });
 		initial = false;
 		const refreshing = mocks.autoCallback!();
-		await waitFor(() => expect(refreshRequests).toHaveLength(4));
+		await waitFor(() => expect(refreshRequests).toHaveLength(5));
 		expect(screen.getByRole('region', { name: '첫 인스턴스 시작하기' })).toBe(start);
 		expect(screen.getByText('알림 없음')).toBe(emptyAlerts);
 		expect(screen.queryByText('최근 인스턴스 로딩 중…')).toBeNull();
 		for (const request of refreshRequests) request.result.reject(new Error('read failed'));
 		await refreshing;
 		expect(screen.getByRole('region', { name: '첫 인스턴스 시작하기' })).toBe(start);
-		expect(screen.getByText('최근 인스턴스를 불러오지 못했습니다')).toBeTruthy();
+		expect(await screen.findByText('최근 인스턴스를 불러오지 못했습니다')).toBeTruthy();
 		expect(screen.getByText('일부 알림을 불러오지 못했습니다')).toBeTruthy();
 	});
 
@@ -584,8 +598,8 @@ describe('dashboard overview loading', () => {
 
 	it.each([true, false])('shows a real empty-project start area with create capability %s', async writable => {
 		mocks.canWrite.set(writable);
-		mocks.apiGet.mockImplementation((path: string) => Promise.resolve(path.includes('/snapshot')
-			? { summary: { data: { instances: { total: 0, active: 0, shutoff: 0, error: 0 }, recent_instances: [] }, error: null }, quotas: { data: quotas, error: null } }
+		mocks.apiGet.mockImplementation((path: string) => Promise.resolve(path.includes('/summary')
+			? { instances: { total: 0, active: 0, shutoff: 0, error: 0 }, recent_instances: [] }
 			: resolveOverview(path)));
 		render(Page);
 		const start = within(await screen.findByRole('region', { name: '첫 인스턴스 시작하기' }));
@@ -597,9 +611,9 @@ describe('dashboard overview loading', () => {
 	});
 
 	it('never turns a failed instance snapshot into an empty-project start area', async () => {
-		mocks.apiGet.mockImplementation((path: string) => Promise.resolve(path.includes('/snapshot')
-			? { summary: { data: null, error: 'unavailable' }, quotas: { data: quotas, error: null } }
-			: resolveOverview(path)));
+		mocks.apiGet.mockImplementation((path: string) => path.includes('/summary')
+			? Promise.reject(new Error('unavailable'))
+			: Promise.resolve(resolveOverview(path)));
 		render(Page);
 		await screen.findByText('최근 인스턴스를 불러오지 못했습니다');
 		expect(screen.queryByRole('region', { name: '첫 인스턴스 시작하기' })).toBeNull();

@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { intlLocale } from '$lib/i18n/runtime.svelte';
+  import LoadingState from './LoadingState.svelte';
   import AnimatedNumber from './AnimatedNumber.svelte';
   import BklitChart from '$lib/components/charts/BklitChart.svelte';
 
@@ -7,7 +9,10 @@
 
   interface Props {
     label: string;
-    value: string | number;
+    value?: string | number;
+    format?: (value: number) => string;
+    loading?: boolean;
+    loadingLabel?: string;
     unit?: string;
     delta?: string;
     icon?: Snippet;
@@ -26,6 +31,9 @@
   let {
     label,
     value,
+    format,
+    loading = false,
+    loadingLabel,
     unit,
     suffix,
     delta,
@@ -39,6 +47,7 @@
     class: className = '',
   }: Props = $props();
 
+  const localized = $derived(new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 20 }));
   const displayUnit = $derived(unit ?? suffix);
 
   const TONE_MAP: Record<Accent, string> = {
@@ -90,7 +99,7 @@
   <div class="stat-body">
     <div class="stat-label">{label}</div>
     <div class="stat-value-row">
-      <div class="stat-value" class:stat-value-compact={compact}>{#if typeof value === 'number'}<AnimatedNumber {value} />{:else}{value}{/if}</div>
+      <div class="stat-value" class:stat-value-compact={compact} aria-busy={loading}>{#if loading && value === undefined}<LoadingState variant="control" label={loadingLabel} />{:else if typeof value === 'number'}<AnimatedNumber {value} format={format ?? localized.format} />{:else}{value ?? '—'}{/if}</div>
       {#if displayUnit}<div class="stat-unit">{displayUnit}</div>{/if}
       {#if delta}<div class="stat-delta">{delta}</div>{/if}
     </div>
@@ -186,6 +195,7 @@
     margin-top: 0.125rem;
     flex-wrap: wrap;
   }
+  .stat-value :global(.loading-state--control) { font-size: var(--type-support); }
   .stat-value.stat-value-compact {
     font-size: 1.375rem;
     overflow-wrap: anywhere;

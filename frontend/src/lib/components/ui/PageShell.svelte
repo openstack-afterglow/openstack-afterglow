@@ -9,7 +9,7 @@
 	let { class: className = '', wide = false, children }: Props = $props();
 </script>
 
-<div class="page-shell p-4 md:p-6 {className}" class:wide>
+<div class="page-shell px-4 py-3 md:px-6 md:py-4 {className}" class:wide>
 	{@render children()}
 </div>
 

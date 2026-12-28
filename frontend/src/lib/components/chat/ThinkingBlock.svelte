@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { decodeStream } from '$lib/utils/decodeStream';
 	interface Props {
 		text: string;
 		/** 추론이 진행 중(본문 시작 전)이면 자동 펼침 + "추론 중…" 라벨. 본문이 시작되거나 완료되면 false. */
@@ -35,7 +36,9 @@
 	</button>
 
 	{#if open}
-		<div class="think-body" class:motion-enter={animate && active}>{text}</div>
+		<div class="think-body" class:motion-enter={animate && active}>
+			<div class="decode-host"><div use:decodeStream={{ active }}>{text}</div></div>
+		</div>
 	{/if}
 </div>
 

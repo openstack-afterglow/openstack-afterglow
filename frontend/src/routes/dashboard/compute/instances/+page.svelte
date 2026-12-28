@@ -11,7 +11,6 @@
 	import { createSwr } from '$lib/utils/swr.svelte';
 	import { apiMut } from '$lib/api/mutations';
 	import type { Instance } from '$lib/types/compute';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import InstanceDetailPanel from '$lib/components/InstanceDetailPanel.svelte';
 	import { invalidateInstanceDetailSelection } from '$lib/stores/instanceDetailController.svelte';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
@@ -466,9 +465,7 @@
 </script>
 
 	{#snippet statePlaceholder()}
-		{#if loading || (instances.length > 0 && instancesRevision !== scopeRevision)}
-			<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('list.title') })} />
-		{:else if error && instances.length === 0}
+		{#if error && instances.length === 0}
 			<Button variant="secondary" onclick={() => forceRefresh(beginExperienceAction('compute', 'retry', 'resource.list'))}>{t('list.retry')}</Button>
 		{:else if instances.length === 0}
 			<EmptyState headline={t('list.emptyTitle')} description={t('list.emptyDescription')} />
@@ -480,14 +477,16 @@
 	{/snippet}
 <PageShell class="bulk-selection-page space-y-4 pb-28 md:pb-32">
 	<PageHeader breadcrumb={t('list.breadcrumb')} title={loading || error ? t('list.title') : t('list.titleWithCount', { count: instances.length })}>
+		{#snippet meta()}
+			{#if !loading && !error && instancesRevision === scopeRevision}
+				<p class="tabular-nums" data-testid="instance-summary">{t('list.summary', { total: instances.length, active: instances.filter((instance) => instance.status === 'ACTIVE').length, errors: instances.filter((instance) => instance.status === 'ERROR').length })}</p>
+			{/if}
+		{/snippet}
 		{#snippet actions()}
 			<TutorialStartButton tour="vm-create" />
 			<Button onclick={() => openWizard()} variant="primary" dataTour="vm-create-open">{t('list.createVmAction')}</Button>
 		{/snippet}
 	</PageHeader>
-	{#if !loading && !error && instancesRevision === scopeRevision}
-		<p class="text-sm tabular-nums text-ink-2" data-testid="instance-summary">{t('list.summary', { total: instances.length, active: instances.filter((instance) => instance.status === 'ACTIVE').length, errors: instances.filter((instance) => instance.status === 'ERROR').length })}</p>
-	{/if}
 	<ResourceToolbar label={t('list.toolbar')}>
 		{#snippet filters()}
 			<TableControls {view} id="project-instance-search" bind:search label={t('list.search')} placeholder={t('list.search')} class="lg:hidden" />
@@ -511,6 +510,7 @@
 	{/if}
 
 	{@const settled = !loading && instancesRevision === scopeRevision}
+	{@const firstReadFailed = !loading && !!error && instances.length === 0}
 	<div data-tour={!$wizardOpen && !loading && !refreshing && !error && instancesRevision === scopeRevision ? 'instance-list' : undefined}>
 		<InstancesTable
 			instances={settled ? visibleInstances : []}
@@ -523,7 +523,8 @@
 			onAction={handleAction}
 			onToggleSelect={(id) => selection.toggle(id)}
 			onToggleAll={() => selection.toggleAll(selectableIds)}
-			placeholder={!settled || instances.length === 0 || filteredInstances.length === 0 ? statePlaceholder : undefined}
+			loadingLabel={!settled && !firstReadFailed ? tl('state.loadingNamed', { name: t('list.title') }) : undefined}
+			placeholder={firstReadFailed || (settled && (instances.length === 0 || filteredInstances.length === 0)) ? statePlaceholder : undefined}
 		/>
 	</div>
 	{#if !loading && instances.length > 0 && instancesRevision === scopeRevision}

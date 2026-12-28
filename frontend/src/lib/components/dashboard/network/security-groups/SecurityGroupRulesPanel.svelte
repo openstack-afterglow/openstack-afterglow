@@ -18,6 +18,7 @@
 		instances,
 		instancesError,
 		instancesLoading,
+		instancesSettled = false,
 		addRuleOpen,
 		originalRuleId,
 		requiresRemovalFirst,
@@ -43,6 +44,7 @@
 		instances: SecurityGroupInstance[];
 		instancesError: string;
 		instancesLoading: boolean;
+		instancesSettled?: boolean;
 		addRuleOpen: boolean;
 		originalRuleId: string | null;
 		requiresRemovalFirst: boolean;
@@ -107,14 +109,16 @@
 	{/if}
 
 	<section class="border-t border-line pt-3 mb-4" aria-label={t('securityGroupRules.instancesLabel')}>
-		<h2 class="text-sm font-medium text-ink-0 mb-2">{instancesError || instancesLoading ? t('securityGroupRules.instancesTitle') : t('securityGroupRules.instancesCount', { count: instances.length })}</h2>
+		<h2 class="text-sm font-medium text-ink-0 mb-2">{!instancesSettled ? t('securityGroupRules.instancesTitle') : t('securityGroupRules.instancesCount', { count: instances.length })}</h2>
 		{#if instancesLoading}
 			<LoadingState variant="control" label={t('securityGroupRules.instancesLoading')} />
-		{:else if instancesError}
+		{/if}
+		{#if instancesError}
 			<p role="alert" class="text-xs text-state-danger-text">{instancesError} <button type="button" onclick={onRetryInstances} class="underline">{t('securityGroupRules.retryInstances')}</button></p>
-		{:else if instances.length === 0}
+		{/if}
+		{#if instancesSettled && instances.length === 0}
 			<p class="text-xs text-ink-2">{t('securityGroupRules.noInstances')}</p>
-		{:else}
+		{:else if instances.length > 0}
 			<ul class="flex flex-wrap gap-2">
 				{#each instances as instance (instance.id)}
 					<li><a class="inline-flex items-center gap-1.5 border border-line-2 rounded-md px-2 py-1 text-xs text-accent hover:underline" href={`/dashboard/compute/instances/${instance.id}`} title={instance.id}>{instance.name || instance.id} <span class="text-ink-2">{instance.status}</span></a></li>

@@ -1,3 +1,4 @@
+import { moveItem } from '$lib/utils/reorder';
 import { browser } from '$app/environment';
 import { derived, get } from 'svelte/store';
 import { api, ApiError, getBaseUrl } from '$lib/api/client';
@@ -261,7 +262,7 @@ export function createWorkspaceController(onSelected: () => void) {
 		if (!ready || loading || busy || !preferenceKey || index + step < 0 || index + step >= rows.length) return;
 		const allowed = new Set((kind === 'domains' ? domains : inventory?.projects ?? []).map(row => row.id));
 		if (rows.some(row => !allowed.has(row.id))) return;
-		const ordered = [...rows]; [ordered[index], ordered[index + step]] = [ordered[index + step], ordered[index]];
+		const ordered = moveItem(rows, index, index + step);
 		const next = { ...preferences[kind] };
 		ordered.forEach((row, order) => { next[row.id] = { ...next[row.id], order }; });
 		preferences = { ...preferences, [kind]: next }; storageFailed = !saveWorkspacePreferences(preferenceKey, preferences);

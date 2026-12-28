@@ -277,8 +277,8 @@ describe('MCP OAuth consent route', () => {
 		}
 		expect(checkbox('project-a').checked).toBe(true);
 		expect(projectPreview('project-a').getByText(t('mcpConsent.operations.read'))).toBeTruthy();
-		expect(projectPreview('project-a').getByText(t('mcpConsent.preview.service.denied'))).toBeTruthy();
-		expect(projectPreview('project-a').getByText(t('mcpConsent.permission.droverAccess'))).toBeTruthy();
+		expect(projectPreview('project-a').getAllByText(t('mcpConsent.preview.service.denied'))).toHaveLength(2);
+		expect(projectPreview('project-a').getByText(new RegExp(t('mcpConsent.preview.resources.drover')))).toBeTruthy();
 		expect(preview().queryByText('Lumen')).toBeNull();
 		expect(preview().queryByText(/lumen-/)).toBeNull();
 		expect(ongoingCheckbox().checked).toBe(true);
@@ -432,7 +432,7 @@ describe('MCP OAuth consent route', () => {
 		expectDecision('approve', { access_level: 'read', project_scope: 'selected', project_ids: ['project-a', 'project-b'], ongoing: true }, actor.token, actor.projectId);
 	});
 
-	it('previews mixed projects with collapsed native service leaves without granting on selection', async () => {
+	it('previews mixed projects with collapsed service summaries without granting on selection', async () => {
 		defaultGets(['mcp:read', 'mcp:write']);
 		render(Page);
 		await loaded();
@@ -441,10 +441,10 @@ describe('MCP OAuth consent route', () => {
 		await fireEvent.click(checkbox('project-b'));
 		expect(projectPreview('project-a').getByText(new RegExp(t('mcpConsent.operations.update')))).toBeTruthy();
 		expect(projectPreview('project-b').getByText(t('mcpConsent.operations.read'))).toBeTruthy();
-		expect(projectPreview('project-a').getByText('drover-clusters_editor')).toBeTruthy();
+		expect(projectPreview('project-a').getByText(new RegExp(t('mcpConsent.operations.createHelp')))).toBeTruthy();
 		expect(projectPreview('project-a').queryByText(/lumen-/)).toBeNull();
 		expect(projectPreview('project-b').queryByText('palimpsest-publish_editor')).toBeNull();
-		expect(projectPreview('project-b').getByText('palimpsest-inventory_reader')).toBeTruthy();
+		expect(projectPreview('project-b').getByText(t('mcpConsent.preview.resources.palimpsest'))).toBeTruthy();
 		expect(preview().queryByText('Lumen')).toBeNull();
 		for (const name of ['Drover', 'Palimpsest', 'Waygate']) {
 			expect(projectPreview('project-a').getByText(name)).toBeTruthy();
@@ -455,17 +455,17 @@ describe('MCP OAuth consent route', () => {
 		expect(api.post).not.toHaveBeenCalled();
 	});
 
-	it('immediately attenuates service leaves when write operations are cleared', async () => {
+	it('immediately attenuates service summaries when write operations are cleared', async () => {
 		defaultGets(['mcp:read', 'mcp:write']);
 		render(Page);
 		await loaded();
 		await allow('project-a', 'create');
-		expect(preview().getByText('drover-clusters_editor')).toBeTruthy();
+		expect(preview().getByText(new RegExp(t('mcpConsent.operations.createHelp')))).toBeTruthy();
 		await allow('project-a', 'create');
 		expect(preview().queryByText('drover-clusters_editor')).toBeNull();
-		for (const leaf of ['drover-inventory_reader', 'drover-access_user', 'palimpsest-download_user']) {
-			expect(preview().getByText(leaf)).toBeTruthy();
-		}
+		expect(preview().queryByText(new RegExp(t('mcpConsent.operations.createHelp')))).toBeNull();
+		expect(preview().getByText(new RegExp(t('mcpConsent.preview.resources.drover')))).toBeTruthy();
+		expect(preview().queryByText(/(?:drover|palimpsest|waygate)-/)).toBeNull();
 		expect(screen.getByRole('button', { name: t('mcpConsent.actions.allowRead') })).toBeTruthy();
 		expect(api.post).not.toHaveBeenCalled();
 	});

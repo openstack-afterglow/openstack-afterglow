@@ -672,5 +672,9 @@
 	"imageProgress.queued": "Waiting to start image generation…",
 	"imageProgress.running": "Generating image…",
 	"imageProgress.failed": "Image generation failed.",
-	"imageProgress.canceled": "Image generation was canceled."
+	"imageProgress.canceled": "Image generation was canceled.",
+	"imageEffect.draft": "Making the first draft…",
+	"imageEffect.refining": "Refining the details…",
+	"imageEffect.done": "Done",
+	"imageEffect.errorCode": "Error code: {code}"
 }

@@ -80,7 +80,9 @@
 	let trendLoading = $state(true);
 	let trendError = $state(false);
 	let loadGeneration = 0;
-	let controller: AbortController | null = null;
+	let statsController: AbortController | null = null;
+	let trendController: AbortController | null = null;
+	let visibleOwner = $state<string | null>(null);
 	let visibleContext = $state<string | null>(null);
 	let initialContext = $state<string | null>(null);
 	let period = $state<'24h' | '7d' | '30d'>('7d');
@@ -88,100 +90,104 @@
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 	const trendRange = $derived<'24h' | '7d' | '14d'>(period === '30d' ? '14d' : period);
-	const context = $derived(JSON.stringify([$authReady, token, $auth.userId, $auth.identityDomainId, projectId, period]));
+	const owner = $derived(JSON.stringify([$authReady, token, $auth.sessionId, $auth.userId, $auth.identityDomainId, $auth.domainId, projectId]));
+	const context = $derived(JSON.stringify([owner, period]));
 
-	async function fetchData() {
+	function fetchData() {
 		if (!$authReady || !token || !projectId || visibleContext !== context) return;
-		const requestToken = token;
-		const requestProjectId = projectId;
-		const requestPeriod = period;
-		const requestTrendRange = trendRange;
+		if (!statsController) void fetchStats(token, projectId, period);
+		if (!trendController) void fetchTrend(token, projectId, trendRange);
+	}
+
+	async function fetchStats(token: string, project: string, range: typeof period) {
+		const controller = statsController = new AbortController();
+		const generation = loadGeneration;
 		const requestContext = context;
-		const generation = ++loadGeneration;
-		controller?.abort();
-		controller = new AbortController();
-		const options = { signal: controller.signal };
-		const ownsRequest = () => generation === loadGeneration
-			&& context === requestContext && visibleContext === requestContext;
+		const owns = () => loadGeneration === generation && requestContext === context && statsController === controller;
 		const experience = beginExperienceLoad('monitoring', 'page');
-		const trendExperience = beginExperienceLoad('monitoring', 'resource.detail');
 		loading = !data;
-		trendLoading = !trendData;
 		error = null;
-		trendError = false;
 		if (loading) experienceState(experience, 'loading');
-		if (trendLoading) experienceState(trendExperience, 'loading');
-		const statsPromise = api.withExperience(experience).get<UsageStats>(
-			`/api/v1/dashboard/usage-stats?range=${requestPeriod}`,
-			requestToken,
-			requestProjectId,
-			options,
-		);
-		const trendPromise = api.withExperience(trendExperience).get<TrendData>(
-			`/api/v1/dashboard/metrics/trend?range=${requestTrendRange}`,
-			requestToken,
-			requestProjectId,
-			options,
-		).then((value) => {
-			if (!ownsRequest()) { experienceDiscarded(trendExperience, 'stale'); return; }
-			trendData = value.range === requestTrendRange ? value : null;
-		}).catch(() => {
-			if (ownsRequest()) {
-				trendData = null;
-				trendError = true;
-			}
-			else experienceDiscarded(trendExperience, 'stale');
-		}).finally(() => {
-			if (ownsRequest()) {
-				trendLoading = false;
-				experienceState(trendExperience, trendError || !trendData ? 'error' : [trendData.vcpu, trendData.memory, trendData.storage, trendData.network].some((series) => series.data.length > 0) ? 'ready' : 'empty');
-				void experienceApplied(trendExperience, {}, ownsRequest);
-			}
-		});
 		try {
-			const value = await statsPromise;
-			if (!ownsRequest()) { experienceDiscarded(experience, 'stale'); return; }
-			data = value.range === requestPeriod ? value : null;
-		} catch (loadError) {
-			if (ownsRequest()) error = loadError instanceof Error ? loadError.message : t('usage.loadFailed');
+			const value = await api.withExperience(experience).get<UsageStats>(`/api/v1/dashboard/usage-stats?range=${range}`, token, project, { signal: controller.signal });
+			if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
+			if (value.range !== range) throw new Error(t('usage.loadFailed'));
+			data = value;
+		} catch (reason) {
+			if (owns()) error = reason instanceof Error ? reason.message : t('usage.loadFailed');
 			else experienceDiscarded(experience, 'stale');
 		} finally {
-			if (ownsRequest()) {
+			if (owns()) {
 				loading = false;
 				experienceState(experience, error || !data ? 'error' : data.top_instances.length === 0 ? 'empty' : 'ready');
-				void experienceApplied(experience, {}, ownsRequest);
+				void experienceApplied(experience, {}, () => loadGeneration === generation && requestContext === context);
+				statsController = null;
 			}
 		}
-		void trendPromise;
+	}
+
+	async function fetchTrend(token: string, project: string, range: typeof trendRange) {
+		const controller = trendController = new AbortController();
+		const generation = loadGeneration;
+		const requestContext = context;
+		const owns = () => loadGeneration === generation && requestContext === context && trendController === controller;
+		const experience = beginExperienceLoad('monitoring', 'resource.detail');
+		trendLoading = !trendData;
+		trendError = false;
+		if (trendLoading) experienceState(experience, 'loading');
+		try {
+			const value = await api.withExperience(experience).get<TrendData>(`/api/v1/dashboard/metrics/trend?range=${range}`, token, project, { signal: controller.signal });
+			if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
+			if (value.range !== range) throw new Error(t('overview.metricsFailed'));
+			trendData = value;
+		} catch {
+			if (owns()) trendError = true;
+			else experienceDiscarded(experience, 'stale');
+		} finally {
+			if (owns()) {
+				trendLoading = false;
+				experienceState(experience, trendError || !trendData ? 'error' : [trendData.vcpu, trendData.memory, trendData.storage, trendData.network].some((series) => series.data.length > 0) ? 'ready' : 'empty');
+				void experienceApplied(experience, {}, () => loadGeneration === generation && requestContext === context);
+				trendController = null;
+			}
+		}
+	}
+
+	function invalidateReads() {
+		loadGeneration += 1;
+		statsController?.abort();
+		trendController?.abort();
+		statsController = trendController = null;
 	}
 
 	$effect.pre(() => {
 		const nextContext = context;
-		if (nextContext === visibleContext) return;
-		loadGeneration += 1;
-		controller?.abort();
-		controller = null;
-		data = null;
-		trendData = null;
-		error = null;
-		trendError = false;
-		loading = true;
-		trendLoading = true;
-		visibleContext = nextContext;
-		initialContext = null;
+		const nextOwner = owner;
+		untrack(() => {
+			if (nextContext === visibleContext) return;
+			invalidateReads();
+			if (nextOwner !== visibleOwner) {
+				data = null;
+				trendData = null;
+				visibleOwner = nextOwner;
+			}
+			error = null;
+			trendError = false;
+			loading = !data;
+			trendLoading = !trendData;
+			visibleContext = nextContext;
+			initialContext = null;
+		});
 	});
 
 	$effect(() => {
 		const nextContext = context;
 		if (!$authReady || !token || !projectId || visibleContext !== nextContext || initialContext === nextContext) return;
 		initialContext = nextContext;
-		untrack(() => void fetchData());
+		untrack(fetchData);
 	});
 
-	onDestroy(() => {
-		loadGeneration += 1;
-		controller?.abort();
-	});
+	onDestroy(invalidateReads);
 
 	const ar = createAutoRefresh(fetchData, {
 		storageKey: 'dashboard-usage',
@@ -213,7 +219,7 @@
 
 {#snippet usageTableState()}
 	{#if loading && !data}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('usage.title') })} />
+		<LoadingState variant="table" columns={6} label={tl('state.loadingNamed', { name: t('usage.title') })} />
 	{:else if error}
 		<Alert tone="danger">{error}</Alert>
 	{:else if !data}
@@ -257,17 +263,15 @@
 		{/snippet}
 	</ResourceToolbar>
 
-{#key visibleContext}
-	{#if error && (data?.top_instances.length)}<Alert tone="danger">{error} · {tl('table.lastSuccessfulRead')}</Alert>{/if}
-	{#if data && !error}
+{#key visibleOwner}
+	{#if error && data}<Alert tone="danger">{error} · {tl('table.lastSuccessfulRead')}</Alert>{/if}
 		<!-- Observed utilization only; missing telemetry stays empty. -->
 		<div class="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
-			{#if trendLoading}<LoadingState variant="inline" class="sm:col-span-4" label={t('usage.loadingTrend')} />{/if}
 			{#each [
-				{ label: t('usage.vcpuTrend', { range: trendRange }),    unit: '%',     color: 'var(--color-accent)',      key: 'vcpu'    as const },
-				{ label: t('usage.ramTrend', { range: trendRange }),      unit: '%',     color: 'var(--color-accent-2)',    key: 'memory'  as const },
-				{ label: t('usage.diskTrend', { range: trendRange }), unit: '%', color: 'var(--color-warm)', key: 'storage' as const },
-				{ label: t('usage.networkTrend', { range: trendRange }), unit: 'KiB/s', color: 'var(--color-state-info)', key: 'network' as const },
+				{ label: t('usage.vcpuTrend', { range: trendData?.range ?? trendRange }),    unit: '%',     color: 'var(--color-accent)',      key: 'vcpu'    as const },
+				{ label: t('usage.ramTrend', { range: trendData?.range ?? trendRange }),      unit: '%',     color: 'var(--color-accent-2)',    key: 'memory'  as const },
+				{ label: t('usage.diskTrend', { range: trendData?.range ?? trendRange }), unit: '%', color: 'var(--color-warm)', key: 'storage' as const },
+				{ label: t('usage.networkTrend', { range: trendData?.range ?? trendRange }), unit: 'KiB/s', color: 'var(--color-state-info)', key: 'network' as const },
 			] as card}
 				{@const rawSeries  = trendData?.[card.key]}
 				{@const seriesData = rawSeries?.data ?? []}
@@ -289,7 +293,7 @@
 						{#if hasData}
 							<Spark data={seriesData} color={card.color} height={72} class="w-full" />
 						{:else if trendLoading}
-							<LoadingState variant="section" label={tl('state.loadingNamed', { name: card.label })} />
+							<LoadingState variant="section" label={t('usage.loadingTrend')} />
 						{:else if trendError}
 							<p class="text-xs text-state-danger-text">{t('overview.metricsFailed')}</p>
 						{:else if rawSeries}
@@ -300,6 +304,7 @@
 							<p class="text-xs text-ink-2">{t('telemetry.noData')}</p>
 						{/if}
 					</div>
+					{#if hasData && trendError}<p class="text-xs text-state-danger-text">{t('overview.metricsFailed')}</p>{/if}
 					{#if hasData && rawSeries?.status === 'partial'}
 						<p class="text-xs text-state-warning-text">{t('telemetry.partial')}</p>
 					{/if}
@@ -311,11 +316,10 @@
 				</div>
 			{/each}
 		</div>
-	{/if}
 
 		<!-- Top consumers table -->
 		<div class="bg-surface-base border border-line rounded-lg p-5">
-			<SectionHeader title={t('usage.topInstances')} meta={t('usage.count', { count: data?.top_instances.length ?? 0 })} />
+			<SectionHeader title={t('usage.topInstances')} meta={data ? `${data.range} · ${t('usage.count', { count: data.top_instances.length })}` : undefined} />
 				<ObservationTable model={observationView0} loaded renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable embedded class="mt-4">{#snippet cards()}{#if !tableView.rows.length}{@render usageTableState()}{/if}{#each tableView.rows as inst, i (inst.id)}

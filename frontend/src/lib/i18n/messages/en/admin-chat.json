@@ -640,7 +640,6 @@
 	"configuration.registeringAndActivating": "Registering and activating…",
 	"configuration.loadingProviders": "Loading providers…",
 	"configuration.loadingModels": "Loading models…",
-	"pricing.modelDragging": "Moving {name}. Drop above or below a card from the same provider.",
 	"pricing.modelOrderSaving": "Saving model display order…",
 	"pricing.modelOrderConflict": "The list has changed or a model is running. Check the latest list before moving again.",
 	"pricing.modelOrderSaveFailed": "Could not save the order{status}. Check the list before moving again.",

@@ -9,7 +9,7 @@ const member: McpConsentProject = {
 	id: 'member-project', name: 'Member project', can_write: true,
 	service_permissions: {
 		drover: ['drover-inventory_reader', 'drover-clusters_editor'],
-		palimpsest: ['palimpsest-publish_editor'], waygate: [],
+		palimpsest: ['palimpsest-inventory_reader', 'palimpsest-keys_admin'], waygate: [],
 		lumen: ['lumen-keys_editor'],
 	},
 	service_errors: {},
@@ -34,11 +34,11 @@ describe('MCP permission preview authority separation', () => {
 		expect(cloud(member, 'native').getByText(t('mcpConsent.preview.nativeCloudAccess.manage'))).toBeTruthy();
 		expect(cloud(member, 'effective').getByText(t('mcpConsent.preview.cloud.read'))).toBeTruthy();
 		expect(within(row(member)).queryByText('drover-clusters_editor')).toBeNull();
-		expect(within(row(member)).getByText('drover-inventory_reader')).toBeTruthy();
+		expect(within(row(member)).getByText(new RegExp(t('mcpConsent.preview.resources.drover')))).toBeTruthy();
 		await view.rerender({ projects: [member], accessLevel: 'manage' });
 		expect(cloud(member, 'native').getByText(t('mcpConsent.preview.nativeCloudAccess.manage'))).toBeTruthy();
 		expect(cloud(member, 'effective').getByText(t('mcpConsent.preview.cloud.manage'))).toBeTruthy();
-		expect(within(row(member)).getByText('drover-clusters_editor')).toBeTruthy();
+		expect(within(row(member)).getByText(new RegExp(t('mcpConsent.preview.resources.drover')))).toBeTruthy();
 		await view.rerender({ projects: [member], accessLevel: 'read' });
 		expect(cloud(member, 'effective').getByText(t('mcpConsent.preview.cloud.read'))).toBeTruthy();
 		expect(within(row(member)).queryByText('drover-clusters_editor')).toBeNull();
@@ -49,7 +49,8 @@ describe('MCP permission preview authority separation', () => {
 		expect(cloud(member, 'effective').getByText(t('mcpConsent.preview.cloud.manage'))).toBeTruthy();
 		expect(cloud(reader, 'native').getByText(t('mcpConsent.preview.nativeCloudAccess.read'))).toBeTruthy();
 		expect(cloud(reader, 'effective').getByText(t('mcpConsent.preview.cloud.read'))).toBeTruthy();
-		expect(within(row(reader)).getByText('drover-clusters_editor')).toBeTruthy();
+		expect(within(row(reader)).getByText(new RegExp(t('mcpConsent.preview.resources.drover')))).toBeTruthy();
+		expect(screen.queryByText(/(?:drover|palimpsest|waygate)-/)).toBeNull();
 		expect(screen.queryByText('Lumen')).toBeNull();
 		expect(screen.queryByText('lumen-keys_editor')).toBeNull();
 	});
@@ -72,7 +73,7 @@ describe('MCP permission preview authority separation', () => {
 		await view.rerender({ projects: [{ ...member, scope_error: null, service_errors: { waygate: 'unavailable' } }], accessLevel: 'manage' });
 		expect(screen.queryByText(t('mcpConsent.preview.scopeUnavailable'))).toBeNull();
 		expect(screen.getByText(t('mcpConsent.preview.service.unavailable'))).toBeTruthy();
-		expect(screen.getByText('drover-clusters_editor')).toBeTruthy();
+		expect(screen.getByText(new RegExp(t('mcpConsent.preview.resources.drover')))).toBeTruthy();
 	});
 
 	it('keeps unknown authority unknown across access changes and only restores independently confirmed services', async () => {
@@ -85,11 +86,11 @@ describe('MCP permission preview authority separation', () => {
 			expect(within(row(unknown)).queryByText('drover-inventory_reader')).toBeNull();
 			expect(within(row(unknown)).getByText(t('mcpConsent.preview.service.unavailable'))).toBeTruthy();
 		}
-		expect(within(row(unknown)).getByText('palimpsest-publish_editor')).toBeTruthy();
+		expect(within(row(unknown)).getByText(t('mcpConsent.preview.resources.palimpsest'))).toBeTruthy();
 		await view.rerender({ projects: [member], accessLevel: 'manage' });
 		expect(cloud(member, 'native').getByText(t('mcpConsent.preview.nativeCloudAccess.manage'))).toBeTruthy();
 		expect(cloud(member, 'effective').getByText(t('mcpConsent.preview.cloud.manage'))).toBeTruthy();
-		expect(within(row(member)).getByText('drover-clusters_editor')).toBeTruthy();
+		expect(within(row(member)).getByText(new RegExp(t('mcpConsent.preview.resources.drover')))).toBeTruthy();
 	});
 });
 

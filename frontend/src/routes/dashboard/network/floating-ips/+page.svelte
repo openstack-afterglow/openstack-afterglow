@@ -181,13 +181,13 @@
     <div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
   {/if}
 
-  {#if loading}
-    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('floatingIps.title') })} />
-  {:else}
     <div data-tour="floating-ips-list">
     <ResponsiveTable>
       {#snippet cards()}
         <div class="responsive-card-toolbar"><SelectionToolbar label={t('floatingIps.title')} ariaLabel={t('floatingIps.selection.selectAll')} checked={allSelected} {indeterminate} {selectedCount} disabled={busy || visibleSelectableIds.size === 0} onToggle={() => selection.toggleAll(visibleSelectableIds)} /></div>
+        {#if loading}
+          <CompactResourceCard><LoadingState variant="section" label={tl('state.loadingNamed', { name: t('floatingIps.title') })} /></CompactResourceCard>
+        {:else}
         {#each view.rows as fip (fip.id)}
           <CompactResourceCard selected={selection.has(fip.id)}>
             <div class="flex items-center gap-2"><SelectionCheckbox checked={selection.has(fip.id)} disabled={busy} ariaLabel={t('floatingIps.selection.select', { address: fip.floating_ip_address })} onclick={() => selection.toggle(fip.id)} /><span class="font-mono font-medium">{fip.floating_ip_address}</span><StatusChip status={fip.status} /></div>
@@ -196,6 +196,7 @@
             {#snippet actions()}<button data-tour={fip.id === lastCreated ? 'floating-ips-release' : undefined} onclick={() => deleteFip(fip.id, fip.floating_ip_address)} disabled={deleting === fip.id} aria-busy={deleting === fip.id} class="inline-flex items-center gap-1.5 text-state-danger-text">{#if deleting === fip.id}<LoadingState variant="control"  label="" aria-hidden="true" />{/if}{deleting === fip.id ? t('floatingIps.actions.processing') : t('floatingIps.actions.release')}</button>{/snippet}
           </CompactResourceCard>
         {:else}<p class="responsive-card-toolbar text-center text-ink-2 py-8">{t('floatingIps.empty')}</p>{/each}
+        {/if}
       {/snippet}
     <div class="bg-surface-base border border-line rounded-lg overflow-hidden">
       <div class="grid grid-cols-[1fr_160px_1fr_140px_90px] px-5 py-3 border-b border-line text-xs uppercase tracking-wider text-ink-2 font-medium">
@@ -257,13 +258,14 @@
       {/each}
       </div>
 
-      {#if fips.length === 0}
+      {#if loading}
+        <LoadingState variant="table" columns={5} label={tl('state.loadingNamed', { name: t('floatingIps.title') })} />
+      {:else if fips.length === 0}
         <div class="text-ink-2 text-sm text-center py-12">{t('floatingIps.empty')}</div>
       {/if}
     </div>
     </ResponsiveTable>
     </div>
-  {/if}
 </PageShell>
 <FloatingIpAllocateModal
   bind:open={showAllocateModal} {networks}

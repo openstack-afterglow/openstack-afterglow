@@ -125,6 +125,13 @@ function verifyAuth() {
 	expect(acceptAuthVerification(getAuthVerificationEpoch(), {})).toBe(true);
 }
 
+/** The visible drover summary: allowed operations and resources, never internal role IDs. */
+function droverSummary(...operations: ('read' | 'create' | 'update')[]) {
+	const list = new Intl.ListFormat(intlLocale(), { type: 'conjunction', style: 'narrow' })
+		.format(operations.map((operation) => tp(`mcpConsent.operations.${operation}Help`)));
+	return `${list} — ${tp('mcpConsent.preview.resources.drover')}`;
+}
+
 describe('McpAccessSection', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -687,12 +694,13 @@ describe('McpAccessSection', () => {
 		expect(screen.queryByText(tp('mcpConsent.preview.title'))).toBeNull();
 		expect(preview.getByRole('listitem', { name: 'Project project' })).toBeTruthy();
 		expect(preview.queryByRole('listitem', { name: 'Other project other' })).toBeNull();
-		expect(preview.getByText('drover-inventory_reader')).toBeTruthy();
-		expect(preview.getByText(tp('mcpConsent.permission.droverInventory'))).toBeTruthy();
+		expect(preview.getByText(droverSummary('read'))).toBeTruthy();
+		expect(preview.queryByText('drover-inventory_reader')).toBeNull();
 		expect(preview.queryByText('lumen-history_reader')).toBeNull();
 		expect(preview.queryByText('drover-clusters_editor')).toBeNull();
 		expect(preview.queryByText('lumen-chat_user')).toBeNull();
-		expect(preview.getByText(tp('mcpConsent.preview.service.denied'))).toBeTruthy();
+		// Palimpsest (download-only role) and Waygate (no role) offer this connection nothing.
+		expect(preview.getAllByText(tp('mcpConsent.preview.service.denied'))).toHaveLength(2);
 		await fireEvent.click(projectCheckbox('other', 'Other project'));
 		expect(preview.getByRole('listitem', { name: 'Other project other' })).toBeTruthy();
 		expect(api.get.mock.calls.filter(([path]) => path === '/api/v1/auth/mcp-projects?preview=true')).toHaveLength(1);
@@ -708,7 +716,7 @@ describe('McpAccessSection', () => {
 		await renderApi();
 		await createButton();
 		const preview = within(screen.getByRole('region', { name: t('mcp.previewTitle') }));
-		await waitFor(() => expect(preview.getByText('drover-inventory_reader')).toBeTruthy());
+		await waitFor(() => expect(preview.getByText(droverSummary('read'))).toBeTruthy());
 		expect(preview.queryByText('Lumen')).toBeNull();
 		expect(preview.queryByText('lumen-keys_editor')).toBeNull();
 		expect(preview.queryByText('lumen-chat_user')).toBeNull();
@@ -746,7 +754,7 @@ describe('McpAccessSection', () => {
 		api.get.mockImplementation((path: string) => Promise.resolve(path.includes('preview=true') ? mixed : accountResponse(path)));
 		await renderApi();
 		const button = await createButton();
-		await screen.findByText('drover-inventory_reader');
+		await screen.findByText(droverSummary('read'));
 		const preview = within(screen.getByRole('region', { name: t('mcp.previewTitle') }));
 		await fireEvent.change(screen.getByLabelText(t('mcp.permission')), { target: { value: 'manage' } });
 		await fireEvent.click(projectCheckbox('other', 'Other project'));
@@ -757,11 +765,12 @@ describe('McpAccessSection', () => {
 		await fireEvent.change(screen.getByLabelText(t('mcp.projects')), { target: { value: 'all' } });
 		expect(within(preview.getByRole('listitem', { name: 'Project project' })).getByText(tp('mcpConsent.preview.cloud.manage'))).toBeTruthy();
 		expect(within(preview.getByRole('listitem', { name: 'Other project other' })).getByText(tp('mcpConsent.preview.cloud.read'))).toBeTruthy();
-		expect(preview.getAllByText('drover-clusters_editor')).toHaveLength(2);
+		expect(within(preview.getByRole('listitem', { name: 'Project project' })).getByText(droverSummary('read', 'create', 'update'))).toBeTruthy();
+		expect(within(preview.getByRole('listitem', { name: 'Other project other' })).getByText(droverSummary('read'))).toBeTruthy();
 		expect(preview.queryByText('lumen-tools_user')).toBeNull();
 		expect(button.hasAttribute('disabled')).toBe(false);
 		await fireEvent.change(screen.getByLabelText(t('mcp.permission')), { target: { value: 'read' } });
-		expect(preview.getAllByText('drover-inventory_reader')).toHaveLength(2);
+		expect(preview.getAllByText(droverSummary('read'))).toHaveLength(2);
 		for (const leaf of ['lumen-tools_user', 'lumen-chat_user', 'drover-clusters_editor']) expect(preview.queryByText(leaf)).toBeNull();
 		expect(preview.queryByText('lumen-history_reader')).toBeNull();
 		await fireEvent.change(screen.getByLabelText(t('mcp.permission')), { target: { value: 'manage' } });
@@ -777,11 +786,11 @@ describe('McpAccessSection', () => {
 			...previewProjects[0], service_errors: { waygate: 'private policy error must not render' },
 		}] : accountResponse(path)));
 		await renderApi();
-		await screen.findByText('drover-inventory_reader');
+		await screen.findByText(droverSummary('read'));
 		await fireEvent.change(screen.getByLabelText(t('mcp.permission')), { target: { value: 'manage' } });
 		const preview = within(screen.getByRole('region', { name: t('mcp.previewTitle') }));
 		expect(preview.getByText(tp('mcpConsent.preview.service.unavailable'))).toBeTruthy();
-		expect(preview.getByText('drover-clusters_editor')).toBeTruthy();
+		expect(preview.getByText(droverSummary('read', 'create', 'update'))).toBeTruthy();
 		expect(preview.queryByText('lumen-tools_user')).toBeNull();
 		expect(document.body.textContent).not.toContain('private policy error');
 		await fireEvent.click(await createButton());

@@ -257,7 +257,6 @@
 		path: string,
 		batch: BatchState | null,
 		requestRange?: Range,
-		read?: (signal: AbortSignal) => Promise<T>,
 	): Promise<void> {
 		const requestProjectId = projectId;
 		const requestToken = token;
@@ -277,7 +276,7 @@
 		state.error = null;
 
 		try {
-			const data = read ? await read(controller.signal) : await api.get<T>(path, requestToken, requestProjectId, {
+			const data = await api.get<T>(path, requestToken, requestProjectId, {
 				refresh: batch?.refresh,
 				signal: controller.signal,
 			});
@@ -298,26 +297,12 @@
 		}
 	}
 
-	async function loadSnapshot(batch: BatchState): Promise<void> {
-		type Section<T> = { data: T | null; error: string | null };
-		type Snapshot = { summary: Section<DashboardOverviewSummary>; quotas: Section<DashboardOverviewQuotas> };
-		const path = '/api/v1/dashboard/snapshot?recent_limit=12';
-		let pending: Promise<Snapshot> | null = null;
-		const read = (signal: AbortSignal) => pending ??= api.get<Snapshot>(path, token, projectId, {
-			refresh: batch.refresh, signal,
-		});
-		await Promise.all([
-			loadResource('summary', summaryState, path, batch, undefined, async (signal) => {
-				const section = (await read(signal)).summary;
-				if (section.error || !section.data) throw new Error('summary_unavailable');
-				return section.data;
-			}),
-			loadResource('quotas', quotasState, path, batch, undefined, async (signal) => {
-				const section = (await read(signal)).quotas;
-				if (section.error || !section.data) throw new Error('quotas_unavailable');
-				return section.data;
-			}),
-		]);
+	function loadSummary(batch: BatchState | null) {
+		return loadResource('summary', summaryState, '/api/v1/dashboard/summary?view=overview&recent_limit=12', batch);
+	}
+
+	function loadQuotas(batch: BatchState | null) {
+		return loadResource('quotas', quotasState, '/api/v1/dashboard/quotas?view=overview', batch);
 	}
 
 	async function loadK3s(batch: BatchState | null): Promise<void> {
@@ -346,15 +331,25 @@
 		const active = currentBatch;
 		if (active && !active.retired && !active.finished) {
 			if (mode !== 'manual') {
-				await active.done;
+				// A slow provider owns only its own slot; settled siblings can poll again.
+				if (mode === 'auto') {
+					if (!summaryState.pending) void loadSummary(null);
+					if (!quotasState.pending) void loadQuotas(null);
+					if (!k3sDisabled && !k3sState.pending) void loadK3s(null);
+					if (!trendState.pending) void loadTrend(null);
+					if (!announcementsState.pending) void loadAnnouncements(null);
+				}
 				return;
 			}
 			retireBatch(active);
 		}
 		if (!$authDisplayContext.ready || !token || !projectId || projectId !== visibleProjectId) return;
 
-		const enabled: Domain[] = ['summary', 'quotas', 'trend', 'announcements'];
-		if (!k3sDisabled) enabled.push('k3s');
+		const reads = { summary: loadSummary, quotas: loadQuotas, k3s: loadK3s, trend: loadTrend, announcements: loadAnnouncements };
+		const enabled = (Object.keys(reads) as Domain[]).filter((domain) =>
+			(domain !== 'k3s' || !k3sDisabled) && (mode !== 'auto' || slots[domain].controller === null),
+		);
+		if (enabled.length === 0) return;
 		const batch = newBatch(mode, enabled);
 		currentBatch = batch;
 		if (mode === 'manual') {
@@ -363,11 +358,7 @@
 		}
 		if (!lastSuccessfulSyncAt) syncStatus = 'waiting';
 
-		void loadSnapshot(batch);
-		if (!k3sDisabled) void loadK3s(batch);
-		else k3sState.disabled = true;
-		void loadTrend(batch);
-		void loadAnnouncements(batch);
+		for (const domain of enabled) void reads[domain](batch);
 		await batch.done;
 	}
 
@@ -377,7 +368,6 @@
 
 	function handleRangeChange(nextRange: Range): void {
 		range = nextRange;
-		trendState.data = null;
 		localStorage.setItem('dashboard-overview-range', nextRange);
 		if (!$authDisplayContext.ready) return;
 		const batch = currentBatch;
@@ -388,7 +378,7 @@
 		void loadTrend(null, nextRange);
 	}
 
-	const ar = createAutoRefresh(() => fetchAll('auto'), {
+	const ar = createAutoRefresh(() => { void fetchAll('auto'); }, {
 		storageKey: 'dashboard-home',
 		defaultActive: true,
 		defaultInterval: 30,
@@ -439,7 +429,7 @@
 	}
 
 	const startReady = $derived(!authLoading && !initialLoadPending && summaryState.data?.instances.total === 0);
-	const currentTrend = $derived(trendState.data?.range === range ? trendState.data : null);
+	const currentTrend = $derived(trendState.data);
 	const trendCards = $derived([
 		{ label: t('overview.vcpu', { range }), color: 'var(--color-accent)', key: 'vcpu' as const, unit: '%' },
 		{ label: t('overview.memory', { range }), color: 'var(--color-accent-2)', key: 'memory' as const, unit: '%' },
@@ -468,7 +458,7 @@
 </script>
 
 {#key visibleContext}
-<PageShell class="flex flex-col gap-5">
+<PageShell class="flex flex-col gap-3">
 	<DashboardGreetingHeader
 		username={$auth.username ?? ''}
 		projectName={$auth.projectName ?? '—'}
@@ -510,7 +500,7 @@
 				{@const pending = (authLoading || initialLoadPending || trendState.pending) && !currentTrend}
 				{@const current = available && Number.isFinite(series!.data.at(-1)) ? series!.data.at(-1)! : null}
 				{@const known = available ? series!.data.filter(Number.isFinite) : []}
-				<div role="group" aria-label={card.label} aria-busy={pending} data-metric={card.key} data-state={pending ? 'loading' : available ? trendState.error ? 'stale' : 'ready' : trendState.error && !currentTrend ? 'error' : series?.status ?? 'empty'} class="metric-slot min-w-0 rounded-lg border border-line bg-surface-base p-5">
+				<div role="group" aria-label={card.label} aria-busy={pending || trendState.pending} data-metric={card.key} data-state={pending ? 'loading' : available ? trendState.error ? 'stale' : 'ready' : trendState.error && !currentTrend ? 'error' : series?.status ?? 'empty'} class="metric-slot min-w-0 rounded-lg border border-line bg-surface-base p-5">
 					<div class="flex min-h-8 items-baseline justify-between gap-2">
 						<h3 class="min-w-0 flex-1 text-xs text-ink-2">{card.label}</h3>
 						{#if current !== null}
@@ -529,6 +519,7 @@
 						{/if}
 					</div>
 					<div class="metric-slot-meta text-xs text-ink-2">
+						{#if currentTrend && currentTrend.range !== range}<p class="tabular-nums">{currentTrend.range}</p>{/if}
 						{#if trendState.error && currentTrend}<p class="text-state-danger-text">{t('overview.refreshFailed')}</p>{/if}
 						{#if available && series?.status === 'partial'}<p class="text-state-warning-text">{t('telemetry.partial')}</p>{/if}
 						{#if available}<p class="tabular-nums">{t('overview.minMax', { min: Math.min(...known).toFixed(1), max: Math.max(...known).toFixed(1), unit: card.unit })}</p>{/if}
@@ -538,7 +529,7 @@
 		</div>
 	</section>
 
-	<div class="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
+	<div class="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
 		<div data-tour={startReady ? undefined : 'dashboard-recent'}>
 			<RecentInstancesCard
 				instances={summaryState.data?.recent_instances ?? []}

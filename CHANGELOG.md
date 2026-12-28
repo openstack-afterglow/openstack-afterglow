@@ -7,6 +7,41 @@
 
 ## [Unreleased]
 
+## [1.58.34] - 2026-12-27 (UTC)
+
+### Added
+
+- Afterglow MCP 카탈로그 v3에 Drover·Waygate·Palimpsest 프로젝트 도구 23개(조회 10개, 변경 13개)를 추가했습니다. 변경은 프로젝트 member 이상, 선택한 동의 작업, 서비스 네이티브 인가 및 미리보기 확인이 필요합니다. 기존 연결의 카탈로그 v1·v2 도구 목록은 유지됩니다.
+- 채팅 응답이 스트리밍되는 동안 새 글자가 잠깐 뒤섞였다가 왼쪽부터 풀리는 디코드 효과를 보여줍니다. 선택·복사·화면 읽기는 항상 실제 글자를 읽고, 이전 메시지와 동작 줄이기 설정에는 적용하지 않습니다.
+- Newly streamed chat characters briefly scramble and resolve left to right; selection, copy and screen readers always get the real text, and history and reduced motion are unaffected.
+- 모델 목록, 모델 등급 체인, 제공자 계정·키, 도메인·프로젝트 표시 순서를 끌어서 바꿀 수 있습니다. 키보드(스페이스·방향키·Esc)로도 됩니다.
+- Model lists, model tier chains, provider accounts and keys, and domain/project display order can be reordered by dragging or from the keyboard.
+- 갱신으로 바뀐 요약 숫자에 공용 숫자 릴을 적용합니다. 첫 값과 모션 감소 설정에서는 즉시 표시하고, 보조 기술에는 정확한 최종값을 제공합니다.
+- 생성 이미지(채팅 메시지, 이미지 스튜디오의 대기 상자·결과·갤러리·상세 창)에 대기·도착 효과를 추가했습니다. 만드는 동안 이미지 비율의 상자에서 점이 호흡하며 진행 문구를 보여 주고, 디코딩이 끝난 이미지는 점을 지나 나타납니다. 0.3초 안에 준비되면 바로 보이고, 실패하면 점이 멈춘 채 이유와 **다시 시도**를 보여 줍니다. 동작 줄이기에서는 200ms 페이드만 씁니다.
+- Generated images now wait and arrive with an effect in chat messages and Image Studio (waiting box, results, gallery and detail dialog): a breathing dot grid with a status line while the image is made, then a reveal once it is decoded. Images ready within 0.3s appear directly, failures stop the dots and offer a reason and retry, and reduced motion uses a 200ms fade.
+
+### Changed
+
+- MCP 동의 화면은 내부 권한 ID 대신 서비스별 연결 범위를 9개 언어로 설명합니다.
+- 채팅 이미지 생성의 정사각형 자리표시자(문자 스피너와 sweep)를 위 효과로 바꿨습니다.
+- The square chat image-generation placeholder (character spinner and sweep) is replaced by that effect.
+- 첫 화면의 3/4 이상이 본문이 되도록 공용 페이지 머리(제목·탭·설명·도구 줄)를 압축했습니다. 탭 줄에 생기던 세로 스크롤바를 없앴습니다.
+- The shared page shell is compact so that content owns most of the first screen, and tab strips no longer show a vertical scrollbar.
+- 왼쪽 사이드바는 구분선 하나로 나뉜 열이며 68px 아이콘 레일로 접힙니다. 접힘은 사람별로 기억하고 1024px 미만에서는 스스로 접힙니다. `Ctrl/Cmd+\`로도 접습니다. 개요 화면에도 사이드바가 보이고, 모든 서비스 메뉴는 화면을 덮지 않고 같은 열에 열립니다.
+- The left sidebar is a divided column that folds to a 68px icon rail, is remembered per person, and also appears on the overview pages; the all-services menu docks into the same column.
+- 1024px 이상에서 오른쪽 패널은 본문 안에 둥근 면으로 열려 본문을 밀어냅니다. 본문은 560px보다 좁아지지 않습니다.
+- From 1024px right panels open inset and push the page, which never drops below 560px.
+- 휴대폰에서 전체 메뉴를 열면 본문이 오른쪽으로 밀려나며, 뒤로가기가 메뉴를 먼저 닫습니다.
+- On phones the page slides off a full-screen menu, and back closes the menu first.
+
+### Fixed
+
+- 대시보드 인스턴스와 쿼터가 독립적으로 표시·갱신됩니다. 메트릭 범위를 변경해도 새 응답 전까지 이전 그래프가 유지됩니다.
+- 인스턴스·키페어·키 관리자 목록의 로딩을 표 본문에 표시합니다. 키 관리자의 목록과 쿼터는 다른 탭의 응답을 기다리지 않습니다.
+- 네트워크·유동 IP, 보안 그룹·쿼터, 볼륨·스냅샷의 응답을 독립적으로 표시합니다. 느리거나 실패한 갱신은 이미 표시된 다른 데이터를 가리지 않습니다.
+- 이미지·라우터·스토리지 등 주요 목록 11개에서 첫 로딩을 목록 또는 카드 영역에 표시합니다. 사용량 화면은 기간 변경 중에도 이전 결과와 해당 기간을 표시합니다.
+- 파일 스토리지 목록과 관리 화면은 쿼터·라이브러리 응답이 늦어도 저장소 목록을 표시하고 갱신합니다. 관리 화면은 갱신에 실패해도 기존 목록을 유지합니다.
+
 ## [1.58.33] - 2026-12-27 (UTC)
 
 ### Added

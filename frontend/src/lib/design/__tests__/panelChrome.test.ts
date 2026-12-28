@@ -147,7 +147,7 @@ describe('panel frame and the page behind it', () => {
 		const css = await readFile(path.join(sourceRoot, 'routes/layout.css'), 'utf8');
 		// `space-y-*` gives the panel a bottom margin, and `bottom: 0` then ends above the bottom of the window.
 		expect(rule(css, '.app-panel-frame')).toMatch(/inset: 0;\s+margin: 0;/);
-		expect(rule(css, ':root:has(.app-panel-frame) #main-content')).toContain('overflow: hidden;');
+		expect(rule(css, ':root:has(.app-panel-frame:not(.app-panel-inset)) #main-content')).toContain('overflow: hidden;');
 	});
 
 	it.each(['dashboard', 'admin'])('contains absolutely placed labels in the scrolling main of %s', async (area) => {

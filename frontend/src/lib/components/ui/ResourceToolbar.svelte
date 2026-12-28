@@ -30,15 +30,17 @@
 </section>
 
 <style>
+	/* One row wherever it fits: filters take the free width, actions keep their own. */
 	.resource-toolbar {
 		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 0.75rem;
 		width: 100%;
 		min-width: 0;
 		max-width: 100%;
 		overflow-wrap: anywhere;
-		padding: 0.75rem;
+		padding: 0.5rem;
 		border: 1px solid var(--color-line);
 		border-radius: var(--radius-lg);
 		background: var(--color-surface-base);
@@ -48,38 +50,26 @@
 	.resource-toolbar-filters,
 	.resource-toolbar-actions {
 		display: flex;
-		flex: 1 1 auto;
 		flex-wrap: wrap;
 		align-items: flex-end;
 		gap: 0.5rem;
 		min-width: 0;
 		max-width: 100%;
 	}
-	.resource-toolbar-controls,
+	.resource-toolbar-controls { flex: 1 1 14rem; }
 	.resource-toolbar-content,
-	.resource-toolbar-filters {
-		width: 100%;
-	}
-	.resource-toolbar-actions {
-		width: 100%;
-		justify-content: flex-start;
-	}
+	.resource-toolbar-filters { flex: 1 1 12rem; }
+	.resource-toolbar-actions { flex: 0 1 auto; margin-left: auto; }
 	.resource-toolbar-controls[hidden] { display: none; }
-	@media (min-width: 1024px) {
-		.resource-toolbar {
+	.resource-toolbar :global(.table-controls) { width: auto; flex: 1 1 14rem; margin-bottom: 0; }
+	.resource-toolbar :global(.table-view-controls) { margin-block: 0; }
+	/* Labelled filters stay one control high: the label sits beside its control, help and errors wrap below. */
+	@media (min-width: 768px) {
+		.resource-toolbar :global(.field:not(.table-controls-search)) {
 			flex-direction: row;
 			flex-wrap: wrap;
-			align-items: flex-end;
-		}
-		.resource-toolbar-controls {
-			width: auto;
-			flex-basis: 32rem;
-		}
-		.resource-toolbar-actions {
-			flex: 0 1 auto;
-			width: auto;
-			justify-content: flex-end;
-			margin-left: auto;
+			align-items: center;
+			column-gap: 0.5rem;
 		}
 	}
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
  import { rowChanged, rowEnter, rowExit, rowReflow } from '$lib/utils/rowMotion';
  import { t as storageCommonT } from '$lib/i18n/ns/common';
  import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
@@ -24,6 +25,7 @@
 
 	let {
 		snapshots,
+		loading = false,
 		view,
 		deleting,
 		openSnapshotActionMenu,
@@ -36,6 +38,7 @@
 		onActionMenuClose,
 		onDelete,
 	}: {
+		loading?: boolean;
 		snapshots: Snapshot[];
 		view: TableView<Snapshot>;
 		deleting: string | null;
@@ -98,7 +101,9 @@
 					{/snippet}
 					{#snippet actions()}{@render snapshotActions(snap)}{/snippet}
 				</CompactResourceCard>
-			{/each}
+			{:else}
+	{#if loading}<CompactResourceCard><LoadingState variant="section" label={tl('state.loadingNamed', { name: t('snapshotsPage.title') })} /></CompactResourceCard>{/if}
+{/each}
 		{/snippet}
 	<div class="motion-stagger min-w-0 max-w-full bg-[#0B1220] border border-line rounded-lg overflow-x-auto" role="region" tabindex="0" aria-label={t('snapshotsPage.title')}>
 		<div class="{snapshotGridClass} px-4 py-2.5 border-b border-line text-xs uppercase tracking-wider text-ink-2 font-medium">
@@ -130,6 +135,8 @@
 					{@render snapshotActions(snap)}
 				</div>
 			</div>
-		{/each}
+		{:else}
+	{#if loading}<LoadingState variant="table" columns={7} label={tl('state.loadingNamed', { name: t('snapshotsPage.title') })} />{/if}
+{/each}
 	</div>
 	</ResponsiveTable>

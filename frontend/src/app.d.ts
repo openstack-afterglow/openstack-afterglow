@@ -22,6 +22,8 @@ declare global {
 			chatWorkspacePath?: string;
 			gpuResidentDetail?: { id: string; owner: string | null; pushed: boolean } | null;
 			dbDetail?: { id: string; tab: DbDetailTab };
+			/** The history entry of an open phone menu, so that back closes it first. */
+			mobileMenu?: boolean;
 		}
 		// interface Platform {}
 	}

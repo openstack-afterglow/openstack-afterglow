@@ -36,6 +36,9 @@ const owner = {
 	projectId: 'project-1', projectName: 'Project 1', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false
 };
 
+/** A result that arrives from the waiting dots, rather than one restored or replayed. */
+const arrivedLive = (image: Element) => image.closest('[data-effect-live]')?.getAttribute('data-effect-live') === 'true';
+
 function spanEvents(captured: CapturedFlowExperience, context: experience.ExperienceContext) {
 	return captured.events.filter((event) => 'span_id' in event && event.span_id === context.spanId);
 }
@@ -640,7 +643,7 @@ describe('Image Studio', () => {
 			await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.cancelJob') }));
 			await vi.advanceTimersByTimeAsync(0);
 			const image = screen.getByRole('img', { name: t('imageStudio.generatedImage') });
-			expect(image.classList.contains('motion-pop')).toBe(true);
+			expect(arrivedLive(image)).toBe(true);
 			await vi.advanceTimersByTimeAsync(1000);
 			expect(api.run).toHaveBeenCalledTimes(4);
 			expect(screen.getByRole('img', { name: t('imageStudio.generatedImage') })).toBe(image);
@@ -685,12 +688,12 @@ describe('Image Studio', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '이미지 만들기' }));
 		await waitFor(() => expect(api.submit).toHaveBeenCalledWith('generations', expect.objectContaining({ model_id: '1', prompt: 'orange dusk', size: '1024x1024', quality: 'high', n: 1 }), { token: 'token', projectId: 'project-1' }, expect.any(String), expect.any(AbortSignal)));
 		const liveImage = await screen.findByRole('img', { name: '생성된 이미지' });
-		expect(liveImage.classList.contains('motion-pop')).toBe(true);
+		expect(arrivedLive(liveImage)).toBe(true);
 		expect(api.download).toHaveBeenCalledWith('asset-1', { token: 'token', projectId: 'project-1' }, expect.anything());
 		mounted.unmount();
 		render(ImageStudio);
 		const historicalImage = await screen.findByRole('img', { name: '생성된 이미지' });
-		expect(historicalImage.classList.contains('motion-pop')).toBe(false);
+		expect(arrivedLive(historicalImage)).toBe(false);
 		expect(api.run).toHaveBeenCalledWith('run-1', { token: 'token', projectId: 'project-1' });
 	});
 
@@ -701,7 +704,7 @@ describe('Image Studio', () => {
 		await fireEvent.input(screen.getByRole('textbox', { name: /프롬프트/ }), { target: { value: 'orange dusk' } });
 		await fireEvent.click(screen.getByRole('button', { name: '이미지 만들기' }));
 		const replayedImage = await screen.findByRole('img', { name: '생성된 이미지' });
-		expect(replayedImage.classList.contains('motion-pop')).toBe(false);
+		expect(arrivedLive(replayedImage)).toBe(false);
 	});
 
 	it('does not replay the live entrance when the same result is selected from history', async () => {
@@ -712,7 +715,7 @@ describe('Image Studio', () => {
 		await screen.findByRole('img', { name: '생성된 이미지' });
 		await fireEvent.click(screen.getByRole('button', { name: /run-1/ }));
 		const selectedImage = await screen.findByRole('img', { name: '생성된 이미지' });
-		expect(selectedImage.classList.contains('motion-pop')).toBe(false);
+		expect(arrivedLive(selectedImage)).toBe(false);
 	});
 
 	it('uploads input without a mode choice and isolates input and history across projects', async () => {
@@ -922,7 +925,7 @@ describe('Image Studio', () => {
 		expect(screen.queryByRole('img', { name: t('imageStudio.generatedImage') })).toBeNull();
 		const developing = await screen.findByLabelText(t('imageStudio.developing'));
 		expect(within(developing).getByText(t('imageStudio.developing')).getAttribute('aria-busy')).toBe('true');
-		expect((developing as HTMLElement).style.aspectRatio).toBe('1536 / 1024');
+		expect(Number.parseFloat(developing.querySelector<HTMLElement>('.stage')!.style.aspectRatio)).toBeCloseTo(1.5);
 		const status = within(developing).getByRole('status');
 		expect(status).toBeTruthy();
 		expect(status.closest('[aria-busy="true"]')).toBeNull();

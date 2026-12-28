@@ -228,7 +228,7 @@
   --app-header-height: 3rem;
   --app-content-max-width: 80rem;
   --app-sidebar-width: 15rem;
-  --app-sidebar-collapsed-width: 3.5rem;
+  --app-sidebar-collapsed-width: 4.25rem;
   --app-sidebar-offset: var(--app-sidebar-width);
   --z-sidebar: 30;
   --z-header: 35;
@@ -243,6 +243,9 @@
   --motion-duration-base: 160ms;
   --motion-duration-panel: 200ms;
   --motion-duration-data: 500ms;
+  /* The left column folds quickly off the mark and settles slowly. */
+  --motion-duration-sidebar: 580ms;
+  --motion-ease-sidebar: cubic-bezier(0.32, 0.72, 0, 1);
   /* Route-scene choreography: landing → login morph and the console entry overlay. */
   --motion-duration-scene: 720ms;
   --motion-ease-standard: ease;
@@ -377,7 +380,7 @@ body {
 }
 
 /* The panel covers the page, so the page must not scroll under it. The gutter keeps the page in place. */
-:root:has(.app-panel-frame) #main-content {
+:root:has(.app-panel-frame:not(.app-panel-inset)) #main-content {
   overflow: hidden;
   scrollbar-gutter: stable;
 }
@@ -388,6 +391,52 @@ body {
     right: 0;
     bottom: 0;
     left: var(--app-sidebar-offset);
+  }
+}
+
+/* An inset pane is a column of its own: the page is pushed aside, scrolls and stays in view. */
+@media (min-width: 1024px) {
+  #main-content {
+    padding-inline-end: var(--app-inset-panel, 0px);
+    transition: padding-inline-end var(--motion-duration-sidebar) var(--motion-ease-sidebar);
+  }
+
+  .app-panel-frame.app-panel-inset {
+    top: calc(var(--app-header-height) + 0.5rem);
+    right: 0.5rem;
+    bottom: 0.5rem;
+    left: auto;
+    pointer-events: none;
+  }
+
+  .app-panel-inset > * {
+    pointer-events: auto;
+  }
+}
+
+/* A phone's full menu lies under the page: the page slides off like the cover of a slider phone. */
+@media (max-width: 767px) {
+  :root[data-mobile-menu] #main-content {
+    z-index: 2;
+    background: var(--color-surface-canvas);
+    transition: transform 680ms var(--motion-ease-sidebar);
+  }
+
+  :root[data-mobile-menu='open'] #main-content {
+    transform: translateX(100%);
+    visibility: hidden;
+    transition: transform 680ms var(--motion-ease-sidebar), visibility 0s linear 680ms;
+  }
+}
+
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  :root[data-mobile-menu] #main-content {
+    transition: opacity 150ms linear, visibility 0s linear 150ms;
+  }
+
+  :root[data-mobile-menu='open'] #main-content {
+    transform: none;
+    opacity: 0;
   }
 }
 
@@ -1201,6 +1250,7 @@ body.driver-active > :is(.search-select-popover, .table-column-popover) * { poin
     --motion-duration-base: 0.01ms;
     --motion-duration-panel: 0.01ms;
     --motion-duration-data: 0.01ms;
+    --motion-duration-sidebar: 0.01ms;
     --motion-duration-scene: 0.01ms;
     --motion-duration-shimmer: 0.01ms;
     --motion-duration-stagger: 0ms;
@@ -1253,4 +1303,77 @@ body.driver-active > :is(.search-select-popover, .table-column-popover) * { poin
     font-variant-numeric: tabular-nums;
   }
   .bklit-chart-plot { position: relative; width: 100%; min-width: 0; }
+}
+
+/* Streaming decode (utils/decodeStream.ts): the real text stays in place, transparent, under the glyph. */
+::highlight(afterglow-decode) {
+	color: transparent;
+}
+.decode-host {
+	position: relative;
+}
+.decode-layer {
+	position: absolute;
+	top: 0;
+	left: 0;
+	pointer-events: none;
+	user-select: none;
+}
+.decode-glyph {
+	position: absolute;
+	overflow: hidden;
+	text-align: center;
+	white-space: pre;
+}
+.decode-glyph::after {
+	content: attr(data-glyph);
+}
+
+/* Drag-to-reorder (utils/reorder.ts). */
+[data-reorder-enabled] > [data-reorder-item]:not(:only-of-type) {
+	cursor: pointer;
+}
+:root.reorder-grabbing,
+:root.reorder-grabbing * {
+	cursor: grabbing !important;
+	user-select: none;
+}
+.reorder-layer {
+	position: fixed;
+	top: 0;
+	left: 0;
+	z-index: 1000;
+	pointer-events: none;
+}
+.reorder-ghost,
+.reorder-line {
+	position: absolute;
+	top: 0;
+	left: 0;
+}
+.reorder-lift {
+	width: 100%;
+	height: 100%;
+	transform-origin: left center;
+	border-radius: var(--radius-md);
+	background: var(--color-surface-raised);
+	box-shadow: 0 10px 28px rgb(0 0 0 / 0.28);
+	list-style: none;
+}
+.reorder-line {
+	/* Above the lifted item, which must never hide where it will land. */
+	z-index: 1;
+	background: color-mix(in oklab, var(--color-ink-0) 15%, transparent);
+	opacity: 0;
+	scale: 0 1;
+}
+.reorder-line[data-axis='x'] {
+	scale: 1 0;
+}
+.reorder-line.is-visible {
+	opacity: 1;
+	scale: 1 1;
+}
+[data-reorder-picked] {
+	outline: 1px solid var(--color-line-2);
 }

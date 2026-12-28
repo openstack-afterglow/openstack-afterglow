@@ -7,7 +7,7 @@
 	import { auth } from '$lib/stores/auth';
 	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { api, ApiError } from '$lib/api/client';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { Card, ContentSlot } from '$lib/components/ui';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -30,13 +30,17 @@
 	}
 
 	let securityGroups = $state<SecurityGroup[]>([]);
+	const quotaKeys = ['security_group', 'security_group_rule'] as const;
 	let quota = $state<SecurityGroupQuota | null>(null);
 	let quotaError = $state('');
 	let instances = $state<SecurityGroupInstance[]>([]);
 	let instancesError = $state('');
 	let instancesLoading = $state(false);
+	let instancesSettled = $state(false);
+	let groupsBusy = $state(false);
+	let quotaBusy = $state(false);
 	let loading = $state(true);
-	let refreshing = $state(false);
+
 	let selection = createResourceSelection();
 	let busy = $state(false);
 	let sgError = $state('');
@@ -84,6 +88,7 @@
 		const project = $auth.projectId;
 		const generation = projectGeneration;
 		const request = ++groupRequest;
+		groupsBusy = true;
 		try {
 			const groups = await api.get<SecurityGroup[]>('/api/v1/security-groups', $auth.token ?? undefined, project ?? undefined, opts);
 			if (generation !== projectGeneration || request !== groupRequest) return;
@@ -94,36 +99,37 @@
 		} catch (e) {
 			if (generation === projectGeneration && request === groupRequest) sgError = e instanceof ApiError ? t('securityGroups.loadStatusFailed', { status: e.status, message: e.message }) : t('securityGroups.loadFailed');
 		} finally {
-			if (generation === projectGeneration && request === groupRequest) loading = false;
+			if (generation === projectGeneration && request === groupRequest) { loading = false; groupsBusy = false; }
 		}
 	}
 
-	async function fetchQuota() {
+	async function fetchQuota(opts?: { refresh?: boolean }) {
 		const project = $auth.projectId;
 		const generation = projectGeneration;
 		const request = ++quotaRequest;
+		quotaBusy = true;
 		try {
-			const result = await api.get<SecurityGroupQuota>('/api/v1/security-groups/quota', $auth.token ?? undefined, project ?? undefined);
+			const result = await api.get<SecurityGroupQuota>('/api/v1/security-groups/quota', $auth.token ?? undefined, project ?? undefined, ...(opts ? [opts] : []));
 			if (generation !== projectGeneration || request !== quotaRequest) return;
 			quota = result;
 			quotaError = '';
 		} catch (e) {
 			if (generation !== projectGeneration || request !== quotaRequest) return;
-			quota = null;
 			quotaError = e instanceof ApiError ? e.message : t('securityGroups.quotaLoadFailed');
+		} finally {
+			if (generation === projectGeneration && request === quotaRequest) quotaBusy = false;
 		}
 	}
 
-	async function fetchInstances(sgId: string) {
+	async function fetchInstances(sgId: string, opts?: { refresh?: boolean }) {
 		const project = $auth.projectId;
 		const generation = projectGeneration;
 		const request = ++instanceRequest;
-		instances = [];
 		instancesError = '';
 		instancesLoading = true;
 		try {
-			const result = await api.get<SecurityGroupInstance[]>(`/api/v1/security-groups/${sgId}/instances`, $auth.token ?? undefined, project ?? undefined);
-			if (generation === projectGeneration && request === instanceRequest && selectedSg === sgId) instances = result;
+			const result = await api.get<SecurityGroupInstance[]>(`/api/v1/security-groups/${sgId}/instances`, $auth.token ?? undefined, project ?? undefined, opts);
+			if (generation === projectGeneration && request === instanceRequest && selectedSg === sgId) { instances = result; instancesSettled = true; }
 		} catch (e) {
 			if (generation === projectGeneration && request === instanceRequest && selectedSg === sgId) instancesError = e instanceof ApiError ? e.message : t('securityGroups.instancesLoadFailed');
 		} finally {
@@ -131,19 +137,23 @@
 		}
 	}
 
+	function refreshReads(opts?: { refresh?: boolean }, skipBusy = false) {
+		const reads: Promise<void>[] = [];
+		if (!$auth.projectId) return reads;
+		if (!skipBusy || !groupsBusy) reads.push(fetchSecurityGroups(opts));
+		if (!skipBusy || !quotaBusy) reads.push(fetchQuota(opts));
+		if (curSg && (!skipBusy || !instancesLoading)) reads.push(fetchInstances(curSg.id, opts));
+		return reads;
+	}
+
 	async function refreshResources(opts?: { refresh?: boolean }) {
-		const previousSelection = selectedSg;
-		await Promise.all([fetchSecurityGroups(opts), fetchQuota()]);
-		if (selectedSg && selectedSg === previousSelection && securityGroups.some(group => group.id === selectedSg)) await fetchInstances(selectedSg);
+		// Mutations can wait for acknowledgments; each reader still applies its own result.
+		await Promise.allSettled(refreshReads(opts));
 	}
 
-	async function forceRefresh() {
-		refreshing = true;
-		try { await refreshResources({ refresh: true }); }
-		finally { refreshing = false; }
-	}
+	function forceRefresh() { refreshReads({ refresh: true }); }
 
-	const ar = createAutoRefresh(() => refreshResources(), {
+	const ar = createAutoRefresh(() => { refreshReads(undefined, true); }, {
 		storageKey: 'dashboard-network-sg',
 		defaultActive: true,
 		defaultInterval: 60,
@@ -383,6 +393,8 @@
 			instanceRequest++;
 			securityGroups = [];
 			quota = null;
+			quotaError = sgError = '';
+			groupsBusy = quotaBusy = false;
 			instances = [];
 			selectedSg = null;
 			selection.clear();
@@ -403,7 +415,7 @@
 			instanceRequest++;
 			instances = [];
 			instancesError = '';
-			instancesLoading = false;
+			instancesLoading = instancesSettled = false;
 			cancelAddRule();
 			if (pid && id) void fetchInstances(id);
 		});
@@ -413,28 +425,29 @@
 <PageShell class="bulk-selection-page">
 	<PageHeader breadcrumb={t('securityGroups.breadcrumb')} title={t('securityGroups.title')}>
 		{#snippet actions()}
-			<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} {refreshing} onManualRefresh={forceRefresh} />
+			<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={groupsBusy && quotaBusy} onManualRefresh={forceRefresh} />
 			<TutorialStartButton tour="security-groups" compactOnMobile />
 			<button type="button" data-tour="security-groups-create-open" onclick={() => { showSgModal = true; sgCreateError = ''; }} disabled={!canCreateGroup} title={!canCreateGroup ? t('securityGroups.quotaUnavailable') : undefined} class="bg-action-warm hover:bg-action-warm-hover text-action-on-warm text-sm px-4 py-2 rounded-lg transition-colors disabled:opacity-50">{t('securityGroups.create')}</button>
 		{/snippet}
 	</PageHeader>
 
 	<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5" aria-label={t('securityGroups.projectQuota')}>
-		{#if quota}
-			<div class="bg-surface-base border border-line rounded-lg p-3"><QuotaBar label={t('securityGroups.groupQuota')} used={quota.security_group.in_use} limit={quota.security_group.limit} size="sm" /></div>
-			<div class="bg-surface-base border border-line rounded-lg p-3"><QuotaBar label={t('securityGroups.ruleQuota')} used={quota.security_group_rule.in_use} limit={quota.security_group_rule.limit} size="sm" /></div>
-		{:else if quotaError}
-			<p role="alert" class="text-sm text-ink-2 sm:col-span-2">{t('securityGroups.quotaError', { message: quotaError })}</p>
-		{:else}
-			<div class="sm:col-span-2"><LoadingState variant="section" label={t('securityGroups.quotaLoading')}  /></div>
-		{/if}
+		{#each quotaKeys as key (key)}
+			{@const label = key === 'security_group' ? t('securityGroups.groupQuota') : t('securityGroups.ruleQuota')}
+			<Card padding="sm">
+				<ContentSlot loading={!quota && quotaBusy} busy={quotaBusy} label={t('securityGroups.quotaLoading')} minBlockSize="2.75rem">
+					{#if quota}<QuotaBar {label} used={quota[key].in_use} limit={quota[key].limit} size="sm" />{/if}
+				</ContentSlot>
+			</Card>
+		{/each}
+		{#if quotaError}<p role="alert" class="text-sm text-ink-2 sm:col-span-2">{t('securityGroups.quotaError', { message: quotaError })}</p>{/if}
 	</div>
 	<TableControls {view} id="security-group-search" bind:search />
 	{#if securityGroups.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
 	{#if sgError}<p role="alert" class="text-sm text-state-danger-text mb-4">{sgError}</p>{/if}
 	<div data-tour="security-groups-list">
 	{#if loading}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('securityGroups.title') })} />
+		<div class="security-group-workspace"><Card padding="sm"><ContentSlot loading minBlockSize="4rem" label={tl('state.loadingNamed', { name: t('securityGroups.title') })} /></Card></div>
 	{:else if securityGroups.length === 0}
 		<div class="text-center py-20 text-ink-2"><div class="text-lg">{t('securityGroups.empty')}</div></div>
 	{:else}
@@ -445,7 +458,7 @@
 			{#if curSg}
 				<SecurityGroupRulesPanel
 					viewState={ruleViewState}
-					group={curSg} groups={securityGroups} {instances} {instancesError} {instancesLoading} highlightDelete={curSg.id === lastCreated}
+					group={curSg} groups={securityGroups} {instances} {instancesError} instancesLoading={instancesLoading && !instancesSettled} {instancesSettled} highlightDelete={curSg.id === lastCreated}
 					{addRuleOpen} {originalRuleId} addingRule={sgCreating} canSaveRule={canSaveRule} addError={sgCreateError} bind:ruleForm bind:targetType
 					requiresRemovalFirst={originalRuleId !== null && !originalRuleRemoved && quota !== null && !canCreateRule && curSg.rules.some((rule) => rule.id === originalRuleId)}
 					onStartAdd={startAddRule} onEditRule={editRule} onCancelAdd={cancelAddRule}

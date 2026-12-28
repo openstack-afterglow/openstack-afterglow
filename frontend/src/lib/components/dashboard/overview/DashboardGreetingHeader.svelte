@@ -42,9 +42,9 @@
 
 {#snippet userName(text: string)}<span>{text}</span>{/snippet}
 
-<div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-	<div class="min-w-0">
-		<h1 class="text-2xl font-bold text-[var(--color-ink-0)] mb-1 break-words"><RichText segments={t.rich('greeting.hello', { username })} tags={{ user: userName }} /></h1>
+<div class="dashboard-greeting flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+	<div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+		<h1 class="m-0 min-w-0 break-words text-xl font-semibold leading-7 text-ink-0"><RichText segments={t.rich('greeting.hello', { username })} tags={{ user: userName }} /></h1>
 		<div class="text-[var(--color-ink-2)] text-[13px] break-words">
 			{projectName} · {syncLabel}
 		</div>

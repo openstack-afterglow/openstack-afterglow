@@ -10,8 +10,12 @@ const { secretsApi } = vi.hoisted(() => ({ secretsApi: {
 vi.mock('$lib/api/secrets', () => ({ secretsApi }));
 vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project' }) }));
 vi.mock('$lib/stores/betaFeatures', () => ({ betaFeatures: writable({ keyManager: true }) }));
+const auto = vi.hoisted(() => ({ run: undefined as (() => void) | undefined }));
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({
-	createAutoRefresh: () => ({ active: false, intervalSeconds: 30, intervalOptions: [10, 30, 60] }),
+	createAutoRefresh: (run: () => void) => {
+		auto.run = run;
+		return { active: false, intervalSeconds: 30, intervalOptions: [10, 30, 60] };
+	},
 }));
 vi.mock('$lib/stores/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('$lib/stores/confirm.svelte', () => ({ confirmDialog: vi.fn().mockResolvedValue(true) }));
@@ -40,6 +44,22 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Key Manager operation status', () => {
+	it('renders and polls the list while a sibling tab has not answered', async () => {
+		const slow = deferred<[]>();
+		secretsApi.listContainers.mockReturnValue(slow.promise);
+		render(Page);
+		await screen.findByText('first', { selector: 'span' });
+		secretsApi.listSecrets.mockResolvedValue([secret('updated')]);
+		auto.run!();
+		expect(screen.getByText('first', { selector: 'span' })).toBeTruthy();
+		await screen.findByText('updated', { selector: 'span' });
+		expect(secretsApi.listContainers).toHaveBeenCalledTimes(1);
+		await fireEvent.click(screen.getByRole('button', { name: td('secrets.tabs.containers') }));
+		expect(screen.getByRole('status').closest('tbody')).toBeTruthy();
+		slow.resolve([]);
+		await screen.findByText(td('secrets.empty.containers'));
+	});
+
 	it.each([
 		['secrets', 'secrets.tabs.secrets', 'secrets.empty.secrets'],
 		['containers', 'secrets.tabs.containers', 'secrets.empty.containers'],

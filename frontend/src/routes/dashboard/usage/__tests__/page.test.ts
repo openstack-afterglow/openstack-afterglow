@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => {
 		authReady: store(true),
 		projectSwitching: store(false),
 		get: vi.fn(),
-		autoCallback: null as (() => Promise<void>) | null,
+		autoCallback: null as (() => void) | null,
 	};
 });
 
@@ -41,7 +41,7 @@ vi.mock('$lib/api/client', () => ({
 }));
 vi.mock('$lib/stores/auth', () => ({ auth: mocks.auth, authReady: mocks.authReady, projectSwitching: mocks.projectSwitching }));
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({
-	createAutoRefresh: (callback: () => Promise<void>) => {
+	createAutoRefresh: (callback: () => void) => {
 		mocks.autoCallback = callback;
 		return { active: false, intervalSeconds: 60, intervalOptions: [30, 60] };
 	},
@@ -123,10 +123,10 @@ describe('usage loading boundaries', () => {
 		await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
 		statsRequest.resolve({ range: '7d', top_instances: [] });
 		expect(await screen.findByText('인스턴스 없음')).toBeTruthy();
-		expect(screen.getByText('추세 메트릭을 불러오는 중...')).toBeTruthy();
+		expect(screen.getAllByText('추세 메트릭을 불러오는 중...')).toHaveLength(4);
 
 		trendRequest.reject(new Error('trend unavailable'));
-		await waitFor(() => expect(screen.queryByText('추세 메트릭을 불러오는 중...')).toBeNull());
+		await waitFor(() => expect(screen.queryAllByText('추세 메트릭을 불러오는 중...')).toHaveLength(0));
 		expect(screen.getByText('인스턴스 없음')).toBeTruthy();
 		expect(screen.getAllByText('메트릭을 불러오지 못했습니다')).toHaveLength(4);
 		expect(screen.queryByText('메트릭 수집 미설정')).toBeNull();
@@ -223,7 +223,7 @@ describe('usage loading boundaries', () => {
 		expect(screen.queryByText('91.0')).toBeNull();
 	});
 
-	it('clears the old range while the 30d table and 14d trend load and rejects a late 7d trend', async () => {
+	it('retains the old range while the 30d table and 14d trend load and rejects a late 7d trend', async () => {
 		const requests = deferRequests();
 		render(Page);
 		await waitFor(() => expect(requests).toHaveLength(2));
@@ -235,8 +235,9 @@ describe('usage loading boundaries', () => {
 		await waitFor(() => expect(requests).toHaveLength(6));
 		expect(requests[4].path).toContain('usage-stats?range=30d');
 		expect(requests[5].path).toContain('metrics/trend?range=14d');
-		expect(screen.queryByText('10.0')).toBeNull();
-		expect(screen.queryByText(instance.name)).toBeNull();
+		expect(screen.getByText('10.0')).toBeTruthy();
+		expect(screen.getByText(instance.name)).toBeTruthy();
+		expect(screen.getByRole('group', { name: 'vCPU 7d 추세' })).toBeTruthy();
 		resolveRequests(requests.slice(2, 4), 'old-range-instance', 91);
 		resolveRequests(requests.slice(4), 'current-range-instance', 7, '30d', '14d');
 		await screen.findByText('current-range-instance');

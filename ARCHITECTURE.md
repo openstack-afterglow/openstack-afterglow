@@ -2,6 +2,8 @@
 
 ## Overview
 
+**생성 이미지 대기·도착 효과 (source/local):** `frontend/src/lib/imageEffect/`가 설정(`config.ts`: 기본 조합 `fbm`+`halftone`, 패턴·리빌 각 9종), 패턴 필드(`patterns.ts`), WebGL 2 셰이더(`renderer.ts`), 단일 애니메이션 루프(`stage.ts`)와 WebGL 2 없는 2D/CSS 경로(`fallback.ts`)를 소유한다. 화면 경계는 `ImageEffectBox.svelte` 하나이며 채팅(`ChatImageProgress`, `GeneratedImagePreview`)과 Image Studio(대기·결과·갤러리·상세)가 사용한다. 페이지의 WebGL 2 context 하나가 화면 밖 canvas에 그린 결과를 상자별 2D canvas로 복사하고, 화면 밖 상자는 그리지 않으며, 도착이 끝난 상자는 canvas와 texture를 해제해 `<img>`만 남긴다. 상태는 기존 run journal과 Image Studio run에서만 파생하며 백엔드·API·Lumen 계약은 바뀌지 않는다. 조정 패널은 `dashboard/chat/+layout.svelte`의 `dev` 분기에서만 동적 import한다.
+
 **Mobile HPC reservations (source/local):** The resident timeline uses the shared mobile viewport and the measured scrollport to show six hours by default without side labels. A filter sheet binds to the same schedule state; help and a browser-local first-visit disclosure retain the existing guidance. The resident booking form opts into the mobile full-screen `Modal`; its sticky actions, GPU checklist, mutation contracts and power-mode logic remain independent. No API or schema change.
 
 **Resident CPU and detail layout (source/local):** A successful readiness pass may read bounded `lscpu -J` output as the management account over pinned SSH. The existing registry JSON stores advisory guest CPU model and topology; generic models and missing facts remain unknown. The detail panel places its close button next to the title, and resident graph axes use compact labels independently of detailed timestamps. No SQL migration is needed.
@@ -340,6 +342,10 @@ Notion worker도 공유 work-runtime의 Trove backup scheduler를 실행하며 `
 `services/native_transport.py`는 Keystone·SDK·MCP·background inventory factory에 process-owned HTTP socket pool을 제공한다. 매 작업의 requests/Keystoneauth Session·auth plugin·cookie/header·SDK Connection은 분리한다. 서비스 reader AccessInfo만 위 cache로 재사용하며 사용자 token/권위는 요청 간 공유하지 않는다. 설치 Requests의 scheme/host/port·CA/verify/client certificate·proxy별 pool key와 Keystoneauth TCP keepalive 및 timeout/retry를 보존한다. 개별 session close는 빌린 pool을 닫지 않고 API/Notion worker drain과 process exit에서 정리한다. SDK3.3 `Connection.close()`는 HTTP session을 직접 닫지 않으므로 pool 소유권을 맡기지 않는다.
 
 `GET /api/v1/dashboard/snapshot`은 summary·quota overview 두 section을 한 fresh caller proof로 읽고 `{data,error}`를 독립 반환한다. K3s·실측 telemetry·announcements는 별도 요청을 유지한다. Redis의 같은 key 동시 force refresh는 진행 중 일반 read 뒤 한 번의 fresh pass를 공유하며 mutation invalidation은 이전 flight를 분리한다. JSON cache는 compact UTF-8을 사용한다. 브라우저 GET도 기존 family registry에서 AbortSignal별 취소를 분리하고 force queue를 공유한다. Scope/mutation/ABA 뒤 pending snapshot을 폐기하고 정상 bearer rotation은 기존 logical view를 유지한다. 목록 polling은 완료 후 간격·visibility/offline pause·한 후행 manual round를 공통 helper로 적용하며 표시용 SWR은 mounted scope-owned controller의30초 snapshot만 남긴다.
+
+**Dashboard content slots (source/local):** The home page now uses `GET /api/v1/dashboard/summary?view=overview&recent_limit=12` and `GET /api/v1/dashboard/quotas?view=overview` independently; the snapshot API remains available but is no longer the home page's render boundary. K3s, trends and announcements still start in parallel. Manual refresh dispatches reads independently, auto refresh skips only an in-flight slot, and range replacement retains the last graph until the current request settles. The Key Manager applies each tab's result inside its own owner- and generation-fenced reader. Shared `TableLoadingRow`, `ContentSlot`, `UsageBar` and `AnimatedNumber` keep loading local and expose exact number text with no first-render or reduced-motion roll. See [the route audit](docs/design-loading-audit.md) for coverage and follow-up.
+
+Project network sections fence reads to the logical session and scope. Security groups, volumes, and usage dispatch independent readers instead of holding polling behind the slowest response. A failed refresh is separate from an empty successful inventory. Usage retains the previous range with its own label while new stats or trends load, but clears private data on an authorization change. Inventory grids reuse in-body loading slots; volume totals retain unavailable sentinels rather than animating invented zeroes. The design-loading audit lists the partial placements and unmatched routes. No new HTTP endpoints or service topology are introduced by this rollout.
 
 Native Keystone 발행은 기존 Docker workflow의 수동 `publish_native_keystone` opt-in만 수행한다. `services/keystone-first-password/release-image.json`의 secret-free release asset SHA256·loaded image ID·linux/amd64와 실제28.1.0/installer build manifest를 검증한 뒤 독립 `keystone-first-password` repository에만 push하며 일반 app target/latest를 바꾸지 않는다. Package-write 자격은 해당 CI job GITHUB_TOKEN에만 부여하고 release asset에 credential/config/key를 넣지 않는다. 발행 성공은 multi-member native 안전 검증이나 운영 schema/cold cutover 완료 증거가 아니다.
 
@@ -1290,6 +1296,10 @@ Consumer MCP `connection._prevent_write_replay`는 해당 grant 전용 session�
 Volume attach의 POST는 genuine attachment ID를 생략할 수 있으므로 POST 비교만으로 Nova/Cinder 일치를 판단하지 않는다. 관측된 raw Nova GET의 `attachment_id`를 Cinder binding의 관측 ID와 직접 대조하고 모순은 post-dispatch unknown으로 남긴다. 기존 same/new-key unresolved hold를 재사용하며 새 registry/API/schema/설정이나 async 빈 binding 동작을 추가·변경하지 않는다.
 
 
+### MCP 프로젝트 서비스 카탈로그 v3
+
+Drover·Waygate·Palimpsest의 도구 23개는 새 동의/개인 키에만 추가되며 카탈로그 v1·v2 목록은 바뀌지 않는다. `tools_project_services.py`와 `tools_palimpsest.py`는 grant 소유 connection 및 네이티브 서비스 인가를 사용하고 부모·프로젝트·키 소유권과 출력 필드를 검증한다. 변경은 public preview/confirm 및 invocation 원장을 재사용하며 작업 ID와 안전한 활동 기록을 남긴다. kubeconfig, WireGuard 설정, 패키지 발급 키 및 바이너리 전송은 MCP 밖에 유지한다. DB 스키마 변경은 없다. [서비스/API 매핑](docs/mcp-project-services.md)을 참조한다.
+
 ### MCP OpenStack 서비스 확장 (2026-12-15)
 
 Registry `2026-12-15.1`의 기반 타입은 `mcp_control_plane/registry_types.py`에 있고, 서비스별 도구는 `tools_network_routing.py`, `tools_compute_extra.py`, `tools_identity.py`, `tools_object_storage.py`, `tools_file_storage.py`, `tools_orchestration.py`, `tools_load_balancer.py`, `tools_dns.py`가 각자 `ENTRIES`로 정의한다. `registry.py`가 이를 하나의 닫힌 목록으로 합치고 `validate_registry_inventory`가 prefix→도메인→서비스 플래그 분류를 강제한다(새 도메인 `identity`, `orchestration`, `load_balancer`, `dns`는 플래그 없음, endpoint 부재 시 실패). VM 삭제 정리는 `services/instance_cleanup.py`를 브라우저와 MCP가 공유한다. Lumen bridge(`api/mcp_lumen.py`)는 handler `ValueError`를 `400 mcp_tool_refused`로 전달하고 시간 초과·pydantic 검증 오류는 일반 실패로 둔다. 도구 목록·제약은 `docs/api/auth.md`의 "MCP OpenStack 서비스 확장"이 정본이다.
@@ -1384,7 +1394,9 @@ Lumen `ChatPanel`의 공통 텍스트 채팅 header는 모델·에이전트 선�
 
 메뉴 순서 변경의 scoped review summary: 기존 배열 블록만 이동한 구조 영향 없는 변경이다. HEAD+`nav.ts`의 격리 staged source(2,164 files, `source_sha256=26240b4ac6be7661e69a49302b02c26a8bee23ac049572192dfa3ba25d0b32f9`)에서 architecture guard의 `--staged --stamp`와 `--staged`를 통과했다. 실제 index와 공유 review block은 보존했으며, 동시 작업의 source 변경·전체 gate·운영 배포 검증으로 확대하지 않는다.
 
-개요 root와 독립 topology는 sidebar 폭을 예약하지 않는다. 세부 route는 visible item의 정확 경로 또는 slash descendant 중 가장 긴 일치로 현재 서비스와 페이지를 정한다. Tablet/desktop은 15rem 전체 sidebar 또는 3.5rem 아이콘 rail을 표시한다. 펼친 panel은 현재 페이지 이름을 상단에 표시하고, 접힌 rail도 각 목적지의 icon·accessible name·tooltip·선택을 유지한다. Sidebar 최상단의 같은 control이 접기/펼치기로 전환되며 keyboard focus·route·project·mode를 바꾸지 않는다. Mobile은 서비스 panel/rail을 숨기고 drawer의 소속 그룹을 펼치되 중복 현재 페이지 메뉴 row를 만들지 않는다. 독립 `sidebarExpanded`가 서비스 panel/rail을, `sidebarOpen`이 전체 메뉴를 제어한다. `--app-sidebar-offset`은 panel과 공통인 15rem/3.5rem/0이며 mobile frame은 0이다. SlidePanel은 workspace의 end-aligned flex child로 기본·저장 폭 모두 경계 안에서 줄고 선호 폭은 보존된다.
+개요 root(`/dashboard`, `/admin`)는 자체 sidebar를 유지하고 독립 topology만 sidebar 폭을 예약하지 않는다. 세부 route는 visible item의 정확 경로 또는 slash descendant 중 가장 긴 일치로 현재 서비스와 페이지를 정한다. Tablet/desktop은 15rem 전체 sidebar 또는 4.25rem 아이콘 rail을 표시한다. 펼친 panel은 현재 페이지 이름을 상단에 표시하고, 접힌 rail도 각 목적지의 icon·accessible name·tooltip·선택을 유지한다. Sidebar 최상단의 같은 control이 접기/펼치기로 전환되며 keyboard focus·route·project·mode를 바꾸지 않는다. Mobile은 서비스 panel/rail을 숨기고 drawer의 소속 그룹을 펼치되 중복 현재 페이지 메뉴 row를 만들지 않는다. 독립 `sidebarExpanded`가 서비스 panel/rail을, `sidebarOpen`이 전체 메뉴를 제어한다. `--app-sidebar-offset`은 panel과 공통인 15rem/4.25rem/0이며 mobile frame은 0이다. SlidePanel은 1024px 미만에서 workspace의 end-aligned flex child로(그 이상은 아래 셸 배치의 inset) 기본·저장 폭 모두 경계 안에서 줄고 선호 폭은 보존된다.
+
+**셸 배치·모션 (2026-12-28, display 전용; API·권한·schema·설정 영향 없음).** 왼쪽 열은 `ConsoleNavigation` 하나가 소유한다. `stores/sidebar.ts`의 `sidebarExpanded`는 사람별 선택(`afterglow.sidebar.expanded[.<home>.<user>]`)과 임시 접힘(1024px 미만, 오른쪽 패널이 자리를 요구할 때)을 분리하며, `app.html`의 nonce 인라인 script가 첫 frame의 `data-console-sidebar`를 정한다. 접으면 4.25rem 아이콘 레일이 되고 `≥768px`의 모든 서비스 메뉴는 같은 열에 도킹된다. `SlidePanel`/`SlideOver`는 `≥1024px`에서 `lib/utils/insetPanel.ts`로 inset 배치를 정해 `#main-content`를 `--app-inset-panel`만큼 밀고 본문 최소 560px를 지키며, 본문 click은 capture 단계에서 패널을 먼저 닫아 다른 행이 항상 새 패널을 연다. `<768px` 메뉴는 `data-mobile-menu`로 본문을 밀어내고 SvelteKit shallow history 한 칸으로 뒤로가기가 메뉴를 먼저 닫는다.
 
 Responsive footer 안의 숨겨진 조상·inert 아래 컨트롤은 focus 순환에서 제외한다. Drawer의 ProjectSelector portal은 같은 dialog 안에 남아 배경 격리에 막히지 않는다. VM tutorial은 모든 폭에서 drawer를 열고 `tick()` 이후 현재 활성 surface의 launcher를 찾는다. 기존 URL·project/mode 상태·검색 결과 계약은 바뀌지 않는다. UI 상세 계약은 [`DESIGN.md`](DESIGN.md)를 따른다.
 
@@ -1417,6 +1429,10 @@ Motion 변경의 scoped review summary: API·store 계약·권한·배포·데�
 후속 검증: 최종 Svelte check는 2,174 files/0 errors/0 warnings, 관련 기존 검사 2 files/18 tests를 통과했다. 위 digest의 임시 index에서 architecture `--staged`도 통과했다. 1343px의 200% zoom 등가 672px CSS viewport는 수평 넘침이 없었으며 실제 브라우저 zoom 조작으로 기록하지 않는다. 증거는 `~/.gstack/projects/afterglow/designs/resource-text-overlap-20261006/`에 보존하고 QA 프로세스·profile·임시 index는 정리했다.
 
 2026-10-07 릴리스 통합 검토: motion primitive·실측 진행률·상태별 이미지 내보내기 문구를 네 언어 카탈로그와 함께 유지한다. `RichText`의 숫자 태그에는 실제 숫자를 전달하고 `AnimatedNumber`는 숫자만 그려 번역의 괄호·단위·순서를 보존한다. 같은 scope의 background refresh는 행을 유지하지만 file-storage 상세의 share/auth/project 및 계정의 auth/project가 바뀌면 이전 접근 키·멤버·초대·MCP token/grant/발급 secret을 즉시 비운다. 요청·확인·mutation 결과는 캡처한 scope 소유권으로 fence하여 ABA 전환과 오래된 응답이 다른 대상에 반영되지 않게 한다. 새 API·DB·권한 모델은 추가하지 않는다. 실제 source Chromium→loopback TCP fixture의 share A→B(B metadata 선행, rules 지연), 프로젝트 멤버/초대 A→B, MCP A→B와 다른 payload 조회 중 기존 secret 숨기기를 확인했다. Identity/provider와 DB sink는 합성이며 운영 인증·cloud mutation 증거가 아니다.
+
+### 스트리밍 디코드와 끌어서 순서 바꾸기
+
+[`decodeStream.ts`](frontend/src/lib/utils/decodeStream.ts)는 `MarkdownMessage`·`ThinkingBlock`의 스트리밍 중 DOM 변화를 관찰해 새 글자만 CSS Custom Highlight로 투명하게 두고 `aria-hidden` 겹층에 임시 글리프를 그린다. 메시지 DOM·SSE·저장 내용은 바꾸지 않는다. [`reorder.ts`](frontend/src/lib/utils/reorder.ts)의 `reorderable` action과 `ReorderHandle`이 모델 목록, 모델 등급 체인, 제공자 계정·키, 작업 공간 도메인·프로젝트 표시 순서의 pointer·키보드 정렬을 소유한다. action은 `(from, to)`만 알리고 저장은 기존 소유자가 한다: 모델은 직렬 CAS `models/reorder`, 계정·키는 항목별 priority PATCH 후 재조회, 등급은 폼 저장, 작업 공간은 브라우저 preference다. API·schema 변경은 없다.
 
 ### 관리자 기능별 탐색
 
@@ -2736,9 +2752,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b8df6b61a4fcde95723b83105fe02675ceca49fde12080391d5f302135cb02f6",
-  "reviewed_at": "2026-12-27T20:03:20Z",
-  "summary": "Release 1.58.33: simpler access, booking tabs and toasts, usage graphs, rootless Docker"
+  "source_sha256": "75068092b5b3a4b9d1c822d93336de46b693f7dfff9672c2cf45d0c8cdf4c62b",
+  "reviewed_at": "2026-12-28T04:20:46Z",
+  "summary": "Release 1.58.34 test updates for catalogue 3"
 }
 ```
 <!-- architecture-review:end -->
