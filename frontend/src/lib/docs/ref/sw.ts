@@ -1,0 +1,43 @@
+import type ko from './ko';
+
+const sw: typeof ko = {
+	tabsLabel: 'Aina ya nyaraka', tabGuide: 'Miongozo', tabMcp: 'MCP', tabChangelog: 'Madokezo ya toleo',
+	navOverview: 'Muhtasari · Jinsi ya kuunganisha', navSelector: 'Kuchagua na kukagua ruhusa', navServices: 'Zana kwa huduma', navChangelog: 'Matoleo',
+	mcpTitle: 'Marejeleo ya zana za MCP', mcpSummary: 'Zana zote za MCP ambazo mteja wa AI anaweza kuita, zikiwa na ruhusa, hoja, matokeo na skrini ya kiweko, kwa huduma.',
+	ovWhatTitle: 'MCP inaweza kufanya nini',
+	ovWhat1: 'Seva ya MCP ya Afterglow hutoa orodha funge ya zana kwenye anwani moja ya HTTPS (Streamable HTTP, JSON-RPC). Zana huita vipengele vilevile vya OpenStack na Afterglow kama kiweko, na hazizidi jukumu la mtumiaji na mradi uliokubali muunganisho.',
+	ovWhat2: 'Zana zenye majina yanayoanza na afterglow_ pekee ndizo zipo. Zana za kusoma husoma tu; zana za kubadilisha hupitia hakiki na uthibitisho (au ufunguo wa idempotency) kila wakati. Zana huorodheshwa pale huduma yake imewashwa tu.',
+	ovConnectTitle: 'Jinsi ya kuunganisha', ovEndpoint: 'Anwani ya MCP', ovEndpointNote: 'Anwani ya umma ya HTTPS hutofautiana kwa kila mazingira. Tumia anwani inayoonyeshwa katika Akaunti → MCP.',
+	ovOauthTitle: 'Mteja wa OAuth', ovOauthBody: 'Sajili anwani tu katika mteja kama Claude Code, Cursor au Codex; skrini za kuingia, kuchagua mradi na idhini hufunguka. Kwa kila mradi unaoruhusiwa chagua kusoma, kuunda na kubadilisha; kusoma hutoa mcp:read na kubadilisha hutoa mcp:write. Mteja husasisha tokeni ya ufikiaji kiotomatiki.',
+	ovKeyTitle: 'Ufunguo wa kibinafsi', ovKeyBody: 'Katika Akaunti → MCP → Ufunguo wa API chagua jina, ufikiaji (read au manage) na muda wa kuisha. Ufunguo huonyeshwa mara moja na hutumwa kama Authorization: Bearer. Ufunguo wa read una mcp:read tu; wa manage una mcp:read na mcp:write.',
+	ovCatalogueTitle: 'Matoleo ya katalogi na kwa nini kuunganisha upya', ovCatalogueBody: 'Zana zimegawanywa kwa matoleo ya katalogi; la hivi karibuni ni {latest}. Muunganisho hufungwa kwenye toleo wakati wa idhini, kwa hiyo zana mpya hazionekani kwenye miunganisho iliyopo. Ili kuzitumia, unganisha mteja upya na ukubali tena, au toa ufunguo mpya wa kibinafsi. afterglow_capabilities_get huonyesha toleo la muunganisho na kama kuunganisha upya kunahitajika.',
+	ovCatalogueRow: 'Toleo {version}', ovCatalogueTools: 'Zana {n}',
+	ovConfirmTitle: 'Hakiki na uthibitisho', ovConfirmBody: 'Zana za kubadilisha zinahitaji idempotency_key (herufi 8–128). Zana yenye hatua ya uthibitisho haitekelezwi ikiitwa bila confirmation; hurudisha preview na thamani ya confirmation. Mtumiaji akikubali hakiki, ita tena kwa hoja zilezile na idempotency_key pamoja na confirmation. Kujaribu tena kwa ufunguo ule ule hurudisha matokeo yale yale. Zana ngumu kutendua huwekwa alama “hatari”.',
+	ovRolesTitle: 'Majukumu na wigo', ovRolesBody: 'Tabaka tatu hutumika. (1) Wigo wa muunganisho (mcp:read/mcp:write) na shughuli zilizokubaliwa kwa kila mradi (read, create, update). (2) Jukumu la mtumiaji katika mradi huo (kubadilisha kunahitaji project_member au zaidi; baadhi ya kusoma kunahitaji project_admin au zaidi). (3) Drover, Waygate na Palimpsest pia hutumia idhini ya huduma yenyewe. Kuondoa jukumu hukataa hata miunganisho iliyokwisha kutolewa.',
+	ovPickerLink: 'Chagua zana uone ruhusa zinazohitajika', ovGuideLink: 'Mwongozo wa kusanidi muunganisho kwa kila mteja', ovServicesTitle: 'Marejeleo kwa huduma', toolCount: 'Zana {n}',
+	ovErrorsTitle: 'Makosa ya kawaida',
+	err: {
+		token: 'Kitambulisho si halali, kimeisha muda au kimefutwa. Unganisha upya.', rate: 'Kikomo cha maombi kimezidi. Jaribu tena baadaye kidogo.', unavailable: 'Zana imezimwa katika mazingira haya, au haimo katika wigo au katalogi ya muunganisho.',
+		catalogue: 'Toleo la katalogi la muunganisho ni la zamani. Unganisha upya na ukubali tena.', consent: 'Shughuli hii (kusoma, kuunda au kubadilisha) haijakubaliwa kwa mradi.', timeout: 'Kikomo cha muda kimezidi.', size: 'Matokeo yalizidi kikomo salama na yalikataliwa. Punguza limit.',
+		held: 'Kubadilisha ukubwa wa GPU ya kudumu kunaendelea, kwa hiyo haiwezi kubadilishwa.', dispatch: 'Imekataliwa na ukaguzi upya wa ruhusa kabla ya kutekeleza.', unknown: 'Matokeo hayawezi kuthibitishwa. Uliza hali kwa idempotency_key ileile.', confirmation: 'confirmation hailingani na hoja na ufunguo. Hakiki tena kwa idempotency_key mpya.',
+	},
+	toolsTitle: 'Zana', paramsTitle: 'Hoja', resultsTitle: 'Sehemu za matokeo', errorsTitle: 'Makosa', exampleTitle: 'Mfano wa kuita', consoleTitle: 'Skrini ya kiweko inayolingana', serviceErrorsTitle: 'Ujumbe wa makosa wa huduma hii',
+	read: 'Kusoma', write: 'Kuandika', destructive: 'Hatari', role: 'Jukumu la mradi', scope: 'Wigo wa OAuth', operation: 'Shughuli iliyokubaliwa', servicePermission: 'Idhini ya huduma', catalogue: 'Katalogi', timeout: 'Kikomo cha muda', resultLimit: 'Kikomo cha matokeo',
+	preview: 'Hakiki · thibitisha', previewTwoStep: 'Hatua mbili: bila confirmation hurudisha hakiki tu; baada ya idhini ongeza confirmation ili kutekeleza.', previewDirect: 'Hutekelezwa kwa ufunguo wa idempotency (hakuna confirmation tofauti).', previewNone: 'Kusoma tu, kwa hiyo hakuna hakiki.',
+	pName: 'Jina', pType: 'Aina', pRequired: 'Lazima', pOptional: 'Hiari', pConstraints: 'Vikwazo', yes: 'Ndiyo', none: 'Hakuna', seconds: 'sekunde {n}', kib: '{n} KiB', openConsole: 'Fungua kwenye kiweko', openConsoleNote: 'Tazama na simamia rasilimali zilezile kwenye kiweko.', onlyWhenEnabled: 'Huonekana tu mahali mwendeshaji amewasha {service}.',
+	roles: { project_reader: 'project_reader au zaidi', project_member: 'project_member au zaidi', project_admin: 'project_admin au zaidi' },
+	ops: { read: 'Kusoma', create: 'Kuunda', update: 'Kubadilisha · kufuta' },
+	svc: { platform: 'Jukwaa · ufuatiliaji wa shughuli', compute: 'Kompyuta', reservations: 'Uhifadhi wa HPC', storage: 'Hifadhi ya kizuizi', network: 'Mtandao', load_balancer: 'Kisawazisha mzigo', dns: 'DNS', file_storage: 'Hifadhi ya faili', object_storage: 'Hifadhi ya vitu', database: 'Hifadhidata', key_manager: 'Funguo · siri', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'Upangaji', identity: 'Utambulisho' },
+	selTitle: 'Kuchagua na kukagua ruhusa', selSummary: 'Chagua zana uone jukumu na wigo zinazohitaji; ukiwa umeingia, kagua kama ruhusa zako zinaruhusu.',
+	selServices: 'Huduma', selSearch: 'Tafuta zana', selSearchHelp: 'Chuja kwa jina au maelezo.', selAll: 'Chagua zote', selNone: 'Futa uteuzi', selSelected: 'Zana {n} kati ya {total} zimechaguliwa', selNoTools: 'Hakuna zana zinazolingana.',
+	selNeeds: 'Kinachohitajika na zana zilizochaguliwa', selNeedScopes: 'Wigo wa OAuth', selNeedRole: 'Jukumu la juu zaidi la mradi', selNeedOps: 'Shughuli zilizokubaliwa kwa kila mradi', selNeedCatalogue: 'Toleo la katalogi', selNeedService: 'Idhini ya huduma',
+	selCheck: 'Kagua ruhusa zangu', selChecking: 'Inakagua…', selSignedOut: 'Hujaingia. Jedwali hapa chini ni la kudumu, sawa kwa kila mtu. Ingia ili kukagua kwa jukumu na miunganisho yako.', selSignedIn: 'Umeingia. Ukaguzi husoma tu; hakuna kinachobadilishwa.',
+	selProject: 'Mradi wa sasa: {name}', selRoles: 'Majukumu yangu: {roles}', selConnection: 'Chagua muunganisho wa MCP', selAllConnections: 'Miunganisho yangu yote', selNoConnection: 'Hakuna miunganisho. Unda mmoja katika Akaunti → MCP.', selFailed: 'Ruhusa hazikuweza kukaguliwa. Jaribu tena baadaye kidogo.', selCheckedNote: 'Kwa kuonyesha tu. Seva hukagua tena kila ombi halisi.', selResult: 'Matokeo yangu', selManage: 'Simamia miunganisho ya MCP',
+	verdict: {
+		allowed: 'Inaruhusiwa', unknown: 'Haijulikani', role: 'Jukumu halitoshi', admin_role: 'Inahitaji project_admin', service_off: 'Huduma imezimwa', service_permission: 'Hakuna idhini ya huduma',
+		inactive: 'Muunganisho umezimwa', expired: 'Muunganisho umeisha muda', catalogue: 'Unganisha upya (katalogi)', scope: 'Muunganisho wa read (hauandiki)', project: 'Mradi haujakubaliwa', operation: 'Shughuli haijakubaliwa', no_connection: 'Hakuna muunganisho',
+	},
+	clTitle: 'Madokezo ya toleo', clSummary: 'Kilichobadilika katika kila toleo la Afterglow. Hutengenezwa kutoka CHANGELOG.md wakati wa kujenga, toleo jipya zaidi juu.', clAdded: 'Imeongezwa', clChanged: 'Imebadilishwa', clFixed: 'Imerekebishwa', clRemoved: 'Imeondolewa', clDeprecated: 'Imeachwa', clSecurity: 'Usalama', clOther: 'Nyingine',
+	clEmpty: 'Hakuna mabadiliko yaliyorekodiwa.', clMore: 'Onyesha matoleo ya awali (yamebaki {n})', clUnreleased: 'Haijatolewa', clVersionLink: 'Kiungo cha {version}', clLangNote: 'Maingizo yameandikwa kwa Kikorea na Kiingereza. Lugha yako ikikosekana, Kiingereza huonyeshwa, kisha Kikorea.', clCount: 'Matoleo {n}',
+};
+export default sw;

@@ -1,0 +1,43 @@
+import type ko from './ko';
+
+const en: typeof ko = {
+	tabsLabel: 'Documentation type', tabGuide: 'Guides', tabMcp: 'MCP', tabChangelog: 'Release notes',
+	navOverview: 'Overview · How to connect', navSelector: 'Permission selector', navServices: 'Tools by service', navChangelog: 'Versions',
+	mcpTitle: 'MCP tool reference', mcpSummary: 'Every MCP tool an AI client can call, with its permissions, arguments, results and matching console screen, by service.',
+	ovWhatTitle: 'What MCP can do',
+	ovWhat1: 'The Afterglow MCP server offers a closed list of tools at one HTTPS address (Streamable HTTP, JSON-RPC). Tools call the same OpenStack and Afterglow features as the console, and never exceed the role of the user and project that approved the connection.',
+	ovWhat2: 'Only tools whose names start with afterglow_ exist. Read tools only read; write tools always go through a preview and confirmation (or an idempotency key). A tool is listed only where its service is enabled.',
+	ovConnectTitle: 'How to connect', ovEndpoint: 'MCP address', ovEndpointNote: 'The public HTTPS address differs per deployment. Use the address shown in Account → MCP.',
+	ovOauthTitle: 'OAuth client', ovOauthBody: 'Register only the address in a client such as Claude Code, Cursor or Codex; the sign-in, project selection and consent screens open. For each allowed project choose read, create and change operations; read grants mcp:read and writes grant mcp:write. The client refreshes its access token automatically.',
+	ovKeyTitle: 'Personal key', ovKeyBody: 'In Account → MCP → API key choose a name, access (read or manage) and expiry. The key is shown once and sent as Authorization: Bearer. A read key has mcp:read only; a manage key has mcp:read and mcp:write.',
+	ovCatalogueTitle: 'Catalogue versions and why to reconnect', ovCatalogueBody: 'Tools are split into catalogue versions; the latest is {latest}. A connection is pinned to the version at approval, so new tools do not appear on existing connections. To use them, reconnect the client and approve again, or issue a new personal key. afterglow_capabilities_get reports the connection’s version and whether reconnecting is needed.',
+	ovCatalogueRow: 'Version {version}', ovCatalogueTools: '{n} tools',
+	ovConfirmTitle: 'Preview and confirmation', ovConfirmBody: 'Write tools require idempotency_key (8–128 characters). A tool with a confirmation step does not run when called without confirmation; it returns a preview and a confirmation value. After the user approves the preview, call again with the same arguments and idempotency_key plus the confirmation. Retrying with the same key returns the same result. Hard-to-undo tools are marked “destructive”.',
+	ovRolesTitle: 'Roles and scopes', ovRolesBody: 'Three layers apply. (1) The connection’s scope (mcp:read/mcp:write) and the operations approved per project (read, create, update). (2) The user’s role in that project (writes need project_member or higher; some reads need project_admin or higher). (3) Drover, Waygate and Palimpsest also use the service’s own authorization. Revoking a role denies connections already issued.',
+	ovPickerLink: 'Pick tools and see the permissions they need', ovGuideLink: 'Connection setup guide per client', ovServicesTitle: 'Reference by service', toolCount: '{n} tools',
+	ovErrorsTitle: 'Common errors',
+	err: {
+		token: 'The credential is invalid, expired or revoked. Reconnect.', rate: 'Request limit exceeded. Try again shortly.', unavailable: 'The tool is off in this deployment, or is not in the connection’s scope or catalogue.',
+		catalogue: 'The connection’s catalogue version is too old. Reconnect and approve again.', consent: 'This operation (read, create or update) is not approved for the project.', timeout: 'The time limit was exceeded.', size: 'The result exceeded the safe limit and was refused. Lower limit.',
+		held: 'A resident GPU resize is in progress, so this cannot change.', dispatch: 'Denied by the permission re-check just before running.', unknown: 'The outcome cannot be confirmed. Query the state with the same idempotency_key.', confirmation: 'The confirmation does not match the arguments and key. Preview again with a new idempotency_key.',
+	},
+	toolsTitle: 'Tools', paramsTitle: 'Arguments', resultsTitle: 'Result fields', errorsTitle: 'Errors', exampleTitle: 'Example call', consoleTitle: 'Matching console screen', serviceErrorsTitle: 'Error messages of this service',
+	read: 'Read', write: 'Write', destructive: 'Destructive', role: 'Project role', scope: 'OAuth scope', operation: 'Approved operation', servicePermission: 'Service authorization', catalogue: 'Catalogue', timeout: 'Time limit', resultLimit: 'Result limit',
+	preview: 'Preview · confirm', previewTwoStep: 'Two steps: without confirmation only a preview is returned; after approval add the confirmation to run it.', previewDirect: 'Runs with the idempotency key (no separate confirmation).', previewNone: 'Read-only, so there is no preview.',
+	pName: 'Name', pType: 'Type', pRequired: 'Required', pOptional: 'Optional', pConstraints: 'Constraints', yes: 'Yes', none: 'None', seconds: '{n} s', kib: '{n} KiB', openConsole: 'Open in console', openConsoleNote: 'See and manage the same resources in the console.', onlyWhenEnabled: 'Listed only where the operator has enabled {service}.',
+	roles: { project_reader: 'project_reader or higher', project_member: 'project_member or higher', project_admin: 'project_admin or higher' },
+	ops: { read: 'Read', create: 'Create', update: 'Change · delete' },
+	svc: { platform: 'Platform · operation tracking', compute: 'Compute', reservations: 'HPC reservations', storage: 'Block storage', network: 'Network', load_balancer: 'Load balancer', dns: 'DNS', file_storage: 'File storage', object_storage: 'Object storage', database: 'Database', key_manager: 'Key manager', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'Orchestration', identity: 'Identity' },
+	selTitle: 'Permission selector', selSummary: 'Pick tools to see the role and scope they need; signed in, check what your own permissions allow.',
+	selServices: 'Services', selSearch: 'Search tools', selSearchHelp: 'Filter by name or description.', selAll: 'Select all', selNone: 'Clear', selSelected: '{n} of {total} tools selected', selNoTools: 'No tools match.',
+	selNeeds: 'What the selected tools need', selNeedScopes: 'OAuth scope', selNeedRole: 'Highest project role', selNeedOps: 'Approved operations per project', selNeedCatalogue: 'Catalogue version', selNeedService: 'Service authorization',
+	selCheck: 'Check my permissions', selChecking: 'Checking…', selSignedOut: 'You are signed out. The table below is the same static table for everyone. Sign in to check it against your role and connections.', selSignedIn: 'You are signed in. Checking only reads; nothing is changed.',
+	selProject: 'Current project: {name}', selRoles: 'My roles: {roles}', selConnection: 'Choose an MCP connection', selAllConnections: 'All my connections', selNoConnection: 'No connections. Create one in Account → MCP.', selFailed: 'Permissions could not be checked. Try again shortly.', selCheckedNote: 'For display only. The server checks again on every call.', selResult: 'My result', selManage: 'Manage MCP connections',
+	verdict: {
+		allowed: 'Allowed', unknown: 'Cannot tell', role: 'Role too low', admin_role: 'Needs project_admin', service_off: 'Service off', service_permission: 'No service authorization',
+		inactive: 'Connection inactive', expired: 'Connection expired', catalogue: 'Reconnect (catalogue)', scope: 'Read connection (no writes)', project: 'Project not approved', operation: 'Operation not approved', no_connection: 'No connection',
+	},
+	clTitle: 'Release notes', clSummary: 'What changed in each Afterglow version. Generated from CHANGELOG.md at build time, newest first.', clAdded: 'Added', clChanged: 'Changed', clFixed: 'Fixed', clRemoved: 'Removed', clDeprecated: 'Deprecated', clSecurity: 'Security', clOther: 'Other',
+	clEmpty: 'No changes recorded.', clMore: 'Show earlier versions ({n} left)', clUnreleased: 'Unreleased', clVersionLink: 'Link to {version}', clLangNote: 'Entries are written in Korean and English. If your language is missing, English is shown, then Korean.', clCount: '{n} versions',
+};
+export default en;

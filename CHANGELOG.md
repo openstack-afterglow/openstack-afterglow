@@ -15,6 +15,8 @@
 
 ### Changed
 
+- 사용 가이드(`/docs`)와 GitHub Pages 문서의 배치를 바꿨습니다. 헤더는 스크롤하면 사라졌다가 떠 있는 바로 돌아오고, 문서 목록과 목차는 고정되며, 읽는 절이 표시됩니다. 글 끝에는 도움 요청 카드와 이전·다음 링크가 생겼고, 좁은 화면에서는 하단 바의 시트로 목록과 목차를 엽니다.
+- New documentation page layout for `/docs` and the GitHub Pages site: a header that returns as a floating bar, sticky page list and outline with the current section marked, a help card and previous/next links, and bottom-bar sheets on narrow screens.
 - 새로 만들거나 수정한 상주·외부 서버 예약은 게스트가 GPU 전체 차단을 확인하면 기본 15분 전부터 SSH로 접속할 수 있습니다. GPU 사용은 예약 시간에만 제공하며 시작 시 다시 접속해야 합니다. 주문형 VM은 더 일찍 부팅하지 않습니다.
 - 이미지 스튜디오를 화면 전체를 쓰는 갤러리로 다시 설계했습니다. 이미지는 저장된 가로·세로 비율 그대로 자르지 않고 정렬된 행으로 보이며, 프롬프트·작성자·비용은 가리키거나 초점을 두었을 때와 큰 상세 화면에만 보입니다. 입력창은 아래에 작게 붙어 있다가 입력을 시작하면 화면 가운데(휴대폰은 전체 화면)로 올라와 모델·크기·품질·개수·스타일·고급 설정·공유를 고를 수 있고, `Esc`로 닫아도 초안이 남습니다. 진행·실패·취소 작업은 갤러리 타일로 보이며 "작업 결과"와 "이 브라우저의 작업" 영역은 없앴습니다.
 - Image Studio is now an edge-to-edge gallery: pictures keep their own aspect ratio in justified rows without cropping, details appear on hover, focus or in a large viewer, and a small docked prompt moves to a centered (full screen on phones) overlay with all options when you start typing. Running, failed and canceled jobs are tiles in the grid; the separate result and browser-job sections are gone.
@@ -28,6 +30,14 @@
 
 ### Added
 
+- 사용 가이드(`/docs`)에 **가이드 / MCP / 변경 이력** 탭을 추가했습니다. MCP 탭은 API 문서처럼 개요와 연결 방법(OAuth 클라이언트·개인 키·카탈로그 버전과 재연결 이유), 서비스별 도구 레퍼런스(읽기/쓰기, 필요한 프로젝트 역할·OAuth scope, 인자·결과·오류, 미리보기·확인, 호출 예시, 대응하는 콘솔 화면)를 보여 줍니다. 도구 정보는 백엔드 MCP 레지스트리에서 스크립트로 생성하며, 어긋나면 테스트가 실패합니다.
+- **권한 선택·확인**: 서비스·도구를 고르면 필요한 역할·scope·승인 작업을 보여 주고, 로그인하면 현재 프로젝트 역할과 내 MCP 연결(OAuth·개인 키)로 실제 사용 가능한 도구를 확인합니다(조회 전용). 로그인하지 않으면 정적 표를 보여 줍니다.
+- **변경 이력** 탭: `CHANGELOG.md`에서 빌드할 때 만든 버전별 변경 사항(추가·변경·수정, 한국어·영어)을 최신순으로 보여 주며 버전마다 주소(`#v-1.58.34`)가 있습니다. 모든 안내는 9개 언어입니다.
+- `GET /api/v1/auth/mcp-tokens`·`/mcp-oauth/grants`의 `projects`에 프로젝트별 승인 작업(`operations`)을 포함합니다(Keystone 역할은 노출하지 않습니다).
+- A **Guides / MCP / Release notes** tab bar in the docs. The MCP tab is an API-style reference (overview, how to connect with an OAuth client or personal key, catalogue versions and why to reconnect, and per-service tool pages with read/write, required project role and OAuth scope, arguments, results, errors, preview and confirmation, an example call and the matching console screen), generated from the backend registry with a test that fails on drift.
+- A permission selector: choose services or tools to see the role, scope and approved operations they need; signed in, check which tools your project role and MCP connections actually allow (read-only). Signed-out readers see the static table.
+- A release-notes tab generated from `CHANGELOG.md` at build time, newest first, with an anchor per version (`#v-1.58.34`), in all nine languages.
+- `GET /api/v1/auth/mcp-tokens` and `/mcp-oauth/grants` now include each project's consented `operations` in `projects` (never Keystone roles).
 - 도메인 관리자용 예약 SSH 유예 정책 API를 추가했습니다. 예약 전과 후를 각각 0–120분으로 조절하거나 끌 수 있습니다.
 - 상주·외부 서버 예약이 끝나거나 **지금 끝내기**를 눌러도 기본 15분 동안 SSH로 파일을 복사할 수 있습니다. GPU를 쓰는 프로그램과 컨테이너만 종료하고 GPU를 차단하며, 반납이 확인되면 같은 GPU의 다음 예약이 바로 시작됩니다. 확인할 수 없으면 기존처럼 즉시 전체 정리합니다.
 - 예약 서버에 원래 있던 로그인 계정(이후에 만든 계정 포함)도 rootless Docker를 선택해 쓸 수 있습니다. `docker --context rootless`로 사용하며 기본 `docker`, 시스템 데몬과 컨테이너, `docker` 그룹은 바뀌지 않습니다. linger 없이 첫 명령에서 데몬이 시작하고, 추가한 항목은 서버에 기록되어 되돌릴 수 있습니다.

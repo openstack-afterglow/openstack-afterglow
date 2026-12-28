@@ -82,6 +82,9 @@ class RegistryEntry:
     destructive: bool = False
     minimum_catalogue_version: int = LEGACY_CATALOGUE_VERSION
     public_confirmation: bool = False
+    # Reference metadata only: the handler enforces these itself.
+    service_permission: str | None = None
+    management_role_required: bool = False
 
     def __post_init__(self) -> None:
         if self.effect == "external_mutation" and self.preview_builder is None:

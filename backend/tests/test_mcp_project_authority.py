@@ -956,7 +956,10 @@ async def test_issuance_creates_real_scoped_credentials_and_persists_snapshot(pr
         assert authority.decrypt_grant_secret(grant, owner.b, secondary) == "secret-" + owner.b
         assert "secret-" not in secondary.credential_ciphertext
         assert secondary.cleanup_pending is False
-        assert authority.grant_public_view(grant)["projects"] == authority.approved_project_metadata(grant)
+        public = authority.grant_public_view(grant)["projects"]
+        assert [{"id": row["id"], "name": row["name"]} for row in public] == authority.approved_project_metadata(grant)
+        # The consented operations are public; Keystone roles are not.
+        assert all(set(row) == {"id", "name", "operations"} and "read" in row["operations"] for row in public)
         assert "approved_projects" not in authority.grant_public_view(grant)
 
 

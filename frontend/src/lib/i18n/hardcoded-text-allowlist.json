@@ -964,6 +964,10 @@
 			"site_description: 'OpenStack VM + OverlayFS 배포 플랫폼',"
 		]
 	},
+	"src/lib/docs/ref/ko.ts": {
+		"reason": "Korean source dictionary of the MCP reference and release-note chrome; rendered through refMessages(locale) with the eight other locale dictionaries and checked for key parity by locales tests. Not application chrome.",
+		"lines": "all"
+	},
 	"src/lib/docs/additionalGuides.ts": {
 		"reason": "Canonical Korean documentation source, localized through translateDocGuide dictionaries before rendering; not application chrome.",
 		"lines": "all"
