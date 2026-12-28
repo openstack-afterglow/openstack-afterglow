@@ -12,6 +12,7 @@ nav_order: 8
 
 - 예약·정책·외부 서버·VPN·MCP·부트스트랩 관련 pytest 332 통과, 1건 건너뜀. 별도 MariaDB 11.4 빈 스키마에서 SQL148/149 적용 전 상태의 업그레이드·재실행·`CHECK` 거부 테스트 1건 통과.
 - `AFTERGLOW_TEST_GUEST_DOCKER=1 pytest tests/test_gpu_resident_limit_guest.py`: 4건 통과(그중 Ubuntu 22.04와 24.04 게스트 2건). 합성 GPU 장치, SSH/SFTP, 다른 사용자의 GPU 정책 유지, 우회 권한 감지 및 재접속을 검사했다. 실제 NVIDIA 하드웨어를 검증한 것은 아니다.
+- Ubuntu 24.04 `bash backend/tests/guest/reservation_rootless_docker.sh 24.04 docker.io`: `ALL-OK`. 조기 로그인에서 privileged rootless 및 CDI 경로로 노출한 합성 GPU 장치 열기가 거부되고, 같은 기존 rootful 데몬에는 영향이 없음을 확인했다.
 - 관련 Vitest 4파일 21건, 9개 언어 현지화 검사 및 experience catalogue, ruff check/format, 아키텍처 검사 통과. Svelte는 오류 0개, 이번 변경 범위 밖의 경고 17개.
 - 종료 뒤 기존 GPU 참조를 회수하면서 비GPU 작업을 안전하게 유지하는 것은 증명되지 않았다. 정규 종료·조기 종료 후 유예를 열지 않으며 주문형 VM의 부팅 시각도 변경하지 않았다. 운영 서버와 전체 `test:gate`는 실행하지 않았다.
 
