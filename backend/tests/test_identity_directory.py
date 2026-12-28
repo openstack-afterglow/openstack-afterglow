@@ -560,9 +560,7 @@ async def test_activity_card_covers_all_domains_without_a_filter(app, monkeypatc
     events.assert_awaited_once_with(limit=10, before_id=None)
 
 
-@pytest.mark.parametrize(
-    "path", ["/users/directory", "/projects/directory", "/groups/directory", "/users/activity"]
-)
+@pytest.mark.parametrize("path", ["/users/directory", "/projects/directory", "/groups/directory", "/users/activity"])
 async def test_only_system_administrators_read_the_listing(non_admin_client, path):
     assert (await non_admin_client.get(f"/api/v1/admin{path}")).status_code == 403
 
