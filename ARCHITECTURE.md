@@ -1442,6 +1442,10 @@ Motion 변경의 scoped review summary: API·store 계약·권한·배포·데�
 
 [`decodeStream.ts`](frontend/src/lib/utils/decodeStream.ts)는 `MarkdownMessage`·`ThinkingBlock`의 스트리밍 중 DOM 변화를 관찰해 새 글자만 CSS Custom Highlight로 투명하게 두고 `aria-hidden` 겹층에 임시 글리프를 그린다. 메시지 DOM·SSE·저장 내용은 바꾸지 않는다. [`reorder.ts`](frontend/src/lib/utils/reorder.ts)의 `reorderable` action과 `ReorderHandle`이 모델 목록, 모델 등급 체인, 제공자 계정·키, 작업 공간 도메인·프로젝트 표시 순서의 pointer·키보드 정렬을 소유한다. action은 `(from, to)`만 알리고 저장은 기존 소유자가 한다: 모델은 직렬 CAS `models/reorder`, 계정·키는 항목별 priority PATCH 후 재조회, 등급은 폼 저장, 작업 공간은 브라우저 preference다. API·schema 변경은 없다.
 
+### Lumen 모델 선택기의 표시 순서
+
+Lumen이 공급자 그룹의 기존 순서를 유지한 채 공급자 내 `display_order`를 계산한다. Afterglow의 `modelCatalog.ts`는 이미지 스튜디오와 공통 공급자 선택기(채팅·에이전트·오디오·임베딩·Decisions), 채팅 퀵 메뉴에 그 순위만 적용한다. 여러 모델 종류 응답을 합쳐도 순위가 비교 가능하며, 순위가 없는 응답은 기존 입력 순서로 표시한다. 관리자 레지스트리도 표시 순위를 사용하므로 드래그 CAS의 기준이 서버와 일치한다. MCP 연결·API 키 발급 화면은 모델이 아니라 서비스와 스코프를 선택하며, 키를 사용하는 호환 모델 목록은 Lumen에서 정렬된다. 모델 등급 fallback과 최근 모델 후보 선정은 그대로다. 새 Lumen만 먼저 반영하면 구 Afterglow의 관리자 화면이 저장 rank로 재정렬해 CAS 409를 받을 수 있으므로 Afterglow를 함께 반영하거나 먼저 반영한다.
+
 ### 관리자 기능별 탐색
 
 [`frontend/src/lib/config/nav.ts`](frontend/src/lib/config/nav.ts)의 `adminNavSections`는 모든 폭의 관리자 전체 메뉴·서비스 sidebar와 `CmdPalette`의 공유 route 분류다. 별도 서비스 그룹 없이 Drover·클러스터 템플릿은 컨테이너, Lumen·채팅 통계·사용자 쿼터·모델 설정·도구 설정은 Lumen, Waygate는 네트워크에 속한다. Palimpsest는 기존 `NavItem.topLevel`을 가진 단일 목적지로 독립 링크를 렌더링한다. 그룹 자동 확장은 선언된 item 경로와 slash descendant를 따르며, 기존 URL·개별 service/beta gate·API 권한·Waygate 프로젝트 범위·사용자 메뉴는 바뀌지 않는다.

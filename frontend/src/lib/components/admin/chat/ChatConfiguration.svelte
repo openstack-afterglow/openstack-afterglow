@@ -30,7 +30,7 @@
 	import type { ModelCapabilities } from '$lib/api/chatContracts';
 	import { mediaGateReadiness, mediaReadyLabel } from '$lib/api/mediaReadiness';
 	import { modelBillingReason } from '$lib/api/modelDomainBilling';
-	import type { DomainBillingReadiness } from '$lib/api/modelCatalog';
+	import { applyModelDisplayOrder, type DomainBillingReadiness } from '$lib/api/modelCatalog';
 	import { t as studioT } from '$lib/i18n/ns/chat-studio';
 	import ModelMediaPricingEditor from './ModelMediaPricingEditor.svelte';
 	import ModelTiersSettings from './ModelTiersSettings.svelte';
@@ -199,6 +199,7 @@
 		id: number;
 		provider_id: number;
 		sort_order: number;
+		display_order?: number | null;
 		model_name: string;
 		api_model_name?: string;
 		api_provider: string;
@@ -1063,9 +1064,23 @@
 
 	function sortModels(rows: Model[]): Model[] {
 		const providerRanks = new Map(providers.map((provider) => [provider.id, provider.sort_order ?? 0]));
-		return rows.toSorted((a, b) =>
+		const groups = new Map<number, Model[]>();
+		for (const row of rows.toSorted((a, b) =>
 			(providerRanks.get(a.provider_id) ?? 0) - (providerRanks.get(b.provider_id) ?? 0)
-			|| a.provider_id - b.provider_id || (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id);
+			|| a.provider_id - b.provider_id || (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id)) {
+			const group = groups.get(row.provider_id);
+			if (group) group.push(row);
+			else groups.set(row.provider_id, [row]);
+		}
+		return [...groups.values()].flatMap(applyModelDisplayOrder);
+	}
+
+	// Lumen stores a zero-based permutation; mirror its one-based display rank when it sends one.
+	function rankModelOrder(ids: number[], byId: Map<number, Model>) {
+		return ids.map((id, sort_order) => {
+			const row = byId.get(id)!;
+			return row.display_order == null ? { ...row, sort_order } : { ...row, sort_order, display_order: sort_order + 1 };
+		});
 	}
 
 	function rememberModelOrders(rows: Model[]) {
@@ -1123,7 +1138,7 @@
 					}, requestToken, requestProjectId);
 					if (!current()) return;
 					const byId = new Map(saved.map((row) => [row.id, row]));
-					savedModelOrders.set(providerId, orderedIds.map((id, sort_order) => ({ ...byId.get(id)!, sort_order })));
+					savedModelOrders.set(providerId, rankModelOrder(orderedIds, byId));
 					invalidateChatModels();
 				}
 				if (!current()) return;
@@ -1139,7 +1154,10 @@
 			pendingModelOrders.clear();
 			++modelOrderRevision;
 			const savedById = new Map([...savedModelOrders.values()].flat().map((row) => [row.id, row]));
-			models = sortModels(models.map((row) => ({ ...row, sort_order: savedById.get(row.id)?.sort_order ?? row.sort_order })));
+			models = sortModels(models.map((row) => {
+				const saved = savedById.get(row.id);
+				return saved ? { ...row, sort_order: saved.sort_order, display_order: saved.display_order } : row;
+			}));
 			modelOrderSaveError = caught instanceof ApiError && caught.status === 409
 				? t('pricing.modelOrderConflict')
 				: t('pricing.modelOrderSaveFailed', { status: caught instanceof ApiError ? ` (${caught.status})` : '' });
@@ -1167,7 +1185,7 @@
 		const orderedIds = expectedIds.map((id) => visibleIds.has(id) ? reordered[visibleIndex++] : id);
 		if (orderedIds.every((id, index) => id === expectedIds[index])) return;
 		const byId = new Map(models.map((row) => [row.id, row]));
-		const orderedModels = orderedIds.map((id, sort_order) => ({ ...byId.get(id)!, sort_order }));
+		const orderedModels = rankModelOrder(orderedIds, byId);
 		let providerIndex = 0;
 		models = models.map((row) => row.provider_id === source.provider_id ? orderedModels[providerIndex++] : row);
 		const revision = ++modelOrderRevision;
@@ -2341,7 +2359,7 @@
 								{#if m.model_name !== publicModelName(m)}
 									<div class="mt-0.5 break-all">{#snippet rich103markup1(text: string)}<code class="font-mono">{text}</code>{/snippet}<RichText segments={t.rich('configuration.internalRoutingIdentifier', { v0: m.model_name })} tags={{ markup1: rich103markup1 }} /></div>
 								{/if}
-								<div class="mt-0.5">{t('pricing.displayOrder', { order: formatNumber(m.sort_order ?? 0) })}</div>
+								<div class="mt-0.5">{t('pricing.displayOrder', { order: formatNumber(m.display_order ?? m.sort_order ?? 0) })}</div>
 								{#if m.catalog_entry}<div class="mt-1 text-xs text-ink-2">{nativeT('catalog.verified', { date: m.catalog_entry.verified_at })}</div><div class="flex flex-wrap gap-2">{#each m.catalog_entry.source_urls as source (source)}{#if catalogSourceUrl(source)}<a class="break-all underline" href={catalogSourceUrl(source)} target="_blank" rel="noreferrer">{nativeT('catalog.source')}</a>{/if}{/each}</div>{/if}
 							</div>
 							<div class="mt-1 text-xs text-[var(--color-ink-2)]">
