@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 
 from app.api.deps import require_domain_manager, require_project_write
 from app.models.activity import ActivityLog
-from app.models.db import GpuResidentInstance
+from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_external_server import GpuExternalServer
 from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
@@ -27,8 +27,10 @@ from app.services import (
     gpu_resident_capabilities,
     gpu_resident_expiry,
     gpu_resident_ssh,
+    gpu_resident_volume_loans,
     gpu_shared_volumes,
 )
+from app.services import gpu_booking_access_window as access_window
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_cleanup_guest as guest
 from app.services import gpu_resident_disconnect as disconnect
@@ -268,6 +270,10 @@ async def test_bookings_and_other_work_are_refused_during_it(metal):
     assert await refusal(gpu_external_servers.recheck(MANAGER, row.resident_id)) == (404, "gpu_resident_not_found")
     refused = await refusal(gpu_resident.remove_resident(MANAGER, row.resident_id))
     assert refused == (409, "gpu_resident_disconnect_running")
+    # No volume, borrowed or new, can be attached either.
+    async with metal.factory() as session:
+        admit = gpu_resident_volume_loans._admit(session, row.resident_id, PROJECT, DOMAIN, "alice", 1, False)
+        assert await refusal(admit) == (404, "gpu_resident_not_found")
 
 
 async def test_a_connection_lost_in_the_last_stage_ends_clearly(metal):
@@ -664,3 +670,28 @@ async def test_the_delete_action_refuses_an_external_server(metal):
     assert refused == (409, gpu_resident_capabilities.UNSUPPORTED)
     assert (await read(metal.env, row.resident_id)).status == "ready"
     assert ALICE["is_domain_manager"] is False
+
+
+@pytest.mark.parametrize("minutes", [-10, 65])
+async def test_an_open_login_window_stands_in_the_way(metal, minutes):
+    """Before and after the booked time the account is open although no GPU time is running."""
+    row = await external(metal)
+    await book(row)
+    await tick(start=later(minutes) if minutes > 0 else NOW)
+    async with metal.factory() as session:
+        item = (
+            await session.scalars(select(GpuReservation).where(GpuReservation.resident_id == row.resident_id))
+        ).one()
+        item.instance_id = row.instance_id or str(uuid4())
+        item.resource_released_at = None
+        if minutes > 0:
+            item.status, code = "completed", "access_open"
+            phase = {"phase": "post", "post_until": base._db_time(later(minutes + 10)).isoformat()}
+        else:
+            item.status, code = "scheduled", "bookings"
+            phase = {"phase": "pre", "opened_at": base._db_time(NOW).isoformat()}
+        item.instance_request = access_window.with_state(item, **phase)
+        await session.commit()
+    assert (await disconnect.preview(MANAGER, row.resident_id))["blockers"] == [code]
+    assert await refusal(ask(row)) == (409, f"gpu_resident_disconnect_{code}")
+    assert metal.guest.starts() == [] and (await read(metal.env, row.resident_id)).status == "ready"
