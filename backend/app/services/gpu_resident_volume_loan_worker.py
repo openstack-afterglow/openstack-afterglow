@@ -22,6 +22,7 @@ from app.services import (
     nova,
     volume_transfers,
 )
+from app.services import gpu_booking_access_window as access_window
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_packages as packages
 from app.services import gpu_resident_volume_loan_access as source_access
@@ -432,7 +433,8 @@ def _access_closing(row, booking, now):
         and booking is not None
         and booking.instance_id is not None
         and booking.resource_released_at is None
-        and base._db_time(now) < booking.ends_at + SETTLE
+        # While login goes on after the booking, its volumes stay for copying data.
+        and base._db_time(now) < access_window.withdraw_until(booking) + SETTLE
     )
 
 

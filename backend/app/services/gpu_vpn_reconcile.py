@@ -307,8 +307,7 @@ async def plan_profiles(session, gateway: GpuVpnGateway, now: datetime) -> dict[
                 GpuReservation.domain_id == gateway.domain_id,
                 GpuReservation.resident_id.in_(list(residents) or [""]),
                 GpuReservation.user_id.in_([row.user_id for row in profiles] or [""]),
-                GpuReservation.status.in_(base._HELD),
-                GpuReservation.ends_at > stamp,
+                access_window.may_log_in(stamp),
             )
         )
     ).all()
@@ -321,7 +320,9 @@ async def plan_profiles(session, gateway: GpuVpnGateway, now: datetime) -> dict[
                 continue
             plan.needed = True
             if residents[resident_id].address and (
-                (booking.status == "active" and booking.starts_at <= stamp) or access_window.open_pre(booking, stamp)
+                (booking.status == "active" and booking.starts_at <= stamp)
+                or access_window.open_pre(booking, stamp)
+                or access_window.open_post(booking, stamp)
             ):
                 active.add(resident_id)
         plan.destinations = [destination(residents[key]) for key in sorted(active)]

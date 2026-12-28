@@ -217,8 +217,7 @@ async def _bookings(session, domain: str, user: str, now: datetime) -> dict[str,
             GpuReservation.mode == "resident",
             GpuReservation.domain_id == domain,
             GpuReservation.user_id == user,
-            GpuReservation.status.in_(base._HELD),
-            GpuReservation.ends_at > base._db_time(now),
+            access_window.may_log_in(base._db_time(now)),
         )
         .order_by(GpuReservation.starts_at.desc())
     )
@@ -226,7 +225,11 @@ async def _bookings(session, domain: str, user: str, now: datetime) -> dict[str,
     for row in rows:
         resident_id = row.resident_id
         if resident_id and found.get(resident_id, ("",))[0] != "active":
-            ready = row.status == "active" or access_window.open_pre(row, base._db_time(now))
+            stamp = base._db_time(now)
+            lingering = access_window.open_post(row, stamp)
+            if row.status == "completed" and not lingering:
+                continue
+            ready = row.status == "active" or lingering or access_window.open_pre(row, stamp)
             found[resident_id] = ("active", row.access_user) if ready else ("scheduled", None)
     return found
 

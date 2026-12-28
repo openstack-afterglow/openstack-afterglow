@@ -35,9 +35,10 @@ CONFIG_UNSUPPORTED = "gpu_resident_ssh_config_unsupported"
 CONFIG_INVALID = "gpu_resident_ssh_config_invalid"
 PROCESSES_REMAIN = "gpu_resident_processes_remain"
 PRE_ACCESS_UNVERIFIED = "gpu_booking_pre_access_unverified"
+POST_ACCESS_UNVERIFIED = "gpu_booking_post_access_unverified"
 ACCOUNT_REFUSED = "gpu_resident_account_refused"
 # These concern one booking and say nothing about the instance itself.
-BOOKING_FAILURES = frozenset({PROCESSES_REMAIN, ACCOUNT_REFUSED, PRE_ACCESS_UNVERIFIED})
+BOOKING_FAILURES = frozenset({PROCESSES_REMAIN, ACCOUNT_REFUSED, PRE_ACCESS_UNVERIFIED, POST_ACCESS_UNVERIFIED})
 # Only for a server outside of OpenStack, whose manager set the login up by hand.
 UNREACHABLE = "gpu_external_unreachable"
 LOGIN_FAILED = "gpu_external_login_failed"
@@ -47,6 +48,7 @@ _ACCESS_FAILURES = {
     66: CONFIG_INVALID,
     67: ACCOUNT_REFUSED,
     68: PRE_ACCESS_UNVERIFIED,
+    69: POST_ACCESS_UNVERIFIED,
     75: PROCESSES_REMAIN,
 }
 _GRANT_AGAIN = 65
@@ -309,7 +311,7 @@ async def _access(
     status, output = result if isinstance(result, tuple) else (result, b"")
     if status not in (0, _GRANT_AGAIN):
         error = ManagementSshError(_ACCESS_FAILURES.get(status, UNAVAILABLE))
-        if status == 68:
+        if status in (68, 69):
             error.limit_observation = next(iter(parse(output).values()), None)
         raise error
     return status, parse(output)
@@ -400,6 +402,36 @@ async def grant_pre_access(
         raise ManagementSshError(PRE_ACCESS_UNVERIFIED)
 
 
+def _gpu_argument(resident: GpuResidentInstance, indices: list[int] | None) -> str:
+    return (",".join(map(str, indices)) if indices else "all") if resident.gpu_count else ""
+
+
+async def grant_post_access(
+    resident: GpuResidentInstance,
+    address: str,
+    reservation_id: str,
+    user: str,
+    public_keys: str,
+    until: datetime,
+    indices: list[int] | None = None,
+) -> None:
+    """End the GPU use of an ended booking and keep login. It returns only when nothing of the account holds a GPU."""
+    booking, account = str(UUID(reservation_id)), _booking_account(resident, user)
+    status, results = await _access(
+        resident,
+        address,
+        "post",
+        account,
+        booking,
+        _expiry(until),
+        _gpu_argument(resident, indices),
+        stdin=normalize_ssh_public_keys(public_keys),
+        reports=True,
+    )
+    if status != 0 or (results.get((account, booking)) or {}).get("state") != "enforced":
+        raise ManagementSshError(POST_ACCESS_UNVERIFIED)
+
+
 async def extend(
     resident: GpuResidentInstance,
     address: str,
@@ -441,12 +473,16 @@ async def revoke(
     indices: list[int] | None = None,
     *,
     pre_only: bool = False,
+    gpus_released: bool = False,
 ) -> dict:
-    """Only a successful, validated audit permits release of the allocation."""
+    """Only a successful, validated audit permits release of the allocation.
+
+    ``gpus_released``: the GPUs were verified as free before, and may belong to another booking now.
+    """
     account = _booking_account(resident, user)
     if not resident.ssh_host_key:
         raise ManagementSshError(UNAVAILABLE)
-    gpus = (",".join(map(str, indices)) if indices else "all") if resident.gpu_count else ""
+    gpus = "" if gpus_released else _gpu_argument(resident, indices)
     args = ["revoke", account, str(UUID(reservation_id)), gpus]
     if pre_only:
         args[-1] = ""  # Other users' allocations are not part of an early SSH-only grant.
@@ -464,16 +500,18 @@ async def revoke(
 
 
 async def sync(
-    resident: GpuResidentInstance, address: str, bookings: list[tuple[str, str, bool, list[int] | None]]
+    resident: GpuResidentInstance, address: str, bookings: list[tuple[str, str, str, list[int] | None]]
 ) -> tuple[bool, dict]:
-    """Close every account without a booking; ``bookings`` are (user, reservation, active) not withdrawn yet.
+    """Close every account without a booking; ``bookings`` are (user, reservation, state) not withdrawn yet.
+
+    The state is ``active``, ``post`` (login without GPUs after the booking) or ``held``.
 
     Returns True when the access of an active booking is not in place as root-owned files and must be granted again.
     """
     entries = [
-        f"{'active' if active else 'held'}:{_booking_account(resident, user)}:{UUID(reservation_id)}"
-        + (f":{_limit_argument(resident, indices)}" if active else "")
-        for user, reservation_id, active, indices in bookings
+        f"{state}:{_booking_account(resident, user)}:{UUID(reservation_id)}"
+        + (f":{_limit_argument(resident, indices)}" if state == "active" else "")
+        for user, reservation_id, state, indices in bookings
     ]
     status, results = await _access(resident, address, "sync", *entries, reports=bool(entries))
     return status == _GRANT_AGAIN, results

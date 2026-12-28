@@ -21,8 +21,10 @@ def test_script_parses_and_never_touches_home_files():
     from app.services.gpu_resident_end_guest import END_AUDIT
 
     compile(END_AUDIT.split("<<'PY'\n")[1].rsplit("\nPY\n", 1)[0], "resident-end", "exec")
-    # One command line argument; Linux limits it to 128 KiB.
-    assert len(ACCESS_SCRIPT.encode()) < 60_000
+    # The login shell gets the quoted script as one argument; Linux limits it to 128 KiB.
+    from app.services.gpu_resident_ssh import root_script
+
+    assert len(root_script(ACCESS_SCRIPT, *["x" * 100] * 6).encode()) < 100_000
 
 
 STUBS = r"""

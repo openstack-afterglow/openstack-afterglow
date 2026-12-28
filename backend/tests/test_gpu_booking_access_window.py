@@ -34,8 +34,8 @@ async def test_settings_are_domain_scoped_and_manager_only(window_store, monkeyp
         assert result.headers["cache-control"] == "no-store"
         assert result.json() == {
             **default,
-            "post_available": False,
-            "post_unavailable_reason": "gpu_booking_post_access_unverified",
+            "post_available": True,
+            "post_unavailable_reason": None,
         }
         for invalid in ({"pre_minutes": -1}, {"post_minutes": 121}, {"pre_enabled": 1}, {"post_minutes": "5"}):
             assert (await api.put(SETTINGS, json={**default, **invalid})).status_code == 422

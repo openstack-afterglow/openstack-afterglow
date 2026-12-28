@@ -354,7 +354,7 @@ def _session_end_status(row: GpuReservation) -> str | None:
     if row.mode != "resident" or row.status != "completed" or not row.instance_id:
         return None
     if row.resource_released_at is None:
-        return "checking"
+        return "login_open" if access_window.journal(row).get("phase") == "post" else "checking"
     return "ended" if row.session_end_report and row.session_end_report.get("clean") else None
 
 

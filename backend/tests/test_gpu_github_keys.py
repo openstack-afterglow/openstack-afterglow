@@ -282,7 +282,8 @@ async def test_editing_keeps_replaces_and_leaves_the_github_account(lane, github
     pasted = await edit(fresh, ssh_public_key=ED25519)
     assert pasted["ssh_access"]["method"] == "key"
     row = await base._read_reservation(booking["reservation_id"])
-    assert (row.ssh_public_key, row.instance_request) == (ED25519, {"resident_id": lane.resident_id})
+    request = {key: value for key, value in row.instance_request.items() if not key.startswith("_")}
+    assert (row.ssh_public_key, request) == (ED25519, {"resident_id": lane.resident_id})
     assert (await edit(pasted, github_username="octocat"))["ssh_access"]["method"] == "github"
 
 

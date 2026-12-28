@@ -259,18 +259,19 @@ async def my_current_and_upcoming(principal: dict, *, include_future: bool = Fal
             .outerjoin(GpuResidentVpn, GpuResidentVpn.resident_id == GpuReservation.resident_id)
             .where(
                 base._owned_scope(project_id, domain_id, user_id),
-                GpuReservation.status.in_(base._HELD),
+                access_window.may_log_in(stamp),
                 *window,
-                GpuReservation.ends_at > stamp,
             )
             .order_by(GpuReservation.starts_at, GpuReservation.reservation_id)
             .limit(_BOOKING_NOTICE_LIMIT)
         )
         items = []
         for row, private_only, instance_name in rows:
+            if row.status == "completed" and not access_window.open_post(row, stamp):
+                continue
             # Do not suggest that access is ready before the worker opens it.
             window = access_window.login_window(row, now)
-            ready = (row.status == "active" and row.starts_at <= stamp) or access_window.open_pre(row, stamp)
+            ready = (row.status == "active" and row.starts_at <= stamp) or window["phase"] in {"pre", "post"}
             access = base._access_dto(row, now) if ready else None
             items.append(
                 {

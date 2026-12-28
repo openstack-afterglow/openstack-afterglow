@@ -83,7 +83,7 @@ async def test_only_own_bookings_in_current_domain_and_vm_project(store, monkeyp
             "ends_at": gpu_reservations._iso(active.ends_at),
             "phase": "compute",
             "pre_limit": None,
-            "post_available": False,
+            "post_available": True,
         },
     }
     assert items[1]["ssh_command"] is None

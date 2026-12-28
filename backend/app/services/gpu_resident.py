@@ -1309,11 +1309,16 @@ async def _sync_accounts(row: GpuResidentInstance, address: str, host_key: str, 
             )
         ).all()
     current = [item for item in bookings if item.status == "active" and item.ends_at > base._db_time(now)]
+    lingering = [item for item in bookings if access_window.open_post(item, base._db_time(now))]
+
+    def state(item: GpuReservation) -> str:
+        return "active" if item in current else "post" if item in lingering else "held"
+
     try:
         again, results = await gpu_resident_ssh.sync(
             row,
             address,
-            [(item.access_user, item.reservation_id, item in current, _chosen_gpus(item, row)) for item in bookings],
+            [(item.access_user, item.reservation_id, state(item), _chosen_gpus(item, row)) for item in bookings],
         )
     except gpu_resident_ssh.ManagementSshError as exc:
         if str(exc) != gpu_resident_ssh.PROCESSES_REMAIN:
@@ -1321,6 +1326,10 @@ async def _sync_accounts(row: GpuResidentInstance, address: str, host_key: str, 
         # The account is closed; only its last processes do not end. That must not take the instance from others.
         _logger.warning("Processes of an ended GPU booking remain (resident=%s)", row.resident_id)
         return
+    for item in lingering:
+        if (results.get((item.access_user, item.reservation_id)) or {}).get("state") != "enforced":
+            # The guest closed the account. The full cleanup in this same pass confirms it.
+            await _record_post(item, now, "post", phase="closing", post_error=gpu_resident_ssh.POST_ACCESS_UNVERIFIED)
     for item in current:
         result = results.get((item.access_user, item.reservation_id))
         if again and result is None:
@@ -1557,6 +1566,8 @@ async def _revoke_grant_on_guest(row: GpuReservation, resident: GpuResidentInsta
     args = resident, resident.floating_ip, row.reservation_id, row.access_user, _chosen_gpus(row, resident)
     if access_window.held_pre(row):
         return await gpu_resident_ssh.revoke(*args, pre_only=True)
+    if access_window.gpus_released(row):
+        return await gpu_resident_ssh.revoke(*args, gpus_released=True)
     return await gpu_resident_ssh.revoke(*args)
 
 
@@ -1625,6 +1636,97 @@ async def _revoke(row: GpuReservation, now: datetime) -> None:
             "GPU resident access revocation remains unresolved (reservation=%s)", row.reservation_id, exc_info=True
         )
         await _mark_revocation_pending(row, now, "gpu_resident_access_unavailable")
+
+
+async def _record_post(row: GpuReservation, now: datetime, expected: str, **changes) -> GpuReservation | None:
+    """Move the end of a booking one phase on; None when something else decided about it meanwhile."""
+    async with base._storage() as session:
+        stored = await session.get(GpuReservation, row.reservation_id, with_for_update=True, populate_existing=True)
+        if (
+            stored is None
+            or stored.status != "completed"
+            or stored.resource_released_at is not None
+            or access_window.journal(stored).get("phase") != expected
+        ):
+            return None
+        stored.instance_request = access_window.with_state(stored, **changes)
+        stored.updated_at = base._db_time(now)
+        await session.commit()
+        return stored
+
+
+async def _ask_post_access(row: GpuReservation, until: datetime) -> str | None:
+    """Ask the guest to end the GPU use and to keep login; the reason when that is not confirmed."""
+    from app.services import gpu_external_servers
+
+    resident = await _read_resident(row.resident_id) if row.resident_id else None
+    if (
+        resident is None
+        or resident.domain_id != row.domain_id
+        or (resident.status, resident.instance_id) != ("ready", row.instance_id)
+        or not (resident.floating_ip and row.access_user and row.ssh_public_key)
+    ):
+        return "gpu_resident_not_ready"
+    try:
+        await base._verify_booking_owner(row)
+        if gpu_resident_capabilities.is_external(resident):
+            if gpu_external_servers.backing_off(resident.resident_id):
+                return gpu_resident_ssh.UNREACHABLE
+        elif blocker := await _server_blocker(resident):
+            return blocker
+        await gpu_resident_ssh.grant_post_access(
+            resident,
+            resident.floating_ip,
+            row.reservation_id,
+            row.access_user,
+            gpu_github_keys.granted_keys(row),
+            until,
+            _chosen_gpus(row, resident),
+        )
+    except DispatcherUnavailable:
+        raise
+    except gpu_resident_ssh.ManagementSshError as exc:
+        return str(exc)
+    except HTTPException:
+        return "gpu_booking_post_access_refused"
+    except Exception:
+        _logger.warning("Login after a booking could not be opened (reservation=%s)", row.reservation_id, exc_info=True)
+        return "gpu_resident_access_unavailable"
+    return None
+
+
+async def _end_booking(row: GpuReservation, now: datetime) -> None:
+    """At the end of a booking take back its GPUs; its account follows now, or later when login may go on.
+
+    Only an answer of the guest that nothing of the account holds a GPU hands the GPUs on. Without it the full cleanup
+    follows at once, and the GPUs stay reserved until that is confirmed, as they were before there was a window.
+    """
+    phase = access_window.journal(row).get("phase")
+    if row.status == "completed" and phase in {"compute", "posting", "post"}:
+        stamp = base._db_time(now)
+        async with base._storage() as session:
+            if phase == "post":
+                if not await access_window.post_due(session, row, stamp):
+                    return
+                until = None
+            else:
+                until = await access_window.post_end(session, row, stamp) if phase == "compute" else None
+        error = None
+        if until is not None:
+            claimed = await _record_post(row, now, phase, phase="posting", post_until=until.isoformat())
+            if claimed is None:
+                return
+            row, phase = claimed, "posting"
+            error = await _ask_post_access(row, until)
+            if error is None:
+                opened = base._iso(max(now, base._clock()))
+                if await _record_post(row, now, phase, phase="post", gpus_released_at=opened) is not None:
+                    return
+        # An interrupted request is never sent again: what the guest did with it is not known.
+        row = await _record_post(row, now, phase, phase="closing", **({"post_error": error} if error else {}))
+        if row is None:
+            return
+    await _revoke(row, now)
 
 
 async def _legacy_account_owner(row: GpuReservation) -> bool:
@@ -1714,7 +1816,12 @@ async def _claim_grant(
         if any(
             _same_account(other, stored.user_id)
             or other.access_user == access_user
-            or (not pre and not access_window.held_pre(other) and _shares_gpu(other, stored.gpu_indices))
+            or (
+                not pre
+                and not access_window.held_pre(other)
+                and not access_window.gpus_released(other)
+                and _shares_gpu(other, stored.gpu_indices)
+            )
             for other in pending
         ):
             return False
@@ -2043,7 +2150,7 @@ async def resident_tick(*, now: datetime | None = None) -> int:
         await gpu_resident_status.record_check(resident.resident_id, completed=completed)
         processed += 1
     for reservation in ended:
-        await _revoke(reservation, clock)
+        await _end_booking(reservation, clock)
         processed += 1
     for reservation in grants:
         try:

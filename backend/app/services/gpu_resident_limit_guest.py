@@ -407,8 +407,9 @@ clear_limit() {
     remove_boot
 }
 
-# Only use this for an account that has not had compute access for the marked booking. Updating the device policy does
-# not revoke open files or contexts. The caller closes the account on any failure, without clearing the deny policy.
+# Updating the device policy does not revoke open files or contexts. The account must not have had compute access for the
+# marked booking, or the caller ends every holder afterwards (``end_audit release``). The caller closes the account on any
+# failure, without clearing the deny policy.
 deny_all_gpus() { # booking
     local booking_id=$1
     booked=() ways='' limit_reason=''

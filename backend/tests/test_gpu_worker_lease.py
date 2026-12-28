@@ -123,7 +123,7 @@ async def test_resident_tick_stops_at_lease_loss_but_survives_one_resident_failu
     residents = [SimpleNamespace(resident_id=f"r{index}") for index in range(3)]
     seen = []
 
-    calls = iter([["domain"], residents, [], []])
+    calls = iter([["domain"], residents, [], [], []])
 
     class _Result:
         def scalars(self):
@@ -141,6 +141,8 @@ async def test_resident_tick_stops_at_lease_loss_but_survives_one_resident_failu
 
         async def execute(self, _query):
             return _Result()
+
+        scalars = execute
 
     async def advance(resident, _now):
         seen.append(resident.resident_id)

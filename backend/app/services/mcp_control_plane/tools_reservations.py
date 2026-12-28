@@ -231,7 +231,7 @@ async def _connection(context: ConsumerCloudContext, args: BookingId) -> Connect
     window = row.get("login_window") or {}
     access = (
         (row["access"] or {})
-        if window.get("phase") == "pre"
+        if window.get("phase") in {"pre", "post"}
         or (row["status"] == "active" and datetime.fromisoformat(row["ends_at"]) > datetime.now(UTC))
         else {}
     )
