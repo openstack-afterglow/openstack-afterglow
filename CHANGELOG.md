@@ -13,6 +13,8 @@
 - Image Studio is now an edge-to-edge gallery: pictures keep their own aspect ratio in justified rows without cropping, details appear on hover, focus or in a large viewer, and a small docked prompt moves to a centered (full screen on phones) overlay with all options when you start typing. Running, failed and canceled jobs are tiles in the grid; the separate result and browser-job sections are gone.
 - 갤러리 이미지는 화면 근처에 온 것만 한 번에 최대 4개씩 내려받고, 받은 이미지는 탭을 바꿔도 다시 받지 않습니다. 완성된 이미지에는 점 효과 대신 단순한 자리 표시를 씁니다.
 - Gallery images download only near the viewport, at most four at a time, are not downloaded again after a tab switch, and use a plain placeholder instead of the dot effect.
+- 이미지 변형을 제공하는 Lumen이면 갤러리·작업 타일은 512px, 상세 화면과 새 결과는 1600px WebP를 받고 **다운로드**는 원본을 받습니다. 제공하지 않거나 요청이 거절되면 지금처럼 원본을 씁니다. 갤러리 이미지는 서버가 `private`로 표시한 경우에만 브라우저가 보관하고 `ETag`로 다시 확인하므로, 공유 해제·삭제는 이미 받은 화면에 최대 그 보관 시간(Lumen 기본 1시간)만큼 늦게 반영될 수 있습니다.
+- With a Lumen that offers image renditions, gallery and job tiles load 512px WebP copies, the viewer and new results 1600px copies, and Download saves the full file; otherwise the full file is used as before. The browser keeps a gallery image only when the server marks it private and revalidates it by ETag, so an unshare or delete can take up to that lifetime (one hour in Lumen) to reach a copy that is already loaded.
 
 ## [1.58.35] - 2026-12-28 (UTC)
 

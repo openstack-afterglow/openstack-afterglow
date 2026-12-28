@@ -3,6 +3,8 @@
 - [x] 1.1 Ratio helpers from stored or requested dimensions
 - [x] 1.2 Bounded, caching object-URL loader and lazy tile
 - [x] 1.3 Single thumbnail source function
+- [x] 1.4 Thumbnail and preview copies with fallback to the full file
+- [x] 1.5 Proxy revalidation and private caching for gallery images, with contract tests
 
 ## 2. Gallery
 

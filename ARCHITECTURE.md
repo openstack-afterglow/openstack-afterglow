@@ -2,7 +2,7 @@
 
 ## Overview
 
-**Image Studio 갤러리 (source/local):** `/dashboard/chat/images`는 채팅처럼 full-bleed인 사진 보기다. `ImageGallery.svelte`가 `mine`/`shared` 탭, 저장된 `width`/`height`(없으면 요청 크기, 그다음 1:1 — `galleryLayout.ts`)로 자리를 먼저 잡는 justified row 격자, 뷰별 cursor 페이지 캐시(탭 전환은 다시 조회하지 않음)와 상세 화면을 소유한다. `ImageStudio.svelte`는 실행 상태 기계와 composer를 소유하고 현재 실행·이 브라우저의 다른 작업을 `lead` snippet 타일로 격자에 넣는다. composer는 하단 dock과 중앙 modal(`use:dialogFocus`)이 같은 DOM 노드이며 textarea를 바꾸지 않는다. 이미지 바이트는 페이지 하나의 `imageCache.ts`(동시 4건, 화면 400px 안에서만 요청, 대기자가 없으면 취소, object URL LRU 240)를 지나며 로그인·프로젝트 전환·권한 철회 때 전부 revoke한다. 격자 이미지의 출처는 `imageStudioApi.galleryThumbnail` 하나이고 현재는 원본 자산을 받는다(thumbnail API 없음). API·BFF·Lumen 계약은 바뀌지 않으며 영상 생성·영상 갤러리는 없다.
+**Image Studio 갤러리 (source/local):** `/dashboard/chat/images`는 채팅처럼 full-bleed인 사진 보기다. `ImageGallery.svelte`가 `mine`/`shared` 탭, 저장된 `width`/`height`(없으면 요청 크기, 그다음 1:1 — `galleryLayout.ts`)로 자리를 먼저 잡는 justified row 격자, 뷰별 cursor 페이지 캐시(탭 전환은 다시 조회하지 않음)와 상세 화면을 소유한다. `ImageStudio.svelte`는 실행 상태 기계와 composer를 소유하고 현재 실행·이 브라우저의 다른 작업을 `lead` snippet 타일로 격자에 넣는다. composer는 하단 dock과 중앙 modal(`use:dialogFocus`)이 같은 DOM 노드이며 textarea를 바꾸지 않는다. 이미지 바이트는 페이지 하나의 `imageCache.ts`(동시 4건, 화면 400px 안에서만 요청, 대기자가 없으면 취소, object URL LRU 240)를 지나며 로그인·프로젝트 전환·권한 철회 때 전부 revoke한다. 표시할 파일은 `imageStudio.ts`의 `imageRendition` 하나가 정한다. 응답에 `thumbnail_url`/`preview_url`이 있으면(Lumen의 이미지 variant) 격자·작업 타일은 `?variant=thumb`, 상세와 새 결과는 `?variant=preview`, 저장은 원본이고, 없거나 요청이 거절되면 원본을 쓴다. 이미지 요청은 `cache` 옵션 없이 보낸다. Lumen BFF는 갤러리 자산·자산 다운로드 GET에만 `If-None-Match`를 추가로 전달하고, 갤러리 자산의 200/304가 `private`(`no-store`·`public` 없음)일 때만 상위 `Cache-Control`·`ETag`·`Vary`를 유지한다(목록·오류·그 밖은 `no-store`). 따라서 공유 해제·삭제는 이미 받은 브라우저에 상위 `max-age`(Lumen 1시간)만큼 늦게 반영될 수 있다. 영상 생성·영상 갤러리는 없다.
 
 **생성 이미지 대기·도착 효과 (source/local):** `frontend/src/lib/imageEffect/`가 설정(`config.ts`: 기본 조합 `fbm`+`halftone`, 패턴·리빌 각 9종), 패턴 필드(`patterns.ts`), WebGL 2 셰이더(`renderer.ts`), 단일 애니메이션 루프(`stage.ts`)와 WebGL 2 없는 2D/CSS 경로(`fallback.ts`)를 소유한다. 화면 경계는 `ImageEffectBox.svelte` 하나이며 채팅(`ChatImageProgress`, `GeneratedImagePreview`)과 Image Studio(대기 타일, 이 화면에서 요청한 결과)가 사용한다. Image Studio의 완성된 갤러리·복원·상세 이미지는 효과 없이 `LazyImage`를 쓴다. 페이지의 WebGL 2 context 하나가 화면 밖 canvas에 그린 결과를 상자별 2D canvas로 복사하고, 화면 밖 상자는 그리지 않으며, 도착이 끝난 상자는 canvas와 texture를 해제해 `<img>`만 남긴다. 상태는 기존 run journal과 Image Studio run에서만 파생하며 백엔드·API·Lumen 계약은 바뀌지 않는다. 조정 패널은 `dashboard/chat/+layout.svelte`의 `dev` 분기에서만 동적 import한다.
 
@@ -2754,9 +2754,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a9f85683d40ece658dccb7a24322834494341b9663d20f93f5e9dc3cb45e4ab1",
-  "reviewed_at": "2026-12-28T09:35:24Z",
-  "summary": "Image Studio redesign: edge-to-edge justified gallery, job tiles, docked/overlay composer, bounded object-URL cache, one thumbnail source function, media caption tokens; no API change."
+  "source_sha256": "999fb61fbab541b34f0f098d2d43b181e9ab1d3eaa02867e6447527a1cfc4271",
+  "reviewed_at": "2026-12-28T10:49:00Z",
+  "summary": "Image Studio redesign: justified gallery, job tiles, docked/overlay composer, bounded object-URL cache; WebP thumb/preview renditions with full-file fallback; Lumen BFF forwards If-None-Match for image downloads and keeps private cache headers of gallery images."
 }
 ```
 <!-- architecture-review:end -->
