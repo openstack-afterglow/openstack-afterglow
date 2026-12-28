@@ -17,6 +17,13 @@
 - GPU limit requests moved to their own tab, which shows the number of open requests.
 - A project quota save names the limits that were shown; if someone else changed one in between, nothing is saved. A value below current use asks for confirmation.
 
+## [1.58.37] - 2026-12-28 (UTC)
+
+### Fixed
+
+- 고성능 컴퓨팅 예약 화면 오른쪽 위에 서버 시각을 크게 표시합니다. 끝나거나 취소된 예약의 알림에서 진행 단계와 경과 시간을 없앴습니다.
+- The reservation page shows a large server clock at the top right; a finished or cancelled booking notice no longer shows steps or elapsed time.
+
 ## [1.58.36] - 2026-12-28 (UTC)
 
 ### Added

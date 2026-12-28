@@ -5,4 +5,4 @@
 - [x] Texts in nine languages, tests, documentation, changelog, architecture stamp
 - [ ] Browser check with screenshots at three widths, light and dark
 
-Focused verification on current dev: 218 backend and 148 frontend tests passed. Browser verification remains open.
+Focused verification on dev 1.58.37: 285 backend tests passed (4 skipped) and 148 frontend tests passed. Svelte check reported 0 errors; catalog and locale checks passed. Browser verification remains open.

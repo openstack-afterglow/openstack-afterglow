@@ -2760,9 +2760,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "950c6081ecf061e16039684f45cdf01458fc649ee4c18c7f76acb13e2497deba",
-  "reviewed_at": "2026-12-28T12:50:15Z",
-  "summary": "Restore domain-first system and domain-manager project quota editing and shown-limit conflict checks"
+  "source_sha256": "80f240b0b54a49055550ef77392f5c1de854ca685dfe613f55753b596a8bfd04",
+  "reviewed_at": "2026-12-28T13:50:38Z",
+  "summary": "Review quota management pages and shown-limit conflict checks against dev 1.58.37"
 }
 ```
 <!-- architecture-review:end -->
