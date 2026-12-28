@@ -1364,7 +1364,7 @@ Hero는 `LandingMotionGraphic kind="hero"`의 네 workload 탑이 하나의 기�
 
 ### 공개 사용자 문서
 
-`frontend/src/routes/docs/`는 공개 `/docs` 허브와 `/docs/[slug]` 서비스 가이드를 SSR 및 client navigation으로 렌더링한다. `frontend/src/lib/docs/types.ts`의 typed static content와 `catalog.ts`가 시작하기·OpenStack core/추가 서비스·Afterglow 서비스의 단일 정본이며, 검색은 이름·키워드·준비 사항·본문·명령을 NFC/case-normalized AND 검색한다. 본문은 Svelte text node로 escape하고 별도 Markdown/HTML runtime·DB·문서 API를 만들지 않는다. 미등록 slug는 SvelteKit 404와 docs 전용 안내를 반환한다.
+`frontend/src/routes/docs/`는 공개 `/docs` 허브와 `/docs/[slug]` 서비스 가이드를 SSR 및 client navigation으로 렌더링한다. `frontend/src/lib/docs/types.ts`의 typed static content와 `catalog.ts`가 시작하기·OpenStack core/추가 서비스·Afterglow 서비스의 단일 정본이며, 검색은 이름·키워드·준비 사항·본문·명령을 NFC/case-normalized AND 검색한다. 본문은 Svelte text node로 escape하고 별도 Markdown/HTML runtime·DB·문서 API를 만들지 않는다. 미등록 slug는 SvelteKit 404와 docs 전용 안내를 반환한다. 페이지 배치와 스크롤 동작은 `+layout.svelte`와 `lib/docs/layoutBehaviour.ts`·`structure.ts`, `lib/components/docs/DocsArticleEnd.svelte`·`DocsBottomBar.svelte`가 모든 문서 페이지에 공통으로 적용한다. GitHub Pages(`docs/`)는 `_layouts/default.html`로 고정 버전 테마의 기본 layout을 덮고 `assets/js/docs-layout.js`로 같은 규칙([`DESIGN.md`](DESIGN.md) `Docs pages`)을 적용한다. API·DB·인증 변화는 없다.
 
 `iamGuide.ts`는 공개 `/docs/iam`의 `IAM · 프로젝트 권한`에서 조직 manager·프로젝트의 실제 core 역할 연결과 네 서비스 공통 `reader` 조회/`member` 이상 생성·관리 모델을 설명한다. 서비스별16등급·30leaf의 별도 배정 안내와 가짜 서비스 상속 그래프를 제거한다. 사용자/private 소유권·원래 key/credential scope·자격 발급 GET·native 조회 장애·전역 관리 경계를 구분하고, 한국어 정본과8locale dictionary·검색·관련 문서 링크를 함께 유지한다. 현재 source 기본 정책 문서이며 운영 역할·정책·서비스 전환의 성공 증거는 아니다.
 

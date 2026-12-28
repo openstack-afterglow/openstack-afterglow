@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 사용 가이드(`/docs`)와 GitHub Pages 문서의 배치를 바꿨습니다. 헤더는 스크롤하면 사라졌다가 떠 있는 바로 돌아오고, 문서 목록과 목차는 고정되며, 읽는 절이 표시됩니다. 글 끝에는 도움 요청 카드와 이전·다음 링크가 생겼고, 좁은 화면에서는 하단 바의 시트로 목록과 목차를 엽니다.
+- New documentation page layout for `/docs` and the GitHub Pages site: a header that returns as a floating bar, sticky page list and outline with the current section marked, a help card and previous/next links, and bottom-bar sheets on narrow screens.
+
 ## [1.58.35] - 2026-12-28 (UTC)
 
 ## [1.58.34] - 2026-12-27 (UTC)

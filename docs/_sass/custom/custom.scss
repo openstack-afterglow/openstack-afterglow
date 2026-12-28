@@ -193,3 +193,105 @@ pre.mermaid-scroll svg {
 .site-footer {
   color: var(--ag-text-muted);
 }
+
+// Page layout (DESIGN.md "Docs pages"); behaviour in assets/js/docs-layout.js.
+.ag-docs { --ag-sticky-top: 5.5rem; display: flex; flex-direction: column; min-height: 100vh; }
+.ag-docs .main-content :is(h1, h2, h3) { scroll-margin-top: var(--ag-sticky-top); }
+
+.ag-header { display: flex; flex-wrap: wrap; align-items: center; position: relative; z-index: 10; background: transparent; }
+.ag-header .site-title { flex: 0 1 auto; min-height: 3.5rem; }
+.ag-header .main-header { display: flex; flex: 1 1 20rem; flex-wrap: wrap; justify-content: space-between; align-items: center; min-width: 0; min-height: 3.5rem; height: auto; border: 0; background: transparent; }
+.ag-header .search { min-width: 12rem; }
+.ag-header .aux-nav { display: flex; flex-wrap: wrap; align-items: center; height: auto; overflow: visible; }
+.ag-header .theme-toggle { margin-top: 0; margin-bottom: 0; }
+.ag-header:is([data-state="entering"], [data-state="floating"], [data-state="leaving"]) { position: fixed; top: 0.5rem; right: 0.5rem; left: 0.5rem; max-width: 90rem; margin: 0 auto; border: 1px solid var(--ag-line); border-radius: 0.6rem; background: color-mix(in srgb, var(--ag-surface) 76%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14); }
+.ag-header[data-state="entering"] { animation: ag-header-in 320ms ease-out both; }
+.ag-header[data-state="leaving"] { animation: ag-header-out 120ms ease-in both; }
+@keyframes ag-header-in { from { opacity: 0; filter: blur(8px); transform: translateY(-24px); } }
+@keyframes ag-header-out { to { opacity: 0; filter: blur(8px); transform: translateY(-24px); } }
+// The theme's full-screen search is position: fixed; a filtered header would trap it.
+.search-active .ag-header[data-state] { animation: none; -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--ag-surface); z-index: 30; }
+
+.ag-frame { display: grid; flex: 1; align-content: start; grid-template-columns: minmax(0, 1fr); column-gap: 1.5rem; width: 100%; max-width: 90rem; margin: 0 auto; }
+.ag-frame .main { margin: 0; max-width: none; min-width: 0; }
+.ag-rail, .ag-outline, .ag-more { display: none; }
+
+.ag-end { display: grid; gap: 1rem; margin-top: 3rem; }
+.ag-help { border: 1px solid var(--ag-line); border-radius: 0.6rem; padding: 1.25rem; }
+.ag-help p { margin: 0 0 0.375rem; }
+.ag-help .ag-help-title { font-weight: 600; }
+.ag-help a { display: inline-block; padding: 0.5rem 0; }
+.ag-pager { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.ag-pager-link { display: grid; align-content: start; gap: 0.25rem; border: 1px solid var(--ag-line); border-radius: 0.6rem; padding: 0.875rem 1rem; overflow-wrap: anywhere; }
+.main-content .ag-pager-link { text-decoration: none; }
+.ag-pager-next { grid-column: 2; text-align: right; }
+.ag-footer { width: calc(100% - 2rem); max-width: 88rem; margin: 3rem auto 0; padding-bottom: 1rem; }
+
+.ag-bar { position: fixed; right: 0; bottom: 0; left: 0; z-index: 20; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-top: 1px solid var(--ag-line); background: var(--ag-surface); padding-bottom: env(safe-area-inset-bottom); }
+.ag-bar button, .ag-sheet-heading button { min-height: 3.5rem; border: 0; background: transparent; color: var(--ag-text); font: inherit; cursor: pointer; }
+.ag-bar button { min-width: 0; padding: 0.5rem 0.75rem; }
+.ag-bar button + button { border-left: 1px solid var(--ag-line); }
+.ag-bar span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-sheet { position: fixed; top: auto; right: 0; bottom: 0; left: 0; width: 100%; max-width: 40rem; max-height: 75vh; margin: 0 auto; border: 1px solid var(--ag-line); border-bottom: 0; border-radius: 0.6rem 0.6rem 0 0; padding: 0; background: var(--ag-surface); color: var(--ag-text); box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.16); }
+.ag-sheet[open] { display: flex; flex-direction: column; }
+.ag-sheet::backdrop { background: transparent; }
+.ag-sheet-heading { display: flex; flex-shrink: 0; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--ag-line); padding: 0 0.5rem 0 1rem; }
+.ag-sheet-heading p { margin: 0; font-weight: 600; }
+.ag-sheet-heading button { min-width: 3rem; }
+.ag-sheet-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.5rem; }
+.ag-sheet-body ul { margin: 0; padding: 0; list-style: none; }
+.ag-sheet-body .nav-list-link, .ag-sheet-body li > a[href^="#"] { min-height: 3rem; font-size: 1rem; }
+.ag-outline ul { margin: 0; padding: 0; list-style: none; }
+.ag-outline a, .ag-sheet-body li > a[href^="#"] { display: flex; align-items: center; border-left: 2px solid var(--ag-line); padding: 0.375rem 0.625rem; color: var(--ag-text-muted); line-height: 1.5; overflow-wrap: anywhere; }
+.ag-level-h3 > a { padding-left: 1.25rem !important; }
+.ag-outline a[aria-current="location"], .ag-sheet-body a[aria-current="location"] { border-left-color: var(--ag-accent); color: var(--ag-accent); }
+.ag-sheet[open] { animation: ag-sheet-in 200ms ease-out; }
+@keyframes ag-sheet-in { from { opacity: 0; transform: translateY(24px); } }
+
+@media (min-width: 50rem) {
+  // 4rem in the page plus the frame's 1.5rem margin is where the sticky columns stop (5.5rem).
+  .ag-header-slot, .ag-header[data-state="top"] { height: 4rem; }
+  .ag-header .site-title { width: 16.5rem; }
+  .ag-header .main-header { flex-wrap: nowrap; height: 3.5rem; }
+  .ag-frame { grid-template-columns: 16.5rem minmax(0, 1fr); }
+  .ag-rail { position: sticky; top: var(--ag-sticky-top); display: flex; flex-direction: column; align-self: start; max-height: calc(100vh - var(--ag-sticky-top) - 1rem); margin-top: 1.5rem; }
+  // The list starts below the header plus its margin, which is where it also stops.
+  .ag-list { --clear-top: 0px; --fade-top: 0px; --clear-bottom: 0px; --fade-bottom: 0px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; scroll-padding-top: 2.5rem; scroll-padding-bottom: 3.5rem; -webkit-mask-image: linear-gradient(to bottom, transparent var(--clear-top), #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent calc(100% - var(--clear-bottom))); mask-image: linear-gradient(to bottom, transparent var(--clear-top), #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent calc(100% - var(--clear-bottom))); }
+  .ag-list::-webkit-scrollbar { display: none; }
+  .ag-list[data-more-above] { --clear-top: 8px; --fade-top: 40px; }
+  .ag-list[data-more-below] { --clear-bottom: 10px; --fade-bottom: 56px; }
+  .ag-list .site-nav { display: block; width: 100%; padding-top: 0; overflow: visible; }
+}
+
+@media (min-width: 50rem) and (hover: hover) and (pointer: fine) {
+  .ag-more { position: absolute; left: 50%; width: 1.75rem; height: 1.75rem; transform: translateX(-50%); border: 1px solid var(--ag-line); border-radius: 999px; background: var(--ag-raised); color: var(--ag-text); cursor: pointer; }
+  .ag-more-up { top: 0; }
+  .ag-more-down { bottom: 0; }
+  .ag-list[data-more-above] ~ .ag-more-up, .ag-list[data-more-below] ~ .ag-more-down { display: block; }
+}
+
+@media (min-width: 66.5rem) {
+  .ag-docs.ag-has-outline .ag-frame { grid-template-columns: 16.5rem minmax(0, 1fr) 13rem; }
+  .ag-outline:not([hidden]) { position: sticky; top: var(--ag-sticky-top); display: block; align-self: start; max-height: calc(100vh - var(--ag-sticky-top) - 1rem); margin-top: 1.5rem; padding-right: 0.5rem; overflow-y: auto; font-size: 0.8rem; }
+  .ag-outline > p { margin: 0 0 0.75rem; padding-left: 0.75rem; font-weight: 600; }
+  .ag-outline a { min-height: 2.25rem; }
+  .ag-bar { display: none; }
+}
+
+@media (max-width: 66.49rem) {
+  body.ag-docs { padding-bottom: calc(3.5rem + env(safe-area-inset-bottom)); }
+}
+
+// On phones the floating bar keeps only the title and search, so it stays low.
+@media (max-width: 49.99rem) {
+  .ag-header:not([data-state="top"]) .aux-nav { display: none; }
+  .ag-header:not([data-state="top"]) .main-header { flex-basis: 10rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-header[data-state], .ag-sheet[open] { animation: none; }
+}
