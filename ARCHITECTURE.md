@@ -2754,9 +2754,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "2f724601dc692e1e5ab80c57bcdb4e92d558f4517e20c301d10b6e5ce9a7f755",
-  "reviewed_at": "2026-12-28T05:52:14Z",
-  "summary": "Review SQL149 domain booking access policy storage and canonical bootstrap order"
+  "source_sha256": "434820ce857fc9ee3ab4c717bef42d244218776f196eb9706fc00710c006e9e4",
+  "reviewed_at": "2026-12-28T05:53:57Z",
+  "summary": "Review SQL149 bootstrap upgrade and access policy range regression coverage"
 }
 ```
 <!-- architecture-review:end -->
