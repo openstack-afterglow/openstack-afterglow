@@ -1333,19 +1333,32 @@ async def _sync_booking_accounts(row: GpuResidentInstance, address: str, host_ke
         return
     for item in current:
         result = results.get((item.access_user, item.reservation_id))
+        in_place = result is not None
         if again and result is None:
             from app.services import gpu_reservation_extension
 
-            result = await gpu_resident_ssh.grant(
-                row,
-                address,
-                item.reservation_id,
-                item.access_user,
-                gpu_github_keys.granted_keys(item),
-                item.ends_at,
-                _chosen_gpus(item, row),
-            )
+            try:
+                result = await gpu_resident_ssh.grant(
+                    row,
+                    address,
+                    item.reservation_id,
+                    item.access_user,
+                    gpu_github_keys.granted_keys(item),
+                    item.ends_at,
+                    _chosen_gpus(item, row),
+                )
+            except gpu_resident_ssh.ManagementSshError as exc:
+                if str(exc) not in gpu_resident_ssh.SELECTION_FAILURES:
+                    raise
+                # The booking keeps the access it has. The other bookings and the instance are not concerned.
+                if item.last_error_code != str(exc):
+                    await base._transition(item.reservation_id, {"active"}, "active", now=now, error_code=str(exc))
+                continue
             await gpu_reservation_extension.confirm(item.reservation_id, item.ends_at)
+            in_place = True
+        # The check may succeed again without a new grant, for example when the driver answers again.
+        if in_place and item.last_error_code in gpu_resident_ssh.SELECTION_FAILURES:
+            await base._transition(item.reservation_id, {"active"}, "active", now=now)
         await base._record_gpu_limit(
             item.reservation_id,
             row.resident_id,

@@ -10,15 +10,20 @@
 ### Added
 
 - 고성능 컴퓨팅 예약 도구 모음에 서버 기준 UTC 시계를 표시합니다. 기기 시각이 5초 넘게 다르면 안내합니다.
-
-### Fixed
-
-- 상주 예약의 시작·종료 처리를 서버 점검과 분리했습니다. 접속이 불확실했던 요청은 같은 계정으로 재시도하며, 이전 예약의 정리가 접속을 막고 있으면 이유를 표시합니다.
+- 예약 접속 안내에 GPU가 자동으로 선택된다는 설명을 9개 언어로 추가했습니다. 사용자 가이드에 다시 접속해야 하는 경우와 Blackwell GPU의 PyTorch 요구 사항(CUDA 12.8 이상 빌드)을 적었습니다.
 
 ### Changed
 
 - 고성능 컴퓨팅 예약의 시작·종료·연장을 15분 단위로 정합니다. 최소 15분, 최대 48시간이며 경계를 벗어난 API·MCP 요청은 `422 gpu_reservation_time_step_invalid`로 거부합니다. 기존의 분 단위 예약은 그 시각을 바꾸지 않는 한 유지됩니다.
 - 예약 폼의 기본 시작이 다음 정시가 아니라 다음 15분이 되고, 15분·30분 빠른 기간 선택, 15분 간격 시각 선택기, 확대한 타임라인의 옅은 15분 안내선을 추가했습니다.
+
+### Fixed
+
+- 상주 예약의 시작·종료 처리를 서버 점검과 분리했습니다. 접속이 불확실했던 요청은 같은 계정으로 재시도하며, 이전 예약의 정리가 접속을 막고 있으면 이유를 표시합니다.
+- GPU 일부만 예약한 상주·외부 서버 계정에서 GPU를 찾지 못하던 문제를 고쳤습니다(장치 제한이 켜진 서버에서 `torch.cuda.is_available()`이 `False`). `CUDA_VISIBLE_DEVICES`와 `NVIDIA_VISIBLE_DEVICES`에 서버의 GPU 번호 대신 GPU UUID를 설정합니다. 진행 중인 예약은 다음 점검에서 실행 중인 프로그램을 끊지 않고 자동으로 다시 적용됩니다. 이미 열린 SSH 세션·`tmux`·IDE 원격 서버는 종료한 뒤 다시 접속해야 합니다.
+- UUID를 읽지 못하거나 예약한 GPU가 MIG 모드이면 잘못된 장치를 선택하지 않고 그 예약에만 `gpu_resident_gpu_uuid_unavailable` 또는 `gpu_resident_gpu_mig_unsupported`를 표시합니다.
+- Bookings of some of a server's GPUs now name them by UUID, so CUDA finds them behind the device limit. Open bookings are updated at the next check; reconnect sessions that were already open.
+
 
 ## [1.58.35] - 2026-12-28 (UTC)
 

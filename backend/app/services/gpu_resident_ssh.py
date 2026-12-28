@@ -35,9 +35,12 @@ CONFIG_UNSUPPORTED = "gpu_resident_ssh_config_unsupported"
 CONFIG_INVALID = "gpu_resident_ssh_config_invalid"
 PROCESSES_REMAIN = "gpu_resident_processes_remain"
 ACCOUNT_REFUSED = "gpu_resident_account_refused"
+GPU_UUID_UNAVAILABLE = "gpu_resident_gpu_uuid_unavailable"
+GPU_MIG_UNSUPPORTED = "gpu_resident_gpu_mig_unsupported"
 # These concern one booking and say nothing about the instance itself.
 PREVIOUS_BOOKING_CLEANUP = "gpu_resident_previous_booking_cleanup"
-BOOKING_FAILURES = frozenset({PROCESSES_REMAIN, ACCOUNT_REFUSED, PREVIOUS_BOOKING_CLEANUP})
+SELECTION_FAILURES = frozenset({GPU_UUID_UNAVAILABLE, GPU_MIG_UNSUPPORTED})
+BOOKING_FAILURES = frozenset({PROCESSES_REMAIN, ACCOUNT_REFUSED, PREVIOUS_BOOKING_CLEANUP}) | SELECTION_FAILURES
 # Only for a server outside of OpenStack, whose manager set the login up by hand.
 UNREACHABLE = "gpu_external_unreachable"
 LOGIN_FAILED = "gpu_external_login_failed"
@@ -47,6 +50,8 @@ _ACCESS_FAILURES = {
     66: CONFIG_INVALID,
     67: ACCOUNT_REFUSED,
     68: PREVIOUS_BOOKING_CLEANUP,
+    69: GPU_MIG_UNSUPPORTED,
+    70: GPU_UUID_UNAVAILABLE,
     75: PROCESSES_REMAIN,
 }
 _GRANT_AGAIN = 65
@@ -438,7 +443,7 @@ async def sync(
     """
     entries = [
         f"{'active' if active else 'held'}:{_booking_account(resident, user)}:{UUID(reservation_id)}"
-        + (f":{_limit_argument(resident, indices)}" if active else "")
+        + (f":{_limit_argument(resident, indices)}:{','.join(map(str, indices or [])) or 'all'}" if active else "")
         for user, reservation_id, active, indices in bookings
     ]
     status, results = await _access(resident, address, "sync", *entries, reports=bool(entries))

@@ -1046,9 +1046,14 @@ GitHub 계정의 키는 예약을 저장할 때 확인하고, 접속이 시작�
 
 `GET /api/v1/gpu-reservations/resident-metrics`의 `lanes[].metrics`에는 기존 CPU·RAM과 GPU 사용률·VRAM 집계가 유지됩니다. 다중 GPU 인스턴스의 `lanes[].gpu_metrics`는 DCGM `gpu` 라벨(문자열 인덱스)을 키로 하며 각 값에 `gpu_util`, `gpu_mem`이 있습니다. 두 항목 모두 `series: [{ts, value}]`, `unit: "%"`, `status` 형식입니다. 수집되지 않은 장치/항목은 `status: "unavailable"`, `series: []`이며 0으로 채우지 않습니다. 단일 GPU의 `gpu_metrics`는 빈 객체입니다.
 
-GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 게스트의 요구 사항과 예약이 끝날 때의 동작은 [예약 계정의 접속과 종료](#예약-계정의-접속과-종료)를 참조하세요. **이 환경변수 자체는 권고용이며 장치 접근을 막지 않습니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
+GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 두 `VISIBLE_DEVICES` 값은 서버의 GPU 번호가 아니라 **GPU UUID**(`GPU-…`)입니다. 게스트에서 root가 `nvidia-smi --query-gpu=index,uuid,mig.mode.current`를 읽어 예약한 번호를 UUID로 바꿉니다. 장치 제한이 켜지면 보이는 GPU에 CUDA가 0부터 번호를 다시 매기므로, 번호를 넣으면 다른 GPU를 고르거나 하나도 찾지 못합니다(예: 3·4번을 예약했는데 `CUDA_VISIBLE_DEVICES=3,4`이면 `torch.cuda.is_available()`이 `False`). UUID는 제한 여부와 관계없이 같은 GPU를 가리킵니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용되며, 예약자는 아무것도 직접 설정할 필요가 없습니다. 게스트의 요구 사항과 예약이 끝날 때의 동작은 [예약 계정의 접속과 종료](#예약-계정의-접속과-종료)를 참조하세요. **이 환경변수 자체는 권고용이며 장치 접근을 막지 않습니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
 
-예약 인덱스는 DCGM exporter의 물리 GPU 인덱스가 게스트의 CUDA PCI 버스 순서와 동일하다는 가정에 의존합니다. DCGM/NVML 인덱스 순서는 PCI 순서와의 일치가 보장되지 않으며, MIG·장치 필터링·재부팅 등으로 달라질 수 있습니다. 공유 등록 전에 관리자 계정에서 `nvidia-smi --query-gpu=index,pci.bus_id,uuid --format=csv`로 인덱스/PCI 순서를 확인하고, DCGM의 `gpu`→GPU UUID 및 CUDA(`CUDA_DEVICE_ORDER=PCI_BUS_ID`) 장치 순서와 비교하세요. 일치하지 않는 VM에는 이 매핑을 신뢰하지 마세요.
+- **기존 예약:** 이전 릴리스가 번호로 적은 설정은 다음 인스턴스 점검에서 낡은 것으로 판정해 자동으로 다시 부여합니다. 실행 중인 세션과 프로그램은 끊지 않습니다.
+- **이미 열린 세션:** 환경변수는 세션이 시작될 때 정해집니다. 변경 전에 연 SSH 세션, `tmux`/`screen` 서버, IDE 원격 서버(VS Code, JetBrains 등)와 그 안에서 시작한 프로그램·커널은 이전 값을 유지하므로 종료한 뒤 다시 접속해 시작해야 합니다. `tmux`는 서버를 끝내야(`tmux kill-server`) 하며 창을 새로 여는 것만으로는 바뀌지 않습니다.
+- **Blackwell GPU**(RTX 50 시리즈, RTX PRO Blackwell, B200 등): PyTorch는 **CUDA 12.8 이상으로 빌드한 배포판**(2.7부터 `cu128` 제공)이 필요합니다. `cu126` 이하 빌드는 GPU 선택이 올바라도 이 GPU에서 연산하지 못합니다([PyTorch 2.7 릴리스](https://pytorch.org/blog/pytorch-2-7/)).
+- **UUID를 정할 수 없을 때:** 번호를 대신 쓰지 않고 그 예약만 실패로 둡니다. 새 예약은 `waiting_capacity`에 머물며 접속을 열지 않고, 진행 중인 예약은 `active`와 기존 접속을 유지합니다. `last_error_code`는 `gpu_resident_gpu_uuid_unavailable`(`nvidia-smi` 실패 또는 예약한 GPU의 값이 없거나 형식이 다름) 또는 `gpu_resident_gpu_mig_unsupported`(예약한 GPU가 MIG 모드)입니다. 다른 예약과 인스턴스 상태에는 영향이 없고, 원인이 해결되면 다음 점검에서 자동으로 적용·해제합니다. 진행 중인 예약에 남은 이전 설정(번호)은 장치 제한과 함께면 동작하지 않을 수 있습니다. 모든 GPU를 예약하면 환경변수를 쓰지 않으므로 이 조건과 무관합니다.
+
+예약 번호(`gpu_indices`)는 DCGM exporter의 물리 GPU 번호와 게스트 `nvidia-smi` 번호(PCI 버스 순서)가 같다는 가정에 의존합니다. MIG·장치 필터링·하드웨어 변경 등으로 달라질 수 있으므로, 공유 등록 전에 관리자 계정에서 `nvidia-smi --query-gpu=index,pci.bus_id,uuid --format=csv`로 번호와 PCI 순서를 확인하고 DCGM의 `gpu`→GPU UUID와 비교하세요. 일치하지 않는 VM에는 이 매핑을 신뢰하지 마세요.
 
 ### 상주 인스턴스의 예약 GPU 장치 제한
 
@@ -1087,6 +1092,8 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 | `gpu_resident_ssh_config_unsupported` | sshd 설정 구조가 위 조건을 만족하지 않아 새 예약의 접속을 열지 않습니다. 인스턴스는 `starting`으로 표시됩니다. |
 | `gpu_resident_ssh_config_invalid` | sshd 설정이 잘못되었거나 적용을 확인하지 못해 이전 설정을 유지했습니다. 끝난 예약의 계정은 이 경우에도 만료되고 프로세스가 종료됩니다. |
 | `gpu_resident_processes_remain` | 계정은 닫혔지만 끝나지 않는 프로세스가 있어 다시 시도합니다. 인스턴스 상태는 바꾸지 않습니다. |
+| `gpu_resident_gpu_uuid_unavailable` | 예약한 GPU의 UUID를 읽지 못해 GPU 선택을 적용하지 않았습니다. 그 예약에만 해당합니다. |
+| `gpu_resident_gpu_mig_unsupported` | 예약한 GPU가 MIG 모드라서 GPU 선택을 적용하지 않았습니다. 그 예약에만 해당합니다. |
 
 이전 릴리스에서 만든 계정은 상주 인스턴스 점검에서 자동으로 바뀝니다. 진행 중인 예약은 세션과 프로세스를 끊지 않고 새 키 파일로 옮기며, 예약이 없는 계정은 접속을 막고 남은 프로세스를 끝냅니다.
 

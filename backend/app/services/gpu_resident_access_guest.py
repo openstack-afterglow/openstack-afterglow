@@ -5,7 +5,9 @@ sshd reads the keys of these accounts only from a root-owned file; nothing below
 
 Exit status: 0 done, 64 the sshd layout cannot be secured, 65 (sync, extend) the booking has to be granted again,
 66 the sshd configuration is invalid or not effective and the previous files are back, 67 the account cannot be created
-or belongs to somebody else, 75 processes remain, anything else: failed. Every action may be repeated after a failure or
+or belongs to somebody else, 68 (grant) the previous booking is not withdrawn yet,
+70 (grant) the UUID of a booked GPU cannot be read, 69 (grant) a booked GPU is in MIG mode,
+75 processes remain, anything else: failed. Every action may be repeated after a failure or
 an interruption at any point.
 
 ``resolve`` prints the Linux login name without enabling access.
@@ -167,7 +169,41 @@ resolve_account() { # preferred, fallback, full owner digest, eligible legacy na
 
 """
     + CONFIG_SUPPORTED
-    + r"""config_text() { # devices
+    + r"""# The device limit hides the other GPUs, and CUDA numbers the rest from 0: a host index then names another GPU or
+# none. A UUID names the same GPU with and without the limit. Root reads them here, outside of the limit.
+gpu_list='' gpu_list_failed=''
+select_gpus() { # host indices in the order of nvidia-smi; sets $visible to their UUIDs
+    local wanted line matches found
+    visible=''
+    [ "$1" ] || return 0
+    if [ ! "$gpu_list" ]; then
+        # A hanging driver is asked only once, so that one run stays within the time of its SSH command.
+        [ ! "$gpu_list_failed" ] || return 70
+        gpu_list=$(timeout -s KILL 30 nvidia-smi --query-gpu=index,uuid,mig.mode.current --format=csv,noheader \
+            9>&- 2>/dev/null </dev/null) && [ "$gpu_list" ] || { gpu_list='' gpu_list_failed=1; return 70; }
+    fi
+    # Only the lines of the booked GPUs have to be readable.
+    for wanted in ${1//,/ }; do
+        matches=0 found=''
+        while IFS= read -r line; do
+            [[ $line == "$wanted, "* ]] || continue
+            matches=$((matches + 1)) found=$line
+        done <<< "$gpu_list"
+        [[ $matches == 1 && $found =~ ^[0-9]+,\ (GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}),\ (.+)$ ]] ||
+            return 70
+        found=${BASH_REMATCH[1]}
+        case ${BASH_REMATCH[2]} in
+        Disabled | N/A | '[N/A]' | 'Not Supported' | '[Not Supported]') ;;
+        # CUDA sees only the MIG devices of such a GPU, never the GPU by its own UUID.
+        Enabled) return 69 ;;
+        *) return 70 ;;
+        esac
+        [[ ,$visible, != *",$found,"* ]] || return 70
+        visible+=${visible:+,}$found
+    done
+}
+
+config_text() { # devices, as UUIDs
     printf '%s\n' "# Written by Afterglow. Keys in the home directory of this account do not work." \
         "Match User $user" \
         "    AuthorizedKeysFile $key_file" \
@@ -357,6 +393,14 @@ rootless_enroll() {
 
 # --- accounts -------------------------------------------------------------
 
+# Whether the installed GPU selection is the one a grant would write now. Releases that wrote host indices do not match.
+selection_current() { # host indices, or all
+    local indices=$1
+    [[ $indices != all ]] || indices=''
+    select_gpus "$indices" && [[ -f $config && $(cat -- "$config") == "$(config_text "$visible")" ]] &&
+        config_effective "$visible"
+}
+
 expired() { [[ $(getent shadow "$user" | cut -d: -f8) == 1 ]]; }
 
 is_closed() {
@@ -448,6 +492,8 @@ grant)
     [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $public_keys ]] || exit 1
     [[ $devices =~ ^([0-9]+(,[0-9]+)*)?$ && $gpus =~ ^(off|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
     config_supported || exit 64
+    selection=0
+    select_gpus "$devices" || selection=$?
     created=
     if [[ ! -e $managed && ! -e $owner ]] && ! getent passwd "$user" >/dev/null; then
         new_account || exit $?
@@ -463,6 +509,8 @@ grant)
         [[ $previous_end =~ ^[0-9]{14}Z$ && $previous_end < $(date -u +%Y%m%d%H%M%SZ) ]] || exit 68
         is_closed && end_audit replay "$previous" "" 0 >/dev/null && forget_booking || exit 68
     fi
+    open_before=
+    if [ -f "$active" ] && ! expired; then open_before=1; fi
     if [ ! -f "$active" ]; then
         # Nothing an earlier booking left behind may run on in this one.
         if [ "$created" ]; then usermod --lock --expiredate 1 -- "$user"; elif ! is_closed; then close_account; fi
@@ -475,10 +523,16 @@ grant)
     install -d -m 0711 -o root -g root -- "$keys"
     if [ "$gpus" ]; then reconcile_limit "$reservation" "$gpus"; fi
     if [[ ! -f $key_file || $(write_keys_text "$expires") != "$(cat -- "$key_file")" ]]; then write_keys "$expires"; fi
-    rc=0
-    install_config "$devices" || rc=$?
+    # Without the UUIDs nothing is written: a wrong selection is worse than the one that is already there.
+    rc=$selection
+    if [ "$rc" = 0 ]; then install_config "$visible" || rc=$?; fi
     if [ "$rc" != 0 ]; then
-        # A booking that was already open keeps its access; a new one stays closed.
+        # A booking that was already open keeps its access; a new one stays closed. A new device limit locks the
+        # account while it is applied; without the selection nothing else was changed, so it is opened again.
+        if [ "$selection" != 0 ] && [ "$open_before" ] && expired; then
+            usermod --lock --expiredate '' -- "$user"
+            is_open || usermod --lock --expiredate 1 -- "$user"
+        fi
         if expired; then rm -f -- "$key_file"; fi
         exit "$rc"
     fi
@@ -561,9 +615,11 @@ sync)
             for entry; do
                 case $entry in
                 "active:$booking:"*)
-                    gpus=${entry##*:}
-                    [[ $gpus =~ ^(off|[0-9]+(,[0-9]+)*)$ ]] || exit 1
-                    if is_open && reconcile_limit "$(cat -- "$active")" "$gpus"; then
+                    IFS=: read -r _ _ _ gpus devices <<< "$entry"
+                    [[ $gpus =~ ^(off|[0-9]+(,[0-9]+)*)$ && $devices =~ ^(all|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
+                    # A stale GPU selection gets no limit result here, so that the service grants the booking again.
+                    if is_open && { [ ! "$devices" ] || selection_current "$devices"; } &&
+                        reconcile_limit "$(cat -- "$active")" "$gpus"; then
                         if expired; then usermod --lock --expiredate '' -- "$user"; fi
                     else
                         again=1

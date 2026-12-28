@@ -694,7 +694,7 @@ async def test_an_active_booking_of_an_earlier_release_is_granted_again(store, v
     await _reservation_row(store, lane, status="scheduled", **window)
     vm.ssh_commands.clear()
     await gpu_resident._maintain_resident(lane, now)
-    entry = f"active:{row.access_user}:{row.reservation_id}:off"
+    entry = f"active:{row.access_user}:{row.reservation_id}:off:all"
     assert [_access(command) for command, _ in vm.ssh_commands[1:]] == [["sync", entry]]
     vm.ssh_commands.clear()
     vm.exit_status = {"sync": 65}
@@ -707,6 +707,41 @@ async def test_an_active_booking_of_an_earlier_release_is_granted_again(store, v
     assert vm.ssh_commands[-1][1] == f"{ED25519}\n"
     assert (await base._read_reservation(row.reservation_id)).status == "active"
     assert (await gpu_resident._read_resident(lane.resident_id)).status == "ready"
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [(70, gpu_resident_ssh.GPU_UUID_UNAVAILABLE), (69, gpu_resident_ssh.GPU_MIG_UNSUPPORTED)],
+)
+async def test_a_gpu_selection_failure_concerns_only_its_booking(store, vm, status, code):
+    lane = await _pin_vm(await _seed_resident(store, gpu_count=2), vm)
+    now = datetime.now(UTC)
+    window = {"start": now - timedelta(hours=1), "end": now + timedelta(hours=1)}
+    row = await _reservation_row(store, lane, status="active", instance_id="srv-a", **window)
+    async with store() as session:
+        (await session.get(GpuReservation, row.reservation_id)).gpu_indices = [1]
+        await session.commit()
+    vm.ssh_commands.clear()
+    vm.exit_status = {"sync": 65, "grant": status}
+    await gpu_resident._maintain_resident(lane, now)
+    assert _access_calls(vm, "sync") == [["sync", f"active:{row.access_user}:{row.reservation_id}:off:1"]]
+    current = await base._read_reservation(row.reservation_id)
+    assert (current.status, current.last_error_code) == ("active", code)
+    assert (await gpu_resident._read_resident(lane.resident_id)).status == "ready"
+    vm.exit_status = {"sync": 65}
+    await gpu_resident._maintain_resident(lane, now)
+    assert (await base._read_reservation(row.reservation_id)).last_error_code is None
+
+    # The driver answers again and the installed selection is right: the check alone clears the code.
+    vm.exit_status = {"sync": 65, "grant": status}
+    await gpu_resident._maintain_resident(lane, now)
+    assert (await base._read_reservation(row.reservation_id)).last_error_code == code
+    vm.exit_status = {}
+    vm.ssh_commands.clear()
+    vm.guest_output["sync"] = f"limit {row.access_user} {row.reservation_id} not_enforced disabled -\n".encode()
+    await gpu_resident._maintain_resident(lane, now)
+    assert not _access_calls(vm, "grant")
+    assert (await base._read_reservation(row.reservation_id)).last_error_code is None
 
 
 @pytest.mark.parametrize(
@@ -1572,6 +1607,10 @@ async def test_worker_grants_both_users_and_revokes_only_the_expired_booking(sto
     assert _access_calls(vm, "revoke") == [["revoke", alice, a["reservation_id"], "0"]]
     assert (await base._read_reservation(a["reservation_id"])).resource_released_at is not None
     assert (await base._read_reservation(b["reservation_id"])).status == "active"
+    # The regular check then knows only the booking that goes on, with the GPU it was given.
+    vm.ssh_commands.clear()
+    await gpu_resident.resident_tick(now=start + timedelta(hours=1))
+    assert _access_calls(vm, "sync") == [["sync", f"active:bob:{b['reservation_id']}:off:1"]]
     with pytest.raises(HTTPException, match="gpu_resident_has_open_reservations"):
         await gpu_resident.remove_resident(TOKEN, lane.resident_id)
 
@@ -1707,7 +1746,7 @@ async def test_upgrade_sync_of_active_booking_without_gpu_limit_setting(store, v
     vm.ssh_commands.clear()
     vm.guest_output["sync"] = f"limit {row.access_user} {row.reservation_id} not_enforced disabled -\n".encode()
     await gpu_resident._sync_accounts(resident, resident.floating_ip, resident.ssh_host_key, NOW)
-    assert _access_calls(vm, "sync") == [["sync", f"active:{row.access_user}:{row.reservation_id}:off"]]
+    assert _access_calls(vm, "sync") == [["sync", f"active:{row.access_user}:{row.reservation_id}:off:all"]]
     assert not _access_calls(vm, "grant")
     current = await base._read_reservation(row.reservation_id)
     assert base._gpu_device_limit_dto(current, NOW)["reason"] == "disabled"
@@ -2006,7 +2045,7 @@ async def test_the_account_the_guest_resolved_is_used_for_access_sync_and_withdr
     vm.ssh_commands.clear()
     await gpu_resident._maintain_resident(await gpu_resident._read_resident(lane.resident_id), start)
     await gpu_resident._revoke(await base._read_reservation(row.reservation_id), start + timedelta(hours=1))
-    assert _access_calls(vm, "sync") == [["sync", f"active:{resolved}:{row.reservation_id}:off"]]
+    assert _access_calls(vm, "sync") == [["sync", f"active:{resolved}:{row.reservation_id}:off:all"]]
     assert _access_calls(vm, "revoke") == [["revoke", resolved, row.reservation_id, "all"]]
 
 
