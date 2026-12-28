@@ -87,7 +87,7 @@
 </section>
 
 <style>
-	.overview { display: grid; gap: 1rem; max-height: 68dvh; overflow: auto; }
+	.overview { display: grid; flex: 1 1 0; align-content: start; gap: 1rem; min-height: 0; overflow: auto; padding: 0.75rem; }
 	.overview-note { margin: 0; color: var(--color-ink-2); font-size: 0.8125rem; }
 	.domain { border: 1px solid var(--color-line-2); border-radius: var(--radius-lg); padding: 1rem; background: var(--color-surface-base); }
 	h2 { margin: 0 0 0.75rem; color: var(--color-ink-1); font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }
