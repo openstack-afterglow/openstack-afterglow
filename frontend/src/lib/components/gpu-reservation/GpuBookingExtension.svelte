@@ -10,7 +10,7 @@
 	import { auth } from '$lib/stores/auth';
 	import type { GpuReservation, ReservationExtension, ReservationExtensionOptions } from '$lib/types/gpuReservation';
 	import { reservationErrorCodeText, reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
-	import { extensionChoices, extensionEnd } from '$lib/utils/gpuReservationWindow';
+	import { extensionChoices, extensionEnd, floorQuarterHour, snapLocalQuarterHour } from '$lib/utils/gpuReservationWindow';
 	import { toLocalDateTime } from '$lib/utils/instanceUsage';
 
 	let { reservation, now = Date.now(), open = false, onextended }: {
@@ -149,7 +149,8 @@
 					</div>
 					<Field label={t('extend.newEnd')} for={`${id}-end`} error={target === null ? t('extend.invalid', { time: time(options.latest_ends_at) }) : undefined}>
 						<input id={`${id}-end`} type="datetime-local" class="extension-end" bind:value={chosen} disabled={saving} aria-invalid={target === null}
-							min={toLocalDateTime(options.ends_at)} max={toLocalDateTime(options.latest_ends_at)}
+							step={900} min={toLocalDateTime(new Date(floorQuarterHour(Date.parse(options.ends_at))).toISOString())} max={toLocalDateTime(options.latest_ends_at)}
+							onblur={() => (chosen = snapLocalQuarterHour(chosen))}
 							onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void submit(); } }} />
 					</Field>
 				{/if}

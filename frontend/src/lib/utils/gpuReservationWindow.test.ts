@@ -3,7 +3,8 @@ import { extensionChoices, extensionEnd, isValidSshPublicKey, MAX_RESERVATION_MS
 import { toLocalDateTime } from './instanceUsage';
 
 const NOW = Date.parse('2026-12-09T03:07:00Z');
-const local = (offsetMs: number) => toLocalDateTime(new Date(NOW + offsetMs).toISOString());
+// The booking times are on a quarter hour; NOW itself is not.
+const local = (offsetMs: number) => toLocalDateTime(new Date(NOW - 7 * 60_000 + offsetMs).toISOString());
 const HOUR = 3_600_000;
 
 describe('reservationWindowInvalid', () => {

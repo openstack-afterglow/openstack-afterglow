@@ -326,14 +326,14 @@ describe('GpuResidentTimeline', () => {
 		expect(props.onregister).toHaveBeenLastCalledWith('lane-1', { ...defaultResidentSelection(NOW), gpuIndices: [1] });
 	});
 
-	it('opens the default next-hour window without pointing at a time', async () => {
+	it('opens the default next-quarter window without pointing at a time', async () => {
 		mount({
 			onregister: (residentId: string) => openBooking(null, { ...defaultResidentSelection(NOW), residentId }),
 		});
 		await fireEvent.click(screen.getByRole('button', { name: t('reserve.title') }));
 		expect(screen.getByRole('dialog', { name: t('reserve.title') })).toBeTruthy();
 		const start = new Date(startInput().value);
-		expect(start.getMinutes()).toBe(0);
+		expect(start.getMinutes() % 15).toBe(0);
 		expect(start.getTime()).toBeGreaterThan(NOW);
 		expect(new Date(endInput().value).getTime() - start.getTime()).toBe(24 * HOUR);
 	});

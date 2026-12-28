@@ -237,7 +237,7 @@
 		const start = fromLocalDateTime(startsLocal);
 		return start ? toLocalDateTime(new Date(Date.parse(start) + MAX_RESERVATION_MS).toISOString()) : undefined;
 	});
-	const windowInvalid = $derived(reservationWindowInvalid(startsLocal, endsLocal));
+	const windowInvalid = $derived(reservationWindowInvalid(startsLocal, endsLocal, Date.now(), editing));
 	const leadMinutes = $derived(settings?.on_demand_lead_minutes ?? 30);
 	const legacyMin = $derived(Math.ceil((now + leadMinutes * 60_000) / 60_000) * 60_000);
 	const legacyTooSoon = $derived(Date.parse(fromLocalDateTime(startsLocal) ?? '') < now + leadMinutes * 60_000
@@ -1058,10 +1058,10 @@
 
 					<div class="grid gap-5 xl:grid-cols-2">
 						<Field label={t('gpuReservation.start')} for="gpu-reservation-start" required>
-							<DateTimePicker id="gpu-reservation-start" value={startsLocal} min={toLocalDateTime(new Date(legacyMin).toISOString())} max={startMax} onchange={(value) => startsLocal = value} ariaLabel={t('gpuReservation.start')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
+							<DateTimePicker id="gpu-reservation-start" minuteStep={15} value={startsLocal} min={toLocalDateTime(new Date(legacyMin).toISOString())} max={startMax} onchange={(value) => startsLocal = value} ariaLabel={t('gpuReservation.start')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
 						</Field>
 						<Field label={t('gpuReservation.end')} for="gpu-reservation-end" required>
-							<DateTimePicker id="gpu-reservation-end" value={endsLocal} min={startsLocal} max={endMax} onchange={(value) => endsLocal = value} ariaLabel={t('gpuReservation.end')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
+							<DateTimePicker id="gpu-reservation-end" minuteStep={15} value={endsLocal} min={startsLocal} max={endMax} onchange={(value) => endsLocal = value} ariaLabel={t('gpuReservation.end')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
 						</Field>
 					</div>
 					{#if windowInvalid}<p id="gpu-reservation-window-error" role="alert" class="text-sm text-state-danger-text">{t('gpuReservation.durationError')}</p>{/if}

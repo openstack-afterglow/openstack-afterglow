@@ -1,11 +1,28 @@
-import { fromLocalDateTime } from './instanceUsage';
+import { fromLocalDateTime, toLocalDateTime } from './instanceUsage';
 import type { GpuReservation, ReservationExtensionOptions } from '$lib/types/gpuReservation';
 
 export const HOUR_MS = 3_600_000;
 export const MAX_RESERVATION_MS = 48 * HOUR_MS;
 export const MAX_HORIZON_MS = 14 * 24 * HOUR_MS;
 
+/** Bookings start and end on the quarter hour, which is also the shortest one. */
 export const QUARTER_HOUR_MS = HOUR_MS / 4;
+export const onQuarterHour = (at: number): boolean => at % QUARTER_HOUR_MS === 0;
+export const floorQuarterHour = (at: number): number => Math.floor(at / QUARTER_HOUR_MS) * QUARTER_HOUR_MS;
+export const ceilQuarterHour = (at: number): number => Math.ceil(at / QUARTER_HOUR_MS) * QUARTER_HOUR_MS;
+
+/** A typed local time moved to the nearest quarter hour; iOS pickers ignore an input's `step`. */
+export function snapLocalQuarterHour(local: string): string {
+	const at = Date.parse(fromLocalDateTime(local) ?? '');
+	return Number.isFinite(at) ? toLocalDateTime(new Date(Math.round(at / QUARTER_HOUR_MS) * QUARTER_HOUR_MS).toISOString()) : local;
+}
+
+/** The server's rule: moved times are on a quarter hour, 15 minutes or more apart. Old bookings keep their times. */
+export function quarterHourInvalid(start: number, end: number, original?: { starts_at: string; ends_at: string } | null): boolean {
+	const before = original ? [Date.parse(original.starts_at), Date.parse(original.ends_at)] : [NaN, NaN];
+	if (start === before[0] && end === before[1]) return false;
+	return end - start < QUARTER_HOUR_MS || [start, end].some((value, index) => value !== before[index] && !onQuarterHour(value));
+}
 const RESIDENT_RESERVATION_STATUSES: Partial<Record<string, true>> = {
 	scheduled: true, waiting_capacity: true, checking: true, preempting: true, provisioning: true,
 	starting: true, active: true, unknown: true, reserved: true,
@@ -24,9 +41,7 @@ export interface ReservationSelection {
 }
 
 export function defaultResidentSelection(now: number): ReservationSelection {
-	const next = new Date(now);
-	next.setMinutes(60, 0, 0);
-	const start = next.getTime();
+	const start = nextQuarterHour(now).getTime();
 	return { start, end: start + Math.min(24 * HOUR_MS, MAX_RESERVATION_MS), defaultWindow: true };
 }
 
@@ -86,14 +101,14 @@ export function nextQuarterHour(now = Date.now()): Date {
 	return date;
 }
 
-/** Mirrors the server: start within 14 days and not in the past, end after start by at most 48 hours. */
-export function reservationWindowInvalid(startsLocal: string, endsLocal: string, now = Date.now()): boolean {
+/** Mirrors the server: start within 14 days and not in the past, end after start by at most 48 hours, quarter hours. */
+export function reservationWindowInvalid(startsLocal: string, endsLocal: string, now = Date.now(), original?: { starts_at: string; ends_at: string } | null): boolean {
 	const start = fromLocalDateTime(startsLocal);
 	const end = fromLocalDateTime(endsLocal);
 	if (!start || !end) return true;
 	const startMs = Date.parse(start);
 	const endMs = Date.parse(end);
-	return startMs < now || startMs > now + MAX_HORIZON_MS || endMs <= startMs || endMs - startMs > MAX_RESERVATION_MS;
+	return quarterHourInvalid(startMs, endMs, original) || startMs < now || startMs > now + MAX_HORIZON_MS || endMs <= startMs || endMs - startMs > MAX_RESERVATION_MS;
 }
 
 const SSH_PUBLIC_KEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com) [A-Za-z0-9+/]{16,1000}={0,2}(?: [^\r\n]{0,128})?$/;
@@ -121,7 +136,7 @@ export function extensionChoices(options: ExtensionWindow): { hours: number | nu
 	const end = Date.parse(options.ends_at);
 	const latest = Date.parse(options.latest_ends_at);
 	const choices: { hours: number | null; end: number }[] = [1, 2, 4]
-		.map((hours) => ({ hours, end: end + hours * HOUR_MS })).filter((choice) => choice.end <= latest);
+		.map((hours) => ({ hours, end: floorQuarterHour(end + hours * HOUR_MS) })).filter((choice) => choice.end <= latest);
 	return choices.some((choice) => choice.end === latest) ? choices : [...choices, { hours: null, end: latest }];
 }
 
@@ -133,5 +148,5 @@ export function extensionEnd(local: string, options: ExtensionWindow): number | 
 	if (!options.extendable || !Number.isFinite(chosen)) return null;
 	const minute = (value: number) => Math.floor(value / 60_000);
 	if (minute(chosen) === minute(latest)) return latest;
-	return chosen > end && chosen < latest ? chosen : null;
+	return chosen > end && chosen < latest && onQuarterHour(chosen) ? chosen : null;
 }

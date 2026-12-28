@@ -41,6 +41,7 @@ const KNOWN: ReadonlySet<string> = new Set([
 	'gpu_reservation_already_started',
 	'gpu_reservation_start_must_be_future',
 	'gpu_reservation_start_too_far',
+	'gpu_reservation_time_step_invalid',
 	'gpu_reservation_project_write_required',
 	'gpu_reservation_storage_unavailable',
 	'gpu_reservation_extension_ended',
