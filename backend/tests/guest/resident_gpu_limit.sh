@@ -67,6 +67,8 @@ fake_driver() { # also after a restart; $1: address and number of each GPU, $2: 
     mkdir -p /dev/dri /dev/net /dev/nvidia-caps
     [ -e /dev/nvidia-caps/nvidia-cap1 ] || mknod -m 666 /dev/nvidia-caps/nvidia-cap1 c 511 1
     [ -e /dev/dri/renderD129 ] || mknod -m 666 /dev/dri/renderD129 c 226 129
+    # As on a real server: a render node that an account outside of its group cannot open anyway.
+    [ -e /dev/dri/renderD130 ] || mknod -m 600 /dev/dri/renderD130 c 226 130
     [ -e /dev/net/tun ] || mknod -m 666 /dev/net/tun c 10 200
     while mountpoint -q /proc/devices; do umount /proc/devices; done
     sed '/ nvidia/d;/ drm$/d' /proc/devices | sed '/^Character/a 195 nvidia\n195 nvidiactl\n226 drm\n511 nvidia-caps' > /w/devices.list

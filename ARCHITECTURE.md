@@ -2786,9 +2786,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e8ff5daf77342c25a8362ff293e6ca24196077c4f7c4cfd73eb283efd31167e4",
-  "reviewed_at": "2026-12-28T14:51:10Z",
-  "summary": "Release 1.58.38 test fixtures and release notes data"
+  "source_sha256": "9dc8f67b859ec78cbcd7d2647e169895a1bc79cc73ead399578598e1aacea80a",
+  "reviewed_at": "2026-12-28T15:11:17Z",
+  "summary": "Accept a permission refusal as a closed device in the guest GPU limit check"
 }
 ```
 <!-- architecture-review:end -->

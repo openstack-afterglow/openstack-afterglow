@@ -183,7 +183,12 @@ verify_limit() { # allocation selector; for $uid and $booked
     rm -f -- "$test_node"
     grep -q "/user-$uid\.slice/" <<< "$answer" || return 1
     for entry in "${open[@]}"; do [ -c "$entry" ] && grep -Eqx "(open|passed) $entry" <<< "$answer" || return 1; done
-    for entry in "${closed[@]}"; do grep -qxF "refused $entry" <<< "$answer" || return 1; done
+    # The node made above (0666) proves that the policy itself refuses. A real node (dri, nvidia-caps) may already be
+    # shut by its file mode, which answers before the policy does.
+    for entry in "${closed[@]}"; do
+        if [ "$entry" = "$test_node" ]; then grep -qxF "refused $entry" <<< "$answer" || return 1
+        else grep -Eqx "(refused|closed) $entry" <<< "$answer" || return 1; fi
+    done
 }
 
 set_limit() { # options of systemctl
