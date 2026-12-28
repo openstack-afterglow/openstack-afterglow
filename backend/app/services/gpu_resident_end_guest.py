@@ -226,7 +226,7 @@ if phase == 'absent':
     print('end ' + json.dumps(report, separators=(',', ':')))
     sys.exit(0)
 if phase == 'replay':
-    if not previous or not previous['clean']:
+    if not previous or not (previous['clean'] or previous['issues'] == ['booked_gpu_busy']):
         sys.exit(75)
     print('end ' + json.dumps(previous, separators=(',', ':')))
     sys.exit(0)
@@ -272,7 +272,8 @@ if rootless:
     report['rootless'] = rootless
 write(report_path, report)
 print('end ' + json.dumps(report, separators=(',', ':')))
-sys.exit(0 if report['clean'] else 75)
+# Foreign GPU users are reported, but are neither killed nor owned by this booking.
+sys.exit(0 if report['clean'] or report['issues'] == ['booked_gpu_busy'] else 75)
 PY
 }
 """

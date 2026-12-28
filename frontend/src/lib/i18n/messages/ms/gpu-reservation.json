@@ -254,6 +254,7 @@
 	"error.gpu_resident_ssh_config_unsupported": "Tetapan pelayan SSH tika tidak menyokong akses tempahan yang selamat. /etc/ssh/sshd_config mesti menyertakan (Include) /etc/ssh/sshd_config.d/*.conf sebelum sebarang blok Match.",
 	"error.gpu_resident_ssh_config_invalid": "Tetapan pelayan SSH pada tika tidak sah atau tidak dapat digunakan. Tetapan terdahulu dikekalkan. Semak dengan “sshd -t”.",
 	"error.gpu_resident_processes_remain": "Akaun telah ditutup, tetapi sebahagian programnya belum tamat. Percubaan akan diteruskan.",
+	"error.gpu_resident_previous_booking_cleanup": "Menunggu akses daripada tempahan sebelumnya ditarik balik.",
 	"extend.action": "Lanjutkan",
 	"extend.title": "Lanjutkan tempahan ini",
 	"extend.currentEnd": "Masa tamat semasa",

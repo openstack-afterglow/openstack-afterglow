@@ -254,6 +254,7 @@
 	"error.gpu_resident_ssh_config_unsupported": "インスタンスの SSH サーバー設定が安全な予約アクセスに対応していません。/etc/ssh/sshd_config で、Match ブロックより前に /etc/ssh/sshd_config.d/*.conf を Include してください。",
 	"error.gpu_resident_ssh_config_invalid": "インスタンスの SSH サーバー設定が無効か、適用できませんでした。以前の設定を維持しています。「sshd -t」で確認してください。",
 	"error.gpu_resident_processes_remain": "アカウントは遮断されましたが、一部のプログラムがまだ終了していません。引き続き再試行します。",
+	"error.gpu_resident_previous_booking_cleanup": "前の予約のアクセス権が取り消されるまで待機しています。",
 	"extend.action": "延長",
 	"extend.title": "予約を延長",
 	"extend.currentEnd": "現在の終了時刻",

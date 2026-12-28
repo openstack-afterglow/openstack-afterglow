@@ -254,6 +254,7 @@
 	"error.gpu_resident_ssh_config_unsupported": "The instance’s SSH server settings do not support secure reservation access. /etc/ssh/sshd_config must include /etc/ssh/sshd_config.d/*.conf before any Match block.",
 	"error.gpu_resident_ssh_config_invalid": "The SSH server settings on the instance are invalid or could not be applied. The previous settings were kept. Check them with “sshd -t”.",
 	"error.gpu_resident_processes_remain": "The account is closed, but some of its programs have not ended yet. Afterglow keeps trying.",
+	"error.gpu_resident_previous_booking_cleanup": "Waiting for access from the previous booking to be withdrawn.",
 	"extend.action": "Extend",
 	"extend.title": "Extend this booking",
 	"extend.currentEnd": "Current end",

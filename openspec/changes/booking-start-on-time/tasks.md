@@ -1,0 +1,2 @@
+- [x] Independent resident boundary loop, safe preparation and lifecycle tests.
+- [ ] UTC clock, skew notice, nine locales and UI/API verification.

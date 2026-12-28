@@ -921,6 +921,8 @@ Rootless Docker uses a separate advisory status on the same guest timer. On supp
 
 관리자가 정한 만료일은 날짜·사유나 `extended_at/by` 기록이 기본값과 달라 덮어쓰지 않는다. 만료 없는 일정에는 연장 요청이 409이고, 만료일 없이 만료 동작만 바꾸는 요청은 422다. 연결한(`linked`) 인스턴스는 사용자 소유이며 상주 등록은 예약 일정만 빌려 쓰므로 일반 인스턴스의 일정 규칙을 그대로 따른다. 연결을 해제한 뒤 만료 없는 서버가 사용자에게 남는 일도 막는다.
 
+**상주 예약 접근 경계.** 예약 역할의 별도 `gpu_resident.access_loop`는 시작·종료·준비 시각과 2초 재조회 상한으로 깨어난다. 서버별로 종료를 먼저 처리하고 다른 서버와 병렬로 실행한다. 점검, resize, 패키지·볼륨 작업, VPN 동기화는 접근 루프를 막지 않는다. 준비는 만료된 계정과 root 소유 sshd 파일만 구성하고 키를 게시하지 않는다. 실제 부여는 예약 소유권·revision·서버 신원과 DB 예약 claim을 확인하며, 불명확한 응답은 같은 서버·계정으로 재시도한다. 이전 예약의 미회수 접근은 명시적 차단 사유다. 종료 검증에서 외부 UID의 GPU 사용만 남았으면 보고는 유지하지만 예약 할당은 반환한다.
+
 **상주 상태 관측.** 워커는 값이 바뀔 때만 `gpu_resident_instances`를 쓰므로 행만으로는 정상과 "한 시간째 아무도 보지 않음"을 구분할 수 없다. 워커는 점검을 마칠 때마다 `gpu_resident_status.record_check`로 시각을 공용 캐시(`afterglow:gpu-resident:check:<id>`, TTL 7일)에 남긴다. 캐시 실패는 워커를 멈추지 않으며, 기록이 없거나 5분보다 오래되면 정상으로 보고하지 않는다. migration은 없다. `GET …/resident-instances/status`(`require_domain_manager`)는 이 기록과 예약·크기 변경·볼륨·VPN 행을 합치고, `GET /gpu-reservations/{id}`는 본인 예약만 돌려준다. `gpu_resident_preflight`는 등록 전 조건을 읽기만 하며, 사설 전용은 등록과 같은 `gpu_management.check_request`로 판정한다.
 
 **고성능 컴퓨팅 예약 화면.** `gpu-reservations/+page.svelte`가 `?tab=reservations|vpn|manage`를 소유한다. `settings.can_manage`를 받기 전에는 기본 탭만 있고, 볼 수 없는 탭은 `replaceState`로 기본 탭이 된다. `ReservationVpn`은 모든 탭에서 mount된 채 VPN 탭의 필요 여부(`relevance`)를 알린다. `stores/residentCreate.svelte.ts`가 마법사의 초안·단계 검증·차단 조건·제출을 소유하고 `create/ResidentCreatePanel.svelte`는 VM 마법사 부품으로 그리기만 한다. 부팅 디스크 보호는 이름과 디스크 단계의 `ResidentProtectionCreate`가 맡고, 동의와 할당량 확인이 끝난 선택만 생성 요청의 `protection`에 넣는다. 단계를 오가도 선택은 남고 프로젝트를 바꾸면 동의를 지운다. 관리 탭은 상태 목록, 제거 창(`ResidentRemoval`), 보호 개요(`ResidentProtectionOverview`), 패키지 작업(`ResidentPackages`)을 함께 보여 준다. 같은 요청은 같은 `resident_id`를 idempotency key로 재사용한다.
@@ -2752,9 +2754,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d9d98ab7401764f8cb2e83901f391d3e99255335eefd4d878578c5d106bf7422",
-  "reviewed_at": "2026-12-28T04:53:58Z",
-  "summary": "Release 1.58.35: rootless Docker on existing and Spark servers"
+  "source_sha256": "286cb651a95e858d3144c2527c9bed51f6f930baab344017abc7b3af8707a5b2",
+  "reviewed_at": "2026-12-28T06:30:09Z",
+  "summary": "Isolate resident booking deadlines and preserve account-specific cleanup fences"
 }
 ```
 <!-- architecture-review:end -->

@@ -125,7 +125,7 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     (tmp_path / "version").write_text("8.9")
     assert run(*grant, stdin=key + "\n")[0] == 0
     assert alice_key.read_text() == f'expiry-time="local<20990101 00:00:00 UTC>" {key}\n'
-    assert run("grant", "alice", other, *grant[3:], stdin=key + "\n")[0] == 1
+    assert run("grant", "alice", other, *grant[3:], stdin=key + "\n")[0] == 68
     assert run("revoke", "alice", other) == (0, [])
     passwd = log.parent / "passwd"
     valid_passwd = passwd.read_text()

@@ -254,6 +254,7 @@
 	"error.gpu_resident_ssh_config_unsupported": "인스턴스의 SSH 서버 설정이 안전한 예약 접속을 지원하지 않습니다. /etc/ssh/sshd_config에서 Match 블록보다 먼저 /etc/ssh/sshd_config.d/*.conf를 포함(Include)해야 합니다.",
 	"error.gpu_resident_ssh_config_invalid": "인스턴스의 SSH 서버 설정이 잘못되었거나 적용되지 않아 이전 설정을 유지했습니다. ‘sshd -t’로 확인하세요.",
 	"error.gpu_resident_processes_remain": "계정은 차단되었지만 일부 프로그램이 아직 종료되지 않았습니다. 계속 다시 시도합니다.",
+	"error.gpu_resident_previous_booking_cleanup": "이전 예약의 접속 권한을 회수할 때까지 기다리는 중입니다.",
 	"extend.action": "연장",
 	"extend.title": "예약 연장",
 	"extend.currentEnd": "현재 종료",

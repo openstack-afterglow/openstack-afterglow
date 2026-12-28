@@ -425,16 +425,21 @@ check "grant erin for GPU 3" grant erin "$E" alice "$later" 3
 check "a system daemon holding the device does not block" end 3
 su bob -c 'setsid -f sleep 7602 3</dev/nvidia7'
 check "grant erin for GPU 3 again" grant erin "$E" alice "$later" 3
-check "another login account holding the device blocks" status 75 end 3
+check "another login account holding the device does not block" end 3
 check "it is reported" state_has booked_gpu_busy
-check "and is not killed" pgrep -f 'sleep 7602'
+check "the previous booking marker is gone" not test -e "$state/erin.reservation"
+check "and the other user is not killed" pgrep -f 'sleep 7602'
+E2=42cad51b-c052-401f-912c-db55f271abbf
+check "same account can start a new booking while the other user holds the device" grant erin "$E2" alice "$later" 3
+check "the new booking can log in" login erin alice true
+check "late withdrawal of the prior booking leaves the successor open" end 3
+check "the successor can still log in" login erin alice true
 pkill -f 'sleep 7602'
 pgrep -f 'sleep 7601' > /w/compute
-check "a system process computing on the device blocks" status 75 end 3
+check "a foreign system compute process is also only reported" manage revoke erin "$E2" 3
 check "and is not killed" pgrep -f 'sleep 7601'
 : > /w/compute
 pkill -f 'sleep 7601'
-check "clean once the device is free" end 3
 rm /dev/nvidia7 /usr/bin/nvidia-smi
 check "grant erin without any NVIDIA device" grant erin "$E" alice "$later" 3
 check "a server without the driver is not blocked" end 3

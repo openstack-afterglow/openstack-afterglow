@@ -16,7 +16,7 @@ const MAX_ENTRIES = 20;
 /** A booking that starts later than this is finished for the card: it only says when it starts. */
 export const BOOKING_WAIT_MS = 10 * 60_000;
 
-/** `attention`: still being watched, but it will not move on by itself. */
+/** `attention`: the server reports a blocker; keep watching for recovery. */
 export type GpuOperationState = 'running' | 'attention' | 'done' | 'scheduled' | 'failed' | 'gone';
 
 export interface GpuOperation {

@@ -36,12 +36,19 @@ CONFIG_INVALID = "gpu_resident_ssh_config_invalid"
 PROCESSES_REMAIN = "gpu_resident_processes_remain"
 ACCOUNT_REFUSED = "gpu_resident_account_refused"
 # These concern one booking and say nothing about the instance itself.
-BOOKING_FAILURES = frozenset({PROCESSES_REMAIN, ACCOUNT_REFUSED})
+PREVIOUS_BOOKING_CLEANUP = "gpu_resident_previous_booking_cleanup"
+BOOKING_FAILURES = frozenset({PROCESSES_REMAIN, ACCOUNT_REFUSED, PREVIOUS_BOOKING_CLEANUP})
 # Only for a server outside of OpenStack, whose manager set the login up by hand.
 UNREACHABLE = "gpu_external_unreachable"
 LOGIN_FAILED = "gpu_external_login_failed"
 SUDO_REFUSED = "gpu_external_sudo"
-_ACCESS_FAILURES = {64: CONFIG_UNSUPPORTED, 66: CONFIG_INVALID, 67: ACCOUNT_REFUSED, 75: PROCESSES_REMAIN}
+_ACCESS_FAILURES = {
+    64: CONFIG_UNSUPPORTED,
+    66: CONFIG_INVALID,
+    67: ACCOUNT_REFUSED,
+    68: PREVIOUS_BOOKING_CLEANUP,
+    75: PROCESSES_REMAIN,
+}
 _GRANT_AGAIN = 65
 # Ending a booking gives its programs five seconds and may wait for another change of accounts on the same guest.
 _ACCESS_TIMEOUT = 75
@@ -299,8 +306,8 @@ async def _access(
         capture=128 * 1024 if reports else 0,
     )
     status, output = result if isinstance(result, tuple) else (result, b"")
-    if status not in (0, _GRANT_AGAIN):
-        raise ManagementSshError(_ACCESS_FAILURES.get(status, UNAVAILABLE))
+    if status != 0 and (status != _GRANT_AGAIN or arguments[0] != "sync"):
+        raise ManagementSshError(_ACCESS_FAILURES.get(status, CONFIG_INVALID if status > 0 else UNAVAILABLE))
     return status, parse(output)
 
 
@@ -414,7 +421,7 @@ async def revoke(
     result = await _run(resident, address, command, return_status=True, limit=_ACCESS_TIMEOUT, capture=12_288)
     status, output = result if isinstance(result, tuple) else (result, b"")
     report = parse_end(output)
-    if status == 0 and report is not None and report["clean"]:
+    if status == 0 and report is not None and (report["clean"] or report["issues"] == ["booked_gpu_busy"]):
         return report
     failure = ManagementSshError(_ACCESS_FAILURES.get(status, PROCESSES_REMAIN if status == 0 else UNAVAILABLE))
     if report is not None and not report["clean"]:

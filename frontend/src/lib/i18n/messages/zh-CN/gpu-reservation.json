@@ -254,6 +254,7 @@
 	"error.gpu_resident_ssh_config_unsupported": "实例的 SSH 服务器配置不支持安全的预约访问。/etc/ssh/sshd_config 必须在任何 Match 块之前包含 (Include) /etc/ssh/sshd_config.d/*.conf。",
 	"error.gpu_resident_ssh_config_invalid": "实例的 SSH 服务器配置无效或未能生效，已保留原有配置。请用“sshd -t”检查。",
 	"error.gpu_resident_processes_remain": "账户已被阻止登录，但部分程序尚未结束。系统会继续重试。",
+	"error.gpu_resident_previous_booking_cleanup": "正在等待撤销上一项预订的访问权限。",
 	"extend.action": "延长",
 	"extend.title": "延长此预约",
 	"extend.currentEnd": "当前结束时间",

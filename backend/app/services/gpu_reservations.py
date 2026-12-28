@@ -1572,15 +1572,17 @@ async def _between_passes() -> None:
 
 
 async def scheduler_loop() -> None:
-    from app.services import gpu_external_dcgm
+    from app.services import gpu_external_dcgm, gpu_resident
 
-    # Both tasks inherit the same distributed role/lease, but package latency cannot stall booking passes.
+    # All tasks inherit the same role lease. Slow provisioning and guest work cannot stall booking deadlines.
     try:
         async with asyncio.TaskGroup() as group:
             group.create_task(gpu_external_dcgm.worker_loop())
             group.create_task(_scheduler_loop())
+            group.create_task(gpu_resident.access_loop())
+            group.create_task(gpu_resident.vpn_loop())
     except* DispatcherUnavailable as lost:
-        raise lost.exceptions[0] from None
+        raise DispatcherUnavailable("GPU scheduler lease lost") from lost
 
 
 async def _scheduler_loop() -> None:

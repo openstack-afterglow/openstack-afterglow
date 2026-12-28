@@ -140,6 +140,7 @@ resolve_account() { # preferred, fallback, full owner digest, eligible legacy na
             bind_account || return 67
         fi
         if [[ $found ]]; then
+            prepare_closed_account
             printf 'account %s\n' "$user"
             return
         fi
@@ -155,6 +156,7 @@ resolve_account() { # preferred, fallback, full owner digest, eligible legacy na
             new_account stale || return $?
         fi
         printf '%s\n' "$identity" | put "$owner" 0600 || return 1
+        prepare_closed_account
         printf 'account %s\n' "$user"
         return
     done
@@ -363,6 +365,13 @@ is_closed() {
         [[ -z $(spools -print) ]] && ! running
 }
 
+# Staging SSH configuration never publishes keys or changes an account serving another booking.
+prepare_closed_account() {
+    if [[ ! -e $active && ! -e $key_file ]] && expired; then
+        install_config "" >&2 || :
+    fi
+}
+
 is_open() {
     [[ -f $key_file && ! -e $pending && ! -e $legacy && -f $config && -f $ends ]] && ! expired &&
         [[ $(grep -v '^    SetEnv ' "$config") == "$(config_text "")" ]] && config_effective ""
@@ -438,7 +447,6 @@ grant)
     public_keys=$(cat)  # one on each line
     [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $public_keys ]] || exit 1
     [[ $devices =~ ^([0-9]+(,[0-9]+)*)?$ && $gpus =~ ^(off|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
-    if [ -f "$active" ]; then [ "$(cat -- "$active")" = "$reservation" ]; fi
     config_supported || exit 64
     created=
     if [[ ! -e $managed && ! -e $owner ]] && ! getent passwd "$user" >/dev/null; then
@@ -447,9 +455,17 @@ grant)
     fi
     # An account of the same name that is not ours, such as one of the administrator of the server, stays untouched.
     bind_account || exit 67
+    if [[ -f $active && $(cat -- "$active") != "$reservation" ]]; then
+        previous=$(cat -- "$active")
+        # Recover only an expired, already-audited and closed account. Never replace a live marker.
+        [[ $previous =~ ^[a-f0-9-]{36}$ && -f $ends && -f $state/$previous.end.json ]] || exit 68
+        previous_end=$(cat -- "$ends")
+        [[ $previous_end =~ ^[0-9]{14}Z$ && $previous_end < $(date -u +%Y%m%d%H%M%SZ) ]] || exit 68
+        is_closed && end_audit replay "$previous" "" 0 >/dev/null && forget_booking || exit 68
+    fi
     if [ ! -f "$active" ]; then
         # Nothing an earlier booking left behind may run on in this one.
-        if [ "$created" ]; then usermod --lock --expiredate 1 -- "$user"; else close_account; fi
+        if [ "$created" ]; then usermod --lock --expiredate 1 -- "$user"; elif ! is_closed; then close_account; fi
         printf '%s\n' "$expires" | put "$ends" 0600
         rm -f -- "$state/$reservation.end.json" "$state/$reservation.before.json"
         printf '%s\n' "$reservation" | put "$active" 0600

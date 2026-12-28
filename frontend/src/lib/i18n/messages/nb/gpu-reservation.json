@@ -254,6 +254,7 @@
 	"error.gpu_resident_ssh_config_unsupported": "SSH-serverinnstillingene på instansen støtter ikke sikker reservasjonstilgang. /etc/ssh/sshd_config må inkludere (Include) /etc/ssh/sshd_config.d/*.conf før en eventuell Match-blokk.",
 	"error.gpu_resident_ssh_config_invalid": "SSH-serverinnstillingene på instansen er ugyldige eller kunne ikke tas i bruk. De forrige innstillingene ble beholdt. Kontroller dem med «sshd -t».",
 	"error.gpu_resident_processes_remain": "Kontoen er stengt, men noen av programmene er ikke avsluttet ennå. Afterglow fortsetter å prøve.",
+	"error.gpu_resident_previous_booking_cleanup": "Venter på at tilgangen fra forrige reservasjon trekkes tilbake.",
 	"extend.action": "Forleng",
 	"extend.title": "Forleng reservasjonen",
 	"extend.currentEnd": "Nåværende slutt",

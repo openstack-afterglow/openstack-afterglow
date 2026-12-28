@@ -254,6 +254,7 @@
 	"error.gpu_resident_ssh_config_unsupported": "Cấu hình máy chủ SSH của máy ảo không hỗ trợ truy cập đặt chỗ an toàn. /etc/ssh/sshd_config phải Include /etc/ssh/sshd_config.d/*.conf trước mọi khối Match.",
 	"error.gpu_resident_ssh_config_invalid": "Cấu hình máy chủ SSH trên máy ảo không hợp lệ hoặc không áp dụng được. Cấu hình trước đó được giữ lại. Hãy kiểm tra bằng “sshd -t”.",
 	"error.gpu_resident_processes_remain": "Tài khoản đã bị khóa nhưng một số chương trình chưa kết thúc. Hệ thống tiếp tục thử lại.",
+	"error.gpu_resident_previous_booking_cleanup": "Đang chờ thu hồi quyền truy cập của lượt đặt trước.",
 	"extend.action": "Gia hạn",
 	"extend.title": "Gia hạn lượt đặt này",
 	"extend.currentEnd": "Giờ kết thúc hiện tại",

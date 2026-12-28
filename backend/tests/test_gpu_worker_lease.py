@@ -66,6 +66,8 @@ async def test_scheduler_loop_ends_on_lease_loss_instead_of_retrying(monkeypatch
     async def idle(*_args, **_kwargs):
         return 0
 
+    monkeypatch.setattr(gpu_resident, "access_loop", idle)
+    monkeypatch.setattr(gpu_resident, "vpn_loop", idle)
     monkeypatch.setattr(gpu_reservations, "scheduler_tick", lost if failing == "scheduler_tick" else idle)
     monkeypatch.setattr(gpu_resident, "resident_tick", lost if failing == "resident_tick" else idle)
     with pytest.raises(DispatcherUnavailable):
@@ -96,6 +98,8 @@ async def test_volume_and_package_steps_go_on_between_full_passes(monkeypatch):
     async def idle(*_args, **_kwargs):
         return 0
 
+    monkeypatch.setattr(gpu_resident, "access_loop", idle)
+    monkeypatch.setattr(gpu_resident, "vpn_loop", idle)
     monkeypatch.setattr(gpu_reservations, "scheduler_tick", idle)
     monkeypatch.setattr(gpu_resident, "resident_tick", full)
     monkeypatch.setattr(gpu_resident, "resident_work_tick", short)
@@ -123,7 +127,7 @@ async def test_resident_tick_stops_at_lease_loss_but_survives_one_resident_failu
     residents = [SimpleNamespace(resident_id=f"r{index}") for index in range(3)]
     seen = []
 
-    calls = iter([["domain"], residents, [], []])
+    calls = iter([["domain"], residents])
 
     class _Result:
         def scalars(self):
