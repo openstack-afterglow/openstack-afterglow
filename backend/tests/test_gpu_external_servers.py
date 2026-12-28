@@ -847,3 +847,11 @@ async def test_dcgm_install_retries_and_removes_over_pinned_ssh(lab):
     assert await gpu_resident._read_resident(resident_id) is None
     modes = [shlex.split(cmd)[-2] for cmd in lab.server.commands if "afterglow-external-dcgm.lock" in cmd]
     assert modes == ["install", "install", "remove"]
+
+
+@pytest.fixture(autouse=True)
+def _any_minute(monkeypatch):
+    """These bookings start "now"; the quarter-hour grid is tested in test_gpu_reservation_quarter_hour."""
+    from app.services import gpu_reservations
+
+    monkeypatch.setattr(gpu_reservations, "require_step", lambda *_: None)

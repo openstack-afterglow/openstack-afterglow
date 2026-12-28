@@ -21,7 +21,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.models.db import GpuReservation, GpuResidentInstance
-from app.models.gpu_reservations import MAX_RESERVATION_DURATION, ExtendGpuReservationRequest
+from app.models.gpu_reservations import MAX_RESERVATION_DURATION, ExtendGpuReservationRequest, floor_to_step, on_step
 from app.services import compute_pools, gpu_github_keys, identity_roles, nova, reservation_compute
 from app.services import gpu_reservations as base
 from app.services.work_dispatcher import DispatcherUnavailable, run_native
@@ -92,6 +92,12 @@ async def confirm(reservation_id: str, access_until: datetime) -> None:
 
 
 async def _latest_end(session, row: GpuReservation, claim: base._Claim | None, *, lock: bool) -> tuple[datetime, str]:
+    """The latest end that can be asked for, on a quarter hour, and what sets it (see ``_limit_end``)."""
+    latest, reason = await _limit_end(session, row, claim, lock=lock)
+    return floor_to_step(latest), reason
+
+
+async def _limit_end(session, row: GpuReservation, claim: base._Claim | None, *, lock: bool) -> tuple[datetime, str]:
     """The latest possible end and what sets it; with ``lock`` under the lock of the instance or resource class."""
     from app.services import gpu_resident
 
@@ -242,6 +248,8 @@ async def _store(principal: dict, seen: GpuReservation, end: datetime, claim, le
             raise HTTPException(409, "gpu_reservation_extension_not_later")
         if end > row.ends_at:  # The same end again is a repeated request, and already done.
             await _require_usable(session, row)
+            if not on_step(end):
+                raise HTTPException(422, "gpu_reservation_time_step_invalid")
             latest, limit = await _latest_end(session, row, claim, lock=True)
             if end > latest:
                 raise HTTPException(*_REFUSED[limit])

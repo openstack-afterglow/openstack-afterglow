@@ -771,3 +771,11 @@ def test_management_sources_are_explicit_canonical_ipv4_networks():
     for network, sources in (("net 1", ""), ("a,b", ""), ("", "0.0.0.0/0"), ("", "::1"), ("", "172.30.0.1/16")):
         with pytest.raises(ValueError):
             settings(network, sources)
+
+
+@pytest.fixture(autouse=True)
+def _any_minute(monkeypatch):
+    """These bookings start "now"; the quarter-hour grid is tested in test_gpu_reservation_quarter_hour."""
+    from app.services import gpu_reservations
+
+    monkeypatch.setattr(gpu_reservations, "require_step", lambda *_: None)

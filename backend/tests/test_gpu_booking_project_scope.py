@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from app.models.activity import ActivityLog
 from app.models.db import GpuReservation
+from app.models.gpu_reservations import floor_to_step
 from app.services import gpu_access, gpu_reservation_extension, gpu_reservations, project_service
 from tests.test_gpu_resident import (  # noqa: F401
     TOKEN,
@@ -33,9 +34,9 @@ OTHER_PROJECT = "project-2"
 )
 async def test_own_booking_routes(store, monkeypatch, action, scope, expected):  # noqa: F811
     lane = await _seed_resident(store)
-    now = gpu_reservations._clock()
+    now = floor_to_step(gpu_reservations._clock())
     active = action in {"finish", "extend", "options", "detail"}
-    start = now + timedelta(minutes=-10 if active else 10)
+    start = now + timedelta(minutes=-15 if active else 15)
     end = now + timedelta(hours=1)
     row = await _reservation_row(
         store,
@@ -124,7 +125,7 @@ async def test_create_on_registered_resident_from_another_project(store, monkeyp
     lane = await _seed_resident(store)
     actor = {**TOKEN, "project_id": OTHER_PROJECT, "roles": ["member"]}
     conn = object()
-    start = gpu_reservations._clock() + timedelta(hours=1)
+    start = floor_to_step(gpu_reservations._clock()) + timedelta(hours=1)
     from tests.test_gpu_resident import _request
 
     request = _request(lane.resident_id, start=start).model_dump(mode="json")

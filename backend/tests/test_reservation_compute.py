@@ -124,6 +124,9 @@ def cloud(monkeypatch):
     monkeypatch.setattr(high_performance, "load_policy", AsyncMock(return_value=high_performance.DEFAULT))
     # These tests are about capacity and book from now on; the lead time has its own test below.
     monkeypatch.setattr(base, "require_lead", lambda *_: None)
+    # They also count in hours from now; the quarter-hour grid is tested in test_gpu_reservation_quarter_hour.
+    monkeypatch.setattr(base, "require_step", lambda *_: None)
+    monkeypatch.setattr(extension, "on_step", lambda _: True)
     return state
 
 

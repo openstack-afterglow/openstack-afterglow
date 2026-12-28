@@ -24,8 +24,10 @@ from app.models.activity import ActivityLog
 from app.models.db import GpuReservation, GpuReservationCapacityLock, GpuReservationDomainSettings, GpuResidentInstance
 from app.models.gpu_reservations import (
     MAX_RESERVATION_HORIZON,
+    RESERVATION_STEP,
     CreateGpuReservationRequest,
     UpdateGpuReservationRequest,
+    on_step,
 )
 from app.services import (
     compute_pools,
@@ -435,6 +437,17 @@ async def domain_mode(session, domain_id: str) -> str:
     return row.mode if row is not None else "on_demand"
 
 
+def require_step(start: datetime, end: datetime, row: GpuReservation | None = None) -> None:
+    """Refuse times off the quarter-hour grid. A time that ``row`` already has stays valid: older bookings."""
+    start, end = _db_time(start), _db_time(end)
+    old = (row.starts_at, row.ends_at) if row is not None else (None, None)
+    if (start, end) == old:
+        return
+    moved = [value for value, before in zip((start, end), old, strict=True) if value != before]
+    if end - start < RESERVATION_STEP or not all(on_step(value) for value in moved):
+        raise HTTPException(422, "gpu_reservation_time_step_invalid")
+
+
 def on_demand_lead_minutes() -> int:
     """The one setting for the shortest notice of a booking in the non-resident mode; clients read it from the API."""
     return get_settings().gpu_on_demand_lead_minutes
@@ -546,6 +559,7 @@ async def create_reservation(conn, token_info: dict, request: CreateGpuReservati
         raise HTTPException(422, "gpu_reservation_start_must_be_future")
     if start > now + MAX_RESERVATION_HORIZON:
         raise HTTPException(422, "gpu_reservation_start_too_far")
+    require_step(start, end)
     await _verify_project_writer(project_id, user_id)
     try:
         async with compute_pools._operator() as operator, identity_roles._graph_lock(operator) as lease:
@@ -816,6 +830,7 @@ async def update_reservation(
                     raise HTTPException(409, "gpu_reservation_changed")
                 if row.status not in _EDITABLE or row.instance_id is not None:
                     raise HTTPException(409, "gpu_reservation_not_editable")
+                require_step(start, end, row)
                 if row.starts_at != _db_time(start):
                     require_lead(start, _clock())
                 await _require_room(

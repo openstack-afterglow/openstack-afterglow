@@ -413,3 +413,11 @@ def test_every_key_of_a_booking_logs_in_through_a_real_sshd(tmp_path):
         timeout=600,
     )
     assert result.returncode == 0 and "ALL-OK" in result.stdout, result.stdout + result.stderr
+
+
+@pytest.fixture(autouse=True)
+def _any_minute(monkeypatch):
+    """These bookings start "now"; the quarter-hour grid is tested in test_gpu_reservation_quarter_hour."""
+    from app.services import gpu_reservations
+
+    monkeypatch.setattr(gpu_reservations, "require_step", lambda *_: None)

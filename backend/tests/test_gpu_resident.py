@@ -39,6 +39,7 @@ from app.models.gpu_reservations import (
     ResidentAccessKey,
     UpdateResidentPowerRequest,
     UpdateResidentReservationRequest,
+    floor_to_step,
     normalize_ssh_public_key,
 )
 from app.models.gpu_resident_package import GpuResidentPackageOperation
@@ -480,7 +481,7 @@ async def test_mode_switch_is_blocked_while_the_other_mode_has_open_work(store):
     assert (await gpu_resident.get_settings(TOKEN))["mode"] == "on_demand"
     await gpu_resident.set_mode(TOKEN, GpuReservationMode.RESIDENT)
     resident = await _seed_resident(store)
-    start = datetime.now(UTC) + timedelta(hours=1)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
     held = await _reservation_row(store, resident, status="scheduled", start=start, end=start + timedelta(hours=1))
     with pytest.raises(HTTPException) as open_work:
         await gpu_resident.set_mode(TOKEN, GpuReservationMode.ON_DEMAND)
@@ -502,7 +503,7 @@ async def test_each_resident_vm_is_an_exclusive_lane_and_users_get_distinct_acco
     await _seed_mode(store)
     lane_a = await _seed_resident(store, name="lane-a", fixed_ip="10.0.0.7")
     lane_b = await _seed_resident(store, name="lane-b")
-    start = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
     first = await gpu_resident.create_resident_reservation(object(), TOKEN, _request(lane_a.resident_id, start=start))
     assert first["mode"] == "resident" and first["status"] == "scheduled"
     assert (first["access"]["user"], first["access"]["command"]) == (None, None)
@@ -523,7 +524,7 @@ async def test_each_resident_vm_is_an_exclusive_lane_and_users_get_distinct_acco
 
 
 async def test_resident_reservations_require_resident_mode_and_existing_lane(store):
-    start = datetime.now(UTC) + timedelta(hours=1)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
     lane = await _seed_resident(store)
     with pytest.raises(HTTPException) as wrong_mode:
         await gpu_resident.create_resident_reservation(object(), TOKEN, _request(lane.resident_id, start=start))
@@ -1170,7 +1171,7 @@ async def test_a_reservation_copies_the_registered_key_and_never_uses_another_us
     await _seed_mode(store)
     lane = await _seed_resident(store)
     mine = await gpu_keys.add_key(TOKEN, AddGpuSshKeyRequest.model_validate({"public_key": RSA}))
-    start = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
     body = {
         "resident_id": lane.resident_id,
         "starts_at": start.isoformat(),
@@ -1256,7 +1257,7 @@ async def test_key_endpoints_are_private_to_the_caller_and_never_echo_a_rejected
 async def test_a_reservation_note_is_trimmed_shown_to_everyone_and_replaced_on_edit(store):
     await _seed_mode(store)
     lane = await _seed_resident(store)
-    start = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
     body = {
         "resident_id": lane.resident_id,
         "starts_at": start.isoformat(),
@@ -1439,7 +1440,7 @@ def test_resident_on_a_tenant_network_without_external_route_still_reports_unava
 async def test_gpu_sets_and_legacy_rows_share_the_locked_resident_window(store):
     await _seed_mode(store)
     lane = await _seed_resident(store, gpu_count=4)
-    start = NOW.replace(microsecond=0) + timedelta(hours=1)
+    start = floor_to_step(NOW) + timedelta(hours=1)
     other = {**TOKEN, "user_id": "user-2", "username": "bob"}
     request = _request(lane.resident_id, start=start, indices=[2, 0, 0])
     first = await gpu_resident.create_resident_reservation(None, TOKEN, request)
@@ -1528,7 +1529,7 @@ async def test_simultaneous_gpu_bookings_serialize_on_the_profile_lock(store, mo
     # SQLite has no SELECT FOR UPDATE; model the transaction-scoped profile lock in this test.
     monkeypatch.setattr(base, "_storage", locked_storage)
     monkeypatch.setattr(base, "_lock_profiles", lock_profiles)
-    start = NOW + timedelta(hours=1)
+    start = floor_to_step(NOW) + timedelta(hours=1)
     a, b = await asyncio.gather(
         *(
             gpu_resident.create_resident_reservation(
@@ -1550,7 +1551,7 @@ async def test_worker_grants_both_users_and_revokes_only_the_expired_booking(sto
     await _seed_mode(store)
     lane = await _pin_vm(await _seed_resident(store, gpu_count=2), vm)
     # NOW is the import time; a full run gets here later than the one-minute start grace allows.
-    start = datetime.now(UTC).replace(microsecond=0)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(minutes=15)
     a = await gpu_resident.create_resident_reservation(
         None, TOKEN, _request(lane.resident_id, start=start, indices=[0], hours=1)
     )
@@ -1611,7 +1612,7 @@ async def test_resident_metrics_parse_gpu_labels_and_keep_missing_gpu_unavailabl
 async def test_update_reloads_the_revision_after_waiting_for_the_resident_lock(store, monkeypatch):
     await _seed_mode(store)
     lane = await _seed_resident(store, gpu_count=2)
-    start = NOW + timedelta(hours=1)
+    start = floor_to_step(NOW) + timedelta(hours=1)
     original = await gpu_resident.create_resident_reservation(
         None, TOKEN, _request(lane.resident_id, start=start, indices=[0])
     )
@@ -1921,7 +1922,7 @@ async def test_only_a_non_resident_booking_has_to_start_a_lead_time_ahead(store,
     await _seed_mode(store)
     resident = await _seed_resident(store, name="always-on")
     sleeping = await _non_resident(store, name="sleeping", status="off")
-    soon = datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=20)
+    soon = floor_to_step(datetime.now(UTC)) + timedelta(minutes=30)  # 15 to 30 minutes ahead
     await gpu_resident.create_resident_reservation(object(), TOKEN, _request(resident.resident_id, start=soon))
     with pytest.raises(HTTPException, match="gpu_reservation_start_too_soon"):
         await gpu_resident.create_resident_reservation(object(), TOKEN, _request(sleeping.resident_id, start=soon))
@@ -2041,3 +2042,23 @@ async def test_only_an_unambiguous_earlier_owner_may_keep_a_record_without_an_id
         (await session.get(GpuReservation, earlier.reservation_id)).user_id = "somebody-else"
         await session.commit()
     assert not await gpu_resident._legacy_account_owner(new)
+
+
+async def test_bookings_of_a_quarter_hour_can_follow_each_other_without_a_gap(store):
+    await _seed_mode(store)
+    lane = await _seed_resident(store)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
+    quarter = timedelta(minutes=15)
+    for user, begin in [("user-1", start), ("user-2", start + quarter), ("user-3", start - quarter)]:
+        booked = await gpu_resident.create_resident_reservation(
+            None, {**TOKEN, "user_id": user, "username": user}, _request(lane.resident_id, start=begin, hours=0.25)
+        )
+        assert booked["status"] == "scheduled"
+    with pytest.raises(HTTPException, match="gpu_resident_window_taken"):
+        await gpu_resident.create_resident_reservation(
+            None, {**TOKEN, "user_id": "user-4"}, _request(lane.resident_id, start=start, hours=0.25)
+        )
+    with pytest.raises(HTTPException, match="gpu_reservation_time_step_invalid"):
+        await gpu_resident.create_resident_reservation(
+            None, TOKEN, _request(lane.resident_id, start=start + timedelta(hours=1, minutes=10))
+        )
