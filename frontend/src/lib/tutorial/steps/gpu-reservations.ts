@@ -5,6 +5,7 @@ const PAGE = '/dashboard/compute/gpu-reservations';
 const PANEL = '[data-tour="gpu-create-panel"]';
 const CANCEL = '[data-tour="wizard-cancel"]';
 const VOLUMES = '[data-tour="gpu-volumes"]';
+const OWN_BOOKING = '[data-tour="gpu-booking-own"]';
 const VPN_TAB = '[data-tour="gpu-tab-vpn"]';
 const missing = (selector: string): boolean => typeof document === 'undefined' || document.querySelector(selector) === null;
 
@@ -55,10 +56,11 @@ export function gpuReservationSteps(): TourStep[] {
 export function gpuVolumeSteps(): TourStep[] {
 	return [
 		{
-			element: '[data-tour="gpu-booking-own"]',
+			element: OWN_BOOKING,
 			route: PAGE,
 			waitTimeoutMs: 20000,
-			skipReadyElement: VOLUMES,
+			// Either one settles it. Waiting for the volumes alone would hold the first step back until the timeout.
+			skipReadyElement: `${OWN_BOOKING}, ${VOLUMES}`,
 			skipIf: () => !missing(VOLUMES),
 			get title() { return t('tours.gpuVolume.step1.title'); },
 			get description() { return t('tours.gpuVolume.step1.description'); },

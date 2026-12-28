@@ -53,6 +53,19 @@ describe('GPU reservation tours', () => {
 	});
 });
 
+describe('volume tour', () => {
+	it('starts as soon as the booking is on screen, and skips its first step when that booking is already open', () => {
+		const [first] = gpuVolumeSteps();
+		document.body.innerHTML = '<button data-tour="gpu-booking-own"></button>';
+		expect(document.querySelector(first.skipReadyElement!)).not.toBeNull();
+		expect(first.skipIf!()).toBe(false);
+		document.body.innerHTML = '<section data-tour="gpu-volumes"></section>';
+		expect(document.querySelector(first.skipReadyElement!)).not.toBeNull();
+		expect(first.skipIf!()).toBe(true);
+		document.body.innerHTML = '';
+	});
+});
+
 describe('example data of the GPU reservation tours', () => {
 	beforeEach(() => { vi.useFakeTimers({ now: Date.parse('2026-12-26T00:00:00Z') }); });
 	afterEach(() => { vi.useRealTimers(); });
