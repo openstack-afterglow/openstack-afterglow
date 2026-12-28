@@ -41,7 +41,10 @@ if how == "stubborn":
 elif how == "mapped":
     # Not mmap.mmap(), which keeps a copy of the descriptor.
     call = ctypes.CDLL(None, use_errno=True).mmap
-    call.restype, call.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_size_t, *[ctypes.c_int] * 3, ctypes.c_long]
+    call.restype, call.argtypes = (
+        ctypes.c_void_p,
+        [ctypes.c_void_p, ctypes.c_size_t, *[ctypes.c_int] * 3, ctypes.c_long],
+    )
     if call(None, 4096, mmap.PROT_READ | mmap.PROT_WRITE, mmap.MAP_PRIVATE, device, 0) == ctypes.c_void_p(-1).value:
         raise OSError(ctypes.get_errno(), "mmap")
     os.close(device)
