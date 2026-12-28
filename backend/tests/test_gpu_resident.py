@@ -731,6 +731,17 @@ async def test_a_gpu_selection_failure_concerns_only_its_booking(store, vm, stat
     await gpu_resident._maintain_resident(lane, now)
     assert (await base._read_reservation(row.reservation_id)).last_error_code is None
 
+    # The driver answers again and the installed selection is right: the check alone clears the code.
+    vm.exit_status = {"sync": 65, "grant": status}
+    await gpu_resident._maintain_resident(lane, now)
+    assert (await base._read_reservation(row.reservation_id)).last_error_code == code
+    vm.exit_status = {}
+    vm.ssh_commands.clear()
+    vm.guest_output["sync"] = f"limit {row.access_user} {row.reservation_id} not_enforced disabled -\n".encode()
+    await gpu_resident._maintain_resident(lane, now)
+    assert not _access_calls(vm, "grant")
+    assert (await base._read_reservation(row.reservation_id)).last_error_code is None
+
 
 @pytest.mark.parametrize(
     ("status", "expected"),

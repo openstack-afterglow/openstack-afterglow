@@ -168,14 +168,16 @@ resolve_account() { # preferred, fallback, full owner digest, eligible legacy na
     + CONFIG_SUPPORTED
     + r"""# The device limit hides the other GPUs, and CUDA numbers the rest from 0: a host index then names another GPU or
 # none. A UUID names the same GPU with and without the limit. Root reads them here, outside of the limit.
-gpu_list=''
+gpu_list='' gpu_list_failed=''
 select_gpus() { # host indices in the order of nvidia-smi; sets $visible to their UUIDs
     local wanted line matches found
     visible=''
     [ "$1" ] || return 0
     if [ ! "$gpu_list" ]; then
+        # A hanging driver is asked only once, so that one run stays within the time of its SSH command.
+        [ ! "$gpu_list_failed" ] || return 68
         gpu_list=$(timeout -s KILL 30 nvidia-smi --query-gpu=index,uuid,mig.mode.current --format=csv,noheader \
-            9>&- 2>/dev/null </dev/null) && [ "$gpu_list" ] || { gpu_list=''; return 68; }
+            9>&- 2>/dev/null </dev/null) && [ "$gpu_list" ] || { gpu_list='' gpu_list_failed=1; return 68; }
     fi
     # Only the lines of the booked GPUs have to be readable.
     for wanted in ${1//,/ }; do
@@ -490,6 +492,8 @@ grant)
     fi
     # An account of the same name that is not ours, such as one of the administrator of the server, stays untouched.
     bind_account || exit 67
+    open_before=
+    if [ -f "$active" ] && ! expired; then open_before=1; fi
     if [ ! -f "$active" ]; then
         # Nothing an earlier booking left behind may run on in this one.
         if [ "$created" ]; then usermod --lock --expiredate 1 -- "$user"; else close_account; fi
@@ -506,7 +510,12 @@ grant)
     rc=$selection
     if [ "$rc" = 0 ]; then install_config "$visible" || rc=$?; fi
     if [ "$rc" != 0 ]; then
-        # A booking that was already open keeps its access; a new one stays closed.
+        # A booking that was already open keeps its access; a new one stays closed. A new device limit locks the
+        # account while it is applied; without the selection nothing else was changed, so it is opened again.
+        if [ "$selection" != 0 ] && [ "$open_before" ] && expired; then
+            usermod --lock --expiredate '' -- "$user"
+            is_open || usermod --lock --expiredate 1 -- "$user"
+        fi
         if expired; then rm -f -- "$key_file"; fi
         exit "$rc"
     fi

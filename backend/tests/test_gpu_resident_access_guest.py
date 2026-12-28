@@ -118,6 +118,19 @@ def test_booked_gpus_are_named_by_uuid_or_not_at_all(tmp_path, inventory, indice
         assert names == ",".join(map(_uuid, chosen))
 
 
+def test_a_failing_driver_is_asked_once_in_a_run(tmp_path):
+    """A hanging ``nvidia-smi`` must not be waited for once per booking of one check."""
+    _fake_nvidia(tmp_path)
+    (tmp_path / "bin" / "nvidia-smi").write_text('#!/bin/sh\necho call >> "$T/calls"\nexit 1\n')
+    function = ACCESS_SCRIPT[ACCESS_SCRIPT.index("gpu_list=''") : ACCESS_SCRIPT.index("config_text() {")]
+    subprocess.run(
+        ["bash", "-c", f"set -eu\n{function}\n! select_gpus 3\n! select_gpus 4"],
+        env={"T": str(tmp_path), "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"},
+        check=True,
+    )
+    assert (tmp_path / "calls").read_text() == "call\n"
+
+
 def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     """The decisions of the script, with the system commands replaced; real logins are tested below."""
     ours, other = str(uuid4()), str(uuid4())
@@ -145,7 +158,9 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
 
     dispatch = "case $action in\nresolve)"
     assert script.count(dispatch) == 1
-    script = script.replace(dispatch, 'end_audit() { return "$4"; }\n' + dispatch)
+    # A device limit that is applied anew locks the account until it holds; the grant opens it again.
+    limit = 'reconcile_limit() { [ "$2" = off ] || usermod --lock --expiredate 1 -- "$user"; }\n'
+    script = script.replace(dispatch, 'end_audit() { return "$4"; }\n' + limit + dispatch)
 
     def run(*arguments, stdin=""):
         log.write_text("")
@@ -212,6 +227,9 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     # Without a UUID nothing is replaced and the open booking stays open.
     (tmp_path / "smi").write_text(_inventory(3, mig={2: "Enabled"}))
     assert run(*grant, stdin=key + "\n") == (69, [])
+    # A new device limit at the same time must not leave the open booking locked.
+    assert run(*grant, "0,2", stdin=key + "\n") == (69, ["expire=1 key=yes", "expire= key=yes"])
+    assert alice_key.exists()
     (tmp_path / "smi").unlink()
     assert run("sync", current) == (65, [])
     assert run(*grant, stdin=key + "\n") == (68, [])
@@ -225,6 +243,7 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     # A new booking does not open with a selection that cannot be made.
     bob = ("grant", "bob", other, "20990101000000Z", "3")
     assert run(*bob, stdin=key + "\n")[0] == 68
+    assert run(*bob, "3", stdin=key + "\n")[1][-1] == "expire=1 key="
     assert not (tmp_path / "keys" / "bob").exists()
     assert not (guest / "conf.d" / "00-afterglow-resident-bob.conf").exists()
     assert run("revoke", "bob", other)[0] == 0
