@@ -1,6 +1,7 @@
 """Install and observe optional tools without joining any reservation-access critical path."""
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -20,6 +21,8 @@ _ROOTLESS = _SOURCE.with_name("reservation-rootless-docker.sh")
 _ACCOUNT = _SOURCE.with_name("reservation-rootless-account.sh")
 _DIR = "/var/lib/afterglow-management/guest-tools"
 _UNIT = "afterglow-reservation-tools"
+# Changes with any guest script, so servers that already finished are sent the new installer and checked again.
+_REVISION = hashlib.sha256(b"".join(path.read_bytes() for path in (_SOURCE, _ROOTLESS, _ACCOUNT))).hexdigest()[:16]
 _TERMINAL = frozenset({"ready", "preserved", "unsupported"})
 _REASONS = _TERMINAL | {"interrupted", "packages", "download", "checksum", "install"}
 _RECORD = re.compile(r"([a-z_]+) ([1-9]|1[0-6]) ([0-9]{1,12})")
@@ -83,6 +86,8 @@ cat > {_DIR}/.rootless-install.sh <<'AFTERGLOW_ROOTLESS_INSTALL'
 AFTERGLOW_ROOTLESS_INSTALL
 mv -fT {_DIR}/.rootless-install.sh {_DIR}/rootless-install.sh
 mv -fT "$tmp" {_DIR}/install.sh
+printf 'revision=%s\\n' {_REVISION} > {_DIR}/.revision
+mv -fT {_DIR}/.revision {_DIR}/revision
 if systemctl is-active --quiet {_UNIT}.timer; then exit 0; fi
 write_unit() {{
     local unit=/etc/systemd/system/$1 candidate result=0
@@ -156,7 +161,7 @@ def parse_status(text: str, *, console: bool = False, docker: bool = False) -> t
 
 
 def _key(kind: str, ident: str) -> str:
-    return f"afterglow:reservation-guest-tools:2:{kind}:{ident}"
+    return f"afterglow:reservation-guest-tools:{_REVISION}:{kind}:{ident}"
 
 
 async def _read(kind: str, ident: str) -> dict:
@@ -198,13 +203,22 @@ async def detail(kind: str, ident: str, *, expected: bool = True) -> dict | None
 
 async def _resident(row: GpuResidentInstance) -> tuple[tuple[str, int] | None, tuple[str, int] | None]:
     status, output = await gpu_resident_ssh.run_output(
-        row, row.floating_ip, f"sudo -n /bin/cat {_DIR}/status {_DIR}/docker-status 2>/dev/null", stdin="", limit=256
+        row,
+        row.floating_ip,
+        f"sudo -n /bin/cat {_DIR}/revision {_DIR}/docker-revision {_DIR}/status {_DIR}/docker-status 2>/dev/null",
+        stdin="",
+        limit=512,
     )
     text = output.decode("ascii", errors="replace")
     tools = parse_status(text)
-    docker = parse_status(text, docker=True)
-    if status == 0 and docker:
-        return tools, docker
+    lines = text.splitlines()
+    if f"revision={_REVISION}" in lines:
+        # A record from an older installer is not reported: the guest timer is about to replace it.
+        docker = parse_status(text, docker=True) if f"docker-revision={_REVISION}" in lines else None
+        if f"docker-revision={_REVISION}" not in lines or (status == 0 and docker):
+            return tools, docker
+    else:
+        docker = None
     # Revalidate lifecycle and SSH identity immediately before sending any mutating command.
     from app.services.gpu_resident import _read_resident
 
