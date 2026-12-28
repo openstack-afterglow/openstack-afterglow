@@ -61,6 +61,11 @@
 	// Nothing is opened while the booked GitHub account has no keys that work.
 	const githubProblem = $derived(phase === 'waiting' && reservation.last_error_code?.startsWith('gpu_ssh_key_github_')
 		? reservationErrorCodeText(reservation.last_error_code) : undefined);
+	// The booked GPUs could not be named for the session, so the booking is not opened or keeps what it had.
+	const gpuProblem = $derived((phase === 'waiting' || phase === 'active') && reservation.last_error_code?.startsWith('gpu_resident_gpu_')
+		? reservationErrorCodeText(reservation.last_error_code) : undefined);
+	// Only a booking of some of the GPUs sets a selection in the session.
+	const gpuSelection = $derived((phase === 'scheduled' || phase === 'active') && reservation.mode === 'resident' && Boolean(reservation.gpu_indices?.length));
 	const phaseLabel = $derived(
 		phase === 'ended' ? t('access.phaseEnded')
 			: phase === 'scheduled' ? t('access.phaseScheduled')
@@ -176,9 +181,12 @@
 			<Alert tone="warning" class="mt-2">{resizeNotice}</Alert>
 		{:else if githubProblem}
 			<Alert tone="warning" class="mt-2">{t('github.waiting', { reason: githubProblem })}</Alert>
+		{:else if gpuProblem}
+			<Alert tone="warning" class="mt-2">{gpuProblem}</Alert>
 		{:else if phase === 'waiting'}
 			<p class="mt-2 text-sm text-ink-2">{t('access.waiting')}</p>
 		{/if}
+		{#if gpuSelection}<p class="mt-2 text-sm text-ink-2">{t('access.gpuSelection')}</p>{/if}
 		{#if phase !== 'terminal' && !access?.host}<Alert tone="info" class="mt-2">{t('access.noHost')}</Alert>{/if}
 		{#if onopenvpn && phase !== 'terminal' && phase !== 'ended'}
 			<Alert tone="info" class="mt-2">

@@ -35,6 +35,8 @@ const KNOWN: ReadonlySet<string> = new Set([
 	'gpu_resident_ssh_config_unsupported',
 	'gpu_resident_ssh_config_invalid',
 	'gpu_resident_processes_remain',
+	'gpu_resident_gpu_uuid_unavailable',
+	'gpu_resident_gpu_mig_unsupported',
 	'gpu_reservation_key_unavailable',
 	'gpu_reservation_changed',
 	'gpu_reservation_not_editable',
