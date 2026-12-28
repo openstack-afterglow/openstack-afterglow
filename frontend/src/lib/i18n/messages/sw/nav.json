@@ -179,5 +179,6 @@
 	"items.userStats": "Takwimu za watumiaji",
 	"items.domainStats": "Takwimu za vikoa",
 	"items.accountApiAccess": "Vitambulisho vya API",
-	"items.gpuReservationsSearch": "Nafasi za GPU GPU reservations HPC"
+	"items.gpuReservationsSearch": "Nafasi za GPU GPU reservations HPC",
+	"items.iamQuotas": "Migao ya miradi"
 }

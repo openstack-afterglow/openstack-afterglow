@@ -207,5 +207,6 @@
 	"problem.native_outcome_unknown": "サービスから応答がなく、適用結果は不明です。",
 	"problem.native_readback_mismatch": "サービスが要求と異なる上限を返しました。",
 	"problem.native_readback_unavailable": "適用後の上限を再取得できず、結果を確認できません。",
-	"problem.not_attempted": "先のサービスの結果が不明なため試行していません。"
+	"problem.not_attempted": "先のサービスの結果が不明なため試行していません。",
+	"problem.quota_changed_elsewhere": "{field}: 先に別の人がこの上限を変更しました。何も保存されていません。現在の値を確認して再度保存してください。"
 }

@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Quota administration:** the quota page of the system administrator starts with every domain (domain limit, sum of project quotas and use), opens a domain's projects and edits the quotas of each project. Project management links to it again.
+- Domain managers have a **Project quotas** page and a quota action for each project in project management.
+
+### Changed
+
+- GPU limit requests moved to their own tab, which shows the number of open requests.
+- A project quota save names the limits that were shown; if someone else changed one in between, nothing is saved. A value below current use asks for confirmation.
+
 ## [1.58.36] - 2026-12-28 (UTC)
 
 ### Added

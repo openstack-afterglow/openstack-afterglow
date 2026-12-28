@@ -9,7 +9,7 @@ const problems = [
 	'quota_default_exceeds_ceiling', 'quota_native_operation_unresolved', 'quota_policy_revision_conflict',
 	'quota_operation_retry_too_early', 'quota_operation_not_latest', 'quota_operation_not_retryable',
 	'quota_native_preflight_unavailable', 'native_request_refused', 'native_outcome_unknown',
-	'native_readback_mismatch', 'native_readback_unavailable', 'not_attempted'
+	'native_readback_mismatch', 'native_readback_unavailable', 'not_attempted', 'quota_changed_elsewhere'
 ] as const;
 
 export function quotaFieldLabel(field: string): string {

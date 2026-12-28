@@ -207,5 +207,6 @@
 	"problem.native_outcome_unknown": "The service did not answer, so the result is unknown.",
 	"problem.native_readback_mismatch": "The service reports a different limit than requested.",
 	"problem.native_readback_unavailable": "The limits could not be read again, so the result is not verified.",
-	"problem.not_attempted": "Not attempted because an earlier service has an unknown result."
+	"problem.not_attempted": "Not attempted because an earlier service has an unknown result.",
+	"problem.quota_changed_elsewhere": "{field}: someone else changed this limit first. Nothing was saved. Check the current value and save again."
 }

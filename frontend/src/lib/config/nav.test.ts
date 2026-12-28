@@ -110,7 +110,9 @@ describe('allNavItems service inheritance', () => {
     expect(manager[manager.findIndex(item => item.href === '/dashboard/iam/groups') + 1]).toMatchObject({
       href: inventory, labelKey: 'items.iamApiKeys', capability: 'domainManager', sectionKey: 'sections.domainIam',
     });
+    expect(manager.find(item => item.href === '/dashboard/iam/quotas')).toMatchObject({ labelKey: 'items.iamQuotas', capability: 'domainManager', sectionKey: 'sections.domainIam' });
     const creator = allNavItems(false, DEFAULT_BETA_FEATURES, { domainManager: false, projectManagement: true });
+    expect(creator.some(item => item.href === '/dashboard/iam/quotas')).toBe(false);
     expect(creator.some(item => item.href === '/dashboard/iam/users')).toBe(false);
     expect(creator.some(item => item.href === '/dashboard/iam/groups')).toBe(false);
     expect(creator.some(item => item.href === inventory)).toBe(false);

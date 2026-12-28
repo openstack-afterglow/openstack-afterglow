@@ -179,5 +179,6 @@
 	"items.userStats": "사용자 통계",
 	"items.domainStats": "도메인 통계",
 	"items.accountApiAccess": "API 자격 증명",
-	"items.gpuReservationsSearch": "GPU 예약 GPU reservations HPC"
+	"items.gpuReservationsSearch": "GPU 예약 GPU reservations HPC",
+	"items.iamQuotas": "프로젝트 할당량"
 }

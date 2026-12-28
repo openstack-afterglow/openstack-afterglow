@@ -209,5 +209,9 @@
 	"errorOwnerTransferRequired": "Mmiliki lazima ahamishe umiliki kwa meneja mwingine kabla ya kuzimwa au kuondolewa kwenye kikoa.",
 	"errorOwnerTargetManager": "Umiliki unaweza kuhamishiwa meneja wa sasa wa kikoa pekee.",
 	"errorOwnerAlready": "Mtumiaji huyu tayari ni mmiliki.",
-	"errorGradeNotDirect": "Daraja hili linatokana na kikundi au urithi, au haliwezi kuthibitishwa, kwa hivyo haliwezi kubadilishwa hapa."
+	"errorGradeNotDirect": "Daraja hili linatokana na kikundi au urithi, au haliwezi kuthibitishwa, kwa hivyo haliwezi kubadilishwa hapa.",
+	"quotasTitle": "Migao ya miradi",
+	"quotasSubtitle": "Hariri migao ya miradi katika kikoa chako, ndani ya kikomo kilichowekwa na msimamizi wa mfumo.",
+	"projectQuota": "Mgao",
+	"quotaProjectMissing": "Mradi huo haumo katika kikoa chako."
 }

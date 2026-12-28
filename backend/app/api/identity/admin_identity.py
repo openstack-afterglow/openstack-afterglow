@@ -1330,6 +1330,8 @@ class QuotaUpdateRequest(ComputeQuotaRequest):
     share_networks: QuotaLimit | None = None
     share_groups: QuotaLimit | None = None
     share_group_snapshots: QuotaLimit | None = None
+    # Limits the editor showed; a later change by someone else refuses the save.
+    expected: dict[str, QuotaLimit] | None = Field(default=None, max_length=64)
 
 
 class ComputePolicyUpdateRequest(ComputeQuotaRequest):
@@ -1423,8 +1425,9 @@ async def update_project_quotas(
     from app.api.identity.domain_quotas import record_project_change
     from app.services import domain_quotas
 
-    supplied = req.model_dump(exclude_unset=True)
-    result = await domain_quotas.update_project(conn, project_id, supplied)
+    supplied = req.model_dump(exclude_unset=True, exclude={"expected"})
+    guard = {"expected": req.expected} if req.expected else {}
+    result = await domain_quotas.update_project(conn, project_id, supplied, **guard)
     await record_project_change(token_info, project_id, result, supplied, exception=True)
     return result
 

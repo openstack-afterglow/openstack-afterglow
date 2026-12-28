@@ -207,5 +207,6 @@
 	"problem.native_outcome_unknown": "Perkhidmatan tidak menjawab, jadi hasilnya tidak diketahui.",
 	"problem.native_readback_mismatch": "Perkhidmatan melaporkan had yang berbeza daripada yang diminta.",
 	"problem.native_readback_unavailable": "Had tidak dapat dibaca semula, jadi hasilnya tidak disahkan.",
-	"problem.not_attempted": "Tidak dicuba kerana perkhidmatan sebelumnya mempunyai hasil tidak diketahui."
+	"problem.not_attempted": "Tidak dicuba kerana perkhidmatan sebelumnya mempunyai hasil tidak diketahui.",
+	"problem.quota_changed_elsewhere": "{field}: orang lain telah mengubah had ini dahulu. Tiada apa disimpan. Semak nilai semasa dan simpan semula."
 }

@@ -207,5 +207,6 @@
 	"problem.native_outcome_unknown": "服务未响应，结果未知。",
 	"problem.native_readback_mismatch": "服务返回的限额与请求不一致。",
 	"problem.native_readback_unavailable": "无法重新读取限额，结果未经验证。",
-	"problem.not_attempted": "由于前一服务结果未知，尚未尝试。"
+	"problem.not_attempted": "由于前一服务结果未知，尚未尝试。",
+	"problem.quota_changed_elsewhere": "{field}：其他人已先修改了此限额。未保存任何内容。请确认当前值后重新保存。"
 }

@@ -1249,6 +1249,12 @@ DELETE는 GET 결과의 시각이나 UI 확인 여부에 의존하지 않고 같
 |--------|------|------|
 | `GET` | `/api/v1/admin/quotas/{project_id}` | 대상 프로젝트의 Nova·Cinder·Neutron·선택적 Manila 쿼터 한도와 사용량 조회 |
 | `PUT` | `/api/v1/admin/quotas/{project_id}` | 요청 본문에 포함된 쿼터만 대상 프로젝트에 적용. 도메인 관리자의 배분에 대한 **관리자 예외**이며 활동 기록 `project.quota_exception`에 이전·요청 한도를 남김 |
+| `GET` | `/api/v1/admin/domain-quotas` | 모든 도메인의 저장된 상한, 프로젝트 배분 합계, 사용량(`instances`,`cores`,`ram`,`gigabytes`). `?domain_id=`를 반복해 미완료 도메인만 다시 조회 |
+| `GET` | `/api/v1/admin/domain-quotas/{domain_id}/projects` | 한 도메인 프로젝트의 한도·사용량 페이지(`offset`, `limit` ≤ 50) |
+
+두 조회는 system administrator 전용입니다. 요약 응답은 `{fields,items,complete,limits_available,pending}`이며 `items[].state`는 `ready|pending|unavailable|unmanaged`입니다. `null`은 읽지 못한 값이며 0이나 무제한이 아닙니다. `allocated`의 `-1`은 무제한 프로젝트가 있다는 뜻이고 `limits`의 빠진 키는 상한 없음, `limits: null`은 저장소를 읽지 못한 것입니다. `account` 도메인의 프로젝트 조회는 `403`입니다.
+
+프로젝트 `PUT`(`/admin/quotas/{project_id}`, `/iam/projects/{project_id}/quotas`)은 선택 필드 `expected: {필드: 화면에 보였던 한도}`를 받습니다. 현재 한도가 다르면 native 쓰기 없이 `409 quota_changed_elsewhere:<field>`입니다. 생략하면 이전과 같이 동작합니다.
 
 `GET` 응답의 `compute`, `volume`, `network`, `file_storage`는 각 서비스의 `{필드명: {limit, in_use, reserved?}}` 객체입니다. `limit: -1`은 무제한, 0은 실제 0 한도이며 사용량·예약량과 다릅니다. `reserved`는 공급자가 유효한 비음수 정수로 제공할 때만 포함하며 누락을 0으로 채우지 않습니다. 상세 사용량을 조회하지 못한 서비스는 **`null`**이며 `availability[서비스] = false`, `errors[서비스] = "quota_unavailable"`입니다. Manila가 비활성화되었으면 `file_storage: null`과 `errors.file_storage = "service_disabled"`입니다. 배포 환경이 노출하지 않는 개별 필드는 생략하므로 해당 항목을 조정할 수 없습니다. 다른 서비스 조회 실패가 정상 서비스의 쿼터를 숨기지는 않습니다.
 

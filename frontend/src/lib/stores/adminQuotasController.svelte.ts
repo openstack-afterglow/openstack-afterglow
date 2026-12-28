@@ -245,7 +245,14 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
     const request = experience ? api.withExperience(experience) : api;
     experienceState(experience, 'loading');
 
-    const payload = changes;
+    // Name the limits this editor showed, so a later change by someone else is not overwritten.
+    const shown = quotas?.[section];
+    const expected: Record<string, number> = {};
+    for (const key of Object.keys(changes)) {
+      const limit = shown?.[section === 'file_storage' ? key.replace(/^share_(?=gigabytes|snapshot)/, '') : key]?.limit;
+      if (typeof limit === 'number') expected[key] = limit;
+    }
+    const payload = { ...changes, expected };
 
     saving = true;
     savingSection = section;
@@ -298,6 +305,10 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
     } catch (e) {
       if (validContext()) {
         const errMsg = quotaSaveErrorMessage(e);
+        if (e instanceof ApiError && e.message.startsWith('quota_changed_elsewhere')) {
+          await loadQuotasWithExperience({ preserveStatus: true, background: true }, experience);
+          if (!validContext()) return { success: false };
+        }
         sectionErrors = { ...sectionErrors, [section]: errMsg };
         saveError = errMsg;
         experienceState(experience, 'error');

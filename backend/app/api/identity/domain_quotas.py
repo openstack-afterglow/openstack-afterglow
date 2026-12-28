@@ -1,11 +1,13 @@
 """Domain-manager allocations and explicit system-admin budget ceilings."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Annotated
 
-from app.api.deps import get_admin_os_conn, require_admin, require_domain_manager
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from app.api.deps import CacheMode, cache_mode, get_admin_os_conn, require_admin, require_domain_manager
 from app.api.identity.iam import IamRoute
 from app.models.domain_quotas import DefaultsUpdate, OperationReconcile, PolicyUpdate, ProjectQuotaUpdate
-from app.services import activity, domain_monitoring, domain_quotas, quota_native
+from app.services import activity, domain_monitoring, domain_quota_summary, domain_quotas, quota_native
 
 router = APIRouter(route_class=IamRoute)
 
@@ -91,7 +93,7 @@ async def set_project_quotas(
 ):
     async with domain_quotas.manager_connection(token_info) as (conn, domain_id):
         result = await domain_quotas.update_project(
-            conn, project_id, req.limits(), domain_id=domain_id, token_info=token_info
+            conn, project_id, req.limits(), domain_id=domain_id, token_info=token_info, expected=req.expected
         )
         await record_project_change(token_info, project_id, result, req.limits(), exception=False)
         return result
@@ -118,6 +120,30 @@ async def monitoring(token_info: dict = Depends(require_domain_manager)):
 async def monitoring_forecast(token_info: dict = Depends(require_domain_manager)):
     async with domain_quotas.manager_connection(token_info) as (conn, domain_id):
         return await domain_monitoring.manager_forecast(conn, domain_id)
+
+
+@router.get("/admin/domain-quotas", dependencies=[Depends(require_admin)])
+async def admin_domain_quota_summary(
+    domain_id: Annotated[list[str] | None, Query(max_length=200)] = None,
+    conn=Depends(get_admin_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+):
+    """Limits, allocations and use of every domain. Repeat ``domain_id`` to ask again for unfinished rows."""
+    return await domain_quota_summary.summary(
+        conn, domain_ids=set(domain_id) if domain_id else None, refresh=cm.refresh
+    )
+
+
+@router.get("/admin/domain-quotas/{domain_id}/projects", dependencies=[Depends(require_admin)])
+async def admin_domain_project_quotas(
+    domain_id: str,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=domain_quota_summary.PROJECT_PAGE)] = domain_quota_summary.PROJECT_PAGE,
+    conn=Depends(get_admin_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+):
+    """One page of projects of any domain that holds projects, also without a domain limit."""
+    return await domain_quota_summary.project_page(conn, domain_id, offset=offset, limit=limit, refresh=cm.refresh)
 
 
 @router.get("/admin/domains/{domain_id}/quotas", dependencies=[Depends(require_admin)])

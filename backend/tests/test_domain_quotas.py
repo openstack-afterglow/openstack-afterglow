@@ -1019,3 +1019,51 @@ async def test_volume_count_defaults_and_backup_repair_report_volume_once(budget
         ("b", "volume", {"volumes": 5}),
         ("b", "volume", {"backup_gigabytes": 30}),
     ]
+
+
+async def test_stale_editor_is_refused_before_any_native_write(budget):
+    with pytest.raises(HTTPException) as error:
+        await service.update_project(budget.conn, "a", {"instances": 5}, expected={"instances": 3})
+    assert (error.value.status_code, error.value.detail) == (409, "quota_changed_elsewhere:instances")
+    assert budget.writes == []
+    result = await service.update_project(budget.conn, "a", {"instances": 5}, expected={"instances": 4})
+    assert result["status"] == "updated"
+    assert budget.limits["a"]["instances"] == 5
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        {"domain_id": DOMAIN, "is_domain_manager": False},  # plain member or reader of the domain
+        {"domain_id": None, "is_domain_manager": False},
+    ],
+)
+async def test_members_and_readers_cannot_read_or_write_project_quotas(budget, monkeypatch, context):
+    from app.api.deps import get_token_info
+    from app.services import domain_scope
+
+    monkeypatch.setattr(domain_scope, "domain_context", lambda *_: context)
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api/v1")
+    app.dependency_overrides[get_token_info] = lambda: {
+        "token": "t",
+        "user_id": "u",
+        "domain_id": context["domain_id"],
+        "roles": ["member", "reader"],
+    }
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        read = await client.get("/api/v1/iam/projects/a/quotas")
+        write = await client.put("/api/v1/iam/projects/a/quotas", json={"instances": 0})
+        overview = await client.get("/api/v1/iam/quotas")
+        admin = await client.get("/api/v1/admin/domain-quotas")
+    assert [r.status_code for r in (read, write, overview, admin)] == [403, 403, 403, 403]
+    assert budget.writes == []
+
+
+async def test_domain_manager_cannot_raise_a_project_above_the_system_limit(budget):
+    await service.update_policy(budget.conn, DOMAIN, 0, {"instances": 6})
+    for value, detail in ((5, "quota_budget_exceeded:instances"), (-1, "quota_unlimited_not_allowed:instances")):
+        with pytest.raises(HTTPException) as error:
+            await service.update_project(budget.conn, "a", {"instances": value}, domain_id=DOMAIN)
+        assert error.value.detail == detail
+    assert budget.writes == []

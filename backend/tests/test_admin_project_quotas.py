@@ -239,3 +239,14 @@ async def test_admin_writer_preserves_partial_native_operation_state(admin_clien
     assert response.status_code == 200
     assert response.json() == result
     mock_conn.compute.update_quota_set.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_shown_limits_reach_the_writer_but_are_not_quota_values(admin_client, mock_conn):
+    from app.services import domain_quotas
+
+    result = {"project_id": TARGET, "domain_id": "default", "operation_id": "j", "status": "updated", "errors": {}}
+    with patch.object(domain_quotas, "update_project", new_callable=AsyncMock, return_value=result) as update:
+        response = await admin_client.put(PATH, json={"instances": 3, "expected": {"instances": 1}})
+    assert response.status_code == 200
+    update.assert_awaited_once_with(mock_conn, TARGET, {"instances": 3}, expected={"instances": 1})
