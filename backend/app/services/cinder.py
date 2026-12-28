@@ -11,10 +11,11 @@ if TYPE_CHECKING:
     import openstack
 
 from openstack.compute.v2.server import Server
-from openstack.exceptions import ResourceNotFound
+from openstack.exceptions import HttpException, ResourceNotFound
 from openstack.proxy import Proxy
 from openstack.resource import Resource
 
+from app.config import get_settings
 from app.models.storage import VolumeInfo
 
 _logger = logging.getLogger(__name__)
@@ -46,9 +47,12 @@ def create_empty_volume(
     name: str,
     size_gb: int,
     availability_zone: str | None = None,
+    volume_type: str | None = None,
 ) -> VolumeInfo:
     """upperdir 용 빈 볼륨 생성."""
     kwargs = {"name": name, "size": size_gb}
+    if volume_type:
+        kwargs["volume_type"] = volume_type
     if availability_zone:
         kwargs["availability_zone"] = availability_zone
 
@@ -62,6 +66,59 @@ def create_empty_volume(
             _logger.warning("Failed to delete unavailable empty volume %s", vol.id, exc_info=True)
         raise
     return _vol_to_info(vol)
+
+
+class VolumeCloneError(Exception):
+    """A refusal whose code the console words itself."""
+
+    def __init__(self, status_code: int, code: str) -> None:
+        super().__init__("volume_clone_" + code)
+        self.status_code = status_code
+
+
+def exceeds_quota(quota: dict, size_gb: int) -> bool:
+    """Whether one more volume of this size is over the project's limits (-1 means unlimited)."""
+    needed = {"volumes": 1, "gigabytes": size_gb}
+    return any(0 <= quota[key]["limit"] < quota[key]["in_use"] + amount for key, amount in needed.items())
+
+
+def clone_volume(
+    conn: openstack.connection.Connection,
+    source_id: str,
+    name: str,
+    size_gb: int | None,
+    project_id: str,
+    *,
+    allow_in_use: bool = False,
+) -> VolumeInfo:
+    """Create a volume from another one of the same project. Returns while Cinder is still copying."""
+    source = conn.block_storage.get_volume(source_id)
+    if source.status == "in-use":
+        if not allow_in_use:
+            raise VolumeCloneError(409, "in_use")
+    elif source.status != "available":
+        raise VolumeCloneError(409, "state")
+    # A clone keeps multiattach. New shared volumes stay off: see gpu.resident_shared_volumes_enabled.
+    if getattr(source, "is_multiattach", None) is True and not get_settings().gpu_resident_shared_volumes_enabled:
+        raise VolumeCloneError(409, "multiattach_disabled")
+    size = size_gb or source.size
+    if size < source.size:
+        raise VolumeCloneError(422, "size")
+    try:
+        quota = get_volume_quota(conn, project_id, strict=True)
+    except Exception as exc:
+        raise VolumeCloneError(503, "quota_unavailable") from exc
+    if exceeds_quota(quota, size):
+        raise VolumeCloneError(409, "quota")
+    try:
+        # Without a type Cinder keeps the type of the source, and with it its encryption and multiattach.
+        return _vol_to_info(conn.block_storage.create_volume(name=name, size=size, source_volid=source_id))
+    except HttpException as exc:
+        if exc.status_code == 413:
+            raise VolumeCloneError(409, "quota") from exc
+        if exc.status_code in (400, 403, 404, 409):
+            raise VolumeCloneError(403 if exc.status_code == 403 else 409, "refused") from exc
+        raise VolumeCloneError(502, "unconfirmed") from exc
 
 
 def rename_volume(conn: openstack.connection.Connection, volume_id: str, new_name: str) -> None:
@@ -647,6 +704,7 @@ def _vol_to_info(vol) -> VolumeInfo:
     raw_vim = raw.get("volume_image_metadata", getattr(vol, "volume_image_metadata", None))
     volume_image_metadata = raw_vim if isinstance(raw_vim, dict) else None
     created_at = getattr(vol, "created_at", None)
+    multiattach = getattr(vol, "is_multiattach", None)
     return VolumeInfo(
         id=vol.id,
         name=vol.name or "",
@@ -655,6 +713,7 @@ def _vol_to_info(vol) -> VolumeInfo:
         volume_type=vol.volume_type,
         attachments=list(vol.attachments or []),
         bootable=bootable,
+        multiattach=multiattach if isinstance(multiattach, bool) else None,
         volume_image_metadata=volume_image_metadata,
         created_at=str(created_at) if isinstance(created_at, str) else None,
     )

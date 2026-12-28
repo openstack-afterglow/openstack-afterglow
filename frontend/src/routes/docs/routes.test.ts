@@ -6,6 +6,9 @@ import type { DocGuide } from '$lib/docs/types';
 import { load as loadLayout } from './+layout';
 import { load as loadIndex } from './+page';
 import { load as loadArticle } from './[slug]/+page';
+import { load as loadMcpOverview } from './reference/mcp/+page';
+import { load as loadMcpService } from './reference/mcp/[service]/+page';
+import { load as loadChangelog } from './changelog/+page';
 
 const locales: readonly DocsLocale[] = LOCALES;
 
@@ -88,5 +91,20 @@ describe('localized IAM documentation routes', () => {
 			expect(article.guide.summary).not.toBe(korean.summary);
 			expect(graphs[0].description).not.toBe(korean.sections.find(({ hierarchy }) => hierarchy)!.hierarchy!.description);
 		}
+	});
+});
+
+describe('MCP and release-note tabs', () => {
+	it.each(locales)('loads the MCP reference pages and the release notes in %s', async (locale) => {
+		const parent = async () => ({ docsLocale: locale });
+		const overview = await loadMcpOverview({ parent } as Parameters<typeof loadMcpOverview>[0]) as { docsOutline: { id: string }[] };
+		expect(overview.docsOutline.map(({ id }) => id)).toContain('catalogue');
+		const service = await loadMcpService({ params: { service: 'compute' }, parent } as Parameters<typeof loadMcpService>[0]) as { service: { id: string; tools: { name: string }[] }; docsOutline: { id: string }[] };
+		expect(service.service.id).toBe('compute');
+		expect(service.docsOutline.map(({ id }) => id)).toContain('vm_create');
+		await expect(loadMcpService({ params: { service: 'nothing' }, parent } as Parameters<typeof loadMcpService>[0])).rejects.toMatchObject({ status: 404 });
+		const notes = await loadChangelog({ parent } as Parameters<typeof loadChangelog>[0]) as { releases: { version: string }[]; changelogVersions: string[] };
+		expect(notes.releases[0].version).toBe('Unreleased');
+		expect(notes.changelogVersions[0]).toBe('Unreleased');
 	});
 });

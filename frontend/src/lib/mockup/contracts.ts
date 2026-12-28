@@ -1,4 +1,4 @@
-import { isDocsPath } from '$lib/docs/paths';
+import { isReadingPath } from '$lib/docs/paths';
 
 // 사용자에게 노출되는 이름은 "튜토리얼"이다: URL은 ?tutorial=on|admin|off.
 // (내부 심볼의 Mockup 접두어는 가상 데이터 레이어를 가리키는 구현 용어로 유지한다.)
@@ -112,7 +112,7 @@ export function buildMockupSession(profile: MockupProfileId): MockupSession {
 }
 
 export function isMockupPathAllowed(profile: MockupProfileId, pathname: string): boolean {
-	if (isDocsPath(pathname)) return true;
+	if (isReadingPath(pathname)) return true;
 	if (PROFILE_ALLOWED_PATHS[profile].includes(pathname)) return true;
 	if (profile === 'admin' && /^\/admin\/domains\/[^/]+$/.test(pathname)) return true;
 	if (profile === 'admin' && /^\/admin\/infrastructure-topology\/switches\/[^/]+$/.test(pathname)) return true;

@@ -6,7 +6,7 @@ import type { AuthState } from '$lib/stores/auth';
 import { refreshAuthState, restoredAuthState, sessionScopeKey, type SessionStateUpdate } from '$lib/utils/authSession';
 import { ApiError, decodeBookingQuota, decodeImagePricingNotReady, decodeProviderCallbackError, decodeSecondFactorTickets, type ImagePricingNotReady, type ProviderEntryTicket, type ProviderSignupTicket } from '$lib/api/errors';
 import { holdSecondFactorResult, secondFactorResultPending } from '$lib/stores/secondFactorResult';
-import { isDocsPath } from '$lib/docs/paths';
+import { isReadingPath } from '$lib/docs/paths';
 import { t as tt } from '$lib/i18n/ns/tutorial';
 import { t } from '$lib/i18n/ns/shared';
 import {
@@ -83,7 +83,7 @@ const AUTH_PUBLIC_PREFIXES = ['/invitations/', '/registrations/', '/recover/'];
 function isAuthPublicPath(pathname: string): boolean {
 	return AUTH_PUBLIC_PATHS[pathname] === true
 		|| AUTH_PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))
-		|| isDocsPath(pathname);
+		|| isReadingPath(pathname);
 }
 
 

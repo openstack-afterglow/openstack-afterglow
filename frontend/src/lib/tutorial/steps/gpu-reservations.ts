@@ -4,6 +4,8 @@ import type { TourStep } from '../tours';
 const PAGE = '/dashboard/compute/gpu-reservations';
 const PANEL = '[data-tour="gpu-create-panel"]';
 const CANCEL = '[data-tour="wizard-cancel"]';
+const VOLUMES = '[data-tour="gpu-volumes"]';
+const OWN_BOOKING = '[data-tour="gpu-booking-own"]';
 const VPN_TAB = '[data-tour="gpu-tab-vpn"]';
 const missing = (selector: string): boolean => typeof document === 'undefined' || document.querySelector(selector) === null;
 
@@ -46,6 +48,48 @@ export function gpuReservationSteps(): TourStep[] {
 			skipIf: () => missing(VPN_TAB),
 			get title() { return t('tours.gpuReservation.step5.title'); },
 			get description() { return t('tours.gpuReservation.step5.description'); },
+		},
+	];
+}
+
+/** Making a volume in a running booking. Started from the open booking, the first step is already done. */
+export function gpuVolumeSteps(): TourStep[] {
+	return [
+		{
+			element: OWN_BOOKING,
+			route: PAGE,
+			waitTimeoutMs: 20000,
+			// Either one settles it. Waiting for the volumes alone would hold the first step back until the timeout.
+			skipReadyElement: `${OWN_BOOKING}, ${VOLUMES}`,
+			skipIf: () => !missing(VOLUMES),
+			get title() { return t('tours.gpuVolume.step1.title'); },
+			get description() { return t('tours.gpuVolume.step1.description'); },
+			advanceOn: 'click',
+		},
+		{
+			element: VOLUMES,
+			waitTimeoutMs: 15000,
+			get title() { return t('tours.gpuVolume.step2.title'); },
+			get description() { return t('tours.gpuVolume.step2.description'); },
+		},
+		{
+			element: '[data-tour="gpu-volume-create"]',
+			get title() { return t('tours.gpuVolume.step3.title'); },
+			get description() { return t('tours.gpuVolume.step3.description'); },
+			advanceOn: 'click',
+		},
+		{
+			element: '[data-tour="gpu-volume-form"]',
+			get title() { return t('tours.gpuVolume.step4.title'); },
+			get description() { return t('tours.gpuVolume.step4.description'); },
+			advanceOn: 'click',
+			advanceElement: '[data-tour="gpu-volume-submit"]',
+			cancelElement: '[data-tour="gpu-volume-cancel"]',
+		},
+		{
+			element: VOLUMES,
+			get title() { return t('tours.gpuVolume.step5.title'); },
+			get description() { return t('tours.gpuVolume.step5.description'); },
 		},
 	];
 }

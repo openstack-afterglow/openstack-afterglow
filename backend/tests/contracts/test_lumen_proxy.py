@@ -291,6 +291,83 @@ async def test_image_gallery_forwards_exact_wire_request(api_client, method, pat
     assert sent.headers["x-project-id"] == "project-1"
 
 
+_PRIVATE_IMAGE = {
+    "content-type": "image/webp",
+    "cache-control": "private, max-age=3600",
+    "etag": '"sha-thumb-v1"',
+    "vary": "Authorization, X-Project-Id",
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "status", "upstream", "kept"),
+    [
+        ("images/gallery/run-1/assets/asset-1", 200, _PRIVATE_IMAGE, True),
+        ("images/gallery/run-1/assets/asset-1", 304, _PRIVATE_IMAGE, True),
+        # A rendition that could not be made yet, a public answer and errors stay uncached.
+        ("images/gallery/run-1/assets/asset-1", 200, {"cache-control": "private, no-store"}, False),
+        ("images/gallery/run-1/assets/asset-1", 200, {"cache-control": "public, max-age=3600"}, False),
+        ("images/gallery/run-1/assets/asset-1", 404, _PRIVATE_IMAGE, False),
+        # Only image bytes may be kept, never the listing.
+        ("images/gallery", 200, _PRIVATE_IMAGE, False),
+    ],
+)
+async def test_image_gallery_keeps_private_image_cache_and_revalidates(api_client, path, status, upstream, kept):
+    app.dependency_overrides[get_token_info] = _authenticated
+    received = []
+    reply = b"" if status == 304 else b"RIFF-webp"
+
+    async def handler(request):
+        received.append(request)
+        return HttpxResponse(status, headers=upstream, stream=httpx.ByteStream(reply))
+
+    transport = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=transport),
+    ):
+        response = await api_client.get(
+            f"/api/v1/chat/{path}?variant=thumb", headers={"if-none-match": '"sha-thumb-v1"'}
+        )
+
+    assert (response.status_code, response.content) == (status, reply)
+    if kept:
+        assert response.headers["cache-control"] == "private, max-age=3600"
+        assert response.headers["etag"] == '"sha-thumb-v1"'
+        assert response.headers["vary"].startswith("Authorization, X-Project-Id")
+    else:
+        assert response.headers["cache-control"] == "no-store"
+    [sent] = received
+    assert str(sent.url) == f"http://isolated.test/v1/chat/{path}?variant=thumb"
+    assert sent.headers.get("if-none-match") == (None if path == "images/gallery" else '"sha-thumb-v1"')
+
+
+@pytest.mark.asyncio
+async def test_asset_download_forwards_the_cache_validator(api_client):
+    app.dependency_overrides[get_token_info] = _authenticated
+    received = []
+
+    async def handler(request):
+        received.append(request)
+        return HttpxResponse(304, headers=_PRIVATE_IMAGE, stream=httpx.ByteStream(b""))
+
+    transport = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=transport),
+    ):
+        response = await api_client.get(
+            "/api/v1/chat/assets/asset-1/download?variant=preview", headers={"if-none-match": '"sha-thumb-v1"'}
+        )
+
+    assert response.status_code == 304
+    assert response.headers["cache-control"] == "private, max-age=3600"
+    [sent] = received
+    assert str(sent.url) == "http://isolated.test/v1/assets/asset-1/download?variant=preview"
+    assert sent.headers["if-none-match"] == '"sha-thumb-v1"'
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("method", "path", "status", "allow"),

@@ -704,5 +704,17 @@
 	"tours.accountApiAccess.step5.title": "Sahkan pemadaman",
 	"tours.accountApiAccess.step5.description": "Sahkan dalam dialog. Alat yang menggunakannya tidak lagi boleh log masuk.",
 	"tours.accountApiAccess.step6.title": "Semak hasil",
-	"tours.accountApiAccess.step6.description": "Pastikan ia telah hilang daripada senarai. Kunci akses S3 di bawah dicipta dan dipadam dengan cara yang sama."
+	"tours.accountApiAccess.step6.description": "Pastikan ia telah hilang daripada senarai. Kunci akses S3 di bawah dicipta dan dipadam dengan cara yang sama.",
+	"tours.gpuVolume.label": "Tambah volum pada tempahan",
+	"tours.gpuVolume.summary": "Cipta atau lampirkan volum projek dalam tempahan anda yang sedang berjalan.",
+	"tours.gpuVolume.step1.title": "Buka tempahan anda",
+	"tours.gpuVolume.step1.description": "Pilih tempahan anda yang sedang berjalan pada jadual. Volum boleh ditambah selepas tempahan bermula.",
+	"tours.gpuVolume.step2.title": "Semak volum projek",
+	"tours.gpuVolume.step2.description": "Setiap volum menunjukkan jenisnya dan sama ada beberapa tika boleh melampirkannya. Kebanyakannya hanya untuk satu tika pada satu masa. Volum sedia ada dilampirkan tanpa diformat.",
+	"tours.gpuVolume.step3.title": "Mulakan volum baharu",
+	"tours.gpuVolume.step3.description": "Pilih Cipta volum. Untuk menggunakan volum yang sudah mempunyai data, pilih butang lampirkan di sebelahnya.",
+	"tours.gpuVolume.step4.title": "Nama, saiz dan persetujuan",
+	"tours.gpuVolume.step4.description": "Tetapkan nama dan saiz, setuju bahawa volum berpindah ke projek tika semasa tempahan, kemudian ciptakannya. Ini data contoh, jadi tiada volum sebenar dicipta.",
+	"tours.gpuVolume.step5.title": "Gunakan laluan dan selesai",
+	"tours.gpuVolume.step5.description": "Apabila sedia, simpan fail dalam laluan ~/data yang ditunjukkan di sini. Apabila tempahan tamat, volum ditanggalkan dan kembali ke projek ini. Untuk menggunakan data yang sama pada beberapa tika, klonkannya di halaman volum."
 }

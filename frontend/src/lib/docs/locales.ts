@@ -1,6 +1,6 @@
 import type { Locale } from '$lib/i18n/locales';
 import { DEFAULT_LOCALE, LOCALES, LOCALE_NATIVE_NAMES, isLocale } from '$lib/i18n/locales';
-import { isDocsPath } from './paths';
+import { isReadingPath } from './paths';
 
 export const docsLocales = LOCALES.map((id) => ({ id, name: LOCALE_NATIVE_NAMES[id] }));
 
@@ -30,9 +30,9 @@ export function docsHref(slug: string | undefined, locale: DocsLocale, url: URL)
 }
 
 export function docsContentHref(href: string, locale: DocsLocale, url: URL): string {
-	if (!href.startsWith('/docs')) return href;
+	if (!href.startsWith('/') || href.startsWith('//')) return href;
 	const target = new URL(href, url);
-	if (!isDocsPath(target.pathname)) return href;
+	if (!isReadingPath(target.pathname)) return href;
 	const tutorial = url.searchParams.get('tutorial');
 	if (tutorial === 'on' || tutorial === 'admin') target.searchParams.set('tutorial', tutorial);
 	return docsLanguageHref(target, locale);
@@ -55,6 +55,8 @@ const ko = {
 	copy: '복사', copyLabel: (label: string) => `${label} 복사`, copySuccess: '명령을 복사했습니다.', copyFailure: '복사하지 못했습니다. 아래 명령을 선택해 직접 복사하세요.',
 	screenshotOpen: '원본 이미지 열기 (새 탭)', screenshotOpenLabel: (alt: string) => `${alt} — 원본 이미지 열기 (새 탭)`, screenshotKoreanNote: '실제 한국어 콘솔 화면이며 개인정보·자원 식별자는 가렸습니다.',
 	notFound: '문서를 찾을 수 없습니다', failed: '문서를 열지 못했습니다', errorRecovery: '주소를 확인하거나 문서 홈에서 서비스 이름으로 검색하세요.', goHome: '문서 홈으로 이동',
+	helpTitle: '도움이 더 필요하신가요?', helpBody: 'GitHub 이슈에서 비슷한 문제를 찾아보고, 없으면 새 이슈를 등록하세요. 공개된 곳이므로 비밀번호·키·개인정보는 적지 마세요.', helpIssues: 'GitHub 이슈 트래커 열기',
+	previous: '이전', next: '다음', pager: '이전·다음 문서', close: '닫기',
 	categories: [
 		{ id: 'start', label: '시작하기', description: '계정과 프로젝트를 준비하고 첫 자원을 만듭니다.' },
 		{ id: 'openstack', label: 'OpenStack', description: '컴퓨팅, 네트워크, 저장소와 기본 클라우드 서비스를 사용합니다.' },
@@ -81,6 +83,8 @@ export const docsMessages: Record<DocsLocale, typeof ko> = {
 		copy: 'Copy', copyLabel: (label: string) => `Copy ${label}`, copySuccess: 'Command copied.', copyFailure: 'Could not copy. Select the command below and copy it manually.',
 		screenshotOpen: 'Open original image (new tab)', screenshotOpenLabel: (alt: string) => `${alt} — Open original image (new tab)`, screenshotKoreanNote: 'Actual Korean-language console screens; personal information and resource identifiers are hidden.',
 		notFound: 'Documentation not found', failed: 'Could not open documentation', errorRecovery: 'Check the address or search for the service on the docs home page.', goHome: 'Go to docs home',
+		helpTitle: 'Still need help?', helpBody: 'Search the GitHub issues for a similar problem, or open a new one. The tracker is public, so leave out secrets, keys and personal information.', helpIssues: 'Open the GitHub issue tracker',
+		previous: 'Previous', next: 'Next', pager: 'Previous and next pages', close: 'Close',
 		categories: [
 			{ id: 'start', label: 'Getting started', description: 'Prepare your account and project, then create your first resource.' },
 			{ id: 'openstack', label: 'OpenStack', description: 'Use compute, networking, storage and core cloud services.' },
@@ -104,6 +108,8 @@ export const docsMessages: Record<DocsLocale, typeof ko> = {
 		copy: 'コピー', copyLabel: (label: string) => `${label}をコピー`, copySuccess: 'コマンドをコピーしました。', copyFailure: 'コピーできませんでした。下のコマンドを選択して手動でコピーしてください。',
 		screenshotOpen: '元の画像を開く（新しいタブ）', screenshotOpenLabel: (alt: string) => `${alt} — 元の画像を開く（新しいタブ）`, screenshotKoreanNote: '実際の韓国語コンソール画面です。個人情報とリソース識別子は非表示にしています。',
 		notFound: 'ドキュメントが見つかりません', failed: 'ドキュメントを開けませんでした', errorRecovery: 'アドレスを確認するか、ドキュメント一覧でサービス名を検索してください。', goHome: 'ドキュメント一覧へ',
+		helpTitle: 'まだ解決しませんか？', helpBody: 'GitHub の Issue で同様の問題を検索し、なければ新しい Issue を登録してください。公開される場所なので、認証情報、キー、個人情報は書かないでください。', helpIssues: 'GitHub の Issue トラッカーを開く',
+		previous: '前へ', next: '次へ', pager: '前後のページ', close: '閉じる',
 		categories: [
 			{ id: 'start', label: 'はじめに', description: 'アカウントとプロジェクトを準備し、最初のリソースを作成します。' },
 			{ id: 'openstack', label: 'OpenStack', description: 'コンピューティング、ネットワーク、ストレージと基本的なクラウドサービスを利用します。' },
@@ -127,6 +133,8 @@ export const docsMessages: Record<DocsLocale, typeof ko> = {
 		copy: '复制', copyLabel: (label: string) => `复制${label}`, copySuccess: '已复制命令。', copyFailure: '无法复制。请选择下方命令并手动复制。',
 		screenshotOpen: '打开原始图片（新标签页）', screenshotOpenLabel: (alt: string) => `${alt} — 打开原始图片（新标签页）`, screenshotKoreanNote: '这是实际的韩语控制台界面，个人信息和资源标识符已隐藏。',
 		notFound: '找不到文档', failed: '无法打开文档', errorRecovery: '请检查地址，或在文档首页按服务名称搜索。', goHome: '前往文档首页',
+		helpTitle: '仍需要帮助？', helpBody: '请先在 GitHub Issues 中搜索类似问题，没有则新建 Issue。该页面是公开的，请勿填写密码、密钥或个人信息。', helpIssues: '打开 GitHub 问题跟踪器',
+		previous: '上一页', next: '下一页', pager: '上一页和下一页', close: '关闭',
 		categories: [
 			{ id: 'start', label: '开始使用', description: '准备账户和项目，然后创建第一个资源。' },
 			{ id: 'openstack', label: 'OpenStack', description: '使用计算、网络、存储和基础云服务。' },
@@ -150,6 +158,8 @@ export const docsMessages: Record<DocsLocale, typeof ko> = {
 		copy: 'Nakili', copyLabel: (label: string) => `Nakili ${label}`, copySuccess: 'Amri imenakiliwa.', copyFailure: 'Imeshindikana kunakili. Chagua amri iliyo hapa chini na uinakili mwenyewe.',
 		screenshotOpen: 'Fungua picha asili (kichupo kipya)', screenshotOpenLabel: (alt: string) => `${alt} — Fungua picha asili (kichupo kipya)`, screenshotKoreanNote: 'Picha halisi za skrini za konsoli ya lugha ya Kikorea; taarifa binafsi na vitambulishi vya rasilimali vimefichwa.',
 		notFound: 'Nyaraka hazikupatikana', failed: 'Imeshindikana kufungua nyaraka', errorRecovery: 'Hakiki anwani au tafuta jina la huduma katika ukurasa mkuu wa nyaraka.', goHome: 'Nenda kwenye ukurasa mkuu wa nyaraka',
+		helpTitle: 'Bado unahitaji msaada?', helpBody: 'Tafuta tatizo linalofanana katika masuala ya GitHub, au fungua suala jipya. Ukurasa huo uko wazi kwa umma, kwa hivyo usiandike siri, funguo wala taarifa binafsi.', helpIssues: 'Fungua kifuatiliaji cha masuala cha GitHub',
+		previous: 'Iliyotangulia', next: 'Inayofuata', pager: 'Kurasa zilizotangulia na zinazofuata', close: 'Funga',
 		categories: [
 			{ id: 'start', label: 'Kuanza', description: 'Andaa akaunti na mradi wako, kisha unda rasilimali yako ya kwanza.' },
 			{ id: 'openstack', label: 'OpenStack', description: 'Tumia huduma za ukokotoaji, mitandao, hifadhi na huduma za msingi za wingu.' },
@@ -173,6 +183,8 @@ export const docsMessages: Record<DocsLocale, typeof ko> = {
 		copy: 'Kopier', copyLabel: (label: string) => `Kopier ${label}`, copySuccess: 'Kommandoen er kopiert.', copyFailure: 'Kunne ikke kopiere. Merk kommandoen nedenfor og kopier den manuelt.',
 		screenshotOpen: 'Åpne originalbildet (ny fane)', screenshotOpenLabel: (alt: string) => `${alt} — Åpne originalbildet (ny fane)`, screenshotKoreanNote: 'Faktiske skjermbilder fra den koreanskspråklige konsollen. Personopplysninger og ressursidentifikatorer er skjult.',
 		notFound: 'Fant ikke dokumentasjonen', failed: 'Kunne ikke åpne dokumentasjonen', errorRecovery: 'Kontroller adressen eller søk etter tjenesten på dokumentasjonens startside.', goHome: 'Gå til dokumentasjonens startside',
+		helpTitle: 'Trenger du fortsatt hjelp?', helpBody: 'Søk etter lignende problemer blant sakene på GitHub, eller opprett en ny. Saksoversikten er offentlig, så ikke oppgi hemmeligheter, nøkler eller personopplysninger.', helpIssues: 'Åpne sakssporeren på GitHub',
+		previous: 'Forrige', next: 'Neste', pager: 'Forrige og neste side', close: 'Lukk',
 		categories: [
 			{ id: 'start', label: 'Kom i gang', description: 'Klargjør kontoen og prosjektet, og opprett deretter din første ressurs.' },
 			{ id: 'openstack', label: 'OpenStack', description: 'Bruk databehandling, nettverk, lagring og grunnleggende skytjenester.' },
@@ -196,6 +208,8 @@ export const docsMessages: Record<DocsLocale, typeof ko> = {
 		copy: 'Salin', copyLabel: (label: string) => `Salin ${label}`, copySuccess: 'Arahan telah disalin.', copyFailure: 'Tidak dapat menyalin. Pilih arahan di bawah dan salin secara manual.',
 		screenshotOpen: 'Buka imej asal (tab baharu)', screenshotOpenLabel: (alt: string) => `${alt} — Buka imej asal (tab baharu)`, screenshotKoreanNote: 'Skrin konsol sebenar dalam bahasa Korea; maklumat peribadi dan pengecam sumber disembunyikan.',
 		notFound: 'Dokumentasi tidak ditemukan', failed: 'Tidak dapat membuka dokumentasi', errorRecovery: 'Semak alamat atau cari perkhidmatan pada halaman utama dokumentasi.', goHome: 'Pergi ke halaman utama dokumentasi',
+		helpTitle: 'Masih perlukan bantuan?', helpBody: 'Cari masalah serupa dalam isu GitHub atau buka isu baharu. Penjejak ini terbuka kepada umum, jadi jangan sertakan rahsia, kunci atau maklumat peribadi.', helpIssues: 'Buka penjejak isu GitHub',
+		previous: 'Sebelumnya', next: 'Seterusnya', pager: 'Halaman sebelumnya dan seterusnya', close: 'Tutup',
 		categories: [
 			{ id: 'start', label: 'Bermula', description: 'Sediakan akaun dan projek anda, kemudian cipta sumber pertama anda.' },
 			{ id: 'openstack', label: 'OpenStack', description: 'Gunakan pengkomputeran, rangkaian, storan dan perkhidmatan awan teras.' },
@@ -219,6 +233,8 @@ export const docsMessages: Record<DocsLocale, typeof ko> = {
 		copy: 'Sao chép', copyLabel: (label: string) => `Sao chép ${label}`, copySuccess: 'Đã sao chép lệnh.', copyFailure: 'Không thể sao chép. Hãy chọn lệnh bên dưới và sao chép thủ công.',
 		screenshotOpen: 'Mở ảnh gốc (tab mới)', screenshotOpenLabel: (alt: string) => `${alt} — Mở ảnh gốc (tab mới)`, screenshotKoreanNote: 'Ảnh chụp màn hình thực tế của bảng điều khiển bằng tiếng Hàn; thông tin cá nhân và mã định danh tài nguyên đã được che.',
 		notFound: 'Không tìm thấy tài liệu', failed: 'Không thể mở tài liệu', errorRecovery: 'Kiểm tra địa chỉ hoặc tìm tên dịch vụ trên trang tài liệu.', goHome: 'Đi đến trang tài liệu',
+		helpTitle: 'Vẫn cần trợ giúp?', helpBody: 'Hãy tìm vấn đề tương tự trong GitHub Issues hoặc tạo một vấn đề mới. Trang này công khai, vì vậy đừng ghi thông tin bí mật, khóa hay thông tin cá nhân.', helpIssues: 'Mở trình theo dõi vấn đề trên GitHub',
+		previous: 'Trước', next: 'Tiếp theo', pager: 'Trang trước và trang tiếp theo', close: 'Đóng',
 		categories: [
 			{ id: 'start', label: 'Bắt đầu', description: 'Chuẩn bị tài khoản và dự án, sau đó tạo tài nguyên đầu tiên.' },
 			{ id: 'openstack', label: 'OpenStack', description: 'Sử dụng dịch vụ điện toán, mạng, lưu trữ và các dịch vụ đám mây cốt lõi.' },
@@ -242,6 +258,8 @@ export const docsMessages: Record<DocsLocale, typeof ko> = {
 		copy: 'কপি করুন', copyLabel: (label: string) => `${label} কপি করুন`, copySuccess: 'কমান্ড কপি করা হয়েছে।', copyFailure: 'কপি করা যায়নি। নিচের কমান্ডটি নির্বাচন করে নিজে কপি করুন।',
 		screenshotOpen: 'মূল ছবি খুলুন (নতুন ট্যাব)', screenshotOpenLabel: (alt: string) => `${alt} — মূল ছবি খুলুন (নতুন ট্যাব)`, screenshotKoreanNote: 'কোরীয় ভাষার প্রকৃত কনসোলের স্ক্রিনশট; ব্যক্তিগত তথ্য ও রিসোর্স শনাক্তকারী আড়াল করা হয়েছে।',
 		notFound: 'নথি পাওয়া যায়নি', failed: 'নথি খোলা যায়নি', errorRecovery: 'ঠিকানা যাচাই করুন অথবা নথির মূল পাতায় সেবার নাম দিয়ে খুঁজুন।', goHome: 'নথির মূল পাতায় যান',
+		helpTitle: 'এখনও সাহায্য প্রয়োজন?', helpBody: 'GitHub ইস্যুতে একই ধরনের সমস্যা খুঁজুন, না পেলে নতুন ইস্যু খুলুন। এটি সবার জন্য উন্মুক্ত, তাই গোপন তথ্য, কী বা ব্যক্তিগত তথ্য লিখবেন না।', helpIssues: 'GitHub ইস্যু ট্র্যাকার খুলুন',
+		previous: 'পূর্ববর্তী', next: 'পরবর্তী', pager: 'পূর্ববর্তী ও পরবর্তী পৃষ্ঠা', close: 'বন্ধ করুন',
 		categories: [
 			{ id: 'start', label: 'শুরু করা', description: 'আপনার অ্যাকাউন্ট ও প্রকল্প প্রস্তুত করে প্রথম রিসোর্স তৈরি করুন।' },
 			{ id: 'openstack', label: 'OpenStack', description: 'কম্পিউটিং, নেটওয়ার্ক, স্টোরেজ ও মূল ক্লাউড সেবা ব্যবহার করুন।' },

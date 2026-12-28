@@ -368,7 +368,7 @@ async def drive(env, ident, until):
 
 
 async def borrow(env):
-    return (await loans.borrow(OWNER, RID, env.cloud.live.id))["id"]
+    return (await loans.borrow(OWNER, RID, env.cloud.live.id, accept_transfer=True))["id"]
 
 
 async def release(ident):
@@ -797,7 +797,7 @@ async def test_isolation_limits_and_http_contract(env):
     url = f"/gpu-reservations/resident-instances/{RID}/volumes/loans"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         # A client-supplied project is ignored; the verified scope decides.
-        body = {"volume_id": env.cloud.live.id, "source_project_id": "foreign"}
+        body = {"volume_id": env.cloud.live.id, "source_project_id": "foreign", "accept_transfer": True}
         response = await client.post(url, json=body)
         assert response.status_code == 202 and response.json()["source_project_id"] == SOURCE
         ident = response.json()["id"]
@@ -809,7 +809,12 @@ async def test_isolation_limits_and_http_contract(env):
         principal = dict(OWNER, project_id="elsewhere")
         assert [row["id"] for row in (await client.get(url)).json()["loans"]] == [ident]
         principal = OTHER
-        assert (await client.get(url)).json() == {"loans": [], "can_borrow": False, "same_project": False}
+        assert (await client.get(url)).json() == {
+            "loans": [],
+            "can_borrow": False,
+            "same_project": False,
+            "shared_writes": False,
+        }
         principal = dict(OWNER, project_id=VM)
         listing = (await client.get(url)).json()
         assert listing["same_project"] and listing["can_borrow"]
@@ -1244,12 +1249,12 @@ async def test_source_project_over_its_quota_could_not_take_the_volume_back(env,
 @pytest.mark.asyncio
 async def test_refused_or_abandoned_request_leaves_no_trust(env):
     with pytest.raises(HTTPException, match="active_booking_required"):
-        await loans.borrow(OTHER, RID, env.cloud.live.id)
+        await loans.borrow(OTHER, RID, env.cloud.live.id, accept_transfer=True)
     assert env.identity.log == ["trust", "untrust"] and not await access_rows(env)
     # The removal can fail too; the record stays until it succeeds.
     env.identity.fail["untrust"] = ConnectFailure("down")
     with pytest.raises(HTTPException, match="active_booking_required"):
-        await loans.borrow(OTHER, RID, env.cloud.live.id)
+        await loans.borrow(OTHER, RID, env.cloud.live.id, accept_transfer=True)
     assert len(env.identity.live_trusts) == len(await access_rows(env)) == 1
     await tidy(env, minutes=5)  # It might still belong to a request in progress.
     await tidy(env, minutes=6)  # Tried, failed, and postponed.

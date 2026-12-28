@@ -22,6 +22,7 @@ from app.services import (
     nova,
     volume_transfers,
 )
+from app.services import gpu_booking_access_window as access_window
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_packages as packages
 from app.services import gpu_resident_volume_loan_access as source_access
@@ -33,6 +34,7 @@ from app.services.work_dispatcher import DispatcherUnavailable, checkpoint, run_
 
 LOG = logging.getLogger(__name__)
 SETTLE = timedelta(minutes=2)
+CREATE_TIMEOUT = timedelta(minutes=10)
 _CRYPTO_DOMAIN = b"afterglow.gpu-volume-loan.v1"
 _KEEP = object()
 # A single provider timeout is routine; report it only when it persists.
@@ -72,6 +74,8 @@ async def _save(row, now, step=None, *, receipt=_KEEP, error=_KEEP, retry=False,
             return False
         if step is not None:
             current.step = step
+            if step == "mounted":
+                current.initialize = False  # It has a file system now; never format it again.
             current.step_at = base._db_time(now)
             current.revision += 1
         if error is not _KEEP:
@@ -324,7 +328,11 @@ async def _guest_step(row, resident, now, *, mount):
     if row.step != step and not await _save(row, now, step, outbound=mount):
         return
     rc = await gpu_resident_volume_guest.run(
-        resident, row, row.volume_id, "borrow_mount" if mount else "borrow_unmount", row.size_gb
+        resident,
+        row,
+        row.volume_id,
+        ("borrow_init" if row.initialize else "borrow_mount") if mount else "borrow_unmount",
+        row.size_gb,
     )
     if rc == 0 or (rc == 74 and mount):
         # 74: mounted, but the name is already taken in the user's home directory.
@@ -342,6 +350,37 @@ async def _guest_step(row, resident, now, *, mount):
         await _save(row, now, "unmount", error="filesystem" if rc == 79 else "mount_failed")
 
 
+def _untouched(volume, row):
+    """Cinder's side of the proof that nothing can be lost; the guest checks the disk itself again."""
+    field = volume_transfers.field
+    tags = field(volume, "metadata")
+    return (
+        isinstance(tags, dict)
+        and tags.get(loans.TAG) == row.id
+        and not any(field(volume, name) for name in ("snapshot_id", "source_volume_id", "source_volid"))
+        and field(volume, "is_bootable") is False
+        and field(volume, "is_multiattach") is False
+        and volume.size == row.size_gb
+    )
+
+
+async def _new(row, now, releasing, volume, owner):
+    """Wait until Cinder made the volume. Whatever happens here, it stays in the user's own project."""
+    if owner != row.source_project_id:
+        await _terminal(row, now, "refused", "not_found")
+    elif releasing:
+        await _terminal(row, now, "returned")
+    elif volume.status == "available" and volume.attachments == []:
+        if _untouched(volume, row):
+            await _save(row, now, "attach" if row.source_project_id == row.project_id else "out_create")
+        else:
+            await _terminal(row, now, "refused", "not_new")
+    elif volume.status == "creating" and base._db_time(now) < row.step_at + CREATE_TIMEOUT:
+        await _save(row, now)
+    else:
+        await _terminal(row, now, "refused", "create_failed")
+
+
 async def _home(row, now, **kwargs):
     """The unattached volume goes back; one that never changed project is already there."""
     if row.source_project_id == row.project_id:
@@ -357,11 +396,14 @@ async def _advance(row, resident, now, releasing):
         try:
             volume, owner = await run_native(_volume, operator, row)
         except ResourceNotFound:
-            if row.step == "out_create":  # Nothing was sent yet.
+            if row.step in ("new", "out_create"):  # Nothing was sent yet.
                 await _terminal(row, now, "refused", "not_found")
             else:
                 await _attention(row, now, "volume_missing")
             return
+    if row.step == "new":
+        await _new(row, now, releasing, volume, owner)
+        return
     if row.step.startswith(("out_", "back_")):
         await _transfer(resident, row, now, releasing, volume, owner)
         return
@@ -432,7 +474,8 @@ def _access_closing(row, booking, now):
         and booking is not None
         and booking.instance_id is not None
         and booking.resource_released_at is None
-        and base._db_time(now) < booking.ends_at + SETTLE
+        # While login goes on after the booking, its volumes stay for copying data.
+        and base._db_time(now) < access_window.withdraw_until(booking) + SETTLE
     )
 
 

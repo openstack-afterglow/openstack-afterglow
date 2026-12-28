@@ -14,9 +14,12 @@ vi.mock('$lib/utils/mobileViewport', () => ({ mobileViewport: viewport }));
 
 vi.mock('$env/dynamic/public', () => ({ env: { PUBLIC_API_BASE: 'http://localhost:8000' } }));
 
-const { mockPut, mockPost, mockDelete } = vi.hoisted(() => ({ mockPut: vi.fn(), mockPost: vi.fn(), mockDelete: vi.fn() }));
+const { mockGet, mockPut, mockPost, mockDelete } = vi.hoisted(() => ({
+	mockGet: vi.fn(async (path: string): Promise<unknown> => path.endsWith('/volumes/loans') ? { loans: [], can_borrow: true, same_project: false }
+		: path === '/api/v1/volumes' ? [] : { accounts: [] }),
+	mockPut: vi.fn(), mockPost: vi.fn(), mockDelete: vi.fn() }));
 vi.mock('$lib/api/client', () => ({
-	api: { get: vi.fn(async () => ({ accounts: [] })), put: mockPut, post: mockPost, delete: mockDelete },
+	api: { get: mockGet, put: mockPut, post: mockPost, delete: mockDelete },
 	ApiError: class ApiError extends Error {},
 }));
 const track = vi.hoisted(() => vi.fn());
@@ -24,6 +27,7 @@ vi.mock('$lib/stores/gpuOperations.svelte', () => ({ gpuOperations: { track } })
 vi.mock('$lib/stores/auth', () => ({
 	auth: writable({ token: 'test-token', projectId: 'test-project', userId: 'test-user' }),
 	canWrite: writable(true),
+	isMockAuthActive: () => false,
 }));
 
 import { t as tResident } from '$lib/i18n/ns/gpu-resident';
@@ -141,6 +145,29 @@ describe('GpuResidentTimeline', () => {
 		render(GpuResidentTimeline, { props });
 		return props;
 	}
+
+	it('draws short back-to-back bookings at their exact width and widens only one with room', () => {
+		localStorage.setItem('afterglow.calendar.zoom.dense', '0.2');
+		try {
+			const quarter = HOUR / 4;
+			mount({
+				zoomUser: 'dense',
+				reservations: [4, 5, 40].map((slot) => reservation({
+					reservation_id: `q-${slot}`, starts_at: iso(slot * quarter), ends_at: iso((slot + 1) * quarter), status: 'reserved',
+				})),
+			});
+			const exact = timelineHourWidth(window.innerWidth - 570) * 0.2 / 4;
+			const widths = blocks().map((block) => parseFloat(block.style.width));
+			expect(widths[0]).toBeCloseTo(exact, 3);
+			expect(parseFloat(blocks()[0].style.left) + widths[0]).toBeCloseTo(parseFloat(blocks()[1].style.left), 3);
+			expect(widths[1]).toBe(8);
+			expect(widths[2]).toBe(8);
+			expect(blocks()[0].classList.contains('block-tiny')).toBe(true);
+			expect(blocks()[0].getAttribute('aria-label')).toBeTruthy();
+		} finally {
+			localStorage.removeItem('afterglow.calendar.zoom.dense');
+		}
+	});
 
 	it('keeps a single mobile filter surface and shares its conditions with the full-width lanes', async () => {
 		viewport.current = true;
@@ -630,6 +657,26 @@ describe('Resident booking dialog', () => {
 		expect(screen.queryByRole('heading', { name: t('access.title') })).toBeNull();
 		expect(screen.queryByText('203.0.113.7')).toBeNull();
 		expect(screen.queryByRole('button', { name: t('reserve.finishNow') })).toBeNull();
+	});
+
+	it('offers volumes only in an own booking that has not ended', async () => {
+		const title = tResident('loans.title');
+		for (const [over, shown] of [
+			[{}, true], [{ starts_at: iso(HOUR), status: 'scheduled' }, true], [{ can_manage: false, access: null }, false], [{ status: 'completed', ends_at: iso(-60_000) }, false],
+		] as const) {
+			const { unmount } = openBooking(reservation(over));
+			expect(Boolean(screen.queryByRole('heading', { name: title })), JSON.stringify(over)).toBe(shown);
+			unmount();
+		}
+	});
+
+	it('gives a copy command for a server outside the cloud, where nothing can be attached', () => {
+		mockGet.mockClear();
+		openBooking(reservation({ access: { user: 'alice', host: '203.0.113.7', command: 'ssh -p 2222 alice@203.0.113.7' } }), undefined, [], [],
+			[{ ...lane('lane-1', 'outside'), management: 'external', capabilities: { volumes: false } }]);
+		expect(screen.getByText(tResident('loans.external'))).toBeTruthy();
+		expect(screen.getByText("rsync -avP -e 'ssh -p 2222' ./data/ alice@203.0.113.7:data/")).toBeTruthy();
+		expect(mockGet.mock.calls.filter(([path]) => path.includes('volumes'))).toEqual([]);
 	});
 
 	it('copies the external SSH address and account inside the modal without a secure clipboard', async () => {

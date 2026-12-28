@@ -760,6 +760,22 @@ class GpuBookingQuota(Base):
     booking_limit: Mapped[int] = mapped_column(INT, nullable=False)
 
 
+class GpuBookingAccessWindow(Base):
+    """Domain manager policy for CPU-only access around pooled bookings."""
+
+    __tablename__ = "gpu_booking_access_window"
+    __table_args__ = (
+        CheckConstraint("pre_minutes BETWEEN 0 AND 120", name="ck_gpu_booking_pre_minutes"),
+        CheckConstraint("post_minutes BETWEEN 0 AND 120", name="ck_gpu_booking_post_minutes"),
+    )
+
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    pre_enabled: Mapped[bool] = mapped_column(BOOLEAN, nullable=False)
+    pre_minutes: Mapped[int] = mapped_column(INT, nullable=False)
+    post_enabled: Mapped[bool] = mapped_column(BOOLEAN, nullable=False)
+    post_minutes: Mapped[int] = mapped_column(INT, nullable=False)
+
+
 class GpuReservationCapacityLock(Base):
     """Transactional mutex for overlap checks on one domain GPU resource class."""
 

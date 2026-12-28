@@ -4,6 +4,8 @@ export interface Volume {
   status: string;
   size: number;
   volume_type: string | null;
+  /** Whether several instances may attach it at once; null when Cinder does not say. */
+  multiattach?: boolean | null;
   attachments: Record<string, unknown>[];
   bootable?: boolean;
   volume_image_metadata?: Record<string, string> | null;

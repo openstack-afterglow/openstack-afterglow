@@ -9,14 +9,14 @@
 	 * Tours only run on example data. From a real session this opens them in a separate tab, whose example session
 	 * ends with that tab, so the person stays signed in here and nothing real can be created.
 	 */
-	let { tour }: { tour: 'gpu-reservation' | 'gpu-resident-create' } = $props();
+	let { tour }: { tour: 'gpu-reservation' | 'gpu-resident-create' | 'gpu-volume' } = $props();
 	const example = $derived.by(() => {
 		void $auth;
 		return isMockAuthActive();
 	});
 	const href = $derived(tour === 'gpu-resident-create'
 		? '/dashboard/compute/gpu-reservations?tutorial=admin&tab=manage&tour=gpu-resident-create'
-		: '/dashboard/compute/gpu-reservations?tutorial=on&tour=gpu-reservation');
+		: `/dashboard/compute/gpu-reservations?tutorial=on&tour=${tour}`);
 </script>
 
 {#if example}

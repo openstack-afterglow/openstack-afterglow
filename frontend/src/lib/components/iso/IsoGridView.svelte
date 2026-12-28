@@ -9,6 +9,7 @@
 	import IsoPlatform from './IsoPlatform.svelte';
 	import { packetCohort, PACKET_COHORT_MS, PACKET_LIMIT, visiblePacketEdges } from './packets';
 	import type { IsoNodeKind, IsoScene } from './types';
+	import { createRefitTrigger } from '$lib/utils/surfaceRefit';
 
 	const nodeKinds = {
 		instance: 'instance', router: 'router', switch: 'switch', loadbalancer: 'loadbalancer', database: 'database',
@@ -32,11 +33,13 @@
 		height?: string;
 		fitKey?: string;
 		emptyText?: string;
+		/** 부모 영역을 가득 채운다: 조작 버튼과 범례는 면 위에 얹고, 창 크기·사이드바가 바뀌면 다시 맞춘다. */
+		fill?: boolean;
 	}
 	interface Camera extends Point { k: number }
 	const MAX_ZOOM = 3;
 	const uid = $props.id();
-	let { scene, selectedId = null, onselect, onclear, onintent, oncancelintent, label, caption, height, fitKey, emptyText }: Props = $props();
+	let { scene, selectedId = null, onselect, onclear, onintent, oncancelintent, label, caption, height, fitKey, emptyText, fill = false }: Props = $props();
 	let viewport = $state<HTMLDivElement>();
 	let width = $state(0);
 	let viewHeight = $state(0);
@@ -56,7 +59,9 @@
 	const layout = $derived(layoutScene(scene));
 	const empty = $derived(layout.items.length === 0);
 	const bounds = $derived(layout.bounds);
-	const rawFit = $derived(Math.min(1.2, (width - 20) / bounds.w, (viewHeight - 20) / bounds.h));
+	// 가득 채운 면에서는 위아래에 얹은 조작 버튼·범례만큼 맞춤 여백을 더 둔다(낮은 창에서는 비례해 줄인다).
+	const fitMargin = $derived(fill ? Math.max(20, Math.min(112, viewHeight * 0.16)) : 20);
+	const rawFit = $derived(Math.min(1.2, (width - 20) / bounds.w, (viewHeight - fitMargin) / bounds.h));
 	const fitScale = $derived(Math.max(0.02, rawFit));
 	function centeredCamera(k: number): Camera {
 		return { k, x: -(bounds.x + bounds.w / 2) * k, y: -(bounds.y + bounds.h / 2) * k };
@@ -110,6 +115,17 @@
 			fittedKey = fitKey;
 			pose = undefined;
 		}
+	});
+
+	$effect(() => {
+		if (!fill || !viewport || typeof ResizeObserver !== 'function') return;
+		const refit = createRefitTrigger();
+		const observer = new ResizeObserver(() => { if (refit.armed) pose = undefined; });
+		observer.observe(viewport);
+		return () => {
+			observer.disconnect();
+			refit.destroy();
+		};
 	});
 
 	$effect(() => {
@@ -259,7 +275,7 @@
 	}
 </script>
 
-<figure aria-label={label} aria-describedby="{uid}-description" class="diagram">
+<figure aria-label={label} aria-describedby="{uid}-description" class="diagram" class:fill>
 	{#if empty}
 		<p class="empty">{emptyText ?? t('diagram.empty')}</p>
 	{:else}
@@ -377,7 +393,7 @@
 			<div class="legend" role="group" aria-label={t('diagram.legend')}>
 				<p class="packet-note"><span class="swatch packet-key" aria-hidden="true"></span>{t('diagram.packet')}</p>
 				{#if hasInactivePaths || scene.legend?.some(({ kind }) => kind !== 'packet')}
-					<details open>
+					<details open={!fill}>
 						<summary>{t('diagram.legend')}</summary>
 						<ul role="list" class="legend-items">
 							{#each (scene.legend ?? []).filter(({ kind }) => kind !== 'packet') as item}
@@ -434,5 +450,16 @@
 	.swatch.edge { inline-size: .8rem; block-size: 2px; align-self: center; }
 	.swatch.inactive-key { block-size: 0; background: none; border-block-start: 2px dashed var(--color-ink-2); border-radius: 0; }
 	.packet-key { inline-size: .45rem; block-size: .45rem; border-radius: 50%; background: var(--color-ink-2); }
+	.diagram.fill { display: flex; flex: 1 1 0; flex-direction: column; min-block-size: 0; }
+	.fill .viewport { flex: 1 1 0; block-size: auto; min-block-size: 0; border: 0; }
+	.fill .viewport:focus-visible { outline-offset: -2px; }
+	.fill .empty { flex: 1 1 0; }
+	.fill .controls { position: absolute; inset-block-start: .5rem; inset-inline-end: .5rem; z-index: 1; margin: 0; padding: .25rem; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-base); }
+	.fill .description { position: absolute; inset-block-end: .5rem; inset-inline-start: .5rem; z-index: 1; max-inline-size: calc(100% - 1rem); max-block-size: calc(100% - 4.5rem); overflow: auto; padding: .375rem .625rem; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-base); }
+	.fill .description p { margin-block: 0; }
+	.fill .legend { display: flex; flex-wrap: wrap; align-items: center; column-gap: .75rem; padding-block-start: 0; }
+	.fill .legend .packet-note { margin: 0; }
+	.fill .legend details[open] { flex-basis: 100%; }
+	.fill .legend-items { max-inline-size: 36rem; }
 	@media (prefers-reduced-motion: reduce) { .packet { display: none; } }
 </style>

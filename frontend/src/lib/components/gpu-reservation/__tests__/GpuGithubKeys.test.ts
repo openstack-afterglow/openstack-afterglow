@@ -10,6 +10,8 @@ import { defaultResidentSelection } from '$lib/utils/gpuReservationWindow';
 const api = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), delete: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: { PUBLIC_API_BASE: 'http://localhost:8000' } }));
 vi.mock('$lib/api/client', () => ({ api, ApiError: class ApiError extends Error {} }));
+// The volumes of a booking have their own test and requests.
+vi.mock('../ResidentVolumeLoans.svelte', () => ({ default: () => {} }));
 const track = vi.hoisted(() => vi.fn());
 vi.mock('$lib/stores/gpuOperations.svelte', () => ({ gpuOperations: { track } }));
 vi.mock('$lib/stores/auth', () => ({

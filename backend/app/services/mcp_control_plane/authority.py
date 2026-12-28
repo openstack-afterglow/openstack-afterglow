@@ -1246,7 +1246,11 @@ def grant_public_view(
     grant: McpDelegatedGrant, token: McpPersonalToken | None = None, *, is_lumen_default: bool = False
 ) -> dict[str, object]:
     """Return management metadata only; no credential, hash, or opaque secret leaves this layer."""
-    projects = approved_project_metadata(grant)
+    # Ids, names and the consented operations only; Keystone roles stay server-side.
+    projects = [
+        {"id": project["id"], "name": project["name"], "operations": project["operations"]}
+        for project in _approved_project_authority(grant)
+    ]
     owner_project_name = next(
         (project["name"] for project in projects if project["id"] == grant.owner_project_id and project["name"]),
         grant.owner_project_id,

@@ -704,5 +704,17 @@
 	"tours.accountApiAccess.step5.title": "Bekreft slettingen",
 	"tours.accountApiAccess.step5.description": "Bekreft i dialogen. Verktøy som brukte den, kan ikke lenger logge inn.",
 	"tours.accountApiAccess.step6.title": "Kontroller resultatet",
-	"tours.accountApiAccess.step6.description": "Se at den er borte fra listen. S3-tilgangsnøklene nedenfor opprettes og slettes på samme måte."
+	"tours.accountApiAccess.step6.description": "Se at den er borte fra listen. S3-tilgangsnøklene nedenfor opprettes og slettes på samme måte.",
+	"tours.gpuVolume.label": "Legg til et volum i en reservasjon",
+	"tours.gpuVolume.summary": "Opprett eller koble til et prosjektvolum i den pågående reservasjonen.",
+	"tours.gpuVolume.step1.title": "Åpne reservasjonen din",
+	"tours.gpuVolume.step1.description": "Velg den pågående reservasjonen din i tidsplanen. Volumer kan legges til etter at reservasjonen har startet.",
+	"tours.gpuVolume.step2.title": "Se prosjektets volumer",
+	"tours.gpuVolume.step2.description": "Hvert volum viser type og om flere instanser kan koble det til. De fleste kan bare kobles til én instans om gangen. Eksisterende volumer kobles til uten formatering.",
+	"tours.gpuVolume.step3.title": "Start et nytt volum",
+	"tours.gpuVolume.step3.description": "Velg Opprett volum. For å bruke et volum som allerede har data, velger du tilkoblingsknappen ved siden av.",
+	"tours.gpuVolume.step4.title": "Navn, størrelse og samtykke",
+	"tours.gpuVolume.step4.description": "Angi navn og størrelse, godta at volumet flyttes til instansens prosjekt under reservasjonen, og opprett det. Dette er eksempeldata, så det lages ikke noe ekte volum.",
+	"tours.gpuVolume.step5.title": "Bruk banen og avslutt",
+	"tours.gpuVolume.step5.description": "Når volumet er klart, lagrer du filer i ~/data-banen som vises her. Når reservasjonen slutter, kobles volumet fra og kommer tilbake til dette prosjektet. Klon det på volumsiden for å bruke de samme dataene på flere instanser."
 }

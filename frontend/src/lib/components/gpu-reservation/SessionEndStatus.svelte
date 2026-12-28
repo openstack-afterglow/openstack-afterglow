@@ -18,6 +18,8 @@
 
 {#if status === 'checking'}
 	<Alert tone="warning">{t('sessionEnd.checking')}</Alert>
+{:else if status === 'login_open'}
+	<p class="text-sm text-ink-2">{t('sessionEnd.login_open')}</p>
 {:else if status === 'ended'}
 	<p class="text-sm text-ink-2">{t('sessionEnd.ended')}</p>
 {/if}

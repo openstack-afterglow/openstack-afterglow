@@ -14,12 +14,6 @@
 	const guide = $derived(data.guide);
 	const locale = $derived(data.docsLocale);
 	const messages = $derived(docsMessages[locale]);
-	const outline = $derived([
-		{ id: 'prerequisites', title: messages.prerequisites },
-		...guide.sections.map(({ id, title }) => ({ id, title })),
-		{ id: 'console', title: messages.consoleUsage },
-		{ id: 'related', title: messages.related },
-	]);
 </script>
 
 <svelte:head>
@@ -34,18 +28,13 @@
 		{/each}
 	</ul>
 {/snippet}
-{#snippet tableOfContents()}
-	<nav aria-label={messages.toc}><ul>{#each outline as item (item.id)}<li><a href={`#${item.id}`}>{item.title}</a></li>{/each}</ul></nav>
-{/snippet}
-
 <div class="guide-frame">
 	<article class="guide-article" aria-labelledby="guide-title">
-		<header class="article-heading">
+		<header class="article-heading" data-docs-opening>
 			<nav aria-label={messages.breadcrumbs} class="breadcrumbs"><a href={docsHref(undefined, locale, $page.url)}>Docs</a><span aria-hidden="true">/</span><span>{guide.name}</span></nav>
 			<h1 id="guide-title">{guide.title}</h1>
 			<p class="guide-summary">{guide.summary}</p>
 		</header>
-		<details class="inline-outline"><summary>{messages.toc}</summary>{@render tableOfContents()}</details>
 		<section id="prerequisites" aria-labelledby="prerequisites-title">
 			<h2 id="prerequisites-title">{messages.prerequisites}</h2>
 			<ul>{#each guide.prerequisites as prerequisite}<li>{prerequisite}</li>{/each}</ul>
@@ -95,11 +84,10 @@
 			{#if guide.externalLinks}<h3 class="official-heading">{messages.official}</h3>{@render links(guide.externalLinks)}{/if}
 		</section>
 	</article>
-	<aside class="desktop-outline" aria-label={messages.toc}><p>{messages.inThisArticle}</p>{@render tableOfContents()}</aside>
 </div>
 
 <style>
-	.guide-frame { display: grid; min-width: 0; gap: 2rem; }
+	.guide-frame { min-width: 0; }
 	.guide-article { min-width: 0; max-width: 46rem; width: 100%; margin-inline: auto; font-size: 0.875rem; line-height: 1.85; overflow-wrap: anywhere; }
 	.article-heading { padding: 0.5rem 0 2rem; border-bottom: 1px solid var(--color-line); }
 	.breadcrumbs { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; color: var(--color-ink-2); font-size: 0.75rem; }
@@ -134,19 +122,5 @@
 	.related-guides span:first-of-type { grid-column: 1; color: var(--color-ink-2); font-size: 0.8125rem; }
 	.related-guides span:last-of-type { grid-column: 2; grid-row: 1 / 3; align-self: center; }
 	.official-heading { margin-top: 1.5rem; }
-	.inline-outline { margin-top: 1.5rem; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-base); }
-	.inline-outline summary { min-height: 2.75rem; padding: 0.75rem 1rem; cursor: pointer; font-size: 0.8125rem; font-weight: 500; }
-	.inline-outline nav { padding: 0 0.75rem 0.75rem; }
-	.inline-outline ul, .desktop-outline ul { margin: 0; padding: 0; list-style: none; }
-	.inline-outline li, .desktop-outline li { margin: 0; padding: 0; }
-	.inline-outline a, .desktop-outline a { display: flex; min-height: 2.75rem; align-items: center; padding: 0.375rem 0.5rem; border-radius: var(--radius-md); color: var(--color-ink-2); font-size: 0.75rem; line-height: 1.6; text-decoration: none; }
-	.inline-outline a:hover, .desktop-outline a:hover { color: var(--color-ink-0); background: var(--color-surface-selected); }
-	.desktop-outline { display: none; }
-	a:focus-visible, summary:focus-visible { outline: none; border-radius: var(--radius-md); box-shadow: var(--focus-ring); }
-	@media (min-width: 64rem) {
-		.guide-frame { grid-template-columns: minmax(0, 1fr) 10rem; gap: 1.5rem; }
-		.inline-outline { display: none; }
-		.desktop-outline { position: sticky; top: 5.5rem; display: block; align-self: start; max-height: calc(100dvh - 6.5rem); overflow-y: auto; border-left: 1px solid var(--color-line); padding-left: 0.75rem; }
-		.desktop-outline > p { margin: 0 0 0.75rem; padding-left: 0.5rem; color: var(--color-ink-1); font-size: 0.75rem; font-weight: 600; }
-	}
+	a:focus-visible { outline: none; border-radius: var(--radius-md); box-shadow: var(--focus-ring); }
 </style>

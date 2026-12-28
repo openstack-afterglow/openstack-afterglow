@@ -24,7 +24,7 @@
 </svelte:head>
 
 <div class="docs-index">
-	<header class="intro">
+	<header class="intro" data-docs-opening>
 		<h1>{messages.heroTitle[0]}<br />{messages.heroTitle[1]}</h1>
 		<p class="intro-copy">{messages.heroCopy[0]}<br />{messages.heroCopy[1]}</p>
 		<Button variant="primary" href={docsHref('getting-started', locale, $page.url)} class="min-h-11 mt-6">{messages.getStarted} →</Button>

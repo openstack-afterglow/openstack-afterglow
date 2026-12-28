@@ -40,6 +40,9 @@ from app.services import (
     nova,
     reservation_compute,
 )
+from app.services import (
+    gpu_booking_access_window as access_window,
+)
 from app.services.gpu_inventory import is_gpu_flavor
 from app.services.work_dispatcher import DispatcherUnavailable, close_connection, open_connection, run_native
 
@@ -293,13 +296,14 @@ def _extension_dto(row: GpuReservation) -> dict[str, Any] | None:
     }
 
 
-def _access_dto(row: GpuReservation) -> dict[str, Any] | None:
+def _access_dto(row: GpuReservation, now: datetime | None = None) -> dict[str, Any] | None:
     if not row.access_user or not row.floating_ip:
         return None
     port = row.instance_request.get("ssh_port", 22)  # Only a server outside of OpenStack uses another one.
     # A resident booking has an address from the start, but its account name is only certain once access was granted:
     # the wanted name may belong to somebody else on that server.
-    user = None if row.mode == "resident" and not row.instance_id else row.access_user
+    window = access_window.login_window(row, now or datetime.now(UTC))
+    user = None if window is not None and (window["phase"] == "closed" or not row.instance_id) else row.access_user
     return {
         "user": user,
         "host": row.floating_ip,
@@ -352,7 +356,7 @@ def _session_end_status(row: GpuReservation) -> str | None:
     if row.mode != "resident" or row.status != "completed" or not row.instance_id:
         return None
     if row.resource_released_at is None:
-        return "checking"
+        return "login_open" if access_window.journal(row).get("phase") == "post" else "checking"
     return "ended" if row.session_end_report and row.session_end_report.get("clean") else None
 
 
@@ -411,7 +415,11 @@ def _dto(
         "revision": row.revision if own_reservation else None,
         # A server outside of OpenStack has no instance page; its own ID only marks that access was opened.
         "instance_id": row.instance_id if own_project and row.instance_id != row.resident_id else None,
-        "instance_request": reservation_compute.without(gpu_github_keys.request_with(row.instance_request, None))
+        "instance_request": reservation_compute.without(
+            gpu_github_keys.request_with(
+                {key: value for key, value in row.instance_request.items() if key != access_window.KEY}, None
+            )
+        )
         if own_reservation and row.status in _EDITABLE
         else None,
         "last_error_code": row.last_error_code if own_reservation else None,
@@ -420,7 +428,8 @@ def _dto(
         ),
         "can_manage": own_reservation,
         "session_end_status": _session_end_status(row) if own_reservation else None,
-        "access": _access_dto(row) if own_reservation and row.status not in {"cancelled", "failed"} else None,
+        "login_window": access_window.login_window(row, now or datetime.now(UTC)) if own_reservation else None,
+        "access": _access_dto(row, now) if own_reservation and row.status not in {"cancelled", "failed"} else None,
         "extension": _extension_dto(row) if own_reservation and row.status == "active" else None,
         "ssh_access": gpu_github_keys.access_dto(row) if own_reservation and row.mode == "resident" else None,
         "gpu_device_limit": _gpu_device_limit_dto(row, now or datetime.now(UTC))
@@ -881,7 +890,8 @@ async def cancel_reservation(conn, token_info: dict, reservation_id: str) -> dic
             raise HTTPException(404, "gpu_reservation_not_found")
         if row.status in _TERMINAL:
             return _dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
-        if row.status not in _EDITABLE or row.instance_id is not None:
+        pre_grant = access_window.held_pre(row)
+        if row.status not in _EDITABLE or (row.instance_id is not None and not pre_grant):
             raise HTTPException(409, "gpu_reservation_already_started")
         row.status = "cancelled"
         row.revision = secrets.token_hex(16)
@@ -889,7 +899,11 @@ async def cancel_reservation(conn, token_info: dict, reservation_id: str) -> dic
         result = _dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
         _log_booking_change(session, token_info, row, "cancel")
         await session.commit()
-        return result
+    if pre_grant:
+        from app.services.gpu_resident import _revoke
+
+        await _revoke(row, now)
+    return result
 
 
 async def finish_reservation(conn, token_info: dict, reservation_id: str) -> dict[str, Any]:
@@ -976,6 +990,7 @@ async def _transition(
     floating_ip: str | None = None,
     fixed_ip: str | None = None,
     session_end_report: dict | None = None,
+    guest_opened_at: datetime | None = None,
 ) -> GpuReservation | None:
     async with _storage() as session:
         row = (
@@ -987,6 +1002,10 @@ async def _transition(
             return row
         row.status = status
         row.last_error_code = error_code
+        if guest_opened_at is not None:
+            row.instance_request = access_window.with_state(
+                row, phase="compute", compute_opened_at=_iso(guest_opened_at)
+            )
         if instance_id is not None:
             row.instance_id = instance_id
         if floating_ip is not None:

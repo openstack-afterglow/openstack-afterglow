@@ -1,0 +1,43 @@
+import type ko from './ko';
+
+const zhCN: typeof ko = {
+	tabsLabel: '文档类型', tabGuide: '指南', tabMcp: 'MCP', tabChangelog: '更新日志',
+	navOverview: '概览·连接方法', navSelector: '权限选择·检查', navServices: '按服务查看工具', navChangelog: '版本',
+	mcpTitle: 'MCP 工具参考', mcpSummary: '按服务整理了 AI 客户端可调用的 MCP 工具的权限、参数、结果及对应的控制台页面。',
+	ovWhatTitle: 'MCP 能做什么',
+	ovWhat1: 'Afterglow MCP 服务器通过一个 HTTPS 地址(Streamable HTTP、JSON-RPC)提供一份封闭的工具列表。工具调用与控制台相同的 OpenStack 和 Afterglow 功能,权限不会超过批准该连接的用户和项目的角色。',
+	ovWhat2: '只存在名称以 afterglow_ 开头的工具。查询工具只读;变更工具始终要经过预览和确认(或幂等键)。只有启用了相应服务的环境才会列出。',
+	ovConnectTitle: '连接方法', ovEndpoint: 'MCP 地址', ovEndpointNote: '公开的 HTTPS 地址因环境而异。请使用「账户 → MCP」页面显示的地址。',
+	ovOauthTitle: 'OAuth 客户端', ovOauthBody: '在 Claude Code、Cursor、Codex 等客户端中只需登记地址,即会打开登录、项目选择和授权页面。为每个允许的项目选择读取、创建、变更操作;读取授予 mcp:read,变更授予 mcp:write。客户端会自动刷新访问令牌。',
+	ovKeyTitle: '个人密钥', ovKeyBody: '在「账户 → MCP → API 密钥」中设置名称、访问级别(read 或 manage)和有效期后签发。密钥只在签发时显示一次,通过 Authorization: Bearer 头发送。read 密钥只有 mcp:read,manage 密钥同时有 mcp:read 和 mcp:write。',
+	ovCatalogueTitle: '目录版本与需要重新连接的原因', ovCatalogueBody: '工具按目录版本划分,最新版本为 {latest}。连接固定在批准时的版本,因此新增的工具不会出现在已有连接中。要使用新工具,请重新连接客户端并再次批准,或重新签发个人密钥。可用 afterglow_capabilities_get 查看连接的版本以及是否需要重新连接。',
+	ovCatalogueRow: '版本 {version}', ovCatalogueTools: '{n} 个工具',
+	ovConfirmTitle: '预览与确认', ovConfirmBody: '变更工具必须提供 idempotency_key(8~128 个字符)。带确认步骤的工具在没有 confirmation 时不会执行,而是返回 preview 和 confirmation 值。用户批准预览后,使用相同的参数和 idempotency_key 并加上 confirmation 再次调用才会执行。用相同的键重试会返回相同的结果。难以撤销的工具会标为「破坏性」。',
+	ovRolesTitle: '角色与 scope', ovRolesBody: '条件分三层。①连接的 scope(mcp:read/mcp:write)和各项目已批准的操作(read、create、update);②用户在该项目中的角色(变更需要 project_member 及以上,部分查询需要 project_admin 及以上);③ Drover、Waygate、Palimpsest 还需通过服务自身的授权。撤销角色后,已签发的连接也会立即被拒绝。',
+	ovPickerLink: '选择工具并查看所需权限', ovGuideLink: '各客户端的连接设置指南', ovServicesTitle: '按服务的参考', toolCount: '{n} 个工具',
+	ovErrorsTitle: '常见错误',
+	err: {
+		token: '凭据无效、已过期或已被撤销。请重新连接。', rate: '超过请求上限。请稍后重试。', unavailable: '该工具在此环境中已关闭,或不在连接的 scope/目录中。',
+		catalogue: '连接的目录版本过低。请重新连接并再次批准。', consent: '该项目未批准此操作(读取、创建或变更)。', timeout: '超过时间限制。', size: '结果超过安全上限而被拒绝。请减小 limit。',
+		held: '常驻 GPU 正在调整规格,因此无法变更。', dispatch: '在执行前的权限复核中被拒绝。', unknown: '无法确认执行结果。请用相同的 idempotency_key 查询状态。', confirmation: 'confirmation 与参数和键不匹配。请用新的 idempotency_key 重新预览。',
+	},
+	toolsTitle: '工具', paramsTitle: '参数', resultsTitle: '结果字段', errorsTitle: '错误', exampleTitle: '调用示例', consoleTitle: '对应的控制台页面', serviceErrorsTitle: '该服务的错误消息',
+	read: '读取', write: '写入', destructive: '破坏性', role: '项目角色', scope: 'OAuth scope', operation: '批准的操作', servicePermission: '服务授权', catalogue: '目录', timeout: '时间限制', resultLimit: '结果上限',
+	preview: '预览·确认', previewTwoStep: '两步:没有 confirmation 时只返回预览;批准后加上 confirmation 才执行。', previewDirect: '使用幂等键执行(没有单独的 confirmation)。', previewNone: '仅查询,没有预览。',
+	pName: '名称', pType: '类型', pRequired: '必填', pOptional: '可选', pConstraints: '约束', yes: '是', none: '无', seconds: '{n} 秒', kib: '{n} KiB', openConsole: '在控制台中打开', openConsoleNote: '在控制台中查看和管理相同的资源。', onlyWhenEnabled: '仅在运维人员启用 {service} 的环境中显示。',
+	roles: { project_reader: 'project_reader 及以上', project_member: 'project_member 及以上', project_admin: 'project_admin 及以上' },
+	ops: { read: '读取', create: '创建', update: '变更·删除' },
+	svc: { platform: '平台·操作跟踪', compute: '计算', reservations: 'HPC 预约', storage: '块存储', network: '网络', load_balancer: '负载均衡器', dns: 'DNS', file_storage: '文件存储', object_storage: '对象存储', database: '数据库', key_manager: '密钥·机密', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: '编排', identity: '身份' },
+	selTitle: '权限选择·检查', selSummary: '选择工具即可查看所需角色和 scope;登录后可检查自己的权限是否允许使用。',
+	selServices: '服务', selSearch: '搜索工具', selSearchHelp: '按名称或说明筛选。', selAll: '全选', selNone: '取消选择', selSelected: '已选 {n} 个 / 共 {total} 个工具', selNoTools: '没有符合条件的工具。',
+	selNeeds: '所选工具需要的条件', selNeedScopes: 'OAuth scope', selNeedRole: '最高项目角色', selNeedOps: '各项目已批准的操作', selNeedCatalogue: '目录版本', selNeedService: '服务授权',
+	selCheck: '检查我的权限', selChecking: '正在检查…', selSignedOut: '您尚未登录。下表是对所有人相同的静态表。登录后可按您的角色和连接进行检查。', selSignedIn: '已登录。检查只读取信息,不会更改任何内容。',
+	selProject: '当前项目:{name}', selRoles: '我的角色:{roles}', selConnection: '选择 MCP 连接', selAllConnections: '我的全部连接', selNoConnection: '没有连接。请在「账户 → MCP」中创建。', selFailed: '无法检查权限。请稍后重试。', selCheckedNote: '仅供显示。每次实际调用时服务器会再次检查。', selResult: '我的结果', selManage: '管理 MCP 连接',
+	verdict: {
+		allowed: '可用', unknown: '无法判断', role: '角色不足', admin_role: '需要 project_admin', service_off: '服务已关闭', service_permission: '无服务授权',
+		inactive: '连接未启用', expired: '连接已过期', catalogue: '需重新连接(目录)', scope: 'read 连接(不可写入)', project: '项目未批准', operation: '操作未批准', no_connection: '没有连接',
+	},
+	clTitle: '更新日志', clSummary: 'Afterglow 各版本的变更内容。构建时由 CHANGELOG.md 生成,最新版本在最上面。', clAdded: '新增', clChanged: '变更', clFixed: '修复', clRemoved: '移除', clDeprecated: '弃用', clSecurity: '安全', clOther: '其他',
+	clEmpty: '没有记录的变更。', clMore: '显示更早的版本(还剩 {n} 个)', clUnreleased: '未发布', clVersionLink: '指向 {version} 的链接', clLangNote: '记录以韩语和英语撰写。如果没有所选语言,则显示英语,再没有则显示韩语。', clCount: '{n} 个版本',
+};
+export default zhCN;

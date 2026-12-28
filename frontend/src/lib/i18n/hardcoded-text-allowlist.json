@@ -955,7 +955,7 @@
 	"src/lib/components/chat/ImageStudio.svelte": {
 		"reason": "The translated style note displays the actual unchanged native Korean suffix sent to the provider so its preview never misrepresents the request.",
 		"lines": [
-			"<p id=\"studio-style-note\"><span class=\"style-note-label\">{t('imageStudio.styleLabel', { style: t(selectedStyle.labelKey) })}</span> {t('imageStudio.styleNote', { suffix: `스타일: ${selectedStyle.instruction}` })}</p>"
+			"<p id=\"studio-style-note\" class=\"muted\"><span>{t('imageStudio.styleLabel', { style: t(selectedStyle.labelKey) })}</span> {t('imageStudio.styleNote', { suffix: `스타일: ${selectedStyle.instruction}` })}</p>"
 		]
 	},
 	"src/lib/server/config.ts": {
@@ -963,6 +963,10 @@
 		"lines": [
 			"site_description: 'OpenStack VM + OverlayFS 배포 플랫폼',"
 		]
+	},
+	"src/lib/docs/ref/ko.ts": {
+		"reason": "Korean source dictionary of the MCP reference and release-note chrome; rendered through refMessages(locale) with the eight other locale dictionaries and checked for key parity by locales tests. Not application chrome.",
+		"lines": "all"
 	},
 	"src/lib/docs/additionalGuides.ts": {
 		"reason": "Canonical Korean documentation source, localized through translateDocGuide dictionaries before rendering; not application chrome.",
@@ -1485,5 +1489,13 @@
 			"\"VS Code 공식 MCP 문서\": \"VS Code 官方 MCP 文档\",",
 			"\"Codex 공식 MCP 문서\": \"Codex 官方 MCP 文档\""
 		]
+	},
+	"src/lib/services/catalog.ts": {
+		"reason": "Public service tutorial content, written per locale (ko and en) in typed static data, like the documentation guides. Other locales read English.",
+		"lines": "all"
+	},
+	"src/lib/services/hpc.ts": {
+		"reason": "Public service tutorial content, written per locale (ko and en) in typed static data, like the documentation guides. Other locales read English.",
+		"lines": "all"
 	}
 }

@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
 from app.services import domain_scope, gpu_access, gpu_management, gpu_resident_capabilities
+from app.services import gpu_booking_access_window as access_window
 from app.services import gpu_reservations as base
 from app.services import gpu_vpn_reconcile as reconcile
 from app.services.gpu_vpn_waygate import Rejected, Unknown, Waygate, supports_policy
@@ -210,21 +211,26 @@ def _profile_dto(row: GpuVpnProfile, gateway: GpuVpnGateway, vpns: dict[str, Gpu
 
 async def _bookings(session, domain: str, user: str, now: datetime) -> dict[str, tuple[str, str | None]]:
     """Own open reservations by instance: (active or scheduled, Linux account)."""
-    rows = await session.execute(
-        select(GpuReservation.resident_id, GpuReservation.status, GpuReservation.access_user)
+    rows = await session.scalars(
+        select(GpuReservation)
         .where(
             GpuReservation.mode == "resident",
             GpuReservation.domain_id == domain,
             GpuReservation.user_id == user,
-            GpuReservation.status.in_(base._HELD),
-            GpuReservation.ends_at > base._db_time(now),
+            access_window.may_log_in(base._db_time(now)),
         )
         .order_by(GpuReservation.starts_at.desc())
     )
     found: dict[str, tuple[str, str | None]] = {}
-    for resident_id, status, access_user in rows:
+    for row in rows:
+        resident_id = row.resident_id
         if resident_id and found.get(resident_id, ("",))[0] != "active":
-            found[resident_id] = ("active", access_user) if status == "active" else ("scheduled", None)
+            stamp = base._db_time(now)
+            lingering = access_window.open_post(row, stamp)
+            if row.status == "completed" and not lingering:
+                continue
+            ready = row.status == "active" or lingering or access_window.open_pre(row, stamp)
+            found[resident_id] = ("active", row.access_user) if ready else ("scheduled", None)
     return found
 
 

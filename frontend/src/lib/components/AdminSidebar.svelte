@@ -8,7 +8,7 @@
 	import type { BetaFeatures } from '$lib/stores/betaFeatures';
 	import { isMockupPathAllowed } from '$lib/mockup/contracts';
 	import ConsoleNavigation from '$lib/components/ConsoleNavigation.svelte';
-	import { adminNavSections, documentationNavItem, navIcons } from '$lib/config/nav';
+	import { adminNavSections, documentationNavItem, navIcons, tutorialNavItem } from '$lib/config/nav';
 	import { mobileViewport } from '$lib/utils/mobileViewport';
 
 	type BetaFeatureKey = keyof BetaFeatures;
@@ -74,7 +74,7 @@
 <ConsoleNavigation
 	rootHref="/admin"
 	rootLabel={tn('sections.overview')}
-	overviewItems={[{ label: tn('items.overview'), labelKey: 'items.overview', href: '/admin', icon: navIcons.overview, service: null }, documentationNavItem]}
+	overviewItems={[{ label: tn('items.overview'), labelKey: 'items.overview', href: '/admin', icon: navIcons.overview, service: null }, documentationNavItem, tutorialNavItem]}
 	sections={adminNavSections}
 	{isItemVisible}
 	{isSectionVisible}

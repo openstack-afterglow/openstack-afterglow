@@ -130,3 +130,43 @@ it.each(['project', 'domain'] as const)('drops connection data when the %s chang
 	expect(get(feed.current).map(item => item.reservation_id)).toEqual(['current-scope']);
 	feed.setOwner(null);
 });
+
+it('withdraws an early-only command at the compute boundary without hiding the booking', async () => {
+	vi.useFakeTimers();
+	const now = Date.now();
+	const startsAt = new Date(now + 20_000).toISOString();
+	const feed = createBookingNotices(async () => ({ items: [row('early', {
+		starts_at: startsAt,
+		access: { user: 'alice', host: '203.0.113.5', command },
+		login_window: {
+			requested_start: new Date(now - 1000).toISOString(), starts_at: new Date(now).toISOString(),
+			ends_at: startsAt, phase: 'pre', pre_limit: null, post_available: false,
+		},
+	})] }));
+	feed.setOwner(alice);
+	await Promise.resolve();
+	expect(get(feed.current)[0].access?.command).toBe(command);
+	await vi.advanceTimersByTimeAsync(20_000);
+	expect(get(feed.current)[0]).toMatchObject({ reservation_id: 'early', ssh_command: null, access: null });
+	feed.setOwner(null);
+});
+
+it('keeps an ended booking and its command while login is open for copying files, and no longer', async () => {
+	vi.useFakeTimers();
+	const now = Date.now();
+	const until = new Date(now + 20_000).toISOString();
+	const feed = createBookingNotices(async () => ({ items: [row('ended', {
+		ends_at: new Date(now - 1000).toISOString(),
+		access: { user: 'alice', host: '203.0.113.5', command },
+		login_window: {
+			requested_start: new Date(now - 9000).toISOString(), starts_at: new Date(now - 1000).toISOString(),
+			ends_at: until, phase: 'post', pre_limit: null, post_available: true,
+		},
+	})] }));
+	feed.setOwner(alice);
+	await Promise.resolve();
+	expect(get(feed.current)[0].access?.command).toBe(command);
+	await vi.advanceTimersByTimeAsync(20_000);
+	expect(get(feed.current)).toEqual([]);
+	feed.setOwner(null);
+});

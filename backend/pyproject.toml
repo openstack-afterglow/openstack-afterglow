@@ -1,6 +1,6 @@
 [project]
 name = "afterglow-api"
-version = "1.58.37"
+version = "1.58.38"
 description = "Afterglow - OpenStack VM deployment platform"
 requires-python = ">=3.12"
 dependencies = [

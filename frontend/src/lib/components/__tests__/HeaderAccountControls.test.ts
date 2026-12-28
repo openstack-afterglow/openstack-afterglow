@@ -47,7 +47,7 @@ describe('HeaderAccountControls', () => {
 		expect(button.getAttribute('aria-expanded')).toBe('true');
 		expect(button.getAttribute('aria-controls')).toBe(menu.id);
 		const items = Array.from(menu.querySelectorAll('[data-profile-menu-item]')).map(item => item.getAttribute('data-profile-menu-item'));
-		expect(items).toEqual(['account', 'myResources', 'notifications', 'docs', 'theme', 'logout']);
+		expect(items).toEqual(['account', 'myResources', 'notifications', 'docs', 'tutorials', 'theme', 'logout']);
 		expect(screen.getByRole('menuitem', { name: '계정 설정' }).getAttribute('href')).toBe('/dashboard/account');
 		expect(screen.getByRole('menuitem', { name: '내 리소스' }).getAttribute('href')).toBe('/dashboard/my-resources');
 		expect(screen.getByRole('menuitem', { name: '알림함' }).getAttribute('href')).toBe('/dashboard/notifications');

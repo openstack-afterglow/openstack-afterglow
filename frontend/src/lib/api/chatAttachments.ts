@@ -104,10 +104,10 @@ export async function uploadChatAttachment(
 /** Stream an owned asset through the authenticated same-origin BFF. */
 export async function downloadChatAsset(
 	assetId: string,
-	{ token, projectId, signal, experience }: DownloadOptions = {}
+	{ token, projectId, signal, experience, variant }: DownloadOptions & { variant?: 'thumb' | 'preview' } = {}
 ): Promise<Blob> {
 	const res = await fetchWithAuth(
-		`/api/v1/chat/assets/${encodeURIComponent(assetId)}/download`,
+		`/api/v1/chat/assets/${encodeURIComponent(assetId)}/download${variant ? `?variant=${variant}` : ''}`,
 		{ signal },
 		token,
 		projectId,

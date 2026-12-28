@@ -32,6 +32,7 @@
 		{ key: 'myResources', href: '/dashboard/my-resources', label: tn('routes.myResources'), icon: 'M4 6h16M4 12h16M4 18h10' },
 		{ key: 'notifications', href: '/dashboard/notifications', label: tn('routes.notifications'), icon: 'M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 0 0-4-5.7V5a2 2 0 1 0-4 0v.3C7.7 6.2 6 8.4 6 11v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0v1a3 3 0 1 1-6 0v-1m6 0H9' },
 		{ key: 'docs', href: '/docs', label: tn('items.documentation'), icon: 'M12 6v14M4 6h5a3 3 0 0 1 3 3v11a2 2 0 0 0-2-2H4zM20 6h-5a3 3 0 0 0-3 3v11a2 2 0 0 1 2-2h6z' },
+		{ key: 'tutorials', href: '/services', label: tn('items.tutorials'), icon: 'M12 6v14M4 6h5a3 3 0 0 1 3 3v11a2 2 0 0 0-2-2H4zM20 6h-5a3 3 0 0 0-3 3v11a2 2 0 0 1 2-2h6z' },
 	].filter(link => allowPath(link.href)));
 	const dark = $derived($resolvedTheme === 'dark');
 	const triggerLabel = $derived(unread ? `${t('profileMenu.open')}. ${t('profileMenu.unread')}` : t('profileMenu.open'));

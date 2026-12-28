@@ -1,14 +1,18 @@
 """Embedded Ubuntu guest audit. The root helper never reads cmdline or environ."""
 
 END_AUDIT = r"""end_audit() { # phase, booking, GPU indices (or all), account shutdown status
-    timeout -s KILL 23 python3 -I - "$state" "$user" "${uid-}" "$@" 9>&- <<'PY'
+    timeout -s KILL "$([ "$1" = release ] && echo 32 || echo 23)" python3 -I - "$state" "$user" "${uid-}" "$@" 9>&- <<'PY'
+import ctypes
 import fcntl
 import json
 import os
+import pwd
 import re
+import signal
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 state, user, uid, phase, booking, indices, status = sys.argv[1:]
@@ -237,6 +241,238 @@ if phase == 'before':
     old.update(sample)
     write(before_path, dict(list(old.items())[:limit]))
     sys.exit(1 if issues else 0)
+
+# --- the GPUs of an ended booking, while its account stays open for file transfer ---
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+def device_of(path):
+    # AT_STATX_DONT_SYNC: never wait for the server of a FUSE or network mount, which may be one of the paused programs.
+    buffer = ctypes.create_string_buffer(256)
+    if libc.statx(-100, os.fsencode(path), 0x4000, 0x1, buffer):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    if not stat.S_ISCHR(int.from_bytes(buffer.raw[28:30], sys.byteorder)):
+        return None
+    return tuple(int.from_bytes(buffer.raw[at:at + 4], sys.byteorder) for at in (128, 132))
+
+
+def gpu_numbers():
+    majors, nodes = {195}, set()
+    for line in Path('/proc/devices').read_text().split('Block devices:')[0].splitlines():
+        number, _, name = line.strip().partition(' ')
+        if number.isdecimal() and (name.startswith('nvidia') or name in ('drm', 'kfd')):
+            majors.add(int(number))
+    for pattern in ('nvidia*', 'nvidia-caps/*', 'nvidia-caps-imex-channels/*', 'dri/*', 'kfd', 'vfio/*'):
+        nodes.update(filter(None, (device_of(node) for node in Path('/dev').glob(pattern))))
+    return majors, nodes
+
+
+def is_gpu(path, gpus):
+    number = device_of(path)
+    return number is not None and (number[0] in gpus[0] or number in gpus[1])
+
+
+# A buffer that was exported from a GPU, a device that VFIO opened, and files registered with a ring.
+INDIRECT = ('/dmabuf:', 'anon_inode:[vfio', 'anon_inode:[io_uring]')
+
+
+def descriptor_holds(task, fd, gpus):
+    target = os.readlink(task / 'fd' / fd)
+    if target.startswith('socket:') or target.startswith('anon_inode:[io_uring]'):
+        # Files that were sent but not received yet, or registered, belong to no descriptor table.
+        fields = dict(line.split(':', 1) for line in (task / 'fdinfo' / fd).read_text().splitlines() if ':' in line)
+        if target.startswith('socket:'):
+            return int(fields.get('scm_fds', '0')) > 0
+        return fields.get('UserFiles', '').strip() != '0'
+    return target.startswith(INDIRECT) or is_gpu(task / 'fd' / fd, gpus)
+
+
+def holds_gpu(p, gpus):
+    fields = dict(line.split(':', 1) for line in (p / 'status').read_text(errors='replace').splitlines() if ':' in line)
+    if fields['State'].split()[0] in ('X', 'Z'):
+        return True  # Only threads are left; what they map cannot be read any more.
+    for task in (p / 'task').iterdir():  # Threads may have tables of their own.
+        try:
+            for fd in os.listdir(task / 'fd'):
+                try:
+                    if descriptor_holds(task, fd, gpus):
+                        return True
+                except FileNotFoundError:
+                    continue
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    seen = set()
+    for line in (p / 'maps').read_text(errors='replace').splitlines():
+        span, _, _, device, inode, *name = line.split(None, 5)
+        if inode == '0' or (device, inode) in seen:
+            continue
+        seen.add((device, inode))
+        # The name is chosen by whoever mounted the node, so ask for the device number of the mapped file itself.
+        if name and name[0].startswith(INDIRECT):
+            return True
+        start, end = (int(part, 16) for part in span.split('-'))
+        try:
+            if is_gpu(p / 'map_files' / f'{start:x}-{end:x}', gpus):
+                return True
+        except FileNotFoundError:
+            continue
+    return False
+
+
+def in_slice(p):
+    slice_path = f'/user.slice/user-{uid}.slice'
+    for line in (p / 'cgroup').read_text(errors='replace').splitlines():
+        if line.startswith('0::'):
+            return line[3:] == slice_path or line.startswith(f'0::{slice_path}/')
+    return False
+
+
+def was_given_gpu(p, gpus):
+    # Whether a container has a GPU node bound into it, under any name, even when nothing opened it.
+    device = os.stat('/dev').st_dev
+    device = f'{os.major(device)}:{os.minor(device)}'
+    for line in (p / 'mountinfo').read_text(errors='replace').splitlines():
+        fields = line.split()
+        if fields[2] == device and fields[3] != '/':
+            try:
+                if is_gpu('/dev' + fields[3].removesuffix('//deleted'), gpus):
+                    return True
+            except FileNotFoundError:
+                continue
+    return False
+
+
+def survey(gpus):
+    # What the account holds: (holders, everything to end, whether something of it runs outside of its slice).
+    host = os.readlink('/proc/self/ns/pid')
+    spaces, mounts, holders, chosen, outside = {}, {}, set(), set(), False
+    for p in Path('/proc').iterdir():
+        if not p.name.isdecimal():
+            continue
+        try:
+            result = examine(p, (), ())
+            if not result or not result[2]:
+                continue
+            key = result[0]
+            holds = holds_gpu(p, gpus)
+            if not in_slice(p):
+                outside = True
+            try:
+                space = os.readlink(p / 'ns' / 'pid')
+                mount = os.readlink(p / 'ns' / 'mnt')
+            except (FileNotFoundError, PermissionError):
+                space = mount = None  # It is ending, and is looked at again.
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        if holds:
+            holders.add(key)
+        if space and space != host:
+            spaces.setdefault(space, set()).add(key)
+            if mount not in mounts:
+                try:
+                    mounts[mount] = was_given_gpu(p, gpus)
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+            if holds or mounts[mount]:
+                chosen.add(space)
+    return holders, holders.union(*(spaces[space] for space in chosen)), outside
+
+
+def end_process(key, number):
+    # The descriptor pins the process, so that the number cannot come to mean another one in between.
+    pid, start = key
+    try:
+        descriptor = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return
+    try:
+        result = examine(Path(f'/proc/{pid}'), (), ())
+        if result and result[0] == key and result[2]:
+            signal.pidfd_send_signal(descriptor, number)
+    except (FileNotFoundError, ProcessLookupError):
+        pass
+    finally:
+        os.close(descriptor)
+
+
+def stop_containers(keys):
+    # Ask the daemon of the account, as the account, so that a restart policy does not bring them back.
+    socket = f'/run/user/{uid}/afterglow-docker/docker.sock'
+    pids = {pid for pid, _ in keys}
+    if not pids or not Path(socket).exists():
+        return
+    docker = ['setpriv', f'--reuid={uid}', f'--regid={pwd.getpwnam(user).pw_gid}', '--clear-groups', '--inh-caps=-all',
+              'env', '-i', 'PATH=/usr/bin:/bin', 'HOME=/nonexistent', 'DOCKER_CONFIG=/nonexistent',
+              'docker', '--host', 'unix://' + socket]
+    try:
+        names = re.findall(r'^[0-9a-f]{64}$', command([*docker, 'ps', '-q', '--no-trunc']).stdout, re.M)
+        if not names:
+            return
+        rows = command([*docker, 'inspect', '--format', '{{.State.Pid}} {{.Id}}', *names]).stdout
+        chosen = [name for pid, name in re.findall(r'^(\d+) ([0-9a-f]{64})$', rows, re.M) if int(pid) in pids]
+        if chosen:
+            command([*docker, 'stop', '-t', '2', *chosen])
+    except (OSError, subprocess.TimeoutExpired):
+        pass  # They are ended below in any case.
+
+
+def pause(directory, value):
+    if not directory.exists():
+        return True  # Nothing of the account runs.
+    (directory / 'cgroup.freeze').write_text(value)
+    until = time.monotonic() + 3
+    while time.monotonic() < until:
+        if f'frozen {value}' in (directory / 'cgroup.events').read_text().splitlines():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def release_gpus():
+    # End what holds a GPU. New opens are refused already, so a clean look at the paused account stays true.
+    gpus = gpu_numbers()
+    directory = Path(f'/sys/fs/cgroup/user.slice/user-{uid}.slice')
+    deadline = time.monotonic() + 22
+    _, chosen, _ = survey(gpus)
+    stop_containers(chosen)
+    for key in chosen:
+        end_process(key, signal.SIGTERM)
+    polite = time.monotonic() + 3
+    while chosen and time.monotonic() < polite:
+        time.sleep(0.2)
+        chosen = survey(gpus)[1]
+    while True:
+        try:
+            # Paused programs can neither fork nor pass a file on while they are looked at. SIGKILL works on them.
+            paused = pause(directory, '1')
+            holders, chosen, outside = survey(gpus)
+            for key in chosen:
+                end_process(key, signal.SIGKILL)
+        finally:
+            try:
+                pause(directory, '0')
+            except FileNotFoundError:
+                pass  # The last process ended, and the slice with it.
+        if paused and not holders and not outside:
+            break
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.2)
+    # The same question as after a full cleanup: does anything else still use the GPUs that are handed on?
+    for _ in range(3):
+        if not snapshot(*gpu_devices())[1]:
+            return not issues
+        time.sleep(0.5)
+    return False
+
+
+if phase == 'release':
+    try:
+        sys.exit(0 if release_gpus() else 75)
+    except (OSError, ValueError, KeyError, IndexError):
+        sys.exit(75)
 
 restarting_units()
 rootful_engines()

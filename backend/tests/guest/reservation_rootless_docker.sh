@@ -4,7 +4,8 @@
 # NVIDIA apt entries (other Signed-By paths), one unreachable repository, a record left by the previous installer and a
 # fake nvidia-smi; the GPU part then uses the real toolkit package and a fake CDI generator.
 # A privileged throwaway container with systemd as PID 1 runs the real bootstrap (timer), the real booking account
-# script and a real SSH login: grant -> docker run -> revoke -> grant again. It does not cover NVIDIA hardware, the
+# script and a real SSH login: grant -> docker run -> revoke -> grant again. Accounts that existed before (in the
+# docker.io case with a running rootful container) and one created later get the opt-in "rootless" context. It does not cover NVIDIA hardware, the
 # AppArmor userns restriction of a real Ubuntu 24.04 kernel, or the reboot of a server. Needs Docker and network.
 set -euo pipefail
 version=${1:?Pass Ubuntu 22.04 or 24.04}
@@ -36,6 +37,8 @@ from app.services.gpu_resident_access_guest import ACCESS_SCRIPT
 
 Path(sys.argv[1], "bootstrap.sh").write_text(tools.bootstrap(), encoding="utf-8")
 Path(sys.argv[1], "access.sh").write_text(ACCESS_SCRIPT, encoding="utf-8")
+program = tools._SOURCE.with_name("reservation-rootless-withdraw.sh").read_text(encoding="utf-8")
+Path(sys.argv[1], "withdraw.sh").write_text(program, encoding="utf-8")
 PY
 
 # Stock images can lag behind uidmap's matching shadow packages, exactly like real servers: leave them that way.
@@ -82,6 +85,27 @@ wait_status() {
     echo "docker-status: $(cat "$state/docker-status")"
     grep -q "^$1 " "$state/docker-status" || fail "expected $1"
 }
+# Login accounts that are there before Afterglow: bob has subordinate ranges, dana has none; svc is not a login.
+ssh-keygen -q -t ed25519 -N '' -C '' -f /w/bob
+for user in bob dana; do
+    useradd -m -s /bin/bash "$user"
+    install -d -m 0700 -o "$user" -g "$user" "/home/$user/.ssh"
+    install -m 0600 -o "$user" -g "$user" /w/bob.pub "/home/$user/.ssh/authorized_keys"
+    usermod -p '*' "$user"
+done
+# carol has no ranges either and never uses it: what is added for her can be taken back completely.
+useradd -m -s /bin/bash carol
+sed -i '/^\(dana\|carol\):/d' /etc/subuid /etc/subgid
+useradd -m -s /usr/sbin/nologin svc
+systemctl start ssh
+# dana stays logged in while Afterglow arrives.
+ssh -F none -f -N -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes \
+    -i /w/bob dana@127.0.0.1
+# Shell defaults and logins of the existing users (a login itself may add files such as ~/.cache/motd.legal-displayed).
+homes() { sha256sum /home/{bob,dana}/{.profile,.bashrc,.bash_logout,.ssh/authorized_keys} /etc/profile /etc/bash.bashrc /etc/environment; }
+homes > /w/homes
+cp /etc/subuid /w/subuid
+cp /etc/subgid /w/subgid
 if [[ $case_name == docker.io ]]; then
     . /etc/os-release
     arch=$(dpkg --print-architecture)
@@ -96,7 +120,8 @@ if [[ $case_name == docker.io ]]; then
     printf '#!/bin/sh\necho "GPU 0: Test GPU"\n' > /usr/local/bin/nvidia-smi
     chmod 755 /usr/local/bin/nvidia-smi
     systemctl start docker
-    docker run -d --name tarsus-rootful --label "agentos.test=AgentOS-test-rootless-Docker" alpine:3.22 sleep 2900 >/dev/null
+    usermod -aG docker bob
+    runuser -u bob -- docker run -d --name tarsus-rootful --label "agentos.test=AgentOS-test-rootless-Docker" alpine:3.22 sleep 2900 >/dev/null
     rootful() {
         echo "$(systemctl show -p MainPID --value docker) $(docker inspect -f '{{.State.StartedAt}} {{.State.Running}}' tarsus-rootful)"
         dpkg-query -W -f='${Version}\n' docker.io
@@ -129,7 +154,17 @@ fi
 ! getent passwd afterglow-check >/dev/null || fail 'the check account survived'
 [[ -s $state/rootless-verified ]] || fail 'readiness was not verified with a user daemon'
 
-systemctl start ssh
+as() { # user command: a real SSH login of an existing account
+    ssh -F none -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+        -o IdentitiesOnly=yes -i /w/bob "$1@127.0.0.1" "bash -lc $(printf '%q' "$2")" </dev/null
+}
+enrolled() {
+    for ((i = 0; i < 240; i++)); do
+        compgen -G "/etc/afterglow-rootless/users/$1-*" >/dev/null && return 0
+        sleep 1
+    done
+    fail "$1 was not enrolled"
+}
 ssh-keygen -q -t ed25519 -N '' -C '' -f /w/alice
 options=(-F none -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
     -o ConnectTimeout=5 -o IdentitiesOnly=yes -i /w/alice)
@@ -137,7 +172,95 @@ login() { ssh "${options[@]}" alice@127.0.0.1 "bash -lc $(printf '%q' "$1")" </d
 ready() { login 'for i in $(seq 60); do docker info >/dev/null 2>&1 && exit 0; sleep 1; done; docker info; exit 1'; }
 grant() { bash -c "$access" bash grant alice "$1" 20990101000000Z '' '' < /w/alice.pub; }
 
+enrolled bob
+enrolled dana
+enrolled carol
+! compgen -G '/etc/afterglow-rootless/users/svc-*' >/dev/null || fail 'a non-login account was enrolled'
+bob=$(id -u bob)
+[[ ! -e /var/lib/systemd/linger/bob ]] || fail 'linger was enabled for bob'
+if pgrep -u bob -f 'rootlesskit|dockerd' >/dev/null; then fail 'a daemon was started for bob'; fi
+# Existing ranges stay byte for byte; the only additions are for dana, and nothing overlaps.
+for kind in uid gid; do
+    [[ -z $(comm -23 <(sort /w/sub$kind) <(sort /etc/sub$kind)) ]] || fail "an existing sub$kind range changed"
+    awk -F: '{print $2, $2 + $3}' /etc/sub$kind | sort -n | awk '$1 < end {exit 1} {end = $2}' || fail "sub$kind overlaps"
+    grep -q '^dana:' /etc/sub$kind || fail "no sub$kind range for dana"
+    grep -q "^sub$kind " "$state"/users/dana-* || fail "the sub$kind range of dana was not recorded"
+done
+homes | cmp - /w/homes || fail 'files of existing users changed'
+[[ $(as bob 'echo ${DOCKER_HOST:-unset} ${DOCKER_CONTEXT:-unset}; docker context show') == $'unset unset\ndefault' ]] ||
+    fail 'the default docker of bob changed'
+if [[ $case_name == docker.io ]]; then
+    [[ $(as bob 'docker ps --format {{.Names}}') == tarsus-rootful ]] || fail 'bob lost sight of the rootful container'
+fi
+as bob 'docker context inspect rootless >/dev/null' || fail 'no rootless context'
+as bob 'docker --context rootless info --format "{{json .SecurityOptions}}"' | grep -q rootless ||
+    fail 'the socket did not start a rootless daemon on first use'
+as bob 'docker --context rootless run --rm alpine:3.22 true' >/dev/null || fail 'bob cannot run'
+if [[ $case_name == docker.io ]]; then
+    as bob 'docker --context rootless run --rm --device nvidia.com/gpu=all alpine:3.22 env' |
+        grep -q '^AFTERGLOW_TEST_GPU=1$' || fail 'no CDI device for an existing user'
+    rootful | cmp - /w/rootful || fail 'the rootful engine or its container changed'
+    [[ $(as bob 'docker ps --format {{.Names}}') == tarsus-rootful ]] || fail 'the default context moved'
+fi
+[[ ! -e /var/lib/systemd/linger/bob ]] || fail 'linger was enabled for bob'
+# Without lingering the daemon ends with the last login, and the next first command starts it again.
+for ((i = 0; i < 60; i++)); do pgrep -u bob -f 'rootlesskit|dockerd' >/dev/null || break; sleep 1; done
+! pgrep -u bob -f 'rootlesskit|dockerd' >/dev/null || fail 'the daemon of bob outlived his sessions'
+as bob 'docker --context rootless image inspect alpine:3.22 >/dev/null' || fail 'no daemon at the next login'
+as dana 'docker --context rootless info --format "{{json .SecurityOptions}}"' | grep -q rootless ||
+    fail 'a user who was logged in during the installation cannot use it without a step'
+echo 'ok   existing users: opt-in rootless context, default docker untouched'
+
+useradd -m -s /bin/bash erin
+systemctl start afterglow-reservation-tools.service
+enrolled erin
+grep -q '^context created ' "$state"/users/erin-* || fail 'erin has no recorded context'
+echo 'ok   an account created later is covered by the next run'
+
+# Run the production grace grant over a managed SSH session so the real cgroup/PAM check runs.
+useradd -m -s /bin/bash agm_test
+usermod --lock --expiredate '' agm_test
+ssh-keygen -q -t ed25519 -N '' -C '' -f /w/manager
+install -d -m 0700 -o agm_test -g agm_test /home/agm_test/.ssh
+install -m 0600 -o agm_test -g agm_test /w/manager.pub /home/agm_test/.ssh/authorized_keys
+printf 'agm_test ALL=(root) NOPASSWD: /bin/bash\n' >/etc/sudoers.d/90-agentos-test
+chmod 0440 /etc/sudoers.d/90-agentos-test
+manage() {
+    ssh "${options[@]:0:${#options[@]}-2}" -i /w/manager agm_test@127.0.0.1 \
+        "$(printf '%q ' sudo -n /bin/bash -c "$access" bash "$@")"
+}
+mknod -m 666 /dev/nvidia0 c 195 0
+mknod -m 666 /dev/nvidia1 c 195 1
+if [[ $case_name == docker.io ]]; then
+    # Apply a CDI mount of the same device node. CDI may expose a path, but it cannot grant permission to open it.
+    cat >/etc/afterglow-rootless/cdi/agentos-grace.yaml <<'CDI'
+cdiVersion: "0.5.0"
+kind: afterglow.test/gpu
+devices:
+  - name: zero
+    containerEdits:
+      mounts:
+        - hostPath: /dev/nvidia0
+          containerPath: /dev/from-cdi
+          options: [bind]
+CDI
+fi
+pre_end=$(date -ud '+15 min' +%Y%m%d%H%M%SZ)
+pre_result=$(manage grant alice "$A" "$pre_end" '' none </w/alice.pub) || fail "grace grant: $pre_result"
+grep -Fqx "limit alice $A enforced - -" <<< "$pre_result" || fail "unverified grace: $pre_result"
+ready || fail 'rootless daemon not ready in grace'
+probe='cat /dev/first; cat /dev/second; true'
+seen=$(login "docker run --rm --name tarsus-rootless-grace --label agentos.test=rootless-grace --privileged -v /dev/nvidia0:/dev/first -v /dev/nvidia1:/dev/second alpine:3.22 sh -c '$probe' 2>&1") || fail "grace rootless container: $seen"
+grep -qE 'first.*not permitted' <<< "$seen" && grep -qE 'second.*not permitted' <<< "$seen" || fail "grace GPU access: $seen"
+if [[ $case_name == docker.io ]]; then
+    seen=$(login 'docker run --rm --name tarsus-rootless-grace-cdi --label agentos.test=rootless-grace --device afterglow.test/gpu=zero alpine:3.22 sh -c "cat /dev/from-cdi; true" 2>&1') || fail "grace CDI failed: $seen"
+    grep -qE 'from-cdi.*not permitted' <<< "$seen" || fail "grace CDI GPU access: $seen"
+fi
+rm -- /dev/nvidia0 /dev/nvidia1
+echo 'ok   grace grant blocks fake GPU devices in rootless containers'
+
 grant "$A" >/dev/null || fail 'grant'
+! compgen -G '/etc/afterglow-rootless/users/alice-*' >/dev/null || fail 'a booking account got the opt-in enrollment'
 uid=$(id -u alice)
 socket=/run/user/$uid/afterglow-docker/docker.sock
 [[ -f /etc/afterglow-rootless/accounts/alice-$uid ]] || fail 'the account was not enrolled'
@@ -169,10 +292,45 @@ systemctl set-property --runtime "user-$uid.slice" DevicePolicy=closed 'DeviceAl
 seen=$(login 'docker run --rm --name tarsus-rootless-device-check --label "agentos.test=AgentOS-test-rootless-Docker" --privileged -v /dev/nvidia0:/dev/booked -v /dev/nvidia1:/dev/other alpine:3.22 sh -c "cat /dev/booked; cat /dev/other; true" 2>&1') || fail "limited run: $seen"
 echo "$seen" | grep -E 'booked.*(No such device|such device)' >/dev/null || fail "the booked device was not passed: $seen"
 echo "$seen" | grep -E 'other.*not permitted' >/dev/null || fail "the other device was not refused: $seen"
-systemctl set-property --runtime "user-$uid.slice" DevicePolicy=auto DeviceAllow=
+# A slice in use keeps its last rules when the policy is only taken back.
+systemctl set-property --runtime "user-$uid.slice" DevicePolicy=auto DeviceAllow= 'DeviceAllow=char-* rwm' 'DeviceAllow=block-* rwm'
 # The fixture nodes have no driver and must not reach the real GPU cleanup audit.
 rm -- /dev/nvidia0 /dev/nvidia1
 echo 'ok   the slice device filter holds for a privileged rootless container'
+
+# The end of the booking with login going on. /dev/nvidia0 is the FUSE device here, because a program can really hold it.
+mknod -m 666 /dev/nvidia0 c 10 229
+printf '#!/bin/sh\ncase "$*" in *compute-apps*) ;; *index,pci*) echo "0, 00000000:01:00.0" ;; *) echo "GPU 0: Test GPU" ;; esac\n' \
+    > /usr/bin/nvidia-smi  # The audit does not look in /usr/local.
+chmod 755 /usr/bin/nvidia-smi
+mkdir -p /w/driver/nvidia/gpus/0000:01:00.0
+printf 'Device Minor: \t 0\n' > /w/driver/nvidia/gpus/0000:01:00.0/information
+mount --bind /w/driver /proc/driver
+run='docker run -d --restart=always --label agentos.test=AgentOS-test-rootless-Docker --name'
+login "$run tarsus-gpu-busy -v /dev/nvidia0:/dev/renamed alpine:3.22 sh -c 'exec 3<>/dev/renamed; trap : TERM; while :; do sleep 1; done'" >/dev/null ||
+    fail 'GPU container'
+login "$run tarsus-gpu-idle -v /dev/nvidia0:/dev/nvidia0 alpine:3.22 sleep 3100" >/dev/null || fail 'idle GPU container'
+sleep 2
+busy=$(login 'docker inspect -f "{{.State.Pid}}" tarsus-gpu-busy')
+ls -l "/proc/$busy/fd" | grep renamed >/dev/null || fail 'the container does not hold the device'
+payload=$(login 'docker inspect -f "{{.State.Pid}}" tarsus-rootless-payload')
+daemon=$(systemctl --user --machine=alice@.host show -p MainPID --value afterglow-docker 2>/dev/null || pgrep -u "$uid" -o rootlesskit)
+seen=$(manage post alice "$A" "$(date -ud '+15 min' +%Y%m%d%H%M%SZ)" 0 </w/alice.pub) || fail "post: $? $seen"
+grep -Fqx "limit alice $A enforced - -" <<< "$seen" || fail "unverified end: $seen"
+sleep 3
+[[ ! -d /proc/$busy ]] || fail 'the container that held the GPU goes on'
+for name in tarsus-gpu-busy tarsus-gpu-idle; do
+    [[ $(login "docker inspect -f '{{.State.Running}}' $name") == false ]] || fail "$name runs again"
+done
+[[ $(login 'docker inspect -f "{{.State.Pid}} {{.State.Running}}" tarsus-rootless-payload') == "$payload true" ]] ||
+    fail 'the container without a GPU was ended'
+[[ -d /proc/$daemon ]] || fail 'the daemon was ended'
+seen=$(login 'docker run --rm --name tarsus-gpu-again --privileged -v /dev/nvidia0:/dev/again alpine:3.22 sh -c "cat /dev/again; true" 2>&1') ||
+    fail "container after the end: $seen"
+grep -q 'again.*not permitted' <<< "$seen" || fail "GPU access after the end: $seen"
+echo 'ok   the end of a booking stops GPU containers only, and new ones get no GPU'
+umount /proc/driver
+rm -- /dev/nvidia0 /usr/bin/nvidia-smi
 
 report=$(bash -c "$access" bash revoke alice "$A" all </dev/null) || { echo "$report"; fail 'revoke'; }
 echo "$report" | grep '^end ' || fail 'no end report'
@@ -189,5 +347,39 @@ login 'docker image inspect alpine:3.22' >/dev/null || fail 'the images of the u
 echo "payload after the next grant: $(login 'docker inspect -f "{{.State.Running}}" tarsus-rootless-payload')"
 bash -c "$access" bash revoke alice "$B" all </dev/null | grep -q '"rootless":"stopped"' || fail 'second revoke'
 echo 'ok   the next booking keeps images in the home directory'
+systemctl start afterglow-reservation-tools.service
+! compgen -G '/etc/afterglow-rootless/users/alice-*' >/dev/null || fail 'a closed booking account was enrolled'
+
+# Take-back: unused additions go away completely, what is in use stays and stays recorded.
+cp /etc/subuid /w/enrolled-subuid
+bash "$state/rootless-users.sh" remove erin
+! compgen -G "$state/users/erin-*" >/dev/null || fail 'the record of erin stayed'
+! compgen -G '/etc/afterglow-rootless/users/erin-*' >/dev/null || fail 'erin stayed enrolled'
+[[ ! -e /home/erin/.docker/contexts/meta/$(printf rootless | sha256sum | cut -d' ' -f1) ]] || fail 'the context of erin stayed'
+[[ ! -e /home/erin/.docker ]] || fail 'the empty configuration directory of erin stayed'
+systemctl start afterglow-reservation-tools.service
+! compgen -G '/etc/afterglow-rootless/users/erin-*' >/dev/null || fail 'a removed account was enrolled again'
+# What a user put into the configuration directory afterwards keeps it.
+as dana 'echo "{}" > ~/.docker/config.json'
+withdraw=$(cat /t/withdraw.sh)
+bash -c "$withdraw"
+! compgen -G '/etc/afterglow-rootless/users/*' >/dev/null || fail 'withdraw left enrollments'
+[[ ! -e /etc/systemd/user/afterglow-user-docker.socket && ! -L /etc/systemd/user/sockets.target.wants/afterglow-user-docker.socket ]] ||
+    fail 'withdraw left the units'
+for kind in uid gid; do
+    [[ -z $(comm -23 <(sort /w/sub$kind) <(sort /etc/sub$kind)) ]] || fail "withdraw changed an existing sub$kind range"
+done
+grep -q '^carol:' /etc/subuid /etc/subgid && fail 'the unused range of carol stayed'
+! compgen -G "$state/users/carol-*" >/dev/null || fail 'the record of carol stayed'
+[[ ! -e /home/carol/.docker ]] || fail 'the empty configuration directory of carol stayed'
+[[ -f /home/dana/.docker/config.json ]] || fail 'the own configuration of dana is gone'
+grep -q '^dana:' /etc/subuid || fail 'the range under the rootless data of dana was taken away'
+grep -q '^subuid ' "$state"/users/dana-* || fail 'the kept range of dana is no longer recorded'
+grep -q '^subuid ' "$state"/users/bob-* 2>/dev/null && fail 'bob had a range of his own'
+if [[ $case_name == docker.io ]]; then
+    rootful | cmp - /w/rootful || fail 'the rootful engine or its container changed by withdraw'
+    [[ $(as bob 'docker ps --format {{.Names}}') == tarsus-rootful ]] || fail 'bob lost the rootful container'
+fi
+echo 'ok   the additions can be taken back'
 echo ALL-OK
 GUEST

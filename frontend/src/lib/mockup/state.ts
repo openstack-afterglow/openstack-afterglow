@@ -382,8 +382,8 @@ function seedState(): MockupState {
 		],
 		adminDomains: [{ id: 'mock-domain', name: 'Demo', enabled: true, description: '', seed: true }],
 		volumes: [
-			{ id: 'mock-volume-1', name: 'root-disk', status: 'in-use', size: 80, volume_type: 'ceph-ssd', attachments: [{ server_id: 'mock-instance-1', device: '/dev/vda' }], bootable: true, created_at: '2026-07-02T08:30:00Z' },
-			{ id: 'mock-volume-2', name: 'scratch', status: 'available', size: 200, volume_type: 'ceph-ssd', attachments: [], bootable: false, created_at: '2026-07-08T21:10:00Z' },
+			{ id: 'mock-volume-1', name: 'root-disk', status: 'in-use', size: 80, volume_type: 'ceph-ssd', multiattach: false, attachments: [{ server_id: 'mock-instance-1', device: '/dev/vda' }], bootable: true, created_at: '2026-07-02T08:30:00Z' },
+			{ id: 'mock-volume-2', name: 'scratch', status: 'available', size: 200, volume_type: 'ceph-ssd', multiattach: false, attachments: [], bootable: false, created_at: '2026-07-08T21:10:00Z' },
 		],
 		k3sClusters: [
 			{ id: 'mock-k3s-1', name: 'sample-cluster-alpha', status: 'ACTIVE', status_reason: null, server_vm_id: 'mock-instance-1', agent_vm_ids: ['mock-instance-2', 'mock-instance-3'], agent_count: 2, api_address: 'https://192.0.2.24:6443', server_ip: '192.0.2.24', network_id: 'mock-net-private', key_name: 'sample-keypair', k3s_version: 'v1.30.4+k3s1', created_at: NOW, updated_at: NOW, deleted_at: null, deleted_by_user_id: null, deleted_reason: null, master_count: 1, stampede_enabled: true },

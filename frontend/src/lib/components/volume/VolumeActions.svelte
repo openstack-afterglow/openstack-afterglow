@@ -10,8 +10,9 @@
   import VolumeOperationItems from '$lib/components/volume/VolumeOperationItems.svelte';
   import type { Volume } from '$lib/types/volume';
 
-  let { onExtend, onBackup, onSnapshot, onTransfer }: {
+  let { onExtend, onClone, onBackup, onSnapshot, onTransfer }: {
     onExtend: (volume: Volume) => void;
+    onClone: (volume: Volume) => void;
     onBackup: (volume: Volume) => void;
     onSnapshot: (volume: Volume) => void;
     onTransfer: (volume: Volume) => void;
@@ -42,6 +43,7 @@
       onclose={() => menuOpen = false}
       onBoot={bootFromVolume}
       {onExtend}
+      {onClone}
       {onBackup}
       {onSnapshot}
       {onTransfer}

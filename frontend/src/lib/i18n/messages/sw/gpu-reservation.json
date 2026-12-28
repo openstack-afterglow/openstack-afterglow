@@ -329,6 +329,7 @@
 	"quota.saveFailed": "Imeshindwa kuhifadhi kikomo cha uhifadhi.",
 	"quota.noUsers": "Hakuna watumiaji wa kuonyesha.",
 	"sessionEnd.checking": "Mfumo unajaribu tena kusafisha kipindi. Rasilimali bado haiwezi kugawiwa.",
+	"sessionEnd.login_open": "GPU zimeachiliwa. Ni SSH ya kunakili faili pekee iliyobaki wazi kwa muda.",
 	"sessionEnd.ended": "Kipindi chako kimeisha.",
 	"sessionEnd.report": "Ripoti ya mwisho wa kipindi",
 	"sessionEnd.found": "Michakato iliyopatikana (sampuli)",
@@ -344,5 +345,19 @@
 	"sessionEnd.system_unit_active": "Huduma ya mfumo iliyosanidiwa kwa akaunti hii bado inatumika.",
 	"sessionEnd.system_unit_scan_incomplete": "Ukaguzi wa huduma za mfumo haukukamilika.",
 	"sessionEnd.rootless_stopped": "Daemoni na makontena ya Rootless Docker yamethibitishwa kusimama",
-	"sessionEnd.rootless_cleanup_incomplete": "Haikuwezekana kuthibitisha kusimama kwa Rootless Docker."
+	"sessionEnd.rootless_cleanup_incomplete": "Haikuwezekana kuthibitisha kusimama kwa Rootless Docker.",
+	"loginWindow.title": "Kipindi cha ufikiaji wa SSH",
+	"loginWindow.policy": "Hutumika kwa nafasi mpya au zilizohaririwa kwenye seva za kudumu na za nje. Muda wa GPU haubadiliki.",
+	"loginWindow.pre": "Ruhusu ufikiaji wa SSH mapema",
+	"loginWindow.post": "Ruhusu ufikiaji wa SSH baada ya nafasi kuisha",
+	"loginWindow.minutes": "Dakika (0–120)",
+	"loginWindow.postNote": "Nafasi inapoisha, ni programu na kontena zinazotumia GPU pekee zinazosimamishwa, na GPU huzuiwa. SSH hubaki wazi kwa muda huu ili kunakili faili. Ikiwa haiwezi kuthibitishwa kuwa GPU zimeachiliwa, ufikiaji hufungwa mara moja. Mpangilio uliopo nafasi inapoisha ndio hutumika.",
+	"loginWindow.after": "Nafasi imeisha. Unaweza kunakili faili kupitia SSH hadi {time}. GPU hazipatikani.",
+	"loginWindow.load": "Imeshindwa kupakia sera ya ufikiaji wa SSH.",
+	"loginWindow.save": "Imeshindwa kuhifadhi sera ya ufikiaji wa SSH.",
+	"loginWindow.invalid": "Weka namba nzima kati ya 0 na 120 katika kila sehemu.",
+	"loginWindow.range": "SSH: {start} hadi {end}",
+	"loginWindow.reconnect": "Unganisha tena nafasi inapoanza. GPU zinapatikana kuanzia {start} hadi {end} pekee.",
+	"loginWindow.pending": "Ufikiaji wa mapema wa SSH umeombwa kuanzia {time}. Inasubiri uthibitisho wa utengaji wa GPU.",
+	"loginWindow.blocked": "Ufikiaji wa mapema haujafunguliwa. Seva haikuthibitisha usalama au nafasi nyingine ina kipaumbele."
 }

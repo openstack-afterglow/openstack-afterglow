@@ -1,0 +1,43 @@
+import type ko from './ko';
+
+const vi: typeof ko = {
+	tabsLabel: 'Loại tài liệu', tabGuide: 'Hướng dẫn', tabMcp: 'MCP', tabChangelog: 'Ghi chú phát hành',
+	navOverview: 'Tổng quan · Cách kết nối', navSelector: 'Chọn và kiểm tra quyền', navServices: 'Công cụ theo dịch vụ', navChangelog: 'Phiên bản',
+	mcpTitle: 'Tham chiếu công cụ MCP', mcpSummary: 'Mọi công cụ MCP mà ứng dụng AI có thể gọi, kèm quyền, tham số, kết quả và màn hình bảng điều khiển tương ứng, theo dịch vụ.',
+	ovWhatTitle: 'MCP có thể làm gì',
+	ovWhat1: 'Máy chủ MCP của Afterglow cung cấp một danh sách công cụ đóng tại một địa chỉ HTTPS (Streamable HTTP, JSON-RPC). Công cụ gọi cùng các tính năng OpenStack và Afterglow như bảng điều khiển và không bao giờ vượt quá vai trò của người dùng và dự án đã phê duyệt kết nối.',
+	ovWhat2: 'Chỉ có các công cụ có tên bắt đầu bằng afterglow_. Công cụ đọc chỉ đọc; công cụ ghi luôn qua bước xem trước và xác nhận (hoặc khóa idempotency). Công cụ chỉ được liệt kê khi dịch vụ của nó được bật.',
+	ovConnectTitle: 'Cách kết nối', ovEndpoint: 'Địa chỉ MCP', ovEndpointNote: 'Địa chỉ HTTPS công khai khác nhau theo từng môi trường. Hãy dùng địa chỉ hiển thị trong Tài khoản → MCP.',
+	ovOauthTitle: 'Ứng dụng OAuth', ovOauthBody: 'Chỉ cần đăng ký địa chỉ trong ứng dụng như Claude Code, Cursor hoặc Codex; các màn hình đăng nhập, chọn dự án và đồng ý sẽ mở ra. Với mỗi dự án được phép, chọn thao tác đọc, tạo và thay đổi; đọc cấp mcp:read và ghi cấp mcp:write. Ứng dụng tự làm mới mã truy cập.',
+	ovKeyTitle: 'Khóa cá nhân', ovKeyBody: 'Trong Tài khoản → MCP → Khóa API, chọn tên, quyền truy cập (read hoặc manage) và hạn dùng. Khóa chỉ hiển thị một lần và được gửi qua Authorization: Bearer. Khóa read chỉ có mcp:read; khóa manage có cả mcp:read và mcp:write.',
+	ovCatalogueTitle: 'Phiên bản danh mục và lý do cần kết nối lại', ovCatalogueBody: 'Công cụ được chia theo phiên bản danh mục; mới nhất là {latest}. Kết nối bị cố định ở phiên bản lúc phê duyệt nên công cụ mới không xuất hiện trên kết nối cũ. Để dùng chúng, hãy kết nối lại ứng dụng và phê duyệt lần nữa, hoặc cấp khóa cá nhân mới. afterglow_capabilities_get cho biết phiên bản của kết nối và có cần kết nối lại không.',
+	ovCatalogueRow: 'Phiên bản {version}', ovCatalogueTools: '{n} công cụ',
+	ovConfirmTitle: 'Xem trước và xác nhận', ovConfirmBody: 'Công cụ ghi yêu cầu idempotency_key (8–128 ký tự). Công cụ có bước xác nhận sẽ không chạy nếu gọi mà không có confirmation; nó trả về preview và giá trị confirmation. Sau khi người dùng duyệt bản xem trước, gọi lại với cùng tham số và idempotency_key kèm confirmation. Thử lại với cùng khóa sẽ trả về cùng kết quả. Công cụ khó hoàn tác được đánh dấu “phá hủy”.',
+	ovRolesTitle: 'Vai trò và scope', ovRolesBody: 'Có ba lớp. (1) Scope của kết nối (mcp:read/mcp:write) và các thao tác đã duyệt cho từng dự án (read, create, update). (2) Vai trò của người dùng trong dự án đó (ghi cần project_member trở lên; một số thao tác đọc cần project_admin trở lên). (3) Drover, Waygate và Palimpsest còn dùng phân quyền riêng của dịch vụ. Thu hồi vai trò sẽ từ chối cả các kết nối đã cấp.',
+	ovPickerLink: 'Chọn công cụ và xem quyền cần có', ovGuideLink: 'Hướng dẫn thiết lập kết nối cho từng ứng dụng', ovServicesTitle: 'Tham chiếu theo dịch vụ', toolCount: '{n} công cụ',
+	ovErrorsTitle: 'Lỗi thường gặp',
+	err: {
+		token: 'Token không hợp lệ, đã hết hạn hoặc bị thu hồi. Hãy kết nối lại.', rate: 'Vượt quá giới hạn yêu cầu. Hãy thử lại sau ít phút.', unavailable: 'Công cụ đang tắt trong môi trường này hoặc không nằm trong scope/danh mục của kết nối.',
+		catalogue: 'Phiên bản danh mục của kết nối quá cũ. Hãy kết nối lại và phê duyệt lần nữa.', consent: 'Thao tác này (đọc, tạo hoặc thay đổi) chưa được duyệt cho dự án.', timeout: 'Vượt quá thời gian cho phép.', size: 'Kết quả vượt giới hạn an toàn nên bị từ chối. Hãy giảm limit.',
+		held: 'Đang đổi cấu hình GPU thường trú nên không thể thay đổi.', dispatch: 'Bị từ chối khi kiểm tra lại quyền ngay trước khi chạy.', unknown: 'Không thể xác nhận kết quả. Hãy truy vấn trạng thái bằng cùng idempotency_key.', confirmation: 'confirmation không khớp với tham số và khóa. Hãy xem trước lại với idempotency_key mới.',
+	},
+	toolsTitle: 'Công cụ', paramsTitle: 'Tham số', resultsTitle: 'Trường kết quả', errorsTitle: 'Lỗi', exampleTitle: 'Ví dụ gọi', consoleTitle: 'Màn hình bảng điều khiển tương ứng', serviceErrorsTitle: 'Thông báo lỗi của dịch vụ này',
+	read: 'Đọc', write: 'Ghi', destructive: 'Phá hủy', role: 'Vai trò dự án', scope: 'Scope OAuth', operation: 'Thao tác được duyệt', servicePermission: 'Phân quyền dịch vụ', catalogue: 'Danh mục', timeout: 'Giới hạn thời gian', resultLimit: 'Giới hạn kết quả',
+	preview: 'Xem trước · xác nhận', previewTwoStep: 'Hai bước: không có confirmation thì chỉ trả về bản xem trước; sau khi duyệt, thêm confirmation để chạy.', previewDirect: 'Chạy bằng khóa idempotency (không có confirmation riêng).', previewNone: 'Chỉ đọc nên không có bản xem trước.',
+	pName: 'Tên', pType: 'Kiểu', pRequired: 'Bắt buộc', pOptional: 'Tùy chọn', pConstraints: 'Ràng buộc', yes: 'Có', none: 'Không', seconds: '{n} giây', kib: '{n} KiB', openConsole: 'Mở trong bảng điều khiển', openConsoleNote: 'Xem và quản lý cùng tài nguyên trong bảng điều khiển.', onlyWhenEnabled: 'Chỉ hiển thị khi nhà vận hành đã bật {service}.',
+	roles: { project_reader: 'project_reader trở lên', project_member: 'project_member trở lên', project_admin: 'project_admin trở lên' },
+	ops: { read: 'Đọc', create: 'Tạo', update: 'Thay đổi · xóa' },
+	svc: { platform: 'Nền tảng · theo dõi thao tác', compute: 'Điện toán', reservations: 'Đặt chỗ HPC', storage: 'Lưu trữ khối', network: 'Mạng', load_balancer: 'Cân bằng tải', dns: 'DNS', file_storage: 'Lưu trữ tệp', object_storage: 'Lưu trữ đối tượng', database: 'Cơ sở dữ liệu', key_manager: 'Khóa · bí mật', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'Điều phối', identity: 'Danh tính' },
+	selTitle: 'Chọn và kiểm tra quyền', selSummary: 'Chọn công cụ để xem vai trò và scope cần có; khi đã đăng nhập, kiểm tra quyền của chính bạn có cho phép không.',
+	selServices: 'Dịch vụ', selSearch: 'Tìm công cụ', selSearchHelp: 'Lọc theo tên hoặc mô tả.', selAll: 'Chọn tất cả', selNone: 'Bỏ chọn', selSelected: 'Đã chọn {n} / {total} công cụ', selNoTools: 'Không có công cụ phù hợp.',
+	selNeeds: 'Những gì các công cụ đã chọn cần', selNeedScopes: 'Scope OAuth', selNeedRole: 'Vai trò dự án cao nhất', selNeedOps: 'Thao tác được duyệt cho từng dự án', selNeedCatalogue: 'Phiên bản danh mục', selNeedService: 'Phân quyền dịch vụ',
+	selCheck: 'Kiểm tra quyền của tôi', selChecking: 'Đang kiểm tra…', selSignedOut: 'Bạn chưa đăng nhập. Bảng dưới đây là bảng tĩnh giống nhau cho mọi người. Hãy đăng nhập để kiểm tra theo vai trò và kết nối của bạn.', selSignedIn: 'Bạn đã đăng nhập. Việc kiểm tra chỉ đọc; không có gì bị thay đổi.',
+	selProject: 'Dự án hiện tại: {name}', selRoles: 'Vai trò của tôi: {roles}', selConnection: 'Chọn kết nối MCP', selAllConnections: 'Tất cả kết nối của tôi', selNoConnection: 'Chưa có kết nối. Hãy tạo trong Tài khoản → MCP.', selFailed: 'Không thể kiểm tra quyền. Hãy thử lại sau ít phút.', selCheckedNote: 'Chỉ để hiển thị. Máy chủ kiểm tra lại ở mỗi lần gọi thực tế.', selResult: 'Kết quả của tôi', selManage: 'Quản lý kết nối MCP',
+	verdict: {
+		allowed: 'Được phép', unknown: 'Không xác định được', role: 'Vai trò chưa đủ', admin_role: 'Cần project_admin', service_off: 'Dịch vụ đang tắt', service_permission: 'Không có phân quyền dịch vụ',
+		inactive: 'Kết nối không hoạt động', expired: 'Kết nối đã hết hạn', catalogue: 'Cần kết nối lại (danh mục)', scope: 'Kết nối read (không ghi được)', project: 'Dự án chưa được duyệt', operation: 'Thao tác chưa được duyệt', no_connection: 'Không có kết nối',
+	},
+	clTitle: 'Ghi chú phát hành', clSummary: 'Những thay đổi trong từng phiên bản Afterglow. Được tạo từ CHANGELOG.md khi xây dựng, phiên bản mới nhất ở trên cùng.', clAdded: 'Thêm mới', clChanged: 'Thay đổi', clFixed: 'Sửa lỗi', clRemoved: 'Gỡ bỏ', clDeprecated: 'Ngừng hỗ trợ', clSecurity: 'Bảo mật', clOther: 'Khác',
+	clEmpty: 'Chưa ghi nhận thay đổi nào.', clMore: 'Hiện thêm các phiên bản cũ hơn (còn {n})', clUnreleased: 'Chưa phát hành', clVersionLink: 'Liên kết tới {version}', clLangNote: 'Các mục được viết bằng tiếng Hàn và tiếng Anh. Nếu thiếu ngôn ngữ của bạn, sẽ hiển thị tiếng Anh, rồi tiếng Hàn.', clCount: '{n} phiên bản',
+};
+export default vi;

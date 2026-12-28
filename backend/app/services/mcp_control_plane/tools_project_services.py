@@ -276,6 +276,7 @@ def _entry(service, noun, verb, model, leaf, method, *, destructive=False):
         preview_builder=preview if write else None,
         destructive=destructive,
         public_confirmation=write,
+        service_permission=f"{provider}-{leaf}",
         minimum_catalogue_version=3,
     )
 

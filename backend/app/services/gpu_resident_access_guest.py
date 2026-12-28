@@ -6,10 +6,13 @@ sshd reads the keys of these accounts only from a root-owned file; nothing below
 Exit status: 0 done, 64 the sshd layout cannot be secured, 65 (sync, extend) the booking has to be granted again,
 66 the sshd configuration is invalid or not effective and the previous files are back, 67 the account cannot be created
 or belongs to somebody else, 68 (grant) the previous booking is not withdrawn yet,
-70 (grant) the UUID of a booked GPU cannot be read, 69 (grant) a booked GPU is in MIG mode,
-75 processes remain, anything else: failed. Every action may be repeated after a failure or
+69 (grant) a booked GPU is in MIG mode, 70 (grant) the UUID of a booked GPU cannot be read,
+71 login before the booking could not be verified, 72 the GPUs could not be taken back while
+login stays open, and the account was closed instead, 75 processes remain, anything else: failed. Every action may be
+repeated after a failure or an interruption at any point.
 an interruption at any point.
 
+``post`` ends the use of the GPUs at the end of a booking and leaves login open until a later time.
 ``resolve`` prints the Linux login name without enabling access.
 ``grant`` and ``sync`` print the state of the GPU limit, see ``gpu_resident_limit_guest``. ``check`` only tests whether
 the guest supports it, and ``boot`` is what its own service runs after a restart of the guest.
@@ -73,6 +76,8 @@ select_user() {
     managed=$state/$user.uid
     active=$state/$user.reservation
     ends=$state/$user.expires
+    grace=$state/$user.grace
+    post=$state/$user.post
     owner=$state/$user.owner
     pending=$state/$user.sshd-pending
     key_file=$keys/$user
@@ -350,8 +355,15 @@ spools() { # find action
     done
 }
 
+# Ending the GPU use of an account pauses it for a moment. Whatever was interrupted then must not stay paused.
+thaw() {
+    local file=/sys/fs/cgroup/user.slice/user-${uid-}.slice/cgroup.freeze
+    if [[ ${uid-} && -f $file ]]; then echo 0 2>/dev/null > "$file" || :; fi
+}
+
 end_processes() {
     local round quiet=0
+    thaw
     if running; then
         signal_user TERM
         for (( round = 0; round < 25; round++ )); do
@@ -455,7 +467,7 @@ write_keys() { write_keys_text "$1" | put "$key_file" 0644; }
     + LIMIT
     + r"""forget_booking() {
     clear_limit || return 1
-    rm -f -- "$ends" "$active"
+    rm -f -- "$ends" "$active" "$grace" "$post" "$state/$user.ending"
 }
 
 # Cgroup device filters do not revoke an already-open file descriptor. limit_account ends the programs of this booking
@@ -490,8 +502,19 @@ grant)
     reservation=$2 expires=$3 devices=${4-} gpus=${5-}
     public_keys=$(cat)  # one on each line
     [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $public_keys ]] || exit 1
-    [[ $devices =~ ^([0-9]+(,[0-9]+)*)?$ && $gpus =~ ^(off|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
+    [[ $devices =~ ^([0-9]+(,[0-9]+)*)?$ && $gpus =~ ^(none|off|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
+    if [[ -f $active && $(cat -- "$active") == "$reservation" ]]; then
+        # Never treat a live compute grant as safe just because future device opens would be denied.
+        if [[ $gpus == none && $(cat -- "$grace" 2>/dev/null) != "$reservation" ]]; then exit 75; fi
+        # The GPUs of an ended booking may belong to somebody else by now.
+        if [[ -f $post || -f $state/$user.ending ]]; then exit 75; fi
+    fi
     config_supported || exit 64
+    if [[ $gpus == none ]]; then
+        # Never reopen an already revoked grace grant, including a command delayed by the per-guest lock.
+        [[ $expires > $(date -u +%Y%m%d%H%M%SZ) ]] || exit 71
+        [[ ! -f $state/$reservation.grace-closed ]] || exit 71
+    fi
     selection=0
     select_gpus "$devices" || selection=$?
     created=
@@ -515,13 +538,29 @@ grant)
         # Nothing an earlier booking left behind may run on in this one.
         if [ "$created" ]; then usermod --lock --expiredate 1 -- "$user"; elif ! is_closed; then close_account; fi
         printf '%s\n' "$expires" | put "$ends" 0600
-        rm -f -- "$state/$reservation.end.json" "$state/$reservation.before.json"
+        rm -f -- "$grace" "$post" "$state/$user.ending" "$state/$reservation.end.json" "$state/$reservation.before.json"
+        if [[ $gpus == none ]]; then printf '%s\n' "$reservation" | put "$grace" 0600; fi
         printf '%s\n' "$reservation" | put "$active" 0600
     fi
     expires=$(last_end "$expires")
     if [[ $(cat -- "$ends" 2>/dev/null) != "$expires" ]]; then printf '%s\n' "$expires" | put "$ends" 0600; fi
     install -d -m 0711 -o root -g root -- "$keys"
-    if [ "$gpus" ]; then reconcile_limit "$reservation" "$gpus"; fi
+    if [[ $gpus == none ]]; then
+        if ! install_config "" || ! effective "$user" | grep -Fxq 'usepam yes' || ! deny_all_gpus "$reservation"; then
+            close_account || exit $?
+            exit 71
+        fi
+        if [[ ! $expires > $(date -u +%Y%m%d%H%M%SZ) ]]; then
+            close_account || exit $?
+            exit 71
+        fi
+    else
+        # A connection opened before the booking must not become a compute connection in place.
+        if [[ -f $grace ]]; then close_account || exit $?; fi
+        # Revoke the proof of non-exposure before a compute grant can touch a device policy.
+        rm -f -- "$grace"
+        if [ "$gpus" ]; then reconcile_limit "$reservation" "$gpus"; fi
+    fi
     if [[ ! -f $key_file || $(write_keys_text "$expires") != "$(cat -- "$key_file")" ]]; then write_keys "$expires"; fi
     # Without the UUIDs nothing is written: a wrong selection is worse than the one that is already there.
     rc=$selection
@@ -549,7 +588,7 @@ extend)
     public_keys=$(cat)
     [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $public_keys ]] || exit 1
     [[ -f $active && $(cat -- "$active") == "$reservation" ]] || exit 65
-    bind_account && is_open || exit 65
+    bind_account && is_open && [[ ! -f $grace && ! -f $post && ! -f $state/$user.ending ]] || exit 65
     expires=$(last_end "$expires")
     if [ "$gpus" ]; then reconcile_limit "$reservation" "$gpus"; fi
     # The keys first: the recorded end must never be later than what the keys allow.
@@ -557,10 +596,40 @@ extend)
     printf '%s\n' "$expires" | put "$ends" 0600
     if expired; then usermod --lock --expiredate '' -- "$user"; fi
     ;;
+post)
+    # The booking is over. Login goes on without GPUs, or the account is closed as at any other end.
+    select_user "$1"
+    reservation=$2 expires=$3 gpus=${4-}
+    public_keys=$(cat)
+    [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $gpus =~ ^(all|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
+    [[ $public_keys && -f $active && $(cat -- "$active") == "$reservation" && ! -f $grace ]] && bind_account || exit 72
+    trap thaw EXIT
+    rm -f -- "$post"
+    # From here on this booking never gets compute access again, whatever is interrupted.
+    printf '%s\n' "$reservation" | put "$state/$user.ending" 0600
+    # No new login first, then no new open of a GPU, then the end of what is open. Open sessions without a GPU stay.
+    if usermod --lock --expiredate 1 -- "$user" >/dev/null 2>&1 && expired && rm -f -- "$key_file" &&
+        install_config "" && effective "$user" | grep -Fxq 'usepam yes' && deny_all_gpus "$reservation" &&
+        end_audit release "$reservation" "$gpus" 0 && [[ $expires > $(date -u +%Y%m%d%H%M%SZ) ]] &&
+        printf '%s\n' "$expires" | put "$ends" 0600 && write_keys "$expires" &&
+        printf '%s\n' "$reservation" | put "$post" 0600 && usermod --lock --expiredate '' -- "$user" && ! expired; then
+        exit 0
+    fi
+    rm -f -- "$post"
+    close_account "$reservation" "$gpus" || :
+    exit 72
+    ;;
 revoke)
     select_user "$1"
     reservation=$2 gpus=${3-}
+    pre_only=${4-}
+    [[ -z $pre_only || $pre_only == pre ]] || exit 1
     [[ $reservation =~ ^[a-f0-9-]{36}$ && $gpus =~ ^(all|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
+    if [[ $pre_only == pre ]]; then
+        # An ancient withdrawal cannot race an old grace key: no pre key lasts more than 120 minutes.
+        find "$state" -maxdepth 1 -type f -name '*.grace-closed' -mmin +180 -delete || exit 75
+        printf '\n' | put "$state/$reservation.grace-closed" 0600
+    fi
     if [ -f "$active" ]; then
         # Another booking of the same account is not ours to end.
         if [ "$(cat -- "$active")" != "$reservation" ]; then
@@ -577,6 +646,9 @@ revoke)
         done
         end_audit absent "$reservation" "$gpus" 0
         exit
+    fi
+    if [[ $pre_only == pre ]]; then
+        [[ ! -f $active || $(cat -- "$grace" 2>/dev/null) == "$reservation" ]] || exit 75
     fi
     rc=0
     bind_account || rc=$?
@@ -595,7 +667,7 @@ revoke)
     forget_booking
     ;;
 sync)
-    # Arguments: active:USER:BOOKING or held:USER:BOOKING for every booking whose access is not withdrawn yet.
+    # Arguments: active:USER:BOOKING, post:USER:BOOKING or held:USER:BOOKING for every booking whose access is not withdrawn yet.
     result=0 again=0
     config_supported || result=64
     now=$(date -u +%Y%m%d%H%M%SZ)
@@ -618,7 +690,7 @@ sync)
                     IFS=: read -r _ _ _ gpus devices <<< "$entry"
                     [[ $gpus =~ ^(off|[0-9]+(,[0-9]+)*)$ && $devices =~ ^(all|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
                     # A stale GPU selection gets no limit result here, so that the service grants the booking again.
-                    if is_open && { [ ! "$devices" ] || selection_current "$devices"; } &&
+                    if [[ ! -f $grace ]] && is_open && { [ ! "$devices" ] || selection_current "$devices"; } &&
                         reconcile_limit "$(cat -- "$active")" "$gpus"; then
                         if expired; then usermod --lock --expiredate '' -- "$user"; fi
                     else
@@ -630,6 +702,14 @@ sync)
             case " $* " in
             *" active:$booking "*)
                 is_open && watch_limit || again=1
+                continue
+                ;;
+            *" post:$booking "*)
+                # Also after a restart of the guest: no login without a deny policy that was seen to work.
+                orphan=$(cat -- "$active")
+                if ! { [[ $(cat -- "$post" 2>/dev/null) == "$orphan" ]] && is_open && deny_all_gpus "$orphan"; }; then
+                    close_account "$orphan" "" || :
+                fi
                 continue
                 ;;
             *" held:$booking "*) continue ;;

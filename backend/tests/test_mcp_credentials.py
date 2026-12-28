@@ -508,7 +508,9 @@ async def test_mounted_mcp_token_endpoint_returns_the_one_time_plaintext_token(c
         token="mcp-afgl-one-time-secret",
         expires_at=expires_at,
         project_scope="current",
-        approved_projects=({"id": "project-a", "name": "Alpha", "roles": ["member"], "can_write": True},),
+        approved_projects=(
+            {"id": "project-a", "name": "Alpha", "roles": ["member"], "can_write": True, "operations": ["read"]},
+        ),
     )
     captured = {}
 
@@ -530,7 +532,7 @@ async def test_mounted_mcp_token_endpoint_returns_the_one_time_plaintext_token(c
     assert response.json()["token"] == "mcp-afgl-one-time-secret"
     assert response.json()["project_scope"] == "current"
     assert response.json()["project_ids"] == ["project-a"]
-    assert response.json()["projects"] == [{"id": "project-a", "name": "Alpha"}]
+    assert response.json()["projects"] == [{"id": "project-a", "name": "Alpha", "operations": ["read"]}]
     assert "approved_projects" not in response.json()
     assert response.headers["Cache-Control"] == "no-store"
     assert response.headers["Pragma"] == "no-cache"

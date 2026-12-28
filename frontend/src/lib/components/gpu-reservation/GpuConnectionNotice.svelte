@@ -78,7 +78,12 @@
 					{#each rows as row (row.reservation_id)}
 						<li class="min-w-0 rounded-lg border border-line bg-surface-base p-4">
 							<h3 class="font-semibold [overflow-wrap:anywhere]">{[row.instance_name, row.gpu_profile && (row.gpu_count > 0 ? `${row.gpu_profile} ×${row.gpu_count}` : row.gpu_profile)].filter(Boolean).join(' · ') || row.access.host}</h3>
-							<p class="text-sm text-ink-2">{t('access.until', { time: format.format(new Date(row.ends_at)) })}</p>
+							<p class="text-sm text-ink-2">{t('access.until', { time: format.format(new Date(row.login_window?.ends_at ?? row.ends_at)) })}</p>
+							{#if row.login_window?.phase === 'post' && row.login_window.ends_at}
+								<p class="text-sm text-ink-2">{t('loginWindow.after', { time: format.format(new Date(row.login_window.ends_at)) })}</p>
+							{:else if row.login_window?.phase === 'pre'}
+								<p class="text-sm text-ink-2">{t('loginWindow.reconnect', { start: format.format(new Date(row.starts_at)), end: format.format(new Date(row.ends_at)) })}</p>
+							{/if}
 							<dl class="my-2 space-y-2">
 								{@render field(t('access.command'), row.access.command, t('access.copy'))}
 								{@render field(t('access.account'), row.access.user, t('access.copyAccount'))}

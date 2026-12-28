@@ -115,6 +115,32 @@ def _noncanonical_path(parts: list[str]) -> bool:
     return any(part in {"", ".", ".."} or any(char in part for char in "?#\\") for part in parts)
 
 
+# Stored image bytes never change: the browser may revalidate its copy with the ETag.
+_REVALIDATE = ("if-none-match",)
+
+
+def _is_gallery_asset(parts: list[str]) -> bool:
+    match parts:
+        case ["images", "gallery", run_id, "assets", asset_id]:
+            return bool(_DOMAIN_ID.fullmatch(run_id) and _DOMAIN_ID.fullmatch(asset_id))
+        case _:
+            return False
+
+
+def _is_asset_download(parts: list[str]) -> bool:
+    return len(parts) == 3 and parts[0] == "assets" and parts[2] == "download"
+
+
+def _browser_may_keep(request: Request, parts: list[str], response: Response) -> bool:
+    """A gallery image that Lumen marked private keeps its cache headers; everything else is no-store."""
+    if request.method != "GET" or not _is_gallery_asset(parts) or response.status_code not in (200, 304):
+        return False
+    directives = {
+        item.strip().lower().partition("=")[0] for item in response.headers.get("cache-control", "").split(",")
+    }
+    return "private" in directives and not directives & {"public", "no-store"}
+
+
 def _image_route(parts: list[str]) -> str | None:
     """Browser image methods; empty string denotes an unknown image route."""
     if parts[:2] == ["chat", "images"]:
@@ -126,9 +152,7 @@ def _image_route(parts: list[str]) -> str | None:
             return "POST"
         case ["images", "gallery"]:
             return "GET"
-        case ["images", "gallery", run_id, "assets", asset_id] if _DOMAIN_ID.fullmatch(run_id) and _DOMAIN_ID.fullmatch(
-            asset_id
-        ):
+        case ["images", "gallery", _, "assets", _] if _is_gallery_asset(parts):
             return "GET"
         case ["images", "runs", run_id, "share"] if _DOMAIN_ID.fullmatch(run_id):
             return "PUT"
@@ -172,7 +196,7 @@ class _PrivateLumenRoute(APIRoute):
                 if private:
                     exc.headers = {**(exc.headers or {}), **_NO_STORE}
                 raise
-            if private:
+            if private and not _browser_may_keep(request, parts, response):
                 response.headers.update(_NO_STORE)
             return response
 
@@ -324,7 +348,13 @@ async def proxy_lumen(path: str = "", *, request: Request) -> Response:
             raise HTTPException(status_code=404, detail="Lumen browser route not found")
         if request.method != image_method:
             raise HTTPException(status_code=405, detail="Method not allowed", headers={"Allow": image_method})
-        return await proxy("lumen", request, f"/v1/chat/{path}", sensitive=parts[1] in {"gallery", "runs"})
+        return await proxy(
+            "lumen",
+            request,
+            f"/v1/chat/{path}",
+            sensitive=parts[1] in {"gallery", "runs"},
+            forward_headers=_REVALIDATE if _is_gallery_asset(parts) else (),
+        )
     if parts[:1] == ["vault"]:
         return await _proxy_vault(parts, request)
     if parts[:4] == ["admin", "models", "pricing", "models-dev"]:
@@ -372,4 +402,6 @@ async def proxy_lumen(path: str = "", *, request: Request) -> Response:
         return await proxy("lumen", request, upstream_path, read_timeout=125.0, prepare_body=_bounded_decisions_body)
     if credential_or_pool is not None:
         return await proxy("lumen", request, upstream_path, sensitive=True)
+    if request.method == "GET" and _is_asset_download(parts):
+        return await proxy("lumen", request, upstream_path, forward_headers=_REVALIDATE)
     return await proxy("lumen", request, upstream_path)

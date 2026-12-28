@@ -3,6 +3,7 @@
  import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
 	import { t } from '$lib/i18n/ns/volume';
 	import type { Volume } from '$lib/types/volume';
+	import { volumeModeText } from './volumeMode';
 	import { formatStorage } from '$lib/utils/format';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
 	import ActionMenu from '$lib/components/ui/ActionMenu.svelte';
@@ -34,6 +35,7 @@
 		onRename,
 		onBoot,
 		onExtend,
+		onClone,
 		onBackup,
 		onSnapshot,
 		onTransfer,
@@ -59,6 +61,7 @@
 		onRename: (vol: Volume) => void;
 		onBoot: (vol: Volume) => void;
 		onExtend: (vol: Volume) => void;
+		onClone: (vol: Volume) => void;
 		onBackup: (vol: Volume) => void;
 		onSnapshot: (vol: Volume) => void;
 		onTransfer: (id: string, name: string) => void;
@@ -87,7 +90,7 @@
 		<VolumeOperationItems
 			volume={vol}
 			onclose={onActionMenuClose}
-			{onRename} {onBoot} {onExtend} {onBackup} {onSnapshot}
+			{onRename} {onBoot} {onExtend} {onClone} {onBackup} {onSnapshot}
 			onTransfer={(v) => onTransfer(v.id, v.name)}
 			onForceDelete={(v) => onForceDelete(v.id, v.name)}
 			onDelete={(v) => onDelete(v.id, v.name)}
@@ -116,6 +119,7 @@
 				<dl>
 					<div><dt>{t('listTable.size')}</dt><dd>{formatStorage(vol.size)}</dd></div>
 					<div><dt>{t('listTable.type')}</dt><dd>{vol.volume_type ?? t('listTable.defaultType')}</dd></div>
+					<div><dt>{t('mode.label')}</dt><dd>{volumeModeText(vol)}</dd></div>
 					<div><dt>{t('listTable.attachments')}</dt><dd>{vol.attachments.length > 0 ? t('listTable.attachmentCount', { count: vol.attachments.length }) : t('listTable.unattached')}</dd></div>
 				</dl>
 				{#snippet details()}
@@ -171,6 +175,7 @@
 				<span class="text-[13px] text-ink-2">
 					{vol.volume_type ?? t('listTable.defaultType')}
 				</span>
+				{#if vol.multiattach}<span class="block text-xs text-warm-text">{volumeModeText(vol)}</span>{/if}
 			</div>
 			<!-- 상태 -->
 			<div><StatusChip status={vol.status} kind="volume" /></div>

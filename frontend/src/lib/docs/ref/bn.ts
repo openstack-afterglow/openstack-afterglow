@@ -1,0 +1,43 @@
+import type ko from './ko';
+
+const bn: typeof ko = {
+	tabsLabel: 'নথির ধরন', tabGuide: 'নির্দেশিকা', tabMcp: 'MCP', tabChangelog: 'রিলিজ নোট',
+	navOverview: 'সারসংক্ষেপ · সংযোগের পদ্ধতি', navSelector: 'অনুমতি নির্বাচন ও যাচাই', navServices: 'সেবা অনুযায়ী টুল', navChangelog: 'সংস্করণ',
+	mcpTitle: 'MCP টুল রেফারেন্স', mcpSummary: 'AI ক্লায়েন্ট যেসব MCP টুল কল করতে পারে, অনুমতি, আর্গুমেন্ট, ফলাফল ও সংশ্লিষ্ট কনসোল পর্দাসহ, সেবা অনুযায়ী।',
+	ovWhatTitle: 'MCP দিয়ে কী করা যায়',
+	ovWhat1: 'Afterglow MCP সার্ভার একটি HTTPS ঠিকানায় (Streamable HTTP, JSON-RPC) টুলের একটি বন্ধ তালিকা দেয়। টুলগুলো কনসোলের মতোই OpenStack ও Afterglow-এর সুবিধা কল করে এবং সংযোগ অনুমোদনকারী ব্যবহারকারী ও প্রকল্পের ভূমিকার বেশি কিছু করতে পারে না।',
+	ovWhat2: 'শুধু afterglow_ দিয়ে শুরু হওয়া নামের টুল আছে। পঠন টুল শুধু পড়ে; পরিবর্তনের টুল সবসময় প্রিভিউ ও নিশ্চিতকরণ (বা idempotency কী) পেরিয়ে চলে। সেবা চালু থাকলেই টুল তালিকায় আসে।',
+	ovConnectTitle: 'সংযোগের পদ্ধতি', ovEndpoint: 'MCP ঠিকানা', ovEndpointNote: 'প্রকাশ্য HTTPS ঠিকানা প্রতিটি পরিবেশে আলাদা। অ্যাকাউন্ট → MCP পাতায় দেখানো ঠিকানা ব্যবহার করুন।',
+	ovOauthTitle: 'OAuth ক্লায়েন্ট', ovOauthBody: 'Claude Code, Cursor বা Codex-এর মতো ক্লায়েন্টে শুধু ঠিকানা নিবন্ধন করুন; লগইন, প্রকল্প নির্বাচন ও সম্মতির পর্দা খুলবে। অনুমোদিত প্রতিটি প্রকল্পের জন্য পঠন, তৈরি ও পরিবর্তনের কাজ বেছে নিন; পঠনে mcp:read এবং পরিবর্তনে mcp:write দেওয়া হয়। ক্লায়েন্ট অ্যাক্সেস টোকেন নিজে নবায়ন করে।',
+	ovKeyTitle: 'ব্যক্তিগত কী', ovKeyBody: 'অ্যাকাউন্ট → MCP → API কী-তে নাম, অ্যাক্সেস (read বা manage) ও মেয়াদ ঠিক করে ইস্যু করুন। কী শুধু একবার দেখানো হয় এবং Authorization: Bearer হেডারে পাঠাতে হয়। read কী-তে শুধু mcp:read, manage কী-তে mcp:read ও mcp:write থাকে।',
+	ovCatalogueTitle: 'ক্যাটালগ সংস্করণ এবং কেন আবার সংযোগ করবেন', ovCatalogueBody: 'টুলগুলো ক্যাটালগ সংস্করণে ভাগ করা; সর্বশেষটি {latest}। সংযোগ অনুমোদনের সময়ের সংস্করণে আটকে থাকে, তাই নতুন টুল পুরোনো সংযোগে দেখা যায় না। ব্যবহার করতে ক্লায়েন্ট আবার সংযোগ করে নতুন করে অনুমোদন দিন, অথবা নতুন ব্যক্তিগত কী ইস্যু করুন। afterglow_capabilities_get সংযোগের সংস্করণ এবং আবার সংযোগ দরকার কি না জানায়।',
+	ovCatalogueRow: 'সংস্করণ {version}', ovCatalogueTools: '{n}টি টুল',
+	ovConfirmTitle: 'প্রিভিউ ও নিশ্চিতকরণ', ovConfirmBody: 'পরিবর্তনের টুলে idempotency_key (৮–১২৮ অক্ষর) আবশ্যক। নিশ্চিতকরণ ধাপ থাকা টুল confirmation ছাড়া কল করলে চলে না; এটি preview ও confirmation মান ফেরত দেয়। ব্যবহারকারী প্রিভিউ অনুমোদন করলে একই আর্গুমেন্ট ও idempotency_key এবং confirmation সহ আবার কল করুন। একই কী দিয়ে পুনরায় চেষ্টা করলে একই ফল পাওয়া যায়। ফেরানো কঠিন টুলগুলো “ধ্বংসাত্মক” চিহ্নিত।',
+	ovRolesTitle: 'ভূমিকা ও স্কোপ', ovRolesBody: 'তিনটি স্তর প্রযোজ্য। (১) সংযোগের স্কোপ (mcp:read/mcp:write) এবং প্রতি প্রকল্পে অনুমোদিত কাজ (read, create, update)। (২) ওই প্রকল্পে ব্যবহারকারীর ভূমিকা (পরিবর্তনে project_member বা তার বেশি; কিছু পঠনে project_admin বা তার বেশি লাগে)। (৩) Drover, Waygate ও Palimpsest-এ সেবার নিজস্ব অনুমোদনও লাগে। ভূমিকা প্রত্যাহার করলে আগে ইস্যু করা সংযোগও প্রত্যাখ্যাত হয়।',
+	ovPickerLink: 'টুল বেছে প্রয়োজনীয় অনুমতি দেখুন', ovGuideLink: 'ক্লায়েন্ট অনুযায়ী সংযোগ সেটআপ নির্দেশিকা', ovServicesTitle: 'সেবা অনুযায়ী রেফারেন্স', toolCount: '{n}টি টুল',
+	ovErrorsTitle: 'সাধারণ ত্রুটি',
+	err: {
+		token: 'টোকেনটি অবৈধ, মেয়াদোত্তীর্ণ বা বাতিল। আবার সংযোগ করুন।', rate: 'অনুরোধের সীমা ছাড়িয়েছে। একটু পরে আবার চেষ্টা করুন।', unavailable: 'এই পরিবেশে টুলটি বন্ধ, অথবা সংযোগের স্কোপ বা ক্যাটালগে নেই।',
+		catalogue: 'সংযোগের ক্যাটালগ সংস্করণ পুরোনো। আবার সংযোগ করে অনুমোদন দিন।', consent: 'এই প্রকল্পে এই কাজ (পঠন, তৈরি বা পরিবর্তন) অনুমোদিত নয়।', timeout: 'সময়সীমা ছাড়িয়েছে।', size: 'ফলাফল নিরাপদ সীমা ছাড়ানোয় প্রত্যাখ্যাত হয়েছে। limit কমান।',
+		held: 'স্থায়ী GPU-র আকার পরিবর্তন চলছে, তাই এটি বদলানো যাবে না।', dispatch: 'চালানোর ঠিক আগের অনুমতি পুনর্যাচাইয়ে প্রত্যাখ্যাত।', unknown: 'ফলাফল নিশ্চিত করা যাচ্ছে না। একই idempotency_key দিয়ে অবস্থা জিজ্ঞেস করুন।', confirmation: 'confirmation আর্গুমেন্ট ও কী-এর সঙ্গে মেলে না। নতুন idempotency_key দিয়ে আবার প্রিভিউ করুন।',
+	},
+	toolsTitle: 'টুল', paramsTitle: 'আর্গুমেন্ট', resultsTitle: 'ফলাফলের ক্ষেত্র', errorsTitle: 'ত্রুটি', exampleTitle: 'কল করার উদাহরণ', consoleTitle: 'সংশ্লিষ্ট কনসোল পর্দা', serviceErrorsTitle: 'এই সেবার ত্রুটির বার্তা',
+	read: 'পঠন', write: 'লিখন', destructive: 'ধ্বংসাত্মক', role: 'প্রকল্প ভূমিকা', scope: 'OAuth স্কোপ', operation: 'অনুমোদিত কাজ', servicePermission: 'সেবার অনুমোদন', catalogue: 'ক্যাটালগ', timeout: 'সময়সীমা', resultLimit: 'ফলাফলের সীমা',
+	preview: 'প্রিভিউ · নিশ্চিতকরণ', previewTwoStep: 'দুই ধাপ: confirmation ছাড়া শুধু প্রিভিউ ফেরত আসে; অনুমোদনের পর confirmation যোগ করে চালান।', previewDirect: 'idempotency কী দিয়ে চলে (আলাদা confirmation নেই)।', previewNone: 'শুধু পঠন, তাই প্রিভিউ নেই।',
+	pName: 'নাম', pType: 'ধরন', pRequired: 'আবশ্যক', pOptional: 'ঐচ্ছিক', pConstraints: 'শর্ত', yes: 'হ্যাঁ', none: 'নেই', seconds: '{n} সেকেন্ড', kib: '{n} KiB', openConsole: 'কনসোলে খুলুন', openConsoleNote: 'কনসোলে একই সম্পদ দেখুন ও পরিচালনা করুন।', onlyWhenEnabled: 'অপারেটর {service} চালু করলেই দেখা যায়।',
+	roles: { project_reader: 'project_reader বা তার বেশি', project_member: 'project_member বা তার বেশি', project_admin: 'project_admin বা তার বেশি' },
+	ops: { read: 'পঠন', create: 'তৈরি', update: 'পরিবর্তন · মুছে ফেলা' },
+	svc: { platform: 'প্ল্যাটফর্ম · কাজ ট্র্যাকিং', compute: 'কম্পিউট', reservations: 'HPC রিজার্ভেশন', storage: 'ব্লক স্টোরেজ', network: 'নেটওয়ার্ক', load_balancer: 'লোড ব্যালান্সার', dns: 'DNS', file_storage: 'ফাইল স্টোরেজ', object_storage: 'অবজেক্ট স্টোরেজ', database: 'ডাটাবেস', key_manager: 'কী · সিক্রেট', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'অর্কেস্ট্রেশন', identity: 'আইডেন্টিটি' },
+	selTitle: 'অনুমতি নির্বাচন ও যাচাই', selSummary: 'টুল বাছলে প্রয়োজনীয় ভূমিকা ও স্কোপ দেখা যায়; লগইন করলে নিজের অনুমতিতে চলবে কি না যাচাই করা যায়।',
+	selServices: 'সেবা', selSearch: 'টুল খুঁজুন', selSearchHelp: 'নাম বা বিবরণ দিয়ে ছাঁকুন।', selAll: 'সব বাছুন', selNone: 'বাছাই মুছুন', selSelected: '{total}টির মধ্যে {n}টি টুল বাছা হয়েছে', selNoTools: 'মেলে এমন টুল নেই।',
+	selNeeds: 'বাছা টুলগুলোর যা দরকার', selNeedScopes: 'OAuth স্কোপ', selNeedRole: 'সর্বোচ্চ প্রকল্প ভূমিকা', selNeedOps: 'প্রতি প্রকল্পে অনুমোদিত কাজ', selNeedCatalogue: 'ক্যাটালগ সংস্করণ', selNeedService: 'সেবার অনুমোদন',
+	selCheck: 'আমার অনুমতি যাচাই করুন', selChecking: 'যাচাই চলছে…', selSignedOut: 'আপনি লগইন করেননি। নিচের টেবিলটি সবার জন্য একই স্থির টেবিল। লগইন করলে নিজের ভূমিকা ও সংযোগ দিয়ে যাচাই করতে পারবেন।', selSignedIn: 'আপনি লগইন করেছেন। যাচাই শুধু পড়ে; কিছু বদলায় না।',
+	selProject: 'বর্তমান প্রকল্প: {name}', selRoles: 'আমার ভূমিকা: {roles}', selConnection: 'MCP সংযোগ বাছুন', selAllConnections: 'আমার সব সংযোগ', selNoConnection: 'কোনো সংযোগ নেই। অ্যাকাউন্ট → MCP-তে একটি তৈরি করুন।', selFailed: 'অনুমতি যাচাই করা যায়নি। একটু পরে আবার চেষ্টা করুন।', selCheckedNote: 'শুধু প্রদর্শনের জন্য। প্রতিটি আসল কলে সার্ভার আবার যাচাই করে।', selResult: 'আমার ফলাফল', selManage: 'MCP সংযোগ পরিচালনা',
+	verdict: {
+		allowed: 'অনুমোদিত', unknown: 'নির্ণয় করা যায়নি', role: 'ভূমিকা যথেষ্ট নয়', admin_role: 'project_admin দরকার', service_off: 'সেবা বন্ধ', service_permission: 'সেবার অনুমোদন নেই',
+		inactive: 'সংযোগ নিষ্ক্রিয়', expired: 'সংযোগের মেয়াদ শেষ', catalogue: 'আবার সংযোগ করুন (ক্যাটালগ)', scope: 'read সংযোগ (লেখা যাবে না)', project: 'প্রকল্প অনুমোদিত নয়', operation: 'কাজ অনুমোদিত নয়', no_connection: 'সংযোগ নেই',
+	},
+	clTitle: 'রিলিজ নোট', clSummary: 'Afterglow-এর প্রতিটি সংস্করণে কী বদলেছে। বিল্ডের সময় CHANGELOG.md থেকে তৈরি, সর্বশেষ সংস্করণ উপরে।', clAdded: 'যোগ', clChanged: 'পরিবর্তন', clFixed: 'সংশোধন', clRemoved: 'অপসারণ', clDeprecated: 'অবচিত', clSecurity: 'নিরাপত্তা', clOther: 'অন্যান্য',
+	clEmpty: 'কোনো পরিবর্তন লিপিবদ্ধ নেই।', clMore: 'আগের সংস্করণ আরও দেখান ({n}টি বাকি)', clUnreleased: 'অপ্রকাশিত', clVersionLink: '{version}-এর লিংক', clLangNote: 'এন্ট্রিগুলো কোরিয়ান ও ইংরেজিতে লেখা। আপনার ভাষা না থাকলে ইংরেজি, তারপর কোরিয়ান দেখানো হয়।', clCount: '{n}টি সংস্করণ',
+};
+export default bn;

@@ -17,8 +17,8 @@
 	} = $props();
 </script>
 
-<div class="flex items-center gap-3 mb-4 flex-wrap">
-	<RegexSearch id="topology-lane-search" bind:value={searchTerm} label={t('toolbar.searchLabel')} placeholder={t('header.search')} class="min-w-0 flex-1" />
+<div class="flex items-center gap-x-3 gap-y-1 flex-wrap">
+	<RegexSearch id="topology-lane-search" bind:value={searchTerm} label={t('toolbar.searchLabel')} placeholder={t('header.search')} class="topology-search min-w-0 flex-1" />
 	{#if traffic?.interfaces || traffic?.ts}
 		<div class="ml-auto flex items-center gap-3 text-xs"
 		     style="color: {isLight ? '#6b7280' : '#9ca3af'}">
@@ -35,3 +35,16 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	:global(.field.topology-search) { gap: 0; flex: 1 1 12rem; max-width: 28rem; }
+	:global(.field.topology-search .field-label),
+	:global(.field.topology-search .field-help) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+</style>

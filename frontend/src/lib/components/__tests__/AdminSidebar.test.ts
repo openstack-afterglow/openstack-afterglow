@@ -161,13 +161,13 @@ describe('administrator global navigation', () => {
 			expect(hub.compareDocumentPosition(catalogNavigation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 			if (mobile) {
 				// Mobile keeps favorites inside the Hub group and lists categories without the all-services disclosure.
-				expect(within(hub).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/admin', '/docs', '/admin/volumes']);
+				expect(within(hub).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/admin', '/docs', '/services', '/admin/volumes']);
 				within(hub).getByRole('button', { name: t('actions.unpin', { name: t('items.allVolumes') }) });
 				expect(menu.queryByRole('region', { name: t('sections.favorites') })).toBeNull();
 				expect(menu.queryByRole('button', { name: t('accessibility.allServices') })).toBeNull();
 			} else {
 				const shortcuts = menu.getByRole('region', { name: t('sections.favorites') });
-				expect(within(hub).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/admin', '/docs']);
+				expect(within(hub).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/admin', '/docs', '/services']);
 				expect(within(hub).queryAllByRole('button')).toEqual([]);
 				expect(hub.compareDocumentPosition(shortcuts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 				expect(within(shortcuts).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/admin/volumes']);
@@ -397,7 +397,7 @@ describe('administrator mobile drawer', () => {
 		await tick();
 		const menu = within(menuElement()!);
 		expect(document.getElementById('app-navigation-menu')!.dataset.navigationLayout).toBe('mobile');
-		expect(within(menu.getByRole('navigation', { name: t('sections.hub') })).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/admin', '/docs']);
+		expect(within(menu.getByRole('navigation', { name: t('sections.hub') })).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/admin', '/docs', '/services']);
 		expect(menu.queryByRole('searchbox', { name: t('actions.searchServices') })).toBeNull();
 		await fireEvent.input(menu.getByRole('searchbox', { name: t('actions.searchAll') }), { target: { value: t('items.topology') } });
 		destination(within(menu.getByRole('navigation', { name: t('sections.services') })), '/admin/topology');

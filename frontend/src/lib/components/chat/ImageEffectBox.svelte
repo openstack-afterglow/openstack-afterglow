@@ -30,10 +30,12 @@
 		delay?: number;
 		assetKey?: string;
 		onerror?: () => void;
+		/** The decoded image's own dimensions. */
+		onsize?: (width: number, height: number) => void;
 	}
 	let {
 		src = '', alt = '', generating = false, waitingText, live = false, showStatus = true, failure = null, actions,
-		ratio = 1, maxHeight, fit = 'contain', delay = 0, assetKey, onerror
+		ratio = 1, maxHeight, fit = 'contain', delay = 0, assetKey, onerror, onsize
 	}: Props = $props();
 
 	/* Mount-time facts: a box does not turn into a different arrival while it lives. */
@@ -79,7 +81,10 @@
 		const decoded = typeof image.decode === 'function' ? image.decode() : Promise.resolve();
 		void decoded.then(() => {
 			if (cancelled) return;
-			if (image.naturalWidth && image.naturalHeight) natural = image.naturalWidth / image.naturalHeight;
+			if (image.naturalWidth && image.naturalHeight) {
+				natural = image.naturalWidth / image.naturalHeight;
+				onsize?.(image.naturalWidth, image.naturalHeight);
+			}
 			const ready = performance.now() - mountedAt < DIRECT_THRESHOLD_MS && !instant;
 			const known = assetKey;
 			if (known) shownImages.add(known);

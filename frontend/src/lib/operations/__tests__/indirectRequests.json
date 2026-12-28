@@ -176,6 +176,9 @@
 	"lib/components/gpu-reservation/ExternalServerRemoval.svelte": [
 		"POST /api/v1/gpu-reservations/external-servers/x/abandon"
 	],
+	"lib/components/gpu-reservation/GpuBookingAccessWindowSettings.svelte": [
+		"PUT /api/v1/gpu-reservations/settings/booking-access-window"
+	],
 	"lib/components/gpu-reservation/GpuBookingExtension.svelte": [
 		"POST /api/v1/gpu-reservations/x/extension"
 	],
@@ -219,6 +222,7 @@
 	],
 	"lib/components/gpu-reservation/ResidentVolumeLoans.svelte": [
 		"POST /api/v1/gpu-reservations/resident-instances/x/volumes/loans",
+		"POST /api/v1/gpu-reservations/resident-instances/x/volumes/loans/new",
 		"POST /api/v1/gpu-reservations/resident-instances/x/volumes/loans/x/release"
 	],
 	"lib/components/gpu-reservation/ResidentVolumes.svelte": [

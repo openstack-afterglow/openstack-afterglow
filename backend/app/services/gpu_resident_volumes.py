@@ -3,7 +3,7 @@
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.config import get_settings
 from app.models.db import GpuReservation, GpuResidentInstance
@@ -19,8 +19,14 @@ MAX_RESIDENT_VOLUMES = 16
 PREFIX = "gpu_resident_volume_"
 
 
+def public(exc: HTTPException) -> HTTPException:
+    """Let a fixed code of ours through the handler that hides the text of every 5xx answer."""
+    exc._afterglow_safe_public_detail = True
+    return exc
+
+
 def error(status: int, code: str) -> HTTPException:
-    return HTTPException(status, PREFIX + code)
+    return public(HTTPException(status, PREFIX + code))
 
 
 def home_path(row) -> str | None:
@@ -146,7 +152,8 @@ async def _check_quota(session, resident, size: int, *, replacing: Volume | None
         select(Loan).where(
             Loan.project_id == resident.project_id,
             Loan.active_volume_id.is_not(None),
-            Loan.step.like("out_%"),
+            or_(Loan.step.like("out_%"), Loan.step == "new"),
+            Loan.source_project_id != Loan.project_id,
         )
     )
     for loan in loans:

@@ -37,6 +37,7 @@
 	import LoadBalancerDetailPanel from '$lib/components/dashboard/network/topology/LoadBalancerDetailPanel.svelte';
 	import type { TopologyData, TopologyTraffic, TopologyLoadBalancer } from '$lib/types/topology';
 	import type { Network } from '$lib/types/networks';
+	import TopologyFrame from '$lib/components/topology/TopologyFrame.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 
@@ -428,7 +429,20 @@
 	onDestroy(cancelIntent);
 </script>
 
-<PageShell>
+{#snippet counts()}
+	{#if data}
+		<TopologySummary
+			visibleNetworkCount={data.networks.filter(n => n.is_external || n.is_shared || n.project_id === $auth.projectId).length}
+			projectRouterCount={data.routers.filter(r => r.project_id === $auth.projectId).length}
+			instanceCount={gridScene ? gridScene.nodes.filter(({ kind }) => kind === 'instance' || kind === 'database').length : data.instances.length}
+			projectFipCount={data.floating_ips.filter(f => !f.project_id || f.project_id === $auth.projectId).length}
+			projectLbCount={(data.load_balancers ?? []).filter(lb => !lb.project_id || lb.project_id === $auth.projectId).length}
+		/>
+	{/if}
+{/snippet}
+{#snippet laneLegend()}<TopologyLegend />{/snippet}
+
+<PageShell fill>
 	<PageHeader breadcrumb={t('topology.breadcrumb')} title={t('topology.title')}>
 		{#snippet actions()}
 			<ToggleGroup value={view} options={viewOptions} onchange={onViewChange} ariaLabel={t('topology.viewLabel')} />
@@ -444,23 +458,19 @@
 
 	<!--
 		갱신 실패는 이미 그려진 토폴로지를 내리지 않는다. 내렸다가 다음 갱신에서 다시 마운트하면
-		자동 갱신이 진입 모션을 재생한다. 로딩 스켈레톤은 첫 조회(data 없음)에만 보인다.
+		자동 갱신이 진입 모션을 재생한다. 로딩 표시는 첫 조회(data 없음)에만 작업 영역 안에 보인다.
 	-->
 	{#if error}
 		{#if data}
-			<div role="status" class="mb-4 rounded-lg border border-state-danger/30 bg-state-danger/10 px-4 py-3 text-sm text-state-danger">{error}</div>
+			<div role="status" class="mb-2 rounded-lg border border-state-danger/30 bg-state-danger/10 px-3 py-2 text-sm text-state-danger">{error}</div>
 		{:else}
-			<Alert tone="danger" class="mb-4">{error}</Alert>
+			<Alert tone="danger" class="mb-2">{error}</Alert>
 		{/if}
 	{/if}
-	{#if loading}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('topology.title') })} />
-	{:else if data}
-		{@const _visibleNets = data.networks.filter(n => n.is_external || n.is_shared || n.project_id === $auth.projectId)}
-		{@const _projectRouters = data.routers.filter(r => r.project_id === $auth.projectId)}
-		{@const _projectFips = data.floating_ips.filter(f => !f.project_id || f.project_id === $auth.projectId)}
-		{@const _projectLbs = (data.load_balancers ?? []).filter(lb => !lb.project_id || lb.project_id === $auth.projectId)}
-		<div class="rounded-lg border border-line bg-surface-base p-3 md:p-6 mb-4">
+	<TopologyFrame summary={counts} legend={view === 'lane' && data ? laneLegend : undefined}>
+		{#if loading}
+			<LoadingState variant="surface" class="min-h-0" label={tl('state.loadingNamed', { name: t('topology.title') })} />
+		{:else if data}
 			{#if view === 'grid' && gridScene}
 				<IsoGridView
 					scene={gridScene}
@@ -472,6 +482,7 @@
 					label={t('grid.label')}
 					emptyText={t('grid.empty')}
 					fitKey={$auth.projectId ?? undefined}
+					fill
 				/>
 			{:else if view === 'canvas'}
 				<TopologyCanvas
@@ -512,20 +523,8 @@
 					onCancelIntent={cancelIntent}
 				/>
 			{/if}
-		</div>
-
-		{#if view === 'lane'}
-			<TopologyLegend />
 		{/if}
-
-		<TopologySummary
-			visibleNetworkCount={_visibleNets.length}
-			projectRouterCount={_projectRouters.length}
-			instanceCount={gridScene ? gridScene.nodes.filter(({ kind }) => kind === 'instance' || kind === 'database').length : data.instances.length}
-			projectFipCount={_projectFips.length}
-			projectLbCount={_projectLbs.length}
-		/>
-	{/if}
+	</TopologyFrame>
 </PageShell>
 
 {#if selectedInstanceId}

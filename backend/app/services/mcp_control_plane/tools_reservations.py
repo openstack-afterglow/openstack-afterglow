@@ -69,6 +69,12 @@ class Connection(McpDomainOutput):
     address: str | None = None
     ssh_command: str | None = None
     vpn_required: bool
+    login_phase: str | None = None
+    login_starts_at: str | None = None
+    login_ends_at: str | None = None
+    compute_starts_at: str | None = None
+    compute_ends_at: str | None = None
+    reconnect_at_compute_start: bool = False
 
 
 class Slot(McpDomainOutput):
@@ -223,9 +229,11 @@ async def _own(actor: dict, args: BookingId) -> dict:
 async def _connection(context: ConsumerCloudContext, args: BookingId) -> Connection:
     async with _actor(context) as (_, actor):
         row = await _own(actor, args)
+    window = row.get("login_window") or {}
     access = (
         (row["access"] or {})
-        if row["status"] == "active" and datetime.fromisoformat(row["ends_at"]) > datetime.now(UTC)
+        if window.get("phase") in {"pre", "post"}
+        or (row["status"] == "active" and datetime.fromisoformat(row["ends_at"]) > datetime.now(UTC))
         else {}
     )
     return Connection(
@@ -235,6 +243,12 @@ async def _connection(context: ConsumerCloudContext, args: BookingId) -> Connect
         address=access.get("host"),
         ssh_command=access.get("command"),
         vpn_required=row["vpn_required"],
+        login_phase=window.get("phase"),
+        login_starts_at=window.get("starts_at"),
+        login_ends_at=window.get("ends_at"),
+        compute_starts_at=row["starts_at"] if window else None,
+        compute_ends_at=row["ends_at"] if window else None,
+        reconnect_at_compute_start=window.get("phase") == "pre",
     )
 
 

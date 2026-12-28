@@ -21,8 +21,10 @@ def test_script_parses_and_never_touches_home_files():
     from app.services.gpu_resident_end_guest import END_AUDIT
 
     compile(END_AUDIT.split("<<'PY'\n")[1].rsplit("\nPY\n", 1)[0], "resident-end", "exec")
-    # One command line argument; Linux limits it to 128 KiB.
-    assert len(ACCESS_SCRIPT.encode()) < 60_000
+    # The login shell gets the quoted script as one argument; Linux limits it to 128 KiB.
+    from app.services.gpu_resident_ssh import root_script
+
+    assert len(root_script(ACCESS_SCRIPT, *["x" * 100] * 6).encode()) < 100_000
 
 
 STUBS = r"""
@@ -153,6 +155,8 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
         # Never a real signal, even if the test runs as root.
         "timeout -s KILL 5 setpriv": 'signal_stub "$1"; : setpriv',
         "PATH=/usr/sbin:": "PATH=$T/bin:/usr/sbin:",
+        # The made-up UIDs may belong to real programs of this computer.
+        "if cat /proc/[0-9]*/status": "if cat /dev/null",
     }.items():
         assert script.count(old) == 1
         script = script.replace(old, new)
