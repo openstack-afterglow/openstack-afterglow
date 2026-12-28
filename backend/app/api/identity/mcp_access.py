@@ -64,6 +64,10 @@ class McpProjectView(BaseModel):
     name: str
 
 
+class McpGrantProjectView(McpProjectView):
+    operations: list[Literal["read", "create", "update"]] = Field(default_factory=list)
+
+
 class McpProjectPermissionView(McpProjectView):
     can_write: bool | None
     scope_error: Literal["scope_validation_unavailable"] | None = None
@@ -106,7 +110,7 @@ class McpTokenView(BaseModel):
     is_lumen_default: bool
     project_scope: str = "current"
     project_ids: list[str] = Field(default_factory=list)
-    projects: list[McpProjectView] = Field(default_factory=list)
+    projects: list[McpGrantProjectView] = Field(default_factory=list)
     client_observations: list[McpClientObservationView] = Field(default_factory=list, max_length=10)
 
 
@@ -244,7 +248,10 @@ async def create_mcp_token(
         ),
         project_scope=issued.project_scope,
         project_ids=[project["id"] for project in issued.approved_projects],
-        projects=[McpProjectView(id=project["id"], name=project["name"]) for project in issued.approved_projects],
+        projects=[
+            McpGrantProjectView(id=project["id"], name=project["name"], operations=project.get("operations", []))
+            for project in issued.approved_projects
+        ],
         status="active",
         visible_prefix=issued.token[:20],
         issued_at=datetime.now(UTC),

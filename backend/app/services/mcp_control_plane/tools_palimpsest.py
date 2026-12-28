@@ -241,6 +241,7 @@ def _entry(name, model, output, leaf, suffix):
         preview_builder=preview if write else None,
         destructive=write,
         public_confirmation=write,
+        service_permission=f"palimpsest-{leaf}",
         minimum_catalogue_version=3,
     )
 

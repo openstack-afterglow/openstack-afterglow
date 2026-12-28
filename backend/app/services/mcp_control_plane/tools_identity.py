@@ -317,6 +317,7 @@ ENTRIES: tuple[RegistryEntry, ...] = (
         timeout_seconds=15,
         result_max_bytes=128 * 1024,
         handler=_project_member_list,
+        management_role_required=True,
     ),
     RegistryEntry(
         name="afterglow_identity_application_credential_list",
