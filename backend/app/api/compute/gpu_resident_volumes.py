@@ -56,9 +56,7 @@ async def list_loans(resident_id: UUID, response: Response, principal: dict = De
 
 @router.post("/loans", status_code=202)
 async def borrow_volume(resident_id: UUID, body: BorrowVolume, principal: dict = Depends(require_project_write)):
-    return await loans.borrow(
-        principal, str(resident_id), str(body.volume_id), accept_transfer=body.accept_transfer
-    )
+    return await loans.borrow(principal, str(resident_id), str(body.volume_id), accept_transfer=body.accept_transfer)
 
 
 @router.post("/loans/new", status_code=202)

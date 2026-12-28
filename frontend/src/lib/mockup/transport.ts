@@ -1287,6 +1287,13 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	const storageSecrets = mockStorageSecrets(method, pathname, body); if (storageSecrets !== undefined) return storageSecrets;
 	const storageFiles = mockStorageFiles(method, pathname, body); if (storageFiles !== undefined) return storageFiles;
 	if (method === 'GET' && pathname === '/api/v1/volumes') return state.volumes;
+	const cloned = method === 'POST' ? state.volumes.find((item) => pathname === `/api/v1/volumes/${encodeURIComponent(item.id)}/clone`) : undefined;
+	if (cloned) {
+		const payload = body as { name?: string; size_gb?: number } | null;
+		const copy = { ...cloned, id: nextMockId(state.volumes.map((item) => item.id), 'mock-volume'), name: payload?.name ?? `${cloned.name}-copy`, size: payload?.size_gb ?? cloned.size, status: 'available', attachments: [] };
+		state.volumes.unshift(copy);
+		return copy;
+	}
 	if (method === 'POST' && pathname === '/api/v1/volumes') {
 		const payload = body as { name?: string; size_gb?: number } | null;
 		const volume = {

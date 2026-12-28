@@ -31,7 +31,9 @@ async def test_only_the_initialize_action_sends_the_formatting_script(monkeypatc
 
     monkeypatch.setattr(guest.gpu_resident_ssh, "run_status", run_status)
     ident = str(uuid4())
-    row = SimpleNamespace(id=ident, revision=1, access_user="booker", mount_path=f"/mnt/afterglow/booker/loan-{ident}/a")
+    row = SimpleNamespace(
+        id=ident, revision=1, access_user="booker", mount_path=f"/mnt/afterglow/booker/loan-{ident}/a"
+    )
     resident = SimpleNamespace(ssh_user="ubuntu", floating_ip="192.0.2.1")
     for action in ("borrow_init", "borrow_mount", "borrow_unmount"):
         await guest.run(resident, row, str(uuid4()), action, 1)

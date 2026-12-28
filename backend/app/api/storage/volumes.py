@@ -215,7 +215,9 @@ async def create_volume(
     options = {"volume_type": get_settings().gpu_resident_shared_volume_type} if req.multiattach else {}
     try:
         await emit_experience(experience, "stage.started", stage="native", status="running")
-        result = await asyncio.to_thread(cinder.create_empty_volume, conn, req.name, req.size_gb, req.availability_zone, **options)
+        result = await asyncio.to_thread(
+            cinder.create_empty_volume, conn, req.name, req.size_gb, req.availability_zone, **options
+        )
         await invalidate(f"afterglow:cinder:{pid}:volumes:v3")
         await rec(
             token_info,
@@ -264,9 +266,7 @@ async def clone_volume(
             cinder.clone_volume, conn, volume_id, req.name, req.size_gb, pid, allow_in_use=req.allow_in_use
         )
     except Exception as exc:
-        await rec(
-            token_info, conn, **record, status="failed", resource_id=volume_id, error_message=str(exc)[:500]
-        )
+        await rec(token_info, conn, **record, status="failed", resource_id=volume_id, error_message=str(exc)[:500])
         if isinstance(exc, cinder.VolumeCloneError):
             raise public(HTTPException(status_code=exc.status_code, detail=str(exc))) from exc
         logger.warning("Volume clone failed (volume=%s)", volume_id, exc_info=True)

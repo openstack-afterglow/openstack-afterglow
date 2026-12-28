@@ -298,8 +298,7 @@ if [[ ! $actual && $(wc -l <<< "$tree") -eq 1 && ! $(wipefs --noheadings --outpu
 fi
 """
 
-_BORROW_MOUNT = (
-    r"""
+_BORROW_MOUNT = r"""
 # The disk and optionally exactly one direct partition. Reject signatures
 # coexisting with the filesystem, holders, RAID, LVM, swap and unknown content.
 mapfile -t nodes <<< "$tree"
@@ -376,7 +375,6 @@ fi
 grant
 home_link add "$leaf" "$path" || exit 74
 """
-)
 
 BORROW_SCRIPT = _BORROW_FIND + _BORROW_MOUNT
 INITIALIZE_SCRIPT = _BORROW_FIND + _INITIALIZE + _BORROW_MOUNT

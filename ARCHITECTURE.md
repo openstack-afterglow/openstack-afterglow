@@ -2756,8 +2756,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "2f1ef027b280de0ef9135b1d5d17fdca583427bf74b1146d73221ca9379e7e6b",
-  "reviewed_at": "2026-12-28T09:53:33Z",
+  "source_sha256": "6d362bba0786fef15db2c8182aa6bea77d6de68966323851e49fe0b6460f6c5f",
+  "reviewed_at": "2026-12-28T09:56:40Z",
   "summary": "Reservation volumes: consented loans, new volumes formatted once (SQL150), cluster file system boundary, volume clone"
 }
 ```
