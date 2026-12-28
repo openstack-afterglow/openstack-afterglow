@@ -2754,9 +2754,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "0db03ac98eeb845612c5bdae4a3b398db582e91a9fddad22067d31429b052fba",
-  "reviewed_at": "2026-12-28T06:20:37Z",
-  "summary": "Existing login accounts can opt into rootless Docker (guest script, socket unit, docs)"
+  "source_sha256": "eec20249bb2ff08fdbebe7c2156efebe029fa4c7802deeb57c7154c2412ee453",
+  "reviewed_at": "2026-12-28T06:46:54Z",
+  "summary": "Guest test for existing-account rootless Docker; architecture unchanged"
 }
 ```
 <!-- architecture-review:end -->

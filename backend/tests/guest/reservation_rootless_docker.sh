@@ -93,13 +93,16 @@ for user in bob dana; do
     install -m 0600 -o "$user" -g "$user" /w/bob.pub "/home/$user/.ssh/authorized_keys"
     usermod -p '*' "$user"
 done
-sed -i '/^dana:/d' /etc/subuid /etc/subgid
+# carol has no ranges either and never uses it: what is added for her can be taken back completely.
+useradd -m -s /bin/bash carol
+sed -i '/^\(dana\|carol\):/d' /etc/subuid /etc/subgid
 useradd -m -s /usr/sbin/nologin svc
 systemctl start ssh
 # dana stays logged in while Afterglow arrives.
 ssh -F none -f -N -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes \
     -i /w/bob dana@127.0.0.1
-homes() { find /home/bob /home/dana -maxdepth 2 -type f ! -path '*/.docker/*' -exec sha256sum {} + | sort; }
+# Shell defaults and logins of the existing users (a login itself may add files such as ~/.cache/motd.legal-displayed).
+homes() { sha256sum /home/{bob,dana}/{.profile,.bashrc,.bash_logout,.ssh/authorized_keys} /etc/profile /etc/bash.bashrc /etc/environment; }
 homes > /w/homes
 cp /etc/subuid /w/subuid
 cp /etc/subgid /w/subgid
@@ -171,6 +174,7 @@ grant() { bash -c "$access" bash grant alice "$1" 20990101000000Z '' '' < /w/ali
 
 enrolled bob
 enrolled dana
+enrolled carol
 ! compgen -G '/etc/afterglow-rootless/users/svc-*' >/dev/null || fail 'a non-login account was enrolled'
 bob=$(id -u bob)
 [[ ! -e /var/lib/systemd/linger/bob ]] || fail 'linger was enabled for bob'
@@ -285,7 +289,10 @@ bash -c "$withdraw"
 for kind in uid gid; do
     [[ -z $(comm -23 <(sort /w/sub$kind) <(sort /etc/sub$kind)) ]] || fail "withdraw changed an existing sub$kind range"
 done
-grep -q '^dana:' /etc/subuid && fail 'the unused range of dana stayed'
+grep -q '^carol:' /etc/subuid /etc/subgid && fail 'the unused range of carol stayed'
+! compgen -G "$state/users/carol-*" >/dev/null || fail 'the record of carol stayed'
+grep -q '^dana:' /etc/subuid || fail 'the range under the rootless data of dana was taken away'
+grep -q '^subuid ' "$state"/users/dana-* || fail 'the kept range of dana is no longer recorded'
 grep -q '^subuid ' "$state"/users/bob-* 2>/dev/null && fail 'bob had a range of his own'
 if [[ $case_name == docker.io ]]; then
     rootful | cmp - /w/rootful || fail 'the rootful engine or its container changed by withdraw'
