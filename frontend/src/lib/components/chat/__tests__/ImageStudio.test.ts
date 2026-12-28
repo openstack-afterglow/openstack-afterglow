@@ -39,6 +39,18 @@ const owner = {
 /** A result that arrives from the waiting dots, rather than one restored or replayed. */
 const arrivedLive = (image: Element) => image.closest('[data-effect-live]')?.getAttribute('data-effect-live') === 'true';
 
+/** The options live in the composer overlay; the docked bar only holds the prompt. */
+async function openComposer() {
+	const trigger = await screen.findByRole('button', { name: t('imageStudio.composer.open') });
+	await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
+	await fireEvent.click(trigger);
+}
+async function openStudio(option: string = 'high') {
+	await openComposer();
+	return screen.findByRole('option', { name: option });
+}
+const showMine = () => fireEvent.click(screen.getByRole('tab', { name: t('imageStudio.gallery.mine') }));
+
 function spanEvents(captured: CapturedFlowExperience, context: experience.ExperienceContext) {
 	return captured.events.filter((event) => 'span_id' in event && event.span_id === context.spanId);
 }
@@ -67,7 +79,7 @@ afterEach(() => { cleanup(); initLocale('ko'); vi.restoreAllMocks(); vi.unstubAl
 describe('Image Studio', () => {
 	it('revalidates cached models and their last capabilities in parallel without blocking the draft', async () => {
 		const cached = render(ImageStudio);
-		await screen.findByRole('option', { name: 'high' });
+		await openStudio();
 		cached.unmount();
 		const freshModels = Promise.withResolvers<ImageStudioModule.ImageModel[]>();
 		const freshOptions = Promise.withResolvers<ImageStudioModule.ImageCapabilities>();
@@ -75,6 +87,7 @@ describe('Image Studio', () => {
 		api.capabilities.mockReturnValueOnce(freshOptions.promise);
 		render(ImageStudio);
 		await waitFor(() => expect(api.capabilities).toHaveBeenCalledTimes(2));
+		await openStudio();
 		expect(api.models.mock.calls[1][1]).toBe(false);
 		expect(api.capabilities.mock.calls[1][2]).toBe(false);
 		const example = screen.getByRole('button', { name: t('imageStudio.gallery.example.cat.label') });
@@ -92,7 +105,7 @@ describe('Image Studio', () => {
 
 	it('opts in for one run without changing the next request', async () => {
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'high' });
+		await openStudio();
 		const share = screen.getByRole('checkbox', { name: t('imageStudio.gallery.share') });
 		expect(share).toHaveProperty('checked', false);
 		await fireEvent.click(share);
@@ -109,7 +122,7 @@ describe('Image Studio', () => {
 			model: { id: 1, name: 'model', display_name: 'Image Model' },
 			options: { size: '1024x1024', quality: 'high', n: 1 },
 			usage: { input_tokens: 25, output_tokens: 100, total_tokens: 125, credits: '0.01', cost_usd: '0.01' },
-			images: []
+			images: [{ asset_id: `asset-${run_id}`, mime_type: 'image/png', width: 1536, height: 1024, url: '' }]
 		});
 		api.gallery.mockResolvedValueOnce({ items: [item('shared-1', 'A shared picture')], next: 'cursor-1' })
 			.mockResolvedValueOnce({ items: [item('shared-2', 'A second shared picture')], next: null })
@@ -124,6 +137,11 @@ describe('Image Studio', () => {
 		expect(screen.queryByText('A shared picture')).toBeNull();
 		expect(screen.queryByText('A second shared picture')).toBeNull();
 		expect(screen.getByText(t('imageStudio.gallery.privateStatus'))).toBeTruthy();
+		// Switching back shows the cached page without asking the server again.
+		await fireEvent.click(screen.getByRole('tab', { name: t('imageStudio.gallery.shared') }));
+		await screen.findByText('A second shared picture');
+		expect(api.gallery).toHaveBeenCalledTimes(3);
+		expect(screen.getByText('A shared picture').closest<HTMLElement>('.tile')!.getAttribute('data-ratio')).toBe('1.500');
 	});
 
 	const limits = { min_pixels: 655360, max_pixels: 8294400, dimension_multiple: 16, max_edge: 3840, max_aspect_ratio: 3 };
@@ -163,7 +181,7 @@ describe('Image Studio', () => {
 		api.capabilities.mockResolvedValue(openaiCapabilities);
 		api.usage.mockResolvedValue({ prompt_tokens: 123, completion_tokens: 7024, raw_cost: '0.211335', credited_cost: '0.24', components: [] });
 		render(ImageStudio);
-		await screen.findByRole('option', { name: t('imageStudio.quality.xhigh') });
+		await openStudio(t('imageStudio.quality.xhigh'));
 		await fireEvent.change(screen.getByLabelText(t('imageStudio.size')), { target: { value: 'custom' } });
 		await fireEvent.input(screen.getByLabelText(t('imageStudio.prompt')), { target: { value: 'Forest' } });
 		const custom = screen.getByRole('textbox', { name: t('imageStudio.options.custom') });
@@ -202,7 +220,7 @@ describe('Image Studio', () => {
 				segment_id: 'image', source: 'media', model_name: 'image-model', metadata: { size: '1024x1024', quality: 'high' } }]
 		} satisfies ImageStudioModule.ImageUsage);
 		render(ImageStudio);
-		await screen.findByRole('option', { name: t('imageStudio.quality.high') });
+		await openStudio(t('imageStudio.quality.high'));
 		await fireEvent.input(screen.getByLabelText(t('imageStudio.prompt')), { target: { value: 'A tree' } });
 		await fireEvent.change(screen.getByLabelText(t('imageStudio.imageCount')), { target: { value: '2' } });
 		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.createImage') }));
@@ -217,7 +235,7 @@ describe('Image Studio', () => {
 			output_assets: [{ asset_id: 'asset-1', size_bytes: 5, mime_type: mime }] });
 		api.download.mockResolvedValue(new Blob(['fixture'], { type: mime }));
 		const { container } = render(ImageStudio);
-		await screen.findByRole('option', { name: format.toUpperCase() });
+		await openStudio(format.toUpperCase());
 		await fireEvent.input(screen.getByLabelText(t('imageStudio.prompt')), { target: { value: 'Forest' } });
 		await fireEvent.change(screen.getByLabelText(t('imageStudio.imageCount')), { target: { value: '2' } });
 		await fireEvent.change(screen.getByLabelText(t('imageStudio.options.format')), { target: { value: format } });
@@ -234,7 +252,7 @@ describe('Image Studio', () => {
 			...openaiCapabilities, image_svg_author_models: [{ model: 'gpt-6.2-sol', reasoning_efforts: ['low', 'high'] }]
 		});
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'SVG' });
+		await openStudio('SVG');
 		expect(screen.queryByLabelText(t('imageStudio.advanced.svgAuthor'))).toBeNull();
 		await fireEvent.change(screen.getByLabelText(t('imageStudio.options.format')), { target: { value: 'svg' } });
 		await fireEvent.change(screen.getByLabelText(t('imageStudio.advanced.svgAuthor')), { target: { value: 'gpt-6.2-sol' } });
@@ -250,7 +268,7 @@ describe('Image Studio', () => {
 		initLocale('bn');
 		api.capabilities.mockResolvedValue(openaiCapabilities);
 		render(ImageStudio);
-		await screen.findByRole('option', { name: t('imageStudio.options.custom') });
+		await openStudio(t('imageStudio.options.custom'));
 		await fireEvent.change(screen.getByLabelText(t('imageStudio.size')), { target: { value: 'custom' } });
 		const note = await screen.findByText(/৩:১/);
 		expect(note.textContent).toContain('৩,৮৪০');
@@ -267,7 +285,7 @@ describe('Image Studio', () => {
 			.mockReturnValueOnce('blob:second')
 			.mockReturnValueOnce('blob:third');
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'PNG' });
+		await openStudio('PNG');
 		await fireEvent.input(screen.getByLabelText(t('imageStudio.prompt')), { target: { value: 'A tree' } });
 		await fireEvent.change(screen.getByLabelText(t('imageStudio.inputImage')), {
 			target: { files: ['first.png', 'second.png', 'third.png'].map((name) => new File(['pixels'], name, { type: 'image/png' })) }
@@ -304,7 +322,7 @@ describe('Image Studio', () => {
 		api.upload.mockImplementation(async (file: File) => ({ id: file.name, name: file.name }));
 		const file = (name: string) => new File(['pixels'], name, { type: 'image/png' });
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'GIF' });
+		await openStudio('GIF');
 		await fireEvent.input(screen.getByLabelText(t('imageStudio.prompt')), { target: { value: 'A tree' } });
 		await fireEvent.change(screen.getByLabelText(t('imageStudio.inputImage')), { target: { files: [file('first.png'), file('second.png')] } });
 		await screen.findByText(t('imageStudio.uploadComplete', { name: 'second.png' }));
@@ -419,6 +437,7 @@ describe('Image Studio', () => {
 		try {
 			await waitFor(() => expect(api.capabilities).toHaveBeenCalled());
 			const context = (api.capabilities.mock.calls[0][1] as ImageStudioModule.ImageApiScope).experience!;
+			await openComposer();
 			await fireEvent.change(screen.getByRole('combobox', { name: t('imageStudio.model') }), { target: { value: '2' } });
 			await screen.findByRole('option', { name: t('imageStudio.quality.high') });
 			pending.reject(new ApiError(422, 'PRIVATE-OBSOLETE-IMAGE-ERROR'));
@@ -441,7 +460,7 @@ describe('Image Studio', () => {
 		let sequence = 0;
 		vi.mocked(URL.createObjectURL).mockImplementation(() => `blob:preserved-${++sequence}`);
 		render(ImageStudio);
-		await screen.findByRole('option', { name: t('imageStudio.quality.high') });
+		await openStudio(t('imageStudio.quality.high'));
 		await fireEvent.input(screen.getByRole('textbox', { name: t('imageStudio.prompt') }), { target: { value: 'Keep this composition' } });
 		await fireEvent.change(screen.getByRole('combobox', { name: t('imageStudio.qualityLabel') }), { target: { value: 'medium' } });
 		await fireEvent.change(screen.getByRole('combobox', { name: t('imageStudio.imageCount') }), { target: { value: '2' } });
@@ -454,7 +473,7 @@ describe('Image Studio', () => {
 		refreshLumenAuth('refreshed-token');
 		await waitFor(() => expect(screen.getByRole('button', { name: t('imageStudio.createImage') }).hasAttribute('disabled')).toBe(true));
 		expect(screen.getByLabelText(t('imageStudio.inputImage')).hasAttribute('disabled')).toBe(true);
-		expect(screen.getByRole('combobox', { name: t('imageStudio.size') }).hasAttribute('disabled')).toBe(true);
+		expect(screen.getByRole('combobox', { name: t('imageStudio.size'), hidden: true }).hasAttribute('disabled')).toBe(true);
 		expect(screen.queryByRole('img', { name: t('imageStudio.generatedImage') })).toBeNull();
 		expect(screen.queryByRole('img', { name: t('imageStudio.inputPreview') })).toBeNull();
 		expect(URL.revokeObjectURL).not.toHaveBeenCalled();
@@ -464,10 +483,10 @@ describe('Image Studio', () => {
 		expect(api.upload).toHaveBeenCalledTimes(1);
 		grantLumen('lumen-images_user', 'lumen-assets_editor');
 		expect((await screen.findByRole('img', { name: t('imageStudio.generatedImage') })).getAttribute('src')).toBe(output);
-		expect(screen.getByRole('img', { name: t('imageStudio.inputPreview') }).getAttribute('src')).toBe(input);
+		expect(screen.getByRole('img', { name: t('imageStudio.inputPreview'), hidden: true }).getAttribute('src')).toBe(input);
 		expect((screen.getByRole('textbox', { name: t('imageStudio.prompt') }) as HTMLTextAreaElement).value).toBe('Keep this composition');
-		expect((screen.getByRole('combobox', { name: t('imageStudio.qualityLabel') }) as HTMLSelectElement).value).toBe('medium');
-		expect((screen.getByRole('combobox', { name: t('imageStudio.imageCount') }) as HTMLSelectElement).value).toBe('2');
+		expect((screen.getByRole('combobox', { name: t('imageStudio.qualityLabel'), hidden: true }) as HTMLSelectElement).value).toBe('medium');
+		expect((screen.getByRole('combobox', { name: t('imageStudio.imageCount'), hidden: true }) as HTMLSelectElement).value).toBe('2');
 		expect(api.models).toHaveBeenCalledTimes(1);
 		expect(api.capabilities).toHaveBeenCalledTimes(1);
 		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.createImage') }));
@@ -478,7 +497,7 @@ describe('Image Studio', () => {
 		const upload = Promise.withResolvers<{ id: string; name: string }>();
 		api.upload.mockReturnValueOnce(upload.promise);
 		render(ImageStudio);
-		await screen.findByRole('option', { name: t('imageStudio.quality.high') });
+		await openStudio(t('imageStudio.quality.high'));
 		await fireEvent.change(screen.getByLabelText(t('imageStudio.inputImage')), { target: { files: [new File(['pixels'], 'source.png', { type: 'image/png' })] } });
 		const signal: AbortSignal = api.upload.mock.calls[0][2];
 		pendingLumen();
@@ -495,7 +514,7 @@ describe('Image Studio', () => {
 		const admission = Promise.withResolvers<{ run_id: string; status: string }>();
 		api.submit.mockReturnValueOnce(admission.promise);
 		render(ImageStudio);
-		await screen.findByRole('option', { name: t('imageStudio.quality.high') });
+		await openStudio(t('imageStudio.quality.high'));
 		await fireEvent.input(screen.getByRole('textbox', { name: t('imageStudio.prompt') }), { target: { value: 'sunset' } });
 		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.createImage') }));
 		pendingLumen();
@@ -519,7 +538,7 @@ describe('Image Studio', () => {
 		api.run.mockResolvedValue({ run_id: 'run-1', status: 'running', terminal: false, output_assets: [] });
 		const view = render(ImageStudio);
 		try {
-			await screen.findByRole('option', { name: t('imageStudio.quality.high') });
+			await openStudio(t('imageStudio.quality.high'));
 			await fireEvent.input(screen.getByRole('textbox', { name: t('imageStudio.prompt') }), { target: { value: 'sunset' } });
 			vi.useFakeTimers();
 			await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.createImage') }));
@@ -542,7 +561,7 @@ describe('Image Studio', () => {
 		const state = vi.spyOn(experience, 'experienceState');
 		const view = render(ImageStudio);
 		try {
-			await screen.findByRole('option', { name: t('imageStudio.quality.high') });
+			await openStudio(t('imageStudio.quality.high'));
 			await fireEvent.input(screen.getByRole('textbox', { name: t('imageStudio.prompt') }), { target: { value: 'private-prompt' } });
 			vi.useFakeTimers();
 			await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.createImage') }));
@@ -559,7 +578,7 @@ describe('Image Studio', () => {
 
 	it.each(['project', 'user', 'logout', 'switching'] as const)('clears input and output on actual %s transition', async (transition) => {
 		render(ImageStudio);
-		await screen.findByRole('option', { name: t('imageStudio.quality.high') });
+		await openStudio(t('imageStudio.quality.high'));
 		await fireEvent.input(screen.getByRole('textbox', { name: t('imageStudio.prompt') }), { target: { value: 'sunset' } });
 		await fireEvent.change(screen.getByLabelText(t('imageStudio.inputImage')), { target: { files: [new File(['pixels'], 'source.png', { type: 'image/png' })] } });
 		await screen.findByText(t('imageStudio.uploadComplete', { name: 'source.png' }));
@@ -579,7 +598,7 @@ describe('Image Studio', () => {
 		let sequence = 0;
 		vi.mocked(URL.createObjectURL).mockImplementation(() => `blob:revocation-${++sequence}`);
 		render(ImageStudio);
-		await screen.findByRole('option', { name: t('imageStudio.quality.high') });
+		await openStudio(t('imageStudio.quality.high'));
 		await fireEvent.input(screen.getByRole('textbox', { name: t('imageStudio.prompt') }), { target: { value: 'sunset' } });
 		await fireEvent.change(screen.getByLabelText(t('imageStudio.inputImage')), { target: { files: [new File(['pixels'], 'source.png', { type: 'image/png' })] } });
 		await screen.findByText(t('imageStudio.uploadComplete', { name: 'source.png' }));
@@ -590,8 +609,8 @@ describe('Image Studio', () => {
 			grantLumen('lumen-assets_editor');
 			await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith(output));
 			expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(input);
-			expect(screen.getByRole('img', { name: t('imageStudio.inputPreview') })).toBeTruthy();
-			expect(screen.getByRole('button', { name: t('imageStudio.replaceImage') }).hasAttribute('disabled')).toBe(false);
+			expect(screen.getByRole('img', { name: t('imageStudio.inputPreview'), hidden: true })).toBeTruthy();
+			expect(screen.getByRole('button', { name: t('imageStudio.replaceImage'), hidden: true }).hasAttribute('disabled')).toBe(false);
 		} else {
 			grantLumen('lumen-images_user');
 			await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith(input));
@@ -604,7 +623,7 @@ describe('Image Studio', () => {
 		api.submit.mockRejectedValue(new Error('lost response'));
 		const style = IMAGE_STUDIO_STYLES.find((candidate) => candidate.id === 'cinematic')!;
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'Image Model' });
+		await openStudio('Image Model');
 		await fireEvent.input(screen.getByRole('textbox', { name: t('imageStudio.prompt') }), { target: { value: 'My unchanged draft' } });
 		await fireEvent.click(screen.getByRole('button', { name: t(style.labelKey) }));
 		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.createImage') }));
@@ -627,7 +646,7 @@ describe('Image Studio', () => {
 		api.run.mockResolvedValue({ run_id: 'run-1', status: 'waiting_resource', terminal: false, output_assets: [] });
 		const view = render(ImageStudio);
 		try {
-			await screen.findByRole('option', { name: t('imageStudio.quality.high') });
+			await openStudio(t('imageStudio.quality.high'));
 			await fireEvent.input(screen.getByRole('textbox', { name: t('imageStudio.prompt') }), { target: { value: 'orange dusk' } });
 			vi.useFakeTimers();
 			vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
@@ -683,7 +702,7 @@ describe('Image Studio', () => {
 
 	it('submits a ready generation, displays owned output and restores it from local history', async () => {
 		const mounted = render(ImageStudio);
-		await screen.findByRole('option', { name: 'Image Model' });
+		await openStudio('Image Model');
 		await fireEvent.input(screen.getByRole('textbox', { name: /프롬프트/ }), { target: { value: 'orange dusk' } });
 		await fireEvent.click(screen.getByRole('button', { name: '이미지 만들기' }));
 		await waitFor(() => expect(api.submit).toHaveBeenCalledWith('generations', expect.objectContaining({ model_id: '1', prompt: 'orange dusk', size: '1024x1024', quality: 'high', n: 1 }), { token: 'token', projectId: 'project-1' }, expect.any(String), expect.any(AbortSignal)));
@@ -692,6 +711,7 @@ describe('Image Studio', () => {
 		expect(api.download).toHaveBeenCalledWith('asset-1', { token: 'token', projectId: 'project-1' }, expect.anything());
 		mounted.unmount();
 		render(ImageStudio);
+		await showMine();
 		const historicalImage = await screen.findByRole('img', { name: '생성된 이미지' });
 		expect(arrivedLive(historicalImage)).toBe(false);
 		expect(api.run).toHaveBeenCalledWith('run-1', { token: 'token', projectId: 'project-1' });
@@ -700,7 +720,7 @@ describe('Image Studio', () => {
 	it('does not animate an already completed admission replay', async () => {
 		api.submit.mockResolvedValueOnce({ run_id: 'run-1', status: 'completed' });
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'high' });
+		await openStudio();
 		await fireEvent.input(screen.getByRole('textbox', { name: /프롬프트/ }), { target: { value: 'orange dusk' } });
 		await fireEvent.click(screen.getByRole('button', { name: '이미지 만들기' }));
 		const replayedImage = await screen.findByRole('img', { name: '생성된 이미지' });
@@ -708,19 +728,23 @@ describe('Image Studio', () => {
 	});
 
 	it('does not replay the live entrance when the same result is selected from history', async () => {
+		sessionStorage.setItem('afterglow:image-studio:user-1:project-1', JSON.stringify(['run-2']));
+		api.run.mockImplementation(async (id: string) => ({ run_id: id, status: 'completed', terminal: true, output_assets: [{ asset_id: `asset-of-${id}`, size_bytes: 5, download_url: '', mime_type: 'image/png' }] }));
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'high' });
+		await openStudio();
 		await fireEvent.input(screen.getByRole('textbox', { name: /프롬프트/ }), { target: { value: 'orange dusk' } });
 		await fireEvent.click(screen.getByRole('button', { name: '이미지 만들기' }));
 		await screen.findByRole('img', { name: '생성된 이미지' });
-		await fireEvent.click(screen.getByRole('button', { name: /run-1/ }));
+		// Another job of this browser takes the front; the first one stays selectable as a tile.
+		await fireEvent.click(screen.getByRole('button', { name: /run-2/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: /run-1/ }));
 		const selectedImage = await screen.findByRole('img', { name: '생성된 이미지' });
 		expect(arrivedLive(selectedImage)).toBe(false);
 	});
 
 	it('uploads input without a mode choice and isolates input and history across projects', async () => {
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'high' });
+		await openStudio();
 		await fireEvent.input(screen.getByRole('textbox', { name: /프롬프트/ }), { target: { value: 'make it warmer' } });
 		await fireEvent.change(screen.getByLabelText('입력 이미지'), { target: { files: [new File(['pixels'], 'source.png', { type: 'image/png' })] } });
 		await screen.findByText('업로드 완료: source.png');
@@ -742,7 +766,7 @@ describe('Image Studio', () => {
 		const pixel = IMAGE_STUDIO_STYLES.find((style) => style.id === 'pixel-art')!;
 		api.submit.mockRejectedValueOnce(new Error('lost')).mockRejectedValueOnce(new Error('lost')).mockRejectedValueOnce(new Error('lost'));
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'high' });
+		await openStudio();
 		const promptBox = screen.getByRole('textbox', { name: /프롬프트/ }) as HTMLTextAreaElement;
 		await fireEvent.input(promptBox, { target: { value: 'orange dusk' } });
 		await fireEvent.click(screen.getByRole('button', { name: t(cinematic.labelKey) }));
@@ -775,7 +799,7 @@ describe('Image Studio', () => {
 		vi.mocked(URL.createObjectURL).mockImplementation(() => `blob:input-${++created}`);
 		api.upload.mockImplementation(async (file: File) => ({ id: `asset-${file.name}`, name: file.name, mime_type: 'image/png' }));
 		const mounted = render(ImageStudio);
-		await screen.findByRole('option', { name: 'Image Model' });
+		await openStudio('Image Model');
 		const fileInput = screen.getByLabelText('입력 이미지');
 		await fireEvent.change(fileInput, { target: { files: [new File(['a'], 'first.png', { type: 'image/png' })] } });
 		expect((await screen.findByRole('img', { name: '입력 이미지 미리보기' })).getAttribute('src')).toBe('blob:input-1');
@@ -800,9 +824,10 @@ describe('Image Studio', () => {
 		const upload = Promise.withResolvers<{ id: string; name: string; mime_type: string }>();
 		api.upload.mockReturnValueOnce(upload.promise);
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'high' });
+		await openStudio();
 		await fireEvent.change(screen.getByLabelText('입력 이미지'), { target: { files: [new File(['pixels'], 'source.png', { type: 'image/png' })] } });
 		await screen.findByText('입력 이미지를 업로드하는 중…');
+		await showMine();
 		expect(screen.getAllByRole('status').some((status) => status.textContent?.trim() === '입력 이미지를 업로드하는 중…')).toBe(true);
 		await fireEvent.click(screen.getByRole('button', { name: /run-2/ }));
 		await waitFor(() => expect(api.run).toHaveBeenCalledWith('run-2', { token: 'token', projectId: 'project-1' }));
@@ -817,7 +842,7 @@ describe('Image Studio', () => {
 		api.models.mockResolvedValue([{ ...ready, provider_id: 1, provider: 'OpenAI' }, { ...ready, id: 2, provider_id: 2, provider: 'Gemini' }]);
 		api.capabilities.mockImplementation(async (id: number) => ({ available_image_variants: ['1024x1024:high'], max_image_count: id === 2 ? 1 : 4 }));
 		render(ImageStudio);
-		await screen.findByRole('option', { name: '3' });
+		await openStudio('3');
 		await fireEvent.change(screen.getByRole('combobox', { name: '이미지 수' }), { target: { value: '3' } });
 		await fireEvent.input(screen.getByLabelText(t('imageStudio.prompt')), { target: { value: 'Forest' } });
 		const create = screen.getByRole('button', { name: t('imageStudio.createImage') });
@@ -834,7 +859,7 @@ describe('Image Studio', () => {
 	it('reuses an intent key after a lost response but changes it when the draft changes', async () => {
 		api.submit.mockRejectedValueOnce(new Error('response lost')).mockRejectedValueOnce(new Error('response lost'));
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'high' });
+		await openStudio();
 		await fireEvent.input(screen.getByRole('textbox', { name: /프롬프트/ }), { target: { value: 'sunrise' } });
 		await fireEvent.click(screen.getByRole('button', { name: '이미지 만들기' }));
 		await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(1));
@@ -851,7 +876,7 @@ describe('Image Studio', () => {
 	it('keeps a reference-generation input after a provider rejection and changes intent when the image is removed', async () => {
 		api.submit.mockRejectedValueOnce(new ApiError(422, 'image input token price is unavailable'));
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'high' });
+		await openStudio();
 		await fireEvent.change(screen.getByLabelText('입력 이미지'), { target: { files: [new File(['pixels'], 'reference.png', { type: 'image/png' })] } });
 		await screen.findByText('업로드 완료: source.png');
 		await fireEvent.input(screen.getByRole('textbox', { name: /프롬프트/ }), { target: { value: '이 캐릭터를 참고해서 새로운 우주 배경의 포스터를 그려줘.' } });
@@ -874,7 +899,7 @@ describe('Image Studio', () => {
 		const upload = Promise.withResolvers<{ id: string; name: string; mime_type: string }>();
 		api.upload.mockReturnValueOnce(upload.promise);
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'high' });
+		await openStudio();
 		await fireEvent.input(screen.getByRole('textbox', { name: /프롬프트/ }), { target: { value: '새로운 풍경을 그려줘.' } });
 		await fireEvent.change(screen.getByLabelText('입력 이미지'), { target: { files: [new File(['pixels'], 'source.png', { type: 'image/png' })] } });
 		await screen.findByText('입력 이미지를 업로드하는 중…');
@@ -896,7 +921,7 @@ describe('Image Studio', () => {
 	it('retains a failed upload and requires explicit removal before a text-only request', async () => {
 		api.upload.mockRejectedValueOnce(new Error('upload unavailable'));
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'high' });
+		await openStudio();
 		await fireEvent.input(screen.getByRole('textbox', { name: /프롬프트/ }), { target: { value: '첨부 이미지의 배경만 바꿔줘.' } });
 		await fireEvent.change(screen.getByLabelText('입력 이미지'), { target: { files: [new File(['pixels'], 'source.png', { type: 'image/png' })] } });
 		await screen.findByText(/입력 이미지 업로드 실패/);
@@ -918,7 +943,7 @@ describe('Image Studio', () => {
 		api.run.mockImplementation(async () => ({ run_id: 'run-1', status: canceled ? 'canceled' : 'running', terminal: canceled, output_assets: [] }));
 		api.cancel.mockImplementation(async () => { canceled = true; return {}; });
 		render(ImageStudio);
-		await screen.findByRole('option', { name: 'high' });
+		await openStudio();
 		await fireEvent.input(screen.getByRole('textbox', { name: /프롬프트/ }), { target: { value: 'cloud' } });
 		await waitFor(() => expect(screen.getByRole('button', { name: t('imageStudio.createImage') }).hasAttribute('disabled')).toBe(false));
 		await fireEvent.click(screen.getByRole('button', { name: '이미지 만들기' }));
@@ -934,6 +959,54 @@ describe('Image Studio', () => {
 		expect(api.cancel).toHaveBeenCalledWith('run-1', { token: 'token', projectId: 'project-1' });
 		expect(screen.queryByLabelText(t('imageStudio.developing'))).toBeNull();
 		expect(screen.queryByRole('img', { name: t('imageStudio.generatedImage') })).toBeNull();
+	});
+});
+
+describe('Image Studio composer', () => {
+	it('centers the same input when typing starts, and Escape keeps the draft', async () => {
+		render(ImageStudio);
+		const box = screen.getByRole('textbox', { name: t('imageStudio.prompt') }) as HTMLTextAreaElement;
+		await waitFor(() => expect(box.disabled).toBe(false));
+		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(screen.queryByRole('combobox', { name: t('imageStudio.model') })).toBeNull();
+		box.focus();
+		await fireEvent.input(box, { target: { value: '달빛' } });
+		const dialog = await screen.findByRole('dialog', { name: t('imageStudio.newImage') });
+		// The node is not replaced: focus and an IME composition survive the move.
+		expect(within(dialog).getByRole('textbox', { name: t('imageStudio.prompt') })).toBe(box);
+		expect(document.activeElement).toBe(box);
+		expect(within(dialog).getByRole('combobox', { name: t('imageStudio.model') })).toBeTruthy();
+		await fireEvent.keyDown(box, { key: 'Escape' });
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+		expect(box.value).toBe('달빛');
+		expect(document.activeElement).toBe(box);
+		expect(api.submit).not.toHaveBeenCalled();
+	});
+
+	it('closes after an accepted request and stays open with the reason after a rejected one', async () => {
+		api.submit.mockRejectedValueOnce(new ApiError(422, 'bad size'));
+		render(ImageStudio);
+		await openStudio();
+		await fireEvent.input(screen.getByRole('textbox', { name: t('imageStudio.prompt') }), { target: { value: 'harbor' } });
+		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.createImage') }));
+		expect((await screen.findByRole('alert')).textContent).toContain('bad size');
+		expect(screen.getByRole('dialog')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.createImage') }));
+		await screen.findByRole('img', { name: t('imageStudio.generatedImage') });
+		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(screen.getByRole('tab', { name: t('imageStudio.gallery.mine') }).getAttribute('aria-selected')).toBe('true');
+	});
+
+	it('shows earlier failed jobs of this browser as tiles that can be removed from the list', async () => {
+		sessionStorage.setItem('afterglow:image-studio:user-1:project-1', JSON.stringify(['run-1', 'run-old']));
+		api.run.mockImplementation(async (id: string) => ({ run_id: id, status: id === 'run-old' ? 'failed' : 'completed', terminal: true, output_assets: [] }));
+		render(ImageStudio);
+		await showMine();
+		const tile = await screen.findByRole('button', { name: new RegExp(`run-old.*${t('imageStudio.status.failed')}`) });
+		expect(tile).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.gallery.dismissJob') }));
+		expect(screen.queryByRole('button', { name: /run-old/ })).toBeNull();
+		expect(sessionStorage.getItem('afterglow:image-studio:user-1:project-1')).toBe(JSON.stringify(['run-1']));
 	});
 });
 

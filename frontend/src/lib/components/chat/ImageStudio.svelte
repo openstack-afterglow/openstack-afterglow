@@ -837,11 +837,12 @@
 	const resultRatio = (assetId: string) => measuredRatios[assetId] ?? tileRatio({ asset_id: assetId }, runContext?.size);
 </script>
 
-{#snippet resultCaption()}
+{#snippet resultCaption(index: number)}
 	<span class="caption">
 		{#if runContext?.prompt}<span class="caption-prompt">{runContext.prompt}</span>{/if}
 		{#if runContext?.model || currentRun?.model_name}<span>{t('imageStudio.model')}: {runContext?.model || currentRun?.model_name}</span>{/if}
-		{#if usageText}<span>{usageText}</span>{/if}
+		<!-- Usage is per request, so only its first picture carries it. -->
+		{#if usageText && index === 0}<span>{usageText}</span>{/if}
 	</span>
 {/snippet}
 
@@ -897,7 +898,7 @@
 								{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => retryPreview(asset.asset_id)}>{t('imageStudio.retry')}</Button>{/snippet}
 							</ImageEffectBox>
 							{#if !brokenPreviews.includes(asset.asset_id)}
-								<button type="button" class="tile-open" aria-label={t('imageStudio.gallery.details')} onclick={() => open(viewerTarget(currentRun!.run_id, asset))}>{@render resultCaption()}</button>
+								<button type="button" class="tile-open" aria-label={t('imageStudio.gallery.details')} onclick={() => open(viewerTarget(currentRun!.run_id, asset))}>{@render resultCaption(index)}</button>
 							{/if}
 						</div>
 					{:else}
@@ -907,10 +908,10 @@
 								<span class="tile-failure">{t('imageStudio.gallery.imageUnavailable')}</span>
 							{:else}
 								<LazyImage cache={imageCache} cacheKey={source.key} load={source.load} mime={asset.mime_type} assetId={asset.asset_id} alt={t('imageStudio.generatedImage')}
-									onload={() => { measuredRatios = { ...measuredRatios }; }}
+									onsize={(width, height) => { measuredRatios = { ...measuredRatios, [asset.asset_id]: width / height }; }}
 									onerror={(cause) => { brokenPreviews = [...brokenPreviews, asset.asset_id]; if (cause) error = t('imageStudio.previewLoadFailed', { message: message(cause) }); }} />
 							{/if}
-							{@render resultCaption()}
+							{@render resultCaption(index)}
 						</button>
 					{/if}
 				{/each}

@@ -3,13 +3,14 @@
 	import type { ImageCache, ImageLoader } from './imageCache';
 	import { rememberImageRatio } from './galleryLayout';
 
-	let { cache, cacheKey, load, mime, alt = '', assetId = '', eager = false, fit = 'cover', onerror, onload }: {
+	let { cache, cacheKey, load, mime, alt = '', assetId = '', eager = false, fit = 'cover', onerror, onload, onsize }: {
 		cache: ImageCache; cacheKey: string; load: ImageLoader; mime: string; alt?: string; assetId?: string;
 		/** Load at once instead of waiting for the viewport. */
 		eager?: boolean;
 		fit?: 'cover' | 'contain';
 		onerror?: (cause?: unknown) => void;
 		onload?: (url: string) => void;
+		onsize?: (width: number, height: number) => void;
 	} = $props();
 
 	let near = $state(false);
@@ -37,10 +38,13 @@
 		/* A credential refresh changes the loader, not the image. */
 		const [loader, type] = untrack(() => [load, mime] as const);
 		const unsubscribe = cache.subscribe(key, type, loader, (state) => {
-			if ('url' in state) {
-				url = state.url;
-				onload?.(state.url);
-			} else onerror?.(state.error);
+			// A cached image answers inside this effect: callbacks must not become its dependencies.
+			untrack(() => {
+				if ('url' in state) {
+					url = state.url;
+					onload?.(state.url);
+				} else onerror?.(state.error);
+			});
 		});
 		return () => {
 			unsubscribe();
@@ -52,7 +56,7 @@
 <span class="lazy" use:watch>
 	{#if url}
 		<img src={url} {alt} decoding="async" class:fade={!cached} style:object-fit={fit}
-			onload={(event) => { const image = event.currentTarget as HTMLImageElement; rememberImageRatio(assetId, image.naturalWidth, image.naturalHeight); }}
+			onload={(event) => { const image = event.currentTarget as HTMLImageElement; rememberImageRatio(assetId, image.naturalWidth, image.naturalHeight); if (image.naturalWidth && image.naturalHeight) onsize?.(image.naturalWidth, image.naturalHeight); }}
 			onerror={() => onerror?.()} />
 	{/if}
 </span>
