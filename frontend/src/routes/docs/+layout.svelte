@@ -18,6 +18,7 @@
 	import { refMessages } from '$lib/docs/ref';
 	import { CHANGELOG_PATH, docsPathHref, docsTabFor, MCP_BASE, mcpPages } from '$lib/docs/ref/pages';
 	import { releaseAnchor } from '$lib/docs/changelog';
+	import { tutorialHref, tutorialLocale, tutorialMessages } from '$lib/services/catalog';
 	import ThemeSelect from '$lib/components/ThemeSelect.svelte';
 
 	let { children, data }: { children: Snippet; data: LayoutData } = $props();
@@ -91,6 +92,7 @@
 	{:else}
 	<nav aria-label={messages.serviceDocs} class="docs-navigation">
 		<a href={docsHref(undefined, locale, $page.url)} aria-current={!currentSlug && $page.url.pathname === '/docs' ? 'page' : undefined} class:current={!currentSlug && $page.url.pathname === '/docs'}>{messages.docsHome}</a>
+		<a href={tutorialHref('', tutorialLocale(locale), $page.url)}>{tutorialMessages[tutorialLocale(locale)].title}</a>
 		{#each docCategories as category (category.id)}
 			<div class="nav-group">
 				<p>{category.label}</p>

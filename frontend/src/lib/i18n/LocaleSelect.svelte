@@ -12,13 +12,14 @@
 		variant?: 'compact' | 'labelled';
 		/** Documentation supplies shareable language links; navigation persists the same app preference. */
 		locale?: Locale;
+		locales?: readonly Locale[];
 		label?: string;
 		href?: (locale: Locale) => string;
 		open?: boolean;
 		class?: string;
 	}
 
-	let { id, variant = 'compact', locale, label, href, open = $bindable(false), class: className = '' }: Props = $props();
+	let { id, variant = 'compact', locale, locales = LOCALES, label, href, open = $bindable(false), class: className = '' }: Props = $props();
 	let menu = $state<HTMLDetailsElement | null>(null);
 	let trigger = $state<HTMLElement | null>(null);
 	let choices = $state<HTMLDivElement | null>(null);
@@ -114,7 +115,7 @@
 		<svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" /></svg>
 	</summary>
 	<div bind:this={choices} class="locale-menu" role="group" aria-label={languageLabel} style:left={menuLeft === null ? undefined : `${menuLeft}px`} style:right={menuLeft === null ? undefined : 'auto'}>
-		{#each LOCALES as language (language)}
+		{#each locales as language (language)}
 			{#if href}
 				<a class="locale-choice" class:selected={language === current} href={href(language)} lang={language} hreflang={language} aria-current={language === current ? 'page' : undefined} onkeydown={keydown} onclick={() => close()}>{LOCALE_NATIVE_NAMES[language]}</a>
 			{:else}

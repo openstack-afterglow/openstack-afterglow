@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t as navText } from '$lib/i18n/ns/nav';
 	import { onMount } from 'svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import ThemeSelect from '$lib/components/ThemeSelect.svelte';
@@ -178,6 +179,7 @@
 			<div class="footer-brand"><img src={logoPath} alt="" width="28" height="28" /><strong>{siteName}</strong></div>
 			<div class="footer-links">
 				<a href="/docs">{t('landing.footer.docs')}</a>
+				<a href="/services">{navText('items.tutorials')}</a>
 				<a href={`mailto:${email}`}>{email}</a>
 				<a href="https://github.com/openstack-afterglow/openstack-afterglow">{t('landing.footer.repository')}</a>
 			</div>

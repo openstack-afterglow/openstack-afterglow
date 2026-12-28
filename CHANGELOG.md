@@ -30,6 +30,8 @@
 
 ### Added
 
+- 기능·API 문서와 분리한 공개 `/services` 튜토리얼을 추가했습니다. 첫 서비스는 고성능 컴퓨팅 예약이며, 한국어·영어로 예약과 SSH 접속, GPU 및 rootless Docker 사용, 종료 전 결과 보관과 문제 해결을 안내합니다.
+- Added public service tutorials at `/services`, separate from feature and API docs. The first Korean and English guides cover HPC booking, SSH access, GPU and rootless Docker usage, saving results and troubleshooting.
 - 사용 가이드(`/docs`)에 **가이드 / MCP / 변경 이력** 탭을 추가했습니다. MCP 탭은 API 문서처럼 개요와 연결 방법(OAuth 클라이언트·개인 키·카탈로그 버전과 재연결 이유), 서비스별 도구 레퍼런스(읽기/쓰기, 필요한 프로젝트 역할·OAuth scope, 인자·결과·오류, 미리보기·확인, 호출 예시, 대응하는 콘솔 화면)를 보여 줍니다. 도구 정보는 백엔드 MCP 레지스트리에서 스크립트로 생성하며, 어긋나면 테스트가 실패합니다.
 - **권한 선택·확인**: 서비스·도구를 고르면 필요한 역할·scope·승인 작업을 보여 주고, 로그인하면 현재 프로젝트 역할과 내 MCP 연결(OAuth·개인 키)로 실제 사용 가능한 도구를 확인합니다(조회 전용). 로그인하지 않으면 정적 표를 보여 줍니다.
 - **변경 이력** 탭: `CHANGELOG.md`에서 빌드할 때 만든 버전별 변경 사항(추가·변경·수정, 한국어·영어)을 최신순으로 보여 주며 버전마다 주소(`#v-1.58.34`)가 있습니다. 모든 안내는 9개 언어입니다.

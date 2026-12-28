@@ -90,6 +90,10 @@ export const documentationNavItem: NavItem = withLabel('items.documentation', {
   href: '/docs', icon: navIcons.document, service: null, topLevel: true,
 });
 
+export const tutorialNavItem: NavItem = withLabel('items.tutorials', {
+  href: '/services', icon: navIcons.document, service: null, topLevel: true,
+});
+
 export const accountNavSection: NavSection = withLabel('sections.account', {
   prefix: '/dashboard/account',
   icon: navIcons.user,
@@ -360,7 +364,7 @@ export function allNavItems(
 ): Array<NavItem & { section: string; sectionKey?: NavMessage }> {
   const sections = isAdmin ? adminNavSections : userNavSections;
   const overview = isAdmin ? [{ label: t('items.overview'), labelKey: 'items.overview' as const, href: '/admin', icon: navIcons.overview, service: null, section: t('sections.overview'), sectionKey: 'sections.overview' as const }] : [];
-  return [...overview, { ...documentationNavItem, section: t('sections.documentation'), sectionKey: 'sections.documentation' as const }, ...sections.flatMap((section) => {
+  return [...overview, ...[documentationNavItem, tutorialNavItem].map((item) => ({ ...item, section: t('sections.documentation'), sectionKey: 'sections.documentation' as const })), ...sections.flatMap((section) => {
     if (section.beta && !betaFeatures[section.beta]) return [];
     return section.items
       .filter((item) => (!item.beta || betaFeatures[item.beta]) && (!item.capability || capabilities[item.capability]))
