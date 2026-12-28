@@ -2758,9 +2758,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "765c71ff44c5271889adf198f862c90f7e261f55f9af7cb46286939aaa1c8996",
-  "reviewed_at": "2026-12-28T11:14:15Z",
-  "summary": "Release 1.58.36: on-time booking start, server clock, 15-minute bookings, GPU UUID selection"
+  "source_sha256": "5a1bce31e242a31e542fecad12ef21e1e68ded3a6ccb93b3add852366acb71a2",
+  "reviewed_at": "2026-12-28T13:07:24Z",
+  "summary": "Release 1.58.37: visible server clock on the reservation page"
 }
 ```
 <!-- architecture-review:end -->
