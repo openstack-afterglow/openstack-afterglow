@@ -15,3 +15,13 @@ def test_every_recent_manifest_migration_is_loaded_by_the_bootstrap():
 
 def test_sql148_payload_is_the_pinned_column():
     assert bootstrap_schema.load_sql148().endswith("ADD COLUMN session_end_report JSON NULL")
+
+
+def test_sql149_is_applied_and_verified():
+    source = Path(bootstrap_schema.__file__).read_text(encoding="utf-8")
+    assert "await ensure_sql149(conn)" in source
+    assert "await conn.run_sync(_verify_sql149)" in source
+    ddl = bootstrap_schema.load_sql149()
+    assert "CREATE TABLE IF NOT EXISTS gpu_booking_access_window" in ddl
+    assert "pre_minutes BETWEEN 0 AND 120" in ddl
+    assert "post_minutes BETWEEN 0 AND 120" in ddl

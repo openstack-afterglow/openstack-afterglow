@@ -874,6 +874,8 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 ### 고성능 컴퓨팅 예약(이전 GPU 예약)과 예약 기반 인스턴스
 
+SQL149는 상주·외부 서버 예약의 SSH 유예 정책을 저장할 도메인별 테이블과 0–120분 제약을 추가한다. 스키마 추가 자체는 예약 접근이나 GPU 할당을 바꾸지 않는다.
+
 화면 이름은 **고성능 컴퓨팅 예약**이고 route·API(`/gpu-reservations`)·SQL 테이블·서비스 이름은 `gpu`를 유지한다. `services/high_performance.py`만 규칙을 안다: GPU 없는 flavor가 vCPU 기준(기본 12) 이상이면서 메모리가 기준(기본 32 GiB)을 초과하면 고성능이고, 사람이 flavor를 고르는 생성·resize 경로(일반·관리자·layer consume·MCP·Heat)는 `require_ordinary`/`refused_text`로 거부한다. 서비스가 만드는 서버와 기존 인스턴스는 대상이 아니며, `tests/test_high_performance.py`가 서버를 만들거나 resize하는 호출 목록을 고정한다. 시스템 관리자 예외는 사유를 활동 기록에 먼저 저장한다. 기준은 런타임 설정 `compute.hpc_*`이고 DB 장애 때는 마지막으로 읽은 값을 쓴다. Heat template의 flavor는 `mcp_control_plane/stack_flavors.py`가 읽으며 읽을 수 없으면 거부한다.
 
 GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이 약속한 CPU·메모리를 `instance_request["compute"]`에 기록한다. `services/reservation_compute.py`가 compute pool 한도·프로젝트 ceiling·Nova quota에서 예약이 함께 쓸 수 있는 CPU·메모리를 계산하며, CPU·메모리를 약속하는 작업은 `compute` lock 아래에서 겹침을 검사한다. GPU 없는 상주 인스턴스는 인스턴스 전체를 한 예약이 쓰고 CPU·메모리 resize 기능은 제공하지 않는다. 새 SQL migration은 없다.
@@ -2752,9 +2754,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d9d98ab7401764f8cb2e83901f391d3e99255335eefd4d878578c5d106bf7422",
-  "reviewed_at": "2026-12-28T04:53:58Z",
-  "summary": "Release 1.58.35: rootless Docker on existing and Spark servers"
+  "source_sha256": "2f724601dc692e1e5ab80c57bcdb4e92d558f4517e20c301d10b6e5ce9a7f755",
+  "reviewed_at": "2026-12-28T05:52:14Z",
+  "summary": "Review SQL149 domain booking access policy storage and canonical bootstrap order"
 }
 ```
 <!-- architecture-review:end -->
