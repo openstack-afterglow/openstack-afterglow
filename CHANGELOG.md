@@ -17,6 +17,13 @@
 - 연결 해제는 바인드 마운트 아래의 파일, 관리자가 만든 보존 홈 상위 디렉터리, 기록에 없는 노드가 있는 공유 클러스터를 건드리지 않습니다.
 - Disconnect preserves files behind bind mounts, pre-existing retained-home parent directories, and shared clusters with unrecorded nodes.
 
+## [1.58.37] - 2026-12-28 (UTC)
+
+### Fixed
+
+- 고성능 컴퓨팅 예약 화면 오른쪽 위에 서버 시각을 크게 표시합니다. 끝나거나 취소된 예약의 알림에서 진행 단계와 경과 시간을 없앴습니다.
+- The reservation page shows a large server clock at the top right; a finished or cancelled booking notice no longer shows steps or elapsed time.
+
 ## [1.58.36] - 2026-12-28 (UTC)
 
 ### Added

@@ -3,6 +3,7 @@
 - [x] Verify the dev merge and inspect the existing implementation.
 - [ ] Demonstrate safe, repeatable guest cleanup in Ubuntu containers.
 - [x] Document the operation, verify all nine locales and refresh architecture.
-- [ ] Run related backend and full frontend verification.
+- [x] Run related backend and frontend regressions and the full frontend type check.
+- [ ] Run the opt-in Docker guest cleanup and MariaDB cases in an approved test environment.
 
-Focused verification: 33 disconnect backend tests passed (1 skipped), and 112 frontend tests passed. The broader backend rerun timed out; container and real guest cleanup were not verified.
+Focused verification on dev 1.58.37: 352 backend tests passed (38 opt-in Docker cases skipped, 3 DB cases deselected), 117 frontend tests passed, and Svelte check reported 0 errors. No real server was contacted.

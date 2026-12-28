@@ -2760,9 +2760,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "99dad4081beceda1291916325b6c400c61c94f3d16185f15cb9ea666cba403ac",
-  "reviewed_at": "2026-12-28T13:12:26Z",
-  "summary": "Restore resident disconnect and ownership-checked cleanup while preserving current booking and guest behavior"
+  "source_sha256": "f7a6339a110afceeac58ff8463e6a10abb15e3aface95c7df4cd5f1f82891d8a",
+  "reviewed_at": "2026-12-28T13:54:49Z",
+  "summary": "Review resident disconnect, ownership-checked cleanup and operation coverage against dev 1.58.37"
 }
 ```
 <!-- architecture-review:end -->
