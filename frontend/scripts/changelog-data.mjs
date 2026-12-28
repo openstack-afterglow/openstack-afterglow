@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-nocheck
 /**
  * Builds the in-docs release notes from CHANGELOG.md.
  *   node scripts/changelog-data.mjs           write src/lib/docs/changelog/releases.json

@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error plain ESM script shared with the build
 import { CHANGELOG, OUTPUT, parseChangelog, render } from '../../../../scripts/changelog-data.mjs';
 import { inlineParts, itemsFor, releaseAnchor } from './index';
 
@@ -19,7 +18,7 @@ describe('release notes', () => {
 	});
 
 	it('groups Added/Changed/Fixed and tells the two languages apart', () => {
-		const [release] = parseChangelog([
+		const [release] = (parseChangelog as (text: string) => Array<{ version: string; sections: Array<{ kind: string; title?: string; items: unknown[] }> }>)([
 			'## [2.0.0] - 2027-01-02 (UTC)', '', '### Added', '', '- 한국어 항목', '  이어지는 줄', '- English item with `code`', '',
 			'### Fixed (English)', '', '- Only English', '', '### 검증', '', '- 기타 항목',
 		].join('\n'));
