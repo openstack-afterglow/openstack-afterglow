@@ -24,6 +24,11 @@
 - 레인 보기는 작업 영역 안에서만 스크롤합니다. 네트워크 헤더 행은 위에, 리소스 열은 왼쪽에 고정되고 검색 줄은 그대로 남으며, 레인은 남는 폭을 나눠 갖습니다.
 - 캔버스·그리드 보기는 그리는 면이 영역을 가득 채웁니다. 창 크기나 사이드바를 바꾸면 화면을 다시 맞추고, 그 밖에는 확대·이동한 상태를 유지합니다. 캔버스 툴바는 한 줄(좁은 폭에서는 `생성` 메뉴)이며 범례·도움말은 면 위에 열립니다.
 
+### Added
+
+- 예약 서버에 원래 있던 로그인 계정(이후에 만든 계정 포함)도 rootless Docker를 선택해 쓸 수 있습니다. `docker --context rootless`로 사용하며 기본 `docker`, 시스템 데몬과 컨테이너, `docker` 그룹은 바뀌지 않습니다. linger 없이 첫 명령에서 데몬이 시작하고, 추가한 항목은 서버에 기록되어 되돌릴 수 있습니다.
+- Existing login accounts on reservation servers (and accounts created later) can opt into rootless Docker with `docker --context rootless`. The default `docker`, the system daemon and its containers and the `docker` group are unchanged; the daemon starts on first use without lingering, and every addition is recorded and reversible.
+
 ## [1.58.36] - 2026-12-28 (UTC)
 
 ### Added
