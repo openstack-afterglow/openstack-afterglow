@@ -336,5 +336,18 @@
 	"sessionEnd.system_unit_active": "Dịch vụ hệ thống được cấu hình cho tài khoản này vẫn đang hoạt động.",
 	"sessionEnd.system_unit_scan_incomplete": "Không thể hoàn tất kiểm tra dịch vụ hệ thống.",
 	"sessionEnd.rootless_stopped": "Đã xác nhận daemon và container Rootless Docker dừng",
-	"sessionEnd.rootless_cleanup_incomplete": "Không thể xác nhận Rootless Docker đã dừng."
+	"sessionEnd.rootless_cleanup_incomplete": "Không thể xác nhận Rootless Docker đã dừng.",
+	"loginWindow.title": "Khung giờ truy cập SSH",
+	"loginWindow.policy": "Áp dụng cho lượt đặt mới hoặc đã chỉnh sửa trên máy chủ thường trực và máy chủ bên ngoài. Thời gian GPU không đổi.",
+	"loginWindow.pre": "Cho phép truy cập SSH sớm",
+	"loginWindow.post": "Cho phép truy cập SSH sau lượt đặt",
+	"loginWindow.minutes": "Phút (0–120)",
+	"loginWindow.postUnavailable": "Không thể truy cập sau lượt đặt vì máy chủ không thể xác nhận đã thu hồi quyền truy cập GPU đang hoạt động.",
+	"loginWindow.load": "Không thể tải chính sách SSH.",
+	"loginWindow.save": "Không thể lưu chính sách SSH.",
+	"loginWindow.invalid": "Nhập số nguyên từ 0 đến 120 vào mỗi trường.",
+	"loginWindow.range": "SSH: {start} – {end}",
+	"loginWindow.reconnect": "Kết nối lại khi lượt đặt bắt đầu. Chỉ được dùng GPU từ {start} đến {end}.",
+	"loginWindow.pending": "Đã yêu cầu truy cập SSH sớm từ {time}. Đang chờ xác minh việc cô lập GPU.",
+	"loginWindow.blocked": "Chưa mở truy cập SSH sớm. Máy chủ không xác minh được truy cập an toàn hoặc một lượt đặt khác được ưu tiên."
 }

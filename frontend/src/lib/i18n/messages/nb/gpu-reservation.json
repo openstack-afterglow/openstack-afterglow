@@ -336,5 +336,18 @@
 	"sessionEnd.system_unit_active": "En systemtjeneste konfigurert for denne kontoen er fortsatt aktiv.",
 	"sessionEnd.system_unit_scan_incomplete": "Kunne ikke fullføre kontrollen av systemtjenester.",
 	"sessionEnd.rootless_stopped": "Bekreftet at Rootless Docker-tjenesten og containerne er stoppet",
-	"sessionEnd.rootless_cleanup_incomplete": "Kunne ikke bekrefte at Rootless Docker er stoppet."
+	"sessionEnd.rootless_cleanup_incomplete": "Kunne ikke bekrefte at Rootless Docker er stoppet.",
+	"loginWindow.title": "Tidsrom for SSH-tilgang",
+	"loginWindow.policy": "Gjelder nye eller endrede reservasjoner av faste og eksterne servere. GPU-tiden endres ikke.",
+	"loginWindow.pre": "Tillat tidlig SSH-tilgang",
+	"loginWindow.post": "Tillat SSH-tilgang etter reservasjonen",
+	"loginWindow.minutes": "Minutter (0–120)",
+	"loginWindow.postUnavailable": "Tilgang etter reservasjonen er utilgjengelig fordi serveren ikke kan bekrefte at aktiv GPU-tilgang er trukket tilbake.",
+	"loginWindow.load": "Kunne ikke laste reglene for SSH-tilgang.",
+	"loginWindow.save": "Kunne ikke lagre reglene for SSH-tilgang.",
+	"loginWindow.invalid": "Skriv inn et heltall fra 0 til 120 i hvert felt.",
+	"loginWindow.range": "SSH: {start}–{end}",
+	"loginWindow.reconnect": "Koble til på nytt når reservasjonen starter. GPU-er kan bare brukes fra {start} til {end}.",
+	"loginWindow.pending": "Tidlig SSH-tilgang er forespurt fra {time}. Venter på bekreftelse av GPU-isolering.",
+	"loginWindow.blocked": "Tidlig SSH-tilgang ble ikke åpnet. Serveren kunne ikke bekrefte sikker tilgang, eller en annen reservasjon har prioritet."
 }

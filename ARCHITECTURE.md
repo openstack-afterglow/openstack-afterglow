@@ -2758,9 +2758,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f5e59b06eb115b07ec809b9827ced5ef1e2900217d88d63b44ca91473338495d",
-  "reviewed_at": "2026-12-28T06:29:35Z",
-  "summary": "Review resident early SSH claim, guest deny preflight, normal-grant promotion, cancellation, VPN and owner-only API/MCP. Fail closed for unsupported post access."
+  "source_sha256": "4c7d58edf2828db734a848d3ed1de8134c3057df871f4fbbcbc43a78d49a0cc6",
+  "reviewed_at": "2026-12-28T06:34:08Z",
+  "summary": "Review quota-tab SSH policy, actual owner login windows, nine-locale reconnect and fail-closed notices, and booking notice expiry."
 }
 ```
 <!-- architecture-review:end -->

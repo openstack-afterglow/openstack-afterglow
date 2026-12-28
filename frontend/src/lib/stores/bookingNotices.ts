@@ -1,5 +1,6 @@
 import { getContext, setContext } from 'svelte';
 import { readable, writable } from 'svelte/store';
+import type { BookingLoginWindow } from '$lib/types/gpuReservation';
 
 export interface BookingNotice {
 	reservation_id: string;
@@ -12,6 +13,7 @@ export interface BookingNotice {
 	instance_name?: string | null;
 	access?: { user: string; host: string; command: string } | null;
 	vpn_required: boolean;
+	login_window?: BookingLoginWindow;
 }
 
 export const BOOKING_POLL_MS = 60_000;
@@ -33,12 +35,18 @@ export function createBookingNotices(load: (signal: AbortSignal) => Promise<{ it
 	function publish() {
 		clearTimeout(expiry);
 		const now = Date.now();
-		rows = rows.filter(row => Date.parse(row.ends_at) > now);
+		rows = rows.filter(row => Date.parse(row.ends_at) > now).map(row => {
+			const cutoff = row.login_window?.ends_at;
+			return cutoff && Date.parse(cutoff) <= now && row.access ? { ...row, access: null, ssh_command: null } : row;
+		});
 		const items = rows.filter(row => !dismissed.has(row.reservation_id));
 		visible.set(items);
 		current.set(rows);
 		if (rows.length) {
-			const next = Math.min(...rows.map(row => Date.parse(row.ends_at)));
+			const next = Math.min(...rows.flatMap(row => {
+				const cutoff = row.login_window?.ends_at;
+				return row.access && cutoff ? [Date.parse(row.ends_at), Date.parse(cutoff)] : [Date.parse(row.ends_at)];
+			}));
 			expiry = setTimeout(publish, Math.min(next - now, 2_147_483_647));
 		}
 	}

@@ -336,5 +336,18 @@
 	"sessionEnd.system_unit_active": "A system service configured for this account is still active.",
 	"sessionEnd.system_unit_scan_incomplete": "System service inspection could not be completed.",
 	"sessionEnd.rootless_stopped": "Rootless Docker daemon and containers verified stopped",
-	"sessionEnd.rootless_cleanup_incomplete": "Could not verify Rootless Docker shutdown."
+	"sessionEnd.rootless_cleanup_incomplete": "Could not verify Rootless Docker shutdown.",
+	"loginWindow.title": "SSH access window",
+	"loginWindow.policy": "Applies to new or edited resident and external bookings. GPU time stays the same.",
+	"loginWindow.pre": "Allow early SSH access",
+	"loginWindow.post": "Allow SSH after the booking",
+	"loginWindow.minutes": "Minutes (0–120)",
+	"loginWindow.postUnavailable": "Access after a booking is unavailable: the server cannot verify that live GPU access has been withdrawn.",
+	"loginWindow.load": "Could not load the SSH policy.",
+	"loginWindow.save": "Could not save the SSH policy.",
+	"loginWindow.invalid": "Enter a whole number from 0 to 120 in each field.",
+	"loginWindow.range": "SSH: {start} – {end}",
+	"loginWindow.reconnect": "Reconnect when the booking starts. GPUs are available only from {start} to {end}.",
+	"loginWindow.pending": "Early SSH requested from {time}; waiting for the server to verify GPU isolation.",
+	"loginWindow.blocked": "Early SSH did not open. The server could not verify safe access or another booking has priority."
 }

@@ -336,5 +336,18 @@
 	"sessionEnd.system_unit_active": "为该账户配置的系统服务仍处于活动状态。",
 	"sessionEnd.system_unit_scan_incomplete": "未能完成系统服务检查。",
 	"sessionEnd.rootless_stopped": "已确认 Rootless Docker 守护进程和容器停止",
-	"sessionEnd.rootless_cleanup_incomplete": "无法确认 Rootless Docker 已停止。"
+	"sessionEnd.rootless_cleanup_incomplete": "无法确认 Rootless Docker 已停止。",
+	"loginWindow.title": "SSH 登录时段",
+	"loginWindow.policy": "适用于新建或修改后的常驻服务器和外部服务器预约。GPU 使用时段不变。",
+	"loginWindow.pre": "允许提前通过 SSH 登录",
+	"loginWindow.post": "允许预约结束后通过 SSH 登录",
+	"loginWindow.minutes": "分钟（0–120）",
+	"loginWindow.postUnavailable": "服务器无法确认已撤销正在使用的 GPU 权限，因此暂不支持预约结束后登录。",
+	"loginWindow.load": "无法加载 SSH 登录策略。",
+	"loginWindow.save": "无法保存 SSH 登录策略。",
+	"loginWindow.invalid": "请在每个字段中输入 0 到 120 之间的整数。",
+	"loginWindow.range": "SSH 登录：{start} 至 {end}",
+	"loginWindow.reconnect": "预约开始时请重新连接。仅在 {start} 至 {end} 可使用 GPU。",
+	"loginWindow.pending": "已请求从 {time} 起提前登录，正在等待服务器验证 GPU 隔离。",
+	"loginWindow.blocked": "未开放提前登录。服务器无法验证登录安全，或另一预约具有优先权。"
 }

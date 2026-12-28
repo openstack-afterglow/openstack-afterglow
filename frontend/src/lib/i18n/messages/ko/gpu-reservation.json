@@ -336,5 +336,18 @@
 	"sessionEnd.system_unit_active": "이 계정으로 설정된 시스템 서비스가 여전히 활성 상태입니다.",
 	"sessionEnd.system_unit_scan_incomplete": "시스템 서비스 검사를 완료하지 못했습니다.",
 	"sessionEnd.rootless_stopped": "Rootless Docker 데몬과 컨테이너 종료 확인",
-	"sessionEnd.rootless_cleanup_incomplete": "Rootless Docker 종료를 확인하지 못했습니다."
+	"sessionEnd.rootless_cleanup_incomplete": "Rootless Docker 종료를 확인하지 못했습니다.",
+	"loginWindow.title": "SSH 접속 시간",
+	"loginWindow.policy": "새로 만들거나 수정한 상주·외부 서버 예약에 적용됩니다. GPU 사용 시간은 그대로입니다.",
+	"loginWindow.pre": "예약 전 SSH 접속 허용",
+	"loginWindow.post": "예약 후 SSH 접속 허용",
+	"loginWindow.minutes": "분 (0–120)",
+	"loginWindow.postUnavailable": "현재는 예약 후 접속을 지원하지 않습니다. 서버에서 사용 중인 GPU 권한이 회수됐는지 확인할 수 없습니다.",
+	"loginWindow.load": "SSH 접속 정책을 불러오지 못했습니다.",
+	"loginWindow.save": "SSH 접속 정책을 저장하지 못했습니다.",
+	"loginWindow.invalid": "각 항목에 0~120 사이의 정수를 입력하세요.",
+	"loginWindow.range": "SSH 접속: {start} ~ {end}",
+	"loginWindow.reconnect": "예약 시작 시 다시 접속하세요. GPU는 {start}부터 {end}까지만 사용할 수 있습니다.",
+	"loginWindow.pending": "{time}부터 조기 SSH 접속을 요청했습니다. 서버의 GPU 격리 확인을 기다리는 중입니다.",
+	"loginWindow.blocked": "조기 SSH 접속이 열리지 않았습니다. 안전한 접속을 확인할 수 없거나 다른 예약이 우선합니다."
 }

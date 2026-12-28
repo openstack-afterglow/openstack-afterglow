@@ -84,6 +84,15 @@ export interface SessionEndReport {
 	observed_at: string;
 }
 
+export interface BookingLoginWindow {
+	requested_start: string;
+	starts_at: string | null;
+	ends_at: string | null;
+	phase: 'closed' | 'pre' | 'compute';
+	pre_limit: Pick<GpuDeviceLimit, 'state' | 'reason' | 'ways'> | null;
+	post_available: boolean;
+}
+
 export interface GpuReservation {
 	reservation_id: string;
 	mode: GpuReservationMode;
@@ -108,6 +117,7 @@ export interface GpuReservation {
 	running_after_end: boolean;
 	can_manage: boolean;
 	access: ReservationAccess | null;
+	login_window?: BookingLoginWindow | null;
 	ssh_access?: ReservationSshAccess | null;
 	gpu_device_limit?: GpuDeviceLimit | null;
 	session_end_status?: 'checking' | 'ended' | null;

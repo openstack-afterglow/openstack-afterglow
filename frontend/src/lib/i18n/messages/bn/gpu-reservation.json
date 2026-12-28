@@ -336,5 +336,18 @@
 	"sessionEnd.system_unit_active": "এই অ্যাকাউন্টের জন্য কনফিগার করা একটি সিস্টেম পরিষেবা এখনো সক্রিয়।",
 	"sessionEnd.system_unit_scan_incomplete": "সিস্টেম পরিষেবার পরীক্ষা সম্পন্ন করা যায়নি।",
 	"sessionEnd.rootless_stopped": "Rootless Docker ডেমন ও কনটেইনার বন্ধ হয়েছে বলে নিশ্চিত",
-	"sessionEnd.rootless_cleanup_incomplete": "Rootless Docker বন্ধ হয়েছে কি না যাচাই করা যায়নি।"
+	"sessionEnd.rootless_cleanup_incomplete": "Rootless Docker বন্ধ হয়েছে কি না যাচাই করা যায়নি।",
+	"loginWindow.title": "SSH ব্যবহারের সময়সীমা",
+	"loginWindow.policy": "স্থায়ী ও বাইরের সার্ভারে নতুন বা সম্পাদিত বুকিংয়ে প্রযোজ্য। GPU ব্যবহারের সময় অপরিবর্তিত থাকবে।",
+	"loginWindow.pre": "বুকিংয়ের আগে SSH ব্যবহারের অনুমতি দিন",
+	"loginWindow.post": "বুকিংয়ের পরে SSH ব্যবহারের অনুমতি দিন",
+	"loginWindow.minutes": "মিনিট (০–১২০)",
+	"loginWindow.postUnavailable": "সার্ভার সক্রিয় GPU ব্যবহারের অনুমতি প্রত্যাহার নিশ্চিত করতে পারে না, তাই বুকিং শেষের পরে প্রবেশ করা যাবে না।",
+	"loginWindow.load": "SSH ব্যবহারের নীতি লোড করা যায়নি।",
+	"loginWindow.save": "SSH ব্যবহারের নীতি সংরক্ষণ করা যায়নি।",
+	"loginWindow.invalid": "প্রতিটি ঘরে ০ থেকে ১২০-এর মধ্যে একটি পূর্ণসংখ্যা লিখুন।",
+	"loginWindow.range": "SSH: {start} থেকে {end}",
+	"loginWindow.reconnect": "বুকিং শুরু হলে আবার সংযোগ করুন। শুধু {start} থেকে {end} পর্যন্ত GPU ব্যবহার করা যাবে।",
+	"loginWindow.pending": "{time} থেকে আগাম SSH ব্যবহারের অনুরোধ করা হয়েছে। GPU বিচ্ছিন্নকরণ যাচাইয়ের অপেক্ষায়।",
+	"loginWindow.blocked": "আগাম SSH চালু হয়নি। সার্ভার নিরাপদ প্রবেশ যাচাই করতে পারেনি অথবা অন্য বুকিং অগ্রাধিকার পেয়েছে।"
 }

@@ -44,7 +44,10 @@
 	const format = $derived(new Intl.DateTimeFormat(intlLocale(), {
 		month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
 	}));
-	const access = $derived(reservation.access);
+	const loginWindow = $derived(reservation.login_window);
+	const loginConfirmed = $derived(loginWindow?.starts_at && loginWindow.ends_at && Date.parse(loginWindow.ends_at) > now);
+	const access = $derived(loginWindow?.ends_at && Date.parse(loginWindow.ends_at) <= now && reservation.access
+		? { ...reservation.access, command: null, user: null } : reservation.access);
 	const phase = $derived.by(() => {
 		if (reservation.status === 'cancelled' || reservation.status === 'failed') return 'terminal';
 		if (reservation.status === 'completed' || Date.parse(reservation.ends_at) <= now) return 'ended';
@@ -147,10 +150,18 @@
 		{#if !embedded}
 			<p class="mt-2 text-sm text-ink-2 [overflow-wrap:anywhere]">{instanceName ? `${instanceName} · ` : ''}{gpuLabel(reservation)}</p>
 		{/if}
-		{#if phase === 'scheduled'}
+		{#if loginWindow && loginConfirmed && loginWindow.starts_at && loginWindow.ends_at}
+			<p class="mt-2 text-sm text-ink-2">{t('loginWindow.range', { start: format.format(new Date(loginWindow.starts_at)), end: format.format(new Date(loginWindow.ends_at)) })}</p>
+			{#if loginWindow.phase === 'pre'}<p class="text-sm text-ink-2">{t('loginWindow.reconnect', { start: format.format(new Date(reservation.starts_at)), end: format.format(new Date(reservation.ends_at)) })}</p>{/if}
+		{:else if loginWindow && phase === 'scheduled' && loginWindow.requested_start !== reservation.starts_at}
+			<p class="mt-2 text-sm text-ink-2">{t('loginWindow.pending', { time: format.format(new Date(loginWindow.requested_start)) })}</p>
+		{:else if phase === 'scheduled'}
 			<p class="mt-2 text-sm text-ink-2">{t('access.from', { time: format.format(new Date(reservation.starts_at)) })}</p>
 		{:else if phase === 'active' || phase === 'ended'}
 			<p class="mt-2 text-sm text-ink-2">{t('access.until', { time: format.format(new Date(reservation.ends_at)) })}</p>
+		{/if}
+		{#if loginWindow && phase === 'scheduled' && reservation.last_error_code?.includes('pre_access')}
+			<Alert tone="warning">{t('loginWindow.blocked')}{#if loginWindow.pre_limit?.reason} <code>{loginWindow.pre_limit.reason}</code>{/if}</Alert>
 		{/if}
 		<SessionEndStatus status={reservation.session_end_status} />
 		{#if limitWarning}{@render deviceLimit()}{/if}

@@ -336,5 +336,18 @@
 	"sessionEnd.system_unit_active": "このアカウントに設定されたシステムサービスがまだ稼働中です。",
 	"sessionEnd.system_unit_scan_incomplete": "システムサービスの確認を完了できませんでした。",
 	"sessionEnd.rootless_stopped": "Rootless Docker デーモンとコンテナの停止を確認",
-	"sessionEnd.rootless_cleanup_incomplete": "Rootless Docker の停止を確認できませんでした。"
+	"sessionEnd.rootless_cleanup_incomplete": "Rootless Docker の停止を確認できませんでした。",
+	"loginWindow.title": "SSH 接続時間",
+	"loginWindow.policy": "常駐・外部サーバーの新規または変更した予約に適用されます。GPU の利用時間は変わりません。",
+	"loginWindow.pre": "開始前の SSH 接続を許可",
+	"loginWindow.post": "終了後の SSH 接続を許可",
+	"loginWindow.minutes": "分（0～120）",
+	"loginWindow.postUnavailable": "利用中の GPU 権限の取り消しを確認できないため、終了後の接続は利用できません。",
+	"loginWindow.load": "SSH 接続ポリシーを読み込めませんでした。",
+	"loginWindow.save": "SSH 接続ポリシーを保存できませんでした。",
+	"loginWindow.invalid": "各項目には 0～120 の整数を入力してください。",
+	"loginWindow.range": "SSH 接続：{start} ～ {end}",
+	"loginWindow.reconnect": "予約開始時に再接続してください。GPU の利用は {start} から {end} までです。",
+	"loginWindow.pending": "{time} からの事前 SSH 接続を申請しました。サーバーが GPU の隔離を確認しています。",
+	"loginWindow.blocked": "事前 SSH 接続は開かれませんでした。安全を確認できないか、別の予約が優先されています。"
 }
