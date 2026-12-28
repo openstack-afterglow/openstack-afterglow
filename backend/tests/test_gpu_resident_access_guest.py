@@ -33,7 +33,8 @@ getent() {
 id() { getent passwd "$3" | cut -d: -f3; }
 useradd() {
     if [ "$1" = -D ]; then echo "HOME=$T/home"; return; fi
-    local name=${@: -1} next=$((1001 + $(wc -l < "$T/passwd")))
+    # Numbers that no process of the machine has: on Linux the script looks for them in the real /proc.
+    local name=${@: -1} next=$((64000 + $(wc -l < "$T/passwd")))
     echo "$name:x:$next:$next::/home:/bin/bash" >> "$T/passwd"
     echo 1 > "$T/expired-$name"
 }

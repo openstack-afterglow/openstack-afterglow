@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- GPU 일부만 예약한 상주·외부 서버 계정에서 GPU를 찾지 못하던 문제를 고쳤습니다(장치 제한이 켜진 서버에서 `torch.cuda.is_available()`이 `False`). `CUDA_VISIBLE_DEVICES`와 `NVIDIA_VISIBLE_DEVICES`에 서버의 GPU 번호 대신 GPU UUID를 설정합니다. 진행 중인 예약은 다음 점검에서 실행 중인 프로그램을 끊지 않고 자동으로 다시 적용됩니다. 이미 열린 SSH 세션·`tmux`·IDE 원격 서버는 종료한 뒤 다시 접속해야 합니다.
+- UUID를 읽지 못하거나 예약한 GPU가 MIG 모드이면 잘못된 장치를 선택하지 않고 그 예약에만 `gpu_resident_gpu_uuid_unavailable` 또는 `gpu_resident_gpu_mig_unsupported`를 표시합니다.
+- Bookings of some of a server's GPUs now name them by UUID, so CUDA finds them behind the device limit. Open bookings are updated at the next check; reconnect sessions that were already open.
+
+### Added
+
+- 예약 접속 안내에 GPU가 자동으로 선택된다는 설명을 9개 언어로 추가했습니다. 사용자 가이드에 다시 접속해야 하는 경우와 Blackwell GPU의 PyTorch 요구 사항(CUDA 12.8 이상 빌드)을 적었습니다.
+
 ## [1.58.35] - 2026-12-28 (UTC)
 
 ## [1.58.34] - 2026-12-27 (UTC)

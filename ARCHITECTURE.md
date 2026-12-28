@@ -2314,7 +2314,7 @@ Instance TOP의 lane 순번·개수는 동일 `edge.netId` 안에서만 계산�
 
 ## Data and contracts
 
-**상주 GPU 공유:** additive SQL 124의 `gpu_reservations.gpu_indices`가 `NULL`이면 전체 VM을 예약한다. 같은 상주 VM의 create/update/grant는 resident profile lock 아래 GPU 집합과 게스트 계정 충돌을 확인한다. 다른 사용자의 서로소 GPU 예약은 동시에 활성화할 수 있고 회수는 예약 ID와 계정에 한정한다. 다중 GPU 타임라인은 DCGM `gpu` 라벨을 보존하며 `SetEnv` GPU 가시성은 게스트 장치 권한을 강제하지 않는다. [API 계약](docs/api/instances.md#상주-인스턴스의-gpu-선택과-타임라인).
+**상주 GPU 공유:** additive SQL 124의 `gpu_reservations.gpu_indices`가 `NULL`이면 전체 VM을 예약한다. 같은 상주 VM의 create/update/grant는 resident profile lock 아래 GPU 집합과 게스트 계정 충돌을 확인한다. 다른 사용자의 서로소 GPU 예약은 동시에 활성화할 수 있고 회수는 예약 ID와 계정에 한정한다. 다중 GPU 타임라인은 DCGM `gpu` 라벨을 보존하며 `SetEnv` GPU 가시성은 게스트 장치 권한을 강제하지 않는다. `SetEnv`의 `CUDA_VISIBLE_DEVICES`·`NVIDIA_VISIBLE_DEVICES`는 게스트의 root가 `nvidia-smi`로 읽은 **GPU UUID**다(장치 제한이 걸린 세션은 보이는 GPU를 0부터 다시 세므로 서버 번호를 쓰지 않는다). `sync`는 설치된 선택이 지금 쓸 값과 다르면 다시 부여를 요청하므로 이전 릴리스의 번호 설정은 점검에서 자동으로 바뀐다. UUID를 읽지 못하거나(`gpu_resident_gpu_uuid_unavailable`) MIG 모드면(`gpu_resident_gpu_mig_unsupported`) 선택을 쓰지 않고 그 예약에만 코드를 남기며, 열려 있던 접속은 유지하고 새 접속은 열지 않는다. [API 계약](docs/api/instances.md#상주-인스턴스의-gpu-선택과-타임라인).
 
 ### 정본과 cache 분리
 
