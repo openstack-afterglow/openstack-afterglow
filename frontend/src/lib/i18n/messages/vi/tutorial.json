@@ -704,5 +704,17 @@
 	"tours.accountApiAccess.step5.title": "Xác nhận xóa",
 	"tours.accountApiAccess.step5.description": "Xác nhận trong hộp thoại. Công cụ đã dùng nó không đăng nhập được nữa.",
 	"tours.accountApiAccess.step6.title": "Kiểm tra kết quả",
-	"tours.accountApiAccess.step6.description": "Kiểm tra mục đó đã biến mất khỏi danh sách. Khóa truy cập S3 bên dưới cũng được tạo và xóa theo cách tương tự."
+	"tours.accountApiAccess.step6.description": "Kiểm tra mục đó đã biến mất khỏi danh sách. Khóa truy cập S3 bên dưới cũng được tạo và xóa theo cách tương tự.",
+	"tours.gpuVolume.label": "Thêm ổ đĩa vào lượt đặt chỗ",
+	"tours.gpuVolume.summary": "Tạo hoặc gắn ổ đĩa của dự án trong lượt đặt chỗ đang diễn ra.",
+	"tours.gpuVolume.step1.title": "Mở lượt đặt chỗ của bạn",
+	"tours.gpuVolume.step1.description": "Chọn lượt đặt chỗ đang diễn ra của bạn trên lịch. Có thể thêm ổ đĩa sau khi thời gian đặt chỗ bắt đầu.",
+	"tours.gpuVolume.step2.title": "Xem ổ đĩa của dự án",
+	"tours.gpuVolume.step2.description": "Mỗi ổ đĩa hiển thị loại và cách gắn. Hầu hết chỉ gắn được vào một máy ảo mỗi lần. Ổ đĩa có sẵn được gắn mà không định dạng.",
+	"tours.gpuVolume.step3.title": "Bắt đầu ổ đĩa mới",
+	"tours.gpuVolume.step3.description": "Chọn Tạo ổ đĩa. Để dùng ổ đĩa đã có dữ liệu, hãy chọn nút gắn ổ đĩa bên cạnh.",
+	"tours.gpuVolume.step4.title": "Tên, dung lượng và đồng ý",
+	"tours.gpuVolume.step4.description": "Đặt tên và dung lượng, đồng ý cho ổ đĩa chuyển sang dự án của máy ảo trong thời gian đặt chỗ, rồi tạo. Đây là dữ liệu mẫu nên không có ổ đĩa thật nào được tạo.",
+	"tours.gpuVolume.step5.title": "Dùng đường dẫn và kết thúc",
+	"tours.gpuVolume.step5.description": "Khi đã sẵn sàng, hãy lưu tệp vào đường dẫn ~/data hiển thị ở đây. Khi hết thời gian đặt chỗ, ổ đĩa được tháo và trở về dự án này. Để dùng cùng dữ liệu trên nhiều máy ảo, hãy nhân bản tại trang ổ đĩa."
 }

@@ -9,7 +9,7 @@ import { fileStorageSteps, volumeSnapshotSteps } from './steps/storage-files';
 import { loadBalancerSteps, routerSteps } from './steps/network-lb-router';
 import { containerClusterSteps, databaseInstanceSteps } from './steps/database-containers';
 import { databaseBackupSteps } from './steps/database-backups';
-import { gpuReservationSteps, gpuResidentCreateSteps } from './steps/gpu-reservations';
+import { gpuReservationSteps, gpuResidentCreateSteps, gpuVolumeSteps } from './steps/gpu-reservations';
 import { instanceDetailDeleteSteps } from './steps/compute-instances';
 import { adminProjectSteps, adminFlavorSteps, adminNetworkLifecycleSteps, adminRouterSteps, adminFloatingIpSteps } from './steps/admin-resources';
 import { adminAnnouncementSteps } from './steps/admin-announcements';
@@ -30,6 +30,7 @@ export const TOUR_IDS = [
 	'instance-detail-delete',
 	'gpu-reservation',
 	'gpu-resident-create',
+	'gpu-volume',
 	'volume',
 	'buckets',
 	'secrets',
@@ -141,6 +142,7 @@ const TOUR_META: Record<TourId, { label: string; summary: string }> = {
 	'instance-detail-delete': { get label() { return t('tours.instanceDetailDelete.label'); }, get summary() { return t('tours.instanceDetailDelete.summary'); } },
 	'gpu-reservation': { get label() { return t('tours.gpuReservation.label'); }, get summary() { return t('tours.gpuReservation.summary'); } },
 	'gpu-resident-create': { get label() { return t('tours.gpuResidentCreate.label'); }, get summary() { return t('tours.gpuResidentCreate.summary'); } },
+	'gpu-volume': { get label() { return t('tours.gpuVolume.label'); }, get summary() { return t('tours.gpuVolume.summary'); } },
 	volume: { get label() { return t('tours.volume.label'); }, get summary() { return t('tours.volume.summary'); } },
 	buckets: { get label() { return t('tours.buckets.label'); }, get summary() { return t('tours.buckets.summary'); } },
 	secrets: { get label() { return t('tours.secrets.label'); }, get summary() { return t('tours.secrets.summary'); } },
@@ -853,6 +855,7 @@ const STEP_BUILDERS: Record<TourId, () => TourStep[]> = {
 	'instance-detail-delete': () => instanceDetailDeleteSteps(vmCreateSteps()),
 	'gpu-reservation': gpuReservationSteps,
 	'gpu-resident-create': gpuResidentCreateSteps,
+	'gpu-volume': gpuVolumeSteps,
 	volume: volumeSteps,
 	drover: droverSteps,
 	buckets: bucketSteps,

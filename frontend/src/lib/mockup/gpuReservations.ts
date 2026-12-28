@@ -30,7 +30,8 @@ interface Example {
 	state: 'ready' | 'creating' | 'stuck' | 'failed'; project: string; disk: number; kept: Kept | null;
 }
 interface Booking { id: string; resident: string; user: string; start: number; end: number; mine: boolean; status?: string; note: string | null }
-interface Store { revision: number; examples: Example[]; bookings: Booking[]; downloaded: boolean }
+interface MockLoan { id: string; volume: string; name: string; size: number; created: number; made: boolean; released: boolean }
+interface Store { revision: number; examples: Example[]; bookings: Booking[]; loans: MockLoan[]; downloaded: boolean }
 
 let store: Store | null = null;
 
@@ -43,7 +44,7 @@ function data(): Store {
 		linked: false, state: 'ready', project: 'mock-admin-project', disk: 160, kept: null, ...over,
 	});
 	store = {
-		revision: getMockupRevision(), downloaded: false,
+		revision: getMockupRevision(), downloaded: false, loans: [],
 		examples: [
 			example('1', { ip: '203.0.113.21', kept: { snapshots: 3, backups: 2 } }),
 			example('2', { vpn: true }),
@@ -303,6 +304,38 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 				project_limit: 8, project_in_use: 4, project_available: 4,
 			}],
 		};
+	}
+	const [, loanResident, loanId] = path.match(/^\/api\/v1\/gpu-reservations\/resident-instances\/([^/]+)\/volumes\/loans(?:\/([^/]+))?(?:\/release)?$/) ?? [];
+	if (loanResident) {
+		const running = current.bookings.some((row) => row.mine && row.resident === loanResident && bookingStatus(row, now) === 'active');
+		const steps = (loan: MockLoan): string => {
+			if (loan.released) return 'returned';
+			const age = now - loan.created;
+			return loan.made && age < 3000 ? 'new' : age < 5000 ? 'out_accept_pending' : age < 8000 ? 'mount' : 'mounted';
+		};
+		const view = (loan: MockLoan) => ({
+			id: loan.id, volume_id: loan.volume, name: loan.name, size_gb: loan.size, source_project_id: 'mock-project', step: steps(loan), direct: false, initialize: loan.made && steps(loan) !== 'mounted',
+			mount_path: steps(loan) === 'mounted' ? `/mnt/afterglow/demo-user/${loan.id}/${loan.name}` : null, home_path: steps(loan) === 'mounted' ? `~/data/${loan.name}` : null,
+			release_requested: loan.released, last_error_code: null, is_owner: true,
+		});
+		if (method === 'GET') return { loans: current.loans.map(view), can_borrow: running, same_project: false, shared_writes: false };
+		if (path.endsWith('/release')) {
+			const loan = current.loans.find((row) => row.id === loanId);
+			if (!loan) throw new ApiError(404, 'gpu_volume_loan_not_found');
+			loan.released = true;
+			return view(loan);
+		}
+		if (!running) throw new ApiError(409, 'gpu_resident_volume_active_booking_required');
+		if (payload.accept_transfer !== true) throw new ApiError(409, 'gpu_volume_loan_transfer_consent');
+		const picked = getMockupState().volumes.find((row) => row.id === text('volume_id'));
+		if (loanId !== 'new' && !picked) throw new ApiError(404, 'gpu_volume_loan_not_found');
+		const number = current.loans.length + 1;
+		const loan: MockLoan = {
+			id: `mock-loan-${number}`, volume: picked?.id ?? `mock-new-volume-${number}`, name: picked?.name ?? text('name').trim(),
+			size: picked?.size ?? (Number(payload.size_gb) || 10), created: now, made: !picked, released: false,
+		};
+		current.loans.unshift(loan);
+		return view(loan);
 	}
 	if (method === 'GET' && path === `${BASE}/keys`) return { keys: [], limit: 10 };
 	if (method === 'GET' && path === `${BASE}/github-accounts`) return { accounts: [] };

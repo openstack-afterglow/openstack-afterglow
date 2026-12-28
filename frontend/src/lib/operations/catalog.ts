@@ -107,6 +107,7 @@ export const RULES: readonly Rule[] = [
 
 	// Block storage
 	rule('POST', '/volumes', 'volume', 'create', 'volume'),
+	rule('POST', '/volumes/{source}/clone', 'volume', 'create', 'volume'),
 	rule('PATCH', '~/volumes/{id}', 'volume', 'update'),
 	rule('DELETE', '~/volumes/{id}', 'volume', 'delete', 'volume'),
 	rule('POST', '~/volumes/{id}/(?:force|recover)-delete', 'volume', 'delete', 'volume'),
@@ -287,6 +288,7 @@ export const RULES: readonly Rule[] = [
 	rule('POST', '/gpu-reservations/resident-instances/{id}/resize(?:/retry)?', 'gpuResident', 'resize', 'gpuResize', { id: param('id') }),
 	rule('POST', `${RESIDENT}/volumes`, 'gpuVolume', 'create', 'gpuVolume'),
 	rule('POST', `${RESIDENT}/volumes/loans`, 'gpuVolume', 'attach', 'gpuLoan'),
+	rule('POST', `${RESIDENT}/volumes/loans/new`, 'gpuVolume', 'create', 'gpuLoan'),
 	rule('POST', `${RESIDENT}/volumes/loans/{id}/release`, 'gpuVolume', 'detach', 'gpuLoan'),
 	rule('DELETE', `${RESIDENT}/volumes/{id}`, 'gpuVolume', 'delete', 'gpuVolume'),
 	rule('POST', `${RESIDENT}/volumes/{id}/extend`, 'gpuVolume', 'resize', 'gpuVolume'),

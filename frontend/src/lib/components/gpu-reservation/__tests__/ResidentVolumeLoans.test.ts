@@ -32,6 +32,8 @@ async function openDialog(volume: string) {
 	await fireEvent.click(button('borrow')!);
 	const dialog = await screen.findByRole('dialog', { name: t('loans.borrow') });
 	await fireEvent.change(await within(dialog).findByRole('combobox'), { target: { value: volume } });
+	const consent = within(dialog).queryByRole('checkbox', { name: t('loans.consent') });
+	if (consent) await fireEvent.click(consent);
 	return dialog;
 }
 
@@ -50,7 +52,7 @@ it('states the quota and visibility effect, then borrows from the current projec
 	expect(within(dialog).getByText(t('loans.quotaNotice', { project: 'GPU lab' }))).toBeTruthy();
 	answer([{ ...working, step: 'out_accept_pending' }]);
 	await fireEvent.click(button('borrow', dialog)!);
-	expect(api.post).toHaveBeenCalledWith(path, { volume_id: 'free' }, 'test', 'mine',
+	expect(api.post).toHaveBeenCalledWith(path, { volume_id: 'free', accept_transfer: true }, 'test', 'mine',
 		expect.objectContaining({ replayOnUnauthorized: false }));
 	await screen.findByText(t('loans.stepTransfer'));
 	expect(screen.getByText(t('loans.source', { project: 'My research' }))).toBeTruthy();
@@ -149,7 +151,7 @@ it('attaches a volume of the instance’s own project directly, with one picker 
 	const dialog = await openDialog('free');
 	expect(within(dialog).getByText(t('loans.chooseHelpDirect'))).toBeTruthy();
 	await fireEvent.click(button('borrow', dialog)!);
-	expect(api.post).toHaveBeenCalledWith(path, { volume_id: 'free' }, 'test', 'lab', expect.any(Object));
+	expect(api.post).toHaveBeenCalledWith(path, { volume_id: 'free', accept_transfer: false }, 'test', 'lab', expect.any(Object));
 });
 
 it('shows the real path and the reason when the name is taken in the home directory', async () => {
@@ -196,4 +198,69 @@ it('keeps the last known loans when a refresh fails', async () => {
 	await tick();
 	expect(screen.getByText(t('loans.loadFailed'))).toBeTruthy();
 	expect(screen.getByText(loan.mount_path)).toBeTruthy();
+});
+
+it('needs an explicit agreement before a volume changes projects', async () => {
+	view();
+	const dialog = await openDialog('free');
+	const consent = within(dialog).getByRole('checkbox', { name: t('loans.consent') });
+	expect(button('borrow', dialog)!.disabled).toBe(false);
+	await fireEvent.click(consent);
+	expect(button('borrow', dialog)!.disabled).toBe(true);
+});
+
+it('creates a new volume in the project and never offers simultaneous attachment without a cluster file system', async () => {
+	view();
+	await waitFor(() => expect(button('borrow')?.disabled).toBe(false));
+	await fireEvent.click(screen.getByRole('button', { name: t('loans.newVolume') }));
+	const dialog = await screen.findByRole('dialog', { name: t('loans.newVolume') });
+	const submit = within(dialog).getByRole('button', { name: t('loans.newVolume') }) as HTMLButtonElement;
+	expect((within(dialog).getByRole('radio', { name: t('loans.several') }) as HTMLInputElement).disabled).toBe(true);
+	expect(within(dialog).getByText(new RegExp(t('loans.severalUnavailable').slice(0, 30)))).toBeTruthy();
+	const [name, size] = within(dialog).getAllByRole('textbox') as HTMLInputElement[];
+	await fireEvent.input(name, { target: { value: 'results' } });
+	await fireEvent.input(size, { target: { value: '0' } });
+	await fireEvent.click(within(dialog).getByRole('checkbox', { name: t('loans.consent') }));
+	expect(submit.disabled).toBe(true);
+	await fireEvent.input(size, { target: { value: '20' } });
+	answer([{ ...working, step: 'new', initialize: true }]);
+	await fireEvent.click(submit);
+	expect(api.post).toHaveBeenCalledWith(`${path}/new`, { name: 'results', size_gb: 20, multiattach: false, accept_transfer: true }, 'test', 'mine', expect.any(Object));
+	await screen.findByText(t('volumes.stepCreate'));
+});
+
+it('refuses a multiattach volume that is already there', async () => {
+	api.get.mockImplementation(async (url: string) => url === '/api/v1/volumes' ? [{ ...disks[0], multiattach: true }] : listing);
+	view();
+	const dialog = await openDialog('free');
+	expect(within(dialog).getByText(t('loans.severalUnavailable'))).toBeTruthy();
+	expect(button('borrow', dialog)!.disabled).toBe(true);
+});
+
+it('lists the volumes of the project with their type and attachment inside a booking', async () => {
+	api.get.mockImplementation(async (url: string) => url === '/api/v1/volumes'
+		? [{ ...disks[0], multiattach: false, volume_type: 'ceph' }, { ...disks[1], multiattach: true }, { ...disks[0], id: 'old', name: 'old' }] : listing);
+	const submitted = vi.fn((event: Event) => event.preventDefault());
+	const outer = document.createElement('form');
+	outer.addEventListener('submit', submitted);
+	document.body.append(outer);
+	render(ResidentVolumeLoans, { target: outer, props: { residentId: 'vm', token: 'test', projectId: 'mine', embedded: true } });
+	expect(await screen.findByText(t('loans.type', { type: 'ceph' }))).toBeTruthy();
+	for (const key of ['single', 'several', 'modeUnknown'] as const) expect(screen.getByText(t(`loans.${key}`))).toBeTruthy();
+	await fireEvent.click(screen.getByRole('button', { name: t('loans.newVolume') }));
+	// The form opens in place: a second dialog inside the booking dialog would be cut off.
+	expect(screen.queryByRole('dialog')).toBeNull();
+	const group = screen.getByRole('group', { name: t('loans.newVolume') });
+	const field = within(group).getAllByRole('textbox')[0];
+	expect(await fireEvent.keyDown(field, { key: 'Enter' })).toBe(false);
+	expect(submitted).not.toHaveBeenCalled();
+	expect(api.post).not.toHaveBeenCalled();
+	outer.remove();
+});
+
+it('says that a volume can be added once the booking has started', async () => {
+	answer([], { can_borrow: false });
+	view({ embedded: true, waiting: true });
+	await screen.findByText(t('loans.waiting'));
+	expect((screen.getByRole('button', { name: t('loans.newVolume') }) as HTMLButtonElement).disabled).toBe(true);
 });

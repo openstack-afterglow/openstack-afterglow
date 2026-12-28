@@ -53,8 +53,25 @@ Cinder 블록 스토리지 볼륨, 백업, 스냅샷을 관리합니다.
 | `PATCH` | `/api/v1/volumes/{volume_id}` | 소유 볼륨 이름 변경 (`in-use` 허용) |
 | `POST` | `/api/v1/volumes` | 볼륨 생성 (분당 10회) |
 | `POST` | `/api/v1/volumes/{volume_id}/extend` | 볼륨 용량 확장 (분당 10회) |
+| `POST` | `/api/v1/volumes/{volume_id}/clone` | 같은 프로젝트에 볼륨 복제 (분당 10회) |
 | `DELETE` | `/api/v1/volumes/{volume_id}` | 볼륨 삭제 |
 | `POST` | `/api/v1/volumes/{volume_id}/force-delete` | error/error_deleting 상태 볼륨 강제 삭제 (관리자) |
+
+### POST /api/v1/volumes/{volume_id}/clone
+
+`{"name":"data-copy","size_gb":100,"allow_in_use":false}`. `size_gb`를 생략하면 원본과 같고, 원본보다 작을 수 없습니다. 유형·암호화·멀티어태치는 원본을 따릅니다. Cinder가 복사하는 동안 `202`와 `creating` 상태의 새 볼륨을 반환합니다. 프로젝트 쓰기 권한이 필요합니다.
+
+| 코드 | 상태 | 뜻 |
+|---|---|---|
+| `volume_clone_in_use` | 409 | 사용 중인 볼륨. `allow_in_use:true`면 전원이 꺼진 순간과 같은 사본을 만듦 |
+| `volume_clone_state` | 409 | `available`·`in-use`가 아님 |
+| `volume_clone_size` | 422 | 원본보다 작음 |
+| `volume_clone_quota` | 409 | 프로젝트 또는 유형별 할당량 부족 |
+| `volume_clone_quota_unavailable` | 503 | 할당량을 확인하지 못해 만들지 않음 |
+| `volume_clone_refused` | 403, 409 | Cinder가 거부 |
+| `volume_clone_unconfirmed` | 502 | 결과를 알 수 없음. 다시 시도하기 전에 목록 확인 |
+
+예약에 빌려 준 볼륨과 공유 볼륨은 `409`입니다. 볼륨 응답의 `multiattach`는 여러 인스턴스에 동시에 연결할 수 있는지를 뜻하며, Cinder가 알려 주지 않으면 `null`입니다. 볼륨 생성 본문의 `multiattach:true`는 `[gpu] resident_shared_volume_type` 유형을 쓰며, 그 유형이 없으면 `409 volume_multiattach_type_unavailable`입니다.
 
 ### GET /api/v1/volumes
 

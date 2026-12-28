@@ -60,7 +60,7 @@ function volumeProps() {
 		volumes, view: createTableView({ rows: () => volumes, columns: () => [{ key:'name', label:t('listTable.name'), value:row=>row.name }] }), selectedVolumeId: 'volume-a', deleting: null, openActionMenu: null,
 		...selection('volume-a'), isSystemAdmin: false,
 		onOpenDetail: vi.fn(), onActionMenuOpen: vi.fn(), onActionMenuClose: vi.fn(),
-		onRename: vi.fn(), onBoot: vi.fn(), onExtend: vi.fn(), onBackup: vi.fn(), onSnapshot: vi.fn(),
+		onRename: vi.fn(), onBoot: vi.fn(), onExtend: vi.fn(), onClone: vi.fn(), onBackup: vi.fn(), onSnapshot: vi.fn(),
 		onTransfer: vi.fn(), onForceDelete: vi.fn(), onDelete: vi.fn(),
 	};
 }

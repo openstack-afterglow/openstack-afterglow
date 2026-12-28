@@ -704,5 +704,17 @@
 	"tours.accountApiAccess.step5.title": "Confirm the deletion",
 	"tours.accountApiAccess.step5.description": "Confirm in the dialog. Tools that used it can no longer sign in.",
 	"tours.accountApiAccess.step6.title": "Check the result",
-	"tours.accountApiAccess.step6.description": "Check that it is gone from the list. S3 access keys below are created and deleted the same way."
+	"tours.accountApiAccess.step6.description": "Check that it is gone from the list. S3 access keys below are created and deleted the same way.",
+	"tours.gpuVolume.label": "Add a volume to a reservation",
+	"tours.gpuVolume.summary": "Create or attach a project volume in your running reservation.",
+	"tours.gpuVolume.step1.title": "Open your reservation",
+	"tours.gpuVolume.step1.description": "Select your running reservation on the schedule. Volumes can be added after the reservation has started.",
+	"tours.gpuVolume.step2.title": "Check the project’s volumes",
+	"tours.gpuVolume.step2.description": "Each volume shows its type and whether several instances may attach it. Most can be attached to one instance at a time. Existing volumes are attached without formatting.",
+	"tours.gpuVolume.step3.title": "Start a new volume",
+	"tours.gpuVolume.step3.description": "Select Create a volume. To use a volume that already has data, select Attach a volume next to it.",
+	"tours.gpuVolume.step4.title": "Name, size and consent",
+	"tours.gpuVolume.step4.description": "Set the name and size, agree that the volume moves to the instance’s project during the reservation, then create it. This is example data, so no real volume is made.",
+	"tours.gpuVolume.step5.title": "Use the path and finish",
+	"tours.gpuVolume.step5.description": "When it is ready, save files in the ~/data path shown here. When the reservation ends, the volume is detached and returns to this project. To use the same data on several instances, clone it on the volume page."
 }

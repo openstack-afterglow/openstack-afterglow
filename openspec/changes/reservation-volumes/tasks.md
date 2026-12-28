@@ -2,5 +2,5 @@
 - [x] SQL150, consent, creation in the user's project, one-time format, cluster file system boundary.
 - [x] Volume clone and multiattach information in the volume API.
 - [x] Fakes for every refusal and loop-device tests of the guest scripts.
-- [ ] Booking dialog, volume pages, operation cards, tutorial, nine languages.
-- [ ] API and user documents, architecture, changelog, catalogue.
+- [x] Booking dialog, volume pages, operation cards, tutorial, nine languages.
+- [x] API and user documents, architecture, changelog, catalogue.

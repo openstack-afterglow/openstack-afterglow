@@ -704,5 +704,17 @@
 	"tours.accountApiAccess.step5.title": "确认删除",
 	"tours.accountApiAccess.step5.description": "在对话框中确认。使用它的工具将无法再登录。",
 	"tours.accountApiAccess.step6.title": "查看结果",
-	"tours.accountApiAccess.step6.description": "确认它已从列表中消失。下方的 S3 访问密钥也用同样方式创建和删除。"
+	"tours.accountApiAccess.step6.description": "确认它已从列表中消失。下方的 S3 访问密钥也用同样方式创建和删除。",
+	"tours.gpuVolume.label": "为预约添加卷",
+	"tours.gpuVolume.summary": "在进行中的预约里新建或连接项目卷。",
+	"tours.gpuVolume.step1.title": "打开您的预约",
+	"tours.gpuVolume.step1.description": "在日程中点击您正在进行的预约。预约开始后才能添加卷。",
+	"tours.gpuVolume.step2.title": "查看项目卷",
+	"tours.gpuVolume.step2.description": "每个卷都会显示类型和连接方式。大多数卷一次只能连接一个实例。现有卷连接时不会格式化。",
+	"tours.gpuVolume.step3.title": "开始新建卷",
+	"tours.gpuVolume.step3.description": "点击“新建卷”。如需使用已有数据的卷，请点击旁边的连接按钮。",
+	"tours.gpuVolume.step4.title": "名称、容量和同意",
+	"tours.gpuVolume.step4.description": "设置名称和容量，同意预约期间卷移动到实例所在的项目，然后创建。这是示例数据，不会创建真实的卷。",
+	"tours.gpuVolume.step5.title": "使用路径并结束",
+	"tours.gpuVolume.step5.description": "准备就绪后，请将文件保存到此处显示的 ~/data 路径。预约结束时，卷会自动断开并归还此项目。如需在多个实例上使用相同数据，请在卷页面克隆。"
 }

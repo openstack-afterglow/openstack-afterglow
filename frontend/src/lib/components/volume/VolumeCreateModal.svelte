@@ -25,7 +25,7 @@
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 
-	let form = $state({ name: '', size_gb: 10 });
+	let form = $state({ name: '', size_gb: 10, multiattach: false });
 	let creating = $state(false);
 	let createError = $state('');
 
@@ -66,7 +66,7 @@
 			const appliedRevision = modalRevision;
 			if (activeContext === context) activeContext = undefined;
 			open = false;
-			form = { name: '', size_gb: 10 };
+			form = { name: '', size_gb: 10, multiattach: false };
 			// A 201 and closing the modal are not native availability or list application.
 			void onCreated(owns() ? appliedContext : undefined, created?.id);
 			void experienceApplied(appliedContext, undefined, () => owns() && !open && appliedRevision === modalRevision).then(() => {
@@ -74,7 +74,8 @@
 			});
 		} catch (e) {
 			if (!owns()) experienceDiscarded(context, destroyed ? 'unmounted' : 'scope_changed');
-			createError = e instanceof ApiError ? e.message : t('createModal.createFailed');
+			createError = e instanceof ApiError && e.message === 'volume_multiattach_type_unavailable' ? t('createModal.multiattachUnavailable')
+				: e instanceof ApiError ? e.message : t('createModal.createFailed');
 			if (owns()) {
 				// UI errors still render normally; ambiguous transport outcomes never become native failure.
 				if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 499) experienceState(context, 'error', 1);
@@ -134,6 +135,8 @@
 						<input bind:value={form.size_gb} type="number" min="1" class="w-full bg-surface-sunken border border-line-2 rounded-lg px-3 py-2 text-ink-0 text-sm focus:outline-none focus:border-action-warm mt-1.5" />
 					</label>
 				</div>
+				<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" bind:checked={form.multiattach} disabled={creating} />{t('createModal.multiattach')}</label>
+				{#if form.multiattach}<Alert tone="warning">{t('createModal.multiattachHelp')}</Alert>{/if}
 			</div>
 			{#if createError}
 				<Alert tone="danger" class="mt-4">{createError}</Alert>

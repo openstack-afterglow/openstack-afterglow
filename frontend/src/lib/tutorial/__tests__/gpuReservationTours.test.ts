@@ -8,7 +8,7 @@ import type { OwnGpuReservation, ResidentStatus } from '$lib/types/gpuReservatio
 import type { ProtectionOverview, ProtectionPlan } from '$lib/types/residentProtection';
 import { enterMockAuth, exitMockAuth } from '$lib/stores/auth';
 import { canStartTour } from '../access';
-import { gpuReservationSteps, gpuResidentCreateSteps } from '../steps/gpu-reservations';
+import { gpuReservationSteps, gpuResidentCreateSteps, gpuVolumeSteps } from '../steps/gpu-reservations';
 
 const BASE = '/api/v1/gpu-reservations';
 const call = <T>(method: string, path: string, body: unknown = null, profile: MockupProfileId = 'admin', query = ''): T =>
@@ -25,11 +25,11 @@ function sources(folder: string): string {
 describe('GPU reservation tours', () => {
 	it('points only at elements that exist in the product', () => {
 		const markup = sources('src/lib') + sources('src/routes/dashboard/compute/gpu-reservations');
-		for (const step of [...gpuReservationSteps(), ...gpuResidentCreateSteps()]) {
+		for (const step of [...gpuReservationSteps(), ...gpuResidentCreateSteps(), ...gpuVolumeSteps()]) {
 			for (const selector of [step.element, step.advanceElement, step.cancelElement, step.skipReadyElement]) {
 				const name = selector?.match(/data-tour="([^"]+)"/)?.[1];
 				if (selector) expect(name, selector).toBeTruthy();
-				if (name) expect(new RegExp(`(data-tour|dataTour)(=|: )['"]${name}['"]`).test(markup), name).toBe(true);
+				if (name) expect(new RegExp(`(data-tour|dataTour)(=|: )(\\{[^}]*\\? )?['"]${name}['"]`).test(markup), name).toBe(true);
 			}
 		}
 	});
@@ -95,6 +95,19 @@ describe('example data of the GPU reservation tours', () => {
 		expect(answer.refusal).toBeNull();
 		const group = call<{ security_groups: { name: string; ssh: string }[] }>('GET', `${BASE}/resident-instances/preflight`).security_groups.find((row) => row.ssh === 'open');
 		expect(call<{ refusal: string | null }>('GET', `${BASE}/resident-instances/preflight/private-only`, null, 'admin', `security_group=${group!.name}`).refusal).toBe('gpu_vpn_security_group_open');
+	});
+
+	it('makes a volume in the running example booking, and only with consent', () => {
+		const running = `${BASE}/resident-instances/mock-resident-2/volumes/loans`;
+		const body = { name: 'results', size_gb: 20 };
+		expect(() => call('POST', `${running}/new`, body, 'on')).toThrow('gpu_volume_loan_transfer_consent');
+		const made = call<{ id: string; step: string }>('POST', `${running}/new`, { ...body, accept_transfer: true }, 'on');
+		expect(made.step).toBe('new');
+		vi.advanceTimersByTime(10_000);
+		expect(call<{ loans: object[] }>('GET', running, null, 'on').loans[0]).toMatchObject({ step: 'mounted', home_path: '~/data/results', initialize: false });
+		call('POST', `${running}/${made.id}/release`, {}, 'on');
+		expect(call<{ loans: object[] }>('GET', running, null, 'on').loans[0]).toMatchObject({ step: 'returned', home_path: null });
+		expect(() => call('POST', `${BASE}/resident-instances/mock-resident-1/volumes/loans/new`, { ...body, accept_transfer: true }, 'on')).toThrow('active_booking_required');
 	});
 
 	it('keeps a booking to its own example person', () => {

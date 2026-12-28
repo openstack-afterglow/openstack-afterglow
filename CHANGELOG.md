@@ -7,6 +7,25 @@
 
 ## [Unreleased]
 
+### Added
+
+- 고성능 컴퓨팅 예약 창에서 내 프로젝트의 볼륨을 보고, 연결하거나 새로 만들 수 있습니다. 볼륨마다 유형과 연결 방식(한 번에 한 인스턴스, 여러 인스턴스에 동시 연결)을 표시하고, 따라 하는 튜토리얼과 외부 서버용 `rsync` 명령을 제공합니다. 새 볼륨은 사용자의 프로젝트에 만들며, 서버 원장·Cinder·게스트에서 모두 빈 새 볼륨임을 확인한 뒤 ext4로 한 번만 포맷합니다(SQL150).
+- The booking dialog for high-performance computing now lists the volumes of your project and lets you attach one or create a new one, shows the type and whether several instances may attach it, and comes with a tutorial and an `rsync` command for external servers. A new volume is made in your own project and formatted once with ext4, only after the server ledger, Cinder and the guest all agree that it is new and blank (SQL150).
+- 볼륨 목록과 상세에 **복제**를 추가했습니다. 할당량과 상태를 먼저 확인하고, 사용 중인 볼륨은 확인을 받은 뒤 복제합니다. 볼륨을 만들 때 동시 연결용 유형을 고를 수 있습니다.
+- Volumes can be cloned from the list and the detail page, with quota and state checks and an explicit confirmation for a volume in use. A new volume can use the multiattach type.
+
+### Changed
+
+- 다른 프로젝트의 인스턴스에 볼륨을 연결할 때 소유 프로젝트가 잠시 바뀌는 데 대한 명시적 동의가 필요합니다. API의 `POST …/volumes/loans`는 `accept_transfer: true`가 없으면 `409`를 반환합니다.
+- Attaching a volume to an instance of another project now needs explicit consent to the temporary change of ownership; `POST …/volumes/loans` answers `409` without `accept_transfer: true`.
+
+### Fixed
+
+- 예약 볼륨 API의 5xx 안내 코드가 "내부 서버 오류"로 가려지던 문제와, 같은 서버에서 XFS 볼륨과 그 복제본을 함께 마운트하지 못하던 문제를 고쳤습니다.
+- Reservation volume errors with a 5xx status keep their reason instead of a generic text, and an XFS volume and its clone can be mounted on the same server.
+- SQL148이 없는 데이터베이스를 업그레이드할 때 SQL147 단계가 아직 추가하지 않은 열을 확인하다 실패하던 순서를 고쳤습니다.
+- Upgrading a database without SQL148 no longer fails because the SQL147 step checked a column that is added later.
+
 ## [1.58.35] - 2026-12-28 (UTC)
 
 ## [1.58.34] - 2026-12-27 (UTC)

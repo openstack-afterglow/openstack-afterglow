@@ -454,7 +454,11 @@ def _verify_sql127(sync) -> None:
     if not schema.has_table(table.name):
         raise MigrationLedgerError("SQL127 table is missing")
     actual = {column["name"]: column for column in schema.get_columns(table.name)}
-    columns_ok = all(name in actual and actual[name]["nullable"] == col.nullable for name, col in table.columns.items())
+    columns_ok = all(
+        name in actual and actual[name]["nullable"] == col.nullable
+        for name, col in table.columns.items()
+        if name != "initialize"  # SQL150 adds and verifies it.
+    )
     keys = {tuple(key["column_names"]) for key in schema.get_unique_constraints(table.name)}
     foreign = schema.get_foreign_keys(table.name)
     if (

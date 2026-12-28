@@ -833,6 +833,7 @@
 				style:width="{item.width}px"
 				aria-pressed={selectedId === item.row.reservation_id}
 				aria-haspopup="dialog"
+				data-tour={own && item.row.status === 'active' ? 'gpu-booking-own' : undefined}
 				aria-label={`${description} · ${duration}`}
 				title={`${description} · ${duration} · ${statusLabel(item.row.status)}`}
 				onclick={() => onselect(item.row.reservation_id)}

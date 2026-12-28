@@ -219,6 +219,7 @@
 	],
 	"lib/components/gpu-reservation/ResidentVolumeLoans.svelte": [
 		"POST /api/v1/gpu-reservations/resident-instances/x/volumes/loans",
+		"POST /api/v1/gpu-reservations/resident-instances/x/volumes/loans/new",
 		"POST /api/v1/gpu-reservations/resident-instances/x/volumes/loans/x/release"
 	],
 	"lib/components/gpu-reservation/ResidentVolumes.svelte": [

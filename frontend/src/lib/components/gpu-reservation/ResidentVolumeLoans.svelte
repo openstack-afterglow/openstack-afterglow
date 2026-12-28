@@ -1,13 +1,15 @@
 <script lang="ts">
 	import { api } from '$lib/api/client';
 	import { ApiError } from '$lib/api/errors';
-	import { Alert, Button, Card, Field, FormModal, Pill } from '$lib/components/ui';
+	import { Alert, Button, Card, Field, FormModal, Pill, TextInput } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import SelectInput from '$lib/components/ui/SelectInput.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/gpu-resident';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import { getStatusLabel } from '$lib/config/statusColors';
 	import type { Volume } from '$lib/types/volume';
+	import GpuTutorialStart from './GpuTutorialStart.svelte';
 
 	interface Loan {
 		id: string;
@@ -20,6 +22,8 @@
 		home_path?: string | null;
 		/** The instance's own project holds the volume, so it never changes hands. */
 		direct?: boolean;
+		/** Made for this booking and not formatted yet. */
+		initialize?: boolean;
 		step: string;
 		release_requested: boolean;
 		last_error_code: string | null;
@@ -32,8 +36,12 @@
 		/** Project that owns the instance. The server names it to domain managers only. */
 		instanceProjectId?: string | null;
 		projects?: { id: string; name: string }[];
+		/** Inside the dialog of a booking: forms open in place and the project's volumes are listed. */
+		embedded?: boolean;
+		/** The booking has not started, so there is nothing to attach to yet. */
+		waiting?: boolean;
 	}
-	let { residentId, token, projectId, instanceProjectId = null, projects = [] }: Props = $props();
+	let { residentId, token, projectId, instanceProjectId = null, projects = [], embedded = false, waiting = false }: Props = $props();
 	const id = $props.id();
 	let loans = $state<Loan[]>([]);
 	let canBorrow = $state(false);
@@ -43,7 +51,13 @@
 	let feedback = $state('');
 	let copied = $state('');
 	let sending = $state(false);
+	let sharedWrites = $state(false);
+	let form = $state<'attach' | 'create'>('attach');
 	let open = $state(false);
+	let consent = $state(false);
+	let newName = $state('');
+	let newSize = $state('10');
+	let several = $state(false);
 	let choices = $state<Volume[] | null>(null);
 	let choicesError = $state(false);
 	let chosen = $state('');
@@ -51,6 +65,13 @@
 	let number = $derived(new Intl.NumberFormat(intlLocale()));
 	let choice = $derived(choices?.find(volume => volume.id === chosen));
 	let attached = $derived(Boolean(choice?.attachments.length));
+	const shared = $derived(choice?.multiattach === true && !sharedWrites);
+	const sizeValid = $derived(/^\d+$/.test(newSize.trim()) && Number(newSize) >= 1 && Number(newSize) <= 16384);
+	const complete = $derived((sameProject || consent) && !sending
+		&& (form === 'create' ? Boolean(newName.trim()) && sizeValid && (!several || sharedWrites) : Boolean(choice) && !attached && !shared));
+	const formTitle = $derived(form === 'create' ? t('loans.newVolume') : t('loans.borrow'));
+	const modeText = (volume: Volume) => volume.multiattach === true ? t('loans.several')
+		: volume.multiattach === false ? t('loans.single') : t('loans.modeUnknown');
 	const ended = (row: Loan) => row.step === 'returned' || row.step === 'refused';
 	const inUse = (row: Loan) => row.step === 'mounted' && !row.release_requested;
 	const instanceProjectName = $derived(projects.find(item => item.id === instanceProjectId)?.name);
@@ -77,6 +98,7 @@
 		feedback = '';
 		copied = '';
 		void refresh(scope);
+		if (embedded) void loadChoices(scope);
 		return () => { scope.controller.abort(); clearTimeout(scope.timer); };
 	});
 
@@ -85,12 +107,13 @@
 		clearTimeout(scope.timer);
 		const read = ++scope.read;
 		try {
-			const data = await api.get<{ loans: Loan[]; can_borrow: boolean; same_project: boolean }>(scope.path, scope.token, scope.projectId,
+			const data = await api.get<{ loans: Loan[]; can_borrow: boolean; same_project: boolean; shared_writes?: boolean }>(scope.path, scope.token, scope.projectId,
 				{ signal: scope.controller.signal, refresh: true });
 			if (scope.controller.signal.aborted || read !== scope.read) return;
 			loans = data.loans;
 			canBorrow = data.can_borrow;
 			sameProject = data.same_project;
+			sharedWrites = data.shared_writes === true;
 			loadError = false;
 		} catch {
 			if (scope.controller.signal.aborted || read !== scope.read) return;
@@ -107,6 +130,15 @@
 	function errorText(code: string | null) {
 		switch (code) {
 			case 'gpu_volume_loan_attached': return t('loans.attached');
+			case 'gpu_volume_loan_transfer_consent': return t('loans.consentRequired');
+			case 'gpu_volume_loan_cluster_filesystem_required': return t('loans.severalUnavailable');
+			case 'gpu_volume_loan_multiattach_type': return t('loans.multiattachType');
+			case 'gpu_volume_loan_project_quota': return t('loans.projectQuota');
+			case 'gpu_volume_loan_create_refused': return t('loans.createRefused');
+			case 'gpu_volume_loan_create_unconfirmed': return t('loans.createUnconfirmed');
+			case 'gpu_volume_loan_created_not_attached': return t('loans.createdNotAttached');
+			case 'gpu_volume_loan_create_failed': return t('loans.createFailed');
+			case 'gpu_volume_loan_not_new': return t('loans.notNew');
 			case 'gpu_volume_loan_permission': return t('loans.permission');
 			case 'gpu_volume_loan_multiattach': return t('loans.multiattach');
 			case 'gpu_volume_loan_bootable':
@@ -144,8 +176,9 @@
 		if (row.step.startsWith('out_')) return t('loans.stepTransfer');
 		if (row.step.startsWith('back_')) return t('loans.stepReturn');
 		switch (row.step.replace(/_pending$/, '')) {
+			case 'new': return t('volumes.stepCreate');
 			case 'attach': return t('volumes.stepAttach');
-			case 'mount': return t('loans.stepMount');
+			case 'mount': return row.initialize ? t('loans.stepFormat') : t('loans.stepMount');
 			case 'mounted': case 'unmount': return t('volumes.stepUnmount');
 			case 'detach': return t('volumes.stepDetach');
 			default: return '';
@@ -161,15 +194,21 @@
 		return going(row) ? t('loans.returning') : t('loans.preparing');
 	}
 
-	async function choose() {
-		const scope = active;
-		if (!scope) return;
-		const read = ++scope.choice;
-		choices = null;
-		choicesError = false;
+	function show(next: 'attach' | 'create') {
+		if (!active) return;
+		form = next;
 		chosen = '';
+		consent = false;
+		several = false;
 		dialogError = '';
 		open = true;
+		if (next === 'attach') void loadChoices(active);
+	}
+
+	async function loadChoices(scope: Scope) {
+		const read = ++scope.choice;
+		if (!embedded) choices = null;
+		choicesError = false;
 		try {
 			const rows = await api.get<Volume[]>('/api/v1/volumes', scope.token, scope.projectId,
 				{ signal: scope.controller.signal, refresh: true });
@@ -181,7 +220,7 @@
 
 	async function send(row?: Loan) {
 		const scope = active;
-		if (!scope || sending || (!row && (!choice || attached))) return;
+		if (!scope || sending || (!row && !complete)) return;
 		sending = true;
 		feedback = '';
 		dialogError = '';
@@ -189,16 +228,21 @@
 		try {
 			const saved = row
 				? await api.post<Loan>(`${scope.path}/${encodeURIComponent(row.id)}/release`, {}, scope.token, scope.projectId, opts)
-				: await api.post<Loan>(scope.path, { volume_id: chosen }, scope.token, scope.projectId, opts);
+				: form === 'create'
+					? await api.post<Loan>(`${scope.path}/new`, { name: newName.trim(), size_gb: Number(newSize), multiattach: several, accept_transfer: consent }, scope.token, scope.projectId, opts)
+					: await api.post<Loan>(scope.path, { volume_id: chosen, accept_transfer: consent }, scope.token, scope.projectId, opts);
 			if (scope.controller.signal.aborted) return;
 			loans = [saved, ...loans.filter(existing => existing.id !== saved.id)];
-			if (!row) open = false;
+			if (!row) { open = false; newName = ''; }
+			if (embedded) void loadChoices(scope);
 			await refresh(scope);
 		} catch (error) {
 			if (scope.controller.signal.aborted) return;
 			const text = errorText(error instanceof ApiError ? error.message : null);
 			if (row) feedback = text;
 			else dialogError = text;
+			// Creating may have succeeded before the answer failed; the list then shows it.
+			if (embedded && !row && form === 'create') void loadChoices(scope);
 		} finally {
 			if (!scope.controller.signal.aborted) sending = false;
 		}
@@ -217,7 +261,7 @@
 	}
 </script>
 
-<section aria-labelledby={`${id}-title`}>
+<section aria-labelledby={`${id}-title`} data-tour="gpu-volumes">
 	<Card surface="base">
 		<div class="flex flex-wrap items-start justify-between gap-3">
 			<div class="min-w-0 flex-1 basis-64">
@@ -225,10 +269,14 @@
 				<p class="mt-1 text-sm text-ink-2">{t('loans.about')}</p>
 				<p class="mt-1 break-words text-sm text-ink-2">{quotaNotice}</p>
 			</div>
-			<Button size="sm" disabled={!canBorrow || sending} onclick={choose}>{t('loans.borrow')}</Button>
+			<div class="flex flex-wrap gap-2">
+				{#if embedded}<GpuTutorialStart tour="gpu-volume" />{/if}
+				<Button size="sm" variant="secondary" disabled={!canBorrow || sending} onclick={() => show('attach')}>{t('loans.borrow')}</Button>
+				<Button size="sm" dataTour="gpu-volume-create" disabled={!canBorrow || sending} onclick={() => show('create')}>{t('loans.newVolume')}</Button>
+			</div>
 		</div>
 		{#if !loading && !canBorrow && !loadError}
-			<p class="mt-2 text-sm text-ink-2">{t('loans.booking')}</p>
+			<p class="mt-2 text-sm text-ink-2">{waiting ? t('loans.waiting') : t('loans.booking')}</p>
 		{/if}
 		{#if loadError}
 			<Alert tone="warning">
@@ -270,13 +318,61 @@
 				{/each}
 			</ul>
 		{/if}
+		{#if embedded}
+			{#if open}
+				<div class="mt-4 rounded-lg border border-line p-4" role="group" aria-label={formTitle} data-tour="gpu-volume-form">
+					<h3 class="mb-3 font-semibold text-ink-0">{formTitle}</h3>
+					{@render body()}
+					<div class="mt-4 flex flex-wrap justify-end gap-2">{@render buttons()}</div>
+				</div>
+			{/if}
+			<h3 class="mt-4 font-semibold text-ink-0">{t('loans.list')}</h3>
+			<p class="mt-1 text-sm text-ink-2">{t('loans.writeAdvice')} <a class="text-accent underline" href="/dashboard/volumes">{t('loans.cloneLink')}</a></p>
+			{#if choicesError}
+				<Alert tone="warning">{t('loans.choicesFailed')}</Alert>
+			{:else if !choices}
+				<LoadingState variant="section" />
+			{:else if !choices.length}
+				<p class="mt-2 text-sm text-ink-2">{t('loans.noChoices')}</p>
+			{:else}
+				<ul class="mt-2 max-h-64 divide-y divide-line overflow-y-auto">
+					{#each choices as volume (volume.id)}
+						<li class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+							<strong class="min-w-0 break-all font-medium text-ink-0">{volume.name || volume.id}</strong>
+							<span class="text-ink-2">{t('row.disk', { value: number.format(volume.size) })}</span>
+							{#if volume.volume_type}<span class="text-ink-2">{t('loans.type', { type: volume.volume_type })}</span>{/if}
+							<Pill tone={volume.multiattach ? 'warning' : 'neutral'}>{modeText(volume)}</Pill>
+							<span class="text-ink-2">{getStatusLabel(volume.status, 'volume')}</span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		{/if}
 	</Card>
 </section>
 
-<FormModal bind:open title={t('loans.borrow')} submitting={sending}>
-	<div class="space-y-3">
-		<Alert tone={sameProject ? 'info' : 'warning'}>{quotaNotice}</Alert>
-		{#if choicesError}
+{#snippet body()}
+	<!-- The booking dialog is itself a form: Enter must act here, not there. -->
+	<div class="space-y-3" role="none" onkeydown={(event) => {
+		if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement) || event.target.type !== 'text') return;
+		event.preventDefault();
+		void send();
+	}}>
+		{#if form === 'create'}
+			<p class="text-sm text-ink-2">{t('loans.newHelp')}</p>
+			<Field label={t('volumes.name')} for={`${id}-new-name`} required>
+				<TextInput id={`${id}-new-name`} bind:value={newName} maxlength={255} disabled={sending} />
+			</Field>
+			<Field label={t('volumes.size')} for={`${id}-new-size`} required>
+				<TextInput id={`${id}-new-size`} bind:value={newSize} inputmode="numeric" ariaInvalid={!sizeValid} disabled={sending} />
+			</Field>
+			<fieldset class="space-y-1">
+				<legend class="text-sm font-medium text-ink-1">{t('loans.mode')}</legend>
+				<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name={`${id}-mode`} checked={!several} onchange={() => { several = false; }} disabled={sending} />{t('loans.single')}</label>
+				<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name={`${id}-mode`} checked={several} onchange={() => { several = true; }} disabled={sending || !sharedWrites} />{t('loans.several')}</label>
+				<p class="text-sm text-ink-2">{#if !sharedWrites}{t('loans.severalUnavailable')} {/if}{t('loans.writeAdvice')}</p>
+			</fieldset>
+		{:else if choicesError}
 			<Alert tone="danger">{t('loans.choicesFailed')}</Alert>
 		{:else if !choices}
 			<LoadingState variant="section" />
@@ -287,16 +383,30 @@
 				<SelectInput id={`${id}-volume`} bind:value={chosen} disabled={sending}>
 					<option value="" disabled></option>
 					{#each choices as volume (volume.id)}
-						<option value={volume.id}>{volume.name || volume.id} · {t('row.disk', { value: number.format(volume.size) })}</option>
+						<option value={volume.id}>{volume.name || volume.id} · {t('row.disk', { value: number.format(volume.size) })} · {modeText(volume)}</option>
 					{/each}
 				</SelectInput>
 			</Field>
-			{#if attached}<Alert tone="danger">{t('loans.attached')}</Alert>{/if}
+			{#if attached}<Alert tone="danger">{t('loans.attached')}</Alert>
+			{:else if shared}<Alert tone="danger">{t('loans.severalUnavailable')}</Alert>{/if}
+		{/if}
+		<Alert tone={sameProject ? 'info' : 'warning'}><p>{quotaNotice}</p></Alert>
+		{#if !sameProject}
+			<p class="text-sm text-ink-2">{t('loans.consentWhy')}</p>
+			<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" bind:checked={consent} disabled={sending} />{t('loans.consent')}</label>
 		{/if}
 		{#if dialogError}<Alert tone="danger">{dialogError}</Alert>{/if}
 	</div>
-	{#snippet actions()}
-		<Button variant="secondary" disabled={sending} onclick={() => { open = false; }}>{tc('actions.cancel')}</Button>
-		<Button disabled={!choice || attached || sending} onclick={() => send()}>{t('loans.borrow')}</Button>
-	{/snippet}
-</FormModal>
+{/snippet}
+
+{#snippet buttons()}
+	<span data-tour="gpu-volume-cancel"><Button variant="secondary" disabled={sending} onclick={() => { open = false; }}>{tc('actions.cancel')}</Button></span>
+	<Button dataTour="gpu-volume-submit" disabled={!complete} ariaBusy={sending} onclick={() => send()}>{formTitle}</Button>
+{/snippet}
+
+{#if !embedded}
+	<FormModal bind:open title={formTitle} submitting={sending}>
+		{@render body()}
+		{#snippet actions()}{@render buttons()}{/snippet}
+	</FormModal>
+{/if}

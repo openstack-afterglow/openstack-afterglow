@@ -164,7 +164,10 @@ def _refusal(exc):
 
 
 async def _destination(domain, source, resident_id, accept_transfer):
-    """Whether the volume has to change projects. Nova attaches only volumes of the server's own project."""
+    """Whether the volume has to change projects.
+
+    Attaching across projects would need an administrator token that bypasses the rules of both, so it is never done.
+    """
     async with base._storage() as session:
         resident = await owned._resident(session, domain, resident_id)
         gpu_resident_capabilities.require(resident, "volumes")

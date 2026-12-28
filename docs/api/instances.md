@@ -1116,11 +1116,14 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 | 메서드 | 상대 경로 | 요청 본문 및 권한 |
 |---|---|---|
-| GET | `/loans` | `{loans, can_borrow, same_project}`. 각 행의 `home_path`는 `~/data` 링크(없으면 `null`), `direct`는 같은 프로젝트의 볼륨을 옮기지 않고 연결했는지를 뜻합니다. 본인의 대여만 반환하며, 도메인 매니저는 이 VM의 모든 대여를 조회할 수 있습니다. |
-| POST | `/loans` | `{"volume_id":"<Cinder UUID>"}`. 원래 프로젝트는 본문이 아니라 인증된 `X-Project-Id` 범위로 정합니다. 그 프로젝트의 쓰기 권한과 이 VM의 활성 예약이 필요합니다. 인스턴스와 같은 프로젝트면 바로 연결하고, 다른 프로젝트면 대여합니다. |
+| GET | `/loans` | `{loans, can_borrow, same_project, shared_writes}`. `shared_writes`는 멀티어태치 볼륨을 맡을 클러스터 파일 시스템이 등록되었는지를 뜻합니다. 각 행의 `home_path`는 `~/data` 링크(없으면 `null`), `direct`는 같은 프로젝트의 볼륨을 옮기지 않고 연결했는지를 뜻합니다. 본인의 대여만 반환하며, 도메인 매니저는 이 VM의 모든 대여를 조회할 수 있습니다. |
+| POST | `/loans` | `{"volume_id":"<Cinder UUID>","accept_transfer":true}`. `accept_transfer`(기본 `false`)는 돌려받을 때까지 소유 프로젝트가 바뀌는 데 대한 동의이며, 옮겨야 하는데 없으면 `409 transfer_consent`입니다. 원래 프로젝트는 본문이 아니라 인증된 `X-Project-Id` 범위로 정합니다. 그 프로젝트의 쓰기 권한과 이 VM의 활성 예약이 필요합니다. 인스턴스와 같은 프로젝트면 바로 연결하고, 다른 프로젝트면 대여합니다. |
+| POST | `/loans/new` | `{"name":"results","size_gb":20,"multiattach":false,"accept_transfer":true}`. 요청자의 토큰으로 `X-Project-Id` 프로젝트에 빈 볼륨을 만들고 대여를 `new` 단계로 기록합니다. 게스트가 빈 디스크임을 확인한 뒤 ext4로 한 번만 포맷합니다. `multiattach:true`는 클러스터 파일 시스템이 등록된 경우에만 받습니다. |
 | POST | `/loans/{loan}/release` | 본인 또는 도메인 매니저. 반환을 요청하며, 반복하면 지연된 반환을 바로 다시 시도합니다. 활성 예약은 필요하지 않습니다. |
 
 쓰기는 `202`와 대여 행(`id`, `volume_id`, `name`, `size_gb`, `source_project_id`, `mount_path`, `step`, `release_requested`, `last_error_code`, `is_owner`)을 반환합니다. `step`은 `out_*` → `attach` → `mount` → `mounted` → `unmount` → `detach` → `back_*` → `returned` 순서이며, 빌리지 못하면 `refused`로 끝납니다. `mount_path`는 `mounted`이고 반환 요청이 없을 때만 있습니다.
+
+`initialize`는 새로 만들어 아직 포맷하지 않은 볼륨이라는 뜻입니다. `/loans/new`의 거부 코드는 `transfer_consent`, `project_quota`(원래 프로젝트의 할당량), `create_refused`, `create_unconfirmed`(`503`, 볼륨이 만들어졌을 수 있으니 목록을 먼저 확인), `created_not_attached`(빈 볼륨은 만들었지만 예약에 연결하지 못함), `cluster_filesystem_required`, `multiattach_type`이고, 접수 뒤에는 `create_failed`나 `not_new`로 `refused`가 될 수 있습니다. 이때 볼륨은 원래 프로젝트에 남습니다. 자세한 흐름은 [예약 볼륨](../reservation-volumes.md)을 보세요.
 
 `gpu_volume_loan_` 접두사의 거부 코드는 `permission`, `not_found`, `attached`, `unavailable`, `bootable`, `multiattach`, `encrypted`, `snapshots`, `pending_transfer`, `managed`, `already_borrowed`, `count_limit`, `source_unavailable`, `return_unavailable`, `source_quota`입니다. `return_unavailable`(`503`)은 볼륨을 원래 프로젝트로 돌려보낼 경로를 확인하지 못했다는 뜻이고, `source_quota`는 원래 프로젝트가 이미 할당량을 넘어 볼륨을 다시 받을 수 없다는 뜻입니다. 두 경우 모두 볼륨은 이동하지 않으며, 요청 뒤 이동 직전에 발견되면 대여가 `refused`로 끝나고 `last_error_code`에 표시됩니다. 준비 중에는 `transfer_wait`, `transfer_refused`, `attach_failed`, `mount_failed`, `filesystem`, 반환 중에는 `busy`, `return_quota`, `return_blocked`, `unmount_blocked`, `volume_missing`이 표시될 수 있습니다. 반환 오류는 볼륨을 보존한 채 최대 30분 간격으로 계속 다시 시도합니다. 할당량과 예약 오류는 위의 `gpu_resident_volume_` 코드를 사용합니다.
 

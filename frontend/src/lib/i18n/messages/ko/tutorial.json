@@ -704,5 +704,17 @@
 	"tours.accountApiAccess.step5.title": "삭제 확인",
 	"tours.accountApiAccess.step5.description": "확인 창에서 삭제하세요. 이 자격 증명을 쓰던 도구는 더는 인증하지 못합니다.",
 	"tours.accountApiAccess.step6.title": "결과 확인",
-	"tours.accountApiAccess.step6.description": "목록에서 사라졌는지 확인하세요. S3 액세스 키도 아래에서 같은 방법으로 만들고 삭제합니다."
+	"tours.accountApiAccess.step6.description": "목록에서 사라졌는지 확인하세요. S3 액세스 키도 아래에서 같은 방법으로 만들고 삭제합니다.",
+	"tours.gpuVolume.label": "예약에 볼륨 추가",
+	"tours.gpuVolume.summary": "진행 중인 내 예약에 프로젝트 볼륨을 만들거나 연결합니다.",
+	"tours.gpuVolume.step1.title": "내 예약 열기",
+	"tours.gpuVolume.step1.description": "일정에서 진행 중인 내 예약을 누르세요. 볼륨은 예약이 시작된 뒤에 추가할 수 있습니다.",
+	"tours.gpuVolume.step2.title": "프로젝트 볼륨 확인",
+	"tours.gpuVolume.step2.description": "볼륨마다 유형과 연결 방식을 보여 줍니다. 대부분 한 번에 한 인스턴스에만 연결할 수 있습니다. 기존 볼륨은 포맷하지 않고 연결합니다.",
+	"tours.gpuVolume.step3.title": "새 볼륨 시작",
+	"tours.gpuVolume.step3.description": "새 볼륨 만들기를 누르세요. 이미 데이터가 있는 볼륨을 쓰려면 옆의 볼륨 연결을 누르면 됩니다.",
+	"tours.gpuVolume.step4.title": "이름, 용량, 동의",
+	"tours.gpuVolume.step4.description": "이름과 용량을 정하고, 예약 동안 볼륨이 인스턴스의 프로젝트로 옮겨지는 데 동의한 뒤 만드세요. 예시 데이터라서 실제 볼륨은 생기지 않습니다.",
+	"tours.gpuVolume.step5.title": "경로 확인과 마무리",
+	"tours.gpuVolume.step5.description": "준비되면 여기에 표시된 ~/data 경로에 파일을 저장하세요. 예약이 끝나면 자동으로 분리되어 이 프로젝트로 돌아옵니다. 같은 데이터를 여러 인스턴스에서 쓰려면 볼륨 페이지에서 복제하세요."
 }
