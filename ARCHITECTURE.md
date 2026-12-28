@@ -2760,9 +2760,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "765c71ff44c5271889adf198f862c90f7e261f55f9af7cb46286939aaa1c8996",
-  "reviewed_at": "2026-12-28T11:14:15Z",
-  "summary": "Release 1.58.36: on-time booking start, server clock, 15-minute bookings, GPU UUID selection"
+  "source_sha256": "9f483218e2818d4eb3ee5a3b2ca0ecc6313518fbe28b78a07d80761285d70091",
+  "reviewed_at": "2026-12-28T13:50:05Z",
+  "summary": "Merge resident package requests and approved apt templates (SQL145/146) onto 1.58.36; manager runs keep confirmed removals"
 }
 ```
 <!-- architecture-review:end -->
