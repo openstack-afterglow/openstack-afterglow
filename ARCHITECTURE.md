@@ -910,6 +910,8 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 Rootless Docker uses a separate advisory status on the same guest timer. On supported Ubuntu guests it uses pinned APT sources (or the host's existing entry for the same repository), preserves existing engines (Docker CE and `docker.io`, adding only the rootless extras) and never grants booking accounts rootful Docker access. A ready verdict requires a throwaway account to start the user daemon and pass `docker info`. A hash of the guest scripts (in the guest and in the Redis key) makes hosts with a finished verdict receive and run a newer installer once. The root-owned booking enrollment controls the user service, whose socket is in the login runtime directory and whose data is per home. NVIDIA CDI is isolated from rootful defaults; the host UID slice remains the authority for device access. The local Ubuntu 22.04 arm64 fixture verified grant, rootless execution and inherited device filtering with synthetic nodes, shutdown, and same-account rebooking. Persistent container data can be used again when a later booking starts the same user daemon. The end audit verifies the booking UID and namespaces, socket and linger state; the external disconnect path withdraws only hash-matching integration files. See [guest tools](docs/reservation-guest-tools.md).
 
+**Rootless Docker for existing accounts.** After the engine is verified, the same timer runs `reservation-rootless-users.sh` on every pass. It enrolls non-booking human accounts (subordinate ranges only where missing, an unselected `rootless` docker context, a per-user socket-activated unit, no lingering, no daemon start) and records each addition under the guest-tools state directory; withdrawal takes them back. The system engine, its containers, groups and default contexts are not touched, and the booking GPU limit does not apply to these accounts.
+
 
 **등록 인스턴스의 예약 전원 제어.** 도메인 예약 방식(`on_demand`/`resident`)과 별개로, 상주형 도메인의 `managed` 인스턴스는 `instance_request["power_mode"]="on_demand"`로 opt-in할 수 있다(`PUT …/resident-instances/{id}/power`, 도메인 매니저, 비상주형으로 바꿀 때 `confirm_shutdown` 필수). 값이 없으면 상주다. `gpu_resident_power`가 상주 worker의 유지 tick 안에서 Nova 상태를 보고 `ready→stopping→off→starting→ready`를 진행한다. 상태·시도 기록은 `instance_request["power"]`에 두고 schema migration은 없다. 요청은 보내기 전에 row lock과 이전 기록 비교로 선점해 여러 worker가 한 번만 보낸다. 종료는 선점 뒤 resident lock 아래에서 예약·작업·Nova 상태·디스크를 다시 읽고, 게스트 스크립트가 같은 SSH 명령 안에서 사용 여부를 확인한 직후 `systemctl poweroff`를 실행한다(`nova stop`은 timeout 뒤 강제 종료하므로 쓰지 않는다). 확인 불가는 켜 둔다. 기동은 최대 4회다. `off` 인스턴스도 GPU를 점유한다. 비상주 예약의 시작은 서버 시계 기준 `on_demand_lead_minutes` 이후여야 한다.
 
@@ -2752,9 +2754,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d9d98ab7401764f8cb2e83901f391d3e99255335eefd4d878578c5d106bf7422",
-  "reviewed_at": "2026-12-28T04:53:58Z",
-  "summary": "Release 1.58.35: rootless Docker on existing and Spark servers"
+  "source_sha256": "0db03ac98eeb845612c5bdae4a3b398db582e91a9fddad22067d31429b052fba",
+  "reviewed_at": "2026-12-28T06:20:37Z",
+  "summary": "Existing login accounts can opt into rootless Docker (guest script, socket unit, docs)"
 }
 ```
 <!-- architecture-review:end -->

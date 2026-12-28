@@ -35,3 +35,35 @@ The API retains `guest_tools.state` and `retry_at` and adds an optional `guest_t
 Each installer is identified by a hash of the guest scripts. When a release changes them, the scheduler sends the bootstrap again over management SSH and the guest retries once even after a finished verdict (`docker_preserved`, `docker_ready`, ...). On-demand VMs have no management SSH and are not updated. Operators can inspect the guest-tools service journal for APT and configuration diagnostics; users can inspect `journalctl --user -u afterglow-docker.service` for daemon start failures. The existing booking end report can return `rootless: "stopped"` or issue `rootless_cleanup_incomplete`. Older per-booking VMs without managed access cannot be retrofitted remotely.
 
 On a reachable external-server disconnect Afterglow first closes booking accounts, then withdraws the rootless integration with provisioning locked. It removes only checksum-matching files it published in known locations and inhibits automatic reprovisioning. Package installs, subordinate-ID assignments, administrator-modified files, user data and the legacy guest-tools timer are retained. If the host is unreachable, there is no remote cleanup claim. An administrator who deliberately reconnects the same host must clear `rootless-disabled` and `docker-status` in the root-only guest-tools directory to opt into provisioning again.
+
+## Rootless Docker for existing login accounts
+
+Servers that already had people on them (rootful Docker, users in the `docker` group) also offer rootless Docker to those accounts. It is opt-in: the system daemon, its containers, the `docker` group, default contexts, `DOCKER_HOST` and shell files are not changed, so `docker ps` shows what it showed before.
+
+```sh
+docker --context rootless info
+docker --context rootless run --rm alpine:3.22 id -u
+docker context use rootless          # optional; back with: docker context use default
+```
+
+The same note is on the server in `/etc/afterglow-rootless/README`. Nothing pushes it to users; an administrator has to tell them.
+
+**Who.** `getent passwd` accounts with UID in `UID_MIN..UID_MAX` of `/etc/login.defs` (and at least 1000), a shell listed in `/etc/shells` that is not `nologin`/`false`, an existing home owned by that UID, and an unexpired account. Booking accounts (resident access records and the on-demand cloud user) are excluded; they keep the flow above. Directory (LDAP/SSSD) accounts that NSS does not enumerate are not covered.
+
+**What is added.** Subordinate UID/GID ranges where the account has none of at least 65536 (new ranges above all existing ones; existing lines are never changed), a docker context named `rootless` that is not selected (an existing context of that name is kept), and the marker `/etc/afterglow-rootless/users/<user>-<uid>`. Host-wide: `afterglow-user-docker.socket` and `.service` user units, their CDI drop-in on NVIDIA hosts, and the `sockets.target.wants` link. Each account's additions are recorded in `/var/lib/afterglow-management/guest-tools/users/<user>-<uid>`.
+
+**Why a socket unit.** No daemon and no lingering: an enrolled login has one idle socket in its own systemd; the daemon starts at the first request and ends with the last session (containers do not keep running after logout unless an administrator or the user already enabled lingering). For someone logged in at enrollment the installer runs `systemctl --user daemon-reload` and starts the socket, so the first command works.
+
+**Later accounts.** The guest timer runs the enrollment about every minute once the host is `docker_ready` or GPU-ready, so new accounts are covered without a new release.
+
+**GPU limits.** The booking GPU limit and the end-of-booking cleanup apply to booking accounts (`user-<uid>.slice` of that account). Existing accounts never had such a limit, and rootless CDI gives them the GPUs they could already open directly or through the rootful engine; it is not a new restriction either. Their daemon and containers run in their own slice and reach neither a booking account's slice nor its socket. Their processes on a booked GPU are still reported by the end report as `booked_gpu_busy`, as any process of theirs is today. Membership of the `docker` group remains a way to any device on the host; this feature neither adds nor removes it.
+
+**Taking it back** (on the server, as root):
+
+```sh
+s=/var/lib/afterglow-management/guest-tools
+bash $s/rootless-users.sh remove alice   # one account; it is not enrolled again (delete $s/users-optout/alice to allow)
+bash $s/rootless-users.sh remove-all     # every account; withdrawing the server does this too
+```
+
+`remove-all` alone is undone by the next timer run; disconnecting the server disables rootless provisioning first. Subordinate ranges are deleted only while the account has no rootless/Podman data or daemon; otherwise they stay recorded. A context the user changed or has selected is kept. Running daemons and data in home directories are never stopped or deleted.

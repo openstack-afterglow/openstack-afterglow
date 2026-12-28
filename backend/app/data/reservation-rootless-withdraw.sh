@@ -21,7 +21,15 @@ remove_owned() {
     fi
     rm -f -- "$path" "$marker"
 }
-for path in /etc/systemd/user/afterglow-docker.service.d/10-cdi.conf /etc/systemd/user/afterglow-docker.service \
+# Existing login accounts first. Their running daemons and data are not stopped or removed.
+if [[ -f $state/rootless-users.sh ]]; then
+    /bin/bash "$state/rootless-users.sh" remove-all
+    link=/etc/systemd/user/sockets.target.wants/afterglow-user-docker.socket
+    if [[ -L $link && $(readlink "$link") == ../afterglow-user-docker.socket ]]; then rm -f -- "$link"; fi
+fi
+for path in /etc/systemd/user/afterglow-user-docker.service.d/10-cdi.conf /etc/systemd/user/afterglow-user-docker.service \
+    /etc/systemd/user/afterglow-user-docker.socket /etc/afterglow-rootless/README \
+    /etc/systemd/user/afterglow-docker.service.d/10-cdi.conf /etc/systemd/user/afterglow-docker.service \
     /etc/profile.d/afterglow-rootless.sh /etc/afterglow-rootless/cdi/nvidia.yaml /etc/apparmor.d/afterglow-rootlesskit \
     /etc/apt/sources.list.d/afterglow-{docker,nvidia}.list /etc/apt/keyrings/afterglow-{docker,nvidia}.asc; do
     remove_owned "$path"

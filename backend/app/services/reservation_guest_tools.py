@@ -19,10 +19,12 @@ from app.services.work_dispatcher import DispatcherUnavailable, checkpoint
 _SOURCE = Path(__file__).resolve().parents[1] / "data" / "reservation-guest-tools.sh"
 _ROOTLESS = _SOURCE.with_name("reservation-rootless-docker.sh")
 _ACCOUNT = _SOURCE.with_name("reservation-rootless-account.sh")
+_USERS = _SOURCE.with_name("reservation-rootless-users.sh")
 _DIR = "/var/lib/afterglow-management/guest-tools"
 _UNIT = "afterglow-reservation-tools"
 # Changes with any guest script, so servers that already finished are sent the new installer and checked again.
-_REVISION = hashlib.sha256(b"".join(path.read_bytes() for path in (_SOURCE, _ROOTLESS, _ACCOUNT))).hexdigest()[:16]
+_SCRIPTS = (_SOURCE, _ROOTLESS, _ACCOUNT, _USERS)
+_REVISION = hashlib.sha256(b"".join(path.read_bytes() for path in _SCRIPTS)).hexdigest()[:16]
 _TERMINAL = frozenset({"ready", "preserved", "unsupported"})
 _REASONS = _TERMINAL | {"interrupted", "packages", "download", "checksum", "install"}
 _RECORD = re.compile(r"([a-z_]+) ([1-9]|1[0-6]) ([0-9]{1,12})")
@@ -83,6 +85,10 @@ cat > {_DIR}/.rootless-account.sh <<'AFTERGLOW_ROOTLESS_ACCOUNT'
 {_ACCOUNT.read_text(encoding="utf-8").rstrip()}
 AFTERGLOW_ROOTLESS_ACCOUNT
 mv -fT {_DIR}/.rootless-account.sh {_DIR}/rootless-account.sh
+cat > {_DIR}/.rootless-users.sh <<'AFTERGLOW_ROOTLESS_USERS'
+{_USERS.read_text(encoding="utf-8").rstrip()}
+AFTERGLOW_ROOTLESS_USERS
+mv -fT {_DIR}/.rootless-users.sh {_DIR}/rootless-users.sh
 cat > {_DIR}/.rootless-install.sh <<'AFTERGLOW_ROOTLESS_INSTALL'
 {_ROOTLESS.read_text(encoding="utf-8").rstrip()}
 AFTERGLOW_ROOTLESS_INSTALL

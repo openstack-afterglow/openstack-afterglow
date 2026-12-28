@@ -9,9 +9,19 @@ version=0.14.0
 install -d -m 0700 "$state"
 if [[ $# == 0 && $0 == "$state/install.sh" && -f $state/rootless-install.sh ]]; then
     /bin/bash "$0" --rootless || :
+    # Every run, so that accounts created later are covered too.
+    /bin/bash "$0" --users || :
 fi
 exec 9>"$state/lock"
 flock -n 9 || exit 0
+if [[ ${1-} == --users ]]; then
+    [[ ! -e $state/rootless-disabled && -f $state/rootless-users.sh ]] || exit 0
+    # Only after the engine was verified on this host.
+    case $(cat "$state/docker-status" 2>/dev/null) in
+    'docker_ready '* | 'docker_gpu_configured '*) exec /bin/bash "$state/rootless-users.sh" 9>&- ;;
+    esac
+    exit 0
+fi
 packages=(curl wget ca-certificates)
 missing=()
 

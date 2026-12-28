@@ -2,11 +2,13 @@
 # Called only by root, with the resident access lock held (or during cloud-init).
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
-user=$1 uid=$2
-[[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ && $uid =~ ^[0-9]+$ && $uid -ge 1000 && $uid -lt 65534 ]]
+# With "ids" as the third argument only the missing subordinate ranges are added (existing login accounts) and each
+# added range is printed, so that the caller can record it.
+user=$1 uid=$2 mode=${3-}
+[[ $user =~ ^[A-Za-z_][A-Za-z0-9_.-]{0,31}$ && $uid =~ ^[0-9]+$ && $uid -ge 1000 && $uid -lt 65534 ]]
 [[ $(id -u -- "$user") == "$uid" ]]
 dir=/etc/afterglow-rootless/accounts
-[[ -d $dir && ! -L $dir ]]
+[[ $mode == ids || ( -d $dir && ! -L $dir ) ]]
 # Normally useradd already allocated both ranges; use the system allocator when it did not.
 # libsubid's FILE backend is required for the fallback; do not override an administrator's NSS policy.
 for kind in uid gid; do
@@ -22,6 +24,10 @@ for kind in uid gid; do
     if (( max > start )); then start=$max; fi
     (( start + 65535 < 2147483647 ))
     usermod "--add-sub${kind}s" "$start-$((start + 65535))" -- "$user"
+    if [[ $mode == ids ]]; then echo "sub$kind $start-$((start + 65535))"; fi
 done
+[[ $mode != ids ]] || exit 0
 if [[ -e /var/lib/systemd/linger/$user ]]; then loginctl disable-linger "$user"; fi
+# A booking account is never also an existing-user enrollment (a reused name and UID).
+rm -f -- "/etc/afterglow-rootless/users/$user-$uid"
 install -m 0644 /dev/null "$dir/$user-$uid"

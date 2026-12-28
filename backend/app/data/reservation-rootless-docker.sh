@@ -96,7 +96,8 @@ if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}" ]
     systemctl --user start --no-block afterglow-docker.service >/dev/null 2>&1 || :
 fi
 PROFILE
-    # Intentionally no global unit enablement: only an enrolled user's own login starts it.
+    rootless_user_units || return 1
+    # The booking unit has no global enablement: only an enrolled user's own login starts it.
     # Re-read active grants under the same lock used by grant and revoke.
     local access=/var/lib/afterglow-resident-access file user uid bad=0
     if [[ -d $access && ! -L $access ]]; then
@@ -150,9 +151,76 @@ PROFILE
 ExecStart=
 ExecStart=/usr/bin/env dockerd-rootless.sh --host=unix://%t/afterglow-docker/docker.sock --data-root=%h/.local/share/afterglow-docker --feature=cdi=true --cdi-spec-dir=/etc/afterglow-rootless/cdi
 UNIT
+    install -d -m 0755 /etc/systemd/user/afterglow-user-docker.service.d
+    publish /etc/systemd/user/afterglow-user-docker.service.d/10-cdi.conf 0644 <<'UNIT' || return 1
+[Service]
+ExecStart=
+ExecStart=/usr/bin/env dockerd-rootless.sh --host=fd:// --data-root=%h/.local/share/afterglow-docker --feature=cdi=true --cdi-spec-dir=/etc/afterglow-rootless/cdi
+UNIT
     docker_reason=docker_gpu
     rootless_check || return 1
     docker_reason=docker_gpu_configured
+}
+
+# Existing login accounts (reservation-rootless-users.sh). Nothing changes their default context, DOCKER_HOST or shell
+# files, so they keep seeing the system engine. The enabled socket costs one idle listener per enrolled login; the daemon
+# starts at the first request to it and, without lingering, ends with the last session. Nothing reloads the system systemd.
+rootless_user_units() {
+    local wants=/etc/systemd/user/sockets.target.wants
+    install -d -m 0755 /etc/afterglow-rootless/users "$wants"
+    publish /etc/systemd/user/afterglow-user-docker.socket 0644 <<'UNIT' || return 1
+[Unit]
+Description=Afterglow opt-in Rootless Docker socket
+ConditionPathExists=/etc/afterglow-rootless/users/%u-%U
+
+[Socket]
+ListenStream=%t/afterglow-user-docker.sock
+SocketMode=0600
+UNIT
+    publish /etc/systemd/user/afterglow-user-docker.service 0644 <<'UNIT' || return 1
+[Unit]
+Description=Afterglow opt-in Rootless Docker
+ConditionPathExists=/etc/afterglow-rootless/users/%u-%U
+Requires=afterglow-user-docker.socket
+After=afterglow-user-docker.socket
+
+[Service]
+Type=notify
+NotifyAccess=all
+RuntimeDirectory=afterglow-user-docker
+RuntimeDirectoryMode=0700
+# Its own runtime directory keeps it apart from a rootless Docker that the user set up.
+Environment=XDG_RUNTIME_DIR=%t/afterglow-user-docker
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus
+Environment=PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/env dockerd-rootless.sh --host=fd:// --data-root=%h/.local/share/afterglow-docker
+Delegate=yes
+KillMode=control-group
+Restart=on-failure
+TimeoutStopSec=15
+UNIT
+    publish /etc/afterglow-rootless/README 0644 <<'NOTE' || return 1
+Your own rootless Docker (added by Afterglow). No sudo, no docker group.
+
+Your default "docker" is unchanged and still shows the system engine and its containers.
+
+    docker --context rootless info      # this command only
+    docker --context rootless run --rm alpine id
+    docker context use rootless         # make it your default; back: docker context use default
+
+GPU (if the server has one): add --device nvidia.com/gpu=all (or =0).
+
+If you were already logged in when it was added, run once:
+    systemctl --user daemon-reload && systemctl --user start afterglow-user-docker.socket
+
+The daemon starts at the first command and stops when your last session ends. Images and containers stay in
+~/.local/share/afterglow-docker and are separate from the system engine. If you already had a context named
+"rootless", it was not changed; use
+    DOCKER_HOST=unix://$XDG_RUNTIME_DIR/afterglow-user-docker.sock docker info
+NOTE
+    if [[ ! -e $wants/afterglow-user-docker.socket && ! -L $wants/afterglow-user-docker.socket ]]; then
+        ln -s ../afterglow-user-docker.socket "$wants/afterglow-user-docker.socket" || return 1
+    fi
 }
 
 rootless_extras_version() {
