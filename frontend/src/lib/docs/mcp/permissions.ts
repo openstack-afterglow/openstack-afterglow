@@ -41,7 +41,8 @@ export function roleVerdict(
 	if (tool.servicePermission) {
 		const service = tool.servicePermission.split('-', 1)[0];
 		if (project.service_errors?.[service]) return 'unknown';
-		const granted = project.service_permissions?.[service];
+		if (!project.service_permissions) return 'unknown';
+		const granted = project.service_permissions[service];
 		if (!granted) return 'service_off';
 		if (!granted.includes(tool.servicePermission)) return 'service_permission';
 	}

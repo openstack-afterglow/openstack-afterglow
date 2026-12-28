@@ -6,7 +6,7 @@
 	"scripts": {
 		"dev": "node scripts/run-with-file-log.mjs vite dev",
 		"dev:raw": "vite dev",
-		"build": "svelte-kit sync && vite build",
+		"build": "node scripts/changelog-data.mjs && svelte-kit sync && vite build",
 		"preview": "node scripts/run-with-file-log.mjs vite preview",
 		"preview:raw": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",

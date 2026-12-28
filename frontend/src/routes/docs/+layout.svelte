@@ -14,7 +14,10 @@
 	import DocsArticleEnd from '$lib/components/docs/DocsArticleEnd.svelte';
 	import DocsBottomBar from '$lib/components/docs/DocsBottomBar.svelte';
 	import { floatingHeader, focusSearchOnSlash, pageList, revealCurrentPage, scrollListBy, spyHeadings } from '$lib/docs/layoutBehaviour';
-	import { articleOutline, docsPager, indexOutline } from '$lib/docs/structure';
+	import { articleOutline, docsPager, indexOutline, type DocsOutlineItem, type DocsPagerLink } from '$lib/docs/structure';
+	import { refMessages } from '$lib/docs/ref';
+	import { CHANGELOG_PATH, docsPathHref, docsTabFor, MCP_BASE, mcpPages } from '$lib/docs/ref/pages';
+	import { releaseAnchor } from '$lib/docs/changelog';
 	import ThemeSelect from '$lib/components/ThemeSelect.svelte';
 
 	let { children, data }: { children: Snippet; data: LayoutData } = $props();
@@ -42,8 +45,26 @@
 	// The error page has neither, so it gets no outline and no end-of-article block.
 	const article = $derived($page.status === 200 ? $page.data.guide : undefined);
 	const isHome = $derived($page.status === 200 && !currentSlug && Boolean($page.data.guides));
-	const outline = $derived(article ? articleOutline(article, locale) : isHome ? indexOutline(locale) : []);
-	const pager = $derived(docsPager(article ? currentSlug : undefined, docGuides, locale, $page.url));
+	const tab = $derived(docsTabFor($page.url.pathname));
+	const ref = $derived(refMessages[locale]);
+	const tabs = $derived([
+		{ id: 'guide', label: ref.tabGuide, href: docsHref(undefined, locale, $page.url) },
+		{ id: 'mcp', label: ref.tabMcp, href: docsPathHref(MCP_BASE, locale, $page.url) },
+		{ id: 'changelog', label: ref.tabChangelog, href: docsPathHref(CHANGELOG_PATH, locale, $page.url) },
+	]);
+	// MCP and release-note pages name their own outline; guides derive it from their sections.
+	const customOutline = $derived($page.status === 200 ? ($page.data.docsOutline as DocsOutlineItem[] | undefined) : undefined);
+	const outline = $derived(customOutline ?? (article ? articleOutline(article, locale) : isHome ? indexOutline(locale) : []));
+	const hasOutline = $derived(Boolean(article) || Boolean(customOutline?.length));
+	const refPages = $derived(tab === 'mcp' ? mcpPages(locale, $page.url) : []);
+	const refPager = $derived.by((): { previous?: DocsPagerLink; next?: DocsPagerLink } => {
+		const index = refPages.findIndex(({ href }) => href.split('?')[0] === $page.url.pathname);
+		if (index < 0) return {};
+		return { previous: refPages[index - 1], next: refPages[index + 1] };
+	});
+	const pager = $derived(tab === 'guide' ? docsPager(article ? currentSlug : undefined, docGuides, locale, $page.url) : refPager);
+	const versions = $derived(tab === 'changelog' && $page.status === 200 ? ($page.data.changelogVersions as string[] | undefined) ?? [] : []);
+	const showEnd = $derived(Boolean(article) || isHome || (tab !== 'guide' && $page.status === 200));
 	let currentSection = $state<string>();
 	$effect(() => {
 		const ids = outline.map(({ id }) => id);
@@ -54,6 +75,20 @@
 
 
 {#snippet navigation()}
+	{#if tab === 'mcp'}
+		<nav aria-label={ref.tabMcp} class="docs-navigation">
+			{#each refPages as item, index (item.key)}
+				{#if index === 2}<div class="nav-group"><p>{ref.navServices}</p></div>{/if}
+				<a href={item.href} class:current={item.href.split('?')[0] === $page.url.pathname} aria-current={item.href.split('?')[0] === $page.url.pathname ? 'page' : undefined}>{item.title}</a>
+			{/each}
+		</nav>
+	{:else if tab === 'changelog'}
+		<nav aria-label={ref.navChangelog} class="docs-navigation">
+			{#each versions as version (version)}
+				<a href={`#${releaseAnchor(version)}`}>{version === 'Unreleased' ? ref.clUnreleased : version}</a>
+			{/each}
+		</nav>
+	{:else}
 	<nav aria-label={messages.serviceDocs} class="docs-navigation">
 		<a href={docsHref(undefined, locale, $page.url)} aria-current={!currentSlug && $page.url.pathname === '/docs' ? 'page' : undefined} class:current={!currentSlug && $page.url.pathname === '/docs'}>{messages.docsHome}</a>
 		{#each docCategories as category (category.id)}
@@ -65,6 +100,7 @@
 			</div>
 		{/each}
 	</nav>
+	{/if}
 {/snippet}
 
 <svelte:window onkeydown={focusSearchOnSlash} />
@@ -91,7 +127,12 @@
 			</div>
 		</header>
 	</div>
-	<div class="docs-frame" class:has-outline={Boolean(article)}>
+	<div class="docs-frame" class:has-outline={hasOutline}>
+		<nav class="docs-tabs" aria-label={ref.tabsLabel}>
+			{#each tabs as item (item.id)}
+				<a href={item.href} class:current={tab === item.id} aria-current={tab === item.id ? 'page' : undefined}>{item.label}</a>
+			{/each}
+		</nav>
 		<aside class="docs-sidebar" aria-label={messages.navigation}>
 			<div class="docs-list" bind:this={list} use:pageList>
 				<div>
@@ -104,9 +145,9 @@
 		</aside>
 		<div class="docs-workspace">
 			<main id="main-content" tabindex="-1">{@render children()}</main>
-			{#if article || isHome}<DocsArticleEnd {locale} previous={pager.previous} next={pager.next} />{/if}
+			{#if showEnd}<DocsArticleEnd {locale} previous={pager.previous} next={pager.next} />{/if}
 		</div>
-		{#if article}
+		{#if hasOutline}
 			<aside class="docs-outline" aria-label={messages.toc}>
 				<p>{messages.inThisArticle}</p>
 				<nav aria-label={messages.toc}>
@@ -141,6 +182,11 @@
 	.console-label { display: none; }
 	.docs-shell:is(:lang(ja), :lang(zh-CN)) :global(:is(h1, h2, h3, p, a, li)) { word-break: normal; overflow-wrap: anywhere; }
 	.docs-frame { display: grid; flex: 1; align-content: start; width: 100%; max-width: var(--app-content-max-width); gap: 1.5rem; margin-inline: auto; padding: 1rem; }
+	.docs-tabs { grid-column: 1 / -1; display: flex; gap: 0.25rem; overflow-x: auto; overflow-y: hidden; margin: -0.25rem 0 -0.5rem; border-bottom: 1px solid var(--color-line); scrollbar-width: none; }
+	.docs-tabs::-webkit-scrollbar { display: none; }
+	.docs-tabs a { display: flex; min-height: 2.75rem; flex-shrink: 0; align-items: center; margin-bottom: -1px; border-bottom: 2px solid transparent; padding: 0 0.875rem; color: var(--color-ink-2); font-size: 0.8125rem; text-decoration: none; }
+	.docs-tabs a:hover { color: var(--color-ink-0); }
+	.docs-tabs a.current { border-bottom-color: var(--color-accent); color: var(--color-ink-0); font-weight: 600; }
 	.docs-sidebar { display: none; }
 	.docs-workspace { min-width: 0; }
 	.docs-navigation { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8125rem; }
