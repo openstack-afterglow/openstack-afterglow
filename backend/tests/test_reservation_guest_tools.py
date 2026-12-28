@@ -1,4 +1,5 @@
 import json
+import shlex
 import subprocess
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -184,3 +185,61 @@ def test_nvidia_toolkit_failure_is_distinct_from_cdi_failure():
         "toolkit": "docker_installed",
         "gpu": "docker_gpu",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("lines", "docker", "resent"),
+    [
+        # Written by the previous release: no revision, a finished verdict that must be checked again.
+        (["docker_preserved 1 0"], None, True),
+        ([f"revision={tools._REVISION}", "docker_preserved 1 0"], None, False),
+        (
+            [f"revision={tools._REVISION}", f"docker-revision={tools._REVISION}", "docker_ready 1 20"],
+            ("docker_ready", 20),
+            False,
+        ),
+    ],
+)
+async def test_finished_hosts_are_sent_a_newer_installer_once(monkeypatch, lines, docker, resent):
+    output = "\n".join([*lines, ""]).encode()
+    run = AsyncMock(side_effect=[(0, output), (0, b"")])
+    monkeypatch.setattr(tools.gpu_resident_ssh, "run_output", run)
+    row = SimpleNamespace(resident_id="r", floating_ip="192.0.2.1")
+    _tools, observed = await tools._resident(row)
+    assert observed == docker
+    assert run.await_count == (2 if resent else 1)
+
+
+def test_cache_and_guest_marker_follow_the_installer_revision():
+    assert tools._REVISION in tools._key("resident", "r")
+    assert f"printf 'revision=%s\\n' {tools._REVISION}" in tools.bootstrap()
+
+
+@pytest.mark.parametrize(
+    ("plan", "protect_driver", "refused"),
+    [
+        ("Inst passwd [1:4.13-4ubuntu3.2] (1:4.13-4ubuntu3.4 x)", 0, False),
+        ("Inst docker-ce [5:29.2.1] (5:29.6.2 x)", 0, True),
+        ("Inst containerd.io [2.2.1] (2.2.5 x)", 0, True),
+        ("Inst libnvidia-compute-580 [580.1] (580.2 x)", 1, True),
+        ("Inst passwd [1] (2 x)", 1, True),
+        ("Inst libnvidia-container1 [1.16.1-1] (1.20.3-1 x)", 1, False),
+        ("Remv docker.io [29.1.3]", 0, True),
+    ],
+)
+def test_apt_plan_only_moves_the_named_package_families(tmp_path, plan, protect_driver, refused):
+    source = tools._SOURCE.read_text()
+    function = source[source.index("apt_install_missing() {") : source.index("dnf_install_missing() {")]
+    program = f"""set -euo pipefail
+dpkg-query() {{ return 1; }}
+timeout() {{ shift; "$@"; }}
+apt-get() {{ if [[ $1 == -s ]]; then printf '%s\\n' {shlex.quote(plan)}; fi; }}
+scratch={shlex.quote(str(tmp_path))}
+packages=(uidmap)
+protect_driver={protect_driver}
+{function}
+apt_install_missing
+"""
+    result = subprocess.run(["bash"], input=program, text=True, capture_output=True, check=False)
+    assert (result.returncode != 0) is refused, result.stderr

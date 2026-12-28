@@ -65,6 +65,8 @@ if [[ ! -d /run/systemd/system ]] || ! command -v systemctl >/dev/null; then
         fi
     fi
     printf '%s\\n' 'docker_unsupported 1 0' > {_DIR}/docker-status
+    printf 'revision=%s\\n' {_REVISION} > {_DIR}/revision
+    printf 'docker-revision=%s\\n' {_REVISION} > {_DIR}/docker-revision
     if [[ -f {_DIR}/console && -c /dev/console ]]; then
         timeout 2 bash -c 'echo "AFTERGLOW-ROOTLESS-DOCKER/1 docker_unsupported 1 0" > /dev/console' || :
     fi
