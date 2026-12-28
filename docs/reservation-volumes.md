@@ -50,7 +50,7 @@ ext4와 XFS는 한 인스턴스만 마운트한다고 가정합니다. 멀티어
 
 ### 직접 구성할 때의 명령
 
-볼륨 페이지에서 **여러 인스턴스에 동시에 연결할 볼륨**으로 만들면 `[gpu] resident_shared_volume_type`의 유형(기본 `multiattach`)을 씁니다. Afterglow는 이 볼륨을 포맷하지 않습니다. 아래는 직접 관리하는 인스턴스에서 관리자(root)가 하는 OCFS2의 최소 순서이며, 예약 계정으로는 할 수 없습니다.
+**새 동시 연결 볼륨 만들기와 복제는 꺼져 있습니다.** 격리 시험에서 데이터 손상이 확인되어, `[gpu] resident_shared_volumes_enabled`(기본 `false`)를 켠 경우에만 API가 허용하며 볼륨 페이지의 선택 항목은 비활성입니다. 설정을 켜고 API로 `multiattach: true` 볼륨을 만들면 `[gpu] resident_shared_volume_type`의 유형(기본 `multiattach`)을 씁니다. Afterglow는 이 볼륨을 포맷하지 않습니다. 아래는 직접 관리하는 인스턴스에서 관리자(root)가 하는 OCFS2의 최소 순서이며, 예약 계정으로는 할 수 없습니다.
 
 ```bash
 # 모든 노드: 도구 설치와 같은 내용의 /etc/ocfs2/cluster.conf 배치(노드 이름, 번호, 사설 IP, 포트 7777)
