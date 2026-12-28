@@ -10,6 +10,7 @@ exec 9>>"$state/lock"
 flock -n 9 || exit 75
 [[ -f $state/rootless-install.sh ]] || exit 0
 touch "$state/rootless-disabled"
+rm -f -- "$state/rootless-verified"
 remove_owned() {
     local path=$1 marker=$state/rootless-owned/${1//\//_} actual
     [[ -f $marker && ! -L $marker && -f $path && ! -L $path ]] || return 0

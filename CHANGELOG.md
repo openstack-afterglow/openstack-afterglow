@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.58.35] - 2026-12-28 (UTC)
+
 ## [1.58.34] - 2026-12-27 (UTC)
 
 ### Added
@@ -41,6 +43,9 @@
 - 네트워크·유동 IP, 보안 그룹·쿼터, 볼륨·스냅샷의 응답을 독립적으로 표시합니다. 느리거나 실패한 갱신은 이미 표시된 다른 데이터를 가리지 않습니다.
 - 이미지·라우터·스토리지 등 주요 목록 11개에서 첫 로딩을 목록 또는 카드 영역에 표시합니다. 사용량 화면은 기간 변경 중에도 이전 결과와 해당 기간을 표시합니다.
 - 파일 스토리지 목록과 관리 화면은 쿼터·라이브러리 응답이 늦어도 저장소 목록을 표시하고 갱신합니다. 관리 화면은 갱신에 실패해도 기존 목록을 유지합니다.
+- 예약 서버의 Rootless Docker: Ubuntu `docker.io` 서버에도 엔진과 컨테이너를 건드리지 않고 Rootless Docker와 NVIDIA Toolkit을 준비합니다. `uidmap`이 `login`/`passwd`의 배포판 보안 리비전을 요구하던 서버(DGX Spark 등)가 `docker_packages`에서 멈추던 문제, 이미 설정된 Docker/NVIDIA 저장소와의 `Signed-By` 충돌, AppArmor 프로파일 중복을 고쳤습니다. 준비 완료는 사용자 데몬이 실제로 시작되어 `docker info`가 응답할 때만 표시하며, 이전에 끝난 서버도 업그레이드 후 자동으로 다시 확인합니다.
+- Reservation rootless Docker now works on Ubuntu `docker.io` servers (engine and containers untouched, NVIDIA Toolkit added), no longer stops at `docker_packages` when `uidmap` needs a matching `login`/`passwd` revision (DGX Spark), avoids repository and AppArmor profile conflicts, reports ready only after a user daemon answers `docker info`, and re-checks finished servers after the upgrade.
+
 
 ## [1.58.33] - 2026-12-27 (UTC)
 

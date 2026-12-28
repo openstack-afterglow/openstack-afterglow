@@ -13,3 +13,9 @@ GPU hardware execution, Spark, and Ubuntu AppArmor policy enforcement were not v
 - [x] Ubuntu 22.04 arm64 local guest: `ALL-OK`; rootless grant/run, synthetic device filtering, clean revoke with 0 remaining processes, same-account rebooking and second revoke. The initial GPU audit failure was caused by fixture nodes left behind without a driver. Test containers, volume and image removed.
 - [x] Svelte check: fixed two stage translation-key type errors; rerun reported 0 errors and 17 unrelated warnings in 11 files.
 - [x] Architecture reviewed and stamped; staged and working-tree architecture guards passed.
+
+## Rollout fix
+
+- [x] docker.io hosts, shadow revision upgrade (DGX Spark), repository/AppArmor conflicts, verified readiness, installer revision retry.
+- [x] Guest fixture: Ubuntu 22.04/24.04 arm64 with preinstalled docker.io, conflicting site repositories and a fake GPU/CDI generator; 24.04 and 22.04 stock.
+- [ ] Verify on real NVIDIA hardware and DGX Spark after deployment.

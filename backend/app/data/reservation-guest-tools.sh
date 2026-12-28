@@ -27,9 +27,14 @@ apt_install_missing() {
     export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1 APT_LISTCHANGES_FRONTEND=none
     local opts=(--yes --no-upgrade --no-remove --no-install-recommends -o DPkg::Lock::Timeout=0
         -o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
-    timeout 120 apt-get update -o APT::Update::Error-Mode=any "${opts[@]}" || return 1
+    # Rootless provisioning goes on with the signed lists it already has when an unrelated repository is broken.
+    timeout 120 apt-get update -o APT::Update::Error-Mode=any "${opts[@]}" || [[ ${stale_ok:-0} == 1 ]] || return 1
     plan=$(apt-get -s install "${opts[@]}" "${missing[@]}") || return 1
-    if grep -E '^(Remv |Inst [^ ]+ \[)' <<< "$plan" >&2; then
+    # uidmap and dbus-user-session can need the matching distribution revision of their own source package (stock
+    # images lag behind). Those, and the NVIDIA toolkit family, are the only installed packages that may move.
+    local family='login|passwd|uidmap|libsubid[0-9]+|dbus|dbus-[a-z-]+|libdbus-1-3'
+    ((! protect_driver)) || family='nvidia-container-toolkit|nvidia-container-toolkit-base|libnvidia-container1|libnvidia-container-tools'
+    if grep -E '^(Remv |Inst [^ ]+ \[)' <<< "$plan" | grep -vE "^Inst ($family)(:[a-z0-9]+)? \[" >&2; then
         echo 'Afterglow refused an APT transaction that would remove or upgrade installed packages' >&2
         return 1
     fi
@@ -46,8 +51,14 @@ while IFS= read -r deb; do
         esac
     fi
     arch=$(dpkg-deb -f "$deb" Architecture)
-    current=$(dpkg-query -W -f='${db:Status-Status}' "$pkg:$arch" 2>/dev/null || :)
-    case $current in ''|not-installed|config-files) ;; *) exit 1 ;; esac
+    read -r current old <<< "$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$pkg:$arch" 2>/dev/null || :)"
+    case $current in ''|not-installed|config-files) continue ;; installed) ;; *) exit 1 ;; esac
+    [[ ${protect_driver:-0} != 1 ]] || continue
+    source=$(dpkg-deb -f "$deb" Source)
+    new=$(dpkg-deb -f "$deb" Version)
+    # Same upstream release only: a distribution revision, never a new version of the software.
+    case ${source%% *} in shadow|dbus) ;; '') [[ $pkg == dbus ]] || exit 1 ;; *) exit 1 ;; esac
+    [[ ${new%-*} == "${old%-*}" ]] || exit 1
 done
 HOOK
     chmod 0700 "$scratch/no-upgrades"
@@ -119,6 +130,12 @@ if [[ ${1-} == --rootless ]]; then
     record=$state/docker-status
     prefix=AFTERGLOW-ROOTLESS-DOCKER/1
     [[ ! -e $state/rootless-disabled ]] || exit 0
+    # A newer installer retries every host once, including the ones an older installer declared finished.
+    revision=$(cat "$state/revision" 2>/dev/null || :)
+    if [[ $(cat "$state/docker-revision" 2>/dev/null || :) != "docker-$revision" ]]; then
+        rm -f -- "$record"
+        printf 'docker-%s\n' "$revision" > "$state/docker-revision"
+    fi
 fi
 if [[ -f $record ]]; then
     read -r previous attempt next < "$record"
@@ -155,6 +172,7 @@ if [[ ${1-} == --rootless ]]; then
     install -d -m 0700 "$state/rootless-owned"
     if ! command -v curl >/dev/null; then reason=docker_packages; packages=(curl ca-certificates); apt_install_missing || exit 1; fi
     . "$state/rootless-install.sh"
+    stale_ok=1
     docker_reason=docker_config
     rootless_install || :
     reason=$docker_reason
