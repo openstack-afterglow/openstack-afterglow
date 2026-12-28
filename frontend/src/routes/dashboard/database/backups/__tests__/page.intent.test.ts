@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { writable } from 'svelte/store';
 import { t as common } from '$lib/i18n/ns/common';
 import { t as database } from '$lib/i18n/ns/database';
@@ -83,19 +82,19 @@ describe('database backup view refresh', () => {
 		] : []));
 		render(Page);
 		await screen.findByText('daily-a');
-		await filterRows('^daily');
+		const search = screen.getByRole('searchbox', { name: common('table.search') }) as HTMLInputElement;
+		await fireEvent.input(search, { target: { value: '^daily' } });
 		const table = screen.getByRole('table');
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.sortColumn', { column: database('labels.size'), direction: common('table.none') }) }));
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.sortColumn', { column: database('labels.size'), direction: common('table.ascending') }) }));
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.filterColumn', { column: database('labels.status') }) }));
-		await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: common('table.selectAll') }));
 		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 		mockGet.mockImplementation((path: string) => Promise.resolve(path.endsWith('/backups') ? [
 			{ id: 'daily-new', name: 'daily-new', status: 'FAILED', size: 25, created_at: '2026-01-03T00:00:00Z' },
 		] : []));
 		await fireEvent.click(screen.getByRole('button', { name: common('autoRefresh.refreshNow') }));
 		await screen.findByText(common('table.noMatches'));
-		expect(activeFilters()).toHaveLength(1);
+		expect(search.value).toBe('^daily');
 		expect(table.querySelector('th[aria-sort="descending"]')).toBeTruthy();
 		expect(within(table).queryByText('daily-new')).toBeNull();
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.filterColumn', { column: database('labels.status') }) }));
@@ -103,7 +102,7 @@ describe('database backup view refresh', () => {
 		await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: common('table.resetFilter') }));
 		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 		await waitFor(() => expect(within(table).getByText('daily-new')).toBeTruthy());
-		await filterRows('[');
+		await fireEvent.input(search, { target: { value: '[' } });
 		expect(screen.getByText(common('table.regexError'))).toBeTruthy();
 		expect(within(table).getByText(common('table.noMatches')).closest('td')?.colSpan).toBe(8);
 	});
@@ -120,7 +119,7 @@ describe('database backup visible selection', () => {
 		await screen.findByText('daily-a');
 		await fireEvent.click(screen.getByRole('checkbox', { name: database('selection.item', { name: 'daily-a' }) }));
 		expect(screen.getByRole('region', { name: database('backups.bulkLabel') })).toBeTruthy();
-		await filterRows('^weekly-b$');
+		await fireEvent.input(screen.getByRole('searchbox', { name: common('table.search') }), { target: { value: '^weekly-b$' } });
 		await waitFor(() => expect(screen.queryByRole('region', { name: database('backups.bulkLabel') })).toBeNull());
 		await fireEvent.click(screen.getByRole('checkbox', { name: database('selection.item', { name: 'weekly-b' }) }));
 		await fireEvent.click(within(screen.getByRole('region', { name: database('backups.bulkLabel') })).getByRole('button', { name: database('actions.delete') }));

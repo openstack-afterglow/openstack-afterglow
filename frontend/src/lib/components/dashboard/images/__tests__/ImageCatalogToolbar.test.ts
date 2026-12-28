@@ -1,5 +1,4 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { describe, expect, it } from 'vitest';
 import ImageCatalogToolbar from '../ImageCatalogToolbar.svelte';
 import { createImageCatalog } from '$lib/stores/imageCatalog.svelte';
@@ -16,9 +15,10 @@ describe('ImageCatalogToolbar', () => {
 	it('binds anchored regex to catalog state and exposes invalid syntax without literal fallback', async () => {
 		const catalog = createImageCatalog(() => images);
 		render(ImageCatalogToolbar, { catalog });
-		await filterRows('^ubuntu$');
+		const input = screen.getByRole('searchbox', { name: t('catalogToolbar.searchLabel') });
+		await fireEvent.input(input, { target: { value: '^ubuntu$' } });
 		expect(catalog.filteredImages.map(image => image.id)).toEqual(['ubuntu']);
-		await filterRows('[');
+		await fireEvent.input(input, { target: { value: '[' } });
 		expect(catalog.view.error).toBe(true);
 		expect(catalog.filteredImages).toEqual([]);
 		expect(screen.getByText(tc('table.regexError'))).toBeTruthy();

@@ -34,7 +34,7 @@ it('retains nested regex, facets and sort through same-owner empty/error reloads
 	const filterLabel = commonT('table.filterColumn', { column: key });
 	await fireEvent.click(screen.getByRole('button', { name: filterLabel }));
 	const menu = within(screen.getByRole('dialog', { name: filterLabel }));
-	await fireEvent.click(menu.getByRole('checkbox', { name: 'drop' }));
+	await fireEvent.click(menu.getByRole('checkbox', { name: 'keep' }));
 	await fireEvent.click(menu.getByRole('button', { name: commonT('actions.close') }));
 	expectVisibleKeep();
 	mocks.get.mockResolvedValueOnce({ ...volume, attachments: [], metadata: {} });

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
-import { filterRows } from '$lib/components/ui/__tests__/filterRows';
+import { filterRows, searchColumn } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Reactivity from 'svelte/reactivity';
 import type { NetworkAgent, Service } from '$lib/types/adminServices';
@@ -44,13 +44,15 @@ const agents: NetworkAgent[] = [
 
 describe('NetworkAgentTable', () => {
 	it('combines multiple values within a column and intersects other columns while preserving unknown alive', async () => {
-		render(NetworkAgentTable, { props: { agents, loading: false, emptyMessage: 'No data' } });
+		const rendered = render(NetworkAgentTable, { props: { agents, loading: false, emptyMessage: 'No data' } });
 		await setColumnValues(t('services.columns.host'), ['host-a']);
 		await setColumnValues(t('services.columns.alive'), [t('services.state.down'), commonT('table.missing')]);
 		expect(tableColumn(2)).toEqual(['host-a', 'host-a']);
 		await setColumnValues(t('services.columns.alive'), [commonT('table.missing')]);
 		expect(tableColumn(2)).toEqual(['host-a']);
-		await setColumnValues(t('services.columns.adminState'), []);
+		await setColumnValues(t('services.columns.host'), []);
+		expect(tableColumn(2)).toEqual(['host-a']);
+		await rendered.rerender({ agents: [agents[2]] });
 		expect(tableColumn(2)).toEqual([]);
 		expect(screen.getAllByRole('columnheader')).toHaveLength(7);
 		const placeholder = screen.getAllByRole('row')[1];
@@ -84,8 +86,8 @@ describe('NetworkAgentTable', () => {
 		expect(tableColumn(2)).toEqual([]);
 		await clearColumn(t('services.columns.host'));
 		expect(tableColumn(2)).toEqual(['host-b']);
-		await filterRows('[');
-		expect(tableColumn(2)).toEqual([]);
+		await searchColumn(t('services.columns.host'), '[');
+		expect(tableColumn(2)).toEqual(['host-b']);
 		expect(screen.getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
 	});
 });

@@ -34,7 +34,7 @@ export function createImagesController(opts: ImagesControllerOpts) {
   let repositoryOwner: string | undefined;
   let repositoryStates = $state<Record<string, ImageCatalogState>>({});
   function repositoryState(repository: string): ImageCatalogState {
-    if (!Object.hasOwn(repositoryStates, repository)) repositoryStates = { ...repositoryStates, [repository]: { view: { sort: null, filters: {} } } };
+    if (!Object.hasOwn(repositoryStates, repository)) repositoryStates = { ...repositoryStates, [repository]: { searchQuery: '', view: { sort: null, filters: {} } } };
     return repositoryStates[repository];
   }
 
@@ -179,6 +179,8 @@ export function createImagesController(opts: ImagesControllerOpts) {
     view: catalog.view,
     repositoryState,
     get repositoryStates() { return repositoryStates; },
+    get searchQuery() { return catalog.searchQuery; },
+    set searchQuery(v: string) { catalog.searchQuery = v; },
 
     get editTarget() { return editTarget; },
     set editTarget(v: ImageInfo | null) { editTarget = v; },

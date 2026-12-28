@@ -5,6 +5,7 @@
 	import { TABLE_VIEW_VISIBILITY, type TableColumn, type TableSort, type TableView } from '$lib/utils/tableView.svelte';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
+	import RegexSearch from './RegexSearch.svelte';
 	import SelectInput from './SelectInput.svelte';
 	import SlideOver from './SlideOver.svelte';
 	import TableColumnFilter from './TableColumnFilter.svelte';
@@ -13,12 +14,13 @@
 	 * Mobile card-mode replacement for the per-column control row: one trigger opens a full-width
 	 * sheet. Local choices change rows immediately; provider queries are applied together.
 	 */
-	let { view }: { view: TableView<Row> } = $props();
+	let { view, searchId, search = $bindable(''), label, placeholder }: { view: TableView<Row>; searchId?: string; search?: string; label?: string; placeholder?: string } = $props();
 
 	const uid = $props.id();
 	const ownerVisible = getContext<(() => boolean) | undefined>(TABLE_VIEW_VISIBILITY);
 	let open = $state(false);
 	let expanded = $state<string | null>(null);
+	let draftSearch = $state('');
 	let draftSort = $state<TableSort | null>(null);
 	let draftFilters = $state<Record<string, string[]>>({});
 	const nativeQuery = $derived(view.columns.some((column) => column.onFilterChange));
@@ -46,12 +48,14 @@
 	});
 
 	function applyQuery() {
+		if (searchId) search = draftSearch;
 		for (const [key, values] of Object.entries(draftFilters)) view.setFilter(key, values);
 		view.setSort(draftSort);
 		closeSheet();
 	}
 
 	function resetSheet() {
+		if (searchId) { if (nativeQuery) draftSearch = ''; else search = ''; }
 		if (!nativeQuery) return view.reset();
 		draftSort = null;
 		for (const column of filterColumns) sheetView.clearFilter(column.key);
@@ -59,7 +63,7 @@
 
 	const sortColumns = $derived(view.columns.filter((column) => column.sortable !== false));
 	const filterColumns = $derived(view.columns.filter((column) => column.filterable !== false));
-	const activeCount = $derived(filterColumns.filter((column) => conditionCount(column) > 0).length);
+	const activeCount = $derived(filterColumns.filter((column) => conditionCount(column) > 0).length + (searchId && (open && nativeQuery ? draftSearch : search) ? 1 : 0));
 	const triggerLabel = $derived(activeCount ? t('table.filtersActive', { count: activeCount.toLocaleString(intlLocale()) }) : t('table.filters'));
 
 	function conditionCount(column: TableColumn<Row>): number {
@@ -68,6 +72,7 @@
 	}
 
 	function openSheet() {
+		draftSearch = search;
 		draftSort = view.sort;
 		draftFilters = {};
 		expanded = (filterColumns.find((column) => conditionCount(column) > 0) ?? (filterColumns.length === 1 ? filterColumns[0] : undefined))?.key ?? null;
@@ -97,6 +102,10 @@
 {#if open}
 	<div use:portal class="table-filter-sheet-host">
 		<SlideOver open={true} title={t('table.filtersTitle')} onClose={closeSheet}>
+			{#if searchId}
+				{#if nativeQuery}<RegexSearch id={searchId} bind:value={draftSearch} {label} {placeholder} />
+				{:else}<RegexSearch id={searchId} bind:value={search} {label} {placeholder} />{/if}
+			{/if}
 			{#if sortColumns.length}
 				<section class="sheet-section" aria-labelledby={`${uid}-sort-heading`}>
 					<h3 id={`${uid}-sort-heading`} class="sheet-heading">{t('table.sortOrder')}</h3>

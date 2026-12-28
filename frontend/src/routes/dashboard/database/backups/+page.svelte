@@ -34,9 +34,12 @@
 	let selectedBackup = $state<DbBackup | null>(null);
 	const selection = createResourceSelection();
 	let bulkBusy = $state(false);
+	let search = $state('');
 	const view = createTableView({
 		rows: () => backups,
 		columns: () => dbBackupColumns(instances),
+		search: () => search,
+		searchable: (row) => [row.name, row.id, row.status, row.instance_id ?? '', instances.find((instance) => instance.id === row.instance_id)?.name ?? '', row.datastore?.type ?? '', row.datastore?.version ?? '', String(row.size ?? ''), row.created_at, row.description ?? ''],
 		locale: intlLocale,
 	});
 	const selectableIds = $derived(new Set(view.rows.map((backup) => backup.id)));
@@ -161,7 +164,7 @@
 		void displayOwner;
 		untrack(() => {
 			clearBackupsState();
-
+			search = '';
 			view.reset();
 			loading = $authDisplayContext.ready;
 			if (!$authDisplayContext.ready) return;
@@ -195,7 +198,7 @@
 		{#snippet actions()}<TutorialStartButton tour="database-backups" compactOnMobile />{/snippet}
 	</PageHeader>
 	<ResourceToolbar label={tr('backups.toolbar')}>
-		<TableControls {view} class="lg:hidden" />
+		<TableControls {view} id="database-backups-search" bind:search class="lg:hidden" />
 		{#snippet actions()}
 			<AutoRefreshControl
 				bind:active={ar.active}

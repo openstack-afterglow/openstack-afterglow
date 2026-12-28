@@ -135,9 +135,9 @@ describe('DbInstancesTable typed column controls', () => {
     await fireEvent.click(sizeSort());
     expect(rowNames()[0]).toContain('primary-db');
     await fireEvent.click(within(table).getByRole('button', { name: common('table.filterColumn', { column: database('labels.status') }) }));
-    await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: common('table.selectNone') }));
-    expect(within(table).getAllByRole('row')).toHaveLength(1);
-    expect(screen.getByText(common('table.noMatches'))).toBeTruthy();
+    expect(rowNames()).toHaveLength(2);
+    await fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: 'BUILD' }));
+    expect(rowNames()).toHaveLength(1);
     await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: common('table.resetFilter') }));
     expect(rowNames()).toHaveLength(2);
     await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });

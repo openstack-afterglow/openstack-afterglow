@@ -17,7 +17,7 @@
 	const stopDisplayScope = privateViewScope.subscribe(() => {
 		// Clear in place: an authority-only change must not detach a live mutation owner.
 		for (const state of [viewState.servers, viewState.clients, viewState.attachments]) {
-			state.sort = null; state.filters = {};
+			state.search = ''; state.sort = null; state.filters = {};
 		}
 		viewState.detailTarget = null;
 	});

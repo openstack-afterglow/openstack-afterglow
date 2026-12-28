@@ -26,7 +26,7 @@ vi.mock('$lib/api/waygate', () => ({
   listClients: vi.fn(async () => []),
 }));
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
-import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
+import { activeFilters, filterRows, searchColumn } from '$lib/components/ui/__tests__/filterRows';
 import { describe, expect, it, vi } from 'vitest';
 import { writable, type Writable } from 'svelte/store';
 import { observedProjectPermissions, serviceCapabilities } from '$lib/stores/servicePermissions';
@@ -206,20 +206,17 @@ describe('network bulk selection controls', () => {
     await fireEvent.click(screen.getByRole('button', { name: tc('table.sortColumn', { column: tn('network.labels.name'), direction: tc('table.none') }) }));
     const statusFilter = tc('table.filterColumn', { column: tn('network.labels.status') });
     await fireEvent.click(screen.getByRole('button', { name: statusFilter }));
-    await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
     await fireEvent.keyDown(screen.getByRole('dialog', { name: statusFilter }), { key: 'Escape' });
     auth.update(state => ({ ...state, token: 'rotated-token' }));
     await tick();
     expect(activeFilters()).toHaveLength(1);
     expect(screen.getByRole('button', { name: tc('table.sortColumn', { column: tn('network.labels.name'), direction: tc('table.ascending') }) })).toBeTruthy();
-    expect(screen.queryByRole('checkbox', { name: 'drover-k3s 선택' })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: statusFilter }));
-    await fireEvent.click(screen.getByRole('button', { name: tc('table.resetFilter') }));
-    await fireEvent.keyDown(screen.getByRole('dialog', { name: statusFilter }), { key: 'Escape' });
     expect(screen.getByRole('checkbox', { name: 'drover-k3s 선택' })).toBeTruthy();
-    await filterRows('[');
-    expect(screen.queryByRole('checkbox', { name: 'drover-k3s 선택' })).toBeNull();
-    expect(screen.getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
+    await fireEvent.click(screen.getByRole('button', { name: statusFilter }));
+    await fireEvent.keyDown(screen.getByRole('dialog', { name: statusFilter }), { key: 'Escape' });
+    await searchColumn(tn('network.labels.name'), '[');
+    expect(screen.getByRole('checkbox', { name: 'drover-k3s 선택' })).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: tc('table.searchValues') }).getAttribute('aria-invalid')).toBe('true');
   });
 
   it('renders Waygate server selection controls', async () => {
@@ -263,21 +260,21 @@ describe('network bulk selection controls', () => {
     const address = tn('lb.form.ipAddress');
     const addressFilter = tc('table.filterColumn', { column: address });
     const sheet = () => within(screen.getByRole('dialog', { name: tc('table.filtersTitle') }));
-    const addressSection = () => within(sheet().getByText(addressFilter).closest('details') as HTMLElement);
+    const addressSection = () => within(sheet().getByText(addressFilter).closest('section') as HTMLElement);
     const sortBy = () => sheet().getByRole('combobox', { name: tc('table.sortBy') }) as HTMLSelectElement;
     const openFilters = async () => fireEvent.click([...document.querySelectorAll<HTMLElement>('.table-controls.compact button')].at(-1)!);
     await openFilters();
     await fireEvent.change(sortBy(), { target: { value: (sheet().getByRole('option', { name: address }) as HTMLOptionElement).value } });
-    await fireEvent.click(addressSection().getByRole('button', { name: tc('table.selectNone') }));
-    await fireEvent.click(sheet().getByRole('button', { name: tc('table.applyQuery') }));
+    await fireEvent.click(sheet().getByRole('button', { name: tc('actions.close') }));
     await panel.rerender({ ...props, pools: [] });
     expect(screen.queryByText('10.0.0.2:80')).toBeNull();
     await panel.rerender({ ...props, pools: structuredClone(pools) });
-    expect(screen.queryByText('10.0.0.2:80')).toBeNull();
+    expect(screen.getByText('10.0.0.2:80')).toBeTruthy();
     await openFilters();
     expect(sortBy().selectedOptions[0].textContent).toBe(address);
-    await fireEvent.click(addressSection().getByRole('button', { name: tc('table.selectAll') }));
-    await fireEvent.click(sheet().getByRole('button', { name: tc('table.applyQuery') }));
+    await fireEvent.click(sheet().getByRole('button', { name: addressFilter }));
+    expect(addressSection().getByRole('checkbox')).toBeTruthy();
+    await fireEvent.click(sheet().getByRole('button', { name: tc('actions.close') }));
     expect(screen.getByText('10.0.0.2:80')).toBeTruthy();
   });
 });

@@ -180,7 +180,8 @@ describe('traffic API to UI', () => {
 		const selection = screen.getByLabelText(t('map.select')) as HTMLSelectElement;
 		await fireEvent.click(screen.getByRole('button', { name: t('controls.refresh') }));
 		await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
-		expect(within(section).getByRole('searchbox')).toBe(search);
+		expect(section.isConnected).toBe(true);
+		expect(activeFilters(section)).toHaveLength(1);
 		expect(within(section).queryByText('172.30.0.0/16')).toBeNull();
 		expect(within(section).getByRole('button', { name: sortName('ascending') })).toBeTruthy();
 		pending.resolve(observations({ networks: networks.map(row => row.network === '10.8.0.0/16' ? { ...row, requests: 3, success: 3, status_2xx: 3 } : row) }));

@@ -7,6 +7,7 @@ import type { ImageInfo } from '$lib/types/compute';
 
 export type VerificationStatus = 'verified' | 'unverified' | 'unavailable';
 export interface ImageCatalogState {
+  searchQuery: string;
   view: TableViewState;
 }
 
@@ -98,9 +99,9 @@ export function currentImagesByReference<T extends ImageInfo>(images: readonly T
 
 
 export function createImageCatalog<T extends ImageInfo>(source: () => T[], canonicalSource: () => T[] = source, retained?: ImageCatalogState) {
-  const state = $state<ImageCatalogState>(retained ?? { view: { sort: null, filters: {} } });
+  const state = $state<ImageCatalogState>(retained ?? { searchQuery: '', view: { sort: null, filters: {} } });
   const columns = $derived<TableColumn<T>[]>([
-    { key: 'repository', label: t('catalogToolbar.repositoryLabel'), value: image => imageReferenceParts(image).repository, searchText: imageReferenceSearchFields },
+    { key: 'repository', label: t('catalogToolbar.repositoryLabel'), value: image => imageReferenceParts(image).repository },
     { key: 'tag', label: t('catalogToolbar.tagLabel'), value: image => imageReferenceParts(image).tag },
     { key: 'status', label: t('repositoryDetail.status'), value: image => image.status },
     { key: 'os_distro', label: t('infoSection.osDistro'), value: image => image.os_distro },
@@ -117,7 +118,7 @@ export function createImageCatalog<T extends ImageInfo>(source: () => T[], canon
     const times = new Map(source().map(image => [image.id, imageUploadInstant(image)]));
     return source().toSorted((a, b) => compareUploadOrder(a, b, times));
   });
-  const view = createTableView<T>({ rows: () => newest, columns: () => columns, locale: intlLocale, state: state.view });
+  const view = createTableView<T>({ rows: () => newest, columns: () => columns, search: () => state.searchQuery, searchable: imageReferenceSearchFields, locale: intlLocale, state: state.view });
   const currentImages = $derived(currentImagesByReference(canonicalSource()));
   const filteredImages = $derived(view.rows);
 
@@ -157,12 +158,15 @@ export function createImageCatalog<T extends ImageInfo>(source: () => T[], canon
   }
   const allRepositoryGroups = $derived(buildGroups(newest));
   const repositoryGroups = $derived(buildGroups(filteredImages, true));
+  function clearFilters() { state.searchQuery = ''; view.reset(); }
   return {
     view,
+    get searchQuery() { return state.searchQuery; },
+    set searchQuery(value: string) { state.searchQuery = value; },
     get filteredImages() { return filteredImages; },
     get visibleRepositoryCount() { return repositoryGroups.length; },
     get repositoryGroups() { return repositoryGroups; },
     get allRepositoryGroups() { return allRepositoryGroups; },
-    clearFilters: view.reset,
+    clearFilters,
   };
 }

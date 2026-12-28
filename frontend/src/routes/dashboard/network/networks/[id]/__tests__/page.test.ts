@@ -89,7 +89,6 @@ describe('Network detail page (+page.svelte)', () => {
 		const filterLabel = commonT('table.filterColumn', { column: 'CIDR' });
 		await fireEvent.click(screen.getByRole('button', { name: filterLabel }));
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.descending') }));
-		await fireEvent.click(screen.getByRole('button', { name: commonT('table.selectNone') }));
 		expect(screen.getByRole('dialog', { name: filterLabel })).toBeTruthy();
 		mocks.get.mockRejectedValueOnce(new Error('automatic read failed'));
 		await refreshCallbacks[0](true);

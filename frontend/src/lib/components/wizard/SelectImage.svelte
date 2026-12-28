@@ -32,6 +32,7 @@
 	}
 	const chooserId = $props.id();
 	let expandedRepository = $state<string | null | undefined>(undefined);
+	let tagSearch = $state('');
 
 	const distroLabels: Record<string, string> = {
 		ubuntu: 'Ubuntu', centos: 'CentOS', rocky: 'Rocky Linux',
@@ -82,9 +83,9 @@
 		{ key: 'uploaded', label: t('image.columns.uploadedAt'), value: row => imageUploadInstant(row.current) },
 		{ key: 'size', label: t('image.columns.size'), value: row => row.current.size },
 	]);
-	const tagView = createTableView({ rows: () => openGroup?.tags ?? [], columns: () => tagColumns});
+	const tagView = createTableView({ rows: () => openGroup?.tags ?? [], columns: () => tagColumns, search: () => tagSearch });
 	const visibleTags = $derived(tagView.rows);
-	const retainedTagConditions = $derived(Boolean(tagView.sort || Object.keys(tagView.filters).length));
+	const retainedTagConditions = $derived(Boolean(tagSearch || tagView.sort || Object.keys(tagView.filters).length));
 	const uploadFormatter = $derived(new Intl.DateTimeFormat(intlLocale(), {
 		year: 'numeric', month: '2-digit', day: '2-digit',
 		hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
@@ -108,16 +109,16 @@
 			expandedRepository = null;
 		} else {
 			expandedRepository = repository;
-
+			tagSearch = '';
 		}
 	}
 
 </script>
 
-<TableControls view={catalog.view} />
+<TableControls view={catalog.view} id="vm-image-search" bind:search={catalog.searchQuery} label={t('image.searchLabel')} placeholder={t('image.searchPlaceholder')} />
 {#if !openGroup && retainedTagConditions}
 	<section aria-label={t('image.columns.tag')} class="mb-4 space-y-3">
-		<TableControls view={tagView} />
+		<TableControls view={tagView} id={`${chooserId}-retained-tag-search`} bind:search={tagSearch} label={t('image.columns.tag')} placeholder={t('image.tagSearchPlaceholder')} />
 		<p class="text-sm text-ink-2">{t('image.tagSearchEmpty')}</p>
 	</section>
 {/if}
@@ -197,7 +198,7 @@
 			{#if expanded}
 				<section id={panelId} aria-label={t('image.tagsTitle', { name: group.repository })} class="min-w-0 border-t border-[var(--color-line)] p-3 @lg/panel:p-4">
 					<p class="mb-3 text-xs text-[var(--color-ink-2)]">{t('image.tagsHelp')}</p>
-					<TableControls view={tagView} class="lg:hidden" />
+					<TableControls view={tagView} id={`${panelId}-search`} label={t('image.tagSearchLabel', { name: group.repository })} placeholder={t('image.tagSearchPlaceholder')} bind:search={tagSearch} class="lg:hidden" />
 					{#if visibleTags.length === 0}<p role="status" class="py-6 text-center text-sm text-ink-2">{t('image.tagSearchEmpty')}</p>{/if}
 						<ResponsiveTable>
 							{#snippet cards()}

@@ -40,11 +40,14 @@
 
 	let showForm = $state(false);
 	let newBackup = $state({ name: '', description: '' });
+	let search = $state('');
 	const view = createTableView<DbBackup>({
 		rows: () => backups,
+		search: () => search,
+		searchable: (b) => [b.name, b.id, b.status, b.size, b.created_at, b.description].map((value) => String(value ?? '')),
 		locale: intlLocale,
 		columns: () => [
-			{ key: 'name', label: tr('labels.name'), value: (b) => b.name, searchText: (b) => [b.id, b.description] },
+			{ key: 'name', label: tr('labels.name'), value: (b) => b.name },
 			{ key: 'status', label: tr('labels.status'), value: (b) => b.status },
 			{ key: 'size', label: tr('labels.size'), value: (b) => b.size },
 			{ key: 'created', label: tr('labels.created'), value: (b) => b.created_at },
@@ -84,7 +87,7 @@
 		</div>
 	{/if}
 	<div class="mb-3 space-y-3">
-		<TableControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
+		<TableControls {view} id="admin-database-backups-search" label={tc('table.search')} bind:search class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
 	{#snippet backupState()}
 		{#if loadError}

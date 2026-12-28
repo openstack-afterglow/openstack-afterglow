@@ -1,5 +1,4 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get, writable } from 'svelte/store';
 
@@ -97,9 +96,10 @@ describe('chat admin statistics activity', () => {
 		mocks.get.mockImplementation((path: string) => Promise.resolve(path.includes('/timeseries?') ? { series: [] } : { ...response, by_model: manyModels }));
 		render(StatsPage);
 		const first = await modelCell('model-00');
-		await filterRows('^model-13$', { root: section });
+		const search = within(first.closest('section')!).getByRole('searchbox', { name: common('table.search') });
+		await fireEvent.input(search, { target: { value: '^model-13$' } });
 		// A search is not limited to the visible top models.
-		expect(await modelCell('model-13')).toBeTruthy();
+		await waitFor(() => expect(hasModel('model-13')).toBe(true));
 		expect(hasModel('model-00')).toBe(false);
 	});
 
@@ -179,11 +179,12 @@ describe('chat admin statistics activity', () => {
 		pending.resolve({ ...response, by_model: manyModels });
 		const first = await modelCell('model-00');
 		const section = first.closest('section')!;
-		await filterRows('^model-00', { root: section });
+		const search = within(section).getByRole('searchbox', { name: common('table.search') }) as HTMLInputElement;
+		await fireEvent.input(search, { target: { value: '^model-00' } });
 		expect(within(section).queryByRole('cell', { name: /^model-01/ })).toBeNull();
 		auth.update(state => ({ ...state, token: 'latest-token' }));
 		await tick();
-		expect(activeFilters(section)).toHaveLength(1);
+		expect(search.value).toBe('^model-00');
 		expect(within(section).getByRole('cell', { name: /^model-00/ })).toBe(first.closest('td'));
 	});
 
@@ -192,11 +193,10 @@ describe('chat admin statistics activity', () => {
 		render(StatsPage);
 		const model = await modelCell('model-00');
 		const initialSection = model.closest('section')!;
-		await filterRows('^model-00', { root: initialSection });
+		await fireEvent.input(within(initialSection).getByRole('searchbox', { name: common('table.search') }), { target: { value: '^model-00' } });
 		const filterName = common('table.filterColumn', { column: t('adminStats.model') });
 		await fireEvent.click(within(initialSection).getByRole('button', { name: filterName }));
 		let popup = screen.getByRole('dialog', { name: filterName });
-		await fireEvent.click(within(popup).getByRole('button', { name: common('table.selectNone') }));
 		await fireEvent.click(within(popup).getByRole('checkbox', { name: 'model-00' }));
 		await fireEvent.click(within(popup).getByRole('button', { name: common('actions.close') }));
 		mocks.get.mockImplementation((path: string) => Promise.resolve(path.includes('/timeseries?') ? { series: [] } : { ...response, by_model: [], overview: { ...response.overview, request_count: allEmpty ? 0 : 1 } }));

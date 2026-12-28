@@ -19,7 +19,7 @@
 		{ key: 'key', label: tc('table.key'), value: row => row[0] },
 		{ key: 'value', label: tc('table.value'), value: row => row[1] },
 	];
-	const view = createTableView({ rows: () => Object.entries(s.image?.properties ?? {}), columns, state: tableState.state });
+	const view = createTableView({ rows: () => Object.entries(s.image?.properties ?? {}), columns, search: () => tableState.search, state: tableState.state });
 </script>
 
 {#snippet emptyTable()}
@@ -56,7 +56,7 @@
 	{/if}
 
 	{#if !s.editingProps}
-		<TableControls {view} class="lg:hidden" />
+		<TableControls {view} id="image-properties-search" bind:search={tableState.search} class="lg:hidden" />
 	{/if}
 	{#if !s.editingProps}
 			<ResponsiveTable>

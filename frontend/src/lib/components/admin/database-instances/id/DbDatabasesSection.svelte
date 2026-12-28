@@ -33,8 +33,11 @@
 
 	let showForm = $state(false);
 	let newDb = $state({ name: '', character_set: 'utf8', collate: 'utf8_general_ci' });
+	let search = $state('');
 	const view = createTableView<DbDatabase>({
 		rows: () => databases,
+		search: () => search,
+		searchable: (db) => [db.name, db.character_set, db.collate],
 		locale: intlLocale,
 		columns: () => [
 			{ key: 'name', label: tr('labels.name'), value: (db) => db.name },
@@ -72,7 +75,7 @@
 		</div>
 	{/if}
 	<div class="mb-3 space-y-3">
-		<TableControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
+		<TableControls {view} id="admin-database-databases-search" label={tc('table.search')} bind:search class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
 	{#if loadError}
 		<p role="alert" class="text-state-danger-text text-sm">{loadError}</p>

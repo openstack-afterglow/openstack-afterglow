@@ -13,10 +13,11 @@
 	import Pill from '$lib/components/ui/Pill.svelte';
 	let { metrics, settled = true }: { metrics: WorkspaceMetric[]; settled?: boolean } = $props();
 	const searchId = $props.id();
-	const tableView = createTableView<WorkspaceMetric>({ rows: () => metrics, locale: () => intlLocale(), columns: () => [{ key: 'service', label: t('service'), value: row => row.service }, { key: 'metric', label: t('metric'), value: row => resourceLabel(row.metric) }, { key: 'kind', label: t('kind'), value: row => row.kind }, { key: 'value', label: t('value'), value: row => row.value }, { key: 'status', label: t('status'), value: row => row.status }, { key: 'reason', label: t('reason'), value: row => row.error }] });
+	let tableSearch = $state('');
+	const tableView = createTableView<WorkspaceMetric>({ rows: () => metrics, locale: () => intlLocale(), search: () => tableSearch, searchable: row => [row.service, row.metric, resourceLabel(row.metric), row.kind, String(row.value ?? ''), row.status, row.error ?? ''], columns: () => [{ key: 'service', label: t('service'), value: row => row.service }, { key: 'metric', label: t('metric'), value: row => resourceLabel(row.metric) }, { key: 'kind', label: t('kind'), value: row => row.kind }, { key: 'value', label: t('value'), value: row => row.value }, { key: 'status', label: t('status'), value: row => row.status }, { key: 'reason', label: t('reason'), value: row => row.error }] });
 </script>
 
-<TableControls view={tableView} class="lg:hidden" />
+<TableControls view={tableView} id={searchId} bind:search={tableSearch} class="lg:hidden" />
 <ResponsiveTable>
 	{#snippet cards()}
 		{#each tableView.rows as metric}

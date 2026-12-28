@@ -2,6 +2,7 @@ import { createTableView, type TableColumn, type TableView, type TableOption } f
 import { intlLocale } from '$lib/i18n/runtime.svelte';
 
 export interface ObservationView<Row> {
+	search: string;
 	view: TableView<Row>;
 	readonly sourceCount: number;
 }
@@ -10,9 +11,11 @@ export interface ObservationView<Row> {
 export function createObservationView<Row>(
 	rows: () => readonly Row[],
 	columns: () => TableColumn<Row>[],
+	searchable?: (row: Row) => string | readonly string[],
 ): ObservationView<Row> {
-	const view = createTableView({ rows, columns, locale: intlLocale });
-	return { get sourceCount() { return rows().length; }, view };
+	let search = $state('');
+	const view = createTableView({ rows, columns, searchable, search: () => search, locale: intlLocale });
+	return { get search() { return search; }, set search(value) { search = value; }, get sourceCount() { return rows().length; }, view };
 }
 
 /** Native scalar predicates retain upstream cursor/statistics semantics in the header. */

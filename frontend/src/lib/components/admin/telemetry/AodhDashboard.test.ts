@@ -88,7 +88,6 @@ describe('rendered Aodh route', () => {
 		const filterLabel = commonT('table.filterColumn', { column });
 		await fireEvent.click(ui().getByRole('button', { name: filterLabel }));
 		const popup = screen.getByRole('dialog', { name: filterLabel });
-		await fireEvent.click(within(popup).getByRole('button', { name: commonT('table.selectNone') }));
 		await fireEvent.click(within(popup).getByRole('button', { name: commonT('table.ascending') }));
 		await fireEvent.keyDown(popup, { key: 'Escape' });
 		await fireEvent.input(ui().getByLabelText(commonT('table.search')), { target: { value: 'owner-a-only' } });

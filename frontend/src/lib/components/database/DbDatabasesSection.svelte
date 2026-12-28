@@ -42,7 +42,7 @@
 			</button>
 		</div>
 	{/if}
-	<TableControls view={s.databaseView} class="lg:hidden" />
+	<TableControls view={s.databaseView} id="database-detail-databases-search" bind:search={s.databaseSearch} class="lg:hidden" />
 	{#if s.databases.length === 0}
 		<div class="text-ink-2 text-xs">{tr('databases.empty')}</div>
 	{:else if s.databaseView.rows.length === 0}

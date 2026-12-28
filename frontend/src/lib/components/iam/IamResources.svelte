@@ -54,7 +54,8 @@
 	$effect(() => { if (!blocked) untrack(() => { if (!started && session.isCurrent()) { started = true; void load(); } }); });
 	onDestroy(() => { live = false; generation++; data = null; projectId = ''; userId = ''; });
 	const tableSearchId = $props.id();
-	const tableView = createTableView<(typeof inventory)[number]>({ rows: () => inventory, locale: () => intlLocale(), columns: () => [{ key: 'metric', label: t('metric'), value: row => resourceLabel(row.category) }, { key: 'nameId', label: t('nameId'), value: row => row.name || row.id }, { key: 'project', label: t('project'), value: row => data?.projects.find(project => project.id === row.project_id)?.name || row.project_id }, { key: 'user', label: t('user'), value: row => data?.users.find(user => user.id === row.user_id)?.name || row.user_id }, { key: 'status', label: t('status'), value: row => row.status }] });
+	let tableSearch = $state('');
+	const tableView = createTableView<(typeof inventory)[number]>({ rows: () => inventory, locale: () => intlLocale(), search: () => tableSearch, columns: () => [{ key: 'metric', label: t('metric'), value: row => resourceLabel(row.category) }, { key: 'nameId', label: t('nameId'), value: row => row.name || row.id }, { key: 'project', label: t('project'), value: row => data?.projects.find(project => project.id === row.project_id)?.name || row.project_id }, { key: 'user', label: t('user'), value: row => data?.users.find(user => user.id === row.user_id)?.name || row.user_id }, { key: 'status', label: t('status'), value: row => row.status }] });
 </script>
 
 {#snippet inventoryTableState()}
@@ -90,7 +91,7 @@
 		<details class="space-y-2" open={!data}>
 			<summary class="cursor-pointer text-sm font-semibold text-ink-0">{t('inventory')}</summary>
 			<p class="text-sm text-ink-2">{t('inventoryHelp')}</p>
-			<TableControls view={tableView} class="lg:hidden" />
+			<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
 <ResponsiveTable>{#snippet cards()}
 				{#each tableView.rows as row}<CompactResourceCard>
 					<div class="flex flex-wrap justify-between gap-2"><h4 class="text-sm font-medium">{row.name || '—'}</h4><span class="text-xs">{row.status ?? t('unknown')}</span></div><p class="text-xs">{resourceLabel(row.category)} · {data?.projects.find(project => project.id === row.project_id)?.name || row.project_id}</p>

@@ -60,9 +60,11 @@
 	let queueNotice = $state('');
 	let policyRead = 0;
 	let queueRead = 0;
+	let queueSearch = $state('');
 	const queuePresentation = $state<TableViewState>({ sort: null, filters: {} });
 	const queueView = createTableView<SignupRequest>({
 		rows: () => authorized ? page?.items ?? [] : [],
+		search: () => queueSearch,
 		state: queuePresentation,
 		columns: () => [
 			{ key: 'email', label: tc('table.email'), value: (row) => row.email },
@@ -112,7 +114,7 @@
 		saving = false; decisionId = null; policyLoading = false; queueLoading = false;
 		reloadRequired = false; cursor = null; history = [];
 		if (!preservePresentation) {
-			filter = 'pending';
+			filter = 'pending'; queueSearch = '';
 			queuePresentation.sort = null; queuePresentation.filters = {};
 		}
 	}
@@ -342,7 +344,7 @@
 			<p>{t('enrollment.mailUnconfirmed')}</p>
 			<p>{t('enrollment.oidcReviewHelp')}</p>
 			<fieldset disabled={!authorized || decisionId !== null} aria-label={t('enrollment.filter')}>
-				<TableControls view={queueView} />
+				<TableControls view={queueView} id={`${uid}-request-search`} bind:search={queueSearch} />
 				<p>{tc('table.loadedScope')}</p>
 
 			</fieldset>

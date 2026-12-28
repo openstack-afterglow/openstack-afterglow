@@ -48,6 +48,16 @@ export async function clearFilters(root: Scope = document.body): Promise<void> {
 	}
 }
 
+/** Open one facet and enter a value query without changing the checked values. */
+export async function searchColumn(column: string, pattern: string, root: Scope = document.body): Promise<HTMLElement> {
+	const found = triggers(root).find(item => item.column === column);
+	if (!found) throw new Error(`No filter for column "${column}"`);
+	const menu = await openMenu(found.button);
+	const search = within(menu).getByRole('searchbox', { name: t('table.searchValues') });
+	await fireEvent.input(search, { target: { value: pattern } });
+	return menu;
+}
+
 /**
  * Keeps the rows whose value in `column` matches `pattern`; without a column the first one that has
  * a match. Replaces earlier conditions, and an empty pattern removes them. Returns the column.

@@ -82,7 +82,6 @@ describe('project security-group management', () => {
 		let options = within(screen.getByRole('dialog', { name: filterLabel }));
 		const duplicateLabel = networkT('securityGroupRules.remoteGroup', { name: 'duplicate' });
 		expect(options.getByRole('checkbox', { name: `${duplicateLabel} (sg-db-2)` })).toBeTruthy();
-		await fireEvent.click(options.getByRole('button', { name: commonT('table.selectNone') }));
 		await fireEvent.click(options.getByRole('checkbox', { name: `${duplicateLabel} (sg-db)` }));
 		await fireEvent.keyDown(screen.getByRole('dialog', { name: filterLabel }), { key: 'Escape' });
 		const rules = within(screen.getByRole('region', { name: networkT('securityGroupRules.rulesLabel') }));
@@ -106,14 +105,13 @@ describe('project security-group management', () => {
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.sortColumn', { column: version, direction: commonT('table.none') }) }));
 		const protocolFilter = commonT('table.filterColumn', { column: networkT('securityGroupRules.protocol') });
 		await fireEvent.click(screen.getByRole('button', { name: protocolFilter }));
-		await fireEvent.click(screen.getByRole('button', { name: commonT('table.selectNone') }));
 		await fireEvent.keyDown(screen.getByRole('dialog', { name: protocolFilter }), { key: 'Escape' });
-		expect(screen.queryByTitle('sg-db')).toBeNull();
+		expect(screen.getByTitle('sg-db')).toBeTruthy();
 		await fireEvent.click(screen.getByTitle('지금 새로고침'));
 		await waitFor(() => expect(mocks.get.mock.calls.filter(([path]) => path === '/api/v1/security-groups')).toHaveLength(2));
 		await tick();
 		expect(screen.getByRole('button', { name: commonT('table.sortColumn', { column: version, direction: commonT('table.ascending') }) })).toBeTruthy();
-		expect(screen.queryByTitle('sg-db')).toBeNull();
+		expect(screen.getByTitle('sg-db')).toBeTruthy();
 		const snapshot = structuredClone(inventory);
 		inventory.length = 0;
 		await fireEvent.click(await screen.findByTitle('지금 새로고침'));
@@ -122,7 +120,7 @@ describe('project security-group management', () => {
 		await fireEvent.click(await screen.findByTitle('지금 새로고침'));
 		await screen.findByRole('region', { name: networkT('securityGroupRules.rulesLabel') });
 		expect(screen.getByRole('button', { name: commonT('table.sortColumn', { column: version, direction: commonT('table.ascending') }) })).toBeTruthy();
-		expect(screen.queryByTitle('sg-db')).toBeNull();
+		expect(screen.getByTitle('sg-db')).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: protocolFilter }));
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.resetFilter') }));
 		await fireEvent.keyDown(screen.getByRole('dialog', { name: protocolFilter }), { key: 'Escape' });
@@ -165,7 +163,6 @@ describe('project security-group management', () => {
 		await fireEvent.click(screen.getByRole('button', { name: protocolFilter }));
 		const options = within(screen.getByRole('dialog', { name: protocolFilter }));
 		expect(options.queryByRole('checkbox', { name: commonT('table.missing') })).toBeNull();
-		await fireEvent.click(options.getByRole('button', { name: commonT('table.selectNone') }));
 		await fireEvent.click(options.getByRole('checkbox', { name: networkT('securityGroupRules.anyProtocol') }));
 		await fireEvent.keyDown(screen.getByRole('dialog', { name: protocolFilter }), { key: 'Escape' });
 		expect(table.getByText('IPv6')).toBeTruthy();

@@ -1,5 +1,4 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { tick } from 'svelte';
@@ -30,6 +29,11 @@ afterEach(() => {
 	authReady.set(initialReady);
 	vi.unstubAllGlobals();
 });
+
+function directory(items: { domain_id: string }[]) {
+	const domains = [...new Set(items.map(({ domain_id }) => domain_id))].map(id => ({ id, name: id, enabled: true }));
+	return { items, total: items.length, complete: true, domains, domains_complete: true };
+}
 
 function reply(data: unknown, status = 200) {
 	return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } });
@@ -79,7 +83,7 @@ it('a source ABA gets a fresh directory rather than rejoining its earlier pendin
 		await started.promise;
 		await source('Research research');
 		await source('Accounts accounts');
-		await filterRows('pieroot');
+		await fireEvent.input(screen.getByRole('searchbox', { name: '사용자 검색' }), { target: { value: 'pieroot' } });
 		await screen.findByText('new_source_unavailable');
 		old.resolve(reply({ domain_id: 'organization', user_domain_id: 'accounts', items: [{ ...fresh, id: 'stale-native-uuid', email: 'stale@accounts.invalid' }] }));
 		await old.promise;

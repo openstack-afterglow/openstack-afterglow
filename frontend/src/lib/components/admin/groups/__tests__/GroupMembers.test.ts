@@ -8,12 +8,11 @@ afterEach(cleanup);
 
 const firstUser: User = { id: 'a1111111-1111-4111-8111-111111111111', name: 'pieroot', email: 'first@example.test', enabled: true, domain_id: 'home-first' };
 const secondUser: User = { id: 'b2222222-2222-4222-8222-222222222222', name: 'pieroot', email: 'second@example.test', enabled: true, domain_id: 'home-second' };
-function props(overrides: Partial<ComponentProps<typeof GroupCard>> = {}): ComponentProps<typeof GroupCard> {
+function props(overrides: Partial<ComponentProps<typeof GroupMembers>> = {}): ComponentProps<typeof GroupMembers> {
 	return {
 		group: { id: 'group-1', name: 'Operators', description: '', domain_id: 'selected-domain', created_at: null },
-		expanded: true, members: [], membersLoading: false, usersLoading: false,
+		members: [], membersLoading: false, usersLoading: false,
 		allUsers: [firstUser, secondUser], addError: '', addSaving: false,
-		onToggleMembers: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(),
 		onAddMember: vi.fn().mockResolvedValue(true), onRemoveMember: vi.fn().mockResolvedValue(undefined),
 		onRetryUsers: vi.fn().mockResolvedValue(undefined), ...overrides,
 	};
@@ -26,8 +25,7 @@ it('announces only the member whose removal is in flight and clears activity on 
 	const request = Promise.withResolvers<void>();
 	const onRemoveMember = vi.fn(() => request.promise);
 	render(GroupMembers, {
-		group: { id: 'group-1', name: 'Operators', description: '', domain_id: null, created_at: null },
-		expanded: true,
+		group: { id: 'group-1', name: 'Operators', description: '', domain_id: 'group-domain', created_at: null },
 		members: [
 			{ id: 'u1', name: 'Alice', email: '', enabled: true, domain_id: 'home-first', identity_read_only: false },
 			{ id: 'u2', name: 'Bob', email: '', enabled: true, domain_id: 'home-second', identity_read_only: true },
@@ -37,9 +35,6 @@ it('announces only the member whose removal is in flight and clears activity on 
 		allUsers: [],
 		addError: '',
 		addSaving: false,
-		onToggleMembers: vi.fn(),
-		onEdit: vi.fn(),
-		onDelete: vi.fn(),
 		onAddMember: vi.fn(),
 		onRemoveMember,
 		onRetryUsers: vi.fn().mockResolvedValue(undefined),

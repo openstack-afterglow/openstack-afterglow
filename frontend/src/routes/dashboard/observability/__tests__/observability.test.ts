@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { writable } from 'svelte/store';
 import { tick } from 'svelte';
 import { initLocale } from '$lib/i18n/runtime.svelte';
@@ -75,7 +74,7 @@ describe('project VM observability', () => {
 		render(Page);
 		await fireEvent.click(await screen.findByRole('button', { name: /own-vm/ }));
 		await waitFor(() => expect(document.querySelector('[data-instance-metric="cpu"]')).not.toBeNull());
-		await filterRows('unmatched');
+		await fireEvent.input(screen.getByRole('searchbox', { name: t('observability.search') }), { target: { value: 'unmatched' } });
 		expect(document.querySelector('[data-instance-metric]')).toBeNull();
 		expect(screen.getByText(t('observability.noResults'))).toBeTruthy();
 	});

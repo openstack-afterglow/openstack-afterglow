@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
-import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { get } from 'svelte/store';
 import { createLoginMonitoringController } from '../loginMonitoringController.svelte';
 import LoginMonitoringPage from '$lib/components/admin/logins/LoginMonitoring.svelte';
@@ -127,7 +126,7 @@ describe('selected-user monitoring consumer', () => {
     await vi.waitFor(() => expect(screen.getByText('session-project')).toBeTruthy());
     expect(screen.getByText(t('observationNotice'))).toBeTruthy(); expect(screen.getByText(t('failuresNotice'))).toBeTruthy();
     expect(screen.getByText(t('federated'))).toBeTruthy(); expect(screen.getByText(t('lastSeen'))).toBeTruthy();
-    await filterRows('Other');
+    await fireEvent.input(screen.getByRole('searchbox', { name: t('search') }), { target: { value: 'Other' } });
     expect(screen.getByRole('option', { name: 'Other · other' })).toBeTruthy();
     await fireEvent.change(screen.getByRole('combobox', { name: t('range') }), { target: { value: '7d' } });
     await vi.waitFor(() => expect(request.mock.calls.some(([path]) => path.endsWith('window=7d'))).toBe(true));
@@ -138,11 +137,10 @@ describe('selected-user monitoring consumer', () => {
     await mountSelected();
     await vi.waitFor(() => expect(screen.getByText('project-record')).toBeTruthy());
     const initialHistory = screen.getByRole('region', { name: t('recent') });
-    await filterRows('^auth', { root: initialHistory });
+    await fireEvent.input(within(initialHistory).getByRole('searchbox', { name: common('table.search') }), { target: { value: '^auth' } });
     const filterName = common('table.filterColumn', { column: t('project') });
     await fireEvent.click(within(initialHistory).getByRole('button', { name: filterName }));
     let popup = screen.getByRole('dialog', { name: filterName });
-    await fireEvent.click(within(popup).getByRole('button', { name: common('table.selectNone') }));
     await fireEvent.click(within(popup).getByRole('checkbox', { name: 'project-record' }));
     await fireEvent.click(within(popup).getByRole('button', { name: common('actions.close') }));
     const empty = snapshot(); empty.history.events = [];
@@ -151,7 +149,7 @@ describe('selected-user monitoring consumer', () => {
     await fireEvent.click(within(pageHeader).getByRole('button', { name: t('refresh') }));
     await screen.findByText(t('emptyEvents'));
     const history = screen.getByRole('region', { name: t('recent') });
-    expect(activeFilters(history)).toHaveLength(1);
+    expect((within(history).getByRole('searchbox', { name: common('table.search') }) as HTMLInputElement).value).toBe('^auth');
     await fireEvent.click(within(history).getByRole('button', { name: filterName }));
     popup = screen.getByRole('dialog', { name: filterName });
     expect((within(popup).getByRole('checkbox', { name: 'project-record' }) as HTMLInputElement).checked).toBe(true);

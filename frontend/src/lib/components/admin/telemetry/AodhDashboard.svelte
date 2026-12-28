@@ -176,6 +176,7 @@
 			markers = [null];
 			pageIndex = 0;
 			for (const model of [observationView0, observationView1]) {
+				model.search = '';
 				model.view.reset();
 			}
 			allowed = context?.allowed() ?? false;

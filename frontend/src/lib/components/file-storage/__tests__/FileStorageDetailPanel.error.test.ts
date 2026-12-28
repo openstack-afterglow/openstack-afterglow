@@ -69,7 +69,6 @@ describe('file storage detail error content gate', () => {
 		const filterName = commonT('table.filterColumn', { column: t('accessRules.target') });
 		await fireEvent.click(screen.getByRole('button', { name: filterName }));
 		const filterDialog = screen.getByRole('dialog', { name: filterName });
-		await fireEvent.click(within(filterDialog).getByRole('button', { name: commonT('table.selectNone') }));
 		await fireEvent.click(within(filterDialog).getByRole('button', { name: commonT('actions.close') }));
 		mocks.status = status;
 		await mocks.refresh!();
@@ -84,9 +83,9 @@ describe('file storage detail error content gate', () => {
 		expect((screen.getAllByRole('searchbox')[0] as HTMLInputElement).value).toBe('^client-a$');
 		expect((screen.getAllByRole('searchbox')[1] as HTMLInputElement).value).toBe('^private$');
 		expect(screen.getByRole('button', { name: commonT('table.sortColumn', { column: t('accessRules.target'), direction: commonT('table.ascending') }) })).toBeTruthy();
-		expect(screen.queryByText('client-a')).toBeNull();
+		expect(screen.getByText('client-a')).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: filterName }));
-		await fireEvent.click(within(screen.getByRole('dialog', { name: filterName })).getByRole('button', { name: commonT('table.resetFilter') }));
+		expect(within(screen.getByRole('dialog', { name: filterName })).getByRole('button', { name: commonT('table.resetFilter') })).toHaveProperty('disabled', true);
 		await screen.findByRole('cell', { name: 'client-a' });
 	});
 

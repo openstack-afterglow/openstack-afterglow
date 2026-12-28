@@ -6,6 +6,7 @@ import { writable } from 'svelte/store';
 import { ApiError } from '$lib/api/client';
 import { auth } from '$lib/stores/auth';
 import { t as commonT } from '$lib/i18n/ns/common';
+import { t as identityT } from '$lib/i18n/ns/admin-identity';
 import type { Group } from '$lib/types/adminGroup';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn(), listDomains: vi.fn() }));
@@ -19,6 +20,7 @@ vi.mock('$lib/utils/autoRefresh.svelte', () => ({ createAutoRefresh: () => ({ ac
 import Page from '../AdminGroupsPage.svelte';
 
 const domains = [{ id: 'domain-a', name: 'Domain A', enabled: true, kind: 'organization' }, { id: 'domain-b', name: 'Domain B', enabled: true, kind: 'organization' }];
+const searchCandidates = (value: string) => fireEvent.input(screen.getByRole('searchbox', { name: '사용자 검색' }), { target: { value } });
 const directory = (items: Group[]) => ({ items, total: items.length, complete: true, domains, domains_complete: true });
 const controls = () => screen.getAllByRole('group', { name: commonT('table.controls') });
 /** Opening a group shows the filters of its members, then those of the people who can be added. */
@@ -51,14 +53,13 @@ it('retains group regex, expanded candidate regex and exact candidate identity t
   await filterRows('^Domain A group$');
   await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
   await screen.findByText(candidate.email);
-  await filterRows('^New member$');
+  await searchCandidates('^New member$');
   auth.update((value) => ({ ...value, token: 'renewed-token' }));
   await tick();
   expect(activeFilters()).toHaveLength(1);
-  expect(activeFilters()).toHaveLength(1);
   expect(screen.getByText(candidate.id)).toBeTruthy();
   await fireEvent.click(screen.getByRole('button', { name: commonT('autoRefresh.refreshNow') }));
-  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith('/api/v1/admin/groups/directory', 'renewed-token', 'admin-project'));
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith('/api/v1/admin/groups/directory', 'renewed-token', 'admin-project', { refresh: true }));
   expect(activeFilters()).toHaveLength(1);
   expect(screen.getByText(candidate.id)).toBeTruthy();
 });
@@ -68,7 +69,7 @@ it('adds multiple selected users using individually scoped authorized requests',
   const second = { ...candidate, id: 'b2222222-2222-4222-8222-222222222222', email: 'second@example.test' };
   const original = mocks.get.getMockImplementation()!;
   mocks.get.mockImplementation((path: string) => path === '/api/v1/admin/domains/domain-a/members'
-    ? Promise.resolve({ domain_id: 'domain-a', items: [candidate, second] }) : original(path));
+    ? Promise.resolve({ domain_id: 'domain-a', items: [candidate, second] }) : path === '/api/v1/admin/groups/directory' ? Promise.resolve(directory([group, alternate])) : original(path));
   mocks.put.mockResolvedValue({});
   render(Page);
   await screen.findByText(group.name);
@@ -102,7 +103,7 @@ describe('domain-scoped group administration', () => {
     await fireEvent.click(screen.getByRole('button', { name: '제거' }));
     expect(await screen.findByText('identity_native_denied')).toBeTruthy();
     expect(mocks.delete).toHaveBeenCalledWith('/api/v1/admin/groups/g1/users/u1?domain_id=domain-a', 'token', 'admin-project');
-    await filterRows('New');
+    await searchCandidates('New');
     await fireEvent.click(screen.getByRole('button', { name: '추가' }));
     await waitFor(() => expect(mocks.put).toHaveBeenCalledWith(`/api/v1/admin/groups/g1/users/${candidate.id}?domain_id=domain-a`, {}, 'token', 'admin-project'));
   });
@@ -119,22 +120,22 @@ describe('domain-scoped group administration', () => {
 
 
   it('preserves verified members while directory loading and denial stay distinct from no matches, then retries the exact scope', async () => {
-    const directory = Promise.withResolvers<{ domain_id: string; items: typeof candidate[] }>();
+    const pendingMembers = Promise.withResolvers<{ domain_id: string; items: typeof candidate[] }>();
     mocks.get.mockImplementation((path: string) => {
       if (path === '/api/v1/admin/groups/directory') return Promise.resolve(directory([group]));
       if (path === '/api/v1/admin/groups/g1/users?domain_id=domain-a') return Promise.resolve([member]);
-      if (path === '/api/v1/admin/domains/domain-a/members') return directory.promise;
+      if (path === '/api/v1/admin/domains/domain-a/members') return pendingMembers.promise;
       throw new Error(`Unexpected path: ${path}`);
     });
     render(Page);
     await screen.findByText(group.name);
     await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
     await screen.findByText(member.email);
-    await filterRows('New');
+    await searchCandidates('New');
     expect(screen.getByText('추가 가능한 사용자 확인 중...')).toBeTruthy();
     expect(screen.queryByText('일치하는 사용자가 없습니다')).toBeNull();
     expect(screen.queryByRole('button', { name: '추가' })).toBeNull();
-    directory.reject(new ApiError(403, 'identity_native_denied'));
+    pendingMembers.reject(new ApiError(403, 'identity_native_denied'));
     await screen.findByText('identity_native_denied');
     expect(screen.getByText(member.id)).toBeTruthy();
     expect(screen.queryByText('일치하는 사용자가 없습니다')).toBeNull();
@@ -159,7 +160,7 @@ describe('domain-scoped group administration', () => {
     await screen.findByText(group.name);
     await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
     await screen.findByText(member.email);
-    await filterRows('^PIEROOT$');
+    await searchCandidates('^PIEROOT$');
     expect(screen.getAllByText('pieroot')).toHaveLength(2);
     expect(screen.getByText(candidate.email)).toBeTruthy();
     expect(screen.getByText(candidate.domain_id)).toBeTruthy();
@@ -171,26 +172,30 @@ describe('domain-scoped group administration', () => {
   it('discards late directory success after a domain ABA transition and keeps the new lookup failure non-actionable', async () => {
     const oldDirectory = Promise.withResolvers<{ domain_id: string; items: typeof candidate[] }>();
     let directoryCalls = 0;
+    let activeDomain = 'domain-a';
     mocks.get.mockImplementation((path: string) => {
-      if (path === '/api/v1/admin/groups/directory') return Promise.resolve(directory([group]));
-      if (path === '/api/v1/admin/groups?domain_id=domain-b') return Promise.resolve([{ ...group, id: 'g2', name: 'Domain B group', domain_id: 'domain-b' }]);
+      if (path === '/api/v1/admin/groups/directory') return Promise.resolve(directory(activeDomain === 'domain-a' ? [group] : [{ ...group, id: 'g2', name: 'Domain B group', domain_id: 'domain-b' }]));
       if (path === '/api/v1/admin/groups/g1/users?domain_id=domain-a') return Promise.resolve([member]);
       if (path === '/api/v1/admin/domains/domain-a/members') return ++directoryCalls === 1 ? oldDirectory.promise : Promise.reject(new ApiError(403, 'new_directory_denied'));
       throw new Error(`Unexpected path: ${path}`);
     });
-    const view = render(Page);
+    render(Page);
     await screen.findByText(group.name);
     await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
     await screen.findByText(member.email);
-    await view.rerender({ domainId: 'domain-b', domainName: 'Domain B' });
+    activeDomain = 'domain-b';
+    auth.update(state => ({ ...state, domainId: activeDomain }));
+    await tick();
     await screen.findByText('Domain B group');
-    await view.rerender({ domainId: 'domain-a', domainName: 'Domain A' });
+    activeDomain = 'domain-a';
+    auth.update(state => ({ ...state, domainId: activeDomain }));
+    await tick();
     await screen.findByText(group.name);
     await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
     await screen.findByText('new_directory_denied');
     oldDirectory.resolve({ domain_id: 'domain-a', items: [candidate] });
     await tick();
-    await filterRows('New');
+    await searchCandidates('New');
     expect(screen.getByText('new_directory_denied')).toBeTruthy();
     expect(screen.queryByText(candidate.id)).toBeNull();
     expect(screen.queryByRole('button', { name: '추가' })).toBeNull();
@@ -204,20 +209,20 @@ describe('domain-scoped group administration', () => {
     await screen.findByText(group.name);
     await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
     await screen.findByText(member.email);
-    await filterRows('New');
+    await searchCandidates('New');
     await screen.findByText(candidate.id);
     await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
-    const directory = Promise.withResolvers<{ domain_id: string; items: typeof candidate[] }>();
+    const pendingMembers = Promise.withResolvers<{ domain_id: string; items: typeof candidate[] }>();
     mocks.get.mockImplementation((path: string) => {
       if (path === '/api/v1/admin/groups/g1/users?domain_id=domain-a') return Promise.resolve([member]);
-      if (path === '/api/v1/admin/domains/domain-a/members') return directory.promise;
+      if (path === '/api/v1/admin/domains/domain-a/members') return pendingMembers.promise;
       throw new Error(`Unexpected path: ${path}`);
     });
     await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
     await screen.findByText('추가 가능한 사용자 확인 중...');
     expect(screen.queryByText(candidate.id)).toBeNull();
     expect(screen.queryByRole('button', { name: '추가' })).toBeNull();
-    directory.reject(new ApiError(403, 'directory_refresh_denied'));
+    pendingMembers.reject(new ApiError(403, 'directory_refresh_denied'));
     await screen.findByText('directory_refresh_denied');
     expect(screen.getByText(member.email)).toBeTruthy();
     expect(screen.queryByText(candidate.id)).toBeNull();
@@ -264,18 +269,18 @@ describe('explicit account home candidates', () => {
       ? Promise.resolve({ domain_id: 'domain-a', user_domain_id: 'accounts', items: [account, second] }) : original(path));
     await openGroup();
     await chooseSource('Accounts accounts');
-    await filterRows('^PIEROOT$');
+    await searchCandidates('^PIEROOT$');
     await screen.findByText(second.id);
     expect(screen.getAllByText('pieroot')).toHaveLength(2);
     for (const query of ['^SECOND@EXAMPLE\\.TEST$', `^${second.id.toUpperCase()}$`]) {
-      await filterRows(query);
+      await searchCandidates(query);
       expect(screen.queryByText(account.id)).toBeNull();
       expect(screen.getByText(second.id)).toBeTruthy();
     }
     await fireEvent.click(within(screen.getByText(second.id).closest('li')!).getByRole('button', { name: '추가' }));
     await waitFor(() => expect(mocks.put).toHaveBeenCalledExactlyOnceWith(`/api/v1/admin/groups/g1/users/${second.id}?domain_id=domain-a&user_domain_id=accounts`, {}, 'token', 'admin-project'));
     expect(screen.getByText(group.name)).toBeTruthy();
-    expect(mocks.get.mock.calls.filter(([path]) => path.startsWith('/api/v1/admin/groups?'))).toEqual([['/api/v1/admin/groups/directory', 'token', 'admin-project']]);
+    expect(mocks.get.mock.calls.filter(([path]) => path === '/api/v1/admin/groups/directory')).toEqual([['/api/v1/admin/groups/directory', 'token', 'admin-project', { refresh: false }]]);
     expect(mocks.post).not.toHaveBeenCalled();
     expect(mocks.patch).not.toHaveBeenCalled();
   });
@@ -290,13 +295,13 @@ describe('explicit account home candidates', () => {
       return original(path);
     });
     await openGroup();
-    await filterRows('New');
+    await searchCandidates('New');
     await screen.findByText(candidate.id);
     await chooseSource('Accounts accounts');
     expect(screen.queryByText(candidate.id)).toBeNull();
     await chooseSource('Research research-home');
     await chooseSource('Accounts accounts');
-    await filterRows('pieroot');
+    await searchCandidates('pieroot');
     await screen.findByText(account.email);
     if (outcome === 'success') old.resolve({ domain_id: 'domain-a', user_domain_id: 'accounts', items: [{ ...account, id: 'stale', email: 'stale@example.test' }] });
     else old.reject(new ApiError(503, 'old_source_failed'));
@@ -310,7 +315,7 @@ describe('explicit account home candidates', () => {
     mocks.listDomains.mockRejectedValueOnce(new ApiError(503, 'domains_unavailable'));
     await openGroup();
     await screen.findByText('domains_unavailable');
-    await filterRows('New');
+    await searchCandidates('New');
     await screen.findByText(candidate.id);
     expect(screen.getByText(member.email)).toBeTruthy();
     expect(screen.getByRole('button', { name: '추가' })).toBeTruthy();
@@ -330,7 +335,7 @@ describe('explicit account home candidates', () => {
     await openGroup();
     await chooseSource('Accounts accounts');
     await screen.findByRole('button', { name: '사용자 목록 다시 조회' });
-    await filterRows('pieroot');
+    await searchCandidates('pieroot');
     expect(screen.queryByText(account.id)).toBeNull();
     expect(screen.queryByRole('button', { name: '추가' })).toBeNull();
     expect(screen.getByText(member.email)).toBeTruthy();
@@ -344,7 +349,7 @@ describe('explicit account home candidates', () => {
     mocks.get.mockImplementation((path: string) => path === sourcePath ? Promise.resolve({ domain_id: 'domain-a', user_domain_id: 'accounts', items: [account] }) : original(path));
     await openGroup();
     await chooseSource('Accounts accounts');
-    await filterRows('pieroot');
+    await searchCandidates('pieroot');
     await screen.findByText(account.email);
     await fireEvent.click(screen.getByRole('button', { name: '계정 홈 도메인' }));
     await fireEvent.click(screen.getByRole('button', { name: '추가' }));
@@ -356,10 +361,10 @@ describe('explicit account home candidates', () => {
     await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
     await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
     await screen.findByText(member.email);
-    await filterRows('new source query');
+    await searchCandidates('new source query');
     request.resolve({});
     await waitFor(() => expect((screen.getByRole('button', { name: '계정 홈 도메인' }) as HTMLButtonElement).disabled).toBe(false));
-    expect(activeFilters()).toHaveLength(1);
+    expect(screen.getByRole('searchbox', { name: '사용자 검색' })).toHaveProperty('value', 'new source query');
     expect(mocks.put).toHaveBeenCalledTimes(1);
   });
 });
@@ -381,7 +386,7 @@ describe('candidate authority lifetime', () => {
     await fireEvent.click(screen.getByRole('button', { name: '멤버' }));
     await screen.findByText(member.email);
     await chooseSource('Accounts accounts');
-    await filterRows('pieroot');
+    await searchCandidates('pieroot');
     await screen.findByText(freshAccount.email);
     pending.resolve({ domain_id: 'domain-a', user_domain_id: 'accounts', items: [account] });
     await tick();
@@ -391,29 +396,33 @@ describe('candidate authority lifetime', () => {
   });
 });
 
-it.each(['failed refresh', 'empty refresh', 'parent regex'] as const)('preserves nested display state across %s while retiring child mutation state', async (transition) => {
+it.each(['failed refresh', 'empty refresh', 'parent filter'] as const)('preserves nested display state across %s while retiring child mutation state', async (transition) => {
+  const alternate = { ...group, id: 'g-other', name: 'Different group' };
   const second = { ...candidate, id: 'candidate-other', name: 'Other member', email: 'other@example.test' };
   const original = mocks.get.getMockImplementation()!;
   mocks.get.mockImplementation((path: string) => path === '/api/v1/admin/domains/domain-a/members'
-    ? Promise.resolve({ domain_id: 'domain-a', items: [candidate, second] }) : original(path));
-  await openGroup();
+    ? Promise.resolve({ domain_id: 'domain-a', items: [candidate, second] }) : path === '/api/v1/admin/groups/directory' ? Promise.resolve(directory([group, alternate])) : original(path));
+  render(Page);
+  await screen.findByText(group.name);
+  await fireEvent.click(screen.getAllByRole('button', { name: '멤버' })[0]);
   await screen.findByText(second.email);
   await filterRows('^Current member$');
-  await filterRows('^(New|Other) member$');
+  const candidateSearch = screen.getByRole('searchbox', { name: '사용자 검색' });
+  await searchCandidates('^(New|Other) member$');
   const candidateControls = within(screen.getAllByRole('group', { name: commonT('table.controls') }).at(-1)!);
   await fireEvent.click(candidateControls.getByRole('button', { name: commonT('table.sortColumn', { column: '이름', direction: commonT('table.none') }) }));
   await fireEvent.click(candidateControls.getByRole('button', { name: commonT('table.sortColumn', { column: '이름', direction: commonT('table.ascending') }) }));
   const emailFilter = commonT('table.filterColumn', { column: '이메일' });
   await fireEvent.click(candidateControls.getByRole('button', { name: emailFilter }));
   const options = within(screen.getByRole('dialog', { name: emailFilter }));
-  await fireEvent.click(options.getByRole('checkbox', { name: second.email }));
+  await fireEvent.click(options.getByRole('checkbox', { name: candidate.email }));
   await fireEvent.click(options.getByRole('button', { name: commonT('actions.close') }));
   expect(screen.queryByText(second.email)).toBeNull();
-  if (transition === 'parent regex') {
-    await filterRows('^no-such-group$');
+  if (transition === 'parent filter') {
+    await filterRows('^Different group$', { root: groupFilters() });
   } else {
     if (transition === 'failed refresh') mocks.get.mockRejectedValueOnce(new ApiError(503, 'inventory_unavailable'));
-    else mocks.get.mockResolvedValueOnce([]);
+    else mocks.get.mockResolvedValueOnce(directory([]));
     await fireEvent.click(screen.getByRole('button', { name: commonT('autoRefresh.refreshNow') }));
     if (transition === 'failed refresh') await screen.findByText('inventory_unavailable');
   }
@@ -421,14 +430,15 @@ it.each(['failed refresh', 'empty refresh', 'parent regex'] as const)('preserves
   expect(screen.queryByRole('button', { name: '추가' })).toBeNull();
   expect(candidateSearch.isConnected).toBe(false);
   expect(mocks.put).not.toHaveBeenCalled();
-  if (transition === 'parent regex') {
-    await filterRows('');
+  if (transition === 'parent filter') {
+    await filterRows('', { root: groupFilters() });
   } else {
     await fireEvent.click(screen.getByRole('button', { name: commonT('autoRefresh.refreshNow') }));
   }
+  const restoredCandidateSearch = await screen.findByRole('searchbox', { name: '사용자 검색' });
   expect(restoredCandidateSearch).not.toBe(candidateSearch);
-  expect(activeFilters()).toHaveLength(1);
-  expect(activeFilters()).toHaveLength(1);
+  expect(restoredCandidateSearch).toHaveProperty('value', '^(New|Other) member$');
+  expect(activeFilters()).toHaveLength(2);
   expect(screen.queryByText(second.email)).toBeNull();
   expect(screen.getByText(candidate.email)).toBeTruthy();
   const restoredControls = within(screen.getAllByRole('group', { name: commonT('table.controls') }).at(-1)!);
@@ -439,12 +449,12 @@ it('anchors the guided-tour delete only on the group it just created and settles
   const created = { id: 'g-new', name: 'tut-group', description: '', domain_id: 'domain-a', created_at: '2026-07-09T00:00:00Z' };
   let rows: Group[] = [group];
   const original = mocks.get.getMockImplementation()!;
-  mocks.get.mockImplementation((path: string) => path === '/api/v1/admin/groups/directory' ? Promise.resolve(rows) : original(path));
+  mocks.get.mockImplementation((path: string) => path === '/api/v1/admin/groups/directory' ? Promise.resolve(directory(rows)) : original(path));
   mocks.post.mockImplementation(() => { rows = [created, group]; return Promise.resolve({ id: created.id, name: created.name, description: '', domain_id: 'domain-a' }); });
   const reload = Promise.withResolvers<Group[]>();
   mocks.delete.mockImplementation(() => {
     rows = [group];
-    mocks.get.mockImplementation((path: string) => path === '/api/v1/admin/groups/directory' ? reload.promise : original(path));
+    mocks.get.mockImplementation((path: string) => path === '/api/v1/admin/groups/directory' ? reload.promise.then(directory) : original(path));
     return Promise.resolve(undefined);
   });
   const { container } = render(Page);
@@ -457,13 +467,16 @@ it('anchors the guided-tour delete only on the group it just created and settles
   const submit = container.ownerDocument.querySelector('[data-tour="admin-groups-create-submit"]') as HTMLButtonElement;
   expect(submit.disabled).toBe(true);
   await fireEvent.input(within(fields as HTMLElement).getAllByRole('textbox')[0], { target: { value: 'tut-group' } });
+  const target = identityT('directory.targetDomain');
+  await fireEvent.click(within(fields as HTMLElement).getByRole('button', { name: target }));
+  await fireEvent.click(within(screen.getByRole('listbox', { name: target })).getByRole('option', { name: /Domain A/ }));
   expect(submit.disabled).toBe(false);
   await fireEvent.click(submit);
   await screen.findByText(created.name);
-  expect(mocks.post).toHaveBeenCalledWith('/api/v1/admin/groups/directory', { name: 'tut-group', description: null, domain_id: 'domain-a' }, 'token', 'admin-project');
+  expect(mocks.post).toHaveBeenCalledWith('/api/v1/admin/groups?domain_id=domain-a', { name: 'tut-group', description: null, domain_id: 'domain-a' }, 'token', 'admin-project');
   const anchors = container.querySelectorAll('[data-tour="admin-groups-delete"]');
   expect(anchors).toHaveLength(1);
-  expect(anchors[0].closest('.rounded-xl')!.textContent).toContain(created.name);
+  expect(anchors[0].closest('tr, article')!.textContent).toContain(created.name);
   expect(results.getAttribute('data-tour-settled')).toBe('false');
 
   await fireEvent.click(anchors[0]);

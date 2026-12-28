@@ -100,6 +100,7 @@
 		selectedResource = null; clearMetric();
 		hours = '1'; aggregation = 'mean'; granularity = '';
 		for (const model of [observationView1, observationView2, observationView3, observationView4, observationView5, capabilitiesView, processingView]) {
+			model.search = '';
 			model.view.reset();
 		}
 	}

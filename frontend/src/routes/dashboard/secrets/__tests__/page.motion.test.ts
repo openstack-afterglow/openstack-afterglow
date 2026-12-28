@@ -1,5 +1,4 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { writable } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -85,10 +84,10 @@ describe('Key Manager operation status', () => {
 		getter.mockResolvedValue(rows);
 		await fireEvent.click(screen.getByTitle('지금 새로고침'));
 		expect((await screen.findAllByText('retained')).length).toBeGreaterThan(0);
-		await filterRows('^not-present$');
+		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '^not-present$' } });
 		expect(screen.getByText(tc('table.noMatches'))).toBeTruthy();
 		expect(screen.queryByText(td(emptyKey))).toBeNull();
-		await filterRows('');
+		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '' } });
 		getter.mockRejectedValue(new Error('refresh unavailable'));
 		await fireEvent.click(screen.getByTitle('지금 새로고침'));
 		await screen.findByRole('alert');
@@ -100,16 +99,16 @@ describe('Key Manager operation status', () => {
 	it('retains regex, column filters and sorting on token renewal but resets on a new logical session', async () => {
 		render(Page);
 		await screen.findByText('first', { selector: 'span' });
-		await filterRows('^first$');
+		const search = screen.getByRole('searchbox') as HTMLInputElement;
+		await fireEvent.input(search, { target: { value: '^first$' } });
 		const name = td('secrets.form.name');
 		await fireEvent.click(screen.getByRole('button', { name: tc('table.sortColumn', { column: name, direction: tc('table.none') }) }));
 		const statusFilter = tc('table.filterColumn', { column: td('secrets.table.status') });
 		await fireEvent.click(screen.getByRole('button', { name: statusFilter }));
-		await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
 		await fireEvent.keyDown(screen.getByRole('dialog', { name: statusFilter }), { key: 'Escape' });
 		auth.update(state => ({ ...state, token: 'renewed-token' }));
 		await tick();
-		expect(activeFilters()).toHaveLength(1);
+		expect(search.value).toBe('^first$');
 		expect(screen.getByRole('button', { name: tc('table.sortColumn', { column: name, direction: tc('table.ascending') }) })).toBeTruthy();
 		expect(screen.queryByText('first', { selector: 'span' })).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: statusFilter }));
@@ -120,7 +119,7 @@ describe('Key Manager operation status', () => {
 		auth.update(state => ({ ...state, sessionId: 'different-session' }));
 		await tick();
 		expect(await screen.findByText('second', { selector: 'span' })).toBeTruthy();
-		expect(activeFilters()).toEqual([]);
+		expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
 		expect(screen.getByRole('button', { name: tc('table.sortColumn', { column: name, direction: tc('table.none') }) })).toBeTruthy();
 	});
 

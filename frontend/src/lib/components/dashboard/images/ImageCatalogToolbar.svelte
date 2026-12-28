@@ -4,6 +4,7 @@
 
 <script lang="ts" generics="T extends ImageInfo">
 	import { AnimatedNumber, Button, Card, Pill } from '$lib/components/ui';
+	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import type { createImageCatalog } from '$lib/stores/imageCatalog.svelte';
 	import type { ImageInfo } from '$lib/types/compute';
@@ -14,7 +15,7 @@
 		viewMode?: CatalogViewMode;
 		namespace?: string;
 		tourPrefix?: string;
-		columnControls?: 'all' | 'compact';
+		columnControls?: 'all' | 'compact' | 'none';
 		onViewModeChange?: (mode: CatalogViewMode) => void;
 	} = $props();
 </script>
@@ -31,7 +32,11 @@
 			<Pill tone="info" dot><AnimatedNumber value={catalog.visibleRepositoryCount} format={value => t('catalogToolbar.repositoryCount', { count: Math.round(value) })} /></Pill>
 		</div>
 	</div>
-	<TableControls view={catalog.view} class={columnControls === 'all' ? '' : 'lg:hidden'} />
+	{#if columnControls === 'none'}
+		<RegexSearch id={`${namespace}-search`} bind:value={catalog.searchQuery} label={t('catalogToolbar.searchLabel')} placeholder={t('catalogToolbar.searchPlaceholder')} />
+	{:else}
+		<TableControls view={catalog.view} id={`${namespace}-search`} bind:search={catalog.searchQuery} label={t('catalogToolbar.searchLabel')} placeholder={t('catalogToolbar.searchPlaceholder')} class={columnControls === 'all' ? '' : 'lg:hidden'} />
+	{/if}
 	<Button variant="ghost" size="sm" onclick={catalog.clearFilters}>{t('catalogToolbar.clearFilters')}</Button>
 	<p class="text-xs text-ink-2">{t('catalogToolbar.resultSummary', { imageCount: catalog.filteredImages.length, repositoryCount: catalog.visibleRepositoryCount })}</p>
 </Card>

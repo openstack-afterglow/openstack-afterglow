@@ -15,6 +15,7 @@
 
 	let instances = $state<Instance[]>([]);
 	let selectedId = $state('');
+	let search = $state('');
 	let loading = $state(false);
 	let failed = $state(false);
 	const viewScope = createPrivateViewScope();
@@ -24,6 +25,8 @@
 	const currentInstances = $derived($authReady && !$projectSwitching && inventoryRevision === $viewScope ? instances : []);
 	const instanceView = createTableView({
 		rows: () => currentInstances,
+		search: () => search,
+		searchable: row => [row.name, row.id],
 		columns: () => [
 			{ key: 'name', label: common('table.name'), value: row => row.name },
 			{ key: 'id', label: common('table.key'), value: row => row.id },
@@ -85,7 +88,7 @@
 			if (inventoryRevision === revision) return;
 			instances = [];
 			selectedId = '';
-
+			search = '';
 			failed = false;
 			void loadInstances();
 		});
@@ -106,7 +109,7 @@
 			<section class="min-w-0 overflow-hidden rounded-lg border border-line bg-surface-base" aria-label={t('observability.instances')}>
 				<div class="space-y-3 border-b border-line p-4">
 					<h2 class="text-sm font-semibold text-ink-0">{t('observability.instances')}</h2>
-					<TableControls view={instanceView} />
+					<TableControls view={instanceView} id="observability-instance-search" label={t('observability.search')} bind:search />
 				</div>
 				<div class="min-h-48 max-h-72 overflow-y-auto lg:max-h-[36rem]" aria-busy={loading}>
 					{#if !$authReady || $projectSwitching || (loading && currentInstances.length === 0)}
@@ -114,7 +117,7 @@
 					{:else if failed}
 						<div class="p-4"><Alert>{t('observability.loadFailed')}</Alert></div>
 					{:else if filtered.length === 0}
-						<EmptyState headline={currentInstances.length ? t('observability.noResults') : t('observability.empty')} class="py-8" />
+						<EmptyState headline={search.trim() ? t('observability.noResults') : t('observability.empty')} class="py-8" />
 					{:else}
 						{#each filtered as instance (instance.id)}
 							<button type="button" onclick={() => selectInstance(instance.id)} aria-pressed={selected?.id === instance.id}

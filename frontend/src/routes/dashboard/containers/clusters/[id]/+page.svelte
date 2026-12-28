@@ -26,6 +26,8 @@
   let cluster = $state<Cluster | null>(null);
   let resources = $state<StackResource[]>([]);
   let events = $state<StackEvent[]>([]);
+  let resourcesSearch = $state('');
+  let eventsSearch = $state('');
   const resourceColumns = (): TableColumn<StackResource>[] => [
     { key: 'resource_name', label: t('clusters.resources.name'), value: row => row.resource_name },
     { key: 'resource_type', label: t('clusters.resources.type'), value: row => row.resource_type },
@@ -40,9 +42,11 @@
     { key: 'resource_status_reason', label: t('clusters.events.reason'), value: row => row.resource_status_reason },
   ];
   const resourcesView = createTableView({ rows: () => resources, columns: resourceColumns,
-    locale: intlLocale});
+    search: () => resourcesSearch, locale: intlLocale,
+    searchable: row => [row.resource_name, row.resource_type, row.physical_resource_id, row.resource_status, row.resource_status_reason, row.created_at].map(value => value ?? '') });
   const eventsView = createTableView({ rows: () => events, columns: eventColumns,
-    locale: intlLocale});
+    search: () => eventsSearch, locale: intlLocale,
+    searchable: row => [row.resource_name, row.resource_status, row.resource_status_reason, row.event_time, row.logical_resource_id, row.physical_resource_id].map(value => value ?? '') });
   const clusterTabs = $derived([
     { value: 'detail', label: t('clusters.tabs.detail'), panelId: 'cluster-panel-detail' },
     { value: 'resources', label: cluster?.stack_id ? t('clusters.tabs.resources') : t('clusters.tabs.noResources'), panelId: 'cluster-panel-resources', disabled: !cluster?.stack_id },
@@ -170,8 +174,8 @@
       loading = true;
       resources = [];
       events = [];
-
-
+      resourcesSearch = '';
+      eventsSearch = '';
       resourcesView.reset();
       eventsView.reset();
       activeTab = 'detail';
@@ -219,9 +223,9 @@
     {#if activeTab === 'detail'}
       <ClusterDetailGrid {cluster} />
     {:else if activeTab === 'resources'}
-      <ClusterResourcesTab {resources} view={resourcesView} loading={resourcesLoading} onRefresh={fetchResources} />
+      <ClusterResourcesTab {resources} view={resourcesView} bind:search={resourcesSearch} loading={resourcesLoading} onRefresh={fetchResources} />
     {:else if activeTab === 'events'}
-      <ClusterEventsTab {events} view={eventsView} loading={eventsLoading} onRefresh={fetchEvents} />
+      <ClusterEventsTab {events} view={eventsView} bind:search={eventsSearch} loading={eventsLoading} onRefresh={fetchEvents} />
     {/if}
     </div>
   {/if}

@@ -14,7 +14,7 @@
 		{ key: 'project', label: tc('table.project'), value: row => row.member_id },
 		{ key: 'status', label: tc('table.status'), value: row => row.status },
 	]);
-	const view = createTableView({ rows: () => s.members, columns: () => columns, state: tableState.state });
+	const view = createTableView({ rows: () => s.members, columns: () => columns, search: () => tableState.search, state: tableState.state });
 </script>
 
 <div class="bg-surface-base border border-line rounded-lg p-5">
@@ -36,7 +36,7 @@
 		<p class="text-red-400 text-xs mb-3">{s.memberError}</p>
 	{/if}
 
-	<TableControls {view} compact />
+	<TableControls {view} id="image-members-search" bind:search={tableState.search} compact />
 	{#if !s.loadingMembers && s.members.length > 0 && view.rows.length === 0}<p class="py-3 text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 	{#if s.loadingMembers}
 		<LoadingState variant="section" label={t('membersSection.loading')} />

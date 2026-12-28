@@ -12,21 +12,21 @@
 	import type { ProjectResourceInventory } from '$lib/types/userDashboard';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 
-	let { projects, state: retainedState }: { projects: ProjectResourceInventory[]; state?: TableViewState } = $props();
+	let { projects, search = $bindable(''), state: retainedState }: { projects: ProjectResourceInventory[]; search?: string; state?: TableViewState } = $props();
 	const metrics = ['vcpus', 'ram_mb', 'storage_gb'] as const;
 	const columns = $derived<TableColumn<ProjectResourceInventory>[]>([
 		{ key: 'project', label: t('projectUsage.project'), value: row => row.project_name },
 		...RESOURCE_CATEGORIES.map(category => ({ key: category, label: t(`myResources.category.${category}`), value: (row: ProjectResourceInventory) => row.resources[category].state === 'ready' ? row.resources[category].count : null })),
 		...metrics.map(metric => ({ key: metric, label: t(`myResources.usage.${metric}`), value: (row: ProjectResourceInventory) => row.usage[metric] })),
 	]);
-	const view = createTableView({ rows: () => projects, columns: () => columns, state: untrack(() => retainedState) });
+	const view = createTableView({ rows: () => projects, columns: () => columns, search: () => search, state: untrack(() => retainedState) });
 </script>
 
 
 	<section data-project-usage class="min-w-0 mb-5" aria-labelledby="project-usage-title">
 		<h2 id="project-usage-title" class="text-sm font-semibold text-ink-0 mb-3">{t('projectUsage.title')}</h2>
 		<p class="text-xs text-ink-2 mb-3">{t('myResources.keypairContext')}</p>
-		<TableControls {view} class="lg:hidden" />
+		<TableControls {view} id="project-usage-search" bind:search class="lg:hidden" />
 		{#if projects.length > 0 && view.rows.length === 0}<p class="py-3 text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 		<ResponsiveTable>{#snippet cards()}
 			{#each view.rows as project (project.project_id)}

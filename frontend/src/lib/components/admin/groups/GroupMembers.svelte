@@ -5,11 +5,12 @@
 		candidate: TableViewState;
 		memberOwner: string;
 		candidateSource: string;
+		candidateSearch: string;
 	}
 	export function createGroupMembersViewState(): GroupMembersViewState {
 		return {
 			member: { sort: null, filters: {} }, candidate: { sort: null, filters: {} },
-			memberOwner: '', candidateSource: '',
+			memberOwner: '', candidateSource: '', candidateSearch: '',
 		};
 	}
 </script>
@@ -94,6 +95,7 @@
 			return allUsers.filter((user) => user.enabled && !isSystemAccount(user) && !existingIds.has(user.id));
 		},
 		columns: () => identityColumns<User>(),
+		search: () => viewState.candidateSearch,
 		locale: intlLocale,
 		state: untrack(() => viewState.candidate),
 	});
@@ -112,6 +114,7 @@
 			if (viewState.candidateSource === source) return;
 			viewState.candidateSource = source;
 			selectedIds = [];
+			viewState.candidateSearch = '';
 			candidateView.reset();
 		});
 	});
@@ -229,7 +232,7 @@
 					</Alert>
 				{/if}
 			</div>
-			<TableControls view={candidateView} persistent />
+			<TableControls view={candidateView} id={`group-user-search-${group.id}`} bind:search={viewState.candidateSearch} label={t('groupCard.userSearch')} persistent />
 			{#if addSaving}<div class="mt-2"><LoadingState variant="inline" label={t('groupCard.addingMember')} /></div>{/if}
 			{#if usersLoading}
 				<div class="mt-2" role="status"><LoadingState variant="inline" label={t('groupCard.usersLoading')} /></div>

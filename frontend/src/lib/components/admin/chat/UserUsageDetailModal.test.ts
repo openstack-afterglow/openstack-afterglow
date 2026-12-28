@@ -52,7 +52,7 @@ describe('mounted user usage view ownership', () => {
 		await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
 		await tick();
 		expect((ui().getByLabelText(commonT('table.search')) as HTMLInputElement).value).toBe('model-a');
-		expect(ui().getByText(commonT('table.noMatches'))).toBeTruthy();
+		expect(ui().getByText('model-a')).toBeTruthy();
 		expect(ui().getByRole('button', { name: filterLabel }).closest('th')?.getAttribute('aria-sort')).toBe('ascending');
 
 		await rerender({ open: false, user: null, onClose });

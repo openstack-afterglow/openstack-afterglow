@@ -41,7 +41,6 @@ describe('repository trust', () => {
 		const rendered = render(ImageRepositoryDetail, props);
 		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '^one$|^two$' } });
 		await fireEvent.click(screen.getByRole('button', { name: tc('table.filterColumn', { column: t('catalogToolbar.tagLabel') }) }));
-		await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'one' }).closest('label')!);
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'two' }).closest('label')!);
 		await fireEvent.click(screen.getByRole('button', { name: tc('actions.close') }));

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
-import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { get, writable } from 'svelte/store';
 import { tick } from 'svelte';
 
@@ -60,20 +59,21 @@ describe('administrator volume complete inventory and publication boundaries', (
 		expect(screen.getByTestId('admin-volume-complete-total').textContent).toBe('볼륨 200개 · 8,000 GiB');
 		await fireEvent.click(screen.getByRole('button', { name: '다음 →' }));
 		await screen.findByRole('checkbox', { name: 'first-volume 선택' });
-		await filterRows('^first-volume$');
+		const search = screen.getByRole('searchbox') as HTMLInputElement;
+		await fireEvent.input(search, { target: { value: '^first-volume$' } });
 		mocks.get.mockImplementation((path: string) => path.startsWith('/api/v1/admin/all-volumes')
 			? Promise.resolve({ items: [volume, { ...volume, id: 'vol-2', name: 'second-volume' }], next_marker: 'vol-2' })
 			: defaultGet(path));
 		mocks.refresh();
 		await tick();
 		await screen.findByRole('checkbox', { name: 'first-volume 선택' });
-		expect(activeFilters()).toHaveLength(1);
+		expect(search.value).toBe('^first-volume$');
 		expect(screen.queryByRole('checkbox', { name: 'second-volume 선택' })).toBeNull();
 		expect(screen.getByTestId('admin-volume-complete-total').textContent).toBe('볼륨 200개 · 8,000 GiB');
 		const path = mocks.get.mock.calls.map(([value]) => String(value)).filter(value => value.startsWith('/api/v1/admin/all-volumes')).at(-1)!;
 		expect(path).toContain('marker=');
 		expect(path).not.toContain('name=');
-		await filterRows('[');
+		await fireEvent.input(search, { target: { value: '[' } });
 		expect(search.getAttribute('aria-invalid')).toBe('true');
 		expect(screen.queryByRole('checkbox', { name: 'first-volume 선택' })).toBeNull();
 		expect(screen.getByRole('button', { name: '다음 →' })).toBeTruthy();
@@ -101,7 +101,7 @@ describe('administrator volume complete inventory and publication boundaries', (
 		setAdminInventoryScope('domain-a', '');
 		render(Page);
 		await screen.findByRole('checkbox', { name: 'first-volume 선택' });
-		await filterRows('narrow-query');
+		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'narrow-query' } });
 		await vi.advanceTimersByTimeAsync(300);
 		await fireEvent.click(screen.getByRole('tab', { name: '용량 분석' }));
 		await screen.findByRole('button', { name: 'Research 볼륨 보기' });
@@ -110,7 +110,7 @@ describe('administrator volume complete inventory and publication boundaries', (
 		const path = mocks.get.mock.calls.map(([value]) => String(value)).filter(value => value.startsWith('/api/v1/admin/all-volumes')).at(-1)!;
 		expect(path).toContain('domain_id=domain-a');
 		expect(path).not.toContain('name=');
-		expect(activeFilters()).toEqual([]);
+		expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
 	});
 
 	it('keeps refresh controls usable in the capacity view and publishes a newly read summary', async () => {
@@ -153,13 +153,13 @@ describe('administrator volume complete inventory and publication boundaries', (
 		render(Page);
 		await screen.findByRole('checkbox', { name: 'first-volume 선택' });
 		const before = mocks.get.mock.calls.length;
-		await filterRows('^pending-query$');
+		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '^pending-query$' } });
 		await fireEvent.click(screen.getByRole('tab', { name: '용량 분석' }));
 		await tick();
 		expect(mocks.get.mock.calls.length).toBe(before);
 		expect(screen.getByTestId('admin-volume-analytics-total').textContent).toContain('200');
 		await fireEvent.click(screen.getByRole('tab', { name: '리소스 목록' }));
-		expect(activeFilters()).toHaveLength(1);
+		expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('^pending-query$');
 	});
 
 	it('drills a project-scoped capacity report into its exact owning domain through one list navigation', async () => {

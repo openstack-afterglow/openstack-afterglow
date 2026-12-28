@@ -51,7 +51,7 @@
 			&& domainId === requestDomain && token === requestToken && adminProjectId === requestAdminProjectId;
 		if (owner !== previousOwner) {
 			previousOwner = owner;
-			untrack(() => { project = null; members = []; tab = 'overview'; tableView.reset(); });
+			untrack(() => { project = null; members = []; tab = 'overview'; tableSearch = ''; tableView.reset(); });
 		}
 		loading = true; membersLoading = true; error = ''; membersError = '';
 		if (!requestProjectId || !requestDomain) {
@@ -85,7 +85,8 @@
 		return () => { live = false; loadGeneration += 1; };
 	});
 	const tableSearchId = $props.id();
-	const tableView = createTableView<(typeof members)[number]>({ rows: () => members, locale: () => intlLocale(), columns: () => [{ key: 'user', label: t('projectDetail.user'), value: row => row.user_name }, { key: 'role', label: t('projectDetail.role'), value: row => row.role_name }, { key: 'type', label: t('projectDetail.type'), value: row => row.type === 'group' ? t('projectDetail.groupType') : row.type == null || row.type === 'user' ? t('projectDetail.userType') : row.type }] });
+	let tableSearch = $state('');
+	const tableView = createTableView<(typeof members)[number]>({ rows: () => members, locale: () => intlLocale(), search: () => tableSearch, columns: () => [{ key: 'user', label: t('projectDetail.user'), value: row => row.user_name }, { key: 'role', label: t('projectDetail.role'), value: row => row.role_name }, { key: 'type', label: t('projectDetail.type'), value: row => row.type === 'group' ? t('projectDetail.groupType') : row.type == null || row.type === 'user' ? t('projectDetail.userType') : row.type }] });
 </script>
 
 {#snippet membersPlaceholder()}
@@ -172,7 +173,7 @@
 				{#if membersLoading && members.length}<LoadingState variant="inline" label={t('projectDetail.membersLoading')} />{/if}
 				{#if membersError && tableView.rows.length}<div class="text-[var(--color-state-danger)] text-sm py-8 text-center">{membersError}</div>{/if}
 				{#if !membersLoading && !membersError}
-					<TableControls view={tableView} class="lg:hidden" />
+					<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
 				{/if}
 <ResponsiveTable>
             {#snippet cards()}

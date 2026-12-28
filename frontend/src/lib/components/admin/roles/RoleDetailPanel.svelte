@@ -21,9 +21,11 @@
 		onClose: () => void; onEdit: () => void; onDelete: () => void;
 		onToggle: (candidate: ManagedRole) => void; onSelect: (role: ManagedRole) => void;
 	} = $props();
+	let query = $state('');
 	const graph = $derived(buildRoleGraph(roles));
 	const candidateView = createTableView<ManagedRole>({
 		rows: () => roles,
+		search: () => query,
 		locale: intlLocale,
 		columns: () => [
 			...roleColumns(),
@@ -36,22 +38,24 @@
 	const direct = $derived(new Set(role.implied_role_ids));
 	const inherited = $derived(role.inherited_role_ids.filter((id) => !direct.has(id)));
 	const deleteReason = $derived(deleteDisabledReason(role));
-	function relatedView(ids: () => string[]): TableView<string> {
+	let inheritedQuery = $state('');
+	let parentQuery = $state('');
+	function relatedView(ids: () => string[], search: () => string): TableView<string> {
 		return createTableView<string>({
-			rows: ids, locale: intlLocale,
+			rows: ids, search, locale: intlLocale,
 			columns: () => [
 				{ key: 'name', label: t('form.name'), value: (id) => graph.byId.get(id)?.name },
 				{ key: 'id', label: 'ID', value: (id) => id },
 			],
 		});
 	}
-	const inheritedView = relatedView(() => inherited);
-	const parentView = relatedView(() => role.parent_role_ids);
+	const inheritedView = relatedView(() => inherited, () => inheritedQuery);
+	const parentView = relatedView(() => role.parent_role_ids, () => parentQuery);
 	const detailOwner = $derived(role.id);
 	$effect(() => {
 		void detailOwner;
 		untrack(() => {
-
+			query = ''; inheritedQuery = ''; parentQuery = '';
 			candidateView.reset(); inheritedView.reset(); parentView.reset();
 		});
 	});
@@ -78,7 +82,7 @@
 		<section aria-label={t('roleDetail.directChildrenLabel')} class="space-y-3">
 			<h3 class="text-sm font-semibold text-ink-0">{t('roleDetail.directChildrenHeading', { count: direct.size })}</h3>
 			<p class="text-xs text-ink-2">{t('roleDetail.directChildrenHelp')}</p>
-			<TableControls view={candidateView} />
+			<TableControls view={candidateView} id="role-child-search" bind:search={query} label={t('roleDetail.searchChildren')} />
 			<ul class="divide-y divide-line" aria-label={t('roleDetail.candidatesLabel')}>
 				{#each candidates as candidate (candidate.id)}
 					{@const checked = direct.has(candidate.id)}
@@ -118,12 +122,12 @@
 		<section aria-label={t('roleDetail.indirectChildrenLabel')} class="space-y-2">
 			<h3 class="text-sm font-semibold text-ink-0">{t('roleDetail.indirectHeading', { count: inherited.length })}</h3>
 			<p class="text-xs text-ink-2">{t('roleDetail.indirectHelp')}</p>
-			<TableControls view={inheritedView} />
+			<TableControls view={inheritedView} id="role-inherited-search" bind:search={inheritedQuery} label={t('roleDetail.indirectChildrenLabel')} />
 			{@render related(inheritedView, inherited.length, t('roleDetail.noIndirect'))}
 		</section>
 		<section aria-label={t('roleDetail.directParentsLabel')} class="space-y-2">
 			<h3 class="text-sm font-semibold text-ink-0">{t('roleDetail.directParentsHeading', { count: role.parent_role_ids.length })}</h3>
-			<TableControls view={parentView} />
+			<TableControls view={parentView} id="role-parent-search" bind:search={parentQuery} label={t('roleDetail.directParentsLabel')} />
 			{@render related(parentView, role.parent_role_ids.length, t('roleDetail.noParents'))}
 		</section>
 	</div>

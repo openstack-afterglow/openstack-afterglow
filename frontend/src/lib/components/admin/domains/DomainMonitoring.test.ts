@@ -48,8 +48,6 @@ describe('whole-domain observations', () => {
     const filterName = common('table.filterColumn', { column: t('monitor.service') });
     await fireEvent.click(within(section).getByRole('button', { name: filterName }));
     let popup = screen.getByRole('dialog', { name: filterName });
-    await fireEvent.click(within(popup).getByRole('button', { name: common('table.selectNone') }));
-    await fireEvent.click(within(popup).getByRole('checkbox', { name: 'nova-api' }));
     await fireEvent.click(within(popup).getByRole('button', { name: common('actions.close') }));
     await fireEvent.click(screen.getByRole('button', { name: t('actions.refresh') }));
     const empty = await within(section).findByText(t('monitor.noData'));

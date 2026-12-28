@@ -110,9 +110,8 @@ describe('topology load balancer view ownership', () => {
 		for (const [index, sort, filter] of [[0, name, resourceT('securityGroup.rules.protocol')], [1, address, commonT('table.status')]] as const) {
 			await openFilters(index);
 			await fireEvent.change(sortBy(), { target: { value: (sheet().getByRole('option', { name: sort }) as HTMLOptionElement).value } });
-			const section = sheet().getByText(commonT('table.filterColumn', { column: filter })).closest('details') as HTMLElement;
-			await fireEvent.click(within(section).getByRole('button', { name: commonT('table.selectNone') }));
-			await fireEvent.click(sheet().getByRole('button', { name: commonT('table.applyQuery') }));
+			const section = sheet().getByText(commonT('table.filterColumn', { column: filter })).closest('section') as HTMLElement;
+			await fireEvent.click(sheet().getByRole('button', { name: commonT('actions.close') }));
 		}
 		await panel.rerender({ lb: structuredClone(lb), onClose });
 		for (const [index, sort] of [[0, name], [1, address]] as const) {

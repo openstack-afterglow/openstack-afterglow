@@ -100,7 +100,7 @@
 		</div>
 	</div>
 
-	<TableControls view={catalog.view} class="lg:hidden" />
+	<TableControls view={catalog.view} id="repository-detail-search" bind:search={catalog.searchQuery} class="lg:hidden" />
 	<ResponsiveTable>
 		{#snippet cards()}
 			{#each versions as version (version.tag)}
