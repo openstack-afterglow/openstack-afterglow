@@ -1,18 +1,27 @@
 #!/bin/bash
 # Local opt-in test, run from the repository root: bash backend/tests/guest/reservation_rootless_docker.sh 24.04
+# With a second argument "docker.io" the guest already runs Ubuntu's docker.io with a container, has its own Docker and
+# NVIDIA apt entries (other Signed-By paths), one unreachable repository, a record left by the previous installer and a
+# fake nvidia-smi; the GPU part then uses the real toolkit package and a fake CDI generator.
 # A privileged throwaway container with systemd as PID 1 runs the real bootstrap (timer), the real booking account
 # script and a real SSH login: grant -> docker run -> revoke -> grant again. It does not cover NVIDIA hardware, the
 # AppArmor userns restriction of a real Ubuntu 24.04 kernel, or the reboot of a server. Needs Docker and network.
 set -euo pipefail
 version=${1:?Pass Ubuntu 22.04 or 24.04}
+case_name=${2:-stock}
+[[ $case_name == stock || $case_name == docker.io ]]
+extra=''
+[[ $case_name == stock ]] || extra='docker.io curl gnupg'
 python=${PYTHON:-$PWD/backend/.venv/bin/python}
-name=tarsus-reservation-rootless-${version//./}-$$
+name=tarsus-reservation-rootless-${version//./}-${case_name//./}-$$
 home_volume=$name-home
+docker_volume=$name-docker
+containerd_volume=$name-containerd
 label="agentos.test=AgentOS test: rootless Docker"
 work=$(mktemp -d "${AGENTOS_SCRATCH:-${TMPDIR:-/tmp}}/rootless.XXXXXX")
 cleanup() {
     docker rm -f -v "$name" >/dev/null 2>&1 || :
-    docker volume rm "$home_volume" >/dev/null 2>&1 || :
+    docker volume rm "$home_volume" "$docker_volume" "$containerd_volume" >/dev/null 2>&1 || :
     docker rmi -f "$name" >/dev/null 2>&1 || :
     rm -rf -- "$work"
 }
@@ -29,27 +38,28 @@ Path(sys.argv[1], "bootstrap.sh").write_text(tools.bootstrap(), encoding="utf-8"
 Path(sys.argv[1], "access.sh").write_text(ACCESS_SCRIPT, encoding="utf-8")
 PY
 
-# Stock noble images lag behind uidmap's matching shadow packages. Update the *fixture* only; the product installer
-# must not upgrade installed packages.
+# Stock images can lag behind uidmap's matching shadow packages, exactly like real servers: leave them that way.
 cat > "$work/Dockerfile" <<EOF
 FROM ubuntu:$version
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -yqq --no-install-recommends \\
     systemd systemd-sysv dbus dbus-user-session libpam-systemd openssh-server openssh-client sudo cron at procps \\
-    python3 ca-certificates tzdata >/dev/null && \\
-    if [ "$version" = 24.04 ]; then DEBIAN_FRONTEND=noninteractive apt-get install -yqq --only-upgrade login passwd >/dev/null; fi && \\
+    python3 ca-certificates tzdata $extra >/dev/null && \\
     ssh-keygen -A && mkdir /w && systemctl mask systemd-udevd.service systemd-udev-trigger.service getty.target console-getty.service
 CMD ["/sbin/init"]
 EOF
 docker build -q -t "$name" --label "$label" "$work" >/dev/null
-docker volume create --label "$label" "$home_volume" >/dev/null
+for volume in "$home_volume" "$docker_volume" "$containerd_volume"; do
+    docker volume create --label "$label" "$volume" >/dev/null
+done
 docker run -d --name "$name" --hostname "$name" --label "$label" --privileged \
-    --cgroupns private --tmpfs /run --tmpfs /run/lock -v "$home_volume:/home" -v "$work:/t:ro" "$name" >/dev/null
+    --cgroupns private --tmpfs /run --tmpfs /run/lock -v "$home_volume:/home" \
+    -v "$docker_volume:/var/lib/docker" -v "$containerd_volume:/var/lib/containerd" -v "$work:/t:ro" "$name" >/dev/null
 for ((i = 0; i < 90; i++)); do
     case $(docker exec "$name" systemctl is-system-running 2>/dev/null || :) in running | degraded) break ;; esac
     sleep 1
 done
 
-docker exec -i "$name" bash -s <<'GUEST'
+docker exec -i "$name" bash -s -- "$case_name" <<'GUEST'
 set -euo pipefail
 export LC_ALL=C
 state=/var/lib/afterglow-management/guest-tools
@@ -57,19 +67,67 @@ access=$(cat /t/access.sh)
 A=77badba3-a55d-4209-9055-e5ca55605a81
 B=77badba3-a55d-4209-9055-e5ca55605a82
 cd /w
+case_name=$1
 fail() {
     echo "FAIL: $*"
     journalctl --no-pager -n 40 -u afterglow-reservation-tools.service || :
     journalctl --no-pager -n 40 _UID="$(id -u alice 2>/dev/null || echo 0)" || :
     exit 1
 }
-bash /t/bootstrap.sh
-for ((i = 0; i < 420; i++)); do
-    if grep -q '^docker_ready ' "$state/docker-status" 2>/dev/null; then break; fi
-    sleep 1
-done
-echo "docker-status: $(cat "$state/docker-status")"
-grep -q '^docker_ready ' "$state/docker-status" || fail 'the timer did not finish the Docker installation'
+wait_status() {
+    for ((i = 0; i < 420; i++)); do
+        if grep -q "^$1 " "$state/docker-status" 2>/dev/null; then break; fi
+        sleep 1
+    done
+    echo "docker-status: $(cat "$state/docker-status")"
+    grep -q "^$1 " "$state/docker-status" || fail "expected $1"
+}
+if [[ $case_name == docker.io ]]; then
+    . /etc/os-release
+    arch=$(dpkg --print-architecture)
+    install -d /etc/apt/keyrings
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/site-docker.asc
+    echo "deb [arch=$arch signed-by=/etc/apt/keyrings/site-docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" \
+        > /etc/apt/sources.list.d/site-docker.list
+    curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey -o /etc/apt/keyrings/site-nvidia.asc
+    echo 'deb [signed-by=/etc/apt/keyrings/site-nvidia.asc] https://nvidia.github.io/libnvidia-container/stable/deb/$(ARCH) /' \
+        > /etc/apt/sources.list.d/site-nvidia.list
+    echo 'deb http://127.0.0.1:9 broken main' > /etc/apt/sources.list.d/site-broken.list
+    printf '#!/bin/sh\necho "GPU 0: Test GPU"\n' > /usr/local/bin/nvidia-smi
+    chmod 755 /usr/local/bin/nvidia-smi
+    systemctl start docker
+    docker run -d --name tarsus-rootful --label "agentos.test=AgentOS-test-rootless-Docker" alpine:3.22 sleep 2900 >/dev/null
+    rootful() {
+        echo "$(systemctl show -p MainPID --value docker) $(docker inspect -f '{{.State.StartedAt}} {{.State.Running}}' tarsus-rootful)"
+        dpkg-query -W -f='${Version}\n' docker.io
+        sha256sum /etc/apt/sources.list.d/site-*.list
+    }
+    rootful > /w/rootful
+    # What the previous release left behind on these servers.
+    install -d -m 0700 "$state"
+    echo 'docker_preserved 1 0' > "$state/docker-status"
+    bash /t/bootstrap.sh
+    # The real toolkit package installs; without a driver it cannot describe a GPU, so the host is not "ready".
+    wait_status docker_gpu
+    command -v nvidia-ctk >/dev/null || fail 'the toolkit was not installed'
+    cat > /usr/local/sbin/nvidia-ctk <<'CTK'
+#!/bin/sh
+printf '%s\n' 'cdiVersion: "0.5.0"' 'kind: nvidia.com/gpu' 'devices:' '  - name: all' '    containerEdits:' \
+    '      env: ["AFTERGLOW_TEST_GPU=1"]'
+CTK
+    chmod 755 /usr/local/sbin/nvidia-ctk
+    sed -i 's/ [0-9]*$/ 0/' "$state/docker-status"
+    wait_status docker_gpu_configured
+    rootful | cmp - /w/rootful || fail 'the rootful engine, its container or the site repositories changed'
+    apt-cache policy >/dev/null || fail 'apt sources conflict'
+    ! compgen -G '/etc/apt/sources.list.d/afterglow-*' >/dev/null || fail 'a duplicate repository was added'
+    echo 'ok   docker.io kept running; toolkit and rootless tools added'
+else
+    bash /t/bootstrap.sh
+    wait_status docker_ready
+fi
+! getent passwd afterglow-check >/dev/null || fail 'the check account survived'
+[[ -s $state/rootless-verified ]] || fail 'readiness was not verified with a user daemon'
 
 systemctl start ssh
 ssh-keygen -q -t ed25519 -N '' -C '' -f /w/alice
@@ -86,6 +144,11 @@ socket=/run/user/$uid/afterglow-docker/docker.sock
 if id -nG alice | tr ' ' '\n' | grep -qx docker; then fail 'alice is in the docker group'; fi
 ready || fail 'the rootless daemon did not start at login'
 login 'docker info --format "{{json .SecurityOptions}}"' | grep -q rootless || fail 'the daemon is not rootless'
+if [[ $case_name == docker.io ]]; then
+    login 'docker run --rm --name tarsus-rootless-cdi --label "agentos.test=AgentOS-test-rootless-Docker" --device nvidia.com/gpu=all alpine:3.22 env' |
+        grep -q '^AFTERGLOW_TEST_GPU=1$' || fail 'the CDI device is not usable'
+    echo 'ok   CDI device in the user daemon'
+fi
 if login 'docker --host unix:///run/docker.sock info' >/dev/null 2>&1; then fail 'alice can use the rootful daemon'; fi
 login 'docker run -d --restart=always --name tarsus-rootless-payload --label "agentos.test=AgentOS-test-rootless-Docker" alpine:3.22 sleep 3000' >/dev/null || fail 'run'
 [[ $(login 'docker inspect -f "{{.State.Running}}" tarsus-rootless-payload') == true ]] || fail 'payload is not running'
