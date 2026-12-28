@@ -2922,7 +2922,7 @@
 			"tools": [
 				{
 					"name": "afterglow_reservation_availability_list",
-					"description": "List domain bookable resources and advisory whole-resource free windows (up to seven days).",
+					"description": "List domain bookable resources and advisory whole-resource free windows (up to seven days). Bookings use quarter hours; round a window start up and its end down.",
 					"effect": "read",
 					"scope": "mcp:read",
 					"operation": "read",
@@ -3167,6 +3167,30 @@
 						{
 							"name": "vpn_required",
 							"type": "boolean"
+						},
+						{
+							"name": "login_phase",
+							"type": "string | null"
+						},
+						{
+							"name": "login_starts_at",
+							"type": "string | null"
+						},
+						{
+							"name": "login_ends_at",
+							"type": "string | null"
+						},
+						{
+							"name": "compute_starts_at",
+							"type": "string | null"
+						},
+						{
+							"name": "compute_ends_at",
+							"type": "string | null"
+						},
+						{
+							"name": "reconnect_at_compute_start",
+							"type": "boolean"
 						}
 					],
 					"example": {
@@ -3184,7 +3208,7 @@
 				},
 				{
 					"name": "afterglow_reservation_create",
-					"description": "Create a resident or on-demand high-performance computing booking. Supply a stable booking.reservation_id for retries. Call without confirmation to preview; after user approval repeat with the same arguments and idempotency_key, adding the returned confirmation.",
+					"description": "Create a resident or on-demand high-performance computing booking. Start and end are on a quarter hour (minute 00, 15, 30 or 45), at least 15 minutes apart and at most 48 hours. Supply a stable booking.reservation_id for retries. Call without confirmation to preview; after user approval repeat with the same arguments and idempotency_key, adding the returned confirmation.",
 					"effect": "write",
 					"scope": "mcp:write",
 					"operation": "create",
@@ -3254,12 +3278,14 @@
 						{
 							"name": "booking.starts_at",
 							"type": "date-time",
-							"required": true
+							"required": true,
+							"description": "Start with a UTC offset, on a quarter hour (minute 00, 15, 30 or 45; seconds 0)."
 						},
 						{
 							"name": "booking.ends_at",
 							"type": "date-time",
-							"required": true
+							"required": true,
+							"description": "End with a UTC offset, on a quarter hour; at least 15 minutes and at most 48 hours after the start. A booking may start exactly when another one ends."
 						},
 						{
 							"name": "booking.instance",
@@ -3388,7 +3414,7 @@
 				},
 				{
 					"name": "afterglow_reservation_extend",
-					"description": "Extend your own active booking to a new end time. Call without confirmation to preview; after user approval repeat with the same arguments and idempotency_key, adding the returned confirmation.",
+					"description": "Extend your own active booking to a new end time on a quarter hour. Call without confirmation to preview; after user approval repeat with the same arguments and idempotency_key, adding the returned confirmation.",
 					"effect": "write",
 					"scope": "mcp:write",
 					"operation": "update",
@@ -3424,7 +3450,8 @@
 						{
 							"name": "extension.ends_at",
 							"type": "date-time",
-							"required": true
+							"required": true,
+							"description": "End with a UTC offset, on a quarter hour; at least 15 minutes and at most 48 hours after the start. A booking may start exactly when another one ends."
 						},
 						{
 							"name": "idempotency_key",
