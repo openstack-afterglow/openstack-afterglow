@@ -9,8 +9,6 @@
 
 ### Fixed
 
-- 고성능 컴퓨팅 예약 화면 오른쪽 위에 서버 시각을 크게 표시합니다. 끝나거나 취소된 예약의 알림에서 진행 단계와 경과 시간을 없앴습니다.
-- The reservation page shows a large server clock at the top right; a finished or cancelled booking notice no longer shows steps or elapsed time.
 - 예약 볼륨 API의 5xx 안내 코드가 "내부 서버 오류"로 가려지던 문제와, 같은 서버에서 XFS 볼륨과 그 복제본을 함께 마운트하지 못하던 문제를 고쳤습니다.
 - Reservation volume errors with a 5xx status keep their reason instead of a generic text, and an XFS volume and its clone can be mounted on the same server.
 - SQL148이 없는 데이터베이스를 업그레이드할 때 SQL147 단계가 아직 추가하지 않은 열을 확인하다 실패하던 순서를 고쳤습니다.
@@ -56,6 +54,13 @@
 - 상주·외부 서버 예약이 끝나거나 **지금 끝내기**를 눌러도 기본 15분 동안 SSH로 파일을 복사할 수 있습니다. GPU를 쓰는 프로그램과 컨테이너만 종료하고 GPU를 차단하며, 반납이 확인되면 같은 GPU의 다음 예약이 바로 시작됩니다. 확인할 수 없으면 기존처럼 즉시 전체 정리합니다.
 - 예약 서버에 원래 있던 로그인 계정(이후에 만든 계정 포함)도 rootless Docker를 선택해 쓸 수 있습니다. `docker --context rootless`로 사용하며 기본 `docker`, 시스템 데몬과 컨테이너, `docker` 그룹은 바뀌지 않습니다. linger 없이 첫 명령에서 데몬이 시작하고, 추가한 항목은 서버에 기록되어 되돌릴 수 있습니다.
 - Existing login accounts on reservation servers (and accounts created later) can opt into rootless Docker with `docker --context rootless`. The default `docker`, the system daemon and its containers and the `docker` group are unchanged; the daemon starts on first use without lingering, and every addition is recorded and reversible.
+
+## [1.58.37] - 2026-12-28 (UTC)
+
+### Fixed
+
+- 고성능 컴퓨팅 예약 화면 오른쪽 위에 서버 시각을 크게 표시합니다. 끝나거나 취소된 예약의 알림에서 진행 단계와 경과 시간을 없앴습니다.
+- The reservation page shows a large server clock at the top right; a finished or cancelled booking notice no longer shows steps or elapsed time.
 
 ## [1.58.36] - 2026-12-28 (UTC)
 

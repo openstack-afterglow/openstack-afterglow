@@ -2786,9 +2786,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5a1bce31e242a31e542fecad12ef21e1e68ded3a6ccb93b3add852366acb71a2",
-  "reviewed_at": "2026-12-28T13:07:24Z",
-  "summary": "Release 1.58.37: visible server clock on the reservation page"
+  "source_sha256": "23132db95aacd88f13fcd780bb778def1066e898b6a21817ab60fd0db1fe6ed3",
+  "reviewed_at": "2026-12-28T13:40:26Z",
+  "summary": "Integration of nine feature branches on dev 1.58.37: SSH around bookings on the on-time access loop, docs tabs and MCP reference, service tutorials, reservation volumes with multiattach creation off"
 }
 ```
 <!-- architecture-review:end -->
