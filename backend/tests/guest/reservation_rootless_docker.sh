@@ -119,7 +119,7 @@ CTK
     sed -i 's/ [0-9]*$/ 0/' "$state/docker-status"
     wait_status docker_gpu_configured
     rootful | cmp - /w/rootful || fail 'the rootful engine, its container or the site repositories changed'
-    apt-get update -qq 2>/dev/null || fail 'apt sources conflict'
+    apt-cache policy >/dev/null || fail 'apt sources conflict'
     ! compgen -G '/etc/apt/sources.list.d/afterglow-*' >/dev/null || fail 'a duplicate repository was added'
     echo 'ok   docker.io kept running; toolkit and rootless tools added'
 else

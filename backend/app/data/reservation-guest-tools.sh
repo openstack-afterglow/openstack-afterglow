@@ -133,7 +133,7 @@ if [[ ${1-} == --rootless ]]; then
     # A newer installer retries every host once, including the ones an older installer declared finished.
     revision=$(cat "$state/revision" 2>/dev/null || :)
     if [[ $(cat "$state/docker-revision" 2>/dev/null || :) != "docker-$revision" ]]; then
-        printf 'docker_interrupted 1 0\n' > "$record"
+        rm -f -- "$record"
         printf 'docker-%s\n' "$revision" > "$state/docker-revision"
     fi
 fi
