@@ -329,3 +329,16 @@ async def test_on_demand_reservation_activates_even_if_fixed_ip_lookup_fails(mon
     transition.assert_awaited_once_with(
         row.reservation_id, {"starting"}, "active", now=NOW, floating_ip="203.0.113.10", fixed_ip=fixed_ip
     )
+
+
+@pytest.mark.asyncio
+async def test_server_clock_is_utc_and_not_cached():
+    before = datetime.now(UTC)
+    async with AsyncClient(transport=ASGITransport(app=_api_app()), base_url="http://test") as client:
+        response = await client.get("/api/v1/gpu-reservations/server-time")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["timezone"] == "UTC"
+    stamp = datetime.fromisoformat(response.json()["server_time"])
+    assert stamp.utcoffset() == timedelta(0)
+    assert before <= stamp <= datetime.now(UTC)

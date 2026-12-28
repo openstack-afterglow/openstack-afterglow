@@ -39,6 +39,7 @@ from app.models.gpu_reservations import (
     ResidentAccessKey,
     UpdateResidentPowerRequest,
     UpdateResidentReservationRequest,
+    floor_to_step,
     normalize_ssh_public_key,
 )
 from app.models.gpu_resident_package import GpuResidentPackageOperation
@@ -480,7 +481,7 @@ async def test_mode_switch_is_blocked_while_the_other_mode_has_open_work(store):
     assert (await gpu_resident.get_settings(TOKEN))["mode"] == "on_demand"
     await gpu_resident.set_mode(TOKEN, GpuReservationMode.RESIDENT)
     resident = await _seed_resident(store)
-    start = datetime.now(UTC) + timedelta(hours=1)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
     held = await _reservation_row(store, resident, status="scheduled", start=start, end=start + timedelta(hours=1))
     with pytest.raises(HTTPException) as open_work:
         await gpu_resident.set_mode(TOKEN, GpuReservationMode.ON_DEMAND)
@@ -502,7 +503,7 @@ async def test_each_resident_vm_is_an_exclusive_lane_and_users_get_distinct_acco
     await _seed_mode(store)
     lane_a = await _seed_resident(store, name="lane-a", fixed_ip="10.0.0.7")
     lane_b = await _seed_resident(store, name="lane-b")
-    start = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
     first = await gpu_resident.create_resident_reservation(object(), TOKEN, _request(lane_a.resident_id, start=start))
     assert first["mode"] == "resident" and first["status"] == "scheduled"
     assert (first["access"]["user"], first["access"]["command"]) == (None, None)
@@ -523,7 +524,7 @@ async def test_each_resident_vm_is_an_exclusive_lane_and_users_get_distinct_acco
 
 
 async def test_resident_reservations_require_resident_mode_and_existing_lane(store):
-    start = datetime.now(UTC) + timedelta(hours=1)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
     lane = await _seed_resident(store)
     with pytest.raises(HTTPException) as wrong_mode:
         await gpu_resident.create_resident_reservation(object(), TOKEN, _request(lane.resident_id, start=start))
@@ -654,7 +655,7 @@ async def test_session_end_missing_and_unclean_reports_fence_overlap_and_hide_de
     await gpu_resident._revoke(row, now)
     row = await base._read_reservation(ended.reservation_id)
     assert base._dto(row, project_id=PROJECT, domain_id=DOMAIN, user_id=USER)["session_end_status"] == "ended"
-    assert await gpu_resident._claim_grant(next_booking, lane, now)
+    assert await gpu_resident._claim_grant(await base._read_reservation(next_booking.reservation_id), lane, now)
 
 
 @pytest.mark.parametrize(
@@ -680,7 +681,7 @@ async def test_an_incomplete_withdrawal_is_reported_and_retried(store, vm, statu
     # Remaining processes of one account do not make the instance unavailable to the others.
     assert (await gpu_resident._read_resident(lane.resident_id)).status == resident_status
     vm.exit_status = {}
-    await gpu_resident.resident_tick(now=now + timedelta(seconds=30))
+    await gpu_resident.access_tick(now=now + timedelta(seconds=30))
     assert (await base._read_reservation(ended.reservation_id)).resource_released_at is not None
 
 
@@ -693,7 +694,7 @@ async def test_an_active_booking_of_an_earlier_release_is_granted_again(store, v
     await _reservation_row(store, lane, status="scheduled", **window)
     vm.ssh_commands.clear()
     await gpu_resident._maintain_resident(lane, now)
-    entry = f"active:{row.access_user}:{row.reservation_id}:off"
+    entry = f"active:{row.access_user}:{row.reservation_id}:off:all"
     assert [_access(command) for command, _ in vm.ssh_commands[1:]] == [["sync", entry]]
     vm.ssh_commands.clear()
     vm.exit_status = {"sync": 65}
@@ -706,6 +707,41 @@ async def test_an_active_booking_of_an_earlier_release_is_granted_again(store, v
     assert vm.ssh_commands[-1][1] == f"{ED25519}\n"
     assert (await base._read_reservation(row.reservation_id)).status == "active"
     assert (await gpu_resident._read_resident(lane.resident_id)).status == "ready"
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [(70, gpu_resident_ssh.GPU_UUID_UNAVAILABLE), (69, gpu_resident_ssh.GPU_MIG_UNSUPPORTED)],
+)
+async def test_a_gpu_selection_failure_concerns_only_its_booking(store, vm, status, code):
+    lane = await _pin_vm(await _seed_resident(store, gpu_count=2), vm)
+    now = datetime.now(UTC)
+    window = {"start": now - timedelta(hours=1), "end": now + timedelta(hours=1)}
+    row = await _reservation_row(store, lane, status="active", instance_id="srv-a", **window)
+    async with store() as session:
+        (await session.get(GpuReservation, row.reservation_id)).gpu_indices = [1]
+        await session.commit()
+    vm.ssh_commands.clear()
+    vm.exit_status = {"sync": 65, "grant": status}
+    await gpu_resident._maintain_resident(lane, now)
+    assert _access_calls(vm, "sync") == [["sync", f"active:{row.access_user}:{row.reservation_id}:off:1"]]
+    current = await base._read_reservation(row.reservation_id)
+    assert (current.status, current.last_error_code) == ("active", code)
+    assert (await gpu_resident._read_resident(lane.resident_id)).status == "ready"
+    vm.exit_status = {"sync": 65}
+    await gpu_resident._maintain_resident(lane, now)
+    assert (await base._read_reservation(row.reservation_id)).last_error_code is None
+
+    # The driver answers again and the installed selection is right: the check alone clears the code.
+    vm.exit_status = {"sync": 65, "grant": status}
+    await gpu_resident._maintain_resident(lane, now)
+    assert (await base._read_reservation(row.reservation_id)).last_error_code == code
+    vm.exit_status = {}
+    vm.ssh_commands.clear()
+    vm.guest_output["sync"] = f"limit {row.access_user} {row.reservation_id} not_enforced disabled -\n".encode()
+    await gpu_resident._maintain_resident(lane, now)
+    assert not _access_calls(vm, "grant")
+    assert (await base._read_reservation(row.reservation_id)).last_error_code is None
 
 
 @pytest.mark.parametrize(
@@ -735,15 +771,15 @@ async def test_ambiguous_ssh_grant_is_revoked_before_a_successor_uses_the_lane(s
     await gpu_resident._grant(first, NOW)
     claimed = await base._read_reservation(first.reservation_id)
     assert (claimed.status, claimed.instance_id) == ("waiting_capacity", lane.instance_id)
-    await gpu_resident.resident_tick(now=next_start)
+    await gpu_resident.access_tick(now=next_start)
     pending = await base._read_reservation(first.reservation_id)
     assert (pending.status, pending.resource_released_at) == ("completed", None)
     assert (await base._read_reservation(successor.reservation_id)).status == "waiting_capacity"
     vm.reject_actions.clear()
+    await gpu_resident.resident_tick(now=next_start)
     vm.ssh_commands.clear()
-    await gpu_resident.resident_tick(now=next_start + timedelta(seconds=1))
-    assert [_access(cmd)[0] for cmd, _ in vm.ssh_commands[1:]] == ["sync", "revoke", "resolve", "grant"]
-    assert _access_calls(vm, "sync") == [["sync", f"held:{first.access_user}:{first.reservation_id}"]]
+    await gpu_resident.access_tick(now=next_start + timedelta(seconds=1))
+    assert [_access(cmd)[0] for cmd, _ in vm.ssh_commands] == ["revoke", "resolve", "grant"]
     assert (await base._read_reservation(first.reservation_id)).resource_released_at is not None
     assert (await base._read_reservation(successor.reservation_id)).status == "active"
 
@@ -760,7 +796,7 @@ async def test_tick_withdraws_finished_access_before_issuing_the_next_on_one_vm(
     monkeypatch.setattr(gpu_resident, "_advance_resident", AsyncMock())
     monkeypatch.setattr(gpu_resident, "_revoke", AsyncMock(side_effect=lambda row, _: order.append(("revoke", row))))
     monkeypatch.setattr(gpu_resident, "_grant", AsyncMock(side_effect=lambda row, _: order.append(("grant", row))))
-    await gpu_resident.resident_tick(now=now)
+    await gpu_resident.access_tick(now=now)
     assert [(kind, row.reservation_id) for kind, row in order] == [
         ("revoke", ended.reservation_id),
         ("grant", waiting.reservation_id),
@@ -1170,7 +1206,7 @@ async def test_a_reservation_copies_the_registered_key_and_never_uses_another_us
     await _seed_mode(store)
     lane = await _seed_resident(store)
     mine = await gpu_keys.add_key(TOKEN, AddGpuSshKeyRequest.model_validate({"public_key": RSA}))
-    start = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
     body = {
         "resident_id": lane.resident_id,
         "starts_at": start.isoformat(),
@@ -1256,7 +1292,7 @@ async def test_key_endpoints_are_private_to_the_caller_and_never_echo_a_rejected
 async def test_a_reservation_note_is_trimmed_shown_to_everyone_and_replaced_on_edit(store):
     await _seed_mode(store)
     lane = await _seed_resident(store)
-    start = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
     body = {
         "resident_id": lane.resident_id,
         "starts_at": start.isoformat(),
@@ -1439,7 +1475,7 @@ def test_resident_on_a_tenant_network_without_external_route_still_reports_unava
 async def test_gpu_sets_and_legacy_rows_share_the_locked_resident_window(store):
     await _seed_mode(store)
     lane = await _seed_resident(store, gpu_count=4)
-    start = NOW.replace(microsecond=0) + timedelta(hours=1)
+    start = floor_to_step(NOW) + timedelta(hours=1)
     other = {**TOKEN, "user_id": "user-2", "username": "bob"}
     request = _request(lane.resident_id, start=start, indices=[2, 0, 0])
     first = await gpu_resident.create_resident_reservation(None, TOKEN, request)
@@ -1528,7 +1564,7 @@ async def test_simultaneous_gpu_bookings_serialize_on_the_profile_lock(store, mo
     # SQLite has no SELECT FOR UPDATE; model the transaction-scoped profile lock in this test.
     monkeypatch.setattr(base, "_storage", locked_storage)
     monkeypatch.setattr(base, "_lock_profiles", lock_profiles)
-    start = NOW + timedelta(hours=1)
+    start = floor_to_step(NOW) + timedelta(hours=1)
     a, b = await asyncio.gather(
         *(
             gpu_resident.create_resident_reservation(
@@ -1550,7 +1586,7 @@ async def test_worker_grants_both_users_and_revokes_only_the_expired_booking(sto
     await _seed_mode(store)
     lane = await _pin_vm(await _seed_resident(store, gpu_count=2), vm)
     # NOW is the import time; a full run gets here later than the one-minute start grace allows.
-    start = datetime.now(UTC).replace(microsecond=0)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(minutes=15)
     a = await gpu_resident.create_resident_reservation(
         None, TOKEN, _request(lane.resident_id, start=start, indices=[0], hours=1)
     )
@@ -1559,7 +1595,7 @@ async def test_worker_grants_both_users_and_revokes_only_the_expired_booking(sto
     )
     alice = gpu_access.linux_username(TOKEN["username"], USER)
     vm.ssh_commands.clear()
-    await gpu_resident.resident_tick(now=start)
+    await gpu_resident.access_tick(now=start)
     assert {(args[1], args[4]) for args in _access_calls(vm, "grant")} == {
         (alice, "0"),
         ("bob", "1"),
@@ -1567,13 +1603,14 @@ async def test_worker_grants_both_users_and_revokes_only_the_expired_booking(sto
     assert (await base._read_reservation(a["reservation_id"])).status == "active"
     assert (await base._read_reservation(b["reservation_id"])).status == "active"
     vm.ssh_commands.clear()
-    await gpu_resident.resident_tick(now=start + timedelta(hours=1))
+    await gpu_resident.access_tick(now=start + timedelta(hours=1))
     assert _access_calls(vm, "revoke") == [["revoke", alice, a["reservation_id"], "0"]]
-    assert _access_calls(vm, "sync") == [
-        ["sync", f"held:{alice}:{a['reservation_id']}", f"active:bob:{b['reservation_id']}:off"]
-    ]
     assert (await base._read_reservation(a["reservation_id"])).resource_released_at is not None
     assert (await base._read_reservation(b["reservation_id"])).status == "active"
+    # The regular check then knows only the booking that goes on, with the GPU it was given.
+    vm.ssh_commands.clear()
+    await gpu_resident.resident_tick(now=start + timedelta(hours=1))
+    assert _access_calls(vm, "sync") == [["sync", f"active:bob:{b['reservation_id']}:off:1"]]
     with pytest.raises(HTTPException, match="gpu_resident_has_open_reservations"):
         await gpu_resident.remove_resident(TOKEN, lane.resident_id)
 
@@ -1611,7 +1648,7 @@ async def test_resident_metrics_parse_gpu_labels_and_keep_missing_gpu_unavailabl
 async def test_update_reloads_the_revision_after_waiting_for_the_resident_lock(store, monkeypatch):
     await _seed_mode(store)
     lane = await _seed_resident(store, gpu_count=2)
-    start = NOW + timedelta(hours=1)
+    start = floor_to_step(NOW) + timedelta(hours=1)
     original = await gpu_resident.create_resident_reservation(
         None, TOKEN, _request(lane.resident_id, start=start, indices=[0])
     )
@@ -1709,7 +1746,7 @@ async def test_upgrade_sync_of_active_booking_without_gpu_limit_setting(store, v
     vm.ssh_commands.clear()
     vm.guest_output["sync"] = f"limit {row.access_user} {row.reservation_id} not_enforced disabled -\n".encode()
     await gpu_resident._sync_accounts(resident, resident.floating_ip, resident.ssh_host_key, NOW)
-    assert _access_calls(vm, "sync") == [["sync", f"active:{row.access_user}:{row.reservation_id}:off"]]
+    assert _access_calls(vm, "sync") == [["sync", f"active:{row.access_user}:{row.reservation_id}:off:all"]]
     assert not _access_calls(vm, "grant")
     current = await base._read_reservation(row.reservation_id)
     assert base._gpu_device_limit_dto(current, NOW)["reason"] == "disabled"
@@ -1921,7 +1958,7 @@ async def test_only_a_non_resident_booking_has_to_start_a_lead_time_ahead(store,
     await _seed_mode(store)
     resident = await _seed_resident(store, name="always-on")
     sleeping = await _non_resident(store, name="sleeping", status="off")
-    soon = datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=20)
+    soon = floor_to_step(datetime.now(UTC)) + timedelta(minutes=30)  # 15 to 30 minutes ahead
     await gpu_resident.create_resident_reservation(object(), TOKEN, _request(resident.resident_id, start=soon))
     with pytest.raises(HTTPException, match="gpu_reservation_start_too_soon"):
         await gpu_resident.create_resident_reservation(object(), TOKEN, _request(sleeping.resident_id, start=soon))
@@ -2008,7 +2045,7 @@ async def test_the_account_the_guest_resolved_is_used_for_access_sync_and_withdr
     vm.ssh_commands.clear()
     await gpu_resident._maintain_resident(await gpu_resident._read_resident(lane.resident_id), start)
     await gpu_resident._revoke(await base._read_reservation(row.reservation_id), start + timedelta(hours=1))
-    assert _access_calls(vm, "sync") == [["sync", f"active:{resolved}:{row.reservation_id}:off"]]
+    assert _access_calls(vm, "sync") == [["sync", f"active:{resolved}:{row.reservation_id}:off:all"]]
     assert _access_calls(vm, "revoke") == [["revoke", resolved, row.reservation_id, "all"]]
 
 
@@ -2041,3 +2078,114 @@ async def test_only_an_unambiguous_earlier_owner_may_keep_a_record_without_an_id
         (await session.get(GpuReservation, earlier.reservation_id)).user_id = "somebody-else"
         await session.commit()
     assert not await gpu_resident._legacy_account_owner(new)
+
+
+async def test_ambiguous_grant_replays_the_same_account(store, vm):
+    lane = await _pin_vm(await _seed_resident(store), vm)
+    booking = await _reservation_row(store, lane, status="scheduled", start=NOW, end=NOW + timedelta(hours=1))
+    vm.reject_actions = {"grant"}
+    await gpu_resident._grant(booking, NOW)
+    claimed = await base._read_reservation(booking.reservation_id)
+    assert claimed.status == "waiting_capacity"
+    assert claimed.instance_id == lane.instance_id
+    await gpu_resident._set_resident(lane.resident_id, {"starting"}, "ready", now=NOW)
+    vm.reject_actions.clear()
+    vm.ssh_commands.clear()
+    await gpu_resident._grant(claimed, NOW + timedelta(seconds=2))
+    assert [_access(cmd)[0] for cmd, _ in vm.ssh_commands] == ["grant"]
+    assert (await base._read_reservation(booking.reservation_id)).status == "active"
+
+
+async def test_foreign_gpu_processes_are_reported_without_holding_the_next_booking(store, vm):
+    lane = await _pin_vm(await _seed_resident(store), vm)
+    ended = await _reservation_row(
+        store, lane, status="active", start=NOW - timedelta(hours=1), end=NOW, instance_id=lane.instance_id
+    )
+    new = await _reservation_row(store, lane, status="scheduled", start=NOW, end=NOW + timedelta(hours=1))
+    assert not await gpu_resident._claim_grant(new, lane, NOW)
+    blocked = await base._read_reservation(new.reservation_id)
+    assert (blocked.status, blocked.last_error_code) == ("waiting_capacity", "gpu_resident_previous_booking_cleanup")
+    vm.guest_output["revoke"] = (
+        b'end {"clean":false,"found":[],"cleared":[],"remaining":[{"name":"python","pid":42}],'
+        b'"remaining_count":1,"issues":["booked_gpu_busy"]}\n'
+    )
+    await gpu_resident.access_tick(now=NOW)
+    released = await base._read_reservation(ended.reservation_id)
+    assert released.resource_released_at is not None
+    assert released.session_end_report["issues"] == ["booked_gpu_busy"]
+    assert (await base._read_reservation(new.reservation_id)).status == "active"
+
+
+async def test_deadlines_do_not_wait_for_slow_residents_or_other_servers(store, monkeypatch):
+    await _seed_mode(store)
+    for index in range(16):
+        await _seed_resident(store, name=f"slow-{index}", instance_id=f"srv-{index}")
+    lane = await _seed_resident(store, name="booked", instance_id="srv-booked")
+    other = await _seed_resident(store, name="other", instance_id="srv-other")
+    boundary = NOW + timedelta(seconds=1)
+    clock = NOW
+    slow = await _reservation_row(store, other, status="scheduled", start=NOW, end=NOW + timedelta(hours=1))
+    booking = await _reservation_row(store, lane, status="scheduled", start=boundary, end=boundary + timedelta(hours=1))
+    health_started, other_started, granted = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    block = asyncio.Event()
+    seen = []
+    real_sleep = asyncio.sleep
+
+    async def fake_wait(delay):
+        nonlocal clock
+        await health_started.wait()
+        await other_started.wait()
+        if clock < boundary:
+            assert delay == 1
+            clock = boundary
+        else:
+            await block.wait()
+        await real_sleep(0)
+
+    async def health(*_):
+        health_started.set()
+        await block.wait()
+
+    async def grant(row, now):
+        if row.reservation_id == slow.reservation_id:
+            other_started.set()
+            await block.wait()
+        assert row.reservation_id == booking.reservation_id
+        seen.append(now)
+        granted.set()
+
+    monkeypatch.setattr(gpu_resident, "_access_clock", lambda now=None: now or clock)
+    monkeypatch.setattr(gpu_resident, "_advance_resident", health)
+    monkeypatch.setattr(gpu_resident, "_prepare_booking", AsyncMock())
+    monkeypatch.setattr(gpu_resident, "_grant", grant)
+    monkeypatch.setattr(gpu_resident, "_wait_for_access_deadline", fake_wait)
+    health_task = asyncio.create_task(gpu_resident.resident_tick())
+    access_task = asyncio.create_task(gpu_resident.access_loop())
+    try:
+        await asyncio.wait_for(granted.wait(), timeout=5)
+        assert seen == [boundary]
+        assert not health_task.done()
+    finally:
+        health_task.cancel()
+        access_task.cancel()
+        await asyncio.gather(health_task, access_task, return_exceptions=True)
+
+
+async def test_bookings_of_a_quarter_hour_can_follow_each_other_without_a_gap(store):
+    await _seed_mode(store)
+    lane = await _seed_resident(store)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
+    quarter = timedelta(minutes=15)
+    for user, begin in [("user-1", start), ("user-2", start + quarter), ("user-3", start - quarter)]:
+        booked = await gpu_resident.create_resident_reservation(
+            None, {**TOKEN, "user_id": user, "username": user}, _request(lane.resident_id, start=begin, hours=0.25)
+        )
+        assert booked["status"] == "scheduled"
+    with pytest.raises(HTTPException, match="gpu_resident_window_taken"):
+        await gpu_resident.create_resident_reservation(
+            None, {**TOKEN, "user_id": "user-4"}, _request(lane.resident_id, start=start, hours=0.25)
+        )
+    with pytest.raises(HTTPException, match="gpu_reservation_time_step_invalid"):
+        await gpu_resident.create_resident_reservation(
+            None, TOKEN, _request(lane.resident_id, start=start + timedelta(hours=1, minutes=10))
+        )

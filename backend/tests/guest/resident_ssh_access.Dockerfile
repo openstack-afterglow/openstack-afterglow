@@ -1,4 +1,5 @@
-FROM ubuntu:24.04
+ARG RELEASE=24.04
+FROM ubuntu:$RELEASE
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -yqq --no-install-recommends \
     python3 tmux screen systemd systemd-sysv dbus dbus-user-session libpam-systemd openssh-server openssh-client sudo cron at uidmap procps tzdata \
     >/dev/null && mkdir /w && rm -f /etc/ssh/ssh_host_*key* && ssh-keygen -A

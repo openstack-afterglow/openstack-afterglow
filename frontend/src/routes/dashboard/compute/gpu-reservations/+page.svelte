@@ -63,6 +63,56 @@
 	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
 	import { bookingResizeNotice, reservationStatusLabel as statusLabel } from '$lib/utils/residentStatus';
 
+	import { readServerClock, sampleServerClock, type ServerClockResponse, type ServerClockSample } from '$lib/utils/gpuServerClock';
+
+	let serverSample = $state<ServerClockSample | null>(null);
+	let serverClock = $state<ReturnType<typeof readServerClock> | null>(null);
+	const serverTimeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), {
+		hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC', hourCycle: 'h23',
+	}));
+
+	$effect(() => {
+		const { token, projectId } = $auth;
+		serverSample = null;
+		serverClock = null;
+		if (!token || !projectId) return;
+		const scope = { token, projectId };
+		const controller = new AbortController();
+		let sampling = false;
+		function tick() {
+			if (serverSample) serverClock = readServerClock(serverSample, performance.now(), Date.now());
+		}
+		async function sync() {
+			if (sampling || document.visibilityState === 'hidden') return;
+			sampling = true;
+			const sent = performance.now();
+			try {
+				const body = await api.get<ServerClockResponse>('/api/v1/gpu-reservations/server-time', scope.token, scope.projectId, {
+					cache: 'no-store', signal: controller.signal, timeoutMs: 5_000, suppressAuthRedirect: true,
+				});
+				const sample = sampleServerClock(body, sent, performance.now());
+				if (sample && !controller.signal.aborted) {
+					serverSample = sample;
+					tick();
+				}
+			} catch {
+				// Never substitute the browser clock if the server cannot be reached.
+			} finally {
+				sampling = false;
+			}
+		}
+		const tickTimer = setInterval(tick, 1_000);
+		const syncTimer = setInterval(sync, 60_000);
+		document.addEventListener('visibilitychange', sync);
+		void sync();
+		return () => {
+			controller.abort();
+			clearInterval(tickTimer);
+			clearInterval(syncTimer);
+			document.removeEventListener('visibilitychange', sync);
+		};
+	});
+
 	interface CapacityProfile {
 		name: string;
 		resource_class: string;
@@ -237,7 +287,7 @@
 		const start = fromLocalDateTime(startsLocal);
 		return start ? toLocalDateTime(new Date(Date.parse(start) + MAX_RESERVATION_MS).toISOString()) : undefined;
 	});
-	const windowInvalid = $derived(reservationWindowInvalid(startsLocal, endsLocal));
+	const windowInvalid = $derived(reservationWindowInvalid(startsLocal, endsLocal, Date.now(), editing));
 	const leadMinutes = $derived(settings?.on_demand_lead_minutes ?? 30);
 	const legacyMin = $derived(Math.ceil((now + leadMinutes * 60_000) / 60_000) * 60_000);
 	const legacyTooSoon = $derived(Date.parse(fromLocalDateTime(startsLocal) ?? '') < now + leadMinutes * 60_000
@@ -865,6 +915,14 @@
 	<title>{t('gpuReservation.title')} · Afterglow</title>
 </svelte:head>
 
+{#snippet clockDisplay()}
+	{#if serverClock}
+		<time datetime={new Date(serverClock.serverMs).toISOString()} class="shrink-0 whitespace-nowrap text-xs tabular-nums text-ink-2">
+			<span class="sr-only">{tr('serverClock.label')} </span>{serverTimeFormat.format(serverClock.serverMs)} UTC
+		</time>
+	{/if}
+{/snippet}
+
 <PageShell class="space-y-5 pb-24" wide={resident && tab === 'reservations'}>
 	{#if settings}
 		<PageHeader breadcrumb={t('gpuReservation.breadcrumb')} title={t('gpuReservation.title')}>
@@ -872,6 +930,7 @@
 				{#if !resident && $auth.token && $auth.projectId}
 					<Button variant="secondary" onclick={openPersonalKeys}>{tr('keys.title')}</Button>
 				{/if}
+				{#if !resident || tab !== 'reservations'}{@render clockDisplay()}{/if}
 				<GpuConnectionNotice />
 				{#if resident && tab === 'reservations'}<GpuTutorialStart tour="gpu-reservation" />{/if}
 			{/snippet}
@@ -880,6 +939,10 @@
 			<Tabs id="gpu-tabs" value={tab} items={tabItems} onchange={openTab} ariaLabel={to('tab.label')} />
 		{/if}
 	{/if}
+
+	<div aria-live="polite" aria-atomic="true" class:sr-only={!serverClock?.skewed}>
+		{#if serverClock?.skewed}<p class="text-xs text-state-warning-text">{tr('serverClock.skew')}</p>{/if}
+	</div>
 
 	{#if error}
 		<Alert tone="danger">{error}</Alert>
@@ -945,6 +1008,7 @@
 			onview={showPeriod}
 			onregister={openRegistration}
 			onselect={selectReservation}
+			serverClockDisplay={serverClock ? clockDisplay : undefined}
 		>
 			{#snippet mobileHelpExtra()}
 				{#if rule}<p>{tr('hpc.rule', { vcpus: rule.min_vcpus, ram: rule.over_ram_gib, hours: rule.max_hours })}</p>{/if}
@@ -1058,10 +1122,10 @@
 
 					<div class="grid gap-5 xl:grid-cols-2">
 						<Field label={t('gpuReservation.start')} for="gpu-reservation-start" required>
-							<DateTimePicker id="gpu-reservation-start" value={startsLocal} min={toLocalDateTime(new Date(legacyMin).toISOString())} max={startMax} onchange={(value) => startsLocal = value} ariaLabel={t('gpuReservation.start')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
+							<DateTimePicker id="gpu-reservation-start" minuteStep={15} value={startsLocal} min={toLocalDateTime(new Date(legacyMin).toISOString())} max={startMax} onchange={(value) => startsLocal = value} ariaLabel={t('gpuReservation.start')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
 						</Field>
 						<Field label={t('gpuReservation.end')} for="gpu-reservation-end" required>
-							<DateTimePicker id="gpu-reservation-end" value={endsLocal} min={startsLocal} max={endMax} onchange={(value) => endsLocal = value} ariaLabel={t('gpuReservation.end')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
+							<DateTimePicker id="gpu-reservation-end" minuteStep={15} value={endsLocal} min={startsLocal} max={endMax} onchange={(value) => endsLocal = value} ariaLabel={t('gpuReservation.end')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
 						</Field>
 					</div>
 					{#if windowInvalid}<p id="gpu-reservation-window-error" role="alert" class="text-sm text-state-danger-text">{t('gpuReservation.durationError')}</p>{/if}

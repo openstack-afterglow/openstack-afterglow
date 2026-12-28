@@ -11,9 +11,11 @@ import asyncio
 import logging
 import math
 import secrets
+from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from weakref import WeakValueDictionary
 
 from fastapi import HTTPException
 from openstack.exceptions import ResourceNotFound
@@ -62,6 +64,13 @@ MAX_TIMELINE_WINDOW = timedelta(days=14)
 _TIMELINE_METRICS = ("gpu_util", "gpu_mem", "cpu", "memory")
 _TIMELINE_CONCURRENCY = 8
 _PAGE_LIMIT = 128
+_ACCESS_RESCAN = 2.0
+_PREPARE_AHEAD = timedelta(seconds=60)
+_account_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+def _account_lock(resident_id: str) -> asyncio.Lock:
+    return _account_locks.setdefault(resident_id, asyncio.Lock())
 
 
 def _resident_lock(resident_id: str) -> str:
@@ -653,6 +662,7 @@ async def create_resident_reservation(
     project_id, domain_id, user_id = _scope(token_info)
     now = base._clock()
     start, end = _window(request, now)
+    base.require_step(start, end)
     await base._verify_project_writer(project_id, user_id)
     await base._verify_project_domain(project_id, domain_id)
     public_key, github = await _resolve_access(conn, token_info, request, str(request.reservation_id))
@@ -758,6 +768,7 @@ async def update_resident_reservation(
         resident = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True)
         if resident is None or resident.domain_id != domain_id or resident.status == "removing":
             raise HTTPException(404, "gpu_resident_not_found")
+        base.require_step(start, end, row)
         if row.starts_at != base._db_time(start) and gpu_resident_power.switched(resident):
             base.require_lead(start, base._clock())
         indices = _validate_gpu_indices(request.gpu_indices, resident.gpu_count)
@@ -1288,6 +1299,12 @@ async def _sync_accounts(row: GpuResidentInstance, address: str, host_key: str, 
 
     Moves accounts of earlier releases to root-owned keys, and closes any account that has no booking any more.
     """
+    lock = _account_lock(row.resident_id)
+    async with lock:
+        await _sync_booking_accounts(row, address, host_key, now)
+
+
+async def _sync_booking_accounts(row: GpuResidentInstance, address: str, host_key: str, now: datetime) -> None:
     row.ssh_host_key = row.ssh_host_key or host_key  # Pinned by this probe; stored together with the result.
     async with base._storage() as session:
         bookings = (
@@ -1316,19 +1333,32 @@ async def _sync_accounts(row: GpuResidentInstance, address: str, host_key: str, 
         return
     for item in current:
         result = results.get((item.access_user, item.reservation_id))
+        in_place = result is not None
         if again and result is None:
             from app.services import gpu_reservation_extension
 
-            result = await gpu_resident_ssh.grant(
-                row,
-                address,
-                item.reservation_id,
-                item.access_user,
-                gpu_github_keys.granted_keys(item),
-                item.ends_at,
-                _chosen_gpus(item, row),
-            )
+            try:
+                result = await gpu_resident_ssh.grant(
+                    row,
+                    address,
+                    item.reservation_id,
+                    item.access_user,
+                    gpu_github_keys.granted_keys(item),
+                    item.ends_at,
+                    _chosen_gpus(item, row),
+                )
+            except gpu_resident_ssh.ManagementSshError as exc:
+                if str(exc) not in gpu_resident_ssh.SELECTION_FAILURES:
+                    raise
+                # The booking keeps the access it has. The other bookings and the instance are not concerned.
+                if item.last_error_code != str(exc):
+                    await base._transition(item.reservation_id, {"active"}, "active", now=now, error_code=str(exc))
+                continue
             await gpu_reservation_extension.confirm(item.reservation_id, item.ends_at)
+            in_place = True
+        # The check may succeed again without a new grant, for example when the driver answers again.
+        if in_place and item.last_error_code in gpu_resident_ssh.SELECTION_FAILURES:
+            await base._transition(item.reservation_id, {"active"}, "active", now=now)
         await base._record_gpu_limit(
             item.reservation_id,
             row.resident_id,
@@ -1678,6 +1708,12 @@ async def _claim_grant(
             or _shares_gpu(other, stored.gpu_indices)
             for other in pending
         ):
+            stored.status = "waiting_capacity"
+            stored.last_error_code = gpu_resident_ssh.PREVIOUS_BOOKING_CLEANUP
+            if row.last_error_code != stored.last_error_code:
+                stored.revision = secrets.token_hex(16)
+                stored.updated_at = base._db_time(now)
+            await session.commit()
             return False
         stored.access_user = access_user
         stored.instance_id = resident.instance_id
@@ -1754,13 +1790,24 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
                 )
                 return
         if row.instance_id is not None:
-            # A previous grant may have reached the guest; keep its exact account for withdrawal.
-            return
-        access_user = await gpu_resident_ssh.resolve_account(
-            resident, resident.floating_ip, row.access_user, row.user_id, legacy=await _legacy_account_owner(row)
-        )
-        if not await _claim_grant(row, resident, now, github, resolved_user=access_user):
-            return
+            # A previous command may have opened the account. Never resolve a different account or
+            # refresh its keys when replaying a claim; it is tied to the original server as well.
+            if row.instance_id != resident.instance_id:
+                await base._transition(
+                    row.reservation_id,
+                    {row.status},
+                    "waiting_capacity",
+                    now=now,
+                    error_code=gpu_resident_ssh.PREVIOUS_BOOKING_CLEANUP,
+                )
+                return
+            access_user = row.access_user
+        else:
+            access_user = await gpu_resident_ssh.resolve_account(
+                resident, resident.floating_ip, row.access_user, row.user_id, legacy=await _legacy_account_owner(row)
+            )
+            if not await _claim_grant(row, resident, now, github, resolved_user=access_user):
+                return
         limit_observation = await gpu_resident_ssh.grant(
             resident,
             resident.floating_ip,
@@ -1775,6 +1822,8 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
             await _set_resident(resident.resident_id, {resident.status}, "starting", now=now, error_code=str(exc))
         await base._transition(row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code=str(exc))
         return
+    except DispatcherUnavailable:
+        raise
     except Exception:
         _logger.warning("GPU resident access grant failed (reservation=%s)", row.reservation_id, exc_info=True)
         await base._transition(
@@ -1805,7 +1854,7 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
 
 
 async def resident_tick(*, now: datetime | None = None) -> int:
-    """Advance resident VMs, then withdraw finished grants before issuing the next ones on the same VM."""
+    """Reconcile resident health and provisioning without blocking the booking scheduler."""
     clock = base._clock(now)
     from app.services import gpu_resident_protection, gpu_resident_status
     from app.services.gpu_resident_resize_worker import tick as resize_tick
@@ -1848,12 +1897,40 @@ async def resident_tick(*, now: datetime | None = None) -> int:
             .scalars()
             .all()
         )
+    for resident in residents:
+        completed = False
+        try:
+            await _advance_resident(resident, clock)
+            # The instance was looked at; a problem with its schedule below does not change that.
+            completed = True
+            if resident.status == "ready":
+                await gpu_resident_protection.settle(resident, clock)
+        except DispatcherUnavailable:
+            raise
+        except Exception:
+            _logger.warning("GPU resident worker failed (resident=%s)", resident.resident_id, exc_info=True)
+        await gpu_resident_status.record_check(resident.resident_id, completed=completed)
+        processed += 1
+    return processed
+
+
+async def _access_batches(clock: datetime, busy: set[str | None]) -> tuple[dict, dict, dict, float]:
+    stamp = base._db_time(clock)
+    # Preserve orphan cleanup (NULL resident_id) with the same per-lane ordering.
+    lane = GpuReservation.resident_id
+    available = and_(
+        or_(lane.is_(None), lane.not_in(busy - {None})),
+        lane.is_not(None) if None in busy else True,
+    )
+    horizon = stamp + _PREPARE_AHEAD
+    async with base._storage() as session:
         revokes = (
             (
                 await session.execute(
                     select(GpuReservation)
                     .where(
                         GpuReservation.mode == "resident",
+                        available,
                         or_(
                             and_(
                                 GpuReservation.status.in_(("active", *base._EDITABLE)),
@@ -1880,8 +1957,9 @@ async def resident_tick(*, now: datetime | None = None) -> int:
                     select(GpuReservation)
                     .where(
                         GpuReservation.mode == "resident",
+                        available,
                         GpuReservation.status.in_(base._EDITABLE),
-                        GpuReservation.starts_at <= base._db_time(clock),
+                        GpuReservation.starts_at <= stamp,
                         or_(GpuReservation.instance_id.is_(None), GpuReservation.ends_at > base._db_time(clock)),
                     )
                     .order_by(GpuReservation.starts_at, GpuReservation.reservation_id)
@@ -1891,46 +1969,176 @@ async def resident_tick(*, now: datetime | None = None) -> int:
             .scalars()
             .all()
         )
-    # An end is final from here on, before the VPN, the account or a borrowed volume is withdrawn because of it.
-    ended = [
-        claimed
-        for claimed in [
-            row if row.status == "completed" else await base._claim_end(row, clock, row.last_error_code)
-            for row in revokes
-        ]
-        if claimed is not None
-    ]
-    # Close expired VPN access first: guest SSH below can wait on unreachable instances.
-    processed += await _vpn_tick(now)
-    for resident in residents:
-        completed = False
+        upcoming = (
+            await session.scalars(
+                select(GpuReservation)
+                .where(
+                    GpuReservation.mode == "resident",
+                    available,
+                    GpuReservation.status.in_(base._EDITABLE),
+                    GpuReservation.instance_id.is_(None),
+                    GpuReservation.resident_id.is_not(None),
+                    GpuReservation.starts_at > stamp,
+                    GpuReservation.starts_at <= horizon,
+                )
+                .order_by(GpuReservation.starts_at)
+                .limit(_PAGE_LIMIT)
+            )
+        ).all()
+        next_start = await session.scalar(
+            select(func.min(GpuReservation.starts_at)).where(
+                GpuReservation.mode == "resident",
+                available,
+                GpuReservation.status.in_(base._EDITABLE),
+                GpuReservation.starts_at > stamp,
+            )
+        )
+        next_end = await session.scalar(
+            select(func.min(GpuReservation.ends_at)).where(
+                GpuReservation.mode == "resident",
+                available,
+                GpuReservation.status.in_(("active", *base._EDITABLE)),
+                GpuReservation.instance_id.is_not(None),
+                GpuReservation.ends_at > stamp,
+            )
+        )
+        next_prepare = await session.scalar(
+            select(func.min(GpuReservation.starts_at)).where(
+                GpuReservation.mode == "resident",
+                available,
+                GpuReservation.status.in_(base._EDITABLE),
+                GpuReservation.starts_at > horizon,
+            )
+        )
+
+    def by_lane(rows):
+        batches = defaultdict(list)
+        for row in rows:
+            batches[row.resident_id].append(row)
+        return batches
+
+    deadlines = (next_start, next_end, next_prepare - _PREPARE_AHEAD if next_prepare else None)
+    delay = min([_ACCESS_RESCAN, *((item - stamp).total_seconds() for item in deadlines if item)])
+    return by_lane(revokes), by_lane(grants), by_lane(upcoming), delay
+
+
+def _access_clock(now: datetime | None = None) -> datetime:
+    return now if now is not None else datetime.now(UTC)
+
+
+async def _access_lane(resident_id: str | None, revokes: list, grants: list, *, now: datetime | None) -> None:
+    async with _account_lock(resident_id or ""):
+        for row in revokes:
+            clock = _access_clock(now)
+            claimed = row if row.status == "completed" else await base._claim_end(row, clock, row.last_error_code)
+            if claimed is not None:
+                await _revoke(claimed, clock)
+        for row in grants:
+            try:
+                await _grant(row, _access_clock(now))
+            except DispatcherUnavailable:
+                raise
+            except Exception:
+                _logger.warning("GPU resident grant failed (reservation=%s)", row.reservation_id, exc_info=True)
+
+
+async def _prepare_booking(row: GpuReservation) -> None:
+    if not row.access_user or not row.ssh_public_key:
+        return
+    resident = await _read_resident(row.resident_id)
+    if not resident or resident.domain_id != row.domain_id or resident.status != "ready" or not resident.floating_ip:
+        return
+    await base._verify_booking_owner(row)
+    if not gpu_resident_capabilities.is_external(resident) and await _server_blocker(resident):
+        return
+    # Root-owned sshd files and the UID can be prepared, but no key or booking ownership is installed.
+    # The due grant rechecks authorization, the revision and the same guest UID before opening it.
+    await gpu_resident_ssh.resolve_account(
+        resident, resident.floating_ip, row.access_user, row.user_id, legacy=await _legacy_account_owner(row)
+    )
+
+
+async def access_tick(*, now: datetime) -> None:
+    """One deterministic due pass (also useful for a controlled run with an injected clock)."""
+    revokes, grants, _, _ = await _access_batches(now, set())
+    async with asyncio.TaskGroup() as group:
+        for lane in revokes.keys() | grants.keys():
+            group.create_task(_access_lane(lane, revokes[lane], grants[lane], now=now))
+
+
+async def _wait_for_access_deadline(delay: float) -> None:
+    await asyncio.sleep(delay)
+
+
+async def access_loop() -> None:
+    """Dispatch each lane independently under the scheduler's distributed role lease."""
+    due: set[str | None] = set()
+    preparing: dict[str, asyncio.Task] = {}
+    prepared: dict[tuple[str, str], datetime] = {}
+    retry_at: dict[str | None, float] = {}
+    monotonic = asyncio.get_running_loop().time
+
+    async def service(lane, revokes, grants):
         try:
-            await _advance_resident(resident, clock)
-            # The instance was looked at; a problem with its schedule below does not change that.
-            completed = True
-            if resident.status == "ready":
-                await gpu_resident_protection.settle(resident, clock)
+            if task := preparing.get(lane):
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            await _access_lane(lane, revokes, grants, now=None)
         except DispatcherUnavailable:
             raise
         except Exception:
-            _logger.warning("GPU resident worker failed (resident=%s)", resident.resident_id, exc_info=True)
-        await gpu_resident_status.record_check(resident.resident_id, completed=completed)
-        processed += 1
-    for reservation in ended:
-        await _revoke(reservation, clock)
-        processed += 1
-    for reservation in grants:
+            _logger.warning("GPU resident access pass failed (resident=%s)", lane, exc_info=True)
+        finally:
+            due.discard(lane)
+            retry_at[lane] = monotonic() + _ACCESS_RESCAN
+
+    async def prepare(lane, row):
         try:
-            await _grant(reservation, clock)
+            async with _account_lock(lane):
+                await _prepare_booking(row)
         except DispatcherUnavailable:
             raise
         except Exception:
-            _logger.warning("GPU resident grant failed (reservation=%s)", reservation.reservation_id, exc_info=True)
-        processed += 1
-    processed += await resident_work_tick(now=now)
-    # Open access for the bookings granted above without waiting for the next tick.
-    processed += await _vpn_tick(now)
-    return processed
+            # A failed warm-up never changes the booking; grant follows the normal checks.
+            _logger.debug("GPU resident preparation deferred (resident=%s)", lane, exc_info=True)
+        finally:
+            preparing.pop(lane, None)
+
+    async with asyncio.TaskGroup() as group:
+        while True:
+            clock = _access_clock()
+            # A retry cooldown applies only to work already attempted, not future boundaries.
+            retry_at = {lane: time for lane, time in retry_at.items() if time > monotonic()}
+            prepared = {key: start for key, start in prepared.items() if start > base._db_time(clock)}
+            try:
+                revokes, grants, upcoming, delay = await _access_batches(clock, due)
+                for lane in revokes.keys() | grants.keys():
+                    fresh = any(row.status in ("active", "scheduled") for row in revokes[lane] + grants[lane])
+                    if fresh or lane not in retry_at:
+                        due.add(lane)
+                        group.create_task(service(lane, revokes[lane], grants[lane]))
+                for lane, rows in upcoming.items():
+                    if lane in due or lane in preparing:
+                        continue
+                    for row in rows:
+                        key = (row.reservation_id, row.revision)
+                        if key not in prepared:
+                            prepared[key] = row.starts_at
+                            preparing[lane] = group.create_task(prepare(lane, row))
+                            break
+                delay -= (_access_clock() - clock).total_seconds()
+            except DispatcherUnavailable:
+                raise
+            except Exception:
+                _logger.warning("GPU resident deadline lookup failed", exc_info=True)
+                delay = _ACCESS_RESCAN
+            await _wait_for_access_deadline(max(0, delay))
+
+
+async def vpn_loop() -> None:
+    while True:
+        await _vpn_tick(None)
+        await asyncio.sleep(_ACCESS_RESCAN)
 
 
 async def resident_work_tick(*, now: datetime | None = None) -> int:

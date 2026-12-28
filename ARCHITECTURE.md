@@ -874,6 +874,8 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 ### 고성능 컴퓨팅 예약(이전 GPU 예약)과 예약 기반 인스턴스
 
+**15분 단위 예약 (Unreleased):** 새로 정하는 시작·종료 시각은 15분 경계(분 00·15·30·45, 초 0)이고 최소 길이 15분, 최대 48시간이다. 서비스의 `require_step`(생성·수정)과 연장이 `422 gpu_reservation_time_step_invalid`로 거부하며 웹·MCP가 같은 검사를 쓴다. 저장된 시각을 그대로 두는 수정은 이전의 분 단위 예약도 허용한다. 연장 가능 시각(`latest_ends_at`)은 15분 경계로 내림한다. 겹침 판정은 반열림 구간이라 끝과 다음 시작이 같아도 충돌하지 않는다. 시작은 과거(1분 여유)일 수 없어 "지금"은 다음 15분 경계부터다. 온디맨드 전원 모드의 30분 선행 조건과 예약 개수 할당량은 그대로다. 워커는 30초 간격 pass에서 시작·종료를 처리하고 온디맨드 생성 준비는 시작 10분 전부터다.
+
 화면 이름은 **고성능 컴퓨팅 예약**이고 route·API(`/gpu-reservations`)·SQL 테이블·서비스 이름은 `gpu`를 유지한다. `services/high_performance.py`만 규칙을 안다: GPU 없는 flavor가 vCPU 기준(기본 12) 이상이면서 메모리가 기준(기본 32 GiB)을 초과하면 고성능이고, 사람이 flavor를 고르는 생성·resize 경로(일반·관리자·layer consume·MCP·Heat)는 `require_ordinary`/`refused_text`로 거부한다. 서비스가 만드는 서버와 기존 인스턴스는 대상이 아니며, `tests/test_high_performance.py`가 서버를 만들거나 resize하는 호출 목록을 고정한다. 시스템 관리자 예외는 사유를 활동 기록에 먼저 저장한다. 기준은 런타임 설정 `compute.hpc_*`이고 DB 장애 때는 마지막으로 읽은 값을 쓴다. Heat template의 flavor는 `mcp_control_plane/stack_flavors.py`가 읽으며 읽을 수 없으면 거부한다.
 
 GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이 약속한 CPU·메모리를 `instance_request["compute"]`에 기록한다. `services/reservation_compute.py`가 compute pool 한도·프로젝트 ceiling·Nova quota에서 예약이 함께 쓸 수 있는 CPU·메모리를 계산하며, CPU·메모리를 약속하는 작업은 `compute` lock 아래에서 겹침을 검사한다. GPU 없는 상주 인스턴스는 인스턴스 전체를 한 예약이 쓰고 CPU·메모리 resize 기능은 제공하지 않는다. 새 SQL migration은 없다.
@@ -921,7 +923,11 @@ Rootless Docker uses a separate advisory status on the same guest timer. On supp
 
 관리자가 정한 만료일은 날짜·사유나 `extended_at/by` 기록이 기본값과 달라 덮어쓰지 않는다. 만료 없는 일정에는 연장 요청이 409이고, 만료일 없이 만료 동작만 바꾸는 요청은 422다. 연결한(`linked`) 인스턴스는 사용자 소유이며 상주 등록은 예약 일정만 빌려 쓰므로 일반 인스턴스의 일정 규칙을 그대로 따른다. 연결을 해제한 뒤 만료 없는 서버가 사용자에게 남는 일도 막는다.
 
+**상주 예약 접근 경계.** 예약 역할의 별도 `gpu_resident.access_loop`는 시작·종료·준비 시각과 2초 재조회 상한으로 깨어난다. 서버별로 종료를 먼저 처리하고 다른 서버와 병렬로 실행한다. 점검, resize, 패키지·볼륨 작업, VPN 동기화는 접근 루프를 막지 않는다. 준비는 만료된 계정과 root 소유 sshd 파일만 구성하고 키를 게시하지 않는다. 실제 부여는 예약 소유권·revision·서버 신원과 DB 예약 claim을 확인하며, 불명확한 응답은 같은 서버·계정으로 재시도한다. 이전 예약의 미회수 접근은 명시적 차단 사유다. 종료 검증에서 외부 UID의 GPU 사용만 남았으면 보고는 유지하지만 예약 할당은 반환한다.
+
 **상주 상태 관측.** 워커는 값이 바뀔 때만 `gpu_resident_instances`를 쓰므로 행만으로는 정상과 "한 시간째 아무도 보지 않음"을 구분할 수 없다. 워커는 점검을 마칠 때마다 `gpu_resident_status.record_check`로 시각을 공용 캐시(`afterglow:gpu-resident:check:<id>`, TTL 7일)에 남긴다. 캐시 실패는 워커를 멈추지 않으며, 기록이 없거나 5분보다 오래되면 정상으로 보고하지 않는다. migration은 없다. `GET …/resident-instances/status`(`require_domain_manager`)는 이 기록과 예약·크기 변경·볼륨·VPN 행을 합치고, `GET /gpu-reservations/{id}`는 본인 예약만 돌려준다. `gpu_resident_preflight`는 등록 전 조건을 읽기만 하며, 사설 전용은 등록과 같은 `gpu_management.check_request`로 판정한다.
+
+**예약 서버 시계.** 인증된 `GET /api/v1/gpu-reservations/server-time`은 스케줄러 기준 UTC 시각을 `no-store`로 반환한다. 예약 화면은 짧은 왕복 지연을 보정하고 단조 시계로 초를 센다. 표시를 기기 벽시각으로 대체하지 않으며 기기 시각과 5초 초과 차이가 나면 도구 모음 외부에서 안내한다.
 
 **고성능 컴퓨팅 예약 화면.** `gpu-reservations/+page.svelte`가 `?tab=reservations|vpn|manage`를 소유한다. `settings.can_manage`를 받기 전에는 기본 탭만 있고, 볼 수 없는 탭은 `replaceState`로 기본 탭이 된다. `ReservationVpn`은 모든 탭에서 mount된 채 VPN 탭의 필요 여부(`relevance`)를 알린다. `stores/residentCreate.svelte.ts`가 마법사의 초안·단계 검증·차단 조건·제출을 소유하고 `create/ResidentCreatePanel.svelte`는 VM 마법사 부품으로 그리기만 한다. 부팅 디스크 보호는 이름과 디스크 단계의 `ResidentProtectionCreate`가 맡고, 동의와 할당량 확인이 끝난 선택만 생성 요청의 `protection`에 넣는다. 단계를 오가도 선택은 남고 프로젝트를 바꾸면 동의를 지운다. 관리 탭은 상태 목록, 제거 창(`ResidentRemoval`), 보호 개요(`ResidentProtectionOverview`), 패키지 작업(`ResidentPackages`)을 함께 보여 준다. 같은 요청은 같은 `resident_id`를 idempotency key로 재사용한다.
 
@@ -2314,7 +2320,7 @@ Instance TOP의 lane 순번·개수는 동일 `edge.netId` 안에서만 계산�
 
 ## Data and contracts
 
-**상주 GPU 공유:** additive SQL 124의 `gpu_reservations.gpu_indices`가 `NULL`이면 전체 VM을 예약한다. 같은 상주 VM의 create/update/grant는 resident profile lock 아래 GPU 집합과 게스트 계정 충돌을 확인한다. 다른 사용자의 서로소 GPU 예약은 동시에 활성화할 수 있고 회수는 예약 ID와 계정에 한정한다. 다중 GPU 타임라인은 DCGM `gpu` 라벨을 보존하며 `SetEnv` GPU 가시성은 게스트 장치 권한을 강제하지 않는다. [API 계약](docs/api/instances.md#상주-인스턴스의-gpu-선택과-타임라인).
+**상주 GPU 공유:** additive SQL 124의 `gpu_reservations.gpu_indices`가 `NULL`이면 전체 VM을 예약한다. 같은 상주 VM의 create/update/grant는 resident profile lock 아래 GPU 집합과 게스트 계정 충돌을 확인한다. 다른 사용자의 서로소 GPU 예약은 동시에 활성화할 수 있고 회수는 예약 ID와 계정에 한정한다. 다중 GPU 타임라인은 DCGM `gpu` 라벨을 보존하며 `SetEnv` GPU 가시성은 게스트 장치 권한을 강제하지 않는다. `SetEnv`의 `CUDA_VISIBLE_DEVICES`·`NVIDIA_VISIBLE_DEVICES`는 게스트의 root가 `nvidia-smi`로 읽은 **GPU UUID**다(장치 제한이 걸린 세션은 보이는 GPU를 0부터 다시 세므로 서버 번호를 쓰지 않는다). `sync`는 설치된 선택이 지금 쓸 값과 다르면 다시 부여를 요청하므로 이전 릴리스의 번호 설정은 점검에서 자동으로 바뀐다. UUID를 읽지 못하거나(`gpu_resident_gpu_uuid_unavailable`) MIG 모드면(`gpu_resident_gpu_mig_unsupported`) 선택을 쓰지 않고 그 예약에만 코드를 남기며, 열려 있던 접속은 유지하고 새 접속은 열지 않는다. [API 계약](docs/api/instances.md#상주-인스턴스의-gpu-선택과-타임라인).
 
 ### 정본과 cache 분리
 
@@ -2752,9 +2758,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d9d98ab7401764f8cb2e83901f391d3e99255335eefd4d878578c5d106bf7422",
-  "reviewed_at": "2026-12-28T04:53:58Z",
-  "summary": "Release 1.58.35: rootless Docker on existing and Spark servers"
+  "source_sha256": "765c71ff44c5271889adf198f862c90f7e261f55f9af7cb46286939aaa1c8996",
+  "reviewed_at": "2026-12-28T11:14:15Z",
+  "summary": "Release 1.58.36: on-time booking start, server clock, 15-minute bookings, GPU UUID selection"
 }
 ```
 <!-- architecture-review:end -->

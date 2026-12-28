@@ -21,14 +21,16 @@
 		/** Marks the frame as failing validation; the owner announces the error through `ariaDescribedby`. */
 		invalid?: boolean;
 		disabled?: boolean;
+		/** Offer only every n-th minute, counted from the full hour; a value off that grid stays as it is. */
+		minuteStep?: number;
 	}
 
-	let { id, value, min, max, onchange, ariaLabel, ariaDescribedby, invalid = false, disabled = false }: Props = $props();
+	let { id, value, min, max, onchange, ariaLabel, ariaDescribedby, invalid = false, disabled = false, minuteStep = 1 }: Props = $props();
 
 	const pad = (n: number) => String(n).padStart(2, '0');
 	const dayKey = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
 	const HOURS = Array.from({ length: 24 }, (_, h) => h);
-	const MINUTES = Array.from({ length: 60 }, (_, m) => m);
+	const MINUTES = $derived(Array.from({ length: Math.ceil(60 / minuteStep) }, (_, m) => m * minuteStep));
 
 	function parts(local: LocalDateTime | undefined) {
 		const match = local?.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
@@ -36,9 +38,17 @@
 	}
 	/** Clamp into the inclusive range; an empty range keeps the lower bound so the bound stays visible. */
 	function clamp(local: LocalDateTime) {
-		if (max && local > max) local = max;
-		if (min && local < min) local = min;
+		if (max && local > max) local = onStep(max, -1);
+		if (min && local < min) local = onStep(min, 1);
 		return local;
+	}
+	/** A bound moved inwards to the next offered minute. */
+	function onStep(local: LocalDateTime, direction: 1 | -1) {
+		const at = parts(local);
+		if (!at || at.min % minuteStep === 0) return local;
+		const minute = (direction > 0 ? Math.ceil(at.min / minuteStep) : Math.floor(at.min / minuteStep)) * minuteStep;
+		const moved = new Date(at.y, at.m, at.d, at.h, minute);
+		return `${dayKey(moved.getFullYear(), moved.getMonth(), moved.getDate())}T${pad(moved.getHours())}:${pad(moved.getMinutes())}`;
 	}
 
 	const selected = $derived(parts(value));
@@ -130,7 +140,9 @@
 		if (!step) return;
 		event.preventDefault();
 		const limit = unit === 'hour' ? 24 : 60;
-		for (let next = current + step; next >= 0 && next < limit; next += step) {
+		const size = unit === 'hour' ? 1 : minuteStep;
+		const first = current % size === 0 ? current + step * size : (step > 0 ? Math.ceil(current / size) : Math.floor(current / size)) * size;
+		for (let next = first; next >= 0 && next < limit; next += step * size) {
 			if (unit === 'hour' ? hourDisabled(next) : minuteDisabled(next)) continue;
 			if (unit === 'hour') pickHour(next);
 			else pickMinute(next);
@@ -181,7 +193,7 @@
 					{#each list as n}
 						{@const off = unit === 'hour' ? hourDisabled(n) : minuteDisabled(n)}
 						<button type="button" class="picker-cell" class:picker-selected={n === current} data-hour={unit === 'hour' ? n : undefined} data-minute={unit === 'minute' ? n : undefined}
-							aria-pressed={n === current} tabindex={n === current ? 0 : -1} disabled={disabled || off}
+							aria-pressed={n === current} tabindex={n === (list.includes(current ?? -1) ? current : list[0]) ? 0 : -1} disabled={disabled || off}
 							onclick={() => (unit === 'hour' ? pickHour(n) : pickMinute(n))} onkeydown={(event) => onTimeKey(event, unit, n)}>{pad(n)}</button>
 					{/each}
 				</div>

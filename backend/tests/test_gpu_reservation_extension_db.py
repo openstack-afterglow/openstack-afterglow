@@ -19,6 +19,7 @@ from app.models.db import (
     GpuResidentManagementKey,
     GpuUserSshKey,
 )
+from app.models.gpu_reservations import floor_to_step
 from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan, GpuVolumeLoanAccess
@@ -142,7 +143,7 @@ async def test_an_extension_and_a_new_booking_never_both_get_the_time(store, mon
 
 async def test_two_extensions_into_the_same_pool_never_both_succeed(store, pool, monkeypatch):
     """Both bookings run now; from the old end on another booking leaves room for only one of them."""
-    now = datetime.now(UTC).replace(microsecond=0)
+    now = floor_to_step(datetime.now(UTC))
     ours = await scenarios._on_demand(store, start=now - HOUR, end=now + HOUR)
     theirs = await scenarios._on_demand(store, start=now - HOUR, end=now + HOUR, project="project-2", user="user-2")
     await scenarios._on_demand(
@@ -205,7 +206,7 @@ async def test_booking_quota_serializes_creates_across_projects(store, monkeypat
     other = await _seed_resident(store, name="lane-b", instance_id="srv-b", floating_ip="203.0.113.8")
     await quota.set_default(TOKEN, 1)
     checked = _slow_check(monkeypatch, quota, "require_available")
-    now = datetime.now(UTC)
+    now = floor_to_step(datetime.now(UTC))
     a = _request(lane.resident_id, start=now + HOUR)
     b = _request(other.resident_id, start=now + 4 * HOUR)
 
@@ -245,7 +246,7 @@ async def test_booking_quota_serializes_on_demand_creates(store, monkeypatch):
     monkeypatch.setattr(base, "_require_room", AsyncMock())
     await quota.set_default(TOKEN, 1)
     checked = _slow_check(monkeypatch, quota, "require_available")
-    start = datetime.now(UTC) + HOUR
+    start = floor_to_step(datetime.now(UTC)) + HOUR
 
     def book(project):
         request = CreateGpuReservationRequest.model_validate(

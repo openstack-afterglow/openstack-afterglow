@@ -86,6 +86,10 @@ export function operationView(operation: GpuOperation, now: number): OperationVi
 			return view('danger', t('dock.failed', { step }), { message: problem?.reason ?? t('reason.none'), action: problem?.action ?? (booking ? t('action.askManager') : t('action.inspect')) });
 	}
 	if (!operation.readable) return view('warning', t('dock.unreadable'), { message: t('dock.unreadableHelp', { step }) });
+	if (operation.state === 'attention' && booking) {
+		// These conditions are retried by the worker; they are not evidence of a stalled check.
+		return view('warning', step, { message: problem?.reason ?? t('reason.none'), action: problem?.action ?? null, active: true });
+	}
 	if (operation.state === 'attention') {
 		return view('warning', t('dock.attention', { step }), { message: problem?.reason ?? t('check.staleHelp'), action: problem?.action ?? null });
 	}

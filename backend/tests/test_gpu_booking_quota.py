@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 
 from app.api.compute.gpu_reservations import own_booking_quota, router
+from app.models.gpu_reservations import floor_to_step
 from app.services import domain_scope, gpu_resident
 from app.services import gpu_booking_quota as quota
 from tests.test_gpu_reservation_extension import _active, _on_demand, _until
@@ -50,7 +51,7 @@ async def test_usage_and_lowering_limit(quota_store):
 async def test_resident_zero_and_idempotent_replay(quota_store):
     await _seed_mode(quota_store)
     lane = await _seed_resident(quota_store)
-    start = datetime.now(UTC) + HOUR
+    start = floor_to_step(datetime.now(UTC)) + HOUR
     request = _request(lane.resident_id, start=start)
     created = await gpu_resident.create_resident_reservation(None, TOKEN, request)
     await quota.set_default(TOKEN, 0)
@@ -135,7 +136,7 @@ async def test_on_demand_create_uses_the_same_quota(quota_store, monkeypatch):
     room = AsyncMock()
     monkeypatch.setattr(base, "_require_room", room)
     await quota.set_default(TOKEN, 0)
-    start = datetime.now(UTC) + HOUR
+    start = floor_to_step(datetime.now(UTC)) + HOUR
     request = CreateGpuReservationRequest.model_validate(
         {
             "starts_at": start,
@@ -153,7 +154,7 @@ async def test_on_demand_create_uses_the_same_quota(quota_store, monkeypatch):
 async def test_default_allows_four_bookings_and_manager_can_raise_it(quota_store):
     await _seed_mode(quota_store)
     lane = await _seed_resident(quota_store)
-    start = datetime.now(UTC) + HOUR
+    start = floor_to_step(datetime.now(UTC)) + HOUR
 
     async def book(slot):
         request = _request(lane.resident_id, start=start + 4 * slot * HOUR)

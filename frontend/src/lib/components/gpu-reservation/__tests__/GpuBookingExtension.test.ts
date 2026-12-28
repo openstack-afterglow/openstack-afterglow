@@ -17,7 +17,7 @@ import GpuAccessPanel from '../GpuAccessPanel.svelte';
 import GpuBookingExtension from '../GpuBookingExtension.svelte';
 
 const HOUR = 3_600_000;
-const NOW = Math.floor(Date.now() / 60_000) * 60_000;
+const NOW = Math.floor(Date.now() / 900_000) * 900_000;
 const iso = (offset: number) => new Date(NOW + offset).toISOString();
 const PATH = '/api/v1/gpu-reservations/res-own/extension';
 const time = (value: string | number) => new Intl.DateTimeFormat('ko', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value));

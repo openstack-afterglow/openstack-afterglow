@@ -33,6 +33,7 @@
 		/** Shown left of the registration button. */
 		quota?: Snippet;
 		mobileHelpExtra?: Snippet;
+		serverClockDisplay?: Snippet;
 		onopendetail?: (id: string) => void;
 		onopenkeys?: () => void;
 		/** Measurements of the part of the axis that is in view, and the latest ones. */
@@ -63,6 +64,7 @@
 		refresh,
 		quota,
 		mobileHelpExtra,
+		serverClockDisplay,
 		onopenkeys,
 		onopendetail,
 		tiles = new Map(),
@@ -86,6 +88,8 @@
 	/** Room beyond the first and the last moment, where the axis says why it ends. */
 	const EDGE = 144;
 	const DAY_MS = 24 * HOUR_MS;
+	/** From this width of an hour, a quarter is wide enough (20px) for its own faint guide. */
+	const QUARTER_GUIDE_HOUR_PX = 80;
 	const HOLD_MS = 450;
 	const HOLD_SLIP_PX = 10;
 
@@ -587,7 +591,9 @@
 		<div class="mobile-toolbar">
 			<div class="mobile-toolbar-heading">
 				<h2 id="gpu-timeline-title" class="text-base font-semibold text-ink-0">{t('timeline.title')}</h2>
-				<p class="text-xs tabular-nums text-ink-2" title={`${timeFormat.format(firstShown)} ~ ${timeFormat.format(lastShown)}`}>{clockFormat.format(firstShown)} ~ {clockFormat.format(lastShown)}</p>
+				{#if serverClockDisplay}{@render serverClockDisplay()}{:else}
+					<p class="text-xs tabular-nums text-ink-2" title={`${timeFormat.format(firstShown)} ~ ${timeFormat.format(lastShown)}`}>{clockFormat.format(firstShown)} ~ {clockFormat.format(lastShown)}</p>
+				{/if}
 			</div>
 			<div class="mobile-toolbar-actions">
 				<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
@@ -598,15 +604,16 @@
 			</div>
 		</div>
 	{:else}
-	<div class="flex flex-wrap items-center gap-2.5">
+	<div class="timeline-toolbar flex flex-nowrap items-center gap-2.5">
 		<h2 id="gpu-timeline-title" class="sr-only">{t('timeline.title')}</h2>
-		<div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('timeline.navigation')}>
+		<div class="flex shrink-0 items-center gap-1" role="group" aria-label={t('timeline.navigation')}>
 			<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
 			{@render zoomButtons()}
 		</div>
+		{#if serverClockDisplay}{@render serverClockDisplay()}{/if}
 		<p class="toolbar-range text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
 		{@render filters()}
-		<div class="ms-auto flex flex-wrap items-center gap-2">
+		<div class="ms-auto flex shrink-0 items-center gap-2">
 			{#if quota}{@render quota()}{/if}
 			{@render registerButton()}
 			{#if refresh}{@render refresh()}{/if}
@@ -646,6 +653,10 @@
 				</div>
 				<div class="backdrop" aria-hidden="true">
 					<span class="track-edge" style:left="0" style:width="{EDGE}px"></span>
+					{#if hourWidth >= QUARTER_GUIDE_HOUR_PX}
+						{@const from = Math.floor(drawnFrom / HOUR_MS) * HOUR_MS}
+						<span class="track-quarters" style:left="{x(from)}px" style:width="{(drawnTo - from) * scale}px" style:background-size="{hourWidth / 4}px 100%"></span>
+					{/if}
 					{#each ticks as item (item.at)}<span class="track-line" class:track-major={item.major} style:left="{x(item.at)}px"></span>{/each}
 					<span class="track-future" style:left="{x(now)}px" style:right="{EDGE}px"></span>
 					<span class="track-edge" style:right="0" style:width="{EDGE}px"></span>
@@ -826,6 +837,7 @@
 				type="button"
 				class="block"
 				class:block-own={own}
+				class:block-narrow={item.width < 24}
 				class:block-selected={selectedId === item.row.reservation_id}
 				class:block-cut-start={item.cutStart}
 				class:block-cut-end={item.cutEnd}
@@ -937,6 +949,7 @@
 	.foreground { z-index: 2; }
 	.backdrop > *, .foreground > * { position: absolute; top: 0; bottom: 0; }
 	.track-line { width: 1px; background: color-mix(in oklab, var(--color-line) 70%, transparent); }
+	.track-quarters { background-image: linear-gradient(90deg, color-mix(in oklab, var(--color-line) 40%, transparent) 1px, transparent 1px); background-repeat: repeat-x; }
 	.track-major { background: var(--color-line-2); }
 	.track-future { background: color-mix(in oklab, var(--color-surface-sunken) 55%, transparent); }
 	.track-edge { background: repeating-linear-gradient(135deg, var(--color-surface-sunken) 0 0.375rem, var(--color-line) 0.375rem 0.4375rem); }
@@ -1066,6 +1079,8 @@
 		z-index: 1;
 		cursor: pointer;
 	}
+	/* A quarter hour zoomed out: padding must not make it reach into the booking that follows. */
+	.block.block-narrow { min-width: 0.25rem; padding-inline: 0; }
 	.block-own {
 		background: color-mix(in oklab, var(--color-accent) 24%, var(--color-surface-base));
 		border-color: var(--color-accent);
@@ -1096,6 +1111,7 @@
 		white-space: nowrap;
 		line-height: 1.75rem;
 	}
+	.timeline-toolbar { overflow-x: auto; }
 	/* Keeps the toolbar on one row on mid-width screens; the axis corner still names the date. */
 	@media (width < 104rem) {
 		.toolbar-range { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

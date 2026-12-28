@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.models.db import GpuReservation
-from app.models.gpu_reservations import ExtendGpuReservationRequest
+from app.models.gpu_reservations import ExtendGpuReservationRequest, floor_to_step
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.services import compute_pools, gpu_resident, gpu_resident_ssh, identity_roles, nova, reservation_compute
 from app.services import gpu_reservation_extension as extension
@@ -47,7 +47,7 @@ def _until(end: datetime) -> ExtendGpuReservationRequest:
 
 async def _active(store, lane, *, start=None, end=None, **extra):
     """A running booking whose access was granted until its end."""
-    now = datetime.now(UTC).replace(microsecond=0)
+    now = floor_to_step(datetime.now(UTC))
     return await _reservation_row(
         store,
         lane,
@@ -125,7 +125,7 @@ async def test_a_booking_directly_after_refuses_every_extension(store):
     lane = await _seed_resident(store)
     row = await _active(store, lane)
     await gpu_resident.create_resident_reservation(None, OTHER, _request(lane.resident_id, start=_end(row)))
-    assert await _refused(TOKEN, row, _end(row) + timedelta(minutes=1)) == (409, "gpu_resident_window_taken")
+    assert await _refused(TOKEN, row, _end(row) + timedelta(minutes=15)) == (409, "gpu_resident_window_taken")
     options = await extension.options(None, TOKEN, row.reservation_id)
     assert (options["extendable"], options["blocked_code"]) == (False, "gpu_resident_window_taken")
     assert options["latest_ends_at"] == options["ends_at"] == base._iso(row.ends_at)
@@ -145,7 +145,7 @@ async def test_the_free_time_up_to_the_next_booking_can_be_used_to_the_last_seco
         "next_booking",
         True,
     )
-    assert await _refused(TOKEN, row, following + timedelta(seconds=1)) == (409, "gpu_resident_window_taken")
+    assert await _refused(TOKEN, row, following + timedelta(minutes=15)) == (409, "gpu_resident_window_taken")
     await extension.extend(None, TOKEN, row.reservation_id, _until(following))
     # And the other way round: the extended time is taken for a new booking.
     await _change(store, SimpleNamespace(reservation_id=later["reservation_id"]), status="cancelled")
@@ -198,7 +198,7 @@ async def test_the_length_limit_applies_to_the_whole_booking(store):
         "max_length",
         48,
     )
-    assert await _refused(TOKEN, row, latest + timedelta(seconds=1)) == (422, "gpu_reservation_extension_too_long")
+    assert await _refused(TOKEN, row, latest + timedelta(minutes=15)) == (422, "gpu_reservation_extension_too_long")
     await extension.extend(None, TOKEN, row.reservation_id, _until(latest))
     options = await extension.options(None, TOKEN, row.reservation_id)
     assert (options["extendable"], options["blocked_code"]) == (False, "gpu_reservation_extension_too_long")
@@ -233,10 +233,10 @@ async def test_a_resize_or_a_removed_instance_refuses_an_extension(store):
 @pytest.mark.parametrize("noticed", [False, True])
 async def test_after_the_end_has_begun_an_extension_is_refused(store, vm, noticed):
     await _seed_mode(store)
-    now = datetime.now(UTC).replace(microsecond=0)
+    now = floor_to_step(datetime.now(UTC))
     row = await _active(store, await _pin_vm(await _seed_resident(store), vm), end=now - timedelta(seconds=1))
     if noticed:
-        await gpu_resident.resident_tick(now=now)
+        await gpu_resident.access_tick(now=now)
     assert await _refused(TOKEN, row, now + HOUR) == (409, "gpu_reservation_extension_ended")
     options = await extension.options(None, TOKEN, row.reservation_id)
     assert (options["extendable"], options["blocked_code"]) == (False, "gpu_reservation_extension_ended")
@@ -255,7 +255,7 @@ async def test_the_worker_does_not_end_a_booking_that_was_extended_after_it_was_
 
     monkeypatch.setattr(base, "_claim_end", extended_meanwhile)
     vm.ssh_commands.clear()
-    await gpu_resident.resident_tick(now=_end(row) + timedelta(seconds=1))
+    await gpu_resident.access_tick(now=_end(row) + timedelta(seconds=1))
     assert _access_calls(vm, "revoke") == []
     assert (await base._read_reservation(row.reservation_id)).status == "active"
 
@@ -263,7 +263,7 @@ async def test_the_worker_does_not_end_a_booking_that_was_extended_after_it_was_
 async def test_an_end_is_final_before_access_is_withdrawn(store, vm, monkeypatch):
     await _seed_mode(store)
     lane = await _pin_vm(await _seed_resident(store), vm)
-    now = datetime.now(UTC).replace(microsecond=0)
+    now = floor_to_step(datetime.now(UTC))
     row = await _active(store, lane, end=now - timedelta(seconds=1))
     seen = []
 
@@ -271,7 +271,7 @@ async def test_an_end_is_final_before_access_is_withdrawn(store, vm, monkeypatch
         seen.append((await base._read_reservation(row.reservation_id)).status)
 
     monkeypatch.setattr(gpu_resident_ssh, "revoke", revoke)
-    await gpu_resident.resident_tick(now=now)
+    await gpu_resident.access_tick(now=now)
     assert seen == ["completed"]
 
 
@@ -453,7 +453,7 @@ async def _on_demand(store, *, start, end, status="active", project=PROJECT, use
     ],
 )
 async def test_the_pool_must_have_room_in_the_added_time(store, pool, project, counts, limit, code):
-    now = datetime.now(UTC).replace(microsecond=0)
+    now = floor_to_step(datetime.now(UTC))
     row = await _on_demand(store, start=now - HOUR, end=now + HOUR)
     # One other booking alone leaves room; both together do not, from the third hour on.
     await _on_demand(
@@ -470,7 +470,7 @@ async def test_the_pool_must_have_room_in_the_added_time(store, pool, project, c
 
 
 async def test_a_paused_pool_refuses_an_extension(store, pool):
-    now = datetime.now(UTC).replace(microsecond=0)
+    now = floor_to_step(datetime.now(UTC))
     row = await _on_demand(store, start=now - HOUR, end=now + HOUR)
     pool["state"] = "paused"
     assert await _refused(TOKEN, row, now + 2 * HOUR) == (409, "gpu_reservation_pool_inactive")
@@ -478,7 +478,7 @@ async def test_a_paused_pool_refuses_an_extension(store, pool):
 
 
 async def test_the_schedule_of_an_instance_follows_the_new_end(store, pool, monkeypatch):
-    now = datetime.now(UTC).replace(microsecond=0)
+    now = floor_to_step(datetime.now(UTC))
     row = await _on_demand(store, start=now - HOUR, end=now + HOUR)
     end = now + 3 * HOUR
     server = SimpleNamespace(
@@ -508,7 +508,7 @@ async def test_the_schedule_of_an_instance_follows_the_new_end(store, pool, monk
 
 
 async def test_the_end_of_an_on_demand_booking_respects_a_new_end(store):
-    now = datetime.now(UTC).replace(microsecond=0)
+    now = floor_to_step(datetime.now(UTC))
     row = await _on_demand(store, start=now - HOUR, end=now)
     await _change(store, row, ends_at=_naive(now + HOUR))
     await base._advance_reservation(row, now)
@@ -526,7 +526,7 @@ async def test_the_endpoints_take_an_end_and_nothing_else(monkeypatch):
     monkeypatch.setattr(extension, "extend", extend)
     monkeypatch.setattr(extension, "options", options)
     app, path = _api(monkeypatch, manager=False), f"/api/v1/gpu-reservations/{uuid4()}/extension"
-    end = datetime.now(UTC).replace(microsecond=0) + HOUR
+    end = floor_to_step(datetime.now(UTC)) + HOUR
     response = await _call(app, "POST", path, json={"ends_at": end.isoformat()})
     assert (response.status_code, response.json()["extension"]["state"]) == (200, "pending")
     assert response.headers["cache-control"] == "no-store"

@@ -72,6 +72,12 @@ router.include_router(gpu_external_servers.router)
 router.include_router(gpu_server_setup.router)
 
 
+@router.get("/gpu-reservations/server-time")
+async def get_gpu_reservation_server_time(_principal: dict = Depends(get_token_info)):
+    """Read the same UTC wall clock as the reservation scheduler, without consulting the browser."""
+    return {"server_time": datetime.now(UTC), "timezone": "UTC"}
+
+
 @router.get("/gpu-reservations/capacity")
 async def get_gpu_reservation_capacity(
     conn=Depends(get_os_conn),

@@ -20,6 +20,25 @@ _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 _REVISION = re.compile(r"^[0-9a-f]{32}$")
 MAX_RESERVATION_DURATION = timedelta(hours=48)
 MAX_RESERVATION_HORIZON = timedelta(days=14)
+# Bookings start and end on the quarter hour; this is also the shortest one. Every UTC offset in use is a
+# multiple of it, so a quarter hour in UTC is one on the local clock too.
+RESERVATION_STEP = timedelta(minutes=15)
+STARTS_AT_DESCRIPTION = "Start with a UTC offset, on a quarter hour (minute 00, 15, 30 or 45; seconds 0)."
+ENDS_AT_DESCRIPTION = (
+    "End with a UTC offset, on a quarter hour; at least 15 minutes and at most 48 hours after the start. "
+    "A booking may start exactly when another one ends."
+)
+
+
+def floor_to_step(value: datetime) -> datetime:
+    """The last quarter hour at or before ``value``; naive values are UTC, as stored."""
+    aware = value if value.tzinfo else value.replace(tzinfo=UTC)
+    over = (aware - datetime(2000, 1, 1, tzinfo=UTC)) % RESERVATION_STEP
+    return value - over
+
+
+def on_step(value: datetime) -> bool:
+    return floor_to_step(value) == value
 
 
 # Nova accepts letters, digits, spaces and "-_.@" in key pair names (e.g. "termius by jung").
@@ -100,8 +119,8 @@ class CreateGpuReservationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     reservation_id: UUID = Field(default_factory=uuid4)
 
-    starts_at: AwareDatetime
-    ends_at: AwareDatetime
+    starts_at: AwareDatetime = Field(description=STARTS_AT_DESCRIPTION)
+    ends_at: AwareDatetime = Field(description=ENDS_AT_DESCRIPTION)
     instance: GpuReservationInstanceRequest
 
     @field_validator("starts_at", "ends_at", mode="before")
@@ -125,7 +144,7 @@ class ExtendGpuReservationRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
-    ends_at: AwareDatetime
+    ends_at: AwareDatetime = Field(description=ENDS_AT_DESCRIPTION)
 
     @field_validator("ends_at", mode="before")
     @classmethod
@@ -137,8 +156,8 @@ class UpdateGpuReservationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     revision: str
-    starts_at: AwareDatetime
-    ends_at: AwareDatetime
+    starts_at: AwareDatetime = Field(description=STARTS_AT_DESCRIPTION)
+    ends_at: AwareDatetime = Field(description=ENDS_AT_DESCRIPTION)
     instance: GpuReservationInstanceRequest
 
     @field_validator("revision")
@@ -428,8 +447,8 @@ def _validate_resident_window(start: datetime, end: datetime) -> None:
 class CreateResidentReservationRequest(ResidentBooking):
     reservation_id: UUID = Field(default_factory=uuid4)
     resident_id: UUID
-    starts_at: AwareDatetime
-    ends_at: AwareDatetime
+    starts_at: AwareDatetime = Field(description=STARTS_AT_DESCRIPTION)
+    ends_at: AwareDatetime = Field(description=ENDS_AT_DESCRIPTION)
 
     @field_validator("starts_at", "ends_at", mode="before")
     @classmethod
@@ -444,8 +463,8 @@ class CreateResidentReservationRequest(ResidentBooking):
 
 class UpdateResidentReservationRequest(ResidentBooking):
     revision: str
-    starts_at: AwareDatetime
-    ends_at: AwareDatetime
+    starts_at: AwareDatetime = Field(description=STARTS_AT_DESCRIPTION)
+    ends_at: AwareDatetime = Field(description=ENDS_AT_DESCRIPTION)
 
     @field_validator("revision")
     @classmethod

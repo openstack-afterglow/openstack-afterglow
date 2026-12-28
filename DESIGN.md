@@ -910,3 +910,7 @@ Two owner-requested behaviors. They add to the Motion rules above and are the on
 - Drop: every item springs into place. Escape or dropping outside cancels and springs back.
 - Keyboard: on the handle, Space/Enter picks up, arrows and Home/End move, Space/Enter drops, Escape cancels; each step is announced.
 - Reduced motion keeps only the line. Motion uses `translate` and `scale`, never layout properties.
+
+### HPC reservation clock
+
+The schedule toolbar shows compact, tabular server time with an explicit UTC suffix. The desktop toolbar stays on one row (it can scroll horizontally if localized controls need more room); on mobile, the clock sits beside the schedule title. The skew notice is outside the toolbar and is announced politely; the clock itself is not a live region.
