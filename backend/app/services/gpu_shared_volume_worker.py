@@ -337,7 +337,7 @@ def _node_due(node, work, now):
 async def _node(node, work, now):
     resident = work.residents.get(node.resident_id)
     try:
-        if resident is None or resident.status == "removing":
+        if resident is None or resident.status in gpu_resident_capabilities.LEAVING:
             if node.step != "retiring":
                 await _save(Node, node, now, "retiring")
             elif _age(node, now) >= RETIRE_AFTER:

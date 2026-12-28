@@ -41,6 +41,123 @@ config_supported() {
 
 """
 
+# Shared with the script that ends the management of a server.
+RELOAD_SSHD = r"""reload_sshd() {
+    local unit
+    sshd -t 2>/dev/null || return 1
+    for unit in ssh.service sshd.service; do
+        if systemctl --quiet is-active "$unit"; then
+            systemctl reload "$unit" >/dev/null 2>&1 || return 1
+            # sshd ignores a second signal while it restarts itself for the first one.
+            sleep 0.3
+            return 0
+        fi
+    done
+    # Socket activation with one sshd for each connection reads the files every time.
+    systemctl --quiet is-active ssh.socket || systemctl --quiet is-active sshd.socket
+}
+
+"""
+
+# Needs $user, $uid and $gid of an account that was proven before.
+PROCESSES = r"""# --- processes ------------------------------------------------------------
+
+# The kernel limits this signal to what the UID itself may signal: its own processes, setuid programs it started and
+# everything in user namespaces it owns. No PID is looked up first, so none can be reused in between.
+signal_user() {
+    timeout -s KILL 5 setpriv --reuid="$uid" --regid="$gid" --clear-groups --inh-caps=-all \
+        /bin/bash -c '[[ $1 -ge 1000 && $UID == "$1" && $EUID == "$1" ]] && kill -s "$2" -- -1' \
+        bash "$uid" "$1" 9>&- </dev/null >/dev/null 2>&1 || :
+}
+
+running() {
+    local slice
+    # A finished process that only waits for its parent does not count, one with remaining threads does.
+    if cat /proc/[0-9]*/status 2>/dev/null | awk -v uid="$uid" '
+        $1 == "State:" { state = $2 }
+        $1 == "Uid:" { ours = $2 == uid || ($2 != 0 && ($3 == uid || $4 == uid)) }
+        $1 == "Threads:" && ours && (state !~ /^[ZX]/ || $2 > 1) { found = 1 }
+        END { exit !found }
+    '; then return 0; fi
+    for slice in /sys/fs/cgroup/{,systemd/}user.slice/"user-$uid.slice"; do
+        if [ -d "$slice" ] && [ -n "$(find "$slice" -name cgroup.procs -exec cat {} + 2>/dev/null)" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+spools() { # find action
+    local path
+    for path in /var/lib/systemd/linger /var/spool/cron/crontabs /var/spool/cron; do
+        if [ -f "$path/$user" ]; then find "$path/$user" -maxdepth 0 "$1"; fi
+    done
+    for path in /var/spool/cron /var/spool/at; do
+        if [ -d "$path" ]; then find "$path" -xdev -type f -uid "$uid" "$1"; fi
+    done
+}
+
+end_processes() {
+    local round quiet=0
+    if running; then
+        signal_user TERM
+        for (( round = 0; round < 25; round++ )); do
+            running || break
+            sleep 0.2
+        done
+    fi
+    for (( round = 0; round < 40; round++ )); do
+        spools -delete 2>/dev/null || :
+        if running || [ -n "$(spools -print)" ]; then
+            quiet=0
+            timeout 10 systemctl stop --no-block "user@$uid.service" >/dev/null 2>&1 || :
+            timeout 10 systemctl kill --signal=KILL "user-$uid.slice" >/dev/null 2>&1 || :
+        else
+            quiet=$((quiet + 1))
+        fi
+        signal_user KILL
+        # Stay for a moment: a login accepted just before it was blocked may still be starting its session.
+        if (( quiet == 4 )); then return 0; fi
+        sleep 0.25
+    done
+    return 75
+}
+
+"""
+
+CONFIG_TEXT = r"""config_text() { # devices
+    printf '%s\n' "# Written by Afterglow. Keys in the home directory of this account do not work." \
+        "Match User $user" \
+        "    AuthorizedKeysFile $key_file" \
+        "    AuthenticationMethods publickey" \
+        "    PubkeyAuthentication yes" \
+        "    PasswordAuthentication no" \
+        "    KbdInteractiveAuthentication no" \
+        "    HostbasedAuthentication no" \
+        "    GSSAPIAuthentication no" \
+        "    AuthorizedKeysCommand none" \
+        "    TrustedUserCAKeys none" \
+        "    AuthorizedPrincipalsCommand none" \
+        "    AuthorizedPrincipalsFile none"
+    # SetEnv applies to all SSH session types, without a user-writable shell profile.
+    if [ -n "$1" ]; then
+        printf '    SetEnv CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=%s NVIDIA_VISIBLE_DEVICES=%s\n' "$1" "$1"
+    fi
+}
+
+our_config() { # file: exactly what this release or an earlier one wrote for $user
+    [[ ! -L $1 && -f $1 ]] || return 1
+    local devices
+    devices=$(sed -n 's/^    SetEnv CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=\([A-Za-z0-9,-]*\) NVIDIA_VISIBLE_DEVICES=.*/\1/p' "$1")
+    cmp -s "$1" <(config_text "$devices") && return 0
+    # The first releases limited only the GPUs.
+    [[ $1 == */90-afterglow-resident-$user.conf && $devices ]] && cmp -s "$1" <(
+        printf 'Match User %s\n    SetEnv CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=%s NVIDIA_VISIBLE_DEVICES=%s\n' \
+            "$user" "$devices" "$devices")
+}
+
+"""
+
 ACCESS_SCRIPT = (
     r"""set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -74,10 +191,26 @@ select_user() {
     active=$state/$user.reservation
     ends=$state/$user.expires
     owner=$state/$user.owner
+    creating=$state/$user.creating
+
     pending=$state/$user.sshd-pending
     key_file=$keys/$user
     config=$config_dir/00-afterglow-resident-$user.conf
     legacy=$config_dir/90-afterglow-resident-$user.conf
+}
+
+claim_created() {
+    local entry uid token home
+    [[ -f $creating && ! -L $creating ]] || return 1
+    entry=$(getent passwd "$user") || return 1
+    IFS=: read -r _ _ uid _ token home _ <<< "$entry"
+    [[ $token =~ ^afterglow-[0-9a-f-]{36}$ && $token == "$(<"$creating")" ]] || return 1
+    printf '%s\n' "$token" | put "$state/$user.identity" 0600 || return 1
+    if [[ -f $state/$user.new-home && $home == "$(<"$state/$user.new-home")" &&
+        -d $home && ! -L $home && $(stat -c %u -- "$home") == "$uid" ]]; then
+        stat -c '%d:%i' -- "$home" | put "$state/$user.home" 0600 || return 1
+    fi
+    printf '%s\n' "$uid" | put "$managed" 0600 && rm -f -- "$creating"
 }
 
 # Only the UID that root recorded when it created the account, and only while nothing else uses it.
@@ -88,6 +221,9 @@ bind_account() { # 1: not an account of ours, 2: no such account
     [[ $name == "$user" && $uid =~ ^[0-9]+$ && $gid =~ ^[0-9]+$ ]] || return 1
     (( uid >= 1000 && uid < 65534 )) || return 1
     [[ -f $managed && ! -L $managed && $(cat -- "$managed") == "$uid" ]] || return 1
+    if [[ -f $state/$user.identity ]]; then
+        [[ $(cut -d: -f5 <<< "$entry") == "$(<"$state/$user.identity")" ]] || return 1
+    fi
     [[ $user != "${SUDO_USER:-root}" && $uid != "${SUDO_UID:-0}" ]] || return 1
     [[ $(getent passwd | awk -F: -v uid="$uid" '$3 == uid { n++ } END { print n + 0 }') == 1 ]]
 }
@@ -102,19 +238,20 @@ free_name() {
         [[ ! -e $account_dir && ! -L $account_dir ]]
 }
 
-# Do not recover a half-finished useradd by adopting what now occupies the name. Only a successful
-# useradd in this invocation can establish UID ownership. An interruption in that gap fails closed.
+# Record a random identity before useradd; retries may claim only that identity.
 new_account() {
+    local token home
     free_name || return 67
-    # Records of an account that was deleted under this name do not belong to the new one.
     if [ "${1-}" ]; then
-        # Keep the fence and provenance if the previous UID disappeared before its booking was verified.
         [[ ! -e $active ]] || return 75
-        rm -f -- "$ends" "$key_file" || return 1
+        rm -f -- "$ends" "$key_file" "$state/$user.identity" "$state/$user.home" || return 1
     fi
-    useradd --create-home --home-dir "$account_dir" --shell /bin/bash --expiredate 1 -- "$user" || return 67
-    id -u -- "$user" | put "$managed" 0600 || return 1
-    bind_account || return 67
+    token=afterglow-$(cat /proc/sys/kernel/random/uuid)
+    home=$account_dir
+    printf '%s\n' "$token" | put "$creating" 0600 || return 1
+    printf '%s\n' "$home" | put "$state/$user.new-home" 0600 || return 1
+    useradd --create-home --home-dir "$home" --comment "$token" --shell /bin/bash --expiredate 1 -- "$user" || return 67
+    claim_created && bind_account || return 67
 }
 
 resolve_account() { # preferred, fallback, full owner digest, eligible legacy name, management user
@@ -203,27 +340,9 @@ select_gpus() { # host indices in the order of nvidia-smi; sets $visible to thei
     done
 }
 
-config_text() { # devices, as UUIDs
-    printf '%s\n' "# Written by Afterglow. Keys in the home directory of this account do not work." \
-        "Match User $user" \
-        "    AuthorizedKeysFile $key_file" \
-        "    AuthenticationMethods publickey" \
-        "    PubkeyAuthentication yes" \
-        "    PasswordAuthentication no" \
-        "    KbdInteractiveAuthentication no" \
-        "    HostbasedAuthentication no" \
-        "    GSSAPIAuthentication no" \
-        "    AuthorizedKeysCommand none" \
-        "    TrustedUserCAKeys none" \
-        "    AuthorizedPrincipalsCommand none" \
-        "    AuthorizedPrincipalsFile none"
-    # SetEnv applies to all SSH session types, without a user-writable shell profile.
-    if [ -n "$1" ]; then
-        printf '    SetEnv CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=%s NVIDIA_VISIBLE_DEVICES=%s\n' "$1" "$1"
-    fi
-}
-
-# Before OpenSSH 9.1 a key with a UTC time is refused outright; the time has to be in the time zone of the guest.
+"""
+    + CONFIG_TEXT
+    + r"""# Before OpenSSH 9.1 a key with a UTC time is refused outright; the time has to be in the time zone of the guest.
 key_expiry() {
     local version
     version=$(sshd -V 2>&1 | sed -n 's/.*OpenSSH_\([0-9]*\)\.\([0-9]*\).*/\1 \2/p' | head -n 1)
@@ -260,22 +379,9 @@ config_effective() { # devices
 
 other_accounts() { effective root && effective "${SUDO_USER:-root}"; }
 
-reload_sshd() {
-    local unit
-    sshd -t 2>/dev/null || return 1
-    for unit in ssh.service sshd.service; do
-        if systemctl --quiet is-active "$unit"; then
-            systemctl reload "$unit" >/dev/null 2>&1 || return 1
-            # sshd ignores a second signal while it restarts itself for the first one.
-            sleep 0.3
-            return 0
-        fi
-    done
-    # Socket activation with one sshd for each connection reads the files every time.
-    systemctl --quiet is-active ssh.socket || systemctl --quiet is-active sshd.socket
-}
-
-install_config() { # devices
+"""
+    + RELOAD_SSHD
+    + r"""install_config() { # devices
     local others file staged
     config_supported || return 64
     if [[ ! -e $pending && ! -e $legacy && ! -e $state/$user.env-removed && -f $config ]] &&
@@ -285,6 +391,11 @@ install_config() { # devices
     fi
     others=$(other_accounts) || return 66
     # Parse the new block with the current file first: what is installed below is always a file sshd accepts.
+    for file in "$config" "$legacy"; do
+        if [[ -e $file || -L $file ]]; then
+            our_config "$file" || return 66
+        fi
+    done
     staged=$(mktemp -- "$state/.config.XXXXXXXX") || return 1
     if ! { cat -- "$sshd_config" && echo && config_text "$1"; } > "$staged" || ! sshd -t -f "$staged" 2>/dev/null; then
         rm -f -- "$staged"
@@ -313,70 +424,9 @@ install_config() { # devices
     return 66
 }
 
-# --- processes ------------------------------------------------------------
-
-# The kernel limits this signal to what the UID itself may signal: its own processes, setuid programs it started and
-# everything in user namespaces it owns. No PID is looked up first, so none can be reused in between.
-signal_user() {
-    timeout -s KILL 5 setpriv --reuid="$uid" --regid="$gid" --clear-groups --inh-caps=-all \
-        /bin/bash -c '[[ $1 -ge 1000 && $UID == "$1" && $EUID == "$1" ]] && kill -s "$2" -- -1' \
-        bash "$uid" "$1" 9>&- </dev/null >/dev/null 2>&1 || :
-}
-
-running() {
-    local slice
-    # A finished process that only waits for its parent does not count, one with remaining threads does.
-    if cat /proc/[0-9]*/status 2>/dev/null | awk -v uid="$uid" '
-        $1 == "State:" { state = $2 }
-        $1 == "Uid:" { ours = $2 == uid || ($2 != 0 && ($3 == uid || $4 == uid)) }
-        $1 == "Threads:" && ours && (state !~ /^[ZX]/ || $2 > 1) { found = 1 }
-        END { exit !found }
-    '; then return 0; fi
-    for slice in /sys/fs/cgroup/{,systemd/}user.slice/"user-$uid.slice"; do
-        if [ -d "$slice" ] && [ -n "$(find "$slice" -name cgroup.procs -exec cat {} + 2>/dev/null)" ]; then
-            return 0
-        fi
-    done
-    return 1
-}
-
-spools() { # find action
-    local path
-    for path in /var/lib/systemd/linger /var/spool/cron/crontabs /var/spool/cron; do
-        if [ -f "$path/$user" ]; then find "$path/$user" -maxdepth 0 "$1"; fi
-    done
-    for path in /var/spool/cron /var/spool/at; do
-        if [ -d "$path" ]; then find "$path" -xdev -type f -uid "$uid" "$1"; fi
-    done
-}
-
-end_processes() {
-    local round quiet=0
-    if running; then
-        signal_user TERM
-        for (( round = 0; round < 25; round++ )); do
-            running || break
-            sleep 0.2
-        done
-    fi
-    for (( round = 0; round < 40; round++ )); do
-        spools -delete 2>/dev/null || :
-        if running || [ -n "$(spools -print)" ]; then
-            quiet=0
-            timeout 10 systemctl stop --no-block "user@$uid.service" >/dev/null 2>&1 || :
-            timeout 10 systemctl kill --signal=KILL "user-$uid.slice" >/dev/null 2>&1 || :
-        else
-            quiet=$((quiet + 1))
-        fi
-        signal_user KILL
-        # Stay for a moment: a login accepted just before it was blocked may still be starting its session.
-        if (( quiet == 4 )); then return 0; fi
-        sleep 0.25
-    done
-    return 75
-}
-
-rootless_disarm() {
+"""
+    + PROCESSES
+    + r"""rootless_disarm() {
     local marker=/etc/afterglow-rootless/accounts/$user-$uid
     if [[ -f $marker && ! -L $marker ]]; then
         rm -f -- "$marker" || :
@@ -495,7 +545,10 @@ grant)
     selection=0
     select_gpus "$devices" || selection=$?
     created=
-    if [[ ! -e $managed && ! -e $owner ]] && ! getent passwd "$user" >/dev/null; then
+    if [ -f "$creating" ] && getent passwd "$user" >/dev/null; then
+        claim_created || exit 67
+        created=1
+    elif [[ ! -e $managed && ! -e $owner ]] && ! getent passwd "$user" >/dev/null; then
         new_account || exit $?
         created=1
     fi

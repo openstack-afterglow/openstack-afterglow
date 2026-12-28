@@ -1,14 +1,19 @@
-"""Remove a managed resident and keep its boot disk, or delete exactly that disk when the manager asked for it.
+"""Delete the instance of a resident and keep its boot disk, or delete exactly that disk when the manager asked for it.
 
 The removal lives in ``instance_request["removal"]`` until everything is done, so the resident stays visible as
 "removing" while a disk that was to be deleted still exists. Order: stop the schedule, record the proven boot volume
 ID, make sure that no disk goes with the server, delete the server, then label the kept disk or delete its snapshots
 and the disk. Every request is recorded before it is sent and repeating a step is safe: each pass first looks at what
 still exists. Releases before this one ignore the record and keep the disk.
+
+A linked instance belongs to somebody else, so it is deleted only on the explicit request ``delete``: with the caller's
+own delegation instead of the one that linked it, without touching its floating IP, and never by an older release or
+client, which only unlink it. Ending the management without deleting anything is ``gpu_resident_disconnect``.
 """
 
 import logging
 from datetime import timedelta
+from typing import NamedTuple
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -30,6 +35,7 @@ from app.services import (
     gpu_resident,
     gpu_resident_capabilities,
     gpu_vpn,
+    identity_roles,
     nova,
 )
 from app.services import gpu_reservations as base
@@ -40,6 +46,14 @@ from app.services.work_dispatcher import DispatcherUnavailable, checkpoint, run_
 
 LOG = logging.getLogger(__name__)
 KEY = "removal"
+SERVER = "delete_server"  # Only on a linked instance: it was explicitly asked to be deleted.
+_OTHER_OWNERS = (
+    "afterglow_gpu_reservation_id",
+    "afterglow_consume_id",
+    "layer_transport",
+    "union_type",
+    "union_upper_volume_id",
+)
 BOOT = "proven_boot_volume_id"  # Not the ``boot_volume_id`` of an instance request, which means "reuse this disk".
 ROOT_DEVICES = {"/dev/vda", "/dev/sda", "/dev/hda"}
 # A deletion without a visible result is repeated, first quickly and then every half hour, until the disk is gone.
@@ -66,6 +80,26 @@ class RemoveResidentRequest(BaseModel):
     snapshot_ids: set[str] = Field(default_factory=set, max_length=256)
 
 
+class DeleteInstanceRequest(BaseModel):
+    """The explicit deletion of an instance of this cloud. The name is always needed."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    confirmation: str = Field(max_length=255)
+    delete_boot_disk: bool = Field(default=False, strict=True)
+    boot_volume_id: str | None = Field(default=None, max_length=64)
+    snapshot_ids: set[str] = Field(default_factory=set, max_length=256)
+    # An instance that does not boot from a volume loses its system disk with the server.
+    accept_local_disk: bool = Field(default=False, strict=True)
+
+
+class LinkedDeletion(NamedTuple):
+    disk: dict | None
+    trust_id: str
+    instance_id: str
+    local_disk: bool
+
+
 class Stop(Exception):
     """Needs a decision; a stable code, never provider output."""
 
@@ -83,10 +117,17 @@ class Superseded(Exception):
 # ---------------------------------------------------------------------------
 
 
+def _own_server(server, resident, server_id) -> None:
+    if resident.management == "managed":
+        native.owned_server(server, resident, server_id)
+    elif server.id != server_id or server.project_id != resident.project_id:
+        raise native.Unsafe("server_identity")
+
+
 def attached_boot_volume(conn, resident, server_id):
     """The boot volume of this resident's live server, proven from both Nova and Cinder, or refuse."""
     server = conn.compute.get_server(server_id)
-    native.owned_server(server, resident, server_id)
+    _own_server(server, resident, server_id)
     if getattr(server.image, "id", None) or server.image_id:
         raise native.Unsafe("boot_identity")
     roots = [
@@ -179,8 +220,13 @@ async def preview(principal, resident_id) -> dict:
         "boot_volume": None,
         "snapshots": [],
         "backups": [],
+        # Whether ``delete`` can work for this caller, and what goes with the server.
+        "can_delete_instance": resident.management == "managed",
+        "delete_blocker": None,
+        "local_disk": False,
     }
     if resident.management != "managed":
+        result["can_delete_instance"] = False
         return result
     try:
         async with gpu_resident._resident_connection(resident) as conn:
@@ -208,13 +254,13 @@ async def preview(principal, resident_id) -> dict:
     return result
 
 
-async def confirm(principal, resident_id, request: RemoveResidentRequest | None) -> dict | None:
+async def confirm(principal, resident_id, request: RemoveResidentRequest | None, *, linked=False) -> dict | None:
     """Prove the disk to delete before anything is recorded. None: keep it."""
     if request is None or not request.delete_boot_disk:
         return None
     resident = await read_resident(principal, resident_id)
-    gpu_resident_capabilities.require(resident, "delete_disk")
-    if resident.management != "managed":
+    gpu_resident_capabilities.require(resident, "delete_disk")  # Refuses an external server.
+    if resident.management != "managed" and not linked:
         raise HTTPException(422, "gpu_resident_disk_linked")
     if request.confirmation != resident.name:
         raise HTTPException(409, "gpu_resident_removal_confirmation")
@@ -256,12 +302,118 @@ def accept(row: GpuResidentInstance, user_id: str, disk: dict | None, now) -> No
     row.instance_request = {**row.instance_request, KEY: removal}
 
 
+def accept_linked(row: GpuResidentInstance, user_id: str, deletion: LinkedDeletion, now) -> None:
+    """Record the deletion of a linked instance on the locked row. From here the caller's own delegation is used."""
+    if row.management != "linked" or row.instance_id != deletion.instance_id:
+        raise HTTPException(409, CHANGED)
+    disk = deletion.disk
+    row.trust_id = deletion.trust_id
+    row.instance_request = {
+        **row.instance_request,
+        KEY: {
+            "id": str(uuid4()),
+            "by": user_id,
+            "requested_at": base._db_time(now).isoformat(),
+            SERVER: True,
+            "local_disk": deletion.local_disk,
+            "delete_disk": disk is not None,
+            "snapshots": disk["snapshots"] if disk else [],
+            **({"volume_id": disk["volume_id"]} if disk else {}),
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# Deleting the instance, asked for by that name
+# ---------------------------------------------------------------------------
+
+
+def _linked_facts_sync(conn, resident) -> tuple[str | None, bool]:
+    from app.services import instance_cleanup
+    from app.services.waygate_managed import server_is_waygate_managed
+
+    server = conn.compute.get_server(resident.instance_id)
+    _own_server(server, resident, resident.instance_id)
+    labels = server.metadata or {}
+    # These have something outside of the instance that only the page of the instance knows how to take back.
+    if (
+        server_is_waygate_managed(server)
+        or instance_cleanup.storage_grants(server)
+        or any(key in labels for key in _OTHER_OWNERS)
+    ):
+        return "gpu_resident_delete_elsewhere", False
+    local = bool(getattr(server.image, "id", None) or server.image_id)
+    return None, local
+
+
+async def _linked_facts(principal, resident) -> tuple[str | None, bool]:
+    """Why this caller cannot delete a linked instance, and whether its system disk is part of the server."""
+    if gpu_resident._scope(principal)[0] != resident.project_id:
+        return "gpu_resident_delete_other_project", False
+    try:
+        await base._verify_project_writer(resident.project_id, principal["user_id"])
+        async with gpu_resident._resident_connection(resident) as conn:
+            return await run_native(_linked_facts_sync, conn, resident)
+    except ResourceNotFound:
+        return "gpu_resident_instance_not_found", False
+    except native.Unsafe:
+        return "gpu_resident_instance_identity_unverified", False
+    except HTTPException as exc:
+        if exc.status_code >= 500:
+            raise
+        code = exc.detail if str(exc.detail).startswith("gpu_") else "gpu_resident_delete_elsewhere"
+        return code, False
+    except gpu_resident.ResidentDelegationMissing:
+        return "gpu_resident_delegation_missing", False
+    except DispatcherUnavailable:
+        raise
+    except Exception:
+        LOG.warning("Linked instance could not be read (resident=%s)", resident.resident_id, exc_info=True)
+        raise HTTPException(503, "gpu_resident_disk_unavailable") from None
+
+
+@identity_roles._complete_mutation
+async def delete(conn, principal, resident_id: str, request: DeleteInstanceRequest) -> dict:
+    """Delete the server. The boot disk is kept unless it was chosen, and data volumes always are."""
+    resident = await read_resident(principal, resident_id)
+    gpu_resident_capabilities.require(resident, "delete_instance")
+    if request.confirmation != resident.name:
+        raise HTTPException(409, "gpu_resident_removal_confirmation")
+    body = RemoveResidentRequest(
+        delete_boot_disk=request.delete_boot_disk,
+        confirmation=request.confirmation,
+        boot_volume_id=request.boot_volume_id,
+        snapshot_ids=request.snapshot_ids,
+    )
+    result = await gpu_resident.remove_resident(principal, resident_id, body)
+    await _requested(principal, resident, request)
+    return result
+
+
+async def _requested(principal, resident, request: DeleteInstanceRequest) -> None:
+    await activity.record(
+        project_id=resident.project_id,
+        user_id=principal["user_id"],
+        username=str(principal.get("username") or principal["user_id"]),
+        resource_type="instance",
+        action="instance.resident_delete_request",
+        status="started",
+        resource_id=resident.instance_id,
+        resource_name=resize.display_name(resident)[:255],
+        service="nova",
+        source="afterglow",
+        extra={"kind": resident.management, "delete_boot_disk": request.delete_boot_disk},
+    )
+
+
 def dto(row: GpuResidentInstance) -> dict | None:
     removal = row.instance_request.get(KEY)
     if not removal:
         return None
     return {
         "delete_boot_disk": bool(removal.get("delete_disk")),
+        # A linked instance without this is only unlinked.
+        "deletes_instance": row.management == "managed" or bool(removal.get(SERVER)),
         "boot_volume_id": removal.get("volume_id"),
         "requested_at": removal["requested_at"] + "Z",
     }
@@ -362,7 +514,7 @@ async def _delete_server(conn, row, now, private) -> None:
         await _prepare(conn, row, server_id, now)
         if private:
             await gpu_management.release_addresses(conn, row, server_id)
-        elif row.floating_ip:
+        elif row.floating_ip and row.management == "managed":
             await gpu_access.release_floating_ip(conn, server_id, row.floating_ip)
         await _save(row, now)
         await run_native(nova.delete_server, conn, server_id)
@@ -471,10 +623,11 @@ async def _disk(conn, row, now) -> str:
 
 async def advance(row: GpuResidentInstance, now) -> bool:
     """One pass. True when the server, and the disk if that was chosen, are proven gone."""
-    if row.management != "managed":
+    if row.management != "managed" and not _removal(row).get(SERVER):
         return True
     vpn = await gpu_vpn.resident_settings(row.resident_id)
-    private = vpn is not None and vpn.private_only
+    # A linked instance was never given a management path, whatever its address is.
+    private = vpn is not None and vpn.private_only and row.management == "managed"
     if not (private or row.instance_id or recorded_volume(row)):
         return True
     outcome = None
@@ -526,5 +679,10 @@ async def _report(row, outcome, now) -> None:
         resource_name=resize.display_name(row)[:255],
         service="nova",
         source="afterglow",
-        extra={"boot_disk": outcome, "boot_volume_id": volume_id, "boot_volume_name": name},
+        extra={
+            **({"linked": True} if row.management == "linked" else {}),
+            "boot_disk": outcome,
+            "boot_volume_id": volume_id,
+            "boot_volume_name": name,
+        },
     )

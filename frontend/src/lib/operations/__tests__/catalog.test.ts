@@ -103,6 +103,16 @@ describe('coverage: every change has a card or a reason for having none', () => 
 describe('what a request starts', () => {
 	const start = (method: string, path: string, body: unknown = undefined, response: unknown = undefined) => startedBy({ method, path: `/api/v1${path}`, body, response });
 
+	it('tracks a native resident deletion without treating a disconnect as deletion', () => {
+		const resident = '/gpu-reservations/resident-instances/r1';
+		expect(start('POST', `${resident}/delete`)).toEqual(start('DELETE', resident));
+		expect(start('POST', `${resident}/delete`)).toMatchObject({ type: 'gpuResident', action: 'delete', outcome: 'gpuRemoval', items: [{ id: 'r1' }] });
+		for (const operation of ['disconnect', 'disconnect/abandon']) {
+			expect(start('POST', `${resident}/${operation}`)).toBeNull();
+			expect(reasonWithoutCard(`/api/v1${resident}/${operation}`)).toContain('resident disconnect status');
+		}
+	});
+
 	it('follows a new volume until the provider says that it is available', () => {
 		expect(start('POST', '/volumes', { name: 'data' }, { id: 'v1', name: 'data', status: 'creating' }))
 			.toEqual({ type: 'volume', action: 'create', outcome: 'volume', items: [{ id: 'v1', name: 'data', target: { admin: false } }] });

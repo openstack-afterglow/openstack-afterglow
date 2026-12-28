@@ -21,6 +21,7 @@ from app.config import get_settings
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
 from app.services import gpu_reservations as base
+from app.services import gpu_resident_capabilities
 from app.services.gpu_vpn_waygate import Rejected, Unknown, Waygate
 from app.services.work_dispatcher import DispatcherUnavailable, checkpoint, run_native
 
@@ -298,7 +299,11 @@ async def plan_profiles(session, gateway: GpuVpnGateway, now: datetime) -> dict[
         )
     )
     # After an error the VM may be gone and its address may already belong to another one.
-    residents = {vpn.resident_id: vpn for vpn, status in rows if vpn.enabled and status not in {"removing", "error"}}
+    residents = {
+        vpn.resident_id: vpn
+        for vpn, status in rows
+        if vpn.enabled and status not in {*gpu_resident_capabilities.LEAVING, "error"}
+    }
     bookings = (
         await session.execute(
             select(

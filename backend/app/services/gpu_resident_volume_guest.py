@@ -134,6 +134,10 @@ edit_fstab() {
     [[ -f $fstab && ! -L $fstab && $(stat -c %u -- "$fstab") == 0 ]]
     tmp=$(mktemp /etc/.afterglow-fstab.XXXXXXXX)
     trap 'rm -f -- "$tmp"' EXIT
+    witness=$state/$uuid.fstab
+    # The record tells the end of the management which line to take out. The line itself names the UUID of this volume
+    # and Afterglow's mount point, so an identical one from before there were records is ours too.
+    if [[ $1 == add ]]; then printf '%s\n' "$line" > "$witness"; fi
     # Refuse entries owned by another workflow; replace/remove only our exact line.
     awk -v p="$path" -v s="$source" -v l="$line" '
         $0 == l { next }
@@ -149,6 +153,7 @@ edit_fstab() {
         sync -f /etc
         systemctl daemon-reload 2>/dev/null || true
     fi
+    if [[ $1 == remove ]]; then rm -f -- "$witness"; fi
 }
 if [[ $action == unmount || $action == cleanup ]]; then
     if [[ $actual ]]; then

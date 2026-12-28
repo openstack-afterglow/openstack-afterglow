@@ -392,7 +392,8 @@ def test_resident_management_userdata_keys_only_the_dedicated_account():
             "ssh_authorized_keys": [ED25519],
         },
     ]
-    assert set(document) == {"users"}
+    assert set(document) == {"users", "runcmd"}
+    assert document["runcmd"][0][-1] == account
 
 
 @pytest.mark.parametrize(

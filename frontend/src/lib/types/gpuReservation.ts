@@ -140,7 +140,7 @@ export interface ReservationExtensionOptions {
 export type ResidentManagement = 'managed' | 'linked' | 'external';
 
 /** What Afterglow can do with an instance; decided by the server. */
-export type ResidentCapability = 'gpu_selection' | 'packages' | 'reboot' | 'resize' | 'disk_protection' | 'delete_disk' | 'volumes' | 'shared_volumes' | 'vpn' | 'power';
+export type ResidentCapability = 'gpu_selection' | 'packages' | 'reboot' | 'resize' | 'disk_protection' | 'delete_disk' | 'delete_instance' | 'volumes' | 'shared_volumes' | 'vpn' | 'power';
 
 /** A GPU that a server outside of OpenStack reported about itself. */
 export interface ResidentGpu { model: string; count: number }
@@ -189,14 +189,9 @@ export interface ServerSetup {
 	resident_id: string | null;
 }
 
-export interface ExternalServerRemovalPreview {
-	reachable: boolean;
-	error_code: string | null;
-	management_account: string;
-	cleanup_command: string;
-	accounts: string[];
-	bookings: { id: string; user: string | null; status: string; starts_at: string; ends_at: string; access_open: boolean }[];
-}
+export type DisconnectStep = 'clean' | 'finish' | 'cloud';
+
+export interface ResidentDisconnect { step: DisconnectStep; requested_at: string; delete_homes: boolean; abandoned: boolean }
 
 export interface ResidentPower {
 	mode: GpuReservationMode;
@@ -242,7 +237,9 @@ export interface ResidentInstance extends ResidentHardware {
 	boot_volume_size_gb?: number | null;
 	last_error_code?: string | null;
 	/** Managers only: the removal that was requested. */
-	removal?: { delete_boot_disk: boolean; boot_volume_id: string | null; requested_at: string } | null;
+	removal?: { delete_boot_disk: boolean; deletes_instance?: boolean; boot_volume_id: string | null; requested_at: string } | null;
+	/** Managers only: the management is ending and the server stays. */
+	disconnect?: ResidentDisconnect | null;
 }
 
 export interface GpuReservationSettings {
@@ -327,7 +324,7 @@ export interface HistoryResponse {
 	lanes: HistoryLane[];
 }
 
-export type ResidentPhase = 'queued' | 'creating' | 'booting' | 'address' | 'ssh' | 'ready' | 'removing' | 'resizing' | 'off' | 'stopping';
+export type ResidentPhase = 'queued' | 'creating' | 'booting' | 'address' | 'ssh' | 'ready' | 'removing' | 'disconnecting' | 'resizing' | 'off' | 'stopping';
 
 export interface ResidentBookingSummary {
 	reservation_id: string;

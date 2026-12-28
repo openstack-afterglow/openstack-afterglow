@@ -63,6 +63,7 @@ class ManagementSshError(Exception):
     """A safe status code; never carry credentials or guest command output."""
 
     end_report: dict | None = None
+    denied = False  # The expected server answered and refused our key.
 
 
 def management_account(domain_id: str) -> str:
@@ -195,6 +196,7 @@ async def _run(
         address, port = await _external_target(resident, address)
         algorithms = _host_key_algorithms(resident.ssh_host_key)
     failure = UNREACHABLE if external else UNAVAILABLE
+    denied = False
     try:
         host = str(ip_address(address))
         async with asyncio.timeout(12) as deadline:
@@ -230,6 +232,7 @@ async def _run(
             if not return_status:
                 return policy.accepted
     except asyncssh.PermissionDenied:
+        denied = policy.accepted is not None
         failure = LOGIN_FAILED if external else UNAVAILABLE
     except asyncssh.ProcessError:
         # The login worked. Only ``probe`` checks its exit status, and it asks for nothing but sudo.
@@ -239,7 +242,9 @@ async def _run(
         failure = HOST_KEY_MISMATCH if external else UNAVAILABLE
     except (asyncssh.Error, ValueError, OSError, HTTPException):
         pass
-    raise ManagementSshError(HOST_KEY_MISMATCH if policy.mismatch else failure)
+    error = ManagementSshError(HOST_KEY_MISMATCH if policy.mismatch else failure)
+    error.denied = denied
+    raise error
 
 
 async def _capture(connection, command: str, stdin: str, limit: int) -> tuple[int, bytes]:

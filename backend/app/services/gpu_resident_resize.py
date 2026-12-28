@@ -106,7 +106,7 @@ def dto(row: Resize | None) -> dict | None:
 
 async def _resident(session, domain, resident_id, *, lock=False):
     row = await session.get(GpuResidentInstance, resident_id, with_for_update=lock, populate_existing=lock)
-    if row is None or row.domain_id != domain or row.status == "removing":
+    if row is None or row.domain_id != domain or row.status in gpu_resident_capabilities.LEAVING:
         raise HTTPException(404, "gpu_resident_not_found")
     return row
 

@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, BaseModel, StrictBool
 
 from app.api.compute import (
     gpu_external_servers,
+    gpu_resident_leave,
     gpu_resident_packages,
     gpu_resident_protection,
     gpu_resident_resize,
@@ -70,6 +71,7 @@ router.include_router(gpu_resident_packages.router)
 router.include_router(gpu_vpn.router)
 router.include_router(gpu_external_servers.router)
 router.include_router(gpu_server_setup.router)
+router.include_router(gpu_resident_leave.router)
 
 
 @router.get("/gpu-reservations/server-time")

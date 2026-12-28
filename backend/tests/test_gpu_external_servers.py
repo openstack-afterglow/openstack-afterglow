@@ -101,6 +101,8 @@ class Server:
             code = 0
             if command == "sudo -n true":
                 code = outer.status["sudo"]
+            elif command == "true":
+                pass  # Only whether the login works.
             elif command == gpu_external_guest.USAGE:
                 process.stdout.write(outer.usage)
             elif command == gpu_resident_ssh.root_script(gpu_external_guest.INSPECT):
@@ -663,7 +665,13 @@ def test_the_capabilities_of_every_kind():
 
     everywhere = {"gpu_selection", "packages", "reboot"}
     attached = {"volumes", "shared_volumes", "vpn"}
-    assert of("managed") == everywhere | attached | {"resize", "disk_protection", "delete_disk", "power"}
+    assert of("managed") == everywhere | attached | {
+        "resize",
+        "disk_protection",
+        "delete_disk",
+        "power",
+        "delete_instance",
+    }
     assert of("linked") == everywhere | attached
     assert of("external") == set()
     server = SimpleNamespace(management="external", gpu_count=2, instance_request={"packages": True})
