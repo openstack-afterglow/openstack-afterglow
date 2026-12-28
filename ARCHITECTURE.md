@@ -2756,9 +2756,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fcddbb418806d357792bcba31e2a4f326c1a3712c3282d87e2b9d062fe6e42da",
-  "reviewed_at": "2026-12-28T06:36:41Z",
-  "summary": "Document the authenticated HPC server clock and accessible toolbar display"
+  "source_sha256": "676d2ba7682964138b31ad33df263c5bef9f071a3c12adbb1c956c69d7b4de27",
+  "reviewed_at": "2026-12-28T06:38:50Z",
+  "summary": "Verify the typed clock scope and announce skew independently of page loading"
 }
 ```
 <!-- architecture-review:end -->

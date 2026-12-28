@@ -76,6 +76,7 @@
 		serverSample = null;
 		serverClock = null;
 		if (!token || !projectId) return;
+		const scope = { token, projectId };
 		const controller = new AbortController();
 		let sampling = false;
 		function tick() {
@@ -86,7 +87,7 @@
 			sampling = true;
 			const sent = performance.now();
 			try {
-				const body = await api.get<ServerClockResponse>('/api/v1/gpu-reservations/server-time', token, projectId, {
+				const body = await api.get<ServerClockResponse>('/api/v1/gpu-reservations/server-time', scope.token, scope.projectId, {
 					cache: 'no-store', signal: controller.signal, timeoutMs: 5_000, suppressAuthRedirect: true,
 				});
 				const sample = sampleServerClock(body, sent, performance.now());
@@ -939,7 +940,7 @@
 		{/if}
 	{/if}
 
-	<div role="status" class:sr-only={!serverClock?.skewed}>
+	<div aria-live="polite" aria-atomic="true" class:sr-only={!serverClock?.skewed}>
 		{#if serverClock?.skewed}<p class="text-xs text-state-warning-text">{tr('serverClock.skew')}</p>{/if}
 	</div>
 
