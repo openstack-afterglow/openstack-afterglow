@@ -2760,9 +2760,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9f483218e2818d4eb3ee5a3b2ca0ecc6313518fbe28b78a07d80761285d70091",
-  "reviewed_at": "2026-12-28T13:50:05Z",
-  "summary": "Merge resident package requests and approved apt templates (SQL145/146) onto 1.58.36; manager runs keep confirmed removals"
+  "source_sha256": "34bcccaad85b3550b4f7b3112f76b54d4c875f0328b81546c8e89bca91f56509",
+  "reviewed_at": "2026-12-28T14:21:59Z",
+  "summary": "Merge resident package requests and approved apt templates (SQL145/146) onto 1.58.37"
 }
 ```
 <!-- architecture-review:end -->

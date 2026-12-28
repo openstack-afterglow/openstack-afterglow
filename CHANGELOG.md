@@ -14,6 +14,13 @@
 - 시스템 관리자가 저장소 서명 키를 확인해 버전별 apt 템플릿을 게시할 수 있습니다(SQL 146). 예약자는 요청하고 도메인 매니저는 상주 Ubuntu/Debian 인스턴스에서 변경을 미리 확인한 뒤 설치합니다. 게스트의 apt 캐시 검색과 후보·설치 버전 조회를 지원합니다.
 - System administrators can publish versioned APT templates after verifying the repository signing key (SQL 146). Booked users can request them, and domain managers can preview changes before installation on resident Ubuntu/Debian instances. Guest APT cache search shows candidate and installed versions.
 
+## [1.58.37] - 2026-12-28 (UTC)
+
+### Fixed
+
+- 고성능 컴퓨팅 예약 화면 오른쪽 위에 서버 시각을 크게 표시합니다. 끝나거나 취소된 예약의 알림에서 진행 단계와 경과 시간을 없앴습니다.
+- The reservation page shows a large server clock at the top right; a finished or cancelled booking notice no longer shows steps or elapsed time.
+
 ## [1.58.36] - 2026-12-28 (UTC)
 
 ### Added
