@@ -14,6 +14,12 @@
 
 ### Changed
 
+- 이미지 스튜디오를 화면 전체를 쓰는 갤러리로 다시 설계했습니다. 이미지는 저장된 가로·세로 비율 그대로 자르지 않고 정렬된 행으로 보이며, 프롬프트·작성자·비용은 가리키거나 초점을 두었을 때와 큰 상세 화면에만 보입니다. 입력창은 아래에 작게 붙어 있다가 입력을 시작하면 화면 가운데(휴대폰은 전체 화면)로 올라와 모델·크기·품질·개수·스타일·고급 설정·공유를 고를 수 있고, `Esc`로 닫아도 초안이 남습니다. 진행·실패·취소 작업은 갤러리 타일로 보이며 "작업 결과"와 "이 브라우저의 작업" 영역은 없앴습니다.
+- Image Studio is now an edge-to-edge gallery: pictures keep their own aspect ratio in justified rows without cropping, details appear on hover, focus or in a large viewer, and a small docked prompt moves to a centered (full screen on phones) overlay with all options when you start typing. Running, failed and canceled jobs are tiles in the grid; the separate result and browser-job sections are gone.
+- 갤러리 이미지는 화면 근처에 온 것만 한 번에 최대 4개씩 내려받고, 받은 이미지는 탭을 바꿔도 다시 받지 않습니다. 완성된 이미지에는 점 효과 대신 단순한 자리 표시를 씁니다.
+- Gallery images download only near the viewport, at most four at a time, are not downloaded again after a tab switch, and use a plain placeholder instead of the dot effect.
+- 이미지 변형을 제공하는 Lumen이면 갤러리·작업 타일은 512px, 상세 화면과 새 결과는 1600px WebP를 받고 **다운로드**는 원본을 받습니다. 제공하지 않거나 요청이 거절되면 지금처럼 원본을 씁니다. 갤러리 이미지는 서버가 `private`로 표시한 경우에만 브라우저가 보관하고 `ETag`로 다시 확인하므로, 공유 해제·삭제는 이미 받은 화면에 최대 그 보관 시간(Lumen 기본 1시간)만큼 늦게 반영될 수 있습니다.
+- With a Lumen that offers image renditions, gallery and job tiles load 512px WebP copies, the viewer and new results 1600px copies, and Download saves the full file; otherwise the full file is used as before. The browser keeps a gallery image only when the server marks it private and revalidates it by ETag, so an unshare or delete can take up to that lifetime (one hour in Lumen) to reach a copy that is already loaded.
 - 토폴로지 화면(프로젝트·관리자)은 세 보기 모두 헤더 아래 화면을 그대로 채우고 페이지 스크롤이 생기지 않습니다. 80rem 폭 제한을 없애고, 개수와 레인 범례는 작업 영역 바닥글(범례는 팝오버)로 옮겼습니다.
 - 레인 보기는 작업 영역 안에서만 스크롤합니다. 네트워크 헤더 행은 위에, 리소스 열은 왼쪽에 고정되고 검색 줄은 그대로 남으며, 레인은 남는 폭을 나눠 갖습니다.
 - 캔버스·그리드 보기는 그리는 면이 영역을 가득 채웁니다. 창 크기나 사이드바를 바꾸면 화면을 다시 맞추고, 그 밖에는 확대·이동한 상태를 유지합니다. 캔버스 툴바는 한 줄(좁은 폭에서는 `생성` 메뉴)이며 범례·도움말은 면 위에 열립니다.

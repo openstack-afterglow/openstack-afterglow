@@ -955,7 +955,7 @@
 	"src/lib/components/chat/ImageStudio.svelte": {
 		"reason": "The translated style note displays the actual unchanged native Korean suffix sent to the provider so its preview never misrepresents the request.",
 		"lines": [
-			"<p id=\"studio-style-note\"><span class=\"style-note-label\">{t('imageStudio.styleLabel', { style: t(selectedStyle.labelKey) })}</span> {t('imageStudio.styleNote', { suffix: `스타일: ${selectedStyle.instruction}` })}</p>"
+			"<p id=\"studio-style-note\" class=\"muted\"><span>{t('imageStudio.styleLabel', { style: t(selectedStyle.labelKey) })}</span> {t('imageStudio.styleNote', { suffix: `스타일: ${selectedStyle.instruction}` })}</p>"
 		]
 	},
 	"src/lib/server/config.ts": {
