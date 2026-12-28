@@ -1,6 +1,6 @@
 import type { Locale } from '$lib/i18n/locales';
 import { DEFAULT_LOCALE, LOCALES, LOCALE_NATIVE_NAMES, isLocale } from '$lib/i18n/locales';
-import { isDocsPath } from './paths';
+import { isReadingPath } from './paths';
 
 export const docsLocales = LOCALES.map((id) => ({ id, name: LOCALE_NATIVE_NAMES[id] }));
 
@@ -30,9 +30,9 @@ export function docsHref(slug: string | undefined, locale: DocsLocale, url: URL)
 }
 
 export function docsContentHref(href: string, locale: DocsLocale, url: URL): string {
-	if (!href.startsWith('/docs')) return href;
+	if (!href.startsWith('/') || href.startsWith('//')) return href;
 	const target = new URL(href, url);
-	if (!isDocsPath(target.pathname)) return href;
+	if (!isReadingPath(target.pathname)) return href;
 	const tutorial = url.searchParams.get('tutorial');
 	if (tutorial === 'on' || tutorial === 'admin') target.searchParams.set('tutorial', tutorial);
 	return docsLanguageHref(target, locale);

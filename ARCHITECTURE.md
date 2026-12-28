@@ -1364,6 +1364,10 @@ Hero는 `LandingMotionGraphic kind="hero"`의 네 workload 탑이 하나의 기�
 
 ### 공개 사용자 문서
 
+`/services`는 `/docs`의 기능·API 참조와 별개인 공개 사용자 튜토리얼이다. `frontend/src/lib/services/catalog.ts`가 서비스별 문서 순서와 경로를 등록하며, `/services/[service]`는 첫 문서로 이동한다. 미등록 서비스·문서는 404다. 첫 서비스 `hpc`는 개요·개념·예약/접속·팁·문제 해결을 `ko`/`en`으로 제공하며 그 외 언어는 영어로 읽는다. 앱 메뉴에는 기존 9개 언어의 진입 문구를 사용한다. 볼륨과 MCP는 등록하지 않는다. 백엔드 API·스키마·권한 변경은 없다.
+
+`ReadingShell`과 `ReadingArticle`은 두 섹션이 공유한다. 도입부를 지난 뒤 고정 헤더, 세션별 사이드바 스크롤, viewport 20% 기준 현재 목차, 좁은 화면의 native dialog, 감소된 모션 및 건너뛰기 링크를 제공한다. 튜토리얼 하단에는 GitHub 도움말과 문서 순서에 따른 이전/다음 링크를 둔다. 예약 동작은 `1.58.35`와 동일한 dev `90b2f1d30` 소스로 검토했으며 실제 배포·GPU 실행이나 특정 `/mnt/data` 마운트를 보증하지 않는다.
+
 `frontend/src/routes/docs/`는 공개 `/docs` 허브와 `/docs/[slug]` 서비스 가이드를 SSR 및 client navigation으로 렌더링한다. `frontend/src/lib/docs/types.ts`의 typed static content와 `catalog.ts`가 시작하기·OpenStack core/추가 서비스·Afterglow 서비스의 단일 정본이며, 검색은 이름·키워드·준비 사항·본문·명령을 NFC/case-normalized AND 검색한다. 본문은 Svelte text node로 escape하고 별도 Markdown/HTML runtime·DB·문서 API를 만들지 않는다. 미등록 slug는 SvelteKit 404와 docs 전용 안내를 반환한다.
 
 `iamGuide.ts`는 공개 `/docs/iam`의 `IAM · 프로젝트 권한`에서 조직 manager·프로젝트의 실제 core 역할 연결과 네 서비스 공통 `reader` 조회/`member` 이상 생성·관리 모델을 설명한다. 서비스별16등급·30leaf의 별도 배정 안내와 가짜 서비스 상속 그래프를 제거한다. 사용자/private 소유권·원래 key/credential scope·자격 발급 GET·native 조회 장애·전역 관리 경계를 구분하고, 한국어 정본과8locale dictionary·검색·관련 문서 링크를 함께 유지한다. 현재 source 기본 정책 문서이며 운영 역할·정책·서비스 전환의 성공 증거는 아니다.
@@ -1378,7 +1382,7 @@ IAM 문서 추가의 scoped review는 HEAD+21개 문서 source/정확한 번역 
 
 `DocSection`·`DocStep`의 선택적 `screenshots`는 `DocScreenshot`의 공개 local `src`·필수 `alt`/`caption`·원본 `width`/`height`를 갖는다. `translateDocGuide`는 설명만 번역하고 경로·크기를 유지하며 검색은 그림 설명도 포함한다. 서비스 article이 공통 `DocScreenshot.svelte`로 figure·설명·한국어 화면/개인정보 가림 안내·안전한 새 탭 원본 링크를 렌더링한다. `frontend/static/docs/screenshots/`의 실제 캡처 42장은 15개 가이드의 세부 절차에 연결된다. 개인정보 제거는 공개 WebP 픽셀에 적용하고, 인증 세션·자원/API·DB·배포 경계는 바꾸지 않는다. 실제 조회/폼 캡처와 로컬 문서 렌더링 검증은 자원 생성·유료 호출·운영 배포 증거와 분리한다. 촬영 중 시각 문제와 한계는 [`docs/user-guide-visual-review.md`](docs/user-guide-visual-review.md)에 기록한다.
 
-`isDocsPath`의 정확한 `/docs` 및 slash-delimited descendants만 hooks/root layout/mockup에서 공개·project-independent reading으로 분류한다. 문서에서는 콘솔 chrome·project selection·auth recovery gate를 요구하지 않고 identity 검증/정기 refresh/announcement polling을 시작하지 않는다. 이전 콘솔 요청의 terminal 401이 문서 이동 뒤 도착해도 API client는 거부된 세션만 정리하며 문서를 로그인 화면으로 redirect하지 않는다. 기존 protected console·OpenStack/BFF 권한은 유지한다. 서버 public branch가 docs 404를 직접 반환하고, 로그인 상태의 404도 앱 셸 200으로 치환하지 않는다. 튜토리얼 docs 이동과 복귀는 기존 tab-scoped profile을 보존한다.
+`isReadingPath`의 정확한 `/docs`, `/services` 및 slash-delimited descendants만 hooks/root layout/mockup에서 공개·project-independent reading으로 분류한다. 문서에서는 콘솔 chrome·project selection·auth recovery gate를 요구하지 않고 identity 검증/정기 refresh/announcement polling을 시작하지 않는다. 이전 콘솔 요청의 terminal 401이 문서 이동 뒤 도착해도 API client는 거부된 세션만 정리하며 문서를 로그인 화면으로 redirect하지 않는다. 기존 protected console·OpenStack/BFF 권한은 유지한다. 서버 public branch가 docs 404를 직접 반환하고, 로그인 상태의 404도 앱 셸 200으로 치환하지 않는다. 튜토리얼 docs 이동과 복귀는 기존 tab-scoped profile을 보존한다.
 
 Landing navigation/hero/footer와 공통 console header/drawer/command palette의 `documentationNavItem`은 서비스/beta gate 없이 `/docs`로 이동한다. 선택 서비스의 guide 하단 console link만 현행 site-config 활성화 상태를 반영하며 가이드 본문은 항상 읽을 수 있다. 모든 guide는 현재 UI/API 작업과 외부 CLI 예시, 데이터/자격 안전 및 배포 한계를 구분한다. Header의 추가 Docs utility 때문에 search는 기존 compact trigger를 768–1279px까지 유지하고 1280px부터 viewport-centered input을 제공한다. 상세 ownership·편집 위치는 [`docs/user-guide.md`](docs/user-guide.md), 반응형·theme·focus 계약은 [`DESIGN.md`](DESIGN.md)에 기록한다. OpenStack·서비스 DB·deployment ownership에는 구조 영향이 없다.
 
@@ -2752,9 +2756,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d9d98ab7401764f8cb2e83901f391d3e99255335eefd4d878578c5d106bf7422",
-  "reviewed_at": "2026-12-28T04:53:58Z",
-  "summary": "Release 1.58.35: rootless Docker on existing and Spark servers"
+  "source_sha256": "efb499f69031404321cf4faea436da5f7e875c1949a682ca8e2f74f13c99786f",
+  "reviewed_at": "2026-12-28T09:07:15Z",
+  "summary": "Reviewed standalone bilingual HPC tutorials, public route boundaries and shared documentation reading layout against dev 90b2f1d30."
 }
 ```
 <!-- architecture-review:end -->

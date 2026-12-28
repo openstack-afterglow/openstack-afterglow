@@ -49,7 +49,7 @@
 	import { getLocale, initLocale, restoreKeyDebugMode, setLocale } from '$lib/i18n/runtime.svelte';
 	import LocaleSelect from '$lib/i18n/LocaleSelect.svelte';
 	import HeaderAccountControls from '$lib/components/HeaderAccountControls.svelte';
-	import { isDocsPath } from '$lib/docs/paths';
+	import { isReadingPath } from '$lib/docs/paths';
 	import { isProjectAgnosticPath } from '$lib/config/routes';
 	import { lumenSourceLoginPath } from '$lib/utils/lumenSourceNavigation';
 	import { storeLumenSourceContinuation } from '$lib/utils/mcpConsent';
@@ -74,7 +74,7 @@
 	const mockup = $derived(data.mockup);
 	const mockupAdminActive = $derived(mockup.active && mockup.profile === 'admin');
 	const publicRoutes = ['/', '/login', '/logout', '/signup', '/recover', '/auth/callback', '/oauth/claude/authorize', '/oauth/mcp/authorize'];
-	const isDocumentationRoute = $derived(isDocsPath($page.url.pathname));
+	const isDocumentationRoute = $derived(isReadingPath($page.url.pathname));
 	const authVerification = createAuthVerificationController();
 	let unreadFetchSerial = 0;
 	let unreadOwnerRevision = $state(0);
@@ -237,7 +237,7 @@
 		) {
 			const path = $page.url.pathname;
 			const nextPath =
-				(path.startsWith('/dashboard') || path.startsWith('/admin') || isDocsPath(path)) &&
+				(path.startsWith('/dashboard') || path.startsWith('/admin') || isReadingPath(path)) &&
 				isMockupPathAllowed(clientMockProfile, path)
 					? path
 					: getMockupHomePath(clientMockProfile);
@@ -356,7 +356,7 @@
 			const stored = sessionStorage.getItem(MOCKUP_SESSION_KEY);
 			if (isMockupProfileId(stored)) {
 				clientMockProfile = stored;
-				const nextPath = (location.pathname.startsWith('/dashboard') || location.pathname.startsWith('/admin') || isDocsPath(location.pathname)) && isMockupPathAllowed(stored, location.pathname)
+				const nextPath = (location.pathname.startsWith('/dashboard') || location.pathname.startsWith('/admin') || isReadingPath(location.pathname)) && isMockupPathAllowed(stored, location.pathname)
 					? location.pathname
 					: getMockupHomePath(stored);
 				const next = new URL(nextPath === location.pathname ? location.href : nextPath, location.origin);
@@ -398,7 +398,7 @@
 
 		const stopSessionRefresh = startSessionRefreshLifecycle({
 			getSession: () => ({
-				token: isDocsPath(location.pathname) ? null : $auth.token,
+				token: isReadingPath(location.pathname) ? null : $auth.token,
 				accessExpiresAt: $auth.accessExpiresAt,
 				isMock: mockup.active || isMockAuthActive(),
 				isLoggingOut: $logoutInProgress,

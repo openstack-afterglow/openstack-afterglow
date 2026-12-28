@@ -36,7 +36,8 @@ Afterglow는 현재 [DMS Cloud 연구 클라우드 제공 콘솔](https://cloud.
 
 | 문서 | 설명 |
 |---|---|
-| [사용자 서비스 가이드](user-guide.md) | 콘솔 `/docs`의 공개 사용자 문서와 서비스별 사용법 |
+| [서비스 튜토리얼](https://cloud.dmslab.re.kr/services?lang=ko) | 콘솔에서 서비스를 실제로 사용하는 절차와 문제 해결 |
+| [콘솔 기능 안내](user-guide.md) | 기능과 권한 참고 문서 |
 | [물리 서버 디스크 가져오기](p2v-import.md) | 오프라인 디스크 복제부터 비공개 이미지 등록·Cinder 부팅까지 |
 | [서비스별 사용자 IAM](user-guide.md#서비스별-사용자-iam) | manager·프로젝트 역할과 Waygate·Drover·Lumen·Palimpsest의 기능별 필요 권한 |
 | [Lumen API를 SDK로 사용하기](lumen-sdk.md) | 개인·서비스 키로 OpenAI·Anthropic·Google GenAI SDK와 curl에서 Lumen 모델 호출 |

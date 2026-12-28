@@ -12,21 +12,11 @@ Ubuntu 22.04 and 24.04 (`amd64`, `arm64`, including the Spark target) use the sa
 
 Open a fresh SSH login, then use Docker **without `sudo`**. The shell sets `DOCKER_HOST` and starts the user service if you have not selected a different Docker host/context. If using a non-login shell or an already open session:
 
-```sh
-systemctl --user daemon-reload
-systemctl --user start afterglow-docker.service
-export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/afterglow-docker/docker.sock"
-docker info
-docker run --rm alpine:3.22 id -u
-```
+See the [rootless Docker tutorial](https://cloud.dmslab.re.kr/services/hpc/tips?lang=en#rootless-docker) for user commands and a GPU example.
 
 The `docker info` security options should include `rootless`. Images, writable layers, volumes and container records are **per Linux account** under `~/.local/share/afterglow-docker`. Stopping the daemon or ending a booking does not delete that data. A later booking under the same Linux account may restart a saved container according to its restart policy. On a per-booking VM, normal VM/disk disposal still applies. The daemon lives under `user-<uid>.slice`; lingering is not enabled by Afterglow. The end report checks booking processes (including subordinate-UID namespaces), the managed socket and linger rather than trusting Docker's list or stopping an administrator daemon.
 
-On a supported NVIDIA host, the toolkit is installed only after Docker and only if a usable NVIDIA driver is detected. Transactions reject driver installs and removals, and reject upgrades with two exceptions: a distribution revision (same upstream version) of the `shadow` or `dbus` source packages that `uidmap`/`dbus-user-session` require (for example `login`/`passwd`), and the NVIDIA Container Toolkit packages while installing the toolkit. An existing toolkit is reused. The integration generates an isolated CDI spec for the rootless daemon, not the legacy `--gpus all` runtime path. It never changes the global `no-cgroups` flag, runs `nvidia-ctk runtime configure`, or restarts a rootful daemon. Use a CDI name corresponding to a GPU you were assigned; `all` is intended only when all listed GPUs were allocated to your booking. For example, with assigned GPU 0 and an architecture-compatible CUDA image:
-
-```sh
-docker run --rm --device=nvidia.com/gpu=0 nvidia/cuda:12.8.1-base-ubuntu24.04 nvidia-smi
-```
+On a supported NVIDIA host, the toolkit is installed only after Docker and only if a usable NVIDIA driver is detected. Transactions reject driver installs and removals, and reject upgrades with two exceptions: a distribution revision (same upstream version) of the `shadow` or `dbus` source packages that `uidmap`/`dbus-user-session` require (for example `login`/`passwd`), and the NVIDIA Container Toolkit packages while installing the toolkit. An existing toolkit is reused. The integration generates an isolated CDI spec for the rootless daemon, not the legacy `--gpus all` runtime path. It never changes the global `no-cgroups` flag, runs `nvidia-ctk runtime configure`, or restarts a rootful daemon.
 
 On a shared host where the existing per-booking device limit is enabled, an ancestor device-cgroup filter still applies to every descendant, including a delegated systemd scope or a rootless namespace. Adding a CDI device or using `--privileged` inside a rootless engine cannot grant access denied by that ancestor. The inherited filter is the security boundary, not the list printed by `nvidia-smi` or CDI. The existing policy remains unchanged if GPU limits are disabled; a per-booking VM sees hardware assigned by the hypervisor. Verify on hardware with a booked device that works and an unbooked device that is denied; the local CPU tests exercise a loopback SSH login and systemd user-slice teardown in a disposable guest container, not on a real server. They do not cover Spark, NVIDIA CDI execution, or AppArmor enforcement.
 

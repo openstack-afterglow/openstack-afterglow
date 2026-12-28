@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 기능·API 문서와 분리한 공개 `/services` 튜토리얼을 추가했습니다. 첫 서비스는 고성능 컴퓨팅 예약이며, 한국어·영어로 예약과 SSH 접속, GPU 및 rootless Docker 사용, 종료 전 결과 보관과 문제 해결을 안내합니다.
+- Added public service tutorials at `/services`, separate from feature and API docs. The first Korean and English guides cover HPC booking, SSH access, GPU and rootless Docker usage, saving results and troubleshooting.
+
 ## [1.58.35] - 2026-12-28 (UTC)
 
 ## [1.58.34] - 2026-12-27 (UTC)

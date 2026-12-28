@@ -4,7 +4,7 @@ import { createTrafficReporter, reporterConfig } from '$lib/server/trafficReport
 import { loadPublicSiteConfig } from '$lib/server/config';
 import type { PublicSiteConfig } from '$lib/types/siteConfig';
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE_SECONDS, isLocale, resolveLocale } from '$lib/i18n/locales';
-import { isDocsPath } from '$lib/docs/paths';
+import { isReadingPath } from '$lib/docs/paths';
 import { docsLocaleFromUrl } from '$lib/docs/locales';
 import { lumenSourceLoginPath } from '$lib/utils/lumenSourceNavigation';
 import { isReportableStatus, newErrorId, unexpectedErrorLogLine } from '$lib/utils/unexpectedError';
@@ -149,7 +149,7 @@ const securityHandle: Handle = async ({ event, resolve: resolveEvent }) => {
 	const securityHeaders = buildSecurityHeaders(siteConfig);
 	event.locals.siteConfig = siteConfig;
 	const preference = resolveLocale(event.cookies.get(LOCALE_COOKIE));
-	const isDocumentation = isDocsPath(event.url.pathname);
+	const isDocumentation = isReadingPath(event.url.pathname);
 	const locale = isDocumentation ? docsLocaleFromUrl(event.url, preference) : preference;
 	// Full document requests also support language selection without JavaScript.
 	// Data requests may be preloads: persist them only when the client renders the navigation.
@@ -198,7 +198,7 @@ const securityHandle: Handle = async ({ event, resolve: resolveEvent }) => {
 		PUBLIC_PATHS.includes(path) ||
 		PUBLIC_PREFIXES.some((prefix) => path.startsWith(prefix) && path.length > prefix.length) ||
 		CONSOLE_LOG_BOOTSTRAP_PATH.test(path) ||
-		isDocsPath(path) ||
+		isReadingPath(path) ||
 		path.startsWith('/_app/') ||
 		path.startsWith('/favicon') ||
 		path.startsWith('/logo') ||
