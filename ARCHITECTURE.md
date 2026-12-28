@@ -2761,8 +2761,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "34bcccaad85b3550b4f7b3112f76b54d4c875f0328b81546c8e89bca91f56509",
-  "reviewed_at": "2026-12-28T14:21:59Z",
-  "summary": "Merge resident package requests and approved apt templates (SQL145/146) onto 1.58.37"
+  "reviewed_at": "2026-12-28T15:13:16Z",
+  "summary": "Merge resident package requests and approved apt templates (SQL145/146) onto 1.58.37; correct the changelog on what bookers can request"
 }
 ```
 <!-- architecture-review:end -->
