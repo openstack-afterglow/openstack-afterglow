@@ -190,6 +190,55 @@ remove_account() {
     mark
 }
 
+# What a booking that is still open leaves behind: the GPU limit of its account and its entries in the job deny lists.
+# The accounts and their processes are gone by now. The live unit of a number that means somebody else is not touched.
+clean_limits() {
+    local file name target tmp number owner directory
+    for file in "$access"/*.denied; do
+        name=${file##*/} name=${name%.denied}
+        [[ -f $file && ! -L $file ]] && valid_name "$name" || continue
+        while IFS= read -r target; do
+            case $target in /etc/cron.deny | /etc/at.deny) ;; *) continue ;; esac
+            if [[ -f $target && ! -L $target ]] && grep -qxF -- "$name" "$target"; then
+                tmp=$(mktemp -- /etc/.afterglow-deny.XXXXXXXX) && cp -p -- "$target" "$tmp" || fail state_failed
+                grep -vxF -- "$name" "$target" > "$tmp" || :
+                mv -fT -- "$tmp" "$target" || fail state_failed
+            fi
+            if [[ -f $access/${target##*/}.created && ! -s $target ]]; then
+                rm -f -- "$target" "$access/${target##*/}.created" || fail state_failed
+            fi
+        done < "$file"
+        rm -f -- "$file" || fail state_failed
+        mark
+    done
+    for file in "$access"/*.gpu-limit; do
+        name=${file##*/} name=${name%.gpu-limit}
+        [[ -f $file && ! -L $file ]] && valid_name "$name" || continue
+        number=$(sed -n 's/^uid //p' "$file")
+        if [[ $number =~ ^[0-9]{4,10}$ ]]; then
+            directory=user-$number.slice.d
+            owner=$(getent passwd "$number" | cut -d: -f1)
+            if [[ ! $owner || $owner == "$name" ]]; then
+                # A slice in use keeps its last rules when the files only go away, so allow everything first.
+                timeout 25 systemctl --runtime set-property "user-$number.slice" DevicePolicy=auto DeviceAllow= \
+                    'DeviceAllow=char-* rwm' 'DeviceAllow=block-* rwm' >/dev/null 2>&1 ||
+                    ! active "user-$number.slice" || fail state_failed
+                rm -f -- "/run/systemd/system.control/$directory"/50-Device{Policy,Allow}.conf || fail state_failed
+                rmdir -- "/run/systemd/system.control/$directory" 2>/dev/null || :
+            fi
+            rm -f -- "/etc/systemd/system/$directory/40-afterglow-gpu-limit.conf" || fail state_failed
+            rmdir -- "/etc/systemd/system/$directory" 2>/dev/null || :
+        fi
+        rm -f -- "$file" || fail state_failed
+        mark
+    done
+    local boot=/etc/systemd/system/afterglow-gpu-limit.service
+    if [[ -f $boot && ! -L $boot ]] && grep -q '^# Written by Afterglow' "$boot"; then
+        rm -f -- "/etc/systemd/system/multi-user.target.wants/${boot##*/}" "$boot" /dev/afterglow-gpu-limit-test ||
+            fail state_failed
+    fi
+}
+
 clean_accounts() {
     local file name kind path
     install -d -m 0700 -- "$base/accounts" "$base/home-identities" "$base/kept-dirs" || fail state_failed
@@ -671,12 +720,14 @@ clean() {
     # First, so that nothing is gone yet when the key cannot be used.
     add_login
     clean_accounts
+    clean_limits
     clean_sshd
     clean_volumes
     clean_shared
     clean_packages
     if [[ -d $access ]]; then
         rm -f -- "$access"/*.{uid,identity,home,new-home,creating,reservation,expires,sshd-pending,env-removed} \
+            "$access"/*.{gpu-state,grace,post,ending,grace-closed,end.json,before.json} "$access/gpu-limit.sh" \
             "$access"/*.conf.old "$access/lock" || fail state_failed
         if rmdir -- "$access" 2>/dev/null; then say 'removed access_state -'; fi
     fi

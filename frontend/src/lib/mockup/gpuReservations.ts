@@ -32,7 +32,7 @@ interface Example {
 }
 interface Booking { id: string; resident: string; user: string; start: number; end: number; mine: boolean; status?: string; note: string | null }
 interface MockLoan { id: string; volume: string; name: string; size: number; created: number; made: boolean; released: boolean }
-interface Store { revision: number; examples: Example[]; bookings: Booking[]; loans: MockLoan[]; downloaded: boolean; disconnects: Map<string, DisconnectStatus> }
+interface Store { revision: number; examples: Example[]; bookings: Booking[]; loans: MockLoan[]; downloaded: boolean; disconnected: Map<string, DisconnectStatus> }
 
 let store: Store | null = null;
 
@@ -45,7 +45,7 @@ function data(): Store {
 		linked: false, state: 'ready', project: 'mock-admin-project', disk: 160, kept: null, ...over,
 	});
 	store = {
-		revision: getMockupRevision(), downloaded: false, loans: [], disconnects: new Map(),
+		revision: getMockupRevision(), downloaded: false, loans: [], disconnected: new Map(),
 		examples: [
 			example('1', { ip: '203.0.113.21', kept: { snapshots: 3, backups: 2 } }),
 			example('2', { vpn: true }),

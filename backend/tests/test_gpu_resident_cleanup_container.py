@@ -47,7 +47,7 @@ class Afterglow:
 
     def grant(self, user, key):
         booking = str(uuid4())
-        assert self.access("grant", user, booking, LATER, "0", key=key) == 0
+        assert self.access("grant", user, booking, LATER, "", key=key) == 0
         return booking
 
     def send(self, *arguments):
@@ -591,3 +591,29 @@ def test_cleanup_keeps_a_cluster_with_an_unrecorded_node(machine):  # noqa: F811
     assert {"what": "cluster", "name": None} in state["kept"]
     assert machine.shell("cat /tmp/configfs/afterglow/node/n9/ipv4_address").strip() == "10.0.0.9"
     assert machine.shell("sha256sum /etc/ocfs2/cluster.conf; nft -s list table inet afterglow_shared") == original
+
+
+# The login windows around a booking: their state and deny policies go with the management, also while they are open.
+@pytest.mark.parametrize("window", ["before", "after", "withdrawn_before"])
+def test_the_manual_command_ends_an_open_login_window(machine, window):  # noqa: F811
+    before = snapshot(machine)
+    afterglow = Afterglow(machine)
+    afterglow.setup()
+    booking = str(uuid4())
+    devices = "none" if window != "after" else ""
+    assert afterglow.access("grant", "alice", booking, LATER, "", devices, key="alice") == 0
+    if window == "after":
+        assert afterglow.access("post", "alice", booking, LATER, "all", key="alice") == 0
+    if window == "withdrawn_before":
+        assert afterglow.access("revoke", "alice", booking, "all", "pre") == 0
+    else:
+        assert machine.works("alice", "alice")
+        assert "afterglow-gpu-limit" in machine.shell("ls /etc/systemd/system")
+
+    command = cleanup.manual_command(OWN, own=1, public_key=afterglow.key)
+    done = machine.ssh("person1", "people", "bash -s", stdin=command)
+    assert done.returncode == 0, done.stderr
+
+    assert not machine.works("alice", "alice")
+    assert machine.shell("ls -d /var/lib/afterglow-resident-access 2>/dev/null || echo none").strip() == "none"
+    same(before, snapshot(machine), except_for=("/home/afterglow-kept",))

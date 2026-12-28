@@ -91,7 +91,7 @@ class Machine:
         )  # fmt: skip
         docker(
             "run", "-d", "--name", self.name, "--label", LABEL, "--cgroupns=private", "--cap-add", "SYS_ADMIN",
-            "--cap-add", "NET_ADMIN", "--security-opt", "apparmor=unconfined", "--security-opt", "seccomp=unconfined",
+            "--cap-add", "NET_ADMIN", "--cap-add", "SYS_PTRACE", "--security-opt", "apparmor=unconfined", "--security-opt", "seccomp=unconfined",
             "--tmpfs", "/run", "--tmpfs", "/run/lock", "-p", "127.0.0.1::22", image,
         )  # fmt: skip
         self.booted()
