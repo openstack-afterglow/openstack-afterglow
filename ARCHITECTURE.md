@@ -2762,9 +2762,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ffb5817b6a112d5258b205bddb0512f03bf1b14498f0ca9b819d011a75e2f53a",
-  "reviewed_at": "2026-12-28T14:10:24Z",
-  "summary": "Review shared table facets, in-table list states and retained search on dev 1.58.37"
+  "source_sha256": "a7e36badfe136c978cc78d33d06041a424c31e6d20c2cf3cd22c0ed96b0dfbba",
+  "reviewed_at": "2026-12-28T14:16:24Z",
+  "summary": "Verify revived table facets, administrative directories and retained scoped searches on dev 1.58.37"
 }
 ```
 <!-- architecture-review:end -->

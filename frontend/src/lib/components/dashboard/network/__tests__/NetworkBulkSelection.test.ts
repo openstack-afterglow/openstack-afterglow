@@ -265,7 +265,7 @@ describe('network bulk selection controls', () => {
     const openFilters = async () => fireEvent.click([...document.querySelectorAll<HTMLElement>('.table-controls.compact button')].at(-1)!);
     await openFilters();
     await fireEvent.change(sortBy(), { target: { value: (sheet().getByRole('option', { name: address }) as HTMLOptionElement).value } });
-    await fireEvent.click(sheet().getByRole('button', { name: tc('actions.close') }));
+    await fireEvent.click(sheet().getByRole('button', { name: tc('table.showRows', { count: '1' }) }));
     await panel.rerender({ ...props, pools: [] });
     expect(screen.queryByText('10.0.0.2:80')).toBeNull();
     await panel.rerender({ ...props, pools: structuredClone(pools) });
@@ -274,7 +274,7 @@ describe('network bulk selection controls', () => {
     expect(sortBy().selectedOptions[0].textContent).toBe(address);
     await fireEvent.click(sheet().getByRole('button', { name: addressFilter }));
     expect(addressSection().getByRole('checkbox')).toBeTruthy();
-    await fireEvent.click(sheet().getByRole('button', { name: tc('actions.close') }));
+    await fireEvent.click(sheet().getByRole('button', { name: tc('table.showRows', { count: '1' }) }));
     expect(screen.getByText('10.0.0.2:80')).toBeTruthy();
   });
 });

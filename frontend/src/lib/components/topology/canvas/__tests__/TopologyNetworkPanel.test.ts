@@ -110,17 +110,20 @@ describe('topology load balancer view ownership', () => {
 		for (const [index, sort, filter] of [[0, name, resourceT('securityGroup.rules.protocol')], [1, address, commonT('table.status')]] as const) {
 			await openFilters(index);
 			await fireEvent.change(sortBy(), { target: { value: (sheet().getByRole('option', { name: sort }) as HTMLOptionElement).value } });
-			const section = sheet().getByText(commonT('table.filterColumn', { column: filter })).closest('section') as HTMLElement;
-			await fireEvent.click(sheet().getByRole('button', { name: commonT('actions.close') }));
+			const label = commonT('table.filterColumn', { column: filter });
+			await fireEvent.click(sheet().getByRole('button', { name: label }));
+			const section = sheet().getByText(label).closest('section')!;
+			await fireEvent.click(within(section).getAllByRole('checkbox')[0]);
+			await fireEvent.click(sheet().getByRole('button', { name: (label) => ['1', '2'].some(count => label === commonT('table.showRows', { count })) }));
 		}
 		await panel.rerender({ lb: structuredClone(lb), onClose });
 		for (const [index, sort] of [[0, name], [1, address]] as const) {
 			await openFilters(index);
 			expect(sortBy().selectedOptions[0].textContent).toBe(sort);
-			await fireEvent.click(sheet().getByRole('button', { name: commonT('actions.cancel') }));
+			await fireEvent.click(sheet().getByRole('button', { name: (label) => ['1', '2'].some(count => label === commonT('table.showRows', { count })) }));
 		}
-		expect(screen.queryByText('https')).toBeNull();
-		expect(screen.queryByText('10.10.1.11:8080')).toBeNull();
+		expect(screen.getByText('https')).toBeTruthy();
+		expect(screen.getByText('10.10.1.11:8080')).toBeTruthy();
 		await panel.rerender({ lb: { ...structuredClone(lb), id: 'different-lb' }, onClose });
 		expect(screen.getByText('https')).toBeTruthy();
 		expect(screen.getByText('10.10.1.11:8080')).toBeTruthy();

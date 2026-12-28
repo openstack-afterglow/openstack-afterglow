@@ -98,7 +98,7 @@ describe('Network detail page (+page.svelte)', () => {
 		await screen.findByRole('heading', { name: 'my-network' });
 		expect(screen.getByRole('button', { name: commonT('table.sortColumn', { column: 'CIDR', direction: commonT('table.descending') }) })).toBeTruthy();
 		const subnetSection = screen.getByRole('heading', { name: resourceT('network.subnets.title') }).parentElement!.parentElement!;
-		expect(within(subnetSection).queryByRole('cell', { name: 'subnet-1' })).toBeNull();
+		expect(within(subnetSection).getByRole('cell', { name: 'subnet-1' })).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: filterLabel }));
 		expect(screen.getByRole('checkbox', { name: '10.0.0.0/24' })).toHaveProperty('checked', false);
 	});

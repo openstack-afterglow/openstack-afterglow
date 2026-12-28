@@ -69,7 +69,7 @@ it('adds multiple selected users using individually scoped authorized requests',
   const second = { ...candidate, id: 'b2222222-2222-4222-8222-222222222222', email: 'second@example.test' };
   const original = mocks.get.getMockImplementation()!;
   mocks.get.mockImplementation((path: string) => path === '/api/v1/admin/domains/domain-a/members'
-    ? Promise.resolve({ domain_id: 'domain-a', items: [candidate, second] }) : path === '/api/v1/admin/groups/directory' ? Promise.resolve(directory([group, alternate])) : original(path));
+    ? Promise.resolve({ domain_id: 'domain-a', items: [candidate, second] }) : original(path));
   mocks.put.mockResolvedValue({});
   render(Page);
   await screen.findByText(group.name);

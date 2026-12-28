@@ -219,7 +219,7 @@ describe('consumer instance list lifecycle safety', () => {
 		await fireEvent.keyDown(menu, { key: 'Escape' });
 		expect(screen.getAllByRole('button', { name: /^vm-\d\d$/ })).toHaveLength(5);
 		expect(screen.queryByText(t('list.emptyTitle'))).toBeNull();
-		await fireEvent.click(screen.getByRole('button', { name: t('list.clearFilters') }));
+		await filterRows('');
 		expect(screen.getAllByRole('button', { name: /^vm-\d\d$/ })).toHaveLength(10);
 		expect(mocks.post).not.toHaveBeenCalled();
 	});

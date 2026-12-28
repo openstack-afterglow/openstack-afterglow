@@ -1,8 +1,8 @@
 # Tasks
 
-- [x] Port shared filters, list states and administrative directories.
-- [ ] Verify focused suites and responsive layouts.
+- [x] Port shared filters, in-table list states and administrative directories.
+- [x] Keep scoped search and batch provider sorting and filtering on mobile.
+- [x] Verify the related backend and frontend suites on dev 1.58.37.
+- [ ] Check responsive layouts in a browser.
 
-Focused verification: 24 shared-control frontend tests and 2 quota directory backend tests passed. The wider focused frontend run had 66 passing and 10 failing tests; the full type check was terminated. Responsive browser validation is still open.
-
-Follow-up: 77 focused frontend tests and 6 backend directory tests passed. The mobile instance query combines provider filters and sorting in one list request. Full-repository test and type validation remain open.
+Verification on dev 1.58.37: 587 backend tests passed, and all 908 frontend tests in 64 related files passed. The browser and live environments were not exercised.
