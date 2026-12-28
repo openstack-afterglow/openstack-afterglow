@@ -66,4 +66,4 @@ bash $s/rootless-users.sh remove alice   # one account; it is not enrolled again
 bash $s/rootless-users.sh remove-all     # every account; withdrawing the server does this too
 ```
 
-`remove-all` alone is undone by the next timer run; disconnecting the server disables rootless provisioning first. Subordinate ranges are deleted only while the account has no rootless/Podman data or daemon; otherwise they stay recorded. A context the user changed or has selected is kept. Running daemons and data in home directories are never stopped or deleted.
+`remove-all` alone is undone by the next timer run; disconnecting the server disables rootless provisioning first. Subordinate ranges are deleted only while the account has no rootless/Podman data or daemon; otherwise they stay recorded. A context the user changed or has selected is kept. A `~/.docker` that only the context brought with it is removed while it is empty. Running daemons and data in home directories are never stopped or deleted.

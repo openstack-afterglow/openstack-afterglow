@@ -2754,9 +2754,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "eec20249bb2ff08fdbebe7c2156efebe029fa4c7802deeb57c7154c2412ee453",
-  "reviewed_at": "2026-12-28T06:46:54Z",
-  "summary": "Guest test for existing-account rootless Docker; architecture unchanged"
+  "source_sha256": "a4cb2ac6fe99505a5c428497b2ffbb1816ad57d44e80d4cebdaa6ef787c8586a",
+  "reviewed_at": "2026-12-28T07:42:31Z",
+  "summary": "Rootless Docker for existing accounts: detach helper commands from the terminal, stop enrolling after withdrawal, remove the empty CLI directory it created"
 }
 ```
 <!-- architecture-review:end -->

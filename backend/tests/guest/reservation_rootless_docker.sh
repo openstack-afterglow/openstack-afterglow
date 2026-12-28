@@ -279,8 +279,11 @@ bash "$state/rootless-users.sh" remove erin
 ! compgen -G "$state/users/erin-*" >/dev/null || fail 'the record of erin stayed'
 ! compgen -G '/etc/afterglow-rootless/users/erin-*' >/dev/null || fail 'erin stayed enrolled'
 [[ ! -e /home/erin/.docker/contexts/meta/$(printf rootless | sha256sum | cut -d' ' -f1) ]] || fail 'the context of erin stayed'
+[[ ! -e /home/erin/.docker ]] || fail 'the empty configuration directory of erin stayed'
 systemctl start afterglow-reservation-tools.service
 ! compgen -G '/etc/afterglow-rootless/users/erin-*' >/dev/null || fail 'a removed account was enrolled again'
+# What a user put into the configuration directory afterwards keeps it.
+as dana 'echo "{}" > ~/.docker/config.json'
 withdraw=$(cat /t/withdraw.sh)
 bash -c "$withdraw"
 ! compgen -G '/etc/afterglow-rootless/users/*' >/dev/null || fail 'withdraw left enrollments'
@@ -291,6 +294,8 @@ for kind in uid gid; do
 done
 grep -q '^carol:' /etc/subuid /etc/subgid && fail 'the unused range of carol stayed'
 ! compgen -G "$state/users/carol-*" >/dev/null || fail 'the record of carol stayed'
+[[ ! -e /home/carol/.docker ]] || fail 'the empty configuration directory of carol stayed'
+[[ -f /home/dana/.docker/config.json ]] || fail 'the own configuration of dana is gone'
 grep -q '^dana:' /etc/subuid || fail 'the range under the rootless data of dana was taken away'
 grep -q '^subuid ' "$state"/users/dana-* || fail 'the kept range of dana is no longer recorded'
 grep -q '^subuid ' "$state"/users/bob-* 2>/dev/null && fail 'bob had a range of his own'

@@ -24,10 +24,12 @@ install -d -m 0700 "$access"
 exec 7>>"$access/lock"
 flock -w 30 7
 
-as_user() { # uid gid home command...; nothing of root's environment, and root never follows a path inside a home
+# Nothing of root's environment or terminal (an administrator may run this by hand), and root never follows a path
+# inside a home.
+as_user() { # uid gid home command...
     local uid=$1 gid=$2 home=$3
     shift 3
-    timeout 20 setpriv --reuid="$uid" --regid="$gid" --init-groups --inh-caps=-all \
+    timeout 20 setsid -w setpriv --reuid="$uid" --regid="$gid" --init-groups --inh-caps=-all \
         env -i -C / HOME="$home" PATH=/usr/bin:/bin LC_ALL=C "$@" </dev/null 7>&-
 }
 
@@ -122,6 +124,13 @@ remove() { # record
             keep=1
         fi
     fi
+    # The configuration directory that the context brought with it, and only while nothing else is in it.
+    if ! grep -q '^context ' "$record" && grep -qxF 'directory .docker' "$record"; then
+        # shellcheck disable=SC2016
+        as_user "$uid" "$gid" "$home" sh -c \
+            'rmdir "$HOME/.docker/contexts/meta" "$HOME/.docker/contexts" "$HOME/.docker"' >/dev/null 2>&1 || :
+        sed -i '/^directory /d' "$record"
+    fi
     if [[ -e $home/.local/share/afterglow-docker || -e $home/.local/share/containers || -e $home/.local/share/docker ]] ||
         pgrep -u "$uid" -f 'rootlesskit|dockerd|podman' >/dev/null; then
         if grep -qE '^sub[ug]id ' "$record"; then keep=1; fi
@@ -164,7 +173,8 @@ remove-all)
 *) exit 64 ;;
 esac
 
-[[ -d $markers && ! -L $markers ]] || exit 0
+# Checked under the lock: a withdrawal may have started while this run was waiting for it.
+[[ -d $markers && ! -L $markers && ! -e $state/rootless-disabled ]] || exit 0
 uid_min=$(awk '$1 == "UID_MIN" {v = $2} END {print v ? v : 1000}' /etc/login.defs)
 uid_max=$(awk '$1 == "UID_MAX" {v = $2} END {print v ? v : 60000}' /etc/login.defs)
 failed=0 seen=' '
