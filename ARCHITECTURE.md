@@ -2758,9 +2758,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "46237c1423f5f40007400727939572816924213a8141fec77343e9cb77cc332c",
-  "reviewed_at": "2026-12-28T10:32:25Z",
-  "summary": "1.58.36 integration: booking start-on-time worker, server clock, 15-minute granularity, GPU selection by UUID"
+  "source_sha256": "069346bb3a0f849d29d72a2c27e437cce10fbf2242c5dbc9d8373d15f9a0009d",
+  "reviewed_at": "2026-12-28T11:13:00Z",
+  "summary": "Release 1.58.36 integration: quarter-hour times in the MariaDB booking race tests; architecture description unchanged."
 }
 ```
 <!-- architecture-review:end -->
