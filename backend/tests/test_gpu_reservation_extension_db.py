@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.models.activity import ActivityLog
 from app.models.db import (
+    GpuBookingAccessWindow,
     GpuBookingQuota,
     GpuReservation,
     GpuReservationCapacityLock,
@@ -64,6 +65,7 @@ async def _reset(url):
     """Drop what the shared fixture creates; the referencing tables come after the ones they refer to."""
     engine = create_async_engine(url)
     async with engine.begin() as conn:
+        await conn.run_sync(lambda sync: GpuBookingAccessWindow.__table__.drop(sync, checkfirst=True))
         for model in reversed(TABLES):
             await conn.run_sync(lambda sync, table=model.__table__: table.drop(sync, checkfirst=True))
     await engine.dispose()

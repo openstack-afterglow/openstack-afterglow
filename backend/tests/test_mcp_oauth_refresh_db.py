@@ -864,7 +864,9 @@ async def test_browser_access_lists_omit_revocations_without_crossing_owner_scop
         for record in response.json():
             assert record["owner_project_name"] == f"Saved {record['owner_project_id']}"
             assert record["project_ids"] == [record["owner_project_id"]]
-            assert record["projects"] == [{"id": record["owner_project_id"], "name": record["owner_project_name"]}]
+            (project,) = record["projects"]
+            assert (project["id"], project["name"]) == (record["owner_project_id"], record["owner_project_name"])
+            assert project["operations"] == ["read"]
             domain_id = {"project": "domain-a", "foreign-project": "domain-b"}.get(record["owner_project_id"])
             assert record["authorization_domain_id"] == (domain_id if source == "oauth" else None)
             assert record["authorization_domain_name"] == (

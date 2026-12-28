@@ -2786,9 +2786,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "00064ba211f1e41c5478094dfe1e814aced29f27cb5eadbbf1fc9ca2b3e3a395",
-  "reviewed_at": "2026-12-28T14:13:09Z",
-  "summary": "Release 1.58.38: booking access window, volumes, image studio, topology, MCP docs"
+  "source_sha256": "e8ff5daf77342c25a8362ff293e6ca24196077c4f7c4cfd73eb283efd31167e4",
+  "reviewed_at": "2026-12-28T14:51:10Z",
+  "summary": "Release 1.58.38 test fixtures and release notes data"
 }
 ```
 <!-- architecture-review:end -->
