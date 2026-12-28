@@ -12,6 +12,7 @@ from app.models.gpu_reservations import (
     CreateGpuReservationRequest,
     CreateResidentReservationRequest,
     ExtendGpuReservationRequest,
+    on_step,
 )
 from app.services import gpu_reservation_extension, gpu_reservations, gpu_resident, gpu_resident_status
 from app.services.mcp_control_plane.registry_types import (
@@ -259,6 +260,7 @@ async def _cancel(context: ConsumerCloudContext, args: BookingId) -> Booking:
 
 async def _create_preview(context: ConsumerCloudContext, args: Create) -> McpMutationPreview:
     async with _actor(context, write=True) as (_, actor):
+        gpu_reservations.require_step(args.booking.starts_at, args.booking.ends_at)
         settings = await gpu_resident.get_settings(actor, booking_only=True)
         resident = isinstance(args.booking, CreateResidentReservationRequest)
         expected_mode = "resident" if resident else "on_demand"
@@ -284,9 +286,13 @@ async def _extend_preview(context: ConsumerCloudContext, args: Extend) -> McpMut
     async with _actor(context, write=True) as (conn, actor):
         row = await _own(actor, args)
         options = await gpu_reservation_extension.options(conn, actor, str(args.reservation_id))
-        if not options["extendable"] or not datetime.fromisoformat(
-            row["ends_at"]
-        ) < args.extension.ends_at <= datetime.fromisoformat(options["latest_ends_at"]):
+        if (
+            not options["extendable"]
+            or not datetime.fromisoformat(row["ends_at"])
+            < args.extension.ends_at
+            <= datetime.fromisoformat(options["latest_ends_at"])
+            or not on_step(args.extension.ends_at)
+        ):
             raise ValueError("Reservation request refused: requested extension is not currently available")
     return McpMutationPreview(
         resource_identity=row["reservation_id"],
@@ -354,7 +360,8 @@ def _write(name, description, arguments, handler, preview, *, destructive=False)
 ENTRIES = (
     _read(
         "availability_list",
-        "List domain bookable resources and advisory whole-resource free windows (up to seven days).",
+        "List domain bookable resources and advisory whole-resource free windows (up to seven days). "
+        "Bookings use quarter hours; round a window start up and its end down.",
         Window,
         Availability,
         _availability,
@@ -375,11 +382,18 @@ ENTRIES = (
     ),
     _write(
         "create",
-        "Create a resident or on-demand high-performance computing booking. Supply a stable booking.reservation_id for retries.",
+        "Create a resident or on-demand high-performance computing booking. Start and end are on a quarter hour "
+        "(minute 00, 15, 30 or 45), at least 15 minutes apart and at most 48 hours. Supply a stable booking.reservation_id for retries.",
         Create,
         _create,
         _create_preview,
     ),
-    _write("extend", "Extend your own active booking to a new end time.", Extend, _extend, _extend_preview),
+    _write(
+        "extend",
+        "Extend your own active booking to a new end time on a quarter hour.",
+        Extend,
+        _extend,
+        _extend_preview,
+    ),
     _write("cancel", "Cancel your own unstarted booking.", BookingId, _cancel, _cancel_preview, destructive=True),
 )

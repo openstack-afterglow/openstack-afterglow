@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 
+from app.models.gpu_reservations import floor_to_step
 from app.services.mcp_control_plane import registry, transport
 from app.services.mcp_control_plane import tools_reservations as tools
 
@@ -42,7 +43,7 @@ async def test_connection_is_project_and_user_bound_and_projects_safe_fields(act
             "reservation_id": booking,
             "status": "active",
             "vpn_required": False,
-            "ends_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+            "ends_at": (floor_to_step(datetime.now(UTC)) + timedelta(hours=1)).isoformat(),
             "access": {"user": "user", "host": "192.0.2.1", "command": "ssh user@192.0.2.1", "unexpected": "private"},
         }
     )
@@ -64,7 +65,7 @@ async def test_connection_is_project_and_user_bound_and_projects_safe_fields(act
 @pytest.mark.asyncio
 async def test_cancel_requires_matching_preview_and_project_consent(actor_connection, monkeypatch):
     booking = str(uuid4())
-    now = datetime.now(UTC).isoformat()
+    now = floor_to_step(datetime.now(UTC)).isoformat()
     row = {
         "reservation_id": booking,
         "status": "scheduled",
@@ -112,7 +113,7 @@ async def test_reservation_read_service_storage_isolates_user_and_project(actor_
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    now = datetime.now(UTC)
+    now = floor_to_step(datetime.now(UTC))
     records = {
         ("user", "project", "domain"): str(uuid4()),
         ("other-user", "project", "domain"): str(uuid4()),
@@ -190,7 +191,7 @@ def _row(booking, start, end, status="scheduled"):
 async def test_create_previews_then_dispatches_to_the_matching_service(actor_connection, monkeypatch, mode):
     bind, claim = _mutation_harness(monkeypatch)
     booking, resident = str(uuid4()), str(uuid4())
-    start = datetime.now(UTC).replace(microsecond=0) + timedelta(days=1)
+    start = floor_to_step(datetime.now(UTC)) + timedelta(days=1)
     end = start + timedelta(hours=1)
     request = {"reservation_id": booking, "starts_at": start.isoformat(), "ends_at": end.isoformat()}
     if mode == "resident":
@@ -224,7 +225,7 @@ async def test_create_previews_then_dispatches_to_the_matching_service(actor_con
 async def test_extend_previews_own_booking_and_rejects_changed_arguments(actor_connection, monkeypatch):
     bind, claim = _mutation_harness(monkeypatch)
     booking = str(uuid4())
-    start = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=5)
+    start = floor_to_step(datetime.now(UTC)) - timedelta(minutes=15)
     end = start + timedelta(hours=1)
     later = end + timedelta(hours=1)
     own = AsyncMock(return_value=_row(booking, start, end, "active"))
@@ -243,7 +244,7 @@ async def test_extend_previews_own_booking_and_rejects_changed_arguments(actor_c
     preview = await transport._call_tool(name, args)
     claim.assert_not_called()
     extend.assert_not_called()
-    shorter = {"ends_at": (later - timedelta(minutes=1)).isoformat()}
+    shorter = {"ends_at": (later - timedelta(minutes=15)).isoformat()}
     with pytest.raises(ValueError, match="does not match"):
         await transport._call_tool(name, {**args, "extension": shorter, "confirmation": preview["confirmation"]})
     extend.assert_not_called()

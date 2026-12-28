@@ -194,6 +194,8 @@ async def register(env, **fields):
 async def tick(times=1, *, start=NOW):
     for index in range(times):
         await gpu_resident.resident_tick(now=start + timedelta(minutes=index))
+        await gpu_resident.access_tick(now=start + timedelta(minutes=index))
+        await gpu_resident.resident_work_tick(now=start + timedelta(minutes=index))
 
 
 async def read(env, resident_id):
@@ -450,6 +452,8 @@ async def settle(env, resident_id):
     """Run until ready; a creation is repeated only after its outcome has had time to appear."""
     for index in range(1, 40):
         await gpu_resident.resident_tick(now=NOW + timedelta(minutes=index))
+        await gpu_resident.access_tick(now=NOW + timedelta(minutes=index))
+        await gpu_resident.resident_work_tick(now=NOW + timedelta(minutes=index))
         if (await read(env, resident_id)).status == "ready":
             return
     raise AssertionError((await read(env, resident_id)).last_error_code)
@@ -771,3 +775,11 @@ def test_management_sources_are_explicit_canonical_ipv4_networks():
     for network, sources in (("net 1", ""), ("a,b", ""), ("", "0.0.0.0/0"), ("", "::1"), ("", "172.30.0.1/16")):
         with pytest.raises(ValueError):
             settings(network, sources)
+
+
+@pytest.fixture(autouse=True)
+def _any_minute(monkeypatch):
+    """These bookings start "now"; the quarter-hour grid is tested in test_gpu_reservation_quarter_hour."""
+    from app.services import gpu_reservations
+
+    monkeypatch.setattr(gpu_reservations, "require_step", lambda *_: None)

@@ -477,3 +477,11 @@ async def test_the_whole_life_of_a_server_sends_no_restart(lab, guest):  # noqa:
     others = [command for command in lab.server.commands if PACKAGES not in command]
     assert len(others) > 5 and not any(RESTARTS.search(command) for command in others)
     assert guest.told and {kind for kind, _ in guest.told} == {"check", "run"}
+
+
+@pytest.fixture(autouse=True)
+def _any_minute(monkeypatch):
+    """The booking starts "now"; the quarter-hour grid is tested in test_gpu_reservation_quarter_hour."""
+    from app.services import gpu_reservations
+
+    monkeypatch.setattr(gpu_reservations, "require_step", lambda *_: None)

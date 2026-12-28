@@ -662,6 +662,7 @@ async def create_resident_reservation(
     project_id, domain_id, user_id = _scope(token_info)
     now = base._clock()
     start, end = _window(request, now)
+    base.require_step(start, end)
     await base._verify_project_writer(project_id, user_id)
     await base._verify_project_domain(project_id, domain_id)
     public_key, github = await _resolve_access(conn, token_info, request, str(request.reservation_id))
@@ -767,6 +768,7 @@ async def update_resident_reservation(
         resident = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True)
         if resident is None or resident.domain_id != domain_id or resident.status == "removing":
             raise HTTPException(404, "gpu_resident_not_found")
+        base.require_step(start, end, row)
         if row.starts_at != base._db_time(start) and gpu_resident_power.switched(resident):
             base.require_lead(start, base._clock())
         indices = _validate_gpu_indices(request.gpu_indices, resident.gpu_count)
