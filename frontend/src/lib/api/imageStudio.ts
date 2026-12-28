@@ -148,6 +148,14 @@ export const imageStudioApi = {
 		if (!response.ok) throw new ApiError(response.status, t('imageStudioApi.requestFailed', { status: response.status }));
 		return response.blob();
 	},
+	/**
+	 * The only source of gallery grid images. It returns the original file: the API has no
+	 * thumbnail yet. Plug a preview endpoint in here and set `thumbnail` to true, so the grid
+	 * and the detail viewer are cached apart.
+	 */
+	galleryThumbnail(runId: string, asset: ImageGalleryAsset): { thumbnail: boolean; load: (scope: ImageApiScope, signal: AbortSignal) => Promise<Blob> } {
+		return { thumbnail: false, load: (scope, signal) => this.galleryAsset(runId, asset.asset_id, scope, signal) };
+	},
 	async submit(kind: 'generations' | 'edits', request: ImageRequest | ImageEditRequest, scope: ImageApiScope, idempotencyKey: string, signal?: AbortSignal): Promise<ImageRunDescriptor> {
 		requireLumenCapability('lumen-images_user', scope.token, scope.projectId);
 		const response = await fetchWithAuth(`/api/v1/chat/images/${kind}`, {
