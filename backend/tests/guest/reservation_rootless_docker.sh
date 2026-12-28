@@ -216,6 +216,40 @@ systemctl set-property --runtime "user-$uid.slice" DevicePolicy=auto DeviceAllow
 rm -- /dev/nvidia0 /dev/nvidia1
 echo 'ok   the slice device filter holds for a privileged rootless container'
 
+# The end of the booking with login going on. /dev/nvidia0 is the FUSE device here, because a program can really hold it.
+mknod -m 666 /dev/nvidia0 c 10 229
+printf '#!/bin/sh\ncase "$*" in *compute-apps*) ;; *index,pci*) echo "0, 00000000:01:00.0" ;; *) echo "GPU 0: Test GPU" ;; esac\n' \
+    > /usr/local/sbin/nvidia-smi
+chmod 755 /usr/local/sbin/nvidia-smi
+mkdir -p /w/driver/nvidia/gpus/0000:01:00.0
+printf 'Device Minor: \t 0\n' > /w/driver/nvidia/gpus/0000:01:00.0/information
+mount --bind /w/driver /proc/driver
+run='docker run -d --restart=always --label agentos.test=AgentOS-test-rootless-Docker --name'
+login "$run tarsus-gpu-busy -v /dev/nvidia0:/dev/renamed alpine:3.22 sh -c 'exec 3<>/dev/renamed; trap : TERM; while :; do sleep 1; done'" >/dev/null ||
+    fail 'GPU container'
+login "$run tarsus-gpu-idle -v /dev/nvidia0:/dev/nvidia0 alpine:3.22 sleep 3100" >/dev/null || fail 'idle GPU container'
+sleep 2
+busy=$(login 'docker inspect -f "{{.State.Pid}}" tarsus-gpu-busy')
+ls -l "/proc/$busy/fd" | grep renamed >/dev/null || fail 'the container does not hold the device'
+payload=$(login 'docker inspect -f "{{.State.Pid}}" tarsus-rootless-payload')
+daemon=$(systemctl --user --machine=alice@.host show -p MainPID --value afterglow-docker 2>/dev/null || pgrep -u "$uid" -o rootlesskit)
+seen=$(manage post alice "$A" "$(date -ud '+15 min' +%Y%m%d%H%M%SZ)" 0 </w/alice.pub) || fail "post: $? $seen"
+grep -Fqx "limit alice $A enforced - -" <<< "$seen" || fail "unverified end: $seen"
+sleep 3
+[[ ! -d /proc/$busy ]] || fail 'the container that held the GPU goes on'
+for name in tarsus-gpu-busy tarsus-gpu-idle; do
+    [[ $(login "docker inspect -f '{{.State.Running}}' $name") == false ]] || fail "$name runs again"
+done
+[[ $(login 'docker inspect -f "{{.State.Pid}} {{.State.Running}}" tarsus-rootless-payload') == "$payload true" ]] ||
+    fail 'the container without a GPU was ended'
+[[ -d /proc/$daemon ]] || fail 'the daemon was ended'
+seen=$(login 'docker run --rm --name tarsus-gpu-again --privileged -v /dev/nvidia0:/dev/again alpine:3.22 sh -c "cat /dev/again; true" 2>&1') ||
+    fail "container after the end: $seen"
+grep -q 'again.*not permitted' <<< "$seen" || fail "GPU access after the end: $seen"
+echo 'ok   the end of a booking stops GPU containers only, and new ones get no GPU'
+umount /proc/driver
+rm -- /dev/nvidia0 /usr/local/sbin/nvidia-smi
+
 report=$(bash -c "$access" bash revoke alice "$A" all </dev/null) || { echo "$report"; fail 'revoke'; }
 echo "$report" | grep '^end ' || fail 'no end report'
 echo "$report" | grep -q '"rootless":"stopped"' || fail 'rootless teardown not confirmed'

@@ -9,8 +9,7 @@
 	type Settings = { pre_enabled: boolean; pre_minutes: number; post_enabled: boolean; post_minutes: number };
 	const path = '/api/v1/gpu-reservations/settings/booking-access-window';
 	const id = $props.id();
-	type Policy = Settings & { post_available: boolean };
-	let settings = $state<Policy | null>(null);
+	let settings = $state<Settings | null>(null);
 	let pre = $state(false);
 	let post = $state(false);
 	let preMinutes = $state('');
@@ -28,7 +27,7 @@
 		saving = false;
 		loading = !!token && !!projectId;
 		if (!token || !projectId) return;
-		void api.get<Policy>(path, token, projectId, { refresh: true }).then((value) => {
+		void api.get<Settings>(path, token, projectId, { refresh: true }).then((value) => {
 			if (request !== generation) return;
 			if (!value || !Number.isInteger(value.pre_minutes) || !Number.isInteger(value.post_minutes)) {
 				error = 'load';
@@ -78,8 +77,7 @@
 		<Alert tone="danger">{t(error === 'load' ? 'loginWindow.load' : error === 'save' ? 'loginWindow.save' : 'loginWindow.invalid')}</Alert>
 	{/if}
 	{#if settings}
-		{#if !settings.post_available}<Alert tone="info">{t('loginWindow.postUnavailable')}</Alert>{/if}
-		<form class="space-y-4" onsubmit={(event) => { event.preventDefault(); void save(); }}>
+				<form class="space-y-4" onsubmit={(event) => { event.preventDefault(); void save(); }}>
 			<div class="grid gap-4 sm:grid-cols-2">
 				<div class="space-y-2">
 					<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" bind:checked={pre} disabled={saving} />{t('loginWindow.pre')}</label>
@@ -88,6 +86,7 @@
 				<div class="space-y-2">
 					<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" bind:checked={post} disabled={saving} />{t('loginWindow.post')}</label>
 					<label class="grid gap-1 text-sm text-ink-1">{t('loginWindow.minutes')}<TextInput bind:value={postMinutes} inputmode="numeric" maxlength={3} disabled={saving || !post} /></label>
+					<p class="text-sm text-ink-2">{t('loginWindow.postNote')}</p>
 				</div>
 			</div>
 			<Button type="submit" disabled={saving || (pre === settings.pre_enabled && post === settings.post_enabled && preMinutes === String(settings.pre_minutes) && postMinutes === String(settings.post_minutes))}>{ti('gpuReservation.save')}</Button>

@@ -281,7 +281,7 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 		requireManager();
 		return {
 			pre_enabled: true, pre_minutes: 15, post_enabled: true, post_minutes: 15,
-			...(method === 'PUT' ? payload : {}), post_available: false,
+			...(method === 'PUT' ? payload : {}), post_available: true,
 		};
 	}
 	if (method === 'GET' && path === `${BASE}/settings/booking-quota`) {

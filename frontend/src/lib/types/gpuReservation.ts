@@ -88,7 +88,8 @@ export interface BookingLoginWindow {
 	requested_start: string;
 	starts_at: string | null;
 	ends_at: string | null;
-	phase: 'closed' | 'pre' | 'compute';
+	/** `post`: the booking is over and its GPUs are gone, but SSH still works until `ends_at`. */
+	phase: 'closed' | 'pre' | 'compute' | 'post';
 	pre_limit: Pick<GpuDeviceLimit, 'state' | 'reason' | 'ways'> | null;
 	post_available: boolean;
 }
@@ -120,7 +121,7 @@ export interface GpuReservation {
 	login_window?: BookingLoginWindow | null;
 	ssh_access?: ReservationSshAccess | null;
 	gpu_device_limit?: GpuDeviceLimit | null;
-	session_end_status?: 'checking' | 'ended' | null;
+	session_end_status?: 'checking' | 'login_open' | 'ended' | null;
 	session_end_report?: SessionEndReport | null;
 	/** The caller's own active booking, once it was extended. */
 	extension?: ReservationExtension | null;

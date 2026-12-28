@@ -150,7 +150,9 @@
 		{#if !embedded}
 			<p class="mt-2 text-sm text-ink-2 [overflow-wrap:anywhere]">{instanceName ? `${instanceName} · ` : ''}{gpuLabel(reservation)}</p>
 		{/if}
-		{#if loginWindow && loginConfirmed && loginWindow.starts_at && loginWindow.ends_at}
+		{#if loginWindow?.phase === 'post' && loginConfirmed && loginWindow.ends_at}
+			<Alert tone="info" class="mt-2">{t('loginWindow.after', { time: format.format(new Date(loginWindow.ends_at)) })}</Alert>
+		{:else if loginWindow && loginConfirmed && loginWindow.starts_at && loginWindow.ends_at}
 			<p class="mt-2 text-sm text-ink-2">{t('loginWindow.range', { start: format.format(new Date(loginWindow.starts_at)), end: format.format(new Date(loginWindow.ends_at)) })}</p>
 			{#if loginWindow.phase === 'pre'}<p class="text-sm text-ink-2">{t('loginWindow.reconnect', { start: format.format(new Date(reservation.starts_at)), end: format.format(new Date(reservation.ends_at)) })}</p>{/if}
 		{:else if loginWindow && phase === 'scheduled' && loginWindow.requested_start !== reservation.starts_at}
@@ -163,7 +165,7 @@
 		{#if loginWindow && phase === 'scheduled' && reservation.last_error_code?.includes('pre_access')}
 			<Alert tone="warning">{t('loginWindow.blocked')}{#if loginWindow.pre_limit?.reason} <code>{loginWindow.pre_limit.reason}</code>{/if}</Alert>
 		{/if}
-		<SessionEndStatus status={reservation.session_end_status} />
+		{#if reservation.session_end_status !== 'login_open'}<SessionEndStatus status={reservation.session_end_status} />{/if}
 		{#if limitWarning}{@render deviceLimit()}{/if}
 		{#if onextended && $canWrite && canExtend(reservation, now)}
 			{#key reservation.reservation_id}<GpuBookingExtension {reservation} {now} open={extending} {onextended} />{/key}
@@ -191,7 +193,7 @@
 			<p class="mt-2 text-sm text-ink-2">{t('access.waiting')}</p>
 		{/if}
 		{#if phase !== 'terminal' && !access?.host}<Alert tone="info" class="mt-2">{t('access.noHost')}</Alert>{/if}
-		{#if onopenvpn && phase !== 'terminal' && phase !== 'ended'}
+		{#if onopenvpn && phase !== 'terminal' && (phase !== 'ended' || (loginWindow?.phase === 'post' && loginConfirmed))}
 			<Alert tone="info" class="mt-2">
 				{to('vpn.thisBooking')}
 				{#snippet actions()}<Button variant="secondary" size="sm" onclick={onopenvpn}>{to('vpn.open')}</Button>{/snippet}

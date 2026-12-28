@@ -11,11 +11,11 @@ vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'mock-scope', proje
 
 import GpuBookingAccessWindowSettings from '../GpuBookingAccessWindowSettings.svelte';
 
-it('shows post access is unavailable, validates minutes and saves the domain policy', async () => {
-	get.mockResolvedValue({ pre_enabled: true, pre_minutes: 15, post_enabled: true, post_minutes: 15, post_available: false });
+it('explains access after a booking, validates minutes and saves the domain policy', async () => {
+	get.mockResolvedValue({ pre_enabled: true, pre_minutes: 15, post_enabled: true, post_minutes: 15, post_available: true });
 	put.mockResolvedValue({});
 	render(GpuBookingAccessWindowSettings);
-	await screen.findByText(t('loginWindow.postUnavailable'));
+	await screen.findByText(t('loginWindow.postNote'));
 	const [pre, post] = screen.getAllByRole('textbox');
 	const save = screen.getByRole('button', { name: ti('gpuReservation.save') });
 	await fireEvent.input(pre, { target: { value: '121' } });

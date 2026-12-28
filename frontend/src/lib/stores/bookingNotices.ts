@@ -21,6 +21,10 @@ const KEY = Symbol('booking-notices');
 type Owner = { user: string; session?: string; project?: string; domain?: string };
 const storageKey = (user: string) => `afterglow.booking-dismissals.${user}`;
 
+/** An ended booking stays listed while its login is still open. */
+const lastUse = (row: BookingNotice) =>
+	Math.max(Date.parse(row.ends_at), row.login_window?.phase === 'post' && row.login_window.ends_at ? Date.parse(row.login_window.ends_at) : 0);
+
 export function createBookingNotices(load: (signal: AbortSignal) => Promise<{ items: BookingNotice[] }>) {
 	const visible = writable<BookingNotice[]>([]);
 	// Every unexpired row, including ones dismissed on the dashboard: connection details stay reachable.
@@ -35,7 +39,7 @@ export function createBookingNotices(load: (signal: AbortSignal) => Promise<{ it
 	function publish() {
 		clearTimeout(expiry);
 		const now = Date.now();
-		rows = rows.filter(row => Date.parse(row.ends_at) > now).map(row => {
+		rows = rows.filter(row => lastUse(row) > now).map(row => {
 			const cutoff = row.login_window?.ends_at;
 			return cutoff && Date.parse(cutoff) <= now && row.access ? { ...row, access: null, ssh_command: null } : row;
 		});
@@ -45,7 +49,7 @@ export function createBookingNotices(load: (signal: AbortSignal) => Promise<{ it
 		if (rows.length) {
 			const next = Math.min(...rows.flatMap(row => {
 				const cutoff = row.login_window?.ends_at;
-				return row.access && cutoff ? [Date.parse(row.ends_at), Date.parse(cutoff)] : [Date.parse(row.ends_at)];
+				return row.access && cutoff ? [lastUse(row), Date.parse(cutoff)] : [lastUse(row)];
 			}));
 			expiry = setTimeout(publish, Math.min(next - now, 2_147_483_647));
 		}
