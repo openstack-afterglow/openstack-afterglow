@@ -14,7 +14,7 @@ import { tick } from 'svelte';
 import { captureFlowExperience, type CapturedFlowExperience } from '$lib/stores/__tests__/experienceFlowHarness';
 
 const api = vi.hoisted(() => ({
-	models: vi.fn(), capabilities: vi.fn(), submit: vi.fn(), run: vi.fn(), usage: vi.fn(), cancel: vi.fn(), upload: vi.fn(), download: vi.fn(), gallery: vi.fn(), galleryAsset: vi.fn(), galleryThumbnail: vi.fn(), share: vi.fn()
+	models: vi.fn(), capabilities: vi.fn(), submit: vi.fn(), run: vi.fn(), usage: vi.fn(), cancel: vi.fn(), upload: vi.fn(), download: vi.fn(), gallery: vi.fn(), galleryAsset: vi.fn(), share: vi.fn()
 }));
 vi.mock('$lib/api/client', () => ({
 	ApiError: class ApiError extends Error {
@@ -69,7 +69,6 @@ beforeEach(() => {
 	api.download.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
 	api.gallery.mockResolvedValue({ items: [], next: null });
 	api.galleryAsset.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
-	api.galleryThumbnail.mockImplementation((runId: string, asset: ImageStudioModule.ImageGalleryAsset) => ({ thumbnail: false, load: (scope: ImageStudioModule.ImageApiScope, signal: AbortSignal) => api.galleryAsset(runId, asset.asset_id, scope, signal) }));
 	const OriginalURL = URL;
 	vi.stubGlobal('URL', Object.assign(class extends OriginalURL {}, {
 		createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn()
@@ -143,6 +142,46 @@ describe('Image Studio', () => {
 		await screen.findByText('A second shared picture');
 		expect(api.gallery).toHaveBeenCalledTimes(3);
 		expect(screen.getByText('A shared picture').closest<HTMLElement>('.tile')!.getAttribute('data-ratio')).toBe('1.500');
+	});
+
+	it('shows the listed smaller copies and saves the full file', async () => {
+		const image = { asset_id: 'asset-1', mime_type: 'image/png', width: 1536, height: 1024, url: '', thumbnail_url: '/thumb', preview_url: '/preview' };
+		api.gallery.mockResolvedValue({ items: [{
+			run_id: 'run-9', prompt: 'A listed picture', is_mine: false, shared: true, created_at: '2026-12-13T00:00:00Z', owner_name: 'Artist',
+			model: { id: 1, name: 'model', display_name: 'Image Model' }, options: { size: '1024x1024', quality: 'high', n: 1 },
+			usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, credits: '0.01', cost_usd: '0.01' }, images: [image]
+		}], next: null });
+		api.galleryAsset.mockImplementation(async (...call: unknown[]) => new Blob(['image'], { type: call[4] ? 'image/webp' : 'image/png' }));
+		const saved: string[] = [];
+		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+		render(ImageStudio);
+		const tile = (await screen.findByText('A listed picture')).closest<HTMLButtonElement>('.tile')!;
+		await waitFor(() => expect(tile.querySelector('img')).toBeTruthy());
+		expect(api.galleryAsset.mock.calls.map((call) => call[4])).toEqual(['thumb']);
+		await fireEvent.click(tile);
+		const viewer = document.querySelector<HTMLElement>('dialog.viewer')!;
+		await waitFor(() => expect(viewer.querySelector('img')).toBeTruthy());
+		expect(api.galleryAsset.mock.calls.map((call) => call[4])).toEqual(['thumb', 'preview']);
+		// The preview on screen is not the file to keep: saving reads the full one.
+		const button = [...viewer.querySelectorAll('button')].find((entry) => entry.textContent?.trim() === t('imageStudio.download'))!;
+		expect(viewer.querySelector('a[download]')).toBeNull();
+		await fireEvent.click(button);
+		await waitFor(() => expect(saved).toEqual(['image-asset-1.png']));
+		expect(api.galleryAsset.mock.calls.map((call) => call[4])).toEqual(['thumb', 'preview', undefined]);
+	});
+
+	it('reveals a new result from its preview copy', async () => {
+		api.run.mockResolvedValue({ run_id: 'run-1', status: 'completed', terminal: true, output_assets: [{
+			asset_id: 'asset-1', size_bytes: 5, download_url: '/v1/assets/asset-1/download', mime_type: 'image/png',
+			width: 1536, height: 1024, thumbnail_url: '/thumb', preview_url: '/preview'
+		}] });
+		api.download.mockResolvedValue(new Blob(['image'], { type: 'image/webp' }));
+		render(ImageStudio);
+		await openStudio();
+		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.gallery.example.cat.label') }));
+		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.createImage') }));
+		await screen.findByRole('img', { name: t('imageStudio.generatedImage') });
+		expect(api.download.mock.calls.map((call) => call[3])).toEqual(['preview']);
 	});
 
 	const limits = { min_pixels: 655360, max_pixels: 8294400, dimension_multiple: 16, max_edge: 3840, max_aspect_ratio: 3 };
@@ -710,7 +749,7 @@ describe('Image Studio', () => {
 		await waitFor(() => expect(api.submit).toHaveBeenCalledWith('generations', expect.objectContaining({ model_id: '1', prompt: 'orange dusk', size: '1024x1024', quality: 'high', n: 1 }), { token: 'token', projectId: 'project-1' }, expect.any(String), expect.any(AbortSignal)));
 		const liveImage = await screen.findByRole('img', { name: '생성된 이미지' });
 		expect(arrivedLive(liveImage)).toBe(true);
-		expect(api.download).toHaveBeenCalledWith('asset-1', { token: 'token', projectId: 'project-1' }, expect.anything());
+		expect(api.download).toHaveBeenCalledWith('asset-1', { token: 'token', projectId: 'project-1' }, expect.anything(), undefined);
 		mounted.unmount();
 		render(ImageStudio);
 		await showMine();

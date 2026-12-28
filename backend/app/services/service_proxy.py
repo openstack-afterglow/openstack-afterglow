@@ -325,8 +325,12 @@ async def proxy(
     read_timeout: float | None = None,
     prepare_body: Callable[[Request], Awaitable[AsyncIterable[bytes]]] | None = None,
     sensitive: bool = False,
+    forward_headers: tuple[str, ...] = (),
 ) -> Response:
-    """Proxy a browser request using its validated caller-scoped Keystone token."""
+    """Proxy a browser request using its validated caller-scoped Keystone token.
+
+    ``forward_headers`` names extra request headers that only this route passes upstream.
+    """
     token_info = getattr(request.state, "token_info", None)
     token = token_info.get("token") if token_info else None
     logical_project_id = token_info.get("project_id") if token_info else None
@@ -346,6 +350,9 @@ async def proxy(
 
     endpoint = await asyncio.to_thread(_get_internal_endpoint, token, connection_project_id, service_type)
     headers = _forwarded_headers(request)
+    for name in forward_headers:
+        if (value := request.headers.get(name)) is not None:
+            headers[name] = value
     headers["x-auth-token"] = token
     headers["x-project-id"] = connection_project_id
     if logical_project_id != connection_project_id:

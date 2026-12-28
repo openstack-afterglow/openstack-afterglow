@@ -73,6 +73,15 @@ describe('image cache', () => {
 		expect(cache.peek('b')).not.toBe('');
 	});
 
+	it('accepts every listed type, so a smaller copy may answer with WebP or the stored type', async () => {
+		const cache = createImageCache();
+		cache.subscribe('thumb:1', ['image/webp', 'image/gif'], async () => new Blob(['x'], { type: 'image/gif' }), () => {});
+		cache.subscribe('thumb:2', ['image/webp', 'image/gif'], async () => png(), () => {});
+		await settle();
+		expect(cache.peek('thumb:1')).not.toBe('');
+		expect(cache.peek('thumb:2')).toBe('');
+	});
+
 	it('reserves the stored ratio, then the requested one, then a square', () => {
 		expect(tileRatio({ width: 1536, height: 1024 }, '1024x1024')).toBe(1.5);
 		expect(tileRatio({ width: null, height: null }, '1024x1536')).toBeCloseTo(2 / 3);

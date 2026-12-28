@@ -7,9 +7,12 @@ export type ImageLoader = (signal: AbortSignal) => Promise<Blob>;
 export type CachedImageState = { url: string } | { error: unknown };
 type Listener = (state: CachedImageState) => void;
 
+/** The content type a download must answer with, or the list of accepted ones. */
+export type ImageTypes = string | readonly string[];
+
 interface Entry {
 	load: ImageLoader;
-	mime: string;
+	mime: ImageTypes;
 	listeners: Set<Listener>;
 	url?: string;
 	controller?: AbortController;
@@ -61,7 +64,8 @@ export function createImageCache({ concurrency = 4, limit = 240 }: { concurrency
 			void entry.load(controller.signal).then((blob) => {
 				if (!current()) return;
 				entry.controller = undefined;
-				if (blob.type !== entry.mime) return fail(key, entry, new ImageBlobTypeError(blob.type));
+				const accepted = typeof entry.mime === 'string' ? [entry.mime] : entry.mime;
+				if (!accepted.includes(blob.type)) return fail(key, entry, new ImageBlobTypeError(blob.type));
 				entry.url = URL.createObjectURL(blob);
 				for (const listener of entry.listeners) listener({ url: entry.url });
 				evict();
@@ -73,7 +77,7 @@ export function createImageCache({ concurrency = 4, limit = 240 }: { concurrency
 
 	return {
 		/** The listener is called once, now if the image is cached. Returns the unsubscribe. */
-		subscribe(key: string, mime: string, load: ImageLoader, listener: Listener): () => void {
+		subscribe(key: string, mime: ImageTypes, load: ImageLoader, listener: Listener): () => void {
 			let entry = entries.get(key);
 			if (!entry) {
 				entry = { load, mime, listeners: new Set() };

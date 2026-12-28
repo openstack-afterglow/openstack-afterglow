@@ -2,7 +2,7 @@
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
-	import { imageStudioApi, imageModelReadiness, type ImageEditFields, type ImageModel, type ImageRun, type ImageUsage, type ImageApiScope, type ImageCapabilities } from '$lib/api/imageStudio';
+	import { imageRendition, imageStudioApi, imageModelReadiness, type ImageEditFields, type ImageModel, type ImageRun, type ImageUsage, type ImageApiScope, type ImageCapabilities } from '$lib/api/imageStudio';
 	import { isChatImageMime } from '$lib/api/chatAttachments';
 	import { ApiError } from '$lib/api/client';
 	import { Alert, Button, Field, SelectInput, TextareaInput, TextInput } from '$lib/components/ui';
@@ -25,7 +25,7 @@
 	import { createImageCache } from './imageCache';
 	import { rememberImageRatio, tileRatio } from './galleryLayout';
 	import { dialogFocus } from '$lib/utils/dialogFocus';
-	import type { ImageGalleryView, ImageOutputAsset } from '$lib/api/imageStudio';
+	import type { ImageGalleryView, ImageOutputAsset, ImageVariant } from '$lib/api/imageStudio';
 	import ImageEffectBox from './ImageEffectBox.svelte';
 	import { batchDelay } from '$lib/imageEffect/config';
 	import { prefersReducedMotion } from '$lib/utils/motion';
@@ -495,10 +495,11 @@
 			if (generation !== operation || controller.signal.aborted || !canPublish(requestScope) || !scope) return;
 			if (previewUrls[asset.asset_id]) continue;
 			try {
-				const blob = await imageStudioApi.download(asset.asset_id, { ...scope, experience: requestScope.experience }, controller.signal);
+				const shown = imageRendition(asset, 'preview');
+				const blob = await imageStudioApi.download(asset.asset_id, { ...scope, experience: requestScope.experience }, controller.signal, shown.variant);
 				if (generation !== operation || controller.signal.aborted || !canPublish(requestScope)) { experienceDiscarded(requestScope.experience, 'stale'); return; }
-				if (imageAssetExtension(asset.mime_type) && blob.type === asset.mime_type) {
-					imageCache.put(`asset:${asset.asset_id}`, blob);
+				if (imageAssetExtension(asset.mime_type) && [shown.mime].flat().includes(blob.type)) {
+					imageCache.put(shown.key, blob);
 					previewUrls = { ...previewUrls, [asset.asset_id]: URL.createObjectURL(blob) };
 					void experienceApplied(requestScope.experience, {}, () => generation === operation && !controller.signal.aborted && canPublish(requestScope));
 				} else brokenPreviews = [...brokenPreviews, asset.asset_id];
@@ -806,13 +807,14 @@
 		saveHistory(storageKey, runIds);
 	}
 
-	const assetSource = (assetId: string) => ({
-		key: `asset:${assetId}`,
-		load: (signal: AbortSignal) => {
+	function assetSource(asset: ImageOutputAsset, wanted: ImageVariant) {
+		const shown = imageRendition(asset, wanted);
+		const read = (variant?: ImageVariant) => (signal: AbortSignal) => {
 			if (!scope) return Promise.reject(new Error('signed out'));
-			return imageStudioApi.download(assetId, scope, signal);
-		}
-	});
+			return imageStudioApi.download(asset.asset_id, scope, signal, variant);
+		};
+		return { key: shown.key, mime: shown.mime, load: read(shown.variant), original: shown.variant ? read() : undefined };
+	}
 	const usageText = $derived.by(() => {
 		if (!usage) return null;
 		const units = usage.components.find(({ kind }) => kind === 'image_units');
@@ -824,14 +826,14 @@
 		const current = runId === selectedRunId;
 		return {
 			runId,
-			asset: { asset_id: asset.asset_id, mime_type: asset.mime_type },
-			source: assetSource(asset.asset_id),
+			asset: { asset_id: asset.asset_id, mime_type: asset.mime_type, width: asset.width, height: asset.height },
+			source: assetSource(asset, 'preview'),
 			model: (current ? runContext?.model : null) || (current ? currentRun?.model_name : historyRuns[runId]?.model_name),
 			prompt: current ? runContext?.prompt : null,
 			usageText: current ? usageText : null
 		};
 	}
-	const resultRatio = (assetId: string) => measuredRatios[assetId] ?? tileRatio({ asset_id: assetId }, runContext?.size);
+	const resultRatio = (asset: ImageOutputAsset) => measuredRatios[asset.asset_id] ?? tileRatio(asset, runContext?.size);
 </script>
 
 {#snippet resultCaption(index: number)}
@@ -884,7 +886,7 @@
 				<div class="tile job message" style:--r={developingRatio}><Alert tone="warning">{t('imageStudio.noOutputImages')}</Alert></div>
 			{:else}
 				{#each resultAssets as asset, index (asset.asset_id)}
-					{@const ratio = resultRatio(asset.asset_id)}
+					{@const ratio = resultRatio(asset)}
 					{#if runContext?.submitted}
 						<div class="tile result" style:--r={ratio}>
 							<ImageEffectBox src={previewUrls[asset.asset_id] ?? ''} alt={t('imageStudio.generatedImage')} {ratio}
@@ -899,12 +901,12 @@
 							{/if}
 						</div>
 					{:else}
-						{@const source = assetSource(asset.asset_id)}
+						{@const source = assetSource(asset, 'thumb')}
 						<button type="button" class="tile result" style:--r={ratio} onclick={() => open(viewerTarget(currentRun!.run_id, asset))}>
 							{#if brokenPreviews.includes(asset.asset_id) || !imageAssetExtension(asset.mime_type)}
 								<span class="tile-failure">{t('imageStudio.gallery.imageUnavailable')}</span>
 							{:else}
-								<LazyImage cache={imageCache} cacheKey={source.key} load={source.load} mime={asset.mime_type} assetId={asset.asset_id} alt={t('imageStudio.generatedImage')}
+								<LazyImage cache={imageCache} cacheKey={source.key} load={source.load} mime={source.mime} assetId={asset.asset_id} alt={t('imageStudio.generatedImage')}
 									onsize={(width, height) => { measuredRatios = { ...measuredRatios, [asset.asset_id]: width / height }; }}
 									onerror={(cause) => { brokenPreviews = [...brokenPreviews, asset.asset_id]; if (cause) error = t('imageStudio.previewLoadFailed', { message: message(cause) }); }} />
 							{/if}
@@ -918,10 +920,10 @@
 			{@const run = historyRuns[id]}
 			{@const label = t('imageStudio.jobLabel', { number: runIds.length - runIds.indexOf(id), id: id.slice(0, 8) })}
 			{@const asset = run?.status === 'completed' ? run.output_assets?.[0] : undefined}
-			<div class="tile job message history" style:--r={asset ? measuredRatios[asset.asset_id] ?? tileRatio({ asset_id: asset.asset_id }) : 1}>
+			<div class="tile job message history" style:--r={asset ? measuredRatios[asset.asset_id] ?? tileRatio(asset) : 1}>
 				{#if asset && imageAssetExtension(asset.mime_type)}
-					{@const source = assetSource(asset.asset_id)}
-					<LazyImage cache={imageCache} cacheKey={source.key} load={source.load} mime={asset.mime_type} assetId={asset.asset_id} fit="contain"
+					{@const source = assetSource(asset, 'thumb')}
+					<LazyImage cache={imageCache} cacheKey={source.key} load={source.load} mime={source.mime} assetId={asset.asset_id} fit="contain"
 						onsize={(width, height) => { measuredRatios = { ...measuredRatios, [asset.asset_id]: width / height }; }} />
 				{:else if run}
 					<strong>{displayStatus(run.status)}</strong>

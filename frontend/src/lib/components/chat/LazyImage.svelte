@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import type { ImageCache, ImageLoader } from './imageCache';
+	import type { ImageCache, ImageLoader, ImageTypes } from './imageCache';
 	import { rememberImageRatio, scrollRoot } from './galleryLayout';
 
 	let { cache, cacheKey, load, mime, alt = '', assetId = '', eager = false, fit = 'cover', onerror, onload, onsize }: {
-		cache: ImageCache; cacheKey: string; load: ImageLoader; mime: string; alt?: string; assetId?: string;
+		cache: ImageCache; cacheKey: string; load: ImageLoader; mime: ImageTypes; alt?: string; assetId?: string;
 		/** Load at once instead of waiting for the viewport. */
 		eager?: boolean;
 		fit?: 'cover' | 'contain';

@@ -13,11 +13,19 @@ export interface ImageModel extends AvailableModel {
 }
 
 export type ImageRunStatus = 'queued' | 'running' | 'waiting_resource' | 'finalizing' | 'completed' | 'failed' | 'canceled';
-export interface ImageOutputAsset {
+export type ImageVariant = 'thumb' | 'preview';
+/** Smaller WebP copies of an image. A server without them leaves both out. */
+export interface ImageRenditions {
+	thumbnail_url?: string | null;
+	preview_url?: string | null;
+}
+export interface ImageOutputAsset extends ImageRenditions {
 	asset_id: string;
 	mime_type: string;
 	size_bytes: number;
 	download_url: string;
+	width?: number | null;
+	height?: number | null;
 }
 export interface ImageRun {
 	run_id: string;
@@ -97,7 +105,7 @@ export interface ImageApiScope {
 }
 
 export type ImageGalleryView = 'shared' | 'mine';
-export interface ImageGalleryAsset {
+export interface ImageGalleryAsset extends ImageRenditions {
 	asset_id: string;
 	mime_type: string;
 	width?: number | null;
@@ -123,6 +131,30 @@ interface ImageGalleryPage {
 
 const imagesPath = '/api/v1/chat/images';
 
+/**
+ * The one place that decides which file a view shows: the copy the server lists, else the original.
+ * `key` keeps the cached copies apart and `mime` lists the types that request may answer with.
+ */
+export function imageRendition(asset: ImageRenditions & { asset_id: string; mime_type: string }, wanted: ImageVariant): { variant?: ImageVariant; key: string; mime: string | string[] } {
+	const listed = wanted === 'thumb' ? asset.thumbnail_url : asset.preview_url;
+	// SVG and animations have no smaller copy: the server then answers with the original type.
+	return listed
+		? { variant: wanted, key: `${wanted}:${asset.asset_id}`, mime: ['image/webp', asset.mime_type] }
+		: { key: `asset:${asset.asset_id}`, mime: asset.mime_type };
+}
+
+/** Asks for the smaller copy and takes the original when that request fails. */
+async function orOriginal(variant: ImageVariant | undefined, signal: AbortSignal | undefined, load: (variant?: ImageVariant) => Promise<Blob>): Promise<Blob> {
+	if (variant) {
+		try {
+			return await load(variant);
+		} catch (error) {
+			if (signal?.aborted) throw error;
+		}
+	}
+	return load();
+}
+
 export function imageModelReadiness(model: ImageModel | undefined): string | null {
 	if (!model) return t('imageStudioApi.selectModel');
 	if (!model.provider_api_key_configured) return t('imageStudioApi.providerKeyMissing');
@@ -142,19 +174,14 @@ export const imageStudioApi = {
 		requireLumenCapability('lumen-images_user', scope.token, scope.projectId);
 		return api.put<ImageGalleryItem>(`${imagesPath}/runs/${encodeURIComponent(runId)}/share`, { shared }, scope.token, scope.projectId, { cache: 'no-store', signal });
 	},
-	async galleryAsset(runId: string, assetId: string, scope: ImageApiScope, signal: AbortSignal): Promise<Blob> {
+	galleryAsset(runId: string, assetId: string, scope: ImageApiScope, signal: AbortSignal, variant?: ImageVariant): Promise<Blob> {
 		const path = `${imagesPath}/gallery/${encodeURIComponent(runId)}/assets/${encodeURIComponent(assetId)}`;
-		const response = await fetchWithAuth(path, { cache: 'no-store', signal }, scope.token, scope.projectId);
-		if (!response.ok) throw new ApiError(response.status, t('imageStudioApi.requestFailed', { status: response.status }));
-		return response.blob();
-	},
-	/**
-	 * The only source of gallery grid images. It returns the original file: the API has no
-	 * thumbnail yet. Plug a preview endpoint in here and set `thumbnail` to true, so the grid
-	 * and the detail viewer are cached apart.
-	 */
-	galleryThumbnail(runId: string, asset: ImageGalleryAsset): { thumbnail: boolean; load: (scope: ImageApiScope, signal: AbortSignal) => Promise<Blob> } {
-		return { thumbnail: false, load: (scope, signal) => this.galleryAsset(runId, asset.asset_id, scope, signal) };
+		return orOriginal(variant, signal, async (wanted) => {
+			// No `cache` option: the browser keeps what the server marks private and revalidates it by ETag.
+			const response = await fetchWithAuth(wanted ? `${path}?variant=${wanted}` : path, { signal }, scope.token, scope.projectId);
+			if (!response.ok) throw new ApiError(response.status, t('imageStudioApi.requestFailed', { status: response.status }));
+			return response.blob();
+		});
 	},
 	async submit(kind: 'generations' | 'edits', request: ImageRequest | ImageEditRequest, scope: ImageApiScope, idempotencyKey: string, signal?: AbortSignal): Promise<ImageRunDescriptor> {
 		requireLumenCapability('lumen-images_user', scope.token, scope.projectId);
@@ -193,5 +220,6 @@ export const imageStudioApi = {
 	},
 	cancel: (runId: string, scope: ImageApiScope) => api.post(`/api/v1/chat/runs/${encodeURIComponent(runId)}/cancel`, {}, scope.token, scope.projectId, { experience: scope.experience }),
 	upload: (file: File, scope: ImageApiScope, signal?: AbortSignal) => uploadChatAttachment(file, { ...scope, signal }),
-	download: (assetId: string, scope: ImageApiScope, signal?: AbortSignal) => downloadChatAsset(assetId, { ...scope, signal })
+	download: (assetId: string, scope: ImageApiScope, signal?: AbortSignal, variant?: ImageVariant) =>
+		orOriginal(variant, signal, (wanted) => downloadChatAsset(assetId, { ...scope, signal, variant: wanted }))
 };

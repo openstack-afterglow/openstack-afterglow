@@ -1,12 +1,20 @@
 <script module lang="ts">
 	import type { ImageGalleryAsset } from '$lib/api/imageStudio';
-	import type { ImageLoader } from './imageCache';
+	import type { ImageLoader, ImageTypes } from './imageCache';
+
+	/** The picture the viewer shows; `original` is set when it is a smaller copy of the file to save. */
+	export interface ViewerSource {
+		key: string;
+		mime: ImageTypes;
+		load: ImageLoader;
+		original?: ImageLoader;
+	}
 
 	/** What the detail viewer needs for one picture, whether it came from the gallery or from a run. */
 	export interface ViewerTarget {
 		runId: string;
-		asset: Pick<ImageGalleryAsset, 'asset_id' | 'mime_type' | 'width' | 'height'>;
-		source?: { key: string; load: ImageLoader };
+		asset: Pick<ImageGalleryAsset, 'asset_id' | 'mime_type' | 'width' | 'height' | 'thumbnail_url' | 'preview_url'>;
+		source?: ViewerSource;
 		model?: string | null;
 		prompt?: string | null;
 		usageText?: string | null;
@@ -16,7 +24,7 @@
 <script lang="ts">
 	import { onDestroy, tick, untrack, type Snippet } from 'svelte';
 	import { Alert, Button, Tabs } from '$lib/components/ui';
-	import { imageStudioApi, type ImageApiScope, type ImageGalleryItem, type ImageGalleryView } from '$lib/api/imageStudio';
+	import { imageRendition, imageStudioApi, type ImageApiScope, type ImageGalleryItem, type ImageGalleryView } from '$lib/api/imageStudio';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import { t as commonT } from '$lib/i18n/ns/common';
@@ -129,6 +137,7 @@
 		selected = { ...target, item: item ?? [...lists.mine.items, ...lists.shared.items].find((entry) => entry.run_id === target.runId) };
 		shareError = false;
 		viewerUrl = '';
+		resetSave();
 		viewerFailure = null;
 		await tick();
 		if (dialog?.isConnected && !dialog.open) dialog.showModal?.();
@@ -138,10 +147,51 @@
 		selected = null;
 	}
 	const gallerySource = (item: ImageGalleryItem, asset: ImageGalleryItem['images'][number]) => {
-		const preview = imageStudioApi.galleryThumbnail(item.run_id, asset);
-		return { key: preview.thumbnail ? `thumbnail:${asset.asset_id}` : `asset:${asset.asset_id}`, load: (signal: AbortSignal) => preview.load(scope, signal) };
+		const shown = imageRendition(asset, 'thumb');
+		return { ...shown, load: (signal: AbortSignal) => imageStudioApi.galleryAsset(item.run_id, asset.asset_id, scope, signal, shown.variant) };
 	};
-	const fullSource = (target: ViewerTarget) => target.source ?? { key: `asset:${target.asset.asset_id}`, load: (signal: AbortSignal) => imageStudioApi.galleryAsset(target.runId, target.asset.asset_id, scope, signal) };
+	function fullSource(target: ViewerTarget): ViewerSource {
+		if (target.source) return target.source;
+		const shown = imageRendition(target.asset, 'preview');
+		const read = (variant?: typeof shown.variant) => (signal: AbortSignal) => imageStudioApi.galleryAsset(target.runId, target.asset.asset_id, scope, signal, variant);
+		return { key: shown.key, mime: shown.mime, load: read(shown.variant), original: shown.variant ? read() : undefined };
+	}
+
+	/* The viewer shows a smaller copy: saving fetches the original only when asked. */
+	let saving = $state(false);
+	let saveFailed = $state(false);
+	let save: AbortController | null = null;
+	let savedUrl = '';
+	function resetSave() {
+		save?.abort();
+		save = null;
+		saving = false;
+		saveFailed = false;
+	}
+	function dropSaved() {
+		if (savedUrl) URL.revokeObjectURL(savedUrl);
+		savedUrl = '';
+	}
+	onDestroy(() => { resetSave(); dropSaved(); });
+	async function saveOriginal(name: string, load: ImageLoader) {
+		resetSave();
+		const request = (save = new AbortController());
+		saving = true;
+		try {
+			const blob = await load(request.signal);
+			if (request.signal.aborted) return;
+			dropSaved();
+			savedUrl = URL.createObjectURL(blob);
+			const link = document.createElement('a');
+			link.href = savedUrl;
+			link.download = name;
+			link.click();
+		} catch {
+			if (!request.signal.aborted) saveFailed = true;
+		} finally {
+			if (save === request) saving = false;
+		}
+	}
 	function viewerError(cause?: unknown) {
 		viewerFailure = { detail: cause instanceof ApiError ? t('imageStudio.requestFailed', { status: cause.status }) : cause ? t('imageStudio.connectionFailed') : undefined };
 	}
@@ -206,7 +256,7 @@
 							{#if failed.includes(asset.asset_id) || !imageAssetExtension(asset.mime_type)}
 								<span class="tile-failure">{t('imageStudio.gallery.imageUnavailable')}</span>
 							{:else}
-								<LazyImage {cache} cacheKey={source.key} load={source.load} mime={asset.mime_type} assetId={asset.asset_id} fit={asset.width && asset.height ? 'cover' : 'contain'}
+								<LazyImage {cache} cacheKey={source.key} load={source.load} mime={source.mime} assetId={asset.asset_id} fit={asset.width && asset.height ? 'cover' : 'contain'}
 									onerror={() => { failed = [...failed, asset.asset_id]; }} />
 							{/if}
 							<span class="caption">
@@ -257,7 +307,7 @@
 				</div>
 			{:else}
 				{#key `${source.key}:${viewerAttempt}`}
-					<LazyImage {cache} cacheKey={source.key} load={source.load} mime={target.asset.mime_type} assetId={target.asset.asset_id}
+					<LazyImage {cache} cacheKey={source.key} load={source.load} mime={source.mime} assetId={target.asset.asset_id}
 						alt={t('imageStudio.generatedImage')} fit="contain" eager onload={(url) => { viewerUrl = url; }} onerror={viewerError} />
 				{/key}
 			{/if}
@@ -268,7 +318,16 @@
 				<Button size="sm" variant="ghost" onclick={close}>{commonT('actions.close')}</Button>
 			</header>
 			{#if item}<p class="byline"><strong>{item.owner_name || t('imageStudio.gallery.unknownOwner')}</strong><time datetime={item.created_at}>{displayDate(item.created_at)}</time></p>{/if}
-			{#if viewerUrl && extension && !viewerFailure}<a class="download" href={viewerUrl} download={`image-${target.asset.asset_id}.${extension}`}>{t('imageStudio.download')}</a>{/if}
+			{#if viewerUrl && extension && !viewerFailure}
+				{@const name = `image-${target.asset.asset_id}.${extension}`}
+				{#if source.original}
+					{@const original = source.original}
+					<Button variant="secondary" size="sm" disabled={saving} ariaBusy={saving} onclick={() => saveOriginal(name, original)}>{t('imageStudio.download')}</Button>
+					{#if saveFailed}<p class="save-error" role="alert">{t('imageStudio.connectionFailed')}</p>{/if}
+				{:else}
+					<a class="download" href={viewerUrl} download={name}>{t('imageStudio.download')}</a>
+				{/if}
+			{/if}
 			{#if item && item.images.length > 1}
 				<div class="siblings">
 					{#each item.images as sibling, index (sibling.asset_id)}
@@ -355,6 +414,7 @@
 	dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 	.share { display: flex; align-items: center; min-height: 2.75rem; gap: .5rem; font-size: .8125rem; color: var(--color-ink-0); }
 	.share input { accent-color: var(--color-action-warm); }
+	.save-error { margin: 0; color: var(--color-state-danger); }
 	.download { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--color-ink-1); text-decoration: underline; text-underline-offset: .2em; }
 	@media (max-width: 767.98px) {
 		/* The tabs name the page on a phone; the heading stays for assistive technology. */
