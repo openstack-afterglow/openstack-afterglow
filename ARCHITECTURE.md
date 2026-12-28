@@ -2758,9 +2758,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "4f3890a2302feaf5500c877fb41d34d3daa5e45c755932be136ed178a8cf0a0b",
-  "reviewed_at": "2026-12-28T06:55:12Z",
-  "summary": "Review strict grace sudo preflight, synthetic Ubuntu and MariaDB migration checks, adjacency and manager UI tests; keep post cleanup unavailable."
+  "source_sha256": "7408640d9ac69a9fd89647772ff4e61644b87fc2c3069bab482487d59e37a161",
+  "reviewed_at": "2026-12-28T09:30:54Z",
+  "summary": "SSH after a booking: verified GPU release at the booked end, handover to the next booking, full cleanup at the end of the window; tests and test records only since the last review"
 }
 ```
 <!-- architecture-review:end -->
