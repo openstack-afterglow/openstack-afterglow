@@ -1,3 +1,4 @@
+import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { writable } from 'svelte/store';
@@ -91,7 +92,7 @@ describe('project volume list sorting', () => {
 		const view = render(Page);
 		await screen.findByRole('button', { name: 'Dataset 0' });
 		expect(screen.queryByRole('button', { name: 'Dataset 24' })).toBeNull();
-		await fireEvent.input(view.container.querySelector<HTMLInputElement>('#project-volume-search')!, { target: { value: '^Dataset 24$' } });
+		await filterRows('^Dataset 24$');
 		expect(screen.getByRole('button', { name: 'Dataset 24' })).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Dataset 0' })).toBeNull();
 		expect(screen.getByTestId('project-volume-footer').textContent).toContain(t('page.resultCount', { filtered: 1, total: 25 }));

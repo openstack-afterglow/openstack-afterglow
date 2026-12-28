@@ -81,7 +81,7 @@
 |  | 생성, 삭제, 상태에 따라, 중지, 시작 | Palimpsest 인스턴스 상태. 요청한 상태에 도달 |
 |  | 변경 | 응답을 받으면 이미 끝난 변경 |
 | 이미지 내보내기 | 생성 | 조회할 상태가 없어 "요청을 접수함"까지만 표시 |
-| 상주 GPU 인스턴스 | 내부 인스턴스 삭제 (`POST …/delete`, 이전 `DELETE` 호환) | 상주 인스턴스. 목록에서 사라짐 |
+| 상주 GPU 인스턴스 | 삭제 | 상주 인스턴스. 목록에서 사라짐 |
 |  | 크기 변경 | 크기 변경 작업 상태. 서비스가 끝났다고 알림 |
 |  | 변경 | 공유 볼륨용 노드 준비 상태 |
 |  | 재시작 | 패키지 작업 상태. 서비스가 끝났다고 알림 |
@@ -106,7 +106,6 @@
 | k3s 클러스터 생성·삭제 | Drover 이벤트 스트림과 작업 기록(`k3sOperations`) |
 | k3s 인증서 갱신 | 갱신 이벤트 스트림. 창을 닫으면 카드가 이어받음 |
 | GPU 상주 인스턴스 생성·연결, 외부 서버 추가, 고성능 컴퓨팅 예약 | 예약 서비스의 상태(`gpuOperations`) |
-| 상주 서버 연결 해제·등록 해제 | 서버 삭제 없이 상주 연결 해제 전용 상태에서 확인 |
 | 이미지·객체 업로드 | 브라우저의 업로드 대기열(`uploadQueue`). 취소 가능 |
 
 ## 카드가 없는 변경과 이유
@@ -133,6 +132,7 @@
 | `^/api/v1/gpu-reservations/(?:external-servers(?:/(?:check\|host-key\|[^/]+/(?:check\|reboot-setting\|monitoring)))?\|resident-instances)$` | followed by gpuOperations in the same dock, or only a check |
 | `^/api/v1/gpu-reservations/server-setups(?:/[^/]+)?$` | makes or withdraws a setup command: complete at once, and the wizard shows the progress of the server |
 | `^/api/v1/gpu-reservations/(?:settings\|keys\|github-accounts\|resident-protection\|resident-instances/[^/]+/(?:protection\|vpn\|power\|gpu-device-limit\|display-name)\|vpn/gateways/[^/]+/profile)(?:/\|$)` | settings and keys: complete at once, and the page says so |
+| `^/api/v1/gpu-reservations/resident-instances/[^/]+/disconnect(?:/abandon)?$` | disconnect leaves the server running: followed by the resident disconnect status |
 | `^/api/v1/gpu-reservations(?:/(?:resident(?:/[^/]+)?\|(?!resident-\|external-\|vpn)[^/]+(?:/(?:cancel\|finish\|extension))?))?$` | bookings: followed by gpuOperations, or complete at once |
 | `^/api/v1/(?:admin/)?instances/async$` | event stream: reported by the creation wizard to the same tracker |
 | `^/api/v1/(?:admin/k3s-\|k3s/)clusters/(?:async\|[^/]+/delete-async)$` | event stream: followed by k3sOperations in the same dock |

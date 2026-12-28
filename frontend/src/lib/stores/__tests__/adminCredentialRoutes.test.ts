@@ -1,3 +1,4 @@
+import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { SvelteURL } from 'svelte/reactivity';
@@ -108,7 +109,7 @@ describe('filters over the whole list', () => {
   it('searches rows beyond the first page', async () => {
     request.mockResolvedValue(answer(Array.from({ length: 3000 }, (_, index) => key(`k${index}`, `user${index}`, 'a', index === 2999 ? 'rare' : 'ec2'))));
     open(UserCredentialsPage, '/admin/user-credentials'); await vi.waitFor(() => expect(names()).toHaveLength(20));
-    await fireEvent.input(screen.getAllByRole('searchbox')[0] ?? screen.getAllByRole('textbox')[0], { target: { value: 'user2999' } });
+    await filterRows('user2999');
     await vi.waitFor(() => expect(names()).toEqual(['rare']));
   });
 });

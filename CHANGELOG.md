@@ -20,19 +20,19 @@
 
 - GPU limit requests moved to their own tab, which shows the number of open requests.
 - A project quota save names the limits that were shown; if someone else changed one in between, nothing is saved. A value below current use asks for confirmation.
-### Changed
-
 - 상주 등록의 **연결만 해제**와 **인스턴스 제거**를 분리했습니다. 인스턴스 제거는 Afterglow가 만든 내부 인스턴스에만 제공됩니다. 연결 해제는 재부팅 없이 Afterglow가 추가한 것으로 확인되는 관리 접근·설정을 정리하고, 예약 홈은 기본적으로 보존합니다.
 - Resident management now distinguishes disconnecting from deleting the instance. Only instances created by Afterglow offer deletion. Disconnecting does not reboot the machine, cleans up provably Afterglow-owned access and settings, and keeps booking homes by default.
 - 이전 버전이 작성 기록 없이 준비한 서버도 연결을 해제할 수 있습니다. 내용이 정확히 일치하는 관리 키 줄·sudo 규칙·SSH 설정·fstab 줄·공유 볼륨 설정만 정리하며, 관리 계정은 남깁니다.
 - Servers prepared by an earlier release, without ownership records, can be disconnected too. Only the management key line, sudo rule, SSH settings, fstab lines and shared volume settings whose content matches exactly are removed; the management account stays.
-
 - 연결 해제는 바인드 마운트 아래의 파일, 관리자가 만든 보존 홈 상위 디렉터리, 기록에 없는 노드가 있는 공유 클러스터를 건드리지 않습니다.
 - Disconnect preserves files behind bind mounts, pre-existing retained-home parent directories, and shared clusters with unrecorded nodes.
-### Changed
-
 - 목록의 열 필터를 데스크톱 메뉴와 모바일 시트에서 동일하게 사용합니다. 선택을 모두 해제하면 모든 행이 보이고, 필터를 다시 열어도 선택이 유지됩니다. 이미지 버전 등 기존의 다중 필드 검색은 별도로 유지합니다.
 - 주요 목록은 처음 로딩하거나 결과가 없거나 요청이 실패해도 표 안에 상태를 표시합니다. 관리자 그룹·도메인 쿼터 목록은 특정 도메인 선택 없이 전체를 표시합니다.
+
+### Fixed
+
+- 연결 없이 쓰는 정리 명령이 예약 전후 접속 창이 열려 있던 서버의 GPU 제한(systemd 설정·부팅 서비스), cron/at 거부 목록 항목, 접속 창 상태 파일까지 지웁니다.
+- The manual cleanup command for a server without contact also removes the GPU limits (systemd settings and boot service), cron/at deny entries and state files that open login windows around a booking leave behind.
 
 ## [1.58.38] - 2026-12-28 (UTC)
 

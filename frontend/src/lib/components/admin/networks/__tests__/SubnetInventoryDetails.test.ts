@@ -1,3 +1,4 @@
+import { filterRows, searchColumn } from '$lib/components/ui/__tests__/filterRows';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { setLocale } from '$lib/i18n/runtime.svelte';
@@ -126,17 +127,16 @@ describe('shared subnet inventory presentation', () => {
 			ports: Array.from({ length: 41 }, (_, index) => ({ ...subnetFixture.ports[0], id: `port-${index}`, name: `port-name-${index}` })),
 		};
 		const rendered = render(SubnetInventoryDetails, { subnet });
-		const search = (suffix: string) => screen.getAllByRole('searchbox').find((input) => input.id.endsWith(suffix))!;
 		await sortColumn(t('subnetDetailPage.startIp'));
 		await sortColumn(t('subnetDetailPage.startIp'));
 		expect(within(screen.getAllByRole('table')[0]).getAllByRole('cell')[0].textContent).toBe('10.2.0.10');
-		await fireEvent.input(search('-pool-search'), { target: { value: '^10\\.1\\.' } });
+		await filterRows('^10\\.1\\.', { column: t('subnetDetailPage.startIp') });
 		await setColumnValues(t('subnetDetailPage.host'), ['node-a']);
-		await fireEvent.input(search('-allocation-search'), { target: { value: '^allocation-port-40$' } });
+		await filterRows('^allocation-port-40$', { root: screen.getAllByRole('table')[2] });
 		expect(screen.getByText('allocation-port-40')).toBeTruthy();
 		expect(screen.queryByText('allocation-port-0')).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: t('subnetDetailPage.tabs.ports', { count: 41 }) }));
-		await fireEvent.input(search('-port-search'), { target: { value: '^port-name-40$' } });
+		await filterRows('^port-name-40$', { root: screen.getAllByRole('table')[2] });
 		expect(screen.getByText('port-name-40')).toBeTruthy();
 		await rendered.rerender({ subnet: { ...subnet, allocation_pools: [...subnet.allocation_pools].reverse(), dhcp_bindings: [...subnet.dhcp_bindings].reverse() } });
 		expect(screen.getByText('10.1.0.10')).toBeTruthy();
@@ -144,8 +144,8 @@ describe('shared subnet inventory presentation', () => {
 		expect(screen.getByText('node-a')).toBeTruthy();
 		expect(screen.queryByText('node-b')).toBeNull();
 		expect(screen.getByText('port-name-40')).toBeTruthy();
-		await fireEvent.input(search('-pool-search'), { target: { value: '[' } });
-		expect(search('-pool-search').getAttribute('aria-invalid')).toBe('true');
+		const menu = await searchColumn(t('subnetDetailPage.startIp'), '[');
+		expect(within(menu).getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
 		expect(screen.getAllByRole('table')).toHaveLength(3);
 		expect(screen.getByText('port-name-40')).toBeTruthy();
 	});

@@ -109,9 +109,9 @@ describe('admin instance marker generation', () => {
 
 		render(Page);
 		expect(await screen.findByText('First page instance')).toBeTruthy();
-		const nameSort = (direction: 'none' | 'ascending' | 'descending') => screen.getByRole('button', {
+		const nameSort = (direction: 'none' | 'ascending' | 'descending') => screen.getAllByRole('button', {
 			name: commonT('table.sortColumn', { column: t('instances.table.name'), direction: commonT(`table.${direction}`) }),
-		});
+		})[0];
 		await fireEvent.click(screen.getByRole('button', { name: commonT('pagination.next') }));
 		expect(await screen.findByText('Second page instance')).toBeTruthy();
 		expect(screen.getByText(commonT('pagination.page', { page: 2 }))).toBeTruthy();
