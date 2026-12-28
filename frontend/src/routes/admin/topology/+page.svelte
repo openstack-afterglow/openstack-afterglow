@@ -108,6 +108,18 @@
 	});
 </script>
 
+{#snippet counts()}
+	{#if ctrl.data}
+		<span>{t('summary.networks', { count: ctrl.data.networks.length })}</span>
+		<span>{t('summary.routers', { count: ctrl.data.routers.length })}</span>
+		<span>{t('summary.instances', { count: ctrl.data.instances.length })}</span>
+		<span>{t('summary.floatingIps', { count: ctrl.data.floating_ips.length })}</span>
+		<span>{t('summary.loadBalancers', { count: (ctrl.data.load_balancers ?? []).length })}</span>
+		<span>{t('domain.ownershipOnly')}</span>
+	{/if}
+{/snippet}
+{#snippet laneLegend()}<TopologyLegend {isLight} />{/snippet}
+
 <PageShell fill>
 	<div data-tour="admin-network-header">
 	<PageHeader breadcrumb={t('topology.breadcrumb')} title={t('topology.title')}>
@@ -133,17 +145,6 @@
 			<Alert tone="danger" class="mb-2">{ctrl.error}</Alert>
 		{/if}
 	{/if}
-	{#snippet counts()}
-		{#if ctrl.data}
-			<span>{t('summary.networks', { count: ctrl.data.networks.length })}</span>
-			<span>{t('summary.routers', { count: ctrl.data.routers.length })}</span>
-			<span>{t('summary.instances', { count: ctrl.data.instances.length })}</span>
-			<span>{t('summary.floatingIps', { count: ctrl.data.floating_ips.length })}</span>
-			<span>{t('summary.loadBalancers', { count: (ctrl.data.load_balancers ?? []).length })}</span>
-			<span>{t('domain.ownershipOnly')}</span>
-		{/if}
-	{/snippet}
-	{#snippet laneLegend()}<TopologyLegend {isLight} />{/snippet}
 	<TopologyFrame summary={counts} legend={view === 'lane' && ctrl.data ? laneLegend : undefined} dataTour="admin-network-canvas" footerTour="admin-network-legend">
 		{#if ctrl.loading}
 			<LoadingState variant="surface" class="min-h-0" />

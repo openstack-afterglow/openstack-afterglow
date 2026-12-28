@@ -1,0 +1,5 @@
+- [x] `PageShell fill`, `TopologyFrame` with counts footer and legend popover.
+- [x] Lane view inner scrolling, sticky header row and resource column, width-sharing lanes.
+- [x] Canvas fills the frame: compact toolbar, overlaid legend and help, re-fit rules.
+- [x] Isometric grid fill mode with overlaid controls and legend.
+- [x] Mock-data browser checks, tests, svelte-check, i18n, catalog, DESIGN, ARCHITECTURE, CHANGELOG.

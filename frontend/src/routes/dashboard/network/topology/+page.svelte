@@ -429,6 +429,19 @@
 	onDestroy(cancelIntent);
 </script>
 
+{#snippet counts()}
+	{#if data}
+		<TopologySummary
+			visibleNetworkCount={data.networks.filter(n => n.is_external || n.is_shared || n.project_id === $auth.projectId).length}
+			projectRouterCount={data.routers.filter(r => r.project_id === $auth.projectId).length}
+			instanceCount={gridScene ? gridScene.nodes.filter(({ kind }) => kind === 'instance' || kind === 'database').length : data.instances.length}
+			projectFipCount={data.floating_ips.filter(f => !f.project_id || f.project_id === $auth.projectId).length}
+			projectLbCount={(data.load_balancers ?? []).filter(lb => !lb.project_id || lb.project_id === $auth.projectId).length}
+		/>
+	{/if}
+{/snippet}
+{#snippet laneLegend()}<TopologyLegend />{/snippet}
+
 <PageShell fill>
 	<PageHeader breadcrumb={t('topology.breadcrumb')} title={t('topology.title')}>
 		{#snippet actions()}
@@ -454,18 +467,6 @@
 			<Alert tone="danger" class="mb-2">{error}</Alert>
 		{/if}
 	{/if}
-	{#snippet counts()}
-		{#if data}
-			<TopologySummary
-				visibleNetworkCount={data.networks.filter(n => n.is_external || n.is_shared || n.project_id === $auth.projectId).length}
-				projectRouterCount={data.routers.filter(r => r.project_id === $auth.projectId).length}
-				instanceCount={gridScene ? gridScene.nodes.filter(({ kind }) => kind === 'instance' || kind === 'database').length : data.instances.length}
-				projectFipCount={data.floating_ips.filter(f => !f.project_id || f.project_id === $auth.projectId).length}
-				projectLbCount={(data.load_balancers ?? []).filter(lb => !lb.project_id || lb.project_id === $auth.projectId).length}
-			/>
-		{/if}
-	{/snippet}
-	{#snippet laneLegend()}<TopologyLegend />{/snippet}
 	<TopologyFrame summary={counts} legend={view === 'lane' && data ? laneLegend : undefined}>
 		{#if loading}
 			<LoadingState variant="surface" class="min-h-0" label={tl('state.loadingNamed', { name: t('topology.title') })} />

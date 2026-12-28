@@ -2276,6 +2276,8 @@ openstacksdk `Proxy.request`의 raw `get/put/delete` 기본값은 `raise_exc=Fal
 
 `SlidePanel`은 flex 열이다. 첫 줄은 닫기 버튼과 선택적 `header` snippet(마법사의 제목·단계·다시 시작)이고, 그 아래 `[data-slide-panel-body]` 하나만 스크롤한다. 자체 footer가 있는 마법사는 이 영역을 `h-full`로 채우고 안쪽 본문 하나만 스크롤한다. `closePlacement="overlay"`(VM 자원 준비 장면)에서는 줄을 만들지 않고 같은 버튼 element를 위에 겹친다. 패널은 여는 자리에서 렌더되므로 `.app-panel-frame`이 부모 `space-y-*`의 margin을 0으로 되돌리고, `:root:has(.app-panel-frame) #main-content`가 뒤 페이지의 스크롤을 멈춘다. 콘솔 `<main>`은 `relative`여서 absolute `sr-only` label이 문서 높이를 늘리지 않는다. `SlidePanel.test.ts`와 `panelChrome.test.ts`가 이 계약을 고정한다.
 
+**토폴로지 작업 영역 배치 (source/local).** 사용자·관리자 토폴로지 페이지는 `PageShell fill`(`main`의 남은 높이·폭, 최소 `22rem`) 안에 제목 줄과 [`TopologyFrame.svelte`](frontend/src/lib/components/topology/TopologyFrame.svelte) 하나를 둔다. 프레임은 작업 면과 한 줄 바닥글(개수, 레인 범례 팝오버)이며 세 보기 모두 페이지 스크롤을 만들지 않는다. 레인 `GlobalTopology`는 검색 줄 아래의 단일 스크롤 영역에서 네트워크 헤더 행(sticky top)과 리소스 열(sticky left)을 고정하고, 측정한 영역 크기로 레인 폭(`fitLaneWidth`, 180–360px)·레일 높이·좁은 화면의 열 폭(216px)을 정한다. `ConnectionOverlay`의 LB 곡선은 고정 열과 함께 머문다. `TopologyCanvas`와 `IsoGridView`(`fill`)는 `ResizeObserver`로 면을 채우며, [`surfaceRefit.ts`](frontend/src/lib/utils/surfaceRefit.ts)가 창 크기 변경·사용자의 사이드바 접기를 구분해 그 경우에만 카메라를 다시 맞춘다. 상세 패널처럼 그 밖의 크기 변화에는 사용자가 건드리지 않은 화면만 다시 맞추고, 확대·이동한 화면은 배율을 유지한다. API·저장 형식·권한은 바뀌지 않는다.
+
 사용자 `/dashboard/network/topology`에서는 저장된 `topology.view`가 없을 때 등각 그리드를 표시한다. 레인 [`GlobalTopology.svelte`](frontend/src/lib/components/GlobalTopology.svelte)와 편집 [`TopologyCanvas.svelte`](frontend/src/lib/components/topology/canvas/TopologyCanvas.svelte)는 기존 선택·편집 동작을 유지하며, `/admin/topology`는 캔버스를 기본으로 `grid` 값을 지원하지 않는다. 그리드의 리소스 버튼은 기존 상세 `SlidePanel`과 인텐트 prefetch를 호출한다.
 
 [`topologyIsoScene.ts`](frontend/src/lib/components/topology/topologyIsoScene.ts)는 같은 `TopologyData`를 사용자 프로젝트의 등각 `IsoScene`으로 변환한다. 위쪽 오른편을 북쪽으로 두고 인터넷 구름(`internet`) → 외부망 tier → 라우터 행 → 테넌트망 tier 순으로 배치한다. 망마다 slab 북쪽에 스위치 노드(`switch:<networkId>`)가 있으며 인스턴스/DB/LB NIC, 라우터 gateway·interface, Floating IP 경로는 모두 해당 스위치에 연결한다. 라우터는 slab 밖에서 연결한 스위치들의 x 평균 아래에 둔다. 같은 tier의 두 망에만 연결된 워크로드는 greedy path cover로 이웃한 두 slab의 겹침 영역에 놓고, 그 밖의 다중 연결은 첫 망에 두고 모든 스위치로 연결한다. 명시적 `network_id`가 없으면 유일한 이름이나 고정 IP의 유일한 CIDR 일치만 허용한다. 모호한 주소는 연결선을 그리지 않고 배지에 남긴다. 공유망은 원 소유권을 바꾸지 않고 표현하며 인터넷 구름에는 외부망 스위치만 연결한다. 페이지는 스위치 선택을 해당 망 선택으로 처리한다.
@@ -2752,9 +2754,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d9d98ab7401764f8cb2e83901f391d3e99255335eefd4d878578c5d106bf7422",
-  "reviewed_at": "2026-12-28T04:53:58Z",
-  "summary": "Release 1.58.35: rootless Docker on existing and Spark servers"
+  "source_sha256": "c5b404b66357822d67527880dcddc3ed1c60b5e2292ed6cc30fa3d3633ce7a68",
+  "reviewed_at": "2026-12-28T09:19:11Z",
+  "summary": "토폴로지 페이지를 뷰포트에 맞춘 작업 영역(PageShell fill, TopologyFrame, 레인 내부 스크롤, 캔버스·그리드 채움과 다시 맞춤) 반영. API·저장·권한 변경 없음"
 }
 ```
 <!-- architecture-review:end -->
