@@ -874,6 +874,8 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 ### 고성능 컴퓨팅 예약(이전 GPU 예약)과 예약 기반 인스턴스
 
+**15분 단위 예약 (Unreleased):** 새로 정하는 시작·종료 시각은 15분 경계(분 00·15·30·45, 초 0)이고 최소 길이 15분, 최대 48시간이다. 서비스의 `require_step`(생성·수정)과 연장이 `422 gpu_reservation_time_step_invalid`로 거부하며 웹·MCP가 같은 검사를 쓴다. 저장된 시각을 그대로 두는 수정은 이전의 분 단위 예약도 허용한다. 연장 가능 시각(`latest_ends_at`)은 15분 경계로 내림한다. 겹침 판정은 반열림 구간이라 끝과 다음 시작이 같아도 충돌하지 않는다. 시작은 과거(1분 여유)일 수 없어 "지금"은 다음 15분 경계부터다. 온디맨드 전원 모드의 30분 선행 조건과 예약 개수 할당량은 그대로다. 워커는 30초 간격 pass에서 시작·종료를 처리하고 온디맨드 생성 준비는 시작 10분 전부터다.
+
 화면 이름은 **고성능 컴퓨팅 예약**이고 route·API(`/gpu-reservations`)·SQL 테이블·서비스 이름은 `gpu`를 유지한다. `services/high_performance.py`만 규칙을 안다: GPU 없는 flavor가 vCPU 기준(기본 12) 이상이면서 메모리가 기준(기본 32 GiB)을 초과하면 고성능이고, 사람이 flavor를 고르는 생성·resize 경로(일반·관리자·layer consume·MCP·Heat)는 `require_ordinary`/`refused_text`로 거부한다. 서비스가 만드는 서버와 기존 인스턴스는 대상이 아니며, `tests/test_high_performance.py`가 서버를 만들거나 resize하는 호출 목록을 고정한다. 시스템 관리자 예외는 사유를 활동 기록에 먼저 저장한다. 기준은 런타임 설정 `compute.hpc_*`이고 DB 장애 때는 마지막으로 읽은 값을 쓴다. Heat template의 flavor는 `mcp_control_plane/stack_flavors.py`가 읽으며 읽을 수 없으면 거부한다.
 
 GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이 약속한 CPU·메모리를 `instance_request["compute"]`에 기록한다. `services/reservation_compute.py`가 compute pool 한도·프로젝트 ceiling·Nova quota에서 예약이 함께 쓸 수 있는 CPU·메모리를 계산하며, CPU·메모리를 약속하는 작업은 `compute` lock 아래에서 겹침을 검사한다. GPU 없는 상주 인스턴스는 인스턴스 전체를 한 예약이 쓰고 CPU·메모리 resize 기능은 제공하지 않는다. 새 SQL migration은 없다.
@@ -2752,9 +2754,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d9d98ab7401764f8cb2e83901f391d3e99255335eefd4d878578c5d106bf7422",
-  "reviewed_at": "2026-12-28T04:53:58Z",
-  "summary": "Release 1.58.35: rootless Docker on existing and Spark servers"
+  "source_sha256": "4e52c0dc363015549affcdb610b7d614473fb36c45a1ab1c8dda73153ff84070",
+  "reviewed_at": "2026-12-28T07:16:56Z",
+  "summary": "15-minute reservation granularity: validation, worker timing, UI"
 }
 ```
 <!-- architecture-review:end -->
