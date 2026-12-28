@@ -81,6 +81,8 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
         "keys=/etc/ssh/afterglow-resident-keys": "keys=$T/keys",
         # Never a real signal, even if the test runs as root.
         "timeout -s KILL 5 setpriv": 'signal_stub "$1"; : setpriv',
+        # The made-up UIDs may belong to real programs of this computer.
+        "if cat /proc/[0-9]*/status": "if cat /dev/null",
     }.items():
         assert script.count(old) == 1
         script = script.replace(old, new)
