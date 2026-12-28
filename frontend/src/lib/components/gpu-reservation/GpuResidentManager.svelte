@@ -19,6 +19,7 @@
 	import ExternalServerRemoval from './ExternalServerRemoval.svelte';
 	import GpuResidentList from './GpuResidentList.svelte';
 	import GpuTutorialStart from './GpuTutorialStart.svelte';
+	import PackageRequestQueue from './packages/PackageRequestQueue.svelte';
 	import ResidentPackages from './ResidentPackages.svelte';
 	import ResidentProtectionOverview from './ResidentProtectionOverview.svelte';
 	import ResidentRemoval from './ResidentRemoval.svelte';
@@ -201,7 +202,7 @@
 		{/if}
 		{#if authorized && $auth.token && $auth.projectId}<ResidentProtectionOverview residents={rows ?? residents} {projects} token={$auth.token} projectId={$auth.projectId} />{/if}
 	</section>
-	{#if authorized && residents.length && $auth.token && $auth.projectId}{#key scope}<ResidentPackages token={$auth.token} projectId={$auth.projectId} />{/key}{/if}
+	{#if authorized && residents.length && $auth.token && $auth.projectId}{#key scope}<PackageRequestQueue token={$auth.token} projectId={$auth.projectId} /><ResidentPackages token={$auth.token} projectId={$auth.projectId} />{/key}{/if}
 {/if}
 
 {#if creating && authorized}

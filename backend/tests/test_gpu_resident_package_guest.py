@@ -258,7 +258,7 @@ class Guest:
         self.name = f"tarsus-packages-{uuid4().hex[:12]}"
         # "ubuntu:24.04+gawk" is the image with GNU awk, which reserves words that mawk accepts as variables.
         image, _, extra = image.partition("+")
-        base = f"tarsus-packages-base:{image.replace(':', '-').replace('/', '-')}{'-' + extra if extra else ''}"
+        base = f"tarsus-pkgs-base:{image.replace(':', '-').replace('/', '-')}{'-' + extra if extra else ''}"
         if subprocess.run(["docker", "image", "inspect", base], capture_output=True).returncode:
             build = f"{self.name}-build"
             setup = SETUP.replace("apt-get install -y -q", f"apt-get install -y -q {extra}", 1)

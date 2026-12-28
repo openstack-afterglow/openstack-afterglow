@@ -5,10 +5,10 @@ import type {
 } from '$lib/types/gpuReservation';
 import type { VpnOverview } from '$lib/types/gpuVpn';
 import type { ProtectionEntry, ProtectionOptions, ProtectionPlan, QuotaRow, RemovalPreview } from '$lib/types/residentProtection';
-import type { PackageView } from '$lib/utils/gpuPackages';
 import { MAX_RESERVATION_MS } from '$lib/utils/gpuReservationWindow';
 import type { HighPerformanceRule } from '$lib/utils/highPerformance';
 import type { MockupProfileId } from './contracts';
+import { mockGpuPackages, type ExampleInstance } from './gpuPackages';
 import { getMockupRevision, getMockupState } from './state';
 
 // Explicit tutorial example data. Nothing here is ever sent to a real server.
@@ -117,17 +117,17 @@ function removalPreview(example: Example): RemovalPreview {
 	};
 }
 
-function packages(now: number): PackageView {
-	return {
-		max_packages: 32,
-		instances: data().examples.map((example) => {
-			const { status } = progress(example, now);
-			return {
-				resident_id: example.id, name: example.name, gpu_count: 1, status, blocker: example.linked ? 'account' : status === 'ready' ? null : 'not_ready',
-				operation: null, reported: null, check_id: null, removals: [], affected: [],
-			};
-		}),
-	};
+/** The package examples only need to know which instances exist and who has booked them. */
+function packageInstances(now: number): ExampleInstance[] {
+	return data().examples.map((example) => {
+		const booked = data().bookings.filter((row) => row.resident === example.id && row.end > now && bookingStatus(row, now) !== 'cancelled');
+		return {
+			id: example.id, name: example.name, status: progress(example, now).status, linked: example.linked, mine: booked.some((row) => row.mine),
+			bookings: booked.filter((row) => row.start <= now).map((row) => ({
+				id: row.id, user: row.user, status: bookingStatus(row, now), starts_at: new Date(row.start).toISOString(), ends_at: new Date(row.end).toISOString(),
+			})),
+		};
+	});
 }
 
 function opensSsh(group: ReturnType<typeof getMockupState>['securityGroups'][number]): boolean {
@@ -388,10 +388,8 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 		requireManager();
 		return protectionPlan(payload);
 	}
-	if (path === `${BASE}/resident-packages` && method === 'GET') {
-		requireManager();
-		return packages(now);
-	}
+	const packages = mockGpuPackages(method, path, params, payload, manager, packageInstances(now), now);
+	if (packages !== undefined) return packages;
 	const removalId = path.match(/^\/api\/v1\/gpu-reservations\/resident-instances\/([^/]+)\/removal$/)?.[1];
 	const leaving = removalId && current.examples.find((example) => example.id === decodeURIComponent(removalId));
 	if (leaving && method === 'GET') {
