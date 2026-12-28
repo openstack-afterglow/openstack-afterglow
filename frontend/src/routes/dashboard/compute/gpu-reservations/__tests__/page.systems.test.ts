@@ -36,8 +36,9 @@ const flavors = [
 const resident = { resident_id: 'lane-a', name: 'big-memory', gpu_profile: '16 vCPU / 64 GiB', gpu_count: 0, compute: { vcpus: 16, ram_mb: 65536 }, status: 'ready', ready: true };
 const metric = (value: number) => ({ unit: '%', status: 'available', series: [{ ts: Math.floor(Date.now() / 1000) - 30, value }] });
 
-function serve(mode: 'on_demand' | 'resident') {
+function serve(mode: 'on_demand' | 'resident', serverTime?: string) {
 	mocks.get.mockImplementation(async (path: string) => {
+		if (path === '/api/v1/gpu-reservations/server-time') return { server_time: serverTime, timezone: 'UTC' };
 		if (path === '/api/v1/gpu-reservations/booking-quota') return { used: 0, limit: 4, next_release_at: null, next_available_at: null };
 		if (path === '/api/v1/gpu-reservations/settings/booking-quota') return { default_limit: null, system_default: 4, users: [] };
 		if (path === '/api/v1/gpu-reservations/settings') return { mode, can_manage: false, resident_instances: mode === 'resident' ? [resident] : [] };
@@ -66,6 +67,18 @@ const from = (query: string) => { page.url = new URL(`http://localhost/dashboard
 
 describe('reservation of systems without a GPU', () => {
 	afterEach(() => { cleanup(); mocks.get.mockReset(); vi.mocked(goto).mockClear(); from(''); });
+
+	it('shows the uncached API time in the reservation toolbar and warns if the device clock differs', async () => {
+		const serverTime = new Date(Date.now() - 30_000).toISOString();
+		serve('resident', serverTime);
+		render(Page);
+		const label = await screen.findByText(tr('serverClock.label'));
+		const reading = label.closest('time')!;
+		expect(reading.textContent).toContain('UTC');
+		expect(Math.abs(Date.parse(reading.dateTime) - Date.parse(serverTime))).toBeLessThan(2_000);
+		expect(await screen.findByText(tr('serverClock.skew'))).toBeTruthy();
+		expect(mocks.get).toHaveBeenCalledWith('/api/v1/gpu-reservations/server-time', expect.any(String), 'project-a', expect.objectContaining({ cache: 'no-store' }));
+	});
 
 	it('fills the form with the size that the ordinary wizard carried over, and books it', async () => {
 		serve('on_demand');

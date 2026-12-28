@@ -1,4 +1,6 @@
 {
+	"serverClock.label": "Muda wa seva",
+	"serverClock.skew": "Saa ya kifaa chako inatofautiana na muda wa seva kwa zaidi ya sekunde 5.",
 	"timeline.noBookableWindow": "Hakuna instansi au GPU inayopatikana kwa muda wote uliochaguliwa. Jaribu muda au hali nyingine ya kuhifadhi.",
 	"timeline.zoomIn": "Kuza mhimili wa muda",
 	"timeline.zoomOut": "Punguza mhimili wa muda",

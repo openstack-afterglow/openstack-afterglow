@@ -63,6 +63,55 @@
 	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
 	import { bookingResizeNotice, reservationStatusLabel as statusLabel } from '$lib/utils/residentStatus';
 
+	import { readServerClock, sampleServerClock, type ServerClockResponse, type ServerClockSample } from '$lib/utils/gpuServerClock';
+
+	let serverSample = $state<ServerClockSample | null>(null);
+	let serverClock = $state<ReturnType<typeof readServerClock> | null>(null);
+	const serverTimeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), {
+		hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC', hourCycle: 'h23',
+	}));
+
+	$effect(() => {
+		const { token, projectId } = $auth;
+		serverSample = null;
+		serverClock = null;
+		if (!token || !projectId) return;
+		const controller = new AbortController();
+		let sampling = false;
+		function tick() {
+			if (serverSample) serverClock = readServerClock(serverSample, performance.now(), Date.now());
+		}
+		async function sync() {
+			if (sampling || document.visibilityState === 'hidden') return;
+			sampling = true;
+			const sent = performance.now();
+			try {
+				const body = await api.get<ServerClockResponse>('/api/v1/gpu-reservations/server-time', token, projectId, {
+					cache: 'no-store', signal: controller.signal, timeoutMs: 5_000, suppressAuthRedirect: true,
+				});
+				const sample = sampleServerClock(body, sent, performance.now());
+				if (sample && !controller.signal.aborted) {
+					serverSample = sample;
+					tick();
+				}
+			} catch {
+				// Never substitute the browser clock if the server cannot be reached.
+			} finally {
+				sampling = false;
+			}
+		}
+		const tickTimer = setInterval(tick, 1_000);
+		const syncTimer = setInterval(sync, 60_000);
+		document.addEventListener('visibilitychange', sync);
+		void sync();
+		return () => {
+			controller.abort();
+			clearInterval(tickTimer);
+			clearInterval(syncTimer);
+			document.removeEventListener('visibilitychange', sync);
+		};
+	});
+
 	interface CapacityProfile {
 		name: string;
 		resource_class: string;
@@ -865,6 +914,14 @@
 	<title>{t('gpuReservation.title')} · Afterglow</title>
 </svelte:head>
 
+{#snippet clockDisplay()}
+	{#if serverClock}
+		<time datetime={new Date(serverClock.serverMs).toISOString()} class="shrink-0 whitespace-nowrap text-xs tabular-nums text-ink-2">
+			<span class="sr-only">{tr('serverClock.label')} </span>{serverTimeFormat.format(serverClock.serverMs)} UTC
+		</time>
+	{/if}
+{/snippet}
+
 <PageShell class="space-y-5 pb-24" wide={resident && tab === 'reservations'}>
 	{#if settings}
 		<PageHeader breadcrumb={t('gpuReservation.breadcrumb')} title={t('gpuReservation.title')}>
@@ -872,6 +929,7 @@
 				{#if !resident && $auth.token && $auth.projectId}
 					<Button variant="secondary" onclick={openPersonalKeys}>{tr('keys.title')}</Button>
 				{/if}
+				{#if !resident || tab !== 'reservations'}{@render clockDisplay()}{/if}
 				<GpuConnectionNotice />
 				{#if resident && tab === 'reservations'}<GpuTutorialStart tour="gpu-reservation" />{/if}
 			{/snippet}
@@ -880,6 +938,10 @@
 			<Tabs id="gpu-tabs" value={tab} items={tabItems} onchange={openTab} ariaLabel={to('tab.label')} />
 		{/if}
 	{/if}
+
+	<div role="status" class:sr-only={!serverClock?.skewed}>
+		{#if serverClock?.skewed}<p class="text-xs text-state-warning-text">{tr('serverClock.skew')}</p>{/if}
+	</div>
 
 	{#if error}
 		<Alert tone="danger">{error}</Alert>
@@ -945,6 +1007,7 @@
 			onview={showPeriod}
 			onregister={openRegistration}
 			onselect={selectReservation}
+			serverClockDisplay={serverClock ? clockDisplay : undefined}
 		>
 			{#snippet mobileHelpExtra()}
 				{#if rule}<p>{tr('hpc.rule', { vcpus: rule.min_vcpus, ram: rule.over_ram_gib, hours: rule.max_hours })}</p>{/if}

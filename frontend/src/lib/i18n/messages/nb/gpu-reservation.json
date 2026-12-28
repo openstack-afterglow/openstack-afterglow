@@ -1,4 +1,6 @@
 {
+	"serverClock.label": "Servertid",
+	"serverClock.skew": "Klokken på enheten avviker fra servertiden med mer enn 5 sekunder.",
 	"timeline.noBookableWindow": "Ingen instans eller GPU er ledig i hele det valgte tidsrommet. Prøv en annen tid eller reservasjonsmodus.",
 	"timeline.zoomIn": "Zoom inn på tidsaksen",
 	"timeline.zoomOut": "Zoom ut på tidsaksen",

@@ -1,4 +1,6 @@
 {
+	"serverClock.label": "服务器时间",
+	"serverClock.skew": "设备时钟与服务器时间相差超过 5 秒。",
 	"timeline.noBookableWindow": "没有实例或 GPU 在所选的整个时段内可用。请更改时间或预约模式。",
 	"timeline.zoomIn": "放大时间轴",
 	"timeline.zoomOut": "缩小时间轴",

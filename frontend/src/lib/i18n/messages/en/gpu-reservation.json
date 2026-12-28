@@ -1,4 +1,6 @@
 {
+	"serverClock.label": "Server time",
+	"serverClock.skew": "Your device clock differs from the server by more than 5 seconds.",
 	"timeline.noBookableWindow": "No instance or GPU is free for the entire selected window. Try another time or booking mode.",
 	"timeline.zoomIn": "Zoom in on time",
 	"timeline.zoomOut": "Zoom out on time",

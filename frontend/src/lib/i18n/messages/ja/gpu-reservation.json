@@ -1,4 +1,6 @@
 {
+	"serverClock.label": "サーバー時刻",
+	"serverClock.skew": "端末の時計とサーバー時刻に5秒を超える差があります。",
 	"timeline.noBookableWindow": "選択した時間帯全体で空いているインスタンスや GPU がありません。時間または予約方式を変更してください。",
 	"timeline.zoomIn": "時間軸を拡大",
 	"timeline.zoomOut": "時間軸を縮小",

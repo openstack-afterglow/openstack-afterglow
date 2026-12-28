@@ -925,6 +925,8 @@ Rootless Docker uses a separate advisory status on the same guest timer. On supp
 
 **상주 상태 관측.** 워커는 값이 바뀔 때만 `gpu_resident_instances`를 쓰므로 행만으로는 정상과 "한 시간째 아무도 보지 않음"을 구분할 수 없다. 워커는 점검을 마칠 때마다 `gpu_resident_status.record_check`로 시각을 공용 캐시(`afterglow:gpu-resident:check:<id>`, TTL 7일)에 남긴다. 캐시 실패는 워커를 멈추지 않으며, 기록이 없거나 5분보다 오래되면 정상으로 보고하지 않는다. migration은 없다. `GET …/resident-instances/status`(`require_domain_manager`)는 이 기록과 예약·크기 변경·볼륨·VPN 행을 합치고, `GET /gpu-reservations/{id}`는 본인 예약만 돌려준다. `gpu_resident_preflight`는 등록 전 조건을 읽기만 하며, 사설 전용은 등록과 같은 `gpu_management.check_request`로 판정한다.
 
+**예약 서버 시계.** 인증된 `GET /api/v1/gpu-reservations/server-time`은 스케줄러 기준 UTC 시각을 `no-store`로 반환한다. 예약 화면은 짧은 왕복 지연을 보정하고 단조 시계로 초를 센다. 표시를 기기 벽시각으로 대체하지 않으며 기기 시각과 5초 초과 차이가 나면 도구 모음 외부에서 안내한다.
+
 **고성능 컴퓨팅 예약 화면.** `gpu-reservations/+page.svelte`가 `?tab=reservations|vpn|manage`를 소유한다. `settings.can_manage`를 받기 전에는 기본 탭만 있고, 볼 수 없는 탭은 `replaceState`로 기본 탭이 된다. `ReservationVpn`은 모든 탭에서 mount된 채 VPN 탭의 필요 여부(`relevance`)를 알린다. `stores/residentCreate.svelte.ts`가 마법사의 초안·단계 검증·차단 조건·제출을 소유하고 `create/ResidentCreatePanel.svelte`는 VM 마법사 부품으로 그리기만 한다. 부팅 디스크 보호는 이름과 디스크 단계의 `ResidentProtectionCreate`가 맡고, 동의와 할당량 확인이 끝난 선택만 생성 요청의 `protection`에 넣는다. 단계를 오가도 선택은 남고 프로젝트를 바꾸면 동의를 지운다. 관리 탭은 상태 목록, 제거 창(`ResidentRemoval`), 보호 개요(`ResidentProtectionOverview`), 패키지 작업(`ResidentPackages`)을 함께 보여 준다. 같은 요청은 같은 `resident_id`를 idempotency key로 재사용한다.
 
 **작업 카드(source/local):** 모든 리소스 변경은 `stores/operations.svelte.ts` 하나가 추적하고 `components/operations/OperationDock.svelte` 하나가 그린다. API client는 승인된 변경만 `lib/operations/events.ts`로 알리므로 페이지마다 추적 코드를 넣지 않는다. `catalog.ts`가 요청을 유형·동작·끝나는 조건으로 바꾸고, `readers.ts`가 유형별로 기존 GET을 읽어 `done`·`failed`·`attention`·`gone`·`unknown`을 정한다. 404는 삭제의 완료이고 다른 조회 실패는 "읽지 못함"이다. 그래서 카드가 읽는 백엔드 단건 조회(볼륨 스냅샷·백업, 파일 스토리지 스냅샷, 로드 밸런서, 컨테이너 클러스터, 시크릿 발급)는 공급자 장애에 404가 아니라 503으로 답한다. 조회는 2초에서 시작해 30초(읽지 못하면 60초)까지 늘고, 한 번에 다섯 개까지만 묻고, 탭이 숨겨지면 멈추며, 진행 중인 작업이 없으면 요청이 없다. 20분이 지나면 오래 걸린다고 알리고 6시간 뒤에는 추적을 끝낸다. 항목마다 API 주소·세션·사용자·도메인·프로젝트 owner를 기록해 다른 범위에서는 보여 주지도 묻지도 않고, `sessionStorage`로 새로고침을 넘기며 로그아웃하면 지운다. 요청 본문과 응답은 저장하지 않는다. 자체 이벤트 스트림이 있는 요청(인스턴스 생성, k3s 인증서 갱신)은 `operations.stream()`으로 같은 추적기에 붙고, k3s 클러스터·GPU 예약·업로드는 자기 store를 유지한 채 같은 카드로 그린다. 카드가 있는 변경과 없는 변경의 전체 표는 [`docs/operation-cards.md`](docs/operation-cards.md)이며, `catalog.test.ts`와 `backend/tests/test_operation_card_routes.py`가 빠진 경로를 거부한다.
@@ -2754,9 +2756,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "286cb651a95e858d3144c2527c9bed51f6f930baab344017abc7b3af8707a5b2",
-  "reviewed_at": "2026-12-28T06:30:09Z",
-  "summary": "Isolate resident booking deadlines and preserve account-specific cleanup fences"
+  "source_sha256": "fcddbb418806d357792bcba31e2a4f326c1a3712c3282d87e2b9d062fe6e42da",
+  "reviewed_at": "2026-12-28T06:36:41Z",
+  "summary": "Document the authenticated HPC server clock and accessible toolbar display"
 }
 ```
 <!-- architecture-review:end -->

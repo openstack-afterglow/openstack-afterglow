@@ -7,6 +7,7 @@ vi.mock('$lib/api/client', () => ({ api: { get: mocks.get }, getBaseUrl: () => '
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
 
 import { t } from '$lib/i18n/ns/gpu-operations';
+import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 import { t as operationText } from '$lib/i18n/ns/operations';
 import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 import { gpuOperations } from '$lib/stores/gpuOperations.svelte';
@@ -116,6 +117,16 @@ describe('progress card', () => {
 		answer = () => ({ residents: [status({})] });
 		await fireEvent.click(screen.getByRole('button', { name: t('dock.retry') }));
 		expect(await screen.findByText(t('step.creating'))).toBeTruthy();
+	});
+
+	it('shows the blocker of a retrying booking without declaring it stalled', async () => {
+		answer = () => ({ status: 'waiting_capacity', mode: 'resident', starts_at: new Date(Date.now() - 1000).toISOString(),
+			last_error_code: 'gpu_resident_previous_booking_cleanup', vpn_required: false, access: null });
+		render(OperationDock);
+		gpuOperations.track({ id: 'b1', kind: 'booking', name: 'Lab' });
+		expect(await screen.findByText(tr('error.gpu_resident_previous_booking_cleanup'))).toBeTruthy();
+		expect(screen.getByText(t('step.preparing'))).toBeTruthy();
+		expect(screen.queryByText(t('dock.attention', { step: t('step.preparing') }))).toBeNull();
 	});
 
 	it('gives the SSH command of a booking and leads to the VPN when it is needed', async () => {

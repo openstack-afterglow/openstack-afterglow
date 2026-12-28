@@ -1,4 +1,6 @@
 {
+	"serverClock.label": "Waktu pelayan",
+	"serverClock.skew": "Jam peranti anda berbeza lebih daripada 5 saat daripada waktu pelayan.",
 	"timeline.noBookableWindow": "Tiada tika atau GPU yang kosong sepanjang tempoh dipilih. Cuba masa atau mod tempahan lain.",
 	"timeline.zoomIn": "Zum masuk pada paksi masa",
 	"timeline.zoomOut": "Zum keluar pada paksi masa",

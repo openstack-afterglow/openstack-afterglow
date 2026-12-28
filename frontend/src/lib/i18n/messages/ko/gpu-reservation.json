@@ -1,4 +1,6 @@
 {
+	"serverClock.label": "서버 시각",
+	"serverClock.skew": "기기 시각과 서버 시각이 5초 넘게 차이 납니다.",
 	"timeline.noBookableWindow": "선택한 시간 전체에 사용 가능한 인스턴스나 GPU가 없습니다. 시간 또는 예약 방식을 바꿔 보세요.",
 	"timeline.zoomIn": "시간축 확대",
 	"timeline.zoomOut": "시간축 축소",

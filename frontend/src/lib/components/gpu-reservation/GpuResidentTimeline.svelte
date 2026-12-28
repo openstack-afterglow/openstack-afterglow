@@ -33,6 +33,7 @@
 		/** Shown left of the registration button. */
 		quota?: Snippet;
 		mobileHelpExtra?: Snippet;
+		serverClockDisplay?: Snippet;
 		onopendetail?: (id: string) => void;
 		onopenkeys?: () => void;
 		/** Measurements of the part of the axis that is in view, and the latest ones. */
@@ -63,6 +64,7 @@
 		refresh,
 		quota,
 		mobileHelpExtra,
+		serverClockDisplay,
 		onopenkeys,
 		onopendetail,
 		tiles = new Map(),
@@ -587,7 +589,9 @@
 		<div class="mobile-toolbar">
 			<div class="mobile-toolbar-heading">
 				<h2 id="gpu-timeline-title" class="text-base font-semibold text-ink-0">{t('timeline.title')}</h2>
-				<p class="text-xs tabular-nums text-ink-2" title={`${timeFormat.format(firstShown)} ~ ${timeFormat.format(lastShown)}`}>{clockFormat.format(firstShown)} ~ {clockFormat.format(lastShown)}</p>
+				{#if serverClockDisplay}{@render serverClockDisplay()}{:else}
+					<p class="text-xs tabular-nums text-ink-2" title={`${timeFormat.format(firstShown)} ~ ${timeFormat.format(lastShown)}`}>{clockFormat.format(firstShown)} ~ {clockFormat.format(lastShown)}</p>
+				{/if}
 			</div>
 			<div class="mobile-toolbar-actions">
 				<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
@@ -598,15 +602,16 @@
 			</div>
 		</div>
 	{:else}
-	<div class="flex flex-wrap items-center gap-2.5">
+	<div class="timeline-toolbar flex flex-nowrap items-center gap-2.5">
 		<h2 id="gpu-timeline-title" class="sr-only">{t('timeline.title')}</h2>
-		<div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('timeline.navigation')}>
+		<div class="flex shrink-0 items-center gap-1" role="group" aria-label={t('timeline.navigation')}>
 			<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
 			{@render zoomButtons()}
 		</div>
+		{#if serverClockDisplay}{@render serverClockDisplay()}{/if}
 		<p class="toolbar-range text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
 		{@render filters()}
-		<div class="ms-auto flex flex-wrap items-center gap-2">
+		<div class="ms-auto flex shrink-0 items-center gap-2">
 			{#if quota}{@render quota()}{/if}
 			{@render registerButton()}
 			{#if refresh}{@render refresh()}{/if}
@@ -1096,6 +1101,7 @@
 		white-space: nowrap;
 		line-height: 1.75rem;
 	}
+	.timeline-toolbar { overflow-x: auto; }
 	/* Keeps the toolbar on one row on mid-width screens; the axis corner still names the date. */
 	@media (width < 104rem) {
 		.toolbar-range { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
