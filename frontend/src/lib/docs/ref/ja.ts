@@ -1,0 +1,43 @@
+import type ko from './ko';
+
+const ja: typeof ko = {
+	tabsLabel: 'ドキュメントの種類', tabGuide: 'ガイド', tabMcp: 'MCP', tabChangelog: '変更履歴',
+	navOverview: '概要・接続方法', navSelector: '権限の選択・確認', navServices: 'サービス別ツール', navChangelog: 'バージョン',
+	mcpTitle: 'MCP ツールリファレンス', mcpSummary: 'AI クライアントが Afterglow で呼び出せる MCP ツールを API ドキュメントの形でまとめました。サービスごとに、必要なプロジェクトロールと OAuth スコープ、引数と結果、プレビューと確認、対応するコンソール画面を確認できます。',
+	ovWhatTitle: 'MCP でできること',
+	ovWhat1: 'Afterglow MCP サーバーは、1 つの HTTPS アドレス(Streamable HTTP、JSON-RPC)で固定のツール一覧を提供します。ツールはコンソールと同じ OpenStack・Afterglow の機能を呼び出し、接続を承認したユーザーとプロジェクトのロールを超えることはありません。',
+	ovWhat2: '名前が afterglow_ で始まるツールだけが存在します。参照ツールは読み取りのみで、変更ツールは必ずプレビューと確認(または冪等キー)を経ます。サービスが有効な環境でのみ表示されます。',
+	ovConnectTitle: '接続方法', ovEndpoint: 'MCP アドレス', ovEndpointNote: '公開 HTTPS アドレスは環境ごとに異なります。アカウント → MCP に表示されるアドレスを使ってください。',
+	ovOauthTitle: 'OAuth クライアント', ovOauthBody: 'Claude Code、Cursor、Codex などにアドレスだけを登録すると、ログイン・プロジェクト選択・同意画面が開きます。許可するプロジェクトごとに参照・作成・変更を選び、参照には mcp:read、変更には mcp:write が付与されます。アクセストークンはクライアントが自動更新します。',
+	ovKeyTitle: '個人キー', ovKeyBody: 'アカウント → MCP → API キーで、名前、アクセス(read または manage)、有効期限を決めて発行します。キーは発行時に一度だけ表示され、Authorization: Bearer ヘッダーで送ります。read キーは mcp:read のみ、manage キーは mcp:read と mcp:write を持ちます。',
+	ovCatalogueTitle: 'カタログバージョンと再接続が必要な理由', ovCatalogueBody: 'ツールはカタログバージョンで分かれます。最新は {latest} です。接続は承認時のバージョンに固定されるため、新しいツールが追加されても既存の接続には表示されません。使うにはクライアントを再接続して承認し直すか、個人キーを新しく発行してください。afterglow_capabilities_get で接続のバージョンと再接続の要否を確認できます。',
+	ovCatalogueRow: 'バージョン {version}', ovCatalogueTools: 'ツール {n} 個',
+	ovConfirmTitle: 'プレビューと確認', ovConfirmBody: '変更ツールは idempotency_key(8〜128 文字)が必須です。確認手順のあるツールは confirmation なしで呼ぶと実行せず、preview と confirmation の値を返します。ユーザーがプレビューを承認したら、同じ引数と idempotency_key に confirmation を加えて再度呼ぶと実行されます。同じキーで再試行すると同じ結果が返ります。取り消しにくいツールは「破壊的」と表示されます。',
+	ovRolesTitle: 'ロールとスコープ', ovRolesBody: '条件は 3 層です。①接続のスコープ(mcp:read/mcp:write)とプロジェクトごとの承認操作(read・create・update)、②そのプロジェクトでのユーザーのロール(変更は project_member 以上、一部の参照は project_admin 以上)、③ Drover・Waygate・Palimpsest はサービス自身の認可。ロールを取り消すと、発行済みの接続もすぐ拒否されます。',
+	ovPickerLink: 'ツールを選んで必要な権限を確認', ovGuideLink: 'クライアント別の接続設定ガイド', ovServicesTitle: 'サービス別リファレンス', toolCount: 'ツール {n} 個',
+	ovErrorsTitle: '共通のエラー',
+	err: {
+		token: '認証情報が無効、期限切れ、または取り消されています。再接続してください。', rate: 'リクエスト上限を超えました。しばらくしてから再試行してください。', unavailable: 'この環境でツールが無効か、接続のスコープ・カタログにありません。',
+		catalogue: '接続のカタログバージョンが古いです。再接続して承認し直してください。', consent: 'このプロジェクトでは該当の操作(参照・作成・変更)が承認されていません。', timeout: '制限時間を超えました。', size: '結果が安全な上限を超えたため拒否されました。limit を減らしてください。',
+		held: '常駐 GPU のサイズ変更が進行中のため変更できません。', dispatch: '実行直前の権限再確認で拒否されました。', unknown: '実行結果を確認できません。同じ idempotency_key で状態を照会してください。', confirmation: 'confirmation が引数・キーと一致しません。新しい idempotency_key でプレビューし直してください。',
+	},
+	toolsTitle: 'ツール', paramsTitle: '引数', resultsTitle: '結果フィールド', errorsTitle: 'エラー', exampleTitle: '呼び出し例', consoleTitle: '対応するコンソール画面', serviceErrorsTitle: 'このサービスのエラーメッセージ',
+	read: '読み取り', write: '書き込み', destructive: '破壊的', role: 'プロジェクトロール', scope: 'OAuth スコープ', operation: '承認操作', servicePermission: 'サービス認可', catalogue: 'カタログ', timeout: '制限時間', resultLimit: '結果の上限',
+	preview: 'プレビュー・確認', previewTwoStep: '2 段階:confirmation なしではプレビューのみ返し、承認後に confirmation を加えて実行します。', previewDirect: '冪等キーで実行します(別の confirmation はありません)。', previewNone: '参照専用のためプレビューはありません。',
+	pName: '名前', pType: '型', pRequired: '必須', pOptional: '任意', pConstraints: '制約', yes: 'はい', none: 'なし', seconds: '{n} 秒', kib: '{n} KiB', openConsole: 'コンソールで開く', openConsoleNote: '同じリソースをコンソールで確認・管理します。', onlyWhenEnabled: '運用者が {service} を有効にした環境でのみ表示されます。',
+	roles: { project_reader: 'project_reader 以上', project_member: 'project_member 以上', project_admin: 'project_admin 以上' },
+	ops: { read: '参照', create: '作成', update: '変更・削除' },
+	svc: { platform: 'プラットフォーム・操作追跡', compute: 'コンピュート', reservations: 'HPC 予約', storage: 'ブロックストレージ', network: 'ネットワーク', load_balancer: 'ロードバランサー', dns: 'DNS', file_storage: 'ファイルストレージ', object_storage: 'オブジェクトストレージ', database: 'データベース', key_manager: 'キー・シークレット', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'オーケストレーション', identity: 'アイデンティティ' },
+	selTitle: '権限の選択・確認', selSummary: 'サービスやツールを選ぶと、必要なプロジェクトロール、OAuth スコープ、承認操作が表示されます。ログインすると、現在のプロジェクトロールと自分の MCP 接続で実際に使えるツールを確認できます。',
+	selServices: 'サービス', selSearch: 'ツールを検索', selSearchHelp: '名前や説明で絞り込みます。', selAll: 'すべて選択', selNone: '選択解除', selSelected: '選択中 {n} 個 / 全 {total} 個', selNoTools: '該当するツールがありません。',
+	selNeeds: '選択したツールに必要なもの', selNeedScopes: 'OAuth スコープ', selNeedRole: '最も高いプロジェクトロール', selNeedOps: 'プロジェクトごとの承認操作', selNeedCatalogue: 'カタログバージョン', selNeedService: 'サービス認可',
+	selCheck: '自分の権限を確認', selChecking: '確認中…', selSignedOut: 'ログインしていません。下の表は全員共通の静的な表です。ログインすると自分のロールと接続で確認できます。', selSignedIn: 'ログイン中です。確認は参照のみで、何も変更しません。',
+	selProject: '現在のプロジェクト: {name}', selRoles: '自分のロール: {roles}', selConnection: 'MCP 接続を選択', selAllConnections: '自分の接続すべて', selNoConnection: '接続がありません。アカウント → MCP で作成してください。', selFailed: '権限を確認できませんでした。しばらくしてから再試行してください。', selCheckedNote: '表示用の確認です。実際の呼び出しはサーバーが再度検査します。', selResult: '自分の結果', selManage: 'MCP 接続を管理',
+	verdict: {
+		allowed: '利用可能', unknown: '判定不可', role: 'ロール不足', admin_role: 'project_admin が必要', service_off: 'サービス無効', service_permission: 'サービス認可なし',
+		inactive: '接続が無効', expired: '接続の期限切れ', catalogue: '再接続が必要(カタログ)', scope: 'read 接続(書き込み不可)', project: 'プロジェクト未承認', operation: '操作未承認', no_connection: '接続なし',
+	},
+	clTitle: '変更履歴', clSummary: 'Afterglow のバージョンごとの変更内容です。ビルド時に CHANGELOG.md から生成され、新しいバージョンが上に来ます。', clAdded: '追加', clChanged: '変更', clFixed: '修正', clRemoved: '削除', clDeprecated: '非推奨', clSecurity: 'セキュリティ', clOther: 'その他',
+	clEmpty: '記録された変更はありません。', clMore: '以前のバージョンをさらに表示(残り {n} 件)', clUnreleased: '未リリース', clVersionLink: '{version} へのリンク', clLangNote: '記録は韓国語と英語で書かれています。選択した言語がなければ英語、それもなければ韓国語を表示します。', clCount: '{n} バージョン',
+};
+export default ja;
