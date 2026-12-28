@@ -71,6 +71,7 @@ select_user() {
     managed=$state/$user.uid
     active=$state/$user.reservation
     ends=$state/$user.expires
+    grace=$state/$user.grace
     owner=$state/$user.owner
     pending=$state/$user.sshd-pending
     key_file=$keys/$user
@@ -402,7 +403,7 @@ write_keys() { write_keys_text "$1" | put "$key_file" 0644; }
     + LIMIT
     + r"""forget_booking() {
     clear_limit || return 1
-    rm -f -- "$ends" "$active"
+    rm -f -- "$ends" "$active" "$grace"
 }
 
 # Cgroup device filters do not revoke an already-open file descriptor. limit_account ends the programs of this booking
@@ -437,8 +438,12 @@ grant)
     reservation=$2 expires=$3 devices=${4-} gpus=${5-}
     public_keys=$(cat)  # one on each line
     [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $public_keys ]] || exit 1
-    [[ $devices =~ ^([0-9]+(,[0-9]+)*)?$ && $gpus =~ ^(off|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
-    if [ -f "$active" ]; then [ "$(cat -- "$active")" = "$reservation" ]; fi
+    [[ $devices =~ ^([0-9]+(,[0-9]+)*)?$ && $gpus =~ ^(none|off|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
+    if [ -f "$active" ]; then
+        [ "$(cat -- "$active")" = "$reservation" ]
+        # Never treat a live compute grant as safe just because future device opens would be denied.
+        if [[ $gpus == none && $(cat -- "$grace" 2>/dev/null) != "$reservation" ]]; then exit 75; fi
+    fi
     config_supported || exit 64
     created=
     if [[ ! -e $managed && ! -e $owner ]] && ! getent passwd "$user" >/dev/null; then
@@ -451,13 +456,23 @@ grant)
         # Nothing an earlier booking left behind may run on in this one.
         if [ "$created" ]; then usermod --lock --expiredate 1 -- "$user"; else close_account; fi
         printf '%s\n' "$expires" | put "$ends" 0600
-        rm -f -- "$state/$reservation.end.json" "$state/$reservation.before.json"
+        rm -f -- "$grace" "$state/$reservation.end.json" "$state/$reservation.before.json"
+        if [[ $gpus == none ]]; then printf '%s\n' "$reservation" | put "$grace" 0600; fi
         printf '%s\n' "$reservation" | put "$active" 0600
     fi
     expires=$(last_end "$expires")
     if [[ $(cat -- "$ends" 2>/dev/null) != "$expires" ]]; then printf '%s\n' "$expires" | put "$ends" 0600; fi
     install -d -m 0711 -o root -g root -- "$keys"
-    if [ "$gpus" ]; then reconcile_limit "$reservation" "$gpus"; fi
+    if [[ $gpus == none ]]; then
+        if ! deny_all_gpus "$reservation"; then
+            close_account || exit $?
+            exit 75
+        fi
+    else
+        # Revoke the proof of non-exposure before a compute grant can touch a device policy.
+        rm -f -- "$grace"
+        if [ "$gpus" ]; then reconcile_limit "$reservation" "$gpus"; fi
+    fi
     if [[ ! -f $key_file || $(write_keys_text "$expires") != "$(cat -- "$key_file")" ]]; then write_keys "$expires"; fi
     rc=0
     install_config "$devices" || rc=$?
@@ -479,7 +494,7 @@ extend)
     public_keys=$(cat)
     [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $public_keys ]] || exit 1
     [[ -f $active && $(cat -- "$active") == "$reservation" ]] || exit 65
-    bind_account && is_open || exit 65
+    bind_account && is_open && [[ ! -f $grace ]] || exit 65
     expires=$(last_end "$expires")
     if [ "$gpus" ]; then reconcile_limit "$reservation" "$gpus"; fi
     # The keys first: the recorded end must never be later than what the keys allow.
@@ -547,7 +562,7 @@ sync)
                 "active:$booking:"*)
                     gpus=${entry##*:}
                     [[ $gpus =~ ^(off|[0-9]+(,[0-9]+)*)$ ]] || exit 1
-                    if is_open && reconcile_limit "$(cat -- "$active")" "$gpus"; then
+                    if [[ ! -f $grace ]] && is_open && reconcile_limit "$(cat -- "$active")" "$gpus"; then
                         if expired; then usermod --lock --expiredate '' -- "$user"; fi
                     else
                         again=1

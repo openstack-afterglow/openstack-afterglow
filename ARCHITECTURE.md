@@ -1088,6 +1088,8 @@ IAM resource monitoring은 domain aggregate, project native quota/usage와 inven
 
 **상주 예약 GPU 장치 제한.** 관리자가 인스턴스별로 명시적으로 켜기 전에는 기존·신규 인스턴스 모두 기본 꺼짐이다. 제한을 적용한 적 없는 활성 계정의 OFF 조정은 정책이나 작업을 건드리지 않는다. 기존 제한을 끄면 장치 정책과 작업 등록 차단만 해제하며 실행 중인 프로세스는 종료하지 않는다. 활성 예약이나 SSH 접근 부여 중인 예약이 있을 때 OFF→ON PUT은 `confirm_active_bookings: true`를 요구한다. 설정 변경과 접근 부여의 선점은 같은 상주 인스턴스 행 잠금으로 직렬화하며, 선점 전에 설정이 바뀌면 다음 워커 주기에 다시 읽는다. 관리 UI는 현재 예약 계정에 미치는 영향을 9개 로케일의 확인 대화상자에 표시한다. `gpu_resident_access_guest`가 계정 접근 개방 전에 `gpu_resident_limit_guest`의 NVIDIA PCI→minor 매핑 및 systemd cgroup v2 정책을 확인한다. 대상은 root가 기록한 예약 UID의 `user-UID.slice`이며 PTY·기본 의사 장치·TUN과 필요한 NVIDIA 노드만 허용하고 nvidia-caps·modeset·DRM은 허용하지 않는다. cron·at의 예약 계정 등록을 차단하고, 밖에서 실행되는 프로세스와 sudo·컨테이너 서비스 등 알려진 우회를 보고한다. 워커가 활성 예약을 재조정하며 최초 제한·장치 변경 시에는 제한이 적용·검증된 뒤에만, 기존 GPU 파일 핸들을 남기지 않도록 그 계정의 프로세스와 cron·at·linger를 정리한다(적용에 실패하면 아무것도 종료하지 않는다). 재부팅 시에는 디스크에 남긴 기본 차단 규칙으로 이전 장치 번호를 거부한다. 부팅 훅이 저장된 PCI 위치의 현재 minor를 확인하고 해당 슬라이스에만 런타임 허용 목록을 적용한다. 관리자가 추가한 장치 접근/실행 위임을 완전히 탐지한다는 계약은 아니다.
 
+**예약 SSH 유예의 게스트 준비 단계(워커 미연동).** 예약 계정 스크립트의 내부 `none` grant는 계산 권한을 받은 적이 없는 현재 예약에만 적용한다. 상주 인스턴스의 선택적 GPU 장치 제한 설정과 별개로, 해당 UID 슬라이스에서 NVIDIA 제어·UVM을 포함한 GPU 장치 접근을 차단하고 슬라이스 내부에서 검증한다. 기록된 차단 상태가 없거나 검증 또는 알려진 우회 검사에 실패하면 키 로그인을 열지 않고, 기존 유예 로그인이 있었다면 제거한다. 일반 계산 grant는 장치 정책을 바꾸기 전에 유예 표시를 제거한다. 계산이 끝난 뒤 열린 GPU 핸들까지 회수하는 기능은 아니며, 현재 워커는 `none`을 호출하지 않는다. API·UI·MCP의 SSH 시간과 기존 전체 종료 정리는 변경되지 않았다.
+
 `GpuResidentInstance.instance_request.gpu_device_limit_enabled`는 기본 활성인 매니저 설정이고, `GpuReservation.instance_request`의 내부 관측치는 활성 예약 소유자에게만 공개한다. 정책에 동의했다는 설정과 게스트가 반환한 확인 결과는 독립적이다. 미지원은 기존 SSH 동작을 유지하고 오래되거나 누락된 관측은 알 수 없음으로 표기한다. DB 마이그레이션이나 자동 재부팅은 없다.
 
 **상주 예약 종료 감사.** `gpu_resident_access_guest`는 Afterglow가 생성할 때 기록한 UID와 현재 계정이 일치할 때만 예약 계정을 잠그고 기존 UID 전체 신호, user unit, cron·at·linger 정리를 유지한다. 동일 UID 작업은 system slice 밖에서도 정리하되 system 서비스 자체를 정지하지 않는다. Ubuntu 게스트 감사는 예약 GPU 장치의 파일 디스크립터, 계정으로 활성화된 system service, 로컬 rootful 런타임의 소유권 미확인 작업을 검사한다. 관리자 권한이 있는 예약 사용자가 만든 rootful 작업은 런타임 메타데이터만으로 생성자를 증명할 수 없으므로 자동 정지하지 않는다. 게스트 보고서는 `/var/lib/afterglow-resident-access/<booking>.end.json`에 root 전용으로 덮어 쓰며, PID·comm 이름과 제한된 사유만 남긴다. 핀 검증된 SSH로 돌아온 제한된 JSON을 검증해 SQL 148의 `gpu_reservations.session_end_report`에 저장한다. 정상 보고서 저장과 `resource_released_at` 갱신은 한 트랜잭션에서 처리한다. 잔류·검사 실패·보고서 누락은 기존 `_claim_grant`의 계정/장치 중첩 차단을 유지한다. `include_session_end_reports`는 같은 도메인의 매니저만 요청할 수 있고, 예약자는 자신이 예약한 세션의 종료 상태만 받는다. 컨테이너 검사는 `sudo -l -U` 출력(권한이 없어도 종료 코드는 0이다)이나 엔진 소켓 쓰기 권한이 있는 계정에서만 엔진에 `ps`를 묻는다. 예약 GPU 장치의 점유자는 UID 1000 이상인 fd 보유 프로세스와 `nvidia-smi --query-compute-apps`의 연산 프로세스이며, 장치를 상시 여는 시스템 데몬은 제외한다. 회귀 검증은 `tests/guest/resident_ssh_access.sh`의 systemd·sshd 컨테이너(가짜 엔진·가짜 GPU 장치)다.
@@ -2754,9 +2756,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "434820ce857fc9ee3ab4c717bef42d244218776f196eb9706fc00710c006e9e4",
-  "reviewed_at": "2026-12-28T05:53:57Z",
-  "summary": "Review SQL149 bootstrap upgrade and access policy range regression coverage"
+  "source_sha256": "782f11e4edb7da68a565f141ccc29c7be68c8d389be16c88a56cee0b351e557e",
+  "reviewed_at": "2026-12-28T06:00:57Z",
+  "summary": "Document the unconnected resident guest GPU-deny grant and its fail-closed boundary"
 }
 ```
 <!-- architecture-review:end -->

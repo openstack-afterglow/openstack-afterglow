@@ -27,6 +27,7 @@ options=(-F none -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsF
 login() { local user=$1; shift; ssh "${options[@]}" -i "/w/$user" "$user@127.0.0.1" "$@" </dev/null; }
 manage() { ssh "${options[@]}" -i /w/manager agm_test@127.0.0.1 "$(printf '%q ' sudo -n /bin/bash -c "$script" bash "$@")"; }
 grant() { manage grant "$1" "$2" "$later" "$3" "$3" < "/w/$1.pub"; }
+grace() { manage grant "$1" "$2" "$later" "" none < "/w/$1.pub"; }
 revoke() { manage revoke "$1" "$2" </dev/null; }
 sync() { manage sync "$@" </dev/null; }
 says() { local want=$1 got; shift; got=$("$@"); echo "exit $?: $got, wanted: $want"; [ "$got" = "$want" ]; }
@@ -107,6 +108,21 @@ if [ "$2" = main ]; then
     check "grant GPUs 0 and 2 to bob" says "limit bob $B enforced - -" grant bob "$B" 0,2
     check "alice has only her GPU" sees alice "refused passed refused passed passed refused refused open open"
     check "bob has only his GPUs" sees bob "passed refused passed passed passed refused refused open open"
+    check "grace will not replace a live compute grant" not grace alice "$A"
+    check "a GPU-less grant can coexist with both allocations" says "limit carol $D enforced - -" grace carol "$D"
+    check "grace refuses all GPU devices but allows a PTY and TUN" sees carol "refused refused refused refused refused refused refused open open"
+    check "grace can copy data with SFTP" bash -c '
+        printf "put /etc/hostname grace-copy\n" | sftp -q -b - -F none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i /w/carol carol@127.0.0.1
+    '
+    check "grace can read the copied file over SSH" login carol 'test -s grace-copy'
+    check "a computation grant can follow grace" says "limit carol $D enforced - -" grant carol "$D" 1
+    check "the reconnected session has only the assigned device" sees carol "refused passed refused passed passed refused refused open open"
+    check "revoke carol" revoke carol "$D"
+    echo 'carol ALL=(ALL) NOPASSWD: /usr/bin/true' > /etc/sudoers.d/carol
+    check "a known bypass refuses grace" not grace carol "$D"
+    check "no key login survives a failed grace grant" not login carol true
+    rm /etc/sudoers.d/carol
+    check "revoke the failed grace grant" revoke carol "$D"
     check "the variables remain" says 1:1:PCI_BUS_ID login alice 'echo $CUDA_VISIBLE_DEVICES:$NVIDIA_VISIBLE_DEVICES:$CUDA_DEVICE_ORDER'
     check "changing the variables does not help" bash -c "$(declare -f login); $(declare -p options); login alice 'CUDA_VISIBLE_DEVICES=0,1,2 LC_ALL=C bash /w/devices nvidia22 nvidia20 nvidia21' | grep -q '^refused passed refused '"
     check "alice cannot open the capabilities node" says "refused user-$(id -u alice).slice"         login alice LC_ALL=C bash /w/devices nvidia-caps/nvidia-cap1
