@@ -988,7 +988,7 @@ Rootless Docker uses a separate advisory status on the same guest timer. On supp
 
 **홈 디렉터리 링크와 같은 프로젝트 연결.** 마운트 위치는 root만 바꿀 수 있는 `/mnt/afterglow` 아래 그대로이고, `~/data/<이름>`은 예약 계정 권한(`runuser`)으로 만드는 심볼릭 링크다. root는 사용자가 바꿀 수 있는 경로에서 마운트·생성·삭제를 하지 않으므로 링크 바꿔치기로 root 동작을 유도할 수 없다. `~/data`가 링크이거나 같은 이름이 있으면 덮어쓰지 않고 종료 코드 74로 알리며 볼륨은 계속 사용할 수 있다. 이전 버전에서 만든 볼륨은 볼륨 worker의 `_link_existing`이 진행 중인 예약마다 한 번 `LINK_SCRIPT`로 링크를 만든다. 업그레이드 때 진행 중이던 예약도 포함한다. 계정 스크립트(`ACCESS_SCRIPT`)는 홈 디렉터리를 건드리지 않으며, 링크 실패는 예약에 영향을 주지 않는다. 인스턴스와 같은 프로젝트의 볼륨은 대여 원장의 같은 행으로 `attach`부터 시작하고 `detach` 뒤 바로 끝나며, transfer·trust·할당량 이동이 없다(`source_project_id == project_id`).
 
-**공유 볼륨(기본 꺼짐).** 여러 상주 인스턴스가 Cinder `multiattach` 볼륨 하나를 OCFS2로 동시에 마운트한다. 파일시스템 선택, 10분 저장소 정지 시험, 없앨 수 없는 재시작 위험은 [ADR 0002](docs/adr/0002-shared-volume-file-system.md)에 있다. SQL134는 `gpu_shared_volume_nodes`(준비한 인스턴스와 다시 쓰지 않는 노드 번호), `gpu_shared_volumes`, `gpu_shared_volume_members`를 더한다. `gpu_shared_volumes`가 요청을, `gpu_shared_volume_worker`가 상주 tick에서 행마다 한 단계씩, `gpu_shared_volume_guest`가 게스트 스크립트를, `gpu_shared_volume_network`가 프로젝트 전용 보안 그룹을 맡는다. 기능을 꺼도 worker는 계속 돌아 기존 구성원이 나갈 수 있다.
+**공유 볼륨(기본 꺼짐).** 여러 상주 인스턴스가 Cinder `multiattach` 볼륨 하나를 OCFS2로 동시에 마운트한다. 파일시스템 선택, 10분 저장소 정지 시험, 없앨 수 없는 재시작 위험은 [ADR 0002](docs/adr/0002-shared-volume-file-system.md)에 있다. **한 구성원의 저장소만 30분 넘게 멈췄다가 돌아오면 볼륨이 손상되는 것을 2026-12-28 VM 시험에서 재현했다. 저장소 쪽 차단이 없으므로 해결 전에는 켜지 않는다**(`openspec/changes/shared-cluster-filesystem/`). SQL134는 `gpu_shared_volume_nodes`(준비한 인스턴스와 다시 쓰지 않는 노드 번호), `gpu_shared_volumes`, `gpu_shared_volume_members`를 더한다. `gpu_shared_volumes`가 요청을, `gpu_shared_volume_worker`가 상주 tick에서 행마다 한 단계씩, `gpu_shared_volume_guest`가 게스트 스크립트를, `gpu_shared_volume_network`가 프로젝트 전용 보안 그룹을 맡는다. 기능을 꺼도 worker는 계속 돌아 기존 구성원이 나갈 수 있다.
 
 - **순서:** 구성원 목록에는 변경 횟수의 합인 세대 번호가 있고 게스트는 이전 세대를 거부한다. 볼륨을 마운트했을 수 있는 모든 구성원이 새 목록을 적용했다고 확인하거나 서버가 `SHUTOFF`인 것을 확인해야 새 구성원을 마운트한다. 커널은 모르는 노드의 박동을 무시하므로 이 순서가 깨지면 사용 중인 저널을 복구해 손상된다. 게스트도 마운트 직전에 박동과 TCP 7777 연결을 다시 확인한다.
 - **주소:** 목록은 모든 구성원에서 글자까지 같아야 한다(`o2dlm`이 비교한다). `gpu_shared_volume_nodes.address`는 Neutron 포트에서 확인한 고정 IPv4이고, 프로젝트의 모든 구성원이 같은 서브넷에 있어야 한다(`gpu_shared_volume_network.member_address`). 플로팅 IP와 게스트가 알려 준 주소는 쓰지 않는다. 다른 서브넷은 준비 단계에서, 이전 목록을 쓰는 구성원이 있으면 볼륨 연결 전에 거부한다. 마운트 중에는 이미 등록된 노드의 주소를 바꾸지 않으며 게스트가 이를 강제한다. 보안 그룹은 프로젝트에 하나이고 항상 전체 구성원의 규칙을 넣으며, 3분마다 다시 맞춘다. 1.58.17의 행(플로팅 IP)은 워커가 고정 IP로 바꾼다.
@@ -2752,9 +2752,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d9d98ab7401764f8cb2e83901f391d3e99255335eefd4d878578c5d106bf7422",
-  "reviewed_at": "2026-12-28T04:53:58Z",
-  "summary": "Release 1.58.35: rootless Docker on existing and Spark servers"
+  "source_sha256": "ee7c07055e9a76ac662147d13fc58cb5dc2ca0976071ac99fa8813645b67bc85",
+  "reviewed_at": "2026-12-28T11:05:56Z",
+  "summary": "Shared volumes: recorded the corruption reproduced when one member's storage returns after 30 minutes; added the outage test, manual setup guide and OpenSpec change. No product code changed."
 }
 ```
 <!-- architecture-review:end -->

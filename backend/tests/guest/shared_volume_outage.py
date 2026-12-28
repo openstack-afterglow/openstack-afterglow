@@ -108,7 +108,9 @@ class Machine:
         base = LAB / f"vm{self.number}"
         base.mkdir(exist_ok=True)
         key = (LAB / "key.pub").read_text().strip()
-        (base / "meta-data").write_text(f"instance-id: tarsus-{self.number}-{time.time()}\nlocal-hostname: vm{self.number}\n")
+        (base / "meta-data").write_text(
+            f"instance-id: tarsus-{self.number}-{time.time()}\nlocal-hostname: vm{self.number}\n"
+        )
         (base / "user-data").write_text(
             f"#cloud-config\ndisable_root: false\nusers: [{{name: root, ssh_authorized_keys: ['{key}']}}]\n"
         )
@@ -136,7 +138,9 @@ class Machine:
             nbd = ["qemu-nbd", "--persistent", "--shared=2", "-k", f"{base}/nbd", "--image-opts", image]
             self.nbd = subprocess.Popen(nbd)
             wait(lambda: (base / "nbd").exists(), 20, "qemu-nbd")
-            drive = f"driver=raw,file.driver=nbd,file.server.type=unix,file.server.path={base}/nbd,if=none,id=s,cache=none"
+            drive = (
+                f"driver=raw,file.driver=nbd,file.server.type=unix,file.server.path={base}/nbd,if=none,id=s,cache=none"
+            )
             command += ["-drive", drive, "-device", f"virtio-blk-pci,drive=s,serial={SERIAL[:20]}"]
         self.qemu = subprocess.Popen(command)
         threading.Thread(target=self.listen, args=(base / "qmp",), daemon=True).start()
@@ -176,7 +180,9 @@ class Machine:
             ["ssh", *options, "root@127.0.0.1", command], input=stdin, capture_output=True, text=True, timeout=timeout
         )
         if check and result.returncode:
-            raise SystemExit(f"FAIL: machine {self.number}: {command[:160]}: {result.returncode}\n{result.stdout}{result.stderr}")
+            raise SystemExit(
+                f"FAIL: machine {self.number}: {command[:160]}: {result.returncode}\n{result.stdout}{result.stderr}"
+            )
         return result
 
     def up(self, limit=420):
@@ -189,7 +195,17 @@ class Machine:
         wait(ready, limit, f"machine {self.number}")
 
     def guest(self, action, table, *, expect=0):
-        arguments = [action, table, str(self.number), "booker", MEMBER.format(self.number), "sets", SERIAL, UUID, str(SIZE)]
+        arguments = [
+            action,
+            table,
+            str(self.number),
+            "booker",
+            MEMBER.format(self.number),
+            "sets",
+            SERIAL,
+            UUID,
+            str(SIZE),
+        ]
         result = self.ssh(f"bash /root/script.sh {' '.join(arguments)}", check=False)
         if expect is not None and result.returncode != expect:
             log = self.ssh("dmesg | tail -n 30", check=False).stdout
@@ -200,7 +216,9 @@ class Machine:
         self.ssh("cat > /root/work.py; chmod 755 /root; chmod 644 /root/work.py", stdin=WORK)
         self.ssh("systemd-run -q --unit gpu python3 /root/work.py gpu - /var/log/gpu.log")
         path = f"/home/booker/data/sets/own-{self.number}"
-        self.ssh(f"touch /var/log/writer.log; chown booker /var/log/writer.log; systemd-run -q --unit writer --uid booker python3 /root/work.py writer {path} /var/log/writer.log")
+        self.ssh(
+            f"touch /var/log/writer.log; chown booker /var/log/writer.log; systemd-run -q --unit writer --uid booker python3 /root/work.py writer {path} /var/log/writer.log"
+        )
 
     def guard(self):
         self.ssh("cat > /root/guard.py", stdin=GUARD)
@@ -210,9 +228,14 @@ class Machine:
         if not on:
             self.ssh("systemctl kill -s KILL churn; true", check=False)
             return
-        self.ssh("cat > /root/churn.py; chmod 644 /root/churn.py; touch /var/log/churn.log; chown booker /var/log/churn.log", stdin=CHURN)
+        self.ssh(
+            "cat > /root/churn.py; chmod 644 /root/churn.py; touch /var/log/churn.log; chown booker /var/log/churn.log",
+            stdin=CHURN,
+        )
         path = f"/home/booker/data/sets/churn-{self.number}"
-        self.ssh(f"systemctl reset-failed churn 2>/dev/null; systemd-run -q --unit churn --uid booker python3 /root/churn.py {path} /var/log/churn.log")
+        self.ssh(
+            f"systemctl reset-failed churn 2>/dev/null; systemd-run -q --unit churn --uid booker python3 /root/churn.py {path} /var/log/churn.log"
+        )
 
     def churned(self):
         """{name: checksum} of the files that must be there. The last writes of the log may miss after a restart."""
@@ -317,7 +340,9 @@ def cluster(releases):
     machines = []
     for number, release in enumerate(releases, 1):
         disk = LAB / f"vm{number}.qcow2"
-        run("qemu-img", "create", "-q", "-f", "qcow2", "-b", f"{CACHE}/outage-{release}.qcow2", "-F", "qcow2", str(disk))
+        run(
+            "qemu-img", "create", "-q", "-f", "qcow2", "-b", f"{CACHE}/outage-{release}.qcow2", "-F", "qcow2", str(disk)
+        )
         machines.append(Machine(number, release, disk))
         machines[-1].start()
     for machine in machines:
@@ -332,8 +357,12 @@ def cluster(releases):
             machines[0].guest("format", nodes)
         machines[count - 1].guest("mount", nodes)
         machines[count - 1].work()
-        say(f"RESULT machine {count} ({releases[count - 1]}, {machines[count - 1].ssh('uname -r').stdout.strip()}) mounted")
-    say(f"RESULT one file, 300 lines from each of {len(machines)}: with flock {appended(machines, True)}, without {appended(machines, False)}")
+        say(
+            f"RESULT machine {count} ({releases[count - 1]}, {machines[count - 1].ssh('uname -r').stdout.strip()}) mounted"
+        )
+    say(
+        f"RESULT one file, 300 lines from each of {len(machines)}: with flock {appended(machines, True)}, without {appended(machines, False)}"
+    )
     return machines
 
 
@@ -362,7 +391,9 @@ def outage(kind, machines):
             say("the others wrote 160 MiB each after the recovery")
     for machine in machines:
         for moment, event in machine.events:
-            say(f"RESULT {kind}: machine {machine.number} ({machine.release}) {event} {moment - began:.0f} s after the start")
+            say(
+                f"RESULT {kind}: machine {machine.number} ({machine.release}) {event} {moment - began:.0f} s after the start"
+            )
         if not machine.events:
             say(f"RESULT {kind}: machine {machine.number} ({machine.release}) did not restart")
     for machine in victims:
@@ -387,7 +418,9 @@ def after(kind, machines, began, filled):
             restarted.append(machine)
         else:
             gpu, writer = machine.gap("gpu", began), machine.gap("writer", began)
-            say(f"RESULT {kind}: machine {machine.number} longest pause: GPU job {gpu:.0f} s, shared volume {writer:.0f} s")
+            say(
+                f"RESULT {kind}: machine {machine.number} longest pause: GPU job {gpu:.0f} s, shared volume {writer:.0f} s"
+            )
     for machine in restarted:
         # The generation lives in /run, so a restarted machine takes the list again. Nothing mounts it by itself.
         mounted = machine.ssh("findmnt -rn -t ocfs2", check=False).stdout.strip()
@@ -404,12 +437,18 @@ def after(kind, machines, began, filled):
         say(f"RESULT {kind}: machine {machine.number}: {len(wanted)} fsynced lines, {len(missing)} missing")
         if filled and machine is not machines[1]:
             path = "/mnt/afterglow/booker/shared-*/sets"
-            check = reader.ssh(f"cd {path}/after-{machine.number} && sha256sum --quiet -c ../after-{machine.number}.sums", check=False)
-            say(f"RESULT {kind}: files written after the recovery by {machine.number}: {'intact' if check.returncode == 0 else check.stdout}")
+            check = reader.ssh(
+                f"cd {path}/after-{machine.number} && sha256sum --quiet -c ../after-{machine.number}.sums", check=False
+            )
+            say(
+                f"RESULT {kind}: files written after the recovery by {machine.number}: {'intact' if check.returncode == 0 else check.stdout}"
+            )
     for machine in machines:
         code = machine.guest("unmount", nodes, expect=None)
         say(f"RESULT {kind}: machine {machine.number} unmount = {code}")
-        for line in machine.ssh("journalctl -k --no-pager -o cat | grep -E 'o2|ocfs2|dlm' | tail -n 25", check=False).stdout.splitlines():
+        for line in machine.ssh(
+            "journalctl -k --no-pager -o cat | grep -E 'o2|ocfs2|dlm' | tail -n 25", check=False
+        ).stdout.splitlines():
             print(f"    kernel {machine.number}: {line}")
     for machine in machines:
         machine.qemu.terminate()
@@ -460,7 +499,9 @@ def window(kind, machines):
         for machine in others if time.time() - began > 1650 else ():
             if "End replay journal" in quiet(machine, "dmesg", 20).stdout:
                 replayed = time.time()
-                say(f"RESULT {kind}: machine {machine.number} replayed the journal {replayed - began:.0f} s after the start")
+                say(
+                    f"RESULT {kind}: machine {machine.number} replayed the journal {replayed - began:.0f} s after the start"
+                )
                 break
     fenced = [event for event in victim.events if event[1].startswith("FENCE")]
     say(f"RESULT {kind}: machine 2 had {'already' if fenced else 'NOT'} restarted itself at that time")
@@ -479,7 +520,9 @@ def window(kind, machines):
         quiet(machine, "systemctl kill -s KILL churn writer")
     time.sleep(10)
     for machine in machines:
-        lines = quiet(machine, "journalctl -k --no-pager -o short-unix | grep -E 'o2|ocfs2|OCFS2|dlm|JBD2|rror' | tail -n 40").stdout
+        lines = quiet(
+            machine, "journalctl -k --no-pager -o short-unix | grep -E 'o2|ocfs2|OCFS2|dlm|JBD2|rror' | tail -n 40"
+        ).stdout
         for line in lines.splitlines():
             print(f"    kernel {machine.number}: {line}")
     if not victim.events:
@@ -490,11 +533,15 @@ def window(kind, machines):
         files = machine.churned() if quiet(machine, "true").returncode == 0 else {}
         script = "".join(f"{digest}  {name}\n" for name, digest in files.items())
         try:
-            found = others[0].ssh("cd /mnt/afterglow/booker/shared-*/sets && sha256sum -c - 2>&1", check=False, timeout=300, stdin=script)
+            found = others[0].ssh(
+                "cd /mnt/afterglow/booker/shared-*/sets && sha256sum -c - 2>&1", check=False, timeout=300, stdin=script
+            )
             bad = [line for line in found.stdout.splitlines() if not line.endswith(": OK")]
         except subprocess.TimeoutExpired:
             bad = ["timeout"]
-        say(f"RESULT {kind}: machine {machine.number}: {len(files)} fsynced files, {len([b for b in bad if ': ' in b and 'WARNING' not in b])} wrong or missing")
+        say(
+            f"RESULT {kind}: machine {machine.number}: {len(files)} fsynced files, {len([b for b in bad if ': FAILED' in b or b == 'timeout'])} wrong or missing"
+        )
         print("\n".join(f"      {line}" for line in bad[:12]))
     for machine in machines:
         code = quiet(machine, "timeout 60 umount /mnt/afterglow/booker/shared-*/sets", 90).returncode

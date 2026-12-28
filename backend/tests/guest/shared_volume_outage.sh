@@ -2,7 +2,7 @@
 # Outages of more than 30 minutes on a volume shared by Ubuntu 22.04 and 24.04 machines; see shared_volume_outage.py.
 #
 #   shared_volume_outage.sh SCRIPTS prepare
-#   shared_volume_outage.sh SCRIPTS storage|network|all-storage RELEASE RELEASE [RELEASE]
+#   shared_volume_outage.sh SCRIPTS storage|network|all-storage|window|late RELEASE RELEASE [RELEASE]
 #
 # SCRIPTS is a directory with script.sh and prepare.sh: SCRIPT and PREPARE of gpu_shared_volume_guest.py, for example
 #   uv run python -c 'from app.services import gpu_shared_volume_guest as g; open("/tmp/s/script.sh", "w").write(g.SCRIPT); open("/tmp/s/prepare.sh", "w").write(g.PREPARE)'
