@@ -346,7 +346,7 @@
 			<fieldset disabled={!authorized || decisionId !== null} aria-label={t('enrollment.filter')}>
 				<TableControls view={queueView} id={`${uid}-request-search`} bind:search={queueSearch} />
 				<p>{tc('table.loadedScope')}</p>
-				
+
 			</fieldset>
 			{#if queueError}<Alert tone="danger">{queueError}</Alert>{/if}
 			{#if queueNotice}<Alert tone="success">{queueNotice}</Alert>{/if}

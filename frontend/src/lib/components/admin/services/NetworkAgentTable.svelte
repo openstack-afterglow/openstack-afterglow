@@ -21,12 +21,10 @@
 		agents,
 		loading,
 		emptyMessage,
-		search = $bindable(''),
 	}: {
 		agents: NetworkAgent[];
 		loading: boolean;
 		emptyMessage: string;
-		search?: string;
 	} = $props();
 
 	const fields: TableColumn<NetworkAgent>[] = $derived([
@@ -38,12 +36,11 @@
 		{ key: 'admin_state', label: t('services.columns.adminState'), value: (agent) => agent.admin_state_up, format: (value) => value ? t('services.state.adminUp') : t('services.state.adminDown') },
 		{ key: 'updated', label: t('services.columns.updated'), value: (agent) => serviceTimestamp(agent.updated_at), format: (_value, agent) => fmtTime(agent.updated_at) },
 	]);
-	const view = createTableView({ locale: intlLocale, rows: () => agents, columns: () => fields, search: () => search,
-		searchable: (agent) => [agent.agent_type, agent.binary, agent.host, agent.availability_zone, agent.updated_at, agent.alive === null ? t('services.state.unknown') : agent.alive ? t('services.state.alive') : t('services.state.down'), agent.admin_state_up ? t('services.state.adminUp') : t('services.state.adminDown')].filter((value) => value != null).map(String) });
+	const view = createTableView({ locale: intlLocale, rows: () => agents, columns: () => fields});
 	const displayedAgents = $derived(view.rows);
 </script>
 
-<TableControls {view} id="{id}-search" placeholder={t('services.network.searchPlaceholder')} bind:search class="lg:hidden" />
+<TableControls {view} class="lg:hidden" />
 
 {#snippet placeholder()}
 	{#if loading && agents.length === 0}

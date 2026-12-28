@@ -102,10 +102,8 @@
 	let specError = $state('');
 	let editingSpecKey = $state<string | null>(null);
 	let editingSpecValue = $state('');
-	let search = $state('');
 	const view = createTableView<[string, string]>({
 		rows: () => Object.entries(flavor.extra_specs).filter(([key]) => isManagedFlavor(flavor) || key !== usageSpec),
-		search: () => search,
 		columns: () => [
 			{ key: 'key', label: commonT('table.key'), value: (row) => row[0] },
 			{ key: 'value', label: commonT('table.value'), value: (row) => row[1] },
@@ -267,7 +265,7 @@
 	</button>
 </div>
 
-<TableControls {view} id="flavor-spec-search" bind:search compact />
+<TableControls {view} compact />
 {#if isManagedFlavor(flavor)}
 	<dl class="divide-y divide-line">{#each view.rows as [key, value] (key)}<div class="space-y-1 py-3 text-xs"><dt class="break-all font-mono text-ink-1">{key}</dt><dd class="break-all font-mono text-ink-2">{value}</dd></div>{/each}</dl>
 {:else}

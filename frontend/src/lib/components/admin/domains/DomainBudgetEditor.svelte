@@ -13,7 +13,7 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import BudgetSummary from '$lib/components/iam/BudgetSummary.svelte';
 	import QuotaEditor from '$lib/components/iam/QuotaEditor.svelte';
-	let { domainId, embedded = false }: { domainId: string; /** The caller already provides the page frame. */ embedded?: boolean } = $props();
+	let { domainId, embedded = false, onSaved }: { domainId: string; /** The caller already provides the page frame. */ embedded?: boolean; onSaved?: () => void } = $props();
 	let data = $state<DomainBudgets | null>(null);
 	let loading = $state(false);
 	let busy = $state(false);
@@ -73,7 +73,7 @@
 		if (below.length && !await confirmDialog(t('confirmLower', { fields: below.map(quotaFieldLabel).join(', ') }), { confirmLabel: t('confirmLowerAction') })) return;
 		if (busy || owner !== authority || data !== current) return;
 		busy = true; error = ''; outcome = ''; unfinished = [];
-		try { const snapshot = await client().save(current.revision, values, { confirmOverAllocation: below.length > 0, cleared: clearedFields(current.ceilings, values) }); if (owner === authority) { accept(snapshot); outcome = t('budgetSaved'); } }
+		try { const snapshot = await client().save(current.revision, values, { confirmOverAllocation: below.length > 0, cleared: clearedFields(current.ceilings, values) }); if (owner === authority) { accept(snapshot); outcome = t('budgetSaved'); onSaved?.(); } }
 		catch (cause) { if (owner === authority) { error = quotaFailure(cause); outcome = cause instanceof ApiError && cause.status < 500 ? '' : t('unknownOutcome'); } }
 		finally { if (owner === authority) { busy = false; reloadRequired = true; } }
 	}
@@ -93,7 +93,7 @@
 		if (busy || loading || reloadRequired || !confirmed[operationId] || verified !== authority || !data?.operations.some(row => row.id === operationId && ['applying', 'unknown', 'partial'].includes(row.status))) return;
 		const owner = authority;
 		busy = true; error = ''; outcome = '';
-		try { const snapshot = await client().reconcile(operationId); if (owner === authority) { accept(snapshot); outcome = t('reconciledOutcome'); } }
+		try { const snapshot = await client().reconcile(operationId); if (owner === authority) { accept(snapshot); outcome = t('reconciledOutcome'); onSaved?.(); } }
 		catch (cause) { if (owner === authority) { error = quotaFailure(cause); outcome = t('unknownOutcome'); } }
 		finally { if (owner === authority) { busy = false; reloadRequired = true; confirmed = {}; } }
 	}

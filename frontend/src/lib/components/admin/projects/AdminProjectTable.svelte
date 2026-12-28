@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import type { TableView } from '$lib/utils/tableView.svelte';
 	import type { DirectoryProject as Project } from '$lib/types/adminDirectory';
@@ -10,6 +12,7 @@
   import Pill from '$lib/components/ui/Pill.svelte';
 
 	let {
+		placeholder,
 		projects,
 		view,
 		domainName,
@@ -20,6 +23,8 @@
 		onDelete,
 		tourDeleteId = null,
 	}: {
+		/** Shown in the body and in the card view while there are no rows. */
+		placeholder: Snippet;
 		projects: Project[];
 		view: TableView<Project>;
 		domainName: (id: string) => string;
@@ -35,6 +40,7 @@
 
 <ResponsiveTable>
   {#snippet cards()}
+		{#if !projects.length}{@render placeholder()}{/if}
     {#each projects as p (p.id)}
       <CompactResourceCard>
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -73,6 +79,7 @@
 			</tr>
 		</thead>
 		<tbody>
+			{#if !projects.length}<TablePlaceholderRow colspan={7}>{@render placeholder()}</TablePlaceholderRow>{/if}
 			{#each projects as p (p.id)}
 				<tr class="border-b border-line/50 text-xs hover:bg-surface-sunken/50 transition-colors" in:rowEnter out:rowExit use:rowChanged={p}>
 					<td class="py-2 pr-4 text-ink-0">

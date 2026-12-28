@@ -29,6 +29,10 @@
 
 - 연결 해제는 바인드 마운트 아래의 파일, 관리자가 만든 보존 홈 상위 디렉터리, 기록에 없는 노드가 있는 공유 클러스터를 건드리지 않습니다.
 - Disconnect preserves files behind bind mounts, pre-existing retained-home parent directories, and shared clusters with unrecorded nodes.
+### Changed
+
+- 목록의 열 필터를 데스크톱 메뉴와 모바일 시트에서 동일하게 사용합니다. 선택을 모두 해제하면 모든 행이 보이고, 필터를 다시 열어도 선택이 유지됩니다. 이미지 버전 등 기존의 다중 필드 검색은 별도로 유지합니다.
+- 주요 목록은 처음 로딩하거나 결과가 없거나 요청이 실패해도 표 안에 상태를 표시합니다. 관리자 그룹·도메인 쿼터 목록은 특정 도메인 선택 없이 전체를 표시합니다.
 
 ## [1.58.38] - 2026-12-28 (UTC)
 

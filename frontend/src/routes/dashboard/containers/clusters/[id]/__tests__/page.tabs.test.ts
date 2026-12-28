@@ -87,7 +87,7 @@ describe('K3s cluster detail tabs', () => {
     let headings = within(rendered.container.querySelector('thead')!);
     await fireEvent.click(headings.getByRole('button', { name: tc('table.filterColumn', { column: '상태' }) }));
     const menu = screen.getByRole('dialog', { name: tc('table.filterColumn', { column: '상태' }) });
-    await fireEvent.click(within(menu).getByLabelText('CREATE_FAILED'));
+    await fireEvent.click(within(menu).getByLabelText('CREATE_COMPLETE'));
     await fireEvent.keyDown(menu, { key: 'Escape' });
     for (const direction of ['none', 'ascending'] as const) {
       await fireEvent.click(headings.getByRole('button', { name: tc('table.sortColumn', { column: '리소스 이름', direction: tc(`table.${direction}`) }) }));

@@ -18,6 +18,8 @@ export type TableColumn<Row> = {
 	/** Optional set-valued membership; display/search/sort still use value. */
 	filterValues?: (row: Row) => readonly TableValue[];
 	format?: (value: TableValue, row: Row) => string;
+	/** More text of a row that finds this column's value in the filter, such as the ID behind a name. */
+	searchText?: (row: Row) => readonly TableValue[];
 	sortable?: boolean;
 	filterable?: boolean;
 	filterOptions?: () => TableOption[];
@@ -28,7 +30,7 @@ export type TableColumn<Row> = {
 	rangeFilter?: { min: () => string; max: () => string; onchange: (min: string, max: string) => void };
 };
 export type TableSort = { key: string; direction: 'asc' | 'desc' };
-export type TableOption = { value: string; label: string; count: number | null };
+export type TableOption = { value: string; label: string; count: number | null; searchText?: string[] };
 export interface TableViewState {
 	sort: TableSort | null;
 	filters: Record<string, string[]>;
@@ -43,6 +45,7 @@ export interface TableView<Row> {
 	readonly sort: TableSort | null;
 	readonly filters: Record<string, string[]>;
 	toggleSort(key: string): void;
+	/** An empty list is the same as no filter. */
 	setFilter(key: string, values: string[]): void;
 	clearFilter(key: string): void;
 	reset(): void;
@@ -54,6 +57,8 @@ export interface TableView<Row> {
 
 export const TABLE_MISSING_VALUE = '\u0000missing';
 const VALUE_ESCAPE = '\u0000value:';
+/** No chosen value and every value mean the same: the column does not filter. Kept states may still hold an empty list. */
+const hasSelection = (values: readonly string[] | null | undefined): values is readonly string[] => Array.isArray(values) && values.length > 0;
 const isMissing = (value: TableValue) => value == null || (typeof value === 'number' && !Number.isFinite(value));
 
 /** Preserve ordinary raw values while making the reserved missing identity collision-proof. */
@@ -90,12 +95,12 @@ export function createTableView<Row>({
 	const compiled = $derived(compileRegexSearch(search()));
 	const collator = $derived(new Intl.Collator(locale(), { numeric: true, sensitivity: 'base' }));
 	const activeFilters = $derived.by(() => {
-		const merged = { ...state.filters };
+		const merged = Object.fromEntries(Object.entries(state.filters).filter(([, values]) => hasSelection(values)));
 		for (const column of columns) {
 			if (!column.onFilterChange) continue;
-			const selected = column.filterSelection?.() ?? null;
-			if (selected === null) delete merged[column.key];
-			else merged[column.key] = [...selected];
+			const selected = column.filterSelection?.();
+			if (hasSelection(selected)) merged[column.key] = [...selected];
+			else delete merged[column.key];
 		}
 		return merged;
 	});
@@ -117,7 +122,7 @@ export function createTableView<Row>({
 
 	function matchesFilters(row: Row, except?: string): boolean {
 		return columns.every((column) => column.key === except || column.filterable === false || column.onFilterChange
-			|| !Object.hasOwn(state.filters, column.key)
+			|| !hasSelection(state.filters[column.key])
 			|| facetValues(column, row).some((value) => state.filters[column.key].includes(tableFacetValue(value))));
 	}
 
@@ -147,6 +152,13 @@ export function createTableView<Row>({
 		state.sort = next;
 		onSortChange?.(next);
 	}
+	function clearFilter(key: string) {
+		const column = columns.find((item) => item.key === key);
+		if (column?.filterSelection?.() != null) column.onFilterChange?.(null);
+		const remaining = { ...state.filters };
+		delete remaining[key];
+		state.filters = remaining;
+	}
 
 
 	return {
@@ -167,6 +179,7 @@ export function createTableView<Row>({
 			const column = columns.find((item) => item.key === key && item.filterable !== false);
 			if (!column) return;
 			const selected = [...new Set(values)];
+			if (!selected.length) return clearFilter(key);
 			if (column.filterMode === 'single' && selected.length > 1) return;
 			if (column.onFilterChange) {
 				const current = column.filterSelection?.() ?? null;
@@ -174,13 +187,7 @@ export function createTableView<Row>({
 				column.onFilterChange(selected);
 			} else state.filters = { ...state.filters, [key]: selected };
 		},
-		clearFilter(key) {
-			const column = columns.find((item) => item.key === key);
-			if (column?.filterSelection?.() != null) column.onFilterChange?.(null);
-			const remaining = { ...state.filters };
-			delete remaining[key];
-			state.filters = remaining;
-		},
+		clearFilter,
 		reset() {
 			setSort(null);
 			state.filters = {};
@@ -197,16 +204,20 @@ export function createTableView<Row>({
 			for (const row of column.onFilterChange ? [] : searchRows) {
 				if (!matchesFilters(row, key)) continue;
 				const seen = new Set<string>();
+				const searchText = column.searchText?.(row).filter((text) => !isMissing(text)).map(String);
 				for (const raw of facetValues(column, row)) {
 					const value = tableFacetValue(raw);
 					if (seen.has(value)) continue;
 					seen.add(value);
 					const previous = options.get(value);
-					if (previous) previous.count = (previous.count ?? 0) + 1;
-					else options.set(value, {
+					if (previous) {
+						previous.count = (previous.count ?? 0) + 1;
+						if (searchText) previous.searchText = [...previous.searchText ?? [], ...searchText];
+					} else options.set(value, {
 						value,
 						label: isMissing(raw) ? '' : column.format?.(raw, row) ?? String(raw),
 						count: 1,
+						searchText,
 					});
 				}
 			}

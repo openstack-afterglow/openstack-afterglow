@@ -39,21 +39,20 @@
 		tourDeleteKey?: string | null;
 	} = $props();
 
- let search = $state('');
  const searchId = $props.id();
  const columns = $derived<TableColumn<SwiftContainer>[]>([
   { key: 'name', label: t('buckets.table.name'), value: row => row.name },
-  { key: 'project', label: t('buckets.table.project'), value: row => row.project_name || row.project_id },
+  { key: 'project', label: t('buckets.table.project'), value: row => row.project_name || row.project_id, searchText: row => [row.project_id] },
   { key: 'count', label: t('buckets.table.objectCount'), value: row => row.count },
   { key: 'bytes', label: t('buckets.table.capacity'), value: row => row.bytes },
  ]);
- const view = createTableView({ locale: intlLocale,rows: () => containers, columns: () => columns, search: () => search, searchable: row => [row.name,row.project_id,row.project_name].map(value => String(value ?? ''))});
+ const view = createTableView({ locale: intlLocale,rows: () => containers, columns: () => columns});
  const deleteTour = (c: SwiftContainer) => (!c.is_deleted && `${c.project_id ?? ''}/${c.name}` === tourDeleteKey ? 'admin-object-storage-delete' : undefined);
  let viewOwner = '';
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
@@ -65,7 +64,7 @@
 	{/if}
 {/snippet}
 
-<TableControls {view} id={searchId} bind:search class="lg:hidden" />
+<TableControls {view} class="lg:hidden" />
 <ResponsiveTable>
  {#snippet cards()}
   {#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}

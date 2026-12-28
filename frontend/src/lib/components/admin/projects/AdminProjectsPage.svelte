@@ -3,9 +3,8 @@
 	import { createTableView, type TableViewState } from '$lib/utils/tableView.svelte';
 	import { domainColumn, domainLabeler, filteredDomain, linkDomainFilter, showDomain } from '$lib/utils/domainFilter.svelte';
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
-	import { t as tc } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TableState from '$lib/components/ui/TableState.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { auth, authReady, projectSwitching, logoutInProgress } from '$lib/stores/auth';
 	import { derived, get } from 'svelte/store';
@@ -27,7 +26,7 @@
 	import { t } from '$lib/i18n/ns/admin-identity';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 
-	// The answer holds every project of every domain, so search, filters, order and counts are never partial.
+	// The answer holds every project of every domain, so filters, order and counts are never partial.
 	let projects = $state.raw<Project[]>([]);
 	let domains = $state.raw<DirectoryDomain[]>([]);
 	let listComplete = $state(true);
@@ -39,7 +38,6 @@
 	let refreshing = $state(false);
 	let pageSize = $state(20);
 	let currentPage = $state(1);
-	let search = $state('');
 
 	let error = $state('');
 
@@ -74,12 +72,12 @@
 		if (!changed) return;
 		loadGeneration++;
 		projects = []; domains = [];
-		search = ''; tableView.reset();
+		tableView.reset();
 		loading = false; refreshing = false; error = '';
 		editProject = null; deleteProject = null; accessProject = null; showCreate = false; createdProject = null;
 	});
 	function clearFilters() {
-		search = '';
+
 		tableState.filters = {};
 	}
 
@@ -133,23 +131,26 @@
 	});
 
 	onDestroy(() => { disposed = true; loadGeneration += 1; unsubscribeOwner(); });
-	const tableView = createTableView<Project>({ rows: () => projects, state: tableState, locale: () => intlLocale(), search: () => search, searchable: row => [row.name, row.description, row.id, row.domain_id, domainName(row.domain_id)], columns: () => [
-		{ key: 'name', label: t('form.name'), value: row => row.name, filterable: false },
-		{ key: 'description', label: t('form.description'), value: row => row.description || null, filterable: false },
+	const tableView = createTableView<Project>({ rows: () => projects, state: tableState, locale: () => intlLocale(), columns: () => [
+		{ key: 'name', label: t('form.name'), value: row => row.name, searchText: row => [row.id] },
+		{ key: 'description', label: t('form.description'), value: row => row.description || null },
 		domainColumn<Project>(t('directory.domain'), domains),
 		{ key: 'status', label: t('projectTable.status'), value: row => row.enabled, format: (_, row) => t(row.enabled ? 'state.enabled' : 'state.disabled') },
-		{ key: 'id', label: t('projectDetail.projectId'), value: row => row.id, filterable: false },
+		{ key: 'id', label: t('projectDetail.projectId'), value: row => row.id },
 		{ key: 'created', label: t('projectTable.createdAt'), value: row => (row.created_at ? Date.parse(row.created_at) : null), filterable: false }
 	] });
-	const hasFilters = $derived(Boolean(search || Object.keys(tableView.filters).length));
+	const hasFilters = $derived(Boolean(Object.keys(tableView.filters).length));
 	const totalPages = $derived(Math.max(1, Math.ceil(tableView.rows.length / pageSize)));
 	const pagedProjects = $derived(tableView.rows.slice((currentPage - 1) * pageSize, currentPage * pageSize));
-	$effect(() => {
-		void search; void pageSize; void JSON.stringify([tableView.filters, tableView.sort]);
+	$effect(() => { void pageSize; void JSON.stringify([tableView.filters, tableView.sort]);
 		currentPage = 1;
 	});
 	$effect(() => { if (currentPage > totalPages) currentPage = totalPages; });
 </script>
+
+{#snippet projectTableState()}
+	<TableState {loading} {error} total={projects.length} empty={t('projectPage.empty')} label={t('projectPage.loading')} />
+{/snippet}
 
 <PageShell>
 	<PageHeader breadcrumb={t('projectPage.breadcrumb')} title={t('projectPage.title')}>
@@ -181,24 +182,20 @@
 	</PageHeader>
 
 	<ResourceToolbar label={t('projectPage.filters')} class="mb-3">
-		<TableControls view={tableView} id="admin-project-search" bind:search class="lg:hidden" />
+		<TableControls view={tableView} class="lg:hidden" />
 		<Button variant="ghost" size="sm" disabled={!hasFilters} onclick={clearFilters}>{t('projectPage.reset')}</Button>
 	</ResourceToolbar>
 	<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2 mb-3" data-tour="admin-projects-results">
 		{#if !loading}<span aria-live="polite">{error ? t('projectPage.resultsUnavailable') : t('directory.projectResults', { count: tableView.rows.length.toLocaleString(intlLocale()), total: projects.length.toLocaleString(intlLocale()) })}</span>{/if}
 	</div>
-	{#if error}<Alert class="mb-3">{error}</Alert>{/if}
 	{#if !loading && !error}
 		{#if !listComplete}<Alert tone="warning" class="mb-3">{t('directory.incomplete')}</Alert>{/if}
 		{#if !domainsComplete}<Alert tone="warning" class="mb-3">{t('directory.domainsIncomplete')}</Alert>{/if}
 	{/if}
 
-	{#if loading}
-		<LoadingState variant="surface" label={t('projectPage.loading')} />
-	{:else}
 		<div class="bg-surface-base border border-line rounded-lg p-5">
-			{#if !error && !pagedProjects.length}<p class="py-6 text-center text-sm text-ink-2">{projects.length ? tc('table.noMatches') : t('projectPage.empty')}</p>{/if}
 			<AdminProjectTable
+				placeholder={projectTableState}
 				projects={pagedProjects}
 				view={tableView}
 				{domainName}
@@ -219,7 +216,6 @@
 			onPrev={() => { currentPage -= 1; }}
 			onNext={() => { currentPage += 1; }}
 		/>
-	{/if}
 </PageShell>
 
 <AdminProjectCreateModal {domains} initialDomainId={filteredDomain(tableState)} bind:open={showCreate} onCreated={(project) => { createdProject = project; showDomain(tableState, project.domain_id); load(true); }} />

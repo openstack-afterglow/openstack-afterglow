@@ -32,13 +32,10 @@
 	let pageSize = $state(20);
 	let error = $state('');
 
-	let nameFilter = $state('');
 	const view = createTableView<Flavor>({
 		rows: () => flavors,
-		search: () => nameFilter,
-		searchable: (f) => [f.name, f.display_name ?? '', f.id, f.description ?? '', ...gpuAliases(f)],
 		columns: () => [
-			{ key: 'name', label: t('flavors.fields.name'), value: (f) => f.display_name ?? f.name },
+			{ key: 'name', label: t('flavors.fields.name'), value: (f) => f.display_name ?? f.name, searchText: (f) => [f.name, f.id, f.description] },
 			{ key: 'vcpus', label: t('flavors.fields.vcpu'), value: (f) => f.vcpus },
 			{ key: 'ram', label: t('flavors.fields.ram'), value: (f) => f.ram },
 			{ key: 'disk', label: t('flavors.fields.disk'), value: (f) => f.disk },
@@ -187,13 +184,12 @@
 	</PageHeader>
 
 	<FlavorAutomationPanel onChanged={() => load(true)} />
-	<div data-tour="admin-flavors-search"><AdminFlavorsFilters {view} bind:nameFilter /></div>
+	<div data-tour="admin-flavors-search"><AdminFlavorsFilters {view} /></div>
 
 		<AdminFlavorsTable
 			placeholder={error || !allowed() || loading || view.rows.length === 0 ? flavorState : undefined}
 			flavors={view.rows}
 			{view}
-			search={nameFilter}
 			totalUnfiltered={flavors.length}
 			{pageSize}
 			{refreshing}

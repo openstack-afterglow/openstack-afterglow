@@ -73,7 +73,7 @@ describe('administrator instance telemetry context', () => {
 		await waitFor(() => expect(mocks.get.mock.calls.filter(([path]) => path.startsWith('/api/v1/admin/all-instances'))).toHaveLength(2));
 		await tick();
 		expect((screen.getByLabelText(t('monitoring.instances.search')) as HTMLInputElement).value).toBe('vm-a');
-		expect(screen.queryByRole('button', { name: /vm-a/ })).toBeNull();
+		expect(screen.getByRole('button', { name: /vm-a/ })).toBeTruthy();
 		expect(screen.getByRole('button', { name: filterLabel }).hasAttribute('aria-describedby')).toBe(true);
 
 		mocks.get.mockResolvedValue(list([{ ...instance('fresh-vm', 'tenant-new'), host: 'compute-new' }]));

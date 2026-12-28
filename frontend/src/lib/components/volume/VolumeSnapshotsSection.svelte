@@ -17,19 +17,18 @@
   import StatusChip from '$lib/components/ui/StatusChip.svelte';
 
   const s = useVolumeDetailController();
- let search = $state('');
  const searchId = $props.id();
  const columns = $derived<TableColumn<VolumeSnapshot>[]>([
-  { key: 'name', label: t('snapshotsTable.name'), value: row => row.name },
+  { key: 'name', label: t('snapshotsTable.name'), value: row => row.name, searchText: row => [row.id] },
   { key: 'status', label: t('snapshotsTable.status'), value: row => row.status },
   { key: 'size', label: t('snapshotsTable.size'), value: row => row.size },
  ]);
- const view = createTableView({ locale: intlLocale, rows: () => s.snapshots, columns: () => columns, search: () => search, searchable: row => [row.name,row.id,row.status].map(value => String(value ?? '')) });
+ const view = createTableView({ locale: intlLocale, rows: () => s.snapshots, columns: () => columns});
  let viewOwner = '';
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
@@ -66,7 +65,7 @@
     </div>
   {/if}
 
-<TableControls {view} id={searchId} bind:search compact />
+<TableControls {view} compact />
 {#if s.snapshots.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
   {#if s.snapshots.length === 0}
     <p class="text-xs text-ink-2">{t('snapshotsSection.empty')}</p>

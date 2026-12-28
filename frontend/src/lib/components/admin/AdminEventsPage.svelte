@@ -224,7 +224,6 @@
 	}
 	function reset() {
 		range = '7d'; service = ''; user = ''; username = ''; pageFilter = ''; resource = ''; resourceId = ''; action = ''; status = ''; source = ''; requestId = ''; interactionId = '';
-		observationView0.search = '';
 		observationView0.view.reset();
 		setAdminInventoryScope('', '');
 		applied = query();
@@ -255,7 +254,6 @@
 		detailError = null;
 		timeline = []; timelineError = null; timelineLoading = false;
 		if (changedSelection) {
-			timelineView.search = '';
 			timelineView.view.reset();
 		}
 		const token = $auth.token;
@@ -331,7 +329,7 @@
 		{ key: 'resourceType', label: t('events.resourceType'), value: row => row.resource_type, ...eventFilter('resource_type', () => resource, value => { resource = value; }, () => observationOptions(events.map(row => row.resource_type))) },
 		{ key: 'resourceId', label: t('events.resourceId'), value: row => row.resource_id, ...eventFilter('resource_id', () => resourceId, value => { resourceId = value; }, () => observationOptions(events.map(row => row.resource_id))) },
 		{ key: 'action', label: t('events.action'), value: row => row.action, ...eventFilter('action', () => action, value => { action = value; }, () => observationOptions(events.map(row => row.action))) },
-	], row => [row.created_at, row.status, row.service ?? '', row.source, row.project_id, row.username, row.user_id, row.resource_type, row.resource_name ?? '', row.resource_id ?? '', row.action, row.request_id ?? '', row.page ?? '', row.extra?.route ?? '', row.error_message ?? '']);
+	]);
 	function headingDirection(keys: string[]) {
 		const sort = observationView0.view.sort;
 		return sort && keys.includes(sort.key) ? sort.direction === 'asc' ? 'ascending' : 'descending' : 'none';
@@ -469,7 +467,7 @@
 						{#if timelineLoading}<LoadingState variant="section" label={t('events.detailLoading')} />{/if}
 						{#if timelineError}<Alert tone="danger" title={t('events.timelineFailed')}>{timelineError} <Button variant="secondary" size="sm" onclick={() => selected && showDetail(selected)}>{t('events.retry')}</Button></Alert>{/if}
 						{#if !timelineLoading && !timelineError}
-							<TableControls view={timelineView.view} id="timeline-search" bind:search={timelineView.search} />
+							<TableControls view={timelineView.view} />
 							<p class="text-xs text-ink-2">{common('table.loadedScope')}</p>
 							{#if !visibleTimeline.length}<p class="mt-3 text-sm text-ink-2">{t('events.noTimeline')}</p>
 							{:else}<div class="mt-3 max-h-96 overflow-auto rounded-md border border-line p-3" role="region" aria-label={t('events.timeline')}>

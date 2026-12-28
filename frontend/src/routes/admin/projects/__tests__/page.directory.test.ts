@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { tick } from 'svelte';
 import { get, writable } from 'svelte/store';
 import type * as Reactivity from 'svelte/reactivity';
@@ -47,12 +48,12 @@ const links = () => [...document.querySelectorAll<HTMLAnchorElement>('tbody a[hr
 const reads = () => mocks.get.mock.calls.filter(([path]) => path === LISTING).length;
 const loaded = () => waitFor(() => expect(links().length).toBeGreaterThan(0));
 const header = () => within(document.querySelector('thead') as HTMLElement);
-const search = () => screen.getByRole('searchbox', { name: tc('table.search') }) as HTMLInputElement;
 async function keepOnly(column: string, value: string) {
 	const name = tc('table.filterColumn', { column });
 	await fireEvent.click(header().getByRole('button', { name }));
 	const filter = within(await screen.findByRole('dialog', { name }));
-	await fireEvent.click(filter.getByRole('button', { name: tc('table.selectNone') }));
+	const reset = filter.getByRole<HTMLButtonElement>('button', { name: tc('table.resetFilter') });
+	if (!reset.disabled) await fireEvent.click(reset);
 	await fireEvent.click(filter.getByRole('checkbox', { name: value }));
 	await fireEvent.click(filter.getByRole('button', { name: tc('actions.close') }));
 }
@@ -112,7 +113,7 @@ describe('projects of every domain', () => {
 		expect(links()[0]).toContain('bulk-2999');
 		await fireEvent.click(screen.getByRole('button', { name: /Next/ }));
 		expect(links()[0]).toContain('bulk-2979');
-		await fireEvent.input(search(), { target: { value: '^bulk-7$' } });
+		await filterRows('^bulk-7$');
 		await waitFor(() => expect(links()).toEqual(['/admin/projects/bulk-7?domain_id=domain-a']));
 		expect((screen.getByRole('button', { name: /Next/ }) as HTMLButtonElement).disabled).toBe(true);
 		expect(reads()).toBe(1);
@@ -176,11 +177,11 @@ describe('access and ownership', () => {
 		const refresh = screen.getByRole('button', { name: tc('autoRefresh.refreshNow') }) as HTMLButtonElement;
 		await fireEvent.click(refresh);
 		expect(mocks.get.mock.calls.at(-1)![3]).toEqual({ refresh: true });
-		await fireEvent.input(search(), { target: { value: '^legacy$' } });
+		await filterRows('^legacy$');
 		auth.update(state => ({ ...state, token: 'renewed-token' }));
 		pending.resolve(answer); await tick(); await tick();
 		await waitFor(() => expect(refresh.disabled).toBe(false));
-		expect(search().value).toBe('^legacy$');
+		expect(activeFilters()).toHaveLength(1);
 		expect(links()).toHaveLength(1);
 	});
 

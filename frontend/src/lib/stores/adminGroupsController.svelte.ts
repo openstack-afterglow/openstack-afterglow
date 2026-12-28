@@ -3,6 +3,7 @@ import { isSystemAccount } from '$lib/utils/systemAccount';
 import { api, ApiError } from '$lib/api/client';
 import type { Group, GroupCandidates, GroupMember, User } from '$lib/types/adminGroup';
 import { domainsApi, type AdminDomain } from '$lib/api/domains';
+import type { DirectoryDomain, GroupDirectory } from '$lib/types/adminDirectory';
 import { t } from '$lib/i18n/ns/admin-identity';
 import { t as td } from '$lib/i18n/ns/domain-admin';
 import { beginExperienceAction, beginExperienceLoad, experienceState, experienceApplied, experienceDiscarded, type ExperienceContext } from '$lib/utils/experience';
@@ -10,13 +11,16 @@ import { beginExperienceAction, beginExperienceLoad, experienceState, experience
 export interface AdminGroupsControllerOpts {
   token: () => string | undefined;
   projectId: () => string | undefined;
-  domainId: () => string;
   actorId?: () => string | undefined;
   owner?: () => string;
 }
 
 export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
+  // The answer holds every group of every domain, so filters, order and counts are never partial.
   let groups = $state<Group[]>([]);
+  let domains = $state.raw<DirectoryDomain[]>([]);
+  let complete = $state(true);
+  let domainsComplete = $state(true);
   let loading = $state(true);
   let refreshing = $state(false);
   let error = $state('');
@@ -53,31 +57,32 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
   let usersGeneration = 0;
   const memberGenerations: Record<string, number> = {};
   const ownerKey = $derived(JSON.stringify([
-    opts.owner?.(), !!opts.token(), opts.projectId(), opts.domainId(), opts.actorId?.(),
+    opts.owner?.(), !!opts.token(), opts.projectId(), opts.actorId?.(),
   ]));
 
-  function capture() {
+  /** `domainId` is the domain of the group (or of the new group) that a request is about. */
+  function capture(domainId = '') {
     const generation = epoch;
     const token = opts.token();
     const projectId = opts.projectId();
-    const domainId = opts.domainId();
     const actorId = opts.actorId?.();
     const owner = ownerKey;
     return {
       token, projectId, domainId,
-      owns: () => generation === epoch && !!domainId && !!opts.token() && ownerKey === owner
-        && opts.domainId() === domainId && opts.projectId() === projectId && opts.actorId?.() === actorId,
+      owns: () => generation === epoch && !!opts.token() && ownerKey === owner
+        && opts.projectId() === projectId && opts.actorId?.() === actorId,
       path: (path: string) => `${path}${path.includes('?') ? '&' : '?'}domain_id=${encodeURIComponent(domainId)}`,
     };
   }
   const message = (e: unknown, fallback: Parameters<typeof t>[0]) => e instanceof ApiError ? e.message : t(fallback);
-  const ownsGroup = (id: string) => groups.some((group) => group.id === id && group.domain_id === opts.domainId());
+  const groupDomain = (id: string | null | undefined) => groups.find((group) => group.id === id)?.domain_id ?? '';
+  const ownsGroup = (id: string) => !!groupDomain(id);
 
   $effect(() => {
     void ownerKey;
     untrack(() => {
       epoch += 1;
-      groups = []; allUsers = []; groupMembers = {}; membersLoading = {}; membersError = {};
+      groups = []; domains = []; complete = true; domainsComplete = true; allUsers = []; groupMembers = {}; membersLoading = {}; membersError = {};
       addMemberError = {}; addMemberSaving = {}; usersError = ''; error = '';
       usersLoading = false; usersOwns = null;
       sourceGeneration += 1; sourceDomainsGeneration += 1;
@@ -91,11 +96,12 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
     return () => { epoch += 1; };
   });
 
-  async function load() {
-    await loadAttempt(false);
+  /** `fresh` also asks the server to read Keystone again instead of its short cache. */
+  async function load(fresh = false) {
+    await loadAttempt(false, fresh);
   }
 
-  async function loadAttempt(replacement: boolean, inherited?: ExperienceContext) {
+  async function loadAttempt(replacement: boolean, fresh: boolean, inherited?: ExperienceContext) {
     const experience = inherited ?? beginExperienceLoad('iam', 'resource.list');
     const request = experience ? api.withExperience(experience) : api;
     const scope = capture();
@@ -107,16 +113,15 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
     error = '';
     experienceState(experience, 'loading');
     try {
-      const res = await request.get<Group[]>(scope.path('/api/v1/admin/groups'), scope.token, scope.projectId);
+      const res = await request.get<GroupDirectory>('/api/v1/admin/groups/directory', scope.token, scope.projectId, { refresh: fresh });
       if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
-      if (res.some((group) => group.domain_id !== scope.domainId)) throw new Error('foreign domain');
-      groups = res;
-      experienceState(experience, res.length ? 'ready' : 'empty');
+      groups = res.items; domains = res.domains; complete = res.complete; domainsComplete = res.domains_complete;
+      experienceState(experience, res.items.length ? 'ready' : 'empty');
       void experienceApplied(experience, {}, owns);
     } catch (e) {
       if (owns() && !replacement && e instanceof DOMException && e.name === 'AbortError') {
         experienceDiscarded(experience, 'aborted');
-        await loadAttempt(true, experience);
+        await loadAttempt(true, fresh, experience);
       } else if (owns()) {
         groups = []; error = message(e, 'groupController.loadFailed');
         experienceState(experience, 'error');
@@ -147,7 +152,7 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
     try {
       const res = await domainsApi.list(scope, { refresh, ...(experience ? { experience } : {}) });
       if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
-      sourceDomains = res.items.filter((domain) => domain.enabled === true && domain.id !== scope.domainId);
+      sourceDomains = res.items.filter((domain) => domain.enabled === true);
       sourceDomainsLoaded = true;
       experienceState(experience, sourceDomains.length ? 'ready' : 'empty');
       void experienceApplied(experience, {}, owns);
@@ -179,8 +184,8 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
   }
 
   async function loadUsersWithExperience(inherited?: ExperienceContext) {
-    const scope = capture();
     const groupId = expandedGroup;
+    const scope = capture(groupDomain(groupId));
     if (!scope.owns() || !groupId || !ownsGroup(groupId)) { experienceDiscarded(inherited, 'scope_changed'); return; }
     const sourceId = userDomainId;
     const source = sourceGeneration;
@@ -215,9 +220,9 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
     } finally { if (owns()) usersLoading = false; }
   }
 
-  async function createGroup(name: string, description: string): Promise<boolean> {
-    const scope = capture();
-    if (!scope.owns() || creating) return false;
+  async function createGroup(name: string, description: string, domainId: string): Promise<boolean> {
+    const scope = capture(domainId);
+    if (!scope.owns() || !domainId || creating) return false;
     const experience = beginExperienceAction('iam', 'create', 'resource.list');
     const request = experience ? api.withExperience(experience) : api;
     experienceState(experience, 'loading');
@@ -226,7 +231,7 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
       const created = await request.post<{ id?: unknown } | null>(scope.path('/api/v1/admin/groups'), { name, description: description || null, domain_id: scope.domainId }, scope.token, scope.projectId);
       if (!scope.owns()) { experienceDiscarded(experience, 'scope_changed'); return false; }
       createdGroupId = typeof created?.id === 'string' ? created.id : null;
-      await loadAttempt(false, experience);
+      await loadAttempt(false, false, experience);
       if (!scope.owns()) experienceDiscarded(experience, 'scope_changed');
       return scope.owns();
     } catch (e) { if (scope.owns()) { createError = message(e, 'groupController.createFailed'); experienceState(experience, 'error'); void experienceApplied(experience, {}, scope.owns); } else experienceDiscarded(experience, 'scope_changed'); return false; }
@@ -234,7 +239,7 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
   }
 
   async function updateGroup(form: { name: string; description: string }): Promise<boolean> {
-    const scope = capture();
+    const scope = capture(groupDomain(editGroup?.id));
     if (!scope.owns() || !editGroup || !ownsGroup(editGroup.id) || updating) return false;
     const target = editGroup.id;
     const experience = beginExperienceAction('iam', 'update', 'resource.list');
@@ -244,7 +249,7 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
     try {
       await request.patch(scope.path(`/api/v1/admin/groups/${encodeURIComponent(target)}`), { name: form.name, description: form.description || null }, scope.token, scope.projectId);
       if (!scope.owns()) { experienceDiscarded(experience, 'scope_changed'); return false; }
-      await loadAttempt(false, experience);
+      await loadAttempt(false, false, experience);
       if (!scope.owns()) experienceDiscarded(experience, 'scope_changed');
       return scope.owns();
     } catch (e) { if (scope.owns()) { editError = message(e, 'groupController.updateFailed'); experienceState(experience, 'error'); void experienceApplied(experience, {}, scope.owns); } else experienceDiscarded(experience, 'scope_changed'); return false; }
@@ -252,7 +257,7 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
   }
 
   async function confirmDelete() {
-    const scope = capture();
+    const scope = capture(groupDomain(deleteGroup?.id));
     if (!scope.owns() || !deleteGroup || !ownsGroup(deleteGroup.id) || deleting) return;
     const target = deleteGroup.id;
     const experience = beginExperienceAction('iam', 'delete', 'resource.list');
@@ -265,7 +270,7 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
       deleteGroup = null;
       if (createdGroupId === target) createdGroupId = null;
       void experienceApplied(experience, {}, scope.owns);
-      await loadAttempt(false, experience);
+      await loadAttempt(false, false, experience);
     } catch (e) { if (scope.owns()) { deleteError = message(e, 'groupController.deleteFailed'); experienceState(experience, 'error'); void experienceApplied(experience, {}, scope.owns); } else experienceDiscarded(experience, 'scope_changed'); }
     finally { if (scope.owns()) deleting = false; }
   }
@@ -275,7 +280,7 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
   }
 
   async function loadGroupMembersWithExperience(groupId: string, inherited?: ExperienceContext) {
-    const scope = capture();
+    const scope = capture(groupDomain(groupId));
     if (!scope.owns() || !ownsGroup(groupId)) { experienceDiscarded(inherited, 'scope_changed'); return; }
     const experience = inherited ?? beginExperienceLoad('iam', 'resource.detail');
     const request = experience ? api.withExperience(experience) : api;
@@ -317,7 +322,7 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
   }
 
   async function addMember(groupId: string, userId: string): Promise<boolean> {
-    const scope = capture();
+    const scope = capture(groupDomain(groupId));
     const source = sourceGeneration;
     const sourceId = userDomainId;
     const owns = () => scope.owns() && source === sourceGeneration && userDomainId === sourceId && expandedGroup === groupId;
@@ -345,7 +350,7 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
   }
 
   async function removeMember(groupId: string, userId: string) {
-    const scope = capture();
+    const scope = capture(groupDomain(groupId));
     if (!scope.owns() || !ownsGroup(groupId) || !groupMembers[groupId]?.some((user) => user.id === userId && !isSystemAccount(user))) return;
     const experience = beginExperienceAction('iam', 'detach', 'resource.detail');
     const request = experience ? api.withExperience(experience) : api;
@@ -362,7 +367,7 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
   }
 
   return {
-    get groups() { return groups; }, get loading() { return loading; }, get refreshing() { return refreshing; }, get error() { return error; },
+    get groups() { return groups; }, get domains() { return domains; }, get complete() { return complete; }, get domainsComplete() { return domainsComplete; }, get loading() { return loading; }, get refreshing() { return refreshing; }, get error() { return error; },
     get showCreate() { return showCreate; }, set showCreate(v: boolean) { showCreate = v; },
     get creating() { return creating; }, get createError() { return createError; }, set createError(v: string) { createError = v; },
     get editGroup() { return editGroup; }, set editGroup(v: Group | null) { editGroup = v; },
@@ -374,7 +379,7 @@ export function createAdminGroupsController(opts: AdminGroupsControllerOpts) {
     get membersError() { return membersError; }, get usersError() { return usersError; }, get usersLoading() { return usersLoading; }, get allUsers() { return allUsers; },
     get addMemberError() { return addMemberError; }, get addMemberSaving() { return addMemberSaving; },
     get userDomainId() { return userDomainId; }, get sourceGeneration() { return sourceGeneration; },
-    get sourceDomains() { return sourceDomains; }, get sourceDomainsLoading() { return sourceDomainsLoading; },
+    get sourceDomains() { const own = groupDomain(expandedGroup); return sourceDomains.filter((domain) => domain.id !== own); }, get sourceDomainsLoading() { return sourceDomainsLoading; },
     get sourceDomainsError() { return sourceDomainsError; },
     loadSourceDomains, selectUserDomain,
     load, loadUsers, createGroup, updateGroup, confirmDelete, toggleMembers, loadGroupMembers, addMember, removeMember,

@@ -28,15 +28,12 @@
 	let deleteTarget = $state<K3sClusterTemplate | null>(null);
 	let deleteError = $state('');
 	let loadError = $state('');
-	let search = $state('');
 	const enabledPlugins = (template: K3sClusterTemplate) => Object.entries(template.plugins_enabled).filter(([, enabled]) => enabled).map(([name]) => name).join(', ');
 	const view = createTableView<K3sClusterTemplate>({
 		rows: () => templates,
-		search: () => search,
-		searchable: (template) => [template.name, template.id, template.description, template.k3s_version, template.default_node_count, template.os_type, ...Object.entries(template.plugins_enabled).filter(([, enabled]) => enabled).map(([name]) => name), template.public_visible ? t('templateModal.public') : t('templateCard.private')].map((value) => String(value ?? '')),
 		locale: intlLocale,
 		columns: () => [
-			{ key: 'name', label: t('form.name'), value: (template) => template.name },
+			{ key: 'name', label: t('form.name'), value: (template) => template.name, searchText: (template) => [template.id] },
 			{ key: 'description', label: t('templateModal.description'), value: (template) => template.description },
 			{ key: 'version', label: t('templateCard.version'), value: (template) => template.k3s_version },
 			{ key: 'agents', label: t('templateCard.agents'), value: (template) => template.default_node_count },
@@ -105,7 +102,7 @@
 		{/snippet}
 	</PageHeader>
 	<div class="mb-4 space-y-3">
-		<TableControls {view} id="admin-drover-templates-search" label={tc('table.search')} bind:search />
+		<TableControls {view} />
 	</div>
 	{#if loadError}<Alert tone="danger" class="mb-4">{loadError}</Alert>{/if}
 

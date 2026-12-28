@@ -39,7 +39,7 @@
 		{ key: 'strategy', label: t('deployments.strategy'), value: row => row.strategy },
 		{ key: 'images', label: t('deployments.image'), value: row => row.images.join(', ') },
 	]);
-	const view = createTableView({ rows: () => s.deployments, columns: () => columns, search: () => tableState.search, state: tableState.state });
+	const view = createTableView({ rows: () => s.deployments, columns: () => columns, state: tableState.state });
 	const replicaState = s.tableState('replicasets');
 	const replicaColumns = $derived<TableColumn<(typeof s.replicasets)[number]>[]>([
 		{ key: 'name', label: t('deployments.name'), value: row => row.name },
@@ -47,7 +47,7 @@
 		{ key: 'owner', label: t('deployments.owner'), value: row => [row.owner_kind, row.owner_name].filter(Boolean).join(' ') || null },
 		{ key: 'images', label: t('deployments.image'), value: row => row.images.join(', ') },
 	]);
-	const replicaView = createTableView({ rows: () => s.replicasets, columns: () => replicaColumns, search: () => replicaState.search, state: replicaState.state });
+	const replicaView = createTableView({ rows: () => s.replicasets, columns: () => replicaColumns, state: replicaState.state });
 </script>
 
 {#snippet workloadPlaceholder()}
@@ -84,7 +84,7 @@
 <!-- Deployments -->
 <div class="bg-surface-base border border-line rounded-lg p-5 mb-4">
 	<SectionHeader title="Deployment" meta={t('deployments.count', { count: s.deployments.length })} />
-	<TableControls {view} id="cluster-deployments-search" bind:search={tableState.search} class="lg:hidden" />
+	<TableControls {view} class="lg:hidden" />
 
   <ResponsiveTable>
    {#snippet cards()}
@@ -150,7 +150,7 @@
 <!-- ReplicaSets -->
 	<div class="bg-surface-base border border-line rounded-lg p-5 mb-4">
 		<SectionHeader title="ReplicaSet" meta={t('deployments.count', { count: s.replicasets.length })} />
-	<TableControls view={replicaView} id="cluster-replicas-search" bind:search={replicaState.search} class="lg:hidden" />
+	<TableControls view={replicaView} class="lg:hidden" />
   <ResponsiveTable>
    {#snippet cards()}
     {#if loading || !!loadError || replicaView.rows.length === 0}<div class="col-span-full">{@render replicaPlaceholder()}</div>{/if}

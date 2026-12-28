@@ -41,16 +41,15 @@
 	const projectId = $derived($auth.projectId ?? undefined);
 	const enabled = $derived($betaFeatures.fileStorageSnapshots);
 	const selection = createResourceSelection();
-	let search = $state('');
  const columns = $derived<TableColumn<ShareSnapshot>[]>([
-  { key: 'name', label: t('snapshotTable.name'), value: row => row.name },
+  { key: 'name', label: t('snapshotTable.name'), value: row => row.name, searchText: row => [row.id] },
   { key: 'status', label: t('snapshotTable.status'), value: row => row.status },
   { key: 'size', label: t('snapshotTable.size'), value: row => row.size },
   { key: 'storage', label: t('snapshotTable.storageId'), value: row => row.share_id },
   { key: 'description', label: t('snapshotTable.description'), value: row => row.description },
   { key: 'created', label: t('snapshotTable.createdAt'), value: row => row.created_at },
  ]);
- const view = createTableView({ locale: intlLocale, rows: () => snapshots, columns: () => columns, search: () => search, searchable: row => [row.id, ...columns.map(column => column.value(row))].map(value => String(value ?? '')) });
+ const view = createTableView({ locale: intlLocale, rows: () => snapshots, columns: () => columns});
  const selectableIds = $derived(new Set(view.rows.map((snapshot) => snapshot.id)));
 	const fileStorageSnapshotsEnabled = $derived($betaFeatures.fileStorageSnapshots);
 
@@ -178,7 +177,7 @@
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
@@ -203,8 +202,8 @@
 				<button onclick={openCreateModal} onpointerenter={prefetchFileStorages} onfocus={prefetchFileStorages} class="bg-surface-selected hover:bg-surface-selected text-ink-0 text-sm font-medium px-4 py-2 rounded-lg transition-colors">{t('snapshots.create')}</button>
 			{/snippet}
 		</PageHeader>
- <TableControls {view} id="SnapshotListTable-search" bind:search class={snapshots.length === 0 ? '' : 'lg:hidden'} />
- 
+ <TableControls {view} class={snapshots.length === 0 ? '' : 'lg:hidden'} />
+
 		{#if error && view.rows.length > 0}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 			<SnapshotListTable placeholder={loading || error || snapshots.length === 0 ? listPlaceholder : undefined} snapshots={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteSnapshot} />
 			<BulkSelectionOverlay count={selection.count} ariaLabel={t('snapshots.bulkActions')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />

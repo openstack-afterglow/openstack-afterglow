@@ -59,7 +59,7 @@ function button(key: Parameters<typeof t>[0]) { return screen.getByRole('button'
 async function chooseStatus(status: string) {
 	await fireEvent.click(screen.getByRole('button', { name: tc('table.filterColumn', { column: t('enrollment.status') }) }));
 	const dialog = await screen.findByRole('dialog', { name: tc('table.filterColumn', { column: t('enrollment.status') }) });
-	if (status === 'all') await fireEvent.click(within(dialog).getByRole('button', { name: tc('table.selectAll') }));
+	if (status === 'all') await fireEvent.click(within(dialog).getByRole('button', { name: tc('table.resetFilter') }));
 	else await fireEvent.click(within(dialog).getByRole('checkbox', { name: t(`enrollment.status.${status as 'pending' | 'approved' | 'rejected'}`) }));
 	await fireEvent.click(within(dialog).getByRole('button', { name: tc('actions.close') }));
 }

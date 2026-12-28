@@ -770,5 +770,7 @@
 	"quotaPage.noProjects": "Miền này không có dự án.",
 	"quotaPage.belowUse": "Các giới hạn sau thấp hơn mức đang dùng: {fields}. Tài nguyên hiện có vẫn giữ nhưng không thể tạo mới, và dịch vụ có thể từ chối giá trị. Vẫn lưu?",
 	"quotaPage.belowUseConfirm": "Vẫn lưu",
-	"projectTable.quota": "Hạn mức"
+	"projectTable.quota": "Hạn mức",
+	"groupCreate.domainHelp": "Nhóm thuộc về một miền và không thể chuyển sau khi tạo.",
+	"userPage.empty": "Không có người dùng"
 }

@@ -770,5 +770,7 @@
 	"quotaPage.noProjects": "このドメインにはプロジェクトがありません。",
 	"quotaPage.belowUse": "次の上限は現在の使用量を下回ります: {fields}。既存のリソースは残りますが新規作成はできず、サービスが値を拒否する場合があります。保存しますか？",
 	"quotaPage.belowUseConfirm": "このまま保存",
-	"projectTable.quota": "クォータ"
+	"projectTable.quota": "クォータ",
+	"groupCreate.domainHelp": "グループは1つのドメインに属し、作成後に移動できません。",
+	"userPage.empty": "ユーザーがいません"
 }

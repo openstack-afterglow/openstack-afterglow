@@ -14,20 +14,18 @@
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	let search = $state('');
 	const columns: TableColumn<AdminSubnet>[] = $derived([
-		{ key: 'name', label: t('subnetSection.name'), value: (row) => row.name || row.id },
+		{ key: 'name', label: t('subnetSection.name'), value: (row) => row.name || row.id, searchText: (row) => [row.id, row.network_id] },
 		{ key: 'cidr', label: t('subnetDetailPage.cidrVersion'), value: (row) => row.cidr },
 		{ key: 'network', label: t('subnetDetailPage.network'), value: (row) => row.network_id },
 		{ key: 'project', label: t('subnetDetailPage.projectId'), value: (row) => row.project_id },
 		{ key: 'gateway', label: t('subnetSection.gateway'), value: (row) => row.gateway_ip },
 	]);
-	const view = createTableView({ locale: intlLocale, rows: () => subnets, columns: () => columns, search: () => search,
-		searchable: (row) => [row.id, row.name, row.cidr, row.network_id, row.project_id, row.gateway_ip].filter((value) => value != null).map(String) });
+	const view = createTableView({ locale: intlLocale, rows: () => subnets, columns: () => columns});
 	let viewOwner = '';
 	$effect(() => {
 		const owner = JSON.stringify([$auth.userId, $auth.projectId, Boolean($auth.token)]);
-		if (owner !== viewOwner) { viewOwner = owner; search = ''; view.reset(); }
+		if (owner !== viewOwner) { viewOwner = owner; view.reset(); }
 	});
 
 	interface AdminSubnet { id: string; name: string; network_id: string; cidr: string; gateway_ip: string | null; project_id: string | null }
@@ -40,7 +38,7 @@
 	const pageSize = 20;
 	const totalPages = $derived(Math.max(1, Math.ceil(view.rows.length / pageSize)));
 	const rows = $derived(view.rows.slice((Math.min(page, totalPages) - 1) * pageSize, Math.min(page, totalPages) * pageSize));
-	$effect(() => { search; view.sort; view.filters; page = 1; });
+	$effect(() => { view.sort; view.filters; page = 1; });
 	$effect(() => { if (page > totalPages) page = totalPages; });
 	let generation = 0;
 	async function load() {
@@ -70,7 +68,7 @@
 	<PageHeader breadcrumb={t('networksPage.breadcrumb')} title={t('subnetSection.title')}>
 		{#snippet actions()}<Button variant="secondary" size="sm" disabled={loading} onclick={load}>{t('subnetDetailPage.refresh')}</Button>{/snippet}
 	</PageHeader>
-	<TableControls {view} id="subnet-search" bind:search class="lg:hidden" />
+	<TableControls {view} class="lg:hidden" />
 	{#if error && rows.length}<Alert tone="danger">{error}</Alert>{/if}
 	{#if loading && subnets.length}<LoadingState variant="inline" />{/if}
 		<ResponsiveTable>

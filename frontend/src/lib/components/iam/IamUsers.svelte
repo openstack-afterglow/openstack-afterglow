@@ -122,8 +122,7 @@
 	onMount(() => { void load(); });
 	onDestroy(() => { live = false; sequence++; password = ''; users = []; });
 	const tableSearchId = `${uid}-search`;
-	let tableSearch = $state('');
-	const tableView = createTableView<(typeof users)[number]>({ rows: () => users, locale: () => intlLocale(), search: () => tableSearch, searchable: row => [row.name, row.email, row.id], columns: () => [{ key: 'name', label: t('name'), value: row => row.name }, { key: 'email', label: t('email'), value: row => row.email }, { key: 'grade', label: t('grade'), value: row => row.grade ?? '', format: (_, row) => gradeLabel(row.grade) }, { key: 'status', label: t('status'), value: row => row.enabled, format: (_, row) => t(row.enabled ? 'enabled' : 'disabled') }] });
+	const tableView = createTableView<(typeof users)[number]>({ rows: () => users, locale: () => intlLocale(), columns: () => [{ key: 'name', label: t('name'), value: row => row.name }, { key: 'email', label: t('email'), value: row => row.email }, { key: 'grade', label: t('grade'), value: row => row.grade ?? '', format: (_, row) => gradeLabel(row.grade) }, { key: 'status', label: t('status'), value: row => row.enabled, format: (_, row) => t(row.enabled ? 'enabled' : 'disabled') }] });
 </script>
 
 <div class="space-y-4">
@@ -134,7 +133,7 @@
 	{#if loading && users.length > 0}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if error && !open}<Alert tone="danger">{error}</Alert>{/if}
 	{#if notice}<Alert tone="success">{notice}</Alert>{/if}
-	<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
+	<TableControls view={tableView} class="lg:hidden" />
 	{#snippet gradeCell(user: IamUser)}
 		{#if user.is_owner}<span class="block text-sm">{gradeLabel(user.grade)}</span><span class="block text-xs text-ink-2">{t('ownerBadge')}</span>
 		{:else if user.grade}

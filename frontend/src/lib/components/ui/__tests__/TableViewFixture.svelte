@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { createTableView, provideTableViewVisibility, type TableColumn, type TableSort } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '../RegexSearch.svelte';
 	import TableColumnHeader from '../TableColumnHeader.svelte';
 	import TableViewControls from '../TableViewControls.svelte';
 	// Nested visible presentation must still inherit an outer owner's hidden mask.
@@ -16,7 +15,6 @@
 	let nativeStatus = $state<string[] | null>(null);
 	let minimum = $state('');
 	let maximum = $state('');
-	let query = $state('');
 	let compact = $state(false);
 	let rows = $state([
 		{ id: 'a', name: 'host10', status: 'active' as string | null },
@@ -49,10 +47,9 @@
 			} : {}),
 		}] : []),
 	]);
-	const view = createTableView({ rows: () => rows, columns: () => columns, search: () => query, searchable: (row) => row.name, onSortChange: (sort) => onSortChange?.(sort) });
+	const view = createTableView({ rows: () => rows, columns: () => columns, onSortChange: (sort) => onSortChange?.(sort) });
 </script>
 
-<RegexSearch id="fixture-search" label="Search" bind:value={query} />
 <button onclick={() => compact = !compact}>Switch layout</button>
 <button onclick={() => rows = [{ id: 'e', name: 'host99', status: 'active' }]}>Refresh</button>
 <button>Outside</button>

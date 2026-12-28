@@ -770,5 +770,7 @@
 	"quotaPage.noProjects": "Kikoa hiki hakina miradi.",
 	"quotaPage.belowUse": "Vikomo hivi viko chini ya matumizi ya sasa: {fields}. Rasilimali zilizopo zinabaki, lakini mpya haziwezi kuundwa, na huduma inaweza kukataa thamani. Hifadhi hata hivyo?",
 	"quotaPage.belowUseConfirm": "Hifadhi hata hivyo",
-	"projectTable.quota": "Mgao"
+	"projectTable.quota": "Mgao",
+	"groupCreate.domainHelp": "Kikundi ni cha kikoa kimoja na hakiwezi kuhamishwa baadaye.",
+	"userPage.empty": "Hakuna watumiaji"
 }

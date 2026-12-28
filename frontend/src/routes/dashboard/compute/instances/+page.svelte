@@ -35,22 +35,21 @@
 
 	let instances = $state<Instance[]>([]);
 	const columns = $derived<TableColumn<Instance>[]>([
-		{ key: 'name', label: t('table.name'), value: row => row.name },
+		{ key: 'name', label: t('table.name'), value: row => row.name, searchText: row => [row.id] },
 		{ key: 'status', label: t('table.status'), value: row => getStatusLabel(row.status, 'server'), filterValues: row => [row.status], format: value => getStatusLabel(String(value), 'server') },
 		{ key: 'image', label: t('table.imageFlavor'), value: row => [row.image_name, consumerInstanceFlavorLabel(row)].filter(Boolean).join(' ') || null },
-		{ key: 'ip', label: 'IP', value: row => (row.ip_addresses.find(ip => ip.type === 'fixed') ?? row.ip_addresses[0])?.addr },
+		{ key: 'ip', label: 'IP', value: row => (row.ip_addresses.find(ip => ip.type === 'fixed') ?? row.ip_addresses[0])?.addr, searchText: row => row.ip_addresses.map(ip => ip.addr) },
 		{ key: 'library', label: t('table.library'), value: row => row.union_libraries.filter(Boolean).join(', ') || null },
 		{ key: 'strategy', label: t('table.strategy'), value: row => row.union_strategy, format: value => value === 'prebuilt' ? t('row.strategy.prebuilt') : value === 'dynamic' ? t('row.strategy.dynamic') : String(value) },
 	]);
-	let search = $state('');
 	let pageSize = $state('20');
 	let currentPage = $state(1);
-	const view = createTableView({ rows: () => sortResources(instances, 'created_desc'), columns: () => columns, search: () => search, searchable: row => [row.name, row.id, ...columns.map(column => String(column.value(row) ?? ''))], locale: intlLocale });
+	const view = createTableView({ rows: () => sortResources(instances, 'created_desc'), columns: () => columns, locale: intlLocale });
 	const filteredInstances = $derived(view.rows);
 	const totalPages = $derived(Math.max(1, Math.ceil(filteredInstances.length / Number(pageSize))));
 	const visiblePage = $derived(Math.min(currentPage, totalPages));
 	const visibleInstances = $derived(filteredInstances.slice((visiblePage - 1) * Number(pageSize), visiblePage * Number(pageSize)));
-	$effect(() => { search; view.sort; view.filters; untrack(() => { currentPage = 1; selection.clear(); }); });
+	$effect(() => { view.sort; view.filters; untrack(() => { currentPage = 1; selection.clear(); }); });
 	let loading = $state(true);
 	let refreshing = $state(false);
 	let error = $state('');
@@ -471,7 +470,7 @@
 			<EmptyState headline={t('list.emptyTitle')} description={t('list.emptyDescription')} />
 		{:else if filteredInstances.length === 0}
 			<EmptyState headline={t('list.filteredEmpty')} description={t('list.filteredEmptyDescription')}>
-				{#snippet cta()}<Button variant="secondary" onclick={() => { search = ''; view.reset(); currentPage = 1; selection.clear(); }}>{t('list.clearFilters')}</Button>{/snippet}
+				{#snippet cta()}<Button variant="secondary" onclick={() => { view.reset(); currentPage = 1; selection.clear(); }}>{t('list.clearFilters')}</Button>{/snippet}
 			</EmptyState>
 		{/if}
 	{/snippet}
@@ -489,7 +488,7 @@
 	</PageHeader>
 	<ResourceToolbar label={t('list.toolbar')}>
 		{#snippet filters()}
-			<TableControls {view} id="project-instance-search" bind:search label={t('list.search')} placeholder={t('list.search')} class="lg:hidden" />
+			<TableControls {view} class="lg:hidden" />
 		{/snippet}
 		{#snippet actions()}
 			<AutoRefreshControl

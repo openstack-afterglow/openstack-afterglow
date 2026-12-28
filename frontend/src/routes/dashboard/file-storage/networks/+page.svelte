@@ -39,15 +39,14 @@
 	const enabled = $derived($betaFeatures.fileStorageShareNetworks);
 	const shareNetworksEnabled = $derived($betaFeatures.fileStorageShareNetworks);
 	const selection = createResourceSelection();
-	let search = $state('');
  const columns = $derived<TableColumn<ShareNetwork>[]>([
-  { key: 'name', label: t('networkTable.name'), value: row => row.name },
+  { key: 'name', label: t('networkTable.name'), value: row => row.name, searchText: row => [row.id] },
   { key: 'status', label: t('networkTable.status'), value: row => row.status },
   { key: 'network', label: t('networkTable.networkId'), value: row => row.neutron_net_id },
   { key: 'subnet', label: t('networkTable.subnetId'), value: row => row.neutron_subnet_id },
   { key: 'created', label: t('networkTable.createdAt'), value: row => row.created_at },
  ]);
- const view = createTableView({ locale: intlLocale, rows: () => networks, columns: () => columns, search: () => search, searchable: row => [row.id, ...columns.map(column => column.value(row))].map(value => String(value ?? '')) });
+ const view = createTableView({ locale: intlLocale, rows: () => networks, columns: () => columns});
  const selectableIds = $derived(new Set(view.rows.map((network) => network.id)));
 
 	function clearState() {
@@ -157,7 +156,7 @@
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
@@ -183,8 +182,8 @@
 			{/snippet}
 		</PageHeader>
 		<p class="text-sm text-ink-2 mb-6">{t('networks.description')}</p>
- <TableControls {view} id="ShareNetworkTable-search" bind:search class={networks.length === 0 ? '' : 'lg:hidden'} />
- 
+ <TableControls {view} class={networks.length === 0 ? '' : 'lg:hidden'} />
+
 		{#if error && view.rows.length > 0}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 			<ShareNetworkTable placeholder={loading || error || networks.length === 0 ? listPlaceholder : undefined} networks={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteNetwork} />
 			<BulkSelectionOverlay count={selection.count} ariaLabel={t('networks.bulkActions')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />

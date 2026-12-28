@@ -53,14 +53,13 @@
   let stateVersion = 0;
   let live = true;
   onDestroy(() => { live = false; });
-  let search = $state('');
   const columns = (): TableColumn<Router>[] => [
-    { key: 'name', label: tr('network.labels.name'), value: row => row.name || row.id },
+    { key: 'name', label: tr('network.labels.name'), value: row => row.name || row.id, searchText: row => [row.id] },
     { key: 'status', label: t('networksTable.status'), value: row => row.status },
     { key: 'gateway', label: tr('network.routers.externalGateway'), value: row => row.external_gateway_network_id },
     { key: 'subnets', label: tr('network.routers.connectedSubnets'), value: row => row.connected_subnet_ids.length },
   ];
-  const view = createTableView({ rows: () => routers, columns, search: () => search, searchable: row => [row.name, row.id, row.status, row.external_gateway_network_id ?? ''] });
+  const view = createTableView({ rows: () => routers, columns});
   const visibleSelectableIds = $derived(new Set(view.rows.filter(row => selectableIds.has(row.id)).map(row => row.id)));
   $effect(() => { const ids = visibleSelectableIds; untrack(() => selection.retain(ids)); });
   let selectableIds = $derived(new Set(routers.filter((router) => router.project_id && router.project_id === $auth.projectId).map((router) => router.id)));
@@ -170,7 +169,7 @@
     untrack(() => {
       selection.clear();
       lastCreated = null;
-      search = ''; view.reset();
+      view.reset();
       loading = true;
       void fetchRouters();
     });
@@ -193,7 +192,7 @@
     {/snippet}
   </PageHeader>
 
-  <TableControls {view} id="router-search" bind:search />
+  <TableControls {view} />
   {#if routers.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
   {#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 

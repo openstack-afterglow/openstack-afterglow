@@ -117,9 +117,8 @@
 	function number(value: number) { return value === -1 ? t('unlimited') : new Intl.NumberFormat(intlLocale()).format(value); }
 	function date(value: string) { const time = new Date(value); return Number.isNaN(time.getTime()) ? value : new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(time); }
 	$effect(() => { void epoch; void adminMode; void session; void blocked; untrack(() => { reset(); if (allowed()) void load(); }); });
-	let tableSearch = $state('');
 	const tableState = $state<import('$lib/utils/tableView.svelte').TableViewState>({ sort: null, filters: {} });
-	const tableView = createTableView<GpuQuotaRequest>({ rows: () => rows, locale: () => intlLocale(), search: () => tableSearch, state: tableState, columns: () => [
+	const tableView = createTableView<GpuQuotaRequest>({ rows: () => rows, locale: () => intlLocale(), state: tableState, columns: () => [
 		{ key: 'profile', label: t('profile'), value: row => row.gpu_profile_name },
 		{ key: 'project', label: t('project'), value: row => row.project_id },
 		{ key: 'domain', label: t('domain'), value: row => row.domain_id },
@@ -132,7 +131,7 @@
 		{ key: 'target', label: t('targetLabel'), value: row => row.target_limit },
 		{ key: 'created', label: t('created'), value: row => row.created_at }
 	] });
-	$effect(() => { void epoch; void adminMode; void session; void blocked; untrack(() => { tableSearch = ''; tableState.sort = null; tableState.filters = {}; }); });
+	$effect(() => { void epoch; void adminMode; void session; void blocked; untrack(() => { tableState.sort = null; tableState.filters = {}; }); });
 </script>
 
 <Card class="mb-6 min-w-0">
@@ -163,7 +162,7 @@
 				</form>
 			{/if}
 		{/if}
-		<TableControls view={tableView} id={`${uid}-search`} bind:search={tableSearch} />
+		<TableControls view={tableView} />
 		<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
 		{#if loading}<LoadingState variant="section" label={t('loading')}  />{:else if loaded && allowed()}
 			{#if !rows.length}<p class="text-sm text-ink-2">{t('empty')}</p>{:else}

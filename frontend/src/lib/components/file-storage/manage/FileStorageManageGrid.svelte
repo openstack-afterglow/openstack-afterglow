@@ -16,25 +16,24 @@
   }: {
     fileStorages: FileStorage[];
   } = $props();
- let search = $state('');
  const searchId = $props.id();
  const columns = $derived<TableColumn<FileStorage>[]>([
-  { key: 'name', label: t('networkTable.name'), value: row => row.name },
+  { key: 'name', label: t('networkTable.name'), value: row => row.name, searchText: row => [row.id] },
   { key: 'status', label: t('info.status'), value: row => row.status },
   { key: 'size', label: t('info.size'), value: row => row.size },
   { key: 'library', label: t('info.library'), value: row => row.library_name },
   { key: 'built', label: t('info.builtAt'), value: row => row.built_at },
  ]);
- const view = createTableView({ locale: intlLocale,rows: () => fileStorages, columns: () => columns, search: () => search, searchable: row => [row.name, row.id, row.library_name, row.status].map(value => String(value ?? ''))});
+ const view = createTableView({ locale: intlLocale,rows: () => fileStorages, columns: () => columns});
  let viewOwner = '';
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
-<TableControls {view} id={searchId} bind:search />
+<TableControls {view} />
 {#if fileStorages.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
 <ResponsiveTable>
   {#snippet cards()}

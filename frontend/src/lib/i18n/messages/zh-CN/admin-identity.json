@@ -770,5 +770,7 @@
 	"quotaPage.noProjects": "此域中没有项目。",
 	"quotaPage.belowUse": "以下限额低于当前用量：{fields}。现有资源会保留，但无法新建，服务也可能拒绝该值。仍要保存吗？",
 	"quotaPage.belowUseConfirm": "仍然保存",
-	"projectTable.quota": "配额"
+	"projectTable.quota": "配额",
+	"groupCreate.domainHelp": "组属于一个域，创建后无法移动。",
+	"userPage.empty": "没有用户"
 }

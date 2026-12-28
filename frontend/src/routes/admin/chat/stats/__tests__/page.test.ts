@@ -99,7 +99,7 @@ describe('chat admin statistics activity', () => {
 		const search = within(first.closest('section')!).getByRole('searchbox', { name: common('table.search') });
 		await fireEvent.input(search, { target: { value: '^model-13$' } });
 		// A search is not limited to the visible top models.
-		expect(await modelCell('model-13')).toBeTruthy();
+		await waitFor(() => expect(hasModel('model-13')).toBe(true));
 		expect(hasModel('model-00')).toBe(false);
 	});
 
@@ -197,7 +197,6 @@ describe('chat admin statistics activity', () => {
 		const filterName = common('table.filterColumn', { column: t('adminStats.model') });
 		await fireEvent.click(within(initialSection).getByRole('button', { name: filterName }));
 		let popup = screen.getByRole('dialog', { name: filterName });
-		await fireEvent.click(within(popup).getByRole('button', { name: common('table.selectNone') }));
 		await fireEvent.click(within(popup).getByRole('checkbox', { name: 'model-00' }));
 		await fireEvent.click(within(popup).getByRole('button', { name: common('actions.close') }));
 		mocks.get.mockImplementation((path: string) => Promise.resolve(path.includes('/timeseries?') ? { series: [] } : { ...response, by_model: [], overview: { ...response.overview, request_count: allEmpty ? 0 : 1 } }));

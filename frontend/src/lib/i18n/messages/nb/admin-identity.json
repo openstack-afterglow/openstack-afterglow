@@ -770,5 +770,7 @@
 	"quotaPage.noProjects": "Domenet har ingen prosjekter.",
 	"quotaPage.belowUse": "Disse grensene er lavere enn dagens bruk: {fields}. Eksisterende ressurser beholdes, men nye kan ikke opprettes, og en tjeneste kan avvise verdien. Lagre likevel?",
 	"quotaPage.belowUseConfirm": "Lagre likevel",
-	"projectTable.quota": "Kvote"
+	"projectTable.quota": "Kvote",
+	"groupCreate.domainHelp": "En gruppe tilhører ett domene og kan ikke flyttes senere.",
+	"userPage.empty": "Ingen brukere"
 }

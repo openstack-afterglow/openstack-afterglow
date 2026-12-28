@@ -36,20 +36,18 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	let search = $state('');
 	const columns: TableColumn<LoadBalancer>[] = $derived([
-		{ key: 'name', label: t('loadbalancersPage.table.nameId'), value: (row) => row.name || row.id },
+		{ key: 'name', label: t('loadbalancersPage.table.nameId'), value: (row) => row.name || row.id, searchText: (row) => [row.id] },
 		{ key: 'project', label: t('loadbalancersPage.table.projectId'), value: (row) => row.project_id },
 		{ key: 'vip', label: t('loadbalancersPage.table.vipAddress'), value: (row) => row.vip_address },
 		{ key: 'status', label: t('loadbalancersPage.table.provisioningStatus'), value: (row) => row.status },
 		{ key: 'operating', label: t('loadbalancersPage.table.operatingStatus'), value: (row) => row.operating_status },
 	]);
-	const view = createTableView({ locale: intlLocale, rows: () => loadbalancers, columns: () => columns, search: () => search,
-		searchable: (row) => [row.id, row.name, row.project_id, row.vip_address, row.status, row.operating_status].filter((value) => value != null).map(String) });
+	const view = createTableView({ locale: intlLocale, rows: () => loadbalancers, columns: () => columns});
 	let viewOwner = '';
 	$effect(() => {
 		const owner = listOwner;
-		if (owner !== viewOwner) { viewOwner = owner; search = ''; view.reset(); }
+		if (owner !== viewOwner) { viewOwner = owner; view.reset(); }
 	});
 	let loadbalancers = $state<LoadBalancer[]>([]);
 	let loading = $state(true);
@@ -168,7 +166,7 @@
 		{/snippet}
 	</PageHeader>
 
-	<TableControls {view} id="loadbalancer-search" bind:search class="lg:hidden" />
+	<TableControls {view} class="lg:hidden" />
 	{#if error && view.rows.length}{@render inventoryState()}{/if}
 		<div class="flex justify-end mb-3">
 			<SelectionToolbar

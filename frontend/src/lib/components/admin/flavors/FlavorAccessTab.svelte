@@ -38,13 +38,11 @@
 
 
 	let accessList = $state<FlavorAccess[]>([]);
-	let search = $state('');
 	const view = createTableView<FlavorAccess>({
-		rows: () => accessList, search: () => search,
-		searchable: (row) => [row.project_id, row.project_name, row.domain_id ?? '', row.domain_name ?? ''],
+		rows: () => accessList,
 		columns: () => [
-			{ key: 'project', label: t('instances.table.project'), value: (row) => row.project_name || row.project_id },
-			{ key: 'domain', label: t('instances.table.domain'), value: (row) => row.domain_name || row.domain_id },
+			{ key: 'project', label: t('instances.table.project'), value: (row) => row.project_name || row.project_id, searchText: (row) => [row.project_id] },
+			{ key: 'domain', label: t('instances.table.domain'), value: (row) => row.domain_name || row.domain_id, searchText: (row) => [row.domain_id] },
 		],
 	});
 	let accessLoading = $state(false);
@@ -222,7 +220,7 @@
 	{/if}
 
 	<div class="text-sm text-ink-2 mb-2">{t('flavors.access.projects')}</div>
-	<TableControls {view} id="flavor-access-search" bind:search compact />
+	<TableControls {view} compact />
 	{#if accessLoading}
 		<LoadingState variant="section" label={t('flavors.loading')} />
 	{:else if view.rows.length === 0 && !accessError}

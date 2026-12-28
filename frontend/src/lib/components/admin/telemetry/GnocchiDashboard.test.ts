@@ -323,7 +323,7 @@ describe('Gnocchi mounted consumer request ownership', () => {
 		const filterLabel = commonT('table.filterColumn', { column: t(column) });
 		await fireEvent.click(sectionUI(section).getByRole('button', { name: filterLabel }));
 		const popup = screen.getByRole('dialog', { name: filterLabel });
-		await fireEvent.click(within(popup).getByRole('button', { name: commonT('table.selectNone') }));
+		await fireEvent.click(within(popup).getAllByRole('checkbox')[0]);
 		await fireEvent.click(within(popup).getByRole('button', { name: commonT('table.ascending') }));
 		await fireEvent.keyDown(popup, { key: 'Escape' });
 		await fireEvent.input(sectionUI(section).getByLabelText(commonT('table.search')), { target: { value: 'owner-a-only' } });

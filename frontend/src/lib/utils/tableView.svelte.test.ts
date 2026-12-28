@@ -57,8 +57,7 @@ describe('createTableView', () => {
 		expect(view.rows.map((row) => row.id)).toEqual(['b', 'a']);
 		expect(view.rows.slice(0, 1).map((row) => row.id)).toEqual(['b']);
 		view.setFilter('status', []);
-		expect(view.rows).toEqual([]);
-		view.clearFilter('status');
+		expect(Object.keys(view.filters)).toEqual(['zone']);
 		expect(view.rows.map((row) => row.id)).toEqual(['b', 'a', 'd']);
 	});
 
@@ -232,6 +231,37 @@ describe('createTableView', () => {
 		expect(contextual.map((row) => row.id)).toEqual(['a', 'd', 'c']);
 		view.setSort({ key: 'size', direction: 'desc' });
 		expect(view.orderRows(contextual).map((row) => row.id)).toEqual(['a', 'd', 'c']);
+	});
+
+	it('reads an empty list in a kept state as no filter, and keeps chosen values', () => {
+		const state = $state<TableViewState>({ sort: null, filters: { name: [], zone: ['east'] } });
+		const view = createTableView({ rows: () => initial, state, columns: () => [
+			{ key: 'name', label: 'Name', value: (row: Row) => row.name },
+			{ key: 'zone', label: 'Zone', value: (row: Row) => row.zone },
+		] });
+		expect(view.filters).toEqual({ zone: ['east'] });
+		expect(view.rows).toEqual(initial.filter((row) => row.zone === 'east'));
+		expect(view.options('name').map((option) => option.count)).toEqual(view.rows.map(() => 1));
+		view.setFilter('zone', []);
+		expect(state.filters).toEqual({ name: [] });
+		expect(view.filters).toEqual({});
+		expect(view.rows).toHaveLength(initial.length);
+	});
+
+	it('reads an empty server selection as no filter and clears it with null', () => {
+		const change = vi.fn();
+		const view = createTableView({ rows: () => initial, columns: () => [
+			{ key: 'status', label: 'Status', value: (row: Row) => row.status, filterMode: 'multiple' as const, filterSelection: () => [], onFilterChange: change },
+		] });
+		expect(view.filters).toEqual({});
+		view.setFilter('status', []);
+		expect(change.mock.calls).toEqual([[null]]);
+	});
+
+	it('finds a value through the other text of its rows', () => {
+		const view = createTableView({ rows: () => initial, columns: () => [{ key: 'zone', label: 'Zone', value: (row: Row) => row.zone, searchText: (row: Row) => [row.id, null] }] });
+		const east = view.options('zone').find((option) => option.value === 'east');
+		expect(east?.searchText).toEqual(initial.filter((row) => row.zone === 'east').map((row) => row.id));
 	});
 
 	it('does not permit controls on explicitly disabled or unknown columns', () => {

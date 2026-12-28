@@ -10,12 +10,15 @@
 	import type { Snippet } from 'svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
-	let { label, rows, keyOf, columns, name, actionsLabel, actions, details, expanded }: {
+	let { label, rows, keyOf, columns, name, actionsLabel, actions, details, expanded, placeholder }: {
 		label: string; rows: Row[]; keyOf: (row: Row) => string | number;
 		columns: ConnectionColumn<Row>[]; name: Snippet<[Row]>;
 		actionsLabel: string; actions: Snippet<[Row]>;
 		details?: Snippet<[Row]>; expanded?: (row: Row) => boolean;
+		/** Shown in the body while there are no rows. */
+		placeholder?: Snippet;
 	} = $props();
 </script>
 
@@ -28,6 +31,7 @@
 				{#each columns as column (column.key)}<th scope="col">{column.label}</th>{/each}
 				<th scope="col" class="action-cell">{actionsLabel}</th>
 			</tr></thead>
+			{#if !rows.length && placeholder}<tbody><TablePlaceholderRow colspan={columns.length + 1}>{@render placeholder()}</TablePlaceholderRow></tbody>{/if}
 			{#each rows as row (keyOf(row))}
 				<tbody>
 					<tr class="connection-row" data-selected={expanded?.(row) || undefined}>
@@ -46,6 +50,7 @@
 	</TableShell>
 	{/snippet}
 	{#snippet cards()}
+		{#if !rows.length}{@render placeholder?.()}{/if}
 		{#each rows as row (keyOf(row))}
 			<CompactResourceCard class="connection-row" selected={expanded?.(row)}>
 				{@render name(row)}

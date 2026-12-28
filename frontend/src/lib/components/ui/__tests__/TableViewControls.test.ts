@@ -30,28 +30,36 @@ describe('shared table controls', () => {
 		expect(screen.getByRole('columnheader', { name: /Name/ }).getAttribute('aria-sort')).toBe('descending');
 	});
 
-	it('uses full labels as click targets, supports select none/all/reset, and retains absent selected facets', async () => {
+	it('starts without a filter, adds one value per click and shows everything again after the last one', async () => {
 		render(TableViewFixture);
 		const { dialog, trigger } = await openStatus();
-		await fireEvent.click(within(dialog).getByRole('button', { name: t('table.selectNone') }));
-		expect(visible()).toBe('');
-		expect(screen.getByRole('button', { name: filterLabel(), description: t('selection.count', { count: 0 }) })).toBe(trigger);
-		expect(trigger.textContent).toContain('0');
+		expect(within(dialog).getAllByRole<HTMLInputElement>('checkbox').some((box) => box.checked)).toBe(false);
+		expect(within(dialog).getByText(t('table.showingAll'))).toBeTruthy();
+		expect(visible()).toBe('host10,host2,host1,host0');
 		const pausedLabel = within(dialog).getByText('paused').closest('label');
 		if (!pausedLabel) throw new Error('value text must label its checkbox');
 		await fireEvent.click(pausedLabel);
 		expect((within(dialog).getByRole('checkbox', { name: 'paused' }) as HTMLInputElement).checked).toBe(true);
 		expect(visible()).toBe('host2');
 		expect(screen.getByRole('button', { name: filterLabel(), description: t('selection.count', { count: 1 }) })).toBe(trigger);
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'active' }));
+		expect(visible()).toBe('host10,host2');
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'active' }));
+		expect(visible()).toBe('host2');
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'paused' }));
+		expect(visible()).toBe('host10,host2,host1,host0');
+		expect(trigger.querySelector('.filter-count')).toBeNull();
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'paused' }));
 		await fireEvent.keyDown(dialog, { key: 'Escape' });
 		await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
 		expect(visible()).toBe('');
 		const reopened = await openStatus();
 		expect((within(reopened.dialog).getByRole('checkbox', { name: 'paused' }) as HTMLInputElement).checked).toBe(true);
 		expect(within(reopened.dialog).getByText('paused').parentElement?.textContent).toBe('paused0');
-		await fireEvent.click(within(reopened.dialog).getByRole('button', { name: t('table.selectAll') }));
-		expect(visible()).toBe('host99');
+		// The chosen value is on top after reopening, also when no row has it any more.
+		expect(within(reopened.dialog).getAllByRole('checkbox')[0].getAttribute('aria-label')).toBe('paused');
 		await fireEvent.click(within(reopened.dialog).getByRole('button', { name: t('table.resetFilter') }));
+		expect(visible()).toBe('host99');
 		expect(trigger.querySelector('.filter-count')).toBeNull();
 		expect(screen.queryByRole('button', { name: filterLabel(), description: t('selection.count', { count: 1 }) })).toBeNull();
 	});
@@ -67,6 +75,17 @@ describe('shared table controls', () => {
 		await fireEvent.input(search, { target: { value: '[' } });
 		expect(within(dialog).queryAllByRole('checkbox')).toHaveLength(0);
 		expect(within(dialog).getByRole('alert').textContent).toBe(t('table.regexError'));
+	});
+
+	it('selects every value that the regex finds, and only then offers it', async () => {
+		render(TableViewFixture);
+		const { dialog } = await openStatus();
+		const matches = t('table.selectMatches', { count: '2' });
+		expect(within(dialog).queryByRole('button', { name: matches })).toBeNull();
+		await fireEvent.input(within(dialog).getByRole('searchbox'), { target: { value: '^(active|paused)$' } });
+		expect(visible()).toBe('host10,host2,host1,host0');
+		await fireEvent.click(within(dialog).getByRole('button', { name: matches }));
+		expect(visible()).toBe('host10,host2');
 	});
 
 	it('portals outside table clipping, opens above a low heading, and restores keyboard focus', async () => {
@@ -103,30 +122,18 @@ describe('shared table controls', () => {
 		expect(visible()).toBe('host10,host2,host1,host0');
 	});
 
-	it('shows invalid top-level regex feedback while retaining empty-result controls', async () => {
-		render(TableViewFixture);
-		await fireEvent.input(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: '[' } });
-		expect(visible()).toBe('');
-		expect(screen.getByRole('alert').textContent).toBe(t('table.regexError'));
-		expect(screen.getByRole('button', { name: filterLabel() })).toBeTruthy();
-		await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-		expect((screen.getByRole('searchbox', { name: 'Search' }) as HTMLInputElement).value).toBe('[');
-		expect(visible()).toBe('');
-	});
-
-	it('selects only one native value, clears with select all, and never hides a stale loaded provider row locally', async () => {
+	it('selects only one native value, clears with a second click, and never hides a stale loaded provider row locally', async () => {
 		const onNativeChange = vi.fn();
 		render(TableViewFixture, { native: true, onNativeChange });
 		const { dialog } = await openStatus();
 		expect(within(dialog).getByText(t('table.nativeFilterScope'))).toBeTruthy();
-		expect(within(dialog).queryByRole('button', { name: t('table.selectNone') })).toBeNull();
 		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Paused' }));
 		expect(onNativeChange).toHaveBeenLastCalledWith('status', ['paused']);
 		expect(visible()).toBe('host10,host2,host1,host0');
 		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Active' }));
 		expect(onNativeChange).toHaveBeenLastCalledWith('status', ['active']);
 		expect((within(dialog).getByRole('checkbox', { name: 'Paused' }) as HTMLInputElement).checked).toBe(false);
-		await fireEvent.click(within(dialog).getByRole('button', { name: t('table.selectAll') }));
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Active' }));
 		expect(onNativeChange).toHaveBeenLastCalledWith('status', null);
 	});
 
@@ -140,7 +147,7 @@ describe('shared table controls', () => {
 		const nativeValue = within(dialog).getByRole('textbox', { name: t('table.filterValue') });
 		await fireEvent.input(nativeValue, { target: { value: 'arbitrary-provider-id' } });
 		expect(onNativeChange).not.toHaveBeenCalled();
-		await fireEvent.click(within(dialog).getByRole('button', { name: t('table.apply') }));
+		await fireEvent.click(within(dialog).getAllByRole('button', { name: t('table.apply') })[0]);
 		expect(onNativeChange).toHaveBeenCalledTimes(1);
 		expect(onNativeChange).toHaveBeenLastCalledWith('name', ['arbitrary-provider-id']);
 		await fireEvent.input(within(dialog).getByRole('searchbox'), { target: { value: '[' } });
@@ -160,7 +167,7 @@ describe('shared table controls', () => {
 		await fireEvent.input(within(dialog).getByRole('textbox', { name: t('table.minimum') }), { target: { value: '10' } });
 		await fireEvent.input(within(dialog).getByRole('textbox', { name: t('table.maximum') }), { target: { value: '99' } });
 		expect(onRangeChange).not.toHaveBeenCalled();
-		await fireEvent.click(within(dialog).getByRole('button', { name: t('table.apply') }));
+		await fireEvent.click(within(dialog).getAllByRole('button', { name: t('table.apply') })[0]);
 		expect(onRangeChange).toHaveBeenCalledTimes(1);
 		expect(onRangeChange).toHaveBeenLastCalledWith('10', '99');
 		await fireEvent.keyDown(dialog, { key: 'Escape' });
@@ -184,7 +191,7 @@ describe('shared table controls', () => {
 		const dialog = screen.getByRole('dialog', { name });
 		const minimum = within(dialog).getByRole('textbox', { name: t('table.minimum') });
 		const maximum = within(dialog).getByRole('textbox', { name: t('table.maximum') });
-		const apply = within(dialog).getByRole('button', { name: t('table.apply') });
+		const apply = within(dialog).getAllByRole('button', { name: t('table.apply') })[0];
 		await fireEvent.input(minimum, { target: { value: '10' } });
 		await fireEvent.input(maximum, { target: { value: '10' } });
 		await fireEvent.click(apply);
@@ -209,9 +216,9 @@ describe('shared table controls', () => {
 		expect(onNativeChange).toHaveBeenLastCalledWith('size', ['10']);
 		expect((within(dialog).getByRole('textbox', { name: t('table.minimum') }) as HTMLInputElement).value).toBe('10');
 		expect((within(dialog).getByRole('textbox', { name: t('table.maximum') }) as HTMLInputElement).value).toBe('10');
-		await fireEvent.click(within(dialog).getByRole('button', { name: t('table.apply') }));
+		await fireEvent.click(within(dialog).getAllByRole('button', { name: t('table.apply') })[0]);
 		expect(onRangeChange).not.toHaveBeenCalled();
-		await fireEvent.click(within(dialog).getAllByRole('button', { name: t('table.resetFilter') }).at(-1) as HTMLElement);
+		await fireEvent.click(within(dialog).getByRole('button', { name: t('table.resetFilter') }));
 		expect(onNativeChange).toHaveBeenLastCalledWith('size', null);
 		expect((within(dialog).getByRole('textbox', { name: t('table.minimum') }) as HTMLInputElement).value).toBe('');
 		expect((within(dialog).getByRole('textbox', { name: t('table.maximum') }) as HTMLInputElement).value).toBe('');
@@ -265,15 +272,15 @@ describe('shared table controls', () => {
 		const { rerender } = render(TableViewModalFixture, { visible: true });
 		await fireEvent.click(screen.getByRole('button', { name: 'Open table dialog' }));
 		const { dialog } = await openStatus();
-		await fireEvent.click(within(dialog).getByRole('button', { name: t('table.selectNone') }));
-		expect(visible()).toBe('');
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'paused' }));
+		expect(visible()).toBe('host2');
 		await rerender({ visible: false });
 		expect(screen.queryByRole('dialog', { name: filterLabel() })).toBeNull();
 		expect(screen.getByRole('dialog', { name: 'Table dialog' })).toBeTruthy();
 		await rerender({ visible: true });
 		const reopened = await openStatus();
-		expect(within(reopened.dialog).getAllByRole('checkbox').every((checkbox) => !(checkbox as HTMLInputElement).checked)).toBe(true);
-		expect(visible()).toBe('');
+		expect((within(reopened.dialog).getByRole('checkbox', { name: 'paused' }) as HTMLInputElement).checked).toBe(true);
+		expect(visible()).toBe('host2');
 	});
 
 	it('keeps a focused value-search and its draft open when the soft keyboard shrinks the visual viewport', async () => {

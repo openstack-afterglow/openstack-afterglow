@@ -9,7 +9,7 @@
 	import { untrack } from 'svelte';
 	import type { TableViewState } from '$lib/utils/tableView.svelte';
 
-	let { observations, state = $bindable() }: { observations: McpClientObservation[]; state: { search: string; table: TableViewState } } = $props();
+	let { observations, state = $bindable() }: { observations: McpClientObservation[]; state: { table: TableViewState } } = $props();
 	const uid = $props.id();
 	function date(value: string | null) {
 		return value && Number.isFinite(Date.parse(value))
@@ -19,7 +19,6 @@
 	const view = createTableView<McpClientObservation>({
 		locale: () => intlLocale(),
 		rows: () => observations,
-		search: () => state.search,
 		state: untrack(() => state.table),
 		columns: () => [
 			{ key: 'name', label: t('mcp.name'), value: row => row.client_name },
@@ -41,7 +40,7 @@
 	{:else}
 		<p>{t('mcp.observationHelp')}</p>
 		<p>{tp('mcpClients.count', { count: observations.length })}</p>
-		<TableControls {view} id={`${uid}-search`} bind:search={state.search} compact />
+		<TableControls {view} compact />
 		{#if view.rows.length === 0}<p role="status">{tc('table.noMatches')}</p>{/if}
 		<ul>
 			{#each view.rows as observation}

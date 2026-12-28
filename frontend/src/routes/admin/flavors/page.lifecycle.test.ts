@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
@@ -72,8 +73,7 @@ describe('administrator flavor catalog ownership', () => {
 		}));
 		mocks.get.mockResolvedValue({ items, count: items.length, next_marker: null });
 		render(Page); await screen.findByText('Flavor 00');
-		const search = screen.getByRole('searchbox') as HTMLInputElement;
-		await fireEvent.input(search, { target: { value: '^Flavor ' } });
+		await filterRows('^Flavor ');
 		const label = computeT('flavors.fields.name');
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.sortColumn', { column: label, direction: commonT('table.none') }) }));
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.sortColumn', { column: label, direction: commonT('table.ascending') }) }));
@@ -82,7 +82,7 @@ describe('administrator flavor catalog ownership', () => {
 		expect(screen.queryByText('Flavor 20')).toBeNull();
 		mocks.get.mockResolvedValue({ items: items.map(row => ({ ...row, description: 'refreshed' })), count: items.length, next_marker: null });
 		await mocks.refresh?.(); await flush();
-		expect(search.value).toBe('^Flavor ');
+		expect(activeFilters()).toHaveLength(1);
 		expect(screen.getByText('Flavor 00')).toBeTruthy();
 		expect(screen.queryByText('Flavor 20')).toBeNull();
 		expect(screen.getByRole('button', { name: commonT('table.sortColumn', { column: label, direction: commonT('table.descending') }) })).toBeTruthy();

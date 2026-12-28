@@ -22,13 +22,11 @@
 		columns,
 		loading,
 		emptyMessage,
-		search = $bindable(''),
 	}: {
 		services: Service[];
 		columns: ServiceColumn[];
 		loading: boolean;
 		emptyMessage: string;
-		search?: string;
 	} = $props();
 
 	function serviceValue(service: Service, column: ServiceColumn['type']): string | null {
@@ -49,12 +47,11 @@
 		value: (service: Service) => column.type === 'updated' ? serviceTimestamp(service.updated_at) : serviceValue(service, column.type),
 		format: (_value: unknown, service: Service) => column.type === 'updated' ? fmtTime(service.updated_at) : serviceValue(service, column.type) ?? t('services.state.unknown'),
 	})));
-	const view = createTableView({ locale: intlLocale, rows: () => services, columns: () => fields, search: () => search,
-		searchable: (service) => [service.binary, service.host, service.zone, service.status, service.state, service.disabled_reason, service.updated_at].filter((value) => value != null).map(String) });
+	const view = createTableView({ locale: intlLocale, rows: () => services, columns: () => fields});
 	const displayedServices = $derived(view.rows);
 </script>
 
-<TableControls {view} id="{id}-search" placeholder={t('services.table.searchPlaceholder')} bind:search class="lg:hidden" />
+<TableControls {view} class="lg:hidden" />
 
 {#snippet placeholder()}
 	{#if loading && services.length === 0}

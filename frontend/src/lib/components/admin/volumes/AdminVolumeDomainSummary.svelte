@@ -16,10 +16,8 @@
 		summary: AdminVolumeStatusSummary | null; loading: boolean; scoped: boolean;
 		onDomain: (domainId: string) => void;
 	} = $props();
-	let search = $state('');
 	const view = createTableView<AdminVolumeDomainSummary>({
-		rows: () => summary?.domains ?? [], search: () => search,
-		searchable: (row) => [ownerLabel(row), row.domain_id ?? '', ...row.project_ids],
+		rows: () => summary?.domains ?? [],
 		columns: () => [
 			{ key: 'domain', label: t('volumeList.column.domain'), value: ownerLabel },
 			{ key: 'all', label: t('volumeList.all'), value: (row) => row.volume_gb, filterValues: (row) => [`${row.volumes}:${row.volume_gb}`], format: (_, row) => capacity(row.volumes, row.volume_gb) },
@@ -49,7 +47,7 @@
 			<div><dt class="text-xs text-ink-2">{getStatusLabel('available', 'volume')}</dt><dd class="text-sm tabular-nums text-ink-0">{loading ? '—' : capacity(summary?.available_count, summary?.available_gb)}</dd></div>
 		</dl>
 	</Card>
-	<TableControls {view} id="admin-volume-domain-search" bind:search class="lg:hidden" />
+	<TableControls {view} class="lg:hidden" />
 	{#if !loading && summary}
 		<ResponsiveTable>
 			{#snippet cards()}

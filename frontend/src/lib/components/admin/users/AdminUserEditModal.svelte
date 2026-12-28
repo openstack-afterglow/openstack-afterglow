@@ -187,7 +187,7 @@
     const callerEpoch = ownerEpoch;
     untrack(() => {
       scope = selectedId && user?.domain_id === selectedDomain ? { userId: selectedId, domainId: selectedDomain, ownerKey: callerOwner, projectId: callerProject, ownerEpoch: callerEpoch } : null;
-      sessionsView.reset(); permissionsView.reset(); sessionsSearch = ''; permissionsSearch = '';
+      sessionsView.reset(); permissionsView.reset();
       name = selectedName;
       email = selectedEmail;
       enabled = selectedEnabled;
@@ -279,15 +279,13 @@
 
   function close() { if (!resettingPassword) user = null; }
   const viewUid = $props.id();
-  let sessionsSearch = $state('');
-  let permissionsSearch = $state('');
-  const sessionsView = createTableView<AdminSession>({ rows: () => sessions, locale: () => intlLocale(), search: () => sessionsSearch, columns: () => [
+  const sessionsView = createTableView<AdminSession>({ rows: () => sessions, locale: () => intlLocale(), columns: () => [
     { key: 'originIp', label: t('userEdit.originIp'), value: row => row.origin_ip },
     { key: 'device', label: t('userEdit.device'), value: row => deviceLabel(row) },
     { key: 'lastUsed', label: t('userEdit.lastUsed'), value: row => row.last_seen },
     { key: 'status', label: t('userEdit.status'), value: row => row.blacklisted ? t('userEdit.blocked') : t('userEdit.enabled') }
   ] });
-  const permissionsView = createTableView<UserPermission>({ rows: () => permissions, locale: () => intlLocale(), search: () => permissionsSearch, columns: () => [
+  const permissionsView = createTableView<UserPermission>({ rows: () => permissions, locale: () => intlLocale(), columns: () => [
     { key: 'scope', label: t('userEdit.permissionsTitle'), value: row => row.scope_name },
     { key: 'type', label: t('userEdit.domainScope'), value: row => t(scopeLabels[row.scope_type]) },
     { key: 'id', label: t('userTable.id'), value: row => row.scope_id },
@@ -370,7 +368,7 @@
         <section aria-labelledby="admin-user-permissions-title" aria-busy={permissionsStatus === 'loading'} class="min-w-0">
           <h3 id="admin-user-permissions-title" class="text-sm font-medium text-ink-0 mb-2">{t('userEdit.permissionsTitle')}</h3>
           <p class="text-xs text-ink-2 mb-3">{t('userEdit.permissionsHelp')}</p>
-          <TableControls view={permissionsView} id={`${viewUid}-permissions`} bind:search={permissionsSearch} />
+          <TableControls view={permissionsView} />
           {#if permissionsStatus === 'loading'}
             <LoadingState variant="inline" label={t('userEdit.permissionsLoading')} />
           {:else if permissionsStatus === 'error'}
@@ -403,7 +401,7 @@
               <span class="text-xs text-ink-2">{t('userEdit.sessionCount', { count: sessions.length })}</span>
             {/if}
           </div>
-          <TableControls view={sessionsView} id={`${viewUid}-sessions`} bind:search={sessionsSearch} class="lg:hidden" />
+          <TableControls view={sessionsView} class="lg:hidden" />
           {#if loadingSessions && sessions.length}<LoadingState variant="inline" label={t('userEdit.loading')} />{/if}
           {#if sessionsError && sessionsView.rows.length}{@render sessionsFailure()}{/if}
             <ResponsiveTable>

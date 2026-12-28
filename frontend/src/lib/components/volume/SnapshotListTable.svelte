@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { t as tl } from '$lib/i18n/ns/common';
+ import type { Snippet } from 'svelte';
  import { rowChanged, rowEnter, rowExit, rowReflow } from '$lib/utils/rowMotion';
- import { t as storageCommonT } from '$lib/i18n/ns/common';
  import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
 	import { t } from '$lib/i18n/ns/volume';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -24,6 +24,7 @@
 	}
 
 	let {
+		placeholder,
 		snapshots,
 		loading = false,
 		view,
@@ -39,6 +40,8 @@
 		onDelete,
 	}: {
 		loading?: boolean;
+		/** Shown in the body while there are no rows. */
+		placeholder?: Snippet;
 		snapshots: Snapshot[];
 		view: TableView<Snapshot>;
 		deleting: string | null;
@@ -69,17 +72,13 @@
 	</ActionMenu>
 {/snippet}
 
-{#if snapshots.length === 0}
-	<div class="text-center py-16 text-ink-2">
-		<p class="text-sm">{storageCommonT('table.noMatches')}</p>
-	</div>
-{/if}
 	<ResponsiveTable>
 		{#snippet cards()}
 			<div class="responsive-card-toolbar">
 				<SelectionCheckbox checked={selectableIds.size > 0 && selectedSelectableCount === selectableIds.size} indeterminate={selectedSelectableCount > 0 && selectedSelectableCount < selectableIds.size} disabled={selectionDisabled || selectableIds.size === 0} onclick={onToggleAll} ariaLabel={t('snapshotListTable.selectAll')} />
 				<span class="text-xs text-ink-2">{t('snapshotListTable.selectAll')}</span>
 			</div>
+			{#if !snapshots.length}<div class="col-span-full">{@render placeholder?.()}</div>{/if}
 			{#each snapshots as snap (snap.id)}
 				<CompactResourceCard selected={selectedIds.has(snap.id)}>
 					<div class="flex items-start gap-2 min-w-0">
@@ -102,7 +101,7 @@
 					{#snippet actions()}{@render snapshotActions(snap)}{/snippet}
 				</CompactResourceCard>
 			{:else}
-	{#if loading}<CompactResourceCard><LoadingState variant="section" label={tl('state.loadingNamed', { name: t('snapshotsPage.title') })} /></CompactResourceCard>{/if}
+	{#if loading && !placeholder}<CompactResourceCard><LoadingState variant="section" label={tl('state.loadingNamed', { name: t('snapshotsPage.title') })} /></CompactResourceCard>{/if}
 {/each}
 		{/snippet}
 	<div class="motion-stagger min-w-0 max-w-full bg-[#0B1220] border border-line rounded-lg overflow-x-auto" role="region" tabindex="0" aria-label={t('snapshotsPage.title')}>
@@ -115,6 +114,7 @@
 			<div><TableColumnControl {view} columnKey="status" /></div>
 			<div></div>
 		</div>
+		{#if !snapshots.length}{@render placeholder?.()}{/if}
 		{#each snapshots as snap (snap.id)}
 			<div class="resource-selection-surface {snapshotGridClass} px-4 py-3 text-[13px] items-center border-b border-line hover:bg-surface-sunken/30 transition-colors last:border-b-0" data-selected={selectedIds.has(snap.id)} in:rowEnter out:rowExit animate:rowReflow use:rowChanged={snap}>
 				<div><SelectionCheckbox checked={selectedIds.has(snap.id)} disabled={selectionDisabled} onclick={() => onToggleSelect(snap.id)} ariaLabel={t('snapshotListTable.selectSnapshot', { name: snap.name || snap.id })} /></div>
@@ -136,7 +136,7 @@
 				</div>
 			</div>
 		{:else}
-	{#if loading}<LoadingState variant="table" columns={7} label={tl('state.loadingNamed', { name: t('snapshotsPage.title') })} />{/if}
+	{#if loading && !placeholder}<LoadingState variant="table" columns={7} label={tl('state.loadingNamed', { name: t('snapshotsPage.title') })} />{/if}
 {/each}
 	</div>
 	</ResponsiveTable>

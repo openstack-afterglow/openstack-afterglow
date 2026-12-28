@@ -770,5 +770,7 @@
 	"quotaPage.noProjects": "Domain ini tiada projek.",
 	"quotaPage.belowUse": "Had berikut lebih rendah daripada penggunaan semasa: {fields}. Sumber sedia ada kekal tetapi yang baharu tidak boleh dicipta, dan perkhidmatan mungkin menolak nilai itu. Simpan juga?",
 	"quotaPage.belowUseConfirm": "Simpan juga",
-	"projectTable.quota": "Kuota"
+	"projectTable.quota": "Kuota",
+	"groupCreate.domainHelp": "Kumpulan tergolong dalam satu domain dan tidak boleh dipindahkan kemudian.",
+	"userPage.empty": "Tiada pengguna"
 }

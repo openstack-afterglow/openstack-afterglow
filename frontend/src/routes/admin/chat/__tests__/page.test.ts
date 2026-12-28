@@ -768,7 +768,7 @@ describe("admin chat model pricing", () => {
         { name: "원격 MCP 서버" },
       ),
     ).toBeTruthy();
-    expect(screen.getByText("커스텀 HTTP 툴")).toBeTruthy();
+    expect(screen.getAllByText("커스텀 HTTP 툴").length).toBeGreaterThan(0);
     expect(screen.getByText("스킬")).toBeTruthy();
     expect(screen.queryByText("LLM 프로바이더")).toBeNull();
   });

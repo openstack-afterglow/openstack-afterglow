@@ -28,11 +28,10 @@
 		try { return parsed.toLocaleString(intlLocale(), { timeZone: timezone, dateStyle: 'medium', timeStyle: 'long' }); }
 		catch { return t('autoPolicy.invalidMetadata'); }
 	}
- let search = $state('');
  const searchId = $props.id();
  type Policy = VolumeBackupPoliciesController['policies'][number];
  const columns = $derived<TableColumn<Policy>[]>([
-  { key: 'name', label: t('listTable.name'), value: row => controller.volumes.find(volume => volume.id === row.volume_id)?.name || row.volume_id },
+  { key: 'name', label: t('listTable.name'), value: row => controller.volumes.find(volume => volume.id === row.volume_id)?.name || row.volume_id, searchText: row => [row.volume_id] },
   { key: 'status', label: t('listTable.status'), value: row => row.enabled, format: value => t(value ? 'autoPolicy.active' : 'autoPolicy.paused') },
   { key: 'daily', label: t('autoPolicy.daily'), value: row => row.max_daily },
   { key: 'weekly', label: t('autoPolicy.weekly'), value: row => row.max_weekly },
@@ -44,12 +43,12 @@
   { key: 'last', label: t('autoPolicy.last'), value: row => row.last_run_at },
   { key: 'result', label: t('autoPolicy.result'), value: row => row.last_status },
  ]);
- const view = createTableView({ locale: intlLocale, rows: () => sourcePolicies, columns: () => columns, search: () => search, searchable: row => [row.volume_id, controller.volumes.find(volume=>volume.id===row.volume_id)?.name,row.last_status,row.schedule_time,row.timezone].map(value => String(value ?? ''))});
+ const view = createTableView({ locale: intlLocale, rows: () => sourcePolicies, columns: () => columns});
  let viewOwner = '';
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
@@ -69,7 +68,7 @@
 		{#if !$canWrite}<p class="mt-3 text-sm text-ink-2">{t('autoPolicy.reader')}</p>{/if}
 	</Card>
 {#if !volumeId}
-<TableControls {view} id={searchId} bind:search compact />
+<TableControls {view} compact />
 {#if !controller.loading && sourcePolicies.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
 {/if}
 	{#if controller.loading}<LoadingState variant="inline" label={t('autoPolicy.loading')} />{/if}

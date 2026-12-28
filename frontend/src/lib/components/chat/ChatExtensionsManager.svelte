@@ -14,6 +14,7 @@
 	import type { McpConnection } from '$lib/api/mcpCatalog';
 	import ConnectionStatus from './connections/ConnectionStatus.svelte';
 	import ConnectionName from './connections/ConnectionName.svelte';
+	import TableState from '$lib/components/ui/TableState.svelte';
 	import ConnectionsTable from './connections/ConnectionsTable.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
 	import FormModal from '$lib/components/ui/FormModal.svelte';
@@ -485,6 +486,10 @@
 	</div>
 {/snippet}
 
+{#snippet toolsState()}
+	<TableState loading={loading && !catalogLoaded} total={tools.length} empty={t('extensions.tools.empty')} label={t('extensions.tools.loading')} />
+{/snippet}
+
 <!-- 커스텀 HTTP 툴 -->
 {#if !only || only === 'tools'}
 <section class="tools-workspace" aria-labelledby={`${id}-tools-title`}>
@@ -501,20 +506,14 @@
 		</Button>
 	</div>
 	{#if loading && catalogLoaded}<LoadingState variant="inline" label={t('extensions.tools.loading')} />{/if}
-	{#if loading && !catalogLoaded}
-		<LoadingState label={t('extensions.tools.loading')} />
-	{:else if !filteredTools.length}
-		<p class="tool-empty section-copy">{tools.length ? galleryT('emptySearch') : t('extensions.tools.empty')}</p>
-	{:else}
-		<ConnectionsTable label={t('extensions.tools.title')} rows={filteredTools} keyOf={(tool) => tool.id}
+	<ConnectionsTable label={t('extensions.tools.title')} rows={filteredTools} keyOf={(tool) => tool.id}
 			columns={[
 				{ key: 'status', label: galleryT('workspace.status'), cell: toolStatus },
 				{ key: 'method', label: t('extensions.workspace.method'), cell: toolMethod },
 				{ key: 'name', label: galleryT('workspace.name'), cell: toolName },
 				{ key: 'description', label: galleryT('workspace.details'), cell: toolDetails },
 				...(isAdmin ? [{ key: 'policy', label: t('extensions.loadPolicy.label'), cell: toolPolicy }] : [])
-			]} name={toolName} actionsLabel={t('extensions.workspace.actions')} actions={toolActions} />
-	{/if}
+			]} name={toolName} actionsLabel={t('extensions.workspace.actions')} actions={toolActions} placeholder={toolsState} />
 </section>
 
 <FormModal bind:open={toolDialog} title={t('extensions.workspace.addTool')} submitting={addingTool}

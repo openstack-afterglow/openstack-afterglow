@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { projectNames } from '$lib/stores/projectNames';
 	import { formatNumber } from '$lib/utils/format';
@@ -25,6 +27,7 @@
 	}
 
 	let {
+		placeholder,
 		volumes,
 		view,
 		selectedVolumeId,
@@ -45,6 +48,8 @@
 		onDelete,
 		onBootFromVolume,
 	}: {
+		/** Shown in the body and in the card view while there are no rows. */
+		placeholder?: Snippet;
 		volumes: AdminVolume[];
 		view: TableView<AdminVolume>;
 		selectedVolumeId: string | null;
@@ -73,6 +78,7 @@
 
 <ResponsiveTable>
 	{#snippet cards()}
+		{#if !volumes.length}{@render placeholder?.()}{/if}
 		<div class="responsive-card-toolbar min-h-11 text-xs text-ink-2"><SelectionCheckbox checked={allSelected} indeterminate={partiallySelected} disabled={selectionDisabled || selectableIds.size === 0} onclick={onToggleAll} ariaLabel={t('volumeList.selectPage')} />{t('volumeList.selectPage')}</div>
 		{#each volumes as v, index (v.id)}
 			<CompactResourceCard selected={selectedIds.has(v.id)}>
@@ -116,6 +122,7 @@
 			</tr>
 		</thead>
 		<tbody>
+			{#if !volumes.length}<TablePlaceholderRow colspan={view.columns.length + 2}>{@render placeholder?.()}</TablePlaceholderRow>{/if}
 			{#each volumes as v, index (v.id)}
 				<tr
 					in:rowEnter out:rowExit use:rowChanged={v}

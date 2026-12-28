@@ -46,10 +46,8 @@
 	let diagnosticLoading = $state(false);
 	let diagnosticError = $state('');
 	let forceDeleting = $state(false);
-	let accessSearch = $state('');
 	const accessView = createTableView<AccessRule>({
-		rows: () => accessRules, search: () => accessSearch,
-		searchable: (row) => [row.id, row.access_to, row.access_type ?? '', row.access_level, row.state],
+		rows: () => accessRules,
 		columns: () => [
 			{ key: 'to', label: t('fileDetail.accessColumn.to'), value: (row) => row.access_to },
 			{ key: 'type', label: t('fileDetail.accessColumn.type'), value: (row) => row.access_type },
@@ -58,17 +56,15 @@
 			{ key: 'key', label: t('fileDetail.accessColumn.key'), value: (row) => row.access_key ? shortAccessKey(row.access_key) : null },
 		],
 	});
-	let metadataSearch = $state('');
 	const metadataView = createTableView<[string, string]>({
-		rows: () => Object.entries(fileStorage?.metadata ?? {}), search: () => metadataSearch,
+		rows: () => Object.entries(fileStorage?.metadata ?? {}),
 		columns: () => [
 			{ key: 'key', label: commonT('table.key'), value: (row) => row[0] },
 			{ key: 'value', label: commonT('table.value'), value: (row) => row[1] },
 		],
 	});
-	let exportSearch = $state('');
 	const exportView = createTableView<ExportLocationDetail>({
-		rows: () => fileStorage ? exportLocations(fileStorage) : [], search: () => exportSearch,
+		rows: () => fileStorage ? exportLocations(fileStorage) : [],
 		columns: () => [
 			{ key: 'path', label: t('fileTable.column.exportPath'), value: (row) => row.path },
 			{ key: 'preferred', label: t('fileDetail.preferred', { value: '' }), value: (row) => row.preferred },
@@ -372,7 +368,7 @@
 
 		<section class="bg-surface-base border border-line rounded-lg p-5">
 			<h3 class="text-sm font-semibold text-ink-0 mb-4">{t('fileDetail.exportLocations')}</h3>
-			<TableControls view={exportView} id="admin-share-export-search" bind:search={exportSearch} compact />
+			<TableControls view={exportView} compact />
 			{#if exportView.rows.length > 0}
 				<div class="space-y-3">
 					{#each exportView.rows as loc, i}
@@ -407,7 +403,7 @@
 					<div class="text-sm text-ink-2">{t('fileDetail.noAccessRules')}</div>
 				{/if}
 			{/snippet}
-			<TableControls view={accessView} id="admin-share-access-search" bind:search={accessSearch} class="lg:hidden" />
+			<TableControls view={accessView} class="lg:hidden" />
 				<ResponsiveTable>
 					{#snippet cards()}
 						{#if accessError || accessView.rows.length === 0}{@render accessState()}{/if}
@@ -453,7 +449,7 @@
 
 		<section class="bg-surface-base border border-line rounded-lg p-5">
 			<h3 class="text-sm font-semibold text-ink-0 mb-4">{t('fileDetail.metadata')}</h3>
-			<TableControls view={metadataView} id="admin-share-metadata-search" bind:search={metadataSearch} class="lg:hidden" />
+			<TableControls view={metadataView} class="lg:hidden" />
 			<div class="hidden gap-3 lg:flex">{#each metadataView.columns as column (column.key)}<TableColumnControl view={metadataView} columnKey={column.key} />{/each}</div>
 			{#if metadataView.rows.length > 0}
 				<div class="space-y-2 text-sm">

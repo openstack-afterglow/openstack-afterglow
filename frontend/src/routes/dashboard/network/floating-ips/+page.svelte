@@ -10,6 +10,8 @@
   import { api, ApiError } from '$lib/api/client';
   import type { FloatingIp, Network } from '$lib/types/networks';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import Alert from '$lib/components/ui/Alert.svelte';
+  import TableState from '$lib/components/ui/TableState.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import StatusChip from '$lib/components/ui/StatusChip.svelte';
@@ -41,14 +43,13 @@
 
   let selection = createResourceSelection();
   let busy = $state(false);
-  let search = $state('');
   const columns = (): TableColumn<FloatingIp>[] => [
-    { key: 'address', label: t('floatingIps.title'), value: row => row.floating_ip_address },
+    { key: 'address', label: t('floatingIps.title'), value: row => row.floating_ip_address, searchText: row => [row.id] },
     { key: 'fixed', label: t('floatingIps.columns.fixedIp'), value: row => row.fixed_ip_address },
     { key: 'instance', label: t('floatingIps.columns.instance'), value: row => row.instance_name || row.instance_id },
     { key: 'status', label: t('floatingIps.columns.status'), value: row => row.status },
   ];
-  const view = createTableView({ rows: () => fips, columns, search: () => search, searchable: row => [row.id, row.floating_ip_address, row.fixed_ip_address ?? '', row.instance_name ?? '', row.instance_id ?? '', row.status] });
+  const view = createTableView({ rows: () => fips, columns});
   const visibleSelectableIds = $derived(new Set(view.rows.map(row => row.id)));
   $effect(() => { const ids = visibleSelectableIds; untrack(() => selection.retain(ids)); });
   let selectableIds = $derived(new Set(fips.map((fip) => fip.id)));
@@ -147,11 +148,15 @@
     if (!pid) return;
     untrack(() => {
       selection.clear();
-      search = ''; view.reset();
+      view.reset();
       void load();
     });
   });
 </script>
+
+{#snippet tableState()}
+  <TableState {loading} {error} total={fips.length} empty={t('floatingIps.empty')} label={tl('state.loadingNamed', { name: t('floatingIps.title') })} />
+{/snippet}
 
 <PageShell class="bulk-selection-page">
   <PageHeader breadcrumb={t('floatingIps.breadcrumb')} title={t('floatingIps.title')}>
@@ -174,14 +179,11 @@
     {/snippet}
     <RichText segments={t.rich('floatingIps.allocationHelp')} tags={{ network: networkLink }} />
   </div>
-  <TableControls {view} id="floating-ip-search" bind:search class="lg:hidden" />
-  {#if fips.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
+  <TableControls {view} class="lg:hidden" />
 
-  {#if error}
-    <div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
-  {/if}
+  {#if error && fips.length}<Alert tone="danger" class="mb-4">{error}</Alert>{/if}
 
-    <div data-tour="floating-ips-list">
+    <div data-tour={loading ? undefined : 'floating-ips-list'}>
     <ResponsiveTable>
       {#snippet cards()}
         <div class="responsive-card-toolbar"><SelectionToolbar label={t('floatingIps.title')} ariaLabel={t('floatingIps.selection.selectAll')} checked={allSelected} {indeterminate} {selectedCount} disabled={busy || visibleSelectableIds.size === 0} onToggle={() => selection.toggleAll(visibleSelectableIds)} /></div>
@@ -195,7 +197,7 @@
             {#snippet details()}<p class="font-mono">{fip.id}</p>{#if fip.instance_id}<p class="font-mono">{fip.instance_id}</p>{/if}{/snippet}
             {#snippet actions()}<button data-tour={fip.id === lastCreated ? 'floating-ips-release' : undefined} onclick={() => deleteFip(fip.id, fip.floating_ip_address)} disabled={deleting === fip.id} aria-busy={deleting === fip.id} class="inline-flex items-center gap-1.5 text-state-danger-text">{#if deleting === fip.id}<LoadingState variant="control"  label="" aria-hidden="true" />{/if}{deleting === fip.id ? t('floatingIps.actions.processing') : t('floatingIps.actions.release')}</button>{/snippet}
           </CompactResourceCard>
-        {:else}<p class="responsive-card-toolbar text-center text-ink-2 py-8">{t('floatingIps.empty')}</p>{/each}
+        {:else}<div class="col-span-full">{@render tableState()}</div>{/each}
         {/if}
       {/snippet}
     <div class="bg-surface-base border border-line rounded-lg overflow-hidden">
@@ -258,11 +260,7 @@
       {/each}
       </div>
 
-      {#if loading}
-        <LoadingState variant="table" columns={5} label={tl('state.loadingNamed', { name: t('floatingIps.title') })} />
-      {:else if fips.length === 0}
-        <div class="text-ink-2 text-sm text-center py-12">{t('floatingIps.empty')}</div>
-      {/if}
+      {#if view.rows.length === 0}{@render tableState()}{/if}
     </div>
     </ResponsiveTable>
     </div>

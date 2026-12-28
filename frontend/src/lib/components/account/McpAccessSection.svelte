@@ -145,9 +145,7 @@
 	let tokens = $state<McpAccessRecord[]>([]);
 	let oauthGrants = $state<McpAccessRecord[]>([]);
 	const uid = $props.id();
-	let tokenSearch = $state('');
-	let grantSearch = $state('');
-	let clientViews = $state<Record<string, { search: string; table: TableViewState }>>({});
+	let clientViews = $state<Record<string, { table: TableViewState }>>({});
 	let viewOwner = '';
 	function authorizationDomain(record: McpAccessRecord): string {
 		return record.authorization_domain_id && record.authorization_domain_name
@@ -172,13 +170,11 @@
 	}
 	const tokenView = createTableView<McpAccessRecord>({
 		locale: () => intlLocale(),
-		rows: () => tokens, columns: () => accessColumns(), search: () => tokenSearch,
-		searchable: row => [row.name, row.status, row.access_level, row.visible_prefix ?? '', row.owner_project_name, row.owner_project_id, ...row.projects.flatMap(project => [project.name, project.id])],
+		rows: () => tokens, columns: () => accessColumns(),
 	});
 	const grantView = createTableView<McpAccessRecord>({
 		locale: () => intlLocale(),
-		rows: () => oauthGrants, columns: () => accessColumns(true), search: () => grantSearch,
-		searchable: row => [`${t('mcp.oauth')} ${oauthGrants.indexOf(row) + 1}`, row.status, row.access_level, authorizationDomain(row), ...row.projects.map(project => project.name)],
+		rows: () => oauthGrants, columns: () => accessColumns(true),
 	});
 	let actionError = $state('');
 	let creating = $state(false);
@@ -391,7 +387,7 @@
 		})).subscribe((next) => {
 			const nextViewOwner = next.enabled ? next.ownerKey : '';
 			if (viewOwner !== nextViewOwner) {
-				viewOwner = nextViewOwner; tokenSearch = ''; grantSearch = ''; tokenView.reset(); grantView.reset(); clientViews = {};
+				viewOwner = nextViewOwner; tokenView.reset(); grantView.reset(); clientViews = {};
 			}
 			if (scope?.token === next.token && scope?.ownerKey === next.ownerKey && scope?.enabled === next.enabled) return;
 			scope = next;
@@ -459,7 +455,7 @@
 			try {
 				const records = await api.get<McpAccessRecord[]>(kind === 'api' ? '/api/v1/auth/mcp-tokens' : '/api/v1/auth/mcp-oauth/grants', token, undefined, { refresh: true, signal, suppressAuthRedirect: true });
 				if (!current()) return;
-				for (const record of records) clientViews[`${kind}-${record.id}`] ??= { search: '', table: { sort: null, filters: {} } };
+				for (const record of records) clientViews[`${kind}-${record.id}`] ??= { table: { sort: null, filters: {} } };
 				if (kind === 'api') { tokens = records; tokensScope = owner; }
 				else { oauthGrants = records; grantsScope = owner; }
 			} catch (error) {
@@ -976,7 +972,7 @@
 				<h3 id="mcp-personal-tokens-heading">{t('mcp.personal')}</h3>
 				{#if tokensScope === owner && !tokensError}<span><AnimatedNumber value={tokens.length} format={(n) => t('mcp.count', { count: Math.round(n) })} /></span>{/if}
 			</div>
-			<TableControls view={tokenView} id={`${uid}-token-search`} bind:search={tokenSearch} compact />
+			<TableControls view={tokenView} compact />
 			{#if tokensLoading && tokensScope === owner}<LoadingState variant="inline" label={t('mcp.loadingAccess')} />{/if}
 			{#if tokensError}
 				{@render listFailure(tokensError)}
@@ -1020,7 +1016,7 @@
 
 		<section aria-labelledby="mcp-oauth-grants-heading">
 			<div class="subheading"><h3 id="mcp-oauth-grants-heading">{t('mcp.oauth')}</h3>{#if grantsScope === owner && !grantsError}<span><AnimatedNumber value={oauthGrants.length} format={(n) => t('mcp.count', { count: Math.round(n) })} /></span>{/if}</div>
-			<TableControls view={grantView} id={`${uid}-grant-search`} bind:search={grantSearch} compact />
+			<TableControls view={grantView} compact />
 			{#if grantsLoading && grantsScope === owner}<LoadingState variant="inline" label={t('mcp.loadingAccess')} />{/if}
 			{#if grantsError}
 				{@render listFailure(grantsError)}

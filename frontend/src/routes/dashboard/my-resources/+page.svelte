@@ -22,7 +22,6 @@
 	let refreshing = $state(false);
 	let error = $state<string | null>(null);
 	let snapshotOwner = $state('');
-	let projectTableSearch = $state('');
 	let projectTableState = $state<TableViewState>({ sort: null, filters: {} });
 	let tableOwner = '';
 	let active = false;
@@ -81,7 +80,6 @@
 		const nextTableOwner = JSON.stringify([state.sessionId, state.userId, state.identityDomainId, state.domainId, state.projectId, !!state.token, switching, state.isSystemAdmin, state.isDomainManager, state.canWrite, (state.roles ?? []).toSorted()]);
 		if (nextTableOwner !== tableOwner) {
 			tableOwner = nextTableOwner;
-			projectTableSearch = '';
 			projectTableState = { sort: null, filters: {} };
 		}
 		if (next === owner) return;
@@ -136,7 +134,7 @@
 	{:else if visibleData}
 		<div data-resource-snapshot>
 			<MyResourcesSummary totals={visibleData.totals} />
-			<ProjectUsageTable projects={visibleData.projects} bind:search={projectTableSearch} state={projectTableState} />
+			<ProjectUsageTable projects={visibleData.projects} state={projectTableState} />
 			{#if visibleData.projects.length === 0}
 				<EmptyState headline={t('myResources.noProjects')} description={t('myResources.invitationHelp')} />
 			{/if}

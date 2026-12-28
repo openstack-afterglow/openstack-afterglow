@@ -82,7 +82,6 @@ describe('operational event viewer', () => {
 		const filterName = common('table.filterColumn', { column: 'Source' });
 		await fireEvent.click(within(timelineSection).getByRole('button', { name: filterName }));
 		const popup = screen.getByRole('dialog', { name: filterName });
-		await fireEvent.click(within(popup).getByRole('button', { name: common('table.selectNone') }));
 		await fireEvent.click(within(popup).getByRole('checkbox', { name: 'afterglow' }));
 		await fireEvent.click(within(popup).getByRole('button', { name: common('actions.close') }));
 		const filteredTimeline = screen.getByRole('region', { name: 'Correlation timeline' });

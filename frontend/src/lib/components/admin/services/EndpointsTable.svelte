@@ -24,16 +24,13 @@
 		endpoints,
 		loading,
 		emptyMessage,
-		search = $bindable(''),
 	}: {
 		endpoints: EndpointGroup[];
 		loading: boolean;
 		emptyMessage: string;
-		search?: string;
 	} = $props();
 
-	const view = createTableView({ locale: intlLocale, rows: () => endpoints, columns: () => endpointFields, search: () => search,
-		searchable: (row) => [row.name, row.service, row.region, ...Object.keys(row.endpoints), ...Object.values(row.endpoints)] });
+	const view = createTableView({ locale: intlLocale, rows: () => endpoints, columns: () => endpointFields});
 	const visibleEndpoints = $derived(view.rows);
 </script>
 
@@ -48,7 +45,7 @@
 {/snippet}
 
 <div>
-	<TableControls {view} id="{id}-search" placeholder={t('services.endpoints.searchPlaceholder')} bind:search class="lg:hidden" />
+	<TableControls {view} class="lg:hidden" />
 
 		<ResponsiveTable>
 			{#snippet cards()}

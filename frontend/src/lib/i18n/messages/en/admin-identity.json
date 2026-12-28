@@ -770,5 +770,7 @@
 	"quotaPage.noProjects": "This domain has no projects.",
 	"quotaPage.belowUse": "These limits are below current use: {fields}. Existing resources stay, but new ones cannot be created, and a service may refuse the value. Save anyway?",
 	"quotaPage.belowUseConfirm": "Save anyway",
-	"projectTable.quota": "Quota"
+	"projectTable.quota": "Quota",
+	"groupCreate.domainHelp": "A group belongs to one domain and cannot be moved later.",
+	"userPage.empty": "No users"
 }

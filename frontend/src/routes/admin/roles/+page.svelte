@@ -274,7 +274,7 @@
 					<span aria-live="polite">{t('rolePage.count', { shown: filtered.length, total: roles.length })}</span>
 				</div>
 			</Card>
-			
+
 			<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
 			{#if loadError && (view === 'tree' || filtered.length)}{@render roleLoadError()}{/if}
 			{#if actionError && !editor && !deleteId && !selected}<Alert tone="danger">{actionError}</Alert>{/if}

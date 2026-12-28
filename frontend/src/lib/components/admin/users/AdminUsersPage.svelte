@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableState from '$lib/components/ui/TableState.svelte';
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { isSystemAccount } from '$lib/utils/systemAccount';
 	import { createTableView, type TableViewState } from '$lib/utils/tableView.svelte';
@@ -48,7 +49,7 @@
 	let activityError = $state('');
 	onDestroy(() => { alive = false; loadGeneration += 1; activityGeneration += 1; creationRevision++; unsubscribeCreation(); });
 
-	// The answer holds every user of every domain, so search, filters, order and counts are never partial.
+	// The answer holds every user of every domain, so filters, order and counts are never partial.
 	let allUsers = $state.raw<DirectoryUser[]>([]);
 	let domains = $state.raw<DirectoryDomain[]>([]);
 	let rolesUnchecked = $state.raw<RoleScope[]>([]);
@@ -70,7 +71,6 @@
 	// Only the user this page just created during a running tour carries the tutorial delete anchor.
 	let tourCreatedId = $state<string | null>(null);
 	// 검색·정렬·필터 (auto-refresh 갱신 시에도 유지됨)
-	let search = $state('');
 
 	// 클라이언트 페이지네이션
 	let currentPage = $state(1);
@@ -99,16 +99,15 @@
 	});
 
 	// 검색 + 필터 + 정렬
-	const tableView = createTableView<DirectoryUser>({ rows: () => allUsers, state: tableState, locale: () => intlLocale(), search: () => search, searchable: row => [row.name, row.email, row.id, row.domain_id, domainName(row.domain_id), creationPathLabel(row), ...ROLE_SCOPES.flatMap(scope => row.roles[scope].map(role => role.name))].map(value => String(value ?? '')), columns: () => [
-		// Names, addresses and IDs are unique per row: search finds them, a checkbox per user would not.
-		{ key: 'name', label: t('userTable.name'), value: row => row.name, filterable: false },
-		{ key: 'email', label: t('userTable.email'), value: row => row.email || null, filterable: false },
+	const tableView = createTableView<DirectoryUser>({ rows: () => allUsers, state: tableState, locale: () => intlLocale(), columns: () => [
+		{ key: 'name', label: t('userTable.name'), value: row => row.name, searchText: row => [row.id, row.email] },
+		{ key: 'email', label: t('userTable.email'), value: row => row.email || null },
 		domainColumn<DirectoryUser>(t('directory.domain'), domains),
 		{ key: 'status', label: t('userTable.status'), value: row => row.enabled, format: (_, row) => t(row.enabled ? 'userTable.enabled' : 'userTable.disabled') },
 		...ROLE_SCOPES.map(scope => roleColumn(scope, rolesUnchecked)),
 		creationPathColumn(),
 		creationDateColumn(),
-		{ key: 'id', label: t('userTable.id'), value: row => row.id, filterable: false }
+		{ key: 'id', label: t('userTable.id'), value: row => row.id }
 	] });
 	// While a tour runs, keep the user it just created on page 1 so the delete step can anchor on it.
 	const filteredUsers = $derived.by(() => {
@@ -116,8 +115,7 @@
 		const created = tourCreatedId ? rows.find((row) => row.id === tourCreatedId) : undefined;
 		return created && isTourActive() ? [created, ...rows.filter((row) => row !== created)] : rows;
 	});
-	let activitySearch = $state('');
-	const activityView = createTableView<ActivityEvent>({ rows: () => activityLog, locale: () => intlLocale(), search: () => activitySearch, columns: () => [
+	const activityView = createTableView<ActivityEvent>({ rows: () => activityLog, locale: () => intlLocale(), columns: () => [
 		{ key: 'created', label: tc('table.issued'), value: row => row.created_at },
 		{ key: 'user', label: t('userTable.name'), value: row => row.username },
 		{ key: 'action', label: t('projectTable.actions'), value: row => row.action },
@@ -133,7 +131,6 @@
 	// 필터·정렬 변경 시 첫 페이지로 리셋
 	$effect(() => {
 		// eslint-disable-next-line @typescript-eslint/no-unused-expressions
-		search;
 		JSON.stringify(tableView.filters);
 		tableView.sort;
 		currentPage = 1;
@@ -314,6 +311,10 @@
 	<AdminUserDeleteModal user={target.user} domainId={target.domain} domainName={domainName(target.domain)} onDelete={deleteUser} onClose={() => { if (deleteSelection === target) deleteSelection = null; }} />
 {/each}
 
+{#snippet userTableState()}
+	<TableState {loading} error={loadError} total={allUsers.length} empty={t('userPage.empty')} label={t('userPage.loading')} />
+{/snippet}
+
 <PageShell>
 	<div data-tour="admin-identity-header">
 		<PageHeader breadcrumb={t('userPage.breadcrumb')} title={t('userPage.title')}>
@@ -343,7 +344,6 @@
 		{/snippet}
 	</PageHeader>
 	</div>
-	{#if loadError}<Alert class="mb-4">{loadError}</Alert>{/if}
 	{#if activityError}<Alert class="mb-4">{activityError}</Alert>{/if}
 	{#if !loading && !loadError}
 		{#if !listComplete}<Alert tone="warning" class="mb-4">{t('directory.incomplete')}</Alert>{/if}
@@ -352,9 +352,7 @@
 		{#if creationUnchecked}<Alert tone="warning" class="mb-4">{t('userOrigin.uncheckedNotice')}</Alert>{/if}
 	{/if}
 
-	{#if loading}
-		<LoadingState variant="surface" label={t('userPage.loading')} />
-	{:else if !loadError}
+	{#if !loading && !loadError}
 		<!-- 통계 카드 + 최근 변경 로그 카드 -->
 		<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5" data-tour="admin-identity-overview">
 			<span class="sr-only" data-tour="admin-identity-overview-ready">{t('userPage.overviewReady')}</span>
@@ -380,7 +378,7 @@
 			<!-- 최근 변경 로그 -->
 			<div class="bg-surface-base border border-line rounded-lg p-4">
 				<p class="text-xs font-semibold text-ink-2 mb-2">{t('userPage.recentChanges')}</p>
-				<TableControls view={activityView} id="admin-users-activity-search" bind:search={activitySearch} />
+				<TableControls view={activityView} />
 				<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
 				{#if loadingActivity && activityLog.length === 0}
 					<p class="text-xs text-ink-2"><LoadingState variant="inline" label={t('userPage.loading')} /></p>
@@ -405,14 +403,14 @@
 
 		<!-- 검색 · 정렬 · 필터 바 -->
 		<div class="flex flex-wrap gap-2 mb-3" data-tour="admin-identity-filters">
-			<TableControls view={tableView} id="admin-users-search" bind:search placeholder={t('userPage.searchPlaceholder')} class="lg:hidden" />
+			<TableControls view={tableView} class="lg:hidden" />
 			{#if !loading && !loadError}<p class="w-full text-xs text-ink-2" aria-live="polite" data-testid="admin-users-results">{t('directory.userResults', { count: tableView.rows.length.toLocaleString(intlLocale()), total: allUsers.length.toLocaleString(intlLocale()) })}</p>{/if}
 		</div>
 
 		<div class="bg-surface-base border border-line rounded-lg p-5" data-tour="admin-identity-list">
 				<div data-tour={!loading && !loadError ? 'admin-identity-list-ready' : undefined}>
-				{#if !loading && !loadError && !pagedUsers.length}<p class="py-6 text-center text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 				<AdminUsersTable
+					placeholder={userTableState}
 					embedded
 					users={pagedUsers}
 					view={tableView}

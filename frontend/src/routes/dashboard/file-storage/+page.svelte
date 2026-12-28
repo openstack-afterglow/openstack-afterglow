@@ -50,16 +50,15 @@
   // Only the share created in this page session gets the tutorial delete anchor.
   let lastCreatedId = $state<string | null>(null);
   const selection = createResourceSelection();
-  let search = $state('');
  const columns = $derived<TableColumn<FileStorage>[]>([
-  { key: 'name', label: t('networkTable.name'), value: row => row.name },
+  { key: 'name', label: t('networkTable.name'), value: row => row.name, searchText: row => [row.id] },
   { key: 'status', label: t('info.status'), value: row => row.status },
   { key: 'size', label: t('info.size'), value: row => row.size },
   { key: 'protocol', label: t('info.protocol'), value: row => row.share_proto },
   { key: 'type', label: t('info.shareType'), value: row => row.share_type_name },
   { key: 'created', label: t('info.createdAt'), value: row => row.created_at },
  ]);
- const view = createTableView({ locale: intlLocale,rows: () => fileStorages, columns: () => columns, search: () => search, searchable: row => [row.name, row.id, row.status, row.share_proto, row.share_type_name, row.library_name].map(value => String(value ?? ''))});
+ const view = createTableView({ locale: intlLocale,rows: () => fileStorages, columns: () => columns});
  const selectableIds = $derived(new Set(view.rows.map((storage) => storage.id)));
   let bulkBusy = $state(false);
  $effect(() => { const ids = selectableIds; untrack(() => selection.retain(ids)); });
@@ -170,7 +169,7 @@
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
@@ -187,7 +186,7 @@
     {/snippet}
   </PageHeader>
   <ResourceToolbar label={t('list.toolbar')}>
- {#snippet filters()}<TableControls {view} id="file-storage-search" bind:search />{/snippet}
+ {#snippet filters()}<TableControls {view} />{/snippet}
     {#snippet actions()}
       <AutoRefreshControl
         bind:active={ar.active}

@@ -41,7 +41,7 @@
 	let localViewState = $state<{ searches: Record<string, string>; sections: Record<string, TableViewState> }>({ searches: {}, sections: {} });
 	const tableState = untrack(() => viewState ?? localViewState);
 	for (const [key] of sections) { tableState.searches[key] ??= ''; tableState.sections[key] ??= { sort: null, filters: {} }; }
-	const sectionViews = Object.fromEntries(sections.map(([section, fields]) => [section, createTableView<QuotaField>({ rows: () => fields, locale: () => intlLocale(), search: () => tableState.searches[section], searchable: field => [field, t(`field.${field}`)], state: tableState.sections[section], columns: () => [
+	const sectionViews = Object.fromEntries(sections.map(([section, fields]) => [section, createTableView<QuotaField>({ rows: () => fields, locale: () => intlLocale(), state: tableState.sections[section], columns: () => [
 		{ key: 'metric', label: t('metric'), value: field => t(`field.${field}`) },
 		{ key: 'limit', label: t('limit'), value: field => draft[field] === '' ? null : Number(draft[field]) },
 		...(projectMode ? [
@@ -58,7 +58,7 @@
 		<section class="space-y-2">
 			<h3 class="text-sm font-semibold text-ink-0">{t(`service.${section as QuotaSection}`)}</h3>
 			{#if projectMode && !native?.availability[section as QuotaSection]}<Alert tone="warning">{native?.errors[section as QuotaSection] === 'service_disabled' ? t('disabledService') : t('unknownService')}</Alert>{/if}
-			<TableControls view={sectionViews[section]} id={`${uid}-search-${section}`} bind:search={tableState.searches[section]} class="lg:hidden" />
+			<TableControls view={sectionViews[section]} class="lg:hidden" />
 <ResponsiveTable>
 				{#snippet cards()}
 					{#each sectionViews[section].rows as field (field)}

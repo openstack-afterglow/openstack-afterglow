@@ -204,7 +204,7 @@
         <TableControls {view} id="hub-artifact-regex" bind:search={localSearch} class={hub.inventory?.length ? 'lg:hidden' : ''} />
         <p class="text-xs text-ink-2">{commonText('table.mixedScope')}</p>
         <p class="text-xs text-ink-2">{t('filter.help')}</p>
-        
+
         <p class="text-xs text-ink-2">{hub.observed.inventory ? t('observed', { time: timestamp(hub.observed.inventory) }) : t('neverObserved')}</p>
         {#if hub.errors.inventory && view.rows.length}<Alert>{hub.errors.inventory}</Alert><Button variant="secondary" size="sm" disabled={hub.busy.inventory} onclick={() => hub.loadInventory()}>{t('retry')}</Button>{/if}
         {#if hub.busy.inventory && hub.inventory?.length}<LoadingState variant="inline" label={t('loading')} />{/if}
@@ -262,7 +262,7 @@
           {#if !hub.canBuilds}<Alert tone="warning">{t('denied')}</Alert>{:else}
             <TableControls view={buildView} id="hub-build-regex" bind:search={buildSearch} />
             <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-            
+
             {#if hub.builds?.length && !buildView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
             {#if hub.errors.builds}<Alert>{hub.errors.builds}</Alert>{/if}
             {#if hub.busy.builds}<LoadingState variant={hub.builds ? 'inline' : 'section'} label={t('loading')} />{/if}
@@ -282,7 +282,7 @@
           {#if !hub.canInventory}<Alert tone="warning">{t('denied')}</Alert>{:else}
             <TableControls view={exportView} id="hub-export-regex" bind:search={exportSearch} />
             <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-            
+
             {#if hub.exports?.length && !exportView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
             {#if hub.errors.exports}<Alert>{hub.errors.exports}</Alert>{/if}
             {#if hub.busy.exports}<LoadingState variant={hub.exports ? 'inline' : 'section'} label={t('loading')} />{/if}
