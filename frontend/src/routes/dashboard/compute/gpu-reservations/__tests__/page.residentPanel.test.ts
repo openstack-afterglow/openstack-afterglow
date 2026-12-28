@@ -67,6 +67,8 @@ beforeEach(() => {
 		if (path.endsWith('/shared-volumes')) return { enabled: false, node: { ready: false, status: 'none' }, volumes: [], affected: [] };
 		if (path === '/api/v1/gpu-reservations/resident-protection') return { defaults: { snapshot_daily: 3, backup_weekly: 2 }, window: { start: '07:00', end: '23:00', timezone: 'Asia/Seoul' }, residents: [] };
 		if (path.startsWith('/api/v1/gpu-reservations?')) return { items: [], next_cursor: null };
+		if (path.endsWith('/resident-packages/requests/mine')) return { items: [] };
+		if (path.startsWith('/api/v1/gpu-reservations/resident-packages/instances/')) return { checked: false, statement: 'unknown', can_manage: true };
 		return [];
 	});
 });
