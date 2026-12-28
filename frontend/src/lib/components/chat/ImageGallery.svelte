@@ -23,7 +23,7 @@
 	import { ApiError } from '$lib/api/client';
 	import { IMAGE_STUDIO_STYLES } from './imageStudioStyles';
 	import { imageAssetExtension } from './imageStudioOptions';
-	import { tileRatio } from './galleryLayout';
+	import { scrollRoot, tileRatio } from './galleryLayout';
 	import LazyImage from './LazyImage.svelte';
 	import type { ImageCache } from './imageCache';
 
@@ -120,7 +120,7 @@
 		if (!node || cursor === null || list.loading || list.error || typeof IntersectionObserver === 'undefined') return;
 		const observer = new IntersectionObserver((entries) => {
 			if (entries.some((entry) => entry.isIntersecting) && !lists[target].loading && lists[target].next === cursor && view === target) void load(target, cursor);
-		}, { rootMargin: '600px' });
+		}, { root: scrollRoot(node), rootMargin: '600px' });
 		observer.observe(node);
 		return () => observer.disconnect();
 	});
@@ -206,7 +206,7 @@
 							{#if failed.includes(asset.asset_id) || !imageAssetExtension(asset.mime_type)}
 								<span class="tile-failure">{t('imageStudio.gallery.imageUnavailable')}</span>
 							{:else}
-								<LazyImage {cache} cacheKey={source.key} load={source.load} mime={asset.mime_type} assetId={asset.asset_id}
+								<LazyImage {cache} cacheKey={source.key} load={source.load} mime={asset.mime_type} assetId={asset.asset_id} fit={asset.width && asset.height ? 'cover' : 'contain'}
 									onerror={() => { failed = [...failed, asset.asset_id]; }} />
 							{/if}
 							<span class="caption">

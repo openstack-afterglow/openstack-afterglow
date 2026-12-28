@@ -1,5 +1,16 @@
 import { imageDimensions } from './imageStudioOptions';
 
+/**
+ * The element that actually scrolls. An IntersectionObserver `rootMargin` only widens its root,
+ * so observing against the viewport would give no look-ahead inside the console's scrolling main.
+ */
+export function scrollRoot(node: Element): Element | null {
+	for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+		if (/(auto|scroll)/.test(getComputedStyle(parent).overflowY)) return parent;
+	}
+	return null;
+}
+
 /** Ratios measured from decoded images, for rows the server sent without dimensions. */
 const measured = new Map<string, number>();
 

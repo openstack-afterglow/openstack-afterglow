@@ -918,10 +918,11 @@
 			{@const run = historyRuns[id]}
 			{@const label = t('imageStudio.jobLabel', { number: runIds.length - runIds.indexOf(id), id: id.slice(0, 8) })}
 			{@const asset = run?.status === 'completed' ? run.output_assets?.[0] : undefined}
-			<div class="tile job message history" style:--r={asset ? tileRatio({ asset_id: asset.asset_id }) : 1}>
+			<div class="tile job message history" style:--r={asset ? measuredRatios[asset.asset_id] ?? tileRatio({ asset_id: asset.asset_id }) : 1}>
 				{#if asset && imageAssetExtension(asset.mime_type)}
 					{@const source = assetSource(asset.asset_id)}
-					<LazyImage cache={imageCache} cacheKey={source.key} load={source.load} mime={asset.mime_type} assetId={asset.asset_id} />
+					<LazyImage cache={imageCache} cacheKey={source.key} load={source.load} mime={asset.mime_type} assetId={asset.asset_id} fit="contain"
+						onsize={(width, height) => { measuredRatios = { ...measuredRatios, [asset.asset_id]: width / height }; }} />
 				{:else if run}
 					<strong>{displayStatus(run.status)}</strong>
 				{/if}
@@ -937,7 +938,10 @@
 {/snippet}
 
 {#snippet textChat()}
-	<Button href="/dashboard/chat" variant="ghost" size="sm">{t('imageStudio.textChat')}</Button>
+	<Button href="/dashboard/chat" variant="ghost" size="sm" class="studio-text-chat" title={t('imageStudio.textChat')}>
+		<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z" stroke-linejoin="round" /></svg>
+		<span class="text-chat-label">{t('imageStudio.textChat')}</span>
+	</Button>
 {/snippet}
 
 <div class="studio">
@@ -1187,6 +1191,11 @@
 	.share-choice input { accent-color: var(--color-action-warm); }
 	.option-skeleton { width: 60%; height: .75rem; border-radius: var(--radius-sm); background: var(--color-surface-sunken); }
 
+	/* The docked prompt is one line: a long placeholder ends in an ellipsis instead of being cut mid-line. */
+	.dock-slot:not(.expanded) .composer :global(textarea::placeholder) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	/* The header link is text; on a phone it is an icon so tabs and link share one row in every language. */
+	:global(.studio-text-chat svg) { display: none; }
+
 	/* Job tiles sit in the gallery grid; the grid gives them their ratio and size. */
 	.job { container-type: inline-size; }
 	.tile :global(.image-effect), .tile :global(.stage) { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none !important; border-radius: inherit; }
@@ -1207,6 +1216,9 @@
 
 	@media (max-width: 767.98px) {
 		.dock-slot { padding: .375rem .375rem max(.375rem, env(safe-area-inset-bottom)); }
+		:global(.studio-text-chat) { min-width: 2.75rem; justify-content: center; }
+		:global(.studio-text-chat svg) { display: block; }
+		.text-chat-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 		.dock-actions:not([hidden]) :global(.btn) { padding-inline: .625rem; }
 		.expanded .composer-layer { padding: 0; align-items: stretch; }
 		.expanded .composer { width: 100%; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0; }

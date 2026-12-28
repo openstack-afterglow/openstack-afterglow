@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { ImageCache, ImageLoader } from './imageCache';
-	import { rememberImageRatio } from './galleryLayout';
+	import { rememberImageRatio, scrollRoot } from './galleryLayout';
 
 	let { cache, cacheKey, load, mime, alt = '', assetId = '', eager = false, fit = 'cover', onerror, onload, onsize }: {
 		cache: ImageCache; cacheKey: string; load: ImageLoader; mime: string; alt?: string; assetId?: string;
@@ -25,7 +25,7 @@
 		}
 		const observer = new IntersectionObserver((entries) => {
 			near = entries.some((entry) => entry.isIntersecting);
-		}, { rootMargin: '400px' });
+		}, { root: scrollRoot(node), rootMargin: '400px' });
 		observer.observe(node);
 		return { destroy: () => observer.disconnect() };
 	}
