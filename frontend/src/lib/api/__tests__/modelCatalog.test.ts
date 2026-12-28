@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultChatModel } from '../modelCatalog';
+import { defaultChatModel, groupModelProviders } from '../modelCatalog';
 
 describe('defaultChatModel', () => {
 	it('prefers the default tier primary, falling through its chain to the first usable model', () => {
@@ -20,5 +20,23 @@ describe('defaultChatModel', () => {
 
 	it('returns null when no model is ready', () => {
 		expect(defaultChatModel([{ id: 1, model_name: 'one', display_name: 'One' }], () => false)).toBeNull();
+	});
+});
+
+describe('groupModelProviders', () => {
+	const models = [
+		{ id: 1, provider_id: 8, model_name: 'first', display_name: 'First provider, second model', display_order: 2 },
+		{ id: 3, provider_id: 2, model_name: 'other', display_name: 'Other provider', display_order: 1 },
+		{ id: 2, provider_id: 8, model_name: 'last', display_name: 'First provider, first model', display_order: 1 }
+	];
+
+	it('applies Lumen provider-local ranks across combined lists without moving provider groups', () => {
+		expect(groupModelProviders(models).map((group) => group.models.map((row) => row.id))).toEqual([[2, 1], [3]]);
+		expect(models.map((row) => row.id)).toEqual([1, 3, 2]);
+	});
+
+	it('preserves legacy input order when ranks are absent or incomplete', () => {
+		const rows = models.map((row) => row.id === 2 ? { ...row, display_order: undefined } : row);
+		expect(groupModelProviders(rows).map((group) => group.models.map((row) => row.id))).toEqual([[1, 2], [3]]);
 	});
 });

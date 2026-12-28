@@ -11,6 +11,7 @@ export interface ModelCatalogRow {
 	provider_id?: number;
 	provider?: string | null;
 	provider_type?: string | null;
+	display_order?: number | null;
 	model_name: string;
 	display_name: string;
 	domain_billing?: DomainBillingReadiness | null;
@@ -46,7 +47,14 @@ export function groupModelProviders<T extends ModelCatalogRow>(models: readonly 
 		if (existing) existing.models.push(model);
 		else groups.set(key, { key, label: model.provider ?? model.provider_type ?? null, models: [model] });
 	}
+	for (const group of groups.values()) group.models = applyModelDisplayOrder(group.models);
 	return [...groups.values()];
+}
+
+/** Apply Lumen's rank (also comparable across model kinds); older or mixed responses retain their input order. */
+export function applyModelDisplayOrder<T extends Pick<ModelCatalogRow, 'display_order'>>(rows: T[]): T[] {
+	if (!rows.every((row) => row.display_order != null && Number.isSafeInteger(row.display_order))) return rows;
+	return rows.toSorted((a, b) => a.display_order! - b.display_order!);
 }
 
 export function resolveCatalogModel<T extends ModelCatalogRow>(

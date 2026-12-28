@@ -55,15 +55,19 @@ const image = { ...second, id: 72, display_name: 'Image', model_name: 'openai/im
 const providerTabStorageKey = 'afterglow.admin.models.providerTab';
 const hiddenKindsStorageKey = 'afterglow.admin.models.hiddenKinds';
 let providers: typeof nim[];
-let models: typeof model[];
+let models: (typeof model & { display_order?: number })[];
 
 type ModelOrderRequest = { provider_id: number; expected_model_ids: number[]; model_ids: number[] };
 function persistModelOrder(body: ModelOrderRequest) {
 	const expected = models.filter((row) => row.provider_id === body.provider_id)
-		.sort((a, b) => a.sort_order - b.sort_order || a.id - b.id).map((row) => row.id);
+		.sort((a, b) => (a.display_order ?? a.sort_order) - (b.display_order ?? b.sort_order) || a.id - b.id).map((row) => row.id);
 	if (JSON.stringify(expected) !== JSON.stringify(body.expected_model_ids)) throw new mocks.ApiError('order conflict', 409);
 	const ranks = new Map(body.model_ids.map((id, index) => [id, index]));
-	models = models.map((row) => row.provider_id === body.provider_id ? { ...row, sort_order: ranks.get(row.id)! } : row);
+	models = models.map((row) => {
+		if (row.provider_id !== body.provider_id) return row;
+		const rank = ranks.get(row.id)!;
+		return row.display_order == null ? { ...row, sort_order: rank } : { ...row, sort_order: rank, display_order: rank + 1 };
+	});
 }
 
 function modelRow(id: number): HTMLElement {
@@ -348,6 +352,19 @@ describe('provider catalog administration', () => {
 		expect(models.find((row) => row.id === 72)?.sort_order).toBe(1);
 		expect((within(modelRow(72)).getByRole('button', { name: 'Image 위로 이동' }) as HTMLButtonElement).disabled).toBe(true);
 		expect((within(modelRow(72)).getByRole('button', { name: 'Image 아래로 이동' }) as HTMLButtonElement).disabled).toBe(true);
+	});
+
+	it('uses Lumen display order rather than equal stored ranks as the initial CAS baseline', async () => {
+		models = [{ ...model, sort_order: 0, display_order: 3 }, { ...second, sort_order: 0, display_order: 1 },
+			{ ...image, sort_order: 0, display_order: 2 }];
+		const view = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		expect(rowOrder(view.container)).toEqual([71, 70, 72]);
+		await fireEvent.click(within(modelRow(70)).getByRole('button', { name: 'Nemotron 위로 이동' }));
+		await waitFor(() => expect(rowOrder(view.container)).toEqual([70, 71, 72]));
+		expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/api/v1/chat/admin/models/reorder', {
+			provider_id: 7, expected_model_ids: [71, 72, 70], model_ids: [70, 72, 71]
+		}, 'token', 'project');
 	});
 
 	it('restores server order after a conflict, keeps concurrent price changes and permits a keyboard/touch retry', async () => {

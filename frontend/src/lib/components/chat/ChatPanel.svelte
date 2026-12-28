@@ -51,7 +51,7 @@
 	import { quickModels, readRecentModels, rememberRecentModel } from '$lib/api/chatRecentModels';
 	import { aggregateCitations } from '$lib/api/chatCitations';
 	import { normalizeEffort } from '$lib/api/chatEffort';
-	import { defaultChatModel, persistChatModel, resolveCatalogModel, restoreChatModel } from '$lib/api/modelCatalog';
+	import { groupModelProviders, defaultChatModel, persistChatModel, resolveCatalogModel, restoreChatModel } from '$lib/api/modelCatalog';
 	import { availableTiers, persistTier, readStoredTier, tierPosition, tierPrimary, type ModelTier } from '$lib/api/modelTiers';
 	import {
 		agentModelBlockedMessage,
@@ -442,7 +442,7 @@
 
 	// 입력창 모델 메뉴의 빠른 목록: 현재 모델 → 최근 고른 모델 → 카탈로그 순(준비된 모델만).
 	let recentModelIds = $state<number[]>(typeof localStorage === 'undefined' ? [] : readRecentModels(localStorage));
-	const composerModels = $derived(quickModels(models, selectedModelObj?.id ?? null, recentModelIds, modelBillingReady));
+	const composerModels = $derived(groupModelProviders(quickModels(models, selectedModelObj?.id ?? null, recentModelIds, modelBillingReady)).flatMap((group) => group.models));
 	const tierOptions = $derived(availableTiers(models, modelBillingReady));
 
 	function chooseTier(tier: ModelTier) {
