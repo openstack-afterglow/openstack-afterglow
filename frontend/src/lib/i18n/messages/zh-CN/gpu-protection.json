@@ -71,7 +71,6 @@
 	"overview.description": "查看哪些实例受到保护以及下次运行时间，并可对多个实例应用同一设置。现有实例在您开启之前保持关闭。",
 	"overview.selectAll": "全选",
 	"overview.setSelected": "设置所选的 {count} 个",
-	"removal.title": "移除 {name}",
 	"removal.server": "实例将被删除，且无法撤销。",
 	"removal.kept": "启动盘“{disk}”（{size} GB）会留在项目 {project} 中，并继续占用该项目的卷配额。",
 	"removal.keptName": "移除后，它的名称为“{name}”。可在该项目的卷列表中找到。",

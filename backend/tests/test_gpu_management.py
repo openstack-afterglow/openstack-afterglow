@@ -27,7 +27,7 @@ from app.models.db import (
     GpuResidentManagementKey,
 )
 from app.models.gpu_package_request import GpuPackageRepositoryAnalysis, GpuPackageRequest, GpuResidentPackageInventory
-from app.models.gpu_reservations import CreateResidentReservationRequest, GpuResidentInstanceRequest
+from app.models.gpu_reservations import CreateResidentReservationRequest, GpuResidentInstanceRequest, floor_to_step
 from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
@@ -60,7 +60,7 @@ from tests.gpu_management_cloud import (
 )
 
 DOMAIN = "domain-1"
-NOW = datetime.now(UTC)
+NOW = floor_to_step(datetime.now(UTC))
 MANAGER = {
     "project_id": PROJECT,
     "domain_id": DOMAIN,

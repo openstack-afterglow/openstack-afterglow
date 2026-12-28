@@ -20,6 +20,15 @@
 
 - GPU limit requests moved to their own tab, which shows the number of open requests.
 - A project quota save names the limits that were shown; if someone else changed one in between, nothing is saved. A value below current use asks for confirmation.
+### Changed
+
+- 상주 등록의 **연결만 해제**와 **인스턴스 제거**를 분리했습니다. 인스턴스 제거는 Afterglow가 만든 내부 인스턴스에만 제공됩니다. 연결 해제는 재부팅 없이 Afterglow가 추가한 것으로 확인되는 관리 접근·설정을 정리하고, 예약 홈은 기본적으로 보존합니다.
+- Resident management now distinguishes disconnecting from deleting the instance. Only instances created by Afterglow offer deletion. Disconnecting does not reboot the machine, cleans up provably Afterglow-owned access and settings, and keeps booking homes by default.
+- 이전 버전이 작성 기록 없이 준비한 서버도 연결을 해제할 수 있습니다. 내용이 정확히 일치하는 관리 키 줄·sudo 규칙·SSH 설정·fstab 줄·공유 볼륨 설정만 정리하며, 관리 계정은 남깁니다.
+- Servers prepared by an earlier release, without ownership records, can be disconnected too. Only the management key line, sudo rule, SSH settings, fstab lines and shared volume settings whose content matches exactly are removed; the management account stays.
+
+- 연결 해제는 바인드 마운트 아래의 파일, 관리자가 만든 보존 홈 상위 디렉터리, 기록에 없는 노드가 있는 공유 클러스터를 건드리지 않습니다.
+- Disconnect preserves files behind bind mounts, pre-existing retained-home parent directories, and shared clusters with unrecorded nodes.
 
 ## [1.58.38] - 2026-12-28 (UTC)
 

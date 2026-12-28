@@ -68,7 +68,7 @@ async def assert_empty(session, resident_id: str) -> None:
 
 async def _resident(session, domain: str, resident_id: str, *, lock: bool = False) -> GpuResidentInstance:
     row = await session.get(GpuResidentInstance, resident_id, with_for_update=lock)
-    if not row or row.domain_id != domain or row.status == "removing":
+    if not row or row.domain_id != domain or row.status in gpu_resident_capabilities.LEAVING:
         raise HTTPException(404, "gpu_resident_not_found")
     return row
 

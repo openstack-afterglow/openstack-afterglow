@@ -106,3 +106,16 @@ def reconcile(conn, server_id: str, project_id: str, addresses: set[str]) -> Non
         current = list(port.security_group_ids or [])
         if port.is_port_security_enabled is not False and group.id not in current:
             network.update_port(port.id, security_groups=[*current, group.id])
+
+
+def detach(conn, server_id: str, project_id: str) -> None:
+    """Take a server that is no longer managed out of the group. The group belongs to the other instances."""
+    groups = {
+        group.id
+        for group in conn.network.security_groups(name=NAME, project_id=project_id)
+        if group.name == NAME and group.description == DESCRIPTION and group.project_id == project_id
+    }
+    for port in list(conn.network.ports(device_id=server_id)) if groups else ():
+        current = list(port.security_group_ids or [])
+        if groups & set(current):
+            conn.network.update_port(port.id, security_groups=[item for item in current if item not in groups])

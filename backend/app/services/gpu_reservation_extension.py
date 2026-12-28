@@ -22,7 +22,14 @@ from sqlalchemy import select
 
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_reservations import MAX_RESERVATION_DURATION, ExtendGpuReservationRequest, floor_to_step, on_step
-from app.services import compute_pools, gpu_github_keys, identity_roles, nova, reservation_compute
+from app.services import (
+    compute_pools,
+    gpu_github_keys,
+    gpu_resident_capabilities,
+    identity_roles,
+    nova,
+    reservation_compute,
+)
 from app.services import gpu_reservations as base
 from app.services.work_dispatcher import DispatcherUnavailable, run_native
 
@@ -174,7 +181,7 @@ async def _require_usable(session, row: GpuReservation) -> None:
     if row.mode != "resident":
         return
     resident = await session.get(GpuResidentInstance, row.resident_id)
-    if resident is None or resident.domain_id != row.domain_id or resident.status == "removing":
+    if resident is None or resident.domain_id != row.domain_id or resident.status in gpu_resident_capabilities.LEAVING:
         raise HTTPException(404, "gpu_resident_not_found")
     await gpu_resident_resize.assert_idle(session, row.resident_id)
 
@@ -297,7 +304,7 @@ async def _apply_resident(row: GpuReservation) -> str | None:
 
     async with base._storage() as session:
         resident = await session.get(GpuResidentInstance, row.resident_id)
-    if resident is None or resident.domain_id != row.domain_id or resident.status == "removing":
+    if resident is None or resident.domain_id != row.domain_id or resident.status in gpu_resident_capabilities.LEAVING:
         return "gpu_resident_unavailable"
     if resident.status == "resizing":
         return "gpu_resident_resizing"

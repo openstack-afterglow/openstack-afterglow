@@ -178,9 +178,6 @@
 		"PUT /api/v1/gpu-reservations/resident-instances/x/display-name",
 		"PUT /api/v1/gpu-reservations/resident-instances/x/gpu-device-limit"
 	],
-	"lib/components/gpu-reservation/ExternalServerRemoval.svelte": [
-		"POST /api/v1/gpu-reservations/external-servers/x/abandon"
-	],
 	"lib/components/gpu-reservation/GpuBookingAccessWindowSettings.svelte": [
 		"PUT /api/v1/gpu-reservations/settings/booking-access-window"
 	],
@@ -193,9 +190,6 @@
 	],
 	"lib/components/gpu-reservation/GpuGithubKeys.svelte": [
 		"POST /api/v1/gpu-reservations/github-accounts"
-	],
-	"lib/components/gpu-reservation/GpuResidentManager.svelte": [
-		"DELETE /api/v1/gpu-reservations/resident-instances/x"
 	],
 	"lib/components/gpu-reservation/GpuResidentReservationForm.svelte": [
 		"POST /api/v1/gpu-reservations/x/cancel",
@@ -212,11 +206,15 @@
 		"POST /api/v1/gpu-reservations/vpn/gateways/x/profile/configuration",
 		"PUT /api/v1/gpu-reservations/resident-instances/x/vpn"
 	],
+	"lib/components/gpu-reservation/ResidentDisconnect.svelte": [
+		"POST /api/v1/gpu-reservations/resident-instances/x/disconnect",
+		"POST /api/v1/gpu-reservations/resident-instances/x/disconnect/abandon"
+	],
 	"lib/components/gpu-reservation/ResidentProtection.svelte": [
 		"DELETE /api/v1/gpu-reservations/resident-instances/x/protection"
 	],
 	"lib/components/gpu-reservation/ResidentRemoval.svelte": [
-		"DELETE /api/v1/gpu-reservations/resident-instances/x"
+		"POST /api/v1/gpu-reservations/resident-instances/x/delete"
 	],
 	"lib/components/gpu-reservation/ResidentSharedVolumes.svelte": [
 		"POST /api/v1/gpu-reservations/resident-instances/x/shared-volumes",

@@ -630,7 +630,10 @@ async def view(principal) -> dict:
         residents = (
             await session.scalars(
                 select(GpuResidentInstance)
-                .where(GpuResidentInstance.domain_id == domain, GpuResidentInstance.status != "removing")
+                .where(
+                    GpuResidentInstance.domain_id == domain,
+                    GpuResidentInstance.status.not_in(gpu_resident_capabilities.LEAVING),
+                )
                 .order_by(GpuResidentInstance.name)
             )
         ).all()

@@ -1,27 +1,23 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { api } from '$lib/api/client';
-	import { apiMut } from '$lib/api/mutations';
 	import { Alert, Button } from '$lib/components/ui';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t as to } from '$lib/i18n/ns/gpu-operations';
-	import { t } from '$lib/i18n/ns/gpu-resident';
 	import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
-	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import type { ResidentInstance, ResidentLaneMetrics, ResidentMetricsResponse, ResidentStatus, ResidentPower, ResidentStatusResponse } from '$lib/types/gpuReservation';
 	import { sessionScopeKey } from '$lib/utils/authSession';
-	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
 	import { READ_STALE_MS } from '$lib/utils/residentState';
-	import { residentRemovalLabel } from '$lib/utils/residentStatus';
 	import ResidentCreatePanel from './create/ResidentCreatePanel.svelte';
-	import ExternalServerRemoval from './ExternalServerRemoval.svelte';
 	import GpuResidentList from './GpuResidentList.svelte';
 	import GpuTutorialStart from './GpuTutorialStart.svelte';
 	import PackageRequestQueue from './packages/PackageRequestQueue.svelte';
 	import ResidentPackages from './ResidentPackages.svelte';
 	import ResidentProtectionOverview from './ResidentProtectionOverview.svelte';
+	import ResidentDisconnect from './ResidentDisconnect.svelte';
+	import ResidentDisconnectStatus from './ResidentDisconnectStatus.svelte';
 	import ResidentRemoval from './ResidentRemoval.svelte';
 
 	interface Props {
@@ -59,10 +55,11 @@
 	let reading = $state(false);
 	let now = $state(Date.now());
 	let creating = $state(false);
-	let removing = $state<string | null>(null);
 	let removal = $state<ResidentInstance | null>(null);
-	let externalRemoval = $state<ResidentInstance | null>(null);
-	let removeError = $state('');
+	let disconnection = $state<ResidentInstance | null>(null);
+	/** Seen while their management was ending, and gone from the list now: their result is still to be read. */
+	let ended = $state.raw<string[]>([]);
+	const leaving = new Set<string>();
 	interface Session { controller: AbortController; read: number; timer?: ReturnType<typeof setTimeout> }
 	let current: Session | undefined;
 
@@ -80,8 +77,9 @@
 		readFailed = false;
 		creating = false;
 		removal = null;
-		externalRemoval = null;
-		removeError = '';
+		disconnection = null;
+		ended = [];
+		leaving.clear();
 		untrack(() => void refresh());
 		const clock = setInterval(() => { now = Date.now(); }, 5000);
 		const wake = (): void => { if (document.visibilityState === 'visible') void refresh(); };
@@ -116,6 +114,7 @@
 			const answer = await api.get<ResidentStatusResponse>(`${BASE}/resident-instances/status`, token, projectId, options);
 			if (!live()) return;
 			rows = answer.residents;
+			noteEnded(rows);
 			readAt = now = Date.now();
 			readFailed = false;
 		} catch {
@@ -134,37 +133,15 @@
 		void changed();
 	}
 
-	async function changed(): Promise<void> {
-		await Promise.all([refresh(), onchanged()]);
+	function noteEnded(present: readonly ResidentStatus[]): void {
+		const gone = [...leaving].filter((residentId) => !present.some((row) => row.resident_id === residentId));
+		for (const residentId of gone) leaving.delete(residentId);
+		for (const row of present) if (row.status === 'disconnecting') leaving.add(row.resident_id);
+		if (gone.length) ended = [...ended, ...gone];
 	}
 
-	async function remove(resident: ResidentStatus): Promise<void> {
-		const { token, projectId } = $auth;
-		const owner = scope;
-		if (!authorized || !token || !projectId || removing) return;
-		if (resident.management === 'external') {
-			externalRemoval = resident;
-			return;
-		}
-		if (resident.management !== 'linked') {
-			removal = resident;
-			return;
-		}
-		if (resident.status === 'removing') return;
-		removing = resident.resident_id;
-		try {
-			if (!(await confirmDialog(t('management.unlinkConfirm', { name: resident.name }), { requiredText: resident.name }))) return;
-			if (!authorized || scope !== owner || !$auth.token) return;
-			removeError = '';
-			await apiMut(residentRemovalLabel(resident.management), () => withLocalizedReservationErrors(() => api.delete(
-				`${BASE}/resident-instances/${encodeURIComponent(resident.resident_id)}`, $auth.token!, projectId,
-			)), { successMessage: t('management.unlinked') });
-			if (scope === owner) await changed();
-		} catch (caught) {
-			if (scope === owner) removeError = reservationErrorText(caught, tr('error.generic'));
-		} finally {
-			removing = null;
-		}
+	async function changed(): Promise<void> {
+		await Promise.all([refresh(), onchanged()]);
 	}
 </script>
 
@@ -180,9 +157,13 @@
 				<span data-tour="gpu-resident-open"><Button variant="primary" disabled={!authorized || !projects.length} onclick={() => { creating = true; }}>{to('list.create')}</Button></span>
 			</div>
 		</div>
-		{#if removeError}<Alert flat tone="danger">{removeError}</Alert>{/if}
 		<ResidentRemoval bind:resident={removal} {projects} onchanged={changed} />
-		<ExternalServerRemoval bind:resident={externalRemoval} onchanged={changed} />
+		<ResidentDisconnect bind:resident={disconnection} onchanged={changed} />
+		{#if authorized && $auth.token && $auth.projectId}
+			{#each ended as residentId (residentId)}
+				<ResidentDisconnectStatus {residentId} token={$auth.token} projectId={$auth.projectId} onclose={() => { ended = ended.filter((entry) => entry !== residentId); }} />
+			{/each}
+		{/if}
 		{#if readFailed}
 			<Alert tone="warning">
 				{readAt === null ? to('list.readFailed') : to('list.readStale', { time: time.format(readAt) })}
@@ -191,7 +172,7 @@
 		{/if}
 		{#if rows !== null || !readFailed}
 			<div class="min-w-0" data-tour="gpu-resident-list">
-				<GpuResidentList {rows} {usage} {projects} {now} {fresh} {removing} onremove={remove} {onopendetail} powerDisabled={!authorized} onpowerchanged={powerChanged} />
+				<GpuResidentList {rows} {usage} {projects} {now} {fresh} ondelete={(resident) => { removal = resident; }} ondisconnect={(resident) => { disconnection = resident; }} {onopendetail} powerDisabled={!authorized} onpowerchanged={powerChanged} />
 			</div>
 		{/if}
 		{#if readAt !== null && !readFailed}

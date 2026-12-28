@@ -71,7 +71,6 @@
 	"overview.description": "Lihat tika yang dilindungi dan bila larian seterusnya, serta gunakan satu tetapan untuk beberapa tika. Tika sedia ada kekal mati sehingga anda menghidupkannya.",
 	"overview.selectAll": "Pilih semua",
 	"overview.setSelected": "Sediakan {count} yang dipilih",
-	"removal.title": "Buang {name}",
 	"removal.server": "Tika akan dipadam. Tindakan ini tidak boleh dibuat asal.",
 	"removal.kept": "Cakera but “{disk}” ({size} GB) kekal dalam projek {project} dan terus menggunakan kuota volum projek itu.",
 	"removal.keptName": "Selepas dibuang, namanya ialah “{name}”. Cari cakera ini dalam senarai volum projek itu.",

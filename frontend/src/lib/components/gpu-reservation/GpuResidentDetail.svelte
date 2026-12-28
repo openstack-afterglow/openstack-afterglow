@@ -9,6 +9,8 @@
 	import ExternalServerCheck from './ExternalServerCheck.svelte';
 	import ExternalServerMonitoring from './ExternalServerMonitoring.svelte';
 	import PackageInventory from './packages/PackageInventory.svelte';
+	import ResidentDisconnectStatus from './ResidentDisconnectStatus.svelte';
+	import ResidentLeave from './ResidentLeave.svelte';
 	import ResidentProtection from './ResidentProtection.svelte';
 	import ResidentResize from './ResidentResize.svelte';
 	import ResidentVolumeLoans from './ResidentVolumeLoans.svelte';
@@ -51,6 +53,8 @@
 	let details = $state.raw<Details | null>(null);
 	let loadState = $state<'loading' | 'error' | 'missing' | 'ready'>('loading');
 	let reload = $state(0);
+	/** A manager can still read how the management of a resident that is gone ended. */
+	let manages = $state(false);
 	const resident = $derived(details?.resident);
 	const projectId = $derived(resident?.project_id);
 	const sameProject = $derived(Boolean(projectId && projectId === $auth.projectId));
@@ -111,6 +115,7 @@
 		try {
 			const settings = await api.get<GpuReservationSettings>('/api/v1/gpu-reservations/settings', token, projectId, options);
 			if (signal.aborted) return;
+			manages = settings.can_manage;
 			const resident = settings.resident_instances.find(row => row.resident_id === id);
 			if (!resident) {
 				loadState = 'missing';
@@ -167,9 +172,14 @@
 		</Alert>
 	{:else if loadState === 'missing'}
 		<Alert tone="warning">{t('detail.notFound')}</Alert>
+		{#if manages && $auth.token && $auth.projectId}{#key $scope}<ResidentDisconnectStatus {residentId} token={$auth.token} projectId={$auth.projectId} />{/key}{/if}
 	{:else if details && resident}
 		{@const disk = resident.boot_volume_size_gb ?? details.flavor?.disk}
-		{#if details.canManage}
+		{@const leaving = resident.status === 'disconnecting'}
+		{#if leaving && details.canManage && $auth.token && $auth.projectId}
+			{#key $scope}<ResidentDisconnectStatus {residentId} management={resident.management} token={$auth.token} projectId={$auth.projectId} onended={() => { reload += 1; }} />{/key}
+		{/if}
+		{#if details.canManage && !leaving}
 			<Card surface="base" class="space-y-2">
 				<ResidentPowerAction {resident} onchanged={powerChanged} />
 				{#if resident.power?.mode === 'on_demand'}<p class="text-sm text-ink-2">{t('power.gpuHeld')}</p>{/if}
@@ -226,17 +236,19 @@
 		{#if $auth.token && $auth.projectId}
 			{#key $scope}
 				<ResidentGraphs {resident} token={$auth.token} projectId={$auth.projectId} />
-				{#if details.canManage && resident.external}
+				{#if details.canManage && resident.external && !leaving}
 					<ExternalServerMonitoring residentId={resident.resident_id} status={resident.status}
 						monitoring={resident.external.monitoring} removalError={resident.last_error_code} token={$auth.token} projectId={$auth.projectId} />
 					<ExternalServerCheck residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />
 				{/if}
-				<PackageInventory residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
-				{#if details.canManage && residentCan(resident, 'resize')}
+				{#if !leaving}
+					<PackageInventory residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
+				{/if}
+				{#if details.canManage && !leaving && residentCan(resident, 'resize')}
 					<ResidentResize residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />
 					<ResidentProtection residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
 				{/if}
-				{#if residentCan(resident, 'volumes')}
+				{#if !leaving && residentCan(resident, 'volumes')}
 					<ResidentVolumes residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
 					<ResidentVolumeLoans residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId}
 						instanceProjectId={resident.project_id} projects={$auth.availableProjects} />
@@ -268,6 +280,7 @@
 				{/if}
 			</Card>
 		</section>
+		{#if details.canManage && $auth.token && $auth.projectId}{#key $scope}<ResidentLeave {resident} projects={$auth.availableProjects} onchanged={() => { reload += 1; }} />{/key}{/if}
 	{/if}
 </PageShell>
 

@@ -146,9 +146,10 @@ def _resident_dto(row: GpuResidentInstance, *, manager: bool, vpn: GpuResidentVp
                 "monitoring": gpu_external_dcgm.dto(row),
                 "host_key_fingerprint": ssh_key_identity(row.ssh_host_key)[2] if row.ssh_host_key else None,
             }
-        from app.services import gpu_resident_removal
+        from app.services import gpu_resident_disconnect, gpu_resident_removal
 
         data["removal"] = gpu_resident_removal.dto(row)
+        data["disconnect"] = gpu_resident_disconnect.dto(row)
     return data
 
 
@@ -375,7 +376,7 @@ async def _linked_profile(conn, row: GpuResidentInstance):
 
 def _requested_manifest(row: GpuResidentInstance) -> dict[str, Any]:
     """What was requested, without what Afterglow recorded about the instance afterwards."""
-    from app.services import gpu_resident_protection, gpu_resident_removal
+    from app.services import gpu_resident_disconnect, gpu_resident_protection, gpu_resident_removal
 
     recorded = {
         gpu_resident_cpu.KEY,
@@ -384,6 +385,7 @@ def _requested_manifest(row: GpuResidentInstance) -> dict[str, Any]:
         gpu_resident_protection.KEY,
         gpu_resident_removal.BOOT,
         gpu_resident_removal.KEY,
+        gpu_resident_disconnect.KEY,
         reservation_compute.KEY,
     }
     return {key: value for key, value in row.instance_request.items() if key not in recorded}
@@ -521,8 +523,13 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
 
 
 @identity_roles._complete_mutation
-async def remove_resident(token_info: dict, resident_id: str, request=None) -> dict[str, Any]:
-    """``request`` is a ``RemoveResidentRequest``; without one, as from older clients, the boot disk is kept."""
+async def remove_resident(token_info: dict, resident_id: str, request=None, *, linked=None) -> dict[str, Any]:
+    """``request`` is a ``RemoveResidentRequest``; without one, as from older clients, the boot disk is kept.
+
+    This is also what clients from before the two separate actions call. For a linked instance or an external server it
+    ends the management as it always did and deletes nothing. Only ``gpu_resident_removal.delete`` passes ``linked``,
+    a proven ``LinkedDeletion``, to delete a linked instance.
+    """
     _, domain_id, user_id = _scope(token_info)
     now = base._clock()
     from app.services import gpu_resident_removal
@@ -539,6 +546,8 @@ async def remove_resident(token_info: dict, resident_id: str, request=None) -> d
         ).scalar_one_or_none()
         if row is None:
             raise HTTPException(404, "gpu_resident_not_found")
+        if row.status == gpu_resident_capabilities.DISCONNECTING:
+            raise HTTPException(409, "gpu_resident_disconnect_running")
         from app.services import gpu_resident_packages
         from app.services.gpu_resident_resize import assert_idle
         from app.services.gpu_resident_volumes import assert_empty
@@ -547,7 +556,7 @@ async def remove_resident(token_info: dict, resident_id: str, request=None) -> d
         await gpu_resident_packages.release_for_removal(session, resident_id, base._db_time(now))
         await assert_empty(session, resident_id)
         held_status = GpuReservation.status.in_(base._HELD)
-        if row.management != "managed":
+        if row.management != "managed" and linked is None:
             # Unlinking leaves the guest intact, so do not abandon an unconfirmed revoke.
             held_status = or_(
                 held_status,
@@ -562,7 +571,10 @@ async def remove_resident(token_info: dict, resident_id: str, request=None) -> d
         )
         if held is not None:
             raise HTTPException(409, "gpu_resident_has_open_reservations")
-        gpu_resident_removal.accept(row, user_id, disk, now)
+        if linked is None:
+            gpu_resident_removal.accept(row, user_id, disk, now)
+        else:
+            gpu_resident_removal.accept_linked(row, user_id, linked, now)
         row.status = "removing"
         row.last_error_code = None
         row.updated_at = base._db_time(now)
@@ -676,7 +688,7 @@ async def create_resident_reservation(
         if await base.domain_mode(session, domain_id) != "resident":
             raise HTTPException(409, "gpu_reservation_mode_on_demand")
         resident = await session.get(GpuResidentInstance, resident_id)
-        if resident is None or resident.domain_id != domain_id or resident.status == "removing":
+        if resident is None or resident.domain_id != domain_id or resident.status in gpu_resident_capabilities.LEAVING:
             raise HTTPException(404, "gpu_resident_not_found")
         indices = _validate_gpu_indices(request.gpu_indices, resident.gpu_count)
         if len(_gpu_set(indices, resident.gpu_count)) < resident.gpu_count:
@@ -771,7 +783,7 @@ async def update_resident_reservation(
         if row.status not in base._EDITABLE or row.instance_id is not None:
             raise HTTPException(409, "gpu_reservation_not_editable")
         resident = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True)
-        if resident is None or resident.domain_id != domain_id or resident.status == "removing":
+        if resident is None or resident.domain_id != domain_id or resident.status in gpu_resident_capabilities.LEAVING:
             raise HTTPException(404, "gpu_resident_not_found")
         base.require_step(start, end, row)
         if row.starts_at != base._db_time(start) and gpu_resident_power.switched(resident):
@@ -1063,7 +1075,7 @@ async def _set_resident(
             return row
         if (
             error_code == gpu_resident_ssh.HOST_KEY_MISMATCH
-            and status != "removing"
+            and status not in gpu_resident_capabilities.LEAVING
             and gpu_resident_capabilities.is_external(row)
         ):
             status = "error"  # It may be another server now, so nothing is done with it until the manager acts.
@@ -1566,7 +1578,11 @@ _MAINTAINED = frozenset({"starting", "ready", "unknown", "provisioning", *gpu_re
 
 
 async def _advance_resident_state(row: GpuResidentInstance, now: datetime) -> None:
-    if gpu_resident_capabilities.is_external(row):
+    from app.services import gpu_resident_disconnect
+
+    if row.status == gpu_resident_capabilities.DISCONNECTING:
+        await gpu_resident_disconnect.advance(row, now)
+    elif gpu_resident_capabilities.is_external(row):
         from app.services import gpu_external_servers
 
         await gpu_external_servers.advance(row, now)
@@ -1657,7 +1673,7 @@ async def _revoke(row: GpuReservation, now: datetime) -> None:
     except gpu_resident_ssh.ManagementSshError as exc:
         await _mark_revocation_pending(row, now, str(exc), exc.end_report)
         demote = str(exc) not in gpu_resident_ssh.BOOKING_FAILURES
-        if demote and resident is not None and resident.status not in {"removing", "error"}:
+        if demote and resident is not None and resident.status not in {*gpu_resident_capabilities.LEAVING, "error"}:
             await _set_resident(resident.resident_id, {resident.status}, "starting", now=now, error_code=str(exc))
     except DispatcherUnavailable:
         raise
@@ -1945,7 +1961,7 @@ async def _grant(row: GpuReservation, now: datetime, *, pre: bool = False) -> No
     if gpu_github_keys.checked_recently(row, base._db_time(now)):
         return
     resident = await _read_resident(row.resident_id) if row.resident_id else None
-    if resident is None or resident.domain_id != row.domain_id or resident.status == "removing":
+    if resident is None or resident.domain_id != row.domain_id or resident.status in gpu_resident_capabilities.LEAVING:
         await base._transition(
             row.reservation_id, {row.status}, "failed", now=now, error_code="gpu_resident_unavailable"
         )
@@ -2103,7 +2119,7 @@ async def resident_tick(*, now: datetime | None = None) -> int:
                     select(GpuResidentInstance)
                     .where(
                         or_(
-                            GpuResidentInstance.status == "removing",
+                            GpuResidentInstance.status.in_(gpu_resident_capabilities.LEAVING),
                             and_(
                                 GpuResidentInstance.domain_id.in_(resident_domains or [""]),
                                 or_(

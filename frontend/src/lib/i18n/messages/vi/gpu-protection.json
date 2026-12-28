@@ -71,7 +71,6 @@
 	"overview.description": "Xem máy ảo nào được bảo vệ, lần chạy tiếp theo là khi nào, và áp dụng một thiết lập cho nhiều máy ảo. Các máy ảo hiện có vẫn tắt cho đến khi bạn bật.",
 	"overview.selectAll": "Chọn tất cả",
 	"overview.setSelected": "Thiết lập {count} mục đã chọn",
-	"removal.title": "Gỡ {name}",
 	"removal.server": "Máy ảo sẽ bị xóa. Không thể hoàn tác.",
 	"removal.kept": "Ổ đĩa khởi động “{disk}” ({size} GB) vẫn ở lại trong dự án {project} và tiếp tục dùng hạn mức ổ đĩa của dự án.",
 	"removal.keptName": "Sau khi gỡ, ổ đĩa có tên “{name}”. Bạn có thể tìm thấy trong danh sách ổ đĩa của dự án đó.",

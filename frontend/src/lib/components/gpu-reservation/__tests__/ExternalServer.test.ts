@@ -10,14 +10,13 @@ import { t as tr } from '$lib/i18n/ns/gpu-resident';
 import { t as tn } from '$lib/i18n/ns/gpu-reservation';
 import { t as tw } from '$lib/i18n/ns/vm-wizard';
 import { auth, authReady } from '$lib/stores/auth';
+import type { ExternalServerFacts, ResidentInstance } from '$lib/types/gpuReservation';
 import { hostKeyName } from '$lib/stores/externalServer.svelte';
 import { gpuOperations } from '$lib/stores/gpuOperations.svelte';
-import type { ExternalServerFacts, ExternalServerRemovalPreview, ResidentInstance } from '$lib/types/gpuReservation';
 import { reservationErrorCodeText } from '$lib/utils/gpuReservationErrors';
 import { compareDedicatedVram, gpuLabel, residentCan } from '$lib/utils/residentGpu';
 import ResidentCreatePanel from '../create/ResidentCreatePanel.svelte';
 import ExternalServerReboot from '../ExternalServerReboot.svelte';
-import ExternalServerRemoval from '../ExternalServerRemoval.svelte';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: { PUBLIC_API_BASE: 'http://localhost:8000' } }));
@@ -211,46 +210,6 @@ describe('external server wizard', () => {
 		checked = new ApiError(422, 'gpu_external_address_openstack');
 		await fireEvent.click(button(t('check.run')));
 		await screen.findByText(t('error.address_openstack'));
-	});
-});
-
-describe('external server removal', () => {
-	const resident: ResidentInstance = { resident_id: 'metal', name: 'metal', management: 'external', gpu_profile: '', gpu_count: 0, status: 'ready', ready: true };
-	const booking = { id: 'b1', user: 'alice', status: 'active', starts_at: '2026-12-26T00:00:00Z', ends_at: '2026-12-26T02:00:00Z', access_open: true };
-	const seen: ExternalServerRemovalPreview = { reachable: true, error_code: null, management_account: account, cleanup_command: 'sudo userdel', accounts: ['alice'], bookings: [] };
-
-	async function open(preview: ExternalServerRemovalPreview) {
-		api.get.mockResolvedValue(preview);
-		render(ExternalServerRemoval, { resident, onchanged: vi.fn() });
-		const dialog = within(await screen.findByRole('dialog', { name: t('removal.title', { name: 'metal' }) }));
-		await dialog.findByText(t('removal.remains'));
-		await fireEvent.input(dialog.getByRole('textbox'), { target: { value: 'metal' } });
-		return dialog;
-	}
-
-	it('withdraws the access of a server that answers', async () => {
-		const dialog = await open(seen);
-		expect(dialog.getByText(t('removal.accounts', { accounts: 'alice' }))).toBeTruthy();
-		await fireEvent.click(dialog.getByRole('button', { name: t('removal.action') }));
-		await waitFor(() => expect(api.delete).toHaveBeenCalledExactlyOnceWith('/api/v1/gpu-reservations/resident-instances/metal', 'test', 'alpha'));
-		expect(api.post).not.toHaveBeenCalled();
-	});
-
-	it('waits for open bookings of a server that answers', async () => {
-		const dialog = await open({ ...seen, bookings: [booking] });
-		expect(dialog.getByText(t('removal.openFirst', { count: 1 }))).toBeTruthy();
-		expect((dialog.getByRole('button', { name: t('removal.action') }) as HTMLButtonElement).disabled).toBe(true);
-	});
-
-	it('drops a server that is gone only after an explicit confirmation of what stays open', async () => {
-		const dialog = await open({ ...seen, reachable: false, error_code: 'gpu_external_unreachable', bookings: [booking] });
-		expect(dialog.getByText(t('removal.open', { accounts: 'alice' }))).toBeTruthy();
-		const submit = dialog.getByRole('button', { name: t('removal.action') }) as HTMLButtonElement;
-		expect(submit.disabled).toBe(true);
-		await fireEvent.click(dialog.getByRole('checkbox', { name: t('removal.force') }));
-		await fireEvent.click(submit);
-		await waitFor(() => expect(api.post).toHaveBeenCalledExactlyOnceWith(`${servers}/metal/abandon`, { confirmation: 'metal', booking_ids: ['b1'] }, 'test', 'alpha'));
-		expect(api.delete).not.toHaveBeenCalled();
 	});
 });
 

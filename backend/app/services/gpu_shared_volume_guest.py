@@ -15,6 +15,33 @@ THRESHOLD = 901
 CLUSTER = "afterglow"
 MAX_MEMBERS = 8
 
+# Whether the list of members and the firewall table are exactly what Afterglow writes. Releases before the records below
+# /var/lib/afterglow-shared-volumes left no other evidence, and neither does an interruption before a record is saved.
+# A name alone proves nothing: one more line or another order, and the file or table stays somebody else's.
+OWNERSHIP = r"""written_by_us() { # path of a cluster.conf
+    local line address='' number='' count=0 text=''
+    [[ -f $1 && ! -L $1 && $(stat -c %u -- "$1") == 0 ]] || return 1
+    while IFS= read -r line; do
+        case $line in
+            $'\tip_address = '*) address=${line#*= } ;;
+            $'\tnumber = '*)
+                number=${line#*= }
+                [[ $address =~ ^[0-9.]{7,15}$ && $number =~ ^[0-9]{1,3}$ ]] || return 1
+                text+=$(printf 'node:\n\tip_port = 7777\n\tip_address = %s\n\tnumber = %s\n\tname = n%s\n\tcluster = afterglow' "$address" "$number" "$number")$'\n\n'
+                count=$((count + 1)) address=''
+                ;;
+        esac
+    done < "$1"
+    (( count > 0 )) || return 1
+    text+=$(printf 'cluster:\n\tnode_count = %s\n\theartbeat_mode = local\n\tname = afterglow' "$count")$'\n'
+    printf %s "$text" | cmp -s - "$1"
+}
+our_table() { # output of nft -s list table inet afterglow_shared
+    local pattern='^table inet afterglow_shared \{[[:space:]]+chain input \{[[:space:]]+type filter hook input priority (filter - 10|-10); policy accept;([[:space:]]+tcp dport 7777 ip saddr (\{ )?[0-9., ]+( \})? accept)?[[:space:]]+tcp dport 7777 drop[[:space:]]+\}[[:space:]]+\}$'
+    [[ $1 =~ $pattern ]]
+}
+"""
+
 PREPARE = r"""set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 umask 022
@@ -105,6 +132,9 @@ root_dir /run
 exec 9>/run/afterglow-resident-volumes.lock
 flock -x 9
 config=/sys/kernel/config/cluster
+"""
+    + OWNERSHIP
+    + r"""
 IFS=, read -r -a peers <<< "$table"
 
 apply_nodes() {
@@ -136,6 +166,22 @@ apply_nodes() {
     done
     # Entries may come and go while a volume is mounted here, but the address of a known member never changes.
     if [[ $used && $stale ]]; then exit 93; fi
+    local ownership=/var/lib/afterglow-shared-volumes current='' conf=/etc/ocfs2/cluster.conf scratch
+    [[ ! -L $ownership ]]
+    install -d -m 0700 -- "$ownership"
+    root_dir "$ownership"
+    if current=$(nft -s list table inet afterglow_shared 2>/dev/null); then
+        [[ -f $ownership/firewall && $current == "$(<"$ownership/firewall")" ]] || our_table "$current" || exit 87
+    fi
+    if [[ -e $conf || -L $conf ]]; then
+        [[ ! -L $conf && -f $ownership/cluster.conf ]] && cmp -s "$conf" "$ownership/cluster.conf" ||
+            written_by_us "$conf" || exit 87
+    fi
+    if [[ -d $config/$cluster ]]; then
+        # A table that passed the check above is ours; it is made before the cluster.
+        [[ -f $ownership/cluster-id && $(stat -c '%d:%i' "$config/$cluster") == "$(<"$ownership/cluster-id")" ]] ||
+            written_by_us "$conf" || [[ $current ]] || exit 87
+    fi
     # Open the port for the other members only, before anything listens on it.
     for peer in "${peers[@]}"; do
         if [[ ${peer%%=*} != "$self" ]]; then allowed+=${allowed:+, }${peer#*=}; fi
@@ -148,20 +194,25 @@ apply_nodes() {
         echo 'tcp dport 7777 drop'
         printf '}\n}\n'
     } | nft -f -
+    nft -s list table inet afterglow_shared > "$ownership/firewall"
     [[ -d $config/$cluster ]] || mkdir -- "$config/$cluster"
+    stat -c '%d:%i' "$config/$cluster" > "$ownership/cluster-id"
     dir=$config/$cluster/heartbeat/dead_threshold
     [[ $(<"$dir") == "$threshold" ]] || echo "$threshold" > "$dir"
     [[ $(<"$dir") == "$threshold" ]] || exit 87
-    install -d -m 0755 /etc/ocfs2
+    [[ -d /etc/ocfs2 ]] || install -d -m 0755 /etc/ocfs2
+    root_dir /etc/ocfs2
+    scratch=$(mktemp /etc/ocfs2/.afterglow.XXXXXXXX)
     {
         for peer in "${peers[@]}"; do
             number=${peer%%=*} address=${peer#*=}
             printf 'node:\n\tip_port = 7777\n\tip_address = %s\n\tnumber = %s\n\tname = n%s\n\tcluster = %s\n\n' "$address" "$number" "$number" "$cluster"
         done
         printf 'cluster:\n\tnode_count = %s\n\theartbeat_mode = local\n\tname = %s\n' "${#peers[@]}" "$cluster"
-    } > /etc/ocfs2/cluster.conf.new
-    chmod 0644 /etc/ocfs2/cluster.conf.new
-    mv -fT /etc/ocfs2/cluster.conf.new /etc/ocfs2/cluster.conf
+    } > "$scratch"
+    chmod 0644 "$scratch"
+    mv -fT -- "$scratch" "$conf"
+    cp -- "$conf" "$ownership/cluster.conf"
     for entry in "$config/$cluster/node"/*; do
         [[ -d $entry ]] || continue
         # An instance that was removed or has another address now. It has no mount, so nothing in the file system

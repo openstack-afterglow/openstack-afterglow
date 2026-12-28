@@ -4,6 +4,7 @@
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t } from '$lib/i18n/ns/gpu-operations';
+	import { t as tl } from '$lib/i18n/ns/gpu-leave';
 	import { t as te } from '$lib/i18n/ns/gpu-external';
 	import { t as tg } from '$lib/i18n/ns/gpu-resident';
 	import { t as tr } from '$lib/i18n/ns/gpu-reservation';
@@ -17,11 +18,11 @@
 	import { gpuLabel } from '$lib/utils/residentGpu';
 	import GpuSpec from './GpuSpec.svelte';
 	import ResidentPowerAction from './ResidentPowerAction.svelte';
-	import { residentRemovalLabel, residentRemovalStuck, residentResizeErrorText, residentResizeUnfinished } from '$lib/utils/residentStatus';
+	import { residentCanDelete, residentCanDisconnect, residentResizeErrorText } from '$lib/utils/residentStatus';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import { interceptResidentDetail, residentDetailHref, residentSettingsHref } from './residentDetailLink';
 
-	let { rows: residents, usage, projects, now, fresh, removing, onremove, onopendetail, powerDisabled, onpowerchanged }: {
+	let { rows: residents, usage, projects, now, fresh, ondelete, ondisconnect, onopendetail, powerDisabled, onpowerchanged }: {
 		/** Null until the first answer. */
 		rows: ResidentStatus[] | null;
 		usage: ReadonlyMap<string, ResidentLaneMetrics>;
@@ -29,9 +30,9 @@
 		now: number;
 		/** False when the server could not be asked recently: nothing may look healthy then. */
 		fresh: boolean;
-		removing: string | null;
 		onopendetail?: (id: string) => void;
-		onremove: (resident: ResidentStatus) => void;
+		ondelete: (resident: ResidentStatus) => void;
+		ondisconnect: (resident: ResidentStatus) => void;
 		powerDisabled: boolean;
 		onpowerchanged: (id: string, power: ResidentPower) => void;
 	} = $props();
@@ -141,14 +142,14 @@
 {/snippet}
 
 {#snippet residentActions({ resident }: Row)}
-	{@const label = residentRemovalLabel(resident.management)}
 	<div class="flex flex-wrap items-center gap-2 lg:flex-col lg:items-stretch">
 		<Button variant="secondary" size="sm" href={residentDetailHref(resident.resident_id)} onclick={(event) => interceptResidentDetail(event, resident.resident_id, onopendetail)} ariaLabel={`${tg('detail.action')}: ${resident.name}`}>{tg('detail.action')}</Button>
-		{#if !powerDisabled && resident.status !== 'removing'}
+		{#if !powerDisabled && resident.status !== 'removing' && resident.status !== 'disconnecting'}
 			<Button variant="secondary" size="sm" href={residentSettingsHref(resident.resident_id)} ariaLabel={`${tg('settings.title')}: ${resident.name}`}>{tg('settings.title')}</Button>
 		{/if}
 		<ResidentPowerAction {resident} disabled={powerDisabled} onchanged={(power) => onpowerchanged(resident.resident_id, power)} />
-		<Button variant="danger-outline" size="sm" ariaLabel={`${label} ${resident.name}`} disabled={removing !== null || (resident.status === 'removing' && !residentRemovalStuck(resident) && !(resident.management === 'external' && resident.last_error_code)) || residentResizeUnfinished(resident)} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{label}</Button>
+		<Button variant="danger-outline" size="sm" ariaLabel={`${tl('action.disconnect')} ${resident.name}`} disabled={!residentCanDisconnect(resident)} onclick={() => ondisconnect(resident)}>{tl('action.disconnect')}</Button>
+		{#if resident.management === 'managed'}<Button variant="danger-outline" size="sm" ariaLabel={`${tl('action.delete')} ${resident.name}`} disabled={!residentCanDelete(resident)} onclick={() => ondelete(resident)}>{tl('action.delete')}</Button>{/if}
 	</div>
 {/snippet}
 
@@ -186,7 +187,7 @@
 					<TableColumnHeader {view} columnKey="state" />
 					<TableColumnHeader {view} columnKey="access" />
 					<th scope="col">{t('list.bookings')}</th>
-					<th scope="col"><span class="sr-only">{tg('detail.action')} / {tr('resident.remove')}</span></th>
+					<th scope="col"><span class="sr-only">{tg('detail.action')} / {tl('section.title')}</span></th>
 				</tr>
 			</thead>
 			<tbody>

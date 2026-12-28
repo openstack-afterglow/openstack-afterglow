@@ -71,7 +71,6 @@
 	"overview.description": "どのインスタンスが保護されているか、次にいつ実行されるかを確認し、複数のインスタンスに同じ設定を適用できます。既存のインスタンスは、有効にするまで無効のままです。",
 	"overview.selectAll": "すべて選択",
 	"overview.setSelected": "選択した {count} 台を設定",
-	"removal.title": "{name} を削除",
 	"removal.server": "インスタンスを削除します。元に戻せません。",
 	"removal.kept": "ブートディスク「{disk}」（{size} GB）はプロジェクト {project} に残り、プロジェクトのボリュームクォータを使い続けます。",
 	"removal.keptName": "削除後の名前は「{name}」になります。そのプロジェクトのボリューム一覧で確認できます。",

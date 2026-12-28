@@ -1,4 +1,5 @@
 import { t as external } from '$lib/i18n/ns/gpu-external';
+import { t as leave } from '$lib/i18n/ns/gpu-leave';
 import { t } from '$lib/i18n/ns/gpu-reservation';
 import { t as tr } from '$lib/i18n/ns/gpu-resident';
 import { t as ti } from '$lib/i18n/ns/instance';
@@ -10,10 +11,6 @@ import { reservationErrorCodeText } from './gpuReservationErrors';
 
 export function residentManagementLabel(management: ResidentManagement = 'managed'): string {
 	return management === 'linked' ? tr('management.linked') : management === 'external' ? external('name') : tr('management.managed');
-}
-
-export function residentRemovalLabel(management?: ResidentManagement): string {
-	return management === 'linked' ? tr('management.unlink') : management === 'external' ? external('removal.action') : t('resident.remove');
 }
 
 export function residentErrorText(code: string): string {
@@ -28,6 +25,19 @@ export function residentResizeUnfinished(resident: { status: string; last_error_
 /** The boot disk that was to be deleted is still there. The choice can be changed while Cinder has not been asked. */
 export function residentRemovalStuck(resident: { status: string; last_error_code?: string | null }): boolean {
 	return resident.status === 'removing' && resident.last_error_code === 'gpu_resident_disk_delete_failed';
+}
+
+/** Ending the management can begin, or needs a decision because it does not go on. */
+export function residentCanDisconnect(resident: ResidentInstance): boolean {
+	if (residentResizeUnfinished(resident)) return false;
+	if (resident.status === 'disconnecting') return Boolean(resident.last_error_code);
+	return resident.status !== 'removing' || (resident.management === 'external' && Boolean(resident.last_error_code));
+}
+
+/** Deleting is only for instances of this cloud. */
+export function residentCanDelete(resident: ResidentInstance): boolean {
+	if (resident.management !== 'managed' || resident.status === 'disconnecting' || residentResizeUnfinished(resident)) return false;
+	return resident.status !== 'removing' || residentRemovalStuck(resident);
 }
 
 /** For the person who booked: what a manager is doing to the instance while the booking runs. */
@@ -108,6 +118,7 @@ export function residentStatusLabel(status: string): string {
 		case 'removing': return t('resident.status.removing');
 		case 'off': return tr('power.off');
 	case 'stopping': return tr('power.stopping');
+	case 'disconnecting': return leave('status.disconnecting');
 	case 'error': return t('resident.status.error');
 		default: return t('resident.status.unknown');
 	}

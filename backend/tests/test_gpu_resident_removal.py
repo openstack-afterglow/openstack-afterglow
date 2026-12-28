@@ -2,6 +2,7 @@
 
 import json
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -460,3 +461,61 @@ async def test_the_endpoint_accepts_no_body_and_refuses_a_loose_one(env):
         assert (await resident(env)).status == "ready"
         response = await client.delete(path)
         assert response.status_code == 200 and response.json()["removal"]["delete_boot_disk"] is False
+
+
+# --- deleting a linked instance -------------------------------------------------
+
+
+@pytest_asyncio.fixture
+async def linked(env, monkeypatch):
+    """Somebody's own instance: no label of ours, linked with the delegation of another manager."""
+    await change(env, management="linked", ssh_user="ops")
+    server = env.cloud.live[OLD]
+    labels = getattr(server, LABELS_OF)
+    labels.pop(removal.native.RESIDENT)
+    server.image, server.image_id = SimpleNamespace(id=None), None
+    env.trusts = AsyncMock(return_value="trust-2")
+    monkeypatch.setattr(gpu_resident, "_create_trust", env.trusts)
+    return env
+
+
+LABELS_OF = "meta" + "data"
+
+
+OWNER = {**MANAGER, "project_id": PROJECT}
+
+
+async def erase(env, who=OWNER, **fields):
+    body = removal.DeleteInstanceRequest(**{"confirmation": "lane-a", **fields})
+    return await removal.delete(env.cloud, who, RID, body)
+
+
+@pytest.mark.parametrize("delete_boot_disk", [False, True])
+async def test_a_linked_instance_only_offers_disconnect(linked, delete_boot_disk):
+    shown = await removal.preview(OWNER, RID)
+    assert not shown["can_delete_instance"] and not shown["can_delete_disk"]
+    with pytest.raises(HTTPException, match="gpu_resident_external_unsupported"):
+        await erase(linked, delete_boot_disk=delete_boot_disk, boot_volume_id=ROOT)
+    assert (await resident(linked)).status == "ready"
+    assert linked.trusts.await_count == 0 and not linked.cloud.events
+    assert OLD in linked.cloud.live and set(linked.cloud.disks) == {ROOT, DATA}
+
+
+async def test_older_clients_only_unlink(linked):
+    with pytest.raises(HTTPException) as caught:
+        await remove(**confirmed(linked))
+    assert (caught.value.status_code, caught.value.detail) == (422, "gpu_resident_disk_linked")
+    accepted = await remove()
+    assert accepted["removal"] is None
+    with pytest.raises(HTTPException, match="gpu_resident_external_unsupported"):
+        await erase(linked)
+    await drive(linked)
+    assert OLD in linked.cloud.live and set(linked.cloud.disks) == {ROOT, DATA}
+    assert linked.cloud.events == []
+
+
+async def test_the_new_action_deletes_a_managed_instance_like_before(env):
+    accepted = await erase(env)
+    assert accepted["removal"]["delete_boot_disk"] is False
+    await drive(env)
+    assert not env.cloud.live and ROOT in env.cloud.disks

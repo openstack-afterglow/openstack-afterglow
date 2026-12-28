@@ -1138,6 +1138,20 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 대여를 요청하면 요청자가 원래 프로젝트의 `member` 역할(없으면 `admin`)을 Keystone trust로 Afterglow 서비스 계정에 위임합니다. trust는 볼륨이 돌아온 뒤 삭제합니다. 요청자가 역할이나 계정을 잃어 trust를 쓸 수 없으면, 서비스 계정에 원래 프로젝트의 `member` 역할을 작업 한 단계 동안만 부여하고 바로 회수해 볼륨을 돌려보냅니다. 이때 서비스 계정이 프로젝트 구성원 목록에 잠시 보일 수 있습니다.
 
+### 상주 인스턴스 연결 해제와 삭제
+
+기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}`. 모든 요청에는 도메인 매니저 권한이 필요합니다.
+
+| 메서드 | 상대 경로 | 동작 |
+|---|---|---|
+| GET | `/disconnect` | 읽기 전용 미리 보기: 서버 접속 여부, 예약·볼륨·작업 등 장애물, 보존/정리 대상, 수동 정리 명령. |
+| POST | `/disconnect` | `{"confirmation":"이름","delete_homes":false}`. `ssh_public_key`를 선택적으로 제공할 수 있습니다. `202`는 접수만 뜻하며 서버를 삭제하거나 재부팅하지 않습니다. |
+| GET | `/disconnect/status` | 진행 단계와 확인된 결과(`Cache-Control: no-store`). `guest_cleanup_unverified`는 관리 SSH 접근 회수 뒤 마지막 게스트 정리까지는 확인할 수 없었음을 나타냅니다. |
+| POST | `/disconnect/abandon` | `{"confirmation":"이름","booking_ids":["…"]}`. 접근이나 게스트 정리가 남을 수 있음을 확인한 뒤 등록을 해제합니다. |
+| POST | `/delete` | 프로젝트 쓰기 권한과 정확한 `confirmation`이 필요합니다. Afterglow가 직접 생성한 내부 인스턴스만 삭제합니다. 선택한 경우에만 `delete_boot_disk`, `boot_volume_id`, `snapshot_ids`로 부팅 디스크를 삭제합니다. 기본값은 보존입니다. 연결한 기존 인스턴스와 외부 서버는 거부합니다. |
+
+예약 홈은 기본값으로 보존합니다. 연결 해제는 소유권을 증명할 수 있는 게스트 관리 자산만 정리하며 재부팅하지 않습니다. 이전 클라이언트의 `DELETE` 호환 계약은 아래와 같습니다.
+
 ### 상주 인스턴스 제거와 부팅 디스크
 
 모든 요청에 도메인 매니저 권한이 필요합니다. 경로는 `/api/v1/gpu-reservations/resident-instances/{resident_id}`를 기준으로 합니다.
@@ -1194,7 +1208,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 외부 서버 점검, 등록된 외부 상주 인스턴스와 기존 타임라인 응답에 `architecture` (`arm64` 또는 `amd64`), `cpu_model`, `memory_kind` (`unified` 또는 `dedicated`), `system_memory_bytes`, `dedicated_vram_bytes`가 추가됩니다. 관측하지 못한 필드는 `null`이며, 이전 등록 행은 다시 점검해야 채워집니다. 전용 VRAM은 전체 GPU에서 유효한 전용 용량이 확인될 때만 합산합니다. GB10의 `system_memory_bytes`는 CPU/GPU가 공유하는 Linux `MemTotal`이고 `dedicated_vram_bytes`는 `null`입니다. 통합 메모리를 `gpu_mem*` 시계열로 복제하지 않으며 다른 미수집 센서도 0으로 채우지 않습니다.
 
-접속할 수 있는 서버의 관리는 `DELETE /resident-instances/{resident_id}`로 종료합니다. 워커가 예약 계정을 닫은 뒤 항목을 삭제합니다.
+새 클라이언트는 상주 인스턴스 경로의 `/disconnect`를 사용합니다. 이 표의 `/removal`과 `/abandon`은 이전 클라이언트와의 호환용입니다.
 
 #### 준비 명령
 

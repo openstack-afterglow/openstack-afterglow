@@ -71,7 +71,6 @@
 	"overview.description": "Se hvilke instanser som er beskyttet og når neste kjøring er, og bruk samme innstilling på flere av dem. Eksisterende instanser er av til du slår dem på.",
 	"overview.selectAll": "Velg alle",
 	"overview.setSelected": "Sett opp {count} valgte",
-	"removal.title": "Fjern {name}",
 	"removal.server": "Instansen slettes. Dette kan ikke angres.",
 	"removal.kept": "Oppstartsdisken «{disk}» ({size} GB) blir værende i prosjektet {project} og bruker fortsatt av volumkvoten til prosjektet.",
 	"removal.keptName": "Etter fjerningen heter den «{name}». Du finner den i volumlisten til prosjektet.",
