@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 예약 서버의 Rootless Docker: Ubuntu `docker.io` 서버에도 엔진과 컨테이너를 건드리지 않고 Rootless Docker와 NVIDIA Toolkit을 준비합니다. `uidmap`이 `login`/`passwd`의 배포판 보안 리비전을 요구하던 서버(DGX Spark 등)가 `docker_packages`에서 멈추던 문제, 이미 설정된 Docker/NVIDIA 저장소와의 `Signed-By` 충돌, AppArmor 프로파일 중복을 고쳤습니다. 준비 완료는 사용자 데몬이 실제로 시작되어 `docker info`가 응답할 때만 표시하며, 이전에 끝난 서버도 업그레이드 후 자동으로 다시 확인합니다.
+- Reservation rootless Docker now works on Ubuntu `docker.io` servers (engine and containers untouched, NVIDIA Toolkit added), no longer stops at `docker_packages` when `uidmap` needs a matching `login`/`passwd` revision (DGX Spark), avoids repository and AppArmor profile conflicts, reports ready only after a user daemon answers `docker info`, and re-checks finished servers after the upgrade.
+
 ## [1.58.33] - 2026-12-27 (UTC)
 
 ### Added
