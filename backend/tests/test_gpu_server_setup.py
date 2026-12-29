@@ -15,6 +15,7 @@ from pydantic import TypeAdapter, ValidationError
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 
+from app.api import space_deps
 from app.api.deps import require_domain_manager
 from app.config import get_settings
 from app.main import app
@@ -292,6 +293,7 @@ async def test_the_manager_endpoints_need_a_manager_and_never_cache(joining, cli
     path = "/api/v1/gpu-reservations/server-setups"
     assert (await client.post(path, json={})).status_code in {401, 403}
     app.dependency_overrides[require_domain_manager] = lambda: MANAGER
+    app.dependency_overrides[space_deps.require_reservation_space] = lambda: None
     try:
         payload = {"kind": "external", "name": "metal", "address": "127.0.0.1", "accept_root": True}
         answer = await client.post(path, json=payload)

@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 from redis.exceptions import LockNotOwnedError
 
+from app.api import space_deps
 from app.api.common.activity_recorder import rec
 from app.api.common.admin_resource_scope import (
     AdminResourceScope,
@@ -3791,7 +3792,10 @@ async def delete_default_gpu_quota(gpu_type: str, conn: openstack.connection.Con
         raise HTTPException(status_code=503, detail="GPU quota 서비스를 사용할 수 없습니다") from exc
 
 
-@router.get("/gpu-quotas/{project_id}", dependencies=[Depends(require_admin)])
+_PROJECT_GPU_QUOTA = [Depends(require_admin), Depends(space_deps.require_managed_project_path)]
+
+
+@router.get("/gpu-quotas/{project_id}", dependencies=_PROJECT_GPU_QUOTA)
 async def get_gpu_quotas(project_id: str, conn: openstack.connection.Connection = Depends(get_admin_os_conn)):
     """프로젝트의 GPU quota 목록 + 현재 사용량 조회."""
     try:
@@ -3802,7 +3806,7 @@ async def get_gpu_quotas(project_id: str, conn: openstack.connection.Connection 
         raise HTTPException(status_code=503, detail="GPU quota 서비스를 사용할 수 없습니다") from exc
 
 
-@router.put("/gpu-quotas/{project_id}", dependencies=[Depends(require_admin)])
+@router.put("/gpu-quotas/{project_id}", dependencies=_PROJECT_GPU_QUOTA)
 async def set_gpu_quota(
     project_id: str, req: GpuQuotaRequest, conn: openstack.connection.Connection = Depends(get_admin_os_conn)
 ):
@@ -3819,7 +3823,7 @@ async def set_gpu_quota(
         raise HTTPException(status_code=503, detail="GPU quota 서비스를 사용할 수 없습니다") from exc
 
 
-@router.delete("/gpu-quotas/{project_id}/{gpu_type}", dependencies=[Depends(require_admin)], status_code=204)
+@router.delete("/gpu-quotas/{project_id}/{gpu_type}", dependencies=_PROJECT_GPU_QUOTA, status_code=204)
 async def delete_gpu_quota(
     project_id: str, gpu_type: str, conn: openstack.connection.Connection = Depends(get_admin_os_conn)
 ):

@@ -4,11 +4,18 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
+from app.api import space_deps
 from app.api.deps import get_admin_os_conn, require_admin, require_domain_manager
 from app.api.identity.iam import IamRoute
 from app.models.compute_pools import MAX_AMOUNT, PoolUpdate, ProjectLimitsUpdate
 from app.models.flavor_automation import HostUpdate, PolicyUpdate, ProfileAudioChange
-from app.services import compute_pools, domain_iam, flavor_automation_policy, gpu_audio_migration, pci_device_inventory
+from app.services import (
+    compute_pools,
+    domain_iam,
+    flavor_automation_policy,
+    gpu_audio_migration,
+    pci_device_inventory,
+)
 
 router = APIRouter(route_class=IamRoute)
 NativeId = Annotated[str, Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")]
@@ -39,7 +46,10 @@ async def put_admin_pool(
     )
 
 
-@router.put("/admin/domains/{domain_id}/compute-pool/projects/{project_id}")
+@router.put(
+    "/admin/domains/{domain_id}/compute-pool/projects/{project_id}",
+    dependencies=[Depends(space_deps.require_managed_project_path)],
+)
 async def put_admin_project_limits(
     domain_id: NativeId,
     project_id: NativeId,
@@ -54,7 +64,10 @@ async def put_admin_project_limits(
     )
 
 
-@router.delete("/admin/domains/{domain_id}/compute-pool/projects/{project_id}")
+@router.delete(
+    "/admin/domains/{domain_id}/compute-pool/projects/{project_id}",
+    dependencies=[Depends(space_deps.require_managed_project_path)],
+)
 async def delete_admin_project_limits(
     domain_id: NativeId,
     project_id: NativeId,

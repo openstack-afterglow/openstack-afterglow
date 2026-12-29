@@ -185,7 +185,7 @@ async def test_personal_workspace_filters_foreign_inherited_access(personal_dire
     assert body["default_project_id"] == "alice-personal"
     assert body["domain"]["kind"] == "personal"
     assert body["is_domain_manager"] is False
-    assert body["can_create_project"] is True
+    assert body["can_create_project"] is False
     domain_native.raw = [
         assignment
         for assignment in domain_native.raw

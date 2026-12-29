@@ -14,7 +14,7 @@ from app.models.gpu_reservations import (
     ExtendGpuReservationRequest,
     on_step,
 )
-from app.services import gpu_reservation_extension, gpu_reservations, gpu_resident, gpu_resident_status
+from app.services import gpu_reservation_extension, gpu_reservations, gpu_resident, gpu_resident_status, space_policy
 from app.services.mcp_control_plane.registry_types import (
     ConsumerCloudContext,
     McpDomainArguments,
@@ -111,12 +111,18 @@ async def _actor(context: ConsumerCloudContext, *, write: bool = False):
                 "username": conn._afterglow_username,
                 "roles": conn._afterglow_roles,
             }
+            await space_policy.require_principal(actor)
             if write:
                 require_project_write(actor)
             yield conn, actor
     except HTTPException as exc:
         code = exc.detail
-        if not isinstance(code, str) or not code.startswith("gpu_") or not code.isascii() or not code.isidentifier():
+        if (
+            not isinstance(code, str)
+            or not code.startswith(("gpu_", "space_"))
+            or not code.isascii()
+            or not code.isidentifier()
+        ):
             code = "request_denied"
         raise ValueError(f"Reservation request refused: {code}") from None
 

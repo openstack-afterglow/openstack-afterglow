@@ -22,6 +22,7 @@ from app.services import (
     identity_roles,
     keystone,
     session_store,
+    space_policy,
 )
 from app.services.native_operation import NativeOperation
 
@@ -212,6 +213,7 @@ async def _target(client, domain_id, project_id, resource_class, *, name=None, f
         raise HTTPException(409, "gpu_quota_request_project_unavailable")
     if project.get("domain_id") != domain_id:
         raise HTTPException(403 if creating else 409, "gpu_quota_request_project_domain_mismatch")
+    await space_policy.require_domain_target(domain_id)
     capabilities = await _capabilities()
     profile, digest = _profile(capabilities, resource_class, name=name, fingerprint=fingerprint)
     domain = await asyncio.to_thread(client.exact, "domains", domain_id)

@@ -75,7 +75,7 @@ async def test_personal_owner_keeps_login_capabilities_display_and_compute_write
     assert account_spaces.personal_project("foreign") == project
     domain_projects.assert_project_membership("foreign", pid)
     assert project["domain_id"] in {item["id"] for item in domain_projects.accessible_domains("foreign")}
-    assert await project_service.can_create_project("foreign", project["domain_id"])
+    assert not await project_service.can_create_project("foreign", project["domain_id"])
     assert deps.require_project_write(actor) is actor
     assert project_service._ownership_state_sync(state.ks, state.catalog, pid) == before_owner
     display = await project_display.get_display_name(pid, actor)
@@ -86,7 +86,7 @@ async def test_personal_owner_keeps_login_capabilities_display_and_compute_write
     async with AsyncClient(transport=ASGITransport(app=application), base_url="http://test") as client:
         capabilities = await client.get("/api/v1/projects/capabilities")
     assert capabilities.status_code == 200, capabilities.text
-    assert capabilities.json()["can_create_project"] is True
+    assert capabilities.json()["can_create_project"] is False
     assert state.calls == calls
     state.ks.roles.revoke(rid("member"), user=SYSTEM_ID, project=pid)
     assert account_spaces.personal_project("foreign") == project

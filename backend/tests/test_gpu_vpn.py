@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api import deps
+from app.api import deps, space_deps
 from app.api.compute import gpu_vpn as routes
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
@@ -971,6 +971,7 @@ async def test_booking_route_starts_the_gateway_after_answering(env, monkeypatch
     monkeypatch.setattr(gpu_resident, "create_resident_reservation", reserve)
     app = FastAPI()
     app.include_router(booking_routes.router, prefix="/api/v1")
+    app.dependency_overrides[space_deps.require_reservation_space] = lambda: None
     app.dependency_overrides[deps.require_project_write] = lambda: ALICE
     app.dependency_overrides[deps.get_os_conn_write] = lambda: object()
     body = {
