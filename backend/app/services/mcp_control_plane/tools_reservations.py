@@ -322,15 +322,20 @@ async def _extend_preview(context: ConsumerCloudContext, args: Extend) -> McpMut
 async def _cancel_preview(context: ConsumerCloudContext, args: BookingId) -> McpMutationPreview:
     async with _actor(context, write=True) as (_, actor):
         row = await _own(actor, args)
-        if row["status"] not in gpu_reservations._EDITABLE or row["instance_id"] is not None:
-            raise ValueError("Reservation request refused: gpu_reservation_already_started")
+        started = datetime.fromisoformat(row["starts_at"]) <= datetime.now(UTC)
+        if row["status"] not in gpu_reservations._EDITABLE and not (
+            started and row["status"] in {"active", "starting"}
+        ):
+            raise ValueError("Reservation request refused: gpu_reservation_not_active")
     return McpMutationPreview(
         resource_identity=row["reservation_id"],
         current_state=row["status"],
-        intended_transition="Cancel this unstarted booking",
+        intended_transition="End this running booking now" if started else "Cancel this unstarted booking",
         dependent_resources=[],
         destructive=True,
-        estimated_effect="Release its reserved time and capacity.",
+        estimated_effect="Its programs and GPU access end; the time used so far stays in the history."
+        if started
+        else "Release its reserved time and capacity.",
         fingerprint=row["revision"],
     )
 
@@ -409,5 +414,12 @@ ENTRIES = (
         _extend,
         _extend_preview,
     ),
-    _write("cancel", "Cancel your own unstarted booking.", BookingId, _cancel, _cancel_preview, destructive=True),
+    _write(
+        "cancel",
+        "Cancel your own booking. A booking that has started ends now, as with finishing it.",
+        BookingId,
+        _cancel,
+        _cancel_preview,
+        destructive=True,
+    ),
 )

@@ -1332,7 +1332,7 @@ async def _sync_booking_accounts(row: GpuResidentInstance, address: str, host_ke
                     GpuReservation.resident_id == row.resident_id,
                     GpuReservation.instance_id.is_not(None),
                     GpuReservation.resource_released_at.is_(None),
-                    GpuReservation.status.in_((*base._EDITABLE, "active", "completed")),
+                    GpuReservation.status.in_((*base._EDITABLE, "active", *base._ENDED)),
                     GpuReservation.access_user.is_not(None),
                 )
             )
@@ -1690,7 +1690,7 @@ async def _record_post(row: GpuReservation, now: datetime, expected: str, **chan
         stored = await session.get(GpuReservation, row.reservation_id, with_for_update=True, populate_existing=True)
         if (
             stored is None
-            or stored.status != "completed"
+            or stored.status not in base._ENDED
             or stored.resource_released_at is not None
             or access_window.journal(stored).get("phase") != expected
         ):
@@ -1748,7 +1748,7 @@ async def _end_booking(row: GpuReservation, now: datetime) -> None:
     follows at once, and the GPUs stay reserved until that is confirmed, as they were before there was a window.
     """
     phase = access_window.journal(row).get("phase")
-    if row.status == "completed" and phase in {"compute", "posting", "post"}:
+    if row.status in base._ENDED and phase in {"compute", "posting", "post"}:
         stamp = base._db_time(now)
         async with base._storage() as session:
             if phase == "post":

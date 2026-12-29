@@ -60,6 +60,8 @@ async def update_settings(principal: dict, value: GpuBookingAccessWindowUpdate) 
 
 # Private worker state in the existing booking journal, never part of an editable instance request.
 KEY = "_booking_access_window"
+# A booking cancelled after its start ends like one that its user finished.
+ENDED = ("completed", "cancelled")
 PRE_ACCESS_REPLACED = "gpu_booking_pre_access_replaced"
 
 
@@ -91,12 +93,12 @@ def _until(row) -> datetime | None:
 
 def gpus_released(row) -> bool:
     """The guest confirmed that nothing of this ended booking uses a GPU, although its account may still be open."""
-    return row.status == "completed" and bool(journal(row).get("gpus_released_at"))
+    return row.status in ENDED and bool(journal(row).get("gpus_released_at"))
 
 
 def open_post(row, stamp) -> bool:
     return (
-        row.status == "completed"
+        row.status in ENDED
         and row.instance_id is not None
         and row.resource_released_at is None
         and journal(row).get("phase") == "post"
@@ -111,7 +113,7 @@ def may_log_in(stamp):
     return or_(
         and_(GpuReservation.status.in_(base._HELD), GpuReservation.ends_at > stamp),
         and_(
-            GpuReservation.status == "completed",
+            GpuReservation.status.in_(ENDED),
             GpuReservation.instance_id.is_not(None),
             GpuReservation.resource_released_at.is_(None),
             GpuReservation.ends_at > stamp - timedelta(minutes=120),
@@ -121,7 +123,7 @@ def may_log_in(stamp):
 
 def withdraw_until(row) -> datetime:
     """When the account is due to be closed; from then on a delay is a failure."""
-    until = _until(row) if row.status == "completed" and journal(row).get("phase") in {"posting", "post"} else None
+    until = _until(row) if row.status in ENDED and journal(row).get("phase") in {"posting", "post"} else None
     return max(until, row.ends_at) if until else row.ends_at
 
 

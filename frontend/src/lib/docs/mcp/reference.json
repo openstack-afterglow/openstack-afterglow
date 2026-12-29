@@ -2913,7 +2913,7 @@
 			"errors": [
 				"Availability requires a positive window of at most seven days",
 				"Reservation request refused: booking mode differs from the domain mode",
-				"Reservation request refused: gpu_reservation_already_started",
+				"Reservation request refused: gpu_reservation_not_active",
 				"Reservation request refused: gpu_resident_not_found",
 				"Reservation request refused: requested extension is not currently available",
 				"Reservation request refused: …",
@@ -3025,7 +3025,7 @@
 				},
 				{
 					"name": "afterglow_reservation_cancel",
-					"description": "Cancel your own unstarted booking. Call without confirmation to preview; after user approval repeat with the same arguments and idempotency_key, adding the returned confirmation.",
+					"description": "Cancel your own booking. A booking that has started ends now, as with finishing it. Call without confirmation to preview; after user approval repeat with the same arguments and idempotency_key, adding the returned confirmation.",
 					"effect": "write",
 					"scope": "mcp:write",
 					"operation": "update",

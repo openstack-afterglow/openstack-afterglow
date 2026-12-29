@@ -233,9 +233,12 @@ async def own_reservation(principal: dict, reservation_id: str) -> dict[str, Any
         row = await session.get(GpuReservation, reservation_id)
         if not base._owned_by(row, project_id, domain_id, user_id):
             raise HTTPException(404, "gpu_reservation_not_found")
+        ends_at = base.shown_end(row, await base.cancel_times(session, [row]))
+        if ends_at is None:
+            raise HTTPException(404, "gpu_reservation_not_found")
         vpn = await session.get(GpuResidentVpn, row.resident_id) if row.resident_id else None
         return {
-            **base._dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now),
+            **base._dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now, ends_at=ends_at),
             "vpn_required": vpn is not None and vpn.private_only,
         }
 
@@ -268,7 +271,7 @@ async def my_current_and_upcoming(principal: dict, *, include_future: bool = Fal
         )
         items = []
         for row, private_only, instance_name in rows:
-            if row.status == "completed" and not access_window.open_post(row, stamp):
+            if row.status in base._ENDED and not access_window.open_post(row, stamp):
                 continue
             # Do not suggest that access is ready before the worker opens it.
             window = access_window.login_window(row, now)
