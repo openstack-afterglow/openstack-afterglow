@@ -360,6 +360,7 @@
 	"POST /api/v1/gpu-reservations/{reservation_id}/cancel",
 	"POST /api/v1/gpu-reservations/{reservation_id}/extension",
 	"POST /api/v1/gpu-reservations/{reservation_id}/finish",
+	"POST /api/v1/gpu-reservations/{reservation_id}/keys",
 	"POST /api/v1/iam/gpu-quota-requests",
 	"POST /api/v1/iam/groups",
 	"POST /api/v1/iam/invitations",

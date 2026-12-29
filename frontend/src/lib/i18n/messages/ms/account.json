@@ -464,7 +464,7 @@
 	"apiAccess.error.rule": "Pilih perkhidmatan bagi setiap peraturan dan masukkan laluan yang bermula dengan /.",
 	"mcp.catalogueVersion": "Katalog alat {current} · Terkini {latest}",
 	"mcp.reconnect": "Sambung semula untuk mendapatkan ciri baharu",
-	"mcp.catalogueFeatures": "Versi 2 menunjukkan slot pengkomputeran berprestasi tinggi, tempahan anda dan butiran sambungan SSH. Cipta, lanjutkan atau batalkan tempahan dengan akses tulis dan pengesahan.",
+	"mcp.catalogueFeatures": "Versi 2 menunjukkan slot pengkomputeran berprestasi tinggi, tempahan anda dan butiran sambungan SSH. Cipta, lanjutkan atau batalkan tempahan dengan akses tulis dan pengesahan. Versi 4 membolehkan anda menambah kunci SSH pada tempahan anda.",
 	"mcp.reconnectOAuth": "Putuskan sambungan Afterglow dalam klien MCP, sambung semula dan luluskan akses sekali lagi. Halaman ini tidak membatalkan kelulusan sedia ada.",
 	"mcp.reconnectKey": "Cipta kunci MCP peribadi baharu di bawah dan gantikan kunci dalam klien anda. Kunci lama tidak dibatalkan secara automatik."
 }

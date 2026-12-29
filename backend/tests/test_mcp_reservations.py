@@ -291,3 +291,50 @@ async def test_extend_previews_own_booking_and_rejects_changed_arguments(actor_c
     with pytest.raises(ValueError, match="not_found"):
         await transport._call_tool(name, args)
     extend.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "minutes", "transition"),
+    [("scheduled", 30, "unstarted"), ("active", -30, "running"), ("active", 30, None), ("completed", -30, None)],
+)
+async def test_the_cancel_preview_says_whether_the_booking_runs(
+    actor_connection, monkeypatch, status, minutes, transition
+):
+    start = datetime.now(UTC) + timedelta(minutes=minutes)
+    row = {"reservation_id": "id", "status": status, "starts_at": start.isoformat(), "revision": "r"}
+    monkeypatch.setattr(tools.gpu_resident_status, "own_reservation", AsyncMock(return_value=row))
+    context = registry.ConsumerCloudContext(_principal(manage=True))
+    call = tools._cancel_preview(context, tools.BookingId(reservation_id=str(uuid4())))
+    if transition is None:
+        with pytest.raises(ValueError, match="gpu_reservation_not_active"):
+            await call
+    else:
+        assert transition in (await call).intended_transition
+
+
+@pytest.mark.asyncio
+async def test_a_key_is_previewed_by_its_fingerprint_and_the_result_says_whether_it_works(
+    actor_connection, monkeypatch
+):
+    booking = str(uuid4())
+    key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"
+    print_ = tools.ssh_key_identity(key)[2]
+    row = {"reservation_id": booking, "mode": "resident", "status": "active", "revision": "r"}
+    own = AsyncMock(return_value=row)
+    monkeypatch.setattr(tools.gpu_resident_status, "own_reservation", own)
+    access = {"keys": [{"fingerprint": print_}], "update": {"state": "pending", "error_code": None}}
+    add = AsyncMock(return_value={**row, "ssh_access": access})
+    monkeypatch.setattr(tools.gpu_booking_keys, "add", add)
+    context = registry.ConsumerCloudContext(_principal(manage=True))
+    args = tools.AddKey(reservation_id=booking, key={"ssh_public_key": key})
+    preview = await tools._add_key_preview(context, args)
+    assert print_ in preview.intended_transition and key not in str(preview)
+    add.assert_not_awaited()
+    result = await tools._add_key(context, args)
+    assert (result.state, result.error_code, result.fingerprints) == ("pending", None, [print_])
+    assert add.await_args.args[2:] == (booking, args.key)
+    for changes, code in (({"mode": "on_demand"}, "resident_only"), ({"status": "completed"}, "ended")):
+        own.return_value = {**row, **changes}
+        with pytest.raises(ValueError, match=f"gpu_booking_keys_{code}"):
+            await tools._add_key_preview(context, args)

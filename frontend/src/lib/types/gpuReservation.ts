@@ -56,7 +56,12 @@ export interface GpuGithubKeys {
 export interface ReservationSshAccess {
 	method: 'key' | 'github';
 	github_login?: string;
-	keys: Pick<GpuSshKey, 'key_type' | 'fingerprint'>[];
+	keys: (Pick<GpuSshKey, 'key_type' | 'fingerprint'> & {
+		/** Only on a key that was added after the booking was made. */
+		added?: { source: 'pasted' | 'saved' | 'github'; github_login?: string; added_at: string };
+	})[];
+	/** Set once a key was added. `scheduled`: installed when access opens; `pending`: not confirmed by the server yet. */
+	update?: { state: 'scheduled' | 'pending' | 'applied'; error_code: string | null };
 	skipped?: string[];
 	/** When the keys were read; `fallback`: GitHub could not be reached at the start. */
 	source?: 'booking' | 'start' | 'fallback';

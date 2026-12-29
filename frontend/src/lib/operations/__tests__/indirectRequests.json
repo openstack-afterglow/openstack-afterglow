@@ -184,6 +184,9 @@
 	"lib/components/gpu-reservation/GpuBookingExtension.svelte": [
 		"POST /api/v1/gpu-reservations/x/extension"
 	],
+	"lib/components/gpu-reservation/GpuBookingKeys.svelte": [
+		"POST /api/v1/gpu-reservations/x/keys"
+	],
 	"lib/components/gpu-reservation/GpuBookingQuotaSettings.svelte": [
 		"PUT /api/v1/gpu-reservations/settings/booking-quota",
 		"PUT /api/v1/gpu-reservations/settings/booking-quota/users/x"

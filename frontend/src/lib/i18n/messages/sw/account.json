@@ -464,7 +464,7 @@
 	"apiAccess.error.rule": "Chagua huduma kwa kila kanuni na uweke njia inayoanza na /.",
 	"mcp.catalogueVersion": "Katalogi ya zana {current} · Mpya zaidi {latest}",
 	"mcp.reconnect": "Unganisha tena ili kupata vipengele vipya",
-	"mcp.catalogueFeatures": "Toleo la 2 linaonyesha muda wa kompyuta zenye utendaji wa juu, nafasi ulizoweka na taarifa za SSH. Kuweka, kuongeza muda au kughairi nafasi kunahitaji ruhusa ya kuandika na uthibitisho.",
+	"mcp.catalogueFeatures": "Toleo la 2 linaonyesha muda wa kompyuta zenye utendaji wa juu, nafasi ulizoweka na taarifa za SSH. Kuweka, kuongeza muda au kughairi nafasi kunahitaji ruhusa ya kuandika na uthibitisho. Toleo la 4 linakuwezesha kuongeza funguo za SSH kwenye nafasi ulizoweka.",
 	"mcp.reconnectOAuth": "Tenganisha Afterglow katika programu ya MCP, unganisha tena na uidhinishe ufikiaji upya. Ukurasa huu haufuti idhini iliyopo.",
 	"mcp.reconnectKey": "Unda ufunguo mpya wa binafsi wa MCP hapa chini na ubadilishe ufunguo katika programu yako. Ufunguo wa zamani haufutwi kiotomatiki."
 }

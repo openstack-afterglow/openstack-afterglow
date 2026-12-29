@@ -25,6 +25,7 @@ retry() { local i; for i in $(seq 60); do if "$@"; then return 0; fi; sleep 0.5;
 options=(-F none -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
     -o ConnectTimeout=5 -o IdentitiesOnly=yes)
 login() { local user=$1; shift; ssh "${options[@]}" -i "/w/$user" "$user@127.0.0.1" "$@" </dev/null; }
+login_with() { local key=$1 user=$2; shift 2; ssh "${options[@]}" -i "/w/$key" "$user@127.0.0.1" "$@" </dev/null; }
 manage() { ssh "${options[@]}" -i /w/manager agm_test@127.0.0.1 "$(printf '%q ' sudo -n /bin/bash -c "$script" bash "$@")"; }
 grant() { manage grant "$1" "$2" "$later" "$3" "$3" < "/w/$1.pub"; }
 grace() { manage grant "$1" "$2" "$later" "" none < "/w/$1.pub"; }
@@ -131,6 +132,10 @@ if [ "$2" = main ]; then
         printf "put /etc/hostname grace-copy\n" | sftp -q -b - -F none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i /w/carol carol@127.0.0.1
     '
     check "grace can read the copied file over SSH" login carol 'test -s grace-copy'
+    check "a key can be added during grace" says "limit carol $D enforced - -" eval 'cat /w/carol.pub /w/bob.pub | manage grant carol "$D" "$later" "" none'
+    check "and it works" login_with bob carol true
+    check "the first one still does" login carol true
+    check "it opens no GPU" sees carol "refused refused refused refused refused refused refused open open"
     check "a computation grant can follow grace" says "limit carol $D enforced - -" grant carol "$D" 1
     check "the reconnected session has only the assigned device" sees carol "refused passed refused passed passed refused refused open open"
     check "revoke carol" revoke carol "$D"

@@ -1332,7 +1332,7 @@ async def _sync_booking_accounts(row: GpuResidentInstance, address: str, host_ke
                     GpuReservation.resident_id == row.resident_id,
                     GpuReservation.instance_id.is_not(None),
                     GpuReservation.resource_released_at.is_(None),
-                    GpuReservation.status.in_((*base._EDITABLE, "active", "completed")),
+                    GpuReservation.status.in_((*base._EDITABLE, "active", *base._ENDED)),
                     GpuReservation.access_user.is_not(None),
                 )
             )
@@ -1363,18 +1363,20 @@ async def _sync_booking_accounts(row: GpuResidentInstance, address: str, host_ke
         result = results.get((item.access_user, item.reservation_id))
         in_place = result is not None
         if again and result is None:
-            from app.services import gpu_reservation_extension
+            from app.services import gpu_booking_keys, gpu_reservation_extension
 
             try:
-                result = await gpu_resident_ssh.grant(
-                    row,
-                    address,
-                    item.reservation_id,
-                    item.access_user,
-                    gpu_github_keys.granted_keys(item),
-                    item.ends_at,
-                    _chosen_gpus(item, row),
-                )
+                keys = gpu_github_keys.granted_keys(item)
+                async with gpu_booking_keys.writing(item.reservation_id, keys):
+                    result = await gpu_resident_ssh.grant(
+                        row,
+                        address,
+                        item.reservation_id,
+                        item.access_user,
+                        keys,
+                        item.ends_at,
+                        _chosen_gpus(item, row),
+                    )
             except gpu_resident_ssh.ManagementSshError as exc:
                 if str(exc) not in gpu_resident_ssh.SELECTION_FAILURES:
                     raise
@@ -1690,7 +1692,7 @@ async def _record_post(row: GpuReservation, now: datetime, expected: str, **chan
         stored = await session.get(GpuReservation, row.reservation_id, with_for_update=True, populate_existing=True)
         if (
             stored is None
-            or stored.status != "completed"
+            or stored.status not in base._ENDED
             or stored.resource_released_at is not None
             or access_window.journal(stored).get("phase") != expected
         ):
@@ -1748,7 +1750,7 @@ async def _end_booking(row: GpuReservation, now: datetime) -> None:
     follows at once, and the GPUs stay reserved until that is confirmed, as they were before there was a window.
     """
     phase = access_window.journal(row).get("phase")
-    if row.status == "completed" and phase in {"compute", "posting", "post"}:
+    if row.status in base._ENDED and phase in {"compute", "posting", "post"}:
         stamp = base._db_time(now)
         async with base._storage() as session:
             if phase == "post":
@@ -1944,6 +1946,8 @@ async def _yield_later_pre(row: GpuReservation, resident: GpuResidentInstance, n
 
 
 async def _grant(row: GpuReservation, now: datetime, *, pre: bool = False) -> None:
+    from app.services import gpu_booking_keys
+
     if row.ends_at <= base._db_time(now):
         if row.instance_id is not None:
             await _revoke(row, now)
@@ -2029,30 +2033,28 @@ async def _grant(row: GpuReservation, now: datetime, *, pre: bool = False) -> No
             )
             if not await _claim_grant(row, resident, now, github, resolved_user=access_user, pre=pre):
                 return
+        keys = gpu_github_keys.granted_keys(row, github)
         if pre:
             try:
-                await gpu_resident_ssh.grant_pre_access(
-                    resident,
-                    resident.floating_ip,
-                    row.reservation_id,
-                    access_user,
-                    gpu_github_keys.granted_keys(row, github),
-                    row.starts_at,
-                )
+                async with gpu_booking_keys.writing(row.reservation_id, keys):
+                    await gpu_resident_ssh.grant_pre_access(
+                        resident, resident.floating_ip, row.reservation_id, access_user, keys, row.starts_at
+                    )
             except gpu_resident_ssh.ManagementSshError as exc:
                 await _record_pre(row, now, str(exc), exc.limit_observation)
             else:
                 await _record_pre(row, max(now, base._clock()), None, None)
             return
-        limit_observation = await gpu_resident_ssh.grant(
-            resident,
-            resident.floating_ip,
-            row.reservation_id,
-            access_user,
-            gpu_github_keys.granted_keys(row, github),
-            row.ends_at,
-            _chosen_gpus(row, resident),
-        )
+        async with gpu_booking_keys.writing(row.reservation_id, keys):
+            limit_observation = await gpu_resident_ssh.grant(
+                resident,
+                resident.floating_ip,
+                row.reservation_id,
+                access_user,
+                keys,
+                row.ends_at,
+                _chosen_gpus(row, resident),
+            )
     except gpu_resident_ssh.ManagementSshError as exc:
         if pre:
             await _record_pre(row, now, str(exc), exc.limit_observation)

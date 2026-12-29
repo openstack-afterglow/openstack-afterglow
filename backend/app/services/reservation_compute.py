@@ -109,7 +109,7 @@ async def running(operator, domain_id: str) -> dict[str, tuple[str, dict[str, in
             )
         ).all()
     # A booking that is not known to be active is counted by its window and by the usage; see ``_ALLOCATED``.
-    owned = {row.instance_id: row for row in rows if row.status in {"active", "completed"}}
+    owned = {row.instance_id: row for row in rows if row.status in {"active", *base._ENDED}}
     found: dict[str, tuple[str, dict[str, int]]] = {}
     try:
         for project_id in sorted({row.project_id for row in owned.values()}):

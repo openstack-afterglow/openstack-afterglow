@@ -15,7 +15,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import and_, or_, select, true
+from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 
 from app.config import get_settings
@@ -54,6 +54,9 @@ _PAGE_LIMIT = 128
 _HELD = ("scheduled", "waiting_capacity", "checking", "preempting", "provisioning", "starting", "active", "unknown")
 _EDITABLE = ("scheduled", "waiting_capacity")
 _TERMINAL = ("completed", "cancelled", "failed")
+# A booking cancelled after its start ends like one that its user finished; one cancelled before it never had any time.
+_ENDED = access_window.ENDED
+_CANCELLED_AT = "_cancelled_at"
 
 
 def _clock(now: datetime | None = None) -> datetime:
@@ -353,7 +356,7 @@ def _gpu_device_limit_dto(row: GpuReservation, now: datetime) -> dict:
 
 
 def _session_end_status(row: GpuReservation) -> str | None:
-    if row.mode != "resident" or row.status != "completed" or not row.instance_id:
+    if row.mode != "resident" or row.status not in _ENDED or not row.instance_id:
         return None
     if row.resource_released_at is None:
         return "login_open" if access_window.journal(row).get("phase") == "post" else "checking"
@@ -376,7 +379,9 @@ def _owned_scope(project_id: str, domain_id: str, user_id: str):
     )
 
 
-def _log_booking_change(session, principal: dict, row: GpuReservation, action: str) -> None:
+def _log_booking_change(
+    session, principal: dict, row: GpuReservation, action: str, details: dict[str, Any] | None = None
+) -> None:
     session.add(
         ActivityLog(
             project_id=principal["project_id"],
@@ -388,24 +393,82 @@ def _log_booking_change(session, principal: dict, row: GpuReservation, action: s
             status="success",
             service="afterglow",
             source="afterglow",
-            extra={"booking_project_id": row.project_id},
+            extra={"booking_project_id": row.project_id, **(details or {})},
         )
     )
 
 
 def _public_status(status: str) -> str:
-    """What others learn about a booking. Only a completed one ever occupied its time: the calendar draws "closed"."""
+    """What others learn about a booking. The calendar draws "closed" and "cancelled": those had the time they show."""
     if status in _HELD:
         return "reserved"
-    return "closed" if status == "completed" else "cancelled"
+    return "closed" if status == "completed" else status
+
+
+def end_now(row: GpuReservation, status: str, now: datetime) -> None:
+    """End a booking early. One that has started keeps the time it really had; what never started keeps its plan."""
+    stamp = _db_time(now)
+    row.status = status
+    if status == "cancelled":
+        row.instance_request = {**row.instance_request, _CANCELLED_AT: _iso(stamp)}
+    if row.starts_at <= stamp:
+        row.ends_at = min(row.ends_at, stamp)
+
+
+async def cancel_times(session, rows) -> dict[str, datetime]:
+    """When each cancelled booking was cancelled, by ID.
+
+    Earlier releases left it only in the activity log. Without an entry there, the last change of the row is the best
+    that is known; it is never before the cancellation.
+    """
+    cancelled = [row for row in rows if row.status == "cancelled"]
+    times = {
+        row.reservation_id: _db_time(datetime.fromisoformat(row.instance_request[_CANCELLED_AT]))
+        for row in cancelled
+        if row.instance_request.get(_CANCELLED_AT)
+    }
+    if unknown := [row for row in cancelled if row.reservation_id not in times]:
+        logged = await session.execute(
+            select(ActivityLog.resource_id, func.min(ActivityLog.created_at))
+            .where(
+                ActivityLog.resource_type == "gpu_reservation",
+                ActivityLog.resource_id.in_([row.reservation_id for row in unknown]),
+                ActivityLog.action == "gpu.reservation_cancel",
+                ActivityLog.status == "success",
+            )
+            .group_by(ActivityLog.resource_id)
+        )
+        found = {
+            reservation_id: _db_time(at.replace(tzinfo=UTC) if at.tzinfo is None else at)
+            for reservation_id, at in logged
+        }
+        times.update({row.reservation_id: found.get(row.reservation_id, row.updated_at) for row in unknown})
+    return times
+
+
+def shown_end(row: GpuReservation, times: dict[str, datetime]) -> datetime | None:
+    """The end to show, or None for a booking that was cancelled before it started: nobody is shown that one."""
+    if row.status != "cancelled":
+        return row.ends_at
+    at = times[row.reservation_id]
+    return None if at < row.starts_at else min(row.ends_at, at)
 
 
 def _dto(
-    row: GpuReservation, *, project_id: str, domain_id: str, user_id: str, now: datetime | None = None
+    row: GpuReservation,
+    *,
+    project_id: str,
+    domain_id: str,
+    user_id: str,
+    now: datetime | None = None,
+    ends_at: datetime | None = None,
 ) -> dict[str, Any]:
     own_project = (row.domain_id, row.project_id) == (domain_id, project_id)
     own_reservation = _owned_by(row, project_id, domain_id, user_id)
-    ended = row.ends_at <= _db_time(now or datetime.now(UTC))
+    ends_at = ends_at or row.ends_at
+    stamp = _db_time(now or datetime.now(UTC))
+    ended = ends_at <= stamp
+    reachable = row.status != "failed" and (row.status != "cancelled" or access_window.open_post(row, stamp))
     return {
         "reservation_id": row.reservation_id,
         "mode": row.mode,
@@ -415,7 +478,7 @@ def _dto(
         "gpu_count": row.gpu_count,
         "compute": reservation_compute.size(row.instance_request),
         "starts_at": _iso(row.starts_at),
-        "ends_at": _iso(row.ends_at),
+        "ends_at": _iso(ends_at),
         "note": row.note,
         "booked_by": row.access_user if row.mode == "resident" else None,
         "status": row.status if own_project or own_reservation else _public_status(row.status),
@@ -424,7 +487,7 @@ def _dto(
         "instance_id": row.instance_id if own_project and row.instance_id != row.resident_id else None,
         "instance_request": reservation_compute.without(
             gpu_github_keys.request_with(
-                {key: value for key, value in row.instance_request.items() if key != access_window.KEY}, None
+                {key: value for key, value in row.instance_request.items() if not key.startswith("_")}, None
             )
         )
         if own_reservation and row.status in _EDITABLE
@@ -436,7 +499,7 @@ def _dto(
         "can_manage": own_reservation,
         "session_end_status": _session_end_status(row) if own_reservation else None,
         "login_window": access_window.login_window(row, now or datetime.now(UTC)) if own_reservation else None,
-        "access": _access_dto(row, now) if own_reservation and row.status not in {"cancelled", "failed"} else None,
+        "access": _access_dto(row, now) if own_reservation and reachable else None,
         "extension": _extension_dto(row) if own_reservation and row.status == "active" else None,
         "ssh_access": gpu_github_keys.access_dto(row) if own_reservation and row.mode == "resident" else None,
         "gpu_device_limit": _gpu_device_limit_dto(row, now or datetime.now(UTC))
@@ -682,7 +745,7 @@ async def list_reservations(
             window = or_(
                 window,
                 and_(
-                    GpuReservation.status == "completed",
+                    GpuReservation.status.in_(_ENDED),
                     GpuReservation.instance_id.is_not(None),
                     GpuReservation.resource_released_at.is_(None),
                 ),
@@ -710,13 +773,21 @@ async def list_reservations(
             .scalars()
             .all()
         )
+        times = await cancel_times(session, rows)
     has_more = len(rows) > _PAGE_LIMIT
     rows = rows[:_PAGE_LIMIT]
     next_cursor = f"{_iso(rows[-1].starts_at)}|{rows[-1].reservation_id}" if has_more and rows else None
     now = _clock()
-    items = [_dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now) for row in rows]
+    items, listed = [], []
+    for row in rows:
+        ends = shown_end(row, times)
+        # An earlier release did not shorten a cancelled booking, so it may really have ended before this window.
+        if ends is None or ends <= _db_time(start) < row.ends_at:
+            continue
+        items.append(_dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now, ends_at=ends))
+        listed.append(row)
     if include_session_end_reports:
-        for item, row in zip(items, rows, strict=True):
+        for item, row in zip(items, listed, strict=True):
             item["session_end_status"] = _session_end_status(row)
             item["session_end_report"] = row.session_end_report
     return {"items": items, "next_cursor": next_cursor}
@@ -872,6 +943,19 @@ async def update_reservation(
         raise HTTPException(503, "gpu_reservation_policy_unavailable") from exc
 
 
+def can_end(row: GpuReservation) -> bool:
+    """Whether a booking that has started can end now. One that still waits for its login or instance can as well."""
+    if row.status in _EDITABLE:
+        return row.mode == "resident" or row.instance_id is None
+    return row.status in {"active", "starting"} and row.instance_id is not None
+
+
+def _release_unopened(row: GpuReservation, now: datetime) -> None:
+    if row.instance_id is None:
+        # Access was never issued, so the worker has nothing to revoke.
+        row.resource_released_at = _db_time(now)
+
+
 async def cancel_reservation(conn, token_info: dict, reservation_id: str) -> dict[str, Any]:
     project_id, domain_id, user_id = (
         token_info.get("project_id"),
@@ -881,7 +965,6 @@ async def cancel_reservation(conn, token_info: dict, reservation_id: str) -> dic
     if not all(isinstance(value, str) and value for value in (project_id, domain_id, user_id)):
         raise HTTPException(403, "gpu_reservation_project_scope_required")
     await _verify_project_writer(project_id, user_id)
-    now = _clock()
     async with _storage() as session:
         row = (
             await session.execute(
@@ -895,12 +978,19 @@ async def cancel_reservation(conn, token_info: dict, reservation_id: str) -> dic
         ).scalar_one_or_none()
         if not _owned_by(row, project_id, domain_id, user_id):
             raise HTTPException(404, "gpu_reservation_not_found")
+        now = _clock()  # Read after the wait for the row: whether the booking has started is decided once, here.
         if row.status in _TERMINAL:
             return _dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
-        pre_grant = access_window.held_pre(row)
-        if row.status not in _EDITABLE or (row.instance_id is not None and not pre_grant):
+        started = row.starts_at <= _db_time(now)
+        pre_grant = not started and access_window.held_pre(row)
+        if started:
+            if not can_end(row):
+                raise HTTPException(409, "gpu_reservation_not_active")
+            _release_unopened(row, now)
+            row.last_error_code = None
+        elif row.status not in _EDITABLE or (row.instance_id is not None and not pre_grant):
             raise HTTPException(409, "gpu_reservation_already_started")
-        row.status = "cancelled"
+        end_now(row, "cancelled", now)
         row.revision = secrets.token_hex(16)
         row.updated_at = _db_time(now)
         result = _dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
@@ -922,7 +1012,6 @@ async def finish_reservation(conn, token_info: dict, reservation_id: str) -> dic
     if not all(isinstance(value, str) and value for value in (project_id, domain_id, user_id)):
         raise HTTPException(403, "gpu_reservation_project_scope_required")
     await _verify_project_writer(project_id, user_id)
-    now = _clock()
     async with _storage() as session:
         row = (
             await session.execute(
@@ -936,19 +1025,15 @@ async def finish_reservation(conn, token_info: dict, reservation_id: str) -> dic
         ).scalar_one_or_none()
         if not _owned_by(row, project_id, domain_id, user_id):
             raise HTTPException(404, "gpu_reservation_not_found")
+        now = _clock()
         if row.status == "completed":
             return _dto(row, project_id=project_id, domain_id=domain_id, user_id=user_id, now=now)
-        # A resident booking past its start may still wait for its login; ending it early must work there too.
-        pending_login = row.mode == "resident" and row.status in _EDITABLE
-        if not pending_login and (row.status not in {"active", "starting"} or row.instance_id is None):
+        if not can_end(row):
             raise HTTPException(409, "gpu_reservation_not_active")
         if now < row.starts_at.replace(tzinfo=UTC):
             raise HTTPException(409, "gpu_reservation_not_started")
-        row.ends_at = min(row.ends_at, _db_time(now))
-        row.status = "completed"
-        if row.instance_id is None:
-            # Access was never issued, so the worker has nothing to revoke.
-            row.resource_released_at = _db_time(now)
+        end_now(row, "completed", now)
+        _release_unopened(row, now)
         row.last_error_code = None
         row.revision = secrets.token_hex(16)
         row.updated_at = _db_time(now)
@@ -1180,7 +1265,7 @@ async def _preempt_previous_reservation(row: GpuReservation, now: datetime, bloc
                         GpuReservation.reservation_id != row.reservation_id,
                         GpuReservation.instance_id.is_not(None),
                         GpuReservation.resource_released_at.is_(None),
-                        GpuReservation.status.in_(("active", "starting", "completed", "failed", "unknown")),
+                        GpuReservation.status.in_(("active", "starting", *_TERMINAL, "unknown")),
                         GpuReservation.ends_at <= _db_time(now),
                     )
                     .order_by(
