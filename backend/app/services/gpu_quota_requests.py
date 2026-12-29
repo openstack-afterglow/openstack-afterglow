@@ -397,6 +397,7 @@ async def resolve(info, request_id, request):
                 await _reauthorize(info, signature, system=True)
                 return existing
             if request.status == "fulfilled":
+                await space_policy.require_domain_target(row.domain_id)
                 client = compute_pools._Native(operator)
                 snapshot, _, digest, domain_limit, effective = await _target(
                     client,
