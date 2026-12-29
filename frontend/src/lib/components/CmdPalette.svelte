@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSeparatedFeaturePath, separatedSpace } from '$lib/stores/separatedSpace';
   import { goto } from '$app/navigation';
   import { page } from '$app/stores';
   import { palette } from '$lib/stores/palette';
@@ -45,6 +46,7 @@
   // 비활성 서비스 route는 sidebar와 동일하게 command palette에서도 숨긴다.
   const navItems = $derived(allNavItems($isAdmin && administratorSurface, paletteBetaFeatures, { domainManager: $canManageDomain, projectManagement: $canManageOrganizationProjects })
     .filter((item) => !item.service || (($siteConfig.services as Record<string, boolean>)[item.service] ?? false))
+    .filter((item) => !$separatedSpace || !isSeparatedFeaturePath(item.href))
     .filter((item) => !mockupAdminActive || isMockupPathAllowed('admin', item.href))
     .map((item) => ({
       id: `route:${item.href}`,

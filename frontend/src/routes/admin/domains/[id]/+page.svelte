@@ -1,4 +1,6 @@
 <script lang="ts">
+  import SpaceFeatureNotice from '$lib/components/SpaceFeatureNotice.svelte';
+  import { isSeparatedKind } from '$lib/stores/separatedSpace';
   import { page } from '$app/state';
   import DomainScope from '$lib/components/admin/domains/DomainScope.svelte';
   import DomainManagers from '$lib/components/admin/domains/DomainManagers.svelte';
@@ -26,13 +28,16 @@
 
 <DomainScope initialDomainId={page.params.id}>
   {#snippet children(domainId, domainName, domain)}
-    {@const items = sections.filter(key => !['members', 'managers'].includes(key) || (domain.kind !== 'account' && domain.kind !== 'personal'))
+    {@const items = sections.filter(key => key === 'overview' || !isSeparatedKind(domain.kind))
       .map(value => ({ value, label: t(`tabs.${value}`), panelId: `${id}-panel-${value}` }))}
     {@const active = items.find(item => item.value === requested)?.value ?? 'overview'}
     <PageShell>
       <h1 class="mb-3 break-words text-xl font-semibold text-ink-0">{domainName}</h1>
       <Tabs {id} {items} value={active} onchange={select} ariaLabel={t('scope.domain')} />
     </PageShell>
+    {#if isSeparatedKind(domain.kind) && requested !== 'overview' && sections.some(tab => tab === requested)}
+      <SpaceFeatureNotice />
+    {:else}
     {#each items as item (item.value)}
       <div role="tabpanel" id={item.panelId} aria-labelledby={`${id}-${item.value}`} hidden={active !== item.value} tabindex="0">
         {#if active === item.value}
@@ -58,5 +63,6 @@
         {/if}
       </div>
     {/each}
+    {/if}
   {/snippet}
 </DomainScope>

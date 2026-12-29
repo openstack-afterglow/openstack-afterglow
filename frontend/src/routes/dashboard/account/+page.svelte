@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PersonalProjectLabelSection from '$lib/components/account/PersonalProjectLabelSection.svelte';
   import ProfileSection from '$lib/components/account/ProfileSection.svelte';
   import LoginPreferenceSection from '$lib/components/account/LoginPreferenceSection.svelte';
   import SecondFactorSection from '$lib/components/account/SecondFactorSection.svelte';
@@ -7,7 +8,10 @@
 </script>
 
 <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-  <ProfileSection />
+  <div class="space-y-4">
+    <ProfileSection />
+    <PersonalProjectLabelSection />
+  </div>
   <div class="space-y-4">
     <PasswordSection />
     <SecondFactorSection />

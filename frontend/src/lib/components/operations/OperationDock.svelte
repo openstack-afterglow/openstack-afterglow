@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { separatedSpace } from '$lib/stores/separatedSpace';
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { Button } from '$lib/components/ui';
@@ -61,7 +62,7 @@
 		if (signedIn) {
 			for (const entry of operations.list) list.push({ kind: 'resource', key: entry.id, at: entry.startedAt, entry,
 				phase: entry.items.some((item) => item.state === 'failed') ? 'failed' : entry.finishedAt === null ? 'running' : 'finished' });
-			if (!gpuOperations.held) for (const entry of gpuOperations.list) list.push({ kind: 'gpu', key: `gpu:${entry.id}`, at: entry.startedAt, entry,
+			if (!$separatedSpace && !gpuOperations.held) for (const entry of gpuOperations.list) list.push({ kind: 'gpu', key: `gpu:${entry.id}`, at: entry.startedAt, entry,
 				phase: entry.state === 'failed' ? 'failed' : entry.finishedAt === null ? 'running' : 'finished' });
 			for (const entry of k3s) list.push({ kind: 'k3s', key: `k3s:${entry.id}`, at: entry.startedAt, entry,
 				phase: entry.progress.step === 'failed' ? 'failed' : entry.progress.isTerminal ? 'finished' : 'running' });

@@ -181,5 +181,7 @@
 	"items.domainStats": "ডোমেইন পরিসংখ্যান",
 	"items.accountApiAccess": "API ক্রেডেনশিয়াল",
 	"items.gpuReservationsSearch": "জিপিইউ সংরক্ষণ GPU reservations HPC",
-	"items.iamQuotas": "প্রজেক্ট কোটা"
+	"items.iamQuotas": "প্রজেক্ট কোটা",
+	"spaceUnavailable.title": "এই কর্মক্ষেত্রে সুবিধাটি উপলব্ধ নয়",
+	"spaceUnavailable.body": "ব্যক্তিগত প্রকল্প এবং Personal ও Accounts ডোমেইনে উচ্চক্ষমতাসম্পন্ন কম্পিউটিং সংরক্ষণ বা প্রকল্প ও ডোমেইন ব্যবস্থাপনার সুবিধা নেই। এই সুবিধাগুলো ব্যবহার করতে প্রতিষ্ঠানের কর্মক্ষেত্রে যান।"
 }

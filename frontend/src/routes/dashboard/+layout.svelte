@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SpaceFeatureNotice from '$lib/components/SpaceFeatureNotice.svelte';
+	import { isSeparatedFeaturePath, separatedSpace } from '$lib/stores/separatedSpace';
 	import { untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { page } from '$app/stores';
@@ -62,7 +64,11 @@
 	<main bind:this={mainEl} id="main-content" tabindex="-1" class="relative min-w-0 flex-1 overflow-y-auto pt-[var(--app-header-height)] focus:outline-none focus-visible:shadow-[var(--focus-ring)]">
 		<div class={$authReady && !$projectSwitching ? 'contents' : 'hidden'} inert={!$authReady || $projectSwitching}>
 			{#key `${pageLocaleKey}:${domainChat ? `chat:${$chatDomainScope.revision}` : `project:${$privateViewScope}`}`}
-				{#if domainChat ? $chatDomainScope.key : !$projectSwitching}{@render children()}{/if}
+				{#if $authReady && !$projectSwitching && $separatedSpace && isSeparatedFeaturePath($page.url.pathname)}
+					<SpaceFeatureNotice />
+				{:else if (!isSeparatedFeaturePath($page.url.pathname) || $authReady) && (domainChat ? $chatDomainScope.key : !$projectSwitching)}
+					{@render children()}
+				{/if}
 			{/key}
 		</div>
 	</main>

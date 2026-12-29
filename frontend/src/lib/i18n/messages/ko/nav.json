@@ -181,5 +181,7 @@
 	"items.domainStats": "도메인 통계",
 	"items.accountApiAccess": "API 자격 증명",
 	"items.gpuReservationsSearch": "GPU 예약 GPU reservations HPC",
-	"items.iamQuotas": "프로젝트 할당량"
+	"items.iamQuotas": "프로젝트 할당량",
+	"spaceUnavailable.title": "이 공간에서 사용할 수 없는 기능",
+	"spaceUnavailable.body": "개인 프로젝트와 Personal·Accounts 도메인에서는 고성능 컴퓨팅 예약 및 프로젝트·도메인 관리를 제공하지 않습니다. 이 기능을 사용하려면 조직 작업 공간으로 전환하세요."
 }

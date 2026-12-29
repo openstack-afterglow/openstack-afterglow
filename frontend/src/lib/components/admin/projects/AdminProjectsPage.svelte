@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isSeparatedKind } from '$lib/stores/separatedSpace';
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView, type TableViewState } from '$lib/utils/tableView.svelte';
 	import { domainColumn, domainLabeler, filteredDomain, linkDomainFilter, showDomain } from '$lib/utils/domainFilter.svelte';
@@ -199,6 +200,7 @@
 				projects={pagedProjects}
 				view={tableView}
 				{domainName}
+				isReadOnly={(id) => isSeparatedKind(domains.find(domain => domain.id === id)?.kind)}
 				{copiedId}
 				onCopyId={copyId}
 				onEdit={(p) => (editProject = p)}

@@ -181,5 +181,7 @@
 	"items.domainStats": "域统计",
 	"items.accountApiAccess": "API 凭据",
 	"items.gpuReservationsSearch": "GPU 预约 GPU预约 GPU reservations HPC",
-	"items.iamQuotas": "项目配额"
+	"items.iamQuotas": "项目配额",
+	"spaceUnavailable.title": "此工作区不提供此功能",
+	"spaceUnavailable.body": "个人项目以及 Personal 和 Accounts 域不提供高性能计算资源预订或项目与域管理。若要使用这些功能，请切换到组织工作区。"
 }

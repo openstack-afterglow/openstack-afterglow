@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { separatedSpace } from '$lib/stores/separatedSpace';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api/client';
 	import { Alert, Button, Field, TextInput } from '$lib/components/ui';
+	import { t as nav } from '$lib/i18n/ns/nav';
 	import { t } from '$lib/i18n/ns/vm-wizard';
 	import { auth } from '$lib/stores/auth';
 	import type { FlavorOption } from '$lib/types/flavor';
@@ -27,6 +29,7 @@
 	const title = $derived(t(required ? (resize ? 'hpc.resize' : 'hpc.required') : 'hpc.recommended'));
 
 	onMount(() => {
+		if ($separatedSpace) return;
 		const { token, projectId } = $auth;
 		let current = true;
 		void api.get<HighPerformanceRule>(HIGH_PERFORMANCE_RULE_PATH, token ?? undefined, projectId ?? undefined)
@@ -37,7 +40,7 @@
 </script>
 
 {#snippet actions()}
-	{#if onreserve}<Button variant={required ? 'primary' : 'secondary'} size="sm" onclick={onreserve}>{t('hpc.reserve')}</Button>{/if}
+	{#if onreserve && !$separatedSpace}<Button variant={required ? 'primary' : 'secondary'} size="sm" onclick={onreserve}>{t('hpc.reserve')}</Button>{/if}
 {/snippet}
 
 <div bind:this={root} data-testid="high-performance-guide">
@@ -49,7 +52,8 @@
 				{:else if onreserve && !resize}<p>{t('hpc.onDemand')}</p>{/if}
 				<p>{t('hpc.permanent', { vcpus: rule.min_vcpus, ram: rule.over_ram_gib })}</p>
 			{/if}
-			{#if !required}<p>{t('hpc.optional')}</p>{/if}
+			{#if $separatedSpace}<p>{nav('spaceUnavailable.body')}</p>
+			{:else if !required}<p>{t('hpc.optional')}</p>{/if}
 		</div>
 		{#if required && exception}
 			<div class="mt-3 max-w-xl">

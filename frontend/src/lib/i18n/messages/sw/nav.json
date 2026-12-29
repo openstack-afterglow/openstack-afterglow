@@ -181,5 +181,7 @@
 	"items.domainStats": "Takwimu za vikoa",
 	"items.accountApiAccess": "Vitambulisho vya API",
 	"items.gpuReservationsSearch": "Nafasi za GPU GPU reservations HPC",
-	"items.iamQuotas": "Migao ya miradi"
+	"items.iamQuotas": "Migao ya miradi",
+	"spaceUnavailable.title": "Kipengele hakipatikani katika eneo hili la kazi",
+	"spaceUnavailable.body": "Uhifadhi wa rasilimali za kompyuta zenye utendaji wa juu na usimamizi wa miradi au vikoa haupatikani katika miradi binafsi wala katika vikoa vya Personal na Accounts. Hamia katika eneo la kazi la shirika ili kutumia vipengele hivi."
 }
