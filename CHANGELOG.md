@@ -33,6 +33,9 @@
 
 ### Fixed
 
+- 일정표가 다른 사용자의 취소·실패한 예약을 사용 중인 시간처럼 그려 예약이 겹쳐 보이던 문제를 고쳤습니다.
+- The calendar no longer draws other users' cancelled or failed bookings as occupied time.
+
 - 연결 없이 쓰는 정리 명령이 예약 전후 접속 창이 열려 있던 서버의 GPU 제한(systemd 설정·부팅 서비스), cron/at 거부 목록 항목, 접속 창 상태 파일까지 지웁니다.
 - The manual cleanup command for a server without contact also removes the GPU limits (systemd settings and boot service), cron/at deny entries and state files that open login windows around a booking leave behind.
 

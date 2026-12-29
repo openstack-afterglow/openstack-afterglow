@@ -2796,9 +2796,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d185479551dae2c6508f48c6ac21d30ea6d5e60ed998590cb1fdbce9fb53668e",
-  "reviewed_at": "2026-12-29T04:32:51Z",
-  "summary": "Release 1.58.39: package requests, quota editing, disconnect, column filters"
+  "source_sha256": "46037334a6c8d49ee54384f5363aa0074ff6348c8b49c136b958d329be006e5a",
+  "reviewed_at": "2026-12-29T05:39:33Z",
+  "summary": "Hide other users' cancelled bookings from the calendar; drop a removed test path"
 }
 ```
 <!-- architecture-review:end -->
