@@ -8,6 +8,7 @@ import { tutorialViewport } from './viewport';
 import { createdInstance } from './createdInstance.svelte';
 import { createdLoadBalancer } from './createdLoadBalancer.svelte';
 import { blockedControl, diagnoseScreen, kindLabel, type NoteReason } from './notes';
+import { hasNameField } from './naming';
 import { createStepIndex, isConfirmStep, stepEffect, stepNeeds, TOUR_POLICY } from './policy';
 import {
 	anyResource, beginRun, createFailureSince, createPending, currentOwner, endRun, liveResource, onRunChange, realRun,
@@ -957,7 +958,10 @@ function bubbleNotes(tour: TourDefinition, index: number): BubbleNote[] {
 	const step = tour.steps[index];
 	if (notice) notes.push({ tone: 'warning', text: notice() });
 	if (skippedSteps.length > 0) notes.push({ tone: 'info', text: t('real.skipped', { steps: skippedText(tour) }) });
-	if (effect === 'create' && kind) notes.push({ tone: 'create', text: t('real.willCreate', { kind: kindLabel(kind) }) });
+	if (effect === 'create' && kind) {
+		const name = hasNameField(kind) ? get(realRun)?.suggestedName : null;
+		notes.push({ tone: 'create', text: t('real.willCreate', { kind: kindLabel(kind) }) + (name ? ` ${t('real.named', { name })}` : '') });
+	}
 	if (effect === 'stop' && resource) notes.push({ tone: 'danger', text: t('real.willStop', { name: resource.name }) });
 	if (effect === 'delete' && resource) notes.push({ tone: 'danger', text: t('real.willDelete', { name: resource.name }) });
 	// Without the permission the server refuses the request, also where the page still offers the button.

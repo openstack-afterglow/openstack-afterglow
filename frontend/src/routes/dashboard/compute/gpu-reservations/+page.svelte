@@ -1098,7 +1098,7 @@
 							</SelectInput>
 						</Field>
 						<Field label={t('gpuReservation.name')} for="gpu-reservation-name">
-							<TextInput id="gpu-reservation-name" name="name" bind:value={instanceName} maxlength={64} />
+							<TextInput id="gpu-reservation-name" name="name" dataTourName="" bind:value={instanceName} maxlength={64} />
 						</Field>
 					</div>
 

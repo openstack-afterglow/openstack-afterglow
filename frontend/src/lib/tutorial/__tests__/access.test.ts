@@ -70,3 +70,28 @@ describe('real administrator tour gate', () => {
 		expect(practiceRefusal('admin-settings')).toBe('noExample');
 	});
 });
+
+describe('personal and account spaces', () => {
+	const orgTours = ['gpu-reservation', 'gpu-resident-create', 'iam-projects'] as const;
+	const inSpace = (kind: 'personal' | 'account' | 'organization', isSystemAdmin: boolean) => {
+		exitMockAuth();
+		setLoginAuth({ token: 'real-token', userId: 'u1', username: 'real', isSystemAdmin, isDomainManager: true, domainId: 'd1', availableDomains: [{ id: 'd1', name: 'd', kind }] });
+		authReady.set(true);
+	};
+
+	it.each(['personal', 'account'] as const)('offers no guide of an organization feature in a %s space', (kind) => {
+		inSpace(kind, true);
+		for (const tour of [...orgTours, 'gpu-volume'] as const) {
+			expect(canOfferTour(tour)).toBe(false);
+			expect(canStartTour(tour)).toBe(false);
+		}
+		for (const tour of orgTours) expect(realRefusal(tour)).toBe('space');
+		expect(canStartTour('volume')).toBe(true);
+		expect(canStartTour('vm-create')).toBe(true);
+	});
+
+	it('keeps them in an organization space', () => {
+		inSpace('organization', false);
+		for (const tour of orgTours) expect(canOfferTour(tour)).toBe(true);
+	});
+});

@@ -1,6 +1,7 @@
 import { get, writable } from 'svelte/store';
 import { auth } from '$lib/stores/auth';
 import { sessionScopeKey } from '$lib/utils/authSession';
+import { fillNameFields, suggestName } from './naming';
 import { createdKind, readCreated, readStates, removedResource, type CreatedResource, type ResourceKind } from './resources';
 import { setTourRequestObserver } from './requestObserver';
 import type { TourId } from './tours';
@@ -16,6 +17,8 @@ export interface RealRun {
 	owner: string;
 	project: string | null;
 	resources: CreatedResource[];
+	/** The `tutorial-` name this run puts into empty name fields. */
+	suggestedName: string;
 	/** The page was reloaded: page state that marked a created row is gone. */
 	resumed: boolean;
 }
@@ -39,6 +42,7 @@ const RUN_KEY = 'afterglow_tour_run';
 const SUMMARY_KEY = 'afterglow_tour_summary';
 const pending = new Map<ResourceKind, number>();
 let failure: CreateFailure | null = null;
+let stopNaming: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
 function store(key: string, value: unknown): void {
@@ -198,14 +202,16 @@ function observe({ method, path, body }: { method: string; path: string; body: u
 export function beginRun(tourId: TourId, resume: boolean): RealRun {
 	const saved = resume ? load<RealRun>(RUN_KEY) : null;
 	const run: RealRun = saved && saved.tourId === tourId
-		? { ...saved, resumed: true }
-		: { tourId, owner: currentOwner(), project: get(auth).projectName, resources: [], resumed: false };
+		? { ...saved, suggestedName: saved.suggestedName ?? suggestName(), resumed: true }
+		: { tourId, owner: currentOwner(), project: get(auth).projectName, resources: [], suggestedName: suggestName(), resumed: false };
 	pending.clear();
 	failure = null;
 	dismissSummary();
 	realRun.set(run);
 	store(RUN_KEY, run);
 	setTourRequestObserver(observe);
+	stopNaming?.();
+	stopNaming = fillNameFields(run.suggestedName);
 	return run;
 }
 
@@ -213,6 +219,8 @@ export function beginRun(tourId: TourId, resume: boolean): RealRun {
 export function endRun({ list, always = false, narrow = false }: { list: boolean; always?: boolean; narrow?: boolean }): CreatedResource[] {
 	const run = get(realRun);
 	setTourRequestObserver(null);
+	stopNaming?.();
+	stopNaming = null;
 	realRun.set(null);
 	store(RUN_KEY, null);
 	pending.clear();

@@ -293,7 +293,7 @@
       {#if application}
         <Alert tone="info">{t('credentials.ownOnly')}</Alert>
         {#if ctrl.context}<p class="text-sm text-ink-2 break-all">{t('credentials.creationScope', { user: ownerLabel(ctrl.context.user_id, ctrl.context.user_name, ctrl.context.domain_name), project: ownerLabel(ctrl.context.project_id, ctrl.context.project_name, ctrl.context.project_domain_name) })}</p>{/if}
-        <Field label={t('form.name')}><TextInput bind:value={ctrl.draft.name} ariaLabel={t('form.name')} disabled={ctrl.busy} /></Field>
+        <Field label={t('form.name')}><TextInput dataTourName="" bind:value={ctrl.draft.name} ariaLabel={t('form.name')} disabled={ctrl.busy} /></Field>
         <Field label={t('form.description')}><TextareaInput bind:value={ctrl.draft.description} ariaLabel={t('form.description')} disabled={ctrl.busy} /></Field>
         <Field label={t('credentials.expiry')} help={t('credentials.optionalExpiry')}><input type="datetime-local" bind:value={ctrl.draft.expires_at} aria-label={t('credentials.expiry')} disabled={ctrl.busy} class="w-full rounded-md border border-line-2 bg-surface-sunken px-3 py-2 text-sm text-ink-0" /></Field>
         <fieldset class="space-y-2" data-tour={ctrl.context ? 'admin-app-credentials-roles' : undefined}><legend class="text-sm text-ink-1 mb-2">{t('credentials.roles')}</legend>

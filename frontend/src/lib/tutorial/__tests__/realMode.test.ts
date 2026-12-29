@@ -18,6 +18,7 @@ import { isConfirmStep, stepEffect, stepNeeds, TOUR_POLICY } from '../policy';
 import { createdKind, readCreated, readStates, removedResource } from '../resources';
 import { realRun, recordCreated, runSummary } from '../run';
 import { tourTargetId } from '../target.svelte';
+import { fillNameFields } from '../naming';
 import { getTour, TOUR_IDS } from '../tours';
 
 const rects = HTMLElement.prototype.getClientRects;
@@ -207,5 +208,35 @@ describe('requests of a run', () => {
 		expect(readCreated('reservation', { ...booking, gpu_profile: 'A10', status: 'scheduled' }, booking)!.name).toMatch(/^A10 · .*12.*26/);
 		expect(readCreated('reservation', null, booking)!.name).not.toBe('r-1');
 		expect([...readStates({ items: [{ id: 'a', status: 'BUILD' }, { id: 'b', status: 'ACTIVE' }] }, new Set(['a']))]).toEqual([['a', 'BUILD']]);
+	});
+});
+
+describe('names of what a real run creates', () => {
+	const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+	it('fills empty and preset name fields with a tutorial- name, once, only during the run', async () => {
+		document.body.innerHTML = `${LIST}<input id="empty" data-tour-name><input id="preset" data-tour-name="Lumen" value="Lumen"><input id="typed" data-tour-name value="mine"><input id="other">`;
+		const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
+		await startTour('keypairs');
+		const name = get(realRun)!.suggestedName;
+		expect(name).toMatch(/^tutorial-[a-z0-9]{4}$/);
+		expect([value('empty'), value('preset'), value('typed'), value('other')]).toEqual([name, name, 'mine', '']);
+		// Cleared by the person: it stays cleared. A form opened later is filled.
+		(document.getElementById('empty') as HTMLInputElement).value = '';
+		document.body.insertAdjacentHTML('beforeend', '<input id="later" data-tour-name>');
+		await settle();
+		expect([value('empty'), value('later')]).toEqual(['', name]);
+		stopTour();
+		document.body.insertAdjacentHTML('beforeend', '<input id="after" data-tour-name>');
+		await settle();
+		expect(value('after')).toBe('');
+	});
+
+	it('tells the form about the name, so the page state holds it', () => {
+		document.body.innerHTML = '<input data-tour-name>';
+		const heard = vi.fn();
+		document.querySelector('input')!.addEventListener('input', heard);
+		fillNameFields('tutorial-abcd')();
+		expect(heard).toHaveBeenCalledOnce();
 	});
 });

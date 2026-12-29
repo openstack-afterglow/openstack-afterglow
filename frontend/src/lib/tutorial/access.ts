@@ -1,5 +1,6 @@
 import { derived, get, readable, type Readable } from 'svelte/store';
 import * as authStores from '$lib/stores/auth';
+import { isSeparatedSpace } from '$lib/stores/separatedSpace';
 import { TOUR_POLICY, type PracticeOnlyReason } from './policy';
 import { isTourId, type TourId } from './tours';
 
@@ -29,7 +30,14 @@ export function isRealAdminSession(): boolean {
 }
 
 /** Why a mode cannot be chosen. Texts: `choice.why.*`. */
-export type ModeRefusal = PracticeOnlyReason | 'admin' | 'manager' | 'signIn' | 'noExample';
+export type ModeRefusal = PracticeOnlyReason | 'space' | 'admin' | 'manager' | 'signIn' | 'noExample';
+
+/** Tours of features the server refuses in a Personal or account space (`services/space_policy.py`). */
+const ORGANIZATION_TOURS: ReadonlySet<TourId> = new Set<TourId>(['gpu-reservation', 'gpu-resident-create', 'gpu-volume', 'iam-projects']);
+
+function refusedBySpace(tourId: TourId): boolean {
+	return ORGANIZATION_TOURS.has(tourId) && isRealSession() && isSeparatedSpace(get(authStores.auth));
+}
 
 /** `null` when the tour can run with the real resources of this session. */
 export function realRefusal(tourId: TourId): ModeRefusal | null {
@@ -38,6 +46,7 @@ export function realRefusal(tourId: TourId): ModeRefusal | null {
 	// The tab with example data knows nothing about the real account; the real page decides after the change.
 	if (isPracticeSession()) return Object.hasOwn(authStores, 'hasSessionMarker') && authStores.hasSessionMarker() ? null : 'signIn';
 	if (!isRealSession()) return 'signIn';
+	if (refusedBySpace(tourId)) return 'space';
 	const state = get(authStores.auth);
 	if (policy.real === 'admin' && !state.isSystemAdmin) return 'admin';
 	if (policy.real === 'manager' && !state.isSystemAdmin && !state.isDomainManager) return 'manager';
@@ -60,6 +69,8 @@ export function canStartTour(tourId: string): boolean {
 /** Whether a start button makes sense here: the tour runs now, or example data can be opened from this session. */
 export function canOfferTour(tourId: string): boolean {
 	if (!isTourId(tourId)) return false;
+	// The feature itself is not there in this space, so its guide is not advertised either.
+	if (refusedBySpace(tourId)) return false;
 	if (canStartTour(tourId)) return true;
 	if (isPracticeSession() || !isRealSession() || TOUR_POLICY[tourId].practice === null) return false;
 	// Administrator pages exist for administrators only; their tours are not advertised to others.

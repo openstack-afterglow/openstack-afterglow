@@ -432,7 +432,7 @@
 	<div class="space-y-4">
 		<div>
 			<label class="block text-sm text-ink-2 mb-1" for="field-page-318">{t('secrets.form.name')}</label>
-			<input id="field-page-318" bind:value={newSecretName} class="w-full bg-surface-selected border border-line-2 rounded-lg px-3 py-2 text-sm text-ink-0" placeholder={t('secrets.form.namePlaceholder')} />
+			<input data-tour-name id="field-page-318" bind:value={newSecretName} class="w-full bg-surface-selected border border-line-2 rounded-lg px-3 py-2 text-sm text-ink-0" placeholder={t('secrets.form.namePlaceholder')} />
 		</div>
 		<div>
 			<label class="block text-sm text-ink-2 mb-1" for="field-page-322">{t('secrets.form.type')}</label>

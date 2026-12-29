@@ -67,6 +67,7 @@
 				<div>
 					<label class="block text-xs text-ink-2 mb-1" for="field-bucketcreatedialog-62">{t('buckets.createDialog.name')}</label>
 					<input id="field-bucketcreatedialog-62"
+						data-tour-name
 						type="text"
 						bind:value={name}
 						placeholder={t('buckets.createDialog.placeholder')}

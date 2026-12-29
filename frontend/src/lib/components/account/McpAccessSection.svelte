@@ -862,7 +862,7 @@
 			<div class="token-name" data-tour="mcp-token-name">
 				<Field label={t('mcp.name')} for="mcp-token-name" required>
 					{#snippet children()}
-						<input id="mcp-token-name" class="control" bind:value={tokenName} maxlength="100" autocomplete="off" disabled={creating} />
+						<input data-tour-name="Lumen" id="mcp-token-name" class="control" bind:value={tokenName} maxlength="100" autocomplete="off" disabled={creating} />
 					{/snippet}
 				</Field>
 			</div>

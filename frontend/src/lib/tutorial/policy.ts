@@ -3,7 +3,7 @@ import type { ResourceKind } from './resources';
 import type { TourId, TourStep } from './tours';
 
 /** Why a tour is not offered with real resources. Texts: `choice.why.*`. */
-export type PracticeOnlyReason = 'platform' | 'shared' | 'announce' | 'credential';
+export type PracticeOnlyReason = 'platform' | 'shared' | 'announce' | 'volume' | 'credential';
 
 export interface TourPolicy {
 	/** Who can run it with real resources; `null` with the reason when nobody should. */
@@ -24,6 +24,8 @@ export const TOUR_POLICY: Readonly<Record<TourId, TourPolicy>> = {
 	'instance-detail-delete': creates('instance'),
 	'gpu-reservation': creates('reservation'),
 	'gpu-resident-create': creates('resident', 'manager', 'admin'),
+	// Its form makes a new volume or moves an existing one, so no single create warning is true: example data only.
+	'gpu-volume': { real: null, why: 'volume', practice: 'on' },
 	volume: creates('volume'),
 	buckets: creates('bucket'),
 	secrets: creates('secret'),
