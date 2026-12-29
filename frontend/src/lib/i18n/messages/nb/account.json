@@ -464,7 +464,7 @@
 	"apiAccess.error.rule": "Velg en tjeneste for hver regel, og skriv inn en sti som starter med /.",
 	"mcp.catalogueVersion": "Verktøykatalog {current} · Nyeste {latest}",
 	"mcp.reconnect": "Koble til på nytt for å få nye funksjoner",
-	"mcp.catalogueFeatures": "Versjon 2 viser ledig tid for tungregning, dine reservasjoner og SSH-tilkoblingsinformasjon. Oppretting, forlengelse og avbestilling krever skrivetilgang og bekreftelse.",
+	"mcp.catalogueFeatures": "Versjon 2 viser ledig tid for tungregning, dine reservasjoner og SSH-tilkoblingsinformasjon. Oppretting, forlengelse og avbestilling krever skrivetilgang og bekreftelse. Med versjon 4 kan du legge til SSH-nøkler i reservasjonene dine.",
 	"mcp.reconnectOAuth": "Koble fra Afterglow i MCP-klienten, koble til på nytt og godkjenn tilgangen igjen. Denne siden trekker ikke tilbake eksisterende tilgang.",
 	"mcp.reconnectKey": "Opprett en ny personlig MCP-nøkkel nedenfor og erstatt nøkkelen i klienten. Den gamle nøkkelen trekkes ikke tilbake automatisk."
 }

@@ -1,6 +1,6 @@
 import { ApiError } from '$lib/api/errors';
 import type {
-	GpuGithubKeys, GpuReservation, GpuReservationSettings, HistoryMetricKey, HistoryResponse, HistorySeries, OwnGpuReservation, ResidentInstance, ResidentLaneMetrics, ResidentPhase, ResidentStatus,
+	GpuGithubKeys, GpuReservation, GpuReservationSettings, HistoryMetricKey, HistoryResponse, HistorySeries, OwnGpuReservation, ReservationSshAccess, ResidentInstance, ResidentLaneMetrics, ResidentPhase, ResidentStatus,
 	ReservationExtensionOptions,
 } from '$lib/types/gpuReservation';
 import type { VpnOverview } from '$lib/types/gpuVpn';
@@ -30,7 +30,7 @@ interface Example {
 	id: string; name: string; created: number; ip: string | null; inside: string; vpn: boolean; linked: boolean;
 	state: 'ready' | 'creating' | 'stuck' | 'failed'; project: string; disk: number; kept: Kept | null;
 }
-interface Booking { id: string; resident: string; user: string; start: number; end: number; mine: boolean; status?: string; note: string | null }
+interface Booking { id: string; resident: string; user: string; start: number; end: number; mine: boolean; status?: string; note: string | null; added?: { fingerprint: string; github?: string; at: number }[] }
 interface MockLoan { id: string; volume: string; name: string; size: number; created: number; made: boolean; released: boolean }
 interface Store { revision: number; examples: Example[]; bookings: Booking[]; loans: MockLoan[]; downloaded: boolean; disconnected: Map<string, DisconnectStatus> }
 
@@ -177,6 +177,23 @@ function bookingStatus(booking: Booking, now: number): string {
 	return booking.status ?? (now >= booking.end ? 'completed' : now >= booking.start ? 'active' : 'scheduled');
 }
 
+/** An added key of the example takes a few seconds to reach the server, so that both states can be seen. */
+function sshAccess(booking: Booking, status: string, now: number): ReservationSshAccess {
+	const added = booking.added ?? [];
+	const latest = added.at(-1);
+	return {
+		method: 'key',
+		keys: [
+			{ key_type: 'ssh-ed25519', fingerprint: 'SHA256:ExampleBookingKeyExampleBookingKeyExample00' },
+			...added.map((key) => ({
+				key_type: 'ssh-ed25519', fingerprint: key.fingerprint,
+				added: { source: key.github ? 'github' as const : 'pasted' as const, github_login: key.github, added_at: new Date(key.at).toISOString() },
+			})),
+		],
+		...(latest && { update: { state: status !== 'active' ? 'scheduled' as const : now - latest.at < 5000 ? 'pending' as const : 'applied' as const, error_code: null } }),
+	};
+}
+
 function reservation(booking: Booking, now: number): GpuReservation {
 	const example = data().examples.find((entry) => entry.id === booking.resident);
 	const status = bookingStatus(booking, now);
@@ -186,6 +203,7 @@ function reservation(booking: Booking, now: number): GpuReservation {
 		starts_at: new Date(booking.start).toISOString(), ends_at: new Date(booking.end).toISOString(), note: booking.note, booked_by: booking.user,
 		status, revision: `mock-${booking.end}`, instance_id: null, instance_request: null, last_error_code: null, running_after_end: false,
 		can_manage: booking.mine,
+		ssh_access: booking.mine ? sshAccess(booking, status, now) : null,
 		access: booking.mine
 			? { user: booking.user, host, internal_ip: example?.inside ?? null, command: status === 'active' ? `ssh ${booking.user}@${host}` : null } : null,
 	};
@@ -483,7 +501,7 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 		}
 		return reservation(current.bookings.find((booking) => booking.id === id)!, now);
 	}
-	const [, bookingId, action] = path.match(/^\/api\/v1\/gpu-reservations\/([^/]+)(?:\/(cancel|finish|extension))?$/) ?? [];
+	const [, bookingId, action] = path.match(/^\/api\/v1\/gpu-reservations\/([^/]+)(?:\/(cancel|finish|extension|keys))?$/) ?? [];
 	const booking = bookingId ? current.bookings.find((row) => row.mine && row.id === decodeURIComponent(bookingId)) : undefined;
 	if (bookingId && method === 'GET' && !action) {
 		if (!booking) throw new ApiError(404, 'gpu_reservation_not_found');
@@ -507,7 +525,19 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 		booking.end = end;
 		return reservation(booking, now);
 	}
+	if (booking && method === 'POST' && action === 'keys') {
+		if (booking.end <= now) throw new ApiError(409, 'gpu_booking_keys_ended');
+		const added = (booking.added ??= []);
+		added.push({ fingerprint: `SHA256:ExampleAddedKeyExampleAddedKeyExampleAdd${String(added.length + 1).padStart(3, '0')}`, github: text('github_username') || undefined, at: now });
+		return reservation(booking, now);
+	}
 	if (booking && method === 'POST' && action) {
+		// As on the server: a booking cancelled before its start is gone, one that had started ends now.
+		if (action === 'cancel' && booking.start > now) {
+			const answer = { ...reservation(booking, now), status: 'cancelled' };
+			current.bookings = current.bookings.filter((row) => row !== booking);
+			return answer;
+		}
 		booking.status = action === 'cancel' ? 'cancelled' : 'completed';
 		booking.end = Math.min(booking.end, now);
 		return reservation(booking, now);

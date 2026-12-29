@@ -225,6 +225,19 @@ claim_created() {
     printf '%s\n' "$uid" | put "$managed" 0600 && rm -f -- "$creating"
 }
 
+# Root may change the comment of an account while its booking runs. Until that booking is withdrawn, the home directory
+# recorded with the UID proves the account too. A later home on a reused inode, or a password, means a new account.
+same_home() { # home
+    local born
+    [[ -f $active && ! -L $active && -f $state/$user.home && ! -L $state/$user.home &&
+        -f $state/$user.new-home && ! -L $state/$user.new-home ]] || return 1
+    [[ $1 == "$(<"$state/$user.new-home")" && -d $1 && ! -L $1 ]] || return 1
+    [[ $(stat -c '%u %d:%i' -- "$1") == "$uid $(<"$state/$user.home")" ]] || return 1
+    [[ $(getent shadow "$user" | cut -d: -f2) == [*!]* ]] || return 1
+    born=$(stat -c %W -- "$1")
+    [[ $born =~ ^[1-9][0-9]*$ ]] && (( born <= $(stat -c %Y -- "$state/$user.home") ))
+}
+
 # Only the UID that root recorded when it created the account, and only while nothing else uses it.
 bind_account() { # 1: not an account of ours, 2: no such account
     local entry name
@@ -234,7 +247,8 @@ bind_account() { # 1: not an account of ours, 2: no such account
     (( uid >= 1000 && uid < 65534 )) || return 1
     [[ -f $managed && ! -L $managed && $(cat -- "$managed") == "$uid" ]] || return 1
     if [[ -f $state/$user.identity ]]; then
-        [[ $(cut -d: -f5 <<< "$entry") == "$(<"$state/$user.identity")" ]] || return 1
+        [[ $(cut -d: -f5 <<< "$entry") == "$(<"$state/$user.identity")" ]] ||
+            same_home "$(cut -d: -f6 <<< "$entry")" || return 1
     fi
     [[ $user != "${SUDO_USER:-root}" && $uid != "${SUDO_UID:-0}" ]] || return 1
     [[ $(getent passwd | awk -F: -v uid="$uid" '$3 == uid { n++ } END { print n + 0 }') == 1 ]]

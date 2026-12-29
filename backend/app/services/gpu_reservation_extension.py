@@ -1,4 +1,4 @@
-"""Extending an active booking into time that nobody else has booked.
+"""Extending an active booking into time that nobody else has booked. Its worker also installs added keys.
 
 The new end is stored first, under the lock that every new booking of the same instance or pool takes. From then on nothing ends the
 booking at the old end. What still carries the old end is changed afterwards by the worker: the expiry of the keys on a
@@ -18,12 +18,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_reservations import MAX_RESERVATION_DURATION, ExtendGpuReservationRequest, floor_to_step, on_step
 from app.services import (
     compute_pools,
+    gpu_booking_keys,
     gpu_github_keys,
     gpu_resident_capabilities,
     identity_roles,
@@ -310,20 +311,26 @@ async def _apply_resident(row: GpuReservation) -> str | None:
         return "gpu_resident_resizing"
     if not resident.floating_ip or not resident.ssh_host_key or not row.access_user:
         return "gpu_resident_not_ready"
+    if gpu_booking_keys.open_early(row):
+        return await gpu_booking_keys.install_early(resident, row)
+    keys = gpu_github_keys.granted_keys(row)
     try:
-        in_place = await gpu_resident_ssh.extend(
-            resident,
-            resident.floating_ip,
-            row.reservation_id,
-            row.access_user,
-            gpu_github_keys.granted_keys(row),
-            row.ends_at,
-            gpu_resident._chosen_gpus(row, resident),
-        )
+        async with gpu_booking_keys.writing(row.reservation_id, keys):
+            in_place = await gpu_resident_ssh.extend(
+                resident,
+                resident.floating_ip,
+                row.reservation_id,
+                row.access_user,
+                keys,
+                row.ends_at,
+                gpu_resident._chosen_gpus(row, resident),
+            )
+            if not in_place:
+                # The regular check of the instance opens the account again, with what is stored now.
+                raise gpu_resident_ssh.ManagementSshError(ACCESS_UNAVAILABLE)
     except gpu_resident_ssh.ManagementSshError as exc:
         return str(exc)
-    # Otherwise the regular check of the instance opens the account again, with the end that is stored now.
-    return None if in_place else ACCESS_UNAVAILABLE
+    return None
 
 
 async def _apply_on_demand(row: GpuReservation) -> str | None:
@@ -353,7 +360,15 @@ async def _apply_on_demand(row: GpuReservation) -> str | None:
     return None
 
 
+def _open(row: GpuReservation) -> bool:
+    return (row.status == "active" and pending(row)) or gpu_booking_keys.waiting(row)
+
+
 async def _apply(row: GpuReservation) -> bool:
+    # The others of this pass may have taken a while, and a key may have been added since.
+    row = await base._read_reservation(row.reservation_id)
+    if row is None or not _open(row):
+        return True
     resident = row.mode == "resident"
     try:
         error_code = await (_apply_resident(row) if resident else _apply_on_demand(row))
@@ -364,26 +379,36 @@ async def _apply(row: GpuReservation) -> bool:
         error_code = ACCESS_UNAVAILABLE if resident else SCHEDULE_UNAVAILABLE
     if error_code is None:
         await _record(row.reservation_id, access_until=row.ends_at)
-    elif await _record(row.reservation_id, error_code=error_code):
-        _logger.warning(
-            "GPU reservation extension is not in effect yet (reservation=%s code=%s)", row.reservation_id, error_code
-        )
+    else:
+        news = await _record(row.reservation_id, error_code=error_code)
+        if await gpu_booking_keys.record_failure(row.reservation_id, error_code) or news:
+            _logger.warning(
+                "GPU reservation extension is not in effect yet (reservation=%s code=%s)",
+                row.reservation_id,
+                error_code,
+            )
     return error_code is None
 
 
 async def tick(*, now: datetime | None = None) -> bool:
-    """Try every extension that is not in effect yet; return whether none of them failed."""
+    """Try every extension and added key that is not in effect yet; return whether none of them failed."""
     async with base._storage() as session:
         active = (
             await session.scalars(
                 select(GpuReservation)
-                .where(GpuReservation.status == "active", GpuReservation.ends_at > base._db_time(base._clock(now)))
+                .where(
+                    or_(
+                        GpuReservation.status == "active",
+                        and_(GpuReservation.status.in_(base._EDITABLE), GpuReservation.instance_id.is_not(None)),
+                    ),
+                    GpuReservation.ends_at > base._db_time(base._clock(now)),
+                )
                 .order_by(GpuReservation.ends_at, GpuReservation.reservation_id)
             )
         ).all()
-    rows = [row for row in active if pending(row)]
-    # Those whose keys expire first come first.
-    rows.sort(key=lambda row: _stored(row)["access_until"])
+    rows = [row for row in active if _open(row)]
+    # People who wait for a key come first, then those whose keys expire first.
+    rows.sort(key=lambda row: "" if gpu_booking_keys.waiting(row) else _stored(row)["access_until"])
     settled = True
     for offset in range(0, len(rows), _CONCURRENCY):
         results = await asyncio.gather(

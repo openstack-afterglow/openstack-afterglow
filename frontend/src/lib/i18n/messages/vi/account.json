@@ -464,7 +464,7 @@
 	"apiAccess.error.rule": "Hãy chọn dịch vụ cho từng quy tắc và nhập đường dẫn bắt đầu bằng /.",
 	"mcp.catalogueVersion": "Danh mục công cụ {current} · Mới nhất {latest}",
 	"mcp.reconnect": "Kết nối lại để dùng tính năng mới",
-	"mcp.catalogueFeatures": "Phiên bản 2 hiển thị giờ điện toán hiệu năng cao còn trống, lịch đặt của bạn và thông tin SSH. Tạo, gia hạn hoặc hủy lịch đặt cần quyền ghi và xác nhận.",
+	"mcp.catalogueFeatures": "Phiên bản 2 hiển thị giờ điện toán hiệu năng cao còn trống, lịch đặt của bạn và thông tin SSH. Tạo, gia hạn hoặc hủy lịch đặt cần quyền ghi và xác nhận. Phiên bản 4 cho phép thêm khóa SSH vào lịch đặt của bạn.",
 	"mcp.reconnectOAuth": "Ngắt kết nối Afterglow trong ứng dụng MCP, kết nối lại rồi chấp thuận quyền truy cập. Trang này không thu hồi quyền đã cấp.",
 	"mcp.reconnectKey": "Tạo khóa MCP cá nhân mới bên dưới rồi thay khóa trong ứng dụng. Khóa cũ không tự động bị thu hồi."
 }

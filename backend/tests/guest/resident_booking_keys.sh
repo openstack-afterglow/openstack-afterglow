@@ -13,7 +13,11 @@ case " $* " in
 *" reload "*) kill -HUP "$(cat /run/sshd.pid)" && sleep 0.5 ;;
 esac
 STUB
-chmod 755 /usr/bin/systemctl
+cat > /usr/bin/nvidia-smi <<'STUB'
+#!/bin/sh
+for i in 0 1 2; do echo "$i, GPU-0000000$i-1111-2222-3333-00000000000$i, [N/A]"; done
+STUB
+chmod 755 /usr/bin/systemctl /usr/bin/nvidia-smi
 ssh-keygen -A >/dev/null
 /usr/sbin/sshd -E /w/sshd.log
 
@@ -48,6 +52,7 @@ check "the same grant again" grant "$later" laptop desktop tablet
 check "a grant with other keys replaces them" grant "$later" tablet
 check "the remaining key logs in" login tablet
 check "a removed key does not" not login laptop
+check "withdraw, as an end only moves to later" revoke
 check "a grant that has ended" grant 20200101000000Z laptop desktop tablet
 for key in laptop desktop tablet; do check "$key is refused after the end" not login "$key"; done
 check "grant again" grant "$later" laptop desktop tablet

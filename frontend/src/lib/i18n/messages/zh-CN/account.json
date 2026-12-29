@@ -464,7 +464,7 @@
 	"apiAccess.error.rule": "请为每条规则选择服务，并输入以 / 开头的路径。",
 	"mcp.catalogueVersion": "工具目录 {current} · 最新 {latest}",
 	"mcp.reconnect": "重新连接以使用新功能",
-	"mcp.catalogueFeatures": "版本 2 支持查看高性能计算的空闲时段、自己的预约和 SSH 连接信息。创建、延长或取消预约需要写入权限和确认。",
+	"mcp.catalogueFeatures": "版本 2 支持查看高性能计算的空闲时段、自己的预约和 SSH 连接信息。创建、延长或取消预约需要写入权限和确认。版本 4 支持为自己的预约添加 SSH 密钥。",
 	"mcp.reconnectOAuth": "在 MCP 客户端断开 Afterglow 后重新连接，并再次授权。此页面不会撤销已有授权。",
 	"mcp.reconnectKey": "在下方创建新的个人 MCP 密钥，然后替换客户端中的密钥。旧密钥不会自动撤销。"
 }

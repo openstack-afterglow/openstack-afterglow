@@ -397,7 +397,8 @@ async def abandon(principal: dict, resident_id: str, body: AbandonRequest) -> di
         accounts = sorted({item.access_user for item in bookings if item.instance_id and item.access_user})
         for item in bookings:
             if item.status in base._HELD:
-                item.status = "completed" if item.instance_id else "cancelled"
+                ran = item.instance_id and item.starts_at <= stamp
+                base.end_now(item, "completed" if ran else "cancelled", now)
             item.last_error_code = "gpu_external_server_removed"
             item.resource_released_at = item.resource_released_at or stamp
             item.updated_at = stamp

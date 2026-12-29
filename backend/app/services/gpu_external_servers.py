@@ -717,7 +717,8 @@ async def abandon(principal: dict, resident_id: str, request: AbandonRequest) ->
         raise error("removal_confirmation")
     if await _contact(row) is None:
         raise error("still_reachable")
-    stamp = base._db_time(base._clock())
+    now = base._clock()
+    stamp = base._db_time(now)
     async with base._storage() as session:
         await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
         row = await _owned(session, domain, resident_id, lock=True)
@@ -726,7 +727,8 @@ async def abandon(principal: dict, resident_id: str, request: AbandonRequest) ->
             raise error("removal_changed")
         for item in bookings:
             if item.status in base._HELD:
-                item.status = "completed" if item.instance_id else "cancelled"
+                ran = item.instance_id and item.starts_at <= stamp
+                base.end_now(item, "completed" if ran else "cancelled", now)
             item.last_error_code = PREFIX + "server_removed"
             item.resource_released_at = item.resource_released_at or stamp
             item.updated_at = stamp

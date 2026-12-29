@@ -464,7 +464,7 @@
 	"apiAccess.error.rule": "Choose a service for each rule and enter a path that starts with /.",
 	"mcp.catalogueVersion": "Tool catalogue {current} · Latest {latest}",
 	"mcp.reconnect": "Reconnect to get new features",
-	"mcp.catalogueFeatures": "Version 2 adds high-performance computing availability, your bookings, and SSH connection details. Creating, extending, or cancelling bookings requires write access and confirmation.",
+	"mcp.catalogueFeatures": "Version 2 adds high-performance computing availability, your bookings, and SSH connection details. Creating, extending, or cancelling bookings requires write access and confirmation. Version 4 lets you add SSH keys to your bookings.",
 	"mcp.reconnectOAuth": "Disconnect Afterglow in your MCP client, reconnect, and approve access again. This page does not revoke your existing grant.",
 	"mcp.reconnectKey": "Create a new personal MCP key below and replace the key in your client. Your old key is not automatically revoked."
 }

@@ -326,7 +326,7 @@ async def _access(
         capture=128 * 1024 if reports else 0,
     )
     status, output = result if isinstance(result, tuple) else (result, b"")
-    if status != 0 and (status != _GRANT_AGAIN or arguments[0] != "sync"):
+    if status != 0 and (status != _GRANT_AGAIN or arguments[0] not in {"sync", "extend"}):
         error = ManagementSshError(_ACCESS_FAILURES.get(status, CONFIG_INVALID if status > 0 else UNAVAILABLE))
         if status in (71, 72):
             error.limit_observation = next(iter(parse(output).values()), None)

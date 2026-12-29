@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.models.activity import ActivityLog
@@ -21,15 +22,16 @@ from app.models.db import (
     GpuUserSshKey,
 )
 from app.models.gpu_package_request import GpuPackageRepositoryAnalysis, GpuPackageRequest, GpuResidentPackageInventory
-from app.models.gpu_reservations import floor_to_step
+from app.models.gpu_reservations import ResidentAccessKey, floor_to_step
 from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan, GpuVolumeLoanAccess
 from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember, GpuSharedVolumeNode
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
+from app.services import gpu_booking_keys, gpu_github_keys, gpu_resident
 from app.services import gpu_reservation_extension as extension
 from app.services import gpu_reservations as base
-from app.services import gpu_resident
+from tests import test_gpu_booking_keys as booking_keys
 from tests import test_gpu_reservation_extension as scenarios
 from tests import test_gpu_resident as resident_tests
 from tests.test_gpu_resident import TOKEN, _request, _seed_mode, _seed_resident
@@ -273,3 +275,47 @@ async def test_booking_quota_serializes_on_demand_creates(store, monkeypatch):
     assert loser.detail["code"] == "gpu_booking_quota_exceeded"
     # A booking of two GPUs is still one booking.
     assert (await quota.own_usage(TOKEN))["used"] == 1
+
+
+async def test_keys_added_at_the_same_time_are_all_kept(store):
+    """Two requests, and a worker that wrote the keys from before both of them."""
+    await _seed_mode(store)
+    row = await scenarios._active(store, await _seed_resident(store))
+    old = gpu_github_keys.granted_keys(row)
+    keys = [booking_keys._key(fill) for fill in (1, 2, 3)]
+    async with gpu_booking_keys.writing(row.reservation_id, old):
+        await _race(
+            *(
+                gpu_booking_keys.add(None, TOKEN, row.reservation_id, ResidentAccessKey(ssh_public_key=key))
+                for key in keys
+            )
+        )
+    stored = await base._read_reservation(row.reservation_id)
+    assert sorted(gpu_github_keys.granted_keys(stored).splitlines()) == sorted([old, *keys])
+    assert gpu_booking_keys.waiting(stored)
+
+
+async def test_a_finish_and_a_cancellation_end_a_booking_once(store):
+    await _seed_mode(store)
+    row = await scenarios._active(store, await _seed_resident(store))
+    first, second = await _race(
+        base.cancel_reservation(None, TOKEN, row.reservation_id),
+        base.finish_reservation(None, TOKEN, row.reservation_id),
+    )
+    stored = await base._read_reservation(row.reservation_id)
+    assert stored.ends_at <= base._db_time(datetime.now(UTC)) < row.ends_at
+    assert stored.status == (first["status"] if isinstance(first, dict) else second["status"])
+
+
+async def test_a_cancellation_of_an_earlier_release_is_dated_by_the_activity_log(store):
+    await _seed_mode(store)
+    lane = await _seed_resident(store)
+    now = floor_to_step(datetime.now(UTC))
+    row = await resident_tests._reservation_row(store, lane, status="cancelled", start=now - 3 * HOUR, end=now + HOUR)
+    async with store() as session:
+        base._log_booking_change(session, {**TOKEN}, row, "cancel")
+        await session.flush()
+        await session.execute(update(ActivityLog).values(created_at=now - 2 * HOUR))
+        await session.commit()
+    page = await base.list_reservations(None, TOKEN, starts_at=now - timedelta(days=1), ends_at=now + HOUR)
+    assert [(item["status"], item["ends_at"]) for item in page["items"]] == [("cancelled", base._iso(now - 2 * HOUR))]

@@ -227,7 +227,7 @@ async def _bookings(session, domain: str, user: str, now: datetime) -> dict[str,
         if resident_id and found.get(resident_id, ("",))[0] != "active":
             stamp = base._db_time(now)
             lingering = access_window.open_post(row, stamp)
-            if row.status == "completed" and not lingering:
+            if row.status in base._ENDED and not lingering:
                 continue
             ready = row.status == "active" or lingering or access_window.open_pre(row, stamp)
             found[resident_id] = ("active", row.access_user) if ready else ("scheduled", None)

@@ -15,10 +15,12 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.models.gpu_reservations import ssh_key_identity
-from app.services import github_ssh
+from app.services import github_ssh, gpu_booking_access_window
 
 _logger = logging.getLogger(__name__)
 _FIELD = "github"
+# Keys that the owner added later, see ``gpu_booking_keys``. Kept apart: the keys of the account are read again.
+ADDED = "_added_keys"
 _CODE = "gpu_ssh_key_github_"
 # A booking that GitHub has no keys for is checked again this often; GitHub allows few anonymous requests an hour.
 RETRY = timedelta(minutes=5)
@@ -147,28 +149,61 @@ def same_access(row, public_key: str, github: dict[str, Any] | None) -> bool:
     return row.ssh_public_key == public_key
 
 
+def added(row) -> dict[str, Any] | None:
+    value = row.instance_request.get(ADDED) if isinstance(row.instance_request, dict) else None
+    return value if isinstance(value, dict) else None
+
+
+def account_open(row) -> bool:
+    """Whether the account of a booking was opened on its server, so that new keys need a change there."""
+    return row.status == "active" or (
+        row.status in {"scheduled", "waiting_capacity"} and gpu_booking_access_window.held_pre(row)
+    )
+
+
+def _own_keys(row, github: dict[str, Any] | None) -> list[str]:
+    return github["keys"] if github else (row.ssh_public_key or "").splitlines()
+
+
+def _later_keys(row, own: list[str]) -> list[dict[str, Any]]:
+    """The added keys without those that a GitHub account has gained meanwhile."""
+    known = {line.split()[1] for line in own if " " in line}
+    return [key for key in (added(row) or {"keys": []})["keys"] if key["public_key"].split()[1] not in known]
+
+
 def granted_keys(row, github: dict[str, Any] | None = None) -> str:
     """The public keys of a booking, one per line."""
-    github = github or stored(row)
-    return "\n".join(github["keys"]) if github else row.ssh_public_key
+    own = _own_keys(row, github or stored(row))
+    return "\n".join([*own, *(key["public_key"] for key in _later_keys(row, own))])
 
 
 def access_dto(row) -> dict[str, Any]:
     """How the owner of a booking logs in: the method and the fingerprints."""
     github = stored(row)
+    own = _own_keys(row, github)
     keys = []
-    for line in (granted_keys(row) or "").splitlines():
+    for entry in [*({"public_key": line} for line in own), *_later_keys(row, own)]:
         try:
-            _, key_type, fingerprint = ssh_key_identity(line)
+            _, key_type, fingerprint = ssh_key_identity(entry["public_key"])
         except ValueError:
             continue
-        keys.append({"key_type": key_type, "fingerprint": fingerprint})
+        about = {key: entry[key] for key in ("source", "github_login", "added_at") if key in entry}
+        keys.append({"key_type": key_type, "fingerprint": fingerprint, **({"added": about} if about else {})})
+    update = {}
+    later = added(row)
+    if later is not None and row.status in {"scheduled", "waiting_capacity", "active"}:
+        opened = account_open(row)
+        update["update"] = {
+            "state": later["state"] if opened else "scheduled",
+            "error_code": later["error_code"] if opened and later["state"] == "pending" else None,
+        }
     if github is None:
-        return {"method": "key", "keys": keys}
+        return {"method": "key", "keys": keys, **update}
     return {
         "method": "github",
         "github_login": github["login"],
         "keys": keys,
         "skipped": github["skipped"],
         "source": github["source"],
+        **update,
     }

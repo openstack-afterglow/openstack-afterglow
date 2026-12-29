@@ -12,9 +12,17 @@ from app.models.gpu_reservations import (
     CreateGpuReservationRequest,
     CreateResidentReservationRequest,
     ExtendGpuReservationRequest,
+    ResidentAccessKey,
     on_step,
+    ssh_key_identity,
 )
-from app.services import gpu_reservation_extension, gpu_reservations, gpu_resident, gpu_resident_status
+from app.services import (
+    gpu_booking_keys,
+    gpu_reservation_extension,
+    gpu_reservations,
+    gpu_resident,
+    gpu_resident_status,
+)
 from app.services.mcp_control_plane.registry_types import (
     ConsumerCloudContext,
     McpDomainArguments,
@@ -47,6 +55,18 @@ class Create(McpDomainArguments):
 
 class Extend(BookingId):
     extension: ExtendGpuReservationRequest
+
+
+class AddKey(BookingId):
+    key: ResidentAccessKey
+
+
+class BookingKeys(McpDomainOutput):
+    reservation_id: str
+    # scheduled: installed when the account opens; pending: the server has not confirmed it yet; applied: it works.
+    state: str
+    error_code: str | None = None
+    fingerprints: list[str]
 
 
 class Booking(McpDomainOutput):
@@ -272,6 +292,44 @@ async def _cancel(context: ConsumerCloudContext, args: BookingId) -> Booking:
         return _booking(await gpu_reservations.cancel_reservation(conn, actor, str(args.reservation_id)))
 
 
+async def _add_key(context: ConsumerCloudContext, args: AddKey) -> BookingKeys:
+    async with _actor(context, write=True) as (conn, actor):
+        row = await gpu_booking_keys.add(conn, actor, str(args.reservation_id), args.key)
+    access = row["ssh_access"]
+    update = access.get("update") or {"state": "applied", "error_code": None}
+    return BookingKeys(
+        reservation_id=row["reservation_id"],
+        state=update["state"],
+        error_code=update["error_code"],
+        fingerprints=[key["fingerprint"] for key in access["keys"]],
+    )
+
+
+async def _add_key_preview(context: ConsumerCloudContext, args: AddKey) -> McpMutationPreview:
+    async with _actor(context, write=True) as (_, actor):
+        row = await _own(actor, args)
+        if row["mode"] != "resident":
+            raise ValueError("Reservation request refused: gpu_booking_keys_resident_only")
+        if row["status"] not in {*gpu_reservations._EDITABLE, "active"}:
+            raise ValueError("Reservation request refused: gpu_booking_keys_ended")
+    key = args.key
+    if key.github_username:
+        what = f"every public key of the GitHub account {key.github_username}"
+    elif key.ssh_public_key:
+        what = f"the public key {ssh_key_identity(key.ssh_public_key)[2]}"
+    else:
+        what = "a saved public key"
+    return McpMutationPreview(
+        resource_identity=row["reservation_id"],
+        current_state=row["status"],
+        intended_transition=f"Let {what} log in until the booking ends",
+        dependent_resources=[],
+        destructive=False,
+        estimated_effect="Keys the booking has stay. An open account is changed shortly after; see state in the result.",
+        fingerprint=row["revision"],
+    )
+
+
 async def _create_preview(context: ConsumerCloudContext, args: Create) -> McpMutationPreview:
     async with _actor(context, write=True) as (_, actor):
         gpu_reservations.require_step(args.booking.starts_at, args.booking.ends_at)
@@ -322,15 +380,20 @@ async def _extend_preview(context: ConsumerCloudContext, args: Extend) -> McpMut
 async def _cancel_preview(context: ConsumerCloudContext, args: BookingId) -> McpMutationPreview:
     async with _actor(context, write=True) as (_, actor):
         row = await _own(actor, args)
-        if row["status"] not in gpu_reservations._EDITABLE or row["instance_id"] is not None:
-            raise ValueError("Reservation request refused: gpu_reservation_already_started")
+        started = datetime.fromisoformat(row["starts_at"]) <= datetime.now(UTC)
+        if row["status"] not in gpu_reservations._EDITABLE and not (
+            started and row["status"] in {"active", "starting"}
+        ):
+            raise ValueError("Reservation request refused: gpu_reservation_not_active")
     return McpMutationPreview(
         resource_identity=row["reservation_id"],
         current_state=row["status"],
-        intended_transition="Cancel this unstarted booking",
+        intended_transition="End this running booking now" if started else "Cancel this unstarted booking",
         dependent_resources=[],
         destructive=True,
-        estimated_effect="Release its reserved time and capacity.",
+        estimated_effect="Its programs and GPU access end; the time used so far stays in the history."
+        if started
+        else "Release its reserved time and capacity.",
         fingerprint=row["revision"],
     )
 
@@ -351,13 +414,13 @@ def _read(name, description, arguments, output, handler):
     )
 
 
-def _write(name, description, arguments, handler, preview, *, destructive=False):
+def _write(name, description, arguments, handler, preview, *, destructive=False, output=Booking, version=2):
     return RegistryEntry(
         f"afterglow_reservation_{name}",
         description
         + " Call without confirmation to preview; after user approval repeat with the same arguments and idempotency_key, adding the returned confirmation.",
         arguments,
-        Booking,
+        output,
         "mcp:write",
         "external_mutation",
         None,
@@ -366,7 +429,7 @@ def _write(name, description, arguments, handler, preview, *, destructive=False)
         handler,
         preview,
         destructive=destructive,
-        minimum_catalogue_version=2,
+        minimum_catalogue_version=version,
         public_confirmation=True,
     )
 
@@ -409,5 +472,22 @@ ENTRIES = (
         _extend,
         _extend_preview,
     ),
-    _write("cancel", "Cancel your own unstarted booking.", BookingId, _cancel, _cancel_preview, destructive=True),
+    _write(
+        "cancel",
+        "Cancel your own booking. A booking that has started ends now, as with finishing it.",
+        BookingId,
+        _cancel,
+        _cancel_preview,
+        destructive=True,
+    ),
+    _write(
+        "key_add",
+        "Add an SSH public key to your own scheduled or active resident booking: a pasted key, a saved key or the keys "
+        "of a GitHub account. Afterglow installs it on the server; it ends with the booking.",
+        AddKey,
+        _add_key,
+        _add_key_preview,
+        output=BookingKeys,
+        version=4,
+    ),
 )

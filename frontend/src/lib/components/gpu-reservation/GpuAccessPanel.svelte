@@ -49,8 +49,9 @@
 	const access = $derived(loginWindow?.ends_at && Date.parse(loginWindow.ends_at) <= now && reservation.access
 		? { ...reservation.access, command: null, user: null } : reservation.access);
 	const phase = $derived.by(() => {
-		if (reservation.status === 'cancelled' || reservation.status === 'failed') return 'terminal';
-		if (reservation.status === 'completed' || Date.parse(reservation.ends_at) <= now) return 'ended';
+		if (reservation.status === 'failed') return 'terminal';
+		// Only a booking that had started is still shown after it was cancelled, and that ends it like any other.
+		if (reservation.status === 'completed' || reservation.status === 'cancelled' || Date.parse(reservation.ends_at) <= now) return 'ended';
 		if (Date.parse(reservation.starts_at) > now) return 'scheduled';
 		if (reservation.status === 'active') return 'active';
 		return 'waiting';
@@ -70,7 +71,8 @@
 	// Only a booking of some of the GPUs sets a selection in the session.
 	const gpuSelection = $derived((phase === 'scheduled' || phase === 'active') && reservation.mode === 'resident' && Boolean(reservation.gpu_indices?.length));
 	const phaseLabel = $derived(
-		phase === 'ended' ? t('access.phaseEnded')
+		reservation.status === 'cancelled' ? statusLabel(reservation.status)
+			: phase === 'ended' ? t('access.phaseEnded')
 			: phase === 'scheduled' ? t('access.phaseScheduled')
 			: phase === 'active' ? t('access.phaseActive')
 			: statusLabel(reservation.status),
