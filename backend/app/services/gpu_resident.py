@@ -1704,6 +1704,8 @@ async def _record_post(row: GpuReservation, now: datetime, expected: str, **chan
 
 async def _ask_post_access(row: GpuReservation, until: datetime) -> str | None:
     """Ask the guest to end the GPU use and to keep login; the reason when that is not confirmed."""
+    if not await space_policy.allows_deferred_work(row.domain_id):
+        return space_policy.UNAVAILABLE
     from app.services import gpu_external_servers
 
     resident = await _read_resident(row.resident_id) if row.resident_id else None

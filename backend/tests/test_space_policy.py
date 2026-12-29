@@ -357,3 +357,18 @@ async def test_domain_administration_rejected_for_system_domains(domain_id, meth
     path = f"/domains/{domain_id}" + (f"/{suffix}" if suffix else "")
     response = await _call(_app(domains.router, _ADMIN), method, path, json=body)
     assert (response.status_code, response.json()) == (403, {"detail": space_policy.UNAVAILABLE})
+
+
+@pytest.mark.parametrize("domain_id", ["personal-domain", "accounts-domain", "unreadable"])
+async def test_resident_end_cannot_open_new_post_booking_access(domain_id, monkeypatch):
+    from datetime import UTC, datetime
+
+    from app.services import gpu_resident
+
+    read = AsyncMock()
+    monkeypatch.setattr(gpu_resident, "_read_resident", read)
+    assert (
+        await gpu_resident._ask_post_access(SimpleNamespace(domain_id=domain_id), datetime.now(UTC))
+        == space_policy.UNAVAILABLE
+    )
+    read.assert_not_awaited()

@@ -2802,9 +2802,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "56048198f6cb5a756d9b6759192d03f060f1a7e4abfc48465f3ccb83b11e826b",
-  "reviewed_at": "2026-12-29T09:30:57Z",
-  "summary": "Issue 206: reviewed separated system space APIs, MCP, deferred work, and browser navigation."
+  "source_sha256": "2987e56c8d417c11dd4f3f7987f55a769fa93cac24570835a52046e471783514",
+  "reviewed_at": "2026-12-29T09:37:26Z",
+  "summary": "Issue 206: reviewed browser and API gates, including post-booking access and volume links."
 }
 ```
 <!-- architecture-review:end -->

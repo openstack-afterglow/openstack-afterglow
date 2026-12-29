@@ -354,8 +354,10 @@ async def _link_existing(now) -> None:
         bookings = {booking: (user, resident) for booking, user, resident in rows}
     _linked.intersection_update(bookings)
     for booking in sorted(bookings.keys() - _linked)[:4]:
-        _linked.add(booking)
         user, resident = bookings[booking]
+        if not await space_policy.allows_deferred_work(resident.domain_id):
+            continue
+        _linked.add(booking)
         try:
             await checkpoint()
             result = await gpu_resident_volume_guest.link_home(resident, user)
