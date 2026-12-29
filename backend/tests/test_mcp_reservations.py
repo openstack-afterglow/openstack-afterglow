@@ -403,6 +403,20 @@ async def test_finish_preview_explains_what_cannot_be_ended(actor_connection, mo
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["personal", "account"])
+async def test_finish_is_refused_in_a_personal_space(actor_connection, monkeypatch, kind):
+    monkeypatch.setattr(tools.space_policy.account_spaces, "configured_domain_kind", lambda _: kind)
+    finish = AsyncMock()
+    monkeypatch.setattr(tools.gpu_reservations, "finish_reservation", finish)
+    context = registry.ConsumerCloudContext(_principal())
+    args = tools.BookingId(reservation_id=str(uuid4()))
+    for call in (tools._finish_preview, tools._finish):
+        with pytest.raises(ValueError, match="Reservation request refused"):
+            await call(context, args)
+    finish.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_finish_refuses_other_bookings_and_project_readers(monkeypatch):
     roles = ["member"]
 
