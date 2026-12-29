@@ -31,6 +31,9 @@
 
 ### Fixed
 
+- 일정표를 좌우로 옮겨도 예약 막대의 이름과 설명이 보이는 영역의 왼쪽에서 시작합니다.
+- Booking names on the schedule now start at the visible edge while scrolling sideways.
+
 - 오브젝트 스토리지에서 느린 휴지통·계정 통계 요청이 버킷 목록 갱신을 막지 않습니다. 통계는 갱신 실패 시 마지막 성공 값을 유지합니다. (#212)
 
 - 파일 스토리지 정보가 늦게 응답해도 접근 규칙은 먼저 표시되고 독립적으로 갱신됩니다. (#212)

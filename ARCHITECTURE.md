@@ -2812,9 +2812,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "89a2f8f5ece453a4e48cc0fd9bb2c8fea9b044aaeff7e45b69b05830ac6a8e9e",
-  "reviewed_at": "2026-12-29T19:05:50Z",
-  "summary": "Release 1.58.42: topology workbench, tutorials and guides, search cleanup"
+  "source_sha256": "f9cc696fec2bd6755daa9b48cc45d8687924f6d5f18df95f0d54977d3c212a9e",
+  "reviewed_at": "2026-12-29T19:22:23Z",
+  "summary": "Release 1.58.42: keep schedule booking names in view"
 }
 ```
 <!-- architecture-review:end -->
