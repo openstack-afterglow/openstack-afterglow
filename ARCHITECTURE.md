@@ -2800,9 +2800,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "520037785756bf1263409ee3e894b13fba56058a0ec04097f9d0356262489842",
-  "reviewed_at": "2026-12-29T07:57:56Z",
-  "summary": "Hide or shorten cancelled bookings, add SSH keys to a booking later, keep keys after a passwd comment change; operations catalogue route"
+  "source_sha256": "abae1f6921b2995f0a18d9fb8c1d377506f1e2a39910296b638b1f009a8f1295",
+  "reviewed_at": "2026-12-29T08:47:48Z",
+  "summary": "Release 1.58.40: cancelled bookings, adding an SSH key to a booking, tutorial button"
 }
 ```
 <!-- architecture-review:end -->
