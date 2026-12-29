@@ -935,7 +935,6 @@
 					<Button variant="secondary" onclick={openPersonalKeys}>{tr('keys.title')}</Button>
 				{/if}
 				<GpuConnectionNotice />
-				{#if resident && tab === 'reservations'}<GpuTutorialStart tour="gpu-reservation" />{/if}
 				{@render clockDisplay()}
 			{/snippet}
 		</PageHeader>
@@ -995,6 +994,7 @@
 			onlist={showBookingList}
 			refresh={refreshControl}
 			quota={quotaSummary}
+			tutorial={tutorialStart}
 			onopendetail={$authReady ? openResidentDetail : undefined}
 			onopenkeys={$auth.token && $auth.projectId ? openPersonalKeys : undefined}
 			tiles={measurements.tiles}
@@ -1150,6 +1150,10 @@
 
 {#snippet quotaSummary()}
 	<GpuBookingQuotaSummary quota={bookingQuota} />
+{/snippet}
+
+{#snippet tutorialStart()}
+	<GpuTutorialStart tour="gpu-reservation" />
 {/snippet}
 
 {#snippet refreshControl()}

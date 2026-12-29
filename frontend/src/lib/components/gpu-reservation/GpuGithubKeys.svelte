@@ -15,10 +15,12 @@
 		username?: string;
 		/** Save and remove accounts instead of choosing one for a booking. */
 		manage?: boolean;
+		/** False inside of another form, which must not wait for this field. */
+		required?: boolean;
 		disabled?: boolean;
 	}
 
-	let { id, username = $bindable(''), manage = false, disabled = false }: Props = $props();
+	let { id, username = $bindable(''), manage = false, required = !manage, disabled = false }: Props = $props();
 	let accounts = $state<GpuGithubAccount[]>([]);
 	let found = $state<GpuGithubKeys | null>(null);
 	let error = $state('');
@@ -91,9 +93,9 @@
 </script>
 
 <div class="space-y-2" aria-busy={busy}>
-	<Field label={ti('gpuReservation.github')} for={id} required={!manage} help={t(manage ? 'github.manageHint' : 'github.hint')} error={invalid ? t('github.usernameInvalid') : undefined}>
+	<Field label={ti('gpuReservation.github')} for={id} {required} help={t(manage ? 'github.manageHint' : 'github.hint')} error={invalid ? t('github.usernameInvalid') : undefined}>
 		<div class="flex items-center gap-2">
-			<TextInput {id} bind:value={username} class="min-w-0 flex-1" maxlength={39} required={!manage} {disabled} placeholder="octocat" autocomplete="off" spellcheck={false} ariaInvalid={invalid} {onkeydown} />
+			<TextInput {id} bind:value={username} class="min-w-0 flex-1" maxlength={39} {required} {disabled} placeholder="octocat" autocomplete="off" spellcheck={false} ariaInvalid={invalid} {onkeydown} />
 			<Button variant="secondary" disabled={blocked || invalid || !username.trim()} ariaBusy={busy} onclick={lookup}>{t(manage ? 'github.save' : 'github.check')}</Button>
 		</div>
 	</Field>

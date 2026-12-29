@@ -2,6 +2,18 @@ import { api } from '$lib/api/client';
 import { ApiError } from '$lib/api/errors';
 import { t } from '$lib/i18n/ns/gpu-reservation';
 import type { GpuSshKey } from '$lib/types/gpuReservation';
+import type { Keypair } from '$lib/types/keypair';
+
+export type GpuKeySource = 'mine' | 'paste' | 'github';
+
+/** The saved keys of a person, for one list: `kp:<key pair name>` and `reg:<registered key ID>`. */
+export function keyOptions(keypairs: Keypair[], registeredKeys: GpuSshKey[]): string[] {
+	return [...keypairs.map((row) => `kp:${row.name}`), ...registeredKeys.map((key) => `reg:${key.key_id}`)];
+}
+
+export function keyReference(option: string): { key_name: string } | { key_id: string } {
+	return option.startsWith('kp:') ? { key_name: option.slice(3) } : { key_id: option.slice(4) };
+}
 
 export const GPU_SSH_KEYS_PATH = '/api/v1/gpu-reservations/keys';
 export const GPU_GITHUB_PATH = '/api/v1/gpu-reservations/github-accounts';

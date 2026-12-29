@@ -30,6 +30,8 @@
 		list?: Snippet;
 		onlist?: () => void;
 		refresh?: Snippet;
+		/** Starts the tutorial; shown right beside the registration button. */
+		tutorial?: Snippet;
 		/** Shown left of the registration button. */
 		quota?: Snippet;
 		mobileHelpExtra?: Snippet;
@@ -63,6 +65,7 @@
 		onlist,
 		refresh,
 		quota,
+		tutorial,
 		mobileHelpExtra,
 		serverClockDisplay,
 		onopenkeys,
@@ -418,7 +421,7 @@
 	}
 
 	function shownStatus(status: string): boolean {
-		return statusHoldsResidentWindow(status) || status === 'completed' || status === 'closed';
+		return statusHoldsResidentWindow(status) || status === 'completed' || status === 'closed' || status === 'cancelled';
 	}
 
 	function trackTime(target: EventTarget | null, clientX: number): number {
@@ -526,6 +529,7 @@
 </script>
 
 {#snippet registerButton()}
+			{#if tutorial}{@render tutorial()}{/if}
 			{#if canRegister}
 				<span data-tour="gpu-booking-open"><Button size="sm" class="register-pill" ariaLabel={t('reserve.title')} disabled={!firstBookableLane} onclick={() => { selectionError = ''; onregister(firstBookableLane?.resident_id); }}>+ {t('reserve.title')}</Button></span>
 			{/if}
@@ -834,13 +838,16 @@
 		{#each (index === undefined && lane.gpu_count > 0 ? [] : laneBlocks(lane.resident_id, index)) as item (item.row.reservation_id)}
 			{@const own = item.row.can_manage}
 			{@const who = own ? t('timeline.ownReservation') : item.row.booked_by || t('timeline.otherReservation')}
-			{@const caption = item.row.note ? `${who} · ${item.row.note}` : who}
+			{@const cancelled = item.row.status === 'cancelled'}
+			{@const about = item.row.note ? `${who} · ${item.row.note}` : who}
+			{@const caption = cancelled ? `${statusLabel('cancelled')} · ${about}` : about}
 			{@const duration = durationFormat.format((Date.parse(item.row.ends_at) - Date.parse(item.row.starts_at)) / HOUR_MS)}
 			{@const description = t('timeline.blockLabel', { status: caption, start: timeFormat.format(Date.parse(item.row.starts_at)), end: timeFormat.format(Date.parse(item.row.ends_at)) })}
 			<button
 				type="button"
 				class="block"
 				class:block-own={own}
+				class:block-cancelled={cancelled}
 				class:block-narrow={item.width < 24}
 				class:block-tiny={item.width < 16}
 				class:block-selected={selectedId === item.row.reservation_id}
@@ -1101,6 +1108,8 @@
 		outline: 2px solid var(--color-accent);
 		outline-offset: 1px;
 	}
+	/* It was in use until its end, and then given back. */
+	.block-cancelled { border-style: dashed; color: var(--color-ink-1); }
 	.block:focus-visible {
 		outline: 2px solid var(--color-accent);
 		outline-offset: 2px;

@@ -7,7 +7,7 @@
 	import { api } from '$lib/api/client';
 	import { ApiError } from '$lib/api/errors';
 	import { apiMut } from '$lib/api/mutations';
-	import { Alert, Button, Card, Field, Modal, SelectInput, TextareaInput, TextInput } from '$lib/components/ui';
+	import { Alert, Button, Card, Field, Modal, SelectInput, TextInput } from '$lib/components/ui';
 	import { t as te } from '$lib/i18n/ns/gpu-external';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
@@ -27,9 +27,10 @@
 	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
 	import GpuAccessPanel from './GpuAccessPanel.svelte';
 	import CommandBlock from './CommandBlock.svelte';
-	import GpuGithubKeys from './GpuGithubKeys.svelte';
+	import GpuBookingKeys from './GpuBookingKeys.svelte';
+	import GpuKeyPicker from './GpuKeyPicker.svelte';
 	import ResidentVolumeLoans from './ResidentVolumeLoans.svelte';
-	import { registerGpuSshKey } from './gpuSshKeys';
+	import { keyOptions, keyReference, registerGpuSshKey, type GpuKeySource } from './gpuSshKeys';
 	import { readGpuKeyChoice, rememberGpuKeyChoice } from './gpuKeyMemory';
 
 	interface Props {
@@ -76,7 +77,7 @@
 	let endsLocal = $state(toLocalDateTime(initial.end));
 	let note = $state(initial.note);
 	const remembered = readGpuKeyChoice($auth.userId);
-	let chosenKeySource = $state<'mine' | 'paste' | 'github' | null>(untrack(() => editing?.ssh_access?.method === 'github' ? 'github' : remembered?.source ?? null));
+	let chosenKeySource = $state<GpuKeySource | null>(untrack(() => editing?.ssh_access?.method === 'github' ? 'github' : remembered?.source ?? null));
 	// Editing a booking of a GitHub account keeps that account unless another key is picked.
 	let githubUsername = $state(untrack(() => editing?.ssh_access?.github_login ?? remembered?.githubUsername ?? ''));
 	// One list for both kinds: OpenStack key pairs are linked automatically, extra keys come from My SSH keys.
@@ -99,6 +100,8 @@
 	// An extension moves the end of a running booking while this dialog stays open.
 	$effect(() => { if (editing && !editable) endsLocal = toLocalDateTime(editing.ends_at); });
 	const attachable = $derived(Boolean(editing?.can_manage && editing.resident_id && ['active', 'scheduled', 'starting'].includes(editing.status) && Date.parse(editing.ends_at) > now));
+	/** Someone who cannot log in may still add a key here; a booking that is over takes none. */
+	const keysOpen = $derived(Boolean(editing?.can_manage && ['active', 'scheduled', 'waiting_capacity'].includes(editing.status) && Date.parse(editing.ends_at) > now));
 	/** Copies a folder over the same SSH connection; `~` stays for the server to expand. */
 	const copyCommand = $derived.by(() => {
 		const access = editing?.access;
@@ -164,10 +167,7 @@
 	const endMax = $derived(Number.isFinite(start) ? toLocalDateTime(new Date(floorQuarterHour(start + MAX_RESERVATION_MS)).toISOString()) : undefined);
 	const endMin = $derived(Number.isFinite(start) ? toLocalDateTime(new Date(ceilQuarterHour(start + 1)).toISOString()) : undefined);
 	const validationKey = $derived(windowError(now));
-	const keyChoices = $derived([
-		...keypairs.map((row) => `kp:${row.name}`),
-		...registeredKeys.map((key) => `reg:${key.key_id}`),
-	]);
+	const keyChoices = $derived(keyOptions(keypairs, registeredKeys));
 	const keySource = $derived(chosenKeySource === 'github' || chosenKeySource === 'paste' ? chosenKeySource : keyChoices.length ? 'mine' : 'paste');
 	const myKey = $derived(selectedKey !== null && keyChoices.includes(selectedKey) ? selectedKey : (keyChoices[0] ?? ''));
 	const cleanNote = $derived(note.trim());
@@ -262,7 +262,7 @@
 		const account = source === 'github' ? githubUsername.trim() : undefined;
 		const key = source === 'github' ? { github_username: githubUsername.trim() }
 			: source === 'paste' ? { ssh_public_key: pasted }
-			: myKey.startsWith('kp:') ? { key_name: myKey.slice(3) } : { key_id: myKey.slice(4) };
+			: keyReference(myKey);
 		void mutate(async (token, projectId) => {
 			let bookingKey = key;
 			let used: Parameters<typeof rememberGpuKeyChoice>[1] = { source, key: chosen, githubUsername: account };
@@ -380,41 +380,8 @@
 					ariaInvalid={noteInvalid} placeholder={editable ? t('reserve.notePlaceholder') : undefined} />
 			</Field>
 			{#if editable}
-				<fieldset class="space-y-2" disabled={blocked}>
-					<legend class="text-sm font-medium text-ink-1">{t('reserve.keySource')}</legend>
-					<div class="flex flex-wrap gap-x-4">
-						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'mine'} onchange={() => (chosenKeySource = 'mine')} />{t('keys.title')}</label>
-						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'paste'} onchange={() => (chosenKeySource = 'paste')} />{t('reserve.pastedKey')}</label>
-						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'github'} onchange={() => (chosenKeySource = 'github')} />{ti('gpuReservation.github')}</label>
-					</div>
-					{#if keySource === 'mine'}
-						<Field label={t('reserve.sshKeyField')} for="gpu-resident-key-id" required help={keypairs.length ? t('reserve.keypairLinked') : undefined}>
-							<SelectInput id="gpu-resident-key-id" name="ssh_key" value={myKey}
-								onchange={(event) => (selectedKey = (event.currentTarget as HTMLSelectElement).value)} required disabled={!keyChoices.length}>
-								{#if !keyChoices.length}<option value="">{t('keys.empty')}</option>{/if}
-								{#if keypairs.length}
-									<optgroup label={t('keys.openstackTitle')}>
-										{#each keypairs as keypair (keypair.name)}<option value={`kp:${keypair.name}`}>{keypair.name}</option>{/each}
-									</optgroup>
-								{/if}
-								{#if registeredKeys.length}
-									<optgroup label={t('keys.publicTitle')}>
-										{#each registeredKeys as key (key.key_id)}
-											<option value={`reg:${key.key_id}`}>{key.comment ? `${key.comment} · ` : ''}{key.key_type} {key.fingerprint}</option>
-										{/each}
-									</optgroup>
-								{/if}
-							</SelectInput>
-						</Field>
-					{:else if keySource === 'github'}
-						<GpuGithubKeys id="gpu-resident-github" bind:username={githubUsername} disabled={blocked} />
-					{:else}
-						<Field label={t('reserve.publicKey')} for="gpu-resident-public-key" required help={t('reserve.publicKeyHint')} error={publicKeyError}>
-							<TextareaInput id="gpu-resident-public-key" bind:value={publicKey} rows={3} maxlength={1400} required ariaInvalid={Boolean(publicKeyError)} />
-						</Field>
-						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" bind:checked={savePastedKey} />{t('keys.savePasted')}</label>
-					{/if}
-				</fieldset>
+				<GpuKeyPicker id="gpu-resident" {keypairs} {registeredKeys} bind:source={() => keySource, (value) => (chosenKeySource = value)}
+					bind:option={() => myKey, (value) => (selectedKey = value)} bind:githubUsername bind:publicKey bind:savePasted={savePastedKey} {publicKeyError} disabled={blocked} />
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<p class="flex-1 text-xs text-ink-2">{t('reserve.noOverlap')} {t('reserve.noteVisibility')} {t('reserve.accountNote')} {t('reserve.residentRules')}</p>
 					<Button variant="subtle" size="sm" disabled={saving} onclick={onopenkeys}>{t('keys.manage')}</Button>
@@ -424,6 +391,9 @@
 			{/if}
 			{#if editing?.can_manage}
 				<GpuAccessPanel reservation={editing} onopenvpn={editing.resident_id && vpnResidents.includes(editing.resident_id) ? onopenvpn : undefined} {statusLabel} {now} onopenkeys={editable ? undefined : onopenkeys} {onextended} {extending} embedded />
+				{#if keysOpen}
+					<GpuBookingKeys reservation={editing} {keypairs} {registeredKeys} {now} {onkeyregistered} onchanged={onextended} />
+				{/if}
 				{#if attachable && $auth.token && $auth.projectId}
 					{#if chosen && !residentCan(chosen, 'volumes')}
 						<section class="space-y-2" aria-label={powerText('loans.open')}>
