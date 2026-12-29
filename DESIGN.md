@@ -382,7 +382,7 @@ Personal booking reminders use one count link beside the profile, separate from 
 
 ### Project and service-role controls
 
-In separated system spaces, the sidebar, drawer and command palette omit high-performance computing reservations and workspace administration. Direct dashboard URLs show a localized explanation without mounting the management screen. The system console keeps inventory, but omits routine management actions on Personal and Accounts targets. Current workspace identity comes from the server-provided domain kind matched by ID, never the displayed label. Personal project labels remain editable from the account page.
+In separated system spaces, the sidebar, drawer and command palette omit high-performance computing reservations and workspace administration. Direct dashboard URLs show a localized explanation without mounting the management screen. The system console keeps inventory, but omits routine management actions on Personal and Accounts targets. Quota summaries retain their read-only domain rows without edit links; quota deep links use the same explanation before any editor can mount. Current workspace identity comes from the server-provided domain kind matched by ID, never the displayed label. Personal project labels remain editable from the account page.
 
 Role creation/rename composes `Field` and the existing inputs to preview canonical `area_grade`: lower-case each part and convert each whitespace run, including boundary whitespace, to `-`. Native protected roles and untouched legacy names remain readable. Preset preview is read-only; system-admin application uses an explicit confirmation and preserves existing IDs/assignments. The tree shows actual inference links, never a virtual default hierarchy.
 

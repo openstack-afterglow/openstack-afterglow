@@ -2,6 +2,8 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { auth } from '$lib/stores/auth';
+	import { isSeparatedKind } from '$lib/stores/separatedSpace';
+	import { t as tn } from '$lib/i18n/ns/nav';
 	import { domainQuotaSummary, SUMMARY_FIELDS, type DomainQuotaRow, type SummaryField } from '$lib/api/domainQuotaSummary';
 	import { quotaAmount, quotaFailure, quotaFieldLabel } from '$lib/components/iam/quotaMessages';
 	import { t } from '$lib/i18n/ns/admin-identity';
@@ -71,11 +73,11 @@
 		row.state === 'pending' ? t('quotaPage.loadingTotals') : value == null ? t('quotaPage.unknown') : quotaAmount(value);
 	const count = (row: DomainQuotaRow) => row.project_count === null ? t('quotaPage.unknown') : row.project_count.toLocaleString(intlLocale());
 	const href = (row: DomainQuotaRow) => `/admin/quotas?domain=${encodeURIComponent(row.id)}`;
-	// Account domains hold identities only; the server refuses their project quotas.
-	const openable = (row: DomainQuotaRow) => row.kind !== 'account';
+	const openable = (row: DomainQuotaRow) => !isSeparatedKind(row.kind);
 	function notes(row: DomainQuotaRow): string[] {
 		const result: string[] = [];
 		if (row.kind === 'account') result.push(t('quotaPage.identityOnly'));
+		else if (isSeparatedKind(row.kind)) result.push(tn('spaceUnavailable.title'));
 		else if (!row.managed) result.push(t('quotaPage.noDomainLimit'));
 		if (row.state === 'unavailable') result.push(t('quotaPage.totalsUnavailable'));
 		if (row.unread_projects) result.push(t('quotaPage.unreadProjects', { count: row.unread_projects.toLocaleString(intlLocale()) }));

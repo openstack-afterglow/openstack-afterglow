@@ -2802,9 +2802,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a898fdc6c499f07d257cd55275649b4d3ca7751d7d29bec89d25767b0ee5df91",
-  "reviewed_at": "2026-12-29T09:37:45Z",
-  "summary": "Issue 206: reviewed feature gates and regenerated the web release notes."
+  "source_sha256": "af668fcd9128445c1baca815ff522599f3d61bf18215cb4b0f51228eb56dc91b",
+  "reviewed_at": "2026-12-29T09:46:01Z",
+  "summary": "Issue 206: verified the admin quota inventory and direct URL gates."
 }
 ```
 <!-- architecture-review:end -->

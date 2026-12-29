@@ -8,6 +8,7 @@ import { t } from '$lib/i18n/ns/admin-identity';
 import { t as tw } from '$lib/i18n/ns/workspace-iam';
 import { t as tp } from '$lib/i18n/ns/compute-pools';
 import { t as gpuT } from '$lib/i18n/ns/gpu-quota-requests';
+import { t as tn } from '$lib/i18n/ns/nav';
 import AdminQuotasPage from '../AdminQuotasPage.svelte';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), goto: vi.fn(), names: vi.fn() }));
@@ -68,6 +69,25 @@ describe('system administrator quota page', () => {
 		expect(mocks.put).not.toHaveBeenCalled();
 	});
 
+	it.each(['personal', 'account'])('does not link to quota editing for a %s domain', async (kind) => {
+		rows = summary([domainRow('d-a', { name: 'Renamed space', kind, managed: false }), domainRow('d-b', { name: 'Personal' })]);
+		render(AdminQuotasPage);
+		await screen.findByText('Renamed space');
+		expect(screen.queryByRole('link', { name: 'Renamed space' })).toBeNull();
+		expect(screen.getByRole('link', { name: 'Personal' }).getAttribute('href')).toBe('/admin/quotas?domain=d-b');
+	});
+
+	it.each([['personal', 'p-a'], ['personal', ''], ['account', 'p-a'], ['account', '']])(
+		'explains why %s domain quota management at a direct URL is unavailable (project=%s)', async (kind, project) => {
+			rows = summary([domainRow('d-a', { kind, managed: false })]);
+			render(AdminQuotasPage, { domain: 'd-a', project });
+			await screen.findByText(tn('spaceUnavailable.title'));
+			expect(mocks.get.mock.calls.some(([path]) => path === '/api/v1/admin/quotas/p-a' || path === '/api/v1/admin/domains/d-a/quotas')).toBe(false);
+			expect(mocks.get.mock.calls.some(([path]) => path.startsWith('/api/v1/admin/domain-quotas/d-a/projects'))).toBe(false);
+			expect(mocks.names).not.toHaveBeenCalled();
+		},
+	);
+
 	it('shows unread stored limits as unknown, never as unlimited or not set', async () => {
 		rows = summary([domainRow('d-a', { limits: null, allocated: null, in_use: null, state: 'unavailable' })], { limits_available: false });
 		render(AdminQuotasPage);
@@ -100,14 +120,6 @@ describe('system administrator quota page', () => {
 		expect(edit.getAttribute('href')).toBe('/admin/quotas?domain=d-a&project=p-a');
 		expect((await screen.findByLabelText(tw('field.cores')) as HTMLInputElement).value).toBe('100');
 		expect(screen.queryByTestId('quota-compute-cores')).toBeNull();
-	});
-
-	it('does not offer a domain limit for a personal domain', async () => {
-		rows = summary([domainRow('d-a', { kind: 'personal', managed: false, state: 'unmanaged' })]);
-		render(AdminQuotasPage, { domain: 'd-a' });
-		await screen.findByText(t('quotaPage.domainNotManaged'));
-		await screen.findByRole('link', { name: t('quotaPage.editQuotaFor', { name: 'Alpha' }) });
-		expect(mocks.get.mock.calls.some(([path]) => path === '/api/v1/admin/domains/d-a/quotas')).toBe(false);
 	});
 
 	it('refuses to edit a project that belongs to another domain', async () => {

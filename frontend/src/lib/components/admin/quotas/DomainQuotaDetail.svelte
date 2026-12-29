@@ -3,6 +3,8 @@
 	import { get } from 'svelte/store';
 	import { goto } from '$app/navigation';
 	import { auth } from '$lib/stores/auth';
+	import { isSeparatedKind } from '$lib/stores/separatedSpace';
+	import SpaceFeatureNotice from '../../SpaceFeatureNotice.svelte';
 	import { domainQuotaSummary, PROJECT_PAGE, SUMMARY_FIELDS, type DomainProjectQuotaPage, type DomainProjectQuotaRow, type SummaryField } from '$lib/api/domainQuotaSummary';
 	import { createAdminQuotasController } from '$lib/stores/adminQuotasController.svelte';
 	import { quotaAmount, quotaFailure, quotaFieldLabel } from '$lib/components/iam/quotaMessages';
@@ -62,11 +64,13 @@
 			kind = '';
 		}
 	}
-	const managed = $derived(kind === null ? null : kind !== 'account' && kind !== 'personal' && kind !== '');
+	const separated = $derived(isSeparatedKind(kind ?? undefined));
+	const managed = $derived(!!kind && !separated);
 	function turn(next: number) { offset = next; void load(); }
-	onMount(() => { ctrl.selectedDomainId = domainId; void ctrl.loadDomains(); void ctrl.loadProjects(); void loadKind(); });
+	onMount(() => { ctrl.selectedDomainId = domainId; void ctrl.loadDomains(); void loadKind(); });
+	$effect(() => { if (managed) untrack(() => void ctrl.loadProjects()); });
 	// The list is read again when an edit is left, so it shows the new limits.
-	$effect(() => { if (!project) untrack(() => void load()); });
+	$effect(() => { if (managed && !project) untrack(() => void load()); });
 	onDestroy(() => { generation++; });
 
 	const listHref = $derived(`/admin/quotas?domain=${encodeURIComponent(domainId)}`);
@@ -102,21 +106,23 @@
 <div class="space-y-4">
 	<div class="flex flex-wrap items-center gap-2">
 		<Button variant="ghost" size="sm" href="/admin/quotas">{t('quotaPage.backToDomains')}</Button>
-		{#if project}<Button variant="ghost" size="sm" href={listHref}>{t('quotaPage.backToProjects', { name: domainName })}</Button>{/if}
+		{#if project && managed}<Button variant="ghost" size="sm" href={listHref}>{t('quotaPage.backToProjects', { name: domainName })}</Button>{/if}
 	</div>
 	<h2 class="break-all text-lg font-semibold text-ink-0">{project ? `${domainName} / ${projectName}` : domainName}</h2>
 
-	{#if project}
+	{#if separated}
+		<SpaceFeatureNotice />
+	{:else if kind === null}
+		<LoadingState variant="section" />
+	{:else if !managed}
+		<Alert tone="warning">{t('quotaPage.unavailable')}</Alert>
+	{:else if project}
 		{#if foreign}<Alert tone="warning">{t('quotaPage.projectDomainMismatch')}</Alert>
 		{:else if ctrl.loading}<LoadingState variant="section" />
 		{:else}{#key project}<ProjectQuotaEditorPanel projectId={project} />{/key}{/if}
 	{:else}
-		{#if managed}
-			<section><DomainBudgetEditor {domainId} embedded /></section>
-			<p class="text-sm"><a class="inline-flex min-h-11 items-center underline" href={`/admin/domains/${encodeURIComponent(domainId)}?tab=compute`}>{t('quotaPage.computePools')}</a></p>
-		{:else if managed === false && kind}
-			<Alert tone="info">{t('quotaPage.domainNotManaged')}</Alert>
-		{/if}
+		<section><DomainBudgetEditor {domainId} embedded /></section>
+		<p class="text-sm"><a class="inline-flex min-h-11 items-center underline" href={`/admin/domains/${encodeURIComponent(domainId)}?tab=compute`}>{t('quotaPage.computePools')}</a></p>
 
 		<section class="space-y-3 border-t border-line pt-4" aria-labelledby="domain-project-quotas">
 			<div class="flex flex-wrap items-center gap-2">
