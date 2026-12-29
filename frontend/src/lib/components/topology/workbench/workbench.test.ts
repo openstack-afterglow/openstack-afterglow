@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TopologyData, TopologyNetwork } from '$lib/types/topology';
 import type { SecurityGroupRule } from '$lib/types/securityGroup';
 import { checkConnectivity, type Endpoint } from './connectivity';
-import { buildWorkbench, scene, PAGE_SIZE, cablePath } from './model';
+import { buildWorkbench, scene, PAGE_SIZE, cablePath, bestColumns } from './model';
 
 function net(id: string, octet = 1): TopologyNetwork {
 	return { id, name: id, status: 'ACTIVE', project_id: 'p', domain_id: 'd', is_external: false, is_shared: false,
@@ -44,6 +44,12 @@ describe('tarsus-topology-workbench', () => {
 		expect(m.parent.get('project:orphan')).toBe('domain:');
 		expect(m.links.get('a')?.[0].node).toBe('instance:vm');
 		expect(cablePath({ x: 10, y: 20 }, { x: 90, y: 100 }, 0)).toBe('M 10 20 V 82 H 90 V 100');
+	});
+	it('chooses columns for the surface and routes lower rows through the gap', () => {
+		expect(bestColumns(6, true, 372, 420)).toBeLessThan(3);
+		expect(bestColumns(12, true, 1270, 765)).toBeGreaterThan(3);
+		expect(bestColumns(0, false, 0, 0)).toBe(3);
+		expect(cablePath({ x: 100, y: 96 }, { x: 400, y: 300 }, 0, 280)).toBe('M 100 96 V 108 H 280 V 282 H 400 V 300');
 	});
 	it('requires both directional policies and checks port ranges', () => {
 		const [a, b] = pair();

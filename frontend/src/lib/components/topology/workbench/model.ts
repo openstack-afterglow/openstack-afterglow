@@ -85,10 +85,32 @@ export function scene(model: Workbench, focus: string, page: number) {
 
 export const CARD_W = 196, CARD_H = 68, GRID = 16;
 export type Point = { x: number; y: number };
-export function position(index: number, switched: boolean): Point {
-	return { x: 24 + index % 3 * (switched ? 264 : 224), y: (switched ? 180 : 28) + Math.floor(index / 3) * (switched ? 120 : 96) };
+const slotW = (switched: boolean) => switched ? 264 : 224;
+const slotH = (switched: boolean) => switched ? 120 : 96;
+export function position(index: number, switched: boolean, columns = 3): Point {
+	return { x: 24 + index % columns * slotW(switched), y: (switched ? 180 : 28) + Math.floor(index / columns) * slotH(switched) };
 }
-export function cablePath(a: Point, b: Point, slot: number) {
+/** The switch card sits centred above its peers. */
+export function anchorPosition(columns = 3): Point {
+	return { x: 24 + ((columns - 1) * slotW(true)) / 2, y: 28 };
+}
+/** Column count that shows `count` cards largest in the given surface; ties go to fewer columns. */
+export function bestColumns(count: number, switched: boolean, width: number, height: number): number {
+	if (!width || !height) return 3;
+	let best = 1, zoom = 0;
+	for (let columns = 1; columns <= Math.max(1, Math.min(count, 6)); columns++) {
+		const last = position(columns - 1, switched, columns), bottom = position(Math.max(0, count - 1), switched, columns);
+		const fit = Math.min(1.25, width / (last.x + CARD_W + 24), height / (bottom.y + CARD_H + 24));
+		if (fit > zoom + .001) { best = columns; zoom = fit; }
+	}
+	return best;
+}
+/**
+ * Orthogonal cable from the switch to a peer. A peer below the first row is reached through the
+ * gap left of its card, so the cable never runs behind another card.
+ */
+export function cablePath(a: Point, b: Point, slot: number, gutter?: number) {
 	const y = Math.max(a.y, b.y - 18 - (slot % 4) * 7);
-	return `M ${a.x} ${a.y} V ${y} H ${b.x} V ${b.y}`;
+	if (gutter === undefined) return `M ${a.x} ${a.y} V ${y} H ${b.x} V ${b.y}`;
+	return `M ${a.x} ${a.y} V ${a.y + 12 + (slot % 6) * 5} H ${gutter} V ${y} H ${b.x} V ${b.y}`;
 }
