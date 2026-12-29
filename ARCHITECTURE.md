@@ -2808,9 +2808,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fe23b2ccc161c59852cbd07bdb4dc2e276037f53862669e2e50a94f50de59032",
-  "reviewed_at": "2026-12-29T11:25:08Z",
-  "summary": "Regenerated release notes data reviewed for the 1.58.41 release branch"
+  "source_sha256": "068617d0fe887a7f1b8478287155a675585a254d8760cb794f5ccf77dd41b51a",
+  "reviewed_at": "2026-12-29T11:26:14Z",
+  "summary": "Release 1.58.41: space gating, MCP finish, table header order"
 }
 ```
 <!-- architecture-review:end -->
