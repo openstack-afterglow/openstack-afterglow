@@ -795,10 +795,11 @@ async def require_domain_manager(token_info: dict = Depends(get_token_info)) -> 
     context = await asyncio.to_thread(domain_context, token_info["user_id"], token_info["domain_id"])
     from app.services import space_policy
 
-    await space_policy.require_principal(context)
+    scoped = {**token_info, **context}
+    await space_policy.require_principal(scoped)
     if not context["is_domain_manager"]:
         raise HTTPException(status_code=403, detail="Default project manager authority is required")
-    return {**token_info, **context}
+    return scoped
 
 
 async def require_project_manager(
