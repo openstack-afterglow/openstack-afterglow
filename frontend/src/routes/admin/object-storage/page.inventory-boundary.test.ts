@@ -58,6 +58,30 @@ describe.each([true, false])('administrator Swift account inventory (desktop=%s)
 		expect(mocks.get).toHaveBeenCalledWith('/api/v1/admin/object-storage?include_quarantine=true&include_trash=true&include_deleted=true', 'human-token', 'project-a', expect.any(Object));
 	});
 
+	it('retains settled rows and totals when refresh fails', async () => {
+		render(Page);
+		await screen.findAllByRole('link', { name: 'same-name' });
+		const totals = screen.getByTestId('inventory-totals');
+		mocks.get.mockRejectedValueOnce(new Error('refresh unavailable'));
+		await fireEvent.click(screen.getByRole('button', { name: '지금 새로고침' }));
+		await screen.findByText(/refresh unavailable/);
+		expect(screen.getAllByRole('link', { name: 'same-name' })).toHaveLength(2);
+		expect(screen.getByTestId('inventory-totals')).toBe(totals);
+	});
+
+	it('discards responses from the previous login', async () => {
+		const old = Promise.withResolvers<{ items: typeof buckets; project_count: number; partial: boolean; unavailable_projects: [] }>();
+		mocks.get.mockReturnValueOnce(old.promise);
+		render(Page);
+		await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
+		mocks.get.mockResolvedValueOnce({ items: [{ ...buckets[0], name: 'new-bucket' }], project_count: 1, partial: false, unavailable_projects: [] });
+		auth.update(value => ({ ...value, sessionId: 'different-login' }));
+		await screen.findByRole('link', { name: 'new-bucket' });
+		old.resolve({ items: buckets, project_count: 2, partial: false, unavailable_projects: [] });
+		await old.promise;
+		expect(screen.queryByRole('link', { name: 'same-name' })).toBeNull();
+	});
+
 	it('never deletes the same-name bucket through a foreign row and sends the current row exact owner', async () => {
 		render(Page);
 		await screen.findAllByRole('link', { name: 'same-name' });

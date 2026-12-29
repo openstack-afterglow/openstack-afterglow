@@ -13,7 +13,8 @@
 	import { auth } from '$lib/stores/auth';
 	import { api as baseApi, ApiError } from '$lib/api/client';
 	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
-	const api = createAdminInventoryApi(baseApi);
+	import { adminInventoryScope } from '$lib/stores/adminInventoryScope';
+	let api = createAdminInventoryApi(baseApi);
 
 	import type { SwiftContainer } from '$lib/types/common';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -63,7 +64,7 @@
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 
-	const owner = $derived($authDisplayContext.key);
+	const owner = $derived(JSON.stringify([$authDisplayContext.key, $adminInventoryScope.revision]));
 	let lane: CoalescedRefresh | undefined;
 	let controller = new AbortController();
 	const owns = (requestOwner: string) => api.isCurrent() && requestOwner === owner;
@@ -142,7 +143,8 @@
 	$effect(() => {
 		const requestOwner = owner;
 		untrack(() => {
-			controller.abort(); lane?.dispose();
+			api.dispose(); controller.abort(); lane?.dispose();
+			api = createAdminInventoryApi(baseApi);
 			controller = new AbortController();
 			const signal = controller.signal;
 			lane = createCoalescedRefresh(force => load(requestOwner, signal, force));

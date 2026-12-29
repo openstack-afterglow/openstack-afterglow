@@ -2816,9 +2816,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f93050d9a3b3a829e2678a1a55c29b879240afe935afbfbcfe7ee40be9c1d84c",
-  "reviewed_at": "2026-12-29T17:07:16Z",
-  "summary": "Reviewed Swift admin inventory snapshots, projectless read scope and mutations"
+  "source_sha256": "8ca5867fb11e8907ed985ea15d074a1b058f73433cbd71dfba519c00feb8fd9b",
+  "reviewed_at": "2026-12-29T17:20:27Z",
+  "summary": "Reviewed Swift scope changes and tested retained snapshots, stale replies, and release notes generation"
 }
 ```
 <!-- architecture-review:end -->
