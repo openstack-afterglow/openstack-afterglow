@@ -232,3 +232,15 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/select-project`
 - `/settings`
 - `/signup`
+
+## Issue #212: header order review (source read, partial)
+
+Header order was compared with row cells by reading the source for the tables whose column keys live elsewhere or are conditional. No order mismatch was found in the tables that could be compared. This is not a rendered check, apart from the admin instances and volume recovery tables covered by tests.
+
+Not verified for semantic order, so treat as open:
+
+- Palimpsest Asset Search (Hub, packages, environments) and Hub artifacts (layers, builds, exports).
+- Palimpsest package inventory (the `size` header against the latest-push cell) and package versions.
+- Waygate client and attachment tables.
+- Object trash, recent instances (IP and flavor cells), Windows setup, admin groups (domain column), project usage, chat rate buckets.
+- Any other dynamic or child-component composition not listed in the tests.
