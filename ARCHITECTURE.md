@@ -2808,9 +2808,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a4eb57e600c3cffa04dcfdb930a9d73e87703580b7b8176a53f0b91d2220f449",
-  "reviewed_at": "2026-12-29T10:23:21Z",
-  "summary": "1.58.41 통합: MCP afterglow_reservation_finish(카탈로그 5, key_add는 4 유지)와 개인 공간 기능 제한(space_policy)"
+  "source_sha256": "56db4d03afa748a6f910a20f9fc35f1d03f988347522ccff1c8fda1777c8cc19",
+  "reviewed_at": "2026-12-29T11:04:51Z",
+  "summary": "Table header/cell alignment fix reviewed for the 1.58.41 release branch"
 }
 ```
 <!-- architecture-review:end -->
