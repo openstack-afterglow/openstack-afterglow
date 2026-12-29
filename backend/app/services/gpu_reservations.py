@@ -39,6 +39,7 @@ from app.services import (
     identity_roles,
     nova,
     reservation_compute,
+    space_policy,
 )
 from app.services import (
     gpu_booking_access_window as access_window,
@@ -1575,6 +1576,13 @@ async def _advance_reservation(row: GpuReservation, now: datetime) -> None:
     if row.status == "active" and row.ends_at <= _db_time(now):
         await _claim_end(row, now, "gpu_reservation_ended_instance_left_running")
         return
+    if row.status in {
+        "provisioning",
+        "starting",
+        "unknown",
+        "preempting",
+    } and not await space_policy.allows_deferred_work(row.domain_id):
+        return
     if row.status in {"provisioning", "starting", "unknown"}:
         await _reconcile_instance(row, now)
         return
@@ -1609,6 +1617,10 @@ async def _advance_reservation(row: GpuReservation, now: datetime) -> None:
         )
         return
     if row.starts_at > _db_time(now + timedelta(minutes=10)):
+        return
+    # A booking left in a system space stays as data but never starts a server. An unreadable
+    # space is left untouched and retried on the next pass.
+    if not await space_policy.allows_deferred_work(row.domain_id):
         return
     claimed = await _transition(
         row.reservation_id,

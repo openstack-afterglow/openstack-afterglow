@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSeparatedFeaturePath, separatedSpace } from '$lib/stores/separatedSpace';
 	import { t } from '$lib/i18n/ns/shell';
 	import { t as tn } from '$lib/i18n/ns/nav';
 	import { t as tw } from '$lib/i18n/ns/workspace-selector';
@@ -48,6 +49,7 @@
 
 	function isItemVisible(item: NavItem): boolean {
 		if (mockupProfile && !isMockupPathAllowed(mockupProfile, item.href)) return false;
+		if ($separatedSpace && isSeparatedFeaturePath(item.href)) return false;
 		if (item.capability === 'domainManager' && !$canManageDomain) return false;
 		if (item.capability === 'projectManagement' && !$canManageOrganizationProjects) return false;
 		if (!isBetaVisible(item.beta)) return false;

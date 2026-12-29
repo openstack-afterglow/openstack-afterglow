@@ -176,6 +176,18 @@ def make_token_info(
 
 
 @pytest.fixture(autouse=True)
+def _ordinary_spaces(monkeypatch):
+    """Native fakes without a domain directory describe ordinary (legacy) spaces to the feature gate.
+
+    ``tests/test_space_policy*.py`` replace these two readers with their own directory.
+    """
+    from app.services import space_policy
+
+    monkeypatch.setattr(space_policy, "_read_domain_kind", lambda domain_id: "legacy")
+    monkeypatch.setattr(space_policy, "_read_project_domain", lambda project_id: "ordinary-domain")
+
+
+@pytest.fixture(autouse=True)
 def _restore_global_session_factory(monkeypatch):
     """`close_db` keeps the factory, so a test that called `init_db` would hand its database to later tests."""
     from app import database

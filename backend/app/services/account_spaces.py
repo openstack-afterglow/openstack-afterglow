@@ -11,6 +11,7 @@ from functools import wraps
 from fastapi import HTTPException
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.database import get_session_factory
 from app.models.account_spaces import PersonalProjectIntent, SharedDomainIntent
 
@@ -32,7 +33,25 @@ def _complete(fn):
     return call
 
 
+def configured_domain_kind(domain_id):
+    """The kind the operator configured for this exact domain id (``auth.providers[*].native_mapping``)."""
+    auth = getattr(get_settings(), "auth", None)
+    for provider in list(getattr(auth, "providers", {}).values()):
+        pin = getattr(provider, "native_mapping", None)
+        if pin is None or not domain_id:
+            continue
+        if pin.account_domain_id == domain_id:
+            return "account"
+        if pin.personal_domain_id == domain_id:
+            return "personal"
+    return None
+
+
 def domain_kind(domain):
+    """``account``, ``personal``, ``organization`` or ``legacy`` for one native domain."""
+    configured = configured_domain_kind(_field(domain, "id"))
+    if configured:
+        return configured
     marker = _field(domain, "afterglow_domain_kind")
     name = str(_field(domain, "name", "")).casefold()
     # An unmanaged reserved name is fenced too, never treated as an organization.

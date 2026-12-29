@@ -8,6 +8,7 @@ import { t } from '$lib/i18n/ns/admin-identity';
 import { t as tw } from '$lib/i18n/ns/workspace-iam';
 import { t as tp } from '$lib/i18n/ns/compute-pools';
 import { t as gpuT } from '$lib/i18n/ns/gpu-quota-requests';
+import { t as tn } from '$lib/i18n/ns/nav';
 import AdminQuotasPage from '../AdminQuotasPage.svelte';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), goto: vi.fn(), names: vi.fn() }));
@@ -28,13 +29,14 @@ const request = { id: '11111111111111111111111111111111', domain_id: 'd-b', proj
 
 let queue: { items: unknown[]; next_cursor: string | null };
 let projectQuota: Record<string, unknown>;
+let queueDomainKind: 'personal' | 'account' | 'organization' | 'legacy' | undefined;
 let rows: ReturnType<typeof summary>;
 
 function answer(path: string) {
 	if (path.startsWith('/api/v1/admin/gpu-quota-requests?')) return Promise.resolve(queue);
 	if (path.startsWith('/api/v1/admin/domain-quotas/d-a/projects')) return Promise.resolve(projectPage);
 	if (path.startsWith('/api/v1/admin/domain-quotas')) return Promise.resolve(rows);
-	if (path === '/api/v1/admin/domains') return Promise.resolve({ items: [{ id: 'd-a', name: 'Domain A', enabled: true }, { id: 'd-b', name: 'Domain B', enabled: true }] });
+	if (path === '/api/v1/admin/domains') return Promise.resolve({ items: [{ id: 'd-a', name: 'Domain A', enabled: true }, { id: 'd-b', name: 'Domain B', enabled: true, kind: queueDomainKind }] });
 	if (path === '/api/v1/admin/domains/d-a/quotas') return Promise.resolve(budgets('d-a', { ceilings: { cores: 100 } }));
 	if (path.endsWith('/compute-pool')) return Promise.resolve({ domain_id: path.split('/')[5], state: 'unmanaged', revision: 0, enabled: false, limits: {}, project_limits: {}, usage: {}, available: {}, projects: [], policy_ready: false, control_scope: 'afterglow', gpu_profiles: [] });
 	if (path === '/api/v1/admin/quotas/p-a') return Promise.resolve(projectQuota);
@@ -48,6 +50,7 @@ describe('system administrator quota page', () => {
 		auth.set({ ...originalAuth, token: 'token', userId: 'admin', projectId: 'admin-project', domainId: 'admin-domain', identityDomainId: 'admin-domain', isSystemAdmin: true, sessionId: 'quota-session' });
 		authReady.set(true);
 		queue = { items: [], next_cursor: null };
+		queueDomainKind = 'organization';
 		rows = summary();
 		projectQuota = { compute: { cores: { limit: 8, in_use: 6 }, ram: { limit: 16384, in_use: 2048 } }, volume: null, network: null, file_storage: null };
 		mocks.names.mockResolvedValue({ failed: false, projects: [{ id: 'p-a', name: 'Alpha', domain_id: 'd-a' }, { id: 'p-b', name: 'Beta', domain_id: 'd-b' }] });
@@ -68,6 +71,25 @@ describe('system administrator quota page', () => {
 		expect(mocks.put).not.toHaveBeenCalled();
 	});
 
+	it.each(['personal', 'account'])('does not link to quota editing for a %s domain', async (kind) => {
+		rows = summary([domainRow('d-a', { name: 'Renamed space', kind, managed: false }), domainRow('d-b', { name: 'Personal' })]);
+		render(AdminQuotasPage);
+		await screen.findByText('Renamed space');
+		expect(screen.queryByRole('link', { name: 'Renamed space' })).toBeNull();
+		expect(screen.getByRole('link', { name: 'Personal' }).getAttribute('href')).toBe('/admin/quotas?domain=d-b');
+	});
+
+	it.each([['personal', 'p-a'], ['personal', ''], ['account', 'p-a'], ['account', '']])(
+		'explains why %s domain quota management at a direct URL is unavailable (project=%s)', async (kind, project) => {
+			rows = summary([domainRow('d-a', { kind, managed: false })]);
+			render(AdminQuotasPage, { domain: 'd-a', project });
+			await screen.findByText(tn('spaceUnavailable.title'));
+			expect(mocks.get.mock.calls.some(([path]) => path === '/api/v1/admin/quotas/p-a' || path === '/api/v1/admin/domains/d-a/quotas')).toBe(false);
+			expect(mocks.get.mock.calls.some(([path]) => path.startsWith('/api/v1/admin/domain-quotas/d-a/projects'))).toBe(false);
+			expect(mocks.names).not.toHaveBeenCalled();
+		},
+	);
+
 	it('shows unread stored limits as unknown, never as unlimited or not set', async () => {
 		rows = summary([domainRow('d-a', { limits: null, allocated: null, in_use: null, state: 'unavailable' })], { limits_available: false });
 		render(AdminQuotasPage);
@@ -87,11 +109,21 @@ describe('system administrator quota page', () => {
 		await screen.findByRole('heading', { name: gpuT('queueTitle') });
 		await screen.findByText('approved-gpu');
 		expect(screen.queryByRole('region', { name: tp('title') })).toBeNull();
-		await fireEvent.click(screen.getByRole('button', { name: gpuT('openDomain') }));
+		await fireEvent.click(await screen.findByRole('button', { name: gpuT('openDomain') }));
 		await waitFor(() => expect(mocks.get).toHaveBeenCalledWith('/api/v1/admin/domains/d-b/compute-pool', 'token', 'admin-project', { cache: 'no-store' }));
 		expect(screen.getByRole('link', { name: tp('managePools') }).getAttribute('href')).toBe('/admin/domains/d-b?tab=compute');
 		expect(mocks.put).not.toHaveBeenCalled();
 		expect(mocks.post).not.toHaveBeenCalled();
+	});
+
+	it.each(['personal', 'account', undefined] as const)('keeps rejection but not approval or management for an old %s request', async (kind) => {
+		queueDomainKind = kind;
+		queue = { items: [request], next_cursor: null };
+		render(AdminQuotasPage, { tab: 'gpu' });
+		await screen.findByRole('button', { name: gpuT('reject') });
+		await waitFor(() => expect(mocks.get.mock.calls.some(([path]) => path === '/api/v1/admin/domains')).toBe(true));
+		expect(screen.queryByRole('button', { name: gpuT('fulfill') })).toBeNull();
+		expect(screen.queryByRole('button', { name: gpuT('openDomain') })).toBeNull();
 	});
 
 	it('shows a domain limit and the projects of the domain with an edit link each', async () => {
@@ -100,14 +132,6 @@ describe('system administrator quota page', () => {
 		expect(edit.getAttribute('href')).toBe('/admin/quotas?domain=d-a&project=p-a');
 		expect((await screen.findByLabelText(tw('field.cores')) as HTMLInputElement).value).toBe('100');
 		expect(screen.queryByTestId('quota-compute-cores')).toBeNull();
-	});
-
-	it('does not offer a domain limit for a personal domain', async () => {
-		rows = summary([domainRow('d-a', { kind: 'personal', managed: false, state: 'unmanaged' })]);
-		render(AdminQuotasPage, { domain: 'd-a' });
-		await screen.findByText(t('quotaPage.domainNotManaged'));
-		await screen.findByRole('link', { name: t('quotaPage.editQuotaFor', { name: 'Alpha' }) });
-		expect(mocks.get.mock.calls.some(([path]) => path === '/api/v1/admin/domains/d-a/quotas')).toBe(false);
 	});
 
 	it('refuses to edit a project that belongs to another domain', async () => {

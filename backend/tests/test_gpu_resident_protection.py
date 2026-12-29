@@ -14,7 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from app.api import deps
+from app.api import deps, space_deps
 from app.api.compute import gpu_reservations as routes
 from app.config import get_settings
 from app.models.activity import ActivityLog
@@ -455,6 +455,7 @@ async def test_the_endpoints(env):
     app = FastAPI()
     app.include_router(routes.router)
     app.dependency_overrides[deps.require_domain_manager] = lambda: MANAGER
+    app.dependency_overrides[space_deps.require_reservation_space] = lambda: None
     app.dependency_overrides[deps.get_os_conn] = lambda: env.cloud
     body = {"resident_ids": [RID], "snapshot_daily": 3, "backup_weekly": 2}
     async with AsyncClient(transport=ASGITransport(app), base_url="http://test") as client:

@@ -20,6 +20,7 @@ from app.services import (
     keystone,
     mail_delivery,
     nova,
+    space_policy,
     volume_transfers,
 )
 from app.services import gpu_booking_access_window as access_window
@@ -484,6 +485,8 @@ async def _one(row, resident, booking, now):
         row.release_requested or not booking or booking.status != "active" or booking.ends_at <= base._db_time(now)
     )
     try:
+        if not releasing and not await space_policy.allows_deferred_work(row.domain_id):
+            return
         if releasing and _access_closing(row, booking, now):
             await _save(row, now)
             return

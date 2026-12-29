@@ -21,7 +21,7 @@ from sqlalchemy import select
 
 from app.api.common.errors import public_service_error
 from app.models.domain_quotas import DomainQuotaOperation, DomainQuotaPolicy
-from app.services import domain_quotas, identity_directory, keystone
+from app.services import domain_quotas, identity_directory, keystone, space_policy
 from app.services.cache import cached_call
 
 _logger = logging.getLogger(__name__)
@@ -118,7 +118,12 @@ async def summary(conn, *, domain_ids=None, refresh=False, wait=WAIT_SECONDS) ->
     if projects is not None:
         for project in directory["items"]:
             projects[project["domain_id"]].append(project)
-    wanted = [row for row in directory["domains"] if domain_ids is None or row["id"] in domain_ids]
+    # System spaces offer no quota management, so they are not listed at all.
+    wanted = [
+        row
+        for row in directory["domains"]
+        if row["kind"] not in _UNMANAGED and (domain_ids is None or row["id"] in domain_ids)
+    ]
     tasks = {}
     if projects is not None:
         for row in wanted:
@@ -167,8 +172,8 @@ async def project_page(conn, domain_id: str, *, offset: int = 0, limit: int = PR
         if not directory["domains_complete"]:
             raise public_service_error(503, "quota_domain_directory_unavailable")
         raise HTTPException(404, "domain_not_found")
-    if domain["kind"] == "account":
-        raise HTTPException(403, "account_domain_is_identity_only")
+    if domain["kind"] in _UNMANAGED:
+        raise HTTPException(403, space_policy.UNAVAILABLE)
     own = sorted(
         (project for project in directory["items"] if project["domain_id"] == domain_id),
         key=lambda project: (project["name"].casefold(), project["id"]),

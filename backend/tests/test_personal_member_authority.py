@@ -27,7 +27,7 @@ async def test_personal_member_can_enter_only_own_workspace_and_cannot_lose_prim
     assert project["domain_id"] not in {d["id"] for d in domain_projects.accessible_domains("member")}
     access = await project_service.get_project_access(project["id"], "foreign")
     assert access == {"is_owner": False, "is_manager": False, "roles": ["member"]}
-    assert await project_service.can_create_project("foreign", project["domain_id"])
+    assert not await project_service.can_create_project("foreign", project["domain_id"])
     connection = keystone.get_admin_project_connection()
     connection.identity = SimpleNamespace(
         domains=directory.ks.domains,
@@ -138,7 +138,7 @@ async def test_legacy_personal_owner_cannot_add_reader_through_managed_editor(di
                 project["id"], "foreign", [rid("project_owner"), rid("reader")], actor, _mutation=snapshot
             )
     assert denied.value.status_code == 403
-    assert denied.value.detail == "personal_project_roles_are_fixed"
+    assert denied.value.detail == "space_feature_unavailable"
     assert project_service._direct_ids(directory.ks.role_assignments.list(project=project["id"]), "foreign") == {
         rid("project_owner")
     }

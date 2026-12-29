@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { separatedSpace } from '$lib/stores/separatedSpace';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { Alert, Button, Pill } from '$lib/components/ui';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -95,7 +96,7 @@
 			{#if locked}<Alert flat tone="danger">{t('locked')}</Alert>{/if}
 			{#if schedule.source === 'gpu-reservation' && !residentLimit}
 				<Alert flat tone="info">{t(schedule.expires_at ? 'reservationManaged' : 'neverHelp')}</Alert>
-				<Button href="/dashboard/compute/gpu-reservations" variant="outline" size="sm" class="min-h-11 whitespace-normal">{t('reservationManage')}</Button>
+				{#if !$separatedSpace}<Button href="/dashboard/compute/gpu-reservations" variant="outline" size="sm" class="min-h-11 whitespace-normal">{t('reservationManage')}</Button>{/if}
 			{:else if !canWrite}
 				<p class="text-sm text-ink-2">{t('readonly')}</p>
 			{:else}

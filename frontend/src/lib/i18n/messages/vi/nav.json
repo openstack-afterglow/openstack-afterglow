@@ -181,5 +181,7 @@
 	"items.domainStats": "Thống kê miền",
 	"items.accountApiAccess": "Thông tin xác thực API",
 	"items.gpuReservationsSearch": "Đặt chỗ GPU GPU reservations HPC",
-	"items.iamQuotas": "Hạn mức dự án"
+	"items.iamQuotas": "Hạn mức dự án",
+	"spaceUnavailable.title": "Tính năng không có trong không gian làm việc này",
+	"spaceUnavailable.body": "Tính năng đặt trước tài nguyên điện toán hiệu năng cao và quản lý dự án hoặc miền không có trong dự án cá nhân hay các miền Personal và Accounts. Hãy chuyển sang không gian làm việc của tổ chức để sử dụng các tính năng này."
 }

@@ -145,7 +145,7 @@ class PromotionIntegrationTests(unittest.TestCase):
         current_lock = (repo_root / "deploy/kolla/operator/uv.lock").read_text(encoding="utf-8")
 
         # Override drover source to point to local sibling repo
-        repo_url = f"file://{self.sibling_repo.resolve()}"
+        repo_url = self.sibling_repo.resolve().as_uri()
         v22_sha = self._git("rev-parse", "v0.2.22^{commit}", cwd=self.sibling_repo).strip()
         patched_pyproject = re.sub(
             r'drover = \{[^\}]+\}',
@@ -196,7 +196,7 @@ class PromotionIntegrationTests(unittest.TestCase):
         self._assert_promotion("v0.2.23")
 
     def _assert_promotion(self, release_tag: str) -> None:
-        repo_url = f"file://{self.sibling_repo.resolve()}"
+        repo_url = self.sibling_repo.resolve().as_uri()
         orig_services = dict(_PROMOTER.SERVICES)
         _PROMOTER.SERVICES["drover"] = _PROMOTER.Service("drover", repo_url)
         try:

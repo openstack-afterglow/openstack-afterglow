@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.api import space_deps
 from app.api.deps import get_admin_os_conn, require_admin, require_domain_manager
 from app.api.identity.iam import IamRoute
 from app.services import vpn_reserved_ranges as svc
@@ -52,13 +53,17 @@ async def _existing_domain(conn, domain_id: str) -> None:
 DomainId = Annotated[str, Path(min_length=1, max_length=64)]
 
 
-@router.get("/admin/domains/{domain_id}/vpn-reserved-ranges")
+@router.get(
+    "/admin/domains/{domain_id}/vpn-reserved-ranges", dependencies=[Depends(space_deps.require_managed_domain_path)]
+)
 async def admin_view(domain_id: DomainId, conn=Depends(get_admin_os_conn)):
     await _existing_domain(conn, domain_id)
     return await svc.policy_view(domain_id)
 
 
-@router.put("/admin/domains/{domain_id}/vpn-reserved-ranges")
+@router.put(
+    "/admin/domains/{domain_id}/vpn-reserved-ranges", dependencies=[Depends(space_deps.require_managed_domain_path)]
+)
 async def admin_update(
     req: VpnReservedRangesUpdate,
     domain_id: DomainId,

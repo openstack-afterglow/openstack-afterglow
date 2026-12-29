@@ -728,6 +728,12 @@ graph LR
 
 ### 도메인 권위·관리자와 사용자 IAM
 
+#### 분리 시스템 공간의 기능 제한 (#206)
+
+`services/space_policy.py`는 설정에 고정된 정확한 도메인 ID를 우선하고, 그 외에는 서버가 확인한 Keystone 도메인 종류를 사용한다. 개인 프로젝트는 네이티브 프로젝트가 속한 Personal 도메인으로 판정한다. Keystone의 예약된 네이티브 이름은 기존 종류 판별의 호환 보호 장치이며 수정 가능한 표시명은 근거가 아니다. 분류할 수 없는 대상에는 기능 실행을 허용하지 않는다.
+
+`/api/v1/gpu-reservations` 하위 라우트, GPU 쿼터 요청과 예약 MCP 도구, 일반 프로젝트·도메인 IAM에는 같은 경계를 적용한다. 관리자 컴퓨트 풀 API는 조회와 변경 모두 대상 도메인을 확인하고, 조직의 삭제된 프로젝트 할당 정리는 네이티브 부재 증명을 거쳐 유지한다. 저장된 예약·설치 작업의 재실행도 서버 생성·접근 부여·연장 전에 다시 확인한다. 이미 열린 접근의 회수, 대여 자원의 반환과 명시적 정리, 시스템 관리자 인벤토리와 기존 복구 제어는 유지한다. 일반 VM·볼륨·네트워크와 개인 프로젝트의 사용자용 표시명은 이 기능 게이트에 포함되지 않는다.
+
 Keystone 계정의 canonical `identity_domain_id`는 변경 불가 로그인·정책 origin이며, `domain_id`는 명시적으로 선택한 작업 도메인이다. 하나의 계정이 현재 native 멤버십을 가진 여러 활성 도메인에 접근할 수 있지만 기존 계정 이동·복제·비밀번호 재설정은 없다. `GET /auth/domains`와 읽기 전용 `/auth/workspaces?domain_id=UUID`는 현재 소속 도메인과 정확한 접근 가능 프로젝트만 반환한다. 목록 탐색은 세션·native grant를 변경하지 않고 system-admin 전체 관측 권한도 selector 우회가 아니다. `POST /auth/token/workspace`는 선택한 도메인·프로젝트를 한 번에 검증·회전하며 기존 domain/project 전환 API는 각 소비자 계약을 유지한다. Project inventory와 저장된 MCP credential은 정확한 사용자·대상 프로젝트·선택 도메인을 검증하며 계정 소속과 프로젝트 도메인이 같다고 가정하지 않는다. 전체 cloud inventory는 별도 verified system-admin 경로다.
 
 사용자 콘솔의 관리자 identity도 같은 실제 domain/project membership 경계를 사용한다. `auth._workspace_context`는 전역 관측 예외와 별개로 native 가입을 요구하고 `/auth/projects`·recent도 fresh workspace directory를 재사용한다. 사용자 scope commit·remember-last-workspace 저장/복원은 system-admin을 membership으로 대체하지 않으며 철회된 대상은 개인 primary로 돌아간다. 관리자 global header/drawer에는 workspace switcher가 없고 page-local inventory/target filters만 남긴다. 사용자 chooser는 immutable identity home을 표시하지 않고 command palette·프로젝트 관리 UI·공유 자원 action도 사용자 surface의 실제 project authority로 노출한다.

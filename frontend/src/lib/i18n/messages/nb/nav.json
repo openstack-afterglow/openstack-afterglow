@@ -181,5 +181,7 @@
 	"items.domainStats": "Domenestatistikk",
 	"items.accountApiAccess": "API-legitimasjon",
 	"items.gpuReservationsSearch": "GPU-reservasjoner GPU reservations HPC",
-	"items.iamQuotas": "Prosjektkvoter"
+	"items.iamQuotas": "Prosjektkvoter",
+	"spaceUnavailable.title": "Funksjonen er ikke tilgjengelig i dette arbeidsområdet",
+	"spaceUnavailable.body": "Reservasjon av tungregneressurser og administrasjon av prosjekter eller domener er ikke tilgjengelig i personlige prosjekter eller i domenene Personal og Accounts. Bytt til et organisasjonsarbeidsområde for å bruke disse funksjonene."
 }

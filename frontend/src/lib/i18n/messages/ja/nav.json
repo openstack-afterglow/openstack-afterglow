@@ -181,5 +181,7 @@
 	"items.domainStats": "ドメイン統計",
 	"items.accountApiAccess": "API資格情報",
 	"items.gpuReservationsSearch": "GPU予約 GPU 予約 GPU reservations HPC",
-	"items.iamQuotas": "プロジェクトのクォータ"
+	"items.iamQuotas": "プロジェクトのクォータ",
+	"spaceUnavailable.title": "このワークスペースでは利用できない機能",
+	"spaceUnavailable.body": "個人プロジェクトと Personal・Accounts ドメインでは、高性能コンピューティングの予約やプロジェクト・ドメインの管理はできません。これらの機能を利用するには、組織のワークスペースに切り替えてください。"
 }

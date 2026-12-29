@@ -181,5 +181,7 @@
 	"items.domainStats": "Statistik domain",
 	"items.accountApiAccess": "Kelayakan API",
 	"items.gpuReservationsSearch": "Tempahan GPU GPU reservations HPC",
-	"items.iamQuotas": "Kuota projek"
+	"items.iamQuotas": "Kuota projek",
+	"spaceUnavailable.title": "Ciri tidak tersedia dalam ruang kerja ini",
+	"spaceUnavailable.body": "Tempahan pengkomputeran berprestasi tinggi dan pengurusan projek atau domain tidak tersedia dalam projek peribadi atau domain Personal dan Accounts. Beralih ke ruang kerja organisasi untuk menggunakan ciri ini."
 }

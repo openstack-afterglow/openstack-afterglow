@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isSeparatedKind } from '$lib/stores/separatedSpace';
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
@@ -142,7 +143,7 @@
         {#each domainView.rows as domain (domain.id)}
           <CompactResourceCard>
             <div class="flex flex-wrap items-center justify-between gap-2"><strong class="break-words text-sm">{domain.name}</strong><span data-tour={domain.id === createdDomainId && !domain.enabled ? 'admin-domains-disabled' : undefined}><Pill>{domain.enabled ? t('state.enabled') : t('state.disabled')}</Pill></span></div>
-            {#snippet actions()}<Button size="sm" variant="secondary" dataTour={domain.id === createdDomainId && domain.enabled ? 'admin-domains-edit' : undefined} onclick={() => show(domain)}>{t('actions.edit')}</Button><Button size="sm" variant="link" href={`/admin/domains/${encodeURIComponent(domain.id)}?domain_id=${encodeURIComponent(domain.id)}`}>{t('actions.inspect')}</Button>{/snippet}
+            {#snippet actions()}{#if !isSeparatedKind(domain.kind)}<Button size="sm" variant="secondary" dataTour={domain.id === createdDomainId && domain.enabled ? 'admin-domains-edit' : undefined} onclick={() => show(domain)}>{t('actions.edit')}</Button>{/if}<Button size="sm" variant="link" href={`/admin/domains/${encodeURIComponent(domain.id)}?domain_id=${encodeURIComponent(domain.id)}`}>{t('actions.inspect')}</Button>{/snippet}
             {#snippet details()}<dl class="text-xs"><dt class="text-ink-2">{t('form.id')}</dt><dd class="break-all font-mono">{domain.id}</dd><dt class="text-ink-2">{t('form.description')}</dt><dd class="whitespace-pre-wrap break-words">{domain.description || '-'}</dd></dl>{/snippet}
           </CompactResourceCard>
         {/each}
@@ -158,7 +159,7 @@
         <td>{domain.name}</td><td class="font-mono">{domain.id}</td>
         <td><span data-tour={domain.id === createdDomainId && !domain.enabled ? 'admin-domains-disabled' : undefined}><Pill>{domain.enabled ? t('state.enabled') : t('state.disabled')}</Pill></span></td>
         <td class="max-w-64 whitespace-pre-wrap break-words">{domain.description || '-'}</td>
-        <td><div class="flex flex-wrap gap-2"><Button size="sm" variant="secondary" dataTour={domain.id === createdDomainId && domain.enabled ? 'admin-domains-edit' : undefined} onclick={() => show(domain)}>{t('actions.edit')}</Button><Button size="sm" variant="link" href={`/admin/domains/${encodeURIComponent(domain.id)}?domain_id=${encodeURIComponent(domain.id)}`}>{t('actions.inspect')}</Button></div></td>
+        <td><div class="flex flex-wrap gap-2">{#if !isSeparatedKind(domain.kind)}<Button size="sm" variant="secondary" dataTour={domain.id === createdDomainId && domain.enabled ? 'admin-domains-edit' : undefined} onclick={() => show(domain)}>{t('actions.edit')}</Button>{/if}<Button size="sm" variant="link" href={`/admin/domains/${encodeURIComponent(domain.id)}?domain_id=${encodeURIComponent(domain.id)}`}>{t('actions.inspect')}</Button></div></td>
       </tr>{/each}</tbody>
     </table></TableShell>
     </ResponsiveTable>

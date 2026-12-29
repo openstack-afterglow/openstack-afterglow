@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Path, Query, Request, Response
 from pydantic import AwareDatetime, BaseModel, StrictBool
 
+from app.api import space_deps
 from app.api.compute import (
     gpu_external_servers,
     gpu_resident_leave,
@@ -65,7 +66,7 @@ def _private(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
-router = APIRouter(dependencies=[Depends(_private)])
+router = APIRouter(dependencies=[Depends(_private), Depends(space_deps.require_reservation_space)])
 router.include_router(gpu_resident_volumes.router)
 router.include_router(gpu_shared_volumes.router)
 router.include_router(gpu_resident_resize.router)

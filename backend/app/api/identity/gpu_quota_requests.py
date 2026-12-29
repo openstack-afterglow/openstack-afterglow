@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
 
+from app.api import space_deps
 from app.api.deps import require_admin, require_domain_manager
 from app.api.identity.iam import IamRoute
 from app.models.gpu_quota_requests import CreateGpuQuotaRequest, ResolveGpuQuotaRequest
@@ -15,12 +16,12 @@ Cursor = Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$", min_length=32, m
 Status = Literal["pending", "fulfilled", "rejected", "all"]
 
 
-@router.post("/iam/gpu-quota-requests", status_code=201)
+@router.post("/iam/gpu-quota-requests", status_code=201, dependencies=[Depends(space_deps.require_reservation_space)])
 async def create_request(req: CreateGpuQuotaRequest, token_info: dict = Depends(require_domain_manager)):
     return await gpu_quota_requests.create(token_info, req)
 
 
-@router.get("/iam/gpu-quota-requests")
+@router.get("/iam/gpu-quota-requests", dependencies=[Depends(space_deps.require_reservation_space)])
 async def manager_requests(
     status: Status = "pending",
     cursor: Cursor = None,

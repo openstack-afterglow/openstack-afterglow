@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app.api import deps
+from app.api import deps, space_deps
 from app.api.identity.gpu_quota_requests import router
 from app.models.compute_pools import MAX_AMOUNT
 from app.models.gpu_quota_requests import GpuQuotaRequest
@@ -149,6 +149,7 @@ async def client(store, native):
         return copy.deepcopy(ADMIN)
 
     app.dependency_overrides[deps.require_domain_manager] = actor
+    app.dependency_overrides[space_deps.require_reservation_space] = lambda: None
     # Router imported this function before the fixture monkeypatched the module.
     from app.api.identity import gpu_quota_requests as endpoints
 

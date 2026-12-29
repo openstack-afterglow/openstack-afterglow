@@ -15,7 +15,7 @@
 	import { Alert, Button, Card, Field, TextInput, TextareaInput, SelectInput, Pill } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 
-	let { adminMode = false, session, blocked = false, onDenied, onSelectDomain, onReviewed }: { adminMode?: boolean; session?: IamSession; blocked?: boolean; onDenied?: () => void; onSelectDomain?: (domainId: string) => void; /** The open-request count changed. */ onReviewed?: () => void } = $props();
+	let { adminMode = false, session, blocked = false, onDenied, onSelectDomain, canManageDomain, onReviewed }: { adminMode?: boolean; session?: IamSession; blocked?: boolean; onDenied?: () => void; onSelectDomain?: (domainId: string) => void; canManageDomain?: (domainId: string) => boolean; /** The open-request count changed. */ onReviewed?: () => void } = $props();
 	const uid = $props.id();
 	let rows = $state<GpuQuotaRequest[]>([]), next = $state<string | null>(null);
 	let pool = $state<ComputePool | null>(null);
@@ -102,7 +102,7 @@
 		finally { if (owner.current()) busy = false; }
 	}
 	async function resolve(row: GpuQuotaRequest, decision: 'fulfilled' | 'rejected') {
-		if (!adminMode || !allowed(true) || locked || row.status !== 'pending' || !rows.includes(row) || (notes[row.id] ?? '').length > 2000) return;
+		if (!adminMode || !allowed(true) || locked || (decision === 'fulfilled' && !canManageDomain?.(row.domain_id)) || row.status !== 'pending' || !rows.includes(row) || (notes[row.id] ?? '').length > 2000) return;
 		const owner = capture(), note = notes[row.id] ?? '';
 		busy = true; error = ''; outcome = '';
 		try {
@@ -173,8 +173,8 @@
 							<dl class="grid min-w-0 grid-cols-1 gap-2 text-sm md:grid-cols-2"><div><dt class="text-ink-2">{t('project')}</dt><dd class="break-all"><code>{row.project_id}</code></dd></div><div><dt class="text-ink-2">{t('domain')}</dt><dd class="break-all"><code>{row.domain_id}</code></dd></div><div><dt class="text-ink-2">{t('additional')}</dt><dd class="tabular-nums">{number(row.additional)}</dd></div><div><dt class="text-ink-2">{t('targetLabel')}</dt><dd class="tabular-nums">{number(row.baseline_limit)} → {number(row.target_limit)}</dd></div></dl>
 							<details class="text-sm"><summary class="min-h-11 cursor-pointer py-2 text-ink-1">{t('details')}</summary><dl class="space-y-2 break-all text-ink-2"><div><dt>{t('requestId')}</dt><dd><code>{row.id}</code></dd></div><div><dt>{t('resourceClass')}</dt><dd><code>{row.resource_class}</code></dd></div><div><dt>{t('requester')}</dt><dd><code>{row.requester_id}</code></dd></div><div><dt>{t('created')}</dt><dd>{date(row.created_at)}</dd></div><div><dt>{t('revision')}</dt><dd>{number(row.pool_revision)}</dd></div>{#if row.reason}<div><dt>{t('reason')}</dt><dd class="whitespace-pre-wrap break-words">{row.reason}</dd></div>{/if}{#if row.reviewed_at}<div><dt>{t('reviewed')}</dt><dd>{date(row.reviewed_at)} · <code>{row.reviewer_id}</code></dd></div>{/if}{#if row.note}<div><dt>{t('note')}</dt><dd class="whitespace-pre-wrap break-words">{row.note}</dd></div>{/if}</dl></details>
 							{#if adminMode}
-								<Button variant="secondary" disabled={busy || !allowed()} onclick={() => { if (allowed()) onSelectDomain?.(row.domain_id); }}>{t('openDomain')}</Button>
-								{#if row.status === 'pending'}<Field for={`${uid}-note-${row.id}`} label={t('note')} help={t('textLimit')} error={(notes[row.id] ?? '').length > 2000 ? t('tooLong') : ''}><TextareaInput id={`${uid}-note-${row.id}`} rows={2} bind:value={notes[row.id]} disabled={locked} /></Field><div class="flex flex-wrap gap-2"><Button variant="accent" disabled={locked || (notes[row.id] ?? '').length > 2000} onclick={() => resolve(row, 'fulfilled')}>{t('fulfill')}</Button><Button variant="secondary" disabled={locked || (notes[row.id] ?? '').length > 2000} onclick={() => resolve(row, 'rejected')}>{t('reject')}</Button></div>{/if}
+								{#if canManageDomain?.(row.domain_id)}<Button variant="secondary" disabled={busy || !allowed()} onclick={() => { if (allowed()) onSelectDomain?.(row.domain_id); }}>{t('openDomain')}</Button>{/if}
+								{#if row.status === 'pending'}<Field for={`${uid}-note-${row.id}`} label={t('note')} help={t('textLimit')} error={(notes[row.id] ?? '').length > 2000 ? t('tooLong') : ''}><TextareaInput id={`${uid}-note-${row.id}`} rows={2} bind:value={notes[row.id]} disabled={locked} /></Field><div class="flex flex-wrap gap-2">{#if canManageDomain?.(row.domain_id)}<Button variant="accent" disabled={locked || (notes[row.id] ?? '').length > 2000} onclick={() => resolve(row, 'fulfilled')}>{t('fulfill')}</Button>{/if}<Button variant="secondary" disabled={locked || (notes[row.id] ?? '').length > 2000} onclick={() => resolve(row, 'rejected')}>{t('reject')}</Button></div>{/if}
 							{/if}
 						</li>
 					{/each}

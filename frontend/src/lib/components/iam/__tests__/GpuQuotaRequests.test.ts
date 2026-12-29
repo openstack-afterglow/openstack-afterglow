@@ -115,7 +115,7 @@ describe('manual admin request review', () => {
 	beforeEach(() => auth.update(state => ({ ...state, isSystemAdmin: true })));
 	it('loads before selecting any domain and jumps to existing pool editing without quota writes', async () => {
 		mocks.get.mockResolvedValue({ items: [request()], next_cursor: null }); const select = vi.fn();
-		render(GpuQuotaRequests, { adminMode: true, onSelectDomain: select });
+		render(GpuQuotaRequests, { adminMode: true, canManageDomain: () => true, onSelectDomain: select });
 		await screen.findByText('approved-4090'); await fireEvent.click(screen.getByRole('button', { name: t('openDomain') }));
 		expect(select).toHaveBeenCalledExactlyOnceWith('domain-a');
 		expect(mocks.get).toHaveBeenCalledExactlyOnceWith('/api/v1/admin/gpu-quota-requests?status=pending', 'token', 'working-project', { cache: 'no-store' });
@@ -123,7 +123,7 @@ describe('manual admin request review', () => {
 	});
 	it.each(['fulfilled', 'rejected'] as const)('records only the explicit %s decision, never quota updates', async status => {
 		mocks.get.mockResolvedValue({ items: [request()], next_cursor: null }); mocks.post.mockResolvedValue(request({ status, reviewer_id: 'admin', reviewed_at: '2026-10-31T01:00:00Z', note: 'Reviewed manually' }));
-		render(GpuQuotaRequests, { adminMode: true }); await screen.findByText('approved-4090');
+		render(GpuQuotaRequests, { adminMode: true, canManageDomain: () => true }); await screen.findByText('approved-4090');
 		await fireEvent.input(screen.getByLabelText(t('note')), { target: { value: 'Reviewed manually' } });
 		await fireEvent.click(screen.getByRole('button', { name: t(status === 'fulfilled' ? 'fulfill' : 'reject') }));
 		await waitFor(() => expect(mocks.post).toHaveBeenCalledExactlyOnceWith(`/api/v1/admin/gpu-quota-requests/${request().id}/resolve`, { status, note: 'Reviewed manually' }, 'token', 'working-project', expect.objectContaining({ replayOnUnauthorized: false })));
@@ -131,7 +131,7 @@ describe('manual admin request review', () => {
 	});
 	it('keeps conflicting fulfillment pending and blocks further decisions until reload', async () => {
 		mocks.get.mockResolvedValue({ items: [request()], next_cursor: null }); mocks.post.mockRejectedValue(new ApiError(409, 'target not met'));
-		render(GpuQuotaRequests, { adminMode: true }); await screen.findByText('approved-4090');
+		render(GpuQuotaRequests, { adminMode: true, canManageDomain: () => true }); await screen.findByText('approved-4090');
 		await fireEvent.click(screen.getByRole('button', { name: t('fulfill') })); await screen.findByText(t('conflict'));
 		expect((screen.getByRole('button', { name: t('reject') }) as HTMLButtonElement).disabled).toBe(true);
 		expect(screen.getAllByText(t('pending')).length).toBeGreaterThan(0); expect(mocks.post).toHaveBeenCalledTimes(1);
@@ -140,7 +140,7 @@ describe('manual admin request review', () => {
 	});
 	it('does not replay an unknown decision and requires a successful list read before continuing', async () => {
 		mocks.get.mockResolvedValue({ items: [request()], next_cursor: null }); mocks.post.mockRejectedValue(new TypeError('response lost'));
-		render(GpuQuotaRequests, { adminMode: true }); await screen.findByText('approved-4090');
+		render(GpuQuotaRequests, { adminMode: true, canManageDomain: () => true }); await screen.findByText('approved-4090');
 		await fireEvent.click(screen.getByRole('button', { name: t('reject') })); await screen.findByText(t('unknownOutcome'));
 		expect((screen.getByRole('button', { name: t('fulfill') }) as HTMLButtonElement).disabled).toBe(true);
 		mocks.get.mockRejectedValueOnce(new Error('DB unavailable'));
@@ -154,7 +154,7 @@ describe('manual admin request review', () => {
 	});
 	it('separates error and empty, paginates 50-item bounded pages without accumulating history', async () => {
 		mocks.get.mockRejectedValueOnce(new Error('DB unavailable'));
-		render(GpuQuotaRequests, { adminMode: true }); await screen.findByText(t('loadFailed')); expect(screen.queryByText(t('empty'))).toBeNull();
+		render(GpuQuotaRequests, { adminMode: true, canManageDomain: () => true }); await screen.findByText(t('loadFailed')); expect(screen.queryByText(t('empty'))).toBeNull();
 		mocks.get.mockResolvedValueOnce({ items: [request()], next_cursor: 'next-id' });
 		await fireEvent.click(screen.getByRole('button', { name: t('reload') })); await screen.findByText('approved-4090');
 		mocks.get.mockResolvedValueOnce({ items: [], next_cursor: null });
@@ -164,7 +164,7 @@ describe('manual admin request review', () => {
 	});
 	it('preserves same-session drafts through bearer rotation and discards decision across session ABA', async () => {
 		mocks.get.mockResolvedValue({ items: [request()], next_cursor: null }); const pending = Promise.withResolvers<GpuQuotaRequest>(); mocks.post.mockReturnValue(pending.promise);
-		render(GpuQuotaRequests, { adminMode: true }); await screen.findByText('approved-4090');
+		render(GpuQuotaRequests, { adminMode: true, canManageDomain: () => true }); await screen.findByText('approved-4090');
 		await fireEvent.input(screen.getByLabelText(t('note')), { target: { value: 'Keep this note' } });
 		setAuth(refreshAuthState({ token: 'rotated', user_id: 'manager', username: 'Manager', domain_id: 'domain-a', domain_name: 'A', identity_domain_id: 'domain-a', identity_domain_name: 'A', project_id: 'working-project', project_name: 'Working', expires_at: '2030-01-01T00:00:00Z' }, get(auth)));
 		expect((screen.getByLabelText(t('note')) as HTMLTextAreaElement).value).toBe('Keep this note');
@@ -175,7 +175,7 @@ describe('manual admin request review', () => {
 	});
 	it('discards late queue reads across project scope ABA and hides revoked authority immediately', async () => {
 		const pending = Promise.withResolvers<unknown>(); mocks.get.mockReturnValueOnce(pending.promise).mockResolvedValue({ items: [], next_cursor: null });
-		render(GpuQuotaRequests, { adminMode: true }); await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
+		render(GpuQuotaRequests, { adminMode: true, canManageDomain: () => true }); await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
 		const prior = get(auth); auth.set({ ...prior, projectId: 'other-project' }); auth.set(prior); authReady.set(true);
 		pending.resolve({ items: [request()], next_cursor: null }); await screen.findByText(t('empty'));
 		expect(screen.queryByText('approved-4090')).toBeNull();

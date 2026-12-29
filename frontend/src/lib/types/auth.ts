@@ -7,7 +7,7 @@ export interface Project {
 export interface AvailableDomain {
   id: string;
   name: string;
-  kind?: 'personal' | 'organization' | 'legacy';
+  kind?: 'personal' | 'account' | 'organization' | 'legacy';
 }
 
 export interface CreatedDomain extends AvailableDomain {

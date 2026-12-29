@@ -16,6 +16,7 @@
 		projects,
 		view,
 		domainName,
+		isReadOnly = () => false,
 		copiedId,
 		onCopyId,
 		onEdit,
@@ -28,6 +29,7 @@
 		projects: Project[];
 		view: TableView<Project>;
 		domainName: (id: string) => string;
+		isReadOnly?: (id: string) => boolean;
 		copiedId: string | null;
 		onCopyId: (id: string) => void;
 		onEdit: (p: Project) => void;
@@ -50,10 +52,12 @@
         <p class="break-words text-sm text-ink-2">{domainName(p.domain_id)}</p>
         <p class="line-clamp-2 text-sm text-ink-2">{p.description || '-'}</p>
         {#snippet actions()}
+          {#if !isReadOnly(p.domain_id)}
           <Button variant="secondary" size="sm" onclick={() => onEdit(p)}>{t('actions.edit')}</Button>
           <Button variant="secondary" size="sm" onclick={() => onAccess(p)}>{t('projectTable.permissions')}</Button>
           <Button variant="secondary" size="sm" href={quotaHref(p)}>{t('projectTable.quota')}</Button>
           <Button variant="danger" size="sm" onclick={() => onDelete(p)} dataTour={p.id === tourDeleteId ? 'admin-projects-delete' : undefined}>{t('actions.delete')}</Button>
+          {/if}
         {/snippet}
         {#snippet details()}
           <dl class="space-y-2 text-xs">
@@ -104,6 +108,7 @@
 					<td class="py-2 pr-4 text-ink-2">{p.created_at?.slice(0, 10) ?? '-'}</td>
 					<td class="py-2">
 						<div class="flex items-center gap-1">
+							{#if !isReadOnly(p.domain_id)}
 							<button
 								onclick={() => onEdit(p)}
 								class="px-2 py-0.5 text-xs bg-surface-selected hover:bg-surface-selected text-ink-2 rounded"
@@ -118,6 +123,7 @@
 								data-tour={p.id === tourDeleteId ? 'admin-projects-delete' : undefined}
 								class="px-2 py-0.5 text-xs bg-red-900/30 hover:bg-red-900/50 text-red-400 rounded"
 							>{t('actions.delete')}</button>
+							{/if}
 						</div>
 					</td>
 				</tr>
