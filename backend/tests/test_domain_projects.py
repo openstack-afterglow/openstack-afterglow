@@ -70,8 +70,6 @@ class Directory:
             for n in (
                 "manager",
                 "reader",
-                "project_reader",
-                "project_member",
                 "project_admin",
                 "project_owner",
                 "member",
@@ -80,10 +78,9 @@ class Directory:
             )
         ]
         self.edges = [
-            {"prior_role": {"id": "project_reader"}, "implies": [{"id": "reader"}]},
             {"prior_role": {"id": "project_owner"}, "implies": [{"id": "project_admin"}]},
-            {"prior_role": {"id": "project_admin"}, "implies": [{"id": "project_member"}]},
-            {"prior_role": {"id": "project_member"}, "implies": [{"id": "project_reader"}, {"id": "member"}]},
+            {"prior_role": {"id": "project_admin"}, "implies": [{"id": "member"}]},
+            {"prior_role": {"id": "member"}, "implies": [{"id": "reader"}]},
             {"prior_role": {"id": "alias"}, "implies": [{"id": "manager"}]},
         ]
         self.roles = row(list=self.list_roles, grant=self.assign, revoke=self.revoke)
@@ -526,23 +523,23 @@ async def test_legacy_default_manager_moves_to_domain_without_losing_authority(d
     )
     gid = "projection-tenant-a"
     assert n.members[gid] == {"creator"}
-    assert n.assignments(group=gid) == [grant("project_member", group=gid, domain="tenant-a", inherited=True)]
+    assert n.assignments(group=gid) == [grant("member", group=gid, domain="tenant-a", inherited=True)]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("previous", ["manager", "project_reader"])
-async def test_login_replaces_an_earlier_projection_with_inherited_project_member(domain_native, previous):
+@pytest.mark.parametrize("previous", ["manager", "reader"])
+async def test_login_replaces_an_earlier_projection_with_inherited_member(domain_native, previous):
     n = domain_native
     await domain_projects.ensure_login_access("ordinary", "tenant-a")
     gid = "projection-tenant-a"
-    wanted = grant("project_member", group=gid, domain="tenant-a", inherited=True)
+    wanted = grant("member", group=gid, domain="tenant-a", inherited=True)
     n.raw.remove(wanted)
     n.raw.append(grant(previous, group=gid, domain="tenant-a", inherited=True))
     n.calls.clear()
     await domain_projects.ensure_login_access("ordinary", "tenant-a")
     assert n.calls == [
         ("revoke", previous, None, gid, None, "tenant-a", True),
-        ("grant", "project_member", None, gid, None, "tenant-a", True),
+        ("grant", "member", None, gid, None, "tenant-a", True),
     ]
     assert n.assignments(group=gid) == [wanted]
     assert n.members[gid] == {"creator"}
@@ -555,9 +552,9 @@ async def test_interrupted_projection_migration_is_completed_by_the_next_login(d
     n = domain_native
     await domain_projects.ensure_login_access("ordinary", "tenant-a")
     gid = "projection-tenant-a"
-    wanted = grant("project_member", group=gid, domain="tenant-a", inherited=True)
+    wanted = grant("member", group=gid, domain="tenant-a", inherited=True)
     n.raw.remove(wanted)
-    n.raw.append(grant("project_reader", group=gid, domain="tenant-a", inherited=True))
+    n.raw.append(grant("reader", group=gid, domain="tenant-a", inherited=True))
     assign = n.roles.grant
 
     def lost(*args, **kwargs):
@@ -585,7 +582,7 @@ async def test_creation_anchors_exact_cross_identity_creator_and_reader(domain_n
     direct = n.assignments(project="created-default")
     assert {r.role["id"] for r in direct if getattr(r, "user", {}).get("id") == "creator"} == {
         "project_owner",
-        "project_reader",
+        "reader",
     }
     projection = n.members["projection-created-domain"]
     assert projection == {"creator"}
@@ -593,7 +590,7 @@ async def test_creation_anchors_exact_cross_identity_creator_and_reader(domain_n
     assert n.calls[-1] == ("project.enable", "created-default", True)
     assert n.activation_snapshot == {
         "project_enabled": False,
-        "direct_roles": {"project_owner", "project_reader"},
+        "direct_roles": {"project_owner", "reader"},
         "projection_members": {"creator"},
     }
     assert grant("manager", user="creator", domain="created-domain") in n.raw
@@ -615,15 +612,15 @@ async def test_login_grants_only_reader_then_projection_covers_existing_and_futu
     n = domain_native
     await domain_projects.ensure_login_access("ordinary", "tenant-a")
     own = [r.role["id"] for r in n.raw if getattr(r, "user", {}).get("id") == "ordinary"]
-    assert own == ["project_reader"]
+    assert own == ["reader"]
     assert not domain_projects.has_manager("ordinary", "tenant-a")
     for target in ("work-a", "default-a"):
         assert any(
-            r.user["id"] == "creator" and r.role["id"] == "project_member"
+            r.user["id"] == "creator" and r.role["id"] == "member"
             for r in n.assignments(project=target, effective=True)
         )
     n.project_rows["future"] = row(id="future", name="Future", enabled=True, domain_id="tenant-a", parent_id="tenant-a")
-    assert [r.role["id"] for r in n.assignments(project="future", user="creator", effective=True)] == ["project_member"]
+    assert [r.role["id"] for r in n.assignments(project="future", user="creator", effective=True)] == ["member"]
     assert not n.assignments(project="work-b", user="creator", effective=True)
     assert [r for r in n.raw if r.role["id"] == "manager"] == [grant("manager", user="creator", domain="tenant-a")]
 
@@ -640,7 +637,7 @@ async def test_first_login_creates_owner_reader_without_manager_and_later_user_o
     assert project["id"] == "created-default"
     assert n.activation_snapshot == {
         "project_enabled": False,
-        "direct_roles": {"project_owner", "project_reader"},
+        "direct_roles": {"project_owner", "reader"},
         "projection_members": set(),
     }
     await domain_projects.ensure_login_access("second", "tenant-b")
@@ -648,9 +645,9 @@ async def test_first_login_creates_owner_reader_without_manager_and_later_user_o
     assert n.calls.count(("project.create", "tenant-b")) == 1
     assert {r.role["id"] for r in n.assignments(project=project["id"], user="other")} == {
         "project_owner",
-        "project_reader",
+        "reader",
     }
-    assert {r.role["id"] for r in n.assignments(project=project["id"], user="second")} == {"project_reader"}
+    assert {r.role["id"] for r in n.assignments(project=project["id"], user="second")} == {"reader"}
     state = await project_service._ownership_state(n, domain_projects._catalog(n), project["id"])
     assert state["status"] == "unique" and state["owner_user_id"] == "other"
     assert not domain_projects.has_manager("other", "tenant-b")
@@ -671,7 +668,7 @@ async def test_explicit_bootstrap_retains_manager_and_unique_creator_owner(domai
     assert not domain_projects.has_manager("other", "tenant-b")
     assert {r.role["id"] for r in n.assignments(project=result["default_project_id"], user="creator")} == {
         "project_owner",
-        "project_reader",
+        "reader",
     }
     assert grant("manager", user="creator", domain="tenant-b") in n.raw
     assert await login_proofs.manager("creator", "tenant-b")
@@ -689,7 +686,7 @@ async def test_projection_resync_removes_revoked_managers_and_live_project_fence
     n = domain_native
     await domain_projects.ensure_login_access("creator", "tenant-a")
     await login_proofs.store("creator")
-    assert await login_proofs.roles("creator", "work-a") == ["member", "project_member", "project_reader", "reader"]
+    assert await login_proofs.roles("creator", "work-a") == ["member", "reader"]
     assert await login_proofs.manager("creator")
     n.raw = [r for r in n.raw if r.role["id"] != "manager"]
     assert n.members["projection-tenant-a"] == {"creator"}
@@ -775,7 +772,7 @@ async def test_usage_governance_rejects_stale_projection_but_allows_direct_reade
         for path in ("usage-extension-policy", "usage-extension-requests"):
             response = await client.get(f"/api/v1/instances/{path}")
             assert response.status_code == 403
-        n.raw.append(grant("project_reader", user="creator", project="work-a"))
+        n.raw.append(grant("reader", user="creator", project="work-a"))
         for path in ("usage-extension-policy", "usage-extension-requests"):
             response = await client.get(f"/api/v1/instances/{path}")
             assert response.status_code == 200, response.text
@@ -819,7 +816,7 @@ async def test_projection_sync_external_manager_changes_preserve_stored_login(do
     assert n.members["projection-tenant-a"] == ({"creator", "second"} if domain_authority else {"creator"})
     assert await login_proofs.manager("second") is domain_authority
     if domain_authority:
-        assert await login_proofs.roles("second", "work-a") == ["member", "project_member", "project_reader", "reader"]
+        assert await login_proofs.roles("second", "work-a") == ["member", "reader"]
         domain_projects.assert_project_membership("second", "work-a")
     else:
         assert project_service._expanded_role_ids(
@@ -1238,7 +1235,7 @@ def test_graph_edit_rejects_new_manager_authority_on_default_or_inherited_grants
 @pytest.mark.asyncio
 async def test_canonical_role_and_native_reader_hierarchy_validated_before_any_write(domain_native):
     n = domain_native
-    n.edges = [e for e in n.edges if e["prior_role"]["id"] != "project_reader"]
+    n.edges = [e for e in n.edges if e["prior_role"]["id"] != "member"]
     with pytest.raises(HTTPException):
         await domain_projects.create_domain(name="No", description="", enabled=True, creator_id="creator")
     assert n.calls == []
@@ -1252,7 +1249,7 @@ async def test_canonical_role_and_native_reader_hierarchy_validated_before_any_w
 def legacy_creator_native(domain_native):
     domain_native.role_rows.append(row(id="project_creator", name="project_creator", domain_id=None))
     domain_native.raw += [
-        grant("project_reader", user="ordinary", project="default-a"),
+        grant("reader", user="ordinary", project="default-a"),
         grant("project_creator", user="ordinary", project="default-a"),
     ]
     return domain_native
@@ -1357,7 +1354,7 @@ async def test_manager_change_native_readback_and_last_manager_are_protected(dom
     assert await login_proofs.manager("creator")
     assert not await login_proofs.manager("second")
     assert "reader" in await login_proofs.roles("second")
-    assert await login_proofs.roles("creator") == ["member", "project_member", "project_reader", "reader"]
+    assert await login_proofs.roles("creator") == ["member", "reader"]
     with pytest.raises(HTTPException) as error:
         await domain_projects.change_manager("tenant-a", "creator", "manager", remove=True, actor={})
     assert error.value.detail == "last_domain_manager"
@@ -1365,7 +1362,7 @@ async def test_manager_change_native_readback_and_last_manager_are_protected(dom
     await domain_projects.change_manager("tenant-a", "second", "manager", remove=False, actor={})
     assert await login_proofs.manager("second")
     assert grant("manager", user="second", domain="tenant-a") in n.raw
-    assert await login_proofs.roles("second") == ["member", "project_member", "project_reader", "reader"]
+    assert await login_proofs.roles("second") == ["member", "reader"]
     domain_projects.assert_project_membership("second", "work-a")
     await login_proofs.preserved()
     await domain_projects.change_manager("tenant-a", "creator", "manager", remove=True, actor={})
@@ -1374,7 +1371,7 @@ async def test_manager_change_native_readback_and_last_manager_are_protected(dom
     assert domain_projects.has_manager("second", "tenant-a")
     assert not await login_proofs.manager("creator")
     assert grant("manager", user="creator", domain="tenant-a") not in n.raw
-    assert await login_proofs.roles("creator") == ["project_reader", "reader"]
+    assert await login_proofs.roles("creator") == ["reader"]
     domain_projects.assert_project_membership("creator", "default-a")
     with pytest.raises(HTTPException) as denied:
         domain_projects.assert_project_membership("creator", "work-a")
@@ -1400,8 +1397,8 @@ async def test_manager_change_uncertainty_and_cancellation_preserve_login_and_cu
     await domain_projects.sync_manager_access("tenant-a")
     await login_proofs.store("second")
     assert await login_proofs.manager("second") is remove
-    assert ("project_reader" in await login_proofs.roles("second")) is remove
-    assert ("project_reader" in await login_proofs.roles("second", "work-a")) is remove
+    assert ("member" in await login_proofs.roles("second")) is remove
+    assert ("member" in await login_proofs.roles("second", "work-a")) is remove
     entered = asyncio.Event()
     release = threading.Event()
     loop = asyncio.get_running_loop()
@@ -1445,7 +1442,7 @@ async def test_manager_change_uncertainty_and_cancellation_preserve_login_and_cu
     assert domain_scope.has_scope_authority("second", domain_id="tenant-a") is expected
     assert await login_proofs.manager("second") is expected
     assert ("second" in n.members["projection-tenant-a"]) is expected
-    assert ("project_reader" in await login_proofs.roles("second", "work-a")) is expected
+    assert ("member" in await login_proofs.roles("second", "work-a")) is expected
     if expected:
         domain_projects.assert_project_membership("second", "work-a")
     else:
@@ -1550,18 +1547,18 @@ def test_exact_system_boolean_and_mapping_Default_shapes(domain_native):
 
 def test_graph_edit_never_promotes_default_readers_and_preserves_native_reader(domain_native):
     n = domain_native
-    n.raw.append(grant("project_reader", user="ordinary", project="default-a"))
+    n.raw.append(grant("reader", user="ordinary", project="default-a"))
     with pytest.raises(HTTPException) as error:
-        domain_projects.assert_managers_remain(prior_id="project_reader", implied_id="manager")
+        domain_projects.assert_managers_remain(prior_id="reader", implied_id="manager")
     assert (error.value.status_code, error.value.detail) == (
         409,
         "Apply the safe project role preset before assigning membership",
     )
     with pytest.raises(HTTPException) as error:
-        domain_projects.assert_managers_remain(prior_id="project_reader", implied_id="reader", remove_edge=True)
+        domain_projects.assert_managers_remain(prior_id="member", implied_id="reader", remove_edge=True)
     assert error.value.status_code == 409
     # Even if Keystone already has the unsafe edge, a project grant cannot confer domain authority.
-    n.edges[0]["implies"].append({"id": "manager"})
+    n.edges.append({"prior_role": {"id": "reader"}, "implies": [{"id": "manager"}]})
     assert not domain_projects.has_manager("ordinary", "tenant-a")
 
 
@@ -1584,7 +1581,7 @@ async def test_existing_Default_login_never_adopts_or_replaces_native_owner(doma
     await domain_projects.ensure_login_access("ordinary", "tenant-a")
     assert [vars(r) for r in n.assignments(project="default-a", user="creator")] == before
     assert not any(c[0] == "grant" and c[1] == "project_owner" for c in n.calls)
-    assert {r.role["id"] for r in n.assignments(project="default-a", user="ordinary")} == {"project_reader"}
+    assert {r.role["id"] for r in n.assignments(project="default-a", user="ordinary")} == {"reader"}
 
 
 @pytest.mark.asyncio
@@ -1623,9 +1620,7 @@ def test_harmless_graph_edit_avoids_native_recipient_reads(domain_native):
 
     n.role_assignments.list = no_native_reads
     n.domains.list = no_native_reads
-    assert (
-        domain_projects.assert_managers_remain(catalog=catalog, prior_id="project_reader", implied_id="audit") == set()
-    )
+    assert domain_projects.assert_managers_remain(catalog=catalog, prior_id="reader", implied_id="audit") == set()
 
 
 def test_native_fixture_rejects_project_creation_beneath_disabled_domain(domain_native):
@@ -1725,7 +1720,7 @@ async def test_auth_domain_creation_uses_live_native_authority_and_independent_o
             direct = n.assignments(project=result["default_project_id"])
             assert {r.role["id"] for r in direct if getattr(r, "user", {}).get("id") == user_id} == {
                 "project_owner",
-                "project_reader",
+                "reader",
             }
             assert grant("manager", user=user_id, domain=result["id"]) in n.raw
             domains = await http.get("/api/v1/auth/domains")
@@ -1860,7 +1855,7 @@ def test_second_authority_call_observes_group_revoke_despite_stale_projection(do
     n.members["private"] = {"creator"}
     n.raw = [
         grant("alias", group="external", domain="tenant-a"),
-        grant("project_reader", group="private", domain="tenant-a", inherited=True),
+        grant("reader", group="private", domain="tenant-a", inherited=True),
     ]
     domain_projects.assert_membership("creator", "tenant-a")
     domain_projects.assert_project_membership("creator", "work-a")
@@ -1993,7 +1988,7 @@ def test_operation_reuses_complete_provenance_across_scope_reads(domain_native, 
     n.members["external"] = {"creator", "second"}
     n.raw = [
         grant("alias", group="external", domain="tenant-a"),
-        grant("project_reader", group="external", domain="tenant-a", inherited=True),
+        grant("reader", group="external", domain="tenant-a", inherited=True),
     ]
     with NativeOperation() as operation:
         for _ in range(2):
@@ -2039,26 +2034,24 @@ async def test_current_login_avoids_write_connection_lease_and_writes(domain_nat
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("source", ["native-reader", "group", "inherited", "inference"])
+@pytest.mark.parametrize("source", ["group", "inherited", "inference"])
 async def test_login_requires_direct_canonical_reader_not_equivalent_access(domain_native, source):
     n = domain_native
     await domain_projects.ensure_login_access("ordinary", "tenant-a")
     n.raw = [r for r in n.raw if getattr(r, "user", {}).get("id") != "ordinary"]
-    if source == "native-reader":
-        n.raw.append(grant("reader", user="ordinary", project="default-a"))
-    elif source == "inherited":
-        n.raw.append(grant("project_reader", user="ordinary", domain="tenant-a", inherited=True))
+    if source == "inherited":
+        n.raw.append(grant("reader", user="ordinary", domain="tenant-a", inherited=True))
     elif source == "inference":
         n.role_rows.append(row(id="custom-reader", name="custom-reader", domain_id=None))
-        n.edges.append({"prior_role": {"id": "custom-reader"}, "implies": [{"id": "project_reader"}]})
+        n.edges.append({"prior_role": {"id": "custom-reader"}, "implies": [{"id": "reader"}]})
         n.raw.append(grant("custom-reader", user="ordinary", project="default-a"))
     else:
         n.group_rows["external"] = row(id="external", name="Team", domain_id="tenant-a", description="")
         n.members["external"] = {"ordinary"}
-        n.raw.append(grant("project_reader", group="external", project="default-a"))
+        n.raw.append(grant("reader", group="external", project="default-a"))
     n.calls.clear()
     await domain_projects.ensure_login_access("ordinary", "tenant-a")
-    assert n.calls == [("grant", "project_reader", "ordinary", None, "default-a", None, False)]
+    assert n.calls == [("grant", "reader", "ordinary", None, "default-a", None, False)]
 
 
 @pytest.mark.asyncio
@@ -2114,7 +2107,7 @@ async def test_login_repairs_entire_stale_projection_not_only_login_user(
     assert n.calls
     assert n.members[gid] == expected
     assert [vars(r) for r in n.assignments(group=gid)] == [
-        vars(grant("project_member", group=gid, domain="tenant-a", inherited=True))
+        vars(grant("member", group=gid, domain="tenant-a", inherited=True))
     ]
     for uid in ("creator", "second", "other"):
         assert domain_projects.has_manager(uid, "tenant-a") is (uid in expected)
@@ -2141,7 +2134,7 @@ async def test_current_reader_cannot_bypass_tampered_projection(domain_native, t
     elif tamper == "foreign-grant":
         n.raw.append(grant("admin", group=gid, project="work-b"))
     elif tamper == "duplicate-grant":
-        n.raw.append(grant("project_member", group=gid, domain="tenant-a", inherited=True))
+        n.raw.append(grant("member", group=gid, domain="tenant-a", inherited=True))
     else:
         n.members[gid].add("second")
         n.user_rows["second"].id = ""
@@ -2301,7 +2294,7 @@ def test_new_operation_observes_external_revoke_without_projection_authority(dom
     n.members["private"] = {"creator"}
     n.raw = [
         grant("alias", group="external", domain="tenant-a"),
-        grant("project_reader", group="private", domain="tenant-a", inherited=True),
+        grant("reader", group="private", domain="tenant-a", inherited=True),
     ]
     with NativeOperation() as operation:
         assert domain_projects.has_manager("creator", "tenant-a", operation=operation)
@@ -2356,7 +2349,7 @@ async def test_simultaneous_first_logins_serialize_one_owner_and_one_reader(doma
     direct = n.assignments(project="created-default")
     owners = [r.user["id"] for r in direct if r.role["id"] == "project_owner"]
     assert len(owners) == 1 and owners[0] in {"other", "second"}
-    assert {r.user["id"] for r in direct if r.role["id"] == "project_reader"} == {"other", "second"}
+    assert {r.user["id"] for r in direct if r.role["id"] == "reader"} == {"other", "second"}
     assert not any(r.role["id"] == "manager" for r in direct)
 
 
@@ -2450,7 +2443,7 @@ async def test_first_login_failed_setup_never_activates_and_cleans_only_settled_
     assign = n.roles.grant
 
     def missing_grant(role, **kwargs):
-        if role == ("project_owner" if failure == "owner-noop" else "project_reader"):
+        if role == ("project_owner" if failure == "owner-noop" else "reader"):
             return
         return assign(role, **kwargs)
 
@@ -2495,7 +2488,7 @@ async def test_foreign_owner_on_new_Default_blocks_initial_grant_and_destructive
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("participant_role", ["project_member", "project_admin"])
+@pytest.mark.parametrize("participant_role", ["member", "project_admin"])
 async def test_new_Default_owner_delegates_safe_roles_but_reader_cannot(domain_native, monkeypatch, participant_role):
     n = domain_native
     del n.project_rows["default-b"]
@@ -2509,15 +2502,15 @@ async def test_new_Default_owner_delegates_safe_roles_but_reader_cannot(domain_n
     monkeypatch.setattr(project_service, "invalidate_project_lists", AsyncMock())
     before = list(n.calls)
     with pytest.raises(HTTPException) as error:
-        await project_service.replace_member_roles(pid, "other", ["project_member"], reader)
+        await project_service.replace_member_roles(pid, "other", ["member"], reader)
     assert error.value.status_code == 403
     assert n.calls == before
     result = await project_service.replace_member_roles(pid, "second", [participant_role], owner)
-    assert set(result["direct_role_ids"]) == {participant_role, "project_reader"}
+    assert set(result["direct_role_ids"]) == {participant_role, "reader"}
     result = await project_service.replace_member_roles(pid, "second", [], owner)
-    assert result["direct_role_ids"] == ["project_reader"]
-    for selected in (["project_reader"], ["project_owner", "project_reader"]):
-        target = "other" if selected == ["project_reader"] else "second"
+    assert result["direct_role_ids"] == ["reader"]
+    for selected in (["reader"], ["project_owner", "reader"]):
+        target = "other" if selected == ["reader"] else "second"
         with pytest.raises(HTTPException) as error:
             await project_service.replace_member_roles(pid, target, selected, owner)
         assert error.value.status_code == 409
@@ -2555,7 +2548,7 @@ async def test_first_login_unknown_create_never_replays_or_deletes_by_name(domai
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("revoked_role", [None, "project_owner", "project_reader"])
+@pytest.mark.parametrize("revoked_role", [None, "project_owner", "reader"])
 async def test_bootstrap_checks_authority_and_quotas_before_activation(domain_native, monkeypatch, revoked_role):
     n = domain_native
     del n.project_rows["default-b"]
@@ -2567,7 +2560,7 @@ async def test_bootstrap_checks_authority_and_quotas_before_activation(domain_na
         await project_service._verify_unique_owner(n, domain_projects._catalog(n), project_id, "other")
         assert {r.role["id"] for r in n.assignments(project=project_id, user="other")} == {
             "project_owner",
-            "project_reader",
+            "reader",
         }
         assert n.members["projection-tenant-b"] == set()
         if revoked_role is not None:

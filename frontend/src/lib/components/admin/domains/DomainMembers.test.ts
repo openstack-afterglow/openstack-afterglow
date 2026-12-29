@@ -8,7 +8,7 @@ import DomainMembers from './DomainMembers.svelte';
 const api = vi.hoisted(() => ({ members: vi.fn(), inviteOptions: vi.fn(), invite: vi.fn() }));
 vi.mock('$lib/api/domains', () => ({ domainsApi: api }));
 const options = {
-  domain_id: 'tenant', default_available: true, project_roles: ['project_reader', 'project_member', 'project_admin'],
+  domain_id: 'tenant', default_available: true, project_roles: ['reader', 'member', 'project_admin'],
   users: [{ id: 'guest', name: 'guest', email: 'guest@example.test', domain_id: 'other', domain_name: 'Other', joined: false }],
   projects: [{ id: 'p1', name: 'Vision' }, { id: 'p2', name: 'Speech' }]
 };
@@ -46,10 +46,10 @@ it('sends domain-only access with a role for each chosen project', async () => {
   await pick(t('invite.user'), /guest/);
   await fireEvent.click(screen.getByRole('radio', { name: new RegExp(t('invite.domainOnly')) }));
   await pick(t('invite.addProject'), /Vision/);
-  await fireEvent.change(screen.getByLabelText(`Vision ${t('invite.role')}`), { target: { value: 'project_member' } });
+  await fireEvent.change(screen.getByLabelText(`Vision ${t('invite.role')}`), { target: { value: 'member' } });
   await fireEvent.click(submit());
   await waitFor(() => expect(api.invite).toHaveBeenCalled());
-  expect(api.invite.mock.calls[0][1]).toEqual({ user_id: 'guest', access: 'domain_only', projects: [{ project_id: 'p1', role: 'project_member' }] });
+  expect(api.invite.mock.calls[0][1]).toEqual({ user_id: 'guest', access: 'domain_only', projects: [{ project_id: 'p1', role: 'member' }] });
 });
 
 it('keeps the form and explains refusal and uncertainty differently', async () => {

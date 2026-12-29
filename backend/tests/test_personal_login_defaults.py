@@ -317,7 +317,7 @@ async def test_system_admin_personal_member_is_not_published_as_project_manager(
     )
     assert permission.status_code == 200, permission.text
     body = permission.json()
-    assert body["is_system_admin"] is True and body["roles"] == ["member"]
+    assert body["is_system_admin"] is True and body["roles"] == ["member", "reader"]
     assert body["is_manager"] is False and body["is_owner"] is False
     assert body["can_write"] is True
 

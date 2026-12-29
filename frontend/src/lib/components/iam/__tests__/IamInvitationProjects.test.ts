@@ -19,7 +19,7 @@ async function open() {
 beforeEach(() => {
 	vi.resetAllMocks();
 	api.get.mockImplementation((path: string) => Promise.resolve(path.endsWith('/projects') ? { items: projects } : path.endsWith('/invitations') ? { items: [] } : { roles: [
-		{ id: path.includes('project-a') ? 'reader-a' : 'reader-b', name: 'project_reader', area: 'project', grade: 'reader' },
+		{ id: path.includes('project-a') ? 'reader-a' : 'reader-b', name: 'reader', area: 'project', grade: 'reader' },
 		{ id: 'owner', name: 'project_owner', area: 'project', grade: 'owner' },
 		{ id: 'admin', name: 'admin', area: 'legacy' }
 	] }));
@@ -31,7 +31,7 @@ describe('multi-project invitation modal', () => {
 		const modal = await open();
 		expect(api.post).not.toHaveBeenCalled();
 		await fireEvent.click(modal.getByRole('checkbox', { name: /Project A/ }));
-		await modal.findByRole('checkbox', { name: 'project_reader' });
+		await modal.findByRole('checkbox', { name: 'reader' });
 		await fireEvent.click(modal.getByRole('button', { name: tc('actions.cancel') }));
 		expect(api.post).not.toHaveBeenCalled();
 		expect(screen.queryByRole('dialog')).toBeNull();
@@ -42,10 +42,10 @@ describe('multi-project invitation modal', () => {
 		const sent = Promise.withResolvers<unknown>(); api.post.mockReturnValue(sent.promise);
 		const modal = await open();
 		await fireEvent.click(modal.getByRole('checkbox', { name: /Project A/ }));
-		await fireEvent.click(await modal.findByRole('checkbox', { name: 'project_reader' }));
+		await fireEvent.click(await modal.findByRole('checkbox', { name: 'reader' }));
 		await fireEvent.click(modal.getByRole('checkbox', { name: /Project B/ }));
-		await waitFor(() => expect(modal.getAllByRole('checkbox', { name: 'project_reader' })).toHaveLength(2));
-		await fireEvent.click(modal.getAllByRole('checkbox', { name: 'project_reader' })[1]);
+		await waitFor(() => expect(modal.getAllByRole('checkbox', { name: 'reader' })).toHaveLength(2));
+		await fireEvent.click(modal.getAllByRole('checkbox', { name: 'reader' })[1]);
 		expect(modal.queryByRole('checkbox', { name: 'project_owner' })).toBeNull();
 		expect(modal.queryByRole('checkbox', { name: 'admin' })).toBeNull();
 		const send = modal.getByRole('button', { name: t('inviteProjectsSend') });

@@ -73,8 +73,8 @@ describe('localized IAM documentation routes', () => {
 		expect(graphs[0].levels).toEqual([
 			{ role: 'project_owner' },
 			{ role: 'project_admin' },
-			{ role: 'project_member', alsoIncludes: ['member'] },
-			{ role: 'project_reader', alsoIncludes: ['reader'] },
+			{ role: 'member' },
+			{ role: 'reader' },
 		]);
 		expect(article.relatedGuides.map(({ slug }) => slug)).toEqual(expect.arrayContaining([
 			'waygate', 'drover', 'lumen', 'palimpsest',

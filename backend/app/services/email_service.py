@@ -118,11 +118,9 @@ async def send_invitation_email(
             f"{project['project_name']} ({project['project_id']}): {', '.join(project['role_ids'])}"
             for project in projects
         ]
-        project_text = "Default: project_reader\n" + "\n".join(entries) + "\n\n"
+        project_text = "Default: reader\n" + "\n".join(entries) + "\n\n"
         project_html = (
-            "<p>Default: project_reader</p><ul>"
-            + "".join(f"<li>{html.escape(entry)}</li>" for entry in entries)
-            + "</ul>"
+            "<p>Default: reader</p><ul>" + "".join(f"<li>{html.escape(entry)}</li>" for entry in entries) + "</ul>"
         )
 
     subject = f"[{site_name}] {project_name} 프로젝트 초대"

@@ -67,7 +67,7 @@ class Membership:
         self.direct = [
             assignment("owner", "project_owner"),
             assignment("admin", "project_admin"),
-            assignment("member", "project_member"),
+            assignment("member", "member"),
         ]
         self.domain_direct = []
         self.inherited = []
@@ -286,8 +286,8 @@ async def test_effective_assignment_revocation_removes_manager_without_db_author
 @pytest.mark.asyncio
 async def test_native_manager_can_manage_standard_project_membership(membership):
     membership.direct.append(assignment("native-manager", "manager"))
-    result = await service.replace_member_roles(PROJECT, "member", [rid("project_reader")], token("native-manager"))
-    assert result["direct_role_ids"] == [rid("project_reader")]
+    result = await service.replace_member_roles(PROJECT, "member", [rid("reader")], token("native-manager"))
+    assert result["direct_role_ids"] == [rid("reader")]
 
 
 @pytest.mark.asyncio
@@ -309,13 +309,13 @@ async def test_cross_project_mutation_denied_before_provider(membership):
 @pytest.mark.asyncio
 async def test_mixed_group_and_direct_membership_is_accurate(membership):
     membership.groups["team"] = ["member", "group-only"]
-    membership.direct.append(assignment(None, "project_reader", group="team"))
+    membership.direct.append(assignment(None, "reader", group="team"))
     rows = (await service.list_members(PROJECT, token()))["items"]
     mixed = next(row for row in rows if row["user_id"] == "member")
     assert mixed["source"] == "mixed"
-    assert mixed["direct_role_ids"] == [rid("project_member")]
-    assert rid("project_reader") in mixed["effective_role_ids"]
-    assert "project_reader" in mixed["roles"]
+    assert mixed["direct_role_ids"] == [rid("member")]
+    assert rid("reader") in mixed["effective_role_ids"]
+    assert "reader" in mixed["roles"]
     assert mixed["group_name"] == "group-team"
     assert next(row for row in rows if row["user_id"] == "group-only")["source"] == "group"
 
@@ -339,13 +339,11 @@ async def test_member_http_preserves_external_grants_overlapping_direct_parent(m
         mixed = next(row for row in response.json()["items"] if row["user_id"] == "member")
         assert mixed["external_role_ids"] == expected
         assert set(expected) <= set(mixed["effective_role_ids"])
-        assert set(mixed["direct_role_ids"]) == {rid("project_member"), rid("member")}
-        updated = await client.put(
-            f"/projects/{PROJECT}/members/member/roles", json={"role_ids": [rid("project_reader")]}
-        )
+        assert set(mixed["direct_role_ids"]) == {rid("member")}
+        updated = await client.put(f"/projects/{PROJECT}/members/member/roles", json={"role_ids": [rid("reader")]})
         assert updated.status_code == 200
         member = updated.json()
-        assert member["direct_role_ids"] == [rid("project_reader")]
+        assert member["direct_role_ids"] == [rid("reader")]
         assert member["external_role_ids"] == expected
         assert set(expected) <= set(member["effective_role_ids"])
         assert rid("member") not in member["effective_role_ids"]
@@ -354,21 +352,13 @@ async def test_member_http_preserves_external_grants_overlapping_direct_parent(m
 @pytest.mark.asyncio
 async def test_direct_replacement_preserves_group_and_unrelated_native_grants(membership, membership_login):
     membership.groups["team"] = ["member"]
-    membership.direct.extend(
-        [
-            assignment(None, "project_reader", group="team"),
-            assignment("member", "unrelated"),
-            assignment("member", "reader"),
-        ]
-    )
-    updated = await service.replace_member_roles(
-        PROJECT, "member", [rid("project_reader"), rid("reader")], token("admin")
-    )
-    assert updated["direct_role_ids"] == sorted([rid("project_reader"), rid("reader"), rid("unrelated")])
-    assert "project_reader" in updated["roles"]
+    membership.direct.extend([assignment(None, "reader", group="team"), assignment("member", "unrelated")])
+    updated = await service.replace_member_roles(PROJECT, "member", [rid("reader")], token("admin"))
+    assert updated["direct_role_ids"] == sorted([rid("reader"), rid("unrelated")])
+    assert "reader" in updated["roles"]
     assert updated["source"] == "mixed"
-    assert membership.calls == [("grant", "member", rid("project_reader")), ("revoke", "member", rid("project_member"))]
-    assert "project_member" not in (await service.get_project_access(PROJECT, "member"))["roles"]
+    assert membership.calls == [("grant", "member", rid("reader")), ("revoke", "member", rid("member"))]
+    assert "member" not in (await service.get_project_access(PROJECT, "member"))["roles"]
     await assert_login_preserved(membership_login, "member", "unaffected")
 
 
@@ -404,7 +394,7 @@ async def test_self_standard_role_grant_and_reduction_preserve_login(membership,
 @pytest.mark.asyncio
 async def test_member_removal_keeps_login_proof_but_denies_role_access(membership, membership_login):
     before = await service.get_project_access(PROJECT, "member")
-    assert "project_member" in before["roles"]
+    assert "member" in before["roles"]
     await service.replace_member_roles(PROJECT, "member", [], token("admin"), remove=True)
     assert await service.get_project_access(PROJECT, "member") == {"is_owner": False, "is_manager": False, "roles": []}
     with pytest.raises(HTTPException) as denied:
@@ -416,20 +406,20 @@ async def test_member_removal_keeps_login_proof_but_denies_role_access(membershi
 @pytest.mark.asyncio
 async def test_member_removal_keeps_read_only_group_membership(membership):
     membership.groups["team"] = ["member"]
-    membership.direct.append(assignment(None, "project_member", group="team"))
+    membership.direct.append(assignment(None, "member", group="team"))
     updated = await service.replace_member_roles(PROJECT, "member", [], token("admin"), remove=True)
     assert updated["source"] == "group"
     assert updated["direct_role_ids"] == []
-    assert "project_member" in updated["roles"]
-    assert membership.calls == [("revoke", "member", rid("project_member"))]
+    assert "member" in updated["roles"]
+    assert membership.calls == [("revoke", "member", rid("member"))]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "target,desired",
     [
-        ("owner", ["project_member"]),
-        ("admin", ["project_member"]),
+        ("owner", ["member"]),
+        ("admin", ["member"]),
         ("member", ["project_admin"]),
         ("member", ["project_owner"]),
     ],
@@ -446,7 +436,7 @@ async def test_admin_cannot_edit_owner_or_change_protected_grants(membership, ta
 async def test_project_admin_cannot_change_project_manager_grant(membership, granted):
     if granted:
         membership.direct.append(assignment("member", "manager"))
-    desired = [rid("project_member")] if granted else [rid("project_member"), rid("manager")]
+    desired = [rid("member")] if granted else [rid("member"), rid("manager")]
     choices = await service.assignable_roles(PROJECT, token("admin"))
     assert not {rid("manager"), rid("project_admin")} & {role["id"] for role in choices["roles"]}
 
@@ -462,8 +452,8 @@ async def test_project_admin_cannot_change_project_manager_grant(membership, gra
 @pytest.mark.asyncio
 async def test_project_owner_can_revoke_project_manager_grant(membership):
     membership.direct.append(assignment("member", "manager"))
-    result = await service.replace_member_roles(PROJECT, "member", [rid("project_member")], token())
-    assert result["direct_role_ids"] == [rid("project_member")]
+    result = await service.replace_member_roles(PROJECT, "member", [rid("member")], token())
+    assert result["direct_role_ids"] == [rid("member")]
     assert not result["is_manager"]
     assert membership.calls == [("revoke", "member", rid("manager"))]
 
@@ -500,7 +490,7 @@ async def test_group_or_domain_owner_conflict_cannot_be_silently_stripped(member
     else:
         membership.inherited.append(assignment("domain-owner", "project_owner", inherited=True))
     with pytest.raises(HTTPException) as conflict:
-        await service.replace_member_roles(PROJECT, "owner", [rid("project_member")], token())
+        await service.replace_member_roles(PROJECT, "owner", [rid("member")], token())
     assert conflict.value.status_code == 409
     assert not membership.calls
 
@@ -535,9 +525,9 @@ async def test_concurrent_owner_revocation_serializes_and_protects_last_owner(me
 async def test_native_reader_assignment_does_not_mint_member_or_management_authority(membership):
     membership.direct = [row for row in membership.direct if row.get("user", {}).get("id") != "member"]
     membership.groups["readers"] = ["member"]
-    membership.direct.append(assignment(None, "project_reader", group="readers"))
+    membership.direct.append(assignment(None, "reader", group="readers"))
     result = await service.replace_member_roles(PROJECT, "member", [rid("reader")], token())
-    assert set(result["roles"]) == {"project_reader", "reader"}
+    assert set(result["roles"]) == {"reader"}
     assert not result["is_manager"] and not result["is_owner"]
     assert membership.calls == [("grant", "member", rid("reader"))]
 
@@ -594,8 +584,6 @@ async def test_assignable_catalog_omits_native_admin(membership, monkeypatch, na
     choice_ids = {row["id"] for row in choices}
     assert {
         rid("project_admin"),
-        rid("project_member"),
-        rid("project_reader"),
         rid("member"),
         rid("reader"),
     } <= choice_ids
@@ -619,7 +607,7 @@ async def test_hidden_direct_admin_metadata_preserves_external_provenance(member
         assert before["external_role_ids"] == [] and before["source"] == "direct"
         updated = await client.put(
             f"/api/v1/projects/{PROJECT}/members/member/roles",
-            json={"role_ids": [rid("admin"), rid("project_member")]},
+            json={"role_ids": [rid("admin"), rid("member")]},
         )
     assert updated.status_code == 200, updated.text
     result = updated.json()
@@ -638,23 +626,17 @@ async def test_mixed_native_admin_request_is_rejected_before_any_membership_writ
     assert denied.value.status_code == 422
     assert "removal-only" in denied.value.detail
     assert membership.calls == []
-    assert service._direct_ids(membership.direct, "member") == {rid("project_member")}
+    assert service._direct_ids(membership.direct, "member") == {rid("member")}
 
 
 @pytest.mark.asyncio
 async def test_existing_native_admin_can_be_preserved_revoked_but_not_readded(membership):
     membership.direct.extend(assignment("member", name) for name in ("admin", "reader", "unrelated"))
-    kept = await service.replace_member_roles(
-        PROJECT, "member", [rid("project_member"), rid("admin"), rid("reader"), rid("member")], token()
-    )
+    kept = await service.replace_member_roles(PROJECT, "member", [rid("member"), rid("admin"), rid("reader")], token())
     assert rid("admin") in kept["direct_role_ids"]
-    assert membership.calls == [("grant", "member", rid("member"))]
-    membership.calls.clear()
-    removed = await service.replace_member_roles(
-        PROJECT, "member", [rid("project_member"), rid("reader"), rid("member")], token()
-    )
+    assert membership.calls == []
+    removed = await service.replace_member_roles(PROJECT, "member", [rid("member"), rid("reader")], token())
     assert set(removed["direct_role_ids"]) == {
-        rid("project_member"),
         rid("member"),
         rid("reader"),
         rid("unrelated"),
@@ -662,9 +644,7 @@ async def test_existing_native_admin_can_be_preserved_revoked_but_not_readded(me
     assert membership.calls == [("revoke", "member", rid("admin"))]
     membership.calls.clear()
     with pytest.raises(HTTPException) as denied:
-        await service.replace_member_roles(
-            PROJECT, "member", [rid("project_member"), rid("admin"), rid("reader"), rid("member")], token()
-        )
+        await service.replace_member_roles(PROJECT, "member", [rid("member"), rid("admin"), rid("reader")], token())
     assert denied.value.status_code == 422
     assert membership.calls == []
 
@@ -672,16 +652,16 @@ async def test_existing_native_admin_can_be_preserved_revoked_but_not_readded(me
 @pytest.mark.asyncio
 async def test_additive_membership_keeps_existing_native_admin_until_explicit_removal(membership):
     membership.direct.append(assignment("member", "admin"))
-    kept = await service.replace_member_roles(PROJECT, "member", [rid("member")], token(), additive=True)
-    assert {rid("admin"), rid("project_member"), rid("member")} == set(kept["direct_role_ids"])
-    assert membership.calls == [("grant", "member", rid("member"))]
+    kept = await service.replace_member_roles(PROJECT, "member", [rid("reader")], token(), additive=True)
+    assert {rid("admin"), rid("member"), rid("reader")} == set(kept["direct_role_ids"])
+    assert membership.calls == [("grant", "member", rid("reader"))]
     membership.calls.clear()
     removed = await service.replace_member_roles(PROJECT, "member", [], token(), remove=True)
     assert removed["direct_role_ids"] == []
     assert {role_id for action, _, role_id in membership.calls if action == "revoke"} == {
         rid("admin"),
-        rid("project_member"),
         rid("member"),
+        rid("reader"),
     }
 
 
@@ -701,7 +681,7 @@ async def test_external_admin_is_not_revoked_or_preserved_as_a_direct_user_grant
     assert removed["direct_role_ids"] == []
     assert rid("admin") in removed["external_role_ids"]
     assert "admin" in removed["roles"]
-    assert membership.calls == [("revoke", "member", rid("project_member"))]
+    assert membership.calls == [("revoke", "member", rid("member"))]
 
 
 @pytest.mark.parametrize("origin", ["group", "inherited-marker", "inherited-link"])
@@ -725,13 +705,13 @@ async def test_membership_http_rejects_new_admin_and_allows_existing_direct_revo
         assert denied.status_code == 422
         assert membership.calls == []
         membership.direct.append(assignment("member", "admin"))
-        kept = await client.put(path, json={"role_ids": [rid("admin"), rid("project_member")]})
+        kept = await client.put(path, json={"role_ids": [rid("admin"), rid("member")]})
         assert kept.status_code == 200
         assert membership.calls == []
-        revoked = await client.put(path, json={"role_ids": [rid("project_member")]})
+        revoked = await client.put(path, json={"role_ids": [rid("member")]})
         assert revoked.status_code == 200
         assert membership.calls == [("revoke", "member", rid("admin"))]
-        denied_again = await client.put(path, json={"role_ids": [rid("admin"), rid("project_member")]})
+        denied_again = await client.put(path, json={"role_ids": [rid("admin"), rid("member")]})
         assert denied_again.status_code == 422
         assert membership.calls == [("revoke", "member", rid("admin"))]
 
@@ -749,7 +729,7 @@ async def test_removing_default_project_alias_preserves_domain_manager_grant(mem
     assert domain_projects.has_manager("member", "domain", ks=membership.ks, catalog=membership.catalog)
     removed = await service.replace_member_roles(PROJECT, "member", [rid("reader")], token())
     assert rid(role) not in removed["direct_role_ids"]
-    assert rid("project_reader") in removed["direct_role_ids"]
+    assert rid("reader") in removed["direct_role_ids"]
     assert ("revoke", "member", rid(role)) in membership.calls
     assert domain_projects.has_manager("member", "domain", ks=membership.ks, catalog=membership.catalog)
 
@@ -767,22 +747,22 @@ async def test_combined_removal_of_project_aliases_preserves_default_reader(memb
     membership.ks.projects.list = lambda **kwargs: [membership.ks.projects.get(PROJECT)]
     membership.ks.domains.list = lambda: [membership.ks.domains.get("domain")]
     membership.direct.extend(assignment("member", name) for name in (*roles, "reader", "unrelated"))
-    requested = [] if remove else [rid("project_member"), rid("reader")]
+    requested = [] if remove else [rid("member"), rid("reader")]
 
     assert not domain_projects.has_manager("member", "domain", ks=membership.ks, catalog=membership.catalog)
     updated = await service.replace_member_roles(PROJECT, "member", requested, token(), remove=remove)
-    expected = {rid("unrelated"), rid("project_reader")}
+    expected = {rid("unrelated"), rid("reader")}
     if not remove:
-        expected |= {rid("reader"), rid("project_member")}
+        expected.add(rid("member"))
     assert set(updated["direct_role_ids"]) == expected
-    expected_roles = {"reader", "unrelated", "project_reader"}
+    expected_roles = {"reader", "unrelated"}
     if not remove:
-        expected_roles |= {"project_member", "member"}
+        expected_roles |= {"member"}
     assert set(updated["roles"]) == expected_roles
     assert not updated["is_manager"] and not updated["is_owner"]
     assert {role_id for action, user_id, role_id in membership.calls if action == "revoke" and user_id == "member"} == {
         rid(name) for name in roles
-    } | ({rid("project_member"), rid("reader")} if remove else set())
+    } | ({rid("member")} if remove else set())
     assert all(user_id == "member" for _, user_id, _ in membership.calls)
     assert not domain_projects.has_manager("member", "domain", ks=membership.ks, catalog=membership.catalog)
 
@@ -897,7 +877,7 @@ async def test_custom_reader_descendant_preserves_project_management_and_members
         {"prior_role": {"id": row["id"]}, "implies": [{"id": child} for child in row["implied_role_ids"]]}
         for row in membership.catalog
     ]
-    edges.append({"prior_role": {"id": rid("project_reader")}, "implies": [{"id": rid("audit")}]})
+    edges.append({"prior_role": {"id": rid("reader")}, "implies": [{"id": rid("audit")}]})
     membership.catalog = identity_roles._catalog(
         [*membership.catalog, {"id": rid("audit"), "name": "audit", "domain_id": None}], edges
     )
@@ -908,14 +888,12 @@ async def test_custom_reader_descendant_preserves_project_management_and_members
         choices = await client.get(f"/projects/{PROJECT}/assignable-roles")
         assert choices.status_code == 200, choices.text
         assert choices.json()["is_owner"] is False
-        assert rid("project_reader") in {row["id"] for row in choices.json()["roles"]}
+        assert rid("reader") in {row["id"] for row in choices.json()["roles"]}
         assert rid("audit") not in {row["id"] for row in choices.json()["roles"]}
-        updated = await client.put(
-            f"/projects/{PROJECT}/members/member/roles", json={"role_ids": [rid("project_reader")]}
-        )
+        updated = await client.put(f"/projects/{PROJECT}/members/member/roles", json={"role_ids": [rid("reader")]})
         assert updated.status_code == 200, updated.text
-        assert updated.json()["direct_role_ids"] == [rid("project_reader")]
-        assert set(updated.json()["roles"]) == {"project_reader", "reader", "audit"}
+        assert updated.json()["direct_role_ids"] == [rid("reader")]
+        assert set(updated.json()["roles"]) == {"reader", "audit"}
         assert updated.json()["is_manager"] is False
         denied = await client.put(f"/projects/{PROJECT}/members/member/roles", json={"role_ids": [rid("audit")]})
         assert denied.status_code == 422
@@ -934,9 +912,7 @@ async def test_membership_http_shapes_and_removed_manager_api(membership):
         assert choices.status_code == 200
         assert choices.json()["is_owner"] is True
         assert {"id", "name", "area", "grade"} <= choices.json()["roles"][0].keys()
-        updated = await client.put(
-            f"/projects/{PROJECT}/members/member/roles", json={"role_ids": [rid("project_reader")]}
-        )
+        updated = await client.put(f"/projects/{PROJECT}/members/member/roles", json={"role_ids": [rid("reader")]})
         assert updated.status_code == 200
         assert {
             "user_id",
@@ -988,10 +964,8 @@ async def test_migration_http_requires_owner_body_and_system_admin(membership):
 @pytest.mark.asyncio
 async def test_full_direct_selection_preserves_selected_native_reader(membership):
     membership.direct.append(assignment("member", "reader"))
-    result = await service.replace_member_roles(
-        PROJECT, "member", [rid("project_reader"), rid("reader")], token("admin")
-    )
-    assert result["direct_role_ids"] == sorted([rid("project_reader"), rid("reader")])
+    result = await service.replace_member_roles(PROJECT, "member", [rid("reader")], token("admin"))
+    assert result["direct_role_ids"] == sorted([rid("reader")])
     assert all(role_id != rid("reader") for _, _, role_id in membership.calls)
 
 
@@ -1062,25 +1036,25 @@ async def test_incomplete_project_hierarchy_invitation_fails_without_granting(me
     from app.services import domain_iam, domain_scope
 
     monkeypatch.setattr(domain_scope, "domain_context", lambda uid, did: {"is_domain_manager": True})
-    member = next(row for row in membership.catalog if row["name"] == "project_member")
-    member["inherited_role_ids"].remove(rid("member"))
+    member = next(row for row in membership.catalog if row["name"] == "member")
+    member["inherited_role_ids"].remove(rid("reader"))
     with pytest.raises(HTTPException) as denied:
-        await domain_iam.validate_invitation_roles(PROJECT, [rid("project_member")], token())
+        await domain_iam.validate_invitation_roles(PROJECT, [rid("member")], token())
     assert denied.value.status_code == 409
     assert not membership.calls
 
 
 @pytest.mark.asyncio
 async def test_inherited_and_direct_member_view_preserves_read_only_provenance(membership):
-    membership.inherited.append(assignment("member", "project_reader", inherited=True))
+    membership.inherited.append(assignment("member", "reader", inherited=True))
     rows = (await service.list_members(PROJECT, token()))["items"]
     member = next(row for row in rows if row["user_id"] == "member")
     assert member["source"] == "mixed"
-    assert member["direct_role_ids"] == [rid("project_member")]
+    assert member["direct_role_ids"] == [rid("member")]
     removed = await service.replace_member_roles(PROJECT, "member", [], token("admin"), remove=True)
     assert removed["source"] == "inherited"
     assert removed["direct_role_ids"] == []
-    assert "project_reader" in removed["roles"]
+    assert "reader" in removed["roles"]
 
 
 @pytest.mark.asyncio
@@ -1108,7 +1082,7 @@ async def test_retired_direct_grants_are_removal_only_and_preserved_when_selecte
     assert updated["direct_role_ids"] == [rid(role)]
     assert updated["roles"] == [role]
     assert not updated["is_manager"] and not updated["is_owner"]
-    assert membership.calls == [("revoke", "member", rid("project_member"))]
+    assert membership.calls == [("revoke", "member", rid("member"))]
 
 
 @pytest.mark.asyncio
@@ -1131,7 +1105,7 @@ async def test_omitted_retired_direct_grants_are_revoked_by_replacement_and_remo
     assert updated["roles"] == []
     assert not updated["is_manager"] and not updated["is_owner"]
     assert {role_id for action, _, role_id in membership.calls if action == "revoke"} == {
-        rid("project_member"),
+        rid("member"),
         rid(role),
     }
     assert all(action == "revoke" for action, _, _ in membership.calls)
@@ -1143,12 +1117,10 @@ async def test_omitted_retired_direct_grants_are_revoked_by_replacement_and_remo
 async def test_retired_grade_and_leaf_cannot_be_newly_assigned(membership, role, additive):
     membership.add_roles(role)
     with pytest.raises(HTTPException) as invalid:
-        await service.replace_member_roles(
-            PROJECT, "member", [rid("project_member"), rid(role)], token(), additive=additive
-        )
+        await service.replace_member_roles(PROJECT, "member", [rid("member"), rid(role)], token(), additive=additive)
     assert invalid.value.status_code == 422
     assert membership.calls == []
-    assert service._direct_ids(membership.direct, "member") == {rid("project_member")}
+    assert service._direct_ids(membership.direct, "member") == {rid("member")}
 
 
 @pytest.mark.asyncio
@@ -1192,14 +1164,16 @@ async def test_effective_standard_identity_binding_and_graph_fail_closed(members
 
 @pytest.mark.asyncio
 async def test_standard_reader_cannot_acquire_member_authority(membership):
+    # Every managed role leads to reader, so a reader that leads back to one of them is a cycle.
     reader = next(row for row in membership.catalog if row["name"] == "reader")
-    reader["inherited_role_ids"].append(rid("member"))
-    reader["implied_role_ids"].append(rid("member"))
-    choices = await service.assignable_roles(PROJECT, token())
-    assert reader["id"] not in {row["id"] for row in choices["roles"]}
+    reader["inherited_role_ids"].append(rid("project_admin"))
+    reader["implied_role_ids"].append(rid("project_admin"))
+    with pytest.raises(HTTPException) as choices:
+        await service.assignable_roles(PROJECT, token())
     with pytest.raises(HTTPException) as invalid:
         await service.replace_member_roles(PROJECT, "member", [reader["id"]], token())
-    assert invalid.value.status_code == 422
+    assert (choices.value.status_code, invalid.value.status_code) == (503, 503)
+    assert not [call for call in membership.calls if call[0] in {"grant", "revoke"}]
 
 
 @pytest.mark.asyncio
@@ -1223,10 +1197,10 @@ async def test_default_required_reader_survives_ordinary_member_removal(membersh
     membership.ks.projects.list = lambda **kwargs: [membership.ks.projects.get(PROJECT)]
     membership.direct.append(assignment("owner", "manager"))
     removed = await service.replace_member_roles(PROJECT, "member", [], token(), remove=True)
-    assert removed["roles"] == ["project_reader", "reader"]
-    assert removed["direct_role_ids"] == [rid("project_reader")]
+    assert removed["roles"] == ["reader"]
+    assert removed["direct_role_ids"] == [rid("reader")]
     assert not removed["is_manager"] and not removed["is_owner"]
-    assert ("revoke", "member", rid("project_reader")) not in membership.calls
+    assert ("revoke", "member", rid("reader")) not in membership.calls
     assert not (await service.get_project_access(PROJECT, "member"))["is_manager"]
 
 
@@ -1234,10 +1208,10 @@ async def test_default_required_reader_survives_ordinary_member_removal(membersh
 async def test_project_owner_cannot_revoke_last_legacy_default_manager_grant(membership):
     membership.ks.projects.get = lambda pid: SimpleNamespace(id=pid, name="Default", domain_id="domain", enabled=True)
     membership.ks.projects.list = lambda **kwargs: [membership.ks.projects.get(PROJECT)]
-    membership.direct.extend([assignment("member", "manager"), assignment("member", "project_reader")])
+    membership.direct.extend([assignment("member", "manager"), assignment("member", "reader")])
 
     with pytest.raises(HTTPException) as denied:
-        await service.replace_member_roles(PROJECT, "member", [rid("project_reader")], token())
+        await service.replace_member_roles(PROJECT, "member", [rid("reader")], token())
     assert (denied.value.status_code, denied.value.detail) == (409, "last_domain_manager")
     assert not membership.calls
 
@@ -1245,7 +1219,7 @@ async def test_project_owner_cannot_revoke_last_legacy_default_manager_grant(mem
 @pytest.mark.asyncio
 async def test_project_owner_lists_external_group_member_without_identity_authority(membership):
     membership.groups["external-team"] = ["external"]
-    membership.direct.append(assignment(None, "project_reader", group="external-team"))
+    membership.direct.append(assignment(None, "reader", group="external-team"))
     get_user = membership.ks.users.get
     membership.ks.users.get = lambda uid: (
         SimpleNamespace(id=uid, name=uid, email="external@test.invalid", domain_id="other", enabled=True)
@@ -1256,7 +1230,7 @@ async def test_project_owner_lists_external_group_member_without_identity_author
     members = await service.list_members(PROJECT, token())
     external = next(row for row in members["items"] if row["user_id"] == "external")
     assert external["domain_id"] == "other" and external["identity_read_only"]
-    assert external["source"] == "group" and external["roles"] == ["project_reader", "reader"]
+    assert external["source"] == "group" and external["roles"] == ["reader"]
     assert not external["is_manager"] and not external["is_owner"]
 
 

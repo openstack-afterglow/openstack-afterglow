@@ -21,10 +21,10 @@ const defaultProject = { ...project, id: 'project-default', name: 'Default', des
 const created = { ...project, id: 'project-new', name: 'New project' };
 const user = { id: 'user-a', name: 'Alice', email: 'alice@example.com', enabled: true, domain_id: 'domain-a', protected: false };
 const joined = { ...user, id: 'user-b', name: 'Bob' };
-const member: ProjectAccessMember = { user_id: user.id, username: user.name, email: user.email, is_owner: false, is_manager: false, roles: ['project_reader'], direct_role_ids: ['reader-role'], direct_roles: [{ id: 'reader-role', name: 'project_reader', inherited_role_ids: [] }], effective_role_ids: ['reader-role'], external_role_ids: [], source: 'direct' };
+const member: ProjectAccessMember = { user_id: user.id, username: user.name, email: user.email, is_owner: false, is_manager: false, roles: ['reader'], direct_role_ids: ['reader-role'], direct_roles: [{ id: 'reader-role', name: 'reader', inherited_role_ids: [] }], effective_role_ids: ['reader-role'], external_role_ids: [], source: 'direct' };
 const catalog = { is_owner: false, can_manage_owners: false, roles: [
-	{ id: 'reader-role', name: 'project_reader', area: 'project', grade: 'reader', implied_role_ids: [], inherited_role_ids: [] },
-	{ id: 'member-role', name: 'project_member', area: 'project', grade: 'member', implied_role_ids: [], inherited_role_ids: [] },
+	{ id: 'reader-role', name: 'reader', area: 'project', grade: 'reader', implied_role_ids: [], inherited_role_ids: [] },
+	{ id: 'member-role', name: 'member', area: 'project', grade: 'member', implied_role_ids: [], inherited_role_ids: [] },
 	{ id: 'native-admin', name: 'admin', area: 'legacy', grade: 'admin', implied_role_ids: [], inherited_role_ids: [] }
 ] };
 let current = true;
@@ -160,7 +160,7 @@ describe('project members slide-in', () => {
 		await fireEvent.click(await screen.findByRole('option', { name: new RegExp(joined.name) }));
 		await fireEvent.click(within(panel).getByRole('button', { name: '사용자 역할 할당' }));
 		const dialog = slideOver();
-		await fireEvent.click(within(dialog).getByRole('checkbox', { name: /project_member/ }));
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: /^member/ }));
 		expect(within(dialog).queryByRole('button', { name: /^legacy/ })).toBeNull();
 		expect(within(dialog).queryByRole('checkbox', { name: /^admin\b/i })).toBeNull();
 		await fireEvent.click(within(dialog).getByRole('button', { name: '역할 저장' }));
@@ -177,9 +177,9 @@ describe('project members slide-in', () => {
 		expect((within(panel).getByRole('button', { name: '멤버 제거' }) as HTMLButtonElement).disabled).toBe(true);
 		await fireEvent.click(within(panel).getByRole('button', { name: '역할 편집' }));
 		const dialog = slideOver();
-		const inherited = within(dialog).getByRole('checkbox', { name: /project_reader/ }) as HTMLInputElement;
+		const inherited = within(dialog).getByRole('checkbox', { name: /^reader/ }) as HTMLInputElement;
 		expect(inherited.checked).toBe(true); expect(inherited.disabled).toBe(true);
-		await fireEvent.click(within(dialog).getByRole('checkbox', { name: /project_member/ }));
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: /^member/ }));
 		await fireEvent.click(within(dialog).getByRole('button', { name: '역할 저장' }));
 		expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/v1/iam/projects/project-a/members/user-a/roles', { role_ids: ['member-role'] }, 'token', undefined, { replayOnUnauthorized: false });
 		expect(api.delete).not.toHaveBeenCalled();

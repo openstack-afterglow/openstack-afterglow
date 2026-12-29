@@ -11,7 +11,7 @@ const ko = {
 	ovCatalogueTitle: '카탈로그 버전과 다시 연결해야 하는 이유', ovCatalogueBody: '도구 목록은 카탈로그 버전으로 나뉩니다. 최신 버전은 {latest}입니다. 연결은 승인한 시점의 버전에 고정되므로, 새 도구가 추가돼도 기존 연결에는 보이지 않습니다. 새 도구를 쓰려면 클라이언트를 다시 연결해 다시 승인하거나 개인 키를 새로 발급하세요. afterglow_capabilities_get으로 현재 연결의 버전과 재연결 필요 여부를 확인할 수 있습니다.',
 	ovCatalogueRow: '버전 {version}', ovCatalogueTools: '도구 {n}개',
 	ovConfirmTitle: '미리보기와 확인', ovConfirmBody: '변경 도구는 idempotency_key(8~128자)를 필수로 받습니다. 확인 단계가 있는 도구는 confirmation 없이 호출하면 실행하지 않고 preview와 confirmation 값을 돌려줍니다. 사용자가 미리보기를 승인한 뒤 같은 인자와 같은 idempotency_key에 confirmation을 더해 다시 호출하면 실행합니다. 같은 키로 재시도하면 같은 결과를 돌려줍니다. 삭제 등 되돌리기 어려운 도구는 목록에서 “파괴적”으로 표시됩니다.',
-	ovRolesTitle: '역할과 scope', ovRolesBody: '요구 조건은 세 겹입니다. ① 연결의 scope(mcp:read/mcp:write)와 프로젝트별 승인 작업(read·create·update), ② 그 프로젝트에서 사용자의 역할(변경은 project_member 이상, 일부 조회는 project_admin 이상), ③ Drover·Waygate·Palimpsest는 서비스 자체 인가. 역할을 회수하면 이미 발급한 연결도 즉시 거부됩니다.',
+	ovRolesTitle: '역할과 scope', ovRolesBody: '요구 조건은 세 겹입니다. ① 연결의 scope(mcp:read/mcp:write)와 프로젝트별 승인 작업(read·create·update), ② 그 프로젝트에서 사용자의 역할(변경은 member 이상, 일부 조회는 project_admin 이상), ③ Drover·Waygate·Palimpsest는 서비스 자체 인가. 역할을 회수하면 이미 발급한 연결도 즉시 거부됩니다.',
 	ovPickerLink: '도구를 골라 필요한 권한 확인하기', ovGuideLink: '클라이언트별 연결 설정 가이드', ovServicesTitle: '서비스별 레퍼런스', toolCount: '도구 {n}개',
 	ovErrorsTitle: '공통 오류',
 	err: {
@@ -23,7 +23,7 @@ const ko = {
 	read: '읽기', write: '쓰기', destructive: '파괴적', role: '프로젝트 역할', scope: 'OAuth scope', operation: '승인 작업', servicePermission: '서비스 인가', catalogue: '카탈로그', timeout: '제한 시간', resultLimit: '결과 한도',
 	preview: '미리보기·확인', previewTwoStep: '2단계: confirmation 없이 호출하면 미리보기만 반환하고, 승인 뒤 confirmation을 더해 실행합니다.', previewDirect: '멱등 키로 실행합니다(별도 confirmation 없음).', previewNone: '조회 전용이라 미리보기가 없습니다.',
 	pName: '이름', pType: '타입', pRequired: '필수', pOptional: '선택', pConstraints: '제약', yes: '예', none: '없음', seconds: '{n}초', kib: '{n} KiB', openConsole: '콘솔에서 열기', openConsoleNote: '이 도구와 같은 자원을 콘솔에서 확인·관리합니다.', onlyWhenEnabled: '운영자가 {service}을(를) 켠 환경에서만 보입니다.',
-	roles: { project_reader: 'project_reader 이상', project_member: 'project_member 이상', project_admin: 'project_admin 이상' },
+	roles: { reader: 'reader 이상', member: 'member 이상', project_admin: 'project_admin 이상' },
 	ops: { read: '조회', create: '생성', update: '변경·삭제' },
 	svc: { platform: '플랫폼·작업 추적', compute: '컴퓨트', reservations: '고성능 컴퓨팅 예약', storage: '블록 스토리지', network: '네트워크', load_balancer: '로드밸런서', dns: 'DNS', file_storage: '파일 스토리지', object_storage: '오브젝트 스토리지', database: '데이터베이스', key_manager: '키·시크릿', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: '오케스트레이션', identity: '아이덴티티' },
 	selTitle: '권한 선택·확인', selSummary: '도구를 고르면 필요한 역할·scope를 보여 주고, 로그인하면 내 권한으로 쓸 수 있는지 확인합니다.',

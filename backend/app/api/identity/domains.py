@@ -8,7 +8,7 @@ import asyncio
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import space_deps
@@ -33,6 +33,7 @@ from app.services import (
 )
 from app.services.domain_scope import invalidate_authority
 from app.services.login_monitoring import Window
+from app.services.retired_project_roles import current_name
 
 router = APIRouter(dependencies=[Depends(require_admin)])
 # Personal and Accounts domains have no members, managers, owner or monitoring page to manage.
@@ -119,7 +120,9 @@ class InviteProject(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     project_id: str = Field(min_length=1, max_length=255)
-    role: Literal["project_reader", "project_member", "project_admin"]
+    role: Literal["reader", "member", "project_admin"]
+
+    _current_role = field_validator("role", mode="before")(current_name)
 
 
 class InviteMemberRequest(BaseModel):

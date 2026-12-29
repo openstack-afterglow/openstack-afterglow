@@ -21,6 +21,7 @@ from fastapi import HTTPException
 from app.services import account_spaces, cache, domain_display, domain_owner, identity_roles, keystone
 from app.services.native_operation import memo_identity
 from app.services.parallel import run_parallel
+from app.services.retired_project_roles import current_id, same_role_ids
 
 _field = identity_roles._field
 # Marks "may enter this domain" and nothing else. The role implies no other role, so the
@@ -106,18 +107,15 @@ def _roles(catalog):
     from app.services.project_service import _required_project_role
 
     manager = _canonical(catalog, "manager")
-    reader = _canonical(catalog, "reader")
-    baseline = _required_project_role(catalog, "project_reader", require_hierarchy=True)
-    if reader["id"] not in identity_roles._descendant_ids(catalog, baseline["id"]):
-        raise _unavailable()
-    return manager, baseline
+    _projection_role(catalog)  # The reader baseline and the member projection belong to one intact hierarchy.
+    return manager, _required_project_role(catalog, "reader")
 
 
 def _projection_role(catalog):
     """What domain managers get on every project of their domain: a manager includes a member."""
     from app.services.project_service import _required_project_role
 
-    return _required_project_role(catalog, "project_member", require_hierarchy=True)
+    return _required_project_role(catalog, "member", require_hierarchy=True)
 
 
 def _exact(manager, object_id, *, reads=None, operation=None):
@@ -860,7 +858,7 @@ def assert_managers_remain(
         changed_catalog = identity_roles._catalog(catalog, inferences)
     if graph_change:
         if projected_catalog is None and any(
-            r["domain_id"] is None and r["name"].casefold() == "project_reader" for r in catalog
+            r["domain_id"] is None and r["name"].casefold() == "project_admin" for r in catalog
         ):
             _roles(changed_catalog)
         if not any(r["domain_id"] is None and r["name"].casefold() == "manager" for r in catalog):
@@ -1090,10 +1088,11 @@ async def _sync(domain_id, lease, ks, catalog, *, created_groups=None, staged_pr
     grants = list(await asyncio.to_thread(ks.role_assignments.list, group=gid))
     member = _projection_role(catalog)
     wanted = _projection_grant(member["id"], domain_id, gid)
-    # Earlier projections granted manager, then project_reader, on every project; only those exact single
+    # Earlier projections granted manager, then reader, on every project; only those exact single
     # grants may be migrated. Any other shape is tampering or foreign authority.
     legacy = [_projection_grant(role["id"], domain_id, gid) for role in (manager, reader)]
-    parsed = [_assignment(row, catalog) for row in grants]
+    native = [_assignment(row, catalog) for row in grants]
+    parsed = _current_grants(native, catalog)
     if parsed not in ([], [wanted], *([grant] for grant in legacy)):
         raise _unavailable()
     changed = members != managers or parsed != [wanted]
@@ -1105,11 +1104,11 @@ async def _sync(domain_id, lease, ks, catalog, *, created_groups=None, staged_pr
         for uid in sorted(managers - members):
             await identity_roles._write(lease, ks.users.add_to_group, uid, gid)
         # Revoke first: an interruption then leaves no grant, which the next repair accepts and completes.
-        if parsed and parsed != [wanted]:
+        for grant in native if parsed != [wanted] else ():
             await identity_roles._write(
                 lease,
                 ks.roles.revoke,
-                parsed[0]["role_id"],
+                grant["role_id"],
                 group=gid,
                 domain=domain_id,
                 os_inherit_extension_inherited=True,
@@ -1120,11 +1119,17 @@ async def _sync(domain_id, lease, ks, catalog, *, created_groups=None, staged_pr
             )
         checked_members = {_field(u, "id") for u in await asyncio.to_thread(ks.users.list, group=gid)}
         checked_grants = [_assignment(r, catalog) for r in await asyncio.to_thread(ks.role_assignments.list, group=gid)]
-        if checked_members != managers or checked_grants != [wanted]:
+        if checked_members != managers or _current_grants(checked_grants, catalog) != [wanted]:
             raise _unavailable()
     finally:
         if changed:
             await _invalidate(domain_id, members | managers)
+
+
+def _current_grants(grants, catalog):
+    """Grants with an old project role read as its successor; both side by side are one grant."""
+    current = [(grant, {**grant, "role_id": current_id(catalog, grant["role_id"])}) for grant in grants]
+    return [new for old, new in current if new == old or new not in grants]
 
 
 def _projection_grant(role_id, domain_id, group_id):
@@ -1164,7 +1169,10 @@ def _login_access_current(user_id, domain_id, project, *, operation):
         "user_id": user_id,
         "group_id": None,
     }
-    if wanted_direct not in _raw(ks, catalog, reads=reads):
+    if not any(
+        {**wanted_direct, "role_id": rid} in _raw(ks, catalog, reads=reads)
+        for rid in same_role_ids(catalog, reader["id"])
+    ):
         return False
     if any(meta["legacy"] for meta in _authority_rows(_raw(ks, catalog, reads=reads), catalog, domain_id, project)):
         return False  # Default-project managers move to the domain under the repair lease.
@@ -1177,6 +1185,7 @@ def _login_access_current(user_id, domain_id, project, *, operation):
     key = ("domain_projects", "projection_grants", gid, memo_identity(reads, catalog))
     if key not in reads:
         grants = [_assignment(row, catalog) for row in _call(ks.role_assignments.list, group=gid)]
+        grants = _current_grants(grants, catalog)
         legacy = ([_projection_grant(role["id"], domain_id, gid)] for role in (manager, reader))
         if grants not in ([], [wanted_projection], *legacy):
             raise _unavailable()
@@ -1228,12 +1237,12 @@ async def ensure_login_access(user_id, domain_id, *, operation=None):
 
 async def _ensure_reader(lease, ks, catalog, project_id, user_id):
     from app.services import backup_system_account
-    from app.services.project_service import _assignment_rows, _direct_ids
+    from app.services.project_service import _assignment_rows, _direct_ids, current_direct_ids
 
     await backup_system_account.assert_not_system_account(user_id, conn=ks)
     _, reader = _roles(catalog)
     rows = await asyncio.to_thread(_assignment_rows, ks, project_id)
-    if reader["id"] not in _direct_ids(rows, user_id):
+    if reader["id"] not in current_direct_ids(rows, user_id, catalog):
         await identity_roles._write(lease, ks.roles.grant, reader["id"], user=user_id, project=project_id)
         rows = await asyncio.to_thread(_assignment_rows, ks, project_id)
         if reader["id"] not in _direct_ids(rows, user_id):
