@@ -2814,9 +2814,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f9cc696fec2bd6755daa9b48cc45d8687924f6d5f18df95f0d54977d3c212a9e",
-  "reviewed_at": "2026-12-29T19:22:23Z",
-  "summary": "Release 1.58.42: keep schedule booking names in view"
+  "source_sha256": "2e7479ded1c4aef23425e70cf11a3298b20c34c5bd6c32c6c6275d4e92653f0f",
+  "reviewed_at": "2026-12-30T00:05:49Z",
+  "summary": "Review #210 role retirement against 1.58.42; retain release notes and regenerate translated catalog."
 }
 ```
 <!-- architecture-review:end -->
