@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NetworkPorts from '$lib/components/ports/NetworkPorts.svelte';
 	import PhysicalPathSection from '$lib/components/physical/PhysicalPathSection.svelte';
 	import { t as tn } from '$lib/i18n/ns/network-pages';
 	import { t as tl } from '$lib/i18n/ns/common';
@@ -126,6 +127,7 @@
 			<h2 class="text-sm font-semibold text-ink-2 uppercase tracking-wide mb-4">{t('network.page.topology')}</h2>
 			<NetworkTopology {network} />
 		</div>
+		<NetworkPorts {network} />
 		<DashboardSubnetSection
 			subnets={network.subnet_details}
 			networkName={network.name}

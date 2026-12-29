@@ -24,6 +24,8 @@
 	const storageKey = $derived(`topology.workbench.v1:${JSON.stringify([$auth.userId, $auth.domainId, $auth.projectId, admin, admin ? inventory.filter.domainId : null, admin ? inventory.filter.projectId : null])}`);
 	let focus = $state(''), active = $state(''), page = $state(0);
 	let activeNode = $derived(model.nodes.get(active));
+	// 좁은 작업 영역에서는 캔버스 아래에 한 번에 하나만 연다. 넓으면 두 패널이 항상 보인다.
+	let sheet = $state<'' | 'devices' | 'inspector'>('');
 	let menu = $state(false), menuButton = $state<HTMLButtonElement>();
 	let report = $state(''), busy = $state(false);
 	const current = $derived(scene(model, focus, page));
@@ -38,10 +40,10 @@
 	const kind = (n: Node) => t(kindKeys[n.kind]);
 	const label = (n: Node) => n.name || t('domain.unknown');
 
-	function navigate(key: string) { focus = key; active = key; page = 0; report = ''; menu = false; }
+	function navigate(key: string) { focus = key; active = key; page = 0; report = ''; menu = false; sheet = ''; }
 	function select(node: Node) {
 		if (['domain', 'project', 'network', 'subnet'].includes(node.kind) && node.key !== focus) navigate(node.key);
-		else { active = node.key; report = ''; menu = false; }
+		else { active = node.key; report = ''; menu = false; sheet = 'inspector'; }
 	}
 	function choose(node: Node) {
 		if (['instance', 'router', 'lb'].includes(node.kind)) {
@@ -57,7 +59,7 @@
 	let menuOrigin: HTMLElement | null = null;
 	async function openMenu(node: Node) {
 		menuOrigin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-		active = node.key; menu = true; report = '';
+		active = node.key; menu = true; report = ''; sheet = 'inspector';
 		await tick(); menuButton?.focus();
 	}
 	function closeMenu() { menu = false; menuOrigin?.focus(); }
@@ -190,6 +192,10 @@
 			<span>{current.current + 1} / {current.pages}</span>
 			<button type="button" disabled={current.current + 1 === current.pages} aria-label={common('pagination.next')} onclick={() => page = current.current + 1}>›</button>
 		{/if}
+		<span class="sheets">
+			<button type="button" aria-expanded={sheet === 'devices'} onclick={() => sheet = sheet === 'devices' ? '' : 'devices'}>{t('bench.devices')}</button>
+			<button type="button" aria-expanded={sheet === 'inspector'} onclick={() => sheet = sheet === 'inspector' ? '' : 'inspector'}>{t('bench.inspector')}</button>
+		</span>
 		{#if mayAct}
 			{#each actions as act (act)}
 				<button type="button" disabled={busy || !allowed(act, activeNode?.status)} onclick={() => action(act)}>{t(`bench.${act}`)}</button>
@@ -197,14 +203,14 @@
 		{/if}
 	</div>
 	<div class="panels">
-		<aside aria-label={t('bench.devices')}>
+		<aside class="devices" class:open={sheet === 'devices'} aria-label={t('bench.devices')}>
 			<h2>{t('bench.devices')}</h2>
 			<Palette {model} {active} name={label} {kind} {choose} />
 		</aside>
 		<div class="canvas">
 			<WorkbenchCanvas {cards} cables={current.cables} {statuses} {active} sceneKey={`${focus}:${current.current}`} {storageKey} {label} {kind} {select} {openMenu} />
 		</div>
-		<aside class="inspector" aria-label={t('bench.inspector')}>
+		<aside class="inspector" class:open={sheet === 'inspector'} aria-label={t('bench.inspector')}>
 			<h2>{t('bench.inspector')}</h2>
 			{#if activeNode}
 				{@const node = activeNode}
@@ -253,25 +259,27 @@
 </div>
 
 <style>
-	.bench { border: 1px solid var(--color-line); background: var(--color-surface-base); font-size: .875rem; }
-	.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .45rem; border-bottom: 1px solid var(--color-line); }
-	.toolbar strong { min-width: 0; overflow-wrap: anywhere; }
-	.panels { display: grid; grid-template-columns: minmax(0,1fr); }
-	.canvas { min-width: 0; min-height: 22rem; display: flex; flex-direction: column; }
-	aside { min-width: 0; overflow: auto; padding: .75rem; max-height: 19rem; border-bottom: 1px solid var(--color-line); }
-	.inspector { border-top: 1px solid var(--color-line); }
-	@media (min-width: 1100px) {
-		.panels { grid-template-columns: minmax(10rem, 18%) minmax(0, 1fr) minmax(13rem, 24%); height: clamp(25rem, 64dvh, 55rem); }
-		aside { max-height: none; }
-		.canvas { border-inline: 1px solid var(--color-line); }
-		.inspector { border-top: 0; }
+	/* TopologyFrame 의 남은 높이를 모두 쓴다. 페이지가 아니라 각 패널 안에서만 스크롤한다. */
+	.bench { container: bench / inline-size; display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; font-size: .875rem; }
+	.toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .45rem; border-bottom: 1px solid var(--color-line); }
+	.toolbar strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.sheets { display: flex; gap: .35rem; }
+	.panels { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
+	.canvas { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; order: 1; }
+	aside { display: none; order: 2; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: .75rem; }
+	aside.open { display: block; flex: 0 1 50%; border-top: 1px solid var(--color-line); }
+	@container bench (min-width: 56rem) {
+		.sheets { display: none; }
+		.panels { display: grid; grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr) minmax(16rem, 22rem); grid-template-rows: minmax(0, 1fr); }
+		.canvas { order: 0; border-inline: 1px solid var(--color-line); }
+		aside, aside.open { display: block; order: 0; border-top: 0; }
 	}
 	h2 { font-weight: 650; border-bottom: 1px solid var(--color-line); padding-bottom: .55rem; margin-bottom: .6rem; }
 	h3, h4 { font-weight: 650; overflow-wrap: anywhere; margin: .55rem 0 .25rem; }
 	p { margin-block: .3rem; color: var(--color-ink-2); overflow-wrap: anywhere; }
 	button, select, input { padding: .28rem .45rem; border: 1px solid var(--color-line); background: var(--color-surface-raised); }
 	button:disabled { opacity: .45; }
-	button[aria-pressed='true'] { border-color: var(--color-state-info); }
+	button:is([aria-pressed='true'], [aria-expanded='true']) { border-color: var(--color-state-info); }
 	.menu { display: grid; gap: .2rem; padding: .4rem; border: 1px solid var(--color-line); margin-top: .4rem; }
 	.check { border-top: 1px solid var(--color-line); margin-top: .75rem; padding-top: .5rem; }
 	summary { cursor: pointer; }

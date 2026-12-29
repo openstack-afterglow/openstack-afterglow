@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { createRefitTrigger } from '$lib/utils/surfaceRefit';
 	import { t } from '$lib/i18n/ns/topology';
 	import { CARD_W, CARD_H, GRID, position, cablePath, type Cable, type Node, type Point } from './model';
 	type Card = { node: Node; anchor?: boolean; count: number };
@@ -13,6 +15,10 @@
 	let positions = $state<Record<string, Point>>({});
 	let gesture: { id: number; key?: string; x: number; y: number; origin: Point; moved?: boolean; target: HTMLElement } | undefined;
 	let suppressClick = false;
+	// 확대·이동한 화면은 창 크기나 사이드바가 바뀔 때만 다시 맞춘다(다른 보기와 같은 규칙).
+	let touched = false, shownKey = '';
+	let refit: ReturnType<typeof createRefitTrigger> | undefined;
+	onMount(() => { refit = createRefitTrigger(); return () => refit?.destroy(); });
 	const switched = $derived(cards.some(card => card.anchor));
 	const start = $derived(new Map(cards.map(({ node, anchor }, i) => [node.key, anchor ? { x: 288, y: 28 } : position(i - (switched ? 1 : 0), switched)])));
 	const placed = $derived(new Map([...start].map(([key, point]) => [key, positions[key] ?? point])));
@@ -35,6 +41,7 @@
 
 	function fit() {
 		if (!width || !height) return;
+		touched = false;
 		const ps = [...placed.values()];
 		const x = Math.min(...ps.map(p => p.x), 24), y = Math.min(...ps.map(p => p.y), 28);
 		const w = Math.max(...ps.map(p => p.x + CARD_W), 220) - x + 24;
@@ -45,6 +52,7 @@
 	}
 	function changeZoom(factor: number, x = width / 2, y = height / 2) {
 		const next = Math.min(2, Math.max(.1, zoom * factor));
+		touched = true;
 		offset = { x: x - (x - offset.x) * next / zoom, y: y - (y - offset.y) * next / zoom };
 		zoom = next;
 	}
@@ -62,7 +70,11 @@
 	});
 	$effect(() => {
 		void key; void width; void height;
-		const id = requestAnimationFrame(fit);
+		const id = requestAnimationFrame(() => {
+			if (key === shownKey && touched && !refit?.armed) return;
+			shownKey = key;
+			fit();
+		});
 		return () => cancelAnimationFrame(id);
 	});
 	function save() { try { localStorage.setItem(key, JSON.stringify(positions)); } catch { /* optional storage */ } }
@@ -84,7 +96,7 @@
 		if (!gesture.moved && Math.hypot(dx, dy) < 5) return;
 		gesture.moved = true;
 		if (gesture.key) move(gesture.key, { x: gesture.origin.x + dx / zoom, y: gesture.origin.y + dy / zoom });
-		else offset = { x: gesture.origin.x + dx, y: gesture.origin.y + dy };
+		else { touched = true; offset = { x: gesture.origin.x + dx, y: gesture.origin.y + dy }; }
 	}
 	function end(e: PointerEvent) {
 		if (!gesture || e.pointerId !== gesture.id) return;
@@ -104,7 +116,7 @@
 		if (d && id && e.shiftKey) {
 			const p = placed.get(id)!;
 			move(id, { x: p.x + d.x * GRID, y: p.y + d.y * GRID }); save();
-		} else if (d) offset = { x: offset.x - d.x * 32, y: offset.y - d.y * 32 };
+		} else if (d) { touched = true; offset = { x: offset.x - d.x * 32, y: offset.y - d.y * 32 }; }
 		else if (e.key === '0') fit();
 		else if (e.key === '+') changeZoom(1.2);
 		else if (e.key === '-') changeZoom(1 / 1.2);
@@ -152,9 +164,9 @@
 </div>
 
 <style>
-	.camera { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; padding: .4rem; border-bottom: 1px solid var(--color-line); }
+	.camera { display: flex; flex: none; flex-wrap: wrap; gap: .3rem; align-items: center; padding: .4rem; border-bottom: 1px solid var(--color-line); }
 	.camera button { border: 1px solid var(--color-line); padding: .25rem .45rem; }
-	.viewport { position: relative; overflow: hidden; flex: 1; min-height: 17rem; touch-action: none; cursor: grab; background: radial-gradient(var(--color-line) 1px, transparent 1px) 0 0 / 16px 16px, var(--color-surface-base); }
+	.viewport { position: relative; overflow: hidden; flex: 1 1 0; min-height: 0; touch-action: none; cursor: grab; background: radial-gradient(var(--color-line) 1px, transparent 1px) 0 0 / 16px 16px, var(--color-surface-base); }
 	.world { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; }
 	.edges { position: absolute; overflow: visible; inset: 0 auto auto 0; width: 1px; height: 1px; pointer-events: none; }
 	g { color: var(--color-ink-3); } g.up { color: var(--color-state-success); } g.down { color: var(--color-state-danger); }
