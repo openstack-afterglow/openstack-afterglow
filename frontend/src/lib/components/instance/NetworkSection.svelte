@@ -1,4 +1,9 @@
 <script lang="ts">
+	import PortCable from '$lib/components/ports/PortCable.svelte';
+	import PortSection from '$lib/components/ports/PortSection.svelte';
+	import { portState } from '$lib/components/ports/ports';
+	import { t as portT } from '$lib/i18n/ns/port-panel';
+	import { auth } from '$lib/stores/auth';
 	import { useInstanceDetailController } from '$lib/stores/instanceDetailController.svelte';
 	import type { PortInfo } from '$lib/types/networks';
 	import { t } from '$lib/i18n/ns/instance';
@@ -87,6 +92,24 @@
 		<h2 class="text-sm font-semibold text-ink-2 uppercase tracking-wide">{t('network.title')}</h2>
 		<IsoViewToggle value={viewMode} onchange={mode => { viewMode = mode; }} storageKey="instance.network.view" />
 	</div>
+
+	{#if s.instance && s.interfaces.length}
+		{@const own = !s.adminMode && s.instance.project_id === $auth.projectId}
+		<PortSection title={portT('connections')}>
+			{#each s.interfaces as nic, index (nic.id)}
+				{@const groups = s.securityGroupIdsForPort(nic).map(id => s.allSecurityGroups.find(group => group.id === id)?.name ?? id)}
+				{@const network = s.availableNetworks.find(net => net.id === nic.network_id)}
+				<PortCable port={{ id: nic.id, label: nic.name || `NIC ${index + 1}`, state: portState(nic.status), kind: 'instance', status: nic.status,
+					detail: [nic.mac_address, ...(nic.fixed_ips ?? []).map(ip => ip.ip_address), ...groups].filter(Boolean).join(' · ') }}
+					peer={network?.name || nic.network_id || portT('unknown')}
+					href={own && network ? `/dashboard/network/networks/${encodeURIComponent(network.id)}` : undefined} />
+				{#each s.floatingIps.filter(ip => ip.port_id === nic.id && ip.router_id) as ip (ip.id)}
+					<PortCable logical port={{ id: ip.id, label: ip.floating_ip_address, kind: 'external', state: portState(ip.status), status: ip.status }}
+						peer={portT('router')} href={own ? `/dashboard/network/routers/${encodeURIComponent(ip.router_id!)}` : undefined} />
+				{/each}
+			{/each}
+		</PortSection>
+	{/if}
 
 	{#if grid && s.instance}
 		<div class="min-w-0 @max-md/panel:-mx-2">

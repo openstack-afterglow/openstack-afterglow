@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { writable } from 'svelte/store';
 import type { AccountMeta, SwiftContainer } from '$lib/types/objectStorage';
 
@@ -44,5 +44,23 @@ describe('bucket loading boundaries', () => {
 		trash.reject(new Error('trash unavailable'));
 		expect(await screen.findByText('trash unavailable')).toBeTruthy();
 		expect(screen.getByText('1.0 KiB')).toBeTruthy();
+	});
+
+	it('refreshes active buckets and account again while the first trash request is still blocked', async () => {
+		mockGet.mockReset();
+		const trash = Promise.withResolvers<SwiftContainer[]>();
+		let reads = 0;
+		mockGet.mockImplementation((path: string) => {
+			if (path.endsWith('/trash/containers')) return trash.promise;
+			if (path.endsWith('/account')) return Promise.resolve({ container_count: 1, object_count: 7, bytes_used: 1024 });
+			return Promise.resolve([{ name: `bucket-${++reads}`, count: 1, bytes: 1024 }]);
+		});
+		render(Page);
+		await screen.findByRole('link', { name: /상세/ });
+		await fireEvent.click(screen.getByRole('button', { name: /지금 새로고침/ }));
+		await vi.waitFor(() => expect(reads).toBe(2));
+		expect(screen.getByText('휴지통 버킷을 불러오는 중...')).toBeTruthy();
+		expect(screen.getByText('1.0 KiB')).toBeTruthy();
+		trash.resolve([]);
 	});
 });

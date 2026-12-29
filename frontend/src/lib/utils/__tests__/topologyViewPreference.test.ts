@@ -7,26 +7,26 @@ afterEach(() => {
 });
 
 describe('topologyViewPreference', () => {
-	it('기본값은 canvas 이고 저장한 값을 다시 읽는다', () => {
-		expect(readTopologyView()).toBe('canvas');
+	it('기본값은 workbench 이고 저장한 값을 다시 읽는다', () => {
+		expect(readTopologyView()).toBe('workbench');
 		writeTopologyView('lane');
 		expect(readTopologyView()).toBe('lane');
 		writeTopologyView('canvas');
 		expect(readTopologyView()).toBe('canvas');
 	});
 
-	it('defaults the user route to grid without changing the admin route', () => {
-		expect(readTopologyView('grid')).toBe('grid');
+	it('remembers the legacy grid only in the user route', () => {
+		expect(readTopologyView(true)).toBe('workbench');
 		writeTopologyView('grid');
-		expect(readTopologyView('grid')).toBe('grid');
-		expect(readTopologyView()).toBe('canvas');
+		expect(readTopologyView(true)).toBe('grid');
+		expect(readTopologyView()).toBe('workbench');
 		writeTopologyView('lane');
-		expect(readTopologyView('grid')).toBe('lane');
+		expect(readTopologyView(true)).toBe('lane');
 	});
 
 	it('알 수 없는 값은 기본값으로 대체한다', () => {
-		localStorage.setItem(TOPOLOGY_VIEW_STORAGE_KEY, 'grid');
-		expect(readTopologyView()).toBe('canvas');
+		localStorage.setItem(TOPOLOGY_VIEW_STORAGE_KEY, 'bogus');
+		expect(readTopologyView()).toBe('workbench');
 		expect(isTopologyView('lane')).toBe(true);
 		expect(isTopologyView('grid')).toBe(false);
 		expect(isTopologyView(null)).toBe(false);
@@ -34,10 +34,10 @@ describe('topologyViewPreference', () => {
 
 	it('localStorage 가 없거나 throw 해도 안전하다(SSR)', () => {
 		vi.stubGlobal('localStorage', undefined);
-		expect(readTopologyView()).toBe('canvas');
+		expect(readTopologyView()).toBe('workbench');
 		expect(() => writeTopologyView('lane')).not.toThrow();
 		vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } });
-		expect(readTopologyView()).toBe('canvas');
+		expect(readTopologyView()).toBe('workbench');
 		expect(() => writeTopologyView('lane')).not.toThrow();
 	});
 });

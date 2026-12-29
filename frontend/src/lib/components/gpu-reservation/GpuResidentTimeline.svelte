@@ -19,7 +19,7 @@
 		HOUR_MS, MAX_HORIZON_MS, QUARTER_HOUR_MS, defaultResidentSelection, residentWindowConflict, residentWindowTaken, selectResidentWindow,
 		statusHoldsResidentWindow, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
-	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineTickSize, timelineZoomStart, timelineHistoryResolution, clampTimelineZoom, MAX_TIMELINE_ZOOM, MIN_TIMELINE_ZOOM, timelineTicks, blockWidths, MIN_BLOCK_PX } from '$lib/utils/gpuTimeline';
+	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineTickSize, timelineZoomStart, timelineHistoryResolution, clampTimelineZoom, MAX_TIMELINE_ZOOM, MIN_TIMELINE_ZOOM, timelineTicks, blockWidths, MIN_BLOCK_PX, hiddenLead } from '$lib/utils/gpuTimeline';
 	import {
 		HISTORY_TILES, RESIDENT_GRAPHS, SHARED_PARTS, formatMeasure, lastValue, laneSeries, missingReason, residentGraph, scaleMax, valueAt, type HistoryTile,
 	} from '$lib/utils/residentMetrics';
@@ -862,7 +862,7 @@
 				title={`${description} · ${duration} · ${statusLabel(item.row.status)}`}
 				onclick={() => onselect(item.row.reservation_id)}
 			>
-				<span class="block-text">{#if own}<span aria-hidden="true">✓ </span>{/if}{caption}</span>
+				<span class="block-text" style:margin-left="{hiddenLead(x(viewStart), item.left, item.width)}px">{#if own}<span aria-hidden="true">✓ </span>{/if}{caption}</span>
 			</button>
 		{/each}
 	</div>
@@ -1134,6 +1134,7 @@
 	}
 	.block-text {
 		display: block;
+		text-align: left;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;

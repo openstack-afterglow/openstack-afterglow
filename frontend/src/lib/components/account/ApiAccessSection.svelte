@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { get } from 'svelte/store';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -64,6 +65,7 @@
 
 	// The tutorial deletes only what this page issued during its life.
 	let lastIssuedId = $state<string | null>(null);
+	const tourTarget = $derived(tourTargetId('apiCredential', lastIssuedId));
 	$effect(() => { const issued = ctrl.issued; if (issued) untrack(() => { lastIssuedId = issued.row.id; }); });
 
 	async function remove(kind: ApiAccessKind, id: string, name: string) {
@@ -104,7 +106,7 @@
 {/snippet}
 {#snippet applicationActions(row: OwnApplication)}
 	<Button variant="ghost" size="sm" onclick={() => ctrl.view(row)}>{t('apiAccess.details')}</Button>
-	<Button variant="danger" size="sm" disabled={ctrl.deleting !== null} onclick={() => remove('application', row.id, row.name)} dataTour={row.id === lastIssuedId ? 'api-access-delete' : undefined}>{t('keypairs.delete')}</Button>
+	<Button variant="danger" size="sm" disabled={ctrl.deleting !== null} onclick={() => remove('application', row.id, row.name)} dataTour={row.id === tourTarget ? 'api-access-delete' : undefined}>{t('keypairs.delete')}</Button>
 {/snippet}
 {#snippet keyActions(row: OwnAccessKey)}
 	<Button variant="danger" size="sm" disabled={!row.deletable || ctrl.deleting !== null} title={row.deletable ? undefined : t('apiAccess.key.managedHelp')} onclick={() => remove('key', row.id, keyName(row))}>{t('keypairs.delete')}</Button>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -55,6 +56,7 @@
 	let sgCreating = $state(false);
 	let sgCreateError = $state('');
 	let lastCreated = $state<string | null>(null);
+	const tourTarget = $derived(tourTargetId('securityGroup', lastCreated));
 	let projectGeneration = 0;
 	let groupRequest = 0;
 	let quotaRequest = 0;
@@ -452,12 +454,12 @@
 	{:else}
 		<div class="security-group-workspace">
 			<div class="security-group-list">
-				<SecurityGroupList groups={view.rows} bind:selectedSg highlightId={lastCreated} selectedIds={selection.ids} selectableIds={visibleSelectableIds} selectionDisabled={busy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(visibleSelectableIds)} />
+				<SecurityGroupList groups={view.rows} bind:selectedSg highlightId={tourTarget} selectedIds={selection.ids} selectableIds={visibleSelectableIds} selectionDisabled={busy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(visibleSelectableIds)} />
 			</div>
 			{#if curSg}
 				<SecurityGroupRulesPanel
 					viewState={ruleViewState}
-					group={curSg} groups={securityGroups} {instances} {instancesError} instancesLoading={instancesLoading && !instancesSettled} {instancesSettled} highlightDelete={curSg.id === lastCreated}
+					group={curSg} groups={securityGroups} {instances} {instancesError} instancesLoading={instancesLoading && !instancesSettled} {instancesSettled} highlightDelete={curSg.id === tourTarget}
 					{addRuleOpen} {originalRuleId} addingRule={sgCreating} canSaveRule={canSaveRule} addError={sgCreateError} bind:ruleForm bind:targetType
 					requiresRemovalFirst={originalRuleId !== null && !originalRuleRemoved && quota !== null && !canCreateRule && curSg.rules.some((rule) => rule.id === originalRuleId)}
 					onStartAdd={startAddRule} onEditRule={editRule} onCancelAdd={cancelAddRule}

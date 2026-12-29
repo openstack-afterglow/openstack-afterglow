@@ -107,6 +107,18 @@ describe('project VM observability', () => {
 		expect(mocks.get.mock.calls.some(([path]) => path.includes('/metrics-'))).toBe(false);
 	});
 
+	it('retains the current selection and chart when refreshing inventory fails', async () => {
+		render(Page);
+		await fireEvent.click(await screen.findByRole('button', { name: /own-vm/ }));
+		const chart = document.querySelector('[data-instance-metric="cpu"]');
+		expect(chart).toBeTruthy();
+		mocks.get.mockRejectedValueOnce(new Error('inventory offline'));
+		await fireEvent.click(screen.getByRole('button', { name: t('observability.refresh') }));
+		await screen.findByText(new RegExp(t('observability.loadFailed')));
+		expect(screen.getByRole('button', { name: /own-vm/ }).getAttribute('aria-pressed')).toBe('true');
+		expect(document.querySelector('[data-instance-metric="cpu"]')).toBe(chart);
+	});
+
 	it('waits for verified auth readiness before inventory dispatch', async () => {
 		authReady.set(false);
 		render(Page);

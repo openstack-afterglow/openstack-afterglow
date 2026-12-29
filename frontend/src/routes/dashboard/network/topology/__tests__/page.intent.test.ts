@@ -13,6 +13,7 @@ vi.mock('$lib/api/client', () => ({
 }));
 vi.mock('$lib/stores/auth', () => ({
 	auth: writable({ token: 'token', projectId: 'project' }),
+	canWrite: writable(true),
 }));
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({
 	createAutoRefresh: () => ({
@@ -85,7 +86,7 @@ describe('topology detail intent', () => {
 
 	describe('lane view', () => {
 		beforeEach(() => {
-			localStorage.setItem('topology.view', 'lane');
+			localStorage.setItem('topology.view.v2', 'lane');
 		});
 
 		it('waits 150ms, cancels on leave, and aborts started speculation', async () => {
@@ -95,23 +96,31 @@ describe('topology detail intent', () => {
 
 	describe('canvas view', () => {
 		beforeEach(() => {
-			localStorage.setItem('topology.view', 'canvas');
+			localStorage.setItem('topology.view.v2', 'canvas');
 		});
 		it('keeps the same 150ms intent contract and persists the toggle choice', async () => {
 			await expectIntentContract();
 
 			await fireEvent.click(screen.getByRole('button', { name: '레인' }));
 			await vi.advanceTimersByTimeAsync(0);
-			expect(localStorage.getItem('topology.view')).toBe('lane');
+			expect(localStorage.getItem('topology.view.v2')).toBe('lane');
 		});
 	});
 
-	it('defaults to grid, uses the same intent contract, and persists both transitions', async () => {
+	it('defaults to the workbench and ignores the legacy preference key', async () => {
+		localStorage.setItem('topology.view', 'lane');
+		render(Page);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByRole('button', { name: '워크벤치' }).getAttribute('aria-pressed')).toBe('true');
+	});
+
+	it('restores grid, uses the same intent contract, and persists both transitions', async () => {
+		localStorage.setItem('topology.view.v2', 'grid');
 		await expectIntentContract(/grid-workload/);
 		expect(screen.getByRole('button', { name: '그리드' }).getAttribute('aria-pressed')).toBe('true');
 		await fireEvent.click(screen.getByRole('button', { name: '캔버스' }));
-		expect(localStorage.getItem('topology.view')).toBe('canvas');
+		expect(localStorage.getItem('topology.view.v2')).toBe('canvas');
 		await fireEvent.click(screen.getByRole('button', { name: '그리드' }));
-		expect(localStorage.getItem('topology.view')).toBe('grid');
+		expect(localStorage.getItem('topology.view.v2')).toBe('grid');
 	});
 });

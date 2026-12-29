@@ -599,3 +599,32 @@ async def test_topology_database_flag_fails_soft_when_trove_raises(client, mock_
     instances = resp.json()["instances"]
     assert len(instances) == 1
     assert instances[0]["is_database"] is False
+
+
+@pytest.mark.asyncio
+async def test_tarsus_topology_port_filters_keep_current_project(client, mock_conn):
+    from types import SimpleNamespace
+
+    port = SimpleNamespace(
+        id="port-1",
+        name="eth0",
+        status="DOWN",
+        mac_address="fa:16:3e:00:00:01",
+        fixed_ips=[{"ip_address": "192.0.2.10", "subnet_id": "subnet-1"}],
+        network_id="network-1",
+        device_owner="compute:nova",
+        device_id="instance-1",
+        is_admin_state_up=False,
+        is_port_security_enabled=True,
+        security_group_ids=["group-1"],
+    )
+    mock_conn.network.ports.return_value = [port]
+    response = await client.get("/api/v1/networks/ports?network_id=network-1&device_id=instance-1")
+    assert response.status_code == 200
+    mock_conn.network.ports.assert_called_once_with(
+        project_id=mock_conn._afterglow_project_id, network_id="network-1", device_id="instance-1"
+    )
+    result = response.json()[0]
+    assert result["admin_state_up"] is False
+    assert result["port_security_enabled"] is True
+    assert result["security_group_ids"] == ["group-1"]

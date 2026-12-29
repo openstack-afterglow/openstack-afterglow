@@ -67,7 +67,7 @@
     >
       <h2 class="text-lg font-semibold text-ink-0 mb-5">{t('networkCreate.title')}</h2>
       <div class="space-y-4">
-        <Field label={t('networkCreate.name')} for="network-create-name"><TextInput id="network-create-name" bind:value={form.name} disabled={creating} placeholder={t('networkCreate.namePlaceholder')} /></Field>
+        <Field label={t('networkCreate.name')} for="network-create-name"><TextInput id="network-create-name" dataTourName="" bind:value={form.name} disabled={creating} placeholder={t('networkCreate.namePlaceholder')} /></Field>
         <div class="flex items-center gap-2">
           <input type="checkbox" id="addSubnet" bind:checked={form.addSubnet} class="rounded border-line-2" />
           <label for="addSubnet" class="text-sm text-ink-2">{t('networkCreate.addSubnet')}</label>

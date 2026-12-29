@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { untrack } from 'svelte';
@@ -37,6 +38,7 @@
 	let showCreatePanel = $state(false);
 	// The instance this page just created; only its row carries the tutorial delete anchor.
 	let lastCreatedId = $state<string | null>(null);
+	const tourTarget = $derived(tourTargetId('databaseInstance', lastCreatedId));
 	const selectedInstanceId = $derived(page.state.dbDetail?.id);
 	const selection = createResourceSelection();
 	let bulkBusy = $state(false);
@@ -258,7 +260,7 @@
 			{refreshing}
 			{restarting}
 			{deleting}
-			highlightId={lastCreatedId}
+			highlightId={tourTarget}
 			selectedIds={selection.ids}
 			selectableIds={selectableIds}
 			selectionDisabled={bulkBusy}

@@ -200,3 +200,11 @@ export function blockWidths(
 		return Math.max(block.width, Math.min(minimum, wall - block.left));
 	});
 }
+
+/** Room a booking keeps for its name when almost all of it has scrolled out on the left. */
+const LEAD_ROOM = 48;
+
+/** How far the name of a bar moves right so that it starts in the visible part of the track. */
+export function hiddenLead(visibleLeft: number, left: number, width: number): number {
+	return Math.max(0, Math.min(visibleLeft - left, width - LEAD_ROOM));
+}

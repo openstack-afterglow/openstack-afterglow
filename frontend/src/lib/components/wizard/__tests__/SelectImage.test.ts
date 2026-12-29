@@ -75,6 +75,17 @@ function tagChoices(repository: string) {
 	return within(tagPanel(repository)).queryAllByRole('button').filter(button => button.hasAttribute('aria-pressed'));
 }
 
+async function filterColumn(column: string, values: string[], container?: HTMLElement) {
+	const scope = container ? within(container) : screen;
+	const name = tc('table.filterColumn', { column });
+	await fireEvent.click(scope.getByRole('button', { name }));
+	const menu = within(screen.getByRole('dialog', { name }));
+	const reset = menu.getByRole('button', { name: tc('table.resetFilter') }) as HTMLButtonElement;
+	if (!reset.disabled) await fireEvent.click(reset);
+	for (const value of values) await fireEvent.click(menu.getByRole('checkbox', { name: value }).closest('label')!);
+	await fireEvent.click(menu.getByRole('button', { name: tc('actions.close') }));
+}
+
 async function setDistro(value: string) {
 	await fireEvent.click(screen.getByRole('button', { name: tc('table.filterColumn', { column: imageText('infoSection.osDistro') }) }));
 	const reset = screen.getByRole('button', { name: tc('table.resetFilter') });
@@ -90,7 +101,6 @@ describe('SelectImage', () => {
 		const rendered = render(SelectImage, props);
 		if (explicit) { await fireEvent.click(repositoryButton('ubuntu')); await fireEvent.click(repositoryButton('ubuntu')); }
 		const panel = tagPanel('ubuntu');
-		await fireEvent.input(within(panel).getByRole('searchbox'), { target: { value: '^22\\.04$' } });
 		await fireEvent.click(within(panel).getByRole('button', { name: tc('table.filterColumn', { column: t('image.columns.tag') }) }));
 		const reset = screen.getByRole('button', { name: tc('table.resetFilter') });
 	if (!(reset as HTMLButtonElement).disabled) await fireEvent.click(reset);
@@ -99,13 +109,10 @@ describe('SelectImage', () => {
 		for (const direction of ['none', 'ascending'] as const) await fireEvent.click(within(panel).getByRole('button', { name: tc('table.sortColumn', { column: t('image.columns.size'), direction: tc(`table.${direction}`) }) }));
 		await rendered.rerender({ ...props, images: [] });
 		const recovery = screen.getByRole('region', { name: t('image.columns.tag') });
-		expect((within(recovery).getByRole('searchbox') as HTMLInputElement).value).toBe('^22\\.04$');
 		await fireEvent.click(within(recovery).getByRole('button', { name: tc('table.filterColumn', { column: t('image.columns.tag') }) }));
 		expect((screen.getByRole('checkbox', { name: '22.04' }) as HTMLInputElement).checked).toBe(true);
 		await fireEvent.click(screen.getByRole('button', { name: tc('actions.close') }));
-		await fireEvent.input(within(recovery).getByRole('searchbox'), { target: { value: '' } });
 		await rendered.rerender(props);
-		expect((within(tagPanel('ubuntu')).getByRole('searchbox') as HTMLInputElement).value).toBe('');
 		expect(within(tagPanel('ubuntu')).getByRole('button', { name: tc('table.sortColumn', { column: t('image.columns.size'), direction: tc('table.descending') }) })).toBeTruthy();
 		expect(tagButton('ubuntu:22.04').getAttribute('aria-pressed')).toBe('true');
 		expect(screen.queryByRole('button', { name: t('image.selectLabel', { name: 'ubuntu:24.04' }) })).toBeNull();
@@ -133,17 +140,18 @@ describe('SelectImage', () => {
 		expect(onSelect).toHaveBeenLastCalledWith('waygate-gateway', 'waygate-gateway:latest');
 	});
 
-	it('searches repository reference fields with an anchored regex', async () => {
+	it('combines repository and tag column filters', async () => {
 		const { onSelect } = renderSelector();
 
-		const search = screen.getByRole('searchbox', { name: t('image.searchLabel') });
-		await fireEvent.input(search, { target: { value: '^ubuntu:24\\.04$' } });
+		expect(screen.queryByRole('searchbox')).toBeNull();
+		await filterColumn(imageText('catalogToolbar.repositoryLabel'), ['ubuntu']);
+		await filterColumn(imageText('catalogToolbar.tagLabel'), ['24.04']);
 		expect(visibleRepositories()).toHaveLength(1);
 		await fireEvent.click(repositoryButton('ubuntu'));
 		expect(tagChoices('ubuntu')).toHaveLength(1);
 		await fireEvent.click(tagButton('ubuntu:24.04'));
 		expect(onSelect).toHaveBeenCalledWith('ubuntu-2404', 'ubuntu:24.04');
-		await fireEvent.input(search, { target: { value: 'ubuntu' } });
+		await filterColumn(imageText('catalogToolbar.tagLabel'), []);
 		expect(tagChoices('ubuntu')).toHaveLength(2);
 	});
 
@@ -198,9 +206,6 @@ describe('SelectImage', () => {
 		await setDistro('fedora');
 		expect(screen.queryByRole('button', { name: t('image.repositoryLabel', { name: 'ubuntu' }) })).toBeNull();
 		await setDistro('ubuntu');
-		await fireEvent.input(screen.getByRole('searchbox', { name: t('image.searchLabel') }), { target: { value: 'legacy-upload' } });
-		expect(visibleRepositories()).toHaveLength(0);
-		await fireEvent.input(screen.getByRole('searchbox', { name: t('image.searchLabel') }), { target: { value: 'latest' } });
 		expect(screen.getByRole('button', { name: disabledName }).hasAttribute('disabled')).toBe(true);
 		expect(onSelect).not.toHaveBeenCalled();
 	});
@@ -253,29 +258,25 @@ describe('SelectImage', () => {
 	it('filters tag names without changing a selected UUID, restores results and clears the query for another repository', async () => {
 		const onSelect = vi.fn();
 		render(SelectImage, { images, selectedId: images[0].id, onSelect });
-		const search = within(tagPanel('ubuntu')).getByRole('searchbox', { name: t('image.tagSearchLabel', { name: 'ubuntu' }) });
-		await fireEvent.input(search, { target: { value: '^24\\.04$' } });
+		await filterColumn(t('image.columns.tag'), ['24.04'], tagPanel('ubuntu'));
 		expect(tagButton('ubuntu:24.04')).toBeTruthy();
 		expect(screen.queryByRole('button', { name: t('image.selectLabel', { name: 'ubuntu:22.04' }) })).toBeNull();
 		expect(repositoryButton('ubuntu').textContent).toContain(t('image.selectedTag', { tag: '22.04' }));
-		await fireEvent.input(search, { target: { value: 'no-matching-tag' } });
-		expect(within(tagPanel('ubuntu')).getByRole('status').textContent).toBe(t('image.tagSearchEmpty'));
 		expect(onSelect).not.toHaveBeenCalled();
-		await fireEvent.input(search, { target: { value: '' } });
+		await filterColumn(t('image.columns.tag'), [], tagPanel('ubuntu'));
 		expect(tagButton('ubuntu:22.04').getAttribute('aria-pressed')).toBe('true');
-		await fireEvent.input(search, { target: { value: '24.04' } });
+		await filterColumn(t('image.columns.tag'), ['24.04'], tagPanel('ubuntu'));
 		await fireEvent.click(repositoryButton('waygate-gateway'));
-		expect((within(tagPanel('waygate-gateway')).getByRole('searchbox') as HTMLInputElement).value).toBe('');
 		expect(tagButton('waygate-gateway:latest')).toBeTruthy();
 		expect(screen.queryByRole('region', { name: t('image.tagsTitle', { name: 'ubuntu' }) })).toBeNull();
 		expect(onSelect).not.toHaveBeenCalled();
 	});
 
-	it('matches tag names case-insensitively without reviving an older active upload', async () => {
+	it('filters by tag name without reviving an older active upload', async () => {
 		const onSelect = vi.fn();
 		render(SelectImage, { images: [older, { ...newer, status: 'saving' }, images[1]], selectedId: null, onSelect });
 		await fireEvent.click(repositoryButton('ubuntu'));
-		await fireEvent.input(within(tagPanel('ubuntu')).getByRole('searchbox'), { target: { value: '^LATEST$' } });
+		await filterColumn(t('image.columns.tag'), ['latest'], tagPanel('ubuntu'));
 		const blocked = screen.getByRole('button', { name: t('image.unselectableLabel', { name: 'ubuntu:latest', status: 'saving' }) });
 		expect(blocked.hasAttribute('disabled')).toBe(true);
 		expect(within(blocked).getByLabelText(`SHA-256: ${newer.os_hash_value}`)).toBeTruthy();

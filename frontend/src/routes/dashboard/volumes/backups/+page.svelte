@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
@@ -42,6 +43,7 @@
 	let selectedBackup = $state<VolumeBackup | null>(null);
 	// Id of the backup created on this page; the tutorial delete anchor follows only this row.
 	let lastCreatedId = $state<string | null>(null);
+	const tourTarget = $derived(tourTargetId('volumeBackup', lastCreatedId));
 	let bulkBusy = $state(false);
 	const policies = createVolumeBackupPoliciesController();
 	const volumes = $derived(policies.volumes);
@@ -216,7 +218,7 @@
 		{#if !listPending}
 		{#key selectedVolumeId}<VolumeBackupPolicies controller={policies} volumeId={selectedVolumeId} />{/key}
 		{/if}
-		<VolumeBackupListTable placeholder={listPending || error ? listPlaceholder : undefined} backups={listPending ? [] : view.rows} {view} {creatorNames} currentUserId={$auth.userId} deletingId={deleting} highlightId={lastCreatedId} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy || listPending} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onRestore={(b) => { selectedBackup = b; showRestoreModal = true; }} onDelete={deleteBackup} />
+		<VolumeBackupListTable placeholder={listPending || error ? listPlaceholder : undefined} backups={listPending ? [] : view.rows} {view} {creatorNames} currentUserId={$auth.userId} deletingId={deleting} highlightId={tourTarget} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy || listPending} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onRestore={(b) => { selectedBackup = b; showRestoreModal = true; }} onDelete={deleteBackup} />
 		{#if !listPending}
 		<BulkSelectionOverlay count={selection.count} ariaLabel={t('backupsPage.bulkLabel')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />
 		{/if}

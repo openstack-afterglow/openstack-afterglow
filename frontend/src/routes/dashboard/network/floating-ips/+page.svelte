@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { rowChanged, rowEnter, rowExit, rowReflow } from '$lib/utils/rowMotion';
 	import { t as tl } from '$lib/i18n/ns/common';
   import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -40,6 +41,7 @@
   let networks = $state<Network[]>([]);
   let showAllocateModal = $state(false);
   let lastCreated = $state<string | null>(null);
+  const tourTarget = $derived(tourTargetId('floatingIp', lastCreated));
 
   let selection = createResourceSelection();
   let busy = $state(false);
@@ -195,7 +197,7 @@
             <div class="flex items-center gap-2"><SelectionCheckbox checked={selection.has(fip.id)} disabled={busy} ariaLabel={t('floatingIps.selection.select', { address: fip.floating_ip_address })} onclick={() => selection.toggle(fip.id)} /><span class="font-mono font-medium">{fip.floating_ip_address}</span><StatusChip status={fip.status} /></div>
             <dl><div><dt>{t('floatingIps.columns.fixedIp')}</dt><dd>{fip.fixed_ip_address ?? '—'}</dd></div><div><dt>{t('floatingIps.columns.instance')}</dt><dd>{fip.instance_name || (fip.instance_id ? fip.instance_id.slice(0, 8) + '…' : '—')}</dd></div></dl>
             {#snippet details()}<p class="font-mono">{fip.id}</p>{#if fip.instance_id}<p class="font-mono">{fip.instance_id}</p>{/if}{/snippet}
-            {#snippet actions()}<button data-tour={fip.id === lastCreated ? 'floating-ips-release' : undefined} onclick={() => deleteFip(fip.id, fip.floating_ip_address)} disabled={deleting === fip.id} aria-busy={deleting === fip.id} class="inline-flex items-center gap-1.5 text-state-danger-text">{#if deleting === fip.id}<LoadingState variant="control"  label="" aria-hidden="true" />{/if}{deleting === fip.id ? t('floatingIps.actions.processing') : t('floatingIps.actions.release')}</button>{/snippet}
+            {#snippet actions()}<button data-tour={fip.id === tourTarget ? 'floating-ips-release' : undefined} onclick={() => deleteFip(fip.id, fip.floating_ip_address)} disabled={deleting === fip.id} aria-busy={deleting === fip.id} class="inline-flex items-center gap-1.5 text-state-danger-text">{#if deleting === fip.id}<LoadingState variant="control"  label="" aria-hidden="true" />{/if}{deleting === fip.id ? t('floatingIps.actions.processing') : t('floatingIps.actions.release')}</button>{/snippet}
           </CompactResourceCard>
         {:else}<div class="col-span-full">{@render tableState()}</div>{/each}
         {/if}
@@ -247,7 +249,7 @@
           <div><StatusChip status={fip.status} /></div>
           <div class="flex justify-end">
             <button
-              data-tour={fip.id === lastCreated ? 'floating-ips-release' : undefined}
+              data-tour={fip.id === tourTarget ? 'floating-ips-release' : undefined}
               onclick={() => deleteFip(fip.id, fip.floating_ip_address)}
               disabled={deleting === fip.id}
               aria-busy={deleting === fip.id}

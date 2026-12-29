@@ -96,6 +96,8 @@ export interface TourStep {
 	beforeReady?: () => void | Promise<void>;
 	title: string;
 	description: string;
+	/** Replaces `description` on real resources, where the ordinary text is about example data. */
+	realDescription?: string;
 	/** Pins the popover above or below the highlight when automatic placement covers the advance control. */
 	popoverSide?: 'top' | 'bottom';
 	/**

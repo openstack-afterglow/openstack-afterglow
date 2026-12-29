@@ -28,6 +28,7 @@ export function databaseBackupSteps(): TourStep[] {
 			element: '[data-tour="database-backups-create-form"]',
 			get title() { return t('tours.databaseBackups.step3.title'); },
 			get description() { return t('tours.databaseBackups.step3.description'); },
+			get realDescription() { return t('tours.databaseBackups.step3.realDescription'); },
 			advanceOn: 'click',
 			advanceElement: '[data-tour="database-backups-create-submit"]',
 		},

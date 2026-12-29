@@ -95,7 +95,7 @@
 		{#if error}<Alert tone="warning">{quotaReason || t(error)}</Alert>{/if}
 		{#if !checking && !allowed && !error}<Alert tone="neutral">{t('createDenied')}</Alert>{/if}
 		{#if personal}<p class="text-sm text-ink-2">{t('personalProjectNameHelp')}</p>
-		{:else}<Field label={t('projectName')} for={`${componentId}-name`} required><TextInput id={`${componentId}-name`} bind:value={name} required maxlength={64} disabled={submitting || uncertain || !allowed} /></Field>{/if}
+		{:else}<Field label={t('projectName')} for={`${componentId}-name`} required><TextInput id={`${componentId}-name`} dataTourName="" bind:value={name} required maxlength={64} disabled={submitting || uncertain || !allowed} /></Field>{/if}
 		<Field label={t('description')} for={`${componentId}-description`}><TextInput id={`${componentId}-description`} bind:value={description} maxlength={255} disabled={submitting || uncertain || !allowed} /></Field>
 		<div class="flex flex-wrap justify-end gap-2">
 			<Button variant="secondary" onclick={onClose} disabled={submitting}>{t('cancel')}</Button>

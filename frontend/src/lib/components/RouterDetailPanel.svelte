@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RouterPorts from '$lib/components/ports/RouterPorts.svelte';
 	import PhysicalPathSection from '$lib/components/physical/PhysicalPathSection.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { auth } from '$lib/stores/auth';
@@ -56,6 +57,7 @@
 	{:else if s.router}
 		<RouterInfoSection {highlightDelete} />
 		<RouterGatewaySection />
+		<RouterPorts router={s.router} />
 		<RouterInterfacesSection />
 		<PhysicalPathSection kind="router" id={routerId} />
 	{/if}

@@ -174,10 +174,6 @@
 	"lib/components/gpu-reservation/ExternalServerReboot.svelte": [
 		"PUT /api/v1/gpu-reservations/external-servers/x/reboot-setting"
 	],
-	"lib/components/gpu-reservation/GpuResidentSettings.svelte": [
-		"PUT /api/v1/gpu-reservations/resident-instances/x/display-name",
-		"PUT /api/v1/gpu-reservations/resident-instances/x/gpu-device-limit"
-	],
 	"lib/components/gpu-reservation/GpuBookingAccessWindowSettings.svelte": [
 		"PUT /api/v1/gpu-reservations/settings/booking-access-window"
 	],
@@ -197,6 +193,10 @@
 	"lib/components/gpu-reservation/GpuResidentReservationForm.svelte": [
 		"POST /api/v1/gpu-reservations/x/cancel",
 		"POST /api/v1/gpu-reservations/x/finish"
+	],
+	"lib/components/gpu-reservation/GpuResidentSettings.svelte": [
+		"PUT /api/v1/gpu-reservations/resident-instances/x/display-name",
+		"PUT /api/v1/gpu-reservations/resident-instances/x/gpu-device-limit"
 	],
 	"lib/components/gpu-reservation/GpuSshKeysDialog.svelte": [
 		"DELETE /api/v1/gpu-reservations/keys/x"
@@ -262,6 +262,12 @@
 	],
 	"lib/components/instance/UsageExtensionReview.svelte": [
 		"POST /api/v1/instances/usage-extension-requests/x/review"
+	],
+	"lib/components/topology/workbench/TopologyWorkbench.svelte": [
+		"POST /api/v1/instances/x/start",
+		"POST /api/v1/instances/x/stop",
+		"POST /api/v1/admin/instances/x/start",
+		"POST /api/v1/admin/instances/x/stop"
 	],
 	"lib/components/volume/VolumeExtendModal.svelte": [
 		"POST /api/v1/volumes/x/extend",

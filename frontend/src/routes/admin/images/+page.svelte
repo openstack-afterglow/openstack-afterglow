@@ -204,7 +204,7 @@
 	</ResourceToolbar>
 	{#if showingRepositories}{@render loadError()}{/if}
 	{#if verificationUnavailable}<Alert tone="warning">{t('images.verification.unavailable')}</Alert>{/if}
-	<ImageCatalogToolbar {catalog} {viewMode} namespace="admin-compute" tourPrefix="admin-images" columnControls={showingRepositories ? 'all' : 'compact'} onViewModeChange={changeViewMode} />
+	<ImageCatalogToolbar {catalog} {viewMode} tourPrefix="admin-images" columnControls={showingRepositories ? 'all' : 'compact'} onViewModeChange={changeViewMode} />
 	<div data-tour="admin-images-results">
 	{#if showingRepositories && loading}
 		<LoadingState variant="surface" />

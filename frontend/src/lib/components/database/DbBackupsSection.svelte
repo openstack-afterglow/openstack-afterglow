@@ -1,7 +1,9 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import Alert from '$lib/components/ui/Alert.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { useDbInstanceDetailController } from '$lib/stores/dbInstanceDetailController.svelte';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
@@ -28,7 +30,8 @@
 	let showBackupForm = $state(false);
 	let newBackup = $state({ name: '', description: '' });
 	// Tutorial anchors: only the backup this panel created; Trove deletes it only once it settles.
-	const tourCreatedId = $derived(s.backups.find((b) => b.id === s.lastCreatedBackupId)?.id ?? null);
+	const tourTarget = $derived(tourTargetId('databaseBackup', s.lastCreatedBackupId));
+	const tourCreatedId = $derived(s.backups.find((b) => b.id === tourTarget)?.id ?? null);
 	const tourDeleteId = $derived(s.backups.find((b) => b.id === tourCreatedId && (b.status === 'COMPLETED' || b.status === 'FAILED' || b.status === 'ERROR'))?.id ?? null);
 
 	// 자동 백업 설정 폼 상태 (frequency + count 단순화)
@@ -113,7 +116,11 @@
 </script>
 
 {#snippet tableState()}
-	{#if s.backups.length === 0}
+	{#if s.areaState?.backups?.error && !s.areaState.backups.settled}
+		<Alert tone="warning">{s.areaState.backups.error}</Alert>
+	{:else if s.areaState && !s.areaState.backups?.settled}
+		<LoadingState variant="section" />
+	{:else if s.backups.length === 0}
 		<div class="text-ink-2 text-xs">{tr('backups.empty')}</div>
 	{:else}
 		<p class="text-sm text-ink-2" role="status">{tl('table.noMatches')}</p>
@@ -133,10 +140,15 @@
 	<div class="flex items-center justify-between">
 		<div>
 			<h2 class="text-sm font-semibold text-ink-0">{tr('auto.title')}</h2>
+			{#if s.areaState?.autoBackup?.error}
+				<Alert tone="warning">{s.areaState.autoBackup.error}</Alert>
+			{:else if s.areaState && !s.areaState.autoBackup?.settled}
+				<LoadingState variant="section" />
+			{/if}
 			{#if autoEnabled}
 				{@const f = configToForm()}
 				<p class="text-xs text-ink-2 mt-0.5">{tr('auto.summary', { frequency: FREQ_LABEL[f.frequency], count: f.count })}</p>
-			{:else}
+			{:else if !s.areaState || s.areaState.autoBackup?.settled}
 				<p class="text-xs text-ink-2 mt-0.5">{tr('state.disabled')}</p>
 			{/if}
 		</div>
@@ -150,7 +162,7 @@
 			{#if s.savingAutoBackup && !showAutoForm}<LoadingState variant="control" label={tr('state.saving')} />{/if}
 			<button
 				onclick={handleToggleAutoBackup}
-				disabled={s.savingAutoBackup}
+				disabled={s.savingAutoBackup || !!s.areaState && !s.areaState.autoBackup?.settled}
 				title={autoEnabled ? tr('auto.disable') : tr('auto.enable')}
 				class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out disabled:opacity-50 {autoEnabled ? 'bg-action-warm' : 'bg-surface-selected'}"
 			>
@@ -178,7 +190,7 @@
 				</label>
 			</div>
 			<div class="flex gap-2">
-				<button onclick={handleSaveAutoBackup} disabled={s.savingAutoBackup}
+				<button onclick={handleSaveAutoBackup} disabled={s.savingAutoBackup || !!s.areaState && !s.areaState.autoBackup?.settled}
 					class="inline-flex items-center gap-1.5 text-xs bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected disabled:text-ink-3 text-action-on-warm px-3 py-1.5 rounded transition-colors">
 					{#if s.savingAutoBackup}<LoadingState variant="control" label="" />{/if}{s.savingAutoBackup ? tr('state.saving') : tr('actions.save')}
 				</button>
@@ -191,6 +203,8 @@
 	{/if}
 </div>
 
+{#if s.areaState?.backups?.error && s.areaState.backups.settled}<Alert tone="warning">{s.areaState.backups.error} · {tl('table.lastSuccessfulRead')}</Alert>{/if}
+
 <!-- 수동 백업 -->
 <div class="bg-surface-base border border-line rounded-xl p-4">
 	<div class="flex items-center justify-between mb-3">
@@ -202,7 +216,7 @@
 	</div>
 	{#if showBackupForm}
 		<div data-tour="database-backups-create-form" class="bg-surface-sunken rounded-lg p-3 mb-3 space-y-2">
-			<input type="text" bind:value={newBackup.name} placeholder={tr('backups.namePlaceholder', { name: s.instance?.name ?? 'db' })}
+			<input data-tour-name type="text" bind:value={newBackup.name} placeholder={tr('backups.namePlaceholder', { name: s.instance?.name ?? 'db' })}
 				class="w-full bg-surface-selected border border-line-2 rounded px-3 py-1.5 text-sm text-ink-0 placeholder-ink-3 focus:outline-none focus:border-action-warm" />
 			<input type="text" bind:value={newBackup.description} placeholder={tr('form.description')}
 				class="w-full bg-surface-selected border border-line-2 rounded px-3 py-1.5 text-sm text-ink-0 focus:outline-none focus:border-action-warm" />
@@ -224,7 +238,7 @@
             <p class="text-xs text-ink-2">{tr('labels.size')}: {b.size == null ? '-' : `${b.size} GB`}</p>
             {#snippet details()}<p class="text-xs break-all">{b.id}</p><p class="text-xs">{tr('labels.created')}: {b.created_at ? b.created_at.slice(0, 10) : '-'}</p>{/snippet}
             {#snippet actions()}
-              <button onclick={() => { selectedBackup = b; showRestoreModal = true; }} disabled={s.restoringBackup === b.id} class="inline-flex items-center gap-1 text-warm-text disabled:text-ink-3 text-xs px-2 py-1 rounded border border-action-warm">{#if s.restoringBackup === b.id}<LoadingState variant="control" label="" />{tr('state.restoring')}{:else}{tr('actions.restore')}{/if}</button>
+              <button onclick={() => { selectedBackup = b; showRestoreModal = true; }} disabled={s.restoringBackup === b.id || (!!s.areaState && !s.areaState.flavors?.settled)} class="inline-flex items-center gap-1 text-warm-text disabled:text-ink-3 text-xs px-2 py-1 rounded border border-action-warm">{#if s.restoringBackup === b.id}<LoadingState variant="control" label="" />{tr('state.restoring')}{:else}{tr('actions.restore')}{/if}</button>
               <button data-tour={tourDeleteId === b.id ? 'database-backups-delete' : undefined} onclick={() => s.deleteBackup(b.id)} disabled={s.deletingBackup === b.id} class="inline-flex items-center gap-1 text-state-danger-text disabled:text-ink-3 text-xs px-2 py-1 rounded border border-line-2">{#if s.deletingBackup === b.id}<LoadingState variant="control" label="" />{tr('state.deletingShort')}{:else}{tr('actions.delete')}{/if}</button>
             {/snippet}
           </CompactResourceCard>
@@ -259,7 +273,7 @@
 						<td class="py-2 text-ink-2 text-xs">{b.created_at ? b.created_at.slice(0, 10) : '-'}</td>
 						<td class="py-2 text-right">
 							<div class="flex justify-end gap-1">
-								<button onclick={() => { selectedBackup = b; showRestoreModal = true; }} disabled={s.restoringBackup === b.id}
+								<button onclick={() => { selectedBackup = b; showRestoreModal = true; }} disabled={s.restoringBackup === b.id || (!!s.areaState && !s.areaState.flavors?.settled)}
 									class="inline-flex items-center gap-1 text-warm-text hover:text-warm-text-hover disabled:text-ink-3 text-xs px-2 py-0.5 rounded border border-action-warm hover:border-action-warm transition-colors">
 									{#if s.restoringBackup === b.id}<LoadingState variant="control" label="" />{tr('state.restoring')}{:else}{tr('actions.restore')}{/if}
 								</button>

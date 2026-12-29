@@ -21,6 +21,8 @@
 		ariaLabel?: string;
 		ariaDescribedBy?: string;
 		ariaInvalid?: boolean;
+		/** Name field a tutorial may fill (`tutorial/naming.ts`); a preset text to replace, or ''. */
+		dataTourName?: string;
 		class?: string;
 		oninput?: (event: Event) => void;
 		onkeydown?: (event: KeyboardEvent) => void;
@@ -46,6 +48,7 @@
 		ariaLabel,
 		ariaDescribedBy,
 		ariaInvalid = false,
+		dataTourName,
 		element = $bindable(null),
 		class: className = '',
 		oninput,
@@ -57,6 +60,7 @@
 <input
 	bind:this={element}
 	{name}
+	data-tour-name={dataTourName}
 	{list}
 	{id}
 	{type}

@@ -2064,6 +2064,8 @@ async def list_all_routers(
 @router.get("/all-ports", dependencies=[Depends(require_admin)])
 async def list_all_ports(
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    network_id: str | None = None,
+    device_id: str | None = None,
     limit: int = Query(default=20, ge=1, le=100),
     marker: str | None = Query(default=None),
     project_id: str | None = Query(default=None),
@@ -2075,6 +2077,10 @@ async def list_all_ports(
 
         def _list():
             kwargs: dict = {"limit": limit}
+            if network_id:
+                kwargs["network_id"] = network_id
+            if device_id:
+                kwargs["device_id"] = device_id
             if domain_id:
                 kwargs.pop("limit")
             if marker and not domain_id:
@@ -2094,6 +2100,9 @@ async def list_all_ports(
                         "device_owner": p.device_owner or "",
                         "device_id": p.device_id or "",
                         "mac_address": p.mac_address or "",
+                        "admin_state_up": getattr(p, "is_admin_state_up", None),
+                        "port_security_enabled": getattr(p, "is_port_security_enabled", None),
+                        "security_group_ids": getattr(p, "security_group_ids", None),
                         "fixed_ips": p.fixed_ips or [],
                         "project_id": getattr(p, "project_id", None),
                     }

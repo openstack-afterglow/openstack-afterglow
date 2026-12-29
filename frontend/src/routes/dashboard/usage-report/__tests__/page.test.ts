@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { get, writable } from 'svelte/store';
 import { tick } from 'svelte';
 import { siteConfig } from '$lib/config/site';
@@ -201,6 +201,42 @@ describe('usage report page', () => {
 		expect(screen.queryByText('라우터')).toBeNull();
 		resolveInventory(QUOTAS);
 		expect(await screen.findByText('라우터')).toBeTruthy();
+	});
+
+	it('publishes and refreshes quota and chat while the report is blocked', async () => {
+		const pending = Promise.withResolvers<unknown>();
+		const chat = { found: true, month_prompt_tokens: 123456789, month_completion_tokens: 0, month_credited_cost: 0, month_request_count: 1, quota_used: 1, quota_max: 10 };
+		let reads = 0;
+		mockGet.mockImplementation((path: string) => {
+			if (path.startsWith('/api/v1/dashboard/usage-report')) return pending.promise;
+			if (path === '/api/v1/dashboard/quotas') {
+				return Promise.resolve({ ...QUOTAS, network: { router: { limit: 10, in_use: ++reads } } });
+			}
+			return Promise.resolve(chat);
+		});
+		render(Page);
+		const router = await screen.findByText('라우터');
+		await screen.findAllByText('123,456,789');
+		expect(screen.queryByText('cpu.4c_8g')).toBeNull();
+		void refreshCallbacks.at(-1)?.();
+		await vi.waitFor(() => expect(router.parentElement?.textContent?.replace(/\s+/g, '')).toContain('2/10'));
+		expect(mockGet.mock.calls.filter(([path]) => path.startsWith('/api/v1/dashboard/usage-report'))).toHaveLength(1);
+		pending.resolve(report());
+		await screen.findByText('cpu.4c_8g');
+	});
+
+	it('keeps the settled report and its day count when the requested range fails', async () => {
+		mockSources(report(), Promise.resolve(QUOTAS));
+		render(Page);
+		const flavor = await screen.findByText('cpu.4c_8g');
+		const pending = Promise.withResolvers<unknown>();
+		mockGet.mockImplementation((path: string) => path.endsWith('range=7d') ? pending.promise : Promise.resolve(QUOTAS));
+		await fireEvent.click(screen.getByRole('button', { name: t('usageReport.period', { days: 7 }) }));
+		expect(screen.getByText('48')).toBeTruthy();
+		pending.reject(new Error('report unavailable'));
+		await screen.findByText(/report unavailable/);
+		expect(screen.getByText('cpu.4c_8g')).toBe(flavor);
+		expect(screen.getByText('48')).toBeTruthy();
 	});
 
 	it('keeps the resource inventory mounted through an auto-refresh and publishes the new totals', async () => {

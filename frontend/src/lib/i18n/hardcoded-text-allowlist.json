@@ -1497,5 +1497,25 @@
 	"src/lib/services/hpc.ts": {
 		"reason": "Public service tutorial content, written per locale (ko and en) in typed static data, like the documentation guides. Other locales read English.",
 		"lines": "all"
+	},
+	"src/lib/services/instances.ts": {
+		"reason": "Public service tutorial content, written per locale (ko and en) in typed static data, like the documentation guides. Other locales read English.",
+		"lines": "all"
+	},
+	"src/lib/services/volumes.ts": {
+		"reason": "Public service tutorial content, written per locale (ko and en) in typed static data, like the documentation guides. Other locales read English.",
+		"lines": "all"
+	},
+	"src/lib/services/networks.ts": {
+		"reason": "Public service tutorial content, written per locale (ko and en) in typed static data, like the documentation guides. Other locales read English.",
+		"lines": "all"
+	},
+	"src/lib/services/k3s.ts": {
+		"reason": "Public service tutorial content, written per locale (ko and en) in typed static data, like the documentation guides. Other locales read English.",
+		"lines": "all"
+	},
+	"src/lib/services/mcp.ts": {
+		"reason": "Public service tutorial content, written per locale (ko and en) in typed static data, like the documentation guides. Other locales read English.",
+		"lines": "all"
 	}
 }

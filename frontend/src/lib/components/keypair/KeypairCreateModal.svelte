@@ -76,7 +76,7 @@
 				<h2 id="keypair-create-title" class="mb-5 text-lg font-semibold text-ink-0">{t('keypairCreate.title')}</h2>
 				<div class="space-y-4">
 					<Field label={t('keypairCreate.form.name.label')} for="keypair-name" required>
-						<TextInput id="keypair-name" bind:value={form.name} placeholder={t('keypairCreate.form.name.placeholder')} />
+						<TextInput id="keypair-name" dataTourName="" bind:value={form.name} placeholder={t('keypairCreate.form.name.placeholder')} />
 					</Field>
 					<Field label={t('keypairCreate.form.publicKey.label')} help={t('keypairCreate.form.publicKey.help')} for="keypair-pubkey">
 						<div class="mb-1.5 flex justify-end">

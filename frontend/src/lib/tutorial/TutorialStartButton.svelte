@@ -4,7 +4,8 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import RichText from '$lib/i18n/RichText.svelte';
 	import { t } from '$lib/i18n/ns/tutorial';
-	import { isTourActive, onTourActivityChange, startTour } from './engine';
+	import { isTourActive, onTourActivityChange } from './engine';
+	import { chooseTourMode } from './launch';
 	import { tourAvailability } from './access';
 	import { recordTutorialStatus, tutorialStatuses, tutorialStatusesLoaded } from './status';
 	import type { TourId } from './tours';
@@ -35,7 +36,7 @@
 		promptOpen = false;
 		laterHint = false;
 		clearTimeout(hintTimer);
-		void startTour(tour);
+		chooseTourMode(tour);
 	}
 
 	function later() {

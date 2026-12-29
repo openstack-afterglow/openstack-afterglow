@@ -7,7 +7,7 @@
 <div class="space-y-4" data-tour="database-instances-create-details">
 	<div>
 		<label class={s.labelCls} for="field-dbcreatestep1details-8">{tr('wizard.instanceName')} <span class="text-red-400">*</span></label>
-		<input id="field-dbcreatestep1details-8" type="text" bind:value={s.name} placeholder="my-database" class={s.inputCls} />
+		<input data-tour-name id="field-dbcreatestep1details-8" type="text" bind:value={s.name} placeholder="my-database" class={s.inputCls} />
 	</div>
 
 	<div class="grid grid-cols-2 gap-3">

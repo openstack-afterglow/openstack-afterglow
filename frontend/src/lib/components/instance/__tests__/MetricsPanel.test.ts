@@ -222,6 +222,26 @@ describe('MetricsPanel', () => {
 	});
 
 
+	it('keeps the last chart range while the next chart is blocked and publishes the new summary', async () => {
+		const nextSeries = Promise.withResolvers<BatchFixture>();
+		mockGet.mockImplementation((url: string) => {
+			if (url.includes('metrics-summary')) {
+				const value = url.includes('range=6h') ? 12.5 : 14.5;
+				return Promise.resolve({ monitoring_available: true, stats: { cpu: { min: value, avg: value, max: value, unit: '%' } } });
+			}
+			return url.includes('range=6h') ? nextSeries.promise : Promise.resolve(makeBatchResponse(FAKE_SERIES));
+		});
+		render(MetricsPanel, { instanceId: 'inst-1' });
+		const chart = await screen.findByRole('group', { name: t('metrics.cpuUsage') });
+		await fireEvent.click(screen.getByRole('button', { name: '6시간' }));
+		await within(metricCard('cpu')).findAllByText('12.5%');
+		expect(screen.getByRole('group', { name: t('metrics.cpuUsage') })).toBe(chart);
+		expect(screen.getAllByText(/· 1시간/).length).toBeGreaterThan(0);
+		nextSeries.resolve(makeBatchResponse([{ ts: 1700000000, value: 29.5 }]));
+		await within(metricCard('cpu')).findByText('29.5%');
+		expect(screen.queryByText(/· 1시간/)).toBeNull();
+	});
+
 	function metricCard(key: string): HTMLElement {
 		const card = document.querySelector<HTMLElement>(`[data-instance-metric="${key}"]`);
 		if (!card) throw new Error(`metric card ${key} not rendered`);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { timelineZoomStart, timelineTickSize, clampTimelineZoom, compareHardware, vramSortValues, bookingHistoryWindows, clipBlock, formatPercent, latestValue, matchesTimelineSpec, timelineHourWidth, timelineTicks, timelineWindow, blockWidths, MIN_BLOCK_PX, MIN_TIMELINE_ZOOM, MAX_TIMELINE_ZOOM } from './gpuTimeline';
+import { timelineZoomStart, timelineTickSize, clampTimelineZoom, compareHardware, vramSortValues, bookingHistoryWindows, clipBlock, formatPercent, latestValue, matchesTimelineSpec, timelineHourWidth, timelineTicks, timelineWindow, blockWidths, MIN_BLOCK_PX, MIN_TIMELINE_ZOOM, MAX_TIMELINE_ZOOM, hiddenLead } from './gpuTimeline';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 
@@ -169,5 +169,17 @@ describe('block widths', () => {
 	it('keeps the exact width of bookings that start together and of long ones', () => {
 		expect(blockWidths([{ left: 0, width: 2 }, { left: 0, width: 3 }], [])).toEqual([2, 3]);
 		expect(blockWidths([{ left: 0, width: 100 }, { left: 100, width: 1 }], [101])).toEqual([100, 1]);
+	});
+});
+
+describe('hiddenLead', () => {
+	it('leaves a name in view where it is and moves a scrolled one to the visible edge', () => {
+		expect(hiddenLead(100, 300, 500)).toBe(0);
+		expect(hiddenLead(400, 300, 500)).toBe(100);
+	});
+
+	it('keeps room for the name at the end of a bar and never moves a tiny bar', () => {
+		expect(hiddenLead(1000, 300, 500)).toBe(452);
+		expect(hiddenLead(1000, 300, 20)).toBe(0);
 	});
 });

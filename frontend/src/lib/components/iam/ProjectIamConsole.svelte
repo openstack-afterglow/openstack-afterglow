@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { projectManagement, refreshProjectManagement, type ProjectManagementState } from '$lib/stores/projectManagement';
 	import type { IamSession } from '$lib/api/domainIam';
 	import { t } from '$lib/i18n/ns/domain-iam';
@@ -19,6 +20,7 @@
 	let entryVerified = $state(false);
 	// Kept outside the keyed IamProjects so a capability remount keeps the tutorial delete anchor.
 	let lastCreated = $state<string | null>(null);
+	const tourTarget = $derived(tourTargetId('project', lastCreated));
 	let live = true;
 	function acceptCapability(next: ProjectManagementState) {
 		const allowed = entryVerified && next.scope && next.capability && next.capability.domain_kind !== 'personal' && next.capability.is_domain_manager;
@@ -61,6 +63,6 @@
 	{:else if capabilityState.error}<Alert tone="danger">{t('loadFailed')}</Alert>
 	{:else if !session}<Alert tone="warning">{t('projectsDenied')}</Alert>{/if}
 	{#if session}
-		{#key revision}<IamProjects canEditQuota={domainManager} {session} canCreate={capabilityState.capability?.can_create_project === true} blocked={capabilityState.checking || !!capabilityState.error || denied} onDenied={recheck} highlightId={lastCreated} onCreated={(id) => { lastCreated = id; }} />{/key}
+		{#key revision}<IamProjects canEditQuota={domainManager} {session} canCreate={capabilityState.capability?.can_create_project === true} blocked={capabilityState.checking || !!capabilityState.error || denied} onDenied={recheck} highlightId={tourTarget} onCreated={(id) => { lastCreated = id; }} />{/key}
 	{/if}
 </PageShell>

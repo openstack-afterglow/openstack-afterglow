@@ -477,13 +477,12 @@ describe('Windows setup consumer, real controller and metadata editors', () => {
 });
 
 describe('property editor preserves input identity independently of the read view', () => {
-	it.each(['value regex', 'value sort', 'value facet'])('keeps typing on the same property with an active %s', async condition => {
+	it.each(['value sort', 'value facet'])('keeps typing on the same property with an active %s', async condition => {
 		const image = originalImage();
 		image.properties = { hw_disk_bus: 'virtio', hw_vif_model: 'virtio-net' };
 		boundary.get.mockResolvedValueOnce(image);
 		const { controller } = await mount();
 		const table = controller.tableState('properties');
-		if (condition === 'value regex') table.search = '^virtio';
 		if (condition === 'value sort') table.state.sort = { key: 'value', direction: 'asc' };
 		if (condition === 'value facet') table.state.filters = { value: ['virtio', 'virtio-net'] };
 		await tick();

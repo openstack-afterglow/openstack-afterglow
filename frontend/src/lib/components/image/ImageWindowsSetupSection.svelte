@@ -25,7 +25,7 @@
 		{ key: 'current', label: t('windowsSetup.currentValue'), value: row => row.current },
 		{ key: 'proposed', label: t('windowsSetup.proposedValue'), value: row => row.proposed },
 	]);
-	const view = createTableView({ rows: () => s.windowsChanges, columns: () => viewColumns, search: () => tableState.search, state: tableState.state });
+	const view = createTableView({ rows: () => s.windowsChanges, columns: () => viewColumns, state: tableState.state });
 </script>
 
 {#snippet emptyTable()}
@@ -157,7 +157,7 @@
 
 						<div class="space-y-2 text-xs" data-testid="windows-setup-preview">
 							<h4 class="font-semibold text-ink-1">{t('windowsSetup.changesTitle')}</h4>
-	<TableControls view={view} id="image-windows-changes-search" bind:search={tableState.search} class="lg:hidden" />
+	<TableControls view={view} class="lg:hidden" />
 								<ResponsiveTable>
 									{#snippet cards()}
 										{#if view.rows.length === 0}<div class="col-span-full">{@render emptyTable()}</div>{/if}

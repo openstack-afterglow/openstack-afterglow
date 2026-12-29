@@ -92,7 +92,7 @@
 
 		<div>
 			<label for="lb-name" class="block text-xs text-ink-2 mb-1.5 uppercase tracking-wide">{t('loadBalancerCreate.form.name.label')}</label>
-			<input
+			<input data-tour-name
 				id="lb-name"
 				bind:value={form.name}
 				type="text"

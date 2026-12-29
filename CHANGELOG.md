@@ -7,6 +7,47 @@
 
 ## [Unreleased]
 
+## [1.58.42] - 2026-12-29 (UTC)
+
+### Added
+
+- 토폴로지에 **워크벤치** 보기를 추가했습니다. 도메인·프로젝트·네트워크·서브넷·장치를 목록에서 찾아 들어가고, 네트워크를 열면 장치를 직각 케이블로 연결해 보여 줍니다. 장치를 고르면 인터페이스의 상태·MAC·IP·수집된 전송률과 보안 그룹 규칙, 두 인스턴스 사이의 연결 구성 판정을 확인할 수 있습니다. 판정은 구성 분석이며 실제 패킷 시험이 아닙니다.
+- Topology has a **Workbench** view. Find domains, projects, networks, subnets and devices in the list; opening a network draws its devices on orthogonal cables. Selecting a device shows its interfaces (state, MAC, IP, sampled rate), security group rules and a configuration check between two instances. The check analyses configuration; it does not send packets.
+- 인스턴스·네트워크·라우터 상세에서 일반 사용자도 포트와 연결을 그림으로 볼 수 있습니다. 현재 프로젝트의 논리 연결만 보이며, 물리 배선은 계속 시스템 관리자에게만 보입니다.
+- Instance, network and router details draw ports and their connections for every user. Only logical connections of the current project are shown; physical wiring stays limited to system administrators.
+- 튜토리얼을 내 실제 리소스로 진행할 수 있습니다. 시작할 때 ‘실제 리소스’와 ‘예시 데이터로 연습’ 중에서 고릅니다. 만들기·정지·삭제는 직접 누를 때만 실행되고, 실제 진행 중 빈 이름 칸은 `tutorial-`로 시작하는 이름으로 채워집니다. 끝나면 남은 리소스 목록과 여는 링크를 보여 줍니다. 모든 사용자에게 영향을 주는 관리자 튜토리얼과 예약 볼륨 튜토리얼은 연습 전용입니다. 개인·계정 공간에서는 예약·프로젝트 관리 튜토리얼을 제공하지 않습니다.
+- Tutorials can run on your own real resources. Starting one asks for real resources or practice with example data. Creating, stopping and deleting happen only when you click; during a real run an empty name field is filled with a `tutorial-` name, and the end of the guide lists what is left with links to it. Administrator tutorials that affect everyone and the booking-volume tutorial stay practice-only. Personal and account spaces do not offer the reservation and project-management tutorials.
+- `/services`에 인스턴스, 볼륨, 네트워크, k3s, 외부 AI 연결(MCP)의 짧은 사용 안내(한국어·영어)를 추가했습니다.
+- Short Korean and English guides for instances, volumes, networks, k3s and external AI access (MCP) are available under `/services`.
+
+### Changed
+
+- 토폴로지는 워크벤치로 열립니다. 이전에 저장한 보기 선택은 한 번 초기화되며 레인·캔버스·그리드는 그대로 고를 수 있습니다.
+- Topology opens in the workbench. The previously saved view choice is reset once; lane, canvas and grid remain available.
+- `GET /api/v1/networks/ports`와 `GET /api/v1/admin/all-ports`에 선택적 `network_id`·`device_id` 필터를 추가했습니다. 프로젝트·도메인 범위는 그대로입니다.
+- `GET /api/v1/networks/ports` and `GET /api/v1/admin/all-ports` accept optional `network_id` and `device_id` filters. Project and domain scope are unchanged.
+- 오브젝트 스토리지, 이미지, VM 생성, Waygate, Palimpsest Hub의 목록에서 정규식 검색을 열 필터 또는 일반 텍스트 필터로 바꿨습니다. 서버 검색 범위와 페이지 이동은 유지합니다. (#212)
+- Object storage, image, VM creation, Waygate and Palimpsest Hub lists now use column or plain-text filters instead of regex boxes. Server search scope and pagination are unchanged. (#212)
+
+### Fixed
+
+- 일정표를 좌우로 옮겨도 예약 막대의 이름과 설명이 보이는 영역의 왼쪽에서 시작합니다.
+- Booking names on the schedule now start at the visible edge while scrolling sideways.
+
+- 오브젝트 스토리지에서 느린 휴지통·계정 통계 요청이 버킷 목록 갱신을 막지 않습니다. 통계는 갱신 실패 시 마지막 성공 값을 유지합니다. (#212)
+
+- 파일 스토리지 정보가 늦게 응답해도 접근 규칙은 먼저 표시되고 독립적으로 갱신됩니다. (#212)
+
+- 클러스터 상세와 스택 탭을 독립적으로 갱신하고, 갱신 실패 시 마지막 성공 결과를 유지합니다. (#212)
+
+- 관리자 오브젝트 스토리지에서 갱신이 실패해도 마지막 성공 목록과 합계를 유지합니다. 일부 계정만 조회된 경우에는 합계를 표시하지 않습니다. (#212)
+
+- 사용량 보고서, 쿼터, 채팅 사용량이 따로 갱신됩니다. 기간 변경에 실패해도 이전 기간의 날짜와 수치를 유지합니다. (#212)
+
+- 관측 화면은 목록을 새로 고치지 못해도 선택한 인스턴스를 유지합니다. 메트릭 차트와 요약은 따로 갱신되며 이전 데이터에는 실제 기간을 표시합니다. (#212)
+
+- 프로젝트 DB 상세에서 자동 백업 설정이 늦어도 백업 목록을 먼저 표시하며, 새로고침 실패 시 같은 범위의 마지막 성공 결과를 유지합니다. (#212)
+
 ## [1.58.41] - 2026-12-29 (UTC)
 
 ### Added

@@ -52,7 +52,6 @@
   // A disabled dashboard integration is not a role denial; say so once instead of per-tab "no permission".
   const serviceDisabled = $derived($projectPermissions.permissions?.service_permission_errors?.palimpsest === 'service_disabled');
   let tab = $state('inventory');
-  let search = $state('');
   const inventoryColumns = $derived<TableColumn<PackageSummary>[]>([
     { key: 'package', label: t('columns.package'), value: item => `${item.namespace}/${item.name}` },
     { key: 'tags', label: t('columns.tags'), value: item => item.tags.map(tag => tag.tag).join(', ') },
@@ -60,14 +59,8 @@
       filterValues: item => item.platforms.map(platform => platforms([platform])) },
     { key: 'size', label: t('columns.size'), value: item => controller.latestVersions[item.package_id]?.version?.total_bytes, format: (_value, item) => { const bytes = controller.latestVersions[item.package_id]?.version?.total_bytes; return bytes == null ? t('metadata.unavailable') : size(bytes); } },
   ]);
-  const inventoryView = createTableView({ rows: () => controller.inventory ?? [], columns: () => inventoryColumns, search: () => search,
-    searchable: item => {
-      const latest = controller.latestVersions[item.package_id]?.version;
-      return [item.namespace, item.name, `${item.namespace}/${item.name}`, ...item.tags.flatMap(tag => [tag.tag, tag.digest]),
-        latest?.root_digest ?? '', ...[...item.platforms, ...latest?.platforms ?? []].map(platform => platforms([platform]))];
-    }, locale: intlLocale });
+  const inventoryView = createTableView({ rows: () => controller.inventory ?? [], columns: () => inventoryColumns, locale: intlLocale });
   const visibleInventory = $derived(inventoryView.rows);
-  let keySearch = $state('');
   const keyColumns = $derived<TableColumn<PackageKey>[]>([
     { key: 'key', label: t('columns.key'), value: key => key.name },
     { key: 'scope', label: t('columns.scope'), value: key => key.scope.all_packages ? t('keys.allPackages') : key.scope.packages.join(', '),
@@ -76,9 +69,7 @@
     { key: 'permissions', label: t('columns.permissions'), value: key => key.actions.join(', ') },
     { key: 'dates', label: t('columns.dates'), value: key => Date.parse(key.created_at), format: (_value, key) => timestamp(key.created_at) },
   ]);
-  const keyView = createTableView({ rows: () => controller.keys ?? [], columns: () => keyColumns, search: () => keySearch,
-    searchable: key => [key.name, key.key_id, ...key.actions, ...(key.scope.all_packages ? [t('keys.allPackages')] : key.scope.packages), keyStatus(key)], locale: intlLocale });
-  let versionSearch = $state('');
+  const keyView = createTableView({ rows: () => controller.keys ?? [], columns: () => keyColumns, locale: intlLocale });
   const versionColumns = $derived<TableColumn<PackageVersion>[]>([
     { key: 'digest', label: hubText('digest'), value: row => row.root_digest },
     { key: 'size', label: t('columns.size'), value: row => row.total_bytes, format: (_value, row) => size(row.total_bytes) },
@@ -86,8 +77,7 @@
       filterValues: row => row.platforms.map(platform => platforms([platform])) },
     { key: 'date', label: t('columns.dates'), value: row => Date.parse(row.pushed_at), format: (_value, row) => timestamp(row.pushed_at) },
   ]);
-  const versionView = createTableView({ rows: () => controller.versions ?? [], columns: () => versionColumns, search: () => versionSearch,
-    searchable: row => [row.root_digest, row.pushed_by, ...row.platforms.map(platform => platforms([platform]))], locale: intlLocale });
+  const versionView = createTableView({ rows: () => controller.versions ?? [], columns: () => versionColumns, locale: intlLocale });
   let showCreate = $state(false);
   let keyName = $state('');
   let packageNames = $state('');
@@ -111,7 +101,7 @@
   onMount(() => {
     let previous: PackageIdentity | null = null;
     const stop = selectedIdentity.subscribe((identity) => {
-      if (!samePackageIdentity(previous, identity)) { resetForm(); linkHandled = ''; tab = 'inventory'; search = ''; keySearch = ''; versionSearch = ''; inventoryView.reset(); keyView.reset(); versionView.reset(); }
+      if (!samePackageIdentity(previous, identity)) { resetForm(); linkHandled = ''; tab = 'inventory'; inventoryView.reset(); keyView.reset(); versionView.reset(); }
       previous = identity;
       controller.bindIdentity();
     });
@@ -126,7 +116,7 @@
     const owner = controller.detail?.package_id ?? '';
     if (owner !== versionOwner) {
       versionOwner = owner;
-      untrack(() => { versionSearch = ''; versionView.reset(); });
+      untrack(() => versionView.reset());
     }
   });
   $effect(() => {
@@ -284,8 +274,8 @@
             {#if controller.errors.inventory && visibleInventory.length}<Alert tone="danger">{controller.errors.inventory}</Alert><Button variant="secondary" onclick={() => controller.loadInventory()}>{t('inventory.retry')}</Button>{/if}
             {#if !controller.canRead}<Alert tone="warning">{t('inventory.denied')}</Alert>
             {:else}
-              <TableControls view={inventoryView} id="native-package-search" bind:search label={t('search.label')} class={visibleInventory.length ? 'lg:hidden' : ''} />
-              <p class="text-xs text-ink-2">{t('search.scope')}</p>
+              <TableControls view={inventoryView} class={visibleInventory.length ? 'lg:hidden' : ''} />
+              <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
 
               <p class="text-sm text-ink-2" role="status">{t('search.count', { matched: visibleInventory.length, loaded: controller.inventory?.length ?? 0 })}</p>
                 <ResponsiveTable>{#snippet cards()}{#if !visibleInventory.length}{@render packageInventoryState()}{/if}{#each visibleInventory as item (item.package_id)}<CompactResourceCard>
@@ -312,7 +302,7 @@
         {:else}
           <div id="package-keys" role="tabpanel" aria-labelledby="package-tabs-keys" tabindex="0" class="space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-sm text-ink-2">{t('keys.description')}</p><Button disabled={!controller.canIssue || !!controller.busy.issue || !!controller.busy.revoke || !!controller.issued} onclick={() => { resetForm(); showCreate = true; }}>{t('keys.issue')}</Button></div>
-            <TableControls view={keyView} id="native-package-key-search" bind:search={keySearch} class={keyView.rows.length ? 'lg:hidden' : ''} />
+            <TableControls view={keyView} class={keyView.rows.length ? 'lg:hidden' : ''} />
             {#if !controller.canIssue}<Alert tone="warning">{t('keys.denied')}</Alert>{/if}
             {#if controller.errors.keys && keyView.rows.length}<Alert tone="danger">{controller.errors.keys}</Alert><Button variant="secondary" onclick={() => controller.loadKeys()}>{t('keys.retry')}</Button>{/if}
             {#if controller.errors.issue}<Alert tone="danger">{controller.errors.issue}</Alert>{/if}
@@ -364,7 +354,7 @@
     <p class="text-sm text-ink-2">{packageType(controller.detail.package_type)} · {t('context.private')} · {platforms(controller.detail.platforms)}</p>
     <div class="flex flex-wrap gap-2">{#each controller.detail.tags as tag}<Button variant="secondary" disabled={!!controller.busy.version} onclick={() => controller.resolveTag(tag.tag)}>{t('detail.resolve', { tag: tag.tag })}</Button>{/each}</div>
     <h3 class="text-sm font-semibold">{t('detail.history')}</h3>
-    <TableControls view={versionView} id="native-package-version-search" bind:search={versionSearch} />
+    <TableControls view={versionView} />
     <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
 
     {#if controller.versions?.length && !versionView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
