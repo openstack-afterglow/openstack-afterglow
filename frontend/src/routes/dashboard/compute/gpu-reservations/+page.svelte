@@ -1153,7 +1153,7 @@
 {/snippet}
 
 {#snippet tutorialStart()}
-	<GpuTutorialStart tour="gpu-reservation" />
+	<GpuTutorialStart tour="gpu-reservation" invite={false} />
 {/snippet}
 
 {#snippet refreshControl()}

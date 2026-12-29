@@ -910,6 +910,10 @@ GPU 없는 예약은 resource class `CPU`, `gpu_count` 0이고, 모든 예약이
 
 요청 DB transaction은 짧은 대기 한도를 두고 실패를503으로 보낸다. SQL commit 응답 유실은 실패·미저장으로 단정하지 않으며 검토 전 새 목록을 확인하고 자동 재전송하지 않는다. 외부 Keystone 관리자나 직접 SQL 쓰기는 Afterglow graph lease에 참여하지 않아 서로 다른 시스템의 마지막 readback과 commit을 원자적으로 묶지 못한다.
 
+**예약 취소와 표시(1.58.40 예정, source/local).** `gpu_reservations.end_now`가 이른 종료의 유일한 경로다. 시작한 예약은 `ends_at`을 지금으로 줄이고, 시작하지 않은 예약은 계획한 시간을 그대로 둔다. 취소는 `_cancelled_at`을 예약의 비공개 journal(`instance_request`의 `_` 키)에 남긴다. 시작한 뒤의 취소는 `finish`와 같은 조건(`can_end`)·같은 worker 경로(`_end_booking`: 예약 후 접속 창, GPU 회수, 전체 정리)를 쓰므로 종료를 다루는 코드는 `completed` 하나가 아니라 `gpu_booking_access_window.ENDED`를 본다. `shown_end`는 시작 전에 취소된 예약을 목록·일정표·단건 조회에서 모두에게 숨기고, `cancel_times`는 journal → 활동 기록 → `updated_at` 순으로 이전 행의 취소 시각을 찾아 표시만 줄인다. 행은 지우지 않는다.
+
+**예약에 SSH 키 추가.** `POST /gpu-reservations/{id}/keys`와 MCP `afterglow_reservation_key_add`(카탈로그 4)는 `gpu_booking_keys.add`를 쓴다. 추가한 키는 `_added_keys` journal에 따로 있어 GitHub 계정의 재조회나 예약 수정이 지우지 않으며 `gpu_github_keys.granted_keys`가 모든 게스트 쓰기에 합친다. 계정이 열려 있으면 연장 worker(`gpu_reservation_extension.tick`)가 게스트 `extend`로, 이른 접속 중이면 같은 grace grant로 키 파일을 다시 쓴다. 모든 쓰기는 `gpu_booking_keys.writing`으로 감싼다. 키가 추가되기 전에 예약을 읽은 worker가 나중에 끝나면 `stale`을 올려 `pending`으로 되돌리므로, `applied`는 옛 키 목록이 파일에 남을 수 없을 때만 표시된다. 게스트는 passwd comment가 바뀐 계정도 예약이 걸려 있는 동안에는 기록한 UID·홈 경로·inode·홈 생성 시각과 잠긴 비밀번호로 확인해 키를 유지한다. 예약이 없으면 comment가 그대로여야 한다. API 계약은 `docs/api/booking-cancel-and-keys.md`에 있다.
+
 **예약 건수 한도(SQL 147).** `?tab=quota`는 관리자 권한이 확인된 뒤에만 보이는 독립 탭이다. 기존 설정 API에서 받은 도메인 사용자 목록을 이름·ID로 검색하고 페이지당 25명씩 표시한다. `gpu_booking_quota`에 도메인 기본값과 사용자별 재정의를 기록한다. 정책 미설정은 4건(종전 고정 상한 6을 대체), 0은 신규 차단이며 우선순위는 사용자 재정의 > 도메인 기본값 > 4다. 상주/비상주 생성 함수는 도메인 모드 잠금을 첫 일관 읽기 전에 획득하고 사용량 검사와 INSERT를 같은 SQL 트랜잭션에서 수행한다. 정책 쓰기도 같은 잠금을 획득한다. 종료·취소·실패 또는 종료 시각이 지난 행을 제외하고 프로젝트·GPU 수와 무관하게 예약 하나를 한 건으로 센다. 기존 예약의 편집·연장은 신규 한도를 소비하지 않는다. 사용자는 자기 사용량만 조회하며, 설정 API는 도메인 매니저 및 현재 도메인의 디렉터리 사용자만 대상으로 한다. [API 계약](docs/api/booking-quota.md).
 
 **예약 소유 범위.** `gpu_reservations._owned_by`/`_owned_scope`가 소유 판정이다. 본인·도메인이 같아야 하고, `mode='resident'` 예약은 프로젝트를 묻지 않으며 `on_demand` 예약은 `project_id`까지 같아야 한다(그 프로젝트의 서비스 연결·quota로 VM을 다루기 때문). 변경 route는 요청 프로젝트의 `require_project_write`와 `_verify_project_writer`를 확인하고, 변경은 요청 프로젝트의 `activity_logs` 행에 `extra.booking_project_id`를 남긴다. 상주 접속 워커는 `_verify_booking_owner`로 예약 프로젝트를 먼저 보고, 아니면 `project_service.assigned_project_ids` 중 예약 도메인의 프로젝트에 `member` 이상이 있는지 확인한다. 없으면 열지 않거나 회수하며 조회 실패도 거부한다. 키페어 이름은 요청 연결에서 읽는다. VPN gateway의 클라우드 호출은 사용자 token으로 gateway 프로젝트에서만 한다.
@@ -2796,9 +2800,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "46037334a6c8d49ee54384f5363aa0074ff6348c8b49c136b958d329be006e5a",
-  "reviewed_at": "2026-12-29T05:39:33Z",
-  "summary": "Hide other users' cancelled bookings from the calendar; drop a removed test path"
+  "source_sha256": "0babadaa730a334110bfe762ebf9fc52f9bd0fa9093bdeb5fbef0e18facc3011",
+  "reviewed_at": "2026-12-29T07:03:31Z",
+  "summary": "Hide or shorten cancelled bookings, add SSH keys to a booking later, keep keys after a passwd comment change"
 }
 ```
 <!-- architecture-review:end -->

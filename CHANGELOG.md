@@ -7,6 +7,25 @@
 
 ## [Unreleased]
 
+### Added
+
+- 내 상주 서버 예약(예정·사용 중)에 SSH 키를 나중에 추가할 수 있습니다. 공개 키 붙여넣기, 저장한 키, GitHub 계정을 고르면 Afterglow의 관리 계정이 서버에 설치하고, 예약 창이 키 지문과 설치 결과를 보여 줍니다. 추가한 키도 예약과 함께 만료됩니다. MCP 도구 `afterglow_reservation_key_add`(도구 카탈로그 버전 4)도 같은 일을 합니다.
+- SSH keys can be added to your own scheduled or active resident booking later: paste a public key, pick a saved one or name a GitHub account. Afterglow's management account installs them, the booking dialog shows the fingerprints and whether that worked, and they expire with the booking. The MCP tool `afterglow_reservation_key_add` (tool catalogue version 4) does the same.
+
+### Changed
+
+- 시작 전에 취소한 예약은 일정표·목록·접속 안내에서 본인과 다른 사용자 모두에게 보이지 않습니다. 기록은 데이터베이스에 남습니다.
+- Bookings cancelled before they started are no longer shown to anyone in the schedule, the list or the connection notices. Their record stays in the database.
+- 시작한 뒤 취소한 예약은 ‘지금 끝내기’와 똑같이 그 시각에 끝나고 서버도 똑같이 정리되며, 실제로 쓴 시간만큼 ‘취소됨’으로 표시됩니다. 예전에 취소한 예약도 취소 시각까지만 표시합니다.
+- A booking cancelled after its start now ends at that moment with the same cleanup as "End now", and is shown as cancelled for the time it really had. Older cancelled bookings are shown until their cancellation too.
+- 예약 페이지의 튜토리얼 버튼을 서버 시각 옆에서 ‘사용 등록’ 버튼 옆으로 옮겼습니다.
+- The tutorial button of the booking page moved from beside the server clock to beside the registration button.
+
+### Fixed
+
+- 서버 관리자가 예약 계정의 설명(passwd comment)을 바꾸면 사용 중인 예약의 SSH 키가 지워지던 문제를 고쳤습니다. 기록해 둔 UID와 홈 디렉터리로 같은 계정인지 확인합니다.
+- Changing the passwd comment of a booking account on the server no longer removes the SSH keys of its running booking; the recorded UID and home directory prove the account.
+
 ## [1.58.39] - 2026-12-29 (UTC)
 
 ### Added

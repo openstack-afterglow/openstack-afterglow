@@ -1144,6 +1144,10 @@
 	@media (width < 104rem) {
 		.toolbar-range { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	}
+	/* Beside the registration button the tutorial needs a second row on narrow screens, or both would scroll away. */
+	@media (width < 80rem) {
+		.timeline-toolbar { flex-wrap: wrap; }
+	}
 	@media (width < 48rem) {
 		.timeline-grid { --labels: 0px; grid-template-columns: var(--axis-width); }
 		.axis-label { display: none; }

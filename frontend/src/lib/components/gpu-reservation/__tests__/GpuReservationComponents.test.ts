@@ -194,11 +194,15 @@ describe('GpuResidentTimeline', () => {
 		for (const element of [screen.getByRole('link', { name: 'gpu-a' }), screen.getByText('192.0.2.10')]) expect(element.classList.contains('block')).toBe(false);
 	});
 
-	it('draws only live reservations inside the window and distinguishes mine from others', () => {
+	it('draws reservations that had their time inside the window and distinguishes mine from others', () => {
 		mount();
 		expect(screen.getByRole('link', { name: 'gpu-a' }).getAttribute('href')).toBe('/dashboard/compute/gpu-reservations/resident/lane-1');
 		const drawn = blocks();
-		expect(drawn).toHaveLength(2);
+		// The server lists a cancelled booking only when it had started, with the time until then.
+		expect(drawn).toHaveLength(3);
+		const cancelled = drawn.filter((block) => block.classList.contains('block-cancelled'));
+		expect(cancelled).toHaveLength(1);
+		expect(cancelled[0].getAttribute('aria-label')).toContain('cancelled');
 		expect(within(drawn[0]).getByText(t('timeline.ownReservation'))).toBeTruthy();
 		expect(within(drawn[1]).getByText(t('timeline.otherReservation'))).toBeTruthy();
 	});
@@ -256,7 +260,23 @@ describe('GpuResidentTimeline', () => {
 	it('keeps the schedule visible and warns when measurements failed to load', () => {
 		mount({ readings: new Map(), metricsError: true });
 		expect(screen.getByText(t('timeline.metricsError'))).toBeTruthy();
-		expect(blocks()).toHaveLength(2);
+		expect(blocks()).toHaveLength(3);
+	});
+
+	it('puts the tutorial right beside the registration button on every screen', () => {
+		const tutorial = createRawSnippet(() => ({ render: () => '<b data-testid="tour">?</b>' }));
+		for (const mobile of [false, true]) {
+			viewport.current = mobile;
+			try {
+				mount({ tutorial });
+				const tour = screen.getAllByTestId('tour');
+				expect(tour).toHaveLength(1);
+				expect(tour[0].nextElementSibling?.getAttribute('data-tour')).toBe('gpu-booking-open');
+			} finally {
+				viewport.current = false;
+				document.body.replaceChildren();
+			}
+		}
 	});
 
 	it('has no range or step buttons, and zooms with its own controls, keys and Ctrl and wheel', async () => {

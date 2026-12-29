@@ -126,7 +126,7 @@
 		{:else if update?.state === 'applied'}
 			<p class="text-sm text-state-success-text">{t('bookingKeys.applied')}</p>
 		{:else if update?.error_code}
-			<Alert tone="warning">{t('bookingKeys.failed', { reason: reservationErrorCodeText(update.error_code) ?? t('error.generic') })}</Alert>
+			<Alert tone="warning">{t('bookingKeys.failed', { reason: reservationErrorCodeText(update.error_code) ?? '' }).replace('  ', ' ')}</Alert>
 		{:else if waiting}
 			<p class="text-sm text-ink-2">{t('bookingKeys.pending')}</p>
 		{/if}
