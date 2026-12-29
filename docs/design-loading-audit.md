@@ -56,7 +56,11 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/containers/clusters/[id]`: after metadata confirms a stack exists, the visible resources or events tab polls in its own lane. Slow tab reads do not block detail polling. Tabs, first-load content card, and table headers stay in place; failed refreshes leave settled rows intact. The resource count uses the localized reel only after a successful read. Scope/route changes cancel reads and discard late replies.
 - Regression tests compare resource columns with loading and populated rows, cover a blocked sibling poll, and reject an old project response.
 
-## Remaining (143) — inventory, not a compliance finding for every page
+## Issue #212 follow-up: administrator Swift inventory
+
+- `/admin/object-storage`: the provider returns rows, completeness, and count inputs together. Totals are derived from complete snapshots only; their tiles use numeric reels. A failed refresh retains the last same-owner snapshot with a warning. Previous-login replies cannot overwrite the current inventory. Both desktop and compact variants are covered. The two bucket detail routes share `ObjectBrowser`; their inventory/metadata polling is tracked separately below.
+
+## Remaining (142) — inventory, not a compliance finding for every page
 
 1. Project details and drawers, then remaining inventory: cluster details, object browser/admin inventory, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
 2. Usage report, observability, topology and admin resource pages: replace full-content art with local bodies, keep metrics on period changes, and use numeric props instead of formatted placeholder strings.
@@ -112,7 +116,7 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/usage-report`
 - `/dashboard/volumes/[id]`
 
-### Admin (76)
+### Admin (75)
 
 - `/admin`
 - `/admin/announcements`
@@ -166,7 +170,6 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/admin/networks`
 - `/admin/networks/[id]`
 - `/admin/notion`
-- `/admin/object-storage`
 - `/admin/object-storage/[name]`
 - `/admin/orphans`
 - `/admin/ports`
