@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NetworkPorts from '$lib/components/ports/NetworkPorts.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import { createNetworkDetailController, provideNetworkDetailController } from '$lib/stores/networkDetailController.svelte';
@@ -47,6 +48,7 @@
 			<div class="text-red-400 text-sm">{s.error}</div>
 		{:else if s.network}
 			<NetworkBasicInfoSection />
+			{#if apiBase === '/api/v1/networks'}<NetworkPorts network={s.network} />{/if}
 			<NetworkSubnetsSection />
 			{#if !s.network.is_external}
 				<NetworkRoutersSection />

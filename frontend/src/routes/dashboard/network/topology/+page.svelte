@@ -14,6 +14,7 @@
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ToggleGroup from '$lib/components/ui/ToggleGroup.svelte';
+	import TopologyWorkbench from '$lib/components/topology/workbench/TopologyWorkbench.svelte';
 	import TopologyCanvas from '$lib/components/topology/canvas/TopologyCanvas.svelte';
 	import IsoGridView from '$lib/components/iso/IsoGridView.svelte';
 	import { topologyIsoScene, topologyPlatformId } from '$lib/components/topology/topologyIsoScene';
@@ -76,9 +77,10 @@
 			is_shared: network.is_shared,
 		})),
 	);
-	let view = $state<UserTopologyView>('grid');
-	onMount(() => { view = readTopologyView('grid'); });
+	let view = $state<UserTopologyView>('workbench');
+	onMount(() => { view = readTopologyView(true); });
 	const viewOptions = $derived([
+		{ value: 'workbench', label: t('bench.title') },
 		{ value: 'grid', label: isoText('view.grid') },
 		{ value: 'lane', label: t('topology.lane') },
 		{ value: 'canvas', label: t('topology.canvas') },
@@ -471,7 +473,17 @@
 		{#if loading}
 			<LoadingState variant="surface" class="min-h-0" label={tl('state.loadingNamed', { name: t('topology.title') })} />
 		{:else if data}
-			{#if view === 'grid' && gridScene}
+			{#if view === 'workbench'}
+				<TopologyWorkbench data={data} traffic={traffic} admin={false} onrefresh={() => fetchTopology({ refresh: true })} ondetail={(node) => {
+					if (node.kind === 'instance') onSelectInstance(node.id);
+					else if (node.kind === 'network') onSelectNetwork(node.id);
+					else if (node.kind === 'router') onSelectRouter(node.id);
+					else if (node.kind === 'lb') {
+						const lb = data?.load_balancers?.find(item => item.id === node.id);
+						if (lb) onSelectLoadBalancer(lb);
+					}
+				}} />
+			{:else if view === 'grid' && gridScene}
 				<IsoGridView
 					scene={gridScene}
 					selectedId={gridSelectedId}
