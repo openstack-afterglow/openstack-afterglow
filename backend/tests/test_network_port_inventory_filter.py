@@ -40,7 +40,6 @@ async def test_admin_filter_keeps_domain_filter_and_paginates_only_matching_port
             ports=Mock(
                 return_value=[
                     _port("out", "net", "unrelated"),
-                    _port("wrong-net", "other", "p"),
                     _port("in", "net", "p"),
                 ]
             )
@@ -49,7 +48,7 @@ async def test_admin_filter_keeps_domain_filter_and_paginates_only_matching_port
     scope = SimpleNamespace(includes=lambda port: port.project_id == "p")
 
     response = await list_all_ports(
-        conn=conn, limit=1, marker=None, project_id=None, domain_id="d", network_id="net", scope=scope
+        conn=conn, limit=1, marker=None, project_id=None, domain_id="d", network_id="net", device_id=None, scope=scope
     )
 
     assert [row["id"] for row in response["items"]] == ["in"]

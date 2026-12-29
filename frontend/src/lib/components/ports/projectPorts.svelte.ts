@@ -24,7 +24,7 @@ export function useProjectPorts(filter: () => { key: 'network_id' | 'device_id';
 		if (!token || !projectId) return;
 		const abort = new AbortController();
 		api.get<ProjectPort[]>(`/api/v1/networks/ports?${new URLSearchParams({ [key]: id })}`, token, projectId, { signal: abort.signal })
-			.then((result) => { if (!abort.signal.aborted) { rows = result; loaded = true; failed = false; } })
+			.then((result) => { if (!abort.signal.aborted) { rows = Array.isArray(result) ? result : []; loaded = true; failed = false; } })
 			.catch(() => { if (!abort.signal.aborted) failed = true; });
 		return () => abort.abort();
 	});
