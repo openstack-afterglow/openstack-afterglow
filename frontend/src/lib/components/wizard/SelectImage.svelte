@@ -103,10 +103,15 @@
 		return distroColors[distro ?? ''] ?? 'bg-[var(--color-state-neutral)]';
 	}
 
+	let tagFilterRepository: string | null = null;
+
 	function toggleRepository(repository: string): void {
 		if (openRepository === repository) {
+			tagFilterRepository = repository;
 			expandedRepository = null;
 		} else {
+			if ((openRepository ?? tagFilterRepository) !== repository) tagView.reset();
+			tagFilterRepository = repository;
 			expandedRepository = repository;
 		}
 	}

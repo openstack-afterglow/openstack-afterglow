@@ -2808,9 +2808,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "83747aeb6bcef8d2c9178744e28f1540f1b28b8d930048cd35bf8882eea728ea",
-  "reviewed_at": "2026-12-29T16:38:25Z",
-  "summary": "Review issue #212 list filters and retained provider query boundaries"
+  "source_sha256": "b28dc87c36a7e25374ad0e6209b5a4d239803ee53db48b1ff6561b599927766e",
+  "reviewed_at": "2026-12-29T16:47:08Z",
+  "summary": "Review VM image tag facet ownership when switching repositories"
 }
 ```
 <!-- architecture-review:end -->
