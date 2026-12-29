@@ -393,6 +393,13 @@ def _log_booking_change(session, principal: dict, row: GpuReservation, action: s
     )
 
 
+def _public_status(status: str) -> str:
+    """What others learn about a booking. Only a completed one ever occupied its time: the calendar draws "closed"."""
+    if status in _HELD:
+        return "reserved"
+    return "closed" if status == "completed" else "cancelled"
+
+
 def _dto(
     row: GpuReservation, *, project_id: str, domain_id: str, user_id: str, now: datetime | None = None
 ) -> dict[str, Any]:
@@ -411,7 +418,7 @@ def _dto(
         "ends_at": _iso(row.ends_at),
         "note": row.note,
         "booked_by": row.access_user if row.mode == "resident" else None,
-        "status": row.status if own_project or own_reservation else ("reserved" if row.status in _HELD else "closed"),
+        "status": row.status if own_project or own_reservation else _public_status(row.status),
         "revision": row.revision if own_reservation else None,
         # A server outside of OpenStack has no instance page; its own ID only marks that access was opened.
         "instance_id": row.instance_id if own_project and row.instance_id != row.resident_id else None,

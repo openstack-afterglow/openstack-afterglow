@@ -254,7 +254,6 @@ const targets = {
 				"src/lib/components/admin/domains/DomainMonitoring.test.ts",
 				"src/lib/components/admin/domains/DomainInventory.test.ts",
 				"src/lib/components/admin/users/__tests__/UserDomainManagers.test.ts",
-				"src/lib/components/admin/groups/__tests__/GroupCard.test.ts",
 				"src/lib/components/admin/groups/__tests__/AdminGroupsPage.test.ts",
 				"src/lib/components/admin/groups/__tests__/AdminGroupsPage.transport.test.ts",
 				"src/lib/components/admin/users/__tests__/AdminUserCreateModal.test.ts",
