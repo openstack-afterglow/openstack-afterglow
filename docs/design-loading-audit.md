@@ -46,13 +46,18 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/object-storage/buckets`: active buckets, trash and account totals coalesce refreshes in separate owner-scoped lanes. A pending trash/account read no longer suppresses active refreshes. The active and trash regions load in their card footprint, and account tiles keep successful values during refresh errors; byte usage is passed as a number for the shared reel.
 - The object tree and flat tables have six columns (selection, name, size, type, modified, actions); trash has four plus optional selection. Admin bucket rows have five (name, project, count, bytes, actions). Their placeholders cover those spans. Verify other routes and responsive geometry separately.
 
-## Remaining (146) — inventory, not a compliance finding for every page
+## Issue #212 follow-up: file storage detail
 
-1. Project details and drawers, then remaining inventory: file storage details (`/dashboard/file-storage/[id]`), cluster details, object storage, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
+- `/dashboard/file-storage/[id]`: share and access-rule refreshes have independent queues in the same route/owner boundary. A slow share read does not hide the rules or block their next poll. Rule mutations remain fenced by the current share and update the two areas independently. Settled data remains on refresh errors, and the numeric share size uses the shared reel.
+- Verified the access-rule header and cells in target, permission, status, access key, actions order (five columns). Other dynamic/child-row compositions and semantic order still require a separate review. A static AST scan found no duplicate column keys or width mismatches among the 93 fixed headers and 158 statically countable rows it could compare, out of 169 non-topology tables.
+
+## Remaining (144) — inventory, not a compliance finding for every page
+
+1. Project details and drawers, then remaining inventory: cluster details, object browser/admin inventory, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
 2. Usage report, observability, topology and admin resource pages: replace full-content art with local bodies, keep metrics on period changes, and use numeric props instead of formatted placeholder strings.
 3. Then IAM/settings, notifications, chat and outside-dashboard routes. Separate intentional standalone auth/redirect states from loading that replaces available chrome. Coordinate the admin auth gate with the layout owner rather than showing private content before authorization.
 
-### Dashboard (50)
+### Dashboard (48)
 
 - `/dashboard/account`
 - `/dashboard/account/activity`
@@ -78,7 +83,6 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/database/instances/[id]`
 - `/dashboard/drover`
 - `/dashboard/drover/[id]`
-- `/dashboard/file-storage/[id]`
 - `/dashboard/iam`
 - `/dashboard/iam/api-keys`
 - `/dashboard/iam/groups`

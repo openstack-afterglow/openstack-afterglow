@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/file-storage';
 	import type { FileStorage } from '$lib/types/fileStorage';
+	import AnimatedNumber from '$lib/components/ui/AnimatedNumber.svelte';
+	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import ProgressTrack from '$lib/components/ui/ProgressTrack.svelte';
 
 	let { fileStorage }: { fileStorage: FileStorage } = $props();
@@ -20,7 +22,7 @@
 		</div>
 		<div>
 			<dt class="text-xs text-ink-2 mb-0.5">{t('infoCard.size')}</dt>
-			<dd class="text-sm text-ink-2">{fileStorage.size} GB</dd>
+			<dd class="text-sm text-ink-2"><AnimatedNumber value={fileStorage.size} format={value => new Intl.NumberFormat(intlLocale()).format(value)} /> GB</dd>
 		</div>
 		{#if progressing || fileStorage.progress}
 			<div class="col-span-2">

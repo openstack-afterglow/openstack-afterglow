@@ -2298,6 +2298,8 @@ UTC 표시 후속 scoped review는 같은28개 overlay의 실제 현재 source�
 
 프로젝트 버킷 목록은 `authDisplayContext`의 논리 소유자마다 활성 목록·휴지통·계정 통계를 별도 읽기 lane으로 유지한다. 공유 polling 설정은 요청을 시작할 뿐 응답을 기다리지 않으며, 각 lane만 중복 조회를 합친다. 소유자가 바뀌면 이전 응답과 대기 갱신을 폐기하고, 같은 소유자의 갱신 실패는 마지막 성공 수치를 지우지 않는다.
 
+파일 스토리지 상세는 정보와 접근 규칙을 별도 coalesced queue로 읽는다. 규칙 API의 서버 소유권 검사를 그대로 사용하고, 상세 정보 확인 전에는 쓰기 조작을 비활성화한다. 경로/논리 소유자 변경은 두 응답과 읽기 대기를 함께 무효화한다. 상세 읽기의 experience 기록은 규칙 읽기를 기다리지 않는다.
+
 ### 오브젝트 업로드 검사와 그리드 탐색기
 
 `POST /api/v1/object-storage/{container}/upload`은 `require_project_write` 뒤에서 [`upload_inspection.inspect_upload`](backend/app/services/upload_inspection.py)가 spooled 파일을 한 번 훑어 크기·SHA-256·MD5를 계산하고, 앞 8 KiB의 magic byte로 실제 형식을 판정한다(취소 시 loop 중단). 정책은 좁다 — 인라인 렌더링 대상 확장자(`png/jpg/jpeg/gif/webp/bmp/pdf`)의 내용이 그 형식이 아니거나, PE/ELF/Mach-O 이미지가 실행 파일이 아닌 확장자를 달고 있을 때만 거부한다. `.html`·`.svg`·`.sh`·Office ZIP 컨테이너 등은 정상 업로드되고 탐지 형식만 기록되며, 브라우저가 신고한 `Content-Type`은 보존한다. 브라우저 `sha256`은 `hmac.compare_digest`로 비교한다. 저장 검증은 `verify_quarantine_object`의 HEAD 한 번이며 단일 PUT은 ETag(=MD5), multipart는 크기와 part 수를 본다 — 객체를 다시 내려받지 않는다. `move_to_target`은 승격한 객체의 크기가 어긋나면 그 객체를 지우고 실패하며, 모든 실패 경로가 quarantine을 정리한다. digest와 탐지 형식은 업로드 시점 user metadata 로 붙고 기본 `MetadataDirective=COPY` 덕분에 `Content-Type`과 함께 대상 객체까지 따라간다.
@@ -2810,9 +2812,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c33ac05c72b8ef4f5b563b3c119c308b3f87885d89ce08d04b4a5d16ee9c75c7",
-  "reviewed_at": "2026-12-29T16:47:10Z",
-  "summary": "Review independent Swift bucket refresh lanes, in-place loading and retained numeric metrics"
+  "source_sha256": "b9e404df9ca61d6d0730fbdf410e668717479921aa8007077b0a7e2466c23486",
+  "reviewed_at": "2026-12-29T16:55:15Z",
+  "summary": "Review independent Manila detail and access-rule refresh, ownership and numeric display"
 }
 ```
 <!-- architecture-review:end -->
