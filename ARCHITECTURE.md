@@ -2802,9 +2802,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "8bdd3f654c6a700dfa944464cb1f672531f28607d80df94186d17f7ac313fbdd",
-  "reviewed_at": "2026-12-29T09:51:23Z",
-  "summary": "Issue 206: review quota entry points and retain rejection of old restricted GPU requests without approving them."
+  "source_sha256": "83723e203b90dc76aa71d2a4bb661ce249a1f800f6b6e71db42f96cbca14e2dc",
+  "reviewed_at": "2026-12-29T10:03:30Z",
+  "summary": "Issue 206 verification: use canonical file URIs in the Kolla contract fixture for checkout paths containing spaces."
 }
 ```
 <!-- architecture-review:end -->
