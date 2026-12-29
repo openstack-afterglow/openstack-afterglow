@@ -19,16 +19,16 @@ describe('public service tutorials', () => {
 
 	it.each(['ko', 'en'] as const)('keeps navigation, ordered pages and outlines aligned in %s', async (locale) => {
 		const services = getTutorialServices(locale);
-		expect(services.map(({ id }) => id)).toEqual(['hpc']);
-		expect(services[0].pages.map(({ slug }) => slug)).toEqual(order);
-		for (const [index, slug] of order.entries()) {
-			const result = await loadArticle({ params: { service: 'hpc', slug }, parent: async () => ({ services, docsLocale: locale }) } as Parameters<typeof loadArticle>[0]);
+		expect(services.map(({ id }) => id)).toEqual(['instances', 'volumes', 'networks', 'k3s', 'mcp', 'hpc']);
+		for (const service of services) expect(service.pages.map(({ slug }) => slug)).toEqual(order);
+		for (const [serviceIndex, service] of services.entries()) for (const [index, slug] of order.entries()) {
+			const result = await loadArticle({ params: { service: service.id, slug }, parent: async () => ({ services, docsLocale: locale }) } as Parameters<typeof loadArticle>[0]);
 			expect(result).toMatchObject({ article: { slug } });
 			expect(result.previous?.slug).toBe(order[index - 1]);
 			expect(result.next?.slug).toBe(order[index + 1]);
 			const ids = result.article.sections.map(({ id }) => id);
 			expect(new Set(ids).size).toBe(ids.length);
-			expect(ids).toEqual(getTutorialServices('en')[0].pages[index].sections.map(({ id }) => id));
+			expect(ids).toEqual(getTutorialServices('en')[serviceIndex].pages[index].sections.map(({ id }) => id));
 		}
 	});
 
@@ -48,7 +48,7 @@ describe('public service tutorials', () => {
 		const parent = async () => ({ docsLocale: 'en' as const, services: getTutorialServices('en') });
 		await expect(loadService({ params: { service: 'hpc' }, url, parent } as Parameters<typeof loadService>[0]))
 			.rejects.toMatchObject({ status: 307, location: '/services/hpc/overview?lang=en&tutorial=on' });
-		for (const [service, slug] of [['hpc', 'missing'], ['volume', 'overview'], ['mcp', 'overview']]) {
+		for (const [service, slug] of [['hpc', 'missing'], ['volume', 'overview'], ['billing', 'overview']]) {
 			await expect(loadArticle({ params: { service, slug }, parent } as Parameters<typeof loadArticle>[0]))
 				.rejects.toMatchObject({ status: 404, body: { message: 'Tutorial not found.' } });
 		}

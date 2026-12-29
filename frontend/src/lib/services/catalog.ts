@@ -1,5 +1,10 @@
 import type { DocsLocale } from '$lib/docs/locales';
 import { hpc, type TutorialPage } from './hpc';
+import { instances } from './instances';
+import { k3s } from './k3s';
+import { mcp } from './mcp';
+import { networks } from './networks';
+import { volumes } from './volumes';
 
 export type TutorialLocale = 'ko' | 'en';
 export function tutorialLocale(locale: DocsLocale): TutorialLocale {
@@ -17,9 +22,18 @@ interface TutorialService {
 	pages: TutorialPage[];
 }
 
-// Register volume and MCP here when their guides are ready; unpublished services have no routes or links.
+// Unpublished services have no routes or links.
+const SERVICES = [
+	{ id: 'instances', name: { ko: '인스턴스', en: 'Instances' }, pages: instances },
+	{ id: 'volumes', name: { ko: '볼륨', en: 'Volumes' }, pages: volumes },
+	{ id: 'networks', name: { ko: '네트워크', en: 'Networks' }, pages: networks },
+	{ id: 'k3s', name: { ko: 'k3s 클러스터', en: 'k3s clusters' }, pages: k3s },
+	{ id: 'mcp', name: { ko: '외부 AI 연결 (MCP)', en: 'External AI access (MCP)' }, pages: mcp },
+	{ id: 'hpc', name: { ko: '고성능 컴퓨팅 예약', en: 'High-performance computing reservations' }, pages: hpc },
+];
+
 export function getTutorialServices(locale: TutorialLocale): TutorialService[] {
-	return [{ id: 'hpc', name: locale === 'ko' ? '고성능 컴퓨팅 예약' : 'High-performance computing reservations', pages: hpc[locale] }];
+	return SERVICES.map((service) => ({ id: service.id, name: service.name[locale], pages: service.pages[locale] }));
 }
 
 export function tutorialHref(path: string, locale: TutorialLocale, url: URL): string {
