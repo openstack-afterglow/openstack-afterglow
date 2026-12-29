@@ -82,9 +82,9 @@
 				filterSelection: () => nativeHost ? [nativeHost] : null,
 				onFilterChange: (values) => { const next = values?.[0] ?? ''; if (next === nativeHost) return; nativeHost = next; onFilterChange(); } },
 			{ key: 'project', label: t('instances.table.project'), value: (row) => row.project_name ?? row.project_id, searchText: (row) => [row.project_id, row.domain_name, row.domain_id] },
+			{ key: 'created', label: t('instances.table.createdAt'), value: (row) => row.created_at },
 			{ key: 'fixedIp', label: t('instances.table.fixedIp'), value: row => row.fixed_ips?.[0], filterValues: row => row.fixed_ips ?? [], sortable: false },
 			{ key: 'floatingIp', label: t('instances.table.floatingIp'), value: row => row.floating_ips?.[0], filterValues: row => row.floating_ips ?? [], sortable: false },
-			{ key: 'created', label: t('instances.table.createdAt'), value: (row) => row.created_at },
 		],
 		onSortChange: (sort) => {
 			const next: ResourceSort = sort?.key === 'name' ? sort.direction === 'asc' ? 'name_asc' : 'name_desc'

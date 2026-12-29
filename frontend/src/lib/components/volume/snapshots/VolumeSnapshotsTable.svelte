@@ -92,7 +92,7 @@
     </thead>
     <tbody class="motion-stagger">
       {#if snapshots.length === 0}
-        <TablePlaceholderRow colspan={8}>{@render tableState()}</TablePlaceholderRow>
+        <TablePlaceholderRow colspan={9}>{@render tableState()}</TablePlaceholderRow>
       {/if}
       {#each snapshots as snap (snap.id)}
         <tr class="resource-selection-surface border-b border-line/50 hover:bg-surface-sunken/50 transition-colors" data-selected={selectedIds.has(snap.id)} in:rowEnter out:rowExit use:rowChanged={snap}>

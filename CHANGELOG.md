@@ -16,6 +16,11 @@
 
 - 개인 프로젝트 및 Personal·Accounts 도메인에서는 고성능 컴퓨팅 예약과 일반 프로젝트·도메인 관리 기능을 제공하지 않습니다. API·MCP·예약 워커에 제한을 적용하고, 웹은 관련 메뉴를 숨기며 직접 접속에 안내를 표시합니다. 조직 작업 공간과 시스템 운영 경로의 권한은 유지합니다.
 
+### Fixed
+
+- 관리자 인스턴스 표에서 고정 IP·유동 IP 헤더가 두 번 나오고 값이 다른 열 아래로 밀리던 문제를 고쳤습니다(1.58.39). 열 순서는 생성일, 고정 IP, 유동 IP입니다. 볼륨 백업·스냅샷 표의 빈 상태 행이 마지막 열까지 채우지 않던 문제도 고쳤습니다.
+- The admin instances table no longer repeats the fixed and floating IP headers or shifts values under the wrong header (1.58.39); the columns are Created, Fixed IP, Floating IP. The empty-state row of the volume backup and snapshot tables now spans every column.
+
 ## [1.58.40] - 2026-12-29 (UTC)
 
 ### Added
