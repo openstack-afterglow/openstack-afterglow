@@ -2298,6 +2298,8 @@ UTC 표시 후속 scoped review는 같은28개 overlay의 실제 현재 source�
 
 프로젝트 버킷 목록은 `authDisplayContext`의 논리 소유자마다 활성 목록·휴지통·계정 통계를 별도 읽기 lane으로 유지한다. 공유 polling 설정은 요청을 시작할 뿐 응답을 기다리지 않으며, 각 lane만 중복 조회를 합친다. 소유자가 바뀌면 이전 응답과 대기 갱신을 폐기하고, 같은 소유자의 갱신 실패는 마지막 성공 수치를 지우지 않는다.
 
+사용량 보고서의 집계 기간 API, 현재 쿼터 API, 채팅 월간 API는 각각 독립 coalesced read를 갖는다. 기간 변경은 집계에만 적용되며 직전 성공 범위와 일평균의 분모를 함께 유지한다. 논리 소유자 변경 시 세 영역의 기존 값을 숨기고 응답을 폐기한다.
+
 관리자 Swift 인벤토리의 행·완전성·합계는 하나의 provider 응답에서 파생한다. 진행 중이거나 부분 응답에 전체 합계를 합성하지 않고, 같은 논리 소유자의 전송 실패에는 마지막 성공 스냅샷과 경고를 유지한다. 범위가 바뀌면 스냅샷과 mutation 후속 갱신을 폐기한다.
 
 K3s 클러스터 상세의 메타데이터·스택 리소스·이벤트는 별도 갱신 lane을 사용한다. 메타데이터에서 스택 존재를 확인한 뒤에만 탭을 요청하고, 자동 갱신 scheduler는 lane 완료를 기다리지 않는다. 리소스 경로·논리 소유자 변경은 이전 읽기를 중단하고 늦은 할당을 막는다.
@@ -2816,9 +2818,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "8ca5867fb11e8907ed985ea15d074a1b058f73433cbd71dfba519c00feb8fd9b",
-  "reviewed_at": "2026-12-29T17:20:27Z",
-  "summary": "Reviewed Swift scope changes and tested retained snapshots, stale replies, and release notes generation"
+  "source_sha256": "af45aa9205b34f8a3268533d7ecfeb8b61dbb95a46397e2e5209a2bbacb2b1d5",
+  "reviewed_at": "2026-12-29T17:21:04Z",
+  "summary": "Reviewed independently polled usage, quota and chat reads, retained ranges and numeric tiles"
 }
 ```
 <!-- architecture-review:end -->
