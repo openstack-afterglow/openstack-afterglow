@@ -2,6 +2,9 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { api } from '$lib/api/client';
 	import { auth } from '$lib/stores/auth';
+	import { sessionScopeKey } from '$lib/utils/authSession';
+	import { createCoalescedRefresh } from '$lib/utils/coalescedRefresh';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState } from '$lib/utils/experience';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
@@ -36,9 +39,12 @@
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived(adminMode ? $auth.projectId ?? undefined : instanceProjectId ?? $auth.projectId ?? undefined);
 	let authEpoch = $state(0);
-	const unsubscribeAuth = auth.subscribe(() => { authEpoch += 1; });
-	let generation = 0;
-	onDestroy(() => { unsubscribeAuth(); generation += 1; });
+	let previousOwner = '';
+	const unsubscribeAuth = auth.subscribe((value) => {
+		const owner = JSON.stringify([sessionScopeKey(value), !!value.token, value.isSystemAdmin]);
+		if (owner !== previousOwner) { previousOwner = owner; authEpoch += 1; }
+	});
+	onDestroy(unsubscribeAuth);
 
 	type TabKey = 'chart' | 'grafana';
 	let activeTab = $state<TabKey>('chart');
@@ -46,8 +52,9 @@
 	const showingGrafana = $derived.by(() => allowGrafana && activeTab === 'grafana');
 
 	let range: RangeKey = $state('1h');
-	const context = $derived(`${authEpoch}:${adminMode}:${projectId}:${instanceId}:${range}:${isGpu}`);
-	let metricsContext = $state('');
+	const owner = $derived(JSON.stringify([authEpoch, adminMode, projectId, instanceId, isGpu]));
+	const context = $derived(`${owner}:${range}`);
+	let metricsOwner = $state('');
 
 	const RANGES: RangeKey[] = ['15m', '1h', '6h', '24h', '7d'];
 	const RANGE_LABELS: Record<RangeKey, string> = $derived({ '15m': t('metrics.range15m'), '1h': t('metrics.range1h'), '6h': t('metrics.range6h'), '24h': t('metrics.range24h'), '7d': t('metrics.range7d') });
@@ -66,49 +73,60 @@
 	let summaryStats: Record<string, StatInfo> = $state({});
 	let showNative = $state(false);
 
-	async function loadAll(refresh = false) {
-		const request = { token, projectId, instanceId, range, isGpu, adminMode, epoch: authEpoch, generation: ++generation };
-		const current = () => request.generation === generation && request.token === token
-			&& request.projectId === projectId && request.instanceId === instanceId && request.range === range
-			&& request.isGpu === isGpu && request.adminMode === adminMode && request.epoch === authEpoch;
-		if (!request.token || !request.instanceId || (!request.adminMode && !request.projectId)) return;
-		const keys = [...baseMetrics, ...nativeMetrics, ...(request.isGpu ? gpuMetrics : [])];
-		const experience = request.adminMode ? undefined : refresh ? beginExperienceAction('monitoring', 'refresh', 'resource.detail') : beginExperienceLoad('monitoring', 'resource.detail');
-		const summaryExperience = request.adminMode ? undefined : refresh ? experience : beginExperienceLoad('monitoring', 'resource.detail');
-		if (keys.some((key) => metrics[key].data === null)) experienceState(experience, 'loading');
-		void (request.adminMode ? api : api.withExperience(summaryExperience)).get<{ monitoring_available: boolean; stats: Record<string, StatInfo> }>(
-			`/api/v1/${request.adminMode ? 'admin/' : ''}instances/${request.instanceId}/metrics-summary?range=${request.range}`,
-			request.token, request.projectId,
-		).then((resp) => {
-			if (!current()) { experienceDiscarded(summaryExperience, 'stale'); return; }
-			summaryStats = resp.monitoring_available ? resp.stats : {};
-			experienceState(summaryExperience, resp.monitoring_available ? 'ready' : 'disabled');
-			void experienceApplied(summaryExperience, {}, current);
-		}).catch(() => {
-			if (!current()) { experienceDiscarded(summaryExperience, 'stale'); return; }
-			summaryStats = {};
-			experienceState(summaryExperience, 'error');
-			void experienceApplied(summaryExperience, {}, current);
-		});
-		try {
-			const resp = await (request.adminMode ? api : api.withExperience(experience)).get<{ metrics: Record<string, MetricResponse> }>(
-				`/api/v1/${request.adminMode ? 'admin/' : ''}instances/${request.instanceId}/metrics-batch?metrics=${keys.join(',')}&range=${request.range}`,
-				request.token, request.projectId,
-			);
-			if (!current()) { experienceDiscarded(experience, 'stale'); return; }
-			for (const key of keys) {
-				const result = resp.metrics[key];
-				metrics[key] = result ? { ...result, data: result.series } : { data: [], error: null, status: 'not_collected' };
-			}
-			experienceState(experience, keys.some((key) => metrics[key].error) ? 'error' : keys.some((key) => hasValues(metrics[key].data)) ? 'ready' : 'empty');
-			void experienceApplied(experience, {}, current);
-		} catch (e: unknown) {
-			if (!current()) { experienceDiscarded(experience, 'stale'); return; }
-			const error = e instanceof Error ? e.message : String(e);
-			for (const key of keys) metrics[key] = { data: [], error, status: 'unavailable' };
-			experienceState(experience, 'error');
-			void experienceApplied(experience, {}, current);
+	let seriesRange = $state<RangeKey | null>(null);
+	let summaryRange = $state<RangeKey | null>(null);
+	let seriesFailed = $state(false);
+	let summaryFailed = $state(false);
+	let lanes: ReturnType<typeof createLanes> | undefined;
+
+	function createLanes(current: () => boolean, requestedRange: RangeKey) {
+		const keys = [...baseMetrics, ...nativeMetrics, ...(isGpu ? gpuMetrics : [])];
+		const path = `/api/v1/${adminMode ? 'admin/' : ''}instances/${instanceId}`;
+		function lane<T>(url: string, apply: (value: T) => 'ready' | 'empty' | 'disabled' | 'error', onError: (reason: unknown) => void) {
+			return createCoalescedRefresh(async (force) => {
+				if (!current() || !token || !instanceId || (!adminMode && !projectId)) return;
+				const experience = adminMode ? undefined : force
+					? beginExperienceAction('monitoring', 'refresh', 'resource.detail')
+					: beginExperienceLoad('monitoring', 'resource.detail');
+				const client = adminMode ? api : api.withExperience(experience);
+				experienceState(experience, 'loading');
+				try {
+					const response = await client.get<T>(url, token, projectId);
+					if (!current()) { experienceDiscarded(experience, 'stale'); return; }
+					experienceState(experience, apply(response));
+				} catch (reason) {
+					if (!current()) { experienceDiscarded(experience, 'stale'); return; }
+					onError(reason); experienceState(experience, 'error');
+				}
+				void experienceApplied(experience, {}, current);
+			});
 		}
+		return [
+			lane<{ monitoring_available: boolean; stats: Record<string, StatInfo> }>(`${path}/metrics-summary?range=${requestedRange}`, response => {
+				summaryStats = response.monitoring_available ? response.stats : {};
+				summaryRange = requestedRange;
+				summaryFailed = false;
+				return response.monitoring_available ? 'ready' : 'disabled';
+			}, () => { summaryFailed = true; }),
+			lane<{ metrics: Record<string, MetricResponse> }>(`${path}/metrics-batch?metrics=${keys.join(',')}&range=${requestedRange}`, response => {
+				for (const key of keys) {
+					const result = response.metrics[key];
+					metrics[key] = result ? { ...result, data: result.series } : { data: [], error: null, status: 'not_collected' };
+				}
+				seriesRange = requestedRange;
+				seriesFailed = false;
+				return keys.some(key => metrics[key].error) ? 'error' : keys.some(key => hasValues(metrics[key].data)) ? 'ready' : 'empty';
+			}, reason => {
+				seriesFailed = true;
+				if (seriesRange !== null) return;
+				const error = reason instanceof Error ? reason.message : String(reason);
+				for (const key of keys) metrics[key] = { data: [], error, status: 'unavailable' };
+			}),
+		];
+	}
+
+	function loadAll(force = false) {
+		for (const lane of lanes ?? []) void lane.run(force);
 	}
 
 	const storageKey = untrack(() => instanceId);
@@ -117,17 +135,27 @@
 		defaultActive: true,
 		defaultInterval: 30,
 		intervalOptions: [15, 30, 60],
+		invokeOnMount: false,
 	});
 
 	$effect(() => {
-		void token; void projectId; void instanceId; void range; void isGpu; void adminMode; void authEpoch;
-		untrack(() => {
-			generation += 1;
-			metrics = emptyMetrics();
-			metricsContext = context;
-			summaryStats = {};
-			void loadAll();
+		const requestedContext = context;
+		void token;
+		const requestedRange = range;
+		const requestedOwner = owner;
+		let active = true;
+		const ownedLanes = untrack(() => {
+			if (metricsOwner !== requestedOwner) {
+				metrics = emptyMetrics(); summaryStats = {};
+				seriesRange = summaryRange = null;
+				metricsOwner = requestedOwner;
+			}
+			seriesFailed = summaryFailed = false;
+			lanes = createLanes(() => active && context === requestedContext, requestedRange);
+			loadAll();
+			return lanes;
 		});
+		return () => { active = false; ownedLanes.forEach(lane => lane.dispose()); };
 	});
 
 
@@ -282,13 +310,16 @@
 			desktopHeight={700}
 		/>
 		{/key}
-	{:else if metricsContext !== context}
+	{:else if metricsOwner !== owner}
 		<LoadingState variant="section" label={t('metrics.loading')} />
 	{:else}
 	<div class="mb-4 space-y-2">
 		<Button variant="secondary" size="sm" ariaExpanded={showNative} onclick={() => { showNative = !showNative; }}>{t('metrics.nativeMeasurements')}</Button>
 		{#if showNative}<p class="text-xs text-ink-2">{t('metrics.nativeMeasurementsHelp')}</p>{/if}
 	</div>
+	{#if seriesRange && (seriesRange !== range || seriesFailed)}
+		<p role="status" class="mb-2 text-xs text-ink-2">{tc('table.lastSuccessfulRead')} · {RANGE_LABELS[seriesRange]}</p>
+	{/if}
 	<div class="grid grid-cols-1 @3xl/panel:grid-cols-2 gap-4">
 		{#each activeCharts as chart (chart.key)}
 			{@const m = metrics[chart.key]}
@@ -299,7 +330,7 @@
 					<div class="flex min-h-6 items-center justify-between mb-2">
 						<span class="text-xs font-semibold text-ink-2">{chart.title}</span>
 						{#if latest !== null}
-							<span class="text-sm font-bold text-ink-0">{formatDiskAllocation(latest)}</span>
+							<AnimatedNumber class="text-sm font-bold text-ink-0" value={latest} format={formatDiskAllocation} />
 						{/if}
 					</div>
 					{#if m.data === null}
@@ -353,6 +384,9 @@
 				<div class="flow-root">
 				{#if summaryStats[chart.key]}
 					{@const s = summaryStats[chart.key]}
+					{#if summaryRange && (summaryRange !== seriesRange || summaryRange !== range || summaryFailed)}
+						<p class="mt-2 text-xs text-ink-2">{tc('table.lastSuccessfulRead')} · {RANGE_LABELS[summaryRange]}</p>
+					{/if}
 					<div class="flex flex-wrap gap-4 mt-2 pt-2 border-t border-line text-xs text-ink-2">
 						{#snippet statValue(value: number | null)}<strong class="text-ink-2 font-medium">{#if value != null && Number.isFinite(value)}<AnimatedNumber {value} format={(v) => formatMetric(chart, s, v)} />{:else}—{/if}</strong>{/snippet}
 						{#snippet statMin(_text: string)}{@render statValue(s.min)}{/snippet}

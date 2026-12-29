@@ -2298,6 +2298,8 @@ UTC 표시 후속 scoped review는 같은28개 overlay의 실제 현재 source�
 
 프로젝트 버킷 목록은 `authDisplayContext`의 논리 소유자마다 활성 목록·휴지통·계정 통계를 별도 읽기 lane으로 유지한다. 공유 polling 설정은 요청을 시작할 뿐 응답을 기다리지 않으며, 각 lane만 중복 조회를 합친다. 소유자가 바뀌면 이전 응답과 대기 갱신을 폐기하고, 같은 소유자의 갱신 실패는 마지막 성공 수치를 지우지 않는다.
 
+인스턴스 관측 메트릭은 batch series API와 summary API를 독립 갱신한다. 소유자 또는 리소스 변경은 두 스냅샷을 함께 폐기하고, 같은 소유자의 범위 변경·갱신 실패는 실제 기간 표기와 함께 마지막 값을 보존한다. 인벤토리 실패는 현재 VM 선택을 초기화하지 않는다.
+
 사용량 보고서의 집계 기간 API, 현재 쿼터 API, 채팅 월간 API는 각각 독립 coalesced read를 갖는다. 기간 변경은 집계에만 적용되며 직전 성공 범위와 일평균의 분모를 함께 유지한다. 논리 소유자 변경 시 세 영역의 기존 값을 숨기고 응답을 폐기한다.
 
 관리자 Swift 인벤토리의 행·완전성·합계는 하나의 provider 응답에서 파생한다. 진행 중이거나 부분 응답에 전체 합계를 합성하지 않고, 같은 논리 소유자의 전송 실패에는 마지막 성공 스냅샷과 경고를 유지한다. 범위가 바뀌면 스냅샷과 mutation 후속 갱신을 폐기한다.
@@ -2818,9 +2820,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "af45aa9205b34f8a3268533d7ecfeb8b61dbb95a46397e2e5209a2bbacb2b1d5",
-  "reviewed_at": "2026-12-29T17:21:04Z",
-  "summary": "Reviewed independently polled usage, quota and chat reads, retained ranges and numeric tiles"
+  "source_sha256": "c1a5e33d5fd38406c3835fe279a0c4e618150acb8d7642f848501c26efae88e7",
+  "reviewed_at": "2026-12-29T17:26:05Z",
+  "summary": "Reviewed observation picker ownership and independent metric series and summary range retention"
 }
 ```
 <!-- architecture-review:end -->

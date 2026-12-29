@@ -5,6 +5,7 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { t } from '$lib/i18n/ns/dashboard-home';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
 	import { api } from '$lib/api/client';
 	import type { Instance } from '$lib/types/compute';
@@ -62,8 +63,6 @@
 		} catch {
 			if (!current()) { experienceDiscarded(experience, 'stale'); return; }
 			failed = true;
-			instances = [];
-			selectedId = '';
 		} finally {
 			if (request.generation === generation) loading = false;
 			if (current()) {
@@ -112,11 +111,11 @@
 					<TableControls view={instanceView} id="observability-instance-search" label={t('observability.search')} bind:search />
 				</div>
 				<div class="min-h-48 max-h-72 overflow-y-auto lg:max-h-[36rem]" aria-busy={loading}>
-					{#if !$authReady || $projectSwitching || (loading && currentInstances.length === 0)}
-						<LoadingState variant="surface" class="min-h-48" label={t('observability.loading')} />
-					{:else if failed}
-						<div class="p-4"><Alert>{t('observability.loadFailed')}</Alert></div>
-					{:else if filtered.length === 0}
+					{#if !$authReady || $projectSwitching || (loading && inventoryRevision !== $viewScope)}
+						<LoadingState variant="section" class="min-h-48" label={t('observability.loading')} />
+					{:else}
+					{#if failed}<div class="p-4"><Alert>{t('observability.loadFailed')}{inventoryRevision === $viewScope ? ` · ${tc('table.lastSuccessfulRead')}` : ''}</Alert></div>{/if}
+					{#if filtered.length === 0 && (!failed || inventoryRevision === $viewScope)}
 						<EmptyState headline={search.trim() ? t('observability.noResults') : t('observability.empty')} class="py-8" />
 					{:else}
 						{#each filtered as instance (instance.id)}
@@ -127,6 +126,7 @@
 								<span class="mt-2 flex flex-wrap items-center gap-2"><StatusChip status={instance.status} kind="server" />{#if instance.flavor_display_name ?? instance.flavor_name}<span class="text-xs text-ink-2">{instance.flavor_display_name ?? instance.flavor_name}</span>{/if}</span>
 							</button>
 						{/each}
+					{/if}
 					{/if}
 				</div>
 			</section>

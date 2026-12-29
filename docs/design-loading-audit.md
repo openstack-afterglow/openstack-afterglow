@@ -65,13 +65,17 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/usage-report`: period report, quota inventory and chat usage publish and poll independently. Range changes retain the prior report with its prior date window and daily average until a new report succeeds. Auxiliary data stays on error and clears on owner change. KPI tiles and both table bodies provide local first-load states; KPI values and changing result counts use the numeric reel.
 - Tested a blocked report with quota and chat already visible, independent quota polling, retained report data on range failure, and stale project replies.
 
-## Remaining (141) — inventory, not a compliance finding for every page
+## Issue #212 follow-up: instance observability
+
+- `/dashboard/observability`: a same-scope list failure retains the picker and open chart. The shared instance metrics panel gives batched series and summary statistics separate refresh lanes. Each retains its own prior range on a delayed or failed read, marked with its actual range, and the disk capacity value joins the existing metric reels. Resource/owner changes discard previous replies.
+
+## Remaining (140) — inventory, not a compliance finding for every page
 
 1. Project details and drawers, then remaining inventory: cluster details, object browser/admin inventory, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
 2. Usage report, observability, topology and admin resource pages: replace full-content art with local bodies, keep metrics on period changes, and use numeric props instead of formatted placeholder strings.
 3. Then IAM/settings, notifications, chat and outside-dashboard routes. Separate intentional standalone auth/redirect states from loading that replaces available chrome. Coordinate the admin auth gate with the layout owner rather than showing private content before authorization.
 
-### Dashboard (46)
+### Dashboard (45)
 
 - `/dashboard/account`
 - `/dashboard/account/activity`
@@ -113,7 +117,6 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/networks/[id]`
 - `/dashboard/notifications`
 - `/dashboard/object-storage/buckets/[name]`
-- `/dashboard/observability`
 - `/dashboard/project-settings`
 - `/dashboard/routers/[id]`
 - `/dashboard/security-groups`
