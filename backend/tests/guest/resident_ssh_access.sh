@@ -425,6 +425,52 @@ replaced_before=$(getent passwd dave; getent shadow dave | sha256sum)
 check 'a replacement of the account is left alone' picks dave "dave_${identity5:0:8}" "$identity5" "dave_${identity5:0:8}"
 check 'the replacement is unchanged' test "$replaced_before" = "$(getent passwd dave; getent shadow dave | sha256sum)"
 check 'the choice is stable' picks dave "dave_${identity5:0:8}" "$identity5" "dave_${identity5:0:8}"
+echo "# keys added while the booking runs"
+add_keys() { cat "${@/#//w/}" | manage extend hana "$A" "$later" ""; }
+hana_keys=/etc/ssh/afterglow-resident-keys/hana
+check "grant hana" grant hana "$A" alice "$later" 0,2
+login hana alice 'setsid -f sleep 7501 >/dev/null 2>&1'
+hana_config=$(cat /etc/ssh/sshd_config.d/00-afterglow-resident-hana.conf)
+check "another key does not work yet" not login hana extra true
+check "add a key" add_keys alice.pub extra.pub
+check "the new key works" login hana extra true
+check "the first key still works" login hana alice true
+check "a running program goes on" pgrep -u hana -x sleep
+check "the GPU selection stays" test "$hana_config" = "$(cat /etc/ssh/sshd_config.d/00-afterglow-resident-hana.conf)"
+check "both keys end with the booking" test "$(grep -c '^expiry-time="[0-9Z]*" ' $hana_keys)" = 2
+check "only root can change them" test "$(stat -c '%U:%a' $hana_keys)" = root:644
+check "a key for another booking is refused" status 65 manage extend hana "$B" "$later" "" < extra.pub
+check "and the account keeps its keys" login hana extra true
+
+echo "# root changes the comment of an account that is in use"
+check "set a comment" usermod --comment 'Hana Kim, lab 3' hana
+check "the regular check keeps the booking" sync "active:bob:$B" "active:hana:$A"
+check "its keys work" login hana extra true
+check "a key can still be added" add_keys alice.pub extra.pub bob.pub
+check "and works" login hana bob true
+check "revoke" revoke hana "$A"
+for key in alice extra bob; do check "$key is refused after the booking" not login hana "$key" true; done
+check "no program is left" not processes hana
+check "without a booking the comment alone decides, as before" status 67 grant hana "$C" alice
+for how in replaced kept; do
+    user=ivy$how
+    check "grant $user" grant "$user" "$D" alice
+    uid=$(id -u "$user")
+    if [ "$how" = replaced ]; then
+        userdel --remove "$user"
+        useradd --create-home --uid "$uid" --shell /bin/bash "$user"
+    else
+        # The home stays, and the new account has a login of its own.
+        userdel "$user"
+        useradd --uid "$uid" --shell /bin/bash "$user" 2>/dev/null
+        printf '%s:fixture-passphrase\n' "$user" | chpasswd
+    fi
+    check "$user: another account with the same number" sync "active:bob:$B" "active:$user:$D"
+    check "$user: does not get the keys" test ! -e "/etc/ssh/afterglow-resident-keys/$user"
+    rm -f "$state/$user".*
+    userdel --remove "$user"
+done
+
 echo "# shared container engines and GPU device holders"
 E=77badba3-a55d-4209-9055-e5ca55605a85
 state_has() { grep -q "\"$1\"" "$state/$E.end.json"; }
