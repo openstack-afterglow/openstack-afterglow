@@ -2808,9 +2808,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "56db4d03afa748a6f910a20f9fc35f1d03f988347522ccff1c8fda1777c8cc19",
-  "reviewed_at": "2026-12-29T11:04:51Z",
-  "summary": "Table header/cell alignment fix reviewed for the 1.58.41 release branch"
+  "source_sha256": "3f7972c1d2cc0589be2e14a6e7899cf325331047277001f07894fb6410bac4f1",
+  "reviewed_at": "2026-12-29T11:05:29Z",
+  "summary": "Table alignment fix and MCP finish gating test reviewed for the 1.58.41 release branch"
 }
 ```
 <!-- architecture-review:end -->
