@@ -2812,9 +2812,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5cf978cd61bfda9ac8eaf1911733bb93b845323f51fa0f548b0e4e5d9783c35c",
-  "reviewed_at": "2026-12-29T18:41:31Z",
-  "summary": "Integrate 1.58.42: topology workbench, real-resource tutorials, plain-text filters and independent reads"
+  "source_sha256": "89a2f8f5ece453a4e48cc0fd9bb2c8fea9b044aaeff7e45b69b05830ac6a8e9e",
+  "reviewed_at": "2026-12-29T19:05:50Z",
+  "summary": "Release 1.58.42: topology workbench, tutorials and guides, search cleanup"
 }
 ```
 <!-- architecture-review:end -->

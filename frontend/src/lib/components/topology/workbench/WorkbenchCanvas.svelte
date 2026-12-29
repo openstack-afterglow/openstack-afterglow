@@ -157,7 +157,6 @@
 				<g class:dim={active && !emphasized} class:emphasized class:down={statuses.get(cable.key) === 'DOWN'} class:up={statuses.get(cable.key) === 'ACTIVE'}>
 					<path {d} /><rect x={a.x-3} y={a.y-3} width="6" height="6" /><rect x={b.x-3} y={b.y-3} width="6" height="6" />
 					{#if emphasized && zoom >= .45}
-						<text x={b.x + 4} y={b.y - 6}>{cable.label}</text>
 						<text x={a.x + 4} y={a.y + 15}>{cable.label}</text>
 					{/if}
 				</g>
