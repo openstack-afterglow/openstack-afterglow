@@ -1,6 +1,7 @@
 import type { DbDetailTab } from '$lib/components/database/detailTabs';
 import { t as tr } from '$lib/i18n/ns/database';
-import { getContext, setContext } from 'svelte';
+import { getContext, onDestroy, setContext } from 'svelte';
+import { createCoalescedRefresh, type CoalescedRefresh } from '$lib/utils/coalescedRefresh';
 import { api, ApiError } from '$lib/api/client';
 import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
@@ -169,7 +170,7 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 	}
 
 	// AutoRefresh
-	const ar = createAutoRefresh(() => refresh(), {
+	const ar = createAutoRefresh(() => { void refresh(); }, {
 		storageKey: 'dashboard-db-instance-detail',
 		invokeOnMount: false,
 		defaultActive: true,
@@ -192,66 +193,92 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 		},
 	});
 
-	// Handlers
-	let tabGeneration = 0;
-	let settledTab: DbDetailTab | null = null;
-	let tabLoading = $state(false);
-	let tabError = $state('');
+	type Area = 'flavors' | 'floatingIps' | 'databases' | 'users' | 'backups' | 'autoBackup';
+	const areaState = $state<Partial<Record<Area, { settled: boolean; error: string }>>>({});
+	const lanes = new Map<Area, CoalescedRefresh>();
+	let detailLane: CoalescedRefresh | undefined;
+	let pendingDetailExperience: ExperienceContext | undefined;
+	let detailForced = false;
+	let readEpoch = 0;
+	function disposeReads() {
+		readEpoch += 1;
+		for (const lane of lanes.values()) lane.dispose();
+		lanes.clear();
+		detailLane?.dispose(); detailLane = undefined;
+		pendingDetailExperience = undefined; detailForced = false;
+	}
+	onDestroy(disposeReads);
 
-	async function loadTab(tab: DbDetailTab, parent?: ExperienceContext) {
-		const generation = ++tabGeneration;
-		const requestedOwner = owner;
-		const current = () => owner === requestedOwner && generation === tabGeneration;
+	function loadTab(tab: DbDetailTab, parent?: ExperienceContext) {
+		const requestOwner = owner;
+		const epoch = readEpoch;
+		const current = () => owner === requestOwner && readEpoch === epoch;
 		const path = `/api/v1/database-instances/${opts.instanceId()}`;
-		const tok = opts.token();
-		const proj = opts.projectId();
-		tabLoading = settledTab !== tab;
-		tabError = '';
-		const ctx = parent ?? beginExperienceLoad('database', 'resource.detail');
-		async function read<T>(url: string, assign: (value: T) => void, onError?: (error: unknown) => boolean) {
-			const observation = observe('load', ctx);
-			try {
-				const value = await observation.client.get<T>(url, tok, proj);
-				if (!current()) return;
-				assign(value);
-				observation.applied(Array.isArray(value) && !value.length ? 'empty' : 'ready');
-			} catch (error) {
-				if (!current()) return;
-				const handled = onError?.(error);
-				if (!handled) tabError = tr('instances.loadFailed');
-				observation.applied(handled ? 'empty' : 'error');
+		function read<T>(area: Area, url: string, assign: (value: T) => void, onError?: (error: unknown) => boolean) {
+			if (!lanes.has(area)) {
+				const lane = createCoalescedRefresh(async () => {
+					if (!current()) return;
+					const observation = observe('load');
+					try {
+						const value = await observation.client.get<T>(url, opts.token(), opts.projectId());
+						if (!current()) return;
+						assign(value);
+						areaState[area] = { settled: true, error: '' };
+						observation.applied(Array.isArray(value) && !value.length ? 'empty' : 'ready');
+					} catch (reason) {
+						if (!current()) return;
+						const handled = onError?.(reason) ?? false;
+						areaState[area] = { settled: handled || !!areaState[area]?.settled, error: handled ? '' : tr('instances.loadFailed') };
+						observation.applied(handled ? 'empty' : 'error');
+					}
+				});
+				lanes.set(area, lane);
 			}
+			return lanes.get(area)!.run(parent?.action === 'refresh');
 		}
-		const reads = [];
-		if ((tab === 'overview' || tab === 'backups') && !flavors.length)
-			reads.push(read<DbFlavor[]>('/api/v1/database-instances/flavors', v => { flavors = v; }, () => true));
+		if ((tab === 'overview' || tab === 'backups') && !areaState.flavors?.settled)
+			void read<DbFlavor[]>('flavors', '/api/v1/database-instances/flavors', value => { flavors = value; });
 		if (tab === 'connection')
-			reads.push(read<FloatingIp[]>('/api/v1/networks/floating-ips', v => { floatingIps = v; }));
+			void read<FloatingIp[]>('floatingIps', '/api/v1/networks/floating-ips', value => { floatingIps = value; });
 		if (tab === 'databases' || tab === 'users')
-			reads.push(read<DbDatabase[]>(`${path}/databases`, v => { databases = v; }));
-		if (tab === 'users') reads.push(read<DbUser[]>(`${path}/users`, v => { users = v; }));
+			void read<DbDatabase[]>('databases', `${path}/databases`, value => { databases = value; });
+		if (tab === 'users') void read<DbUser[]>('users', `${path}/users`, value => { users = value; });
 		if (tab === 'backups') {
-			reads.push(read<DbBackup[]>(`${path}/backups`, v => { backups = v; }));
-			reads.push(read<AutoBackupConfig>(`${path}/auto-backup`, v => { autoBackupConfig = v; }, error => {
+			void read<DbBackup[]>('backups', `${path}/backups`, value => { backups = value; });
+			void read<AutoBackupConfig>('autoBackup', `${path}/auto-backup`, value => { autoBackupConfig = value; }, reason => {
+				if (!(reason instanceof ApiError) || reason.status !== 404) return false;
 				autoBackupConfig = null;
-				return error instanceof ApiError && error.status === 404;
-			}));
+				return true;
+			});
 		}
-		await Promise.all(reads);
-		if (current()) { settledTab = tab; tabLoading = false; }
 	}
 
-	async function refresh(parent?: ExperienceContext) {
+	function refresh(parent?: ExperienceContext) {
+		loadTab(opts.active?.() ?? 'overview', parent);
+		if (!detailLane) {
+			const epoch = readEpoch;
+			detailLane = createCoalescedRefresh(async (force) => {
+				detailForced = force;
+				const experience = force ? pendingDetailExperience : undefined;
+				if (force) pendingDetailExperience = undefined;
+				try { await readDetail(epoch, experience); }
+				finally { if (readEpoch === epoch) detailForced = false; }
+			});
+		}
+		if (parent && !detailForced) pendingDetailExperience ??= parent;
+		return detailLane.run(parent?.action === 'refresh');
+	}
+
+	async function readDetail(epoch: number, parent?: ExperienceContext) {
 		const requestedOwner = owner;
 		const generation = ++loadGeneration;
-		const current = () => owner === requestedOwner && loadGeneration === generation;
+		const current = () => owner === requestedOwner && loadGeneration === generation && readEpoch === epoch;
 		loadedOwner = requestedOwner;
 		const ctx = parent ?? beginExperienceLoad('database', 'resource.detail');
 		const detail = observe('load', ctx);
 		experienceState(ctx, 'loading');
 		instanceReadError = '';
 		loading = true;
-		const tabRead = loadTab(opts.active?.() ?? 'overview', ctx);
 		try {
 			const v = await detail.client.get<DbInstance>(`/api/v1/database-instances/${opts.instanceId()}`, opts.token(), opts.projectId(), reconcileStatus ? { refresh: true } : undefined);
 			if (!current()) return;
@@ -260,19 +287,18 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 			detail.applied(v ? 'ready' : 'empty');
 		} catch (error) {
 			if (!current()) return;
-			instance = null;
-			instanceReadError = error instanceof ApiError && error.status === 404 ? '' : tr('instances.loadFailed');
+			if (error instanceof ApiError && error.status === 404) instance = null;
+			else instanceReadError = tr('instances.loadFailed');
 			detail.applied(instanceReadError ? 'error' : 'empty');
 		} finally {
 			if (current()) loading = false;
 		}
-		await tabRead;
 	}
 
 	function reset() {
 		loadGeneration += 1;
-		tabGeneration++;
-		settledTab = null;
+		disposeReads();
+		for (const area of Object.keys(areaState) as Area[]) delete areaState[area];
 		flavors = [];
 		floatingIps = [];
 		autoBackupConfig = null;
@@ -568,8 +594,7 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 		// Handlers
 		loadTab,
 		refresh,
-		get tabError() { return tabError; },
-		get tabLoading() { return tabLoading; },
+		areaState,
 		reset,
 		saveAutoBackupConfig,
 		disableAutoBackup,

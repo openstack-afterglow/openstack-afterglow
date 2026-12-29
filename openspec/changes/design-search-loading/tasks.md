@@ -2,6 +2,7 @@
 - [ ] Migrate remaining audited areas in groups and review headers and spanning rows.
   - [x] Project buckets and file-storage detail.
   - [x] Cluster detail, administrator Swift inventory, usage report and instance observability.
+  - [x] Project database detail and drawer.
   - [x] Cover the 1.58.39 table regressions with rendered tests; scan statically resolvable widths.
   - [ ] Review other audit inventory routes and validate dynamically constructed table headers/cells.
 - [ ] Run frontend tests, Svelte, localization and architecture checks.

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit, rowReflow } from '$lib/utils/rowMotion';
+	import Alert from '$lib/components/ui/Alert.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { useDbInstanceDetailController } from '$lib/stores/dbInstanceDetailController.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -63,16 +64,21 @@
 				<div class="text-ink-2 text-xs">{tr('users.createDatabaseHelp')}</div>
 			{/if}
 			{#if s.userError}<p class="text-red-400 text-xs">{s.userError}</p>{/if}
-			<button onclick={handleCreateUser} disabled={s.creatingUser || !newUser.name.trim() || !newUser.password}
+			<button onclick={handleCreateUser} disabled={s.creatingUser || (!!s.areaState && !s.areaState.databases?.settled) || !newUser.name.trim() || !newUser.password}
 				class="inline-flex items-center gap-1.5 text-xs bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected disabled:text-ink-3 text-action-on-warm px-3 py-1.5 rounded transition-colors">
 				{#if s.creatingUser}<LoadingState variant="control" label="" />{/if}{s.creatingUser ? tr('state.creating') : tr('actions.create')}
 			</button>
 		</div>
 	{/if}
 	<TableControls view={s.userView} id="database-detail-users-search" bind:search={s.userSearch} class="lg:hidden" />
-	{#if s.users.length === 0}
+	{#if s.areaState?.users?.error}
+		<Alert tone="warning">{s.areaState.users.error}{s.areaState.users.settled ? ` · ${tl('table.lastSuccessfulRead')}` : ''}</Alert>
+	{/if}
+	{#if s.areaState && !s.areaState.users?.settled && !s.areaState.users?.error}
+		<LoadingState variant="section" />
+	{:else if (!s.areaState || s.areaState.users?.settled) && s.users.length === 0}
 		<div class="text-ink-2 text-xs">{tr('users.empty')}</div>
-	{:else if s.userView.rows.length === 0}
+	{:else if s.users.length > 0 && s.userView.rows.length === 0}
 		<p class="text-sm text-ink-2" role="status">{tl('table.noMatches')}</p>
 	{/if}
   <ResponsiveTable embedded>

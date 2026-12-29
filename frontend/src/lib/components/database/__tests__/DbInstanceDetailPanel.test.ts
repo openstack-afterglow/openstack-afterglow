@@ -74,6 +74,24 @@ describe('database detail read lifecycle', () => {
 		expect(transport.get).toHaveBeenCalledTimes(initialReads + 1);
 	});
 
+	it('shows populated backup rows without waiting for the auto-backup policy', async () => {
+		const policy = Promise.withResolvers<unknown>();
+		transport.get.mockImplementation((path: string) => {
+			if (path.endsWith('/auto-backup')) return policy.promise;
+			if (path.endsWith('/backups')) return Promise.resolve([{ id: 'backup-a', name: 'available-backup', status: 'COMPLETED', size: 10, created_at: '2026-01-01T00:00:00Z' }]);
+			if (path.endsWith('/db-a')) return Promise.resolve({ id: 'db-a', name: 'db-with-policy', status: 'ACTIVE', datastore: { type: 'mysql' }, size: 20 });
+			return Promise.resolve([]);
+		});
+		render(DbInstanceDetailPanel, { instanceId: 'db-a', token: 'token', projectId: 'project-a', active: 'backups' });
+		await within(await screen.findByRole('table')).findByText('available-backup');
+		const control = screen.getByTitle(t('auto.enable')) as HTMLButtonElement;
+		expect(control.disabled).toBe(true);
+		expect(screen.queryByText(t('state.disabled'))).toBeNull();
+		policy.resolve(null);
+		await screen.findByText(t('state.disabled'));
+		expect(control.disabled).toBe(false);
+	});
+
 	it.each([404, 503])('does not reload after an empty flavor response and keeps HTTP%s outcome honest', async (status) => {
 		const reads = serveEmptyCatalog(status);
 		render(DbInstanceDetailPanel, { instanceId: 'db-a', token: 'token-a', projectId: 'project-a' });

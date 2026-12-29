@@ -74,13 +74,18 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - A Svelte AST source scan found 169 non-topology tables. It could compare 102 header branches and 191 body/placeholder row declarations, including statically countable conditional cells. No width mismatch was found in those comparisons. It could not resolve another 67 headers and 6 rows; nested components and semantic order require rendering or manual inspection.
 - Desktop regressions now assert 9 administrator VM cells under 9 headers, with Created, Fixed IP and Floating IP in that order and each IP heading unique. The recovery-point backup and snapshot tables check the populated width, the order of the provenance and method columns, and an empty row spanning all nine columns. Cluster resource row/placeholder widths and Swift desktop/compact behavior were checked separately above.
 
-## Remaining (140) — inventory, not a compliance finding for every page
+## Issue #212 follow-up: project database detail
+
+- `/dashboard/database/instances/[id]` and the project drawer: detail, the visible tab's row inventory, auto-backup policy, and enrichment no longer share a refresh barrier. The backup table keeps its own loading and last-read states; slow policy reads do not hide its populated rows. Policy and restore controls stay guarded until the inputs they need are known. Detail keeps its last same-owner record on transport failure (not on 404); storage size uses the numeric reel.
+- Tested the delayed backup policy with visible backup rows, retained table conditions, and scope/targeted refresh behavior. Administrator database detail has a different controller and still needs review.
+
+## Remaining (139) — inventory, not a compliance finding for every page
 
 1. Project details and drawers, then remaining inventory: cluster details, object browser/admin inventory, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
 2. Usage report, observability, topology and admin resource pages: replace full-content art with local bodies, keep metrics on period changes, and use numeric props instead of formatted placeholder strings.
 3. Then IAM/settings, notifications, chat and outside-dashboard routes. Separate intentional standalone auth/redirect states from loading that replaces available chrome. Coordinate the admin auth gate with the layout owner rather than showing private content before authorization.
 
-### Dashboard (45)
+### Dashboard (44)
 
 - `/dashboard/account`
 - `/dashboard/account/activity`
@@ -102,7 +107,6 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/compute/instances/[id]`
 - `/dashboard/compute/instances/[id]/console-log`
 - `/dashboard/database/instances`
-- `/dashboard/database/instances/[id]`
 - `/dashboard/drover`
 - `/dashboard/drover/[id]`
 - `/dashboard/iam`

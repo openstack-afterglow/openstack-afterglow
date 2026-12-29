@@ -58,12 +58,14 @@
 			{:else}
 				<div class="flex items-center gap-2">
 					<span class="text-ink-2 text-sm">{tr('connection.unassigned')}</span>
-					<button onclick={() => s.attachFip()} disabled={s.attachingFip || !s.instance!.ip}
+					<button onclick={() => s.attachFip()} disabled={s.attachingFip || !s.instance!.ip || (!!s.areaState && !s.areaState.floatingIps?.settled)}
 						class="inline-flex items-center gap-1.5 text-warm-text hover:text-warm-text-hover disabled:text-ink-3 text-xs px-2 py-0.5 rounded border border-action-warm hover:border-action-warm transition-colors">
 						{#if s.attachingFip}<LoadingState variant="control" label="" />{/if}{s.attachingFip ? tr('state.assigning') : tr('actions.assignIp')}
 					</button>
 				</div>
 			{/if}
+			{#if s.areaState?.floatingIps?.error}<p role="alert" class="text-state-danger-text text-xs mt-1">{s.areaState.floatingIps.error}</p>
+			{:else if s.areaState && !s.areaState.floatingIps?.settled}<LoadingState variant="inline" />{/if}
 			{#if s.fipError}<p class="text-red-400 text-xs mt-1">{s.fipError}</p>{/if}
 		</div>
 

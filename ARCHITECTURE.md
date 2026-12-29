@@ -2298,6 +2298,8 @@ UTC 표시 후속 scoped review는 같은28개 overlay의 실제 현재 source�
 
 프로젝트 버킷 목록은 `authDisplayContext`의 논리 소유자마다 활성 목록·휴지통·계정 통계를 별도 읽기 lane으로 유지한다. 공유 polling 설정은 요청을 시작할 뿐 응답을 기다리지 않으며, 각 lane만 중복 조회를 합친다. 소유자가 바뀌면 이전 응답과 대기 갱신을 폐기하고, 같은 소유자의 갱신 실패는 마지막 성공 수치를 지우지 않는다.
 
+프로젝트 Trove 상세의 상세 정보와 탭별 보조 조회는 독립 coalesced lane을 사용한다. 백업 정책과 복구 옵션 확인 여부는 해당 쓰기 조작만 제한하며 읽기 목록을 차단하지 않는다. 소유자/리소스 및 패널 수명 경계는 늦은 읽기 할당을 무효화한다.
+
 인스턴스 관측 메트릭은 batch series API와 summary API를 독립 갱신한다. 소유자 또는 리소스 변경은 두 스냅샷을 함께 폐기하고, 같은 소유자의 범위 변경·갱신 실패는 실제 기간 표기와 함께 마지막 값을 보존한다. 인벤토리 실패는 현재 VM 선택을 초기화하지 않는다.
 
 사용량 보고서의 집계 기간 API, 현재 쿼터 API, 채팅 월간 API는 각각 독립 coalesced read를 갖는다. 기간 변경은 집계에만 적용되며 직전 성공 범위와 일평균의 분모를 함께 유지한다. 논리 소유자 변경 시 세 영역의 기존 값을 숨기고 응답을 폐기한다.
@@ -2820,9 +2822,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5a4fea8d4538e0feca1b8615a22462cc76d0ada729d2af833963fdb828aeebe3",
-  "reviewed_at": "2026-12-29T17:33:35Z",
-  "summary": "Reviewed desktop cell order and the recovery point full-width table placeholder test contracts"
+  "source_sha256": "39773546576039059641e2dd3ddf378f56a81408c76e95fc381affcec729f8ee",
+  "reviewed_at": "2026-12-29T17:39:29Z",
+  "summary": "Reviewed project database detail area ownership, delayed policy, guarded dependent actions and numeric size"
 }
 ```
 <!-- architecture-review:end -->

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import Alert from '$lib/components/ui/Alert.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { useDbInstanceDetailController } from '$lib/stores/dbInstanceDetailController.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -43,9 +44,14 @@
 		</div>
 	{/if}
 	<TableControls view={s.databaseView} id="database-detail-databases-search" bind:search={s.databaseSearch} class="lg:hidden" />
-	{#if s.databases.length === 0}
+	{#if s.areaState?.databases?.error}
+		<Alert tone="warning">{s.areaState.databases.error}{s.areaState.databases.settled ? ` · ${tl('table.lastSuccessfulRead')}` : ''}</Alert>
+	{/if}
+	{#if s.areaState && !s.areaState.databases?.settled && !s.areaState.databases?.error}
+		<LoadingState variant="section" />
+	{:else if (!s.areaState || s.areaState.databases?.settled) && s.databases.length === 0}
 		<div class="text-ink-2 text-xs">{tr('databases.empty')}</div>
-	{:else if s.databaseView.rows.length === 0}
+	{:else if s.databases.length > 0 && s.databaseView.rows.length === 0}
 		<p class="text-sm text-ink-2" role="status">{tl('table.noMatches')}</p>
 	{/if}
   <ResponsiveTable embedded>
