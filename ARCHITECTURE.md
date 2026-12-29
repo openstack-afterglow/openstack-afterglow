@@ -2802,9 +2802,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b411d5e55c5d9ac531da292394de2b4c310d643c5acfb7a917896134ee306079",
-  "reviewed_at": "2026-12-29T09:48:51Z",
-  "summary": "Issue 206: review domain compute pool gates and exercise all reservation MCP handlers and previews."
+  "source_sha256": "8bdd3f654c6a700dfa944464cb1f672531f28607d80df94186d17f7ac313fbdd",
+  "reviewed_at": "2026-12-29T09:51:23Z",
+  "summary": "Issue 206: review quota entry points and retain rejection of old restricted GPU requests without approving them."
 }
 ```
 <!-- architecture-review:end -->
