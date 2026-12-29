@@ -30,7 +30,6 @@
   import { defaultUsageDraft, requiresUsageSchedule, usageDraftError, usagePayload } from '$lib/utils/instanceUsage';
   import { sessionScopeKey } from '$lib/utils/authSession';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
   import TableControls from '$lib/components/ui/TableControls.svelte';
   import { t as commonText } from '$lib/i18n/ns/common';
@@ -41,7 +40,6 @@
   const downloadable = $derived(allowed && $serviceCapabilities('palimpsest-download_user'));
   const writable = $derived(downloadable && !!$auth.canWrite);
   const assets = createPalimpsestAssetsController(() => identity, () => allowed, () => downloadable, () => !!$auth.canWrite);
-  let localSearch = $state('');
   const hubColumns = $derived<TableColumn<ReusableAsset>[]>([
     { key: 'name', label: t('name'), value: row => row.name,
       filterMode: 'single', filterFreeValue: true,
@@ -71,12 +69,9 @@
     { key: 'size', label: t('size'), value: row => row.size_bytes, format: (_value, row) => bytes(row.size_bytes) },
     { key: 'cloud', label: t('cloud.supported'), value: row => row.cloud_supported, format: value => t(value ? 'cloud.supported' : 'cloud.unsupported') },
   ]);
-  const hubView = createTableView({ rows: () => assets.hub?.items ?? [], columns: () => hubColumns, search: () => localSearch,
-    searchable: row => [row.name, row.arch ?? '', row.ubuntu_base ?? '', row.visibility, row.blob_digest], locale: intlLocale });
-  const packageView = createTableView({ rows: () => assets.packages?.items ?? [], columns: () => packageColumns, search: () => localSearch,
-    searchable: row => [row.namespace, row.name, `${row.namespace}/${row.name}`, row.package_type, ...row.tags.flatMap(tag => [tag.tag, tag.digest])], locale: intlLocale });
-  const environmentView = createTableView({ rows: () => assets.environments?.items ?? [], columns: () => environmentColumns, search: () => localSearch,
-    searchable: row => [row.name, row.ubuntu_base ?? ''], locale: intlLocale });
+  const hubView = createTableView({ rows: () => assets.hub?.items ?? [], columns: () => hubColumns, locale: intlLocale });
+  const packageView = createTableView({ rows: () => assets.packages?.items ?? [], columns: () => packageColumns, locale: intlLocale });
+  const environmentView = createTableView({ rows: () => assets.environments?.items ?? [], columns: () => environmentColumns, locale: intlLocale });
   let notice = $state<'copied' | 'copyFailed' | ''>('');
   let cloudOpen = $state(false);
   let flavor = $state(''), network = $state(''), key = $state(''), serverName = $state('');
@@ -122,7 +117,7 @@
     let active = true, lastOwner: string | null = null;
     const stopOwner = auth.subscribe((state) => {
       const owner = sessionScopeKey(state);
-      if (lastOwner !== null && owner !== lastOwner) { assets.invalidateActor(); localSearch = ''; hubView.reset(); packageView.reset(); environmentView.reset(); cloudOpen = false; flavor = ''; network = ''; key = ''; serverName = ''; usageSchedule = defaultUsageDraft(); }
+      if (lastOwner !== null && owner !== lastOwner) { assets.invalidateActor(); hubView.reset(); packageView.reset(); environmentView.reset(); cloudOpen = false; flavor = ''; network = ''; key = ''; serverName = ''; usageSchedule = defaultUsageDraft(); }
       lastOwner = owner;
       queueMicrotask(() => { if (active) assets.bind(); });
     });
@@ -196,7 +191,6 @@
 
 <section class="space-y-6 min-w-0" aria-label={t('heading')}>
   <div class="flex justify-end"><Button variant="secondary" disabled={!allowed} onclick={() => assets.search(assets.query)}>{commonText('autoRefresh.refresh')}</Button></div>
-  <RegexSearch id="asset-loaded-regex" bind:value={localSearch} />
   <p class="text-xs text-ink-2">{commonText('table.mixedScope')}</p>
   {#if !identity}<Alert tone="info">{t('identity')}</Alert>
   {:else if $projectPermissions.error}<Alert tone="danger">{$projectPermissions.error}</Alert>

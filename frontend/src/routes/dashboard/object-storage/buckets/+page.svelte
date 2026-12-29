@@ -8,12 +8,14 @@
 	import { t } from '$lib/i18n/ns/object-storage';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
+	import { get } from 'svelte/store';
 	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
 	import type { SwiftContainer, AccountMeta } from '$lib/types/objectStorage';
-	import { Alert, Button, EmptyState, PageHeader, PageShell, ResourceToolbar, StatTile } from '$lib/components/ui';
+	import { Alert, Button, Card, EmptyState, PageHeader, PageShell, ResourceToolbar, StatTile } from '$lib/components/ui';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
+	import { createCoalescedRefresh, type CoalescedRefresh } from '$lib/utils/coalescedRefresh';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import BucketCreateDialog from '$lib/components/object-storage/BucketCreateDialog.svelte';
 	import BucketCardGrid from '$lib/components/object-storage/BucketCardGrid.svelte';
@@ -46,7 +48,9 @@
 	let trashError = $state('');
 	let accountLoading = $state(true);
 	let accountError = $state('');
-	let loadGeneration = 0;
+	type Lane = 'active' | 'trash' | 'account';
+	let lanes: Record<Lane, CoalescedRefresh> | undefined;
+	let trashLoaded = $state(false);
 	let deleting = $state<string | null>(null);
 	let restoring = $state<string | null>(null);
 	let showModal = $state(false);
@@ -72,63 +76,75 @@
 			: trashView.rows.map((c) => c.name));
 	}
 
-	async function load(refresh = false) {
+	async function read(lane: Lane, force: boolean, key: string) {
+		const owns = () => !!lanes && get(authDisplayContext).key === key;
+		if (!owns()) return;
+		const opts = force ? { refresh: true } : undefined;
 		const requestToken = token;
 		const requestProject = projectId;
-		const generation = ++loadGeneration;
-		const owns = () => generation === loadGeneration && token === requestToken && projectId === requestProject;
-		if (!inventoryLoaded) loading = true;
-		else refreshing = true;
-		trashLoading = true;
-		activeError = '';
-		trashError = '';
-		accountLoading = true;
-		accountError = '';
-		const opts = refresh ? { refresh: true } : undefined;
-		const activePromise = api.get<SwiftContainer[]>('/api/v1/object-storage', requestToken, requestProject, opts)
-			.then((value) => {
-				if (!owns()) return;
-				containers = value;
-				inventoryLoaded = true;
-				retainSelection();
-			})
-			.catch((loadError) => {
-				if (!owns()) return;
-				activeError = loadError instanceof Error ? loadError.message : t('buckets.dashboardPage.loadFailed');
-			})
-			.finally(() => {
-				if (owns()) loading = false;
-			});
-		const trashPromise = api.get<SwiftContainer[]>('/api/v1/object-storage/trash/containers', requestToken, requestProject, opts)
-			.then((value) => {
-				if (!owns()) return;
-				deletedContainers = value;
-				retainSelection();
-			})
-			.catch((loadError) => {
-				if (!owns()) return;
-				trashError = loadError instanceof Error ? loadError.message : t('buckets.dashboardPage.trashLoadFailed');
-			})
-			.finally(() => {
-				if (owns()) trashLoading = false;
-			});
-		const accountPromise = api.get<AccountMeta>('/api/v1/object-storage/account', requestToken, requestProject, opts)
-			.then((value) => {
-				if (owns()) account = value;
-			})
-			.catch((loadError) => {
-				if (!owns()) return;
-				accountError = loadError instanceof Error ? loadError.message : t('buckets.dashboardPage.accountLoadFailed');
-			})
-			.finally(() => {
-				if (owns()) accountLoading = false;
-			});
-		await Promise.allSettled([activePromise, trashPromise, accountPromise]);
-		if (owns()) refreshing = false;
+		if (lane === 'active') {
+			loading = !inventoryLoaded; refreshing = inventoryLoaded; activeError = '';
+			return api.get<SwiftContainer[]>('/api/v1/object-storage', requestToken, requestProject, opts)
+				.then((value) => {
+					if (!owns()) return;
+					containers = value;
+					inventoryLoaded = true;
+					retainSelection();
+				})
+				.catch((loadError) => {
+					if (!owns()) return;
+					activeError = loadError instanceof Error ? loadError.message : t('buckets.dashboardPage.loadFailed');
+				})
+				.finally(() => {
+					if (owns()) { loading = false; refreshing = false; }
+				});
+		}
+		if (lane === 'trash') {
+			trashLoading = true; trashError = '';
+			return api.get<SwiftContainer[]>('/api/v1/object-storage/trash/containers', requestToken, requestProject, opts)
+				.then((value) => {
+					if (!owns()) return;
+					deletedContainers = value;
+					trashLoaded = true;
+					retainSelection();
+				})
+				.catch((loadError) => {
+					if (!owns()) return;
+					trashError = loadError instanceof Error ? loadError.message : t('buckets.dashboardPage.trashLoadFailed');
+				})
+				.finally(() => {
+					if (owns()) trashLoading = false;
+				});
+		}
+		if (lane === 'account') {
+			accountLoading = true; accountError = '';
+			return api.get<AccountMeta>('/api/v1/object-storage/account', requestToken, requestProject, opts)
+				.then((value) => {
+					if (owns()) account = value;
+				})
+				.catch((loadError) => {
+					if (!owns()) return;
+					accountError = loadError instanceof Error ? loadError.message : t('buckets.dashboardPage.accountLoadFailed');
+				})
+				.finally(() => {
+					if (owns()) accountLoading = false;
+				});
+		}
 	}
 
-	async function forceRefresh() {
-		await load(true);
+	// The shared cadence dispatches the reads; each lane coalesces only its own work.
+	function refreshAll(force = false) {
+		if (!lanes) return;
+		void lanes.active.run(force);
+		void lanes.trash.run(force);
+		void lanes.account.run(force);
+	}
+
+	async function reloadAfterMutation(includeTrash: boolean) {
+		if (!lanes) return;
+		void lanes.account.invalidate();
+		if (includeTrash) void lanes.trash.invalidate();
+		await lanes.active.invalidate();
 	}
 
 	function formatAccountBytes(bytes: number): string {
@@ -142,7 +158,7 @@
 		try {
 			await api.post('/api/v1/object-storage', { name }, token, projectId);
 			lastCreated = name;
-			await load(true);
+			await reloadAfterMutation(false);
 			return true;
 		} catch (e) {
 			return e instanceof ApiError ? e.message : t('buckets.dashboardPage.createFailed');
@@ -154,7 +170,7 @@
 		deleting = name;
 		try {
 			await api.delete(`/api/v1/object-storage/${encodeURIComponent(name)}`, token, projectId);
-			await load(true);
+			await reloadAfterMutation(true);
 		} catch (e) {
 			toast.error(t('buckets.dashboardPage.deleteFailed', { error: e instanceof ApiError ? e.message : String(e) }));
 		} finally {
@@ -166,7 +182,7 @@
 		restoring = name;
 		try {
 			await api.post(`/api/v1/object-storage/trash/containers/${encodeURIComponent(name)}/restore`, {}, token, projectId);
-			await load(true);
+			await reloadAfterMutation(true);
 			toast.success(t('buckets.dashboardPage.restoreSuccess', { name }));
 		} catch (e) {
 			toast.error(t('buckets.dashboardPage.restoreFailed', { error: e instanceof ApiError ? e.message : String(e) }));
@@ -180,7 +196,7 @@
 		deleting = name;
 		try {
 			await api.delete(`/api/v1/object-storage/trash/containers/${encodeURIComponent(name)}`, token, projectId);
-			await load(true);
+			await reloadAfterMutation(true);
 		} catch (e) {
 			toast.error(t('buckets.dashboardPage.purgeFailed', { error: e instanceof ApiError ? e.message : String(e) }));
 		} finally {
@@ -208,7 +224,7 @@
 		);
 		if ($auth.projectId === requestProject) {
 			selection.remove(results.filter((r) => r.ok).map((r) => r.id));
-			await load(true);
+			await reloadAfterMutation(true);
 		}
 		const successCount = results.filter((r) => r.ok).length;
 		const failureCount = results.length - successCount;
@@ -217,7 +233,7 @@
 		busy = false;
 	}
 
-	const ar = createAutoRefresh(() => load(), {
+	const ar = createAutoRefresh(refreshAll, {
 		storageKey: 'dashboard-object-storage',
 		invokeOnMount: false,
 		defaultActive: true,
@@ -226,26 +242,36 @@
 	});
 
 	$effect(() => {
-		const pid = $auth.projectId;
-		selection.clear();
-		trashArrivals.reset();
-		bucketArrivals.reset();
-		containers = [];
-		inventoryLoaded = false;
-		deletedContainers = [];
-		account = null;
-		if (!pid) {
-			loading = false;
-			return;
-		}
-		untrack(() => load());
+		let owner = '';
+		let live = true;
+		const unsubscribe = authDisplayContext.subscribe(({ key, ready }) => {
+			if (key === owner) return;
+			owner = key;
+			untrack(() => {
+				for (const lane of Object.values(lanes ?? {})) lane.dispose();
+				lanes = undefined;
+				selection.clear(); trashArrivals.reset(); bucketArrivals.reset();
+				view.reset(); trashView.reset();
+				containers = []; deletedContainers = []; account = null;
+				inventoryLoaded = false; trashLoaded = false;
+				activeError = ''; trashError = ''; accountError = '';
+				loading = ready; trashLoading = ready; accountLoading = ready; refreshing = false;
+				if (!ready) return;
+				lanes = {
+					active: createCoalescedRefresh(force => live ? read('active', force, key) : Promise.resolve()),
+					trash: createCoalescedRefresh(force => live ? read('trash', force, key) : Promise.resolve()),
+					account: createCoalescedRefresh(force => live ? read('account', force, key) : Promise.resolve()),
+				};
+				refreshAll();
+			});
+		});
+		return () => {
+			live = false;
+			unsubscribe();
+			for (const lane of Object.values(lanes ?? {})) lane.dispose();
+			lanes = undefined;
+		};
 	});
- let viewOwner = '';
- $effect(() => authDisplayContext.subscribe(({ key }) => {
-  if (viewOwner === key) return;
-  viewOwner = key;
-  untrack(() => { view.reset(); trashView.reset(); });
- }));
 </script>
 
 <BucketCreateDialog bind:open={showModal} onCreate={createContainer} />
@@ -265,23 +291,18 @@
 				bind:intervalSeconds={ar.intervalSeconds}
 				intervalOptions={ar.intervalOptions}
 				refreshing={refreshing || loading}
-				onManualRefresh={forceRefresh}
+				onManualRefresh={() => refreshAll(true)}
 			/>
 		{/snippet}
 	</ResourceToolbar>
 	<section aria-label={t('buckets.dashboardPage.accountStats')} class="mb-6">
-		{#if accountLoading && !account}
-			<LoadingState variant="section" label={t('buckets.dashboardPage.accountLoading')} />
-		{:else if accountError}
-			<Alert tone="danger" title={t('buckets.dashboardPage.accountLoadFailed')}>{accountError}</Alert>
-		{:else if account}
-			<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-				<StatTile label={t('buckets.dashboardPage.title')} value={account.container_count} accent="neutral" />
-				<StatTile label={t('buckets.dashboardPage.objectCount')} value={account.object_count} accent="neutral" />
-				<StatTile label={t('buckets.dashboardPage.usage')} value={formatAccountBytes(account.bytes_used)} accent="neutral" />
-			</div>
-		{:else}
-			<Alert tone="neutral">{t('buckets.dashboardPage.accountEmpty')}</Alert>
+		<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+			<StatTile label={t('buckets.dashboardPage.title')} value={account?.container_count} loading={accountLoading} loadingLabel={t('buckets.dashboardPage.accountLoading')} accent="neutral" />
+			<StatTile label={t('buckets.dashboardPage.objectCount')} value={account?.object_count} loading={accountLoading} loadingLabel={t('buckets.dashboardPage.accountLoading')} accent="neutral" />
+			<StatTile label={t('buckets.dashboardPage.usage')} value={account?.bytes_used} format={formatAccountBytes} loading={accountLoading} loadingLabel={t('buckets.dashboardPage.accountLoading')} accent="neutral" />
+		</div>
+		{#if accountError}
+			<Alert tone="danger" class="mt-3" title={t('buckets.dashboardPage.accountLoadFailed')}>{accountError}</Alert>
 		{/if}
 	</section>
 
@@ -292,7 +313,9 @@
 
 
 	{#if loading}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('buckets.dashboardPage.title') })} />
+		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+			<Card surface="base"><LoadingState variant="section" label={tl('state.loadingNamed', { name: t('buckets.dashboardPage.title') })} /></Card>
+		</div>
 	{:else if containers.length === 0 && !activeError}
 		<EmptyState headline={t('buckets.dashboardPage.emptyTitle')} description={t('buckets.dashboardPage.emptyDescription')} />
 	{:else}
@@ -324,17 +347,18 @@
 		{/if}
 	{/if}
 
-		{#if trashLoading}
-			<LoadingState variant="inline" class="mt-8" label={t('buckets.dashboardPage.trashLoading')} />
-		{:else if trashError}
-			<Alert tone="danger" class="mt-8" title={t('buckets.dashboardPage.trashLoadFailed')}>{trashError}</Alert>
-		{/if}
-
-		{#if deletedContainers.length > 0 || Object.keys(trashView.filters).length > 0 || trashView.sort}
-			<div data-tour="object-storage-trash" class="mt-8">
-				<h2 class="text-sm font-medium text-ink-2 mb-3 flex items-center gap-2">
-					<span class="text-red-400">🗑</span> {t('buckets.dashboardPage.trashTitle')}
-				</h2>
+	{#if trashLoading && !trashLoaded || trashError || deletedContainers.length > 0 || Object.keys(trashView.filters).length > 0 || trashView.sort}
+		<div data-tour="object-storage-trash" class="mt-8">
+			<h2 class="text-sm font-medium text-ink-2 mb-3 flex items-center gap-2">
+				<span class="text-red-400">🗑</span> {t('buckets.dashboardPage.trashTitle')}
+			</h2>
+			{#if trashLoading && !trashLoaded}
+				<Card surface="base"><LoadingState variant="section" label={t('buckets.dashboardPage.trashLoading')} /></Card>
+			{/if}
+			{#if trashError}
+				<Alert tone="danger" title={t('buckets.dashboardPage.trashLoadFailed')}>{trashError}</Alert>
+			{/if}
+			{#if deletedContainers.length > 0 || Object.keys(trashView.filters).length > 0 || trashView.sort}
 				<TableControls view={trashView} />
 {#if trashView.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
 				<SelectionToolbar
@@ -380,6 +404,7 @@
 					{/each}
 				</div>
 				<p class="mt-2 text-xs text-ink-2">{t('buckets.dashboardPage.trashDescription')}</p>
+			{/if}
 			</div>
 		{/if}
 

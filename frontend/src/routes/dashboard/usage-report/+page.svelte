@@ -6,7 +6,9 @@
 	import { t as tl } from '$lib/i18n/ns/common';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
+	import { createCoalescedRefresh, type CoalescedRefresh } from '$lib/utils/coalescedRefresh';
+	import AnimatedNumber from '$lib/components/ui/AnimatedNumber.svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api } from '$lib/api/client';
 	import { siteConfig } from '$lib/config/site';
@@ -143,113 +145,99 @@
 	let inventory = $state<DashboardQuotas | null>(null);
 	let inventoryState = $state<'loading' | 'ready' | 'error'>('loading');
 	let chatUsage = $state<ChatUsage | null>(null);
-	// Period/project changes can overlap in-flight requests; only the latest may publish.
-	let requestSerial = 0;
-	let chatUsageSerial = 0;
-	let reportScope: string | undefined;
+	let reportLane: CoalescedRefresh | undefined;
+	let auxiliary: [CoalescedRefresh, CoalescedRefresh] | undefined;
+	let settledPeriod = $state<typeof period>('30d');
+	let chatState = $state<typeof inventoryState>('loading');
+	let live = true;
 
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 	const privateViewScope = createPrivateViewScope();
 	const displayOwner = $derived(JSON.stringify([$privateViewScope, !!$auth.token, sessionScopeKey($auth)]));
+	const owns = (owner: string) => live && displayOwner === owner;
 
-	async function fetchData() {
-		const serial = ++requestSerial;
-		if (!token || !projectId) {
-			data = null;
-			inventory = null;
-			chatUsage = null;
-			loading = false;
-			return;
-		}
-		const requestToken = token, requestProjectId = projectId, requestPeriod = period, requestOwner = displayOwner;
-		const owns = () => serial === requestSerial && displayOwner === requestOwner && period === requestPeriod;
+	async function fetchReport(current: () => boolean, range: typeof period) {
+		if (!current() || !token || !projectId) return;
 		const experience = beginExperienceLoad('monitoring', 'page');
-		const inventoryExperience = beginExperienceLoad('monitoring', 'resource.list');
-		const logicalScope = requestOwner;
-		if (logicalScope !== reportScope) {
-			data = null;
-			inventory = null;
-			chatUsage = null;
-			for (const model of [observationView0, observationView1]) {
-				model.view.reset();
-			}
-		}
-		reportScope = logicalScope;
-		loading = !data;
+		loading = true;
 		error = null;
-		if (loading) experienceState(experience, 'loading');
-		// Same-owner refreshes keep the current inventory; a new display owner gets a skeleton.
-		if (!inventory) {
-			inventoryState = 'loading';
-			experienceState(inventoryExperience, 'loading');
-		}
-		void api.withExperience(inventoryExperience).get<DashboardQuotas>('/api/v1/dashboard/quotas', requestToken, requestProjectId).then(
-			(quotas) => {
-				if (!owns()) { experienceDiscarded(inventoryExperience, 'stale'); return; }
-				inventory = quotas;
-				inventoryState = 'ready';
-				experienceState(inventoryExperience, 'ready');
-				void experienceApplied(inventoryExperience);
-			},
-			() => {
-				if (!owns()) { experienceDiscarded(inventoryExperience, 'stale'); return; }
-				inventory = null;
-				inventoryState = 'error';
-				experienceState(inventoryExperience, 'error');
-				void experienceApplied(inventoryExperience);
-			},
-		);
+		if (!data) experienceState(experience, 'loading');
 		try {
-			const report = await api.withExperience(experience).get<UsageReport>(`/api/v1/dashboard/usage-report?range=${requestPeriod}`, requestToken, requestProjectId);
-			if (owns()) data = report;
-			else experienceDiscarded(experience, 'stale');
+			const report = await api.withExperience(experience).get<UsageReport>(`/api/v1/dashboard/usage-report?range=${range}`, token, projectId);
+			if (!current()) { experienceDiscarded(experience, 'stale'); return; }
+			data = report;
+			settledPeriod = range;
 		} catch (reason) {
-			if (owns()) error = reason instanceof Error ? reason.message : t('usageReport.loadFailed');
+			if (current()) error = reason instanceof Error ? reason.message : t('usageReport.loadFailed');
 			else experienceDiscarded(experience, 'stale');
 		} finally {
-			if (owns()) {
+			if (current()) {
 				loading = false;
-				experienceState(experience, error ? 'error' : (data?.instance_usage?.length ?? 0) === 0 ? 'empty' : 'ready');
-				void experienceApplied(experience);
+				experienceState(experience, error ? 'error' : data?.instance_usage.length ? 'ready' : 'empty');
+				void experienceApplied(experience, {}, current);
 			}
 		}
 	}
 
-	async function fetchChatUsage() {
-		const serial = ++chatUsageSerial;
-		if (!token || !projectId) {
-			chatUsage = null;
-			return;
-		}
-		const requestToken = token, requestProjectId = projectId, requestOwner = displayOwner;
-		const owns = () => serial === chatUsageSerial && displayOwner === requestOwner;
-		const experience = beginExperienceLoad('monitoring', 'resource.detail');
+	async function fetchArea<T>(owner: string, path: string, area: 'resource.list' | 'resource.detail', hasValue: () => boolean,
+		apply: (value: T) => void, setState: (state: typeof inventoryState) => void) {
+		const current = () => owns(owner);
+		if (!current() || !token || !projectId) return;
+		const experience = beginExperienceLoad('monitoring', area);
+		if (!hasValue()) { setState('loading'); experienceState(experience, 'loading'); }
 		try {
-			const usage = await api.withExperience(experience).get<ChatUsage>('/api/v1/chat/usage', requestToken, requestProjectId);
-			if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
-			chatUsage = usage;
-			experienceState(experience, 'ready');
-			void experienceApplied(experience);
+			const value = await api.withExperience(experience).get<T>(path, token, projectId);
+			if (!current()) { experienceDiscarded(experience, 'stale'); return; }
+			apply(value);
+			setState('ready'); experienceState(experience, 'ready');
 		} catch {
-			if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
-			chatUsage = null;
-			experienceState(experience, 'error');
-			void experienceApplied(experience);
+			if (!current()) { experienceDiscarded(experience, 'stale'); return; }
+			setState('error'); experienceState(experience, 'error');
 		}
+		void experienceApplied(experience, {}, current);
 	}
 
-	$effect(() => {
-		void [token, displayOwner, period];
-		untrack(() => fetchData());
+	onDestroy(() => {
+		live = false;
+		reportLane?.dispose(); auxiliary?.forEach(lane => lane.dispose());
 	});
 
 	$effect(() => {
-		void [token, displayOwner];
-		untrack(() => fetchChatUsage());
+		const owner = displayOwner;
+		untrack(() => {
+			data = null; inventory = null; chatUsage = null; error = null;
+			loading = !!token && !!projectId;
+			inventoryState = chatState = loading ? 'loading' : 'ready';
+			for (const model of [observationView0, observationView1]) model.view.reset();
+			auxiliary?.forEach(lane => lane.dispose());
+			auxiliary = [
+				createCoalescedRefresh(() => fetchArea<DashboardQuotas>(owner, '/api/v1/dashboard/quotas', 'resource.list',
+					() => !!inventory, value => { inventory = value; }, state => { inventoryState = state; })),
+				createCoalescedRefresh(() => fetchArea<ChatUsage>(owner, '/api/v1/chat/usage', 'resource.detail',
+					() => !!chatUsage, value => { chatUsage = value; }, state => { chatState = state; })),
+			];
+			for (const lane of auxiliary) void lane.run();
+		});
 	});
 
-	const ar = createAutoRefresh(fetchData, {
+	$effect(() => {
+		const owner = displayOwner;
+		const range = period;
+		void token;
+		let active = true;
+		untrack(() => {
+			reportLane?.dispose();
+			reportLane = createCoalescedRefresh(() => fetchReport(() => active && owns(owner) && period === range, range));
+			void reportLane.run();
+		});
+		return () => { active = false; };
+	});
+
+	const ar = createAutoRefresh(() => {
+		void reportLane?.run();
+		for (const lane of auxiliary ?? []) void lane.run();
+	}, {
 		storageKey: 'dashboard-usage-report',
 		defaultActive: true,
 		defaultInterval: 300,
@@ -257,9 +245,8 @@
 		invokeOnMount: false,
 	});
 
-	const days = $derived(period === '7d' ? 7 : period === '30d' ? 30 : 90);
-
-	const dailyAvg = $derived(data ? Math.round(data.stats.instance_hours / days) : 0);
+	const days = $derived(settledPeriod === '7d' ? 7 : settledPeriod === '30d' ? 30 : 90);
+	const dailyAvg = $derived(data ? Math.round(data.stats.instance_hours / days) : undefined);
 
 	const sortedFlavors = $derived(
 		data ? data.flavor_hours.toSorted((a, b) => b.usage_hours - a.usage_hours) : [],
@@ -430,8 +417,8 @@
 
 {#snippet usageReportTableState(sourceCount: number)}
 	{#if loading && !data}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('usageReport.title') })} />
-	{:else if error}
+		<LoadingState variant="section" label={tl('state.loadingNamed', { name: t('usageReport.title') })} />
+	{:else if error && !data}
 		<Alert tone="danger">{error}</Alert>
 	{:else if !data}
 		<EmptyState headline={t('usageReport.empty.title')} description={t('usageReport.empty.description')} />
@@ -497,13 +484,15 @@
 		{/snippet}
 	</ResourceToolbar>
 
-	{#if error && (sortedFlavors.length || data?.instance_usage.length)}<Alert tone="danger">{error} · {tl('table.lastSuccessfulRead')}</Alert>{/if}
-	{#if data && !error}
+	{#if error && data}<Alert tone="danger">{error} · {tl('table.lastSuccessfulRead')}</Alert>{/if}
+	{#if data || loading}
 		<!-- KPI StatTiles -->
 		<div class="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-3">
 			<StatTile
 				label={t('usageReport.stats.instanceHours')}
-				value={formatValue(data.stats.instance_hours, 1)}
+				value={data?.stats.instance_hours}
+				format={value => formatValue(value, 1)}
+				loading={loading && !data}
 				unit="h"
 				accent="blue"
 				flat
@@ -518,7 +507,8 @@
 
 			<StatTile
 				label={t('usageReport.stats.dailyInstanceHours')}
-				value={formatValue(dailyAvg)}
+				value={dailyAvg}
+				loading={loading && !data}
 				unit={t('usageReport.stats.hoursPerDay')}
 				accent="cyan"
 				flat
@@ -535,8 +525,9 @@
 
 			<StatTile
 				label={t('usageReport.stats.activeInstances')}
-				value={formatValue(data.stats.active_instances)}
-				unit={t('usageReport.stats.periodTotal', { count: formatValue(data.stats.total_instances) })}
+				value={data?.stats.active_instances}
+				loading={loading && !data}
+				unit={data ? t('usageReport.stats.periodTotal', { count: formatValue(data.stats.total_instances) }) : undefined}
 				accent="emerald"
 				flat
 			>
@@ -551,7 +542,9 @@
 
 			<StatTile
 				label={t('usageReport.stats.vcpuHours')}
-				value={formatValue(data.stats.vcpu_hours, 1)}
+				value={data?.stats.vcpu_hours}
+				format={value => formatValue(value, 1)}
+				loading={loading && !data}
 				unit="vCPU·h"
 				accent="violet"
 				flat
@@ -565,7 +558,9 @@
 
 			<StatTile
 				label={t('usageReport.stats.ramHours')}
-				value={formatValue(data.stats.ram_gb_hours, 1)}
+				value={data?.stats.ram_gb_hours}
+				format={value => formatValue(value, 1)}
+				loading={loading && !data}
 				unit="GB·h"
 				accent="teal"
 				flat
@@ -582,7 +577,9 @@
 
 			<StatTile
 				label={t('usageReport.stats.gpuHours')}
-				value={formatValue(data.stats.gpu_hours, 1)}
+				value={data?.stats.gpu_hours}
+				format={value => formatValue(value, 1)}
+				loading={loading && !data}
 				unit="GPU·h"
 				accent="amber"
 				flat
@@ -600,7 +597,7 @@
 			</StatTile>
 		</div>
 
-		{#if attention.length > 0}
+		{#if data && attention.length > 0}
 			<Alert tone="warning" title={t('usageReport.quotaWarning.title')}>
 				{t('usageReport.quotaWarning.body', { resources: attention.join(', '), days: formatValue(data.forecast.horizon_days) })}
 			</Alert>
@@ -711,7 +708,7 @@
 		<Card padding="lg">
 			<div class="flex flex-wrap items-baseline gap-2">
 				<h2 class="text-[length:var(--type-support)] font-medium uppercase tracking-[0.12em] text-ink-2">{t('usageReport.instances.title')}</h2>
-				<span class="text-[length:var(--type-support)] text-ink-2">{t('usageReport.instances.top', { count: formatValue(data?.instance_usage.length ?? 0) })}</span>
+				{#if data}<AnimatedNumber class="text-[length:var(--type-support)] text-ink-2" value={data.instance_usage.length} format={count => t('usageReport.instances.top', { count: formatValue(count) })} />{/if}
 			</div>
 				<ObservationTable model={observationView1} renderNoMatches={false}>
 {#snippet children(tableView)}
@@ -762,7 +759,7 @@
 {/snippet}
 </ObservationTable>
 		</Card>
-		{#if data && !error}
+		{#if inventory || inventoryState !== 'ready'}
 
 		<Card padding="lg">
 			<div class="flex flex-wrap items-baseline gap-2">
@@ -772,9 +769,11 @@
 			<div class="mt-4">
 				{#if inventoryState === 'loading'}
 					<LoadingState variant="section" label={tl('state.loadingNamed', { name: t('usageReport.inventory.title') })} />
-				{:else if inventoryState === 'error'}
-					<Alert flat tone="warning">{t('usageReport.inventory.loadFailed')}</Alert>
-				{:else}
+				{/if}
+				{#if inventoryState === 'error'}
+					<Alert flat tone="warning">{t('usageReport.inventory.loadFailed')}{inventory ? ` · ${tl('table.lastSuccessfulRead')}` : ''}</Alert>
+				{/if}
+				{#if inventory}
 					<div class="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
 						{#each inventoryGroups as group (group.id)}
 							<section class="space-y-2.5" aria-label={group.title}>
@@ -782,7 +781,7 @@
 								{#each group.rows as row (row.label)}
 									<CapacityBar label={row.label} used={row.item.in_use} total={row.item.limit} unit={row.unit} size="xs" />
 								{/each}
-								{#if group.id === 'compute' && data.quota.compute_available !== false && isQuotaItem(inventory?.compute.key_pairs)}
+								{#if group.id === 'compute' && data?.quota.compute_available !== false && isQuotaItem(inventory?.compute.key_pairs)}
 									<dl class="border-t border-line pt-2.5">
 										<div class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
 											<dt class="text-ink-2">{t('usageReport.inventory.keyPairLimit')}</dt>
@@ -819,22 +818,30 @@
 			</div>
 		</Card>
 
+	{/if}
+
 		<!-- LLM 채팅 사용량 (빌트인) -->
-		{#if chatUsage?.found}
+		{#if chatUsage?.found || chatState !== 'ready'}
 			<Card padding="lg">
 				<div class="flex flex-wrap items-baseline gap-2">
 					<h2 class="text-[length:var(--type-support)] font-medium uppercase tracking-[0.12em] text-ink-2">{t('usageReport.chat.title')}</h2>
 					<span class="text-[length:var(--type-support)] text-ink-2">{t('usageReport.chat.meta')}</span>
 				</div>
+				{#if chatState === 'loading'}
+					<LoadingState variant="section" label={tl('state.loadingNamed', { name: t('usageReport.chat.title') })} />
+				{:else if chatState === 'error'}
+					<Alert flat tone="warning">{t('usageReport.loadFailed')}{chatUsage?.found ? ` · ${tl('table.lastSuccessfulRead')}` : ''}</Alert>
+				{/if}
+				{#if chatUsage?.found}
 				<dl class="mt-4 divide-y divide-line border-t border-line">
 					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.monthTokens')}</dt><dd class="tabular-nums text-ink-0">{(chatUsage.month_prompt_tokens + chatUsage.month_completion_tokens).toLocaleString(intlLocale())}</dd></div>
-					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.inputTokens')}</dt><dd class="tabular-nums text-ink-0">{chatUsage.month_prompt_tokens.toLocaleString(intlLocale())}</dd></div>
-					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.outputTokens')}</dt><dd class="tabular-nums text-ink-0">{chatUsage.month_completion_tokens.toLocaleString(intlLocale())}</dd></div>
-					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.monthCredits')}</dt><dd class="tabular-nums text-ink-0">{chatUsage.month_credited_cost.toLocaleString(intlLocale())}</dd></div>
+					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.inputTokens')}</dt><dd class="tabular-nums text-ink-0"><AnimatedNumber value={chatUsage.month_prompt_tokens} format={n => n.toLocaleString(intlLocale())} /></dd></div>
+					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.outputTokens')}</dt><dd class="tabular-nums text-ink-0"><AnimatedNumber value={chatUsage.month_completion_tokens} format={n => n.toLocaleString(intlLocale())} /></dd></div>
+					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.monthCredits')}</dt><dd class="tabular-nums text-ink-0"><AnimatedNumber value={chatUsage.month_credited_cost} format={n => n.toLocaleString(intlLocale())} /></dd></div>
 					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.monthRequests')}</dt><dd class="tabular-nums text-ink-0">{formatValue(chatUsage.month_request_count)}</dd></div>
 					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.monthQuota')}</dt><dd class="tabular-nums text-ink-0">{t('usageReport.chat.quotaValue', { used: chatUsage.quota_used.toLocaleString(intlLocale()), max: chatUsage.quota_max.toLocaleString(intlLocale()) })}</dd></div>
 				</dl>
+				{/if}
 			</Card>
 		{/if}
-	{/if}
 </PageShell>

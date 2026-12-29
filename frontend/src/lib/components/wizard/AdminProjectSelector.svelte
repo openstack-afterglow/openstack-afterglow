@@ -3,7 +3,7 @@
 	import { closeWizard } from '$lib/stores/wizard';
 	import { useVmCreate } from '$lib/stores/vmCreateStore.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
-	import { Alert, Button, RegexSearch } from '$lib/components/ui';
+	import { Alert, Button, TextInput } from '$lib/components/ui';
 
 	const s = useVmCreate();
 </script>
@@ -20,10 +20,11 @@
 {:else if s.adminProjects.length === 0}
 	<div class="py-10 text-center text-sm text-ink-2">{t('adminProject.catalogEmpty')}</div>
 {:else}
-	<RegexSearch
+	<TextInput
+		type="search"
 		id="vm-admin-project-search"
 		bind:value={s.adminProjectSearch}
-		label={t('adminProject.search')}
+		ariaLabel={t('adminProject.search')}
 		placeholder={t('adminProject.search')}
 		class="mb-3"
 	/>

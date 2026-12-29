@@ -23,7 +23,6 @@
 
   let { onbundle }: { onbundle?: (name: string) => void } = $props();
   const catalog = createPalimpsestCatalogController();
-  let localSearch = $state('');
   const columns = $derived<TableColumn<CatalogLayer>[]>([
     { key: 'name', label: t('name'), value: row => row.name,
       filterMode: 'single', filterFreeValue: true,
@@ -35,8 +34,7 @@
     { key: 'chain', label: t('chain'), value: row => row.chain_complete, format: value => t(value ? 'chain.complete' : 'chain.incomplete') },
     { key: 'visibility', label: t('visibility'), value: row => row.visibility, format: (_value, row) => t(`visibility.${row.visibility}`) },
   ]);
-  const view = createTableView({ rows: () => catalog.page?.items ?? [], columns: () => columns, search: () => localSearch,
-    searchable: row => [row.name, row.kind, row.arch ?? '', row.blob_digest ?? '', row.origin.kind, row.origin.source, row.visibility], locale: intlLocale });
+  const view = createTableView({ rows: () => catalog.page?.items ?? [], columns: () => columns, locale: intlLocale });
   let inspector = $state<HTMLElement | null>(null);
   let opener: HTMLElement | null = null;
   const sourceOptions = $derived([{ value: 'managed', label: t('source.managed') }, { value: 'hub', label: t('source.hub') }]);
@@ -45,7 +43,6 @@
     const stop = auth.subscribe(state => {
       const next = sessionScopeKey(state);
       if (owner !== next) {
-        localSearch = '';
         // Let the controller synchronously retire its old credential scope first.
         queueMicrotask(() => { if (active && owner === next) view.reset(); });
       }
@@ -124,7 +121,7 @@
       <p class="text-xs text-ink-2">{t(catalog.source === 'managed' ? 'source.managedHelp' : 'source.hubHelp')}</p>
     </div>
   </Card>
-  <TableControls {view} id="palimpsest-catalog-regex" bind:search={localSearch} class="lg:hidden" />
+  <TableControls {view} class="lg:hidden" />
   <p class="text-xs text-ink-2">{commonText('table.mixedScope')}</p>
 
   {#if !catalog.authorized}

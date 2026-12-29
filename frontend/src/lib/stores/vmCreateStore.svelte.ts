@@ -25,7 +25,6 @@ import { MIN_REASON_LENGTH, reservationHref } from '$lib/utils/highPerformance';
 import type { ImageInfo } from '$lib/types/compute';
 import { defaultUsageDraft, requiresUsageSchedule, usageDraftError, usagePayload } from '$lib/utils/instanceUsage';
 import { flavorGpuRequests } from '$lib/utils/flavorGpu';
-import { compileRegexSearch, matchesRegexSearch } from '$lib/utils/regexSearch';
 import {
 	isGithubSshEligible,
 	isSshAccessReady,
@@ -366,9 +365,9 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 	let adminSelectedProjectName = $state<string | null>(null);
 
 	// Derived
-	const adminProjectPattern = $derived(compileRegexSearch(adminProjectSearch));
+	const adminProjectQuery = $derived(adminProjectSearch.toLowerCase());
 	const filteredAdminProjects = $derived(adminProjects.filter(p =>
-		matchesRegexSearch(adminProjectPattern, [p.name, p.id, p.domain_name ?? '', p.domain_id ?? ''])
+		[p.name, p.id, p.domain_name ?? '', p.domain_id ?? ''].some(value => value.toLowerCase().includes(adminProjectQuery))
 	));
 
 

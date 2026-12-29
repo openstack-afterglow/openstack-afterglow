@@ -67,7 +67,7 @@ it('localizes native UTC job times without shifting explicit offsets or observat
   expect(job.closest('section')!.querySelector(':scope > p')?.textContent).toContain(localTime(4));
 });
 
-it('keeps native scalar header facets global, resets their offset and retains regex through refresh', async () => {
+it('keeps native scalar header facets global, resets their offset and retains them through refresh', async () => {
   initLocale('en');
   const rows: HubLayer[] = Array.from({ length: HUB_PAGE_SIZE + 1 }, (_, index) => ({
     blob_digest: `sha256:${index.toString(16).padStart(64, '0')}`, size_bytes: 1024,
@@ -81,9 +81,6 @@ it('keeps native scalar header facets global, resets their offset and retains re
   permissions.set({ permissions: { is_owner: false, is_manager: false, can_write: true, service_permissions: { palimpsest: ['palimpsest-inventory_reader'] } }, loading: false, error: '' });
   render(HubArtifactsPanel, { identity: { token: 'browser-jwt', projectId: 'project-a', userId: 'user-a' } });
   await screen.findByText('layer-0');
-  const search = document.getElementById('hub-artifact-regex') as HTMLInputElement;
-  await fireEvent.input(search, { target: { value: '^layer-(0|1)$' } });
-  expect(screen.queryByText('layer-2')).toBeNull();
   expect(layers).toHaveBeenCalledOnce();
   await fireEvent.click(screen.getByRole('button', { name: hubText('next') }));
   await waitFor(() => expect(layers).toHaveBeenLastCalledWith(expect.anything(), expect.any(AbortSignal), {}, HUB_PAGE_SIZE));
@@ -100,10 +97,8 @@ it('keeps native scalar header facets global, resets their offset and retains re
   await waitFor(() => expect(layers).toHaveBeenLastCalledWith(expect.anything(), expect.any(AbortSignal), { kind: 'squashfs', arch: 'aarch64' }, 0));
   if (screen.queryByRole('dialog')) await fireEvent.click(archMenu.getByRole('button', { name: commonText('actions.close') }));
   await screen.findByText('layer-0');
-  expect(search.value).toBe('^layer-(0|1)$');
   await fireEvent.click(screen.getAllByRole('button', { name: hubText('refresh') })[0]);
   await waitFor(() => expect(layers).toHaveBeenLastCalledWith(expect.anything(), expect.any(AbortSignal), { kind: 'squashfs', arch: 'aarch64' }, 0));
-  expect(search.value).toBe('^layer-(0|1)$');
   expect(screen.getByText('layer-0')).toBeTruthy();
 });
 

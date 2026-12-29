@@ -50,6 +50,7 @@ import { page } from '$app/stores';
 import { ApiError } from '$lib/api/errors';
 import { projectPermissions, serviceCapabilities, serviceDenials } from '$lib/stores/servicePermissions';
 import { t } from '$lib/i18n/ns/palimpsest-packages';
+import { t as tc } from '$lib/i18n/ns/common';
 import { getLocale, initLocale } from '$lib/i18n/runtime.svelte';
 
 // Production exports are read-only; this fixture deliberately supplies writable stores.
@@ -124,7 +125,7 @@ function expectPreservedDraft(disabled: boolean) {
 }
 beforeEach(() => {
   previousLocale = getLocale(); initLocale('en');
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   route.set({ url: new URL('http://localhost/palimpsest/packages') });
   auth.set({ ...get(auth), token: 'jwt-a', projectId: 'project-a', userId: 'user-a' });
   permissionState.set({ permissions: null, loading: false, error: '' });
@@ -326,8 +327,20 @@ describe('persistent Palimpsest workspace', () => {
   });
 });
 
-describe('loaded-only native package search', () => {
-  it('matches loaded names, namespaces, tags, tag/latest digests and platforms without new requests', async () => {
+const packageFacetLabel = () => tc('table.filterColumn', { column: t('columns.package') });
+async function inventoryFacet(column: 'package' | 'tags' | 'platforms', value?: string) {
+  const name = tc('table.filterColumn', { column: t(`columns.${column}`) });
+  const buttons = await screen.findAllByRole('button', { name });
+  await fireEvent.click(buttons[0]);
+  const menu = within(screen.getByRole('dialog', { name }));
+  const reset = menu.getByRole('button', { name: tc('table.resetFilter') }) as HTMLButtonElement;
+  if (!reset.disabled) await fireEvent.click(reset);
+  if (value) await fireEvent.click(menu.getByRole('checkbox', { name: value }));
+  await fireEvent.click(menu.getByRole('button', { name: tc('actions.close') }));
+}
+
+describe('loaded-only native package column filters', () => {
+  it('matches loaded package, tag and platform values without new requests', async () => {
     const alpha = packageRow('team/alpha');
     const beta = { ...packageRow('team/beta', 'b', 'arm64'), tags: [{ tag: 'preview', digest: `sha256:${'b'.repeat(64)}` }], platforms: [{ os: 'windows', architecture: 'arm64', variant: 'v8' }] };
     mocks.inventory.mockResolvedValue({ project_id: 'project-a', namespace: 'packages', items: [alpha, beta], next_cursor: 'next-page' });
@@ -336,19 +349,15 @@ describe('loaded-only native package search', () => {
       items: [packageVersion(name === alpha.name ? alpha : beta, `sha256:${(name === alpha.name ? 'c' : 'd').repeat(64)}`)],
     }));
     render(Page); await selectNative();
-    const search = await screen.findByRole('searchbox', { name: t('search.label') });
-    await waitFor(() => expect(screen.queryAllByText(t('metadata.loading'))).toHaveLength(0));
-    expect(screen.getByText(t('search.scope'))).toBeTruthy();
-    for (const [query, matched] of [['TEAM/ALPHA', 1], ['packages', 2], ['preview', 1], ['sha256:bbbb', 1], ['sha256:cccc', 1], ['linux/amd64', 1], ['windows/arm64/v8', 1], ['missing', 0]] as const) {
-      await fireEvent.input(search, { target: { value: query } });
-      expect(screen.getByText(t('search.count', { matched, loaded: 2 }))).toBeTruthy();
+    await screen.findByText(t('search.count', { matched: 2, loaded: 2 }));
+    expect(screen.getByText(tc('table.loadedScope'))).toBeTruthy();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    for (const [column, value] of [['package', 'packages/team/alpha'], ['tags', 'preview'], ['platforms', 'windows/arm64/v8']] as const) {
+      await inventoryFacet(column, value);
+      expect(screen.getByText(t('search.count', { matched: 1, loaded: 2 }))).toBeTruthy();
       expect(screen.getByRole('button', { name: t('inventory.more') })).toBeTruthy();
+      await inventoryFacet(column);
     }
-    expect(screen.getByText(t('search.empty'))).toBeTruthy();
-    await fireEvent.input(search, { target: { value: '   ' } });
-    expect(screen.getByText(t('search.count', { matched: 0, loaded: 2 }))).toBeTruthy();
-    await fireEvent.input(search, { target: { value: '' } });
-    expect(screen.getByText(t('search.count', { matched: 2, loaded: 2 }))).toBeTruthy();
     expect(mocks.inventory).toHaveBeenCalledOnce();
     expect(mocks.context).toHaveBeenCalledOnce();
     expect(mocks.versions).toHaveBeenCalledTimes(2);
@@ -356,24 +365,22 @@ describe('loaded-only native package search', () => {
     expect(mocks.issue).not.toHaveBeenCalled();
   });
 
-  it('loads the next cursor with zero matches and retains every loaded row through filter changes', async () => {
-    const alpha = packageRow('team/alpha'); const beta = packageRow('team/beta', 'b'); const gamma = packageRow('team/gamma', 'c');
+  it('loads the next cursor while filtered and retains every loaded row through filter changes', async () => {
+    const alpha = packageRow('team/alpha'); const beta = packageRow('team/beta', 'b', 'arm64'); const gamma = packageRow('team/gamma', 'c');
     const next = Promise.withResolvers<ScopedPage<PackageSummary>>();
     mocks.inventory.mockResolvedValueOnce({ project_id: 'project-a', namespace: 'packages', items: [alpha, beta], next_cursor: 'opaque-cursor' }).mockReturnValueOnce(next.promise);
     render(Page); await selectNative();
-    const search = await screen.findByRole('searchbox', { name: t('search.label') });
-    await fireEvent.input(search, { target: { value: 'gamma' } });
-    expect(screen.getByText(t('search.count', { matched: 0, loaded: 2 }))).toBeTruthy();
+    await inventoryFacet('package', 'packages/team/alpha');
+    expect(screen.getByText(t('search.count', { matched: 1, loaded: 2 }))).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: t('inventory.more') }));
     expect(mocks.inventory.mock.calls[1][2]).toBe('opaque-cursor');
     expect(mocks.inventory.mock.calls[1][0]).toEqual({ token: 'jwt-a', projectId: 'project-a', userId: 'user-a' });
-    await fireEvent.input(search, { target: { value: 'alpha' } });
     next.resolve({ project_id: 'project-a', namespace: 'packages', items: [gamma], next_cursor: null });
     await screen.findByText(t('search.count', { matched: 1, loaded: 3 }));
     expect(screen.getAllByText('packages/team/alpha').length).toBeGreaterThan(0);
     expect(screen.queryByText('packages/team/beta')).toBeNull();
     expect(screen.queryByText('packages/team/gamma')).toBeNull();
-    await fireEvent.input(search, { target: { value: '' } });
+    await inventoryFacet('package');
     expect(screen.getByText(t('search.count', { matched: 3, loaded: 3 }))).toBeTruthy();
     for (const row of [alpha, beta, gamma]) expect(screen.getAllByText(`packages/${row.name}`).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: t('inventory.more') })).toBeNull();
@@ -385,19 +392,17 @@ describe('loaded-only native package search', () => {
     const next = Promise.withResolvers<ScopedPage<PackageSummary>>();
     mocks.inventory.mockResolvedValueOnce({ project_id: 'project-a', namespace: 'packages', items: [packageRow('alpha'), packageRow('beta')], next_cursor: 'next' }).mockReturnValueOnce(next.promise);
     render(Page); await selectNative();
-    const search = await screen.findByRole('searchbox', { name: t('search.label') });
-    await fireEvent.input(search, { target: { value: 'alpha' } });
+    await inventoryFacet('package', 'packages/alpha');
     for (const download of screen.getAllByRole('button', { name: t('actions.download') })) expect((download as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.click(screen.getByRole('button', { name: t('inventory.more') }));
     capabilities.set((leaf) => leaf !== 'palimpsest-inventory_reader');
     denials.set((leaf) => leaf === 'palimpsest-inventory_reader');
     await screen.findByText(t('inventory.denied'));
-    expect(screen.queryByRole('searchbox', { name: t('search.label') })).toBeNull();
+    expect(screen.queryByRole('button', { name: packageFacetLabel() })).toBeNull();
     next.resolve({ project_id: 'project-a', namespace: 'packages', items: [packageRow('late')], next_cursor: null });
     await tick(); await tick();
     granted();
-    const restored = await screen.findByRole('searchbox', { name: t('search.label') });
-    await fireEvent.input(restored, { target: { value: '' } });
+    await inventoryFacet('package');
     expect(screen.getByText(t('search.count', { matched: 2, loaded: 2 }))).toBeTruthy();
     expect(screen.queryByText('packages/late')).toBeNull();
     await fireEvent.click(screen.getByRole('tab', { name: t('tabs.keys') }));
@@ -409,15 +414,13 @@ describe('loaded-only native package search', () => {
   it('clears the filter and loaded rows on actor change instead of mixing projects', async () => {
     mocks.inventory.mockResolvedValueOnce({ project_id: 'project-a', namespace: 'packages', items: [packageRow('alpha'), packageRow('beta')], next_cursor: null });
     render(Page); await selectNative();
-    const search = await screen.findByRole('searchbox', { name: t('search.label') });
-    await fireEvent.input(search, { target: { value: 'alpha' } });
+    await inventoryFacet('package', 'packages/alpha');
     mocks.context.mockResolvedValueOnce({ ...nativeContext, project_id: 'project-b', project_name: 'Project B', namespace: 'other' });
     mocks.inventory.mockResolvedValueOnce({ project_id: 'project-b', namespace: 'other', items: [{ ...packageRow('gamma'), project_id: 'project-b', namespace: 'other' }], next_cursor: null });
     mocks.versions.mockImplementation(async (_actor, _signal, name) => ({ project_id: 'project-b', namespace: 'other', package: name, items: [], next_cursor: null }));
     auth.set({ ...get(auth), token: 'jwt-b', projectId: 'project-b', userId: 'user-b' });
     await screen.findByText('Project B');
-    const nextSearch = await screen.findByRole('searchbox', { name: t('search.label') });
-    expect((nextSearch as HTMLInputElement).value).toBe('');
+    await screen.findByText(t('search.count', { matched: 1, loaded: 1 }));
     expect(screen.getAllByText('other/gamma').length).toBeGreaterThan(0);
     expect(screen.queryByText('packages/alpha')).toBeNull();
     expect(screen.queryByText('packages/beta')).toBeNull();

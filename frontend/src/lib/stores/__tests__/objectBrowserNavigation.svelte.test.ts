@@ -77,7 +77,7 @@ describe('objectBrowser navigation', () => {
 		localStorage.removeItem('objectBrowser.view');
 	});
 
-	it('keeps ancestor context, regex and absent column selections through refresh', async () => {
+	it('keeps ancestor context, name filter and absent column selections through refresh', async () => {
 		let store!: ObjectBrowserStore;
 		const cleanup = $effect.root(() => {
 			store = createObjectBrowserStore({
@@ -96,7 +96,7 @@ describe('objectBrowser navigation', () => {
 			store.viewMode = 'list';
 			await store.toggleExpand('docs/');
 			store.searchScope = 'expanded';
-			store.filterText = '^manual\\.(pdf|txt)$';
+			store.filterText = 'MANUAL.PDF';
 			store.view.setFilter('bytes', ['10']);
 			store.view.toggleSort('bytes');
 			store.view.toggleSort('bytes');
@@ -107,14 +107,14 @@ describe('objectBrowser navigation', () => {
 			listing['docs/'] = [{ name: 'docs/manual.pdf', bytes: 20, content_type: 'application/pdf', last_modified: '', etag: 'e2' }];
 			await store.refreshAll();
 			flushSync();
-			expect(store.filterText).toBe('^manual\\.(pdf|txt)$');
+			expect(store.filterText).toBe('MANUAL.PDF');
 			expect(store.view.sort).toEqual({ key: 'bytes', direction: 'desc' });
 			expect(store.view.selected('bytes')).toEqual(['10']);
 			expect(store.view.options('bytes')).toContainEqual({ value: '10', label: '10', count: 0 });
 			expect(store.treeRows).toEqual([]);
 			store.filterText = '[';
 			flushSync();
-			expect(store.view.error).toBe(true);
+			expect(store.view.error).toBe(false);
 			expect(store.treeRows).toEqual([]);
 		} finally {
 			listing['docs/'] = original;
@@ -123,7 +123,7 @@ describe('objectBrowser navigation', () => {
 		}
 	});
 
-	it('sorts retained ancestors and their children independently of regex or facet membership', async () => {
+	it('sorts retained ancestors and their children independently of the name filter or facet membership', async () => {
 		const originalRoot = listing[''];
 		listing[''] = ['a/', 'z/'].map(name => ({ name, bytes: 0, content_type: 'application/directory', last_modified: '', etag: '', is_dir: true }));
 		for (const parent of ['a/', 'z/']) {
@@ -146,7 +146,7 @@ describe('objectBrowser navigation', () => {
 			await store.fetchDir('z/');
 			store.viewMode = 'list';
 			store.searchScope = 'expanded';
-			store.filterText = '\\.pdf$';
+			store.filterText = '.pdf';
 			store.view.setSort({ key: 'name', direction: 'desc' });
 			flushSync();
 			const descending = [
@@ -198,7 +198,7 @@ describe('objectBrowser navigation', () => {
 			store.toggleSelectAll();
 			expect(store.selectedCount).toBe(0);
 			store.searchScope = 'all';
-			store.filterText = '\\.pdf$';
+			store.filterText = '.pdf';
 			await store.fetchAllObjects();
 			flushSync();
 			expect(store.gridRows.map(row => [row.obj.name, row.fullPath])).toEqual([['docs/manual.pdf', true]]);
@@ -229,7 +229,7 @@ describe('objectBrowser navigation', () => {
 			store.viewMode = 'list';
 			if (condition === 'regex') {
 				store.searchScope = 'expanded';
-				store.filterText = '\\.pdf$';
+				store.filterText = '.pdf';
 			} else store.view.setFilter('type', ['application/pdf']);
 			flushSync();
 			expect(store.treeRows.map(row => [row.obj.name, row.contextOnly])).toEqual([

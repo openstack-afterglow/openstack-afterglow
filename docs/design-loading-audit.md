@@ -41,13 +41,51 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - Localization: 0 errors/warnings, 0 hard-coded Korean lines; the experience catalog check passed. No message catalog changes were needed.
 - No browser visual parity, full `test:gate`, live cloud or datastore verification; no external resources created.
 
-## Remaining (146) — inventory, not a compliance finding for every page
+## Issue #212 follow-up: project bucket inventory
 
-1. Project details and drawers, then remaining inventory: file storage details (`/dashboard/file-storage/[id]`), cluster details, object storage, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
+- `/dashboard/object-storage/buckets`: active buckets, trash and account totals coalesce refreshes in separate owner-scoped lanes. A pending trash/account read no longer suppresses active refreshes. The active and trash regions load in their card footprint, and account tiles keep successful values during refresh errors; byte usage is passed as a number for the shared reel.
+- The object tree and flat tables have six columns (selection, name, size, type, modified, actions); trash has four plus optional selection. Admin bucket rows have five (name, project, count, bytes, actions). Their placeholders cover those spans. Verify other routes and responsive geometry separately.
+
+## Issue #212 follow-up: file storage detail
+
+- `/dashboard/file-storage/[id]`: share and access-rule refreshes have independent queues in the same route/owner boundary. A slow share read does not hide the rules or block their next poll. Rule mutations remain fenced by the current share and update the two areas independently. Settled data remains on refresh errors, and the numeric share size uses the shared reel.
+- Verified the access-rule header and cells in target, permission, status, access key, actions order (five columns). Other dynamic/child-row compositions and semantic order still require a separate review. A static AST scan found no duplicate column keys or width mismatches among the 93 fixed headers and 158 statically countable rows it could compare, out of 169 non-topology tables.
+
+## Issue #212 follow-up: cluster detail
+
+- `/dashboard/containers/clusters/[id]`: after metadata confirms a stack exists, the visible resources or events tab polls in its own lane. Slow tab reads do not block detail polling. Tabs, first-load content card, and table headers stay in place; failed refreshes leave settled rows intact. The resource count uses the localized reel only after a successful read. Scope/route changes cancel reads and discard late replies.
+- Regression tests compare resource columns with loading and populated rows, cover a blocked sibling poll, and reject an old project response.
+
+## Issue #212 follow-up: administrator Swift inventory
+
+- `/admin/object-storage`: the provider returns rows, completeness, and count inputs together. Totals are derived from complete snapshots only; their tiles use numeric reels. A failed refresh retains the last same-owner snapshot with a warning. Previous-login replies cannot overwrite the current inventory. Both desktop and compact variants are covered. The two bucket detail routes share `ObjectBrowser`; their inventory/metadata polling is tracked separately below.
+
+## Issue #212 follow-up: usage report
+
+- `/dashboard/usage-report`: period report, quota inventory and chat usage publish and poll independently. Range changes retain the prior report with its prior date window and daily average until a new report succeeds. Auxiliary data stays on error and clears on owner change. KPI tiles and both table bodies provide local first-load states; KPI values and changing result counts use the numeric reel.
+- Tested a blocked report with quota and chat already visible, independent quota polling, retained report data on range failure, and stale project replies.
+
+## Issue #212 follow-up: instance observability
+
+- `/dashboard/observability`: a same-scope list failure retains the picker and open chart. The shared instance metrics panel gives batched series and summary statistics separate refresh lanes. Each retains its own prior range on a delayed or failed read, marked with its actual range, and the disk capacity value joins the existing metric reels. Resource/owner changes discard previous replies.
+
+## Issue #212 follow-up: table structure
+
+- A Svelte AST source scan found 169 non-topology tables. It could compare 102 header branches and 191 body/placeholder row declarations, including statically countable conditional cells. No width mismatch was found in those comparisons. It could not resolve another 67 headers and 6 rows; nested components and semantic order require rendering or manual inspection.
+- Desktop regressions now assert 9 administrator VM cells under 9 headers, with Created, Fixed IP and Floating IP in that order and each IP heading unique. The recovery-point backup and snapshot tables check the populated width, the order of the provenance and method columns, and an empty row spanning all nine columns. Cluster resource row/placeholder widths and Swift desktop/compact behavior were checked separately above.
+
+## Issue #212 follow-up: project database detail
+
+- `/dashboard/database/instances/[id]` and the project drawer: detail, the visible tab's row inventory, auto-backup policy, and enrichment no longer share a refresh barrier. The backup table keeps its own loading and last-read states; slow policy reads do not hide its populated rows. Policy and restore controls stay guarded until the inputs they need are known. Detail keeps its last same-owner record on transport failure (not on 404); storage size uses the numeric reel.
+- Tested the delayed backup policy with visible backup rows, retained table conditions, and scope/targeted refresh behavior. Administrator database detail has a different controller and still needs review.
+
+## Remaining (139) — inventory, not a compliance finding for every page
+
+1. Project details and drawers, then remaining inventory: cluster details, object browser/admin inventory, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
 2. Usage report, observability, topology and admin resource pages: replace full-content art with local bodies, keep metrics on period changes, and use numeric props instead of formatted placeholder strings.
 3. Then IAM/settings, notifications, chat and outside-dashboard routes. Separate intentional standalone auth/redirect states from loading that replaces available chrome. Coordinate the admin auth gate with the layout owner rather than showing private content before authorization.
 
-### Dashboard (50)
+### Dashboard (44)
 
 - `/dashboard/account`
 - `/dashboard/account/activity`
@@ -68,12 +106,9 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/chat/tools`
 - `/dashboard/compute/instances/[id]`
 - `/dashboard/compute/instances/[id]/console-log`
-- `/dashboard/containers/clusters/[id]`
 - `/dashboard/database/instances`
-- `/dashboard/database/instances/[id]`
 - `/dashboard/drover`
 - `/dashboard/drover/[id]`
-- `/dashboard/file-storage/[id]`
 - `/dashboard/iam`
 - `/dashboard/iam/api-keys`
 - `/dashboard/iam/groups`
@@ -90,17 +125,14 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/network/waygate`
 - `/dashboard/networks/[id]`
 - `/dashboard/notifications`
-- `/dashboard/object-storage/buckets`
 - `/dashboard/object-storage/buckets/[name]`
-- `/dashboard/observability`
 - `/dashboard/project-settings`
 - `/dashboard/routers/[id]`
 - `/dashboard/security-groups`
 - `/dashboard/topology`
-- `/dashboard/usage-report`
 - `/dashboard/volumes/[id]`
 
-### Admin (76)
+### Admin (75)
 
 - `/admin`
 - `/admin/announcements`
@@ -154,7 +186,6 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/admin/networks`
 - `/admin/networks/[id]`
 - `/admin/notion`
-- `/admin/object-storage`
 - `/admin/object-storage/[name]`
 - `/admin/orphans`
 - `/admin/ports`
@@ -201,3 +232,15 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/select-project`
 - `/settings`
 - `/signup`
+
+## Issue #212: header order review (source read, partial)
+
+Header order was compared with row cells by reading the source for the tables whose column keys live elsewhere or are conditional. No order mismatch was found in the tables that could be compared. This is not a rendered check, apart from the admin instances and volume recovery tables covered by tests.
+
+Not verified for semantic order, so treat as open:
+
+- Palimpsest Asset Search (Hub, packages, environments) and Hub artifacts (layers, builds, exports).
+- Palimpsest package inventory (the `size` header against the latest-push cell) and package versions.
+- Waygate client and attachment tables.
+- Object trash, recent instances (IP and flavor cells), Windows setup, admin groups (domain column), project usage, chat rate buckets.
+- Any other dynamic or child-component composition not listed in the tests.

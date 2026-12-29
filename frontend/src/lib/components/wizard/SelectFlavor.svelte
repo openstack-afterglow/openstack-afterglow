@@ -1,7 +1,7 @@
 <script lang="ts">
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
-	import { Alert, Button, Card, CompactResourceCard, Pagination, RegexSearch, ResponsiveTable, TableShell } from '$lib/components/ui';
+	import { Alert, Button, Card, CompactResourceCard, Pagination, TextInput, ResponsiveTable, TableShell } from '$lib/components/ui';
 	import BklitChart from '$lib/components/charts/BklitChart.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import {
@@ -15,7 +15,6 @@
 	import RichText from '$lib/i18n/RichText.svelte';
 	import { flavorGpuRequests } from '$lib/utils/flavorGpu';
 	import { consumerFlavorLabel } from '$lib/utils/flavorDisplay';
-	import { compileRegexSearch, matchesRegexSearch } from '$lib/utils/regexSearch';
 
 	interface QuotaPair { limit: number; in_use: number; }
 	interface FlavorQuotaSummary {
@@ -137,16 +136,16 @@
 		)
 	);
 
-	const flavorSearch = $derived(compileRegexSearch(searchTerm));
+	const flavorSearch = $derived(searchTerm.toLowerCase());
 	const searchedFlavors = $derived(
-		filteredFlavors.filter(f => matchesRegexSearch(flavorSearch, [
+		filteredFlavors.filter(f => [
 			f.id,
 			f.name,
 			f.display_name ?? '',
 			consumerFlavorLabel(f),
 			String(f.vcpus),
 			ramLabel(f.ram),
-		]))
+		].some(value => value.toLowerCase().includes(flavorSearch)))
 	);
 
 	const totalPages = $derived(Math.max(1, Math.ceil(searchedFlavors.length / PAGE_SIZE)));
@@ -325,10 +324,11 @@
 {/if}
 
 <!-- 통합 검색 -->
-<RegexSearch
+<TextInput
+	type="search"
 	id="vm-flavor-search"
 	bind:value={searchTerm}
-	label={t('flavor.searchPlaceholder')}
+	ariaLabel={t('flavor.searchPlaceholder')}
 	placeholder={t('flavor.searchPlaceholder')}
 	class="order-4 mb-4"
 />

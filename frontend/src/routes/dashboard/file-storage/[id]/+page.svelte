@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t as tl } from '$lib/i18n/ns/common';
+	import Card from '$lib/components/ui/Card.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/file-storage';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -39,7 +40,8 @@
 
 	const readScope = createDetailReadScope(derived(page, value => value.params.id ?? ''));
 	let activeScope = $state.raw<DetailReadScope | null>(null);
-	let refresh: CoalescedRefresh;
+	let detailRefresh: CoalescedRefresh;
+	let rulesRefresh: CoalescedRefresh;
 	let live = true;
 	let controller = new AbortController();
 	let detailGeneration = 0;
@@ -50,20 +52,16 @@
 	function isCurrentScope(scope: DetailReadScope): boolean {
 		return live && scope.ready && scope === activeScope && scope.revision === $readScope.revision;
 	}
-	onDestroy(() => { live = false; controller.abort(); refresh?.dispose(); });
+	onDestroy(() => { live = false; controller.abort(); detailRefresh?.dispose(); rulesRefresh?.dispose(); });
 
-	function createScopedRefresh(scope: DetailReadScope) {
+	function createDetailRefresh(scope: DetailReadScope) {
 		return createCoalescedRefresh(async (force) => {
 			if (!isCurrentScope(scope)) return;
 			forcedRefreshActive = force;
 			const experience = (force ? manualExperience : undefined) ?? beginExperienceLoad('file_storage', 'resource.detail');
 			if (force) manualExperience = undefined;
 			try {
-				const detail = fetchFileStorage(scope, force, experienceRequest(experience).context);
-				await Promise.allSettled([
-					detail,
-					fetchAccessRules(scope, force, experienceRequest(experience).context, detail),
-				]);
+				await fetchFileStorage(scope, force, experienceRequest(experience).context);
 			} finally {
 				if (isCurrentScope(scope)) forcedRefreshActive = false;
 			}
@@ -74,10 +72,11 @@
 		const experience = beginExperienceAction('file_storage', 'refresh', 'resource.detail');
 		// A click joining an already forced cycle must not lend its context to a later poll.
 		if (!forcedRefreshActive && !manualExperience) manualExperience = experience;
-		return refresh.run(true);
+		void rulesRefresh.run(true);
+		return detailRefresh.run(true);
 	}
 	const ar = createAutoRefresh(
-		() => refresh?.run(false),
+		() => { void detailRefresh?.run(false); void rulesRefresh?.run(false); },
 		{ storageKey: 'dashboard-file-storage-detail', defaultActive: true, defaultInterval: 15, intervalOptions: [10, 15, 30, 60], invokeOnMount: false }
 	);
 
@@ -85,7 +84,7 @@
 		const revision = $readScope.revision;
 		untrack(() => {
 			if (activeScope?.revision === revision) return;
-			refresh?.dispose();
+			detailRefresh?.dispose(); rulesRefresh?.dispose();
 			controller.abort(); controller = new AbortController();
 			const scope = $readScope;
 			activeScope = scope;
@@ -98,8 +97,9 @@
 			manualExperience = undefined;
 			forcedRefreshActive = false;
 			detailGeneration += 1; accessGeneration += 1;
-			refresh = createScopedRefresh(scope);
-			if (isCurrentScope(scope)) void refresh.run(false);
+			detailRefresh = createDetailRefresh(scope);
+			rulesRefresh = createCoalescedRefresh(force => fetchAccessRules(scope, force));
+			if (isCurrentScope(scope)) { void detailRefresh.run(false); void rulesRefresh.run(false); }
 		});
 	});
 
@@ -129,31 +129,24 @@
 		}
 	}
 
-	async function fetchAccessRules(scope: DetailReadScope, force: boolean, experience: ExperienceContext | undefined, detail: Promise<void>) {
+	async function fetchAccessRules(scope: DetailReadScope, force: boolean) {
+		if (!isCurrentScope(scope)) return;
 		const generation = ++accessGeneration;
 		const current = () => isCurrentScope(scope) && generation === accessGeneration;
 		if (accessRules.length === 0) accessLoading = true;
 		accessError = '';
-		experienceState(experience, 'loading');
 		try {
-			const next = await api.withExperience(experience).get<AccessRule[]>(
+			const next = await api.get<AccessRule[]>(
 				`/api/v1/file-storage/${scope.id}/access-rules${force ? '?refresh=true' : ''}`, $auth.token ?? undefined,
 				$auth.projectId ?? undefined, { signal: controller.signal, cache: 'no-store', replayOnUnauthorized: true }
 			);
-			if (!current()) { experienceDiscarded(experience, live ? 'stale' : 'unmounted'); return; }
+			if (!current()) return;
 			accessRules = next;
 		} catch (e) {
-			if (!current()) { experienceDiscarded(experience, live ? 'stale' : 'unmounted'); return; }
+			if (!current()) return;
 			accessError = e instanceof ApiError ? t('detail.accessLoadFailedWithMessage', { status: e.status, message: e.message }) : t('detail.accessLoadFailed');
 		} finally {
-			if (current()) {
-				accessLoading = false;
-				experienceState(experience, accessError ? 'error' : accessRules.length ? 'ready' : 'empty');
-				void detail.then(() => {
-					if (!current()) { experienceDiscarded(experience, live ? 'stale' : 'unmounted'); return; }
-					void experienceApplied(experience, {}, () => current() && !loading && !error && fileStorage !== null);
-				});
-			}
+			if (current()) accessLoading = false;
 		}
 	}
 
@@ -167,7 +160,8 @@
 			await api.post(`/api/v1/file-storage/${storage.id}/access-rules`,
 				{ access_to: form.access_to.trim(), access_level: form.access_level, access_type },
 				$auth.token ?? undefined, $auth.projectId ?? undefined);
-			if (isCurrentScope(scope)) await refresh.invalidate();
+			if (isCurrentScope(scope)) void detailRefresh.invalidate();
+			if (isCurrentScope(scope)) await rulesRefresh.invalidate();
 			return true;
 		} catch (e) {
 			if (isCurrentScope(scope)) ruleError = e instanceof ApiError ? e.message : t('errors.create');
@@ -183,7 +177,8 @@
 		revokingId = accessId;
 		try {
 			await api.delete(`/api/v1/file-storage/${storage.id}/access-rules/${accessId}`, $auth.token ?? undefined, $auth.projectId ?? undefined);
-			if (isCurrentScope(scope)) await refresh.invalidate();
+			if (isCurrentScope(scope)) void detailRefresh.invalidate();
+			if (isCurrentScope(scope)) await rulesRefresh.invalidate();
 		} catch (e) {
 			if (isCurrentScope(scope)) toast.error(t('errors.deleteWithMessage', { message: e instanceof ApiError ? e.message : String(e) }));
 		} finally { if (isCurrentScope(scope)) revokingId = null; }
@@ -210,11 +205,10 @@
 	</div>
 
 	{#if scopeCurrent && error}
-		<div role="alert" class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm">{error}</div>
-	{:else if loading || !scopeCurrent}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('list.title') })} />
-	{:else if fileStorage}
-		<div class="motion-stagger">
+		<div role="alert" class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
+	{/if}
+	{#if scopeCurrent}
+		{#if fileStorage}
 			<FileStorageHeader
 				{fileStorage} {deleting} loading={refreshing}
 				bind:arActive={ar.active}
@@ -225,18 +219,20 @@
 			/>
 			<FileStorageInfoCard {fileStorage} />
 			<ExportLocationList paths={fileStorage.export_locations} />
-			{#key activeScope?.revision}
-				<AccessRulesSection
-					tableState={accessTableState}
-					shareProto={fileStorage.share_proto}
-					{accessRules} {accessLoading} {accessError}
-					onAdd={handleAddRule} onRevoke={handleRevokeRule}
-					{addingRule} addError={ruleError} {revokingId}
-				/>
-			{/key}
-			<FileStorageMetadata metadata={fileStorage.metadata} tableState={metadataTableState} />
-		</div>
-	{:else}
-		<p role="status">{t('list.empty')}</p>
+		{:else if loading}
+			<Card surface="base" class="mb-4"><LoadingState variant="section" label={tl('state.loadingNamed', { name: t('list.title') })} /></Card>
+		{:else if !error}
+			<p role="status">{t('list.empty')}</p>
+		{/if}
+		{#key activeScope?.revision}
+			<AccessRulesSection
+				tableState={accessTableState}
+				shareProto={fileStorage?.share_proto}
+				{accessRules} {accessLoading} {accessError}
+				onAdd={handleAddRule} onRevoke={handleRevokeRule}
+				{addingRule} addError={ruleError} {revokingId}
+			/>
+		{/key}
+		{#if fileStorage}<FileStorageMetadata metadata={fileStorage.metadata} tableState={metadataTableState} />{/if}
 	{/if}
 </PageShell>

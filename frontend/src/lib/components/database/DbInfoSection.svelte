@@ -1,4 +1,6 @@
 <script lang="ts">
+	import AnimatedNumber from '$lib/components/ui/AnimatedNumber.svelte';
+	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { useDbInstanceDetailController } from '$lib/stores/dbInstanceDetailController.svelte';
 
@@ -12,7 +14,7 @@
 	<div>
 		<div class="text-ink-2 text-xs mb-0.5">{tr('labels.volumeSize')}</div>
 		<div class="text-ink-0">
-			{s.instance!.size} GB
+			<AnimatedNumber value={s.instance!.size} format={value => value.toLocaleString(intlLocale())} /> GB
 			{#if (s.instance!.volume_used ?? 0) > 0}
 				<span class="text-ink-2 text-xs ml-1">{tr('info.used', { used: s.instance!.volume_used ?? 0 })}</span>
 			{/if}

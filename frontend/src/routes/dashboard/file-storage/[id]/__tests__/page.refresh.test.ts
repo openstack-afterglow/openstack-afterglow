@@ -113,6 +113,25 @@ describe('file storage detail auto refresh', () => {
 		await waitFor(() => expect((screen.getByTitle('지금 새로고침') as HTMLButtonElement).disabled).toBe(false));
 	});
 
+	it('shows access rules and keeps polling them while the share details are pending', async () => {
+		const detail = Promise.withResolvers<FileStorage>();
+		let reads = 0;
+		mocks.get.mockImplementation((path: string) => {
+			if (path.endsWith('/access-rules')) {
+				return Promise.resolve([{ ...rule, access_to: `10.0.${++reads}.0/24` }]);
+			}
+			return detail.promise;
+		});
+		render(Page);
+		const first = await screen.findByText('10.0.1.0/24');
+		expect((within(first.closest('tr')!).getByRole('button', { name: '삭제' }) as HTMLButtonElement).disabled).toBe(true);
+		expect(screen.queryByRole('heading', { name: share.name })).toBeNull();
+		void mocks.autoRefreshTick?.();
+		await screen.findByText('10.0.2.0/24');
+		detail.resolve(share);
+		await screen.findByRole('heading', { name: share.name });
+	});
+
 	it('hides previous share keys and cancels its pending revoke after route reuse', async () => {
 		let releaseRules!: (value: typeof rule[]) => void;
 		const pendingRules = new Promise<typeof rule[]>((resolve) => { releaseRules = resolve; });

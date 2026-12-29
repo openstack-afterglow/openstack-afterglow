@@ -24,6 +24,24 @@
 - Topology opens in the workbench. The previously saved view choice is reset once; lane, canvas and grid remain available.
 - `GET /api/v1/networks/ports`와 `GET /api/v1/admin/all-ports`에 선택적 `network_id`·`device_id` 필터를 추가했습니다. 프로젝트·도메인 범위는 그대로입니다.
 - `GET /api/v1/networks/ports` and `GET /api/v1/admin/all-ports` accept optional `network_id` and `device_id` filters. Project and domain scope are unchanged.
+- 오브젝트 스토리지, 이미지, VM 생성, Waygate, Palimpsest Hub의 목록에서 정규식 검색을 열 필터 또는 일반 텍스트 필터로 바꿨습니다. 서버 검색 범위와 페이지 이동은 유지합니다. (#212)
+- Object storage, image, VM creation, Waygate and Palimpsest Hub lists now use column or plain-text filters instead of regex boxes. Server search scope and pagination are unchanged. (#212)
+
+### Fixed
+
+- 오브젝트 스토리지에서 느린 휴지통·계정 통계 요청이 버킷 목록 갱신을 막지 않습니다. 통계는 갱신 실패 시 마지막 성공 값을 유지합니다. (#212)
+
+- 파일 스토리지 정보가 늦게 응답해도 접근 규칙은 먼저 표시되고 독립적으로 갱신됩니다. (#212)
+
+- 클러스터 상세와 스택 탭을 독립적으로 갱신하고, 갱신 실패 시 마지막 성공 결과를 유지합니다. (#212)
+
+- 관리자 오브젝트 스토리지에서 갱신이 실패해도 마지막 성공 목록과 합계를 유지합니다. 일부 계정만 조회된 경우에는 합계를 표시하지 않습니다. (#212)
+
+- 사용량 보고서, 쿼터, 채팅 사용량이 따로 갱신됩니다. 기간 변경에 실패해도 이전 기간의 날짜와 수치를 유지합니다. (#212)
+
+- 관측 화면은 목록을 새로 고치지 못해도 선택한 인스턴스를 유지합니다. 메트릭 차트와 요약은 따로 갱신되며 이전 데이터에는 실제 기간을 표시합니다. (#212)
+
+- 프로젝트 DB 상세에서 자동 백업 설정이 늦어도 백업 목록을 먼저 표시하며, 새로고침 실패 시 같은 범위의 마지막 성공 결과를 유지합니다. (#212)
 
 ## [1.58.41] - 2026-12-29 (UTC)
 

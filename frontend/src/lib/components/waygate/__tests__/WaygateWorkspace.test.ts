@@ -166,21 +166,30 @@ it('keeps admin and project map preferences independent', async () => {
 	expect(screen.queryByRole('figure', { name: t('project.iso.label') })).toBeNull();
 });
 
+	async function filterGateways(value?: string) {
+		const name = commonT('table.filterColumn', { column: t('project.server.label') });
+		await fireEvent.click(screen.getByRole('button', { name }));
+		const menu = within(screen.getByRole('dialog', { name }));
+		const reset = menu.getByRole('button', { name: commonT('table.resetFilter') }) as HTMLButtonElement;
+		if (!reset.disabled) await fireEvent.click(reset);
+		if (value) await fireEvent.click(menu.getByRole('checkbox', { name: value }));
+		await fireEvent.click(menu.getByRole('button', { name: commonT('actions.close') }));
+	}
+
 	it('prunes hidden selections so bulk actions and visible selection share one set', async () => {
 		mocks.get.mockResolvedValueOnce([server('a'), { ...server('b'), project_id: 'project-a' }]);
 		render(WaygateWorkspace);
 		await screen.findByText('gateway-b');
 		await fireEvent.click(screen.getByRole('checkbox', { name: t('project.selection.server', { name: 'gateway-a' }) }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: t('project.selection.server', { name: 'gateway-b' }) }));
-		const search = screen.getByRole('searchbox', { name: commonT('table.search') });
-		await fireEvent.input(search, { target: { value: '^gateway-a$' } });
+		await filterGateways('gateway-a');
 		expect(screen.queryByText('gateway-b')).toBeNull();
-		await fireEvent.input(search, { target: { value: '' } });
+		await filterGateways();
 		expect((screen.getByRole('checkbox', { name: t('project.selection.server', { name: 'gateway-a' }) }) as HTMLInputElement).checked).toBe(true);
 		expect((screen.getByRole('checkbox', { name: t('project.selection.server', { name: 'gateway-b' }) }) as HTMLInputElement).checked).toBe(false);
-		await fireEvent.input(search, { target: { value: '^missing$' } });
+		await filterGateways('gateway-b');
 		expect(screen.queryByLabelText(t('project.selection.bulkActions'))).toBeNull();
-		await fireEvent.input(search, { target: { value: '' } });
+		await filterGateways();
 		expect((screen.getByRole('checkbox', { name: t('project.selection.server', { name: 'gateway-a' }) }) as HTMLInputElement).checked).toBe(false);
 		expect((screen.getByRole('checkbox', { name: t('project.selection.server', { name: 'gateway-b' }) }) as HTMLInputElement).checked).toBe(false);
 	});
@@ -214,8 +223,6 @@ describe('Waygate workspace project isolation', () => {
 		mocks.confirm.mockReturnValue(confirmation.promise);
 		render(WaygateWorkspace);
 		await screen.findByText('gateway-a');
-		const search = () => screen.getByRole('searchbox', { name: commonT('table.search') }) as HTMLInputElement;
-		await fireEvent.input(search(), { target: { value: '^gateway-a$' } });
 		const name = t('project.server.label');
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.sortColumn', { column: name, direction: commonT('table.none') }) }));
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.sortColumn', { column: name, direction: commonT('table.ascending') }) }));
@@ -231,7 +238,6 @@ describe('Waygate workspace project isolation', () => {
 		confirmation.resolve(true);
 		await settle();
 		expect(mocks.delete).not.toHaveBeenCalled();
-		expect(search().value).toBe('^gateway-a$');
 		expect(screen.getByRole('button', { name: commonT('table.sortColumn', { column: name, direction: commonT('table.descending') }) })).toBeTruthy();
 		expect((screen.getByRole('checkbox', { name: 'gateway-a 선택' }) as HTMLInputElement).checked).toBe(false);
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.filterColumn', { column: name }) }));
@@ -240,7 +246,6 @@ describe('Waygate workspace project isolation', () => {
 		await fireEvent.click(restored.getByRole('button', { name: commonT('actions.close') }));
 		switchProject('project-b');
 		await screen.findByText('gateway-b');
-		expect(search().value).toBe('');
 		expect(screen.getByRole('button', { name: commonT('table.sortColumn', { column: name, direction: commonT('table.none') }) })).toBeTruthy();
 		expect(screen.queryByRole('button', { name: commonT('table.resetView') })).toBeNull();
 	});
@@ -251,16 +256,17 @@ describe('Waygate workspace project isolation', () => {
 		permissions.set({ permissions: authority, loading: false, error: '' });
 		render(WaygateWorkspace);
 		await screen.findByText('gateway-a');
-		await fireEvent.input(screen.getByRole('searchbox', { name: commonT('table.search') }), { target: { value: '^gateway-a$' } });
+		const sort = (direction: 'none' | 'ascending') => screen.getByRole('button', { name: commonT('table.sortColumn', { column: t('project.server.label'), direction: commonT(`table.${direction}`) }) });
+		await fireEvent.click(sort('none'));
 		permissions.set({ permissions: null, loading: true, error: '' });
 		await tick();
-		expect((screen.getByRole('searchbox', { name: commonT('table.search') }) as HTMLInputElement).value).toBe('^gateway-a$');
+		expect(sort('ascending')).toBeTruthy();
 		permissions.set({ permissions: authority, loading: false, error: '' });
 		await tick();
-		expect((screen.getByRole('searchbox', { name: commonT('table.search') }) as HTMLInputElement).value).toBe('^gateway-a$');
+		expect(sort('ascending')).toBeTruthy();
 		permissions.set({ permissions: { ...authority, can_write: false }, loading: false, error: '' });
 		await settle();
-		expect((screen.getByRole('searchbox', { name: commonT('table.search') }) as HTMLInputElement).value).toBe('');
+		expect(sort('none')).toBeTruthy();
 	});
 
 	it('does not request an implicit admin all-project view, including callbacks from a retired timer', async () => {

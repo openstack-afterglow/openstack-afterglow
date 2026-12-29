@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t as tr } from '$lib/i18n/ns/database';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { untrack } from 'svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { createDbInstanceDetailController, provideDbInstanceDetailController } from '$lib/stores/dbInstanceDetailController.svelte';
@@ -59,23 +60,20 @@
 	});
 </script>
 
-<div class="flex min-h-full flex-col {s.loading && !s.instance ? '' : 'p-4 md:p-6 space-y-4'}">
+<div class="flex min-h-full flex-col space-y-4 p-4 md:p-6">
 	<DbInstanceHeader {onClose} />
 
 	{#if s.loading && !s.instance}
-		<LoadingState variant="surface" label={tr('state.loading')} />
-	{:else if s.instanceReadError}
+		<div class="rounded-lg border border-line bg-surface-base p-4"><LoadingState variant="section" label={tr('state.loading')} /></div>
+	{:else if s.instanceReadError && !s.instance}
 		<Alert tone="danger">{s.instanceReadError}</Alert>
 	{:else if !s.instance}
 		<div class="text-ink-2 text-sm">{tr('instance.notFound')}</div>
 	{:else}
+		{#if s.instanceReadError}<Alert tone="warning">{s.instanceReadError} · {tc('table.lastSuccessfulRead')}</Alert>{/if}
 		<DbDetailTabs {active} {onselect}>
 			{#snippet children(tab)}
-				{#if s.tabLoading}
-					<LoadingState variant="surface" />
-				{:else if s.tabError}
-					<Alert tone="danger">{s.tabError}</Alert>
-				{:else if tab === 'overview'}
+				{#if tab === 'overview'}
 					<DbInfoSection />
 					<Button variant="danger-outline" size="sm" onclick={() => s.deleteInstance()} disabled={s.deleting} class="mt-4">
 						{#if s.deleting}<LoadingState variant="control" label="" />{/if}{s.deleting ? tr('state.deleting') : tr('actions.deleteInstance')}

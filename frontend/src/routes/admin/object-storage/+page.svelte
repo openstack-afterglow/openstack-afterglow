@@ -5,12 +5,17 @@
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/object-storage';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
+	import { authDisplayContext } from '$lib/stores/authDisplayContext';
+	import { createCoalescedRefresh, type CoalescedRefresh } from '$lib/utils/coalescedRefresh';
+	import StatTile from '$lib/components/ui/StatTile.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { auth } from '$lib/stores/auth';
 	import { api as baseApi, ApiError } from '$lib/api/client';
 	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
-	const api = createAdminInventoryApi(baseApi);
-	onDestroy(api.dispose);
+	import { adminInventoryScope } from '$lib/stores/adminInventoryScope';
+	let api = createAdminInventoryApi(baseApi);
+
 	import type { SwiftContainer } from '$lib/types/common';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { formatStorage } from '$lib/utils/format';
@@ -41,6 +46,7 @@
 
 	let containers = $state<SwiftContainer[]>([]);
 	let loading = $state(true);
+	let inventoryLoaded = $state(false);
 	let refreshing = $state(false);
 	let deleting = $state<string | null>(null);
 	let showModal = $state(false);
@@ -58,35 +64,44 @@
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 
-	async function load(force = false) {
-		if (containers.length === 0) loading = true;
+	const owner = $derived(JSON.stringify([$authDisplayContext.key, $adminInventoryScope.revision]));
+	let lane: CoalescedRefresh | undefined;
+	let controller = new AbortController();
+	const owns = (requestOwner: string) => api.isCurrent() && requestOwner === owner;
+
+	async function load(requestOwner: string, signal: AbortSignal, force: boolean) {
+		if (!token || !owns(requestOwner)) return;
+		if (!inventoryLoaded) loading = true;
 		else refreshing = true;
 		inventoryError = '';
 		try {
 			const result = await api.get<AdminSwiftInventory>(
 				'/api/v1/admin/object-storage?include_quarantine=true&include_trash=true&include_deleted=true',
-				token, projectId, { refresh: force }
+				token, projectId, { refresh: force, signal }
 			);
+			if (!owns(requestOwner)) return;
 			containers = result.items;
+			inventoryLoaded = true;
 			unavailableAccounts = result.unavailable_projects;
 			unprovisionedAccounts = result.unprovisioned_projects ?? [];
 			queriedProjects = result.project_count;
 			partial = result.partial;
 		} catch (reason) {
-			containers = []; unavailableAccounts = []; unprovisionedAccounts = []; partial = false;
+			if (!owns(requestOwner)) return;
 			inventoryError = reason instanceof Error ? reason.message : scopeT('state.unavailable');
 		} finally {
-			loading = false;
-			refreshing = false;
+			if (owns(requestOwner)) { loading = false; refreshing = false; }
 		}
 	}
 
 	async function createContainer(name: string): Promise<string | true> {
+		const requestOwner = owner;
 		try {
-			if (!projectId) return t('buckets.adminPage.projectActionsOnly');
+			if (!projectId || !owns(requestOwner)) return t('buckets.adminPage.projectActionsOnly');
 			await api.post('/api/v1/object-storage', { name }, token, projectId);
+			if (!owns(requestOwner)) return true;
 			createdBucketKey = `${projectId}/${name}`;
-			await load();
+			await lane?.invalidate();
 			return true;
 		} catch (e) {
 			return e instanceof ApiError ? e.message : t('buckets.adminPage.createFailed');
@@ -99,23 +114,24 @@
 
 	async function deleteContainer(container: SwiftContainer) {
 		if (!canDelete(container)) return;
-		const owner = container.project_id;
+		const requestOwner = owner;
+		const bucketProject = container.project_id;
 		const name = container.name;
 		if (!await confirmDialog(t('buckets.adminPage.deleteConfirm', { name }))) return;
-		if (!canDelete(container)) return;
-		deleting = `${owner}/${name}`;
+		if (!canDelete(container) || !owns(requestOwner)) return;
+		deleting = `${bucketProject}/${name}`;
 		try {
-			await api.delete(`/api/v1/object-storage/${encodeURIComponent(name)}`, token, owner);
-			await load();
+			await api.delete(`/api/v1/object-storage/${encodeURIComponent(name)}`, token, bucketProject);
+			if (owns(requestOwner)) await lane?.invalidate();
 		} catch (e) {
-			if (!api.isCurrent()) return;
+			if (!owns(requestOwner)) return;
 			toast.error(t('buckets.adminPage.deleteFailed', { error: e instanceof ApiError ? e.message : String(e) }));
 		} finally {
-			deleting = null;
+			if (owns(requestOwner)) deleting = null;
 		}
 	}
 
-	const ar = createAutoRefresh(load, {
+	const ar = createAutoRefresh(force => lane?.run(force), {
 		storageKey: 'admin-object-storage',
 		invokeOnMount: false,
 		defaultActive: true,
@@ -123,13 +139,28 @@
 		intervalOptions: [15, 30, 60]
 	});
 
-	onMount(load);
+	onDestroy(() => { api.dispose(); controller.abort(); lane?.dispose(); });
+	$effect(() => {
+		const requestOwner = owner;
+		untrack(() => {
+			api.dispose(); controller.abort(); lane?.dispose();
+			api = createAdminInventoryApi(baseApi);
+			controller = new AbortController();
+			const signal = controller.signal;
+			lane = createCoalescedRefresh(force => load(requestOwner, signal, force));
+			containers = []; unavailableAccounts = []; unprovisionedAccounts = [];
+			queriedProjects = 0; partial = false; inventoryLoaded = false;
+			inventoryError = ''; loading = !!token; refreshing = false;
+			showModal = false; createdBucketKey = null; deleting = null;
+			void lane.run();
+		});
+	});
 </script>
 
 {#snippet listPlaceholder()}
-	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
+	{#if inventoryError && !inventoryLoaded}<Alert tone="danger">{inventoryError}</Alert>
 	{:else if loading}
-		<LoadingState variant="surface" />
+		<LoadingState variant="section" />
 	{:else if containers.length === 0}
 		<div class="text-ink-2 text-sm">{partial ? t('buckets.adminPage.partialEmpty') : t('buckets.adminPage.empty')}</div>
 	{/if}
@@ -157,20 +188,11 @@
 		{/snippet}
 	</PageHeader>
 
-	{#if account && !loading && !inventoryError && !partial}
-		<div class="grid grid-cols-3 gap-4 mb-6" data-testid="inventory-totals">
-			<div class="bg-surface-base border border-line rounded-xl p-4">
-				<div class="text-xs text-ink-2 uppercase tracking-wide mb-1">{t('buckets.adminPage.bucketCount')}</div>
-				<div class="text-2xl font-bold text-ink-0">{account.container_count}</div>
-			</div>
-			<div class="bg-surface-base border border-line rounded-xl p-4">
-				<div class="text-xs text-ink-2 uppercase tracking-wide mb-1">{t('buckets.adminPage.objectCount')}</div>
-				<div class="text-2xl font-bold text-ink-0">{account.object_count}</div>
-			</div>
-			<div class="bg-surface-base border border-line rounded-xl p-4">
-				<div class="text-xs text-ink-2 uppercase tracking-wide mb-1">{t('buckets.adminPage.usage')}</div>
-				<div class="text-2xl font-bold text-ink-0">{formatStorage(account.bytes_used / 1_000_000_000)}</div>
-			</div>
+	{#if !partial && (loading || inventoryLoaded)}
+		<div class="grid grid-cols-1 gap-4 mb-6 md:grid-cols-3" data-testid={inventoryLoaded ? 'inventory-totals' : undefined}>
+			<StatTile label={t('buckets.adminPage.bucketCount')} value={inventoryLoaded ? account.container_count : undefined} {loading} accent="admin-tone" />
+			<StatTile label={t('buckets.adminPage.objectCount')} value={inventoryLoaded ? account.object_count : undefined} {loading} accent="admin-tone" />
+			<StatTile label={t('buckets.adminPage.usage')} value={inventoryLoaded ? account.bytes_used : undefined} format={bytes => formatStorage(bytes / 1_000_000_000)} {loading} accent="admin-tone" />
 		</div>
 	{/if}
 
@@ -198,7 +220,7 @@
 		</details>
 	{/if}
 
-	{#if inventoryError && containers.length > 0}<Alert tone="danger">{inventoryError}</Alert>{/if}
+	{#if inventoryError && inventoryLoaded}<Alert tone="warning">{inventoryError} · {tc('table.lastSuccessfulRead')}</Alert>{/if}
 	<BucketTable placeholder={containers.length === 0 ? listPlaceholder : undefined} {containers} arrivals={bucketArrivals} deletingId={deleting} {refreshing} {canDelete} onDelete={deleteContainer} tourDeleteKey={createdBucketKey} />
 		{#if containers.some((c) => c.is_quarantine)}
 			<QuarantineNotice />

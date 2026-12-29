@@ -1,10 +1,9 @@
 <script lang="ts">
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { useObjectBrowser } from '$lib/stores/objectBrowser.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
-	import { Button, Field, ResourceToolbar, SelectInput, ToggleGroup } from '$lib/components/ui';
+	import { Button, Field, ResourceToolbar, SelectInput, TextInput, ToggleGroup } from '$lib/components/ui';
 	import type { ObjectView } from '$lib/utils/objectViewPreference';
 	import { t } from '$lib/i18n/ns/object-storage';
 
@@ -18,7 +17,9 @@
 
 <ResourceToolbar label={t('browserToolbar.filter')} class="mb-4">
 	{#snippet filters()}
-		<RegexSearch id={`${componentId}-filter`} bind:value={s.filterText} label={t('browserToolbar.filter')} />
+		<Field label={t('browserToolbar.filter')} for={`${componentId}-filter`} class="min-w-0 w-full md:w-auto">
+			<TextInput id={`${componentId}-filter`} type="search" bind:value={s.filterText} />
+		</Field>
 		{#if s.mode === 'user' && s.filterText.length > 0}
 			<Field label={t('browserToolbar.searchScope')} for={`${componentId}-scope`} class="min-w-0 max-w-full w-full md:w-auto">
 				<SelectInput id={`${componentId}-scope`} bind:value={() => s.searchScope, (value) => s.searchScope = value as 'current' | 'expanded' | 'all'}>
