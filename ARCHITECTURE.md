@@ -1724,7 +1724,7 @@ Ubuntu22.04 스토리지의 격리 CPython3.12.11은 원 standalone executable�
 
 ### 공용 목록 필터
 
-`TableColumnHeader`의 메뉴와 좁은 화면의 필터 시트는 공용 필터 본문과 `createTableView` 상태를 사용한다. 값 선택이 없으면 해당 열은 제한하지 않는다. 서버 조회형 시트는 정렬과 서버 필터 선택을 모아 한 번에 적용하고, 로컬 열 필터는 즉시 반영한다. 이미지 버전의 정확한 UUID·다이제스트 조회처럼 기존 다중 필드 검색이 필요한 화면은 명시적으로 해당 검색을 유지한다. `TableState`는 행 영역에서 로딩·오류·빈 결과를 구분한다. 관리자 그룹 디렉터리와 저장된 도메인 쿼터 상한은 도메인 선택 없이 읽는다.
+`TableColumnHeader`의 메뉴와 좁은 화면의 필터 시트는 공용 필터 본문과 `createTableView` 상태를 사용한다. 값 선택이 없으면 해당 열은 제한하지 않는다. 서버 조회형 시트는 정렬과 서버 필터 선택을 모아 한 번에 적용하고, 로컬 열 필터는 즉시 반영한다. 이미지 목록과 VM 이미지 선택은 표시된 열에서 필터를 적용하고 최신 업로드 판정은 전체 원본 이력을 기준으로 한다. 오브젝트 파일명·전체 경로 및 VM 플레이버·관리 대상 프로젝트의 텍스트 조건은 리터럴이다. Waygate와 Palimpsest Hub는 로컬 열 필터와 기존 네이티브 조회를 구분한다. Asset Search의 공유 `q`, Hub 레이어 조건, 관리자 라이브러리 카탈로그의 이름·digest 서버 조건과 커서·오프셋은 유지한다. `TableState`는 행 영역에서 로딩·오류·빈 결과를 구분한다. 관리자 그룹 디렉터리와 저장된 도메인 쿼터 상한은 도메인 선택 없이 읽는다.
 
 ### 관리자 서비스 목록 필터·정렬
 
@@ -2808,9 +2808,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "068617d0fe887a7f1b8478287155a675585a254d8760cb794f5ccf77dd41b51a",
-  "reviewed_at": "2026-12-29T11:26:14Z",
-  "summary": "Release 1.58.41: space gating, MCP finish, table header order"
+  "source_sha256": "83747aeb6bcef8d2c9178744e28f1540f1b28b8d930048cd35bf8882eea728ea",
+  "reviewed_at": "2026-12-29T16:38:25Z",
+  "summary": "Review issue #212 list filters and retained provider query boundaries"
 }
 ```
 <!-- architecture-review:end -->

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import ImageCatalogToolbar from '../ImageCatalogToolbar.svelte';
 import { createImageCatalog } from '$lib/stores/imageCatalog.svelte';
@@ -12,16 +12,14 @@ const images: ImageInfo[] = [
 ];
 
 describe('ImageCatalogToolbar', () => {
-	it('binds anchored regex to catalog state and exposes invalid syntax without literal fallback', async () => {
+	it('exposes repository column filtering without a top-level search box', async () => {
 		const catalog = createImageCatalog(() => images);
 		render(ImageCatalogToolbar, { catalog });
-		const input = screen.getByRole('searchbox', { name: t('catalogToolbar.searchLabel') });
-		await fireEvent.input(input, { target: { value: '^ubuntu$' } });
+		expect(screen.queryByRole('searchbox')).toBeNull();
+		const name = tc('table.filterColumn', { column: t('catalogToolbar.repositoryLabel') });
+		await fireEvent.click(screen.getByRole('button', { name }));
+		await fireEvent.click(within(screen.getByRole('dialog', { name })).getByRole('checkbox', { name: /ubuntu/ }));
 		expect(catalog.filteredImages.map(image => image.id)).toEqual(['ubuntu']);
-		await fireEvent.input(input, { target: { value: '[' } });
-		expect(catalog.view.error).toBe(true);
-		expect(catalog.filteredImages).toEqual([]);
-		expect(screen.getByText(tc('table.regexError'))).toBeTruthy();
 	});
 
 	it('explicit reset clears query, exact-value filters and sort', async () => {

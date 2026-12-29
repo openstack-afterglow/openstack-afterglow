@@ -9,7 +9,6 @@ import { resetWizard, wizard } from '../wizard';
 import { siteConfig } from '$lib/config/site';
 
 import { t as tw } from '$lib/i18n/ns/vm-wizard';
-import { t as tc } from '$lib/i18n/ns/common';
 const { api, fetchWithAuth } = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() }, fetchWithAuth: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$lib/api/client', async (importOriginal) => {
@@ -350,7 +349,7 @@ describe('VM create option loading boundaries', () => {
 		await vi.waitFor(() => expect(screen.getByTestId('flavor').textContent).toBe('project-b-flavor'));
 	});
 
-	it('uses independent project and domain regex fields with inline errors, local typing and retained refresh conditions', async () => {
+	it('uses independent project and domain literal filters, local typing and retained refresh conditions', async () => {
 		const projects = [
 			{ id: 'project-a', name: '연구 Alpha', domain_id: 'domain-a', domain_name: 'Research' },
 			{ id: 'project-b', name: 'Beta', domain_id: 'domain-b', domain_name: 'Teaching' },
@@ -366,17 +365,15 @@ describe('VM create option loading boundaries', () => {
 		await vi.waitFor(() => expect(screen.getByTestId('admin-quota-loading').textContent).toBe('idle'));
 		let search = screen.getByRole('searchbox', { name: tw('adminProject.search') });
 		const reads = api.get.mock.calls.length;
-		for (const pattern of ['^연구 Alpha$', '^PROJECT-A$', '^Research$', '^domain-a$']) {
+		for (const pattern of ['연구 Alpha', 'PROJECT-A', 'Research', 'domain-a']) {
 			await fireEvent.input(search, { target: { value: pattern } });
 			expect(screen.getByRole('button', { name: /연구 Alpha/ })).toBeTruthy();
 			expect(screen.queryByRole('button', { name: /^Beta/ })).toBeNull();
 		}
-		await fireEvent.input(search, { target: { value: '^(project-a|Beta)$' } });
+		await fireEvent.input(search, { target: { value: '' } });
 		expect(screen.getByRole('button', { name: /연구 Alpha/ })).toBeTruthy();
 		expect(screen.getByRole('button', { name: /^Beta/ })).toBeTruthy();
 		await fireEvent.input(search, { target: { value: '[' } });
-		expect(search.getAttribute('aria-invalid')).toBe('true');
-		expect(screen.getByText(tc('table.regexError'))).toBeTruthy();
 		expect(screen.queryByRole('button', { name: /연구 Alpha/ })).toBeNull();
 		expect(screen.queryByRole('button', { name: /^Beta/ })).toBeNull();
 		expect(screen.getByTestId('selected-project').textContent).toBe('none');
@@ -386,7 +383,7 @@ describe('VM create option loading boundaries', () => {
 		search = await screen.findByRole('searchbox', { name: tw('adminProject.search') });
 		expect((search as HTMLInputElement).value).toBe('[');
 		expect(screen.queryByRole('button', { name: /연구 Alpha/ })).toBeNull();
-		await fireEvent.input(search, { target: { value: '^project-a$' } });
+		await fireEvent.input(search, { target: { value: 'project-a' } });
 		await fireEvent.click(screen.getByRole('button', { name: /연구 Alpha/ }));
 		expect(screen.getByTestId('selected-project').textContent).toBe('project-a');
 		await fireEvent.input(search, { target: { value: '[' } });

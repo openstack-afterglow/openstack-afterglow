@@ -474,7 +474,12 @@ export function createObjectBrowserStore(opts: ObjectBrowserOpts) {
 		const unique = [...new Map(source.map(row => [row.name, row])).values()];
 		return unique.sort(defaultObjectOrder);
 	});
-	const view = createTableView({ rows: () => sourceObjects, columns: () => columns, search: () => filterText, searchable: row => searchScope === 'all' ? row.name : baseName(row.name), locale: intlLocale });
+	const nameQuery = $derived(filterText.toLowerCase());
+	const view = createTableView({
+		rows: () => nameQuery ? sourceObjects.filter(row =>
+			(searchScope === 'all' ? row.name : baseName(row.name)).toLowerCase().includes(nameQuery)) : sourceObjects,
+		columns: () => columns, locale: intlLocale,
+	});
 	// Predicate actions clear targets synchronously; navigation and refresh keep their existing selection rules.
 	const setColumnFilter = view.setFilter;
 	view.setFilter = (key, values) => { selected = new Set(); setColumnFilter(key, values); };

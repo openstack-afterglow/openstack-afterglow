@@ -68,7 +68,7 @@ describe('administrator image detail with a Personal project context', () => {
 		expect(screen.queryByTestId('image-properties-section')).toBeNull();
 		expect(boundary.patch).not.toHaveBeenCalled();
 	});
-	it('keeps property regex, exact key filter and sort when reload remounts the section', async () => {
+	it('keeps the exact property key filter and sort when reload remounts the section', async () => {
 		const { controller } = await mount();
 		const properties = () => screen.getByRole('region', { name: 'Image properties consumer' });
 		await fireEvent.click(within(properties()).getByRole('button', { name: tc('table.filterColumn', { column: tc('table.key') }) }));
@@ -77,13 +77,11 @@ describe('administrator image detail with a Personal project context', () => {
 		await fireEvent.click(within(properties()).getByRole('button', { name: tc('table.sortColumn', { column: tc('table.value'), direction: tc('table.none') }) }));
 		await fireEvent.click(within(properties()).getByRole('button', { name: tc('table.sortColumn', { column: tc('table.value'), direction: tc('table.ascending') }) }));
 		await controller.loadImage();
-		await waitFor(() => expect(within(properties()).getByRole('searchbox')).toBeTruthy());
+		await waitFor(() => expect(activeFilters(properties())).toHaveLength(1));
+		expect(within(properties()).queryByRole('searchbox')).toBeNull();
 		expect(activeFilters(properties())).toHaveLength(1);
 		expect(controller.tableState('properties').state.filters).toEqual({ key: ['support_ticket'] });
 		expect(controller.tableState('properties').state.sort).toEqual({ key: 'value', direction: 'desc' });
-		await fireEvent.input(within(properties()).getByRole('searchbox'), { target: { value: '[' } });
-		await controller.loadImage();
-		expect(await screen.findByText(tc('table.regexError'))).toBeTruthy();
 		expect(boundary.patch).not.toHaveBeenCalled();
 		controller.reset();
 		expect(controller.tableState('properties')).toEqual({ search: '', state: { sort: null, filters: {} } });

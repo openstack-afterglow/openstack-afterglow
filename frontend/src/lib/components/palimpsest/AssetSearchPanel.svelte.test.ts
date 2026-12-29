@@ -62,11 +62,9 @@ afterEach(() => {
   else Reflect.deleteProperty(navigator, 'clipboard');
 });
 
-it('keeps source-wide name lookup in the package header and retains it with the independent regex on refresh', async () => {
+it('keeps source-wide name lookup in the package header and retains it on refresh', async () => {
   render(AssetSearchPanel, { identity, onGuide: vi.fn() });
   await screen.findByRole('heading', { name: pkg.name });
-  const regex = document.getElementById('asset-loaded-regex') as HTMLInputElement;
-  await fireEvent.input(regex, { target: { value: '^torch-training$' } });
   const section = screen.getByRole('heading', { name: assetText('source.packages') }).closest('section')!;
   const label = commonText('table.filterColumn', { column: assetText('name') });
   await fireEvent.click(within(section).getByRole('button', { name: label }));
@@ -80,7 +78,6 @@ it('keeps source-wide name lookup in the package header and retains it with the 
   await screen.findByRole('heading', { name: pkg.name });
   await fireEvent.click(screen.getByRole('button', { name: commonText('autoRefresh.refresh') }));
   await waitFor(() => expect(assetApi.packages).toHaveBeenLastCalledWith(expect.anything(), expect.any(AbortSignal), 'torch', undefined));
-  expect(regex.value).toBe('^torch-training$');
 });
 
 it('opens a real controller package selection, chooses its immutable version and offers safe executable local guidance', async () => {

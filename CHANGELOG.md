@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 오브젝트 스토리지, 이미지, VM 생성, Waygate, Palimpsest Hub의 목록에서 정규식 검색을 열 필터 또는 일반 텍스트 필터로 바꿨습니다. 서버 검색 범위와 페이지 이동은 유지합니다. (#212)
+- Object storage, image, VM creation, Waygate and Palimpsest Hub lists now use column or plain-text filters instead of regex boxes. Server search scope and pagination are unchanged. (#212)
+
 ## [1.58.41] - 2026-12-29 (UTC)
 
 ### Added
