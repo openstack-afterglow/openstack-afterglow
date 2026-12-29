@@ -50,6 +50,9 @@
 	const hasSelection = $derived(selectedIds.size > 0);
 	const partiallySelected = $derived(selectableIds.size > 0 && hasSelection && !allSelected);
 
+	/** Desktop headers in the order of the body cells, independent of the caller's column order. */
+	const COLUMN_KEYS = ['name', 'status', 'flavor', 'host', 'project', 'created', 'fixedIp', 'floatingIp'];
+
 	let expandedError = $state<string | null>(null);
 </script>
 
@@ -106,15 +109,13 @@
 						ariaLabel={t('instances.table.selectAll')}
 					/>
 				</th>
-				{#each view.columns as column (column.key)}
-					<TableColumnHeader {view} columnKey={column.key} />
+				{#each COLUMN_KEYS as columnKey (columnKey)}
+					<TableColumnHeader {view} {columnKey} />
 				{/each}
-				<TableColumnHeader {view} columnKey="fixedIp" />
-				<TableColumnHeader {view} columnKey="floatingIp" />
 			</tr>
 		</thead>
 		<tbody>
-			{#if !instances.length}<TablePlaceholderRow colspan={view.columns.length + 3}>{@render placeholder?.()}</TablePlaceholderRow>{/if}
+			{#if !instances.length}<TablePlaceholderRow colspan={COLUMN_KEYS.length + 1}>{@render placeholder?.()}</TablePlaceholderRow>{/if}
 			{#each instances as s, index (s.id)}
 				<tr
 					in:rowEnter out:rowExit use:rowChanged={s}

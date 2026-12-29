@@ -11,7 +11,7 @@ from sqlalchemy import and_, select
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_volume import GpuResidentVolume as Volume
 from app.services import gpu_reservations as base
-from app.services import gpu_resident, gpu_resident_ssh, gpu_resident_volume_guest, nova
+from app.services import gpu_resident, gpu_resident_ssh, gpu_resident_volume_guest, nova, space_policy
 from app.services.gpu_resident_volumes import PREFIX
 from app.services.work_dispatcher import DispatcherUnavailable, checkpoint, run_native
 
@@ -298,6 +298,8 @@ async def _advance(conn, resident, row, now):
 
 
 async def _one(row, resident, now):
+    if not await space_policy.allows_deferred_work(row.domain_id):
+        return
     try:
         if (
             not resident
@@ -352,8 +354,10 @@ async def _link_existing(now) -> None:
         bookings = {booking: (user, resident) for booking, user, resident in rows}
     _linked.intersection_update(bookings)
     for booking in sorted(bookings.keys() - _linked)[:4]:
-        _linked.add(booking)
         user, resident = bookings[booking]
+        if not await space_policy.allows_deferred_work(resident.domain_id):
+            continue
+        _linked.add(booking)
         try:
             await checkpoint()
             result = await gpu_resident_volume_guest.link_home(resident, user)

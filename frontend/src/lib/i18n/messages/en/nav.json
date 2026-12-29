@@ -181,5 +181,7 @@
 	"items.domainStats": "Domain statistics",
 	"items.accountApiAccess": "API credentials",
 	"items.gpuReservationsSearch": "GPU reservations HPC",
-	"items.iamQuotas": "Project quotas"
+	"items.iamQuotas": "Project quotas",
+	"spaceUnavailable.title": "Feature unavailable in this workspace",
+	"spaceUnavailable.body": "High-performance computing reservations and project or domain management are not available in personal projects or in the Personal and Accounts domains. Switch to an organization workspace to use these features."
 }

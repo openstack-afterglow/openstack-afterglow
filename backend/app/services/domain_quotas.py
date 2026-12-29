@@ -20,7 +20,7 @@ from sqlalchemy import select
 from app.api.common.errors import public_service_error
 from app.database import get_session_factory
 from app.models.domain_quotas import DomainQuotaOperation, DomainQuotaPolicy
-from app.services import domain_iam, identity_roles, keystone, quota_native
+from app.services import domain_iam, identity_roles, keystone, quota_native, space_policy
 from app.services.backup_quota import derive_backup_gigabytes
 from app.services.cache import invalidate
 
@@ -469,6 +469,8 @@ async def update_project(conn, project_id, values, *, domain_id=None, token_info
         native_domain = await project_domain(conn, project_id)
         if domain_id is not None and domain_id != native_domain:
             raise HTTPException(403, "quota_project_domain_mismatch")
+        # The system's own quota paths (enrollment policy, recovery) do not come through here.
+        await space_policy.require_domain_target(native_domain)
         return await _apply(conn, native_domain, project_id, values, lease=lease, expected=expected)
 
 

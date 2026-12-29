@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api import space_deps
 from app.api.common.errors import public_service_error
 from app.api.deps import get_admin_os_conn, get_token_info, require_admin
 from app.database import get_session
@@ -34,6 +35,8 @@ from app.services.domain_scope import invalidate_authority
 from app.services.login_monitoring import Window
 
 router = APIRouter(dependencies=[Depends(require_admin)])
+# Personal and Accounts domains have no members, managers, owner or monitoring page to manage.
+_MANAGED = [Depends(space_deps.require_managed_domain_path)]
 
 
 def _error(exc: Exception) -> HTTPException:
@@ -149,7 +152,7 @@ async def list_domains(conn=Depends(get_admin_os_conn)):
     return await _native(fetch)
 
 
-@router.get("/domains/{domain_id}/members")
+@router.get("/domains/{domain_id}/members", dependencies=_MANAGED)
 async def list_domain_members(domain_id: str, response: Response):
     """Membership candidates only; never widen home-domain credential administration."""
     response.headers["Cache-Control"] = "no-store, private"
@@ -167,7 +170,7 @@ async def list_domain_members(domain_id: str, response: Response):
         raise _error(exc) from exc
 
 
-@router.get("/domains/{domain_id}/invite-options")
+@router.get("/domains/{domain_id}/invite-options", dependencies=_MANAGED)
 async def domain_invite_options(domain_id: str, response: Response):
     response.headers["Cache-Control"] = "no-store, private"
     try:
@@ -176,7 +179,7 @@ async def domain_invite_options(domain_id: str, response: Response):
         raise _error(exc) from exc
 
 
-@router.post("/domains/{domain_id}/members", status_code=201)
+@router.post("/domains/{domain_id}/members", status_code=201, dependencies=_MANAGED)
 async def invite_domain_member(domain_id: str, req: InviteMemberRequest, token_info=Depends(get_token_info)):
     """Admit an existing user of another domain, optionally with roles on this domain's projects."""
     projects = {item.project_id: item.role for item in req.projects}
@@ -201,7 +204,7 @@ async def create_domain(req: CreateDomainRequest, conn=Depends(get_admin_os_conn
     return result
 
 
-@router.post("/domains/{domain_id}/default", status_code=201)
+@router.post("/domains/{domain_id}/default", status_code=201, dependencies=_MANAGED)
 async def bootstrap_domain_default(domain_id: str, req: BootstrapDefaultRequest, token_info=Depends(get_token_info)):
     result = await domain_projects.bootstrap_default(domain_id, creator_id=req.creator_id)
     await _audit(token_info, "domain.default.bootstrap", domain_id, creator_id=req.creator_id)
@@ -216,6 +219,8 @@ async def update_domain(
     attrs = req.model_dump(exclude_unset=True, exclude_none=True)
     if not attrs:
         raise HTTPException(422, "domain_invalid_input")
+    if attrs.keys() != {"enabled"}:
+        await space_deps.require_managed_domain_path(domain_id)
     if "enabled" in attrs:
         attrs["is_enabled"] = attrs.pop("enabled")
     if "name" in attrs:
@@ -289,7 +294,7 @@ async def update_domain(
     return result
 
 
-@router.get("/domains/{domain_id}/monitoring")
+@router.get("/domains/{domain_id}/monitoring", dependencies=_MANAGED)
 async def domain_monitoring_snapshot(domain_id: str, window: Window = Query("24h"), conn=Depends(get_admin_os_conn)):
     return await domain_monitoring.snapshot(conn, domain_id, window)
 
@@ -299,14 +304,14 @@ def _managers(conn, domain_id: str) -> dict:
     return domain_projects.managers(domain_id)
 
 
-@router.get("/domains/{domain_id}/managers")
+@router.get("/domains/{domain_id}/managers", dependencies=_MANAGED)
 async def list_domain_managers(domain_id: str, conn=Depends(get_admin_os_conn)):
     result = await _native(_managers, conn, domain_id)
     owner = await domain_owner.get(domain_id)
     return {**result, "owner_user_id": owner if owner in {row["user_id"] for row in result["items"]} else None}
 
 
-@router.put("/domains/{domain_id}/owner")
+@router.put("/domains/{domain_id}/owner", dependencies=_MANAGED)
 async def designate_domain_owner(
     domain_id: str, req: DesignateOwnerRequest, conn=Depends(get_admin_os_conn), token_info=Depends(get_token_info)
 ):
@@ -315,7 +320,7 @@ async def designate_domain_owner(
     return await domain_iam_grades.designate_owner(domain_id, req.user_id, token_info)
 
 
-@router.post("/domains/{domain_id}/managers", status_code=201)
+@router.post("/domains/{domain_id}/managers", status_code=201, dependencies=_MANAGED)
 async def grant_domain_manager(
     domain_id: str, req: ManagerRequest, conn=Depends(get_admin_os_conn), token_info=Depends(get_token_info)
 ):
@@ -324,7 +329,7 @@ async def grant_domain_manager(
     return await list_domain_managers(domain_id, conn)
 
 
-@router.delete("/domains/{domain_id}/managers", status_code=204)
+@router.delete("/domains/{domain_id}/managers", status_code=204, dependencies=_MANAGED)
 async def revoke_domain_manager(
     domain_id: str,
     user_id: str = Query(..., min_length=1),
@@ -339,14 +344,14 @@ async def revoke_domain_manager(
     await _audit(token_info, "domain.manager.revoke", domain_id, target_user_id=user_id, role_id=role_id)
 
 
-@router.get("/domains/{domain_id}/enrollment-operations")
+@router.get("/domains/{domain_id}/enrollment-operations", dependencies=_MANAGED)
 async def list_domain_enrollment_operations(
     domain_id: str, token_info=Depends(get_token_info), session: AsyncSession = Depends(get_session)
 ):
     return await domain_iam.list_invitations(token_info, session, operations=True, system_domain_id=domain_id)
 
 
-@router.delete("/domains/{domain_id}/enrollment-operations/{operation_id}", status_code=204)
+@router.delete("/domains/{domain_id}/enrollment-operations/{operation_id}", status_code=204, dependencies=_MANAGED)
 async def revoke_domain_enrollment_operation(
     domain_id: str, operation_id: str, token_info=Depends(get_token_info), session: AsyncSession = Depends(get_session)
 ):
@@ -358,7 +363,7 @@ class EnrollmentSettlementRequest(BaseModel):
     native_writes_settled: StrictBool
 
 
-@router.post("/domains/{domain_id}/enrollment-operations/{operation_id}/reconcile")
+@router.post("/domains/{domain_id}/enrollment-operations/{operation_id}/reconcile", dependencies=_MANAGED)
 async def settle_domain_enrollment_operation(
     domain_id: str,
     operation_id: str,

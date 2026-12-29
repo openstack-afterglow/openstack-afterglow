@@ -22,7 +22,7 @@
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 
-	let { domainId }: { domainId: string; domainName: string } = $props();
+	let { domainId, readOnly = false }: { domainId: string; domainName: string; readOnly?: boolean } = $props();
 
 	const projectId = $derived($page.params.id);
 	const token = $derived($auth.token ?? undefined);
@@ -36,13 +36,14 @@
 	let membersError = $state('');
 	let loadGeneration = 0;
 	let tab = $state<'overview' | 'members' | 'activity'>('overview');
-	const readOwner = $derived(JSON.stringify([projectId, domainId, $auth.sessionId, $auth.userId, $auth.identityDomainId, $auth.domainId, adminProjectId, $auth.isSystemAdmin, $auth.isDomainManager, !!token]));
+	const readOwner = $derived(JSON.stringify([projectId, domainId, readOnly, $auth.sessionId, $auth.userId, $auth.identityDomainId, $auth.domainId, adminProjectId, $auth.isSystemAdmin, $auth.isDomainManager, !!token]));
 	let previousOwner = '';
 
 	$effect(() => {
 		const owner = readOwner;
 		const requestProjectId = untrack(() => projectId);
 		const requestDomain = untrack(() => domainId);
+		const inspectOnly = untrack(() => readOnly);
 		const requestToken = token;
 		const requestAdminProjectId = adminProjectId;
 		const generation = ++loadGeneration;
@@ -67,6 +68,7 @@
 				if (value.id !== requestProjectId || value.domain_id !== requestDomain) throw new Error('foreign domain');
 				project = value;
 				loading = false;
+				if (inspectOnly) return;
 				try {
 					const value = await api.get<Member[]>(`${path}/members${query}`, requestToken, requestAdminProjectId);
 					if (owns()) members = value;
@@ -111,13 +113,13 @@
 		{#if loading}<LoadingState variant="inline" label={t('state.loading')} />{/if}
 		<PageHeader breadcrumb={t('projectDetail.breadcrumb')} title={project.name} subtitle={t('projectDetail.subtitle')}>
 			{#snippet actions()}
-				<a class="text-sm text-ink-1 underline hover:text-ink-0" href={`/admin/quotas?domain=${encodeURIComponent(domainId)}&project=${encodeURIComponent(project!.id)}`}>{t('projectTable.quota')}</a>
+				{#if !readOnly}<a class="text-sm text-ink-1 underline hover:text-ink-0" href={`/admin/quotas?domain=${encodeURIComponent(domainId)}&project=${encodeURIComponent(project!.id)}`}>{t('projectTable.quota')}</a>{/if}
 				<a href={`/admin/projects?domain_id=${encodeURIComponent(domainId)}`} class="text-sm text-ink-2 hover:text-ink-0 transition-colors">{t('projectDetail.back')}</a>
 			{/snippet}
 		</PageHeader>
 
 		<!-- 탭 -->
-		<div class="flex gap-1 border-b border-line">
+		{#if !readOnly}<div class="flex gap-1 border-b border-line">
 			{#each [['overview', 'projectDetail.overviewTab'], ['members', 'projectDetail.membersTab'], ['activity', 'projectDetail.activityTab']] as [key, labelKey]}
 				<button
 					onclick={() => tab = key as typeof tab}
@@ -128,8 +130,10 @@
 			{/each}
 		</div>
 
+		{/if}
+
 		<!-- 개요 탭 -->
-		{#if tab === 'overview'}
+		{#if readOnly || tab === 'overview'}
 			<div class="bg-surface-base border border-line rounded-lg p-5 space-y-4">
 				<dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 					<div>

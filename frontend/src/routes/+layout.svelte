@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSeparatedSpace } from '$lib/stores/separatedSpace';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/stores';
@@ -289,7 +290,7 @@
 		});
 	}));
 	const bookingOwner = derived([auth, authReady], ([state, ready]) =>
-		ready && state.token && state.userId && state.projectId && state.domainId
+		ready && !isSeparatedSpace(state) && state.token && state.userId && state.projectId && state.domainId
 			? { user: state.userId, session: state.sessionId, project: state.projectId, domain: state.domainId } : null);
 	$effect(() => {
 		if (!showAppChrome || mockup.active || isMockAuthActive()) return;

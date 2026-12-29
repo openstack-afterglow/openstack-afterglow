@@ -20,6 +20,7 @@ from app.services import (
     gpu_resident_package_inventory,
     gpu_resident_ssh,
     mail_delivery,
+    space_policy,
 )
 from app.services import gpu_package_requests as requests
 from app.services import gpu_reservations as base
@@ -210,6 +211,8 @@ async def _denied(row) -> str | None:
 
 
 async def _one(row, resident, now) -> None:
+    if not await space_policy.allows_deferred_work(resident.domain_id):
+        return
     if row.step == "queued" and not await _begin(row, resident, now):
         return
     if (

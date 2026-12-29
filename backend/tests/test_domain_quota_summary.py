@@ -106,9 +106,8 @@ async def test_lists_every_domain_with_limit_allocation_and_use(world):
     assert research["allocated"] == {"cores": 4, "ram": 8192, "gigabytes": 20, "instances": 6}  # disabled counts
     assert research["in_use"]["cores"] == 0 and research["unread_projects"] == 0
     assert rows["empty"]["state"] == "ready" and rows["empty"]["allocated"]["cores"] == 0
-    for reserved in ("accounts", "personal"):
-        assert rows[reserved]["state"] == "unmanaged" and rows[reserved]["managed"] is False
-        assert rows[reserved]["allocated"] is None
+    # System spaces offer no quota management and are not listed.
+    assert not {"accounts", "personal"} & set(rows)
     world.connection.close.assert_called()
 
 
@@ -219,28 +218,16 @@ async def test_a_project_edit_drops_the_cached_totals_of_its_domain(world, monke
 
 
 @pytest.mark.asyncio
-async def test_project_page_serves_the_personal_domain_and_is_bounded(world):
-    response = await world.client.get(f"{ROOT}/personal/projects")
-    assert response.json()["items"] == [
-        {
-            "id": "me",
-            "name": "ME",
-            "enabled": True,
-            "quotas": {
-                "cores": {"limit": 4, "in_use": 0, "reserved": 0},
-                "ram": {"limit": 8192, "in_use": 0, "reserved": 0},
-                "gigabytes": {"limit": 50, "in_use": 0, "reserved": 0},
-                "instances": {"limit": 3, "in_use": 0, "reserved": 0},
-            },
-        }
-    ]
+async def test_project_page_is_bounded_and_refuses_system_spaces(world):
     second = (await world.client.get(f"{ROOT}/{DOMAIN}/projects?offset=1&limit=1")).json()
     assert second["total"] == 2 and [row["id"] for row in second["items"]] == ["b"]
-    del world.budget.limits["me"]["ram"]
-    unread = (await world.client.get(f"{ROOT}/personal/projects")).json()
+    del world.budget.limits["b"]["ram"]
+    unread = (await world.client.get(f"{ROOT}/{DOMAIN}/projects?offset=1&limit=1")).json()
     assert unread["items"][0]["quotas"]["ram"] is None
-    assert (await world.client.get(f"{ROOT}/personal/projects?limit=51")).status_code == 422
-    assert (await world.client.get(f"{ROOT}/accounts/projects")).status_code == 403
+    assert (await world.client.get(f"{ROOT}/{DOMAIN}/projects?limit=51")).status_code == 422
+    for reserved in ("accounts", "personal"):
+        refused = await world.client.get(f"{ROOT}/{reserved}/projects")
+        assert refused.status_code == 403 and refused.json()["detail"] == "space_feature_unavailable"
     assert (await world.client.get(f"{ROOT}/other/projects")).status_code == 404
 
 

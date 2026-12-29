@@ -73,7 +73,7 @@
  <TableColumnHeader {view} columnKey="name" /><TableColumnHeader {view} columnKey="status" /><TableColumnHeader {view} columnKey="size" /><th>{t('backupGroups.origin')}</th><th>{t('backupGroups.method')}</th><th>{t('backupGroups.creator')}</th><TableColumnHeader {view} columnKey="created" /><th class="text-right py-3">{t('backupListTable.actions')}</th>
 </tr></thead><tbody class="motion-stagger">
 	{#if backups.length === 0}
-		<TablePlaceholderRow colspan={8}>{@render tableState()}</TablePlaceholderRow>
+		<TablePlaceholderRow colspan={9}>{@render tableState()}</TablePlaceholderRow>
 	{/if}
 
  {#each backups as backup (backup.id)}

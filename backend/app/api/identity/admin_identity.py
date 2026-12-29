@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api import space_deps
 from app.api.common.errors import public_service_error
 from app.api.deps import CacheMode, cache_mode, get_admin_os_conn, get_token_info, require_admin
 from app.database import get_session
@@ -37,6 +38,7 @@ from app.services import (
     project_service,
     quota_native,
     session_store,
+    space_policy,
 )
 from app.services import login_guard as _login_guard
 from app.services.cache import cached_call, invalidate, ttl_slow
@@ -1002,6 +1004,9 @@ async def update_project(
                 project_id, attrs=req.model_dump(exclude_none=True), project=project
             )
             await project_ownership_journal.assert_resolved(project_id)
+            if req.name is not None or req.description is not None:
+                # Suspending a system space stays possible; editing its settings does not.
+                await space_policy.require_domain_target(identity_roles._field(project, "domain_id"))
             if req.enabled is True:
                 await project_service.assert_project_activation_safe(project_id)
                 await domain_quotas.assert_project_allocation(
@@ -1214,7 +1219,14 @@ async def delete_project(
         await _delete_project_under_lease(conn, provider_conn, project_id, lease)
 
 
-@router.get("/projects/{project_id}/members", dependencies=[Depends(require_admin), Depends(_selected_objects)])
+@router.get(
+    "/projects/{project_id}/members",
+    dependencies=[
+        Depends(require_admin),
+        Depends(_selected_objects),
+        Depends(space_deps.require_managed_project_path),
+    ],
+)
 async def list_project_members(
     project_id: str,
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
@@ -1350,6 +1362,7 @@ async def update_project_compute_policy(
     token_info: dict = Depends(require_admin),
 ):
     """Apply compute and GPU quotas without changing native flavor access."""
+    await space_policy.require_project_target(project_id)
     from app.services.gpu_quota import (
         delete_project_gpu_quota,
         set_project_gpu_quota,
@@ -1413,7 +1426,14 @@ async def get_project_quotas(
     return await quota_native.read_project(conn, project_id)
 
 
-@router.put("/quotas/{project_id}", dependencies=[Depends(require_admin), Depends(_selected_objects)])
+@router.put(
+    "/quotas/{project_id}",
+    dependencies=[
+        Depends(require_admin),
+        Depends(_selected_objects),
+        Depends(space_deps.require_managed_project_path),
+    ],
+)
 async def update_project_quotas(
     project_id: str,
     req: QuotaUpdateRequest,
@@ -1741,6 +1761,7 @@ async def assign_role(
     token_info: dict = Depends(get_token_info),
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
+    await space_policy.require_project_target(req.project_id)
     return await identity_roles.change_project_assignment(
         conn, token_info, req.project_id, req.role_id, user_id=req.user_id
     )
@@ -1771,6 +1792,7 @@ async def assign_group_role(
     token_info: dict = Depends(get_token_info),
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
+    await space_policy.require_project_target(req.project_id)
     return await identity_roles.change_project_assignment(
         conn, token_info, req.project_id, req.role_id, group_id=req.group_id
     )

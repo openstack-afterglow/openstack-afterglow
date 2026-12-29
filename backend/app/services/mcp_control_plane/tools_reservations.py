@@ -22,6 +22,7 @@ from app.services import (
     gpu_reservations,
     gpu_resident,
     gpu_resident_status,
+    space_policy,
 )
 from app.services.mcp_control_plane.registry_types import (
     ConsumerCloudContext,
@@ -131,12 +132,18 @@ async def _actor(context: ConsumerCloudContext, *, write: bool = False):
                 "username": conn._afterglow_username,
                 "roles": conn._afterglow_roles,
             }
+            await space_policy.require_principal(actor)
             if write:
                 require_project_write(actor)
             yield conn, actor
     except HTTPException as exc:
         code = exc.detail
-        if not isinstance(code, str) or not code.startswith("gpu_") or not code.isascii() or not code.isidentifier():
+        if (
+            not isinstance(code, str)
+            or not code.startswith(("gpu_", "space_"))
+            or not code.isascii()
+            or not code.isidentifier()
+        ):
             code = "request_denied"
         raise ValueError(f"Reservation request refused: {code}") from None
 
@@ -330,6 +337,39 @@ async def _add_key_preview(context: ConsumerCloudContext, args: AddKey) -> McpMu
     )
 
 
+async def _finish(context: ConsumerCloudContext, args: BookingId) -> Booking:
+    async with _actor(context, write=True) as (conn, actor):
+        return _booking(await gpu_reservations.finish_reservation(conn, actor, str(args.reservation_id)))
+
+
+async def _finish_preview(context: ConsumerCloudContext, args: BookingId) -> McpMutationPreview:
+    async with _actor(context, write=True) as (_, actor):
+        row = await _own(actor, args)
+        status = row["status"]
+        if status in gpu_reservations._TERMINAL:
+            raise ValueError("Reservation request refused: gpu_reservation_already_ended")
+        if datetime.now(UTC) < datetime.fromisoformat(row["starts_at"]):
+            raise ValueError(
+                "Reservation request refused: gpu_reservation_not_started (cancel a booking that has not started)"
+            )
+        # A resident booking past its start may still wait for its login. Its instance ID is hidden for an
+        # external server or another project, so only the service can judge a running resident booking.
+        resident = row["mode"] == "resident"
+        if not (resident and status in gpu_reservations._EDITABLE) and (
+            status not in {"active", "starting"} or (not resident and row["instance_id"] is None)
+        ):
+            raise ValueError("Reservation request refused: gpu_reservation_not_active")
+    return McpMutationPreview(
+        resource_identity=row["reservation_id"],
+        current_state=status,
+        intended_transition="End this running booking now",
+        dependent_resources=[],
+        destructive=True,
+        estimated_effect="The booking ends now and its remaining time is released; it cannot be resumed.",
+        fingerprint=row["revision"],
+    )
+
+
 async def _create_preview(context: ConsumerCloudContext, args: Create) -> McpMutationPreview:
     async with _actor(context, write=True) as (_, actor):
         gpu_reservations.require_step(args.booking.starts_at, args.booking.ends_at)
@@ -489,5 +529,15 @@ ENTRIES = (
         _add_key_preview,
         output=BookingKeys,
         version=4,
+    ),
+    _write(
+        "finish",
+        "End your own running booking now. Choose its reservation_id from afterglow_reservation_mine_list. "
+        "A booking of another person is reported as gpu_reservation_not_found.",
+        BookingId,
+        _finish,
+        _finish_preview,
+        destructive=True,
+        version=5,
     ),
 )

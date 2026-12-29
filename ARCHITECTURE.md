@@ -2,6 +2,8 @@
 
 ## Overview
 
+**Desktop table columns (source/local):** A table component that owns its body cells also names its `TableColumnHeader` keys in that cell order (`AdminInstanceTable`); it does not append headers to `view.columns`. Placeholder rows span every header. `TableHeaderCellAlignment.test.ts` renders the instance, volume backup and volume snapshot tables and checks header/cell count and order.
+
 **Image Studio 갤러리 (source/local):** `/dashboard/chat/images`는 채팅처럼 full-bleed인 사진 보기다. `ImageGallery.svelte`가 `mine`/`shared` 탭, 저장된 `width`/`height`(없으면 요청 크기, 그다음 1:1 — `galleryLayout.ts`)로 자리를 먼저 잡는 justified row 격자, 뷰별 cursor 페이지 캐시(탭 전환은 다시 조회하지 않음)와 상세 화면을 소유한다. `ImageStudio.svelte`는 실행 상태 기계와 composer를 소유하고 현재 실행·이 브라우저의 다른 작업을 `lead` snippet 타일로 격자에 넣는다. composer는 하단 dock과 중앙 modal(`use:dialogFocus`)이 같은 DOM 노드이며 textarea를 바꾸지 않는다. 이미지 바이트는 페이지 하나의 `imageCache.ts`(동시 4건, 화면 400px 안에서만 요청, 대기자가 없으면 취소, object URL LRU 240)를 지나며 로그인·프로젝트 전환·권한 철회 때 전부 revoke한다. 표시할 파일은 `imageStudio.ts`의 `imageRendition` 하나가 정한다. 응답에 `thumbnail_url`/`preview_url`이 있으면(Lumen의 이미지 variant) 격자·작업 타일은 `?variant=thumb`, 상세와 새 결과는 `?variant=preview`, 저장은 원본이고, 없거나 요청이 거절되면 원본을 쓴다. 이미지 요청은 `cache` 옵션 없이 보낸다. Lumen BFF는 갤러리 자산·자산 다운로드 GET에만 `If-None-Match`를 추가로 전달하고, 갤러리 자산의 200/304가 `private`(`no-store`·`public` 없음)일 때만 상위 `Cache-Control`·`ETag`·`Vary`를 유지한다(목록·오류·그 밖은 `no-store`). 따라서 공유 해제·삭제는 이미 받은 브라우저에 상위 `max-age`(Lumen 1시간)만큼 늦게 반영될 수 있다. 영상 생성·영상 갤러리는 없다.
 
 **생성 이미지 대기·도착 효과 (source/local):** `frontend/src/lib/imageEffect/`가 설정(`config.ts`: 기본 조합 `fbm`+`halftone`, 패턴·리빌 각 9종), 패턴 필드(`patterns.ts`), WebGL 2 셰이더(`renderer.ts`), 단일 애니메이션 루프(`stage.ts`)와 WebGL 2 없는 2D/CSS 경로(`fallback.ts`)를 소유한다. 화면 경계는 `ImageEffectBox.svelte` 하나이며 채팅(`ChatImageProgress`, `GeneratedImagePreview`)과 Image Studio(대기 타일, 이 화면에서 요청한 결과)가 사용한다. Image Studio의 완성된 갤러리·복원·상세 이미지는 효과 없이 `LazyImage`를 쓴다. 페이지의 WebGL 2 context 하나가 화면 밖 canvas에 그린 결과를 상자별 2D canvas로 복사하고, 화면 밖 상자는 그리지 않으며, 도착이 끝난 상자는 canvas와 texture를 해제해 `<img>`만 남긴다. 상태는 기존 run journal과 Image Studio run에서만 파생하며 백엔드·API·Lumen 계약은 바뀌지 않는다. 조정 패널은 `dashboard/chat/+layout.svelte`의 `dev` 분기에서만 동적 import한다.
@@ -728,6 +730,12 @@ graph LR
 
 ### 도메인 권위·관리자와 사용자 IAM
 
+#### 분리 시스템 공간의 기능 제한 (#206)
+
+`services/space_policy.py`는 설정에 고정된 정확한 도메인 ID를 우선하고, 그 외에는 서버가 확인한 Keystone 도메인 종류를 사용한다. 개인 프로젝트는 네이티브 프로젝트가 속한 Personal 도메인으로 판정한다. Keystone의 예약된 네이티브 이름은 기존 종류 판별의 호환 보호 장치이며 수정 가능한 표시명은 근거가 아니다. 분류할 수 없는 대상에는 기능 실행을 허용하지 않는다.
+
+`/api/v1/gpu-reservations` 하위 라우트, GPU 쿼터 요청과 예약 MCP 도구, 일반 프로젝트·도메인 IAM에는 같은 경계를 적용한다. 관리자 컴퓨트 풀 API는 조회와 변경 모두 대상 도메인을 확인하고, 조직의 삭제된 프로젝트 할당 정리는 네이티브 부재 증명을 거쳐 유지한다. 저장된 예약·설치 작업의 재실행도 서버 생성·접근 부여·연장 전에 다시 확인한다. 이미 열린 접근의 회수, 대여 자원의 반환과 명시적 정리, 시스템 관리자 인벤토리와 기존 복구 제어는 유지한다. 일반 VM·볼륨·네트워크와 개인 프로젝트의 사용자용 표시명은 이 기능 게이트에 포함되지 않는다.
+
 Keystone 계정의 canonical `identity_domain_id`는 변경 불가 로그인·정책 origin이며, `domain_id`는 명시적으로 선택한 작업 도메인이다. 하나의 계정이 현재 native 멤버십을 가진 여러 활성 도메인에 접근할 수 있지만 기존 계정 이동·복제·비밀번호 재설정은 없다. `GET /auth/domains`와 읽기 전용 `/auth/workspaces?domain_id=UUID`는 현재 소속 도메인과 정확한 접근 가능 프로젝트만 반환한다. 목록 탐색은 세션·native grant를 변경하지 않고 system-admin 전체 관측 권한도 selector 우회가 아니다. `POST /auth/token/workspace`는 선택한 도메인·프로젝트를 한 번에 검증·회전하며 기존 domain/project 전환 API는 각 소비자 계약을 유지한다. Project inventory와 저장된 MCP credential은 정확한 사용자·대상 프로젝트·선택 도메인을 검증하며 계정 소속과 프로젝트 도메인이 같다고 가정하지 않는다. 전체 cloud inventory는 별도 verified system-admin 경로다.
 
 사용자 콘솔의 관리자 identity도 같은 실제 domain/project membership 경계를 사용한다. `auth._workspace_context`는 전역 관측 예외와 별개로 native 가입을 요구하고 `/auth/projects`·recent도 fresh workspace directory를 재사용한다. 사용자 scope commit·remember-last-workspace 저장/복원은 system-admin을 membership으로 대체하지 않으며 철회된 대상은 개인 primary로 돌아간다. 관리자 global header/drawer에는 workspace switcher가 없고 page-local inventory/target filters만 남긴다. 사용자 chooser는 immutable identity home을 표시하지 않고 command palette·프로젝트 관리 UI·공유 자원 action도 사용자 surface의 실제 project authority로 노출한다.
@@ -1213,7 +1221,7 @@ Browser access/refresh 검증은 `jwt_service`의 `algorithms=["HS256"]` 단일 
 
 ### 개인 MCP 연결·공개 리소스
 
-**MCP 예약 카탈로그 (source/local):** SQL 144는 `mcp_delegated_grants.catalogue_version`의 기본값을 1로 두고 새 개인 키 및 OAuth 동의만 2로 발급한다. 갱신은 버전을 바꾸지 않는다. 카탈로그 1의 도구 목록과 커서를 유지하며 `afterglow_capabilities_get`·initialize는 새 기능을 안내한다. 카탈로그 2의 예약 도구는 승인 프로젝트와 현재 native 역할을 확인하고 웹 예약 서비스를 공유한다. 조회에는 다른 사용자의 예약·접속 식별 정보를 내보내지 않으며, 변경은 기존 `mcp:write`, 프로젝트별 작업 동의, 미리보기·확정 및 원장을 거친다. Lumen 내장 기본 위임(`mcp_control_plane/defaults.py`)은 버전을 지정하지 않아 1로 남는다.
+**MCP 예약 카탈로그 (source/local):** SQL 144는 `mcp_delegated_grants.catalogue_version`의 기본값을 1로 두고 새 개인 키 및 OAuth 동의만 2로 발급한다. 갱신은 버전을 바꾸지 않는다. 카탈로그 1의 도구 목록과 커서를 유지하며 `afterglow_capabilities_get`·initialize는 새 기능을 안내한다. 카탈로그 2의 예약 도구는 승인 프로젝트와 현재 native 역할을 확인하고 웹 예약 서비스를 공유한다. 조회에는 다른 사용자의 예약·접속 식별 정보를 내보내지 않으며, 변경은 기존 `mcp:write`, 프로젝트별 작업 동의, 미리보기·확정 및 원장을 거친다. Lumen 내장 기본 위임(`mcp_control_plane/defaults.py`)은 버전을 지정하지 않아 1로 남는다. 카탈로그 5의 `afterglow_reservation_finish`는 `POST /gpu-reservations/{id}/finish`와 같은 `finish_reservation`(본인 예약만, 활동 기록 `gpu.reservation_finish`)을 호출하고 `update` 동의·미리보기·원장을 거친다. 새 개인 키·OAuth 동의는 최신 카탈로그 버전으로 발급한다.
 
 외부 AI → Afterglow의 inbound Streamable HTTP는 `mcp.public_url`이 지정되면 그 URL 자체를 리소스로 사용한다. DMSLAB의 요청 공개 주소는 `https://cloud.dmslab.re.kr/mcp`이며 같은 dashboard host의 `/mcp` exact·`/mcp/` 경계와 `/.well-known/` discovery를 backend로 전달한다. `/mcpevil`과 frontend 동의 화면 `/oauth/mcp/authorize`는 이 routing에 포함하지 않는다. Explicit root resource는 dedicated host에서만 exact `/`·`/oauth/` 경로를 backend로 전달하며 shared web/API host 전체를 빼앗지 않는다. Unset 설정은 기존 public API base의 `/api/v1/mcp`를 따른다. Helm·생성 Kubernetes·Kolla·canonical Compose proxy는 rewrite/credential redirect 없이 이 경계를 보존한다.
 
@@ -2800,9 +2808,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "abae1f6921b2995f0a18d9fb8c1d377506f1e2a39910296b638b1f009a8f1295",
-  "reviewed_at": "2026-12-29T08:47:48Z",
-  "summary": "Release 1.58.40: cancelled bookings, adding an SSH key to a booking, tutorial button"
+  "source_sha256": "068617d0fe887a7f1b8478287155a675585a254d8760cb794f5ccf77dd41b51a",
+  "reviewed_at": "2026-12-29T11:26:14Z",
+  "summary": "Release 1.58.41: space gating, MCP finish, table header order"
 }
 ```
 <!-- architecture-review:end -->

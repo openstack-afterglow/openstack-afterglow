@@ -258,6 +258,7 @@ async def test_scheduler_launch_check_begins_at_ten_minute_boundary(monkeypatch)
         (timedelta(minutes=10, seconds=1), 0),
     ):
         row = SimpleNamespace(
+            domain_id="domain-a",
             reservation_id=str(uuid4()),
             status="scheduled",
             starts_at=(NOW + lead).replace(tzinfo=None),

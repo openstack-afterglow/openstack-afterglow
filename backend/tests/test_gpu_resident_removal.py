@@ -13,7 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from openstack.exceptions import HttpException
 from sqlalchemy import delete, select
 
-from app.api import deps
+from app.api import deps, space_deps
 from app.api.compute import gpu_reservations as routes
 from app.models.activity import ActivityLog
 from app.models.db import GpuResidentInstance
@@ -452,6 +452,7 @@ async def test_the_endpoint_accepts_no_body_and_refuses_a_loose_one(env):
     app = FastAPI()
     app.include_router(routes.router)
     app.dependency_overrides[deps.require_domain_manager] = lambda: MANAGER
+    app.dependency_overrides[space_deps.require_reservation_space] = lambda: None
     path = f"/gpu-reservations/resident-instances/{RID}"
     async with AsyncClient(transport=ASGITransport(app), base_url="http://test") as client:
         shown = (await client.get(path + "/removal")).json()

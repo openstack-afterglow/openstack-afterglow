@@ -75,6 +75,7 @@ def cloud(monkeypatch):
         delete_status=204,
         read_error=None,
         domain_manager=False,
+        domain_kind="organization",
         project_domain_id=DOMAIN,
         effective=_assignment(USER, "project_admin") + _assignment("z-user", "project_member"),
         direct=[],
@@ -129,7 +130,7 @@ def cloud(monkeypatch):
     monkeypatch.setattr(
         domain_scope,
         "domain_context",
-        lambda *_: {"is_domain_manager": state.domain_manager, "domain_kind": "organization"},
+        lambda *_: {"is_domain_manager": state.domain_manager, "domain_kind": state.domain_kind},
     )
 
     @asynccontextmanager
@@ -196,6 +197,15 @@ async def test_members_only_expose_effective_roles_and_bound_user_reads(cloud):
         "members": [{"user_id": USER, "username": f"name:{USER}", "roles": ["project_admin", "project_member"]}]
     }
     assert cloud.user_requests == [USER]
+
+
+@pytest.mark.parametrize("kind", ["personal", "account"])
+async def test_members_refuse_a_system_workspace_even_with_project_admin(cloud, kind):
+    cloud.domain_kind = kind
+    with pytest.raises(ValueError, match="Keystone access is denied"):
+        await MEMBERS.handler(cloud.context, MEMBERS.arguments())
+    assert cloud.project_requests == [PROJECT]
+    assert cloud.user_requests == []
 
 
 @pytest.mark.parametrize("roles", [["member"], ["admin"], ["project_member"], ["PROJECT_ADMIN"]])

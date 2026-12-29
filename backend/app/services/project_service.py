@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.models.db import ProjectRole
-from app.services import activity, backup_system_account, cache, identity_roles, keystone
+from app.services import activity, backup_system_account, cache, identity_roles, keystone, space_policy
 from app.services.cache import keys
 from app.services.service_permissions import ROLE_PRESETS
 
@@ -46,16 +46,12 @@ async def create_project_for_user(
     from app.services.domain_scope import assert_domain_resource
 
     assert_domain_resource(domain_id, domain["id"])
-    from app.services import account_spaces
 
     if domain.get("kind") == "account":
         raise HTTPException(403, "account_domain_is_identity_only")
     if domain.get("kind") == "personal":
-        if name:
-            raise HTTPException(422, "personal_project_name_is_generated")
-        if not await can_create_project(user_id, domain_id):
-            raise HTTPException(403, "Personal project creation requires current personal membership")
-        return await account_spaces.create_personal_project(user_id, description=description)
+        # Only the system creates personal projects (signup and first login).
+        raise HTTPException(403, space_policy.UNAVAILABLE)
     if not name:
         raise HTTPException(422, "프로젝트 이름을 입력하세요")
     if not await can_create_project(user_id, domain["id"]):
@@ -385,11 +381,9 @@ async def _domain_access(
             raise identity_roles._unavailable("Identity domain is unavailable")
         await backup_system_account.assert_not_system_account(user_id, conn=ks, user=user)
     context = await _provider_call(domain_context, token_info["user_id"], domain_id)
-    if context.get("domain_kind") == "personal":
-        if identity_roles._field(project, "afterglow_personal_user_id") != token_info["user_id"]:
-            raise HTTPException(403, "personal_project_owner_required")
-        if user_id is not None and user_id != token_info["user_id"]:
-            raise HTTPException(403, "personal_project_membership_is_private")
+    if context.get("domain_kind") in {"account", "personal"}:
+        # Members, ownership and deletion are not features of a personal project.
+        raise HTTPException(403, space_policy.UNAVAILABLE)
     if not domain_management:
         if not context["is_domain_manager"]:
             _check_scope(project_id, token_info)
@@ -916,11 +910,8 @@ async def can_create_project(user_id: str, domain_id: str, *, operation=None) ->
             return await can_create_project(user_id, domain_id, operation=operation)
     try:
         context = await operation.run(domain_context, user_id, domain_id, operation=operation)
-        if context.get("domain_kind") == "personal":
-            from app.services.account_spaces import personal_project
-
-            project = await operation.run(personal_project, user_id, operation=operation)
-            return project is not None and project.get("enabled") is True
+        if context.get("domain_kind") in {"account", "personal"}:
+            return False
         return context["is_domain_manager"] is True
     except Exception as exc:
         raise identity_roles._provider_error(exc) from exc
