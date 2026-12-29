@@ -2812,9 +2812,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "13ace4bd3e8a1f9c340bd0c39a6229078363197c5d354c2469331c8580155bf3",
-  "reviewed_at": "2026-12-29T16:57:06Z",
-  "summary": "Verify package cursor and image repository retention with column controls"
+  "source_sha256": "d13acf93490ce030417e69be2a3364499db10abc45fee2bbbee4e822d1626b26",
+  "reviewed_at": "2026-12-29T16:59:07Z",
+  "summary": "Review removal of local catalogue regex while preserving provider name and digest query"
 }
 ```
 <!-- architecture-review:end -->
