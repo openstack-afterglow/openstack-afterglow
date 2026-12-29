@@ -2810,9 +2810,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fe612f12d52e4ea202029fbffb98c8a9eb2332d44ea440a28451c790f9a2c850",
-  "reviewed_at": "2026-12-29T17:22:23Z",
-  "summary": "Regenerated release notes data"
+  "source_sha256": "c9763e3f90774597373ba8282ac15da2e904927ea16abcaa402ce37802b4d9c3",
+  "reviewed_at": "2026-12-29T17:29:48Z",
+  "summary": "Restore tab indentation of tutorial message catalogs"
 }
 ```
 <!-- architecture-review:end -->
