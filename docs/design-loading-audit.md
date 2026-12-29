@@ -51,13 +51,18 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/file-storage/[id]`: share and access-rule refreshes have independent queues in the same route/owner boundary. A slow share read does not hide the rules or block their next poll. Rule mutations remain fenced by the current share and update the two areas independently. Settled data remains on refresh errors, and the numeric share size uses the shared reel.
 - Verified the access-rule header and cells in target, permission, status, access key, actions order (five columns). Other dynamic/child-row compositions and semantic order still require a separate review. A static AST scan found no duplicate column keys or width mismatches among the 93 fixed headers and 158 statically countable rows it could compare, out of 169 non-topology tables.
 
-## Remaining (144) — inventory, not a compliance finding for every page
+## Issue #212 follow-up: cluster detail
+
+- `/dashboard/containers/clusters/[id]`: after metadata confirms a stack exists, the visible resources or events tab polls in its own lane. Slow tab reads do not block detail polling. Tabs, first-load content card, and table headers stay in place; failed refreshes leave settled rows intact. The resource count uses the localized reel only after a successful read. Scope/route changes cancel reads and discard late replies.
+- Regression tests compare resource columns with loading and populated rows, cover a blocked sibling poll, and reject an old project response.
+
+## Remaining (143) — inventory, not a compliance finding for every page
 
 1. Project details and drawers, then remaining inventory: cluster details, object browser/admin inventory, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
 2. Usage report, observability, topology and admin resource pages: replace full-content art with local bodies, keep metrics on period changes, and use numeric props instead of formatted placeholder strings.
 3. Then IAM/settings, notifications, chat and outside-dashboard routes. Separate intentional standalone auth/redirect states from loading that replaces available chrome. Coordinate the admin auth gate with the layout owner rather than showing private content before authorization.
 
-### Dashboard (48)
+### Dashboard (47)
 
 - `/dashboard/account`
 - `/dashboard/account/activity`
@@ -78,7 +83,6 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/chat/tools`
 - `/dashboard/compute/instances/[id]`
 - `/dashboard/compute/instances/[id]/console-log`
-- `/dashboard/containers/clusters/[id]`
 - `/dashboard/database/instances`
 - `/dashboard/database/instances/[id]`
 - `/dashboard/drover`

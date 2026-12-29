@@ -2298,6 +2298,8 @@ UTC 표시 후속 scoped review는 같은28개 overlay의 실제 현재 source�
 
 프로젝트 버킷 목록은 `authDisplayContext`의 논리 소유자마다 활성 목록·휴지통·계정 통계를 별도 읽기 lane으로 유지한다. 공유 polling 설정은 요청을 시작할 뿐 응답을 기다리지 않으며, 각 lane만 중복 조회를 합친다. 소유자가 바뀌면 이전 응답과 대기 갱신을 폐기하고, 같은 소유자의 갱신 실패는 마지막 성공 수치를 지우지 않는다.
 
+K3s 클러스터 상세의 메타데이터·스택 리소스·이벤트는 별도 갱신 lane을 사용한다. 메타데이터에서 스택 존재를 확인한 뒤에만 탭을 요청하고, 자동 갱신 scheduler는 lane 완료를 기다리지 않는다. 리소스 경로·논리 소유자 변경은 이전 읽기를 중단하고 늦은 할당을 막는다.
+
 파일 스토리지 상세는 정보와 접근 규칙을 별도 coalesced queue로 읽는다. 규칙 API의 서버 소유권 검사를 그대로 사용하고, 상세 정보 확인 전에는 쓰기 조작을 비활성화한다. 경로/논리 소유자 변경은 두 응답과 읽기 대기를 함께 무효화한다. 상세 읽기의 experience 기록은 규칙 읽기를 기다리지 않는다.
 
 ### 오브젝트 업로드 검사와 그리드 탐색기
@@ -2812,9 +2814,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d13acf93490ce030417e69be2a3364499db10abc45fee2bbbee4e822d1626b26",
-  "reviewed_at": "2026-12-29T16:59:07Z",
-  "summary": "Review removal of local catalogue regex while preserving provider name and digest query"
+  "source_sha256": "f181730cf92ed1131e98fdf6663b5aa8bb105decb65dbc5b0188979b214a08f6",
+  "reviewed_at": "2026-12-29T17:04:52Z",
+  "summary": "Reviewed independent cluster detail, stack tabs, scope and retained loading state"
 }
 ```
 <!-- architecture-review:end -->

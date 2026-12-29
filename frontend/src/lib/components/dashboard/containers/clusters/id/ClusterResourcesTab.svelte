@@ -2,6 +2,8 @@
 	import TableControls from '$lib/components/ui/TableControls.svelte';
   import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
   import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+  import AnimatedNumber from '$lib/components/ui/AnimatedNumber.svelte';
+  import Alert from '$lib/components/ui/Alert.svelte';
   import { t } from '$lib/i18n/ns/containers-shell';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import type { StackResource } from '$lib/types/cluster';
@@ -12,14 +14,14 @@
   import type { TableView } from '$lib/utils/tableView.svelte';
   import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 
-  let { resources, view, search = $bindable(''), loading, onRefresh }: {
-    resources: StackResource[]; view: TableView<StackResource>; search?: string; loading: boolean; onRefresh: () => void;
+  let { resources, view, search = $bindable(''), state, onRefresh }: {
+    resources: StackResource[]; view: TableView<StackResource>; search?: string; state: { loading: boolean; loaded: boolean; failed: boolean }; onRefresh: () => void;
   } = $props();
 </script>
 
 {#snippet tableState()}
-	{#if loading && resources.length === 0}
-	<LoadingState variant="surface" />
+	{#if state.loading && !state.loaded}
+	<LoadingState variant="section" />
 	{:else if resources.length === 0}
 	<div class="text-ink-2 text-sm">{t('clusters.resources.unavailable')}</div>
 	{:else if view.rows.length === 0}
@@ -28,11 +30,13 @@
 {/snippet}
 
 <div class="flex items-center justify-between mb-3">
-  <div class="text-sm text-ink-2">{t('clusters.resources.count', { count: resources.length })}</div>
-  <button onclick={onRefresh} class="text-xs text-ink-2 hover:text-ink-0 transition-colors">{t('clusters.actions.refresh')}</button>
+  <div class="text-sm text-ink-2">{#if state.loaded}<AnimatedNumber value={resources.length} format={(count) => t('clusters.resources.count', { count })} />{/if}</div>
+  <button onclick={onRefresh} disabled={state.loading} class="text-xs text-ink-2 hover:text-ink-0 transition-colors">{t('clusters.actions.refresh')}</button>
 </div>
 <TableControls {view} id="legacy-cluster-resources-search" bind:search class="lg:hidden" />
-{#if loading && resources.length > 0}<LoadingState variant="inline" />{/if}
+{#if state.failed && state.loaded}
+  <Alert tone="warning">{t('clusters.resources.unavailable')} · {tc('table.lastSuccessfulRead')}</Alert>
+{/if}
  <ResponsiveTable>
   {#snippet cards()}
   	{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
