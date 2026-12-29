@@ -1,6 +1,6 @@
 import type { DbDetailTab } from '$lib/components/database/detailTabs';
 import { t as tr } from '$lib/i18n/ns/database';
-import { getContext, onDestroy, setContext } from 'svelte';
+import { getContext, setContext } from 'svelte';
 import { createCoalescedRefresh, type CoalescedRefresh } from '$lib/utils/coalescedRefresh';
 import { api, ApiError } from '$lib/api/client';
 import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
@@ -207,7 +207,7 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 		detailLane?.dispose(); detailLane = undefined;
 		pendingDetailExperience = undefined; detailForced = false;
 	}
-	onDestroy(disposeReads);
+	$effect(() => disposeReads);
 
 	function loadTab(tab: DbDetailTab, parent?: ExperienceContext) {
 		const requestOwner = owner;

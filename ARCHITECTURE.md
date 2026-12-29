@@ -2822,9 +2822,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "39773546576039059641e2dd3ddf378f56a81408c76e95fc381affcec729f8ee",
-  "reviewed_at": "2026-12-29T17:39:29Z",
-  "summary": "Reviewed project database detail area ownership, delayed policy, guarded dependent actions and numeric size"
+  "source_sha256": "c1d763cca41b5a6e0407a1c1d8208741b6bbe1308866ef05f01f9c0f5f17f2ad",
+  "reviewed_at": "2026-12-29T17:51:02Z",
+  "summary": "Reviewed project database controller cleanup under both component and effect owners"
 }
 ```
 <!-- architecture-review:end -->
