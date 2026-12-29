@@ -5,19 +5,20 @@ import { t as commonT } from '$lib/i18n/ns/common';
 import { t } from '$lib/i18n/ns/admin-compute';
 import { ApiError } from '$lib/api/errors';
 
-const { mockGet, mockPrefetch } = vi.hoisted(() => {
+const { mockGet, mockPrefetch, viewport } = vi.hoisted(() => {
 	// Mobile card mode: only the shared 767.98px query matches.
+	const viewport = { desktop: false, events: new EventTarget() };
 	vi.stubGlobal('matchMedia', (media: string) => ({
 		media,
-		matches: media.includes('max-width: 767.98px'),
+		get matches() { return viewport.desktop ? media.includes('min-width: 1024px') : media.includes('max-width: 767.98px'); },
 		onchange: null,
-		addEventListener: () => undefined,
-		removeEventListener: () => undefined,
+		addEventListener: viewport.events.addEventListener.bind(viewport.events),
+		removeEventListener: viewport.events.removeEventListener.bind(viewport.events),
 		dispatchEvent: () => false,
 		addListener: () => undefined,
 		removeListener: () => undefined,
 	}));
-	return { mockGet: vi.fn(), mockPrefetch: vi.fn() };
+	return { mockGet: vi.fn(), mockPrefetch: vi.fn(), viewport };
 });
 
 vi.mock('$lib/api/client', () => ({ api: { get: mockGet, prefetch: mockPrefetch, post: vi.fn() } }));
@@ -45,7 +46,29 @@ describe('admin instances mobile filter sheet', () => {
 		mockPrefetch.mockReset().mockResolvedValue(undefined);
 	});
 
-	afterEach(() => vi.clearAllMocks());
+	afterEach(() => { viewport.desktop = false; viewport.events.dispatchEvent(new Event('change')); vi.clearAllMocks(); });
+
+	it('aligns desktop header and cell order for Created, Fixed IP, and Floating IP', async () => {
+		viewport.desktop = true;
+		viewport.events.dispatchEvent(new Event('change'));
+		mockGet.mockImplementation((path: string) => Promise.resolve(path.startsWith('/api/v1/admin/all-instances')
+			? { items: [{ ...row, created_at: '2026-12-01T04:00:00Z' }], next_cursor: null }
+			: []));
+		const { container } = render(Page);
+		const table = await screen.findByRole('table', { name: t('instances.page.title') });
+		await within(table).findByText(row.name);
+		const headers = Array.from(container.querySelectorAll('thead tr th'));
+		const cells = Array.from(container.querySelectorAll('tbody tr:first-child td'));
+		expect(headers).toHaveLength(9);
+		expect(cells).toHaveLength(headers.length);
+		const labels = headers.map(header => header.textContent?.trim());
+		expect(labels.slice(-3)).toEqual((['createdAt', 'fixedIp', 'floatingIp'] as const).map(key => t(`instances.table.${key}`)));
+		expect(labels.filter(label => label === t('instances.table.fixedIp'))).toHaveLength(1);
+		expect(labels.filter(label => label === t('instances.table.floatingIp'))).toHaveLength(1);
+		expect(cells.at(-3)?.textContent).toContain('2026-12-01');
+		expect(cells.at(-2)?.textContent).toContain(row.fixed_ips[1]);
+		expect(cells.at(-1)?.textContent).toContain(row.floating_ips[1]);
+	});
 
 	it('applies two provider filters and a sort with exactly one list query', async () => {
 		render(Page);

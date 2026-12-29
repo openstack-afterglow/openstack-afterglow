@@ -2820,9 +2820,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c1a5e33d5fd38406c3835fe279a0c4e618150acb8d7642f848501c26efae88e7",
-  "reviewed_at": "2026-12-29T17:26:05Z",
-  "summary": "Reviewed observation picker ownership and independent metric series and summary range retention"
+  "source_sha256": "5a4fea8d4538e0feca1b8615a22462cc76d0ada729d2af833963fdb828aeebe3",
+  "reviewed_at": "2026-12-29T17:33:35Z",
+  "summary": "Reviewed desktop cell order and the recovery point full-width table placeholder test contracts"
 }
 ```
 <!-- architecture-review:end -->

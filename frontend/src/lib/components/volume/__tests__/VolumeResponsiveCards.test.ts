@@ -118,6 +118,30 @@ describe('compact volume resource behavior', () => {
 		expect(props.onDelete).toHaveBeenCalledTimes(1);
 	});
 
+	it.each(['backup', 'snapshot'] as const)('keeps the %s placeholder and body aligned with the desktop header', async (kind) => {
+		const columns = ['name', 'status', 'size', 'created'].map(key => ({ key, label: key, value: () => null }));
+		async function check(container: HTMLElement, name: string, empty: () => Promise<void>, method: string) {
+			const headers = [...container.querySelectorAll('thead th')].map(node => node.textContent?.trim());
+			expect(headers).toHaveLength(9);
+			expect(headers.slice(1, 8)).toEqual(['name', 'status', 'size', t('backupGroups.origin'), t(kind === 'backup' ? 'backupGroups.method' : 'snapshotGroups.methodLabel'), t('backupGroups.creator'), 'created']);
+			const cells = [...container.querySelectorAll('tbody tr:first-child td')];
+			expect(cells).toHaveLength(headers.length);
+			expect(cells[1].textContent).toContain(name);
+			expect(cells[5].textContent).toContain(method);
+			await empty();
+			await waitFor(() => expect(container.querySelector<HTMLTableCellElement>('tbody td[colspan]')?.colSpan).toBe(headers.length));
+		}
+		if (kind === 'backup') {
+			const props = { backups: [backup], view: createTableView<VolumeBackup>({ rows: () => [backup], columns: () => columns }), deletingId: null, ...selection(backup.id), onRestore: vi.fn(), onDelete: vi.fn().mockResolvedValue(undefined) };
+			const view = render(VolumeBackupListTable, props);
+			await check(view.container, backup.name, () => view.rerender({ ...props, backups: [] }), t('backupListTable.full'));
+		} else {
+			const props = { snapshots: [snapshot], view: createTableView<VolumeSnapshot>({ rows: () => [snapshot], columns: () => columns }), deleting: null, ...selection(snapshot.id), onDelete: vi.fn().mockResolvedValue(undefined) };
+			const view = render(VolumeSnapshotsTable, props);
+			await check(view.container, snapshot.name, () => view.rerender({ ...props, snapshots: [] }), t('snapshotGroups.method'));
+		}
+	});
+
 	it('keeps backup restore/delete, select-all and missing-date metadata available', async () => {
 		const props = {
 			backups: [backup], view: createTableView({rows:()=>[backup],columns:()=>[{key:'name',label:t('backupListTable.name'),value:row=>row.name}]}), deletingId: null, ...selection(backup.id),

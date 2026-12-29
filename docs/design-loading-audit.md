@@ -69,6 +69,11 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 
 - `/dashboard/observability`: a same-scope list failure retains the picker and open chart. The shared instance metrics panel gives batched series and summary statistics separate refresh lanes. Each retains its own prior range on a delayed or failed read, marked with its actual range, and the disk capacity value joins the existing metric reels. Resource/owner changes discard previous replies.
 
+## Issue #212 follow-up: table structure
+
+- A Svelte AST source scan found 169 non-topology tables. It could compare 102 header branches and 191 body/placeholder row declarations, including statically countable conditional cells. No width mismatch was found in those comparisons. It could not resolve another 67 headers and 6 rows; nested components and semantic order require rendering or manual inspection.
+- Desktop regressions now assert 9 administrator VM cells under 9 headers, with Created, Fixed IP and Floating IP in that order and each IP heading unique. The recovery-point backup and snapshot tables check the populated width, the order of the provenance and method columns, and an empty row spanning all nine columns. Cluster resource row/placeholder widths and Swift desktop/compact behavior were checked separately above.
+
 ## Remaining (140) — inventory, not a compliance finding for every page
 
 1. Project details and drawers, then remaining inventory: cluster details, object browser/admin inventory, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
