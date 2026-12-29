@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- MCP 도구 `afterglow_reservation_finish`: 실행 중인 내 고성능 컴퓨팅 예약을 지금 끝냅니다. 웹 ‘지금 끝내기’와 같은 서비스를 쓰며 미리보기·확정이 필요합니다. 도구 카탈로그 5에 추가되며 기존 연결의 도구 목록은 바뀌지 않습니다.
+- MCP tool `afterglow_reservation_finish`: end your own running high-performance computing booking now, through the same service as "End now" on the web, after preview and confirmation. It is added in tool catalogue 5; existing connections keep their tool list.
+
 ## [1.58.40] - 2026-12-29 (UTC)
 
 ### Added
