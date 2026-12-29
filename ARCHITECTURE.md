@@ -520,6 +520,8 @@ Application-owned table/div-grid 목록과 진단·chart 원본은 `ResponsiveTa
 
 개요 후속 route refinement는 `ResponsiveTable embedded`·`Alert flat`을 사용량·프로젝트 멤버/소유권에 재사용하고 프로젝트/Floating IP 행을 divider로 평탄화한다. 프로젝트 설정 heading은 h2/h3 의미와 기존14px 크기를 함께 유지하며 선택은 neutral surface, usage/activity 정보는 ink-2를 사용한다. `TutorialStartButton`의 미시작 안내와 나중에 hint는 dialog/absolute overlay 대신 페이지 header의 normal flow에 남아 새로고침을 가리지 않는다. 기존 시작·상태 기록·mobile gating은 유지하고 banner glow만 neutral elevation으로 교체한다. Drover 설명의 whole-word 균형과 card header/action wrapping은 tablet overflow를 막는다. Source/local 시각·접근성 수정이며 API·권위·schema·서비스 topology에는 구조 영향이 없다.
 
+**튜토리얼 실행 모드와 공개 가이드 (source/local, 미배포):** 시작 버튼과 `?tour=` 링크는 먼저 모드를 묻는다(`lib/tutorial/launch.ts`, `TutorialModeDialog`). 연습은 별도 탭의 예시 데이터이고, 실제 모드는 `policy.ts`의 tour별 정책과 `access.ts`의 권한 gate를 통과해야 한다. 가이드는 cloud 변경 요청을 스스로 보내지 않고 생성·정지·삭제 버튼을 누르지 않는다. `run.ts`는 사람의 클릭으로 페이지가 보낸 요청의 응답만 `api/client.ts` 관찰 hook으로 읽어 이번 실행이 만든 리소스의 식별자·이름·상태를 `sessionStorage`에 session scope별로 기록하고, 정지·삭제 표시는 그 리소스에만 붙는다. 실제 모드에서는 `naming.ts`가 `data-tour-name`이 붙은 빈 이름 칸을 `tutorial-xxxx`로 채운다(사용자가 바꿀 수 있음). 종료 시 남은 리소스 목록을 보여 주며 자동 삭제하지 않는다. 서버 `space_policy`가 거부하는 Personal·Accounts 공간의 예약·프로젝트 관리 tour는 제공하지 않는다. 플랫폼에 영향을 주는 관리자 tour와 `gpu-volume`은 연습 전용이다. `/services`는 `lib/services/`의 ko·en 정적 가이드(instances·volumes·networks·k3s·mcp·hpc)이며 API·schema 변경은 없다.
+
 같은 작업의 별도 test-only 보완은 `test_instances_data_mounts.py`의 reader override3곳을 요청 전 dictionary snapshot/direct assignment와 요청 후 finally 복원으로 격리한다. Client fixture teardown보다 늦은 monkeypatch teardown이 인증 함수를 재삽입하지 않으며, 익명 요청401의 기존 제품 계약은 그대로다. 결정적 단일 pytest 프로세스의 polluter→victim과 fixture 순서로 검증한다. Runtime API·권위·schema·서비스 구조 영향은 없다.
 
 상단 바의 반응형 배치는 root `+layout.svelte`의 일반 flex 흐름이 소유한다. 검색창은 좌측 브랜드/프로젝트와 우측 모드/언어/유틸리티의 실제 폭을 제외한 공간을 사용하며 최대24rem이다. Absolute viewport 중앙 배치는 사용하지 않는다. 모바일 프로젝트 선택과 compact Docs는 기존 전역 drawer에서 제공한다. CSS/표시 위치만 바뀌므로 인증·API·schema·서비스 topology에는 구조 영향이 없다. 합성 브라우저 검증과 배포 경계는 `docs/testing.md`를 따른다.
@@ -2808,9 +2810,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "068617d0fe887a7f1b8478287155a675585a254d8760cb794f5ccf77dd41b51a",
-  "reviewed_at": "2026-12-29T11:26:14Z",
-  "summary": "Release 1.58.41: space gating, MCP finish, table header order"
+  "source_sha256": "36b663ef9b252fe03d6bc1d182a348f9643a789556b10e8eb4ccffde7b52262c",
+  "reviewed_at": "2026-12-29T17:07:48Z",
+  "summary": "Tutorials on real resources (mode choice, tutorial- names, space gating) and /services guides for instances, volumes, networks, k3s, MCP; frontend only, no API or schema change"
 }
 ```
 <!-- architecture-review:end -->

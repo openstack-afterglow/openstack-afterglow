@@ -7,6 +7,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- 튜토리얼을 내 실제 리소스로 진행할 수 있습니다. 시작할 때 ‘실제 리소스’와 ‘예시 데이터로 연습’ 중에서 고릅니다. 만들기·정지·삭제는 직접 누를 때만 실행되고, 실제 진행 중 빈 이름 칸은 `tutorial-`로 시작하는 이름으로 채워집니다. 끝나면 남은 리소스 목록과 여는 링크를 보여 줍니다. 모든 사용자에게 영향을 주는 관리자 튜토리얼과 예약 볼륨 튜토리얼은 연습 전용입니다. 개인·계정 공간에서는 예약·프로젝트 관리 튜토리얼을 제공하지 않습니다.
+- Tutorials can run on your own real resources. Starting one asks for real resources or practice with example data. Creating, stopping and deleting happen only when you click; during a real run an empty name field is filled with a `tutorial-` name, and the end of the guide lists what is left with links to it. Administrator tutorials that affect everyone and the booking-volume tutorial stay practice-only. Personal and account spaces do not offer the reservation and project-management tutorials.
+- `/services`에 인스턴스, 볼륨, 네트워크, k3s, 외부 AI 연결(MCP)의 짧은 사용 안내(한국어·영어)를 추가했습니다.
+- Short Korean and English guides for instances, volumes, networks, k3s and external AI access (MCP) are available under `/services`.
+
 ## [1.58.41] - 2026-12-29 (UTC)
 
 ### Added
