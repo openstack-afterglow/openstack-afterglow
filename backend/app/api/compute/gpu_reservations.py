@@ -36,6 +36,7 @@ from app.models.gpu_reservations import (
     GpuBookingQuotaUpdate,
     GpuGithubAccountRequest,
     GpuResidentInstanceRequest,
+    ResidentAccessKey,
     ResidentDisplayName,
     UpdateGpuReservationRequest,
     UpdateGpuReservationSettingsRequest,
@@ -45,6 +46,7 @@ from app.models.gpu_reservations import (
 from app.rate_limit import limiter
 from app.services import (
     gpu_booking_access_window,
+    gpu_booking_keys,
     gpu_booking_quota,
     gpu_github_keys,
     gpu_keys,
@@ -168,6 +170,19 @@ async def extend_gpu_reservation(
 ):
     """Move the end of the caller's active booking. ``extension.state`` says whether access already lasts that long."""
     return await gpu_reservation_extension.extend(conn, token_info, str(reservation_id), request)
+
+
+@router.post("/gpu-reservations/{reservation_id}/keys")
+@limiter.limit("10/minute")
+async def add_gpu_reservation_key(
+    request: Request,
+    reservation_id: UUID,
+    key: ResidentAccessKey,
+    conn=Depends(get_os_conn_write),
+    principal: dict = Depends(require_project_write),
+):
+    """Add SSH keys to the caller's own booking. ``ssh_access.update`` says whether the server already accepts them."""
+    return await gpu_booking_keys.add(conn, principal, str(reservation_id), key)
 
 
 @router.get("/gpu-reservations/settings")

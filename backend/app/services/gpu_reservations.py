@@ -379,7 +379,9 @@ def _owned_scope(project_id: str, domain_id: str, user_id: str):
     )
 
 
-def _log_booking_change(session, principal: dict, row: GpuReservation, action: str) -> None:
+def _log_booking_change(
+    session, principal: dict, row: GpuReservation, action: str, details: dict[str, Any] | None = None
+) -> None:
     session.add(
         ActivityLog(
             project_id=principal["project_id"],
@@ -391,7 +393,7 @@ def _log_booking_change(session, principal: dict, row: GpuReservation, action: s
             status="success",
             service="afterglow",
             source="afterglow",
-            extra={"booking_project_id": row.project_id},
+            extra={"booking_project_id": row.project_id, **(details or {})},
         )
     )
 
@@ -485,7 +487,7 @@ def _dto(
         "instance_id": row.instance_id if own_project and row.instance_id != row.resident_id else None,
         "instance_request": reservation_compute.without(
             gpu_github_keys.request_with(
-                {key: value for key, value in row.instance_request.items() if key != access_window.KEY}, None
+                {key: value for key, value in row.instance_request.items() if not key.startswith("_")}, None
             )
         )
         if own_reservation and row.status in _EDITABLE

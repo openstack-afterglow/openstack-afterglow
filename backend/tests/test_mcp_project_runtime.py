@@ -1308,6 +1308,8 @@ def test_v3_catalogue_is_additive_and_requires_reconsent(monkeypatch):
     assert tools[3] - tools[2] == new
     assert len(tools[2] - tools[1]) == 6
     assert all(name.startswith("afterglow_reservation_") for name in tools[2] - tools[1])
+    latest = registry.enabled_entries(replace(principal, catalogue_version=4))
+    assert {entry.name for entry in latest} - tools[3] == {"afterglow_reservation_key_add"}
     for name in new:
         with pytest.raises(ValueError, match="newer catalogue"):
             registry.entry_by_name(name).require_allowed(replace(principal, catalogue_version=2))

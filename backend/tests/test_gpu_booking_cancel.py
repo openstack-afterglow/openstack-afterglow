@@ -1,6 +1,6 @@
 """Cancelling: before the start a booking vanishes, after it the booking ends like one that its user finished."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from fastapi import HTTPException

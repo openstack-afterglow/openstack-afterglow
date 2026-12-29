@@ -2,7 +2,7 @@
 	"registryVersion": "2026-12-15.1",
 	"catalogue": {
 		"legacy": 1,
-		"latest": 3,
+		"latest": 4,
 		"features": {
 			"2": [
 				"Find high-performance computing resources and available time slots.",
@@ -11,6 +11,9 @@
 			],
 			"3": [
 				"Manage Drover and Waygate resources and inspect Palimpsest packages and keys."
+			],
+			"4": [
+				"Add SSH public keys to your own booking (write consent and confirmation required)."
 			]
 		}
 	},
@@ -2913,6 +2916,8 @@
 			"errors": [
 				"Availability requires a positive window of at most seven days",
 				"Reservation request refused: booking mode differs from the domain mode",
+				"Reservation request refused: gpu_booking_keys_ended",
+				"Reservation request refused: gpu_booking_keys_resident_only",
 				"Reservation request refused: gpu_reservation_not_active",
 				"Reservation request refused: gpu_resident_not_found",
 				"Reservation request refused: requested extension is not currently available",
@@ -3510,6 +3515,117 @@
 								"reservation_id": "00000000-0000-0000-0000-000000000000",
 								"extension": {
 									"ends_at": "2027-01-02T00:00:00+09:00"
+								},
+								"idempotency_key": "example-20260101-01"
+							}
+						}
+					},
+					"console": "/dashboard/compute/gpu-reservations"
+				},
+				{
+					"name": "afterglow_reservation_key_add",
+					"description": "Add an SSH public key to your own scheduled or active resident booking: a pasted key, a saved key or the keys of a GitHub account. Afterglow installs it on the server; it ends with the booking. Call without confirmation to preview; after user approval repeat with the same arguments and idempotency_key, adding the returned confirmation.",
+					"effect": "write",
+					"scope": "mcp:write",
+					"operation": "update",
+					"role": "project_member",
+					"servicePermission": null,
+					"serviceFlag": null,
+					"destructive": false,
+					"confirmation": "two_step",
+					"catalogueVersion": 4,
+					"timeoutSeconds": 30,
+					"maxResultBytes": 8192,
+					"params": [
+						{
+							"name": "project_id",
+							"type": "string | null",
+							"required": false,
+							"constraints": [
+								"min length: 1",
+								"max length: 64"
+							]
+						},
+						{
+							"name": "reservation_id",
+							"type": "uuid",
+							"required": true
+						},
+						{
+							"name": "key",
+							"type": "object",
+							"required": true,
+							"description": "SSH identity for a pooled VM: a registered key, an existing Nova key pair name, a pasted public key or the public\nkeys of a GitHub account."
+						},
+						{
+							"name": "key.key_id",
+							"type": "string | null",
+							"required": false
+						},
+						{
+							"name": "key.key_name",
+							"type": "string | null",
+							"required": false
+						},
+						{
+							"name": "key.ssh_public_key",
+							"type": "string | null",
+							"required": false
+						},
+						{
+							"name": "key.github_username",
+							"type": "string | null",
+							"required": false
+						},
+						{
+							"name": "idempotency_key",
+							"type": "string",
+							"required": true,
+							"constraints": [
+								"min length: 8",
+								"max length: 128",
+								"pattern: ^[A-Za-z0-9._:-]{8,128}$"
+							],
+							"description": "Opaque client-generated replay key (8-128 ASCII characters)."
+						},
+						{
+							"name": "confirmation",
+							"type": "string",
+							"required": false,
+							"constraints": [
+								"pattern: ^[0-9a-f]{64}$"
+							],
+							"description": "Omit to preview. After approval, return the confirmation unchanged."
+						}
+					],
+					"results": [
+						{
+							"name": "reservation_id",
+							"type": "string"
+						},
+						{
+							"name": "state",
+							"type": "string"
+						},
+						{
+							"name": "error_code",
+							"type": "string | null"
+						},
+						{
+							"name": "fingerprints",
+							"type": "string[]"
+						}
+					],
+					"example": {
+						"jsonrpc": "2.0",
+						"id": 1,
+						"method": "tools/call",
+						"params": {
+							"name": "afterglow_reservation_key_add",
+							"arguments": {
+								"reservation_id": "00000000-0000-0000-0000-000000000000",
+								"key": {
+									"github_username": "octocat"
 								},
 								"idempotency_key": "example-20260101-01"
 							}
