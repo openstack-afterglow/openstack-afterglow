@@ -382,6 +382,8 @@ Personal booking reminders use one count link beside the profile, separate from 
 
 ### Project and service-role controls
 
+In separated system spaces, the sidebar, drawer and command palette omit high-performance computing reservations and workspace administration. Direct dashboard URLs show a localized explanation without mounting the management screen. The system console keeps inventory, but omits routine management actions on Personal and Accounts targets. Current workspace identity comes from the server-provided domain kind matched by ID, never the displayed label. Personal project labels remain editable from the account page.
+
 Role creation/rename composes `Field` and the existing inputs to preview canonical `area_grade`: lower-case each part and convert each whitespace run, including boundary whitespace, to `-`. Native protected roles and untouched legacy names remain readable. Preset preview is read-only; system-admin application uses an explicit confirmation and preserves existing IDs/assignments. The tree shows actual inference links, never a virtual default hierarchy.
 
 Project member editing separates direct grants from effective/group/inherited authority. A project has one explicit owner; owner transfer is a dedicated action, not a generic role checkbox. Current owner/domain manager can transfer to an enabled joined user, and owner/admin/member/reader editing retains the server's actual role ceiling. Legacy multiple/group/inherited owners show a conflict instead of silently choosing an owner. Service-grade parents and granular leaves are independent of project management and OpenStack write permission. Action controls consume current exact service leaves; absent or unavailable authority must not fall back to `member`.
