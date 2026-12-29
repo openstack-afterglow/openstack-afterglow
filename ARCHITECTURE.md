@@ -2812,9 +2812,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b9e404df9ca61d6d0730fbdf410e668717479921aa8007077b0a7e2466c23486",
-  "reviewed_at": "2026-12-29T16:55:15Z",
-  "summary": "Review independent Manila detail and access-rule refresh, ownership and numeric display"
+  "source_sha256": "13ace4bd3e8a1f9c340bd0c39a6229078363197c5d354c2469331c8580155bf3",
+  "reviewed_at": "2026-12-29T16:57:06Z",
+  "summary": "Verify package cursor and image repository retention with column controls"
 }
 ```
 <!-- architecture-review:end -->

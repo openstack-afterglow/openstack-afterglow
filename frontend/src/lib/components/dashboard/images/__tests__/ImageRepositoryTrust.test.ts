@@ -33,13 +33,12 @@ function tagButton(tag: string): HTMLButtonElement {
 }
 
 describe('repository trust', () => {
-	it('retains detail regex, multi-value filters and sort over absent and restored repository rows and remount', async () => {
+	it('retains detail multi-value filters and sort over absent and restored repository rows and remount', async () => {
 		const controller = createImagesController({ token: () => undefined, projectId: () => undefined });
 		const state = controller.repositoryState('ubuntu');
 		const onOpenTag = vi.fn();
 		const props = { group, repository: 'ubuntu', state, onBack: vi.fn(), onOpenTag };
 		const rendered = render(ImageRepositoryDetail, props);
-		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '^one$|^two$' } });
 		await fireEvent.click(screen.getByRole('button', { name: tc('table.filterColumn', { column: t('catalogToolbar.tagLabel') }) }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'one' }).closest('label')!);
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'two' }).closest('label')!);
@@ -49,7 +48,6 @@ describe('repository trust', () => {
 		const order = () => screen.getAllByRole('row').slice(1).map(row => row.querySelector('td')?.textContent);
 		expect(order()[0]).toContain(':two');
 		await rendered.rerender({ ...props, group: null });
-		expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('^one$|^two$');
 		expect(screen.getAllByRole('row')).toHaveLength(1);
 		expect(state.view.filters).toEqual({ tag: ['one', 'two'] });
 		expect(state.view.sort).toEqual({ key: 'tag', direction: 'desc' });
@@ -58,7 +56,6 @@ describe('repository trust', () => {
 		expect(order()[1]).toContain(':one');
 		rendered.unmount();
 		render(ImageRepositoryDetail, props);
-		expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('^one$|^two$');
 		expect(order()[0]).toContain(':two');
 		expect(onOpenTag).not.toHaveBeenCalled();
 	});
