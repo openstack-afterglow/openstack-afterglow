@@ -1534,7 +1534,7 @@ async def _advance_reservation(row: GpuReservation, now: datetime) -> None:
     if row.starts_at > _db_time(now + timedelta(minutes=10)):
         return
     # A booking left in a system space stays as data but never starts a server. An unreadable
-    # space raises and is retried on the next pass.
+    # space is left untouched and retried on the next pass.
     if not await space_policy.allows_deferred_work(row.domain_id):
         return
     claimed = await _transition(

@@ -21,6 +21,7 @@ router = APIRouter(route_class=IamRoute)
 NativeId = Annotated[str, Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")]
 ProfileName = Annotated[str, Path(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]
 RevisionQuery = Annotated[int, Query(ge=0, le=MAX_AMOUNT)]
+_ADMIN_DOMAIN_POOL = [Depends(require_admin), Depends(space_deps.require_managed_domain_path)]
 
 
 async def _result(operation):
@@ -32,12 +33,12 @@ async def _result(operation):
         raise HTTPException(409, {"code": "compute_pool_denied", "blockers": exc.blockers}) from exc
 
 
-@router.get("/admin/domains/{domain_id}/compute-pool")
+@router.get("/admin/domains/{domain_id}/compute-pool", dependencies=_ADMIN_DOMAIN_POOL)
 async def admin_pool(domain_id: NativeId, token_info: dict = Depends(require_admin), conn=Depends(get_admin_os_conn)):
     return await _result(compute_pools.read_pool(conn, domain_id))
 
 
-@router.put("/admin/domains/{domain_id}/compute-pool")
+@router.put("/admin/domains/{domain_id}/compute-pool", dependencies=_ADMIN_DOMAIN_POOL)
 async def put_admin_pool(
     domain_id: NativeId, req: PoolUpdate, token_info: dict = Depends(require_admin), conn=Depends(get_admin_os_conn)
 ):
@@ -48,7 +49,7 @@ async def put_admin_pool(
 
 @router.put(
     "/admin/domains/{domain_id}/compute-pool/projects/{project_id}",
-    dependencies=[Depends(space_deps.require_managed_project_path)],
+    dependencies=_ADMIN_DOMAIN_POOL,
 )
 async def put_admin_project_limits(
     domain_id: NativeId,
@@ -66,7 +67,7 @@ async def put_admin_project_limits(
 
 @router.delete(
     "/admin/domains/{domain_id}/compute-pool/projects/{project_id}",
-    dependencies=[Depends(space_deps.require_managed_project_path)],
+    dependencies=_ADMIN_DOMAIN_POOL,
 )
 async def delete_admin_project_limits(
     domain_id: NativeId,

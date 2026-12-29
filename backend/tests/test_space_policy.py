@@ -148,6 +148,13 @@ async def test_ordinary_spaces_keep_reservations(domain_id, kind):
     assert response.status_code == 200
 
 
+@pytest.mark.parametrize("domain_id", [None, ""])
+async def test_a_kind_without_an_authoritative_domain_id_cannot_enable_reservations(domain_id):
+    app = _app(reservation_routes.router, _principal(domain_id, "organization"))
+    response = await _call(app, "GET", "/gpu-reservations/server-time")
+    assert (response.status_code, response.json()) == (503, {"detail": space_policy.UNKNOWN})
+
+
 def test_the_application_serves_reservations_only_through_the_gate():
     from app.main import app
 
@@ -173,13 +180,6 @@ _PROJECT_ROUTES = [
     (admin_identity.router, "PUT", "/compute-policy/{p}", {"json": {"cores": 1}}),
     (admin_identity.router, "PUT", "/quotas/{p}", {"json": {"cores": 1}}),
     (admin_identity.router, "GET", "/projects/{p}/members", {}),
-    (
-        compute_pools.router,
-        "PUT",
-        "/admin/domains/d/compute-pool/projects/{p}",
-        {"json": {"revision": 0, "limits": {}}},
-    ),
-    (compute_pools.router, "DELETE", "/admin/domains/d/compute-pool/projects/{p}?revision=0", {}),
 ]
 
 
@@ -205,6 +205,15 @@ async def test_administrators_cannot_grant_roles_on_a_personal_project(path, mon
 
 _DOMAIN_ROUTES = [
     (domains.router, "GET", "/domains/{d}/members", {}),
+    (compute_pools.router, "GET", "/admin/domains/{d}/compute-pool", {}),
+    (compute_pools.router, "PUT", "/admin/domains/{d}/compute-pool", {"json": {"revision": 0, "limits": {}}}),
+    (
+        compute_pools.router,
+        "PUT",
+        "/admin/domains/{d}/compute-pool/projects/mine",
+        {"json": {"revision": 0, "limits": {}}},
+    ),
+    (compute_pools.router, "DELETE", "/admin/domains/{d}/compute-pool/projects/mine?revision=0", {}),
     (domains.router, "GET", "/domains/{d}/monitoring", {}),
     (domains.router, "GET", "/domains/{d}/managers", {}),
     (domains.router, "PUT", "/domains/{d}/owner", {"json": {"user_id": "u"}}),
@@ -268,34 +277,27 @@ async def test_nobody_creates_a_personal_project_by_hand(monkeypatch):
     create.assert_not_awaited()
 
 
-@pytest.mark.parametrize("write", [False, True])
-async def test_mcp_reservation_tools_refuse_a_personal_workspace(write):
+@pytest.mark.parametrize("domain_id", ["personal-domain", "accounts-domain", "unreadable"])
+async def test_every_mcp_reservation_handler_and_preview_refuses_a_system_or_unknown_workspace(domain_id):
     from contextlib import asynccontextmanager
+    from datetime import UTC, datetime, timedelta
 
     from app.services.mcp_control_plane import tools_reservations
 
     @asynccontextmanager
     async def connection():
-        yield SimpleNamespace(
-            _afterglow_domain_id="personal-domain", _afterglow_username="u", _afterglow_roles=["member"]
-        )
+        yield SimpleNamespace(_afterglow_domain_id=domain_id, _afterglow_username="u", _afterglow_roles=["member"])
 
     context = SimpleNamespace(user_id="u", project_id="mine", openstack_connection=connection)
-    with pytest.raises(ValueError, match=space_policy.UNAVAILABLE):
-        async with tools_reservations._actor(context, write=write):
-            raise AssertionError("the tool body must not run")
-
-
-async def test_every_mcp_reservation_tool_goes_through_the_checked_actor():
-    import inspect
-
-    from app.services.mcp_control_plane import tools_reservations
-
+    code = space_policy.UNKNOWN if domain_id == "unreadable" else space_policy.UNAVAILABLE
     assert len(tools_reservations.ENTRIES) == 6
+    now = datetime.now(UTC)
+    # Only the availability handler computes its time window before it scopes the caller.
+    args = SimpleNamespace(starts_at=now, ends_at=now + timedelta(hours=1))
     for entry in tools_reservations.ENTRIES:
-        for handler in filter(None, (entry.handler, getattr(entry, "preview", None))):
-            source = inspect.getsource(handler)
-            assert "_actor(" in source or "_own(" in source or "_availability(" in source, entry.name
+        for handler in filter(None, (entry.handler, entry.preview_builder)):
+            with pytest.raises(ValueError, match=code):
+                await handler(context, args)
 
 
 @pytest.mark.parametrize(

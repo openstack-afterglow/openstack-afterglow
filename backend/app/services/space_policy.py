@@ -107,8 +107,11 @@ async def require_principal(principal: dict) -> None:
     A browser principal already carries the ``domain_kind`` proven for this request; an MCP
     actor carries only the domain id, which is read here.
     """
-    kind = account_spaces.configured_domain_kind(principal.get("domain_id")) or principal.get("domain_kind")
+    domain_id = principal.get("domain_id")
+    if not isinstance(domain_id, str) or not domain_id:
+        raise HTTPException(503, UNKNOWN)
+    kind = account_spaces.configured_domain_kind(domain_id) or principal.get("domain_kind")
     if kind in _DOMAIN_KINDS:
         _refuse(_DOMAIN_KINDS[kind])
     else:
-        await require_domain_target(principal.get("domain_id"))
+        await require_domain_target(domain_id)
