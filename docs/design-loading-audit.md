@@ -41,6 +41,11 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - Localization: 0 errors/warnings, 0 hard-coded Korean lines; the experience catalog check passed. No message catalog changes were needed.
 - No browser visual parity, full `test:gate`, live cloud or datastore verification; no external resources created.
 
+## Issue #212 follow-up: project bucket inventory
+
+- `/dashboard/object-storage/buckets`: active buckets, trash and account totals coalesce refreshes in separate owner-scoped lanes. A pending trash/account read no longer suppresses active refreshes. The active and trash regions load in their card footprint, and account tiles keep successful values during refresh errors; byte usage is passed as a number for the shared reel.
+- The object tree and flat tables have six columns (selection, name, size, type, modified, actions); trash has four plus optional selection. Admin bucket rows have five (name, project, count, bytes, actions). Their placeholders cover those spans. Verify other routes and responsive geometry separately.
+
 ## Remaining (146) — inventory, not a compliance finding for every page
 
 1. Project details and drawers, then remaining inventory: file storage details (`/dashboard/file-storage/[id]`), cluster details, object storage, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
@@ -90,7 +95,6 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/network/waygate`
 - `/dashboard/networks/[id]`
 - `/dashboard/notifications`
-- `/dashboard/object-storage/buckets`
 - `/dashboard/object-storage/buckets/[name]`
 - `/dashboard/observability`
 - `/dashboard/project-settings`

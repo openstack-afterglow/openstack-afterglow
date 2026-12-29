@@ -2296,6 +2296,8 @@ UTC 표시 후속 scoped review는 같은28개 overlay의 실제 현재 source�
 
 `GET /api/v1/admin/object-storage`는 fresh human system-admin·검증된 고정 native admin-project executor와 fresh 프로젝트 디렉터리를 요구한다. SDK 기본 목록 URL 대신 정확한 `AUTH_<project_id>` URL에 `format=json`을 명시하고 marker로 페이지를 읽는다. 공유 endpoint 변경, tenant rescope, 재인증, redirect는 하지 않는다. 응답은 `items`, `project_count`, `partial`, `unavailable_projects`, `unprovisioned_projects`다. 첫 페이지 404는 빈 계정이지만 credential 증거가 아니다. 동일 실행에서 하나 이상의 정상 목록 응답을 검증한 경우에만 첫 페이지의 특정 RGW 403 (`AccessDenied`, 빈 `Message`)을 `not_provisioned`로 추정한다. 같은 응답을 내는 실제 정책 거부는 구별할 수 없으므로 이 분류는 인벤토리 한정이며 권한 판단에 사용하지 않는다. 전부 403, 401, 기타 거부와 서버/전송 오류는 `partial`을 유지한다. 화면은 `partial` 여부와 무관하게 읽은 행을 표시하고, 부분 조회에서는 합계를 숨긴다. 미생성 계정은 접힌 중립 안내에만 표시한다. MCP object-storage는 현재 프로젝트의 정확한 scope만 사용하므로 이 추정을 적용하지 않는다.
 
+프로젝트 버킷 목록은 `authDisplayContext`의 논리 소유자마다 활성 목록·휴지통·계정 통계를 별도 읽기 lane으로 유지한다. 공유 polling 설정은 요청을 시작할 뿐 응답을 기다리지 않으며, 각 lane만 중복 조회를 합친다. 소유자가 바뀌면 이전 응답과 대기 갱신을 폐기하고, 같은 소유자의 갱신 실패는 마지막 성공 수치를 지우지 않는다.
+
 ### 오브젝트 업로드 검사와 그리드 탐색기
 
 `POST /api/v1/object-storage/{container}/upload`은 `require_project_write` 뒤에서 [`upload_inspection.inspect_upload`](backend/app/services/upload_inspection.py)가 spooled 파일을 한 번 훑어 크기·SHA-256·MD5를 계산하고, 앞 8 KiB의 magic byte로 실제 형식을 판정한다(취소 시 loop 중단). 정책은 좁다 — 인라인 렌더링 대상 확장자(`png/jpg/jpeg/gif/webp/bmp/pdf`)의 내용이 그 형식이 아니거나, PE/ELF/Mach-O 이미지가 실행 파일이 아닌 확장자를 달고 있을 때만 거부한다. `.html`·`.svg`·`.sh`·Office ZIP 컨테이너 등은 정상 업로드되고 탐지 형식만 기록되며, 브라우저가 신고한 `Content-Type`은 보존한다. 브라우저 `sha256`은 `hmac.compare_digest`로 비교한다. 저장 검증은 `verify_quarantine_object`의 HEAD 한 번이며 단일 PUT은 ETag(=MD5), multipart는 크기와 part 수를 본다 — 객체를 다시 내려받지 않는다. `move_to_target`은 승격한 객체의 크기가 어긋나면 그 객체를 지우고 실패하며, 모든 실패 경로가 quarantine을 정리한다. digest와 탐지 형식은 업로드 시점 user metadata 로 붙고 기본 `MetadataDirective=COPY` 덕분에 `Content-Type`과 함께 대상 객체까지 따라간다.
@@ -2808,9 +2810,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b28dc87c36a7e25374ad0e6209b5a4d239803ee53db48b1ff6561b599927766e",
-  "reviewed_at": "2026-12-29T16:47:08Z",
-  "summary": "Review VM image tag facet ownership when switching repositories"
+  "source_sha256": "c33ac05c72b8ef4f5b563b3c119c308b3f87885d89ce08d04b4a5d16ee9c75c7",
+  "reviewed_at": "2026-12-29T16:47:10Z",
+  "summary": "Review independent Swift bucket refresh lanes, in-place loading and retained numeric metrics"
 }
 ```
 <!-- architecture-review:end -->
