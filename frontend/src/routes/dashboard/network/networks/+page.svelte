@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
   import { t } from '$lib/i18n/ns/network-pages';
   import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -51,6 +52,7 @@
   let creating = $state(false);
   let createError = $state('');
   let lastCreated = $state<string | null>(null);
+  const tourTarget = $derived(tourTargetId('network', lastCreated));
   let activeDomain = $state<'networks' | 'floating-ips' | null>(null);
   let selection = createResourceSelection();
   let busy = $state(false);
@@ -402,7 +404,7 @@
         onToggleSelect={(id) => toggleSelect('networks', id)}
         onToggleAll={() => toggleAll('networks')}
         onOpenPanel={openNetworkPanel} onSetDefault={setAsDefault} onDelete={deleteNetwork}
-        highlightId={lastCreated}
+        highlightId={tourTarget}
       />
       {#if !loading && networks.length > 0}
       <div class="flex flex-wrap items-end justify-between gap-3">

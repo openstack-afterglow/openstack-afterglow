@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/instance';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import type { Instance } from '$lib/types/compute';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
 	import InstanceIpCell from './InstanceIpCell.svelte';
@@ -41,8 +42,8 @@
 		onAction: (kind: 'console' | 'shelve' | 'unshelve' | 'delete' | 'start' | 'stop', instance: Instance) => Promise<void>;
 		onToggleSelect: () => void;
 	} = $props();
-	// Tutorial anchor only on the tut- instance the instance-detail-delete tour just created.
-	const tourCreated = $derived(createdInstance.id === instance.id && instance.name.startsWith('tut-') ? 'instance-created-row' : undefined);
+	// Tutorial anchor only on the instance the instance-detail-delete tour just created.
+	const tourCreated = $derived(tourTargetId('instance', createdInstance.id) === instance.id ? 'instance-created-row' : undefined);
 </script>
 
 {#snippet waygateBadge()}

@@ -8,6 +8,7 @@ import { ApiError, decodeBookingQuota, decodeImagePricingNotReady, decodeProvide
 import { holdSecondFactorResult, secondFactorResultPending } from '$lib/stores/secondFactorResult';
 import { isReadingPath } from '$lib/docs/paths';
 import { t as tt } from '$lib/i18n/ns/tutorial';
+import { observeTourRequest } from '$lib/tutorial/requestObserver';
 import { t } from '$lib/i18n/ns/shared';
 import {
 	getActiveMockupProfile,
@@ -596,10 +597,19 @@ export function fetchWithAuth(
 			if (span.context) reqOpts?.onExperienceDispatch?.(span.context);
 			// Tutorial sessions never reach the real API: answer from synthetic state or fail closed.
 			if (isMockAuthActive()) return tutorialFetchResponse(path, options, projectId);
-			const response = await fetch(`${baseUrl}${path}`, {
-				...options,
-				headers: { ..._buildHeaders(currentToken, projectId, options.headers, options.method), ...span.headers },
-			});
+			// A tutorial on real resources notes what the person's own requests create; it never sends one.
+			const tourSettled = observeTourRequest(path, options.method, options.body);
+			let response: Response;
+			try {
+				response = await fetch(`${baseUrl}${path}`, {
+					...options,
+					headers: { ..._buildHeaders(currentToken, projectId, options.headers, options.method), ...span.headers },
+				});
+			} catch (error) {
+				tourSettled?.(null);
+				throw error;
+			}
+			tourSettled?.(response);
 			if (span.context) recordExperience(span.context, 'result.received', { ...experienceRequestReference(response), stage: 'response' });
 			return response;
 		},

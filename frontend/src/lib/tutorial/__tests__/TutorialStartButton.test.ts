@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const startTour = vi.hoisted(() => vi.fn());
-vi.mock('../engine', () => ({ startTour, isTourActive: () => false, onTourActivityChange: () => () => {} }));
+const chooseTourMode = vi.hoisted(() => vi.fn());
+vi.mock('../launch', () => ({ chooseTourMode }));
+vi.mock('../engine', () => ({ isTourActive: () => false, onTourActivityChange: () => () => {} }));
 
 import TutorialStartButton from '../TutorialStartButton.svelte';
 import { authReady, exitMockAuth, enterMockAuth, setLoginAuth, logoutInProgress, projectSwitching } from '$lib/stores/auth';
@@ -10,7 +11,7 @@ import { buildMockAuth } from '$lib/mockup/auth';
 import { tutorialStatuses, tutorialStatusesLoaded } from '../status';
 
 beforeEach(() => {
-	startTour.mockReset();
+	chooseTourMode.mockReset();
 	exitMockAuth();
 	enterMockAuth(buildMockAuth('admin', '/admin'), 'admin');
 	authReady.set(true);
@@ -35,21 +36,15 @@ describe('TutorialStartButton', () => {
 		expect(screen.getByText('튜토리얼을 시작하시겠습니까?')).toBeTruthy();
 	});
 
-	it('hides launcher and invite when a real non-admin session replaces tutorial auth', async () => {
-		tutorialStatusesLoaded.set(true);
-		render(TutorialStartButton, { tour: 'vm-create' });
-
-		expect(await screen.findByRole('group', { name: '튜토리얼을 시작하시겠습니까?' })).toBeTruthy();
-		expect(await screen.findByRole('button', { name: '튜토리얼 시작' })).toBeTruthy();
-
+	it('is offered to a signed-in person too, except on administrator tours', async () => {
 		exitMockAuth();
 		setLoginAuth({ token: 'real-token', userId: 'u1', username: 'real', isSystemAdmin: false });
 		authReady.set(true);
-
-		await waitFor(() => {
-			expect(screen.queryByRole('button', { name: '튜토리얼 시작' })).toBeNull();
-			expect(screen.queryByRole('group')).toBeNull();
-		});
+		const { unmount } = render(TutorialStartButton, { tour: 'vm-create' });
+		expect(await screen.findByRole('button', { name: '튜토리얼 시작' })).toBeTruthy();
+		unmount();
+		render(TutorialStartButton, { tour: 'admin-projects' });
+		expect(screen.queryByRole('button', { name: '튜토리얼 시작' })).toBeNull();
 	});
 
 	it('shows real-admin tours only after verification and hides them during project switching', async () => {
@@ -77,13 +72,13 @@ describe('TutorialStartButton', () => {
 		expect(screen.getByRole('button', { name: '튜토리얼 시작' })).toBeTruthy();
 	});
 
-	it('starts the requested tour from the launcher', async () => {
+	it('asks for the mode of the requested tour', async () => {
 		tutorialStatuses.set({ 'admin-library': 'completed' });
 		tutorialStatusesLoaded.set(true);
 		render(TutorialStartButton, { tour: 'admin-library' });
 
 		await fireEvent.click(screen.getByRole('button', { name: '튜토리얼 시작' }));
-		expect(startTour).toHaveBeenCalledWith('admin-library');
+		expect(chooseTourMode).toHaveBeenCalledWith('admin-library');
 	});
 
 	it('uses compact mobile presentation without changing the accessible name', () => {
@@ -104,7 +99,7 @@ describe('TutorialStartButton', () => {
 		expect(document.getElementById('ts-invite-title-admin-users')).not.toBeNull();
 		expect(document.getElementById('ts-invite-title-admin-identity')).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: '사용자 만들고 삭제하기' }));
-		expect(startTour).toHaveBeenCalledWith('admin-users');
+		expect(chooseTourMode).toHaveBeenCalledWith('admin-users');
 	});
 
 	it('keeps the invitation in normal flow and never presents it as a dialog', async () => {
@@ -115,6 +110,6 @@ describe('TutorialStartButton', () => {
 		expect(invitation.parentElement?.classList.contains('tutorial-start')).toBe(true);
 		expect(container.querySelector('.ts-invite__arrow')).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: '튜토리얼 시작' }));
-		expect(startTour).toHaveBeenCalledWith('vm-create');
+		expect(chooseTourMode).toHaveBeenCalledWith('vm-create');
 	});
 });

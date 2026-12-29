@@ -37,7 +37,7 @@
 			<div class="space-y-3 mb-4">
 				<div>
 					<label class="block text-xs text-ink-2 mb-1">{t('securityGroupCreate.name')}
-						<input bind:value={form.name} placeholder={t('securityGroupCreate.namePlaceholder')}
+						<input data-tour-name bind:value={form.name} placeholder={t('securityGroupCreate.namePlaceholder')}
 							class="w-full bg-surface-selected border border-line-2 rounded px-3 py-2 text-sm text-ink-1 placeholder-ink-3 focus:border-action-warm focus:outline-none mt-1" />
 					</label>
 				</div>

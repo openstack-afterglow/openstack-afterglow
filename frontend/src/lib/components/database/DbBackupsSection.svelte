@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
@@ -28,7 +29,8 @@
 	let showBackupForm = $state(false);
 	let newBackup = $state({ name: '', description: '' });
 	// Tutorial anchors: only the backup this panel created; Trove deletes it only once it settles.
-	const tourCreatedId = $derived(s.backups.find((b) => b.id === s.lastCreatedBackupId)?.id ?? null);
+	const tourTarget = $derived(tourTargetId('databaseBackup', s.lastCreatedBackupId));
+	const tourCreatedId = $derived(s.backups.find((b) => b.id === tourTarget)?.id ?? null);
 	const tourDeleteId = $derived(s.backups.find((b) => b.id === tourCreatedId && (b.status === 'COMPLETED' || b.status === 'FAILED' || b.status === 'ERROR'))?.id ?? null);
 
 	// 자동 백업 설정 폼 상태 (frequency + count 단순화)
@@ -202,7 +204,7 @@
 	</div>
 	{#if showBackupForm}
 		<div data-tour="database-backups-create-form" class="bg-surface-sunken rounded-lg p-3 mb-3 space-y-2">
-			<input type="text" bind:value={newBackup.name} placeholder={tr('backups.namePlaceholder', { name: s.instance?.name ?? 'db' })}
+			<input data-tour-name type="text" bind:value={newBackup.name} placeholder={tr('backups.namePlaceholder', { name: s.instance?.name ?? 'db' })}
 				class="w-full bg-surface-selected border border-line-2 rounded px-3 py-1.5 text-sm text-ink-0 placeholder-ink-3 focus:outline-none focus:border-action-warm" />
 			<input type="text" bind:value={newBackup.description} placeholder={tr('form.description')}
 				class="w-full bg-surface-selected border border-line-2 rounded px-3 py-1.5 text-sm text-ink-0 focus:outline-none focus:border-action-warm" />

@@ -230,7 +230,7 @@
 				{/if}
 				<div data-tour="drover-name">
 					<label class="block text-xs text-ink-2 mb-1.5 uppercase tracking-wide">{t('create.name')}
-						<input bind:value={form.name} type="text" placeholder={t('create.namePlaceholder')}
+						<input data-tour-name bind:value={form.name} type="text" placeholder={t('create.namePlaceholder')}
 							class="w-full bg-surface-sunken border border-line-2 rounded-lg px-3 py-2 text-ink-0 text-sm focus:outline-none focus:border-action-warm mt-1.5" />
 					</label>
 				</div>

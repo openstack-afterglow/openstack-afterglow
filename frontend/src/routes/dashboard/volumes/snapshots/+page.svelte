@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
@@ -40,6 +41,7 @@
   let showModal = $state(false);
   // Only the snapshot created in this page session gets the tutorial delete anchor.
   let lastCreatedId = $state<string | null>(null);
+  const tourTarget = $derived(tourTargetId('volumeSnapshot', lastCreatedId));
   let bulkBusy = $state(false);
   const selection = createResourceSelection();
   // Tutorial mode (synthetic mockup session) shows volume snapshots without touching the stored beta flag.
@@ -254,7 +256,7 @@
     <p class="text-sm text-ink-2">{t('snapshotGroups.methodHelp')}</p>
     {#key selectedVolumeId}<VolumeBackupPolicies controller={policies} volumeId={selectedVolumeId} resource="snapshot" />{/key}
   	{/if}
-    <VolumeSnapshotsTable placeholder={listPending || error ? listPlaceholder : undefined} snapshots={listPending ? [] : view.rows} {view} {deleting} {creatorNames} currentUserId={$auth.userId} highlightId={lastCreatedId} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy || listPending} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteSnapshot} />
+    <VolumeSnapshotsTable placeholder={listPending || error ? listPlaceholder : undefined} snapshots={listPending ? [] : view.rows} {view} {deleting} {creatorNames} currentUserId={$auth.userId} highlightId={tourTarget} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy || listPending} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteSnapshot} />
   	{#if !listPending}
     <BulkSelectionOverlay count={selection.count} ariaLabel={t('snapshotsPage.bulkLabel')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />
   	{/if}

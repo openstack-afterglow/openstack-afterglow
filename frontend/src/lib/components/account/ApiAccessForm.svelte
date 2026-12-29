@@ -25,7 +25,7 @@
 
 <form class="space-y-4" onsubmit={submit} autocomplete="off" data-tour={application ? 'api-access-form' : undefined}>
 	<Field for={`${uid}-name`} label={t('keypairs.name')} help={t('apiAccess.form.nameHelp')} required>
-		<TextInput id={`${uid}-name`} bind:value={ctrl.draft.name} maxlength={100} disabled={ctrl.busy} required />
+		<TextInput id={`${uid}-name`} dataTourName="" bind:value={ctrl.draft.name} maxlength={100} disabled={ctrl.busy} required />
 	</Field>
 	{#if application}
 		<Field for={`${uid}-description`} label={t('apiAccess.form.description')}>

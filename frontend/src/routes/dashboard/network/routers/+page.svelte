@@ -2,6 +2,7 @@
   import ContentSlot from '$lib/components/ui/ContentSlot.svelte';
   import Card from '$lib/components/ui/Card.svelte';
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
   import PageShell from '$lib/components/ui/PageShell.svelte';
   import { t } from '$lib/i18n/ns/network-pages';
@@ -48,6 +49,7 @@
   let showModal = $state(false);
   // Tutorial delete anchors attach only to the router created in this view.
   let lastCreated = $state<string | null>(null);
+  const tourTarget = $derived(tourTargetId('router', lastCreated));
   let selection = createResourceSelection();
   let busy = $state(false);
   let stateVersion = 0;
@@ -206,7 +208,7 @@
   {:else}
     <RouterCardGrid
       routers={view.rows} {externalNetworkName}
-      highlightId={lastCreated}
+      highlightId={tourTarget}
       selectedIds={selection.ids}
       selectableIds={visibleSelectableIds}
       selectionDisabled={busy}
@@ -230,7 +232,7 @@
   <SlidePanel onClose={closeRouterPanel} ariaLabel={t('routers.detail')} width="w-full md:w-[60vw] max-w-2xl">
     <RouterDetailPanel
       routerId={selectedRouterId}
-      highlightDelete={lastCreated !== null && selectedRouterId === lastCreated}
+      highlightDelete={tourTarget !== null && selectedRouterId === tourTarget}
       onClose={closeRouterPanel}
       onDeleted={() => { fetchRouters(); closeRouterPanel(); }}
     />

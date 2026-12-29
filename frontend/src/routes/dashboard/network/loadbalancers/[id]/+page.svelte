@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t as tl } from '$lib/i18n/ns/common';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { untrack } from 'svelte';
 	import { page } from '$app/stores';
@@ -68,7 +69,7 @@
 	<div hidden={Boolean(ctrl.error) || ctrl.lb.id !== $page.params.id}>
 		{#if ctrl.loading}<LoadingState variant="inline" label={tl('state.loadingNamed', { name: t('loadBalancers.title') })} />{/if}
 		<!-- Tutorial delete anchor: only the load balancer created in this tab, once Octavia accepts deletes. -->
-		<LbDetailHeader lb={ctrl.lb} saving={ctrl.saving} onDelete={ctrl.deleteLb} highlightDelete={createdLoadBalancer.id === ctrl.lb.id && (ctrl.lb.status === 'ACTIVE' || ctrl.lb.status === 'ERROR')} />
+		<LbDetailHeader lb={ctrl.lb} saving={ctrl.saving} onDelete={ctrl.deleteLb} highlightDelete={tourTargetId('loadBalancer', createdLoadBalancer.id) === ctrl.lb.id && (ctrl.lb.status === 'ACTIVE' || ctrl.lb.status === 'ERROR')} />
 
 		{#if ctrl.lb.status === 'ERROR' || ctrl.lb.status?.includes('ERROR')}
 			<LbErrorStatusTree lb={ctrl.lb} statusTree={ctrl.statusTree} />

@@ -41,7 +41,7 @@
 <div class="space-y-4">
 	<div>
 		<label class="block text-xs text-ink-2 mb-1.5 uppercase tracking-wide">{t('wizard.form.name')}
-			<input bind:value={s.fsForm.name} type="text" placeholder="my-file-storage"
+			<input data-tour-name bind:value={s.fsForm.name} type="text" placeholder="my-file-storage"
 				class="w-full bg-surface-sunken border border-line-2 rounded-lg px-3 py-2 text-ink-0 text-sm focus:outline-none focus:border-action-warm mt-1.5" />
 		</label>
 	</div>

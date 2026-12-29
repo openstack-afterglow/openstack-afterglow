@@ -291,6 +291,7 @@ function applyCloudInitPreset(event: Event) {
 	{/if}
 	<input
 		id="vm-name"
+		data-tour-name
 		bind:value={$wizard.instanceName}
 		type="text"
 		placeholder={t('config.name.placeholder')}

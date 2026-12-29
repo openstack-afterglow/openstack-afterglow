@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -33,6 +34,7 @@
   let copiedFingerprint = $state<string | null>(null);
   let showModal = $state(false);
   let lastCreated = $state<string | null>(null);
+  const tourTarget = $derived(tourTargetId('keypair', lastCreated));
   let stateVersion = 0;
   let live = true;
   onDestroy(() => { live = false; });
@@ -162,7 +164,7 @@
       {view}
       {deleting}
       {copiedFingerprint}
-      highlightName={lastCreated}
+      highlightName={tourTarget}
       onCopy={copyFingerprint}
       onDelete={deleteKeypair}
     />
