@@ -1,13 +1,9 @@
 # Topology workbench browser evidence
 
-Chrome headless on loopback, Afterglow tutorial datasets (`?tutorial=admin` and `?tutorial=on`). No backend, operational API, or live packet stream was used. The legacy Canvas toggle provides the before comparison against the same admin tutorial dataset.
+Chromium headless on loopback with the Afterglow tutorial datasets (`?tutorial=on` and `?tutorial=admin`), on dev 1.58.41. No backend, operational API or packet stream was used. File names give the role or section and the viewport width: 1440 x 900, 1920 x 1080 and 390 x 844.
 
-- `before-admin-canvas.png` — legacy canvas, 1440 × 960.
-- `after-admin-overview.png` — workbench overview, 1440 × 960.
-- `after-admin-switch.png` — domain → project → switch drill-down and links, 1440 × 960.
-- `after-user-interface.png` — instance and expanded port inspector, 1440 × 960.
-- `after-user-mobile.png` — stacked workbench, 390 × 844.
+- `before-admin-canvas.png`: canvas view before the workbench existed (dev 1.58.26).
+- `user-*`, `admin-*`: workbench with a network open; `*-instance` and `*-inspector` with an instance selected.
+- `ports-*`: logical ports on the network, instance and router detail pages.
 
-The browser check observed rendered links, port details, and no horizontal document overflow for all nine locales at 390 px. No browser runtime exception was reported. This does not test hardware input, assistive technology, Nova lifecycle completion, or tenant infrastructure.
-
-The frontend topology, preference and tutorial regression selection passed 317 tests across 19 files; the synthetic 560-resource case verifies bounded expansion and exact port deduplication. Catalog check and lint scan reported no errors. Python syntax checks covered the four changed backend files and the new filter test. The backend endpoint test and full type check were not confirmed in this environment.
+A script measured each step for both roles and all three sizes: no document or main scrollbar on the topology pages, no overlapping cards, no cable behind a card, no horizontal overflow in the panels, no console warning, error or page exception. On 390 px the camera keeps a 60% zoom, so some cards start outside the view until Fit or a drag. This does not test assistive technology or tenant infrastructure.

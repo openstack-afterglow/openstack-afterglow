@@ -146,7 +146,7 @@
 	<button type="button" onclick={() => fit()}>{t('toolbar.fit')}</button>
 	<button type="button" onclick={() => { positions = {}; save(); fit(); }}>{t('toolbar.reset')}</button>
 </div>
-<!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div role="region" aria-label={t('canvas.label')} tabindex="0" class="viewport" bind:this={viewport} bind:clientWidth={width} bind:clientHeight={height}
 	onpointerdown={down} onpointermove={drag} onpointerup={end} onpointercancel={end} onlostpointercapture={end}
 	onwheel={wheel} onkeydown={keyboard} onmousedown={(e) => { if (e.button === 1) e.preventDefault(); }}>

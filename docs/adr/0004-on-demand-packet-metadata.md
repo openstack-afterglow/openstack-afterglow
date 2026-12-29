@@ -1,4 +1,4 @@
-# ADR 0003: On-demand packet metadata (proposed, not implemented)
+# ADR 0004: On-demand packet metadata (proposed, not implemented)
 
 Keep passive capture out of the topology API and out of the browser. A future audited session service may dispatch to a small compute-host collector via authenticated control plane. Resolve the current Neutron port binding to a verified host tap or an explicitly isolated SPAN source; reject ambiguity, trunk/mirror leakage, and unsupported backends. Stop on migration/rebind rather than follow a stale tap. No shell commands from caller input.
 

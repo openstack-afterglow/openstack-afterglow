@@ -7,6 +7,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- 토폴로지에 **워크벤치** 보기를 추가했습니다. 도메인·프로젝트·네트워크·서브넷·장치를 목록에서 찾아 들어가고, 네트워크를 열면 장치를 직각 케이블로 연결해 보여 줍니다. 장치를 고르면 인터페이스의 상태·MAC·IP·수집된 전송률과 보안 그룹 규칙, 두 인스턴스 사이의 연결 구성 판정을 확인할 수 있습니다. 판정은 구성 분석이며 실제 패킷 시험이 아닙니다.
+- Topology has a **Workbench** view. Find domains, projects, networks, subnets and devices in the list; opening a network draws its devices on orthogonal cables. Selecting a device shows its interfaces (state, MAC, IP, sampled rate), security group rules and a configuration check between two instances. The check analyses configuration; it does not send packets.
+- 인스턴스·네트워크·라우터 상세에서 일반 사용자도 포트와 연결을 그림으로 볼 수 있습니다. 현재 프로젝트의 논리 연결만 보이며, 물리 배선은 계속 시스템 관리자에게만 보입니다.
+- Instance, network and router details draw ports and their connections for every user. Only logical connections of the current project are shown; physical wiring stays limited to system administrators.
+
+### Changed
+
+- 토폴로지는 워크벤치로 열립니다. 이전에 저장한 보기 선택은 한 번 초기화되며 레인·캔버스·그리드는 그대로 고를 수 있습니다.
+- Topology opens in the workbench. The previously saved view choice is reset once; lane, canvas and grid remain available.
+- `GET /api/v1/networks/ports`와 `GET /api/v1/admin/all-ports`에 선택적 `network_id`·`device_id` 필터를 추가했습니다. 프로젝트·도메인 범위는 그대로입니다.
+- `GET /api/v1/networks/ports` and `GET /api/v1/admin/all-ports` accept optional `network_id` and `device_id` filters. Project and domain scope are unchanged.
+
 ## [1.58.41] - 2026-12-29 (UTC)
 
 ### Added

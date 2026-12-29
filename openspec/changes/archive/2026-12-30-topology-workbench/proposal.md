@@ -8,4 +8,4 @@ Replace the default flat map on both virtual topology routes with a scoped, angu
 - Distinguish missing evidence from zero traffic or denied traffic. Evaluate directional fixed-IP connectivity against loaded port state, router adjacency, and both endpoints’ policies; unsupported or invisible evidence yields unknown. This is configuration analysis, not a probe.
 - Use keyboard-operable palette and toolbar, responsive panels, and nine locale catalogs. Compare before/after with synthetic data only.
 
-Live packet observation is intentionally separate: [ADR 0003](../../../docs/adr/0003-on-demand-packet-metadata.md).
+Live packet observation is intentionally separate: [ADR 0004](../../../../docs/adr/0004-on-demand-packet-metadata.md).
