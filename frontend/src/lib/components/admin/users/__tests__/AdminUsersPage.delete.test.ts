@@ -1,3 +1,4 @@
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get, writable } from 'svelte/store';
@@ -73,13 +74,12 @@ describe.each([true, false])('AdminUsersPage delete consumer (desktop=%s)', desk
 
   it('sends one exact-home nonreplay DELETE and refreshes users/activity after success while preserving filters', async () => {
     renderPage(); await loaded();
-    const search = screen.getByPlaceholderText(t('userPage.searchPlaceholder')) as HTMLInputElement;
-    await fireEvent.input(search, { target: { value: 'Alice' } });
+    await filterRows('^Alice$', { column: t('userTable.name') });
     await open(); await confirm();
     await waitFor(() => expect(modal()).toBeNull());
     expect(mocks.delete).toHaveBeenCalledExactlyOnceWith(deletePath, 'admin-token', 'personal-project', { replayOnUnauthorized: false });
     expect(mocks.get).toHaveBeenCalledWith(activityPath, 'admin-token', 'personal-project', readOptions);
-    expect(search.value).toBe('Alice'); expect(screen.queryByRole('button', { name: t('userDelete.actionLabel', { name: 'Bob' }) })).toBeNull();
+    expect(activeFilters()).toEqual([t('userTable.name')]); expect(screen.queryByRole('button', { name: t('userDelete.actionLabel', { name: 'Bob' }) })).toBeNull();
   });
 });
 

@@ -88,7 +88,7 @@
 | GPU 인스턴스 볼륨 | 생성, 삭제, 크기 변경, 상태에 따라 | 볼륨 작업 상태. ready, 삭제는 사라짐 |
 |  | 연결, 생성, 연결 해제 | 볼륨 대여 상태. 연결되거나 반환됨 |
 |  | 생성, 연결, 연결 해제, 삭제 | 공유 볼륨 작업 상태. ready, 삭제는 사라짐 |
-| GPU 인스턴스 패키지 | 확인, 설치, 취소 | 패키지 작업 상태. 서비스가 끝났다고 알림 |
+| GPU 인스턴스 패키지 | 확인, 설치, 상태에 따라, 취소 | 패키지 작업 상태. 서비스가 끝났다고 알림 |
 | 예약 VPN | 생성, 삭제 | 예약 VPN 게이트웨이 상태. 준비됨, 삭제는 사라짐 |
 | 프로젝트 | 생성, 변경, 삭제 | 응답을 받으면 이미 끝난 변경 |
 |  | 정리 | 조회할 상태가 없어 "요청을 접수함"까지만 표시 |
@@ -128,9 +128,11 @@
 | `^/api/v1/instances/(?:cloud-init\|github-users\|usage-)` | saved texts, lookups and usage requests: no cloud resource |
 | `^/api/v1/(?:admin/)?instances/[^/]+/(?:usage-schedule\|admin-\w+)(?:/\|$)` | complete at once, and the dialog says so |
 | `^/api/v1/admin/usage-extension-requests/` | usage requests: no cloud resource |
+| `^/api/v1/gpu-reservations/resident-packages/(?:analysis\|templates/admin(?:/.*)?\|requests(?:/[^/]+/(?:cancel\|reject))?)$` | template publication and package requests: complete at once and shown in the panel |
 | `^/api/v1/gpu-reservations/(?:external-servers(?:/(?:check\|host-key\|[^/]+/(?:check\|reboot-setting\|monitoring)))?\|resident-instances)$` | followed by gpuOperations in the same dock, or only a check |
 | `^/api/v1/gpu-reservations/server-setups(?:/[^/]+)?$` | makes or withdraws a setup command: complete at once, and the wizard shows the progress of the server |
 | `^/api/v1/gpu-reservations/(?:settings\|keys\|github-accounts\|resident-protection\|resident-instances/[^/]+/(?:protection\|vpn\|power\|gpu-device-limit\|display-name)\|vpn/gateways/[^/]+/profile)(?:/\|$)` | settings and keys: complete at once, and the page says so |
+| `^/api/v1/gpu-reservations/resident-instances/[^/]+/disconnect(?:/abandon)?$` | disconnect leaves the server running: followed by the resident disconnect status |
 | `^/api/v1/gpu-reservations(?:/(?:resident(?:/[^/]+)?\|(?!resident-\|external-\|vpn)[^/]+(?:/(?:cancel\|finish\|extension))?))?$` | bookings: followed by gpuOperations, or complete at once |
 | `^/api/v1/(?:admin/)?instances/async$` | event stream: reported by the creation wizard to the same tracker |
 | `^/api/v1/(?:admin/k3s-\|k3s/)clusters/(?:async\|[^/]+/delete-async)$` | event stream: followed by k3sOperations in the same dock |

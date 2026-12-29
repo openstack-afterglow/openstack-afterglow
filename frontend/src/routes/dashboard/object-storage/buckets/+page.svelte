@@ -28,15 +28,13 @@
 
 	let containers = $state<SwiftContainer[]>([]);
 	let deletedContainers = $state<SwiftContainer[]>([]);
- let search = $state('');
- let trashSearch = $state('');
  const columns = $derived<TableColumn<SwiftContainer>[]>([
   { key: 'name', label: t('buckets.table.name'), value: row => row.name },
   { key: 'count', label: t('buckets.table.objectCount'), value: row => row.count },
   { key: 'bytes', label: t('buckets.table.capacity'), value: row => row.bytes },
  ]);
- const view = createTableView({ locale: intlLocale,rows: () => containers, columns: () => columns, search: () => search, searchable: row => row.name});
- const trashView = createTableView({ locale: intlLocale,rows: () => deletedContainers, columns: () => columns, search: () => trashSearch, searchable: row => row.name});
+ const view = createTableView({ locale: intlLocale,rows: () => containers, columns: () => columns});
+ const trashView = createTableView({ locale: intlLocale,rows: () => deletedContainers, columns: () => columns});
  $effect(() => { const names = selectionDomain === 'active' ? view.rows.map(row=>row.name) : trashView.rows.map(row=>row.name); untrack(() => selection.retain(names)); });
 	let account = $state<AccountMeta | null>(null);
 	let loading = $state(true);
@@ -244,7 +242,7 @@
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; trashSearch = ''; view.reset(); trashView.reset(); });
+  untrack(() => { view.reset(); trashView.reset(); });
  }));
 </script>
 
@@ -258,7 +256,7 @@
 		{/snippet}
 	</PageHeader>
 	<ResourceToolbar label={t('buckets.dashboardPage.toolbar')}>
- {#snippet filters()}<TableControls {view} id="bucket-search" bind:search />{/snippet}
+ {#snippet filters()}<TableControls {view} />{/snippet}
 		{#snippet actions()}
 			<AutoRefreshControl
 				bind:active={ar.active}
@@ -330,12 +328,12 @@
 			<Alert tone="danger" class="mt-8" title={t('buckets.dashboardPage.trashLoadFailed')}>{trashError}</Alert>
 		{/if}
 
-		{#if deletedContainers.length > 0 || trashSearch || Object.keys(trashView.filters).length > 0 || trashView.sort}
+		{#if deletedContainers.length > 0 || Object.keys(trashView.filters).length > 0 || trashView.sort}
 			<div data-tour="object-storage-trash" class="mt-8">
 				<h2 class="text-sm font-medium text-ink-2 mb-3 flex items-center gap-2">
 					<span class="text-red-400">🗑</span> {t('buckets.dashboardPage.trashTitle')}
 				</h2>
-				<TableControls view={trashView} id="bucket-trash-search" bind:search={trashSearch} />
+				<TableControls view={trashView} />
 {#if trashView.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
 				<SelectionToolbar
 					label={t('buckets.dashboardPage.trashBuckets')}

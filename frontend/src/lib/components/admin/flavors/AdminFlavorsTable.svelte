@@ -18,7 +18,6 @@
 	let {
 		flavors,
 		view,
-		search = '',
 		totalUnfiltered,
 		pageSize,
 		refreshing,
@@ -30,7 +29,6 @@
 	}: {
 		flavors: Flavor[];
 		view: ReturnType<typeof createTableView<Flavor>>;
-		search?: string;
 		totalUnfiltered: number;
 		pageSize: number;
 		refreshing: boolean;
@@ -58,7 +56,6 @@
 	// View criteria reset paging; refreshed arrays only clamp a now-missing page.
 	$effect(() => {
 		void pageSize;
-		void search;
 		void view.sort;
 		void view.filters;
 		currentPage = 0;

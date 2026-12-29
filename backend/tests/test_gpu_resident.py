@@ -32,6 +32,7 @@ from app.models.db import (
     GpuResidentManagementKey,
     GpuUserSshKey,
 )
+from app.models.gpu_package_request import GpuPackageRepositoryAnalysis, GpuPackageRequest, GpuResidentPackageInventory
 from app.models.gpu_reservations import (
     AddGpuSshKeyRequest,
     CreateResidentReservationRequest,
@@ -91,6 +92,9 @@ async def store(tmp_path, monkeypatch):
             GpuSharedVolumeMember,
             GpuResidentResize,
             GpuResidentPackageOperation,
+            GpuResidentPackageInventory,
+            GpuPackageRepositoryAnalysis,
+            GpuPackageRequest,
             GpuResidentVpn,
             GpuVpnGateway,
             GpuVpnProfile,
@@ -394,7 +398,8 @@ def test_resident_management_userdata_keys_only_the_dedicated_account():
             "ssh_authorized_keys": [ED25519],
         },
     ]
-    assert set(document) == {"users"}
+    assert set(document) == {"users", "runcmd"}
+    assert document["runcmd"][0][-1] == account
 
 
 @pytest.mark.parametrize(

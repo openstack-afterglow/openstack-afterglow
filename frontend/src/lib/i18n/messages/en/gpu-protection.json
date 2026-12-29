@@ -71,7 +71,6 @@
 	"overview.description": "See which instances are protected and when they run next, and apply one setting to several of them. Existing instances stay off until you turn them on.",
 	"overview.selectAll": "Select all",
 	"overview.setSelected": "Set up {count} selected",
-	"removal.title": "Remove {name}",
 	"removal.server": "The instance is deleted. This cannot be undone.",
 	"removal.kept": "The boot disk “{disk}” ({size} GB) stays in project {project}. It keeps using the project’s volume quota.",
 	"removal.keptName": "After the removal its name is “{name}”. Find it in the volume list of that project.",

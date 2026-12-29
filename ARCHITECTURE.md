@@ -866,6 +866,8 @@ Mounted chooser의 알려진 대상은 domain directory와 workspace를 병행 �
 
 **도메인 할당량 위임.** 시스템 관리자는 도메인 상한(`domain_quota_policies.ceilings`)을, 그 도메인의 관리자는 프로젝트 한도와 새 프로젝트 기본값을 정한다. 집행자는 계속 native 서비스의 프로젝트 quota이고, `domain_quotas`는 graph lease 안에서 프로젝트 한도의 합계만 제한한다. 증가만 검사하므로 이미 초과한 도메인에서도 감소는 항상 통과한다. 유한 상한 아래의 무제한 증가는 거부한다. 현재 배분보다 낮은 상한은 `confirm_over_allocation`으로만 저장하고 native 한도를 바꾸지 않는다. 서비스의 명확한 4xx 거부는 `failed`로 기록하고 도메인을 막지 않으며, `retry_operation`은 최신 작업의 끝나지 않은 서비스만 새 journal 행으로 반복한다(`unknown`은 180초 뒤). `backups`처럼 나중에 추가한 정책 key는 이를 모르는 클라이언트의 전체 교체에서 보존한다. GPU·공용 풀은 별도 계약이다: 도메인 한도가 실제 사용량을 admission에서 제한하고 프로젝트 cap은 합산하지 않는다. 새 테이블과 migration은 없다.
 
+**할당량 화면.** `/admin/quotas`는 `?tab=gpu`(GPU 한도 요청과 열린 건수)와 도메인 우선 탭을 가지며 `?domain=`·`?project=`로 도메인 상세와 프로젝트 편집기를 연다. 도메인 목록은 `domain_quota_summary`가 제공한다: 프로젝트별 native 읽기를 프로세스당 8개·도메인 4개로 제한하고 도메인별 60초 캐시하며, 2.5초 안에 끝나지 않은 행은 `pending`으로 돌려 화면이 그 행만 제한된 횟수로 다시 묻는다. `null`은 읽지 못한 값이다. 도메인 관리자는 `/dashboard/iam/quotas`(`?project=`)에서 `IamQuotas`를 쓰며 다른 도메인의 `project`는 다른 프로젝트로 대체하지 않고 알린다. 프로젝트 `PUT`의 선택 필드 `expected`는 lease 안에서 현재 native limit과 비교해 다르면 `409 quota_changed_elsewhere`로 쓰기 전에 거부한다. `expected`를 보내지 않는 client는 이전과 같다.
+
 Admin·manager 쿼터 writer(`domain_quotas.update_project`)는 graph lease를 대기자(`wait=True`)로 잡는다. 관리 대상 flavor 자동 reconcile 같은 백그라운드 holder는 전체 pass 동안 lease를 보유하고 대기자에게만 settled boundary에서 양보하므로, fail-fast writer는 pass마다 `409 Another role change is in progress`로 거부됐다. 대기는 최대 15초이며 그 뒤에도 점유 중이면 같은 409로 실패한다.
 
 Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 active/paused/GPU-only pool에서도 모두 유지한다. Pool metadata로 cores/ram을 숨기거나 제거하지 않고 disabled 신규 프로젝트에 native defaults를 적용/readback한 뒤 enable한다. Native quota와 Afterglow usage cap은 별도 권위이므로 pool 조회 실패는 검증된 native quota editor를 막지 않는다. 기존 예산/사용량·reservation/unknown journal·exact caller/domain·revision·native readback 안전장치는 유지하며 자동 quota 증액이나 pool metadata 변경은 없다.
@@ -940,6 +942,8 @@ Rootless Docker uses a separate advisory status on the same guest timer. On supp
 **예약 서버 시계.** 인증된 `GET /api/v1/gpu-reservations/server-time`은 스케줄러 기준 UTC 시각을 `no-store`로 반환한다. 예약 화면은 짧은 왕복 지연을 보정하고 단조 시계로 초를 센다. 표시를 기기 벽시각으로 대체하지 않으며 기기 시각과 5초 초과 차이가 나면 도구 모음 외부에서 안내한다.
 
 **고성능 컴퓨팅 예약 화면.** `gpu-reservations/+page.svelte`가 `?tab=reservations|vpn|manage`를 소유한다. `settings.can_manage`를 받기 전에는 기본 탭만 있고, 볼 수 없는 탭은 `replaceState`로 기본 탭이 된다. `ReservationVpn`은 모든 탭에서 mount된 채 VPN 탭의 필요 여부(`relevance`)를 알린다. `stores/residentCreate.svelte.ts`가 마법사의 초안·단계 검증·차단 조건·제출을 소유하고 `create/ResidentCreatePanel.svelte`는 VM 마법사 부품으로 그리기만 한다. 부팅 디스크 보호는 이름과 디스크 단계의 `ResidentProtectionCreate`가 맡고, 동의와 할당량 확인이 끝난 선택만 생성 요청의 `protection`에 넣는다. 단계를 오가도 선택은 남고 프로젝트를 바꾸면 동의를 지운다. 관리 탭은 상태 목록, 제거 창(`ResidentRemoval`), 보호 개요(`ResidentProtectionOverview`), 패키지 작업(`ResidentPackages`)을 함께 보여 준다. 같은 요청은 같은 `resident_id`를 idempotency key로 재사용한다.
+
+**상주 apt 템플릿과 캐시 검색.** SQL 146의 변경 불가능한 버전은 구조화된 HTTPS deb822 레시피, 작성자, 한 번 가져온 공개 키와 지문, 확인 주체·시각을 저장한다. 키 획득·확인은 live 시스템 관리자 가드에서 시작하고, 키 서버 접속은 기존 공개 HTTPS fetch 정책을 재사용한다. 설치에서 서버는 키를 다시 가져오지 않는다. 예약자 요청과 도메인 매니저 확인은 SQL 145·131을 재사용하고 확인된 최신 템플릿 버전, 작업 digest, 영향받는 예약에 묶인다. 게스트는 OS/코드명/아키텍처를 다시 확인하고, 격리한 apt 뷰로 미리보기한 뒤 기록된 파일만 작성한다. 제거를 요구하거나 승인된 변경과 달라지면 적용하지 않는다. 템플릿 실행이 재부팅을 호출하지 않으며 커널/GPU 보호는 기존 가드가 검사한다. 저장소 버전은 게스트 관리 파일에서 인벤토리로 전해진다. apt 검색은 기존 pinned SSH의 관리 계정에서 비특권 `apt-cache`를 읽고, 갱신은 기존 작업 큐에 맡긴다. [운영 안내](docs/resident-packages.md)와 [API](docs/api/instances.md#상주-인스턴스-패키지)를 따른다.
 
 **작업 카드(source/local):** 모든 리소스 변경은 `stores/operations.svelte.ts` 하나가 추적하고 `components/operations/OperationDock.svelte` 하나가 그린다. API client는 승인된 변경만 `lib/operations/events.ts`로 알리므로 페이지마다 추적 코드를 넣지 않는다. `catalog.ts`가 요청을 유형·동작·끝나는 조건으로 바꾸고, `readers.ts`가 유형별로 기존 GET을 읽어 `done`·`failed`·`attention`·`gone`·`unknown`을 정한다. 404는 삭제의 완료이고 다른 조회 실패는 "읽지 못함"이다. 그래서 카드가 읽는 백엔드 단건 조회(볼륨 스냅샷·백업, 파일 스토리지 스냅샷, 로드 밸런서, 컨테이너 클러스터, 시크릿 발급)는 공급자 장애에 404가 아니라 503으로 답한다. 조회는 2초에서 시작해 30초(읽지 못하면 60초)까지 늘고, 한 번에 다섯 개까지만 묻고, 탭이 숨겨지면 멈추며, 진행 중인 작업이 없으면 요청이 없다. 20분이 지나면 오래 걸린다고 알리고 6시간 뒤에는 추적을 끝낸다. 항목마다 API 주소·세션·사용자·도메인·프로젝트 owner를 기록해 다른 범위에서는 보여 주지도 묻지도 않고, `sessionStorage`로 새로고침을 넘기며 로그아웃하면 지운다. 요청 본문과 응답은 저장하지 않는다. 자체 이벤트 스트림이 있는 요청(인스턴스 생성, k3s 인증서 갱신)은 `operations.stream()`으로 같은 추적기에 붙고, k3s 클러스터·GPU 예약·업로드는 자기 store를 유지한 채 같은 카드로 그린다. 카드가 있는 변경과 없는 변경의 전체 표는 [`docs/operation-cards.md`](docs/operation-cards.md)이며, `catalog.test.ts`와 `backend/tests/test_operation_card_routes.py`가 빠진 경로를 거부한다.
 
@@ -1019,6 +1023,8 @@ Rootless Docker uses a separate advisory status on the same guest timer. On supp
 - **예약 종료:** 다른 볼륨과 같이 계정 회수가 사용자 프로세스를 끝낸 뒤 마운트를 해제한다. 회수가 확인되지 않으면 2분까지만 기다리고 일반 umount를 시도하며, 사용 중이면 계속 마운트해 둔다. 패키지 작업이 게스트를 바꾸는 동안에는 단계를 진행하지 않는다(`changing`).
 
 **상주 CPU·메모리 변경.** SQL128 `gpu_resident_resizes`는 상주 인스턴스당 한 행으로 의도·단계·revision과 복구에 필요한 사실(디스크·포트·존·이름·기존 flavor·영향 예약)을 저장한다. `gpu_resident_resize`가 도메인 매니저의 접수·확인·guard를, `gpu_resident_resize_worker`가 상주 tick에서 `preflight → prepare → stop → release → delete → deleting → create → creating → building → verify`를, `gpu_resident_resize_native`가 provider 신원 확인과 쓰기를, `gpu_resident_resize_guest`가 고정된 호스트 키로 게스트 준비·검증을 맡는다. 접수와 첫 단계에서 quota·호스트 여유를 확인하고, 삭제 직전(재삭제 포함)에 `delete_on_termination=false`와 포트 분리를 확인한다. 단계는 provider 쓰기 전에 커밋한다. 생성은 이 작업의 서버가 없고 디스크·포트가 비어 있을 때만 요청하므로 재시작해도 서버가 둘이 되지 않는다. 삭제 전 실패는 기존 서버로, 삭제 뒤 실패는 기존 flavor로 돌아가고 그것도 실패하면 아무것도 지우지 않고 `attention`으로 멈춘다. 활성 볼륨 대여(SQL127)가 있으면 접수를 거부한다. 대여 반환이 분리된 볼륨을 다른 프로젝트로 옮길 수 있고, 새 대여는 `ready` 상태만 허용하므로 진행 중에는 생기지 않는다. 매니저의 재시도는 `recover`에서 실제로 남은 자원을 보고 이어가며, 되돌리기 전에 요청한 새 사양 서버는 저장한 표식(`given_up`)으로 구분해 제거한다. 완료 트랜잭션이 상주 행·활성 예약·사용 연장 요청의 서버 ID를 함께 옮긴다. 미완료 작업의 서버·디스크·포트·유동 IP를 이름에 담은 HTTP 쓰기와 MCP 변경은 거부한다. [API와 단계](docs/api/instances.md#상주-인스턴스-cpu메모리-변경).
+
+**상주 관리 연결 해제.** `gpu_resident_leave`는 `gpu_resident_disconnect`의 조회·접수·상태·등록 해제와 내부 인스턴스 전용 `/delete`를 노출한다. `managed`만 둘 다, `linked`·`external`은 연결 해제만 가능하다. 이전 DELETE는 기존 호환 동작을 유지한다. 연결 해제는 기존 resident manifest와 활동 기록을 쓰며 SQL을 추가하지 않는다. 게스트의 관리 계정 제거 전 정리와 제거 후 최종 정리는 독립 systemd 단계이며 자체적으로 재부팅하지 않는다. Linux 계정 식별자·홈 inode·정확한 파일 내용과 작성 기록을 확인해 기존 자산을 보호한다. 작성 기록이 없는 이전 버전 설치본은 그 버전이 쓴 내용과 정확히 같은 키 줄·sudo 규칙·sshd 파일·fstab 줄·`cluster.conf`·nft 표(`written_by_us`·`our_table`, 공유 볼륨 준비와 정리가 함께 사용)만 인식하며 관리 계정은 남긴다. 바인드 마운트가 있는 홈과 구성에 없는 노드가 있는 공유 클러스터는 남긴다. 설치 기록 유무는 `final` 시작에서 한 번만 저장해 반복 실행이 지워진 기록을 이전 설치본으로 읽지 않는다. 관리 SSH 거부는 접근 회수의 관측이지 최종 파일 정리의 증명이 아니다(응답의 `guest_cleanup_unverified`). 관리자가 별도 계정에서 확인할 수 있다. 작업 카드의 `gpuRemoval`은 새 `/delete`와 기존 삭제 요청을 추적하고, 연결 해제는 서버 삭제로 표시하지 않고 전용 `/disconnect/status`를 사용한다.
 
 **상주 부팅 디스크의 보존과 보호.** 새 SQL은 없다. 제거 의도와 진행은 `gpu_resident_instances.instance_request`의 `removal`에, 서버가 살아 있을 때 증명한 부팅 볼륨은 `proven_boot_volume_id`에 저장한다. 이전 버전은 이 키를 무시하고 디스크를 남긴다. `gpu_resident_removal`은 정책 해제 → 부팅 볼륨 증명·저장 → `delete_on_termination=false` 확인 → 서버 삭제 → 디스크 이름 변경 또는 확인된 스냅샷·디스크 삭제 순으로 진행한다. 각 provider 쓰기 전에 단계를 커밋하고 매 pass에서 남은 자원을 다시 관측한다. 디스크 삭제를 선택한 행은 Cinder가 404를 돌려줄 때까지 `removing`으로 남는다. 데이터 볼륨(SQL126)·대여 볼륨(SQL127)·공유 볼륨(SQL134)·`linked` 인스턴스는 삭제 대상이 될 수 없다. 사설 전용 인스턴스도 같은 경로로 디스크를 증명·보호한 뒤 서버를 삭제하고, 이어서 관리 주소와 보안 그룹을 회수한다. `gpu_resident_protection`은 별도 스케줄러 없이 `volume_protection`과 두 engine의 정책을 만든다. 정책의 `quiet`(시작 금지 시간대)와 `queue`(같은 이름의 정책을 전체 프로젝트에서 하나씩 실행)는 engine의 선택 필드이며 slot claim Lua에서 원자적으로 판정하고, 없는 정책의 동작은 바뀌지 않는다. 이 필드를 모르는 이전 버전 process가 leader나 실행자로 섞이면 제한이 적용되지 않는다. 할당량은 `quota_plan`이 이번 선택·다른 정책의 미충족분·교체 여유를 합산해 켜기 전에 거부하고, 이후 Cinder 413은 정책의 `last_error_code=quota`로 남긴다. CPU·메모리 변경은 진행 중인 복사가 있으면 거부하고, slot claim 뒤에는 변경 여부를 다시 확인해 둘 중 하나만 진행한다. [API](docs/api/instances.md#상주-인스턴스-제거와-부팅-디스크).
 
@@ -1703,6 +1709,10 @@ Ubuntu22.04 스토리지의 격리 CPython3.12.11은 원 standalone executable�
 2026-10-01 검증은 공유 개발 stack을 재생성하지 않은 격리 Compose frontend와 실제 Grafana router의 합성 identity 경계로 수행했다. Canonical 설정의 `frame-src`가 운영 Grafana origin을 허용하고 기존 대시보드의 실제 수집 대상 3개·최소 online writer 1개·백엔드 연결 오류 0과 그래프가 Chromium iframe에 표시됨을 확인했다. 390·767·768·1023·1024·1440px에서 page overflow가 없고 MySQL UID·메뉴/팔레트 탐색·모바일 drawer 닫힘·light/dark 앱 화면을 유지했다. arm64/amd64 이미지를 빌드·실행하고 backend source SHA를 대조했다. 관련 API/config·디자인 검사는 통과했고, 앞서 import 오류를 보였던 frontend 5개 suite도 현재 소스에서 재검증해 13 tests가 통과했다. 실제 Keystone 인증·OpenStack 변경·운영 배포 검증은 아니다.
 
 후속 `npm run test:gate`에서 docs freshness와 unit(backend 3393·frontend 1813), contract 136, 실제 격리 datastore functional 28 tests가 통과했다. `ruff check`는 통과했으나 `ruff format --check`가 변경 범위 밖의 `backend/app/main.py`, `backend/app/services/layer_build.py`, `backend/tests/test_logging_contract.py` 3개 파일을 지적해 전체 gate는 실패했다. 해당 파일은 수정하지 않았고 앞선 frontend import 오류를 현재 실패로 보고하지 않는다.
+
+### 공용 목록 필터
+
+`TableColumnHeader`의 메뉴와 좁은 화면의 필터 시트는 공용 필터 본문과 `createTableView` 상태를 사용한다. 값 선택이 없으면 해당 열은 제한하지 않는다. 서버 조회형 시트는 정렬과 서버 필터 선택을 모아 한 번에 적용하고, 로컬 열 필터는 즉시 반영한다. 이미지 버전의 정확한 UUID·다이제스트 조회처럼 기존 다중 필드 검색이 필요한 화면은 명시적으로 해당 검색을 유지한다. `TableState`는 행 영역에서 로딩·오류·빈 결과를 구분한다. 관리자 그룹 디렉터리와 저장된 도메인 쿼터 상한은 도메인 선택 없이 읽는다.
 
 ### 관리자 서비스 목록 필터·정렬
 
@@ -2786,9 +2796,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9dc8f67b859ec78cbcd7d2647e169895a1bc79cc73ead399578598e1aacea80a",
-  "reviewed_at": "2026-12-28T15:11:17Z",
-  "summary": "Accept a permission refusal as a closed device in the guest GPU limit check"
+  "source_sha256": "d185479551dae2c6508f48c6ac21d30ea6d5e60ed998590cb1fdbce9fb53668e",
+  "reviewed_at": "2026-12-29T04:32:51Z",
+  "summary": "Release 1.58.39: package requests, quota editing, disconnect, column filters"
 }
 ```
 <!-- architecture-review:end -->

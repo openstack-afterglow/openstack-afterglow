@@ -254,7 +254,7 @@ describe('refreshing, filtering and details', () => {
 		await measuredArrives();
 		await fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: /역할/ }));
 		for (const role of [/컴퓨트 노드/, /컨트롤 노드/]) await fireEvent.click(await screen.findByRole('checkbox', { name: role }));
-		await waitFor(() => expect(names()).toEqual(['store-1']));
+		await waitFor(() => expect(names()).toEqual(['compute-1.example', 'control-1']));
 	});
 
 	it('discards an old answer and removes the inventory when the owner or role changes', async () => {

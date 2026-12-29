@@ -102,7 +102,8 @@ export function workspaceIam(session: IamSession) {
 		retry: (operationId: string) => dispatch(() => api.post<QuotaResult>(`${root}/quotas/operations/${encodeURIComponent(operationId)}/retry`, {}, session.token(), undefined, { replayOnUnauthorized: false, beforeDispatch }), true),
 		defaults: (revision: number, defaults: QuotaMap, cleared: QuotaField[] = []) => dispatch(() => api.put<DomainBudgets>(root + '/quotas/defaults', { revision, defaults, ...(cleared.length ? { cleared } : {}) }, session.token(), undefined, { replayOnUnauthorized: false, beforeDispatch }), true),
 		project: (projectId: string) => dispatch(() => api.get<ProjectQuotas>(`${root}/projects/${encodeURIComponent(projectId)}/quotas`, session.token(), undefined, { cache: 'no-store' })),
-		saveProject: (projectId: string, limits: QuotaMap) => dispatch(() => api.put<QuotaResult>(`${root}/projects/${encodeURIComponent(projectId)}/quotas`, limits, session.token(), undefined, { replayOnUnauthorized: false, beforeDispatch }), true)
+		/** `expected` names the limits the editor showed, so a later change is refused, not overwritten. */
+		saveProject: (projectId: string, limits: QuotaMap, expected: QuotaMap = {}) => dispatch(() => api.put<QuotaResult>(`${root}/projects/${encodeURIComponent(projectId)}/quotas`, Object.keys(expected).length ? { ...limits, expected } : limits, session.token(), undefined, { replayOnUnauthorized: false, beforeDispatch }), true)
 	};
 }
 

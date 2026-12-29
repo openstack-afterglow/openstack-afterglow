@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { activeFilters, searchColumn, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { derived, get, writable, type Writable } from 'svelte/store';
 import type { Instance } from '$lib/types/compute';
 
@@ -205,37 +206,36 @@ describe('consumer instance list lifecycle safety', () => {
 		await fireEvent.click(screen.getByRole('button', { name: commonT('pagination.next') }));
 		expect(screen.queryByRole('button', { name: 'vm-00' })).toBeNull();
 		expect(screen.queryByRole('region', { name: t('list.bulkActions') })).toBeNull();
-		const search = screen.getByRole('searchbox', { name: t('list.search') });
-		await fireEvent.input(search, { target: { value: rows[22].id } });
+		await filterRows(rows[22].id);
 		expect(screen.getByRole('button', { name: 'vm-22' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: commonT('pagination.previous') }).hasAttribute('disabled')).toBe(true);
-		await fireEvent.input(search, { target: { value: 'vm-0' } });
+		await filterRows('vm-0');
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.filterColumn', { column: t('table.status') }) }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: getStatusLabel('SHUTOFF', 'server') }).closest('label')!);
 		await fireEvent.click(screen.getByRole('button', { name: commonT('actions.close') }));
 		expect(screen.getAllByRole('button', { name: /^vm-\d\d$/ })).toHaveLength(5);
-		await fireEvent.input(search, { target: { value: 'missing-resource' } });
-		expect(screen.getByText(t('list.filteredEmpty'))).toBeTruthy();
+		const menu = await searchColumn(t('table.name'), 'missing-resource');
+		expect(within(menu).queryByRole('checkbox')).toBeNull();
+		await fireEvent.keyDown(menu, { key: 'Escape' });
+		expect(screen.getAllByRole('button', { name: /^vm-\d\d$/ })).toHaveLength(5);
 		expect(screen.queryByText(t('list.emptyTitle'))).toBeNull();
-		await fireEvent.click(screen.getByRole('button', { name: t('list.clearFilters') }));
+		await filterRows('');
 		expect(screen.getAllByRole('button', { name: /^vm-\d\d$/ })).toHaveLength(10);
 		expect(mocks.post).not.toHaveBeenCalled();
 	});
 
 	it('retains regex, column choices and descending order across repeated refresh and invalid searches', async () => {
 		await mount();
-		const search = screen.getByRole('searchbox', { name: t('list.search') });
-		await fireEvent.input(search, { target: { value: '^vm-(a|b)$' } });
+		await filterRows('^vm-(a|b)$');
 		const nameHeader = screen.getAllByRole('columnheader').find(header => within(header).queryByText(t('table.name')))!;
 		await fireEvent.click(within(nameHeader).getAllByRole('button')[0]);
 		await fireEvent.click(within(nameHeader).getAllByRole('button')[0]);
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.filterColumn', { column: t('table.status') }) }));
-		await fireEvent.click(screen.getByRole('button', { name: commonT('table.selectNone') }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: getStatusLabel('SHUTOFF', 'server') }).closest('label')!);
 		await fireEvent.click(screen.getByRole('button', { name: commonT('actions.close') }));
 		rows = [instance('vm-a'), instance('vm-c'), instance('vm-b')];
 		await mocks.refresh!();
-		expect((search as HTMLInputElement).value).toBe('^vm-(a|b)$');
+		expect(activeFilters()).toContain(t('table.name'));
 		expect(screen.getAllByRole('button', { name: /^vm-[abc]$/ }).map(button => button.textContent)).toEqual(['vm-b', 'vm-a']);
 		rows = rows.map(row => ({ ...row, status: 'ACTIVE' }));
 		await mocks.refresh!();
@@ -244,7 +244,7 @@ describe('consumer instance list lifecycle safety', () => {
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.filterColumn', { column: t('table.status') }) }));
 		expect((screen.getByRole('checkbox', { name: 'SHUTOFF' }) as HTMLInputElement).checked).toBe(true);
 		await fireEvent.click(screen.getByRole('button', { name: commonT('actions.close') }));
-		await fireEvent.input(search, { target: { value: '[' } });
+		await searchColumn(t('table.name'), '[');
 		await mocks.refresh!();
 		expect(screen.getByText(commonT('table.regexError'))).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'vm-a' })).toBeNull();

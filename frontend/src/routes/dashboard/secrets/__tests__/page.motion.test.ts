@@ -105,13 +105,13 @@ describe('Key Manager operation status', () => {
 		await fireEvent.click(screen.getByRole('button', { name: tc('table.sortColumn', { column: name, direction: tc('table.none') }) }));
 		const statusFilter = tc('table.filterColumn', { column: td('secrets.table.status') });
 		await fireEvent.click(screen.getByRole('button', { name: statusFilter }));
-		await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
+		await fireEvent.click(within(screen.getByRole('dialog', { name: statusFilter })).getAllByRole('checkbox')[0]);
 		await fireEvent.keyDown(screen.getByRole('dialog', { name: statusFilter }), { key: 'Escape' });
 		auth.update(state => ({ ...state, token: 'renewed-token' }));
 		await tick();
 		expect(search.value).toBe('^first$');
 		expect(screen.getByRole('button', { name: tc('table.sortColumn', { column: name, direction: tc('table.ascending') }) })).toBeTruthy();
-		expect(screen.queryByText('first', { selector: 'span' })).toBeNull();
+		expect(screen.getByRole('button', { name: statusFilter }).hasAttribute('aria-describedby')).toBe(true);
 		await fireEvent.click(screen.getByRole('button', { name: statusFilter }));
 		await fireEvent.click(screen.getByRole('button', { name: tc('table.resetFilter') }));
 		await fireEvent.keyDown(screen.getByRole('dialog', { name: statusFilter }), { key: 'Escape' });

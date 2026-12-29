@@ -36,7 +36,7 @@
 		{ key: 'ports', label: t('services.ports'), value: row => row.ports.map(p => `${p.port}${p.node_port ? ":" + p.node_port : ""}/${p.protocol}`).join(", ") },
 		{ key: 'created_at', label: t('services.createdAt'), value: row => row.created_at ? Date.parse(row.created_at) : null, filterValues: row => [row.created_at?.slice(0, 10)], format: value => typeof value === 'number' ? new Date(value).toISOString().slice(0, 10) : String(value ?? '') },
 	]);
-	const view = createTableView({ rows: () => s.services, columns: () => viewColumns, search: () => tableState.search, state: tableState.state });
+	const view = createTableView({ rows: () => s.services, columns: () => viewColumns, state: tableState.state });
 </script>
 
 {#snippet workloadPlaceholder()}
@@ -53,7 +53,7 @@
 
 <div class="bg-surface-base border border-line rounded-lg p-5 mb-4">
 	<SectionHeader title="Service" meta={t('services.count', { count: s.services.length })} />
-	<TableControls view={view} id="cluster-services-search" bind:search={tableState.search} class="lg:hidden" />
+	<TableControls view={view} class="lg:hidden" />
 
   <ResponsiveTable>
    {#snippet cards()}

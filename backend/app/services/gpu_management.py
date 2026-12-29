@@ -35,6 +35,8 @@ ADDRESS_UNAVAILABLE = "gpu_resident_floating_ip_unavailable"
 ADDRESS_UNREACHABLE = "gpu_resident_management_address_unreachable"
 GROUP_IN_USE = "gpu_resident_security_group_in_use"
 _GROUP_NOTE = f"Afterglow management SSH and reservation VPN of one GPU instance {neutron.AFTERGLOW_MANAGED_TAG}"
+_FORMER_GROUP_NOTE = "SSH and VPN ports of an instance that was used for GPU reservations"
+RESIDENT_KEY = "afterglow_gpu_resident_id"
 # Releases before the management path allocated a floating IP right after the server became active.
 _LEFTOVER_WINDOW = timedelta(minutes=5)
 
@@ -410,3 +412,29 @@ async def release_group(conn, resident: GpuResidentInstance) -> None:
 
     if not await run_native(release):
         raise Unusable(GROUP_IN_USE)
+
+
+def _hand_over_sync(conn, resident_id: str, project_id: str, server_id: str) -> None:
+    for item in _own_addresses(conn, resident_id, project_id):
+        neutron.delete_floating_ip(conn, item.id)
+    sources = set(get_settings().reservation_vpn_management_sources)
+    for group in _own_groups(conn, resident_id, project_id):
+        for rule in group.security_group_rules or ():
+            if rule.get("direction") == "ingress" and rule.get("remote_ip_prefix") in sources:
+                neutron.delete_security_group_rule(conn, rule["id"])
+        if group.description == _GROUP_NOTE:
+            conn.network.update_security_group(group.id, description=_FORMER_GROUP_NOTE)
+    server = conn.compute.get_server(server_id)
+    keys = [key for key in (MANAGEMENT_ADDRESS_KEY, RESIDENT_KEY) if key in (server.metadata or {})]
+    if keys:
+        conn.compute.delete_server_metadata(server_id, keys)
+
+
+async def hand_over(conn, resident: GpuResidentInstance) -> None:
+    """The instance stays and becomes an ordinary one of its project.
+
+    Only Afterglow's own way in goes: its floating IP on the management network, the rules that admit the controllers
+    and the labels. The group keeps the rules for the subnet, because people reach the instance through them. Without
+    Afterglow's mark no job takes the group or the instance for its own. Repeating it is safe; the labels go last.
+    """
+    await run_native(_hand_over_sync, conn, resident.resident_id, resident.project_id, resident.instance_id)

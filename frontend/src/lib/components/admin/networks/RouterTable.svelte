@@ -10,21 +10,19 @@
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	const id = $props.id();
-	let search = $state('');
 	const columns: TableColumn<RouterInfo>[] = $derived([
-		{ key: 'name', label: t('routerTable.name'), value: (row) => row.name || row.id },
+		{ key: 'name', label: t('routerTable.name'), value: (row) => row.name || row.id, searchText: (row) => [row.id] },
 		{ key: 'gateway', label: t('routerTable.externalGateway'), value: (row) => row.external_gateway_network_id },
 		{ key: 'subnets', label: t('routerTable.connectedSubnets'), value: (row) => row.connected_subnet_ids.length },
 	]);
-	const view = createTableView({ locale: intlLocale, rows: () => routers, columns: () => columns, search: () => search,
-		searchable: (row) => [row.id, row.name, row.external_gateway_network_id, ...row.connected_subnet_ids].filter((value) => value != null).map(String) });
+	const view = createTableView({ locale: intlLocale, rows: () => routers, columns: () => columns});
 
 	let { routers }: { routers: RouterInfo[] } = $props();
 </script>
 
 <div class="bg-surface-base border border-line rounded-lg p-6">
 	<h2 class="text-sm font-semibold text-ink-2 uppercase tracking-wide mb-4">{t('routerTable.title')}</h2>
-	<TableControls {view} id="{id}-search" bind:search class="lg:hidden" />
+	<TableControls {view} class="lg:hidden" />
 	{#if routers.length > 0 && view.rows.length === 0}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
 	<ResponsiveTable>
 		{#snippet cards()}

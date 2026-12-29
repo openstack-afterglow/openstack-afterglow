@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -31,7 +32,18 @@ def test_owned_script_on_a_loop_device(tmp_path):
     (tmp_path / "link.sh").write_text(LINK_SCRIPT)
     shutil.copy(Path(__file__).parent / "guest" / "owned_volume_loop.sh", tmp_path / "loop.sh")
     result = subprocess.run(
-        ["docker", "run", "--rm", "--privileged", "--label", "purpose=agentos-test", "-v", f"{tmp_path}:/t:ro"]
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--privileged",
+            "--name",
+            f"tarsus-volume-{uuid4().hex[:8]}",
+            "--label",
+            "purpose=agentos-test",
+            "-v",
+            f"{tmp_path}:/t:ro",
+        ]
         + ["ubuntu:24.04", "bash", "/t/loop.sh", "/t/owned.sh", "/t/link.sh"],
         capture_output=True,
         text=True,

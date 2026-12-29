@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { searchColumn, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import EndpointsTable from '../EndpointsTable.svelte';
 import StoragePoolsList from '../StoragePoolsList.svelte';
@@ -92,23 +93,24 @@ describe('admin service endpoint and storage pool lists', () => {
 	});
 
 	it('searches endpoint hosts, distinguishes no matches, and resets the full endpoint list', async () => {
-		render(EndpointsTable, { props: { endpoints, loading: false, emptyMessage: 'No endpoints' } });
-		const search = screen.getByRole('searchbox');
+		const view = render(EndpointsTable, { props: { endpoints, loading: false, emptyMessage: 'No endpoints' } });
 
-		await fireEvent.input(search, { target: { value: 'nova.internal.example' } });
+		const column = await filterRows('nova.internal.example');
 		expect(screen.getByRole('cell', { name: 'nova' })).toBeTruthy();
 		expect(screen.queryByRole('cell', { name: 'keystone' })).toBeNull();
 
-		await fireEvent.input(search, { target: { value: 'does-not-exist' } });
+		await view.rerender({ endpoints: endpoints.slice(1) });
 		const [header, placeholder] = screen.getAllByRole('row');
 		expect(within(header).getAllByRole('columnheader')).toHaveLength(4);
 		expect(within(placeholder).getByRole('cell').getAttribute('colspan')).toBe('4');
 		expect(within(placeholder).getByText(t('services.endpoints.noMatches'))).toBeTruthy();
-		await fireEvent.input(search, { target: { value: '[' } });
+		const menu = await searchColumn(column, '[');
 		expect(screen.getAllByRole('row')).toHaveLength(2);
 		expect(screen.getByText(t('services.endpoints.noMatches'))).toBeTruthy();
-		expect(search.getAttribute('aria-invalid')).toBe('true');
-		await fireEvent.input(search, { target: { value: '' } });
+		expect(within(menu).getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
+		await fireEvent.keyDown(menu, { key: 'Escape' });
+		await view.rerender({ endpoints });
+		await filterRows('');
 		expect(screen.getByRole('cell', { name: 'nova' })).toBeTruthy();
 		expect(screen.getByRole('cell', { name: 'keystone' })).toBeTruthy();
 		expect(screen.getByRole('cell', { name: 'nova-west' })).toBeTruthy();

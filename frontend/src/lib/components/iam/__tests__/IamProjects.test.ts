@@ -185,3 +185,15 @@ describe('project members slide-in', () => {
 		expect(api.delete).not.toHaveBeenCalled();
 	});
 });
+
+describe('quota action in project management', () => {
+	it('links each project, the Default project too, to its quota editor for domain managers only', async () => {
+		rows = [project, defaultProject];
+		const view = render(IamProjects, { session, onDenied: vi.fn(), canEditQuota: true });
+		await screen.findByText('Project A');
+		expect(screen.getAllByRole('link', { name: t('projectQuota') }).map(link => link.getAttribute('href')).sort())
+			.toEqual(['/dashboard/iam/quotas?project=project-a', '/dashboard/iam/quotas?project=project-default']);
+		await view.rerender({ canEditQuota: false });
+		expect(screen.queryByRole('link', { name: t('projectQuota') })).toBeNull();
+	});
+});

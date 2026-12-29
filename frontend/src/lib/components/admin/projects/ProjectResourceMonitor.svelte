@@ -90,7 +90,7 @@
 		const loggingOut = $logoutInProgress; const switching = $projectSwitching;
 		untrack(() => {
 			controller?.abort(); selected = null; confirmation = ''; submitting = false;
-			inventory = null; outcomes = {}; notice = null; error = ''; loading = false; tableSearch = ''; tableView.reset();
+			inventory = null; outcomes = {}; notice = null; error = ''; loading = false; tableView.reset();
 			scope = target && domain && validKind(category) && !loggingOut && !switching
 				? { project: target, domain, kind: category, revision } : null;
 			if (scope && ready) void load(scope);
@@ -157,8 +157,7 @@
 			selected = null; confirmation = ''; inventory = null;
 		} finally { if (scope === target) submitting = false; }
 	}
-	let tableSearch = $state('');
-	const tableView = createTableView<Resource>({ rows: () => inventory?.resources ?? [], locale: () => intlLocale(), search: () => tableSearch, columns: () => [
+	const tableView = createTableView<Resource>({ rows: () => inventory?.resources ?? [], locale: () => intlLocale(), columns: () => [
 		{ key: 'name', label: t('form.name'), value: row => row.name },
 		{ key: 'id', label: t('credentials.id'), value: row => row.id },
 		{ key: 'status', label: t('projectDetail.status'), value: row => row.status }
@@ -186,7 +185,7 @@
 		</Field></div>
 		<Button variant="secondary" class="min-h-11" disabled={!ready || !scope || loading || submitting} onclick={() => { if (scope) { selected = null; confirmation = ''; void load(scope, true); } }}>{t('resourceMonitor.refresh')}</Button>
 	</div>
-	<TableControls view={tableView} id={`${id}-search`} bind:search={tableSearch} />
+	<TableControls view={tableView} />
 	{#if ready}
 		{#if notice}<Alert tone="warning">{t(`resourceMonitor.${notice}`)}</Alert>{/if}
 		{#if error}<Alert tone="danger">{error}</Alert>{/if}

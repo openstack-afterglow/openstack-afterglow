@@ -40,14 +40,11 @@
 	let loadError = $state<string | null>(null);
 
 	let showCreatePanel = $state(false);
-	let search = $state('');
 	const view = createTableView<DbInstance>({
 		rows: () => instances,
-		search: () => search,
-		searchable: (inst) => [inst.name, inst.id, inst.status, inst.datastore?.type, inst.datastore?.version, inst.project_id, inst.size, inst.created_at].map((value) => String(value ?? '')),
 		locale: intlLocale,
 		columns: () => [
-			{ key: 'name', label: tr('labels.name'), value: (inst) => inst.name },
+			{ key: 'name', label: tr('labels.name'), value: (inst) => inst.name, searchText: (inst) => [inst.id] },
 			{ key: 'status', label: tr('labels.status'), value: (inst) => inst.status },
 			{ key: 'datastore', label: tr('labels.datastoreEnglish'), value: (inst) => [inst.datastore?.type, inst.datastore?.version].filter(Boolean).join(' ') || null },
 			{ key: 'project', label: tr('labels.project'), value: (inst) => inst.project_id },
@@ -171,7 +168,7 @@
 		{/snippet}
 	</PageHeader>
 	<div class="mb-4 space-y-3">
-		<TableControls {view} id="admin-database-instances-search" label={tc('table.search')} bind:search class={view.rows.length ? 'lg:hidden' : ''} />
+		<TableControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
 	{#if loadError && view.rows.length}{@render inventoryState()}{/if}
 

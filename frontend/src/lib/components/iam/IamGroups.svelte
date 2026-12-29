@@ -119,12 +119,10 @@
 	onDestroy(() => { live = false; revision++; groups = []; panel = null; });
 
 	const tableSearchId = `${uid}-search`;
-	let tableSearch = $state('');
 	const tableView = createTableView<IamGroup>({
-		rows: () => groups, locale: () => intlLocale(), search: () => tableSearch,
-		searchable: row => [row.name, row.description, row.id],
+		rows: () => groups, locale: () => intlLocale(),
 		columns: () => [
-			{ key: 'name', label: t('name'), value: row => row.name },
+			{ key: 'name', label: t('name'), value: row => row.name, searchText: row => [row.id] },
 			{ key: 'description', label: t('description'), value: row => row.description },
 			{ key: 'members', label: t('memberCount'), value: row => row.member_count }
 		]
@@ -139,7 +137,7 @@
 	{#if loading && groups.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if error}<Alert tone="danger">{error}</Alert>{/if}
 	{#if notice}<Alert tone="success">{notice}</Alert>{/if}
-	<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
+	<TableControls view={tableView} class="lg:hidden" />
 	<ResponsiveTable>
 		{#snippet cards()}
 			{#if loading && !groups.length}<LoadingState variant="surface" label={t('loading')} />{/if}

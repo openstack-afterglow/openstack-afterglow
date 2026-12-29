@@ -49,13 +49,12 @@
 	let authKey = $state('');
 	let result = $state<TransferLookup | null>(null);
 	let transfers = $state<Transfer[]>([]);
- let transferSearch = $state('');
  const columns = $derived<TableColumn<Transfer>[]>([
-  { key: 'name', label: t('listTable.name'), value: row => row.name },
+  { key: 'name', label: t('listTable.name'), value: row => row.name, searchText: row => [row.id] },
   { key: 'id', label: t('transferModal.idLabel'), value: row => row.id },
   { key: 'volume', label: t('transferModal.volumeLabel'), value: row => row.volume_id },
  ]);
- const view = createTableView({ locale: intlLocale,rows:()=>transfers,columns:()=>columns,search:()=>transferSearch,searchable:row=>[row.name,row.id,row.volume_id].map(value => String(value ?? ''))});
+ const view = createTableView({ locale: intlLocale,rows:()=>transfers,columns:()=>columns});
 	let busy = $state<'create' | 'lookup' | 'accept' | 'list' | 'cancel' | 'copy' | null>(null);
 	let error = $state('');
 	let copied = $state<'id' | 'key' | null>(null);
@@ -234,7 +233,7 @@
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { transferSearch = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
@@ -312,7 +311,7 @@
 					</Field>
 				{/if}
 			{:else if entryMode === 'list'}
- <TableControls {view} id="volume-transfer-search" bind:search={transferSearch} />
+ <TableControls {view} />
 {#if !busy && transfers.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
 				<p class="text-sm text-ink-2">{t('transferModal.listHelp')}</p>
 				{#if !busy && !error && transfers.length === 0}<p class="text-sm text-ink-2">{t('transferModal.empty')}</p>{/if}

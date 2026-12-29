@@ -120,18 +120,18 @@
 		{ key: 'created_at', label: t('nodes.createdAt'), value: row => row.created_at ? Date.parse(row.created_at) : null },
 		{ key: 'description', label: tc('table.description'), value: row => extraSummary(row.action, row.extra) || null },
 	]);
-	const view = createTableView({ rows: () => events, columns: () => columns, search: () => tableState.search, state: tableState.state });
+	const view = createTableView({ rows: () => events, columns: () => columns, state: tableState.state });
 	const nodegroupState = s.tableState('stampede-nodegroups');
 	const nodegroupColumns = $derived<TableColumn<StampedeStatus['nodegroups'][number]>[]>([
 		{ key: 'name', label: tc('table.name'), value: row => row.name },
 		{ key: 'id', label: 'ID', value: row => row.id },
 		{ key: 'role', label: tc('table.type'), value: row => row.role },
 	]);
-	const nodegroupView = createTableView({ rows: () => status?.nodegroups ?? [], columns: () => nodegroupColumns, search: () => nodegroupState.search, state: nodegroupState.state });
+	const nodegroupView = createTableView({ rows: () => status?.nodegroups ?? [], columns: () => nodegroupColumns, state: nodegroupState.state });
 </script>
 
 <div class="bg-surface-base border border-line rounded-xl p-4">
-	<TableControls view={nodegroupView} id="stampede-nodegroups-search" bind:search={nodegroupState.search} compact />
+	<TableControls view={nodegroupView} compact />
 	{#if status?.nodegroups?.length}
 		<div class="grid gap-2 mb-4 md:grid-cols-2">
 			{#each nodegroupView.rows as ng (ng.id)}
@@ -183,7 +183,7 @@
 		</button>
 	</div>
 
-	<TableControls {view} id="stampede-events-search" bind:search={tableState.search} compact />
+	<TableControls {view} compact />
 	<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
 	{#if error}
 		<div class="text-xs text-red-400 py-2">{error}</div>

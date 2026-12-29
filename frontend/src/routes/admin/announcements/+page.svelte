@@ -164,8 +164,7 @@
 		return 'color: var(--color-ink-2); border-color: var(--color-line); background: var(--color-surface-sunken);';
 	}
 	const tableSearchId = $props.id();
-	let tableSearch = $state('');
-	const tableView = createTableView<AnnouncementAdmin>({ rows: () => ctrl.announcements, locale: () => intlLocale(), search: () => tableSearch, columns: () => [{ key: 'sentAt', label: t('announcements.history.sentAt'), value: row => row.created_at }, { key: 'title', label: t('announcements.history.announcementTitle'), value: row => row.title }, { key: 'severity', label: t('announcements.history.severity'), value: row => severityLabel(row.severity) }, { key: 'target', label: t('announcements.history.target'), value: row => targetLabel(row) }, { key: 'status', label: t('announcements.history.status'), value: row => row.is_active ? t('announcements.status.active') : t('announcements.status.inactive') }, { key: 'author', label: t('announcements.history.author'), value: row => row.created_by_username }] });
+	const tableView = createTableView<AnnouncementAdmin>({ rows: () => ctrl.announcements, locale: () => intlLocale(), columns: () => [{ key: 'sentAt', label: t('announcements.history.sentAt'), value: row => row.created_at }, { key: 'title', label: t('announcements.history.announcementTitle'), value: row => row.title }, { key: 'severity', label: t('announcements.history.severity'), value: row => severityLabel(row.severity) }, { key: 'target', label: t('announcements.history.target'), value: row => targetLabel(row) }, { key: 'status', label: t('announcements.history.status'), value: row => row.is_active ? t('announcements.status.active') : t('announcements.status.inactive') }, { key: 'author', label: t('announcements.history.author'), value: row => row.created_by_username }] });
 </script>
 
 {#snippet historyState()}
@@ -309,7 +308,7 @@
 	<div data-tour="admin-announcements-history">
 	<Card padding="lg">
 		<h2 class="text-sm font-semibold text-[var(--color-ink-0)] mb-4">{t('announcements.history.title')}</h2>
-		<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
+		<TableControls view={tableView} class="lg:hidden" />
 			<ResponsiveTable embedded>
 				{#snippet cards()}
 					{#each tableView.rows as a (a.id)}

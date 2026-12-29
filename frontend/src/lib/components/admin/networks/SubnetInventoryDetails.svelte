@@ -12,10 +12,6 @@
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	const id = $props.id();
-	let poolSearch = $state('');
-	let dhcpSearch = $state('');
-	let allocationSearch = $state('');
-	let portSearch = $state('');
 	const poolColumns: TableColumn<SubnetAllocationPool>[] = $derived([
 		{ key: 'start', label: t('subnetDetailPage.startIp'), value: (row) => row.start },
 		{ key: 'end', label: t('subnetDetailPage.endIp'), value: (row) => row.end },
@@ -48,13 +44,10 @@
 		{ key: 'project', label: t('subnetDetailPage.projectId'), value: (row) => row.project_id },
 		{ key: 'host', label: `${t('subnetDetailPage.actualNode')} (${t('subnetDetailPage.bindingHost')})`, value: (row) => row.binding_host_id },
 	]);
-	const poolView = createTableView({ locale: intlLocale, rows: () => subnet.allocation_pools, columns: () => poolColumns, search: () => poolSearch });
-	const dhcpView = createTableView({ locale: intlLocale, rows: () => subnet.dhcp_bindings, columns: () => dhcpColumns, search: () => dhcpSearch,
-		searchable: (row) => [...row.ip_addresses, ...row.port_ids, row.source, row.host, row.binary, row.availability_zone, row.agent_id, row.alive === null ? null : row.alive ? t('subnetDetailPage.healthy') : t('subnetDetailPage.stopped'), row.admin_state_up === null ? null : row.admin_state_up ? t('subnetDetailPage.up') : t('subnetDetailPage.down')].filter((value) => value != null).map(String) });
-	const allocationView = createTableView({ locale: intlLocale, rows: () => subnet.allocations, columns: () => allocationColumns, search: () => allocationSearch,
-		searchable: (row) => [row.ip_address, row.port_id, row.port_name, row.device_owner, row.device_id, row.device_name, attachmentKind(row.device_owner), row.project_id, row.binding_host_id].filter((value) => value != null).map(String) });
-	const portView = createTableView({ locale: intlLocale, rows: () => subnet.ports, columns: () => portColumns, search: () => portSearch,
-		searchable: (row) => [row.id, row.name, row.status, row.mac_address, ...row.ip_addresses, row.device_owner, row.device_id, row.device_name, attachmentKind(row.device_owner), row.project_id, row.binding_host_id].filter((value) => value != null).map(String) });
+	const poolView = createTableView({ locale: intlLocale, rows: () => subnet.allocation_pools, columns: () => poolColumns});
+	const dhcpView = createTableView({ locale: intlLocale, rows: () => subnet.dhcp_bindings, columns: () => dhcpColumns});
+	const allocationView = createTableView({ locale: intlLocale, rows: () => subnet.allocations, columns: () => allocationColumns});
+	const portView = createTableView({ locale: intlLocale, rows: () => subnet.ports, columns: () => portColumns});
 
 	let { subnet, showOverview = false }: { subnet: AdminSubnetDetail; showOverview?: boolean } = $props();
 	type ResourceTab = 'allocations' | 'ports';
@@ -72,8 +65,8 @@
 	const currentPortPage = $derived(Math.min(portPage, portTotalPages));
 	const visibleAllocations = $derived(allocationView.rows.slice((currentAllocationPage - 1) * RESOURCE_PAGE_SIZE, currentAllocationPage * RESOURCE_PAGE_SIZE));
 	const visiblePorts = $derived(portView.rows.slice((currentPortPage - 1) * RESOURCE_PAGE_SIZE, currentPortPage * RESOURCE_PAGE_SIZE));
-	$effect(() => { allocationSearch; allocationView.filters; allocationView.sort; allocationPage = 1; });
-	$effect(() => { portSearch; portView.filters; portView.sort; portPage = 1; });
+	$effect(() => { allocationView.filters; allocationView.sort; allocationPage = 1; });
+	$effect(() => { portView.filters; portView.sort; portPage = 1; });
 	const numberFormat = $derived(new Intl.NumberFormat(intlLocale()));
 	function count(value: string): string { return numberFormat.format(BigInt(value)); }
 	function selectResourceTab(value: string) { activeResourceTab = value as ResourceTab; }
@@ -204,7 +197,7 @@
 					meta={t('subnetDetailPage.totalCount', { count: subnet.allocation_pools.length })}
 					class="mb-3"
 				/>
-				<TableControls view={poolView} id="{id}-pool-search" bind:search={poolSearch} class="lg:hidden" />
+				<TableControls view={poolView} class="lg:hidden" />
 					<ResponsiveTable>
 						{#snippet cards()}
 							{#each poolView.rows as pool}
@@ -247,7 +240,7 @@
 				{#if !subnet.dhcp_agent_data_available && dhcpView.rows.length}
 					{@render schedulerWarning()}
 				{/if}
-				<TableControls view={dhcpView} id="{id}-dhcp-search" bind:search={dhcpSearch} class="lg:hidden" />
+				<TableControls view={dhcpView} class="lg:hidden" />
 					<ResponsiveTable>
 						{#snippet cards()}
 							{#each dhcpView.rows as binding}
@@ -338,7 +331,7 @@
 						meta={t('subnetDetailPage.totalCount', { count: subnet.allocations.length })}
 						class="mb-3"
 					/>
-					<TableControls view={allocationView} id="{id}-allocation-search" bind:search={allocationSearch} class="lg:hidden" />
+					<TableControls view={allocationView} class="lg:hidden" />
 						<ResponsiveTable>
 							{#snippet cards()}
 								{#each visibleAllocations as alloc}
@@ -392,7 +385,7 @@
 						meta={t('subnetDetailPage.totalCount', { count: subnet.ports.length })}
 						class="mb-3"
 					/>
-					<TableControls view={portView} id="{id}-port-search" bind:search={portSearch} class="lg:hidden" />
+					<TableControls view={portView} class="lg:hidden" />
 						<ResponsiveTable>
 							{#snippet cards()}
 								{#each visiblePorts as port (port.id)}

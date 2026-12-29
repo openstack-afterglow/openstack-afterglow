@@ -6,6 +6,7 @@ import type { AdminNetwork } from '$lib/types/networks';
 import type { TsPoint } from '$lib/types/common';
 import NetworkTimeseriesProbe from './_NetworkTimeseriesProbe.svelte';
 
+import { filterRows, searchColumn } from '$lib/components/ui/__tests__/filterRows';
 import { setColumnValues } from '$lib/components/admin/services/__tests__/tableInteractions';
 const mocks = vi.hoisted(() => ({
 	get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), goto: vi.fn(),
@@ -54,10 +55,9 @@ const inventory = [both, external, shared, internal];
 const history = [{ ts: 1, total: 4 }];
 
 function deferred<T>() { return Promise.withResolvers<T>(); }
-function searchInput() { return screen.getByRole('searchbox'); }
 function resetButton() { return screen.getByRole('button', { name: 'networksPage.filters.reset' }); }
 function rows() { return within(screen.getByRole('table')); }
-async function search(value: string) { await fireEvent.input(searchInput(), { target: { value } }); }
+async function search(value: string) { await filterRows(value); }
 function installInventory(rows: AdminNetwork[] = inventory) {
 	mocks.get.mockImplementation(async (path: string) => {
 		if (path === '/api/v1/admin/projects/names') return [{ id: ownerId, name: 'Platform Operations' }];
@@ -119,7 +119,7 @@ describe('administrator network inventory', () => {
 		expect(rows().getByRole('button', { name: external.name })).toBeTruthy();
 		expect(rows().queryByRole('button', { name: internal.name })).toBeNull();
 		await setColumnValues('adminNetworkTable.status', []);
-		expect(screen.getByText('networksPage.noMatches')).toBeTruthy();
+		expect(rows().getByRole('button', { name: external.name })).toBeTruthy();
 		await fireEvent.click(resetButton());
 		expect(screen.getByText('4 of 4 networks')).toBeTruthy();
 	});
@@ -133,10 +133,10 @@ describe('administrator network inventory', () => {
 		await search('private|provider');
 		expect(rows().getByRole('button', { name: internal.name })).toBeTruthy();
 		expect(rows().getByRole('button', { name: external.name })).toBeTruthy();
-		await search('[');
-		expect(screen.getByText('networksPage.noMatches')).toBeTruthy();
-		expect(searchInput().getAttribute('aria-invalid')).toBe('true');
 		await fireEvent.click(resetButton());
+		const menu = await searchColumn('adminNetworkTable.name', '[');
+		expect(within(menu).getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
+		expect(within(menu).queryAllByRole('checkbox')).toHaveLength(0);
 		expect(rows().getAllByTitle(ownerId)).toHaveLength(4);
 	});
 	it('hides search on an empty inventory and distinguishes first-load failure from zero', async () => {
@@ -162,14 +162,14 @@ describe('administrator network inventory', () => {
 		render(Page);
 		await screen.findByRole('button', { name: both.name });
 		await expandHistory();
-		await setColumnValues('adminNetworkTable.type', ['외부 · 공유']);
 		await search('production');
+		await setColumnValues('adminNetworkTable.type', ['외부 · 공유']);
 		const refresh = deferred<AdminNetwork[]>();
 		mocks.get.mockImplementation((path: string) => path.includes('/timeseries/') ? Promise.reject(new Error('history down')) : refresh.promise);
 		mocks.refresh!();
 		await settle();
 		expect(rows().getByRole('button', { name: both.name })).toBeTruthy();
-		expect(searchInput()).toHaveProperty('value', 'production');
+		expect(rows().queryByRole('button', { name: internal.name })).toBeNull();
 		refresh.reject(new Error('inventory down'));
 		await screen.findByText('networksPage.error.loadFailed');
 		expect(screen.getByText('1 of 4 networks')).toBeTruthy();
@@ -262,10 +262,11 @@ describe('administrator network inventory', () => {
 		mocks.put.mockResolvedValue({});
 		installInventory([{ ...both, name: 'Production Renamed' }, internal]);
 		await fireEvent.click(dialog.getByRole('button', { name: 'adminNetworkEditModal.save' }));
+		// The chosen name no longer exists after the rename; without the filter the whole inventory shows.
+		await screen.findByText('0 of 2 networks');
+		await fireEvent.click(resetButton());
 		await screen.findByRole('button', { name: 'Production Renamed' });
 		expect(mocks.put).toHaveBeenCalledWith(`/api/v1/admin/networks/${both.id}`, { name: 'Production Renamed', is_shared: true }, 'token', 'project');
-		expect(screen.getByText('1 of 2 networks')).toBeTruthy();
-		await fireEvent.click(resetButton());
 		expect(rows().getByRole('button', { name: internal.name })).toBeTruthy();
 	});
 

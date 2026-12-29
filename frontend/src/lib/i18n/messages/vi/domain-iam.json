@@ -209,5 +209,9 @@
 	"errorOwnerTransferRequired": "Chủ sở hữu phải chuyển quyền sở hữu cho manager khác trước khi bị vô hiệu hóa hoặc loại khỏi miền.",
 	"errorOwnerTargetManager": "Chỉ có thể chuyển quyền sở hữu cho manager hiện tại của miền.",
 	"errorOwnerAlready": "Người dùng này đã là chủ sở hữu.",
-	"errorGradeNotDirect": "Cấp này đến từ nhóm hoặc kế thừa, hoặc không thể xác minh, nên không thể đổi tại đây."
+	"errorGradeNotDirect": "Cấp này đến từ nhóm hoặc kế thừa, hoặc không thể xác minh, nên không thể đổi tại đây.",
+	"quotasTitle": "Hạn mức dự án",
+	"quotasSubtitle": "Sửa hạn mức các dự án trong miền của bạn, trong giới hạn do quản trị viên hệ thống đặt.",
+	"projectQuota": "Hạn mức",
+	"quotaProjectMissing": "Dự án đó không thuộc miền của bạn."
 }

@@ -89,7 +89,6 @@ describe('Network detail page (+page.svelte)', () => {
 		const filterLabel = commonT('table.filterColumn', { column: 'CIDR' });
 		await fireEvent.click(screen.getByRole('button', { name: filterLabel }));
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.descending') }));
-		await fireEvent.click(screen.getByRole('button', { name: commonT('table.selectNone') }));
 		expect(screen.getByRole('dialog', { name: filterLabel })).toBeTruthy();
 		mocks.get.mockRejectedValueOnce(new Error('automatic read failed'));
 		await refreshCallbacks[0](true);
@@ -99,7 +98,7 @@ describe('Network detail page (+page.svelte)', () => {
 		await screen.findByRole('heading', { name: 'my-network' });
 		expect(screen.getByRole('button', { name: commonT('table.sortColumn', { column: 'CIDR', direction: commonT('table.descending') }) })).toBeTruthy();
 		const subnetSection = screen.getByRole('heading', { name: resourceT('network.subnets.title') }).parentElement!.parentElement!;
-		expect(within(subnetSection).queryByRole('cell', { name: 'subnet-1' })).toBeNull();
+		expect(within(subnetSection).getByRole('cell', { name: 'subnet-1' })).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: filterLabel }));
 		expect(screen.getByRole('checkbox', { name: '10.0.0.0/24' })).toHaveProperty('checked', false);
 	});

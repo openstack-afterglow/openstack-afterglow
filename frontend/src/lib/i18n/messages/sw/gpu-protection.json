@@ -71,7 +71,6 @@
 	"overview.description": "Ona instansi zinazolindwa na wakati wa utekelezaji unaofuata, na utumie mpangilio mmoja kwa kadhaa. Instansi zilizopo zinabaki zimezimwa hadi uziwashe.",
 	"overview.selectAll": "Chagua zote",
 	"overview.setSelected": "Sanidi {count} zilizochaguliwa",
-	"removal.title": "Ondoa {name}",
 	"removal.server": "Instansi itafutwa. Hatua hii haiwezi kutenduliwa.",
 	"removal.kept": "Diski ya kuwasha “{disk}” (GB {size}) itabaki kwenye mradi wa {project} na itaendelea kutumia kiwango cha volumu cha mradi.",
 	"removal.keptName": "Baada ya kuondoa, jina lake litakuwa “{name}”. Itafute kwenye orodha ya volumu ya mradi huo.",

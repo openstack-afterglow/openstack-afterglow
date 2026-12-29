@@ -319,7 +319,7 @@
 
 	const overview = $derived(data?.overview);
 	const models = $derived(data?.by_model ?? []);
-	const modelRows: ModelStat[] = $derived.by(() => (showAllModels || observationView0.search ? models : models.slice(0, MODEL_PREVIEW)));
+	const modelRows: ModelStat[] = $derived.by(() => (showAllModels || observationView0.search || Object.keys(observationView0.view.filters).length ? models : models.slice(0, MODEL_PREVIEW)));
 	const chartPoints = $derived(filledSeries(timeSeries));
 	const maxHourlyTokens = $derived(Math.max(1, ...chartPoints.map((point) => typeof point.total_tokens === 'number' && Number.isFinite(point.total_tokens) ? point.total_tokens : 0)));
 	const tokenChart: ChartSpec = $derived({
@@ -528,7 +528,7 @@
 				</ResponsiveTable>
 {/snippet}
 </ObservationTable>
-			{#if models.length > MODEL_PREVIEW && !observationView0.search}
+			{#if models.length > MODEL_PREVIEW && !observationView0.search && !Object.keys(observationView0.view.filters).length}
 				<div class="mt-3 flex justify-center">
 					<Button variant="secondary" size="sm" ariaExpanded={showAllModels} onclick={() => (showAllModels = !showAllModels)}>
 						{showAllModels ? t('adminStats.showTopModels', { count: MODEL_PREVIEW }) : t('adminStats.showAllModels', { count: models.length })}

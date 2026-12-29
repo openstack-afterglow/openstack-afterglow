@@ -7,6 +7,7 @@
   import { auth } from '$lib/stores/auth';
   import { api, ApiError } from '$lib/api/client';
   import type { Keypair } from '$lib/types/keypair';
+	import TableState from '$lib/components/ui/TableState.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import { Alert, Button, PageHeader, PageShell, ResourceToolbar } from '$lib/components/ui';
@@ -19,13 +20,12 @@
   import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 
   let keypairs = $state<Keypair[]>([]);
-  let search = $state('');
   const columns = $derived<TableColumn<Keypair>[]>([
     { key: 'name', label: t('keypairTable.columns.name'), value: row => row.name },
     { key: 'type', label: t('keypairTable.columns.type'), value: row => row.type },
     { key: 'fingerprint', label: t('keypairTable.columns.fingerprint'), value: row => row.fingerprint },
   ]);
-  const view = createTableView({ rows: () => keypairs, columns: () => columns, search: () => search });
+  const view = createTableView({ rows: () => keypairs, columns: () => columns});
   let loading = $state(true);
   let refreshing = $state(false);
   let error = $state('');
@@ -127,6 +127,12 @@
 
 <KeypairCreateModal bind:open={showModal} onCreate={createKeypair} />
 
+{#snippet tableState()}
+  {#if loading || error || keypairs.length}
+    <TableState {loading} {error} total={keypairs.length} empty="" label={tl('state.loadingNamed', { name: t('keypairPage.title') })} />
+  {:else}<KeypairEmptyState />{/if}
+{/snippet}
+
 <PageShell class="space-y-4">
   <PageHeader breadcrumb={t('keypairPage.breadcrumb')} title={t('keypairPage.title')}>
     {#snippet actions()}
@@ -135,7 +141,7 @@
     {/snippet}
   </PageHeader>
   <ResourceToolbar label={t('keypairPage.toolbar.label')}>
-    {#snippet filters()}<TableControls {view} id="compute-keypairs-search" bind:search class="lg:hidden" />{/snippet}
+    {#snippet filters()}<TableControls {view} class="lg:hidden" />{/snippet}
     {#snippet actions()}
       <AutoRefreshControl
         bind:active={ar.active}
@@ -147,19 +153,18 @@
     {/snippet}
   </ResourceToolbar>
 
-  {#if error}<Alert tone="danger">{error}</Alert>{/if}
+  {#if error && keypairs.length}<Alert tone="danger">{error}</Alert>{/if}
 
-    <div data-tour="keypairs-list" class="space-y-4">
-      {#if !loading && !error && keypairs.length === 0}<KeypairEmptyState onCreate={() => (showModal = true)} />{/if}
-      <KeypairListTable
-        keypairs={view.rows}
-        loadingLabel={loading ? tl('state.loadingNamed', { name: t('keypairPage.title') }) : undefined}
-        {view}
-        {deleting}
-        {copiedFingerprint}
-        highlightName={lastCreated}
-        onCopy={copyFingerprint}
-        onDelete={deleteKeypair}
-      />
-    </div>
+  <div data-tour={loading ? undefined : 'keypairs-list'}>
+    <KeypairListTable
+      placeholder={tableState}
+      keypairs={view.rows}
+      {view}
+      {deleting}
+      {copiedFingerprint}
+      highlightName={lastCreated}
+      onCopy={copyFingerprint}
+      onDelete={deleteKeypair}
+    />
+  </div>
 </PageShell>

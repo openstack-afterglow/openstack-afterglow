@@ -49,14 +49,13 @@
 	let purging = $state<string | null>(null);
 	let busy = $state(false);
 	const selection = createResourceSelection();
- let search = $state('');
  const searchId = $props.id();
  const columns = $derived<TableColumn<TrashObject>[]>([
   { key: 'name', label: t('dialogs.trash.columns.originalName'), value: row => row.original_name },
   { key: 'deleted', label: t('dialogs.trash.columns.deletedAt'), value: row => row.deleted_at },
   { key: 'size', label: t('dialogs.trash.columns.size'), value: row => row.bytes },
  ]);
- const view = createTableView({ locale: intlLocale,rows: () => items, columns: () => columns, search: () => search, searchable: row => [row.original_name,row.content_type].map(value => String(value ?? ''))});
+ const view = createTableView({ locale: intlLocale,rows: () => items, columns: () => columns});
  $effect(() => { const ids = view.rows.map(row => row.trash_key); untrack(() => selection.retain(ids)); });
 
 	async function load() {
@@ -143,7 +142,7 @@
 		const currentContainer = containerName;
 		const currentProject = projectId;
 		untrack(() => {
-			search = ''; view.reset(); selection.clear();
+			view.reset(); selection.clear();
 			if (!currentContainer || !currentProject) { items = []; loading = false; return; }
 			void load();
 		});
@@ -152,7 +151,7 @@
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
@@ -167,7 +166,7 @@
 {/snippet}
 
 <div class="mt-2">
-<TableControls {view} id={searchId} bind:search class={items.length === 0 ? '' : 'lg:hidden'} />
+<TableControls {view} class={items.length === 0 ? '' : 'lg:hidden'} />
 	{#if !loading && items.length > 0}
 		<div class="text-xs text-ink-2 mb-2">{t('dialogs.trash.summary', { count: items.length })}</div>
 		{#if selectionEnabled}

@@ -49,14 +49,11 @@
 	onDestroy(() => { loadGeneration++; });
 	const privateScope = createPrivateViewScope();
 	let nativeStatuses = $state<string[] | null>(null);
-	let search = $state('');
 	const view = createTableView<AdminK3sCluster>({
 		rows: () => clusters,
-		search: () => search,
-		searchable: (c) => [c.name, c.id, c.status, c.project_id, c.project_id ? $projectNames.get(c.project_id) : '', c.server_ip, c.agent_count, c.k3s_version, c.created_at, c.status_reason].map((value) => String(value ?? '')),
 		locale: intlLocale,
 		columns: () => [
-			{ key: 'name', label: t('form.name'), value: (c) => c.name },
+			{ key: 'name', label: t('form.name'), value: (c) => c.name, searchText: (c) => [c.id, c.status_reason] },
 			{
 				key: 'status', label: t('admin.status'), value: (c) => c.status,
 				filterMode: 'multiple',
@@ -67,7 +64,7 @@
 				filterSelection: () => nativeStatuses,
 				onFilterChange: setNativeStatuses,
 			},
-			{ key: 'project', label: t('admin.project'), value: (c) => c.project_id ? ($projectNames.get(c.project_id) ?? c.project_id) : null },
+			{ key: 'project', label: t('admin.project'), value: (c) => c.project_id ? ($projectNames.get(c.project_id) ?? c.project_id) : null, searchText: (c) => [c.project_id] },
 			{ key: 'serverIp', label: t('admin.serverIp'), value: (c) => c.server_ip },
 			{ key: 'nodes', label: t('admin.nodes'), value: (c) => c.agent_vm_ids?.length ?? 0 },
 			{ key: 'version', label: t('admin.version'), value: (c) => c.k3s_version },
@@ -166,7 +163,7 @@
 		{/snippet}
 	</PageHeader>
 	<div class="mb-4 space-y-3">
-		<TableControls {view} id="admin-drover-search" label={tc('table.search')} bind:search class={view.rows.length ? 'lg:hidden' : ''} />
+		<TableControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
 
 	{#if error && view.rows.length}{@render clusterState()}{/if}

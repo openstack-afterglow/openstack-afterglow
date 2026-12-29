@@ -4,11 +4,12 @@ import type {
 	ReservationExtensionOptions,
 } from '$lib/types/gpuReservation';
 import type { VpnOverview } from '$lib/types/gpuVpn';
+import type { DisconnectPreview, DisconnectStatus } from '$lib/types/residentLeave';
 import type { ProtectionEntry, ProtectionOptions, ProtectionPlan, QuotaRow, RemovalPreview } from '$lib/types/residentProtection';
-import type { PackageView } from '$lib/utils/gpuPackages';
 import { MAX_RESERVATION_MS } from '$lib/utils/gpuReservationWindow';
 import type { HighPerformanceRule } from '$lib/utils/highPerformance';
 import type { MockupProfileId } from './contracts';
+import { mockGpuPackages, type ExampleInstance } from './gpuPackages';
 import { getMockupRevision, getMockupState } from './state';
 
 // Explicit tutorial example data. Nothing here is ever sent to a real server.
@@ -31,7 +32,7 @@ interface Example {
 }
 interface Booking { id: string; resident: string; user: string; start: number; end: number; mine: boolean; status?: string; note: string | null }
 interface MockLoan { id: string; volume: string; name: string; size: number; created: number; made: boolean; released: boolean }
-interface Store { revision: number; examples: Example[]; bookings: Booking[]; loans: MockLoan[]; downloaded: boolean }
+interface Store { revision: number; examples: Example[]; bookings: Booking[]; loans: MockLoan[]; downloaded: boolean; disconnected: Map<string, DisconnectStatus> }
 
 let store: Store | null = null;
 
@@ -44,7 +45,7 @@ function data(): Store {
 		linked: false, state: 'ready', project: 'mock-admin-project', disk: 160, kept: null, ...over,
 	});
 	store = {
-		revision: getMockupRevision(), downloaded: false, loans: [],
+		revision: getMockupRevision(), downloaded: false, loans: [], disconnected: new Map(),
 		examples: [
 			example('1', { ip: '203.0.113.21', kept: { snapshots: 3, backups: 2 } }),
 			example('2', { vpn: true }),
@@ -113,21 +114,47 @@ function removalPreview(example: Example): RemovalPreview {
 	return {
 		project_id: example.project, confirmation_name: example.name, can_delete_disk: !example.linked,
 		kept_name: `${example.name}-boot-removed`, boot_volume: { id: `${example.id}-boot`, name: `${example.name}-boot`, size_gb: example.disk },
-		snapshots: [], backups: [],
+		snapshots: [], backups: [], can_delete_instance: !example.linked, delete_blocker: null, local_disk: false,
 	};
 }
 
-function packages(now: number): PackageView {
+/** Only the state of the example decides; the bookings of the example block it like real ones. */
+function disconnectPreview(example: Example, now: number): DisconnectPreview {
+	const bookings = data().bookings.filter((booking) => booking.resident === example.id && ['active', 'scheduled'].includes(bookingStatus(booking, now)));
 	return {
-		max_packages: 32,
-		instances: data().examples.map((example) => {
-			const { status } = progress(example, now);
-			return {
-				resident_id: example.id, name: example.name, gpu_count: 1, status, blocker: example.linked ? 'account' : status === 'ready' ? null : 'not_ready',
-				operation: null, reported: null, check_id: null, removals: [], affected: [],
-			};
-		}),
+		resident_id: example.id, kind: example.linked ? 'linked' : 'managed', confirmation_name: example.name, disconnecting: false,
+		reachable: true, error_code: null, can_abandon: false, blockers: bookings.length ? ['bookings'] : [],
+		management_account: 'afterglow-admin', management: 'delete', management_reason: null, accounts: ['ag-alex'], logins: ['ubuntu'],
+		login_user: 'ubuntu', needs_key: false, private_only: example.vpn, shared_volumes: false, packages: false, cleanup_command: '',
+		bookings: bookings.map((booking) => ({
+			id: booking.id, user: booking.user, status: bookingStatus(booking, now), access_open: booking.start <= now,
+			starts_at: new Date(booking.start).toISOString(), ends_at: new Date(booking.end).toISOString(),
+		})),
 	};
+}
+
+function disconnectResult(name: string, deleteHomes: boolean): DisconnectStatus {
+	const home = { what: 'home', name: 'ag-alex' };
+	return {
+		state: 'done', error_code: null, name, step: null, abandoned: false, server_missing: false, cloud_left: false, ended_at: new Date().toISOString(),
+		report: {
+			removed: [{ what: 'account', name: 'ag-alex' }, { what: 'sshd_config', name: null }, { what: 'access_state', name: null }, ...(deleteHomes ? [home] : [])],
+			kept: deleteHomes ? [] : [{ ...home, path: '/home/afterglow-kept/ag-alex.1001' }], logins: ['ubuntu'], management: 'delete', reason: null,
+		},
+	};
+}
+
+/** The package examples only need to know which instances exist and who has booked them. */
+function packageInstances(now: number): ExampleInstance[] {
+	return data().examples.map((example) => {
+		const booked = data().bookings.filter((row) => row.resident === example.id && row.end > now && bookingStatus(row, now) !== 'cancelled');
+		return {
+			id: example.id, name: example.name, status: progress(example, now).status, linked: example.linked, mine: booked.some((row) => row.mine),
+			bookings: booked.filter((row) => row.start <= now).map((row) => ({
+				id: row.id, user: row.user, status: bookingStatus(row, now), starts_at: new Date(row.start).toISOString(), ends_at: new Date(row.end).toISOString(),
+			})),
+		};
+	});
 }
 
 function opensSsh(group: ReturnType<typeof getMockupState>['securityGroups'][number]): boolean {
@@ -388,10 +415,8 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 		requireManager();
 		return protectionPlan(payload);
 	}
-	if (path === `${BASE}/resident-packages` && method === 'GET') {
-		requireManager();
-		return packages(now);
-	}
+	const packages = mockGpuPackages(method, path, params, payload, manager, packageInstances(now), now);
+	if (packages !== undefined) return packages;
 	const removalId = path.match(/^\/api\/v1\/gpu-reservations\/resident-instances\/([^/]+)\/removal$/)?.[1];
 	const leaving = removalId && current.examples.find((example) => example.id === decodeURIComponent(removalId));
 	if (leaving && method === 'GET') {
@@ -416,15 +441,33 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 		}
 		return instance(current.examples.find((example) => example.id === id)!, now);
 	}
-	const residentId = path.match(/^\/api\/v1\/gpu-reservations\/resident-instances\/([^/]+)$/)?.[1];
-	if (method === 'DELETE' && residentId) {
+	const [, residentId, way] = path.match(/^\/api\/v1\/gpu-reservations\/resident-instances\/([^/]+)(\/delete|\/disconnect|\/disconnect\/status)?$/) ?? [];
+	const chosen = residentId ? current.examples.find((example) => example.id === decodeURIComponent(residentId)) : undefined;
+	if (residentId && way === '/disconnect/status' && method === 'GET') {
 		requireManager();
-		const removed = current.examples.find((example) => example.id === decodeURIComponent(residentId));
-		if (!removed) throw new ApiError(404, 'gpu_resident_not_found');
-		current.examples = current.examples.filter((example) => example !== removed);
+		const result = current.disconnected.get(decodeURIComponent(residentId));
+		if (result) return result;
+		if (!chosen) throw new ApiError(404, 'gpu_resident_not_found');
+		return { state: 'none', error_code: null, name: chosen.name, step: null, report: null } satisfies DisconnectStatus;
+	}
+	if (residentId && way === '/disconnect' && ['GET', 'POST'].includes(method)) {
+		requireManager();
+		if (!chosen) throw new ApiError(404, 'gpu_resident_not_found');
+		const preview = disconnectPreview(chosen, now);
+		if (method === 'GET') return preview;
+		if (preview.blockers.length) throw new ApiError(409, 'gpu_resident_disconnect_bookings');
+		current.examples = current.examples.filter((example) => example !== chosen);
+		current.disconnected.set(chosen.id, disconnectResult(chosen.name, payload.delete_homes === true));
+		return { ...instance(chosen, now), status: 'disconnecting', ready: false } satisfies ResidentInstance;
+	}
+	if (residentId && way === '/delete' && method === 'POST') {
+		requireManager();
+		if (!chosen) throw new ApiError(404, 'gpu_resident_not_found');
+		if (chosen.linked) throw new ApiError(409, 'gpu_resident_external_unsupported');
+		current.examples = current.examples.filter((example) => example !== chosen);
 		return {
-			...instance(removed, now), status: 'removing', ready: false,
-			removal: { delete_boot_disk: payload.delete_boot_disk === true, boot_volume_id: `${removed.id}-boot`, requested_at: new Date(now).toISOString() },
+			...instance(chosen, now), status: 'removing', ready: false,
+			removal: { delete_boot_disk: payload.delete_boot_disk === true, deletes_instance: true, boot_volume_id: `${chosen.id}-boot`, requested_at: new Date(now).toISOString() },
 		} satisfies ResidentInstance;
 	}
 	if (method === 'POST' && path === `${BASE}/resident`) {

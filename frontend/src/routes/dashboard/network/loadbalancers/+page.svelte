@@ -53,14 +53,13 @@
   let listReading = $state(false);
   let live = true;
   onDestroy(() => { live = false; });
-  let search = $state('');
   const columns = (): TableColumn<LoadBalancer>[] => [
-    { key: 'name', label: tr('network.labels.name'), value: row => row.name || row.id },
+    { key: 'name', label: tr('network.labels.name'), value: row => row.name || row.id, searchText: row => [row.id] },
     { key: 'status', label: t('networksTable.status'), value: row => row.status },
     { key: 'vip', label: 'VIP', value: row => row.vip_address },
     { key: 'operating', label: t('topologyLoadBalancer.operatingStatus'), value: row => row.operating_status },
   ];
-  const view = createTableView({ rows: () => loadbalancers, columns, search: () => search, searchable: row => [row.name, row.id, row.status, row.vip_address ?? '', row.operating_status ?? ''] });
+  const view = createTableView({ rows: () => loadbalancers, columns});
   const visibleSelectableIds = $derived(new Set(view.rows.filter(row => selectableIds.has(row.id)).map(row => row.id)));
   $effect(() => { const ids = visibleSelectableIds; untrack(() => selection.retain(ids)); });
   let selectableIds = $derived(new Set(loadbalancers.filter((lb) => !isDroverLoadBalancer(lb)).map((lb) => lb.id)));
@@ -146,7 +145,7 @@
       loadbalancers = [];
       selectedLbId = null;
       selection.clear();
-      search = ''; view.reset();
+      view.reset();
       if (authorized) void fetchLoadbalancers();
     });
   });
@@ -167,7 +166,7 @@
     {/snippet}
   </PageHeader>
 
-  <TableControls {view} id="load-balancer-search" bind:search />
+  <TableControls {view} />
   {#if loadbalancers.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
   {#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 

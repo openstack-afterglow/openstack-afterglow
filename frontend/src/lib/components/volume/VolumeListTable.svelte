@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t as tl } from '$lib/i18n/ns/common';
+	import type { Snippet } from 'svelte';
  import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
 	import { t } from '$lib/i18n/ns/volume';
 	import type { Volume } from '$lib/types/volume';
@@ -16,6 +17,7 @@
 	import type { TableView } from '$lib/utils/tableView.svelte';
 	import { rowChanged, rowEnter, rowExit, rowReflow } from '$lib/utils/rowMotion';
 	let {
+		placeholder,
 		volumes,
 		loading = false,
 		view,
@@ -43,6 +45,8 @@
 		onDelete,
 	}: {
 		loading?: boolean;
+		/** Shown in the body while there are no rows. */
+		placeholder?: Snippet;
 		volumes: Volume[];
 		view: TableView<Volume>;
 		selectedVolumeId: string | null;
@@ -107,6 +111,7 @@
 			<SelectionCheckbox checked={selectableIds.size > 0 && selectedSelectableCount === selectableIds.size} indeterminate={selectedSelectableCount > 0 && selectedSelectableCount < selectableIds.size} disabled={selectionDisabled || selectableIds.size === 0} onclick={onToggleAll} ariaLabel={t('listTable.selectAll')} />
 			<span class="text-xs text-ink-2">{t('listTable.selectAll')}</span>
 		</div>
+		{#if !volumes.length}<div class="col-span-full">{@render placeholder?.()}</div>{/if}
 		{#each volumes as vol (vol.id)}
 			<CompactResourceCard selected={selectedIds.has(vol.id)} class={selectedVolumeId === vol.id ? 'ring-1 ring-line-2' : ''}>
 				<div class="flex items-start gap-2 min-w-0">
@@ -133,7 +138,7 @@
 				{/snippet}
 			</CompactResourceCard>
 		{:else}
-	{#if loading}<CompactResourceCard><LoadingState variant="section" label={tl('state.loadingNamed', { name: t('page.title') })} /></CompactResourceCard>{/if}
+	{#if loading && !placeholder}<CompactResourceCard><LoadingState variant="section" label={tl('state.loadingNamed', { name: t('page.title') })} /></CompactResourceCard>{/if}
 {/each}
 	{/snippet}
 <div class="min-w-0 max-w-full bg-surface-base border border-line rounded-lg overflow-x-auto" role="region" tabindex="0" aria-label={t('page.title')}>
@@ -148,6 +153,7 @@
 		<div class="hidden lg:block text-center whitespace-nowrap">{t('listTable.autoBackup')}</div>
 		<div class="hidden lg:block"></div>
 	</div>
+	{#if !volumes.length}{@render placeholder?.()}{/if}
 	{#each volumes as vol (vol.id)}
 		<div
 			class="resource-selection-surface {volumeGridClass} min-h-11 px-4 py-1 text-sm items-center border-b border-line transition-colors last:border-b-0 {selectedVolumeId === vol.id ? 'bg-surface-sunken/30' : ''}"
@@ -211,7 +217,7 @@
 			</div>
 		</div>
 	{:else}
-	{#if loading}<LoadingState variant="table" columns={9} label={tl('state.loadingNamed', { name: t('page.title') })} />{/if}
+	{#if loading && !placeholder}<LoadingState variant="table" columns={9} label={tl('state.loadingNamed', { name: t('page.title') })} />{/if}
 {/each}
 </div>
 </ResponsiveTable>

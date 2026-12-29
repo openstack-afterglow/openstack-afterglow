@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { t as tc } from '$lib/i18n/ns/common';
+import { t as tl } from '$lib/i18n/ns/gpu-leave';
 import { t as to } from '$lib/i18n/ns/gpu-operations';
 import { t } from '$lib/i18n/ns/gpu-resident';
 import { t as tr } from '$lib/i18n/ns/gpu-reservation';
@@ -25,6 +26,7 @@ vi.mock('$lib/api/client', () => ({ api: { get: mocks.get, put: mocks.put, post:
 
 const initialAuth = get(auth);
 const settingsPath = '/api/v1/gpu-reservations/settings';
+const base = '/api/v1/gpu-reservations/resident-instances';
 const now = Date.parse('2026-12-06T10:00:00Z');
 const resident: ResidentInstance = {
 	resident_id: 'resident-one', name: 'Lab station', project_id: 'alpha', instance_id: 'server-one',
@@ -175,7 +177,32 @@ it('shows not found for an unknown resident without reading reservations', async
 	mocks.params.id = 'missing';
 	render(Detail);
 	expect(await screen.findByText(t('detail.notFound'))).toBeTruthy();
-	expect(mocks.get).toHaveBeenCalledOnce();
+	// A manager may still be looking for the result of a disconnection.
+	expect(mocks.get.mock.calls.map(([path]) => path)).toEqual([settingsPath, `${base}/missing/disconnect/status`]);
+});
+
+it('shows a manager how the management of a resident that is gone ended', async () => {
+	mocks.params.id = 'gone';
+	const read = mocks.get.getMockImplementation()!;
+	mocks.get.mockImplementation(async (path: string) => path === `${base}/gone/disconnect/status`
+		? { state: 'done', error_code: null, name: 'Lab station', step: null, abandoned: false, report: null } : read(path));
+	render(Detail);
+	expect(await screen.findByText(tl('result.done', { name: 'Lab station' }))).toBeTruthy();
+});
+
+it('puts the actions of an instance away while its management ends', async () => {
+	const read = mocks.get.getMockImplementation()!;
+	const leaving = { ...resident, management: 'managed', status: 'disconnecting', last_error_code: null, disconnect: { step: 'clean', requested_at: '2026-12-06T09:59:00Z', delete_homes: false, abandoned: false, report: null } };
+	mocks.get.mockImplementation(async (path: string) => {
+		if (path === settingsPath) return { mode: 'resident', can_manage: true, resident_instances: [leaving] };
+		if (path === `${base}/resident-one/disconnect/status`) return { state: 'running', error_code: null, name: 'Lab station', step: 'clean', report: null };
+		return read(path);
+	});
+	render(Detail);
+	expect(await screen.findByText(new RegExp(tl('step.clean')))).toBeTruthy();
+	expect((screen.getByRole('button', { name: tl('action.disconnect') }) as HTMLButtonElement).disabled).toBe(true);
+	expect((screen.getByRole('button', { name: tl('action.delete') }) as HTMLButtonElement).disabled).toBe(true);
+	expect(mocks.get.mock.calls.some(([path]) => /\/(resize|protection|volumes)/.test(path))).toBe(false);
 });
 
 it('offers retry on a load failure without claiming the resident is missing', async () => {

@@ -4,6 +4,7 @@
 	import { t } from '$lib/i18n/ns/admin-identity';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { derivedBackupGigabytes } from '$lib/api/workspaceIam';
+	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import type { Quotas } from '$lib/types/quotas';
 	import Alert from '$lib/components/ui/Alert.svelte';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -218,6 +219,12 @@
 		}
 
 		const targetProjectId = projectId;
+		const below = (SECTIONS.find((s) => s.id === secId)?.fields ?? []).filter(field => {
+			const value = payload[field.putKey ?? field.key], used = quotas[secId]?.[field.key]?.in_use;
+			return !field.limitOnly && value != null && value !== -1 && used != null && value < used;
+		});
+		if (below.length && !await confirmDialog(t('quotaPage.belowUse', { fields: below.map(field => field.label).join(', ') }), { confirmLabel: t('quotaPage.belowUseConfirm') })) return;
+		if (projectId !== targetProjectId) return;
 		localSavingSection = secId;
 		try {
 			const res = await onSaveSection(secId, payload);

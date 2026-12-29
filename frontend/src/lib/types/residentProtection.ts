@@ -20,6 +20,11 @@ export interface RemovalPreview {
 	boot_volume: BootVolume | null;
 	snapshots: RecoveryPointInfo[];
 	backups: RecoveryPointInfo[];
+	can_delete_instance: boolean;
+	/** Why this person cannot delete a linked instance. */
+	delete_blocker: string | null;
+	/** The system disk is part of the server and goes with it. */
+	local_disk: boolean;
 }
 
 export interface ProtectionLane {

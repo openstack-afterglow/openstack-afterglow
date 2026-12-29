@@ -33,12 +33,14 @@ from app.services import (
     gpu_external_policy,
     gpu_external_usage,
     gpu_resident,
+    gpu_resident_cleanup_guest,
     gpu_resident_cpu,
+    gpu_resident_management_guest,
     gpu_resident_ssh,
     identity_roles,
 )
 from app.services import gpu_reservations as base
-from app.services.gpu_resident_capabilities import EXTERNAL, REBOOT_ALLOWED, is_external, reboot_allowed
+from app.services.gpu_resident_capabilities import EXTERNAL, LEAVING, REBOOT_ALLOWED, is_external, reboot_allowed
 from app.services.instance_names import normalize_requested_instance_name
 from app.services.work_dispatcher import checkpoint
 
@@ -139,44 +141,14 @@ class AbandonRequest(_Strict):
 # ---------------------------------------------------------------------------
 
 
-def _sudoers(account: str) -> str:
-    return f"/etc/sudoers.d/afterglow-{account}"
-
-
 def setup_command(account: str, public_key: str) -> str:
-    """Create the management account if it is missing, and give it this domain's key and sudo.
-
-    The manager may name an account that already exists, so its other keys stay. Running it again changes nothing.
-    """
-    return "\n".join(
-        (
-            f"id -u {account} >/dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash {account}",
-            f"home=$(getent passwd {account} | cut -d: -f6); group=$(id -gn {account})",
-            f'sudo install -d -m 700 -o {account} -g "$group" "$home/.ssh"',
-            f"sudo grep -qsF '{public_key}' \"$home/.ssh/authorized_keys\" || "
-            f"echo '{public_key}' | sudo tee -a \"$home/.ssh/authorized_keys\" >/dev/null",
-            f'sudo chown {account}:"$group" "$home/.ssh/authorized_keys" && sudo chmod 600 "$home/.ssh/authorized_keys"',
-            f"echo '{account} ALL=(ALL) NOPASSWD:ALL' | sudo tee {_sudoers(account)} >/dev/null",
-            f"sudo chmod 440 {_sudoers(account)} && sudo visudo -cf {_sudoers(account)}",
-        )
-    )
+    return gpu_resident_management_guest.setup_command(account, public_key)
 
 
 def cleanup_command(domain_id: str, account: str, public_key: str) -> str:
-    """Take Afterglow's own access away after the management ended.
-
-    Only the account that belongs to this domain is deleted. Any other one may be somebody's, so it loses just the key.
-    """
-    if account == gpu_resident_ssh.management_account(domain_id):
-        return f"sudo rm -f {_sudoers(account)} && sudo userdel --remove {account}"
-    blob = public_key.split(" ")[1]
-    return "\n".join(
-        (
-            f"sudo rm -f {_sudoers(account)}",
-            f"home=$(getent passwd {account} | cut -d: -f6)",
-            f"sudo sed -i '\\#{blob}#d' \"$home/.ssh/authorized_keys\"",
-        )
-    )
+    """What a person runs on a server that Afterglow cannot reach. It does the same as the end of the management."""
+    own = account == gpu_resident_ssh.management_account(domain_id)
+    return gpu_resident_cleanup_guest.manual_command(account, own=own, public_key=public_key)
 
 
 # ---------------------------------------------------------------------------
@@ -515,7 +487,7 @@ async def recheck(principal: dict, resident_id: str) -> dict:
     _, domain, _ = gpu_resident._scope(principal)
     async with base._storage() as session:
         row = await _owned(session, domain, resident_id)
-        if row.status == "removing":
+        if row.status in LEAVING:
             raise HTTPException(404, "gpu_resident_not_found")
     port = row.instance_request["ssh_port"]
 
@@ -526,7 +498,7 @@ async def recheck(principal: dict, resident_id: str) -> dict:
         async with base._storage() as session:
             await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
             current = await _owned(session, domain, resident_id, lock=True)
-            if current.status == "removing":
+            if current.status in LEAVING:
                 raise HTTPException(404, "gpu_resident_not_found")
             booked = await session.scalar(_open_bookings(resident_id).limit(1))
             # Bookings name GPUs by number, so the number of GPUs changes only while nobody has booked.
@@ -550,7 +522,7 @@ async def install_monitoring(principal: dict, resident_id: str) -> dict:
     _, domain, user = gpu_resident._scope(principal)
     async with base._storage() as session:
         row = await _owned(session, domain, resident_id, lock=True)
-        if row.status == "removing":
+        if row.status in LEAVING:
             raise HTTPException(404, "gpu_resident_not_found")
         if gpu_external_dcgm.dto(row)["state"] not in {"queued", "installed"}:
             gpu_external_dcgm.set_state(row, "queued")
@@ -568,7 +540,7 @@ async def set_reboot_allowed(principal: dict, resident_id: str, request: RebootS
     async with base._storage() as session:
         await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
         row = await _owned(session, domain, resident_id, lock=True)
-        if row.status == "removing":
+        if row.status in LEAVING:
             raise HTTPException(404, "gpu_resident_not_found")
         if request.allowed and request.confirmation != row.name:
             raise error("reboot_confirmation")

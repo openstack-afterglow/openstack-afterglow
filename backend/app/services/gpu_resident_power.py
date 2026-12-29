@@ -449,7 +449,7 @@ async def set_mode(principal: dict, resident_id: str, request: UpdateResidentPow
     async with base._storage() as session:
         await base._lock_profiles(session, domain_id, {gpu_resident._resident_lock(resident_id)})
         row = await session.get(GpuResidentInstance, resident_id, with_for_update=True)
-        if row is None or row.domain_id != domain_id or row.status == "removing":
+        if row is None or row.domain_id != domain_id or row.status in gpu_resident_capabilities.LEAVING:
             raise HTTPException(404, "gpu_resident_not_found")
         if request.mode is GpuReservationMode.ON_DEMAND:
             if not gpu_resident_capabilities.capabilities(row)["power"]:

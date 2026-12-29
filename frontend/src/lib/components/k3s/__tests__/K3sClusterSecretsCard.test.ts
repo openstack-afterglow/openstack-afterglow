@@ -33,7 +33,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('secret disclosure follows the resource, not its list position', () => {
-	it('does not transfer a revealed password through sort or search, including a filtered-out resource returning', async () => {
+	it('does not transfer a revealed password through sort or filter, including a filtered-out resource returning', async () => {
 		let table!: { search: string; state: TableViewState };
 		render(Harness, { secrets, onTable: value => { table = value; } });
 		await tick();
@@ -45,11 +45,11 @@ describe('secret disclosure follows the resource, not its list position', () => 
 		await tick();
 		expect(screen.getAllByTestId('k3s-secret').map(row => row.getAttribute('data-secret-name'))).toEqual(['beta', 'alpha']);
 		expectMasked('beta', 'beta-private');
-		table.search = '^beta$';
+		table.state.filters = { name: ['beta'] };
 		await tick();
 		expect(screen.getAllByTestId('k3s-secret')).toHaveLength(1);
 		expectMasked('beta', 'beta-private');
-		table.search = '';
+		table.state.filters = {};
 		await tick();
 		expectMasked('alpha', 'alpha-private');
 		expectMasked('beta', 'beta-private');

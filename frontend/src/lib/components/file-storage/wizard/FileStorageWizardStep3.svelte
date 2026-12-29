@@ -16,19 +16,18 @@
 	import { Alert, Button, ResponsiveTable, CompactResourceCard, StatusChip } from '$lib/components/ui';
 
 	const s = useFsWizard();
- let search = $state('');
  const searchId = $props.id();
  const columns = $derived<TableColumn<AccessRule>[]>([
   { key: 'target', label: t('accessRules.target'), value: row => row.access_to },
   { key: 'level', label: t('wizard.access.permission'), value: row => row.access_level },
   { key: 'status', label: t('wizard.access.status'), value: row => row.state },
  ]);
- const view = createTableView({ locale: intlLocale,rows: () => s.accessRules, columns: () => columns, search: () => search, searchable: row => [row.id, row.access_to, row.access_level, row.state].map(value => String(value ?? ''))});
+ const view = createTableView({ locale: intlLocale,rows: () => s.accessRules, columns: () => columns});
  let viewOwner = '';
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
@@ -89,7 +88,7 @@
 	{#if s.ruleError}<Alert tone="danger" class="mt-2">{s.ruleError}</Alert>{/if}
 </div>
 
-<TableControls {view} id={searchId} bind:search class={s.accessRules.length === 0 ? '' : 'lg:hidden'} />
+<TableControls {view} class={s.accessRules.length === 0 ? '' : 'lg:hidden'} />
 	<ResponsiveTable class="mb-4">
 		{#snippet cards()}
 			{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}

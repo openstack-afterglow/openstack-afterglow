@@ -2,13 +2,9 @@
 	import { getContext, tick } from 'svelte';
 	import { t } from '$lib/i18n/ns/common';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
-	import { TABLE_MISSING_VALUE, TABLE_VIEW_VISIBILITY, type TableView } from '$lib/utils/tableView.svelte';
-	import { compileRegexSearch, matchesRegexSearch } from '$lib/utils/regexSearch';
+	import { TABLE_VIEW_VISIBILITY, type TableView } from '$lib/utils/tableView.svelte';
 	import Button from './Button.svelte';
-	import RegexSearch from './RegexSearch.svelte';
-	import SelectionCheckbox from './SelectionCheckbox.svelte';
-	import Field from './Field.svelte';
-	import TextInput from './TextInput.svelte';
+	import TableColumnFilter from './TableColumnFilter.svelte';
 	import { dialogFocus } from '$lib/utils/dialogFocus';
 
 	let { view, columnKey, class: className = '' }: { view: TableView<Row>; columnKey: string; class?: string } = $props();
@@ -17,23 +13,17 @@
 	const column = $derived(view.columns.find((item) => item.key === columnKey));
 	const sortOrders = ['ascending', 'descending', 'none'] as const;
 	const direction = $derived(view.direction(columnKey));
-	const active = $derived(Object.hasOwn(view.filters, columnKey));
-	const selected = $derived(view.selected(columnKey));
 	const rangeActive = $derived(Boolean(column?.rangeFilter && (column.rangeFilter.min() || column.rangeFilter.max())));
-	const filterActive = $derived(active || rangeActive);
-	let freeValue = $state('');
-	let rangeMin = $state('');
-	let rangeMax = $state('');
+	const activeCount = $derived(view.selected(columnKey).length + (rangeActive ? 1 : 0));
 	let open = $state(false);
 	let modalHost = $state(false);
-	let query = $state('');
 	let trigger = $state<HTMLButtonElement | null>(null);
 	let popover = $state<HTMLDivElement | null>(null);
 	let style = $state('');
-	const options = $derived(view.options(columnKey));
-	const compiled = $derived(compileRegexSearch(query));
-	const visibleOptions = $derived(options.filter((option) => matchesRegexSearch(compiled,
-		option.value === TABLE_MISSING_VALUE ? t('table.missing') : option.label || t('table.emptyValue'))));
+	let list = $state<HTMLDivElement | null>(null);
+	/** Heights taken when the menu opens: with ten values, and with all values. */
+	let sizes = { minimum: 0, natural: 0 };
+	const VISIBLE_VALUES = 10;
 
 	function portal(node: HTMLElement) {
 		document.body.appendChild(node);
@@ -57,31 +47,56 @@
 			return;
 		}
 		// Keep editing reachable when a soft keyboard shrinks or pans the visual viewport.
-		const viewportBottom = viewportTop + viewportHeight;
-		const anchorTop = Math.max(viewportTop + padding, Math.min(rect.top, viewportBottom - padding));
-		const anchorBottom = Math.max(viewportTop + padding, Math.min(rect.bottom, viewportBottom - padding));
-		const below = viewportBottom - anchorBottom - padding - gap;
-		const above = anchorTop - viewportTop - padding - gap;
-		const upward = below < 420 && above > below;
-		const height = Math.max(0, Math.min(420, upward ? above : below));
-		const width = Math.max(0, Math.min(320, viewportWidth - padding * 2));
-		const left = Math.min(Math.max(viewportLeft + padding, rect.left), viewportLeft + viewportWidth - padding - width);
-		const vertical = upward
-			? `bottom:${window.innerHeight - anchorTop + gap}px;`
-			: `top:${anchorBottom + gap}px;`;
+		const top = viewportTop + padding;
+		const bottom = viewportTop + viewportHeight - padding;
+		const right = viewportLeft + viewportWidth - padding;
+		const anchorTop = Math.max(top, Math.min(rect.top, bottom));
+		const anchorBottom = Math.max(top, Math.min(rect.bottom, bottom));
+		const below = Math.max(0, bottom - anchorBottom - gap);
+		const above = Math.max(0, anchorTop - top - gap);
+		const width = Math.max(0, Math.min(352, viewportWidth - padding * 2));
+		let left = Math.min(Math.max(viewportLeft + padding, rect.left), right - width);
+		let vertical: string;
+		let height: number;
+		if (below >= sizes.minimum) {
+			vertical = `top:${anchorBottom + gap}px;`;
+			height = below;
+		} else if (above >= sizes.minimum) {
+			vertical = `bottom:${window.innerHeight - anchorTop + gap}px;`;
+			height = above;
+		} else {
+			// Neither side shows ten values: use the whole height, beside the heading when there is room.
+			height = bottom - top;
+			const used = Math.min(height, sizes.natural);
+			vertical = `top:${Math.max(top, Math.min(anchorBottom + gap, bottom - used))}px;`;
+			if (rect.right + gap + width <= right) left = rect.right + gap;
+			else if (rect.left - gap - width >= viewportLeft + padding) left = rect.left - gap - width;
+		}
 		style = `left:${left}px;${vertical}width:${width}px;max-height:${height}px;`;
 	}
 
+	function measure() {
+		if (!popover) return;
+		const values = list ? [...list.children].slice(0, VISIBLE_VALUES) : [];
+		const chrome = popover.offsetHeight - (list?.offsetHeight ?? 0);
+		sizes = {
+			minimum: chrome + values.reduce((total, value) => total + (value as HTMLElement).offsetHeight, 1),
+			natural: chrome + (list?.scrollHeight ?? 0),
+		};
+	}
+
 	async function openMenu() {
-		query = '';
-		syncNativeDrafts();
+		style = 'width:min(22rem, calc(100vw - 1.5rem));';
 		modalHost = Boolean(trigger?.closest('[aria-modal="true"]'));
 		trigger?.focus();
 		open = true;
 		await tick();
 		if (!open) return;
+		measure();
 		position();
-		popover?.querySelector<HTMLInputElement>('input')?.focus();
+		// On touch the search would open the keyboard over the values, so the menu itself takes focus.
+		if (window.matchMedia?.('(pointer: coarse)').matches) popover?.focus();
+		else popover?.querySelector<HTMLInputElement>('input')?.focus();
 	}
 
 	function closeMenu(restore = false) {
@@ -89,51 +104,8 @@
 		if (restore) trigger?.focus();
 	}
 
-	function toggleValue(value: string) {
-		if (column?.filterMode === 'single') {
-			const wasSelected = selected.includes(value);
-			if (wasSelected) view.clearFilter(columnKey);
-			else view.setFilter(columnKey, [value]);
-			syncNativeDrafts();
-			return;
-		}
-		const current = active ? selected : options.map((option) => option.value);
-		view.setFilter(columnKey, current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
-	}
-
 	function chooseSort(next: 'ascending' | 'descending' | 'none') {
 		view.setSort(next === 'none' ? null : { key: columnKey, direction: next === 'ascending' ? 'asc' : 'desc' });
-	}
-	function syncNativeDrafts() {
-		freeValue = view.selected(columnKey)[0] ?? '';
-		rangeMin = column?.rangeFilter?.min() ?? '';
-		rangeMax = column?.rangeFilter?.max() ?? '';
-	}
-
-	function applyNativeValue() {
-		if (freeValue) view.setFilter(columnKey, [freeValue]);
-		else view.clearFilter(columnKey);
-		syncNativeDrafts();
-	}
-
-	function resetColumnFilter() {
-		view.clearFilter(columnKey);
-		syncNativeDrafts();
-	}
-
-
-	function applyRange() {
-		const range = column?.rangeFilter;
-		if (range && (rangeMin !== range.min() || rangeMax !== range.max())) range.onchange(rangeMin, rangeMax);
-		syncNativeDrafts();
-	}
-
-	function resetRange() {
-		rangeMin = '';
-		rangeMax = '';
-		const range = column?.rangeFilter;
-		if (range && (range.min() || range.max())) range.onchange('', '');
-		syncNativeDrafts();
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
@@ -202,11 +174,11 @@
 			</Button>
 		{:else}<span class="column-label">{column.label}</span>{/if}
 		{#if column.filterable !== false}
-			<button bind:this={trigger} type="button" class="column-filter" class:active={filterActive} aria-label={t('table.filterColumn', { column: column.label })} aria-describedby={filterActive ? `${uid}-filter-state` : undefined} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? `${uid}-popover` : undefined} title={t('table.filterColumn', { column: column.label })} onclick={() => open ? closeMenu() : void openMenu()}>
+			<button bind:this={trigger} type="button" class="column-filter" class:active={activeCount > 0} aria-label={t('table.filterColumn', { column: column.label })} aria-describedby={activeCount ? `${uid}-filter-state` : undefined} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? `${uid}-popover` : undefined} title={t('table.filterColumn', { column: column.label })} onclick={() => open ? closeMenu() : void openMenu()}>
 				<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h12L9.5 8v4l-3 1V8L2 3Z" /></svg>
-				{#if filterActive}<span class="filter-count">{(selected.length + (rangeActive ? 1 : 0)).toLocaleString(intlLocale())}</span>{/if}
+				{#if activeCount}<span class="filter-count">{activeCount.toLocaleString(intlLocale())}</span>{/if}
 			</button>
-			{#if filterActive}<span hidden id={`${uid}-filter-state`}>{t('selection.count', { count: selected.length + (rangeActive ? 1 : 0) })}</span>{/if}
+			{#if activeCount}<span hidden id={`${uid}-filter-state`}>{t('selection.count', { count: activeCount })}</span>{/if}
 		{/if}
 	</span>
 	{#if open}
@@ -219,37 +191,7 @@
 					{/each}
 				</div>
 			{/if}
-			{#if column.onFilterChange || column.rangeFilter}<p class="native-scope">{t('table.nativeFilterScope')}</p>{/if}
-			{#if column.filterFreeValue}
-				<div class="native-input">
-					<Field label={t('table.filterValue')} for={`${uid}-native-value`}>
-						<TextInput id={`${uid}-native-value`} bind:value={freeValue} onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); applyNativeValue(); } }} />
-					</Field>
-					<Button variant="secondary" size="xs" onclick={applyNativeValue}>{t('table.apply')}</Button>
-				</div>
-			{/if}
-			{#if column.rangeFilter}
-				<div class="native-range">
-					<Field label={t('table.minimum')} for={`${uid}-minimum`}><TextInput id={`${uid}-minimum`} inputmode="numeric" bind:value={rangeMin} /></Field>
-					<Field label={t('table.maximum')} for={`${uid}-maximum`}><TextInput id={`${uid}-maximum`} inputmode="numeric" bind:value={rangeMax} /></Field>
-					<p class="range-help">{t('table.rangeHelp')}</p>
-					<div class="filter-actions"><Button variant="secondary" size="xs" onclick={applyRange}>{t('table.apply')}</Button><Button variant="ghost" size="xs" onclick={resetRange}>{t('table.resetFilter')}</Button></div>
-				</div>
-			{/if}
-			<div class="value-search"><RegexSearch id={`${uid}-search`} bind:value={query} label={t('table.searchValues')} /></div>
-			<div class="filter-actions">
-				<Button variant="ghost" size="xs" onclick={() => { if (column.filterMode === 'single') resetColumnFilter(); else view.setFilter(columnKey, options.map((option) => option.value)); }}>{t('table.selectAll')}</Button>
-				{#if column.filterMode !== 'single'}<Button variant="ghost" size="xs" onclick={() => view.setFilter(columnKey, [])}>{t('table.selectNone')}</Button>{/if}
-				<Button variant="ghost" size="xs" onclick={resetColumnFilter}>{t('table.resetFilter')}</Button>
-			</div>
-			<div class="filter-values" role="group" aria-label={t('table.filterColumn', { column: column.label })}>
-				{#each visibleOptions as option, index (option.value)}
-					<div class="filter-value">
-						<SelectionCheckbox id={`${uid}-value-${index}`} checked={column.filterMode === 'single' ? selected.includes(option.value) : !active || selected.includes(option.value)} ariaLabel={option.value === TABLE_MISSING_VALUE ? t('table.missing') : option.label || t('table.emptyValue')} onclick={() => toggleValue(option.value)} />
-						<label for={`${uid}-value-${index}`} class="value-label"><span>{option.value === TABLE_MISSING_VALUE ? t('table.missing') : option.label || t('table.emptyValue')}</span>{#if option.count !== null}<span class="value-count">{option.count.toLocaleString(intlLocale())}</span>{/if}</label>
-					</div>
-				{:else}<p class="no-values">{t('search.noMatch')}</p>{/each}
-			</div>
+			<TableColumnFilter {view} {column} bind:list />
 		</div>
 	{/if}
 {/if}
@@ -262,23 +204,10 @@
 	.column-filter:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 	.filter-count { font-size: var(--type-support); font-variant-numeric: tabular-nums; }
 	.table-column-popover { position: fixed; z-index: var(--z-popover); display: flex; flex-direction: column; overflow: auto; border: 1px solid var(--color-line-2); border-radius: var(--radius-lg); background: var(--color-surface-raised); box-shadow: var(--shadow-popover); color: var(--color-ink-1); font-size: var(--type-body); font-weight: 400; text-align: start; }
-	.popover-heading { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.375rem 0.75rem; }
+	.popover-heading { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.25rem 0.75rem; }
 	.popover-heading strong { min-width: 0; overflow-wrap: anywhere; }
-	.sort-options, .filter-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.25rem 0.5rem; }
-	.sort-options { border-block: 1px solid var(--color-line); }
-	.value-search { padding: 0.5rem 0.75rem; }
-	.filter-values { min-height: 0; overflow-y: auto; flex: 1 0 5rem; border-top: 1px solid var(--color-line); }
-	.filter-value { display: flex; align-items: center; gap: 0.5rem; min-height: var(--control-height); padding: 0.375rem 0.75rem; }
-	.filter-value:hover { background: var(--color-surface-selected); }
-	.value-label { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; align-self: stretch; flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
-	.value-count { font-variant-numeric: tabular-nums; color: var(--color-ink-2); }
-	.no-values { margin: 0; padding: 0.75rem; color: var(--color-ink-2); }
-	.native-scope, .range-help { margin: 0; color: var(--color-ink-2); font-size: var(--type-support); line-height: 1.4; }
-	.native-scope { padding: 0.5rem 0.75rem 0; }
-	.native-input { display: flex; align-items: flex-end; gap: 0.5rem; padding: 0.5rem 0.75rem; }
-	.native-input :global(.field) { flex: 1; min-width: 0; }
-	.native-range { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--color-line); }
-	.native-range .range-help, .native-range .filter-actions { grid-column: 1 / -1; }
-	@media (max-width: 767px), (pointer: coarse) { .column-filter, .filter-value { min-height: var(--control-touch-height); } .column-filter { min-width: var(--control-touch-height); } }
+	.sort-options { display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.125rem 0.5rem; border-block: 1px solid var(--color-line); }
+	.popover-heading, .sort-options { flex: 0 0 auto; }
+	@media (max-width: 767px), (pointer: coarse) { .column-filter { min-width: var(--control-touch-height); min-height: var(--control-touch-height); } }
 	@media (forced-colors: active) { .column-filter:focus-visible { outline: 2px solid CanvasText; } .column-filter.active { border-color: Highlight; } }
 </style>

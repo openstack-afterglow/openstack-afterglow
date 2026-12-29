@@ -59,13 +59,12 @@
 	let groupRequest = 0;
 	let quotaRequest = 0;
 	let instanceRequest = 0;
-	let search = $state('');
 	const columns = (): TableColumn<SecurityGroup>[] => [
-		{ key: 'name', label: tr('network.labels.name'), value: row => row.name },
+		{ key: 'name', label: tr('network.labels.name'), value: row => row.name, searchText: row => [row.id] },
 		{ key: 'description', label: t('securityGroupCreate.description'), value: row => row.description },
 		{ key: 'rules', label: t('securityGroupRules.rulesLabel'), value: row => row.rules.length },
 	];
-	const view = createTableView({ rows: () => securityGroups, columns, search: () => search, searchable: row => [row.id, row.name, row.description ?? ''] });
+	const view = createTableView({ rows: () => securityGroups, columns});
 	// The default group and Waygate-owned groups cannot be deleted here.
 	const visibleSelectableIds = $derived(new Set(view.rows.filter(row => row.name !== 'default' && !row.waygate_managed).map(row => row.id)));
 	$effect(() => { const ids = visibleSelectableIds; untrack(() => selection.retain(ids)); });
@@ -398,7 +397,7 @@
 			instances = [];
 			selectedSg = null;
 			selection.clear();
-			search = ''; view.reset();
+			view.reset();
 			cancelAddRule();
 			loading = !!pid;
 			if (pid) void refreshResources();
@@ -442,7 +441,7 @@
 		{/each}
 		{#if quotaError}<p role="alert" class="text-sm text-ink-2 sm:col-span-2">{t('securityGroups.quotaError', { message: quotaError })}</p>{/if}
 	</div>
-	<TableControls {view} id="security-group-search" bind:search />
+	<TableControls {view} />
 	{#if securityGroups.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
 	{#if sgError}<p role="alert" class="text-sm text-state-danger-text mb-4">{sgError}</p>{/if}
 	<div data-tour="security-groups-list">

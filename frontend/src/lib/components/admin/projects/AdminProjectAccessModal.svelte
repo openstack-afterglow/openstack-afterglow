@@ -14,7 +14,6 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import Pill from '$lib/components/ui/Pill.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { t } from '$lib/i18n/ns/admin-identity';
 	import { t as td } from '$lib/i18n/ns/domain-admin';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -56,7 +55,6 @@
 		onClose: () => void;
 	} = $props();
 
-	const componentId = $props.id();
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 	const ROLE_ORDER = ['reader', 'member'];
@@ -68,7 +66,6 @@
 	let allRoles = $state<Role[]>([]);
 	let addError = $state('');
 	let addSaving = $state(false);
-	let userSearchFilter = $state('');
 	let accessTab = $state<'users' | 'groups'>('users');
 	let detailPrincipal = $state<Principal | null>(null);
 	let detailError = $state('');
@@ -116,19 +113,18 @@
 	let detailRoleIds = $derived(new Set(principals.find((principal) => principal.key === detailPrincipal?.key)?.roles.map((role) => role.role_id) ?? []));
 	let memberUserIds = $derived(new Set(members.filter((member) => member.type !== 'group').map((member) => member.user_id)));
 	let memberGroupIds = $derived(new Set(members.filter((member) => member.type === 'group').map((member) => member.group_id)));
-	const userView = createTableView<User>({ rows: () => allUsers.filter(user => !isSystemAccount(user)), locale: () => intlLocale(), search: () => userSearchFilter, searchable: row => [row.name, row.id, row.domain_id], columns: () => [
+	const userView = createTableView<User>({ rows: () => allUsers.filter(user => !isSystemAccount(user)), locale: () => intlLocale(), columns: () => [
 		{ key: 'name', label: tc('table.name'), value: row => row.name },
 		{ key: 'id', label: tc('table.key'), value: row => row.id },
 		{ key: 'domain', label: td('scope.domain'), value: row => row.domain_id }
 	] });
-	const groupView = createTableView<Group>({ rows: () => allGroups, locale: () => intlLocale(), search: () => userSearchFilter, searchable: row => [row.name, row.id, row.domain_id, row.description], columns: () => [
+	const groupView = createTableView<Group>({ rows: () => allGroups, locale: () => intlLocale(), columns: () => [
 		{ key: 'name', label: tc('table.name'), value: row => row.name },
 		{ key: 'id', label: tc('table.key'), value: row => row.id },
 		{ key: 'domain', label: td('scope.domain'), value: row => row.domain_id },
 		{ key: 'description', label: tc('table.description'), value: row => row.description }
 	] });
-	let principalSearch = $state('');
-	const principalView = createTableView<Principal>({ rows: () => principals, locale: () => intlLocale(), search: () => principalSearch, searchable: row => [row.name, row.id, row.type, ...row.roles.map(role => role.role_name)], columns: () => [
+	const principalView = createTableView<Principal>({ rows: () => principals, locale: () => intlLocale(), columns: () => [
 		{ key: 'name', label: tc('table.name'), value: row => row.name },
 		{ key: 'id', label: tc('table.key'), value: row => row.id },
 		{ key: 'type', label: tc('table.type'), value: row => row.type, format: (_, row) => t(row.type === 'group' ? 'projectDetail.groupType' : 'projectDetail.userType') },
@@ -150,7 +146,7 @@
 		const request: Scope = { target: project?.id ?? '', domainId, token, projectId };
 		const targetDomain = project?.domain_id;
 		const nextViewOwner = JSON.stringify([project?.id, domainId, $auth.sessionId, $auth.userId, $auth.projectId, $auth.isSystemAdmin, !!token]);
-		if (nextViewOwner !== viewOwner) { viewOwner = nextViewOwner; untrack(() => { userSearchFilter = ''; principalSearch = ''; userView.reset(); groupView.reset(); principalView.reset(); }); }
+		if (nextViewOwner !== viewOwner) { viewOwner = nextViewOwner; untrack(() => { userView.reset(); groupView.reset(); principalView.reset(); }); }
 		scope = request.target && domainId && targetDomain === domainId ? request : null;
 		members = []; allUsers = []; allGroups = []; allRoles = [];
 		membersLoading = !!scope;
@@ -289,15 +285,9 @@
 					<div class="md:w-1/2 flex flex-col min-h-0 flex-1 md:flex-none border-b md:border-b-0 md:border-r border-line">
 						<div class="p-4 border-b border-line">
 							<div class="flex gap-1 mb-2">
-								<Button variant={accessTab === 'users' ? 'primary' : 'subtle'} size="xs" onclick={() => { accessTab = 'users'; userSearchFilter = ''; }}>{t('projectAccess.tabUsers')}</Button>
-								<Button variant={accessTab === 'groups' ? 'primary' : 'subtle'} size="xs" onclick={() => { accessTab = 'groups'; userSearchFilter = ''; }}>{t('projectAccess.tabGroups')}</Button>
+								<Button variant={accessTab === 'users' ? 'primary' : 'subtle'} size="xs" onclick={() => { accessTab = 'users'; }}>{t('projectAccess.tabUsers')}</Button>
+								<Button variant={accessTab === 'groups' ? 'primary' : 'subtle'} size="xs" onclick={() => { accessTab = 'groups'; }}>{t('projectAccess.tabGroups')}</Button>
 							</div>
-							<RegexSearch
-								id={`${componentId}-candidate-search`}
-								label={accessTab === 'users' ? t('projectAccess.searchUsers') : t('projectAccess.searchGroups')}
-								placeholder={accessTab === 'users' ? t('projectAccess.searchUsers') : t('projectAccess.searchGroups')}
-								bind:value={userSearchFilter}
-							/>
 							{#if accessTab === 'users'}<TableControls view={userView} class="" />{:else}<TableControls view={groupView} class="" />{/if}
 						</div>
 						<div class="overflow-y-auto flex-1">
@@ -332,7 +322,7 @@
 					<div class="md:w-1/2 flex flex-col min-h-0 flex-1 md:flex-none">
 						<div class="p-4 border-b border-line">
 							<div class="text-xs text-ink-2 uppercase tracking-wide">{t('projectAccess.membersHeading')}</div>
-							<TableControls view={principalView} id={`${componentId}-principal-search`} bind:search={principalSearch} />
+							<TableControls view={principalView} />
 						</div>
 						<div class="overflow-y-auto flex-1">
 							{#if principalView.rows.length === 0}

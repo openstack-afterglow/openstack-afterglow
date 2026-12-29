@@ -286,7 +286,7 @@
             {:else}
               <TableControls view={inventoryView} id="native-package-search" bind:search label={t('search.label')} class={visibleInventory.length ? 'lg:hidden' : ''} />
               <p class="text-xs text-ink-2">{t('search.scope')}</p>
-              
+
               <p class="text-sm text-ink-2" role="status">{t('search.count', { matched: visibleInventory.length, loaded: controller.inventory?.length ?? 0 })}</p>
                 <ResponsiveTable>{#snippet cards()}{#if !visibleInventory.length}{@render packageInventoryState()}{/if}{#each visibleInventory as item (item.package_id)}<CompactResourceCard>
                   <h2 class="break-all font-mono text-sm font-medium">{item.namespace}/{item.name}</h2><p class="text-xs text-ink-2">{packageType(item.package_type)} · {t('inventory.versions', { count: item.version_count })}</p>
@@ -366,7 +366,7 @@
     <h3 class="text-sm font-semibold">{t('detail.history')}</h3>
     <TableControls view={versionView} id="native-package-version-search" bind:search={versionSearch} />
     <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-    
+
     {#if controller.versions?.length && !versionView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
     {#if controller.errors.detail}<Alert tone="danger">{controller.errors.detail}</Alert>{/if}
     {#each versionView.rows as item (item.root_digest)}

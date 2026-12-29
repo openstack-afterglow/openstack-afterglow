@@ -70,8 +70,7 @@
 		}
 	}
 	const tableSearchId = $props.id();
-	let tableSearch = $state('');
-	const tableView = createTableView<(typeof admins)[number]>({ rows: () => admins, locale: () => intlLocale(), search: () => tableSearch, columns: () => [{ key: 'name', label: t('systemTable.name'), value: row => row.name }, { key: 'email', label: t('systemTable.email'), value: row => row.email }, { key: 'status', label: t('systemTable.status'), value: row => row.enabled, format: (_, row) => t(row.enabled ? 'systemTable.enabled' : 'systemTable.disabled') }, { key: 'id', label: t('systemTable.userId'), value: row => row.user_id }] });
+	const tableView = createTableView<(typeof admins)[number]>({ rows: () => admins, locale: () => intlLocale(), columns: () => [{ key: 'name', label: t('systemTable.name'), value: row => row.name }, { key: 'email', label: t('systemTable.email'), value: row => row.email }, { key: 'status', label: t('systemTable.status'), value: row => row.enabled, format: (_, row) => t(row.enabled ? 'systemTable.enabled' : 'systemTable.disabled') }, { key: 'id', label: t('systemTable.userId'), value: row => row.user_id }] });
 </script>
 
 {#snippet placeholder()}
@@ -89,7 +88,7 @@
 	<Alert tone="danger" class="mb-3">{revokeError}</Alert>
 {/if}
 
-<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
+<TableControls view={tableView} class="lg:hidden" />
 <ResponsiveTable>
   {#snippet cards()}
     {#each tableView.rows as admin (admin.user_id)}

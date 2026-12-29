@@ -135,9 +135,9 @@ describe('DbInstancesTable typed column controls', () => {
     await fireEvent.click(sizeSort());
     expect(rowNames()[0]).toContain('primary-db');
     await fireEvent.click(within(table).getByRole('button', { name: common('table.filterColumn', { column: database('labels.status') }) }));
-    await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: common('table.selectNone') }));
-    expect(within(table).getAllByRole('row')).toHaveLength(1);
-    expect(screen.getByText(common('table.noMatches'))).toBeTruthy();
+    expect(rowNames()).toHaveLength(2);
+    await fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: 'BUILD' }));
+    expect(rowNames()).toHaveLength(1);
     await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: common('table.resetFilter') }));
     expect(rowNames()).toHaveLength(2);
     await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
@@ -147,11 +147,11 @@ describe('DbInstancesTable typed column controls', () => {
     await fireEvent.click(screen.getByRole('button', { name: common('table.filterColumn', { column: database('labels.status') }) }));
     await fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: 'BUILD' }));
     expect(screen.getAllByRole('article')).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'primary-db' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'replica-db' })).toBeTruthy();
     await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     media.matches = true;
     media.dispatchEvent(new Event('change'));
     await waitFor(() => expect(screen.getByRole('table')).toBeTruthy());
-    expect(within(screen.getByRole('table')).queryByText('replica-db')).toBeNull();
+    expect(within(screen.getByRole('table')).queryByText('primary-db')).toBeNull();
   });
 });

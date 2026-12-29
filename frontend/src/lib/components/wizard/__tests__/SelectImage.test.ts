@@ -77,7 +77,8 @@ function tagChoices(repository: string) {
 
 async function setDistro(value: string) {
 	await fireEvent.click(screen.getByRole('button', { name: tc('table.filterColumn', { column: imageText('infoSection.osDistro') }) }));
-	await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
+	const reset = screen.getByRole('button', { name: tc('table.resetFilter') });
+	if (!(reset as HTMLButtonElement).disabled) await fireEvent.click(reset);
 	await fireEvent.click(screen.getByRole('checkbox', { name: value }).closest('label')!);
 	await fireEvent.click(screen.getByRole('button', { name: tc('actions.close') }));
 }
@@ -91,7 +92,8 @@ describe('SelectImage', () => {
 		const panel = tagPanel('ubuntu');
 		await fireEvent.input(within(panel).getByRole('searchbox'), { target: { value: '^22\\.04$' } });
 		await fireEvent.click(within(panel).getByRole('button', { name: tc('table.filterColumn', { column: t('image.columns.tag') }) }));
-		await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
+		const reset = screen.getByRole('button', { name: tc('table.resetFilter') });
+	if (!(reset as HTMLButtonElement).disabled) await fireEvent.click(reset);
 		await fireEvent.click(screen.getByRole('checkbox', { name: '22.04' }).closest('label')!);
 		await fireEvent.click(screen.getByRole('button', { name: tc('actions.close') }));
 		for (const direction of ['none', 'ascending'] as const) await fireEvent.click(within(panel).getByRole('button', { name: tc('table.sortColumn', { column: t('image.columns.size'), direction: tc(`table.${direction}`) }) }));

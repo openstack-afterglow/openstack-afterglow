@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from app.services.gpu_resident_management_guest import CLOUD_HOME_NOTE
 from app.services.work_dispatcher import run_native
 
 _logger = logging.getLogger(__name__)
@@ -225,4 +226,6 @@ def on_demand_userdata(user: str, *, public_key: str | None, github_username: st
 
 def resident_management_userdata(user: str, public_key: str) -> str:
     """Create a dedicated management login without adding its key to the default user."""
-    return on_demand_userdata(user, public_key=public_key, github_username=None)
+    data = json.loads(on_demand_userdata(user, public_key=public_key, github_username=None).split("\n", 1)[1])
+    data["runcmd"] = [["/bin/bash", "-c", CLOUD_HOME_NOTE, "bash", user]]
+    return "#cloud-config\n" + json.dumps(data, ensure_ascii=False) + "\n"

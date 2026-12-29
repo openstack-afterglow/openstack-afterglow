@@ -1,4 +1,5 @@
 import { ApiError } from '$lib/api/errors';
+import type { GroupDirectory } from '$lib/types/adminDirectory';
 import type { Group, GroupMember } from '$lib/types/adminGroup';
 import type { MockupProfileId } from './contracts';
 import { getMockupState, type MockAdminGroup } from './state';
@@ -15,6 +16,7 @@ const NOW = '2026-07-09T00:00:00Z';
 export function mockAdminGroups(method: string, path: string, params: URLSearchParams, body: unknown, profile: MockupProfileId): unknown | undefined {
 	if (profile !== 'admin') return undefined;
 	if (path === ROOT && method === 'GET') return listGroups(selectedDomain(params.get('domain_id')));
+	if (path === `${ROOT}/directory` && method === 'GET') return groupDirectory();
 	if (path === ROOT && method === 'POST') return createGroup(body);
 	const item = path.match(/^\/api\/v1\/admin\/groups\/([^/]+)$/);
 	if (item && method === 'DELETE') return deleteGroup(decodeURIComponent(item[1]), params);
@@ -40,6 +42,12 @@ function listGroups(domainId: string): Group[] {
 		.filter((group) => group.domain_id === domainId)
 		.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
 		.map(publicGroup);
+}
+
+// The fixture cloud has one domain, so the listing of every domain is the listing of that one.
+function groupDirectory(): GroupDirectory {
+	const items = listGroups(DOMAIN_ID);
+	return { items, total: items.length, complete: true, domains: [{ id: DOMAIN_ID, name: 'Demo', enabled: true, kind: 'organization' }], domains_complete: true };
 }
 
 function findGroup(id: string, params: URLSearchParams): MockAdminGroup {

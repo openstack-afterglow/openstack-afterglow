@@ -194,7 +194,6 @@ describe('Waygate workspace project isolation', () => {
 			const label = commonT('table.filterColumn', { column: t(key) });
 			await fireEvent.click(screen.getByRole('button', { name: label }));
 			const menu = within(screen.getByRole('dialog', { name: label }));
-			await fireEvent.click(menu.getByRole('button', { name: commonT('table.selectNone') }));
 			await fireEvent.click(menu.getByRole('checkbox'));
 			await fireEvent.click(menu.getByRole('button', { name: commonT('actions.close') }));
 		}
@@ -222,7 +221,6 @@ describe('Waygate workspace project isolation', () => {
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.sortColumn', { column: name, direction: commonT('table.ascending') }) }));
 		await fireEvent.click(screen.getByRole('button', { name: commonT('table.filterColumn', { column: name }) }));
 		const menu = within(screen.getByRole('dialog', { name: commonT('table.filterColumn', { column: name }) }));
-		await fireEvent.click(menu.getByRole('button', { name: commonT('table.selectNone') }));
 		await fireEvent.click(menu.getByRole('checkbox', { name: 'gateway-a' }));
 		await fireEvent.click(menu.getByRole('button', { name: commonT('actions.close') }));
 		const gatewaySelection = screen.getByRole('checkbox', { name: t('project.selection.server', { name: 'gateway-a' }) });

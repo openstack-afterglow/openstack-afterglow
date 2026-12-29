@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t } from '$lib/i18n/ns/admin-network';
 	import type { AdminNetwork } from '$lib/types/networks';
 	import { ActionMenu, Button, ResourceIdentifier, StatusChip } from '$lib/components/ui';
@@ -8,12 +10,13 @@
 	import type { createTableView } from '$lib/utils/tableView.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 
-	let { networks, view, ownerNames, ownerDomains = new Map<string, string>(), emptyMessage, onRowClick, onEdit, onDelete, tourDeleteId = null }: {
+	let { placeholder, networks, view, ownerNames, ownerDomains = new Map<string, string>(), onRowClick, onEdit, onDelete, tourDeleteId = null }: {
+		/** Shown in the body and in the card view while there are no rows. */
+		placeholder: Snippet;
 		networks: AdminNetwork[];
 		view: ReturnType<typeof createTableView<AdminNetwork>>;
 		ownerNames: ReadonlyMap<string, string>;
 		ownerDomains?: ReadonlyMap<string, string>;
-		emptyMessage: string;
 		onRowClick: (id: string) => void;
 		onEdit: (network: AdminNetwork) => void;
 		onDelete: (network: AdminNetwork) => void;
@@ -42,6 +45,7 @@
 
 <ResponsiveTable>
 	{#snippet cards()}
+		{#if !networks.length}{@render placeholder()}{/if}
 		{#each networks as network (network.id)}
 			<CompactResourceCard>
 				<div class="flex items-center justify-between gap-2"><button type="button" class="min-h-11 min-w-0 break-all text-left font-medium text-ink-0 hover:text-warm-text" onclick={() => onRowClick(network.id)}>{network.name || network.id.slice(0, 8)}</button><StatusChip status={network.status} /></div>
@@ -51,7 +55,6 @@
 				{#snippet actions()}{@render networkActions(network, 'card')}{/snippet}
 			</CompactResourceCard>
 		{/each}
-		{#if networks.length === 0 && emptyMessage}<p class="col-span-full py-6 text-center text-sm text-ink-2">{emptyMessage}</p>{/if}
 	{/snippet}
 	<div class="overflow-x-auto rounded-lg border border-line bg-surface-base">
 		<table class="w-full text-sm">
@@ -59,6 +62,7 @@
 				{#each view.columns as column (column.key)}<TableColumnHeader {view} columnKey={column.key} />{/each}<th class="px-4 py-2 text-right font-medium">{t('adminNetworkTable.actions')}</th>
 			</tr></thead>
 			<tbody>
+			{#if !networks.length}<TablePlaceholderRow colspan={view.columns.length + 1}>{@render placeholder()}</TablePlaceholderRow>{/if}
 				{#each networks as network (network.id)}
 					<tr class="border-b border-line last:border-b-0" in:rowEnter out:rowExit use:rowChanged={network}>
 						<td class="px-4 py-2"><button type="button" onclick={() => onRowClick(network.id)} class="font-medium text-left text-ink-0 hover:text-warm-text" title={network.name || network.id}>{network.name || network.id.slice(0, 8)}</button><ResourceIdentifier id={network.id} /></td>
@@ -69,7 +73,6 @@
 						<td class="px-4 py-2"><div class="flex justify-end">{@render networkActions(network, 'row')}</div></td>
 					</tr>
 				{/each}
-				{#if networks.length === 0 && emptyMessage}<tr><td colspan="6" class="px-4 py-6 text-center text-ink-2">{emptyMessage}</td></tr>{/if}
 			</tbody>
 		</table>
 	</div>

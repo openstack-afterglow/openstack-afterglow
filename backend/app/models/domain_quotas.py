@@ -53,6 +53,8 @@ class ProjectQuotaUpdate(BaseModel):
 
     model_config = ConfigDict(extra="allow")
     __pydantic_extra__: dict[str, QuotaLimit] = Field(init=False)
+    # Limits the editor showed. A different current limit refuses the whole save.
+    expected: dict[str, QuotaLimit] | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def known_fields(self):

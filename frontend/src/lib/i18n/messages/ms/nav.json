@@ -180,5 +180,6 @@
 	"items.userStats": "Statistik pengguna",
 	"items.domainStats": "Statistik domain",
 	"items.accountApiAccess": "Kelayakan API",
-	"items.gpuReservationsSearch": "Tempahan GPU GPU reservations HPC"
+	"items.gpuReservationsSearch": "Tempahan GPU GPU reservations HPC",
+	"items.iamQuotas": "Kuota projek"
 }

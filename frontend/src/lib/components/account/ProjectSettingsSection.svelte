@@ -50,13 +50,10 @@
 	let membersFresh = $state(false);
 	let membersError = $state('');
 	let managingUserId = $state<string | null>(null);
-	let search = $state('');
 	const defaultMembers = $derived(members.toSorted((a, b) => (a.source === 'group' ? 1 : 0) - (b.source === 'group' ? 1 : 0)));
 	const view = createTableView<ProjectAccessMember>({
 		locale: () => intlLocale(),
 		rows: () => defaultMembers,
-		search: () => search,
-		searchable: row => [row.user_id, row.username ?? '', row.email ?? '', row.group_name ?? '', row.source ?? '', ...(row.roles ?? []), ...row.direct_roles.map(role => role.name)],
 		columns: () => [
 			{ key: 'user', label: t('projectSettings.user'), value: row => row.username || row.user_id },
 			{ key: 'id', label: 'ID', value: row => row.user_id },
@@ -136,7 +133,7 @@
 	// A fresh object fences old work even when the token/project values return to A.
 	const unsubscribe = derived([auth, authReady, projectSwitching, logoutInProgress], ([state, ready, switching, loggingOut]) => ({ state, active: ready && !switching && !loggingOut })).subscribe(({ state, active }) => {
 		const nextViewOwner = active ? sessionScopeKey(state) : '';
-		if (nextViewOwner !== viewOwner) { viewOwner = nextViewOwner; search = ''; view.reset(); }
+		if (nextViewOwner !== viewOwner) { viewOwner = nextViewOwner; view.reset(); }
 		if (active && scope?.token === state.token && scope?.projectId === state.projectId && scope?.userId === state.userId && scope?.domainId === state.domainId && scope?.identityDomainId === state.identityDomainId && scope?.sessionId === state.sessionId) return;
 		const context: Scope | null = active && state.token && state.projectId && state.domainId && state.userId
 			? { token: state.token, projectId: state.projectId, userId: state.userId, domainId: state.domainId, identityDomainId: state.identityDomainId, sessionId: state.sessionId,
@@ -202,7 +199,7 @@
 
 			{#if managingUserId}<LoadingState variant="inline" label={tc('state.processing')}  />{/if}
 			{#if membersLoading && members.length > 0}<LoadingState variant="inline" label={tc('state.loading')}  />{/if}
-			<TableControls {view} id={`${uid}-search`} bind:search class="lg:hidden" />
+			<TableControls {view} class="lg:hidden" />
 				<ResponsiveTable embedded class="mt-3">{#snippet cards()}
 					{#each view.rows as m (m.user_id)}<CompactResourceCard>
 						<div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">{m.username || m.user_id}</h3><span class="text-xs">{m.is_owner ? 'owner' : m.is_manager ? 'admin' : 'member'}</span></div><p class="text-sm break-all">{m.email || '—'}</p>{#if m.group_name}<p class="text-xs text-ink-2">{m.group_name}</p>{/if}

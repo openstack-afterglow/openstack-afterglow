@@ -8,6 +8,10 @@ from fastapi import HTTPException
 
 EXTERNAL = "external"
 UNSUPPORTED = "gpu_resident_external_unsupported"
+# The management ends without deleting anything. Releases before this status existed would delete a managed server whose
+# row says "removing". This word they leave alone, or they go on managing an external server; they never delete for it.
+DISCONNECTING = "disconnecting"
+LEAVING = frozenset({"removing", DISCONNECTING})
 # Facts about an external server that the last connection check recorded in ``instance_request``.
 GPU_SOURCE = "gpu_source"
 PACKAGES = "packages"
@@ -49,6 +53,8 @@ def capabilities(resident) -> dict[str, bool]:
         "resize": managed and resident.gpu_count > 0,
         "disk_protection": managed,
         "delete_disk": managed,
+        # Another cloud's server or bare metal is never deleted, powered off or restarted for this.
+        "delete_instance": managed,
         "volumes": not external,
         "shared_volumes": not external,
         "vpn": not external,
@@ -57,5 +63,5 @@ def capabilities(resident) -> dict[str, bool]:
 
 def require(resident, name: str) -> None:
     """Refuse what an external server cannot do. The other kinds keep their own, more specific answers."""
-    if is_external(resident) and not capabilities(resident)[name]:
+    if (is_external(resident) or name == "delete_instance") and not capabilities(resident)[name]:
         raise HTTPException(409, UNSUPPORTED)

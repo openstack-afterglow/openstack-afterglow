@@ -48,16 +48,15 @@
 	const projectId = $derived($auth.projectId ?? undefined);
 	const enabled = $derived($betaFeatures.fileStorageSecurityServices);
 	const selection = createResourceSelection();
-	let search = $state('');
  const columns = $derived<TableColumn<SecurityService>[]>([
-  { key: 'name', label: t('securityTable.name'), value: row => row.name },
+  { key: 'name', label: t('securityTable.name'), value: row => row.name, searchText: row => [row.id] },
   { key: 'type', label: t('securityTable.type'), value: row => row.type },
   { key: 'status', label: t('securityTable.status'), value: row => row.status },
   { key: 'dns', label: t('securityTable.dnsIp'), value: row => row.dns_ip },
   { key: 'server', label: t('securityTable.server'), value: row => row.server },
   { key: 'domain', label: t('securityTable.domain'), value: row => row.domain },
  ]);
- const view = createTableView({ locale: intlLocale, rows: () => services, columns: () => columns, search: () => search, searchable: row => [row.id, ...columns.map(column => column.value(row))].map(value => String(value ?? '')) });
+ const view = createTableView({ locale: intlLocale, rows: () => services, columns: () => columns});
  const selectableIds = $derived(new Set(view.rows.map((service) => service.id)));
 
 	function clearState() {
@@ -206,7 +205,7 @@
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
@@ -235,8 +234,8 @@
 			{/snippet}
 		</PageHeader>
 		<p class="text-sm text-ink-2 mb-6">{t('security.description')}</p>
- <TableControls {view} id="SecurityServiceTable-search" bind:search class={loading ? '' : 'lg:hidden'} />
- 
+ <TableControls {view} class={loading ? '' : 'lg:hidden'} />
+
 		{#if error && view.rows.length > 0}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 			<SecurityServiceTable placeholder={listPlaceholder} services={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onAttachClick={openAttachModal} onDelete={deleteService} />
 			<BulkSelectionOverlay count={selection.count} ariaLabel={t('security.bulkActions')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />

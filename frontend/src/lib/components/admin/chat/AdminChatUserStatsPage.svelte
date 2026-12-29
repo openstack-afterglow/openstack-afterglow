@@ -275,13 +275,12 @@
 	const observationView0 = createObservationView(
 		() => items,
 		() => [
-			{ key: 'user', label: t('adminQuotas.user'), value: (row) => `${usageActorLabel(row)} ${row.user_email ?? ''} ${row.user_id}` },
+			{ key: 'user', label: t('adminQuotas.user'), value: (row) => `${usageActorLabel(row)} ${row.user_email ?? ''} ${row.user_id}`, searchText: (row) => [domainsOf(row), row.user_domain_name] },
 			{ key: 'tokens', label: t('adminUserStats.tokens'), value: (row) => row.total_tokens },
 			{ key: 'requests', label: t('adminUserStats.requests'), value: (row) => row.request_count },
 			{ key: 'credits', label: t('adminUserStats.credits'), value: (row) => row.credited_cost },
 			{ key: 'quota', label: t('adminUserStats.quotaUse'), value: (row) => (row.quota ? Number(row.quota.month_credited_cost) : null) }
-		],
-		(row) => [usageActorLabel(row), row.user_email ?? '', row.user_id, domainsOf(row), row.user_domain_name ?? '']
+		]
 	);
 </script>
 

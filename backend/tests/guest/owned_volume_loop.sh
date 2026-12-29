@@ -67,6 +67,8 @@ links
 [[ ! -e /etc/results && ! -L /etc/results ]]
 rm /home/booker/data
 echo "ok links for a volume from an earlier release"
+# A volume from before there were records of the fstab lines is still taken out.
+rm -f /var/lib/afterglow-resident-access/*.fstab
 run 0 cleanup 2
 [[ ! -L $link && ! -e $path ]]
 ! grep -q afterglow /etc/fstab

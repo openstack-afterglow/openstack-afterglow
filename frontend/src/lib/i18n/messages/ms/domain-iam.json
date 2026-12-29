@@ -209,5 +209,9 @@
 	"errorOwnerTransferRequired": "Pemilik mesti memindahkan pemilikan kepada manager lain sebelum dinyahaktifkan atau dikeluarkan daripada domain.",
 	"errorOwnerTargetManager": "Pemilikan hanya boleh dipindahkan kepada manager domain semasa.",
 	"errorOwnerAlready": "Pengguna ini sudah menjadi pemilik.",
-	"errorGradeNotDirect": "Gred ini datang daripada kumpulan atau pewarisan, atau tidak dapat disahkan, jadi tidak boleh ditukar di sini."
+	"errorGradeNotDirect": "Gred ini datang daripada kumpulan atau pewarisan, atau tidak dapat disahkan, jadi tidak boleh ditukar di sini.",
+	"quotasTitle": "Kuota projek",
+	"quotasSubtitle": "Sunting kuota projek dalam domain anda dalam had yang ditetapkan pentadbir sistem.",
+	"projectQuota": "Kuota",
+	"quotaProjectMissing": "Projek itu tiada dalam domain anda."
 }

@@ -126,7 +126,7 @@ describe('admin services loading graph', () => {
 		await refresh;
 		await vi.waitFor(() => expect(rowHosts()).toEqual([]));
 		expect(screen.getAllByRole('row')[1].querySelector('td[colspan]')).not.toBeNull();
-		expect(screen.getByRole('searchbox')).toBeTruthy();
+		expect(screen.getByRole('button', { name: /Host.*필터/ })).toBeTruthy();
 		await clearColumn('Status');
 		await sortColumn('Host');
 		expect(rowHosts()).toEqual(['host10', 'host2', 'host1']);
@@ -146,7 +146,7 @@ describe('admin services loading graph', () => {
 		await screen.findByRole('cell', { name: 'host10' });
 		const refresh = autoRefreshCallback.current?.();
 		await tick();
-		expect(screen.getByRole('searchbox')).toBeTruthy();
+		expect(screen.getByRole('button', { name: /Host.*필터/ })).toBeTruthy();
 
 		auth.update((current) => ({ ...current, token: 'rotated-token' }));
 		await tick();

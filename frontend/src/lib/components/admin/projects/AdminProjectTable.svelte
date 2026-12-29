@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import type { TableView } from '$lib/utils/tableView.svelte';
 	import type { DirectoryProject as Project } from '$lib/types/adminDirectory';
@@ -10,6 +12,7 @@
   import Pill from '$lib/components/ui/Pill.svelte';
 
 	let {
+		placeholder,
 		projects,
 		view,
 		domainName,
@@ -20,6 +23,8 @@
 		onDelete,
 		tourDeleteId = null,
 	}: {
+		/** Shown in the body and in the card view while there are no rows. */
+		placeholder: Snippet;
 		projects: Project[];
 		view: TableView<Project>;
 		domainName: (id: string) => string;
@@ -30,10 +35,12 @@
 		onDelete: (p: Project) => void;
 		tourDeleteId?: string | null;
 	} = $props();
+	const quotaHref = (project: Project) => `/admin/quotas?domain=${encodeURIComponent(project.domain_id)}&project=${encodeURIComponent(project.id)}`;
 </script>
 
 <ResponsiveTable>
   {#snippet cards()}
+		{#if !projects.length}{@render placeholder()}{/if}
     {#each projects as p (p.id)}
       <CompactResourceCard>
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -45,6 +52,7 @@
         {#snippet actions()}
           <Button variant="secondary" size="sm" onclick={() => onEdit(p)}>{t('actions.edit')}</Button>
           <Button variant="secondary" size="sm" onclick={() => onAccess(p)}>{t('projectTable.permissions')}</Button>
+          <Button variant="secondary" size="sm" href={quotaHref(p)}>{t('projectTable.quota')}</Button>
           <Button variant="danger" size="sm" onclick={() => onDelete(p)} dataTour={p.id === tourDeleteId ? 'admin-projects-delete' : undefined}>{t('actions.delete')}</Button>
         {/snippet}
         {#snippet details()}
@@ -71,6 +79,7 @@
 			</tr>
 		</thead>
 		<tbody>
+			{#if !projects.length}<TablePlaceholderRow colspan={7}>{@render placeholder()}</TablePlaceholderRow>{/if}
 			{#each projects as p (p.id)}
 				<tr class="border-b border-line/50 text-xs hover:bg-surface-sunken/50 transition-colors" in:rowEnter out:rowExit use:rowChanged={p}>
 					<td class="py-2 pr-4 text-ink-0">
@@ -103,6 +112,7 @@
 								onclick={() => onAccess(p)}
 								class="px-2 py-0.5 text-xs bg-surface-selected/40 hover:bg-surface-selected/40 text-warm-text rounded"
 							>{t('projectTable.permissions')}</button>
+							<a class="inline-flex min-h-8 items-center px-2 text-xs text-ink-1 underline hover:text-ink-0" href={quotaHref(p)}>{t('projectTable.quota')}</a>
 							<button
 								onclick={() => onDelete(p)}
 								data-tour={p.id === tourDeleteId ? 'admin-projects-delete' : undefined}

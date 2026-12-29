@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { initLocale } from '$lib/i18n/runtime.svelte';
 import { t } from '$lib/i18n/ns/file-storage';
 import { t as commonT } from '$lib/i18n/ns/common';
@@ -13,8 +14,7 @@ describe('file storage metadata stays editable as a draft', () => {
 	it('keeps a newly added blank row visible under active search, then applies an explicitly changed search', async () => {
 		let store!: FileStorageWizardStore;
 		render(Harness, { onStore: value => { store = value; } });
-		const search = screen.getByRole('searchbox');
-		await fireEvent.input(search, { target: { value: '^matching$' } });
+		await filterRows('^matching$');
 		expect(screen.getAllByPlaceholderText(t('wizard.basic.metadataKeyPlaceholder'))).toHaveLength(1);
 		await fireEvent.click(screen.getByRole('button', { name: t('wizard.actions.add') }));
 		const keys = screen.getAllByPlaceholderText<HTMLInputElement>(t('wizard.basic.metadataKeyPlaceholder'));
@@ -27,15 +27,14 @@ describe('file storage metadata stays editable as a draft', () => {
 			{ key: 'matching', value: 'one' }, { key: 'other', value: 'two' }, { key: 'new-key', value: 'new-value' },
 		]);
 		expect(screen.getAllByPlaceholderText(t('wizard.basic.metadataKeyPlaceholder'))[1]).toBe(keys[1]);
-		await fireEvent.input(search, { target: { value: '^new-key$' } });
+		await filterRows('^new-key$');
 		expect(screen.getAllByPlaceholderText(t('wizard.basic.metadataKeyPlaceholder'))).toEqual([keys[1]]);
 	});
 
 	it('retains the same field through key changes and deletion of another row without rebinding another value', async () => {
 		let store!: FileStorageWizardStore;
 		render(Harness, { onStore: value => { store = value; } });
-		const search = screen.getByRole('searchbox');
-		await fireEvent.input(search, { target: { value: '^matching$' } });
+		await filterRows('^matching$');
 		const key = screen.getAllByPlaceholderText<HTMLInputElement>(t('wizard.basic.metadataKeyPlaceholder'))[0];
 		key.focus();
 		for (const value of ['c', 'ch', 'changed']) {
@@ -45,7 +44,7 @@ describe('file storage metadata stays editable as a draft', () => {
 			expect(store.metaEntries[0]).toEqual({ key: value, value: 'one' });
 			expect(store.metaEntries[1]).toEqual({ key: 'other', value: 'two' });
 		}
-		await fireEvent.input(search, { target: { value: '' } });
+		await filterRows('');
 		const secondKey = screen.getAllByPlaceholderText(t('wizard.basic.metadataKeyPlaceholder'))[1];
 		const secondValue = screen.getAllByPlaceholderText<HTMLInputElement>(t('wizard.basic.metadataValuePlaceholder'))[1];
 		await fireEvent.click(screen.getAllByRole('button', { name: '✕' })[0]);

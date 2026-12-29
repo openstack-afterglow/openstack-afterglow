@@ -141,7 +141,7 @@ describe('database detail table conditions', () => {
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.sortColumn', { column: t('labels.size'), direction: common('table.none') }) }));
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.sortColumn', { column: t('labels.size'), direction: common('table.ascending') }) }));
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.filterColumn', { column: t('labels.status') }) }));
-		await fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: 'FAILED' }));
+		await fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: 'COMPLETED' }));
 		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 		expect(within(table).queryByText('weekly-secondary')).toBeNull();
 		await panel.rerender({ instanceId: 'db-a', token: 'token-renewed', projectId: 'project-a' });

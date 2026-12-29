@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -30,7 +31,19 @@ def test_borrow_script_on_loop_devices(tmp_path):
     shutil.copy(harness, tmp_path / "loop.sh")
     setup = "apt-get update -qq && apt-get install -yqq xfsprogs acl fdisk e2fsprogs >/dev/null 2>&1"
     result = subprocess.run(
-        ["docker", "run", "--rm", "--privileged", "-v", f"{tmp_path}:/t:ro", "ubuntu:24.04"]
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--privileged",
+            "--name",
+            f"tarsus-loan-{uuid4().hex[:8]}",
+            "--label",
+            "purpose=agentos-test",
+            "-v",
+            f"{tmp_path}:/t:ro",
+            "ubuntu:24.04",
+        ]
         + ["bash", "-c", f"{setup} && bash /t/loop.sh /t/borrow.sh"],
         capture_output=True,
         text=True,

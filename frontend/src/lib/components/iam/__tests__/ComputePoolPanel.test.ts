@@ -145,11 +145,9 @@ describe('Afterglow domain compute policy', () => {
 		await fireEvent.input(staleSearch, { target: { value: '^missing-project$' } });
 		await fireEvent.click(screen.getAllByRole('button', { name: tc('table.sortColumn', { column: t('limit'), direction: tc('table.none') }) }).at(-1)!);
 		await fireEvent.click(screen.getAllByRole('button', { name: tc('table.filterColumn', { column: tc('table.key') }) }).at(-1)!);
-		await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: t('cpu') }));
 		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 		await fireEvent.click(screen.getByRole('button', { name: tc('table.filterColumn', { column: t('project') }) }));
-		await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'missing-project' }));
 		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 		const pending = Promise.withResolvers<ComputePool>(); mocks.get.mockReturnValueOnce(pending.promise);

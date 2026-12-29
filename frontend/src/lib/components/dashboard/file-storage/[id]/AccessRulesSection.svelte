@@ -18,7 +18,7 @@
 		onAdd, onRevoke,
 		addingRule, addError,
 		revokingId,
-		search = $bindable(''), tableState,
+		tableState,
 	}: {
 		shareProto: string;
 		accessRules: AccessRule[];
@@ -29,7 +29,6 @@
 		addingRule: boolean;
 		addError: string;
 		revokingId: string | null;
-		search?: string;
 		tableState: TableViewState;
 	} = $props();
 
@@ -57,7 +56,7 @@
   { key: 'status', label: t('accessRules.status'), value: row => row.state },
  ]);
  // Parent retains this object across error-gated remounts; scope resets mutate it in place.
- const view = createTableView({ state: untrack(() => tableState), locale: intlLocale,rows: () => accessRules, columns: () => columns, search: () => search, searchable: row => [row.id, row.access_to, row.access_level, row.state].map(value => String(value ?? ''))});
+ const view = createTableView({ state: untrack(() => tableState), locale: intlLocale,rows: () => accessRules, columns: () => columns});
 </script>
 
 {#snippet accessPlaceholder()}
@@ -119,7 +118,7 @@
 		</div>
 	{/if}
 
-<TableControls {view} id={searchId} bind:search class={accessRules.length === 0 ? '' : 'lg:hidden'} />
+<TableControls {view} class={accessRules.length === 0 ? '' : 'lg:hidden'} />
 	{#if accessLoading && accessRules.length > 0}<LoadingState variant="inline" label={t('accessRules.loading')} />{/if}
 	{#if accessError && view.rows.length > 0}
 		<div role="alert" class="text-red-400 text-sm py-4">{accessError}</div>

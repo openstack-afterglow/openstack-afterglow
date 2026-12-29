@@ -108,7 +108,7 @@ describe('role dashboard authorization and stale responses', () => {
 		await fireEvent.click(within(table).getByRole('button', { name: sortName('ascending') }));
 		const filterName = commonT('table.filterColumn', { column: identityT('form.name') });
 		await fireEvent.click(within(table).getByRole('button', { name: filterName }));
-		await fireEvent.click(within(screen.getByRole('dialog', { name: filterName })).getByRole('checkbox', { name: 'custom-beta' }));
+		await fireEvent.click(within(screen.getByRole('dialog', { name: filterName })).getByRole('checkbox', { name: 'custom-alpha' }));
 		await fireEvent.click(within(screen.getByRole('dialog', { name: filterName })).getByRole('button', { name: commonT('actions.close') }));
 		expect(within(table).queryByRole('button', { name: 'custom-beta 역할 상세' })).toBeNull();
 		await fireEvent.click(within(table).getByRole('button', { name: 'custom-alpha 역할 상세' }));

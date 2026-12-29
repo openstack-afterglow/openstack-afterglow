@@ -19,12 +19,12 @@
 		{ key: 'label', label: tc('table.name'), value: row => row.label },
 		{ key: 'id', label: 'ID', value: row => row.id },
 	]);
-	const view = createTableView({ rows: () => rows, columns: () => columns, search: () => tableState.search, state: tableState.state });
+	const view = createTableView({ rows: () => rows, columns: () => columns, state: tableState.state });
 </script>
 
 <div class="bg-surface-base border border-line rounded-xl p-4">
 	<h3 class="text-xs text-ink-2 uppercase tracking-wide mb-3">{t('overview.vms.title')}</h3>
-	<TableControls {view} id="k3s-vms-search" bind:search={tableState.search} class="lg:hidden" />
+	<TableControls {view} class="lg:hidden" />
 	<ResponsiveTable embedded>
 		{#snippet cards()}
 			{#each view.rows as row (row.id)}

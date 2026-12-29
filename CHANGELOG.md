@@ -7,6 +7,35 @@
 
 ## [Unreleased]
 
+## [1.58.39] - 2026-12-29 (UTC)
+
+### Added
+
+- 상주 GPU 인스턴스에서 설치된 패키지와 최신 후보 버전을 검색하고, 예약자가 패키지를 요청하면 도메인 매니저가 검토해 설치합니다(SQL 145).
+- Booked users can search installed and candidate package versions on resident GPU instances and request packages for a domain manager to review (SQL 145).
+- 시스템 관리자가 저장소 서명 키를 확인해 버전별 apt 템플릿을 게시할 수 있습니다(SQL 146). 예약자는 요청하고 도메인 매니저는 상주 Ubuntu/Debian 인스턴스에서 변경을 미리 확인한 뒤 설치합니다. 게스트의 apt 캐시 검색과 후보·설치 버전 조회를 지원합니다.
+- System administrators can publish versioned APT templates after verifying the repository signing key (SQL 146). Booked users can request them, and domain managers can preview changes before installation on resident Ubuntu/Debian instances. Guest APT cache search shows candidate and installed versions.
+- **Quota administration:** the quota page of the system administrator starts with every domain (domain limit, sum of project quotas and use), opens a domain's projects and edits the quotas of each project. Project management links to it again.
+- Domain managers have a **Project quotas** page and a quota action for each project in project management.
+
+### Changed
+
+- GPU limit requests moved to their own tab, which shows the number of open requests.
+- A project quota save names the limits that were shown; if someone else changed one in between, nothing is saved. A value below current use asks for confirmation.
+- 상주 등록의 **연결만 해제**와 **인스턴스 제거**를 분리했습니다. 인스턴스 제거는 Afterglow가 만든 내부 인스턴스에만 제공됩니다. 연결 해제는 재부팅 없이 Afterglow가 추가한 것으로 확인되는 관리 접근·설정을 정리하고, 예약 홈은 기본적으로 보존합니다.
+- Resident management now distinguishes disconnecting from deleting the instance. Only instances created by Afterglow offer deletion. Disconnecting does not reboot the machine, cleans up provably Afterglow-owned access and settings, and keeps booking homes by default.
+- 이전 버전이 작성 기록 없이 준비한 서버도 연결을 해제할 수 있습니다. 내용이 정확히 일치하는 관리 키 줄·sudo 규칙·SSH 설정·fstab 줄·공유 볼륨 설정만 정리하며, 관리 계정은 남깁니다.
+- Servers prepared by an earlier release, without ownership records, can be disconnected too. Only the management key line, sudo rule, SSH settings, fstab lines and shared volume settings whose content matches exactly are removed; the management account stays.
+- 연결 해제는 바인드 마운트 아래의 파일, 관리자가 만든 보존 홈 상위 디렉터리, 기록에 없는 노드가 있는 공유 클러스터를 건드리지 않습니다.
+- Disconnect preserves files behind bind mounts, pre-existing retained-home parent directories, and shared clusters with unrecorded nodes.
+- 목록의 열 필터를 데스크톱 메뉴와 모바일 시트에서 동일하게 사용합니다. 선택을 모두 해제하면 모든 행이 보이고, 필터를 다시 열어도 선택이 유지됩니다. 이미지 버전 등 기존의 다중 필드 검색은 별도로 유지합니다.
+- 주요 목록은 처음 로딩하거나 결과가 없거나 요청이 실패해도 표 안에 상태를 표시합니다. 관리자 그룹·도메인 쿼터 목록은 특정 도메인 선택 없이 전체를 표시합니다.
+
+### Fixed
+
+- 연결 없이 쓰는 정리 명령이 예약 전후 접속 창이 열려 있던 서버의 GPU 제한(systemd 설정·부팅 서비스), cron/at 거부 목록 항목, 접속 창 상태 파일까지 지웁니다.
+- The manual cleanup command for a server without contact also removes the GPU limits (systemd settings and boot service), cron/at deny entries and state files that open login windows around a booking leave behind.
+
 ## [1.58.38] - 2026-12-28 (UTC)
 
 ### Fixed

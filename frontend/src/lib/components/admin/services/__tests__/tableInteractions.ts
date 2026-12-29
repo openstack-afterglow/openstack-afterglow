@@ -16,7 +16,8 @@ export async function setColumnValues(column: string, values: string[]): Promise
 	const name = t('table.filterColumn', { column });
 	await fireEvent.click(within(columnHeader(column)).getByRole('button', { name }));
 	const dialog = within(screen.getByRole('dialog', { name }));
-	await fireEvent.click(dialog.getByRole('button', { name: t('table.selectNone') }));
+	const reset = dialog.getByRole('button', { name: t('table.resetFilter') });
+	if (!(reset as HTMLButtonElement).disabled) await fireEvent.click(reset);
 	for (const value of values) await fireEvent.click(dialog.getByRole('checkbox', { name: value }));
 	await fireEvent.click(dialog.getByRole('button', { name: t('actions.close') }));
 }

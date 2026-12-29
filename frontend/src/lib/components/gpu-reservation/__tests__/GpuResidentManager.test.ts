@@ -1,8 +1,9 @@
+import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 import { t as tc } from '$lib/i18n/ns/common';
+import { t as tl } from '$lib/i18n/ns/gpu-leave';
 import { t as to } from '$lib/i18n/ns/gpu-operations';
 import { t as tp } from '$lib/i18n/ns/gpu-protection';
 import { t } from '$lib/i18n/ns/gpu-resident';
@@ -49,9 +50,12 @@ beforeEach(() => {
 			project_id: 'alpha', confirmation_name: 'Lab station', can_delete_disk: true, kept_name: 'Lab station-boot-removed-20261225-disk',
 			boot_volume: { id: 'disk', name: 'Lab station-boot-3f2a', size_gb: 1000 }, snapshots: [], backups: [],
 		};
+		if (path.endsWith('/disconnect')) return new Promise(() => {});
+		if (path.endsWith('/disconnect/status')) return { state: 'done', error_code: null, name: 'Lab station', step: null, report: null, abandoned: false };
 		throw new Error(`Unexpected path ${path}`);
 	});
 	mocks.delete.mockReset().mockResolvedValue({});
+	mocks.post.mockReset().mockResolvedValue({});
 	auth.set({ ...initialAuth, token: 'access', sessionId: 'login', projectId: 'alpha', availableProjects: [{ id: 'alpha', name: 'Research' }], userId: 'manager', identityDomainId: 'home', domainId: 'domain' });
 	authReady.set(true);
 	logoutInProgress.set(false);
@@ -205,18 +209,19 @@ describe('resident GPU manager', () => {
 	it('requires the exact instance name before calling remove, and keeps the boot disk', async () => {
 		const onchanged = vi.fn();
 		open({ onchanged });
-		await fireEvent.click((await rowOf('Lab station')).getByRole('button', { name: `${tr('resident.remove')} Lab station` }));
-		const dialog = within(await screen.findByRole('dialog', { name: tp('removal.title', { name: 'Lab station' }) }));
+		await fireEvent.click((await rowOf('Lab station')).getByRole('button', { name: `${tl('action.delete')} Lab station` }));
+		const dialog = within(await screen.findByRole('dialog', { name: tl('delete.title', { name: 'Lab station' }) }));
 		await dialog.findByText(tp('removal.kept', { disk: 'Lab station-boot-3f2a', size: '1,000', project: 'Research' }));
 		const input = dialog.getByRole('textbox');
 		const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: tp('removal.submitKeep') });
 		await fireEvent.input(input, { target: { value: 'Lab' } });
 		expect(confirm.disabled).toBe(true);
-		expect(mocks.delete).not.toHaveBeenCalled();
+		expect(mocks.post).not.toHaveBeenCalled();
 		await fireEvent.input(input, { target: { value: 'Lab station' } });
 		await fireEvent.click(confirm);
 		await waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
-		expect(mocks.delete).toHaveBeenCalledExactlyOnceWith(`${endpoint}/resident-one`, 'access', 'alpha', { jsonBody: { delete_boot_disk: false } });
+		expect(mocks.post).toHaveBeenCalledExactlyOnceWith(`${endpoint}/resident-one/delete`, { delete_boot_disk: false, confirmation: 'Lab station' }, 'access', 'alpha');
+		expect(mocks.delete).not.toHaveBeenCalled();
 	});
 
 	it('lets the choice about a boot disk that could not be deleted be changed', async () => {
@@ -226,21 +231,43 @@ describe('resident GPU manager', () => {
 		open();
 		const stuck = await rowOf('Lab station');
 		expect(stuck.getByText(tp('error.diskDeleteFailed'))).toBeTruthy();
-		expect(stuck.getByRole<HTMLButtonElement>('button', { name: `${tr('resident.remove')} Lab station` }).disabled).toBe(false);
+		expect(stuck.getByRole<HTMLButtonElement>('button', { name: `${tl('action.delete')} Lab station` }).disabled).toBe(false);
 		const leaving = await rowOf('Leaving station');
 		expect(leaving.getByText(tp('error.diskDeletePending'))).toBeTruthy();
 		expect(leaving.queryByText(to('action.recreate'))).toBeNull();
-		expect(leaving.getByRole<HTMLButtonElement>('button', { name: `${tr('resident.remove')} Leaving station` }).disabled).toBe(true);
+		expect(leaving.getByRole<HTMLButtonElement>('button', { name: `${tl('action.delete')} Leaving station` }).disabled).toBe(true);
 	});
 
-	it('confirms unlinking without saying that the instance is deleted', async () => {
-		rows = [lane({ management: 'linked' })];
-		render(ConfirmDialog);
+	it.each([
+		['managed', true], ['linked', false], ['external', false],
+	] as const)('offers disconnecting for a %s one, and deleting only for a managed instance', async (management, deletes) => {
+		rows = [lane({ management })];
 		open();
-		await fireEvent.click((await rowOf('Lab station')).getByRole('button', { name: `${t('management.unlink')} Lab station` }));
-		expect(await screen.findByText(t('management.unlinkConfirm', { name: 'Lab station' }))).toBeTruthy();
-		expect(screen.queryByRole('dialog', { name: tp('removal.title', { name: 'Lab station' }) })).toBeNull();
-		expect(screen.queryByText(tp('removal.deleteOption'))).toBeNull();
+		const row = await rowOf('Lab station');
+		expect(row.getByRole('button', { name: `${tl('action.disconnect')} Lab station` })).toBeTruthy();
+		expect(row.queryByRole('button', { name: `${tl('action.delete')} Lab station` }) !== null).toBe(deletes);
+		await fireEvent.click(row.getByRole('button', { name: `${tl('action.disconnect')} Lab station` }));
+		await screen.findByRole('dialog', { name: tl('disconnect.title', { name: 'Lab station' }) });
+		expect(screen.queryByRole('dialog', { name: tl('delete.title', { name: 'Lab station' }) })).toBeNull();
+	});
+
+	it('follows a disconnection and shows its result after the row is gone', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			rows = [lane({ status: 'disconnecting', ready: false, disconnect: { step: 'finish', requested_at: at(-HOUR), delete_homes: false, abandoned: false } })];
+			open();
+			const row = await rowOf('Lab station');
+			expect(row.getByText(tl('status.disconnecting'))).toBeTruthy();
+			expect(row.getByRole<HTMLButtonElement>('button', { name: `${tl('action.disconnect')} Lab station` }).disabled).toBe(true);
+			expect(row.getByRole<HTMLButtonElement>('button', { name: `${tl('action.delete')} Lab station` }).disabled).toBe(true);
+			rows = [];
+			await vi.advanceTimersByTimeAsync(5500);
+			expect(await screen.findByText(tl('result.done', { name: 'Lab station' }))).toBeTruthy();
+			await fireEvent.click(screen.getByRole('button', { name: tc('actions.close') }));
+			expect(screen.queryByText(tl('result.done', { name: 'Lab station' }))).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('forgets the rows of another person or project at once', async () => {

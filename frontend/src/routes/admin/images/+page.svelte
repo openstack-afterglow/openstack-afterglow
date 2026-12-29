@@ -55,7 +55,7 @@
 
 	$effect(() => {
 		// Filter/view changes reset UI pagination; background refresh keeps the current page.
-		void [catalog.searchQuery, catalog.view.sort, catalog.view.filters, viewMode, selectedRepository, pageSize];
+		void [catalog.view.sort, catalog.view.filters, viewMode, selectedRepository, pageSize];
 		page = 1;
 	});
 

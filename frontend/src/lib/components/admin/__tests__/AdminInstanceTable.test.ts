@@ -7,7 +7,11 @@ import { t as instanceT } from '$lib/i18n/ns/instance';
 
 import AdminInstanceTable from '../instances/AdminInstanceTable.svelte';
 import { createTableView } from '$lib/utils/tableView.svelte';
-const view = () => createTableView<AdminInstance>({ rows: () => [], columns: () => [{ key: 'name', label: t('instances.table.name'), value: row => row.name }] });
+const view = () => createTableView<AdminInstance>({ rows: () => [], columns: () => [
+	{ key: 'name', label: t('instances.table.name'), value: row => row.name },
+	{ key: 'fixedIp', label: t('instances.table.fixedIp'), value: () => null },
+	{ key: 'floatingIp', label: t('instances.table.floatingIp'), value: () => null },
+] });
 
 vi.mock('$lib/utils/tableBreakpoint', () => ({ tableDesktop: { current: true } }));
 
@@ -25,8 +29,8 @@ describe('AdminInstanceTable', () => {
 		});
 		const table = within(screen.getByRole('table'));
 		const header = table.getAllByRole('columnheader');
-		expect(header.at(-2)?.textContent).toBe(t('instances.table.fixedIp'));
-		expect(header.at(-1)?.textContent).toBe(t('instances.table.floatingIp'));
+		expect(header.at(-2)?.textContent).toContain(t('instances.table.fixedIp'));
+		expect(header.at(-1)?.textContent).toContain(t('instances.table.floatingIp'));
 		const [, first, empty, unavailable] = table.getAllByRole('row');
 		const ips = (row: HTMLElement) => within(row).getAllByRole('cell').slice(-2);
 		const [fixed, floating] = ips(first);

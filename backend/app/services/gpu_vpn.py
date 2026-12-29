@@ -161,7 +161,7 @@ async def update_resident(principal: dict, resident_id: str, enabled: bool, port
     now = base._clock()
     async with base._storage() as session:
         resident = await session.get(GpuResidentInstance, resident_id, with_for_update=True)
-        if resident is None or resident.domain_id != domain or resident.status == "removing":
+        if resident is None or resident.domain_id != domain or resident.status in gpu_resident_capabilities.LEAVING:
             raise HTTPException(404, "gpu_resident_not_found")
         gpu_resident_capabilities.require(resident, "vpn")
         row = await session.get(GpuResidentVpn, resident_id, with_for_update=True)
@@ -252,7 +252,7 @@ async def overview(principal: dict) -> dict:
                 select(GpuResidentInstance)
                 .where(
                     GpuResidentInstance.domain_id == domain,
-                    GpuResidentInstance.status != "removing",
+                    GpuResidentInstance.status.not_in(gpu_resident_capabilities.LEAVING),
                     GpuResidentInstance.management != gpu_resident_capabilities.EXTERNAL,
                 )
                 .order_by(GpuResidentInstance.name)
@@ -363,7 +363,12 @@ async def ensure_gateway(principal: dict, resident_id: str) -> dict:
         vpn = await session.get(GpuResidentVpn, resident_id)
         resident = await session.get(GpuResidentInstance, resident_id)
         booked = manager or resident_id in await _bookings(session, domain, user, base._clock())
-    if vpn is None or resident is None or vpn.domain_id != domain or resident.status == "removing":
+    if (
+        vpn is None
+        or resident is None
+        or vpn.domain_id != domain
+        or resident.status in gpu_resident_capabilities.LEAVING
+    ):
         raise HTTPException(404, "gpu_resident_not_found")
     if not booked:
         raise error(409, "reservation_required")
@@ -481,7 +486,7 @@ async def remove_gateway(principal: dict, gateway_id: str) -> dict:
             .where(
                 GpuResidentVpn.project_id == row.project_id,
                 GpuResidentVpn.network_id == row.network_id,
-                GpuResidentInstance.status != "removing",
+                GpuResidentInstance.status.not_in(gpu_resident_capabilities.LEAVING),
             )
         )
         if any(item.enabled for item in users) and _gateway_state(row) not in {"unsupported", "deleting"}:

@@ -13,7 +13,7 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { Alert, Button, Card, Field, TextInput, SearchSelect } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
-	let { domainId, adminMode = false, session, blocked = false }: { domainId: string; adminMode?: boolean; session?: IamSession; blocked?: boolean } = $props();
+	let { domainId, adminMode = false, session, blocked = false, onSaved }: { domainId: string; adminMode?: boolean; session?: IamSession; blocked?: boolean; onSaved?: () => void } = $props();
 	const uid = $props.id();
 	let data = $state<ComputePool | null>(null);
 	let loading = $state(false), busy = $state(false), reloadRequired = $state(false);
@@ -77,7 +77,7 @@
 		try {
 			const snapshot = kind === 'pool' ? await owner.client.save(revision, enabled, limits as ComputeLimits) : kind === 'cap' ? await owner.client.saveProject(target, revision, limits as ComputeLimits) : await owner.client.removeProject(target, revision);
 			if (!owner.current()) return;
-			accept(snapshot); outcome = t('saved');
+			accept(snapshot); outcome = t('saved'); onSaved?.();
 		} catch (cause) { if (owner.current()) { fail(cause); reloadRequired = true; outcome = cause instanceof ApiError && cause.status < 500 ? '' : t('unknownOutcome'); } }
 		finally { if (owner.current()) busy = false; }
 	}
@@ -87,7 +87,7 @@
 		busy = true; error = ''; outcome = '';
 		try {
 			const snapshot = await owner.client.removeProject(projectId, revision);
-			if (owner.current()) { accept(snapshot); outcome = t('saved'); }
+			if (owner.current()) { accept(snapshot); outcome = t('saved'); onSaved?.(); }
 		} catch (cause) {
 			if (owner.current()) { fail(cause); reloadRequired = true; outcome = cause instanceof ApiError && cause.status < 500 ? '' : t('unknownOutcome'); }
 		} finally { if (owner.current()) busy = false; }

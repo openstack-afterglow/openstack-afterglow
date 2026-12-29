@@ -88,7 +88,7 @@ describe('database backup view refresh', () => {
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.sortColumn', { column: database('labels.size'), direction: common('table.none') }) }));
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.sortColumn', { column: database('labels.size'), direction: common('table.ascending') }) }));
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.filterColumn', { column: database('labels.status') }) }));
-		await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: common('table.selectAll') }));
+		await fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: 'COMPLETED' }));
 		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 		mockGet.mockImplementation((path: string) => Promise.resolve(path.endsWith('/backups') ? [
 			{ id: 'daily-new', name: 'daily-new', status: 'FAILED', size: 25, created_at: '2026-01-03T00:00:00Z' },

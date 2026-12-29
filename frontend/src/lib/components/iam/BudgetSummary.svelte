@@ -25,9 +25,8 @@
 	}
 	const used = (key: string) => data.usage?.[key as QuotaField]?.in_use;
 	const tableSearchId = $props.id();
-	let tableSearch = $state('');
 	const allocationRows = $derived(Object.entries(data.allocations));
-	const tableView = createTableView<(typeof allocationRows)[number]>({ rows: () => allocationRows, locale: () => intlLocale(), search: () => tableSearch, columns: () => [
+	const tableView = createTableView<(typeof allocationRows)[number]>({ rows: () => allocationRows, locale: () => intlLocale(), columns: () => [
 		{ key: 'metric', label: t('metric'), value: row => t(`field.${row[0] as QuotaField}`) },
 		{ key: 'ceiling', label: t('ceiling'), value: row => data.ceilings[row[0] as QuotaField] },
 		{ key: 'allocated', label: t('allocated'), value: row => row[1]?.limit },
@@ -35,8 +34,7 @@
 		{ key: 'default', label: t('default'), value: row => data.defaults[row[0] as QuotaField] },
 		{ key: 'budgetState', label: t('budgetState'), value: row => budgetState(row[0], row[1]?.within_budget) }
 	] });
-	let operationsSearch = $state('');
-	const operationsView = createTableView<DomainBudgets['operations'][number]>({ rows: () => data.operations, locale: () => intlLocale(), search: () => operationsSearch, columns: () => [
+	const operationsView = createTableView<DomainBudgets['operations'][number]>({ rows: () => data.operations, locale: () => intlLocale(), columns: () => [
 		{ key: 'id', label: t('operations'), value: row => row.id },
 		{ key: 'project', label: t('project'), value: row => row.project_id },
 		{ key: 'status', label: t('budgetState'), value: row => status(row.status) },
@@ -48,7 +46,7 @@
 	<Alert tone="info">{t('allocationHelp')}</Alert>
 	{#if data.drift}<Alert tone="warning">{t('drift')}</Alert>{/if}
 	{#if quotaBlocked(data)}<Alert tone="warning">{t('durableBlocker')}{#if data.blocking_operation_id}<code class="mt-1 block text-xs [overflow-wrap:anywhere]">{data.blocking_operation_id}</code>{/if}</Alert>{/if}
-	<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
+	<TableControls view={tableView} class="lg:hidden" />
 	<ResponsiveTable>
 		{#snippet cards()}
 			{#each tableView.rows as [key, metric]}{#if metric}<CompactResourceCard>
@@ -65,7 +63,7 @@
 	{#if data.derived}{@const backup = data.derived.backup_gigabytes}<p class="text-sm text-ink-2" data-testid="domain-backup-capacity">{t('domainBackupCapacity', { ceiling: backup.ceiling == null ? t('notConfigured') : amount(backup.ceiling), allocated: amount(backup.limit), used: amount(backup.in_use) })}</p>{/if}
 	<section class="space-y-2">
 		<h3 class="text-sm font-semibold text-ink-0">{t('operations')}</h3>
-		<TableControls view={operationsView} id={`${tableSearchId}-operations`} bind:search={operationsSearch} compact />
+		<TableControls view={operationsView} compact />
 		{#if !data.operations.length}<p class="text-sm text-ink-2">{t('noOperations')}</p>{/if}
 		{#each operationsView.rows as operation (operation.id)}
 			<details class="rounded-lg border border-line p-3">

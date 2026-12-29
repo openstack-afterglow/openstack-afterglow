@@ -29,19 +29,17 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	let search = $state('');
 	const columns: TableColumn<FloatingIpInfo>[] = $derived([
-		{ key: 'floating', label: t('floatingIpsPage.table.floatingIp'), value: (row) => row.floating_ip_address },
+		{ key: 'floating', label: t('floatingIpsPage.table.floatingIp'), value: (row) => row.floating_ip_address, searchText: (row) => [row.id] },
 		{ key: 'fixed', label: t('floatingIpsPage.table.fixedIp'), value: (row) => row.fixed_ip_address },
 		{ key: 'status', label: t('floatingIpsPage.table.status'), value: (row) => row.port_id ? t('floatingIpsPage.status.assigned') : t('floatingIpsPage.status.unassigned') },
 		{ key: 'project', label: t('floatingIpsPage.table.project'), value: (row) => row.project_id },
 	]);
-	const view = createTableView({ locale: intlLocale, rows: () => fips, columns: () => columns, search: () => search,
-		searchable: (row) => [row.id, row.floating_ip_address, row.fixed_ip_address, row.project_id, row.port_id, row.port_id ? t('floatingIpsPage.status.assigned') : t('floatingIpsPage.status.unassigned')].filter((value) => value != null).map(String) });
+	const view = createTableView({ locale: intlLocale, rows: () => fips, columns: () => columns});
 	let viewOwner = '';
 	$effect(() => {
 		const owner = JSON.stringify([$auth.userId, $auth.projectId, Boolean($auth.token)]);
-		if (owner !== viewOwner) { viewOwner = owner; search = ''; view.reset(); }
+		if (owner !== viewOwner) { viewOwner = owner; view.reset(); }
 	});
 
 	let fips = $state<FloatingIpInfo[]>([]);
@@ -147,7 +145,7 @@
 		{/snippet}
 	</PageHeader>
 
-	<TableControls {view} id="floating-ip-search" bind:search class="lg:hidden" />
+	<TableControls {view} class="lg:hidden" />
 	{#if inventoryError && view.rows.length}<Alert tone="danger">{inventoryError}</Alert>{/if}
 		<ResponsiveTable>
 			{#snippet cards()}

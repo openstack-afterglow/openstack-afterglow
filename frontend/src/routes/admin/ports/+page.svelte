@@ -1,9 +1,8 @@
 <script lang="ts">
-	import Alert from '$lib/components/ui/Alert.svelte';
+	import TableState from '$lib/components/ui/TableState.svelte';
 	import { t as scopeT } from '$lib/i18n/ns/domain-admin';
 	let inventoryError = $state('');
 	import PageShell from '$lib/components/ui/PageShell.svelte';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { isTourActive } from '$lib/tutorial/engine';
@@ -168,6 +167,10 @@
 />
 <PortDeleteModal bind:port={deletePort} onConfirm={doDelete} />
 
+{#snippet tableState()}
+	<TableState loading={loading && !hasInventory} error={inventoryError} total={ports.length} empty={t('portsPage.empty')} label={t('portsPage.loading')} />
+{/snippet}
+
 <PageShell>
 	<PageHeader breadcrumb={t('portsPage.breadcrumb')} title={t('portsPage.title')}>
 		{#snippet actions()}
@@ -193,15 +196,11 @@
 		{/snippet}
 	</PageHeader>
 
-	
 
-	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
-	{/if}
-	{#if loading && !hasInventory}
-		<LoadingState variant="surface" label={t('portsPage.loading')} />
-	{/if}
+
 	{#key JSON.stringify([$auth.userId, $auth.projectId, Boolean($auth.token)])}
 		<PortsTable
+			placeholder={tableState}
 			{ports}
 			{markerStack}
 			{nextMarker}

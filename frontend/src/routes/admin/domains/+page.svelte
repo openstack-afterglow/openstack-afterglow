@@ -47,14 +47,12 @@
   let createdDomainId = $state<string | null>(null);
   let revision = $state(0);
   let generation = 0;
-  let query = $state('');
   let viewOwner: string | undefined;
   const domainView = createTableView<AdminDomain>({
     rows: () => items,
-    search: () => query,
     locale: intlLocale,
     columns: () => [
-      { key: 'name', label: t('form.name'), value: (domain) => domain.name },
+      { key: 'name', label: t('form.name'), value: (domain) => domain.name, searchText: (domain) => [domain.id] },
       { key: 'id', label: t('form.id'), value: (domain) => domain.id },
       { key: 'status', label: t('form.status'), value: (domain) => domain.enabled, format: (value) => value ? t('state.enabled') : t('state.disabled') },
       { key: 'description', label: t('form.description'), value: (domain) => domain.description },
@@ -73,7 +71,7 @@
     untrack(() => {
       if (viewOwner !== owner) {
         viewOwner = owner;
-        items = []; query = ''; domainView.reset();
+        items = []; domainView.reset();
         open = false; saving = false; draft = { name: '', description: '', enabled: true }; createdDomainId = null;
       }
       error = ''; loading = true;
@@ -135,7 +133,7 @@
     {/snippet}
   </PageHeader>
   <p class="text-sm text-ink-2 mb-4">{t('inventory.description')}</p>
-  <TableControls view={domainView} id="admin-domain-search" label={tc('table.search')} bind:search={query} class="lg:hidden" />
+  <TableControls view={domainView} class="lg:hidden" />
   <p class="mb-3 text-xs text-ink-2">{tc('table.loadedScope')}</p>
   {#if error && domainView.rows.length}<Alert>{error}</Alert>{/if}
     <ResponsiveTable>

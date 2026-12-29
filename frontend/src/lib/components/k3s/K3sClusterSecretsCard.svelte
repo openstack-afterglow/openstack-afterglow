@@ -72,7 +72,7 @@
 		{ key: 'name', label: tableT('table.name'), value: row => row.name },
 		{ key: 'type', label: tableT('table.type'), value: row => row.type },
 	]);
-	const view = createTableView({ rows: () => s.secrets, columns: () => columns, search: () => tableState.search, state: tableState.state });
+	const view = createTableView({ rows: () => s.secrets, columns: () => columns, state: tableState.state });
 </script>
 
 <div class="bg-surface-base border border-line rounded-xl p-4 mt-3">
@@ -120,7 +120,7 @@
     </div>
   {/if}
 
-  <TableControls {view} id="k3s-secrets-search" bind:search={tableState.search} compact />
+  <TableControls {view} compact />
 	{#if loading}
     <LoadingState variant="inline" label={commonT('state.loadingNamed', { name: 'Secrets' })} />
   {/if}

@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { activeFilters, filterRows } from '$lib/components/ui/__tests__/filterRows';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { writable } from 'svelte/store';
 import { tick } from 'svelte';
@@ -63,13 +64,13 @@ it('retires a pending inventory read after a synchronous readiness loss/restorat
   const fresh = { ...domain, id: 'fresh-domain', name: 'Fresh verified domain' };
   render(Page);
   await screen.findByText(domain.name);
-  await fireEvent.input(screen.getByRole('searchbox', { name: commonT('table.search') }), { target: { value: '^Domain A$' } });
+  await filterRows('^Domain A$');
   mocks.list.mockReturnValueOnce(pending.promise);
   await fireEvent.click(screen.getByRole('button', { name: t('actions.refresh') }));
   mocks.list.mockResolvedValueOnce({ items: [fresh] });
   authReady.set(false); authReady.set(true);
   await screen.findByText(fresh.name);
-  expect((screen.getByRole('searchbox', { name: commonT('table.search') }) as HTMLInputElement).value).toBe('');
+  expect(activeFilters()).toEqual([]);
   pending.resolve({ items: [{ ...domain, id: 'stale-domain', name: 'Stale private domain' }] });
   await tick(); await tick();
   expect(screen.queryByText('Stale private domain')).toBeNull();

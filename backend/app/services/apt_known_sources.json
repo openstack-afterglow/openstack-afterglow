@@ -1,0 +1,99 @@
+{
+  "sources": [
+    {
+      "id": "docker",
+      "title": "Docker Engine",
+      "owner": "Docker, Inc.",
+      "uri": "https://download.docker.com/linux/{os}",
+      "suite": "{codename}",
+      "components": ["stable"],
+      "key_url": "https://download.docker.com/linux/{os}/gpg",
+      "fingerprints": ["9DC858229FC7DD38854AE2D88D81803C0EBFCD88"],
+      "fingerprint_source": "official_key",
+      "docs": "https://docs.docker.com/engine/install/ubuntu/"
+    },
+    {
+      "id": "nvidia-container-toolkit",
+      "title": "NVIDIA Container Toolkit",
+      "owner": "NVIDIA Corporation",
+      "uri": "https://nvidia.github.io/libnvidia-container/stable/deb/{arch}",
+      "suite": "/",
+      "components": [],
+      "key_url": "https://nvidia.github.io/libnvidia-container/gpgkey",
+      "fingerprints": ["C95B321B61E88C1809C4F759DDCAE044F796ECB0"],
+      "fingerprint_source": "official_key",
+      "docs": "https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html"
+    },
+    {
+      "id": "cuda",
+      "title": "NVIDIA CUDA",
+      "owner": "NVIDIA Corporation",
+      "uri": "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu{version}/{machine}",
+      "suite": "/",
+      "components": [],
+      "key_url": "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu{version}/{machine}/3bf863cc.pub",
+      "fingerprints": ["EB693B3035CD5710E231E123A4B469963BF863CC"],
+      "fingerprint_source": "official_key",
+      "os": ["ubuntu"],
+      "docs": "https://docs.nvidia.com/cuda/cuda-installation-guide-linux/"
+    },
+    {
+      "id": "postgresql",
+      "title": "PostgreSQL",
+      "owner": "PostgreSQL Global Development Group",
+      "uri": "https://apt.postgresql.org/pub/repos/apt",
+      "suite": "{codename}-pgdg",
+      "components": ["main"],
+      "key_url": "https://www.postgresql.org/media/keys/ACCC4CF8.asc",
+      "fingerprints": ["B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"],
+      "fingerprint_source": "documented",
+      "docs": "https://www.postgresql.org/download/linux/ubuntu/"
+    },
+    {
+      "id": "github-cli",
+      "title": "GitHub CLI",
+      "owner": "GitHub, Inc.",
+      "uri": "https://cli.github.com/packages",
+      "suite": "stable",
+      "components": ["main"],
+      "key_url": "https://cli.github.com/packages/githubcli-archive-keyring.gpg",
+      "fingerprints": [
+        "2C6106201985B60E6C7AC87323F3D4EA75716059",
+        "7F38BBB59D064DBCB3D84D725612B36462313325"
+      ],
+      "fingerprint_source": "documented",
+      "docs": "https://github.com/cli/cli/blob/trunk/docs/install_linux.md"
+    },
+    {
+      "id": "microsoft",
+      "title": "Microsoft packages",
+      "owner": "Microsoft Corporation",
+      "uri": "https://packages.microsoft.com/ubuntu/{version_id}/prod",
+      "suite": "{codename}",
+      "components": ["main"],
+      "key_url": "https://packages.microsoft.com/keys/microsoft.asc",
+      "fingerprints": ["BC528686B50D79E339D3721CEB3E94ADBE1229CF"],
+      "fingerprint_source": "documented",
+      "os": ["ubuntu"],
+      "docs": "https://learn.microsoft.com/en-us/linux/packages"
+    }
+  ],
+  "archives": {
+    "archive.ubuntu.com": "Ubuntu",
+    "security.ubuntu.com": "Ubuntu",
+    "ports.ubuntu.com": "Ubuntu",
+    "deb.debian.org": "Debian",
+    "security.debian.org": "Debian",
+    "ppa.launchpadcontent.net": "Launchpad PPA"
+  },
+  "archive_fingerprints": {
+    "790BC7277767219C42C86F933B4FE6ACC0B21F32": "Ubuntu Archive Automatic Signing Key (2012)",
+    "F6ECB3762474EDA9D21B7022871920D1991BC93C": "Ubuntu Archive Automatic Signing Key (2018)"
+  },
+  "well_known_ppas": ["git-core/ppa", "deadsnakes/ppa", "graphics-drivers/ppa", "ondrej/php", "ubuntu-toolchain-r/test"],
+  "well_known_packages": [
+    "build-essential", "cmake", "curl", "docker-ce", "docker-compose-plugin", "docker.io", "ffmpeg", "firefox", "git",
+    "gh", "htop", "nginx", "nodejs", "nvidia-container-toolkit", "openssh-server", "openssl", "postgresql", "python3",
+    "python3-pip", "redis-server", "tmux", "vim", "wget"
+  ]
+}

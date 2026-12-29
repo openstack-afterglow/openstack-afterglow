@@ -12,21 +12,19 @@
 	import { Alert, Button, ResponsiveTable, CompactResourceCard } from '$lib/components/ui';
 
 	const s = useFsWizard();
-	let search = $state('');
 	const searchId = $props.id();
 	const columns = $derived<TableColumn<MetaEntry>[]>([{key:'key',label:commonT('table.key'),value:row=>row.key},{key:'value',label:commonT('table.value'),value:row=>row.value}]);
-	const view = createTableView({ locale: intlLocale,rows: () => s.metaEntries, columns: () => columns, search: () => search, searchable: row => [row.key,row.value]});
+	const view = createTableView({ locale: intlLocale,rows: () => s.metaEntries, columns: () => columns});
 	let viewOwner = $state('');
 	$effect(() => authDisplayContext.subscribe(({ key }) => {
 		if (viewOwner === key) return;
 		viewOwner = key;
-		untrack(() => { search = ''; view.reset(); });
+		untrack(() => { view.reset(); });
 	}));
 
 	let snapshot = $state<{ rows: MetaEntry[]; known: MetaEntry[] }>({ rows: [], known: [] });
 	$effect.pre(() => {
 		// Only an explicit view change may re-filter or reorder an in-progress field.
-		void search;
 		void view.sort?.key;
 		void view.sort?.direction;
 		void view.filters;
@@ -89,7 +87,7 @@
 			<span class="block text-xs text-ink-2 uppercase tracking-wide">{t('wizard.basic.metadata')}</span>
 			<button type="button" onclick={s.addMeta} class="text-xs text-warm-text hover:text-warm-text-hover transition-colors">{t('wizard.actions.add')}</button>
 		</div>
-		<TableControls {view} id={searchId} bind:search />
+		<TableControls {view} />
 		{#if editableRows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
 		<ResponsiveTable>
 			{#snippet cards()}

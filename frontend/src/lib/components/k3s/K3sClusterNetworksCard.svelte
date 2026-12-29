@@ -87,7 +87,7 @@
 		{ key: 'ip', label: 'IP', value: row => row.fixed_ips.map(ip => ip.ip_address).join(', ') },
 		{ key: 'primary', label: t('networks.primary'), value: row => row.is_primary },
 	]);
-	const view = createTableView({ rows: () => currentIfaces ?? [], columns: () => columns, search: () => tableState.search, state: tableState.state });
+	const view = createTableView({ rows: () => currentIfaces ?? [], columns: () => columns, state: tableState.state });
 </script>
 
 <div class="bg-surface-base border border-line rounded-xl p-4 mt-3">
@@ -118,7 +118,7 @@
       </select>
     </div>
 
-    <TableControls {view} id="k3s-interfaces-search" bind:search={tableState.search} compact />
+    <TableControls {view} compact />
     <!-- 인터페이스 목록 -->
     {#if loadingIfaces}
       <div class="text-xs text-ink-2 py-2"><LoadingState variant="control" label={t('networks.loading')} /></div>

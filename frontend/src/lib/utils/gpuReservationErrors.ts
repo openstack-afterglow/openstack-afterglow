@@ -5,6 +5,7 @@ import { t as resident } from '$lib/i18n/ns/gpu-resident';
 import { t as external } from '$lib/i18n/ns/gpu-external';
 import { packageErrorText } from './gpuPackages';
 import { isVpnErrorCode, vpnErrorText } from './gpuVpnErrors';
+import { leaveErrorText } from './residentLeave';
 import { residentDiskErrorText } from './residentProtection';
 
 type ErrorKey = Parameters<typeof t>[0];
@@ -88,6 +89,8 @@ export function reservationErrorCodeText(code: string): string | undefined {
 	if (code === 'gpu_resident_external_unsupported') return external('error.unsupported');
 	if (code === 'gpu_resident_account_refused') return external('error.account');
 	if (code.startsWith('gpu_external_')) return externalErrorText(code);
+	const leaving = leaveErrorText(code);
+	if (leaving) return leaving;
 	if (code === 'gpu_resident_has_volumes') return resident('volumes.hasVolumes');
 	if (code === 'gpu_resident_resizing' || code === 'gpu_resident_resize_in_progress') return resident('resize.inProgress');
 	if (code === 'gpu_resident_resize_attention') return resident('resize.attention');

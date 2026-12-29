@@ -107,8 +107,7 @@
 	onMount(() => { void load(); });
 	onDestroy(() => { live = false; close(); email = ''; rows = []; projects = []; });
 	const tableSearchId = `${uid}-search`;
-	let tableSearch = $state('');
-	const tableView = createTableView<(typeof rows)[number]>({ rows: () => rows, locale: () => intlLocale(), search: () => tableSearch, searchable: row => [row.email, row.id, enrollmentStatusLabel(row.status), ...(row.projects?.map(project => project.project_name || project.project_id) ?? [row.project_name || row.project_id || t('defaultMembership')])].map(value => String(value ?? '')), columns: () => [{ key: 'email', label: t('email'), value: row => row.email }, { key: 'project', label: t('project'), value: row => projectNames(row), filterValues: row => row.projects?.map(project => project.project_name || project.project_id) ?? [row.project_name || row.project_id || t('defaultMembership')] }, { key: 'status', label: t('status'), value: row => enrollmentStatusLabel(row.status) }, { key: 'expires', label: t('expires'), value: row => row.expires_at }] });
+	const tableView = createTableView<(typeof rows)[number]>({ rows: () => rows, locale: () => intlLocale(), columns: () => [{ key: 'email', label: t('email'), value: row => row.email }, { key: 'project', label: t('project'), value: row => projectNames(row), filterValues: row => row.projects?.map(project => project.project_name || project.project_id) ?? [row.project_name || row.project_id || t('defaultMembership')] }, { key: 'status', label: t('status'), value: row => enrollmentStatusLabel(row.status) }, { key: 'expires', label: t('expires'), value: row => row.expires_at }] });
 </script>
 
 <div class="space-y-4">
@@ -121,7 +120,7 @@
 		<div class="flex flex-wrap gap-2"><Button type="button" onclick={() => void sendDomainInvite()} variant="primary" disabled={blocked || !session.canSubmit() || busy || loading}>{t('inviteToDomain')}</Button><Button type="submit" variant="secondary" disabled={blocked || !session.canSubmit() || busy || loading}>{t('sendInvite')}</Button></div>
 	</form></Card>
 	<div><Button variant="secondary" disabled={busy || loading} onclick={load}>{t('refresh')}</Button></div>
-	<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
+	<TableControls view={tableView} class="lg:hidden" />
 <ResponsiveTable>
 		{#snippet cards()}
 			{#each tableView.rows as row (row.id)}<CompactResourceCard>

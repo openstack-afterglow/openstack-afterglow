@@ -207,5 +207,6 @@
 	"problem.native_outcome_unknown": "পরিষেবা সাড়া দেয়নি, তাই ফলাফল অজানা।",
 	"problem.native_readback_mismatch": "পরিষেবা অনুরোধের চেয়ে ভিন্ন সীমা দেখাচ্ছে।",
 	"problem.native_readback_unavailable": "সীমা আবার পড়া যায়নি, তাই ফলাফল যাচাই হয়নি।",
-	"problem.not_attempted": "আগের পরিষেবার ফলাফল অজানা বলে চেষ্টা করা হয়নি।"
+	"problem.not_attempted": "আগের পরিষেবার ফলাফল অজানা বলে চেষ্টা করা হয়নি।",
+	"problem.quota_changed_elsewhere": "{field}: অন্য কেউ আগে এই সীমা পরিবর্তন করেছেন। কিছুই সংরক্ষিত হয়নি। বর্তমান মান দেখে আবার সংরক্ষণ করুন।"
 }

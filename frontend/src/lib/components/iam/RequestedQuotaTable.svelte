@@ -10,15 +10,14 @@
 	import TableShell from '$lib/components/ui/TableShell.svelte';
 	let { requested }: { requested: QuotaMap } = $props();
 	const uid = $props.id();
-	let search = $state('');
 	const rows = $derived(Object.entries(requested));
-	const view = createTableView<(typeof rows)[number]>({ rows: () => rows, locale: () => intlLocale(), search: () => search, columns: () => [
+	const view = createTableView<(typeof rows)[number]>({ rows: () => rows, locale: () => intlLocale(), columns: () => [
 		{ key: 'metric', label: t('metric'), value: row => t(`field.${row[0] as QuotaField}`) },
 		{ key: 'requested', label: t('requested'), value: row => row[1] }
 	] });
 	function amount(value: number | null | undefined) { return value == null ? t('unknown') : value === -1 ? t('unlimited') : String(value); }
 </script>
-<TableControls {view} id={uid} bind:search class="lg:hidden" />
+<TableControls {view} class="lg:hidden" />
 <ResponsiveTable>
 	{#snippet cards()}{#each view.rows as [field, value]}<CompactResourceCard><h4 class="text-sm font-medium">{t(`field.${field as QuotaField}`)}</h4><p class="text-sm">{t('requested')}: {amount(value)}</p></CompactResourceCard>{/each}{/snippet}
 	<TableShell><table><thead><tr><TableColumnHeader {view} columnKey="metric" /><TableColumnHeader {view} columnKey="requested" /></tr></thead><tbody>{#each view.rows as [field, value]}<tr><td>{t(`field.${field as QuotaField}`)}</td><td>{amount(value)}</td></tr>{/each}</tbody></table></TableShell>

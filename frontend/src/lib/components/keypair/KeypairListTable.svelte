@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ContentSlot, TableColumnHeader, TableLoadingRow, TableShell } from '$lib/components/ui';
+	import type { Snippet } from 'svelte';
+	import { TableColumnHeader, TableShell } from '$lib/components/ui';
 	import { rowChanged, rowEnter, rowExit, rowReflow } from '$lib/utils/rowMotion';
 	import type { TableView } from '$lib/utils/tableView.svelte';
 	import type { Keypair } from '$lib/types/keypair';
@@ -10,6 +11,7 @@
  import Pill from '$lib/components/ui/Pill.svelte';
 
 	let {
+		placeholder,
 		keypairs,
 		view,
 		deleting,
@@ -19,6 +21,8 @@
 		onCopy,
 		onDelete,
 	}: {
+		/** Shown in the body while there are no rows. */
+		placeholder?: Snippet;
 		keypairs: Keypair[];
 		view: TableView<Keypair>;
 		deleting: string | null;
@@ -33,7 +37,7 @@
 
 <ResponsiveTable>
  {#snippet cards()}
-  {#if loadingLabel}<div class="col-span-full"><ContentSlot loading label={loadingLabel} minBlockSize="4.5rem" /></div>{/if}
+  {#if !keypairs.length && placeholder}<div class="col-span-full">{@render placeholder?.()}</div>{/if}
   {#each keypairs as kp (kp.name)}
    <CompactResourceCard>
     <strong class="text-sm break-all">{kp.name}</strong><p class="text-xs text-ink-2">{t('keypairTable.columns.type')}: {kp.type}</p>
@@ -49,7 +53,7 @@
 			<th scope="col" class="text-right">{t('keypairTable.columns.actions')}</th>
 		</tr></thead>
 		<tbody aria-busy={!!loadingLabel}>
-			{#if loadingLabel}<TableLoadingRow colspan={4} label={loadingLabel} />{/if}
+			{#if !keypairs.length && placeholder}<tr><td colspan="4">{@render placeholder?.()}</td></tr>{/if}
 	{#each keypairs as kp, i (kp.name)}
 		<tr class="motion-enter text-[13px]" style="--motion-index: {i}" in:rowEnter out:rowExit animate:rowReflow use:rowChanged={kp}>
 			<td><div class="text-ink-0 font-medium flex items-center gap-2.5 min-w-0">

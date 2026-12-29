@@ -35,7 +35,6 @@
 	const COLUMN_COUNT = COLUMN_WIDTHS.length;
 	const rowMetrics: HostMetricKey[] = ['cpu', 'memory', 'disk'];
 	const metricKeys: HostMetricKey[] = [...rowMetrics, 'network_rx', 'network_tx'];
-	let search = $state('');
 	// Any native id of a host keeps its row open, whichever source answers first and through every refresh.
 	const opened = new SvelteSet<string>();
 	const isOpen = (row: HostRow) => row.ids.some((id) => opened.has(id));
@@ -62,7 +61,7 @@
 	const gib = (mb: number) => formatNumber(Math.round(mb / 1024));
 
 	const columns = $derived<TableColumn<HostRow>[]>([
-		{ key: 'name', label: t('hostHealth.host'), value: (row) => row.name },
+		{ key: 'name', label: t('hostHealth.host'), value: (row) => row.name, searchText: (row) => [row.address, row.allocation?.service_host, ...row.observations.flatMap((host) => [host.name, host.address])] },
 		{ key: 'role', label: t('hostTable.column.role'), sortable: false, value: (row) => row.roles.map((role) => t(`hostHealth.role.${role}`)).join(', '), filterValues: (row) => row.roles.map((role) => t(`hostHealth.role.${role}`)) },
 		{ key: 'overall', label: t('hostTable.column.overall'), value: (row) => { const state = hostOverall(row, sources); return state && t(`hostTable.overall.${state}`); } },
 		{ key: 'running_vms', label: t('hostTable.column.vms'), value: (row) => row.allocation?.running_vms, format: (value) => formatNumber(value as number) },
@@ -82,12 +81,11 @@
 		{ key: 'gpu_model', label: t('hypervisors.table.gpuModel'), value: (row) => gpuModels(row).join(', ') || null, filterValues: gpuModels },
 	]);
 	const view = createTableView<HostRow>({
-		rows: () => rows, columns: () => columns, locale: intlLocale, search: () => search,
-		searchable: (row) => [row.name, row.address ?? '', row.allocation?.service_host ?? '', ...row.observations.flatMap((host) => [host.name, host.address ?? ''])],
+		rows: () => rows, columns: () => columns, locale: intlLocale,
 	});
 
 	const loading = $derived(sources.allocation === 'loading' || sources.observation === 'loading');
-	const narrowed = $derived(Boolean(search || Object.keys(view.filters).length));
+	const narrowed = $derived(Boolean(Object.keys(view.filters).length));
 	const placeholders = $derived(loading && !narrowed ? Math.max(expectedRows - rows.length, rows.length ? 0 : 1) : 0);
 	/** Keyed by their place in the table: hosts that arrive replace the first ones and leave the rest where they are. */
 	const placeholderSlots = $derived(Array.from({ length: placeholders }, (_, index) => rows.length + index));
@@ -204,7 +202,7 @@
 	</CompactResourceCard>
 {/snippet}
 
-<TableControls {view} compact persistent id={`${uid}-search`} bind:search />
+<TableControls {view} compact persistent />
 <div class="host-table" aria-busy={loading}>
 <ResponsiveTable>
 	{#snippet cards()}

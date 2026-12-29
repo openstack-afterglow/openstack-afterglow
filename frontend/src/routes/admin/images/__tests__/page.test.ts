@@ -101,7 +101,7 @@ describe.each([true, false])('administrator image catalog (desktop=%s)', desktop
 		const visibilityLabel = commonT('table.filterColumn', { column: imageT('uploadModal.visibility') });
 		await fireEvent.click(screen.getByRole('button', { name: visibilityLabel }));
 		const visibilityMenu = within(screen.getByRole('dialog', { name: visibilityLabel }));
-		await fireEvent.click(visibilityMenu.getByRole('checkbox', { name: 'private' }));
+		await fireEvent.click(visibilityMenu.getByRole('checkbox', { name: 'public' }));
 		await fireEvent.click(visibilityMenu.getByRole('button', { name: commonT('actions.close') }));
 		const publicTags = within(document.body);
 		const previous = publicTags.getByRole('button', { name: 'ubuntu:24.04 (old-uuid) 상세' });

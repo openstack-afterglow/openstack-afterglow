@@ -1138,6 +1138,20 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 대여를 요청하면 요청자가 원래 프로젝트의 `member` 역할(없으면 `admin`)을 Keystone trust로 Afterglow 서비스 계정에 위임합니다. trust는 볼륨이 돌아온 뒤 삭제합니다. 요청자가 역할이나 계정을 잃어 trust를 쓸 수 없으면, 서비스 계정에 원래 프로젝트의 `member` 역할을 작업 한 단계 동안만 부여하고 바로 회수해 볼륨을 돌려보냅니다. 이때 서비스 계정이 프로젝트 구성원 목록에 잠시 보일 수 있습니다.
 
+### 상주 인스턴스 연결 해제와 삭제
+
+기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}`. 모든 요청에는 도메인 매니저 권한이 필요합니다.
+
+| 메서드 | 상대 경로 | 동작 |
+|---|---|---|
+| GET | `/disconnect` | 읽기 전용 미리 보기: 서버 접속 여부, 예약·볼륨·작업 등 장애물, 보존/정리 대상, 수동 정리 명령. |
+| POST | `/disconnect` | `{"confirmation":"이름","delete_homes":false}`. `ssh_public_key`를 선택적으로 제공할 수 있습니다. `202`는 접수만 뜻하며 서버를 삭제하거나 재부팅하지 않습니다. |
+| GET | `/disconnect/status` | 진행 단계와 확인된 결과(`Cache-Control: no-store`). `guest_cleanup_unverified`는 관리 SSH 접근 회수 뒤 마지막 게스트 정리까지는 확인할 수 없었음을 나타냅니다. |
+| POST | `/disconnect/abandon` | `{"confirmation":"이름","booking_ids":["…"]}`. 접근이나 게스트 정리가 남을 수 있음을 확인한 뒤 등록을 해제합니다. |
+| POST | `/delete` | 프로젝트 쓰기 권한과 정확한 `confirmation`이 필요합니다. Afterglow가 직접 생성한 내부 인스턴스만 삭제합니다. 선택한 경우에만 `delete_boot_disk`, `boot_volume_id`, `snapshot_ids`로 부팅 디스크를 삭제합니다. 기본값은 보존입니다. 연결한 기존 인스턴스와 외부 서버는 거부합니다. |
+
+예약 홈은 기본값으로 보존합니다. 연결 해제는 소유권을 증명할 수 있는 게스트 관리 자산만 정리하며 재부팅하지 않습니다. 이전 클라이언트의 `DELETE` 호환 계약은 아래와 같습니다.
+
 ### 상주 인스턴스 제거와 부팅 디스크
 
 모든 요청에 도메인 매니저 권한이 필요합니다. 경로는 `/api/v1/gpu-reservations/resident-instances/{resident_id}`를 기준으로 합니다.
@@ -1194,7 +1208,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 외부 서버 점검, 등록된 외부 상주 인스턴스와 기존 타임라인 응답에 `architecture` (`arm64` 또는 `amd64`), `cpu_model`, `memory_kind` (`unified` 또는 `dedicated`), `system_memory_bytes`, `dedicated_vram_bytes`가 추가됩니다. 관측하지 못한 필드는 `null`이며, 이전 등록 행은 다시 점검해야 채워집니다. 전용 VRAM은 전체 GPU에서 유효한 전용 용량이 확인될 때만 합산합니다. GB10의 `system_memory_bytes`는 CPU/GPU가 공유하는 Linux `MemTotal`이고 `dedicated_vram_bytes`는 `null`입니다. 통합 메모리를 `gpu_mem*` 시계열로 복제하지 않으며 다른 미수집 센서도 0으로 채우지 않습니다.
 
-접속할 수 있는 서버의 관리는 `DELETE /resident-instances/{resident_id}`로 종료합니다. 워커가 예약 계정을 닫은 뒤 항목을 삭제합니다.
+새 클라이언트는 상주 인스턴스 경로의 `/disconnect`를 사용합니다. 이 표의 `/removal`과 `/abandon`은 이전 클라이언트와의 호환용입니다.
 
 #### 준비 명령
 
@@ -1335,7 +1349,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 ### 상주 인스턴스 패키지
 
-기본 경로: `/api/v1/gpu-reservations/resident-packages`. 모든 요청에 도메인 매니저 권한이 필요하고 자기 도메인의 인스턴스만 다룹니다. 응답은 `Cache-Control: no-store`입니다. 운영 조건과 복구 방법은 [상주 인스턴스 패키지 관리](../resident-packages.md)를 참고하세요.
+기본 경로: `/api/v1/gpu-reservations/resident-packages`. 게스트 변경은 해당 도메인의 매니저만 요청할 수 있습니다. 예약자는 자기 예약에 연결된 인스턴스의 조회와 요청만 할 수 있습니다. 전역 템플릿의 작성·확인은 로그인된 시스템 관리자 전용입니다. 응답은 `Cache-Control: no-store`입니다. 운영 조건과 복구 방법은 [상주 인스턴스 패키지 관리](../resident-packages.md)를 참고하세요.
 
 | 메서드 | 상대 경로 | 요청 본문 및 동작 |
 |---|---|---|
@@ -1355,7 +1369,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 **실행.** `check_id`는 그 인스턴스의 가장 최근 보고여야 하고, 끝난 지 2시간이 지나지 않은 `succeeded` 또는 `partial` 확인이어야 합니다. GET 목록의 `check_id`가 `null`이 아니면 쓸 수 있습니다. 실행 내용은 확인할 때의 `update`, `packages`, `include_gpu`를 그대로 쓰며 다시 보내지 않습니다.
 
 - `affected_ids`는 GET의 `affected`에 있는 예약 ID 전체와 정확히 같아야 합니다. 진행 중인 예약과 2시간 안에 시작할 예약이 들어갑니다. 다르면 `confirmation`입니다.
-- `removals`는 비우거나 GET의 `removals` 전체와 정확히 같아야 합니다. 비우면 패키지를 제거하지 않습니다. 제거 없이는 실행할 수 없는 계획이면 `removal_required`, 목록이 다르면 `removals_changed`입니다.
+- `removals`는 비우거나 GET의 `removals` 전체와 정확히 같아야 합니다. 비우면 패키지를 제거하지 않습니다. 제거 없이는 실행할 수 없는 계획이면 `removal_required`, 목록이 다르면 `removals_changed`입니다. 승인된 템플릿과 패키지 요청의 승인은 제거를 허용하지 않습니다.
 
 **다시 시작.** 마지막 보고의 `reboot_required`가 `true`일 때만 받습니다. 실행이 끝나도 자동으로 다시 시작하지 않습니다.
 
@@ -1365,13 +1379,30 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 | 시점 | `gpu_resident_packages_` 접두사의 코드 |
 |---|---|
-| 접수 거부 | `account`, `not_ready`, `in_progress`, `volume_busy`, `volumes_borrowed`, `volumes_shared`, `confirmation`, `check_required`, `nothing_requested`, `removal_required`, `removals_changed`, `reboot_not_required` |
+| 접수 거부 | `account`, `not_ready`, `in_progress`, `volume_busy`, `volumes_borrowed`, `volumes_shared`, `confirmation`, `check_required`, `nothing_requested`, `removal_required`, `removals_changed`, `template_required`, `template_changed`, `template_unsupported`, `reboot_not_required` |
 | 진행 중 | `unreachable`, `reply_invalid`, `slow` |
 | 결과 | `cancelled`, `interrupted`, `state_lost`, `dpkg_interrupted`, `dpkg_failed`, `locked`, `disk_space`, `download_failed`, `refresh_incomplete`, `unauthenticated`, `dependencies`, `held_changed`, `downgrade`, `package_unknown`, `version_unknown`, `protected_package`, `protected_dependency`, `plan_changed`, `gpu_broken`, `reboot_failed`, `unsupported_os`, `unsupported_guest`, `request_invalid`, `apt_failed` |
 
 CPU·메모리 변경 중이면 `gpu_resident_resize_in_progress`, SSH 호스트 키가 다르면 `gpu_resident_host_key_mismatch`가 나옵니다. 다른 도메인의 작업이나 없는 작업은 `404 gpu_resident_packages_not_found`입니다.
 
 실행이나 다시 시작이 진행되는 동안 영향을 받는 예약의 `last_error_code`는 `gpu_resident_packages_running` 또는 `gpu_resident_packages_rebooting`입니다. 예약의 다른 오류를 덮어쓰지 않으며 작업이 끝나면 지웁니다.
+
+#### 저장소 템플릿과 apt 검색
+
+| 메서드 | 상대 경로 | 동작 |
+|---|---|---|
+| GET | `/templates?offset=0` | 로그인 사용자에게 템플릿별 최신 확인 버전만 반환. `items`, `next_offset`(최대 50개). |
+| GET | `/templates/admin?offset=0` | 시스템 관리자에게 초안·이력과 작성/확인 주체·시각 반환. |
+| GET | `/templates/prefill/docker` | 시스템 관리자에게 작성용 Docker 예제만 반환. 저장·확인·키 다운로드는 하지 않음. |
+| POST | `/templates/admin[/{template_id}]` | 새 템플릿/버전 초안 작성(201). 서명 공개 키를 한 번 가져오고 지문 반환. |
+| POST | `/templates/admin/{template_id}/{version}/confirm` | `{ "fingerprint": "<40자리 대문자 HEX>" }`로 최신 초안 확인. |
+| GET | `/instances/{resident_id}/apt-cache?q=…&offset=0` | 패키지 이름·설명 검색. `items`에 이름, 설명, 설치·후보 버전 및 공개 출처, `next_offset`에 다음 위치를 반환. 한 페이지 30개, 질의 100자 이내. |
+| POST | `/instances/{resident_id}/apt-cache/refresh` | 매니저가 `apt-get update`를 예약. `/check`와 동일한 작업 응답. |
+| POST | `/source` | `{ "resident_id": "…", "source": "tpl-<UUID>", "action": "remove" }`. Afterglow가 관리한 저장소 설정만 제거. |
+
+초안 필드: `name`, `description`, `uri`, `key_url`, `suites`, `components`, `architectures`, `releases`, `packages`. URL은 HTTPS만 허용합니다. `suites`에 `{codename}`, `architectures`에 `{arch}`를 쓸 수 있습니다. `releases`는 `ubuntu:24.04` 또는 `debian:12` 형태입니다. 서명 키 원문은 응답에 포함하지 않습니다. 최신 초안이 확인되기 전까지 기존 확인 버전은 활성 상태로 남습니다.
+
+설치와 업데이트는 `/check`에 `resident_ids` 한 개와 `template: { "id": "…", "version": 1 }`을 보내고, `/run`에 `check_id`, `digest`, `affected_ids`를 보내는 같은 절차를 사용합니다. `/requests`로 사용자가 같은 `template`을 요청할 수 있고, 매니저가 `/requests/{request_id}/check` 후 `/approve`로 해당 버전을 확인·승인합니다. 일반 패키지와 템플릿을 함께 지정할 수 없습니다. 초안·구버전·분석 결과를 설치 권한으로 사용하지 못합니다. 버전이 바뀌었으면 `template_changed`로 거부되므로 새 미리보기나 요청이 필요합니다. `/instances/{resident_id}`에 저장소별 적용 버전이 표시됩니다.
 
 ### 예약 VPN
 

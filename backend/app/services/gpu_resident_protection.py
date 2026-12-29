@@ -404,7 +404,11 @@ async def _record(row: GpuResidentInstance, volume_id: str, *, drop: bool = Fals
     """Save the proven boot disk and settle the choice made at creation. False when the resident is being removed."""
     async with base._storage() as session:
         current = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True)
-        if current is None or current.status == "removing" or (volume_id and current.instance_id != row.instance_id):
+        if (
+            current is None
+            or current.status in gpu_resident_capabilities.LEAVING
+            or (volume_id and current.instance_id != row.instance_id)
+        ):
             return False
         request = {**current.instance_request, **({removal.BOOT: volume_id} if volume_id else {})}
         if failed and KEY not in request:
@@ -429,7 +433,7 @@ async def _prove(principal, resident_ids) -> tuple[dict[str, list], list[dict]]:
             raise HTTPException(422, "gpu_resident_disk_linked")
         code = "disk_unproven"
         try:
-            if row.status == "removing":
+            if row.status in gpu_resident_capabilities.LEAVING:
                 raise native.Unsafe(code)
             async with gpu_resident._resident_connection(row) as conn:
                 volume = await removal.boot_volume(conn, row)
@@ -527,7 +531,7 @@ async def configure(principal, request: ProtectionRequest) -> dict:
             if await _record(row, volume.id, drop=True):
                 await _enable(row, volume.id, request)
                 current = await removal.read_resident(principal, row.resident_id)
-                if current.status == "removing":
+                if current.status in gpu_resident_capabilities.LEAVING:
                     await removal.stop_schedule(row.project_id, volume.id)
                     code = PREFIX + "disk_unproven"
             else:
@@ -634,7 +638,11 @@ async def _settled(row, volume_id: str) -> bool:
     """Take back what was just registered when the manager removed the instance or turned protection off meanwhile."""
     async with base._storage() as session:
         current = await session.get(GpuResidentInstance, row.resident_id)
-    chosen = current is not None and current.status != "removing" and current.instance_request.get(KEY)
+    chosen = (
+        current is not None
+        and current.status not in gpu_resident_capabilities.LEAVING
+        and current.instance_request.get(KEY)
+    )
     if chosen and await _record(row, volume_id, drop=True):
         return True
     await volume_protection.rollback_volume_protection(row.project_id, volume_id, _registration(row))

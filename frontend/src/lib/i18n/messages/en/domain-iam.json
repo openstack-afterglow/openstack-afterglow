@@ -209,5 +209,9 @@
 	"errorOwnerTransferRequired": "The owner must transfer ownership to another manager before being disabled or removed from the domain.",
 	"errorOwnerTargetManager": "Ownership can only be transferred to a current domain manager.",
 	"errorOwnerAlready": "This user is already the owner.",
-	"errorGradeNotDirect": "This grade comes from a group or inheritance, or cannot be verified, so it cannot be changed here."
+	"errorGradeNotDirect": "This grade comes from a group or inheritance, or cannot be verified, so it cannot be changed here.",
+	"quotasTitle": "Project quotas",
+	"quotasSubtitle": "Edit the quotas of projects in your domain, within the limit set by the system administrator.",
+	"projectQuota": "Quota",
+	"quotaProjectMissing": "That project is not in your domain."
 }

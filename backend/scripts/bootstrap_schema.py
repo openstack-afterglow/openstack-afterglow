@@ -108,6 +108,18 @@ _SQL142_ID = "142-own-access-keys"
 _SQL142_PATH = "backend/migrations/142_own_access_keys.sql"
 _SQL142_SHA256 = "a9ee63c44bbe7d95bf9ac6f661931460dda3837fdc522a4d7a44d05fda51bd40"
 _SQL142_TABLE = "own_access_keys"
+_SQL145_ID = "145-gpu-package-requests"
+_SQL145_PATH = "backend/migrations/145_gpu_package_requests.sql"
+_SQL145_SHA256 = "6719fb39d393d328b300529b2e1ce4dc81b1bf5a141fbfa7d1cf580de93c4ccf"
+_SQL145_TABLES = (
+    "gpu_resident_package_inventories",
+    "gpu_package_repository_analyses",
+    "gpu_package_requests",
+)
+_SQL146_ID = "146-gpu-apt-templates"
+_SQL146_PATH = "backend/migrations/146_gpu_apt_templates.sql"
+_SQL146_SHA256 = "4101cfc8f3db6b08d0b30f01313b0c6fe6b55b4ed41edfc1e78068b147e8bd13"
+_SQL146_TABLES = ("gpu_apt_template_versions",)
 _USAGE_REQUESTS = "instance_usage_extension_requests"
 _USAGE_GOVERNANCE_TABLES = frozenset({"instance_usage_policies", "instance_usage_extension_requests"})
 _EXPERIENCE_TABLES = frozenset(
@@ -1083,6 +1095,94 @@ async def ensure_sql150(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql150)
 
 
+def load_sql145() -> list[str]:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL145_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL145_PATH, _SQL145_SHA256):
+        raise MigrationLedgerError("SQL145 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "145_gpu_package_requests.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL145_SHA256:
+        raise MigrationLedgerError("SQL145 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--"))
+    statements = [item.strip() for item in sql.split(";") if item.strip()]
+    if len(statements) != len(_SQL145_TABLES) or any(
+        not statement.startswith(f"CREATE TABLE IF NOT EXISTS {table} (")
+        for statement, table in zip(statements, _SQL145_TABLES, strict=False)
+    ):
+        raise MigrationLedgerError("SQL145 contains unsupported DDL")
+    return statements
+
+
+def _verify_sql145(sync) -> None:
+    from app.database import Base
+    from app.models import gpu_package_request  # noqa: F401 — registration only
+
+    schema = inspect(sync)
+    for name in _SQL145_TABLES:
+        table = Base.metadata.tables[name]
+        if not schema.has_table(name):
+            raise MigrationLedgerError(f"SQL145 table is missing: {name}")
+        actual = {column["name"]: column for column in schema.get_columns(name)}
+        if (
+            any(
+                column.name not in actual or bool(actual[column.name]["nullable"]) != column.nullable
+                for column in table.columns
+            )
+            or schema.get_pk_constraint(name)["constrained_columns"] != [column.name for column in table.primary_key]
+            or not any(
+                key["referred_table"] == "gpu_resident_instances"
+                and key["constrained_columns"] == key["referred_columns"] == ["resident_id"]
+                for key in schema.get_foreign_keys(name)
+            )
+        ):
+            raise MigrationLedgerError(f"SQL145 schema verification failed: {name} differs")
+
+
+async def ensure_sql145(conn: AsyncConnection) -> None:
+    for statement in load_sql145():
+        await conn.exec_driver_sql(statement)
+    await conn.run_sync(_verify_sql145)
+
+
+def load_sql146() -> list[str]:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL146_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL146_PATH, _SQL146_SHA256):
+        raise MigrationLedgerError("SQL146 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "146_gpu_apt_templates.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL146_SHA256:
+        raise MigrationLedgerError("SQL146 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--"))
+    statements = [item.strip() for item in sql.split(";") if item.strip()]
+    if len(statements) != len(_SQL146_TABLES) or any(
+        not statement.startswith(f"CREATE TABLE IF NOT EXISTS {table} (")
+        for statement, table in zip(statements, _SQL146_TABLES, strict=True)
+    ):
+        raise MigrationLedgerError("SQL146 contains unsupported DDL")
+    return statements
+
+
+def _verify_sql146(sync) -> None:
+    from app.database import Base
+    from app.models import gpu_apt_template  # noqa: F401 — registration only
+
+    schema = inspect(sync)
+    for name in _SQL146_TABLES:
+        table = Base.metadata.tables[name]
+        if not schema.has_table(name):
+            raise MigrationLedgerError(f"SQL146 table is missing: {name}")
+        actual = {column["name"]: column for column in schema.get_columns(name)}
+        if any(
+            column.name not in actual or bool(actual[column.name]["nullable"]) != column.nullable
+            for column in table.columns
+        ) or schema.get_pk_constraint(name)["constrained_columns"] != [column.name for column in table.primary_key]:
+            raise MigrationLedgerError(f"SQL146 schema verification failed: {name} differs")
+
+
+async def ensure_sql146(conn: AsyncConnection) -> None:
+    for statement in load_sql146():
+        await conn.exec_driver_sql(statement)
+    await conn.run_sync(_verify_sql146)
+
+
 def _check_signature(expression: str) -> tuple:
     """Preserve grouping, accepting only known server spelling differences."""
     # Tokenize SQL, not a lowercased/unescaped string: literal content is part
@@ -1440,7 +1540,9 @@ def model_metadata() -> MetaData:
         enrollment_policy,
         experience,
         gpu_admission,
+        gpu_apt_template,
         gpu_external_server,
+        gpu_package_request,
         gpu_quota_requests,
         gpu_resident_package,
         gpu_resident_resize,
@@ -1677,6 +1779,8 @@ async def bootstrap_database(
         load_sql142()
         load_sql143()
         load_sql144()
+        load_sql145()
+        load_sql146()
         load_sql147()
         load_sql148()
         load_sql149()
@@ -1714,6 +1818,8 @@ async def bootstrap_database(
                 await ensure_sql142(conn)
                 await ensure_sql143(conn)
                 await ensure_sql144(conn)
+                await ensure_sql145(conn)
+                await ensure_sql146(conn)
                 await ensure_sql147(conn)
                 await ensure_sql148(conn)
                 await ensure_sql149(conn)
@@ -1747,6 +1853,8 @@ async def verify_database(database_url: str) -> None:
     load_sql142()
     load_sql143()
     load_sql144()
+    load_sql145()
+    load_sql146()
     load_sql147()
     load_sql148()
     load_sql149()
@@ -1787,6 +1895,8 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql142)
             await conn.run_sync(_verify_sql143)
             await conn.run_sync(_verify_sql144)
+            await conn.run_sync(_verify_sql145)
+            await conn.run_sync(_verify_sql146)
             await conn.run_sync(_verify_sql147)
             await conn.run_sync(_verify_sql148)
             await conn.run_sync(_verify_sql149)

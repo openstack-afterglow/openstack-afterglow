@@ -141,7 +141,6 @@ describe('selected-user monitoring consumer', () => {
     const filterName = common('table.filterColumn', { column: t('project') });
     await fireEvent.click(within(initialHistory).getByRole('button', { name: filterName }));
     let popup = screen.getByRole('dialog', { name: filterName });
-    await fireEvent.click(within(popup).getByRole('button', { name: common('table.selectNone') }));
     await fireEvent.click(within(popup).getByRole('checkbox', { name: 'project-record' }));
     await fireEvent.click(within(popup).getByRole('button', { name: common('actions.close') }));
     const empty = snapshot(); empty.history.events = [];

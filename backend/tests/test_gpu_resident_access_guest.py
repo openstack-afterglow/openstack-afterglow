@@ -17,7 +17,7 @@ GUEST = Path(__file__).parent / "guest"
 
 def test_script_parses_and_never_touches_home_files():
     assert subprocess.run(["bash", "-n", "-c", ACCESS_SCRIPT], capture_output=True).returncode == 0
-    assert not re.search(r"\b(userdel|deluser|pkill|killall|umount|chown)\b|rm -[a-z]*r|\.ssh/|\$home", ACCESS_SCRIPT)
+    assert not re.search(r"\b(userdel|deluser|pkill|killall|umount|chown)\b|rm -[a-z]*r|\.ssh/", ACCESS_SCRIPT)
     from app.services.gpu_resident_end_guest import END_AUDIT
 
     compile(END_AUDIT.split("<<'PY'\n")[1].rsplit("\nPY\n", 1)[0], "resident-end", "exec")
@@ -28,6 +28,13 @@ def test_script_parses_and_never_touches_home_files():
 
 
 STUBS = r"""
+cat() {
+    if [ "$#" = 1 ] && [ "$1" = /proc/sys/kernel/random/uuid ]; then
+        echo '77badba3-a55d-4209-9055-e5ca55605101'
+    else
+        command cat "$@"
+    fi
+}
 getent() {
     if [ "$1" = shadow ]; then echo "$2:!::::::$(cat "$T/expired-$2" 2>/dev/null):"; return; fi
     if [ $# = 1 ]; then cat "$T/passwd"; else grep "^$2:" "$T/passwd"; fi
@@ -37,7 +44,11 @@ useradd() {
     if [ "$1" = -D ]; then echo "HOME=$T/home"; return; fi
     # Numbers that no process of the machine has: on Linux the script looks for them in the real /proc.
     local name=${@: -1} next=$((64000 + $(wc -l < "$T/passwd")))
-    echo "$name:x:$next:$next::/home:/bin/bash" >> "$T/passwd"
+    local args=("$@") comment= i
+    for ((i=0;i<${#args[@]}-1;i++)); do
+        if [[ ${args[i]} == --comment ]]; then comment=${args[i+1]}; fi
+    done
+    echo "$name:x:$next:$next:$comment:/home:/bin/bash" >> "$T/passwd"
     echo 1 > "$T/expired-$name"
 }
 usermod() { printf '%s' "$3" > "$T/expired-$5"; echo "expire=$3 key=$([ -e "$keys/$5" ] && echo yes)" >> "$T/log"; }

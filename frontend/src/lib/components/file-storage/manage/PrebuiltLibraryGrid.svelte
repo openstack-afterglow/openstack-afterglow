@@ -26,25 +26,24 @@
     building: string | null;
     onBuild: (libraryId: string) => Promise<void>;
   } = $props();
- let search = $state('');
  const searchId = $props.id();
  const columns = $derived<TableColumn<LibraryConfig>[]>([
-  { key: 'name', label: t('networkTable.name'), value: row => row.name },
+  { key: 'name', label: t('networkTable.name'), value: row => row.name, searchText: row => [row.id] },
   { key: 'version', label: t('info.version'), value: row => row.version },
   { key: 'status', label: t('info.status'), value: row => fileStorages.find(storage => storage.library_name === row.id && storage.metadata?.union_type === 'prebuilt')?.status ?? 'not-built', format: value => value === 'not-built' ? t('prebuiltGrid.notBuilt') : String(value) },
  ]);
- const view = createTableView({ locale: intlLocale,rows: () => libraries, columns: () => columns, search: () => search, searchable: row => [row.id,row.name,row.version].map(value => String(value ?? ''))});
+ const view = createTableView({ locale: intlLocale,rows: () => libraries, columns: () => columns});
  let viewOwner = '';
  $effect(() => authDisplayContext.subscribe(({ key }) => {
   if (viewOwner === key) return;
   viewOwner = key;
-  untrack(() => { search = ''; view.reset(); });
+  untrack(() => { view.reset(); });
  }));
 </script>
 
 {#snippet storageId(text: string)}<span class="font-mono">{text}</span>{/snippet}
 
-<TableControls {view} id={searchId} bind:search />
+<TableControls {view} />
 {#if libraries.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
   {#each view.rows as lib (lib.id)}

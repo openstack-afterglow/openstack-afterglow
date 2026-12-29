@@ -34,8 +34,6 @@
 	let addingRule = $state(false);
 	let ruleError = $state('');
 	let revokingId = $state<string | null>(null);
-	let accessSearch = $state('');
-	let metadataSearch = $state('');
 	const accessTableState = $state<TableViewState>({ sort: null, filters: {} });
 	const metadataTableState = $state<TableViewState>({ sort: null, filters: {} });
 
@@ -92,7 +90,6 @@
 			const scope = $readScope;
 			activeScope = scope;
 			fileStorage = null; accessRules = [];
-			accessSearch = ''; metadataSearch = '';
 			accessTableState.sort = null; accessTableState.filters = {};
 			metadataTableState.sort = null; metadataTableState.filters = {};
 			loading = true; accessLoading = true; refreshing = false;
@@ -230,14 +227,14 @@
 			<ExportLocationList paths={fileStorage.export_locations} />
 			{#key activeScope?.revision}
 				<AccessRulesSection
-					tableState={accessTableState} bind:search={accessSearch}
+					tableState={accessTableState}
 					shareProto={fileStorage.share_proto}
 					{accessRules} {accessLoading} {accessError}
 					onAdd={handleAddRule} onRevoke={handleRevokeRule}
 					{addingRule} addError={ruleError} {revokingId}
 				/>
 			{/key}
-			<FileStorageMetadata metadata={fileStorage.metadata} tableState={metadataTableState} bind:search={metadataSearch} />
+			<FileStorageMetadata metadata={fileStorage.metadata} tableState={metadataTableState} />
 		</div>
 	{:else}
 		<p role="status">{t('list.empty')}</p>

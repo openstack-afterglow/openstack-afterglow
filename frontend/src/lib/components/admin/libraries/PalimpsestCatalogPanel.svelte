@@ -126,7 +126,7 @@
   </Card>
   <TableControls {view} id="palimpsest-catalog-regex" bind:search={localSearch} class="lg:hidden" />
   <p class="text-xs text-ink-2">{commonText('table.mixedScope')}</p>
-  
+
   {#if !catalog.authorized}
     <Alert tone="info">{t('authority')}</Alert>
   {:else}

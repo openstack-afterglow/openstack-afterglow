@@ -61,6 +61,6 @@
 	{:else if capabilityState.error}<Alert tone="danger">{t('loadFailed')}</Alert>
 	{:else if !session}<Alert tone="warning">{t('projectsDenied')}</Alert>{/if}
 	{#if session}
-		{#key revision}<IamProjects {session} canCreate={capabilityState.capability?.can_create_project === true} blocked={capabilityState.checking || !!capabilityState.error || denied} onDenied={recheck} highlightId={lastCreated} onCreated={(id) => { lastCreated = id; }} />{/key}
+		{#key revision}<IamProjects canEditQuota={domainManager} {session} canCreate={capabilityState.capability?.can_create_project === true} blocked={capabilityState.checking || !!capabilityState.error || denied} onDenied={recheck} highlightId={lastCreated} onCreated={(id) => { lastCreated = id; }} />{/key}
 	{/if}
 </PageShell>

@@ -168,16 +168,15 @@ describe('Drover grid reads', () => {
 });
 
 describe('Drover handlers independently enforce current exact leaves', () => {
-	it('retains regex and column state over refresh and section remount, but clears actual owner reset', async () => {
+	it('retains column state over refresh and section remount, but clears actual owner reset', async () => {
 		const { detail, refreshToken } = setup();
 		await detail.loadCluster();
 		const retained = detail.tableState('inventory');
-		retained.search = '^demo$';
 		const columns: TableColumn<K3sCluster>[] = [
 			{ key: 'name', label: 'Name', value: row => row.name },
 			{ key: 'status', label: 'Status', value: row => row.status },
 		];
-		const view = createTableView({ rows: () => detail.cluster ? [detail.cluster] : [], columns: () => columns, search: () => retained.search, state: retained.state });
+		const view = createTableView({ rows: () => detail.cluster ? [detail.cluster] : [], columns: () => columns, state: retained.state });
 		view.setFilter('status', ['ACTIVE', 'BUILD']);
 		view.toggleSort('name');
 		view.toggleSort('name');
@@ -185,16 +184,12 @@ describe('Drover handlers independently enforce current exact leaves', () => {
 		await detail.loadCluster();
 		expect(view.rows.map(row => row.name)).toEqual(['demo']);
 		expect(detail.tableState('inventory')).toBe(retained);
-		const remounted = createTableView({ rows: () => detail.cluster ? [detail.cluster] : [], columns: () => columns, search: () => retained.search, state: retained.state });
+		const remounted = createTableView({ rows: () => detail.cluster ? [detail.cluster] : [], columns: () => columns, state: retained.state });
 		expect(remounted.sort).toEqual({ key: 'name', direction: 'desc' });
 		expect(remounted.selected('status')).toEqual(['ACTIVE', 'BUILD']);
-		retained.search = '[';
-		await detail.loadCluster();
-		expect(remounted.error).toBe(true);
-		expect(remounted.rows).toEqual([]);
 		detail.reset();
 		expect(detail.tableState('inventory')).not.toBe(retained);
-		expect(detail.tableState('inventory')).toEqual({ search: '', state: { sort: null, filters: {} } });
+		expect(detail.tableState('inventory')).toEqual({ state: { sort: null, filters: {} } });
 	});
 	it.each([true, false].flatMap(isNew => ['reset', 'namespace-aba', 'revocation'].map(transition => ({ isNew, transition }))))('does not publish a late Secret mutation (create=$isNew) after $transition', async ({ isNew, transition }) => {
 		grant('drover-workloads_editor');

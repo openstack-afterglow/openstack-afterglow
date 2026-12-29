@@ -147,9 +147,9 @@ export function createK3sClusterDetailController(opts: K3sClusterDetailControlle
   let podsLoaded = $state(false);
   let servicesLoaded = $state(false);
   let deploymentsLoaded = $state(false);
-  let tableStates = $state<Record<string, { search: string; state: TableViewState }>>({});
+  let tableStates = $state<Record<string, { state: TableViewState }>>({});
   function tableState(key: string) {
-    if (!tableStates[key]) tableStates[key] = { search: '', state: { sort: null, filters: {} } };
+    if (!tableStates[key]) tableStates[key] = { state: { sort: null, filters: {} } };
     return tableStates[key];
   }
 

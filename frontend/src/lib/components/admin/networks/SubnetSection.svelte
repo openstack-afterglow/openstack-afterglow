@@ -9,16 +9,14 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	const id = $props.id();
-	let search = $state('');
 	const columns: TableColumn<SubnetDetail>[] = $derived([
-		{ key: 'name', label: t('subnetSection.name'), value: (row) => row.name || row.id },
+		{ key: 'name', label: t('subnetSection.name'), value: (row) => row.name || row.id, searchText: (row) => [row.id] },
 		{ key: 'cidr', label: t('subnetDetailPage.cidrVersion'), value: (row) => row.cidr },
 		{ key: 'gateway', label: t('subnetSection.gateway'), value: (row) => row.gateway_ip },
 		{ key: 'dhcp', label: t('subnetSection.enableDhcp'), value: (row) => row.dhcp_enabled, format: (value) => value ? t('subnetSection.active') : t('subnetSection.inactive') },
 		{ key: 'version', label: t('subnetSection.ipVersion'), value: (row) => row.ip_version },
 	]);
-	const view = createTableView({ locale: intlLocale, rows: () => subnets, columns: () => columns, search: () => search,
-		searchable: (row) => [row.id, row.name, row.cidr, row.gateway_ip, row.ip_version, row.dhcp_enabled ? t('subnetSection.active') : t('subnetSection.inactive')].filter((value) => value != null).map(String) });
+	const view = createTableView({ locale: intlLocale, rows: () => subnets, columns: () => columns});
 
 	let {
 		subnets,
@@ -144,7 +142,7 @@
 		</div>
 	{/if}
 
-	<TableControls {view} id="{id}-search" bind:search compact />
+	<TableControls {view} compact />
 	{#if subnets.length > 0 && view.rows.length === 0}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
 	{#if subnets.length > 0}
 		<div class="space-y-3">

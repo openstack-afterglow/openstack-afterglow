@@ -254,15 +254,14 @@
 		}
 	}
 	const reportId = $props.id();
-	let reportSearch = $state('');
-	const reportView = createTableView<ResourceCheck>({ rows: () => report?.resources ?? [], locale: () => intlLocale(), search: () => reportSearch, columns: () => [
+	const reportView = createTableView<ResourceCheck>({ rows: () => report?.resources ?? [], locale: () => intlLocale(), columns: () => [
 		{ key: 'resource', label: tc('table.name'), value: row => row.kind, format: (_, row) => resourceLabel(row.kind) },
 		{ key: 'service', label: tc('table.source'), value: row => row.service, format: (_, row) => serviceLabel(row.service) },
 		{ key: 'count', label: tc('table.value'), value: row => row.count },
 		{ key: 'status', label: tc('table.status'), value: row => row.status },
 		{ key: 'reason', label: tc('table.description'), value: row => row.reason }
 	] });
-	$effect(() => { void project?.id; void domainId; void $auth.sessionId; void $auth.userId; void $auth.projectId; void session; untrack(() => { reportSearch = ''; reportView.reset(); }); });
+	$effect(() => { void project?.id; void domainId; void $auth.sessionId; void $auth.userId; void $auth.projectId; void session; untrack(() => { reportView.reset(); }); });
 </script>
 
 {#snippet nameTag(text: string)}<span class="text-ink-0 font-medium">{text}</span>{/snippet}
@@ -291,7 +290,7 @@
 					<Alert tone="warning">{t('projectDelete.unavailable')}</Alert>
 				{/if}
 				{#if !session}<p class="text-xs text-ink-2">{t('projectDelete.cleanupHelp')}</p>{/if}
-				<TableControls view={reportView} id={`${reportId}-search`} bind:search={reportSearch} compact />
+				<TableControls view={reportView} compact />
 				<ul class="max-h-[40dvh] overflow-y-auto divide-y divide-line text-sm" aria-label={t('projectDelete.reportLabel')}>
 					{#each reportView.rows as row}
 						<li class="py-2 min-w-0">

@@ -153,7 +153,7 @@ describe('unified current-domain monitoring', () => {
 		await fireEvent.input(screen.getByLabelText(t('field.ram')), { target: { value: '24576' } });
 		await fireEvent.click(screen.getByRole('button', { name: t('save') }));
 		const path = mode === 'defaults' ? '/api/v1/iam/quotas/defaults' : '/api/v1/iam/projects/project-a/quotas';
-		const payload = mode === 'defaults' ? { revision: 1, defaults: { cores: 12, ram: 24576 } } : { cores: 12, ram: 24576 };
+		const payload = mode === 'defaults' ? { revision: 1, defaults: { cores: 12, ram: 24576 } } : { cores: 12, ram: 24576, expected: { cores: 8, ram: 16384 } };
 		await waitFor(() => expect(api.put).toHaveBeenCalledExactlyOnceWith(path, payload, 'token', undefined, { replayOnUnauthorized: false, beforeDispatch: expect.any(Function) }));
 		await screen.findByText(t('reloadRequired'));
 		manager = false;
@@ -256,7 +256,7 @@ describe('unified current-domain monitoring', () => {
 		await fireEvent.input(cores, { target: { value: '8' } });
 		await fireEvent.input(screen.getByLabelText(t('field.ram')), { target: { value: '16384' } });
 		await fireEvent.click(screen.getByRole('button', { name: t('save') }));
-		await waitFor(() => expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/v1/iam/projects/project-a/quotas', { cores: 8, ram: 16384 }, 'token', undefined, { replayOnUnauthorized: false, beforeDispatch: expect.any(Function) }));
+		await waitFor(() => expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/v1/iam/projects/project-a/quotas', { cores: 8, ram: 16384, expected: { cores: 4, ram: 8192 } }, 'token', undefined, { replayOnUnauthorized: false, beforeDispatch: expect.any(Function) }));
 		await screen.findByText(t('reloadRequired'));
 		expect(screen.queryByRole('button', { name: t('save') })).toBeNull();
 	});
@@ -304,7 +304,7 @@ describe('unified current-domain monitoring', () => {
 		await fireEvent.input(backups, { target: { value: '5' } });
 		await fireEvent.click(screen.getByRole('button', { name: t('save') }));
 		await screen.findByText(`${t('service.volume')}: ${t('problem.native_request_refused', { field: '' })}`);
-		expect(api.put.mock.calls[0].slice(0, 2)).toEqual(['/api/v1/iam/projects/project-a/quotas', { backups: 5 }]);
+		expect(api.put.mock.calls[0].slice(0, 2)).toEqual(['/api/v1/iam/projects/project-a/quotas', { backups: 5, expected: { backups: 3 } }]);
 	});
 	it('explains a refusal by the domain ceiling instead of showing its code', async () => {
 		api.put.mockRejectedValue(new ApiError(409, 'quota_unlimited_not_allowed:cores'));

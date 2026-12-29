@@ -1,7 +1,8 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
-	import { t as commonT } from '$lib/i18n/ns/common';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import type { AdminRouter } from '$lib/types/networks';
 	import { t } from '$lib/i18n/ns/admin-network';
@@ -11,24 +12,24 @@
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	const id = $props.id();
-	let search = $state('');
 	const columns: TableColumn<AdminRouter>[] = $derived([
-		{ key: 'name', label: t('adminRoutersTable.name'), value: (row) => row.name || row.id },
+		{ key: 'name', label: t('adminRoutersTable.name'), value: (row) => row.name || row.id, searchText: (row) => [row.id] },
 		{ key: 'status', label: t('adminRoutersTable.status'), value: (row) => row.status },
 		{ key: 'gateway', label: t('adminRoutersTable.externalGateway'), value: (row) => row.external_gateway_network_id },
 		{ key: 'subnets', label: t('adminRoutersTable.connectedSubnets'), value: (row) => row.connected_subnet_ids.length },
 		{ key: 'project', label: t('adminRoutersTable.project'), value: (row) => row.project_id },
 	]);
-	const view = createTableView({ locale: intlLocale, rows: () => routers, columns: () => columns, search: () => search,
-		searchable: (row) => [row.id, row.name, row.status, row.external_gateway_network_id, row.project_id, ...row.connected_subnet_ids].filter((value) => value != null).map(String) });
+	const view = createTableView({ locale: intlLocale, rows: () => routers, columns: () => columns});
 
 	let {
+		placeholder,
 		routers,
 		onEdit,
 		onDelete,
 		tourDeleteId = null,
 	}: {
+		/** Shown in the body and in the card view while there are no rows. */
+		placeholder: Snippet;
 		routers: AdminRouter[];
 		onEdit: (router: AdminRouter) => void;
 		onDelete: (router: AdminRouter) => void;
@@ -36,10 +37,10 @@
 	} = $props();
 </script>
 
-<TableControls {view} id="{id}-search" bind:search class="lg:hidden" />
-	{#if routers.length > 0 && view.rows.length === 0}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
+<TableControls {view} class="lg:hidden" />
 <ResponsiveTable>
 	{#snippet cards()}
+		{#if !view.rows.length}{@render placeholder()}{/if}
 		{#each view.rows as r (r.id)}
 			<CompactResourceCard>
 				<div class="flex items-start justify-between gap-2"><h2 class="break-all font-medium text-ink-0">{r.name || r.id.slice(0, 8)}</h2><StatusChip status={r.status} /></div>
@@ -58,6 +59,7 @@
 			</tr>
 		</thead>
 		<tbody>
+			{#if !view.rows.length}<TablePlaceholderRow colspan={columns.length + 1}>{@render placeholder()}</TablePlaceholderRow>{/if}
 			{#each view.rows as r (r.id)}
 				<tr class="border-b border-line/50 text-xs hover:bg-surface-sunken/30 transition-colors" in:rowEnter out:rowExit use:rowChanged={r}>
 					<td class="py-2 pr-4 text-ink-0"><span class="max-md:block max-md:max-w-[66vw] max-md:truncate" title={r.name || r.id}>{r.name || r.id.slice(0, 8)}</span></td>
