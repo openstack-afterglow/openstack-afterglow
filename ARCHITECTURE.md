@@ -2796,9 +2796,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9981a7070005c666d6b7573e88493a0a5337d82ab07555276a7c7d1c264de8c1",
-  "reviewed_at": "2026-12-28T16:30:55Z",
-  "summary": "Integrate package requests (SQL145/146), quota pages, resident disconnect (including 1.58.38 login windows and volume loans) and table filters into 1.58.39"
+  "source_sha256": "d185479551dae2c6508f48c6ac21d30ea6d5e60ed998590cb1fdbce9fb53668e",
+  "reviewed_at": "2026-12-29T04:32:51Z",
+  "summary": "Release 1.58.39: package requests, quota editing, disconnect, column filters"
 }
 ```
 <!-- architecture-review:end -->
