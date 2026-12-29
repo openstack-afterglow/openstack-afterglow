@@ -2812,9 +2812,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "068617d0fe887a7f1b8478287155a675585a254d8760cb794f5ccf77dd41b51a",
-  "reviewed_at": "2026-12-29T11:26:14Z",
-  "summary": "Release 1.58.41: space gating, MCP finish, table header order"
+  "source_sha256": "f43a67024579883e77c60c23af5268c5fea4f619e12c74e52a4d09f0be6f8d21",
+  "reviewed_at": "2026-12-29T17:27:49Z",
+  "summary": "Topology workbench on 1.58.41: fills the frame, project-scoped port views, port filters"
 }
 ```
 <!-- architecture-review:end -->
