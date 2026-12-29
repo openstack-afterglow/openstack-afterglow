@@ -37,6 +37,7 @@ from app.services import (
     gpu_resident_packages,
     gpu_resident_ssh,
     identity_roles,
+    space_policy,
 )
 from app.services import gpu_external_servers as servers
 from app.services import gpu_reservations as base
@@ -258,6 +259,8 @@ async def _open(code: str) -> scripts.Task | None:
     task = await scripts.find(code)
     if task is None or task.expired:
         return None
+    if task.kind in STAGES and not await space_policy.allows_deferred_work(task.data["principal"].get("domain_id")):
+        return None
     if task.kind in STAGES and (
         "resident_id" in task.fields or await _state(task) not in {"waiting", "failed", "checking"}
     ):
@@ -413,6 +416,8 @@ async def _follow(task: scripts.Task, ports: list[int], fingerprints: set[str]) 
 
 
 async def _still_manager(principal: dict) -> bool:
+    if not await space_policy.allows_deferred_work(principal.get("domain_id")):
+        return False
     try:
         return await domain_scope.principal_is_domain_manager(principal)
     except HTTPException as exc:

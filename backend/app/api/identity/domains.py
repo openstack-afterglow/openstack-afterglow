@@ -170,7 +170,7 @@ async def list_domain_members(domain_id: str, response: Response):
         raise _error(exc) from exc
 
 
-@router.get("/domains/{domain_id}/invite-options")
+@router.get("/domains/{domain_id}/invite-options", dependencies=_MANAGED)
 async def domain_invite_options(domain_id: str, response: Response):
     response.headers["Cache-Control"] = "no-store, private"
     try:
@@ -179,7 +179,7 @@ async def domain_invite_options(domain_id: str, response: Response):
         raise _error(exc) from exc
 
 
-@router.post("/domains/{domain_id}/members", status_code=201)
+@router.post("/domains/{domain_id}/members", status_code=201, dependencies=_MANAGED)
 async def invite_domain_member(domain_id: str, req: InviteMemberRequest, token_info=Depends(get_token_info)):
     """Admit an existing user of another domain, optionally with roles on this domain's projects."""
     projects = {item.project_id: item.role for item in req.projects}
@@ -204,7 +204,7 @@ async def create_domain(req: CreateDomainRequest, conn=Depends(get_admin_os_conn
     return result
 
 
-@router.post("/domains/{domain_id}/default", status_code=201)
+@router.post("/domains/{domain_id}/default", status_code=201, dependencies=_MANAGED)
 async def bootstrap_domain_default(domain_id: str, req: BootstrapDefaultRequest, token_info=Depends(get_token_info)):
     result = await domain_projects.bootstrap_default(domain_id, creator_id=req.creator_id)
     await _audit(token_info, "domain.default.bootstrap", domain_id, creator_id=req.creator_id)
@@ -219,6 +219,8 @@ async def update_domain(
     attrs = req.model_dump(exclude_unset=True, exclude_none=True)
     if not attrs:
         raise HTTPException(422, "domain_invalid_input")
+    if attrs.keys() != {"enabled"}:
+        await space_deps.require_managed_domain_path(domain_id)
     if "enabled" in attrs:
         attrs["is_enabled"] = attrs.pop("enabled")
     if "name" in attrs:
@@ -342,14 +344,14 @@ async def revoke_domain_manager(
     await _audit(token_info, "domain.manager.revoke", domain_id, target_user_id=user_id, role_id=role_id)
 
 
-@router.get("/domains/{domain_id}/enrollment-operations")
+@router.get("/domains/{domain_id}/enrollment-operations", dependencies=_MANAGED)
 async def list_domain_enrollment_operations(
     domain_id: str, token_info=Depends(get_token_info), session: AsyncSession = Depends(get_session)
 ):
     return await domain_iam.list_invitations(token_info, session, operations=True, system_domain_id=domain_id)
 
 
-@router.delete("/domains/{domain_id}/enrollment-operations/{operation_id}", status_code=204)
+@router.delete("/domains/{domain_id}/enrollment-operations/{operation_id}", status_code=204, dependencies=_MANAGED)
 async def revoke_domain_enrollment_operation(
     domain_id: str, operation_id: str, token_info=Depends(get_token_info), session: AsyncSession = Depends(get_session)
 ):
@@ -361,7 +363,7 @@ class EnrollmentSettlementRequest(BaseModel):
     native_writes_settled: StrictBool
 
 
-@router.post("/domains/{domain_id}/enrollment-operations/{operation_id}/reconcile")
+@router.post("/domains/{domain_id}/enrollment-operations/{operation_id}/reconcile", dependencies=_MANAGED)
 async def settle_domain_enrollment_operation(
     domain_id: str,
     operation_id: str,

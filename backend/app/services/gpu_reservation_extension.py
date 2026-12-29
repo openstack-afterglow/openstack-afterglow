@@ -29,6 +29,7 @@ from app.services import (
     identity_roles,
     nova,
     reservation_compute,
+    space_policy,
 )
 from app.services import gpu_reservations as base
 from app.services.work_dispatcher import DispatcherUnavailable, run_native
@@ -354,6 +355,8 @@ async def _apply_on_demand(row: GpuReservation) -> str | None:
 
 
 async def _apply(row: GpuReservation) -> bool:
+    if not await space_policy.allows_deferred_work(row.domain_id):
+        return False
     resident = row.mode == "resident"
     try:
         error_code = await (_apply_resident(row) if resident else _apply_on_demand(row))

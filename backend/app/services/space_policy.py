@@ -83,6 +83,14 @@ def _refuse(kind: SpaceKind) -> None:
         raise HTTPException(403, UNAVAILABLE)
 
 
+async def allows_deferred_work(domain_id: str) -> bool:
+    """A deferred grant/provisioning step cannot proceed without a current classification."""
+    try:
+        return await asyncio.to_thread(domain_space_sync, domain_id) not in RESTRICTED
+    except HTTPException:
+        return False
+
+
 async def require_domain_target(domain_id: str) -> None:
     """The domain a gated feature acts on."""
     _refuse(await asyncio.to_thread(domain_space_sync, domain_id))
@@ -99,7 +107,7 @@ async def require_principal(principal: dict) -> None:
     A browser principal already carries the ``domain_kind`` proven for this request; an MCP
     actor carries only the domain id, which is read here.
     """
-    kind = principal.get("domain_kind")
+    kind = account_spaces.configured_domain_kind(principal.get("domain_id")) or principal.get("domain_kind")
     if kind in _DOMAIN_KINDS:
         _refuse(_DOMAIN_KINDS[kind])
     else:

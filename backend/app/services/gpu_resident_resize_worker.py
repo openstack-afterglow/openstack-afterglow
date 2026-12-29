@@ -24,7 +24,7 @@ from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_resize import GpuResidentResize as Resize
 from app.models.instance_usage_governance import InstanceUsageExtensionRequest as Extension
 from app.services import gpu_reservations as base
-from app.services import gpu_resident, gpu_resident_ssh, mail_delivery, nova
+from app.services import gpu_resident, gpu_resident_ssh, mail_delivery, nova, space_policy
 from app.services import gpu_resident_resize as resize
 from app.services import gpu_resident_resize_guest as guest
 from app.services import gpu_resident_resize_native as native
@@ -544,6 +544,8 @@ STEPS = {
 
 
 async def _one(row, resident, now) -> None:
+    if not await space_policy.allows_deferred_work(resident.domain_id):
+        return
     try:
         async with gpu_resident._resident_connection(resident) as conn:
             await STEPS[row.step](conn, resident, row, now)

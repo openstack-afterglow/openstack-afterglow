@@ -316,3 +316,44 @@ async def test_worker_never_starts_a_booking_of_a_system_space(domain_id, claims
     monkeypatch.setattr(gpu_reservations, "_transition", transition)
     await gpu_reservations._advance_reservation(row, now)
     assert transition.await_count == (1 if claims else 0)
+
+
+@pytest.mark.parametrize(
+    "domain_id,allowed",
+    [("org", True), ("legacy", True), ("accounts-domain", False), ("personal-domain", False), ("unreadable", False)],
+)
+async def test_deferred_work_requires_a_current_ordinary_space(domain_id, allowed):
+    assert await space_policy.allows_deferred_work(domain_id) is allowed
+
+
+@pytest.mark.parametrize("status", ["preempting", "provisioning", "starting", "unknown"])
+async def test_worker_does_not_resume_in_flight_personal_reservation(status, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    row = SimpleNamespace(
+        domain_id="personal-domain", status=status, ends_at=gpu_reservations._db_time(now + timedelta(hours=1))
+    )
+    reconcile = AsyncMock()
+    preempt = AsyncMock()
+    monkeypatch.setattr(gpu_reservations, "_reconcile_instance", reconcile)
+    monkeypatch.setattr(gpu_reservations, "_preempt_previous_reservation", preempt)
+    await gpu_reservations._advance_reservation(row, now)
+    reconcile.assert_not_awaited()
+    preempt.assert_not_awaited()
+
+
+@pytest.mark.parametrize("domain_id", ["personal-domain", "accounts-domain"])
+@pytest.mark.parametrize(
+    "method,suffix,body",
+    [
+        ("GET", "invite-options", None),
+        ("POST", "members", {"user_id": "u", "access": "member"}),
+        ("POST", "default", {"creator_id": "u"}),
+        ("PATCH", "", {"description": "new"}),
+    ],
+)
+async def test_domain_administration_rejected_for_system_domains(domain_id, method, suffix, body):
+    path = f"/domains/{domain_id}" + (f"/{suffix}" if suffix else "")
+    response = await _call(_app(domains.router, _ADMIN), method, path, json=body)
+    assert (response.status_code, response.json()) == (403, {"detail": space_policy.UNAVAILABLE})

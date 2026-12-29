@@ -1491,6 +1491,13 @@ async def _advance_reservation(row: GpuReservation, now: datetime) -> None:
     if row.status == "active" and row.ends_at <= _db_time(now):
         await _claim_end(row, now, "gpu_reservation_ended_instance_left_running")
         return
+    if row.status in {
+        "provisioning",
+        "starting",
+        "unknown",
+        "preempting",
+    } and not await space_policy.allows_deferred_work(row.domain_id):
+        return
     if row.status in {"provisioning", "starting", "unknown"}:
         await _reconcile_instance(row, now)
         return
@@ -1528,7 +1535,7 @@ async def _advance_reservation(row: GpuReservation, now: datetime) -> None:
         return
     # A booking left in a system space stays as data but never starts a server. An unreadable
     # space raises and is retried on the next pass.
-    if await asyncio.to_thread(space_policy.domain_space_sync, row.domain_id) in space_policy.RESTRICTED:
+    if not await space_policy.allows_deferred_work(row.domain_id):
         return
     claimed = await _transition(
         row.reservation_id,

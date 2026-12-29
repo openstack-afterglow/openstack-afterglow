@@ -54,6 +54,7 @@ from app.services import (
     instance_resize,
     nova,
     reservation_compute,
+    space_policy,
 )
 from app.services import (
     gpu_booking_access_window as access_window,
@@ -1958,6 +1959,8 @@ async def _grant(row: GpuReservation, now: datetime, *, pre: bool = False) -> No
             row.reservation_id, {row.status}, "failed", now=now, error_code="gpu_reservation_key_invalid"
         )
         return
+    if not await space_policy.allows_deferred_work(row.domain_id):
+        return
     if gpu_github_keys.checked_recently(row, base._db_time(now)):
         return
     resident = await _read_resident(row.resident_id) if row.resident_id else None
@@ -2140,6 +2143,10 @@ async def resident_tick(*, now: datetime | None = None) -> int:
     for resident in residents:
         completed = False
         try:
+            if resident.status not in gpu_resident_capabilities.LEAVING and not await space_policy.allows_deferred_work(
+                resident.domain_id
+            ):
+                continue
             await _advance_resident(resident, clock)
             # The instance was looked at; a problem with its schedule below does not change that.
             completed = True

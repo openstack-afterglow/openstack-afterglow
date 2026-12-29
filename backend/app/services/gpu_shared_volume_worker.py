@@ -33,6 +33,7 @@ from app.services import (
     gpu_shared_volume_network,
     mail_delivery,
     nova,
+    space_policy,
 )
 from app.services import gpu_shared_volumes as shared
 from app.services.gpu_shared_volumes import LEFT, PREFIX
@@ -729,6 +730,8 @@ async def _member(member, work, now):
     if resident is None or (resident.status != "ready" and not (leaving and resident.instance_id)):
         return
     try:
+        if not leaving and not await space_policy.allows_deferred_work(resident.domain_id):
+            return
         await _advance_member(member, volume, node, resident, work, now, leaving)
     except DispatcherUnavailable:
         raise

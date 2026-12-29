@@ -22,7 +22,7 @@ from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
 from app.services import gpu_booking_access_window as access_window
 from app.services import gpu_reservations as base
-from app.services import gpu_resident_capabilities
+from app.services import gpu_resident_capabilities, space_policy
 from app.services.gpu_vpn_waygate import Rejected, Unknown, Waygate
 from app.services.work_dispatcher import DispatcherUnavailable, checkpoint, run_native
 
@@ -596,6 +596,7 @@ def new_profile(gateway_id: str, user_id: str, resident_ids: list[str], stamp: d
 
 
 async def _one(gateway: GpuVpnGateway, now: datetime, closing: bool) -> None:
+    closing = closing or not await space_policy.allows_deferred_work(gateway.domain_id)
     wg = await _delegated(gateway)
     if wg is None:
         await save(gateway, now, last_error_code="gpu_vpn_delegation_unavailable")
