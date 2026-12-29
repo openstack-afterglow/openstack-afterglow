@@ -2806,9 +2806,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "abae1f6921b2995f0a18d9fb8c1d377506f1e2a39910296b638b1f009a8f1295",
-  "reviewed_at": "2026-12-29T08:47:48Z",
-  "summary": "Release 1.58.40: cancelled bookings, adding an SSH key to a booking, tutorial button"
+  "source_sha256": "a4eb57e600c3cffa04dcfdb930a9d73e87703580b7b8176a53f0b91d2220f449",
+  "reviewed_at": "2026-12-29T10:23:21Z",
+  "summary": "1.58.41 통합: MCP afterglow_reservation_finish(카탈로그 5, key_add는 4 유지)와 개인 공간 기능 제한(space_policy)"
 }
 ```
 <!-- architecture-review:end -->
