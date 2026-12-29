@@ -1209,7 +1209,7 @@ Browser access/refresh 검증은 `jwt_service`의 `algorithms=["HS256"]` 단일 
 
 ### 개인 MCP 연결·공개 리소스
 
-**MCP 예약 카탈로그 (source/local):** SQL 144는 `mcp_delegated_grants.catalogue_version`의 기본값을 1로 두고 새 개인 키 및 OAuth 동의만 2로 발급한다. 갱신은 버전을 바꾸지 않는다. 카탈로그 1의 도구 목록과 커서를 유지하며 `afterglow_capabilities_get`·initialize는 새 기능을 안내한다. 카탈로그 2의 예약 도구는 승인 프로젝트와 현재 native 역할을 확인하고 웹 예약 서비스를 공유한다. 조회에는 다른 사용자의 예약·접속 식별 정보를 내보내지 않으며, 변경은 기존 `mcp:write`, 프로젝트별 작업 동의, 미리보기·확정 및 원장을 거친다. Lumen 내장 기본 위임(`mcp_control_plane/defaults.py`)은 버전을 지정하지 않아 1로 남는다.
+**MCP 예약 카탈로그 (source/local):** SQL 144는 `mcp_delegated_grants.catalogue_version`의 기본값을 1로 두고 새 개인 키 및 OAuth 동의만 2로 발급한다. 갱신은 버전을 바꾸지 않는다. 카탈로그 1의 도구 목록과 커서를 유지하며 `afterglow_capabilities_get`·initialize는 새 기능을 안내한다. 카탈로그 2의 예약 도구는 승인 프로젝트와 현재 native 역할을 확인하고 웹 예약 서비스를 공유한다. 조회에는 다른 사용자의 예약·접속 식별 정보를 내보내지 않으며, 변경은 기존 `mcp:write`, 프로젝트별 작업 동의, 미리보기·확정 및 원장을 거친다. Lumen 내장 기본 위임(`mcp_control_plane/defaults.py`)은 버전을 지정하지 않아 1로 남는다. 카탈로그 4의 `afterglow_reservation_finish`는 `POST /gpu-reservations/{id}/finish`와 같은 `finish_reservation`(본인 예약만, 활동 기록 `gpu.reservation_finish`)을 호출하고 `update` 동의·미리보기·원장을 거친다. 새 개인 키·OAuth 동의는 최신 카탈로그 버전으로 발급한다.
 
 외부 AI → Afterglow의 inbound Streamable HTTP는 `mcp.public_url`이 지정되면 그 URL 자체를 리소스로 사용한다. DMSLAB의 요청 공개 주소는 `https://cloud.dmslab.re.kr/mcp`이며 같은 dashboard host의 `/mcp` exact·`/mcp/` 경계와 `/.well-known/` discovery를 backend로 전달한다. `/mcpevil`과 frontend 동의 화면 `/oauth/mcp/authorize`는 이 routing에 포함하지 않는다. Explicit root resource는 dedicated host에서만 exact `/`·`/oauth/` 경로를 backend로 전달하며 shared web/API host 전체를 빼앗지 않는다. Unset 설정은 기존 public API base의 `/api/v1/mcp`를 따른다. Helm·생성 Kubernetes·Kolla·canonical Compose proxy는 rewrite/credential redirect 없이 이 경계를 보존한다.
 
@@ -2796,9 +2796,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "46037334a6c8d49ee54384f5363aa0074ff6348c8b49c136b958d329be006e5a",
-  "reviewed_at": "2026-12-29T05:39:33Z",
-  "summary": "Hide other users' cancelled bookings from the calendar; drop a removed test path"
+  "source_sha256": "4f6a08fc18da0c62168bc73bf7514c8816f37c22084d78b4919e0a54242eaa0a",
+  "reviewed_at": "2026-12-29T08:48:23Z",
+  "summary": "MCP afterglow_reservation_finish(카탈로그 4): 웹 finish와 같은 finish_reservation 서비스, update 동의·미리보기·원장"
 }
 ```
 <!-- architecture-review:end -->

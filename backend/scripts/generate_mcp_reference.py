@@ -19,6 +19,7 @@ sys.path.insert(0, str(BACKEND))
 
 from app.services.mcp_control_plane import registry  # noqa: E402
 from app.services.mcp_control_plane.catalogue_version import (  # noqa: E402
+    BOOKING_FINISH_FEATURE,
     LATEST_CATALOGUE_VERSION,
     LEGACY_CATALOGUE_VERSION,
     PROJECT_SERVICE_FEATURE,
@@ -419,7 +420,11 @@ def build_reference() -> dict[str, Any]:
         "catalogue": {
             "legacy": LEGACY_CATALOGUE_VERSION,
             "latest": LATEST_CATALOGUE_VERSION,
-            "features": {"2": list(RESERVATION_FEATURES), "3": [PROJECT_SERVICE_FEATURE]},
+            "features": {
+                "2": list(RESERVATION_FEATURES),
+                "3": [PROJECT_SERVICE_FEATURE],
+                "4": [BOOKING_FINISH_FEATURE],
+            },
         },
         "commonErrors": [
             {"id": identity, "applies": applies, "message": message} for identity, applies, message, _ in COMMON_ERRORS

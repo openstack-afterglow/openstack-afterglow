@@ -2,7 +2,7 @@
 	"registryVersion": "2026-12-15.1",
 	"catalogue": {
 		"legacy": 1,
-		"latest": 3,
+		"latest": 4,
 		"features": {
 			"2": [
 				"Find high-performance computing resources and available time slots.",
@@ -11,6 +11,9 @@
 			],
 			"3": [
 				"Manage Drover and Waygate resources and inspect Palimpsest packages and keys."
+			],
+			"4": [
+				"End your own running booking now after preview and confirmation (write consent required)."
 			]
 		}
 	},
@@ -2913,7 +2916,10 @@
 			"errors": [
 				"Availability requires a positive window of at most seven days",
 				"Reservation request refused: booking mode differs from the domain mode",
+				"Reservation request refused: gpu_reservation_already_ended",
 				"Reservation request refused: gpu_reservation_already_started",
+				"Reservation request refused: gpu_reservation_not_active",
+				"Reservation request refused: gpu_reservation_not_started (cancel a booking that has not started)",
 				"Reservation request refused: gpu_resident_not_found",
 				"Reservation request refused: requested extension is not currently available",
 				"Reservation request refused: …",
@@ -3511,6 +3517,96 @@
 								"extension": {
 									"ends_at": "2027-01-02T00:00:00+09:00"
 								},
+								"idempotency_key": "example-20260101-01"
+							}
+						}
+					},
+					"console": "/dashboard/compute/gpu-reservations"
+				},
+				{
+					"name": "afterglow_reservation_finish",
+					"description": "End your own running booking now. Choose its reservation_id from afterglow_reservation_mine_list. A booking of another person is reported as gpu_reservation_not_found. Call without confirmation to preview; after user approval repeat with the same arguments and idempotency_key, adding the returned confirmation.",
+					"effect": "write",
+					"scope": "mcp:write",
+					"operation": "update",
+					"role": "project_member",
+					"servicePermission": null,
+					"serviceFlag": null,
+					"destructive": true,
+					"confirmation": "two_step",
+					"catalogueVersion": 4,
+					"timeoutSeconds": 30,
+					"maxResultBytes": 8192,
+					"params": [
+						{
+							"name": "project_id",
+							"type": "string | null",
+							"required": false,
+							"constraints": [
+								"min length: 1",
+								"max length: 64"
+							]
+						},
+						{
+							"name": "reservation_id",
+							"type": "uuid",
+							"required": true
+						},
+						{
+							"name": "idempotency_key",
+							"type": "string",
+							"required": true,
+							"constraints": [
+								"min length: 8",
+								"max length: 128",
+								"pattern: ^[A-Za-z0-9._:-]{8,128}$"
+							],
+							"description": "Opaque client-generated replay key (8-128 ASCII characters)."
+						},
+						{
+							"name": "confirmation",
+							"type": "string",
+							"required": false,
+							"constraints": [
+								"pattern: ^[0-9a-f]{64}$"
+							],
+							"description": "Omit to preview. After approval, return the confirmation unchanged."
+						}
+					],
+					"results": [
+						{
+							"name": "reservation_id",
+							"type": "string"
+						},
+						{
+							"name": "starts_at",
+							"type": "string"
+						},
+						{
+							"name": "ends_at",
+							"type": "string"
+						},
+						{
+							"name": "gpu_profile",
+							"type": "string | null"
+						},
+						{
+							"name": "gpu_count",
+							"type": "integer"
+						},
+						{
+							"name": "status",
+							"type": "string"
+						}
+					],
+					"example": {
+						"jsonrpc": "2.0",
+						"id": 1,
+						"method": "tools/call",
+						"params": {
+							"name": "afterglow_reservation_finish",
+							"arguments": {
+								"reservation_id": "00000000-0000-0000-0000-000000000000",
 								"idempotency_key": "example-20260101-01"
 							}
 						}

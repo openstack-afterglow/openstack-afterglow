@@ -1,0 +1,2 @@
+- [x] Tool, preview and catalogue version 4
+- [x] Tests, MCP reference, docs, CHANGELOG, architecture stamp

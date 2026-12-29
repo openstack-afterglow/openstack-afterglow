@@ -291,3 +291,120 @@ async def test_extend_previews_own_booking_and_rejects_changed_arguments(actor_c
     with pytest.raises(ValueError, match="not_found"):
         await transport._call_tool(name, args)
     extend.assert_awaited_once()
+
+
+def test_finish_is_only_in_catalogue_4_and_needs_write_update_consent():
+    name = "afterglow_reservation_finish"
+    entry = registry.entry_by_name(name)
+    assert (entry.operation, entry.minimum_scope, entry.destructive) == ("update", "mcp:write", True)
+    writer = _principal(manage=True)
+    for version in (1, 2, 3):
+        assert entry not in registry.enabled_entries(replace(writer, catalogue_version=version))
+    assert entry in registry.enabled_entries(replace(writer, catalogue_version=4))
+    assert entry not in registry.enabled_entries(replace(_principal(), catalogue_version=4))
+
+
+def _finish_row(**changes):
+    now = floor_to_step(datetime.now(UTC))
+    return {
+        "reservation_id": str(uuid4()),
+        "mode": "on_demand",
+        "status": "active",
+        "instance_id": "server",
+        "starts_at": (now - timedelta(hours=1)).isoformat(),
+        "ends_at": (now + timedelta(hours=1)).isoformat(),
+        "gpu_count": 1,
+        "gpu_profile": None,
+        "revision": "initial",
+        **changes,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "changes,refusal",
+    [
+        ({}, None),
+        ({"status": "starting"}, None),
+        # The service accepts these; a resident instance ID may be hidden from the preview.
+        ({"mode": "resident", "instance_id": None}, None),
+        ({"mode": "resident", "status": "scheduled", "instance_id": None}, None),
+        ({"status": "completed"}, "already_ended"),
+        ({"status": "cancelled"}, "already_ended"),
+        ({"status": "failed"}, "already_ended"),
+        ({"status": "scheduled", "starts_at": "2099-01-01T00:00:00+00:00"}, "not_started"),
+        ({"status": "scheduled", "instance_id": None}, "not_active"),
+        ({"instance_id": None}, "not_active"),
+        ({"status": "provisioning"}, "not_active"),
+    ],
+)
+async def test_finish_preview_explains_what_cannot_be_ended(actor_connection, monkeypatch, changes, refusal):
+    row = _finish_row(**changes)
+    monkeypatch.setattr(tools.gpu_resident_status, "own_reservation", AsyncMock(return_value=row))
+    context = registry.ConsumerCloudContext(_principal(manage=True))
+    args = tools.BookingId(reservation_id=row["reservation_id"])
+    if refusal:
+        with pytest.raises(ValueError, match=f"gpu_reservation_{refusal}"):
+            await tools._finish_preview(context, args)
+    else:
+        preview = await tools._finish_preview(context, args)
+        assert (preview.destructive, preview.fingerprint) == (True, "initial")
+
+
+@pytest.mark.asyncio
+async def test_finish_refuses_other_bookings_and_project_readers(monkeypatch):
+    roles = ["member"]
+
+    @asynccontextmanager
+    async def connection(_):
+        yield SimpleNamespace(_afterglow_domain_id="domain", _afterglow_username="user", _afterglow_roles=roles)
+
+    monkeypatch.setattr(registry.ConsumerCloudContext, "openstack_connection", connection)
+    own = AsyncMock(side_effect=HTTPException(404, "gpu_reservation_not_found"))
+    monkeypatch.setattr(tools.gpu_resident_status, "own_reservation", own)
+    finish = AsyncMock(side_effect=HTTPException(404, "gpu_reservation_not_found"))
+    monkeypatch.setattr(tools.gpu_reservations, "finish_reservation", finish)
+    context = registry.ConsumerCloudContext(_principal(manage=True))
+    args = tools.BookingId(reservation_id=str(uuid4()))
+    for call in (tools._finish_preview, tools._finish):
+        with pytest.raises(ValueError, match="gpu_reservation_not_found"):
+            await call(context, args)
+    own.reset_mock()
+    finish.reset_mock()
+    roles[:] = ["reader"]
+    for call in (tools._finish_preview, tools._finish):
+        with pytest.raises(ValueError, match="request_denied"):
+            await call(context, args)
+    own.assert_not_awaited()
+    finish.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_finish_confirms_then_calls_the_web_service_once(actor_connection, monkeypatch):
+    row = _finish_row()
+    principal = replace(_principal(manage=True), catalogue_version=4)
+    monkeypatch.setattr(tools.gpu_resident_status, "own_reservation", AsyncMock(return_value=row))
+    finish = AsyncMock(return_value={**row, "status": "completed"})
+    monkeypatch.setattr(tools.gpu_reservations, "finish_reservation", finish)
+    bind = AsyncMock(side_effect=lambda principal, project, *, operation: principal)
+    monkeypatch.setattr(registry, "resolve_principal_target", bind)
+    claim = AsyncMock(return_value=SimpleNamespace(state="claimed", invocation_id="invocation"))
+    monkeypatch.setattr(transport, "claim_mutation", claim)
+    monkeypatch.setattr(transport, "fail_pre_dispatch", AsyncMock())
+    monkeypatch.setattr(transport, "authorize_mutation_dispatch", AsyncMock(return_value=principal))
+    complete = AsyncMock()
+    monkeypatch.setattr(transport, "complete_mutation", complete)
+    monkeypatch.setattr(registry, "_refuse_held_resources", AsyncMock())
+    monkeypatch.setattr(transport, "current_principal", lambda: principal)
+    name = "afterglow_reservation_finish"
+    args = {"reservation_id": row["reservation_id"], "idempotency_key": "test-000001"}
+    preview = await transport._call_tool(name, args)
+    claim.assert_not_called()
+    finish.assert_not_called()
+    result = await transport._call_tool(name, {**args, "confirmation": preview["confirmation"]})
+    assert result["status"] == "completed"
+    finish.assert_awaited_once()
+    assert finish.await_args.args[2] == row["reservation_id"]
+    claim.assert_awaited_once()
+    assert complete.await_args.kwargs["result"] == result
+    assert all(call.kwargs["operation"] == "update" for call in bind.await_args_list)
