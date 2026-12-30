@@ -11,6 +11,7 @@
 	"items.gnocchi": "Perkhidmatan Gnocchi",
 	"items.infrastructureTopology": "Topologi infrastruktur",
 	"items.trafficAnalytics": "Analisis trafik",
+	"items.instanceTraffic": "Trafik instans",
 	"items.loginMonitoring": "Log masuk & sesi",
 	"items.applicationCredentials": "Bukti kelayakan aplikasi",
 	"items.userCredentials": "Bukti kelayakan pengguna",

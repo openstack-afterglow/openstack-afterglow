@@ -93,6 +93,7 @@ const ROUTE_LABEL_KEYS: Record<string, NavMessage> = {
   'user-credentials': 'items.userCredentials',
   'infrastructure-topology': 'items.infrastructureTopology',
   traffic: 'items.trafficAnalytics',
+  'instance-traffic': 'items.instanceTraffic',
   logins: 'items.loginMonitoring',
   announcements: 'routes.announcements',
 };

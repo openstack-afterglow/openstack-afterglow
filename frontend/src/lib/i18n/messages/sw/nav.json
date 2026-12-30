@@ -11,6 +11,7 @@
 	"items.gnocchi": "Huduma ya Gnocchi",
 	"items.infrastructureTopology": "Topolojia ya miundombinu",
 	"items.trafficAnalytics": "Uchanganuzi wa trafiki",
+	"items.instanceTraffic": "Trafiki ya instance",
 	"items.loginMonitoring": "Kuingia na vipindi",
 	"items.applicationCredentials": "Vitambulisho vya programu",
 	"items.userCredentials": "Vitambulisho vya mtumiaji",

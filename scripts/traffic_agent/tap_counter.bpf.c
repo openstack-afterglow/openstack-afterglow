@@ -45,7 +45,7 @@ struct value {
 struct port {
 	__u8 mac[6];
 	__u16 pad;
-	__u32 entries[2];
+	__u32 entries; /* new keys since the agent last took the counters */
 };
 
 struct state {
@@ -225,8 +225,8 @@ static __always_inline int count(struct __sk_buff *skb, int to_instance)
 
 	__u32 active = state->active & 1;
 	struct value *value = lookup(active, &key);
-	if (!value && port->entries[active] < PORT_QUOTA) {
-		__sync_fetch_and_add(&port->entries[active], 1);
+	if (!value && port->entries < PORT_QUOTA) {
+		__sync_fetch_and_add(&port->entries, 1);
 		insert(active, &key);
 		value = lookup(active, &key);
 	}
@@ -285,7 +285,10 @@ int to_instance(struct __sk_buff *skb)
 SEC("socket")
 int tap_counter(struct __sk_buff *skb)
 {
-	return count(skb, skb->pkt_type == PACKET_OUTGOING);
+	/* Two copies with constant offsets: without CAP_PERFMON the verifier refuses variable pointer arithmetic. */
+	if (skb->pkt_type == PACKET_OUTGOING)
+		return count(skb, 1);
+	return count(skb, 0);
 }
 #endif
 

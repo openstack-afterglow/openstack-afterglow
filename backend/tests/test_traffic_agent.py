@@ -45,7 +45,7 @@ def test_shipped_bytecode_was_built_from_the_reviewed_source():
     assert built["source_sha256"] == hashlib.sha256(source).hexdigest(), "run scripts/traffic_agent/build.sh"
     program = built["programs"]["tap_counter"]
     assert {name for _, name in program["relocations"]} == set(bpf.MAPS)
-    assert (bpf.KEY.size, bpf.VALUE.size, bpf.PORT.size) == (28, 56, 16)
+    assert (bpf.KEY.size, bpf.VALUE.size, bpf.PORT.size) == (28, 56, 12)
 
 
 def test_folding_keeps_every_sum_and_every_large_or_noisy_peer(tmp_path):

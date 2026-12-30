@@ -29,8 +29,9 @@ c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain("/etc/afterglow-t
 s.socket = c.wrap_socket(s.socket, server_side=True); s.serve_forever()
 P
 pkill -f /tmp/receiver.py; python3 /tmp/receiver.py & receiver=$!
-systemctl daemon-reload; systemctl restart afterglow-traffic-agent; sleep 12
+systemctl daemon-reload; systemctl reset-failed afterglow-traffic-agent; systemctl restart afterglow-traffic-agent; sleep 12
 pid=$(systemctl show -p MainPID --value afterglow-traffic-agent)
+[ "$pid" -gt 1 ] || { journalctl -u afterglow-traffic-agent --no-pager | tail -5; kill $receiver; exit 1; }
 echo "user: $(ps -o user= -p "$pid")"; grep -E 'CapEff|NoNewPrivs' /proc/"$pid"/status; ss -lntup | grep -c "pid=$pid" || true
 # A marker payload in both directions, for three minutes, next to a steady ping.
 ip netns exec b sh -c 'while :; do head -c 200000 /dev/zero | tr "\0" "T" | sed "s/^/TARSUS-SECRET-PAYLOAD/" | nc -l -q1 8080 >/dev/null; done' & server=$!
@@ -56,7 +57,7 @@ grep -E 'VmRSS|VmHWM' /proc/"$pid"/status
 systemctl show -p CPUUsageNSec -p MemoryCurrent -p MemoryPeak -p ActiveEnterTimestamp afterglow-traffic-agent; date
 echo '--- kill -9'; kill -9 "$pid"; sleep 1; grep -c . /proc/net/packet; bpftool prog show | grep -c ag_tap || true
 wait $ping; tail -2 /tmp/ping.txt
-echo '--- off file'; systemctl restart afterglow-traffic-agent; sleep 11; bpftool prog show | grep -c ag_tap
+echo '--- off file'; systemctl reset-failed; systemctl restart afterglow-traffic-agent; sleep 11; bpftool prog show | grep -c ag_tap
 touch /etc/afterglow-traffic/off; sleep 11; echo "programs after off: $(bpftool prog show | grep -c ag_tap)"
 echo "reports: $(wc -l </tmp/reports.jsonl) lines, $(wc -c </tmp/reports.jsonl) bytes"; tail -1 /tmp/reports.jsonl | cut -c1-900
 journalctl -u afterglow-traffic-agent --no-pager | tail -8

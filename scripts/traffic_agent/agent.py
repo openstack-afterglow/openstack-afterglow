@@ -312,7 +312,7 @@ class Agent:
                     self.counter.delete("ports", struct.pack("=I", index))
 
     def arm(self, index: int, mac: str) -> None:
-        self.counter.update("ports", struct.pack("=I", index), bpf.PORT.pack(bytes.fromhex("00" + mac), 0, 0))
+        self.counter.update("ports", struct.pack("=I", index), bpf.PORT.pack(bytes.fromhex("00" + mac), 0))
 
     def detach(self) -> None:
         for _, handle in self.taps.values():

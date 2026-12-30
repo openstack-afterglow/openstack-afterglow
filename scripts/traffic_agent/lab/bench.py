@@ -57,7 +57,7 @@ class Mode:
                 to_instance = counter._load(built["programs"]["to_instance"], "GPL", 3)
             for tap, mac in TAPS.items():
                 index = int(Path("/sys/class/net/%s/ifindex" % tap).read_text())
-                counter.update("ports", struct.pack("=I", index), bpf.PORT.pack(bytes.fromhex(mac.replace(":", "")), 0, 0))
+                counter.update("ports", struct.pack("=I", index), bpf.PORT.pack(bytes.fromhex(mac.replace(":", "")), 0))
                 if tc:
                     for program, where in ((counter.program, 46), (to_instance, 47)):
                         self.handles.append(bpf._bpf(28, struct.pack("=IIII", program, index, where, 0)))

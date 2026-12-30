@@ -23,7 +23,7 @@ SYSCALL = {"x86_64": 321, "aarch64": 280}
 
 KEY = struct.Struct("=IBBBxHxx16s")
 VALUE = struct.Struct("=4Q6I")
-PORT = struct.Struct("=6sxxII")
+PORT = struct.Struct("=6sxxI")
 STATE = struct.Struct("=II")
 DETAIL_ENTRIES = 16384
 # name: type, key bytes, value bytes, entries. Must match tap_counter.bpf.c.

@@ -43,6 +43,7 @@ export const ADMIN_ALLOWED_PATHS = [
 	'/admin/application-credentials',
 	'/admin/secrets',
 	'/admin/monitoring',
+	'/admin/monitoring/instance-traffic',
 	'/admin/services',
 	'/admin/users',
 	'/admin/quotas',
