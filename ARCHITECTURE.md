@@ -2816,8 +2816,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ad7de8e139a33af754b97ed646530c96e372f634d6b75ea3a9600cb96f645232",
-  "reviewed_at": "2026-12-30T03:48:06Z",
+  "source_sha256": "2952edff5fdf312c4a3c4c6bbeba1a4c8b4c47a9e71899a697bc1c138b711353",
+  "reviewed_at": "2026-12-30T04:28:43Z",
   "summary": "Dependency security upgrades: SvelteKit 3 migration and patched Python/npm locks"
 }
 ```
