@@ -805,5 +805,21 @@
 	"tours.gpuVolume.step4.title": "Nama, saiz dan persetujuan",
 	"tours.gpuVolume.step4.description": "Tetapkan nama dan saiz, setuju bahawa volum berpindah ke projek tika semasa tempahan, kemudian ciptakannya. Ini data contoh, jadi tiada volum sebenar dicipta.",
 	"tours.gpuVolume.step5.title": "Gunakan laluan dan selesai",
-	"tours.gpuVolume.step5.description": "Apabila sedia, simpan fail dalam laluan ~/data yang ditunjukkan di sini. Apabila tempahan tamat, volum ditanggalkan dan kembali ke projek ini. Untuk menggunakan data yang sama pada beberapa tika, klonkannya di halaman volum."
+	"tours.gpuVolume.step5.description": "Apabila sedia, simpan fail dalam laluan ~/data yang ditunjukkan di sini. Apabila tempahan tamat, volum ditanggalkan dan kembali ke projek ini. Untuk menggunakan data yang sama pada beberapa tika, klonkannya di halaman volum.",
+	"tours.volumeClone.label": "Klon volum",
+	"tours.volumeClone.summary": "Buat satu salinan bagi setiap pelayan.",
+	"tours.volumeClone.step1.title": "Pilih volum asal",
+	"tours.volumeClone.step1.description": "Buka menu tindakan volum asal dan pilih Klon. Tanggalkannya dahulu jika anda memerlukan salinan yang tepat.",
+	"tours.volumeClone.step2.title": "Tetapkan nama dan saiz",
+	"tours.volumeClone.step2.description": "Tetapkan nama dan saiz salinan. Saiznya tidak boleh lebih kecil daripada volum asal. Apabila anda memilih Klon, salinan menggunakan kuota.",
+	"tours.volumeClone.step3.title": "Lampirkan satu salinan pada setiap pelayan",
+	"tours.volumeClone.step3.description": "Apabila salinan tersedia, lampirkannya pada satu pelayan. Buat klon lain bagi setiap pelayan tambahan. Perubahan pada salinan tidak sampai ke volum asal.",
+	"tours.instanceTraffic.label": "Lihat trafik instans",
+	"tours.instanceTraffic.summary": "Lihat trafik, alamat IP lawan dan port bagi instans serta rangkaian anda.",
+	"tours.instanceTraffic.step1.title": "Sasaran dan tempoh",
+	"tours.instanceTraffic.step1.description": "Pilih rangkaian atau instans, tempoh dan penapis. Hanya instans projek anda ditunjukkan.",
+	"tours.instanceTraffic.step2.title": "Ringkasan",
+	"tours.instanceTraffic.step2.description": "Trafik dan cubaan sambungan. Peningkatan mendadak sambungan tidak berjawab boleh bermaksud kegagalan perkhidmatan atau imbasan port.",
+	"tours.instanceTraffic.step3.title": "Trafik mengikut masa",
+	"tours.instanceTraffic.step3.description": "Pecahkan mengikut arah, versi IP, protokol atau dalaman dan luaran. Pilih alamat atau port dalam senarai di bawah untuk melihat item itu sahaja."
 }

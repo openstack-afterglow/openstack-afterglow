@@ -11,6 +11,7 @@
 	"items.gnocchi": "Gnocchi サービス",
 	"items.infrastructureTopology": "インフラトポロジー",
 	"items.trafficAnalytics": "アクセストラフィック分析",
+	"items.instanceTraffic": "インスタンストラフィック",
 	"items.loginMonitoring": "ログインとセッション",
 	"items.applicationCredentials": "アプリケーション資格情報",
 	"items.userCredentials": "ユーザー資格情報",

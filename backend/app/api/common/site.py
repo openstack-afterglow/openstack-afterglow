@@ -30,6 +30,7 @@ class SiteServicesResponse(BaseModel):
     chat: bool
     mcp: bool
     palimpsest: bool
+    network_traffic: bool = False
 
 
 class PublicSiteConfigResponse(BaseModel):

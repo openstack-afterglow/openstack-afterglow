@@ -25,6 +25,7 @@ from app.models.auth_settings import AuthSettings
 from app.models.infrastructure_fabric import FabricSettings
 from app.models.infrastructure_topology import HostObserverIdentity, HostPeerProbeTarget, validate_topology_settings
 from app.models.instance_usage import aware_timestamp
+from app.models.network_traffic import NetworkTrafficSettings
 from app.models.traffic_analytics import TrafficAnalyticsSettings
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -145,6 +146,9 @@ def _load_toml() -> dict:
     flat["ceph_rbd_cluster_fsid"] = ceph.get("rbd_cluster_fsid", "")
     flat["ceph_rbd_command_timeout_seconds"] = ceph.get("rbd_command_timeout_seconds", 30)
     flat["ceph_rbd_volume_pools"] = dict(ceph.get("rbd_volume_pools", {}) or {})
+    flat["ceph_fence_keyring_path"] = ceph.get("fence_keyring_path", "")
+    flat["ceph_fence_client_name"] = ceph.get("fence_client_name", "client.afterglow-fence")
+    flat["ceph_fence_pool"] = ceph.get("fence_pool", "")
     flat["os_service_project_id"] = ost.get("service_project_id", "")
 
     app = data.get("app", {})
@@ -329,6 +333,7 @@ def _load_toml() -> dict:
         for key, value in data.get("traffic_analytics", {}).items()
         if key not in {"frontend_ingest_url", "peer_is_socket"}
     }
+    flat["network_traffic"] = data.get("network_traffic", {})
     flat["prometheus_base_url"] = mon.get("prometheus_base_url", "http://prometheus:9090")
     flat["prometheus_username"] = mon.get("prometheus_username", "")
     flat["prometheus_password"] = mon.get("prometheus_password", "")
@@ -571,6 +576,10 @@ class Settings(BaseSettings):
     ceph_rbd_cluster_fsid: str = ""
     ceph_rbd_command_timeout_seconds: int = 30
     ceph_rbd_volume_pools: dict[str, str] = Field(default_factory=dict)
+    # Cuts a stalled member of a shared volume off. Without it shared volumes stay refused, whatever the switch says.
+    ceph_fence_keyring_path: str = ""
+    ceph_fence_client_name: str = "client.afterglow-fence"
+    ceph_fence_pool: str = ""
 
     # 앱 설정
     backend_port: int = 8000
@@ -739,6 +748,7 @@ class Settings(BaseSettings):
     monitoring_infrastructure_topology_retention_seconds: int = Field(default=3600, ge=300, le=86400)
     monitoring_infrastructure_fabric: FabricSettings = Field(default_factory=FabricSettings)
     traffic_analytics: TrafficAnalyticsSettings = Field(default_factory=TrafficAnalyticsSettings)
+    network_traffic: NetworkTrafficSettings = Field(default_factory=NetworkTrafficSettings)
 
     # Opt-in structural diagnostics, separate from durable business audit.
     experience_enabled: bool = False
@@ -1036,6 +1046,14 @@ class Settings(BaseSettings):
         )
         if any(ceph_paths) and not all(ceph_paths):
             raise ValueError("[ceph] rbd_conf_path와 rbd_keyring_path는 함께 설정하거나 모두 비워야 합니다")
+
+        if bool(self.ceph_fence_keyring_path.strip()) != bool(self.ceph_fence_pool.strip()):
+            raise ValueError("[ceph] fence_keyring_path와 fence_pool은 함께 설정하거나 모두 비워야 합니다")
+        if self.ceph_fence_keyring_path.strip() and (
+            re.fullmatch(r"client\.[A-Za-z0-9._-]{1,64}", self.ceph_fence_client_name) is None
+            or re.fullmatch(r"[A-Za-z0-9._-]{1,64}", self.ceph_fence_pool) is None
+        ):
+            raise ValueError("[ceph] fence_client_name 또는 fence_pool이 유효하지 않습니다")
 
         if self.ceph_rbd_enabled:
             if not self.ceph_rbd_cluster_fsid.strip() or not self.ceph_rbd_volume_pools:

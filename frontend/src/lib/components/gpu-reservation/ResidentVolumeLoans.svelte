@@ -6,6 +6,7 @@
 	import SelectInput from '$lib/components/ui/SelectInput.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/gpu-resident';
+	import { t as tv } from '$lib/i18n/ns/volume';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { getStatusLabel } from '$lib/config/statusColors';
 	import type { Volume } from '$lib/types/volume';
@@ -60,6 +61,9 @@
 	let several = $state(false);
 	let choices = $state<Volume[] | null>(null);
 	let choicesError = $state(false);
+	let clone = $state(false);
+	let cloneAccepted = $state(false);
+	let cloneStage = $state('');
 	let chosen = $state('');
 	let dialogError = $state('');
 	let number = $derived(new Intl.NumberFormat(intlLocale()));
@@ -67,8 +71,11 @@
 	let attached = $derived(Boolean(choice?.attachments.length));
 	const shared = $derived(choice?.multiattach === true && !sharedWrites);
 	const sizeValid = $derived(/^\d+$/.test(newSize.trim()) && Number(newSize) >= 1 && Number(newSize) <= 16384);
+	// A copy for this server alone. The original stays where it is, even while another instance uses it.
+	const cloneInUse = $derived(choice?.status === 'in-use');
+	const cloneReady = $derived(choice?.status === 'available' || (cloneInUse && cloneAccepted));
 	const complete = $derived((sameProject || consent) && !sending
-		&& (form === 'create' ? Boolean(newName.trim()) && sizeValid && (!several || sharedWrites) : Boolean(choice) && !attached && !shared));
+		&& (form === 'create' ? Boolean(newName.trim()) && sizeValid && (!several || sharedWrites) : Boolean(choice) && !shared && (clone ? cloneReady : !attached)));
 	const formTitle = $derived(form === 'create' ? t('loans.newVolume') : t('loans.borrow'));
 	const modeText = (volume: Volume) => volume.multiattach === true ? t('loans.several')
 		: volume.multiattach === false ? t('loans.single') : t('loans.modeUnknown');
@@ -138,6 +145,11 @@
 			case 'gpu_volume_loan_create_unconfirmed': return t('loans.createUnconfirmed');
 			case 'gpu_volume_loan_created_not_attached': return t('loans.createdNotAttached');
 			case 'gpu_volume_loan_create_failed': return t('loans.createFailed');
+			case 'gpu_volume_loan_clone_unready': return t('loans.cloneUnready');
+			case 'volume_clone_state': case 'volume_clone_in_use': return tv('cloneModal.state');
+			case 'volume_clone_quota': return tv('cloneModal.quota');
+			case 'volume_clone_quota_unavailable': return tv('cloneModal.quotaUnavailable');
+			case 'volume_clone_unconfirmed': return tv('cloneModal.unconfirmed');
 			case 'gpu_volume_loan_not_new': return t('loans.notNew');
 			case 'gpu_volume_loan_permission': return t('loans.permission');
 			case 'gpu_volume_loan_multiattach': return t('loans.multiattach');
@@ -200,6 +212,7 @@
 		chosen = '';
 		consent = false;
 		several = false;
+		clone = cloneAccepted = false;
 		dialogError = '';
 		open = true;
 		if (next === 'attach') void loadChoices(active);
@@ -218,6 +231,28 @@
 		}
 	}
 
+	/** Clones the chosen volume and waits until it can be attached. The copy belongs to the user's project. */
+	async function copyOf(scope: Scope, source: Volume): Promise<string> {
+		const opts = { signal: scope.controller.signal };
+		cloneStage = tv('cloneModal.accepted', { name: source.name || source.id });
+		const name = `${(source.name || source.id.slice(0, 8)).slice(0, 240)}-copy`;
+		const copy = await api.post<Volume>(`/api/v1/volumes/${encodeURIComponent(source.id)}/clone`,
+			{ name, size_gb: source.size, allow_in_use: source.status === 'in-use' && cloneAccepted }, scope.token, scope.projectId, { ...opts, replayOnUnauthorized: false });
+		// From here on the copy exists: a second try must attach it, not make another one.
+		clone = false;
+		choices = [copy, ...(choices ?? []).filter(volume => volume.id !== copy.id)];
+		chosen = copy.id;
+		cloneStage = t('loans.cloning', { name });
+		let current = copy;
+		for (let tries = 0; current.status !== 'available'; tries += 1) {
+			if (current.status === 'error' || tries >= 150) throw new ApiError(409, 'gpu_volume_loan_clone_unready');
+			await new Promise(resolve => setTimeout(resolve, 4000));
+			if (scope.controller.signal.aborted) return copy.id;
+			current = await api.get<Volume>(`/api/v1/volumes/${encodeURIComponent(copy.id)}`, scope.token, scope.projectId, { ...opts, refresh: true });
+		}
+		return copy.id;
+	}
+
 	async function send(row?: Loan) {
 		const scope = active;
 		if (!scope || sending || (!row && !complete)) return;
@@ -230,7 +265,7 @@
 				? await api.post<Loan>(`${scope.path}/${encodeURIComponent(row.id)}/release`, {}, scope.token, scope.projectId, opts)
 				: form === 'create'
 					? await api.post<Loan>(`${scope.path}/new`, { name: newName.trim(), size_gb: Number(newSize), multiattach: several, accept_transfer: consent }, scope.token, scope.projectId, opts)
-					: await api.post<Loan>(scope.path, { volume_id: chosen, accept_transfer: consent }, scope.token, scope.projectId, opts);
+					: await api.post<Loan>(scope.path, { volume_id: clone && choice ? await copyOf(scope, choice) : chosen, accept_transfer: consent }, scope.token, scope.projectId, opts);
 			if (scope.controller.signal.aborted) return;
 			loans = [saved, ...loans.filter(existing => existing.id !== saved.id)];
 			if (!row) { open = false; newName = ''; }
@@ -245,6 +280,7 @@
 			if (embedded && !row && form === 'create') void loadChoices(scope);
 		} finally {
 			if (!scope.controller.signal.aborted) sending = false;
+			cloneStage = '';
 		}
 	}
 
@@ -387,7 +423,18 @@
 					{/each}
 				</SelectInput>
 			</Field>
-			{#if attached}<Alert tone="danger">{t('loans.attached')}</Alert>
+			{#if choice && !shared}
+				<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" bind:checked={clone} disabled={sending} />{t('loans.useClone')}</label>
+				{#if clone}
+					<p class="text-sm text-ink-2">{t('loans.useCloneHelp')}</p>
+					{#if cloneInUse}
+						<Alert tone="warning">{tv('cloneModal.inUse')}</Alert>
+						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" bind:checked={cloneAccepted} disabled={sending} />{tv('cloneModal.acceptInUse')}</label>
+					{/if}
+				{/if}
+			{/if}
+			{#if cloneStage}<p class="text-sm text-ink-2" role="status">{cloneStage}</p>{/if}
+			{#if attached && !clone}<Alert tone="danger">{t('loans.attached')}</Alert>
 			{:else if shared}<Alert tone="danger">{t('loans.severalUnavailable')}</Alert>{/if}
 		{/if}
 		<Alert tone={sameProject ? 'info' : 'warning'}><p>{quotaNotice}</p></Alert>

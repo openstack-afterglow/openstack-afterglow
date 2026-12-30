@@ -19,6 +19,7 @@ _SAMPLED_OPERATIONS = frozenset(
         ("GET", "/api/v1/monitoring/host-observations/{host_id}/jobs"),
         ("HEAD", "/api/v1/monitoring/host-observations/{host_id}/jobs"),
         ("POST", "/api/v1/monitoring/host-observations/{host_id}/reports"),
+        ("POST", "/api/v1/monitoring/network-traffic/nodes/{host_id}"),
     }
 )
 _SAMPLE_SECONDS = 60.0

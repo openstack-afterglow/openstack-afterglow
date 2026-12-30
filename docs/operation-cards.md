@@ -117,7 +117,7 @@
 | `^/api/v1/(?:admin/)?projects/[^/]+/(?:members\|owner\|display-name\|ownership-transfer\|sync-monitoring-sg)(?:/\|$)` | people and permissions: complete at once, and the page says so |
 | `^/api/v1/chat(?:/\|$)` | chat and model work show their progress in the conversation or studio |
 | `^/api/v1/(?:announcements\|admin/announcements\|admin/email\|admin/notion\|tutorials\|activity\|site-config\|monitoring)(?:/\|$)` | messages, settings and records: no cloud resource |
-| `^/api/v1/admin/(?:resource-policies\|runtime-settings\|quotas\|gpu-quotas\|personal-project-quotas\|compute-policy\|key-manager\|gpu-devices\|flavor-automation\|worker-runtime\|telemetry\|physical-paths\|infrastructure-topology)(?:/\|$)` | settings, limits and catalogues: complete at once, and the page says so |
+| `^/api/v1/admin/(?:resource-policies\|runtime-settings\|quotas\|gpu-quotas\|personal-project-quotas\|compute-policy\|key-manager\|gpu-devices\|flavor-automation\|worker-runtime\|telemetry\|physical-paths\|infrastructure-topology\|network-traffic)(?:/\|$)` | settings, limits and catalogues: complete at once, and the page says so |
 | `^/api/v1/admin/flavors/[^/]+/(?:access\|extra-specs\|frontend-visibility\|usage-schedule-requirement)(?:/\|$)` | settings of a flavor: complete at once in an open dialog |
 | `^/api/v1/admin/hypervisors/[^/]+/removal-check$` | only checks |
 | `^/api/v1/palimpsest/builds/dockerfile/(?:fetch-url\|lint\|plan)$` | only checks or reads |

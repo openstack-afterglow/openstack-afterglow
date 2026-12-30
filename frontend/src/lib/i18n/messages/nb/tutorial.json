@@ -805,5 +805,21 @@
 	"tours.gpuVolume.step4.title": "Navn, størrelse og samtykke",
 	"tours.gpuVolume.step4.description": "Angi navn og størrelse, godta at volumet flyttes til instansens prosjekt under reservasjonen, og opprett det. Dette er eksempeldata, så det lages ikke noe ekte volum.",
 	"tours.gpuVolume.step5.title": "Bruk banen og avslutt",
-	"tours.gpuVolume.step5.description": "Når volumet er klart, lagrer du filer i ~/data-banen som vises her. Når reservasjonen slutter, kobles volumet fra og kommer tilbake til dette prosjektet. Klon det på volumsiden for å bruke de samme dataene på flere instanser."
+	"tours.gpuVolume.step5.description": "Når volumet er klart, lagrer du filer i ~/data-banen som vises her. Når reservasjonen slutter, kobles volumet fra og kommer tilbake til dette prosjektet. Klon det på volumsiden for å bruke de samme dataene på flere instanser.",
+	"tours.volumeClone.label": "Klon et volum",
+	"tours.volumeClone.summary": "Lag én kopi til hver server.",
+	"tours.volumeClone.step1.title": "Velg originalen",
+	"tours.volumeClone.step1.description": "Åpne handlingsmenyen for originalen og velg Klon. Koble den fra først hvis du trenger en nøyaktig kopi.",
+	"tours.volumeClone.step2.title": "Angi navn og størrelse",
+	"tours.volumeClone.step2.description": "Angi navn og størrelse for kopien. Den kan ikke være mindre enn originalen. Når du velger Klon, bruker kopien kvote.",
+	"tours.volumeClone.step3.title": "Koble én kopi til hver server",
+	"tours.volumeClone.step3.description": "Når kopien er tilgjengelig, kobler du den til én server. Lag en ny klon for hver ekstra server. Endringer i en kopi overføres ikke til originalen.",
+	"tours.instanceTraffic.label": "Vis instanstrafikk",
+	"tours.instanceTraffic.summary": "Se trafikk, motpartsadresser og porter for instansene og nettverkene dine.",
+	"tours.instanceTraffic.step1.title": "Mål og periode",
+	"tours.instanceTraffic.step1.description": "Velg et nettverk eller en instans, en periode og filtre. Bare instanser i prosjektet ditt vises.",
+	"tours.instanceTraffic.step2.title": "Sammendrag",
+	"tours.instanceTraffic.step2.description": "Trafikk og tilkoblingsforsøk. En plutselig økning i ubesvarte tilkoblinger kan bety en tjenestefeil eller en portskanning.",
+	"tours.instanceTraffic.step3.title": "Trafikk over tid",
+	"tours.instanceTraffic.step3.description": "Del opp etter retning, IP-versjon, protokoll eller internt og eksternt. Velg en adresse eller port i listene under for å se bare den."
 }

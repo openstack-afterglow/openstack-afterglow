@@ -1,50 +1,31 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/topology';
-	import type { Node, Workbench } from './model';
-	let { model, active, name, kind, choose }: {
-		model: Workbench; active: string; name: (node: Node) => string; kind: (node: Node) => string;
-		choose: (node: Node) => void;
+	import DeviceIcon from './DeviceIcon.svelte';
+	import type { Kind, Node, Workbench } from './model';
+	let { model, active, hits, name, kind, owner, choose }: {
+		model: Workbench; active: string; /** Search results, or null while nothing is searched. */ hits: Node[] | null;
+		name: (node: Node) => string; kind: (node: Node) => string; owner: (node: Node) => string; choose: (node: Node) => void;
 	} = $props();
-	let query = $state('');
-	let opened = $state<Record<string, boolean>>({});
-	const hits = $derived.by(() => {
-		const term = query.trim().toLowerCase();
-		return term ? [...model.nodes.values()].filter(n => [name(n), n.detail, n.id, ...(model.byDevice.get(n.key) ?? []).map(c => c.label)].some(v => v?.toLowerCase().includes(term))) : [];
-	});
-	let limit = $state(50);
+	const order: Kind[] = ['router', 'network', 'instance', 'lb', 'fip', 'subnet'];
+	const nodes = $derived((hits ?? [...model.nodes.values()].filter(n => n.kind !== 'subnet'))
+		.toSorted((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || name(a).localeCompare(name(b), undefined, { numeric: true })));
+	const PAGE = 60;
+	let extra = $state(0);
+	const shown = $derived(nodes.slice(0, PAGE + extra));
 </script>
-<label class="search"><span>{t('toolbar.searchLabel')}</span><input type="search" bind:value={query} oninput={() => limit = 50} placeholder={t('header.search')} /></label>
-{#snippet item(node: Node)}
-	<button type="button" class="item" aria-pressed={node.key === active} onclick={() => choose(node)} title={`${kind(node)} · ${name(node)}`}><small>{kind(node)}</small><span>{name(node)}</span></button>
-{/snippet}
-{#snippet branch(key: string, branchKey: string)}
-	{@const node = model.nodes.get(key)!}
-	{@const cables = node.kind === 'subnet' ? (model.links.get(model.subnetNet.get(node.id) ?? '') ?? []).filter(c => c.subnet === node.id) : node.kind === 'network' ? (model.links.get(node.id) ?? []).filter(c => !c.subnet) : []}
-	{@const children = [...node.children, ...new Set(cables.map(c => c.node))]}
-	{#if children.length}
-		<details ontoggle={(e) => { opened[branchKey] = e.currentTarget.open; }}>
-			<summary>{name(node)} <small>{children.length}</small></summary>
-			{#if opened[branchKey]}<div class="branch">
-				{@render item(node)}
-				{#each children as child (child)}{@render branch(child, `${branchKey}/${child}`)}{/each}
-			</div>{/if}
-		</details>
-	{:else}{@render item(node)}{/if}
-{/snippet}
-{#if query.trim()}
-	{#each hits.slice(0, limit) as node (node.key)}{@render item(node)}{:else}<p>{t('canvas.noResults')}</p>{/each}
-	{#if hits.length > limit}<button type="button" onclick={() => limit += 50}>↓ {hits.length - limit}</button>{/if}
-{:else}
-	{#each model.roots as root (root)}{@render branch(root, root)}{/each}
-{/if}
+{#each shown as node, i (node.key)}
+	{#if i === 0 || shown[i - 1].kind !== node.kind}<h3>{kind(node)} <small>{nodes.filter(n => n.kind === node.kind).length}</small></h3>{/if}
+	<button type="button" class="item" aria-pressed={node.key === active} onclick={() => choose(node)} title={name(node)}>
+		<DeviceIcon shape={node.shape} size={18} /><span>{name(node)}<small>{owner(node)}</small></span>
+	</button>
+{:else}<p>{t('canvas.noResults')}</p>{/each}
+{#if nodes.length > shown.length}<button type="button" class="item" onclick={() => extra += PAGE}>↓ {nodes.length - shown.length}</button>{/if}
 
 <style>
-	.search { display: grid; gap: .25rem; margin-bottom: .75rem; }
-	input, .item { min-width: 0; width: 100%; padding: .4rem; border: 1px solid var(--color-line); }
-	.item { display: grid; text-align: start; margin: .2rem 0; background: var(--color-surface-raised); }
+	h3 { margin: .6rem 0 .2rem; color: var(--color-ink-2); font-size: .75rem; font-weight: 650; }
+	.item { display: flex; gap: .45rem; align-items: center; width: 100%; min-width: 0; padding: .35rem .4rem; border: 1px solid transparent; text-align: start; color: var(--color-ink-2); }
+	.item:hover { background: var(--color-surface-raised); }
 	.item[aria-pressed='true'] { border-color: var(--color-state-info); }
-	.item span, summary { overflow-wrap: anywhere; }
-	.branch { border-inline-start: 1px solid var(--color-line); padding-inline-start: .45rem; }
-	summary { cursor: pointer; padding: .3rem .1rem; }
-	small { color: var(--color-ink-2); }
+	.item span { min-width: 0; color: var(--color-ink-1); overflow-wrap: anywhere; font-size: .8125rem; }
+	.item small { display: block; color: var(--color-ink-2); font-size: .6875rem; }
 </style>

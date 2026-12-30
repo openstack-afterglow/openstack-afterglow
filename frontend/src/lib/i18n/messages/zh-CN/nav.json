@@ -11,6 +11,7 @@
 	"items.gnocchi": "Gnocchi 服务",
 	"items.infrastructureTopology": "基础设施拓扑",
 	"items.trafficAnalytics": "访问与流量分析",
+	"items.instanceTraffic": "实例流量",
 	"items.loginMonitoring": "登录与会话",
 	"items.applicationCredentials": "应用凭据",
 	"items.userCredentials": "用户凭据",

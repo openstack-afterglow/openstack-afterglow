@@ -482,7 +482,7 @@ UI: [로그인 모니터링](/admin/monitoring/logins).
 | `GET` | `/api/v1/admin/overview/domains` | 전체 native domain별 프로젝트 수·VM/vCPU/RAM/GPU·볼륨 수/GiB 집계 |
 | `GET` | `/api/v1/admin/monitoring/summary` | 서비스 상태·리소스·알림을 종합한 모니터링 요약 |
 | `GET` | `/api/v1/admin/notifications` | 관리자 알림(이상 상태·경고) 목록 |
-| `GET` | `/api/v1/admin/topology` | 전체 프로젝트 네트워크/라우터/인스턴스 토폴로지 (`AdminTopologyData`). 사용자용 `GET /api/v1/networks/topology` 응답에 더해 `networks[]`에 `provider_network_type` / `provider_segmentation_id` / `provider_physical_network`를 추가한다 (관리자 응답 전용). `instances[].is_database`는 Trove 전체 프로젝트 목록(`all_projects=True`)의 fixed IP 매칭으로 채우며 Trove 미배포 시 모두 `false` |
+| `GET` | `/api/v1/admin/topology` | 전체 프로젝트 네트워크/라우터/인스턴스 토폴로지 (`AdminTopologyData`). 사용자용 `GET /api/v1/networks/topology` 응답에 더해 `networks[]`에 `provider_network_type` / `provider_segmentation_id` / `provider_physical_network`를 추가한다 (관리자 응답 전용). `owners[]`는 응답에 나온 모든 프로젝트의 `project_id`·`project_name`·`domain_id`·`domain_name`·`owner_status`이며 네트워크가 없는 프로젝트도 포함한다. `instances[].is_database`는 Trove 전체 프로젝트 목록(`all_projects=True`)의 fixed IP 매칭으로 채우며 Trove 미배포 시 모두 `false` |
 | `GET` | `/api/v1/admin/timeseries/{resource_type}` | 리소스 유형별 시계열 스냅샷 (1시간 간격) |
 | `GET` | `/api/v1/admin/version` | 백엔드/배포 버전 정보 |
 | `GET` | `/api/v1/admin/service-versions` | Nova, Neutron, Palimpsest, Drover, Lumen, Waygate 제공 API 버전과 출처 |

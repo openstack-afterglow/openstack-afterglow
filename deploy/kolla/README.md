@@ -1233,3 +1233,7 @@ bash /etc/kolla/.venv/share/afterglow/kolla/uninstall.sh
 - **Aggregate Playbook & Globals.d**: Removes aggregate playbook link and `globals.d` links.
 - **Package-owned Roles**: `uninstall.sh` **never** deletes package-installed `drover`, `lumen`, `waygate`, or `palimpsest` role files under `$ROLES_DIR`. Package role lifecycle is managed via `uv` / package tooling.
 - **Operator State**: Leaves `/etc/kolla/multinode`, plugin configuration, databases, containers, images, and source checkouts untouched.
+
+## Instance traffic agent (optional)
+
+`traffic-agent.yml` installs, switches off or removes the header-only counters on compute nodes. It is not part of `site.yml` and touches no Kolla container. Variables, pilot and rollback: [docs/network-traffic.md](../../docs/network-traffic.md).

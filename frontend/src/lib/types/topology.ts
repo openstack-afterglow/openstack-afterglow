@@ -72,12 +72,21 @@ export interface TopologyLoadBalancer {
 	listeners: TopologyLBListener[];
 	members: TopologyLBMember[];
 }
+/** 응답에 나온 프로젝트의 이름과 소속 도메인. 관리자 응답 전용. */
+export interface TopologyOwner {
+	project_id: string;
+	project_name?: string | null;
+	domain_id?: string | null;
+	domain_name?: string | null;
+	owner_status?: TopologyNetwork['owner_status'];
+}
 export interface TopologyData {
 	networks: TopologyNetwork[];
 	routers: TopologyRouter[];
 	instances: TopologyInstance[];
 	floating_ips: FloatingIpInfo[];
 	load_balancers?: TopologyLoadBalancer[];
+	owners?: TopologyOwner[];
 }
 export interface TrafficRate { rx_bps: number; tx_bps: number; }
 export interface TopologyTrafficInterface {

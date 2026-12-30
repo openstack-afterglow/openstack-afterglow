@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { TopologyData, TopologyNetwork } from '$lib/types/topology';
 import type { SecurityGroupRule } from '$lib/types/securityGroup';
 import { checkConnectivity, type Endpoint } from './connectivity';
-import { buildWorkbench, scene, PAGE_SIZE, cablePath, bestColumns } from './model';
+import { buildWorkbench, cardsOf, focusOf, linksOf, search } from './model';
+import { frameBox, layout, overlaps, place, FRAME_TITLE, type Box } from './layout';
+import { crossings, routeLinks, sharedLanes, type Route } from './route';
+import { sampleTopology } from './fixtures';
 
 function net(id: string, octet = 1): TopologyNetwork {
 	return { id, name: id, status: 'ACTIVE', project_id: 'p', domain_id: 'd', is_external: false, is_shared: false,
@@ -23,33 +26,87 @@ function pair() {
 }
 
 describe('tarsus-topology-workbench', () => {
-	it('bounds an expanded 560-device network and collapses it into a single switch card', () => {
-		const data = topology();
-		data.instances = Array.from({ length: 560 }, (_, i) => ({ id: `vm-${i}`, name: `VM ${i}`, status: 'ACTIVE', project_id: 'p', network_names: ['a'], ip_addresses: [
-			{ addr: `192.168.1.${i}`, type: 'fixed', network_name: 'a', network_id: 'a', port_id: `port-${i}` },
-			{ addr: `10.10.1.${i}`, type: 'fixed', network_name: 'a', network_id: 'a', port_id: `port-${i}` },
-		] }));
-		const model = buildWorkbench(data);
-		expect(scene(model, '', 0).keys).toEqual(['domain:d']);
-		expect(scene(model, 'project:p', 0).keys).toEqual(['network:a', 'network:b']);
-		expect(scene(model, 'project:p', 0).cables).toEqual([]);
-		expect(scene(model, 'network:a', 0)).toMatchObject({ count: 560, pages: Math.ceil(560 / PAGE_SIZE) });
-		expect(scene(model, 'network:a', 0).cables).toHaveLength(PAGE_SIZE);
-		expect(scene(model, 'network:a', 99).keys).toContain('instance:vm-559');
+	const surfaces = { wide: { w: 1180, h: 640 }, narrow: { w: 370, h: 480 } };
+	const cases = [
+		{ label: '20 instances / 7 networks, one project', spec: { projects: 1, networks: 7, instances: 20, admin: false } },
+		{ label: '20 instances / 7 networks, administrator', spec: { projects: 3, networks: 7, instances: 20, admin: true } },
+		{ label: '100 instances / 20 networks, administrator', spec: { projects: 8, networks: 20, instances: 100, admin: true } },
+	];
+	function behindCard(route: Route, boxes: Map<string, Box>) {
+		return route.points.slice(1).some((b, i) => {
+			const a = route.points[i];
+			const line = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+			return [...boxes.values()].some(box => overlaps(line, box));
+		});
+	}
+	it.each(cases.flatMap(c => (['wide', 'narrow'] as const).map(size => ({ ...c, size }))))('shows every device without overlap: $label, $size', ({ spec, size }) => {
+		const data = sampleTopology(spec), model = buildWorkbench(data, { project: data.instances[0].project_id, projectName: 'Mine' });
+		const { boxes, frames } = layout(model, surfaces[size]);
+		expect(boxes.size).toBe(data.networks.length + data.routers.length + data.instances.length);
+		const all = [...boxes.values()];
+		for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) expect(overlaps(a, b, 19)).toBe(false);
+		const outlines = frames.map(f => ({ f, box: frameBox(f, boxes)! }));
+		for (const { f, box } of outlines) {
+			for (const [key, card] of boxes) expect(overlaps(card, f.members.includes(key) ? { ...box, h: FRAME_TITLE } : box)).toBe(false);
+			for (const other of outlines) if (other.f !== f && other.f.kind === f.kind) expect(overlaps(box, other.box)).toBe(false);
+		}
+		const links = linksOf(model), routes = routeLinks(boxes, links);
+		expect(routes).toHaveLength(links.length);
+		expect(sharedLanes(routes)).toBe(0);
+		for (const route of routes) expect(behindCard(route, boxes)).toBe(false);
+		expect(crossings(routes)).toBeLessThan(links.length / 3);
 	});
-	it('does not infer device ownership from a shared network', () => {
-		const data = topology();
-		data.instances = [{ id: 'vm', name: 'vm', status: 'ACTIVE', project_id: 'orphan', network_names: ['a'], ip_addresses: [{ addr: '192.168.1.2', type: 'fixed', network_name: 'a', network_id: 'a' }] }];
-		const m = buildWorkbench(data);
-		expect(m.parent.get('project:orphan')).toBe('domain:');
-		expect(m.links.get('a')?.[0].node).toBe('instance:vm');
-		expect(cablePath({ x: 10, y: 20 }, { x: 90, y: 100 }, 0)).toBe('M 10 20 V 82 H 90 V 100');
+	it('puts tiers in order: external, router, switch, instances', () => {
+		const data = sampleTopology(cases[0].spec), model = buildWorkbench(data);
+		const { boxes } = layout(model, surfaces.wide);
+		const top = (key: string) => boxes.get(key)!.y;
+		for (const r of data.routers) {
+			expect(top(`network:${data.networks[0].id}`)).toBeLessThan(top(`router:${r.id}`));
+			for (const c of model.byDevice.get(`router:${r.id}`)!) if (c.network !== r.external_gateway_network_id) expect(top(`router:${r.id}`)).toBeLessThan(top(`network:${c.network}`));
+		}
 	});
-	it('chooses columns for the surface and routes lower rows through the gap', () => {
-		expect(bestColumns(6, true, 372, 420)).toBeLessThan(3);
-		expect(bestColumns(12, true, 1270, 765)).toBeGreaterThan(3);
-		expect(bestColumns(0, false, 0, 0)).toBe(3);
-		expect(cablePath({ x: 100, y: 96 }, { x: 400, y: 300 }, 0, 280)).toBe('M 100 96 V 108 H 280 V 282 H 400 V 300');
+	it('keeps dragged positions and moves automatic cards out from under them', () => {
+		const model = buildWorkbench(sampleTopology(cases[0].spec)), { boxes } = layout(model, surfaces.wide);
+		const [moved, covered] = cardsOf(model).filter(n => n.kind === 'instance').map(n => n.key);
+		const { x, y } = boxes.get(covered)!;
+		const placed = place(boxes, { [moved]: { x, y } });
+		expect(placed.get(moved)).toMatchObject({ x, y });
+		const all = [...placed.values()];
+		for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
+	});
+	it('names owners from the response, also for projects without a network', () => {
+		const data = topology();
+		data.instances = [{ id: 'vm', name: 'vm', status: 'ACTIVE', project_id: 'q', network_names: [], ip_addresses: [] }];
+		expect(buildWorkbench(data).owners.get('q')).toBeUndefined();
+		data.owners = [{ project_id: 'q', project_name: 'Robotics', domain_id: 'd2', domain_name: 'Research', owner_status: 'known' }];
+		expect(buildWorkbench(data).owners.get('q')).toMatchObject({ name: 'Robotics', domainName: 'Research' });
+	});
+	it('names the signed-in project and leaves a foreign shared network unnamed', () => {
+		const data = topology();
+		data.networks = data.networks.map(({ domain_id: _domain, ...n }) => n);
+		data.networks.push({ ...data.networks[0], id: 'ext', is_external: true, project_id: 'other', subnet_details: [] });
+		const model = buildWorkbench(data, { project: 'p', projectName: 'Mine', domain: 'd', domainName: 'Research' });
+		expect(model.owners.get('p')).toMatchObject({ name: 'Mine', domainName: 'Research' });
+		expect(model.owners.has('other')).toBe(false);
+		expect(layout(model, surfaces.wide).frames.map(f => f.key)).toEqual(['project:p']);
+	});
+	it('writes link addresses into the neighbours and docks load balancers on their switch', () => {
+		const data = sampleTopology(cases[0].spec), model = buildWorkbench(data), lb = data.load_balancers![0];
+		const vm = data.instances[0], ip = vm.ip_addresses[0];
+		expect(focusOf(model, `instance:${vm.id}`)?.notes.get(`network:${ip.network_id}`)).toEqual([ip.addr]);
+		expect(focusOf(model, `network:${ip.network_id}`)?.notes.get(`instance:${vm.id}`)).toEqual([ip.addr]);
+		expect(cardsOf(model).some(n => n.kind === 'lb')).toBe(false);
+		expect(model.balancers.get(lb.vip_network_id!)).toContain(`lb:${lb.id}`);
+		expect([...focusOf(model, `lb:${lb.id}`)!.notes.keys()]).toEqual(expect.arrayContaining(lb.members.map(m => `instance:${m.server_id}`)));
+		expect(model.nodes.get(`instance:${vm.id}`)?.floating).toEqual([data.floating_ips[0].floating_ip_address]);
+	});
+	it('searches names, addresses and floating addresses', () => {
+		const data = sampleTopology(cases[0].spec), model = buildWorkbench(data);
+		const find = (q: string) => search(model, q, n => n.name).map(n => n.key);
+		expect(find(data.instances[2].name.toUpperCase())).toEqual([`instance:${data.instances[2].id}`]);
+		expect(find(data.instances[2].ip_addresses[0].addr)).toContain(`instance:${data.instances[2].id}`);
+		expect(find(data.floating_ips[0].floating_ip_address)).toContain(`instance:${data.floating_ips[0].instance_id}`);
+		expect(find(' ')).toEqual([]);
 	});
 	it('requires both directional policies and checks port ranges', () => {
 		const [a, b] = pair();

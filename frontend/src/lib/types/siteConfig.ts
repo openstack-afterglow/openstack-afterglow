@@ -20,6 +20,8 @@ export interface PublicSiteConfig {
 		waygate: boolean;
 		chat: boolean;
 		mcp: boolean;
+		/** `[network_traffic].enabled`. Absent or false hides every entry point of the instance traffic pages. */
+		network_traffic?: boolean;
 	};
 	runtime: {
 		api_base: string;

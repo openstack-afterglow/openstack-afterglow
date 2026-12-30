@@ -1,0 +1,5 @@
+- [x] Return project and domain names for every owner in the administrator topology; keep user responses unchanged.
+- [x] Tiered layout and orthogonal routing with overlap, tier and drag tests at 20 and 100 instances.
+- [x] Single canvas with icons, status, badges, optional owner frames, search, drag, pinch, zoom and fit.
+- [x] Nine locale catalogs, DESIGN, ARCHITECTURE, API reference and changelog.
+- [x] Browser measurements at 1440, 1920 and 390 px: `docs/topology-workbench-evidence/`.

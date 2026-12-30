@@ -560,6 +560,7 @@ describe('Sidebar service and beta visibility', () => {
 		['manila', ['/dashboard/file-storage']], ['trove', ['/dashboard/database/instances', '/dashboard/database/backups']],
 		['swift', ['/dashboard/object-storage/buckets']], ['chat', ['/dashboard/chat', '/dashboard/chat/images', '/dashboard/chat/audio']],
 		['waygate', ['/dashboard/network/waygate']],
+		['network_traffic', ['/dashboard/network/instance-traffic']],
 	] as const)('updates global destinations when %s changes without hiding unrelated services', async (service, hrefs) => {
 		render(Sidebar);
 		const menu = await openCatalog();

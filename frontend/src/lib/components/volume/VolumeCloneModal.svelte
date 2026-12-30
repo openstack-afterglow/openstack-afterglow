@@ -75,7 +75,7 @@
 
 {#if volume}
 	<FormModal open={true} title={t('cloneModal.title')} submitting={sending} onClose={onclose}>
-		<form class="space-y-4" onsubmit={(event) => { event.preventDefault(); void clone(); }}>
+		<form class="space-y-4" data-tour="volume-clone-form" onsubmit={(event) => { event.preventDefault(); void clone(); }}>
 			<p class="break-words text-sm text-ink-2">{t('cloneModal.about', { name: volume.name || volume.id })}</p>
 			<Field label={t('cloneModal.name')} for={`${id}-name`} required>
 				<TextInput id={`${id}-name`} bind:value={name} maxlength={255} disabled={sending} required />
@@ -91,8 +91,8 @@
 			{#if error}<Alert tone="danger">{error}</Alert>{/if}
 		</form>
 		{#snippet actions()}
-			<Button variant="secondary" disabled={sending} onclick={onclose}>{t('extendModal.cancel')}</Button>
-			<Button disabled={!ready} ariaBusy={sending} onclick={() => void clone()}>{t('cloneModal.submit')}</Button>
+			<span data-tour="volume-clone-cancel"><Button variant="secondary" disabled={sending} onclick={onclose}>{t('extendModal.cancel')}</Button></span>
+			<Button dataTour="volume-clone-submit" disabled={!ready} ariaBusy={sending} onclick={() => void clone()}>{t('cloneModal.submit')}</Button>
 		{/snippet}
 	</FormModal>
 {/if}

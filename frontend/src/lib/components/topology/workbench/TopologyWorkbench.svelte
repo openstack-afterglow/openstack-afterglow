@@ -1,65 +1,91 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { t } from '$lib/i18n/ns/topology';
 	import { t as common } from '$lib/i18n/ns/common';
+	import { t as networkPages } from '$lib/i18n/ns/network-pages';
 	import { api } from '$lib/api/client';
 	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
 	import { auth, canWrite } from '$lib/stores/auth';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
-	import type { TopologyData, TopologyTraffic } from '$lib/types/topology';
-	import { buildWorkbench, scene, PAGE_SIZE, type Kind, type Node } from './model';
+	import type { TopologyData, TopologyTraffic, TopologyTrafficHistory } from '$lib/types/topology';
+	import { buildWorkbench, cardKey, linkKey, search, type Kind, type Node } from './model';
+	import type { Frame } from './layout';
 	import { checkConnectivity, type Endpoint, type Policy, type Port } from './connectivity';
 	import Palette from './Palette.svelte';
 	import PortList from './PortList.svelte';
+	import TrafficPanel from './TrafficPanel.svelte';
 	import WorkbenchCanvas from './WorkbenchCanvas.svelte';
+	import WorkbenchLegend from './WorkbenchLegend.svelte';
+	import { buildLoads, remember, seriesOf, STALE_MS } from './traffic';
 
-	let { data, traffic = null, admin = false, ondetail, onrefresh }: {
+	let { data, traffic = null, admin = false, ondetail, onrefresh, insight }: {
 		data: TopologyData; traffic?: TopologyTraffic | null; admin?: boolean;
 		ondetail?: (node: Node) => void; onrefresh?: () => void | Promise<void>;
+		/** More measurements for the inspected device, e.g. flow analytics. Shown below its rates. */ insight?: Snippet<[Node]>;
 	} = $props();
 	const actions = ['start', 'stop', 'console'] as const;
 	const inventory = createAdminInventoryApi();
-	const model = $derived(buildWorkbench(data, { project: inventory.scoped && admin ? inventory.filter.projectId : $auth.projectId, domain: admin ? inventory.filter.domainId : $auth.domainId }));
+	let floating = $state(true), flowing = $state(true);
+	const model = $derived(buildWorkbench(data, admin
+		? { project: inventory.scoped ? inventory.filter.projectId : null }
+		: { project: $auth.projectId, projectName: $auth.projectName, domain: $auth.domainId, domainName: $auth.domainName }, floating));
 	const scope = $derived(JSON.stringify([$auth.userId, $auth.domainId, $auth.projectId, admin, admin ? inventory.filter.revision : null]));
-	const storageKey = $derived(`topology.workbench.v1:${JSON.stringify([$auth.userId, $auth.domainId, $auth.projectId, admin, admin ? inventory.filter.domainId : null, admin ? inventory.filter.projectId : null])}`);
-	let focus = $state(''), active = $state(''), page = $state(0);
+	const storageKey = $derived(`topology.workbench.v2:${JSON.stringify([$auth.userId, $auth.domainId, $auth.projectId, admin, admin ? inventory.filter.domainId : null, admin ? inventory.filter.projectId : null])}`);
+	let active = $state('');
 	let activeNode = $derived(model.nodes.get(active));
-	// 좁은 작업 영역에서는 캔버스 아래에 한 번에 하나만 연다. 넓으면 두 패널이 항상 보인다.
-	let sheet = $state<'' | 'devices' | 'inspector'>('');
+	let canvas = $state<ReturnType<typeof WorkbenchCanvas>>();
+	let query = $state(''), hitIndex = -1;
+	let devices = $state(false), grouped = $state(true), benchWidth = $state(0);
 	let menu = $state(false), menuButton = $state<HTMLButtonElement>();
 	let report = $state(''), busy = $state(false);
-	const current = $derived(scene(model, focus, page));
-	const cards = $derived([
-		...(current.network ? [{ node: current.network, anchor: true, count: model.links.get(current.network.id)?.length ?? 0 }] : []),
-		...current.keys.map(key => {
-			const node = model.nodes.get(key)!;
-			return { node, count: node.kind === 'network' ? model.links.get(node.id)?.length ?? 0 : node.children.length };
-		}),
-	]);
-	const kindKeys = { domain: 'bench.domain', project: 'panel.project', network: 'resource.networkSwitch', subnet: 'resource.subnet', instance: 'resource.instance', router: 'resource.router', lb: 'resource.loadBalancer' } as const satisfies Record<Kind, Parameters<typeof t>[0]>;
-	const kind = (n: Node) => t(kindKeys[n.kind]);
-	const label = (n: Node) => n.name || t('domain.unknown');
+	const kindKeys = { network: 'resource.networkSwitch', subnet: 'resource.subnet', instance: 'resource.instance', router: 'resource.router', lb: 'resource.loadBalancer', fip: 'legend.floatingIp' } as const satisfies Record<Kind, Parameters<typeof t>[0]>;
+	const kind = (n: Node) => t(n.shape === 'external' ? 'network.external' : n.shape === 'shared' ? 'network.shared' : n.shape === 'database' ? 'card.database' : kindKeys[n.kind]);
+	const label = (n: Node) => n.name || short(n.id);
+	const hits = $derived(query.trim() ? search(model, query, label) : null);
+	const hitCards = $derived(hits && new Set(hits.map(n => cardKey(model, n.key))));
 
-	function navigate(key: string) { focus = key; active = key; page = 0; report = ''; menu = false; sheet = ''; }
-	function select(node: Node) {
-		if (['domain', 'project', 'network', 'subnet'].includes(node.kind) && node.key !== focus) navigate(node.key);
-		else { active = node.key; report = ''; menu = false; sheet = 'inspector'; }
+	// 이름을 모르면 UUID 전체 대신 앞 8자리만 적는다. 같은 이름의 도메인도 앞 8자리로 구분한다.
+	const short = (id: string) => id.slice(0, 8);
+	function projectLabel(id: string) {
+		return id ? model.owners.get(id)?.name ?? short(id) : t('domain.unknown');
 	}
-	function choose(node: Node) {
-		if (['instance', 'router', 'lb'].includes(node.kind)) {
-			const cable = model.byDevice.get(node.key)?.[0];
-			navigate(cable ? `network:${cable.network}` : model.parent.get(node.key) ?? '');
-			if (cable) {
-				const peers = [...new Set((model.links.get(cable.network) ?? []).map(c => c.node))];
-				page = Math.floor(peers.indexOf(node.key) / PAGE_SIZE);
-			} else page = Math.floor(Math.max(0, current.item?.children.indexOf(node.key) ?? 0) / PAGE_SIZE);
-		}
+	const domainNames = $derived(new Map([...model.owners.values()].flatMap(o => o.domainId ? [[o.domainId, o.domainName] as const] : [])));
+	function domainLabel(id: string) {
+		const name = domainNames.get(id);
+		if (!name) return t('domain.deleted', { id: short(id) });
+		return [...domainNames.values()].filter(n => n === name).length > 1 ? `${name} (${short(id)})` : name;
+	}
+	const frameTitle = (frame: Frame) => frame.kind === 'domain' ? `${t('bench.domain')} · ${domainLabel(frame.id)}` : projectLabel(frame.id);
+	function ownerLabel(node: Node) {
+		const path = model.floating.get(node.key);
+		if (path) return path.device ? label(model.nodes.get(path.device)!) : t(path.ip.port_id ? 'bench.fipHidden' : 'bench.fipUnattached');
+		const owner = model.owners.get(node.project);
+		return owner ? `${owner.domainName ? `${domainLabel(owner.domainId!)} / ` : ''}${projectLabel(node.project)}` : '';
+	}
+
+	const narrow = $derived(benchWidth > 0 && benchWidth < 896);
+	function clear() { active = ''; menu = false; report = ''; }
+	function select(node: Node) {
+		active = node.key; report = ''; menu = false;
+		if (narrow) devices = false;
+	}
+	/** From the list: also bring the device into view once the panels have settled. */
+	async function choose(node: Node) {
 		select(node);
+		await tick();
+		requestAnimationFrame(() => canvas?.center(node.key));
+	}
+	function nextHit(e: KeyboardEvent) {
+		if (e.key !== 'Enter' || e.isComposing || !hits?.length) return;
+		e.preventDefault();
+		hitIndex = (hitIndex + 1) % hits.length;
+		canvas?.center(hits[hitIndex].key);
 	}
 	let menuOrigin: HTMLElement | null = null;
 	async function openMenu(node: Node) {
 		menuOrigin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-		active = node.key; menu = true; report = ''; sheet = 'inspector';
+		active = node.key; menu = true; report = '';
+		if (narrow) devices = false;
 		await tick(); menuButton?.focus();
 	}
 	function closeMenu() { menu = false; menuOrigin?.focus(); }
@@ -144,15 +170,52 @@
 		const a = sources.get(aKey), b = peers.get(bKey);
 		return a && b ? checkConnectivity(data, a, b, protocol, service ?? 0) : null;
 	});
-	const rates = $derived(activeNode?.kind === 'network' ? traffic?.networks[activeNode.id] : undefined);
+
+	// 전송률은 최근 2분 평균이다. 그보다 오래 새 응답이 없으면 지금 값인 것처럼 그리지 않는다.
+	let stale = $state(false), samples = $state.raw<TopologyTraffic[]>([]), samplesFor = '';
+	$effect(() => {
+		const next = traffic, owner = scope;
+		stale = false;
+		untrack(() => {
+			if (samplesFor !== owner) { samplesFor = owner; samples = []; }
+			if (next) samples = remember(samples, next);
+		});
+		if (!next) return;
+		const timer = setTimeout(() => stale = true, STALE_MS);
+		return () => clearTimeout(timer);
+	});
+	const loads = $derived(stale ? null : buildLoads(model, traffic));
+	// 네트워크만 서버에 과거 값이 있다. 고를 때 한 번 읽고 폴링하지 않는다.
+	let history = $state.raw<TopologyTrafficHistory | null>(null);
+	const historyUrl = $derived(activeNode?.kind === 'network' && !(admin && inventory.scoped)
+		? `/api/v1/networks/topology/traffic/history?network_id=${encodeURIComponent(activeNode.id)}&range=15m${admin ? '&all_projects=true' : ''}` : '');
+	$effect(() => {
+		const url = historyUrl;
+		void scope;
+		history = null;
+		const token = untrack(() => $auth.token), pid = untrack(() => $auth.projectId);
+		if (!url || !token) return;
+		const abort = new AbortController();
+		void api.get<TopologyTrafficHistory>(url, token, pid ?? undefined, { signal: abort.signal })
+			.then(value => { if (!abort.signal.aborted) history = value; }).catch(() => { /* the samples of this visit remain */ });
+		return () => abort.abort();
+	});
+	const past = $derived.by(() => {
+		if (history?.series?.length) return { series: history.series, range: t('panel.recent15') };
+		const series = seriesOf(samples, active);
+		return { series, range: t('bench.trafficSession', { count: series.length }) };
+	});
+	const trafficNotes = { router: 'bench.trafficRouter', network: 'bench.trafficNetwork', lb: 'bench.trafficLb' } as const;
+	let fipLimit = $state(12);
+	$effect(() => { void active; fipLimit = 12; });
 	const statuses = $derived.by(() => {
 		const statuses = new Map<string, string>();
 		if (!info) return statuses;
 		const byId = new Map(info.ports.map(p => [p.id, p]));
 		const byAddress = new Map(info.ports.flatMap(p => p.fixed_ips.map(ip => [`${p.network_id}/${ip.ip_address}`, p] as const)));
-		for (const c of current.cables) {
+		for (const c of [...model.byDevice.get(active) ?? [], ...model.links.get(activeNode?.kind === 'network' ? activeNode.id : '') ?? []]) {
 			const port = (c.port && byId.get(c.port)) || byAddress.get(`${c.network}/${c.label}`);
-			if (port) statuses.set(c.key, port.admin_state_up === false ? 'DOWN' : port.status);
+			if (port) statuses.set(linkKey(c), port.admin_state_up === false ? 'DOWN' : port.status);
 		}
 		return statuses;
 	});
@@ -182,51 +245,76 @@
 </script>
 
 <svelte:window onkeydown={(e) => { if (menu && e.key === 'Escape') closeMenu(); }} />
-<div class="bench">
-	<div class="toolbar">
-		<button type="button" aria-pressed={!focus} onclick={() => navigate('')}>{t('bench.overview')}</button>
-		{#if focus}<button type="button" aria-label={t('bench.up')} onclick={() => navigate(model.parent.get(focus) ?? '')}>↑</button>{/if}
-		{#if current.item}<strong title={label(current.item)}>{label(current.item)}</strong>{/if}
-		{#if current.pages > 1}
-			<button type="button" disabled={current.current === 0} aria-label={common('pagination.previous')} onclick={() => page = current.current - 1}>‹</button>
-			<span>{current.current + 1} / {current.pages}</span>
-			<button type="button" disabled={current.current + 1 === current.pages} aria-label={common('pagination.next')} onclick={() => page = current.current + 1}>›</button>
+<div class="bench" bind:clientWidth={benchWidth}>
+	<div class="panels" class:inspected={devices || !!activeNode}>
+		{#if devices}
+			<aside class="devices" aria-label={t('bench.devices')}>
+				<h2>{t('bench.devices')}<button type="button" class="close" aria-label={common('actions.close')} onclick={() => devices = false}>×</button></h2>
+				<Palette {model} {active} {hits} name={label} {kind} owner={ownerLabel} {choose} />
+			</aside>
 		{/if}
-		<span class="sheets">
-			<button type="button" aria-expanded={sheet === 'devices'} onclick={() => sheet = sheet === 'devices' ? '' : 'devices'}>{t('bench.devices')}</button>
-			<button type="button" aria-expanded={sheet === 'inspector'} onclick={() => sheet = sheet === 'inspector' ? '' : 'inspector'}>{t('bench.inspector')}</button>
-		</span>
-		{#if mayAct}
-			{#each actions as act (act)}
-				<button type="button" disabled={busy || !allowed(act, activeNode?.status)} onclick={() => action(act)}>{t(`bench.${act}`)}</button>
-			{/each}
-		{/if}
-	</div>
-	<div class="panels">
-		<aside class="devices" class:open={sheet === 'devices'} aria-label={t('bench.devices')}>
-			<h2>{t('bench.devices')}</h2>
-			<Palette {model} {active} name={label} {kind} {choose} />
-		</aside>
 		<div class="canvas">
-			<WorkbenchCanvas {cards} cables={current.cables} {statuses} {active} sceneKey={`${focus}:${current.current}`} {storageKey} {label} {kind} {select} {openMenu} />
+			<WorkbenchCanvas bind:this={canvas} {model} {active} hits={hitCards} {grouped} loads={flowing ? loads : null} {floating} {statuses} {storageKey} {label} {kind} {frameTitle} {select} {clear} {openMenu}>
+				{#snippet tools()}
+					<label class="search"><span class="sr-only">{t('toolbar.searchLabel')}</span>
+						<input type="search" bind:value={query} oninput={() => hitIndex = -1} onkeydown={nextHit} placeholder={t('header.search')} /></label>
+					{#if hits}<span role="status">{t('toolbar.matchCount', { count: hits.length })}</span>{/if}
+					<button type="button" aria-pressed={devices} onclick={() => { devices = !devices; if (devices && narrow) clear(); }}>{t('bench.devices')}</button>
+					<button type="button" aria-pressed={grouped} onclick={() => grouped = !grouped}>{t('bench.groups')}</button>
+					<button type="button" aria-pressed={floating} onclick={() => floating = !floating}>{t('legend.floatingIp')}</button>
+					<button type="button" aria-pressed={flowing} onclick={() => flowing = !flowing}>{t('bench.traffic')}</button>
+					<span class="hint">{t('bench.pick')}</span>
+				{/snippet}
+			</WorkbenchCanvas>
+			{#if flowing || floating}<WorkbenchLegend {flowing} {floating} measured={!!loads} {stale} at={traffic?.ts} />{/if}
 		</div>
-		<aside class="inspector" class:open={sheet === 'inspector'} aria-label={t('bench.inspector')}>
-			<h2>{t('bench.inspector')}</h2>
-			{#if activeNode}
-				{@const node = activeNode}
+		{#if activeNode}
+			{@const node = activeNode}
+			<aside class="inspector" aria-label={t('bench.inspector')}>
+				<h2>{t('bench.inspector')}<button type="button" class="close" aria-label={common('actions.close')} onclick={clear}>×</button></h2>
 				<h3>{label(node)}</h3><p>{kind(node)}{node.status ? ` · ${node.status}` : ''}</p>
+				{#if ownerLabel(node) && node.kind !== 'fip'}<p>{ownerLabel(node)}</p>{/if}
+				{#if node.kind === 'fip'}
+					{@const path = model.floating.get(node.key)!}
+					{#if path.ip.management_only}<p>{networkPages('floatingIpCard.managementOnly')}</p>{/if}
+					{#if path.ip.fixed_ip_address}<p>{t('bench.fipFixed')}: {path.ip.fixed_ip_address}</p>{/if}
+					<h4>{t('bench.fipPath')}</h4>
+					<ol class="path">
+						{#each [path.external, path.router, path.network, path.device].flatMap(key => (key && model.nodes.get(key)) || []) as step (step.key)}
+							<li><button type="button" onclick={() => select(step)}>{kind(step)} · {label(step)}</button></li>
+						{/each}
+					</ol>
+					{#if !path.device}<p>{t(path.ip.port_id ? 'bench.fipHidden' : 'bench.fipUnattached')}</p>
+					{:else if !path.router}<p>{t('bench.fipRouterUnknown')}</p>{/if}
+				{:else if model.floatingOf.has(node.key)}
+					{@const list = model.floatingOf.get(node.key)!}
+					<h4>{t('legend.floatingIp')} <small>{list.length}</small></h4>
+					<ul class="path">
+						{#each list.slice(0, fipLimit) as key (key)}
+							{@const fip = model.nodes.get(key)!}
+							<li><button type="button" onclick={() => select(fip)}>{fip.name} · {node.kind === 'network' ? ownerLabel(fip) : fip.detail}</button></li>
+						{/each}
+					</ul>
+					{#if list.length > fipLimit}<button type="button" onclick={() => fipLimit += 24}>↓ {list.length - fipLimit}</button>{/if}
+				{/if}
+				{#if mayAct && !menu}<div class="actions">{#each actions as act (act)}
+					<button type="button" disabled={busy || !allowed(act, node.status)} onclick={() => action(act)}>{t(`bench.${act}`)}</button>
+				{/each}</div>{/if}
 				{#if ondetail && ['instance', 'router', 'network', 'lb'].includes(node.kind)}
 					<button type="button" onclick={() => ondetail?.(node)}>{common('resource.details')}</button>
 				{/if}
 				{#if menu}<div class="menu" role="group" aria-label={t('bench.actions')}>
-					<button type="button" bind:this={menuButton} onclick={() => { choose(node); closeMenu(); }}>{t('bench.reveal')}</button>
+					<button type="button" bind:this={menuButton} onclick={() => { canvas?.center(node.key); closeMenu(); }}>{t('bench.reveal')}</button>
 					{#if mayAct}{#each actions as act (act)}
 						<button type="button" disabled={busy || !allowed(act, node.status)} onclick={() => action(act)}>{t(`bench.${act}`)}</button>
 					{/each}{/if}
 					<button type="button" onclick={closeMenu}>{common('actions.cancel')}</button>
 				</div>{/if}
 				{#if report}<p role="status">{report}</p>{/if}
-				{#if rates}<p>{t('bench.observedRate')}: RX {rates.rx_bps.toFixed(0)} · TX {rates.tx_bps.toFixed(0)} bit/s</p>{/if}
+				{#if node.kind !== 'fip' && node.kind !== 'subnet'}{#key node.key}
+					<TrafficPanel rate={loads?.devices.get(node.key)} series={past.series} range={past.range} note={node.kind === 'instance' ? '' : t(trafficNotes[node.kind])} />
+				{/key}{/if}
+				{@render insight?.(node)}
 				{#if node.kind === 'network' && node.children.length}
 					<h4>{t('resource.subnet')}</h4>
 					{#each node.children as key (key)}
@@ -253,33 +341,36 @@
 						</div>{/if}
 					</details>
 				{/if}
-			{:else}<p>{t('bench.pick')}</p>{/if}
-		</aside>
+			</aside>
+		{/if}
 	</div>
 </div>
 
 <style>
 	/* TopologyFrame 의 남은 높이를 모두 쓴다. 페이지가 아니라 각 패널 안에서만 스크롤한다. */
 	.bench { container: bench / inline-size; display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; font-size: .875rem; }
-	.toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .45rem; border-bottom: 1px solid var(--color-line); }
-	.toolbar strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-	.sheets { display: flex; gap: .35rem; }
 	.panels { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
-	.canvas { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; order: 1; }
-	aside { display: none; order: 2; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: .75rem; }
-	aside.open { display: block; flex: 0 1 50%; border-top: 1px solid var(--color-line); }
+	.canvas { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; }
+	aside { flex: 0 1 46%; order: 2; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: .75rem; border-top: 1px solid var(--color-line); }
+	/* 캔버스가 기본 화면이다. 장치 목록과 인스펙터는 필요할 때만 옆(좁으면 아래)에 열린다. */
 	@container bench (min-width: 56rem) {
-		.sheets { display: none; }
-		.panels { display: grid; grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr) minmax(16rem, 22rem); grid-template-rows: minmax(0, 1fr); }
-		.canvas { order: 0; border-inline: 1px solid var(--color-line); }
-		aside, aside.open { display: block; order: 0; border-top: 0; }
+		.panels { flex-direction: row; }
+		aside { flex: 0 0 21rem; border-top: 0; border-inline-start: 1px solid var(--color-line); }
+		aside.devices { order: 0; flex-basis: 15rem; border-inline-start: 0; border-inline-end: 1px solid var(--color-line); }
 	}
+	.search { flex: 0 1 15rem; margin: 0; }
+	.hint { display: none; color: var(--color-ink-2); font-size: .8125rem; }
+	@container bench (min-width: 64rem) { .panels:not(.inspected) .hint { display: block; } }
+	.path { display: grid; gap: .25rem; margin: .3rem 0; }
+	.path button { width: 100%; text-align: start; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+	.close { float: inline-end; padding: 0 .45rem; }
+	.actions { display: flex; flex-wrap: wrap; gap: .3rem; margin: .4rem 0; }
 	h2 { font-weight: 650; border-bottom: 1px solid var(--color-line); padding-bottom: .55rem; margin-bottom: .6rem; }
 	h3, h4 { font-weight: 650; overflow-wrap: anywhere; margin: .55rem 0 .25rem; }
 	p { margin-block: .3rem; color: var(--color-ink-2); overflow-wrap: anywhere; }
 	button, select, input { padding: .28rem .45rem; border: 1px solid var(--color-line); background: var(--color-surface-raised); }
 	button:disabled { opacity: .45; }
-	button:is([aria-pressed='true'], [aria-expanded='true']) { border-color: var(--color-state-info); }
+	button[aria-pressed='true'] { border-color: var(--color-state-info); }
 	.menu { display: grid; gap: .2rem; padding: .4rem; border: 1px solid var(--color-line); margin-top: .4rem; }
 	.check { border-top: 1px solid var(--color-line); margin-top: .75rem; padding-top: .5rem; }
 	summary { cursor: pointer; }

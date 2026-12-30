@@ -27,6 +27,7 @@ export const TOUR_POLICY: Readonly<Record<TourId, TourPolicy>> = {
 	// Its form makes a new volume or moves an existing one, so no single create warning is true: example data only.
 	'gpu-volume': { real: null, why: 'volume', practice: 'on' },
 	volume: creates('volume'),
+	'volume-clone': creates('volume'),
 	buckets: creates('bucket'),
 	secrets: creates('secret'),
 	'volume-backups': creates('volumeBackup'),
@@ -44,6 +45,7 @@ export const TOUR_POLICY: Readonly<Record<TourId, TourPolicy>> = {
 	'database-backups': creates('databaseBackup'),
 	drover: creates('k3sCluster'),
 	waygate: looks('everyone', 'on'),
+	'instance-traffic': looks('everyone', 'on'),
 	images: looks('everyone', 'on'),
 	'account-mcp': creates('mcpToken'),
 	'account-api-access': creates('apiCredential'),
@@ -80,7 +82,7 @@ export type StepEffect = 'create' | 'stop' | 'delete';
 
 const anchor = (name: string) => `[data-tour="${name}"]`;
 const CREATE = new Set([
-	'wizard-next', 'gpu-booking-submit', 'volume-create-submit', 'object-storage-create-submit', 'secrets-create-submit',
+	'wizard-next', 'gpu-booking-submit', 'volume-create-submit', 'volume-clone-submit', 'object-storage-create-submit', 'secrets-create-submit',
 	'volume-backups-create-submit', 'project-create-submit', 'keypairs-create-submit', 'floating-ips-allocate-submit',
 	'security-groups-create-submit', 'networks-create-submit', 'volume-snapshots-create-submit', 'file-storage-create-submit',
 	'load-balancers-create-submit', 'routers-create-submit', 'containers-clusters-create-submit',

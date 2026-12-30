@@ -38,7 +38,7 @@
 </script>
 
 <div class="flex flex-col h-full">
-	<NetworkDetailHeader {ar} {onClose} />
+	<NetworkDetailHeader {ar} {onClose} trafficHref={apiBase.includes('/admin/') ? undefined : `/dashboard/network/instance-traffic?network=${encodeURIComponent(networkId)}`} />
 
 	<!-- loading은 네트워크가 바뀔 때만 켜지므로(자동 새로고침은 유지) 섹션 진입은 최초 도착에서만 재생된다. -->
 	<div class="flex min-h-0 flex-1 flex-col overflow-y-auto {s.loading && !s.network ? '' : 'p-5 space-y-4'}">

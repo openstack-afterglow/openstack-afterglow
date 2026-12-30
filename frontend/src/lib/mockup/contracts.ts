@@ -43,6 +43,7 @@ export const ADMIN_ALLOWED_PATHS = [
 	'/admin/application-credentials',
 	'/admin/secrets',
 	'/admin/monitoring',
+	'/admin/monitoring/instance-traffic',
 	'/admin/services',
 	'/admin/users',
 	'/admin/quotas',
@@ -87,6 +88,7 @@ export const MOCKUP_SERVICE_OVERRIDES = {
 	waygate: false,
 	chat: false,
 	mcp: true,
+	network_traffic: true,
 } as const;
 
 export function isMockupProfileId(value: unknown): value is MockupProfileId {

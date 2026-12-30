@@ -157,6 +157,9 @@ from app.api.mcp import router as mcp_router
 from app.api.mcp_lumen import router as mcp_lumen_router
 from app.api.monitoring.host_observations import HostObservationBodyLimit
 from app.api.monitoring.host_observations import router as host_observations_router
+from app.api.monitoring.network_traffic import admin_router as admin_network_traffic_router
+from app.api.monitoring.network_traffic import node_router as network_traffic_node_router
+from app.api.monitoring.network_traffic import router as network_traffic_router
 from app.api.union.layer_ops import router as admin_libraries_router
 from app.middleware.experience import ExperienceMiddleware
 from app.middleware.traffic_analytics import TrafficAnalyticsMiddleware
@@ -238,7 +241,7 @@ async def creation_validation_exception_handler(request: Request, exc: RequestVa
         return JSONResponse(
             status_code=422, content={"detail": "identity_invalid_input"}, headers={"Cache-Control": "no-store"}
         )
-    if path.startswith("/api/v1/monitoring/host-observations/"):
+    if path.startswith(("/api/v1/monitoring/host-observations/", "/api/v1/monitoring/network-traffic/")):
         return JSONResponse(
             status_code=422, content={"detail": "observation_validation_failed"}, headers={"Cache-Control": "no-store"}
         )
@@ -858,6 +861,9 @@ app.include_router(admin_physical_paths_router, prefix="/api/v1/admin", tags=["a
 app.include_router(host_observations_router, prefix="/api/v1/monitoring", tags=["host-observations"])
 app.include_router(admin_traffic_router, prefix="/api/v1/admin/monitoring/traffic", tags=["admin-traffic"])
 app.include_router(traffic_ingest_router, prefix="/api/v1/monitoring/traffic", tags=["traffic"])
+app.include_router(network_traffic_node_router, prefix="/api/v1/monitoring/network-traffic", tags=["network-traffic"])
+app.include_router(network_traffic_router, prefix="/api/v1/network-traffic", tags=["network-traffic"])
+app.include_router(admin_network_traffic_router, prefix="/api/v1/admin/network-traffic", tags=["admin-network-traffic"])
 app.include_router(login_monitoring_router, prefix="/api/v1/admin/monitoring/logins", tags=["admin-login-monitoring"])
 app.include_router(admin_gpu_router, prefix="/api/v1/admin", tags=["admin-gpu"])
 app.include_router(admin_libraries_router, prefix="/api/v1/admin/libraries", tags=["admin-libraries"])

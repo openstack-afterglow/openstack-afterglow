@@ -7,6 +7,37 @@
 
 ## [Unreleased]
 
+## [1.58.45] - 2026-12-30 (UTC)
+
+### Added
+
+- 토폴로지 워크벤치에서 **Floating IP**를 볼 수 있습니다. 주소가 연결된 장치 카드에 그대로 표시되고, 미연결 주소는 외부 네트워크 카드에 점선으로 나옵니다. 주소를 고르면 외부 네트워크 → 라우터 → 스위치 → 장치 경로가 강조됩니다. 장치 목록·검색·인스펙터에서도 찾을 수 있고 버튼으로 끌 수 있습니다.
+- The topology workbench shows **floating IPs**. Each address is written on the card of its device, and unattached ones are dashed on the external network. Selecting an address highlights its path from the external network through the router and switch to the device. Addresses are also in the device list, search and inspector, and one button hides them.
+- 토폴로지 워크벤치에 **트래픽** 표시를 추가했습니다. 연결선의 굵기와 색은 수집된 전송률, 화살표와 흐름은 더 많이 흐르는 방향입니다. 인스펙터에서 장치별 수신·송신과 추이를 볼 수 있습니다. 라우터 연결처럼 수집하지 않는 구간은 ‘측정 없음’으로 표시합니다. 시스템의 동작 줄이기 설정을 따르며 버튼으로 끌 수 있습니다.
+- The topology workbench shows **traffic**. Link width and colour follow the collected rate; arrows and moving dashes show the direction that carries more. The inspector has receive, send and a trend per device. Links that are not collected, such as router links, are marked "Not measured". Reduced motion is respected, and one button turns it off.
+- 공유 볼륨(OCFS2, 기본 꺼짐)에 저장소 차단을 추가했습니다(#213). 저장소 응답이 12분 넘게 멈춘 서버의 Ceph 클라이언트를 차단하고, 차단을 확인하기 전에는 다른 서버가 저널을 복구하지 않습니다. `[ceph] fence_*` 계정이 없으면 기능을 켜도 만들기와 연결을 거부합니다. SQL151이 필요합니다. 격리 시험의 대조군에서 손상이 재현되지 않아 차단의 효과를 아직 증명하지 못했습니다. 운영에서 켜지 마세요.
+- Shared volumes (OCFS2, off by default) now fence storage (#213). The Ceph client of a server whose storage stalls for more than 12 minutes is blocked, and no other server replays its journal before the block is confirmed. Without the `[ceph] fence_*` account, creating and attaching are refused even when the feature is on. Requires SQL151. The control run of the isolated test did not reproduce the corruption, so the effect of fencing is not proven yet; keep the feature off in production.
+- 예약의 볼륨 연결에서 **복제본을 만들어 연결**을 고르면 복제와 연결을 이어서 합니다. 볼륨 화면에 ‘볼륨 복제’ 튜토리얼을, `/services`에 볼륨 복제·CephFS·공유 볼륨을 비교하는 ‘공유 저장소’ 안내를 추가했습니다.
+- Attaching a volume to a booking can now copy it first and attach the copy. The volumes page has a clone tutorial, and `/services` has a shared storage guide that compares clones, CephFS and shared volumes.
+- **인스턴스 트래픽** 화면을 추가했습니다(#207). 송수신량, 패킷, 연결 시도, IPv4/IPv6, 프로토콜, 포트·서비스, 상대 IP, 국가, 응답 없는 연결과 재설정(RST)을 인스턴스별·네트워크별로 봅니다. 패킷 헤더만 노드에서 집계하며 패킷 내용은 읽지 않습니다. 멤버는 자기 프로젝트의 인스턴스만 보고, 시스템 관리자의 열람은 사유와 함께 대상 프로젝트에 공개됩니다. 기본값은 꺼짐이고 켜기 전에는 메뉴와 링크도 보이지 않습니다. 켠 뒤 컴퓨트 노드에 수집기를 설치해야 합니다. [운영 안내](docs/network-traffic.md)
+- New **Instance traffic** pages (#207): volume, packets, connection attempts, IPv4/IPv6, protocols, ports and services, peer addresses, countries, unanswered connections and resets, per instance and per network. Nodes count packet headers only; packet contents are never read. Members see their own project's instances, and an administrator's view is recorded with its reason for the project to see. Off by default, with no menu entry or link until it is enabled; compute nodes need the collector. [Operations guide](docs/network-traffic.md)
+
+### Changed
+
+- 토폴로지 **워크벤치**를 다시 만들었습니다. 도메인·프로젝트를 하나씩 열지 않아도 외부 네트워크, 라우터, 스위치, 인스턴스와 연결을 한 캔버스에서 바로 볼 수 있습니다. 카드에는 장치 아이콘과 상태가 있고, 로드밸런서는 배지로 표시합니다. 고정 IP는 장치를 가리키거나 선택했을 때만 나옵니다. 장치를 끌어 옮긴 위치는 저장되며 확대·이동·화면 맞춤과 검색 강조를 지원합니다.
+- The topology **workbench** has been rebuilt. External networks, routers, switches, instances and their links are all on one canvas as soon as it opens, with no domain or project to drill into. Cards carry a device icon and status, load balancers are badges, and fixed addresses appear only when you point at or select a device. Dragged positions are kept, and zoom, pan, fit and search highlighting are supported.
+
+### Fixed
+
+- 토폴로지에서 도메인과 프로젝트가 UUID나 ‘소유자 미확인’으로 보이던 문제를 고쳤습니다. 네트워크가 없는 프로젝트도 실제 이름으로 표시합니다.
+- Topology no longer shows domains and projects as UUIDs or "Unknown owner". Projects without a network of their own are named too.
+- 워크벤치에서 포트 IP가 겹쳐 읽을 수 없던 문제를 고쳤습니다.
+- Port addresses in the workbench no longer pile up on top of each other.
+
+### Documentation
+
+- 공유 볼륨(OCFS2, 기본 꺼짐)의 30분 초과 장애 시험 결과를 기록했습니다. 한 서버의 저장소만 30분 넘게 멈췄다가 돌아오면 볼륨이 손상될 수 있으므로, 해결하기 전에는 이 기능을 켜지 마세요. 자동으로 준비할 수 없는 VM을 위한 수동 절차와 대안 비교도 추가했습니다.
+
 ## [1.58.44] - 2026-12-30 (UTC)
 
 ### Security

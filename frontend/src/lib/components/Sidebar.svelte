@@ -59,6 +59,7 @@
 		if (item.service === 'k3s') return svcs?.k3s ?? false;
 		if (item.service === 'waygate') return svcs?.waygate ?? false;
 		if (item.service === 'chat') return svcs?.chat ?? false;
+		if (item.service === 'network_traffic') return svcs?.network_traffic ?? false;
 		return true;
 	}
 </script>

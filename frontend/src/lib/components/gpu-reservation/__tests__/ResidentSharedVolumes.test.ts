@@ -18,7 +18,7 @@ const volume = (values = {}) => ({
 const ready = { ready: true, status: 'ready', step: 'ready', last_error_code: null };
 const none = { ready: false, status: 'none', step: null, last_error_code: null };
 const answer = (values = {}) => ({
-	enabled: true, node: ready, can_prepare: false, can_write: true, max_members: 8, volumes: [volume()], affected: [], ...values,
+	enabled: true, protected: true, node: ready, can_prepare: false, can_write: true, max_members: 8, volumes: [volume()], affected: [], ...values,
 });
 const view = () => render(ResidentSharedVolumes, { residentId: 'vm', token: 'test', projectId: 'project' });
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
@@ -164,4 +164,25 @@ it('tells the person who uses the volume how to end the state of an earlier addr
 	await screen.findByText(t('shared.errorAddressPending'));
 	expect(screen.queryByText(t('shared.askManager'))).toBeNull();
 	expect(button(t('shared.leave')).disabled).toBe(false);
+});
+
+it('refuses everything new without the storage protection, and still lets a member go', async () => {
+	api.get.mockResolvedValue(answer({ protected: false, can_prepare: true }));
+	view();
+	await screen.findByText(t('shared.errorProtection'));
+	expect(button(t('shared.add')).disabled).toBe(true);
+	expect(screen.queryByRole('button', { name: t('shared.prepare') })).toBeNull();
+	expect(screen.queryByRole('button', { name: t('shared.join') })).toBeNull();
+	expect(button(t('shared.leave')).disabled).toBe(false);
+	expect(screen.getByRole('link', { name: t('shared.learn') }).getAttribute('href')).toBe('/services/shared-storage/overview');
+});
+
+it.each([
+	['fencing', 'fence', 'fencing'], ['fence_unknown_client', 'fence', 'fenceUnproven'], ['fence_unavailable', 'fence', 'fenceUnproven'],
+	['fenced', 'fenced', 'fenced'], ['peer_stalled', 'mount', 'peerStalled'], ['guard_missing', 'mounted', 'guardMissing'],
+	['guard_failed', 'mount', 'guardFailed'], ['peer_unguarded', 'mount', 'peerUnguarded'], ['client_unknown', 'identify', 'clientUnknown'],
+] as const)('explains the state %s of a member', async (code, step, key) => {
+	api.get.mockResolvedValue(answer({ volumes: [volume({ members: [member({ step, status: 'working', last_error_code: `gpu_shared_volume_${code}` })] })] }));
+	view();
+	expect((await screen.findAllByText(t(`shared.${key}`))).length).toBeGreaterThan(0);
 });

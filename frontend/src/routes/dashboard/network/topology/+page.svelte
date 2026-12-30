@@ -14,6 +14,8 @@
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ToggleGroup from '$lib/components/ui/ToggleGroup.svelte';
+	import { siteConfig } from '$lib/config/site';
+	import { t as trafficT } from '$lib/i18n/ns/instance-traffic';
 	import TopologyWorkbench from '$lib/components/topology/workbench/TopologyWorkbench.svelte';
 	import TopologyCanvas from '$lib/components/topology/canvas/TopologyCanvas.svelte';
 	import IsoGridView from '$lib/components/iso/IsoGridView.svelte';
@@ -482,7 +484,13 @@
 						const lb = data?.load_balancers?.find(item => item.id === node.id);
 						if (lb) onSelectLoadBalancer(lb);
 					}
-				}} />
+				}}>
+					{#snippet insight(node)}
+						{#if $siteConfig.services?.network_traffic && (node.kind === 'instance' || node.kind === 'network')}
+							<a class="text-xs text-accent hover:underline" href={`/dashboard/network/instance-traffic?${node.kind}=${encodeURIComponent(node.id)}`}>{trafficT('link.open')}</a>
+						{/if}
+					{/snippet}
+				</TopologyWorkbench>
 			{:else if view === 'grid' && gridScene}
 				<IsoGridView
 					scene={gridScene}

@@ -1907,12 +1907,15 @@ async def admin_topology(
             **result,
             "networks": [{**network, **directory.owner(network)} for network in result.get("networks", [])],
         }
+        kinds = ("networks", "routers", "instances", "floating_ips", "load_balancers")
+
+        def _owners(rows: dict) -> list[dict]:
+            project_ids = {row.get("project_id") for key in kinds for row in rows.get(key, [])} - {None, ""}
+            return [directory.owner({"project_id": pid}) for pid in sorted(project_ids)]
+
         if scope.project_ids is None:
-            return result
-        scoped = {
-            key: scope.filter(result.get(key, []))
-            for key in ("networks", "routers", "instances", "floating_ips", "load_balancers")
-        }
+            return {**result, "owners": _owners(result)}
+        scoped = {key: scope.filter(result.get(key, [])) for key in kinds}
         # A cache hit still needs fresh native ownership; a miss already collected
         # the exact same request's subnets and must not enumerate them twice.
         if fresh_subnets is None:
@@ -1927,7 +1930,7 @@ async def admin_topology(
             }
             for network in scoped["networks"]
         ]
-        return scoped
+        return {**scoped, "owners": _owners(scoped)}
     except HTTPException:
         raise
     except TopologyLoadBalancersUnavailable as exc:

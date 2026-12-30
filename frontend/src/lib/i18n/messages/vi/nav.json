@@ -11,6 +11,7 @@
 	"items.gnocchi": "Dịch vụ Gnocchi",
 	"items.infrastructureTopology": "Cấu trúc liên kết hạ tầng",
 	"items.trafficAnalytics": "Phân tích truy cập và lưu lượng",
+	"items.instanceTraffic": "Lưu lượng máy chủ ảo",
 	"items.loginMonitoring": "Đăng nhập và phiên",
 	"items.applicationCredentials": "Thông tin xác thực ứng dụng",
 	"items.userCredentials": "Thông tin xác thực người dùng",

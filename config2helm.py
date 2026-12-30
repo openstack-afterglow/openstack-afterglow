@@ -124,6 +124,7 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
     imap = cfg.get("imap", {})
     sec = cfg.get("security", {})
     traffic = cfg.get("traffic_analytics", {})
+    network_traffic = cfg.get("network_traffic", {})
     ceph = cfg.get("ceph", {})
     experience = cfg.get("experience", {})
 
@@ -172,6 +173,8 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
             secrets["infrastructureTopologyObservers"] = mon[
                 "infrastructure_topology_observers"
             ]
+        if network_traffic.get("nodes"):
+            secrets["networkTrafficNodes"] = network_traffic["nodes"]
         fabric_targets = mon.get("infrastructure_fabric", {}).get("targets", [])
         if fabric_targets:
             secrets["infrastructureFabricTargets"] = fabric_targets
@@ -591,6 +594,13 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
     }
     if traffic_out:
         out["trafficAnalytics"] = traffic_out
+    network_traffic_out = {
+        _s(k): network_traffic[k]
+        for k in ("enabled", "fine_hours", "coarse_days", "paused_nodes")
+        if k in network_traffic
+    }
+    if network_traffic_out:
+        out["networkTraffic"] = network_traffic_out
     experience_out = {
         _s(k): experience[k]
         for k in (

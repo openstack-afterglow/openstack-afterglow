@@ -11,6 +11,7 @@
 	"items.gnocchi": "Gnocchi service",
 	"items.infrastructureTopology": "Infrastructure topology",
 	"items.trafficAnalytics": "Traffic analytics",
+	"items.instanceTraffic": "Instance traffic",
 	"items.loginMonitoring": "Logins & sessions",
 	"items.applicationCredentials": "Application credentials",
 	"items.userCredentials": "User credentials",
