@@ -35,7 +35,7 @@
 	const usable = $derived(chosen === 'all' ? connections : connections.filter(({ key }) => key === chosen));
 	// Feature flags by their short names (trove, manila, k3s, swift, barbican, waygate); a missing one stays unknown.
 	const flags = $derived($siteConfig.services as Record<string, boolean | undefined>);
-	const fallbackWrite = $derived($auth.canWrite ?? $auth.roles.some((role) => ['admin', 'member', 'project_member', 'project_admin', 'project_owner'].includes(role.toLowerCase())));
+	const fallbackWrite = $derived($auth.canWrite ?? $auth.roles.some((role) => ['admin', 'member', 'project_admin', 'project_owner'].includes(role.toLowerCase())));
 
 	function toggleService(id: string) { services = services.includes(id) ? services.filter((item) => item !== id) : [...services, id]; }
 	function toggleTool(name: string) { picked = picked.includes(name) ? picked.filter((item) => item !== name) : [...picked, name]; }

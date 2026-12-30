@@ -24,7 +24,7 @@ async def boundary(monkeypatch):
     edges = [
         {"prior_role": {"id": rid(prior)}, "implies": [{"id": rid(implied)}]} for prior, implied in ROLE_IMPLICATIONS
     ]
-    state = SimpleNamespace(grants=["project_member"], catalog=identity_roles._catalog(rows, edges), admitted=[])
+    state = SimpleNamespace(grants=["member"], catalog=identity_roles._catalog(rows, edges), admitted=[])
 
     def assignments(**kwargs):
         assert kwargs == {"project": "project", "effective": True}
@@ -67,7 +67,7 @@ async def boundary(monkeypatch):
             "token": "synthetic",
             "user_id": "actor",
             "project_id": "project",
-            "roles": ["project_owner", "project_admin", "project_member", "member"],
+            "roles": ["project_owner", "project_admin", "member"],
             "is_system_admin": False,
         }
         request.state.token_info = principal
@@ -134,19 +134,12 @@ EXPECTED_CAPABILITIES = {
 
 def test_capability_registry_is_separate_from_assignable_project_role_hierarchy():
     assert service_permissions.SERVICE_CAPABILITIES == EXPECTED_CAPABILITIES
-    expected_roles = {
-        "project_owner",
-        "project_admin",
-        "project_member",
-        "project_reader",
-    }
+    expected_roles = {"project_owner", "project_admin"}
     assert {row["name"] for row in ROLE_PRESETS} == expected_roles
     assert set(ROLE_IMPLICATIONS) == {
         ("project_owner", "project_admin"),
-        ("project_admin", "project_member"),
-        ("project_member", "project_reader"),
-        ("project_member", "member"),
-        ("project_reader", "reader"),
+        ("project_admin", "member"),
+        ("member", "reader"),
     }
     expected_retired = {
         f"{service}_{grade}" for service in EXPECTED_CAPABILITIES for grade in ("reader", "user", "editor", "admin")
@@ -164,7 +157,7 @@ def test_retired_service_role_names_cannot_be_recreated(name):
         service_permissions.normalize_role_name(name.upper())
 
 
-@pytest.mark.parametrize("name", ["project_owner", "project_admin", "project_member", "project_reader", "lumen_custom"])
+@pytest.mark.parametrize("name", ["project_owner", "project_admin", "member", "reader", "lumen_custom"])
 def test_standard_and_unrelated_custom_roles_remain_valid(name):
     assert service_permissions.normalize_role_name(name) == name
 
@@ -188,7 +181,7 @@ def test_native_projection_filters_unknown_cross_service_and_role_names_without_
         "drover": ["drover-access_user", "drover-future_admin", "project_owner"],
         "unknown": ["waygate-connect_user"],
     }
-    principal = {"roles": ["project_reader"], "service_permissions": projected}
+    principal = {"roles": ["reader"], "service_permissions": projected}
     assert service_permissions.service_permissions(principal) == {
         "waygate": [],
         "lumen": ["lumen-chat_user", "lumen-tools_user"],
@@ -207,7 +200,7 @@ def test_native_projection_filters_unknown_cross_service_and_role_names_without_
 @pytest.mark.parametrize(
     "roles",
     [
-        ["project_owner", "project_admin", "project_member", "project_reader", "member", "reader"],
+        ["project_owner", "project_admin", "member", "reader", "member", "reader"],
         ["lumen_admin", "lumen-chat_user", "drover_admin", "waygate_admin", "palimpsest_admin"],
     ],
 )

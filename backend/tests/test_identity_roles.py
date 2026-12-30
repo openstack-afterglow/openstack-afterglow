@@ -1087,34 +1087,32 @@ async def test_explicit_revocation_still_removes_family_and_native_proof_after_r
 
 
 def existing_project_hierarchy(provider):
-    for name in ("project_owner", "project_admin", "project_member", "project_reader"):
+    for name in ("project_owner", "project_admin", "member", "reader"):
         provider.rows[name] = {"id": name, "name": name, "description": "existing " + name, "domain_id": None}
     provider.edges.update(
         {
             ("project_owner", "project_admin"),
-            ("project_admin", "project_member"),
-            ("project_member", "project_reader"),
-            ("project_member", "member"),
-            ("project_reader", "reader"),
+            ("project_admin", "member"),
+            ("member", "reader"),
         }
     )
 
 
 @pytest.mark.asyncio
-async def test_project_reader_custom_implication_survives_preset_application(role_env):
+async def test_reader_custom_implication_survives_preset_application(role_env):
     p, client = role_env.provider, role_env.client
     existing_project_hierarchy(p)
     p.rows["audit-id"] = {"id": "audit-id", "name": "audit", "domain_id": None, "description": ""}
-    linked = await client.put("/api/v1/admin/roles/project_reader/implies/audit-id")
+    linked = await client.put("/api/v1/admin/roles/reader/implies/audit-id")
     assert linked.status_code == 200, linked.text
     assert linked.json() == {"status": "created"}
     applied = await client.post("/api/v1/admin/roles/presets/apply")
     assert applied.status_code == 200, applied.text
     rows = {row["id"]: row for row in (await client.get("/api/v1/admin/roles")).json()}
-    for parent in ("project_owner", "project_admin", "project_member", "project_reader"):
+    for parent in ("project_owner", "project_admin", "member", "reader"):
         assert "audit-id" in rows[parent]["inherited_role_ids"]
-    assert rows["audit-id"]["parent_role_ids"] == ["project_reader"]
-    assert "member" not in rows["project_reader"]["inherited_role_ids"]
+    assert rows["audit-id"]["parent_role_ids"] == ["reader"]
+    assert "member" not in rows["reader"]["inherited_role_ids"]
 
 
 @pytest.mark.asyncio
@@ -1139,20 +1137,20 @@ async def test_custom_descendants_cannot_bypass_preset_authority_bounds(role_env
     if target == "target-id":
         p.rows[target] = {"id": target, "name": target_name, "domain_id": target_domain, "description": ""}
     p.edges.update({("audit-id", "alias-id"), ("alias-id", target)})
-    response = await client.put("/api/v1/admin/roles/project_reader/implies/audit-id")
+    response = await client.put("/api/v1/admin/roles/reader/implies/audit-id")
     assert response.status_code == 409
-    assert ("project_reader", "audit-id") not in p.edges
+    assert ("reader", "audit-id") not in p.edges
 
 
 @pytest.mark.asyncio
-async def test_project_reader_principal_cannot_edit_global_role_implications(role_env):
+async def test_reader_principal_cannot_edit_global_role_implications(role_env):
     p = role_env.provider
     existing_project_hierarchy(p)
     p.rows["audit-id"] = {"id": "audit-id", "name": "audit", "domain_id": None, "description": ""}
-    role_env.auth.update(is_system_admin=False, roles=["project_reader", "reader"])
-    denied = await role_env.client.put("/api/v1/admin/roles/project_reader/implies/audit-id")
+    role_env.auth.update(is_system_admin=False, roles=["reader"])
+    denied = await role_env.client.put("/api/v1/admin/roles/reader/implies/audit-id")
     assert denied.status_code == 403
-    assert ("project_reader", "audit-id") not in p.edges
+    assert ("reader", "audit-id") not in p.edges
 
 
 @pytest.mark.asyncio
@@ -1308,9 +1306,8 @@ async def test_preset_leaves_unrelated_retired_service_authority_for_explicit_re
 async def test_preset_partial_provider_failure_reports_retained_roles_and_retry_is_additive(role_env):
     p, client = role_env.provider, role_env.client
     existing_project_hierarchy(p)
-    del p.rows["project_reader"]
-    p.edges -= {("project_member", "project_reader"), ("project_reader", "reader")}
-    p.edges.discard(("project_owner", "project_admin"))
+    del p.rows["project_admin"]
+    p.edges -= {("project_owner", "project_admin"), ("project_admin", "member")}
     # A retired native project_creator identity is left as an unmanaged legacy role.
     p.rows["project_creator"] = {
         "id": "legacy-creator",
@@ -1323,7 +1320,7 @@ async def test_preset_partial_provider_failure_reports_retained_roles_and_retry_
     assert failed.status_code == 503
     detail = failed.json()["detail"]
     retained = {row["name"]: row["id"] for row in p.rows.values()}
-    assert detail["created_roles"] == ["project_reader"]
+    assert detail["created_roles"] == ["project_admin"]
     assert retained["project_owner"] == "project_owner"
     assert retained["project_creator"] == "legacy-creator"
     p.write_status = None

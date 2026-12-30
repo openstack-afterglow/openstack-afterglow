@@ -55,7 +55,7 @@ def group_managed_domain(native):
     native.raw = [
         grant("manager", user="creator", domain="tenant-a"),
         grant("manager", group="external", domain="tenant-a"),
-        grant("project_reader", user="ordinary", project="default-a"),
+        grant("reader", user="ordinary", project="default-a"),
     ]
 
 

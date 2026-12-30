@@ -31,11 +31,11 @@ def native_group_filters(directory, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_domain_eviction_removes_all_local_direct_sources_not_identity_or_foreign_access(directory):
-    directory.direct.append(assignment("foreign", "project_member"))
+    directory.direct.append(assignment("foreign", "member"))
     directory.default_direct.append(
         {
             "user": {"id": "foreign"},
-            "role": {"id": rid("project_reader")},
+            "role": {"id": rid("reader")},
             "scope": {"project": {"id": "default-project"}},
         }
     )
@@ -44,7 +44,7 @@ async def test_domain_eviction_removes_all_local_direct_sources_not_identity_or_
     )
     foreign = {
         "user": {"id": "foreign"},
-        "role": {"id": rid("project_member")},
+        "role": {"id": rid("member")},
         "scope": {"project": {"id": "foreign-project"}},
     }
     directory.personal_direct.append(foreign)
@@ -90,7 +90,7 @@ async def test_eviction_preserves_project_ownership(directory):
 
 @pytest.mark.asyncio
 async def test_eviction_failed_readback_is_uncertain_never_success(directory, monkeypatch):
-    directory.direct.append(assignment("foreign", "project_member"))
+    directory.direct.append(assignment("foreign", "member"))
     original = directory.ks.role_assignments.list
 
     def unavailable(*args, **kwargs):
@@ -102,12 +102,12 @@ async def test_eviction_failed_readback_is_uncertain_never_success(directory, mo
     with pytest.raises(HTTPException) as error:
         await domain_membership.remove_user("foreign", manager())
     assert error.value.status_code == 503 and error.value.detail == "domain_eviction_uncertain"
-    assert ("revoke", "foreign", rid("project_member")) in directory.calls
+    assert ("revoke", "foreign", rid("member")) in directory.calls
 
 
 @pytest.mark.asyncio
 async def test_eviction_revoked_manager_cannot_mutate(directory):
-    directory.direct.append(assignment("foreign", "project_member"))
+    directory.direct.append(assignment("foreign", "member"))
     directory.managers.clear()
     with pytest.raises(HTTPException) as error:
         await domain_membership.remove_user("foreign", manager())
@@ -119,7 +119,7 @@ async def test_eviction_revoked_manager_cannot_mutate(directory):
 async def test_eviction_removes_only_current_domain_group_membership(directory, monkeypatch):
     directory.groups["team"] = ["foreign"]
     directory.direct.append(
-        {"group": {"id": "team"}, "role": {"id": rid("project_reader")}, "scope": {"project": {"id": PROJECT}}}
+        {"group": {"id": "team"}, "role": {"id": rid("reader")}, "scope": {"project": {"id": PROJECT}}}
     )
     removals = []
 
@@ -138,12 +138,12 @@ async def test_eviction_removes_only_current_domain_group_membership(directory, 
 async def test_eviction_does_not_remove_group_with_foreign_grant(directory, monkeypatch):
     directory.groups["team"] = ["foreign"]
     directory.direct.append(
-        {"group": {"id": "team"}, "role": {"id": rid("project_reader")}, "scope": {"project": {"id": PROJECT}}}
+        {"group": {"id": "team"}, "role": {"id": rid("reader")}, "scope": {"project": {"id": PROJECT}}}
     )
     directory.personal_direct.append(
         {
             "group": {"id": "team"},
-            "role": {"id": rid("project_reader")},
+            "role": {"id": rid("reader")},
             "scope": {"project": {"id": "foreign-project"}},
         }
     )
@@ -154,7 +154,7 @@ async def test_eviction_does_not_remove_group_with_foreign_grant(directory, monk
 
 
 def test_eviction_preflight_ignores_unrelated_unknown_role_and_deleted_project(directory):
-    directory.direct.append(assignment("foreign", "project_member"))
+    directory.direct.append(assignment("foreign", "member"))
     directory.personal_direct.append(
         {
             "user": {"id": "unrelated-user"},
@@ -163,7 +163,7 @@ def test_eviction_preflight_ignores_unrelated_unknown_role_and_deleted_project(d
         }
     )
     direct, groups = domain_membership._plan(directory.ks, directory.catalog, "domain", "foreign")
-    assert [(row["scope_id"], row["role_id"]) for row in direct] == [(PROJECT, rid("project_member"))]
+    assert [(row["scope_id"], row["role_id"]) for row in direct] == [(PROJECT, rid("member"))]
     assert groups == []
     assert directory.personal_direct[-1]["role"]["id"] == "unknown-role"
 
@@ -172,14 +172,14 @@ def test_eviction_includes_disabled_project_omitted_by_native_list(directory, mo
     project = SimpleNamespace(id="disabled-project", domain_id="domain", enabled=False)
     get = directory.ks.projects.get
     monkeypatch.setattr(directory.ks.projects, "get", lambda pid, **kwargs: project if pid == project.id else get(pid))
-    directory.personal_direct.append(assignment("foreign", "project_reader", project_id=project.id))
+    directory.personal_direct.append(assignment("foreign", "reader", project_id=project.id))
     direct, groups = domain_membership._plan(directory.ks, directory.catalog, "domain", "foreign")
     assert [row["scope_id"] for row in direct] == [project.id] and groups == []
 
 
 @pytest.mark.parametrize("subtree", [None, {"child-project": None}])
 def test_native_null_subtree_leaves_are_valid_local_inheritance(directory, monkeypatch, subtree):
-    directory.direct.append(assignment("foreign", "project_reader", inherited=True))
+    directory.direct.append(assignment("foreign", "reader", inherited=True))
     get = directory.ks.projects.get
 
     def project(pid, **kwargs):
@@ -197,7 +197,7 @@ def test_native_null_subtree_leaves_are_valid_local_inheritance(directory, monke
 def test_truncated_native_subject_inventory_fails_before_revokes(directory, monkeypatch):
     def get(path):
         return None, {
-            "role_assignments": [assignment("foreign", "project_member")],
+            "role_assignments": [assignment("foreign", "member")],
             "links": {"next": "https://native.invalid/next"},
         }
 

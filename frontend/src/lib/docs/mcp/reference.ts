@@ -3,7 +3,7 @@ import data from './reference.json';
 import type { McpServiceId } from './services';
 
 export type McpOperation = 'read' | 'create' | 'update';
-export type McpRole = 'project_reader' | 'project_member' | 'project_admin';
+export type McpRole = 'reader' | 'member' | 'project_admin';
 
 export interface McpParam {
 	name: string;

@@ -137,12 +137,12 @@ async def personal_directory_client(domain_native, monkeypatch):
         native.raw.extend(
             [
                 grant("project_owner", user=uid, project=pid),
-                grant("project_reader", user=uid, project=pid),
+                grant("reader", user=uid, project=pid),
             ]
         )
     # Model a native inherited grant that over-exposes the shared domain. The
     # application must still prove each personal project's owner, not trust it.
-    native.raw.append(grant("project_reader", user="creator", domain="personal", inherited=True))
+    native.raw.append(grant("reader", user="creator", domain="personal", inherited=True))
     monkeypatch.setattr(
         auth.keystone,
         "list_projects",
@@ -260,14 +260,14 @@ async def test_system_admin_cannot_keep_revoked_user_workspace_membership(
 async def cached_directory(domain_native, monkeypatch):
     """Real routes/cache layer with isolated native state and fake Redis."""
     native = domain_native
-    native.raw = [grant("project_reader", user="creator", project=pid) for pid in ("default-a", "work-a")]
+    native.raw = [grant("reader", user="creator", project=pid) for pid in ("default-a", "work-a")]
     actor = {
         "user_id": "creator",
         "identity_domain_id": "home",
         "domain_id": "tenant-a",
         "project_id": "default-a",
         "refresh_jti": "isolated-login-jti",
-        "roles": ["project_reader"],
+        "roles": ["reader"],
         "token": "never-store-this-native-secret",
     }
     real_projects = auth.keystone.list_projects
@@ -332,7 +332,7 @@ async def test_warm_workspace_filters_revoked_or_disabled_rows(cached_directory,
     path = "/api/v1/auth/workspaces?domain_id=tenant-a&cache=true"
     assert (await env.client.get(path)).status_code == 200
     if change == "membership":
-        env.native.raw = [grant("project_reader", user="creator", project="default-a")]
+        env.native.raw = [grant("reader", user="creator", project="default-a")]
     elif change == "disabled":
         env.native.project_rows["work-a"].enabled = False
     else:
@@ -376,7 +376,7 @@ async def test_warm_manager_workspace_rechecks_project_enablement(cached_directo
     warm = await env.client.get(path)
     assert warm.status_code == 200, warm.text
     assert [project["id"] for project in warm.json()["projects"]] == ["default-a"]
-    env.native.raw = [grant("project_reader", user="creator", project="default-a")]
+    env.native.raw = [grant("reader", user="creator", project="default-a")]
     downgraded = await env.client.get(path)
     assert downgraded.status_code == 200, downgraded.text
     assert downgraded.json()["is_domain_manager"] is False
@@ -623,7 +623,7 @@ async def test_workspace_isolated_tcp_http_cache_smoke(native_http_directory, re
             ]
         assert report["warm"]["native_http_counts"]["GET /v3/users/creator"] > 0
         assert report["warm"]["native_http_counts"]["GET /v3/role_assignments"] > 0
-        env.native.raw = [grant("project_reader", user="creator", project="default-a")]
+        env.native.raw = [grant("reader", user="creator", project="default-a")]
         revoked = await measure_request("revoked-project", "cache=true")
         assert revoked.status_code == 200, revoked.text
         assert [p["id"] for p in revoked.json()["projects"]] == ["default-a"]

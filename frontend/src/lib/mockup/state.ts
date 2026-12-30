@@ -376,7 +376,7 @@ function seedState(): MockupState {
 			{ id: 'mock-role-manager', name: 'manager', description: '', domain_id: null, implied_role_ids: ['mock-role-member'], seed: true },
 			{ id: 'mock-role-member', name: 'member', description: '', domain_id: null, implied_role_ids: ['mock-role-reader'], seed: true },
 			{ id: 'mock-role-reader', name: 'reader', description: '', domain_id: null, implied_role_ids: [], seed: true },
-			{ id: 'mock-role-project-member', name: 'project_member', description: 'Sample project member role', domain_id: null, implied_role_ids: ['mock-role-member'], seed: true },
+			{ id: 'mock-role-project-admin', name: 'project_admin', description: 'Sample project administrator role', domain_id: null, implied_role_ids: ['mock-role-member'], seed: true },
 			{ id: 'mock-role-ops-audit', name: 'ops-audit_reader', description: 'Sample read-only audit role', domain_id: null, implied_role_ids: [], seed: true },
 			{ id: 'mock-role-retired-lumen', name: 'lumen_reader', description: 'Former Lumen service role', domain_id: null, implied_role_ids: [], seed: true },
 		],

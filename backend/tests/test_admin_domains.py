@@ -113,7 +113,7 @@ async def test_membership_directory_tracks_joined_home_identity_without_credenti
 
     domain_native.user_rows["second"].email = "joined@example.test"
     domain_native.user_rows["second"].password = "not-public"
-    joined = grant("project_reader", user="second", project="work-a")
+    joined = grant("reader", user="second", project="work-a")
     domain_native.raw.append(joined)
     async with client(app) as http:
         response = await http.get("/api/v1/admin/domains/tenant-a/members")
@@ -162,7 +162,7 @@ def candidate_directory(domain_native):
         )
     domain_native.raw.extend(
         [
-            grant("project_reader", user=joined_id, project="work-a"),
+            grant("reader", user=joined_id, project="work-a"),
             grant("reader", user="deleted-user", project="default-a"),
         ]
     )
@@ -375,7 +375,7 @@ async def test_manager_list_resolves_domain_authority_including_external_account
 async def test_manager_route_grants_only_canonical_manager(app, native, domain_native, role):
     from tests.test_domain_projects import grant
 
-    domain_native.raw.append(grant("project_reader", user="other", project="default-a"))
+    domain_native.raw.append(grant("reader", user="other", project="default-a"))
     async with client(app) as http:
         response = await http.post(
             "/api/v1/admin/domains/tenant-a/managers", json={"user_id": "other", "role_id": role}
@@ -389,7 +389,7 @@ async def test_manager_route_grants_only_canonical_manager(app, native, domain_n
 async def test_manager_grant_and_revoke_use_domain_scope_and_protect_last_manager(app, native, domain_native):
     from tests.test_domain_projects import grant
 
-    domain_native.raw.append(grant("project_reader", user="other", project="default-a"))
+    domain_native.raw.append(grant("reader", user="other", project="default-a"))
     async with client(app) as http:
         last = await http.delete(
             "/api/v1/admin/domains/tenant-a/managers", params={"user_id": "creator", "role_id": "manager"}
@@ -421,7 +421,7 @@ async def test_admin_designates_missing_domain_owner_and_must_transfer_before_re
     from tests.test_domain_projects import grant
 
     root = "/api/v1/admin/domains/tenant-a"
-    domain_native.raw.append(grant("project_reader", user="other", project="default-a"))
+    domain_native.raw.append(grant("reader", user="other", project="default-a"))
     target = {"user_id": "other", "role_id": "manager"}
     async with client(app) as http:
         assert (await http.get(f"{root}/managers")).json()["owner_user_id"] is None
@@ -449,8 +449,8 @@ async def test_system_admin_designates_and_transfers_project_owner_across_domain
     app.state.info.update(domain_id="tenant-a", project_id="work-a", is_system_admin=False)
     domain_native.raw.extend(
         [
-            grant("project_reader", user="creator", project="work-b"),
-            grant("project_reader", user="second", project="work-b"),
+            grant("reader", user="creator", project="work-b"),
+            grant("reader", user="second", project="work-b"),
         ]
     )
 

@@ -46,9 +46,9 @@ def native(directory, monkeypatch):
     }
     state.groups.update({"team": ["member", "owner"], "privileged": [], "foreign-grant": [], "other-team": []})
     state.group_grants = [
-        grant("team", "project_member", {"project": {"id": PROJECT}}),
+        grant("team", "member", {"project": {"id": PROJECT}}),
         grant("privileged", "admin", {"system": {"all": True}}),
-        grant("foreign-grant", "project_member", {"project": {"id": "foreign-project"}}),
+        grant("foreign-grant", "member", {"project": {"id": "foreign-project"}}),
     ]
     state.group_writes = []
 

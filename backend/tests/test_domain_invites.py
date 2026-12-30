@@ -48,7 +48,7 @@ async def refused(status, detail, *args, **kwargs):
 async def test_default_reader_invite(native):
     assert "tenant-a" not in domains("other")
     await domain_invites.invite("tenant-a", "other", access=READER, projects={})
-    assert grants(native, "other") == {("project_reader", "default-a")}
+    assert grants(native, "other") == {("reader", "default-a")}
     assert domains("other") == {"tenant-a", "tenant-b"}
 
 
@@ -65,15 +65,15 @@ async def test_domain_only_invite_opens_no_project_even_after_login(native):
 
 
 async def test_domain_only_with_a_project_opens_only_that_project(native):
-    await domain_invites.invite("tenant-a", "other", access=ACCESS, projects={"work-a": "project_member"})
+    await domain_invites.invite("tenant-a", "other", access=ACCESS, projects={"work-a": "member"})
     await domain_projects.ensure_login_access("other", "tenant-a")
-    assert grants(native, "other") == {("domain_access", "tenant-a"), ("project_member", "work-a")}
+    assert grants(native, "other") == {("domain_access", "tenant-a"), ("member", "work-a")}
     domain_projects.assert_project_membership("other", "work-a")
 
 
 async def test_repeat_completes_without_duplicate_writes(native):
     for _ in range(2):
-        await domain_invites.invite("tenant-a", "other", access=ACCESS, projects={"work-a": "project_reader"})
+        await domain_invites.invite("tenant-a", "other", access=ACCESS, projects={"work-a": "reader"})
     assert [c for c in native.calls if c[0] == "role.create"] == [("role.create", "domain_access")]
     assert len([r for r in native.raw if getattr(r, "user", {}).get("id") == "other"]) == 2
 
@@ -82,8 +82,8 @@ async def test_repeat_completes_without_duplicate_writes(native):
     ("domain", "user", "projects", "status", "detail"),
     [
         ("tenant-a", "ordinary", {}, 409, "domain_user_is_home"),
-        ("tenant-a", "other", {"work-b": "project_reader"}, 422, "domain_invite_project_invalid"),
-        ("tenant-a", "other", {"default-a": "project_member"}, 422, "domain_invite_project_invalid"),
+        ("tenant-a", "other", {"work-b": "reader"}, 422, "domain_invite_project_invalid"),
+        ("tenant-a", "other", {"default-a": "member"}, 422, "domain_invite_project_invalid"),
         ("tenant-a", "other", {"work-a": "project_owner"}, 422, "domain_invite_role_invalid"),
         ("tenant-a", "other", {"work-a": "manager"}, 422, "domain_invite_role_invalid"),
     ],
@@ -112,7 +112,7 @@ async def test_access_role_with_an_implication_is_refused(native):
 
 
 async def test_invited_user_is_listed_and_can_be_removed(native):
-    await domain_invites.invite("tenant-a", "other", access=ACCESS, projects={"work-a": "project_reader"})
+    await domain_invites.invite("tenant-a", "other", access=ACCESS, projects={"work-a": "reader"})
     assert "other" in {user.id for user in await domain_iam.directory_users("tenant-a")}
     catalog = identity_roles._catalog(native.role_rows, native.edges)
     direct, groups = domain_membership._plan(native, catalog, "tenant-a", "other")
@@ -144,11 +144,11 @@ async def test_route_records_the_invitation(admin_client, monkeypatch):
     invite, audit = AsyncMock(return_value={"user_id": "other"}), AsyncMock()
     monkeypatch.setattr(api.domain_invites, "invite", invite)
     monkeypatch.setattr(api, "_audit", audit)
-    project = {"project_id": "work-a", "role": "project_member"}
+    project = {"project_id": "work-a", "role": "member"}
     url = "/api/v1/admin/domains/tenant-a/members"
     resp = await admin_client.post(url, json={"user_id": "other", "access": ACCESS, "projects": [project]})
     assert resp.status_code == 201
-    invite.assert_awaited_once_with("tenant-a", "other", access=ACCESS, projects={"work-a": "project_member"})
+    invite.assert_awaited_once_with("tenant-a", "other", access=ACCESS, projects={"work-a": "member"})
     audit.assert_awaited_once()
     twice = await admin_client.post(url, json={"user_id": "other", "access": ACCESS, "projects": [project, project]})
     assert twice.status_code == 422

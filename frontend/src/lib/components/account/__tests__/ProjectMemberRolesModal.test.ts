@@ -222,19 +222,18 @@ describe('retired service assignment preservation', () => {
 	});
 });
 
-it('projects the returned standard project-to-native role graph without assigning inherited member or reader IDs', async () => {
+it('projects the returned standard role graph without assigning inherited member or reader IDs', async () => {
 	const onSave = vi.fn();
 	const catalog: AssignableProjectRole[] = [
-		{ ...roles[0], id: 'project-member', name: 'project_member', grade: 'member', implied_role_ids: ['project-reader', 'native-member'], inherited_role_ids: ['project-reader', 'native-member', 'native-reader'] },
-		{ ...roles[0], id: 'project-reader', name: 'project_reader', grade: 'reader', implied_role_ids: ['native-reader'], inherited_role_ids: ['native-reader'] },
-		{ ...roles[0], id: 'native-member', name: 'member', area: null, grade: null },
-		{ ...roles[0], id: 'native-reader', name: 'reader', area: null, grade: null }
+		{ ...roles[0], id: 'admin-id', name: 'project_admin', grade: 'admin', implied_role_ids: ['member-id'], inherited_role_ids: ['member-id', 'reader-id'] },
+		{ ...roles[0], id: 'member-id', name: 'member', grade: 'member', implied_role_ids: ['reader-id'], inherited_role_ids: ['reader-id'] },
+		{ ...roles[0], id: 'reader-id', name: 'reader', grade: 'reader', implied_role_ids: [], inherited_role_ids: [] }
 	];
 	render(ProjectMemberRolesModal, { member: { ...member, direct_role_ids: [], roles: [], effective_role_ids: [] }, roles: catalog, busy: false, error: '', onSave, onClose: vi.fn() });
-	await fireEvent.click(screen.getByRole('checkbox', { name: /^project_member/ }));
-	for (const name of [/^project_reader/, /^member\b/, /^reader\b/]) expect(screen.getByRole('checkbox', { name })).toMatchObject({ checked: true, disabled: true });
+	await fireEvent.click(screen.getByRole('checkbox', { name: /^project_admin/ }));
+	for (const name of [/^member\b/, /^reader\b/]) expect(screen.getByRole('checkbox', { name })).toMatchObject({ checked: true, disabled: true });
 	await fireEvent.click(screen.getByRole('button', { name: '역할 저장' }));
-	expect(onSave).toHaveBeenCalledWith(['project-member']);
+	expect(onSave).toHaveBeenCalledWith(['admin-id']);
 });
 
 it('keeps a marked automatic-backup member read-only even when opened directly', async () => {

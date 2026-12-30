@@ -1393,18 +1393,16 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	};
 	if (method === 'GET' && /^\/api\/v1\/projects\/[^/]+\/assignable-roles$/.test(pathname)) return {
 		is_owner: true, can_manage_owners: true, roles: [
-			{ id: 'mock-role-owner', name: 'project_owner', area: 'project', grade: 'owner', implied_role_ids: ['mock-role-admin'], inherited_role_ids: ['mock-role-admin', 'mock-role-member', 'mock-role-reader', 'mock-native-member', 'mock-native-reader'] },
-			{ id: 'mock-role-admin', name: 'project_admin', area: 'project', grade: 'admin', implied_role_ids: ['mock-role-member'], inherited_role_ids: ['mock-role-member', 'mock-role-reader', 'mock-native-member', 'mock-native-reader'] },
-			{ id: 'mock-role-member', name: 'project_member', area: 'project', grade: 'member', implied_role_ids: ['mock-role-reader', 'mock-native-member'], inherited_role_ids: ['mock-role-reader', 'mock-native-member', 'mock-native-reader'] },
-			{ id: 'mock-role-reader', name: 'project_reader', area: 'project', grade: 'reader', implied_role_ids: ['mock-native-reader'], inherited_role_ids: ['mock-native-reader'] },
-			{ id: 'mock-native-member', name: 'member', area: null, grade: null, implied_role_ids: ['mock-native-reader'], inherited_role_ids: ['mock-native-reader'] },
-			{ id: 'mock-native-reader', name: 'reader', area: null, grade: null, implied_role_ids: [], inherited_role_ids: [] },
+			{ id: 'mock-role-owner', name: 'project_owner', area: 'project', grade: 'owner', implied_role_ids: ['mock-role-admin'], inherited_role_ids: ['mock-role-admin', 'mock-role-member', 'mock-role-reader'] },
+			{ id: 'mock-role-admin', name: 'project_admin', area: 'project', grade: 'admin', implied_role_ids: ['mock-role-member'], inherited_role_ids: ['mock-role-member', 'mock-role-reader'] },
+			{ id: 'mock-role-member', name: 'member', area: 'project', grade: 'member', implied_role_ids: ['mock-role-reader'], inherited_role_ids: ['mock-role-reader'] },
+			{ id: 'mock-role-reader', name: 'reader', area: 'project', grade: 'reader', implied_role_ids: [], inherited_role_ids: [] },
 		],
 	};
 	if (method === 'GET' && /^\/api\/v1\/projects\/[^/]+\/members$/.test(pathname)) {
 		return { items: [
-			{ user_id: 'mock-user-1', username: 'demo-user', email: 'demo@example.com', is_owner: true, is_manager: true, roles: ['project_owner', 'project_admin', 'project_member', 'project_reader', 'member', 'reader'], direct_role_ids: ['mock-role-owner'], direct_roles: [{ id: 'mock-role-owner', name: 'project_owner', inherited_role_ids: ['mock-role-admin', 'mock-role-member', 'mock-role-reader', 'mock-native-member', 'mock-native-reader'] }], effective_role_ids: ['mock-role-owner', 'mock-role-admin', 'mock-role-member', 'mock-role-reader', 'mock-native-member', 'mock-native-reader'], external_role_ids: [], source: 'direct' },
-			{ user_id: 'mock-user-2', username: 'sample-researcher', email: 'researcher@example.com', is_owner: false, is_manager: false, roles: ['project_member', 'project_reader', 'member', 'reader'], direct_role_ids: ['mock-role-member'], direct_roles: [{ id: 'mock-role-member', name: 'project_member', inherited_role_ids: ['mock-role-reader', 'mock-native-member', 'mock-native-reader'] }], effective_role_ids: ['mock-role-member', 'mock-role-reader', 'mock-native-member', 'mock-native-reader'], external_role_ids: [], source: 'direct' },
+			{ user_id: 'mock-user-1', username: 'demo-user', email: 'demo@example.com', is_owner: true, is_manager: true, roles: ['project_owner', 'project_admin', 'member', 'reader'], direct_role_ids: ['mock-role-owner'], direct_roles: [{ id: 'mock-role-owner', name: 'project_owner', inherited_role_ids: ['mock-role-admin', 'mock-role-member', 'mock-role-reader'] }], effective_role_ids: ['mock-role-owner', 'mock-role-admin', 'mock-role-member', 'mock-role-reader'], external_role_ids: [], source: 'direct' },
+			{ user_id: 'mock-user-2', username: 'sample-researcher', email: 'researcher@example.com', is_owner: false, is_manager: false, roles: ['member', 'reader'], direct_role_ids: ['mock-role-member'], direct_roles: [{ id: 'mock-role-member', name: 'member', inherited_role_ids: ['mock-role-reader'] }], effective_role_ids: ['mock-role-member', 'mock-role-reader'], external_role_ids: [], source: 'direct' },
 		] };
 	}
 	if (method === 'GET' && pathname === '/api/v1/announcements') return [];

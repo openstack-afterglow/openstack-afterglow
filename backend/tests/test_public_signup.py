@@ -831,7 +831,7 @@ async def test_manual_signup_gate_covers_new_invite_but_not_existing_account_mem
         assert accepted.status_code == 200, accepted.text
         uid, home = accepted.json()["user_id"], accepted.json()["identity_domain_id"]
         assert home != "domain" and directory.users[uid].domain_id == home
-        assert project_service._direct_ids(directory.default_direct, uid) == {rid("project_reader")}
+        assert project_service._direct_ids(directory.default_direct, uid) == {rid("reader")}
     async with enrollments() as session:
         await domain_iam.invite({"email": "foreign@test.invalid"}, manager(), session)
         existing_token = email_token(directory.sent[-1])

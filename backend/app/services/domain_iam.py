@@ -33,6 +33,7 @@ from app.services import (
     project_service,
 )
 from app.services.project_service import _provider_call
+from app.services.retired_project_roles import current_ids
 
 _field = identity_roles._field
 
@@ -543,9 +544,9 @@ async def validate_invitation_roles(project_id, role_ids, token_info):
         raise HTTPException(422, "Choose unique project role IDs")
     allowed = await project_service.assignable_roles(project_id, token_info, domain_management=True)
     catalog = await _provider_call(identity_roles._trusted_catalog)
-    retired_ids = {row["id"] for row in catalog if row["name"].casefold() in identity_roles.RETIRED_SERVICE_ROLE_NAMES}
+    retired_ids = {row["id"] for row in catalog if row["name"].casefold() in identity_roles.RETIRED_ROLE_NAMES}
     if set(role_ids) & retired_ids:
-        raise HTTPException(422, "Invitation references retired service roles; re-invite with standard project roles")
+        raise HTTPException(422, "Invitation references retired roles; re-invite with standard project roles")
     safe = {
         row["id"]
         for row in allowed["roles"]
@@ -557,7 +558,7 @@ async def validate_invitation_roles(project_id, role_ids, token_info):
     for rid in role_ids:
         if by_id[rid]["name"] in project_service._PROJECT_GRADES:
             project_service._required_project_role(catalog, by_id[rid]["name"], require_hierarchy=True)
-    if not any(by_id[rid]["name"] in {*project_service._PROJECT_GRADES, "member", "reader"} for rid in role_ids):
+    if not any(by_id[rid]["name"] in project_service._PROJECT_GRADES for rid in role_ids):
         raise HTTPException(422, "An explicit project membership role is required")
 
 
@@ -1207,14 +1208,14 @@ async def _native_user(ks, user_id):
 
 
 async def _grant_enrollment_role(row, session, snapshot, mutation, project_id, domain_id, role_id):
-    lease, ks, _ = mutation
+    lease, ks, catalog = mutation
     project = await _provider_call(ks.projects.get, project_id)
     if _field(project, "id") != project_id:
         raise HTTPException(503, "Enrollment project identity is unavailable")
     domain_scope.assert_domain_resource(domain_id, _field(project, "domain_id"))
     await backup_system_account.assert_not_system_account(row.user_id, conn=ks)
     direct = await _provider_call(project_service._assignment_rows, ks, project_id)
-    if role_id in project_service._direct_ids(direct, row.user_id):
+    if role_id in project_service.current_direct_ids(direct, row.user_id, catalog):
         return
     grant = {"project_id": project_id, "domain_id": domain_id, "role_id": role_id, "phase": "applying"}
     plan = [*(row.added_grants or []), grant]
@@ -1539,7 +1540,11 @@ async def _enroll(
         dom = None
     if actor is not None and not system_managed:
         await context(actor)
-    projects = invitation_projects(row)
+    # An invitation sent before the change may still name an old project role.
+    projects = [
+        {**project, "role_ids": sorted(current_ids(catalog, project["role_ids"]))}
+        for project in invitation_projects(row)
+    ]
     for selected in projects:
         await resource("projects", selected["project_id"], row.domain_id)
         await validate_invitation_roles(selected["project_id"], selected["role_ids"], actor)

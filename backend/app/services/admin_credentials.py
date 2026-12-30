@@ -12,6 +12,7 @@ from openstack import exceptions as sdk_exc
 
 from app.models.admin_credentials import ApplicationCredentialCreate
 from app.services import backup_system_account
+from app.services.retired_project_roles import current_role_rows
 from app.services.service_permissions import RETIRED_SERVICE_ROLE_NAMES
 
 
@@ -50,10 +51,10 @@ def application_metadata(resource, user_id, domain_id):
         "project_id": value(resource, "project_id"),
         "expires_at": value(resource, "expires_at"),
         "unrestricted": bool(value(resource, "unrestricted", False)),
-        "roles": [
+        "roles": current_role_rows(
             {"id": value(role, "id"), "name": value(role, "name", "") or ""}
             for role in (value(resource, "roles", []) or [])
-        ],
+        ),
     }
 
 
@@ -271,11 +272,11 @@ def creation_context(conn, token_info, domain_id=None):
         "domain_id": domain_id if domain_id is not None else access.user_domain_id,
         "user_id": access.user_id,
         "project_id": authenticated,
-        "roles": [
+        "roles": current_role_rows(
             {"id": role_id, "name": role_names[index] if index < len(role_names) else ""}
             for index, role_id in enumerate(role_ids)
             if index >= len(role_names) or role_names[index].casefold() not in RETIRED_SERVICE_ROLE_NAMES
-        ],
+        ),
     }
     if domain_id is None:
         context.update(

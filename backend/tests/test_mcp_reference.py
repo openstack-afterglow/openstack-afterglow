@@ -38,7 +38,7 @@ def test_every_registry_tool_is_documented_with_a_valid_example():
 def test_roles_scopes_and_service_permissions_follow_the_registry():
     tools = _tools()
     assert all((tool["effect"] == "write") == (tool["scope"] == "mcp:write") for tool in tools.values())
-    assert all(tool["role"] == "project_member" for tool in tools.values() if tool["effect"] == "write")
+    assert all(tool["role"] == "member" for tool in tools.values() if tool["effect"] == "write")
     assert tools["afterglow_identity_project_member_list"]["role"] == "project_admin"
     assert tools["afterglow_palimpsest_key_revoke"]["servicePermission"] == "palimpsest-keys_admin"
     assert tools["afterglow_waygate_client_create"]["confirmation"] == "two_step"

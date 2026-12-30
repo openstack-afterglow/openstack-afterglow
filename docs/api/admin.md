@@ -923,7 +923,7 @@ Email 승인은 공개 가입 enabled이면 **새 검증 메일**, invitation-on
 
 모든 `/api/v1/admin/domains` route는 verified system admin 전용입니다. 기본 DTO는 `{id,name,enabled,description}`입니다. **`id`가 identity·인가·scope 경계이고 `name`은 중복 가능한 표시 이름**입니다. 공통 `domain_display.display_name`은 native `afterglow_display_name`을 읽고, 속성이 없는 기존 도메인은 기존 native `name`을 fallback으로 사용합니다. 새 managed 도메인의 native name은 `afterglow-<새 UUID의 hex>`이며 domain ID 자체나 표시 이름과 같지 않습니다. PATCH `name`은 표시 속성만 변경하고 native name을 보존·readback합니다. 기존 도메인 native name이나 운영자 설정을 일괄 변경하지 않습니다. API 호출에는 표시 이름이 아니라 정확한 domain ID를 사용하세요.
 
-새 도메인은 canonical `Default`, 생성자의 직접 `manager`와 `project_reader`, manager용 native 읽기 projection을 준비하고 응답에 `default_project_id`를 포함합니다. 생성자는 다른 identity 도메인 소속이어도 기존 계정 ID를 그대로 사용합니다. Domain은 먼저 enabled 상태, Default는 disabled 상태로 만들고 권한·projection·미래 프로젝트 quota 기본값을 확인한 뒤 Default를 활성화합니다. 요청 `enabled=false`는 준비가 끝난 domain을 마지막에 비활성화합니다. Native 응답 유실은 생성 실패의 증거가 아니므로 이름으로 재시도하거나 기존 리소스를 추측 삭제하지 않습니다. 확인된 새 ID만 보상 대상이며 불확실한 잔여 상태는 관리자 복구가 필요합니다.
+새 도메인은 canonical `Default`, 생성자의 직접 `manager`와 `reader`, manager용 native 읽기 projection을 준비하고 응답에 `default_project_id`를 포함합니다. 생성자는 다른 identity 도메인 소속이어도 기존 계정 ID를 그대로 사용합니다. Domain은 먼저 enabled 상태, Default는 disabled 상태로 만들고 권한·projection·미래 프로젝트 quota 기본값을 확인한 뒤 Default를 활성화합니다. 요청 `enabled=false`는 준비가 끝난 domain을 마지막에 비활성화합니다. Native 응답 유실은 생성 실패의 증거가 아니므로 이름으로 재시도하거나 기존 리소스를 추측 삭제하지 않습니다. 확인된 새 ID만 보상 대상이며 불확실한 잔여 상태는 관리자 복구가 필요합니다.
 
 | 메서드·경로 | 입력 | 응답 |
 |---|---|---|
@@ -934,7 +934,7 @@ Email 승인은 공개 가입 enabled이면 **새 검증 메일**, invitation-on
 | `GET /api/v1/admin/domains/{domain_id}/monitoring` | `window=24h\|7d\|30d`, 기본24h | 200 monitoring DTO |
 | `GET /api/v1/admin/domains/{domain_id}/members` | 없음 | 200 `{domain_id,items:[{id,name,email,enabled,domain_id}]}`; 활성 home/joined membership 후보 |
 | `GET /api/v1/admin/domains/{domain_id}/invite-options` | 없음 | 200 `{domain_id,users,projects,project_roles,default_available}`; 다른 도메인의 활성 사용자(`joined` 포함)와 Default를 뺀 활성 프로젝트 |
-| `POST /api/v1/admin/domains/{domain_id}/members` | `{user_id,access,projects:[{project_id,role}]}` | 201; `access`는 `default_reader` 또는 `domain_only`, `role`은 `project_reader`/`project_member`/`project_admin` |
+| `POST /api/v1/admin/domains/{domain_id}/members` | `{user_id,access,projects:[{project_id,role}]}` | 201; `access`는 `default_reader` 또는 `domain_only`, `role`은 `reader`/`member`/`project_admin` |
 | `GET /api/v1/admin/domains/{domain_id}/managers` | 없음 | 200 `{items,roles,default_project_id,owner_user_id}`; `owner_user_id`는 현재 manager인 owner 또는 `null` |
 | `PUT /api/v1/admin/domains/{domain_id}/owner` | `{user_id}` (현재 domain manager) | 200 `{domain_id,owner_user_id}`; owner가 없는 도메인의 최초 지정과 복구용 |
 | `POST /api/v1/admin/domains/{domain_id}/managers` | `{user_id,role_id}` | 201 `{items,roles,default_project_id,owner_user_id}`; 도메인 자체에 대한 직접 `manager` grant를 부여하고 Default reader를 보장. 남은 legacy Default `manager` grant는 먼저 도메인 grant로 이전 |
@@ -947,7 +947,7 @@ Email 승인은 공개 가입 enabled이면 **새 검증 메일**, invitation-on
 
 관리자 도메인 상세에서는 현재 매니저 중 `owner_user_id`와 일치하는 사용자에게 소유자 배지를 표시합니다. 소유자가 없으면 기존 매니저를 첫 소유자로 지정할 수 있습니다. 직접 부여한 역할만 회수할 수 있고, 현재 소유자를 회수하면 `409 domain_owner_transfer_required`가 반환됩니다. 소유권 이전은 이전 소유자의 매니저 역할을 회수하지 않습니다.
 
-다른 도메인 사용자의 초대(`POST /domains/{domain_id}/members`)는 계정을 옮기지 않고 권한만 더합니다. `default_reader`는 Default 프로젝트의 `project_reader`를 부여합니다. `domain_only`는 다른 역할을 포함하지 않는 전역 역할 `domain_access`(없으면 처음 초대할 때 생성)를 도메인에 직접 부여하며, 이 grant가 있는 비관리자는 로그인해도 Default reader가 자동으로 추가되지 않습니다. 모든 검증은 첫 쓰기 전에 끝나고 이미 있는 grant는 건너뛰므로, 중간에 실패하면 같은 요청을 다시 보내 완료합니다. 거부 코드는 `domain_user_is_home`, `domain_user_disabled`, `domain_disabled`, `domain_default_bootstrap_required`, `domain_invite_project_invalid`, `domain_access_role_not_empty`입니다. Accounts·Personal 도메인에는 초대할 수 없습니다.
+다른 도메인 사용자의 초대(`POST /domains/{domain_id}/members`)는 계정을 옮기지 않고 권한만 더합니다. `default_reader`는 Default 프로젝트의 `reader`를 부여합니다. `domain_only`는 다른 역할을 포함하지 않는 전역 역할 `domain_access`(없으면 처음 초대할 때 생성)를 도메인에 직접 부여하며, 이 grant가 있는 비관리자는 로그인해도 Default reader가 자동으로 추가되지 않습니다. 모든 검증은 첫 쓰기 전에 끝나고 이미 있는 grant는 건너뛰므로, 중간에 실패하면 같은 요청을 다시 보내 완료합니다. 거부 코드는 `domain_user_is_home`, `domain_user_disabled`, `domain_disabled`, `domain_default_bootstrap_required`, `domain_invite_project_invalid`, `domain_access_role_not_empty`입니다. Accounts·Personal 도메인에는 초대할 수 없습니다.
 
 `GET /domains/{domain_id}/members`는 verified system admin용 membership 후보 directory이며 `Cache-Control: no-store, private`입니다. 공통 `domain_iam.directory_users`의 fresh native home/joined 목록에서 enabled 사용자만 반환하고 pagination/query 필터는 없습니다. 최상위 `domain_id`는 선택한 working domain, 각 item의 `domain_id`는 계정의 immutable native home입니다. `protected` 필드·credential metadata·blob·secret은 반환하지 않습니다. 이 목록은 project/group 역할·membership 후보를 위한 것이며 `/admin/users?domain_id=...`의 home-only profile 관리나 credential owner/project 검증을 확장하지 않습니다. 단순 후보 응답은 실제 mutation 인가를 대신하지 않습니다.
 
@@ -1337,7 +1337,7 @@ Snapshot은 `{domain_id,revision,ceilings,defaults,enforcement_scope,allocations
 
 프로젝트 스코프 역할(assign/assign-group)과 시스템 스코프 역할(system-roles)을 구분해 관리합니다.
 
-`project_creator`는 더 이상 역할 프리셋이 아니며(프리셋은 `project_owner`/`project_admin`/`project_member`/`project_reader`만 다룸) 이전의 Default-only creator 부여 규칙(`project_creator_requires_default_project`)과 `area=domain` 분류는 제거되었습니다. 남아 있는 native `project_creator` role·grant는 생성 권위가 아닌 비활성 데이터이며 Afterglow가 자동 회수하거나 이동하지 않습니다.
+`project_creator`는 더 이상 역할 프리셋이 아니며(프리셋은 `project_owner`/`project_admin`만 다룸) 이전의 Default-only creator 부여 규칙(`project_creator_requires_default_project`)과 `area=domain` 분류는 제거되었습니다. 남아 있는 native `project_creator` role·grant는 생성 권위가 아닌 비활성 데이터이며 Afterglow가 자동 회수하거나 이동하지 않습니다.
 
 | 메서드 | 경로 | 설명 | 파라미터/본문 |
 |--------|------|------|---------------|
@@ -1375,7 +1375,7 @@ Snapshot은 `{domain_id,revision,ceilings,defaults,enforcement_scope,allocations
 
 서버는 최신 그래프와 endpoint별 Redis lease 아래 변경을 검사합니다. 자기 상속·직접/간접 순환·기본 역할의 역방향 승격·사용자 정의 역할의 `admin`/`manager` 상속은 `409`입니다. 도메인 역할은 같은 도메인 또는 전역 하위 역할만 상속할 수 있고, 전역 역할은 전역 하위 역할만 상속할 수 있습니다. 기본 네 역할은 이름 변경·삭제가 금지되며 설명과 안전한 하위 연결만 편집합니다. 역할 삭제는 사용자·그룹 할당이나 직접 상위/하위 연결이 있으면 `409`, 대상이 없으면 `404`, 그래프·잠금·변경 완료 검증이 불가능하면 `503`입니다. Native 반영 뒤 응답이나 readback이 실패할 수 있으므로 오류 이후 재시도 전에 목록을 새로 확인합니다.
 
-시스템 관리자는 프리셋 이름 밖의 전역 사용자 정의 역할도 명시적으로 연결할 수 있습니다. 예를 들어 `project_reader → audit`는 실제 그래프에 저장되며 기존 상위 `project_member/project_admin/project_owner`에도 전이됩니다. 프리셋 재적용은 승인된 custom edge를 보존합니다. 다만 custom 이름을 경유해 core/project/서비스의 알려진 권한 경계를 넘거나 도메인 역할을 섞는 연결은 계속 거부합니다. `audit`이라는 이름만으로 native 정책의 읽기 전용 권한을 보증하지 않으므로 운영자는 연결 전 해당 서비스 policy를 검토해야 합니다. 일반 `project_reader` 사용자에게 전역 역할 편집 권한을 부여하는 기능이 아닙니다.
+시스템 관리자는 프리셋 이름 밖의 전역 사용자 정의 역할도 명시적으로 연결할 수 있습니다. 예를 들어 `reader → audit`는 실제 그래프에 저장되며 기존 상위 `member/project_admin/project_owner`에도 전이됩니다. 프리셋 재적용은 승인된 custom edge를 보존합니다. 다만 custom 이름을 경유해 core/project/서비스의 알려진 권한 경계를 넘거나 도메인 역할을 섞는 연결은 계속 거부합니다. `audit`이라는 이름만으로 native 정책의 읽기 전용 권한을 보증하지 않으므로 운영자는 연결 전 해당 서비스 policy를 검토해야 합니다. 일반 `reader` 사용자에게 전역 역할 편집 권한을 부여하는 기능이 아닙니다.
 
 프로젝트 직접·그룹 role 할당, 역할명·상속 연결 변경은 관련 권위·역할·기존 토큰 검증 cache를 무효화하고 감사를 남기며, Afterglow 로그인 family를 일괄 폐기하지 않습니다. 새 요청은 현재 native 권한으로 검증하므로 회수된 권한을 다음 로그인까지 유지하지 않습니다. HTTP 요청 취소 이후에도 이미 진행된 변경과 후속 정리를 끝냅니다. Native가 그룹 멤버 제거 등으로 사용자 전체 로그인 증명을 회수하면 재로그인이 필요하며 이를 우회하지 않습니다. 목록 조회 실패를 빈 정상 목록으로 바꾸지 않으며, UI는 이전 행을 남기되 최신 조회가 성공할 때까지 변경을 비활성화합니다. Lease는 Afterglow 간 변경을 직렬화할 뿐 Keystone CLI 등 외부 변경을 잠그는 분산 트랜잭션은 아닙니다. 아래 명시적 시스템 권한 grant/revoke와 사용자 세션 폐기는 별도의 기존 보안 회수 경계를 유지합니다.
 
