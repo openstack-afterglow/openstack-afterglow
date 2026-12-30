@@ -49,7 +49,7 @@
 		if (!name) return t('domain.deleted', { id: short(id) });
 		return [...domainNames.values()].filter(n => n === name).length > 1 ? `${name} (${short(id)})` : name;
 	}
-	const frameTitle = (frame: Frame) => frame.kind === 'domain' ? `${t('bench.domain')} · ${domainLabel(frame.id)}` : `${t('panel.project')} · ${projectLabel(frame.id)}`;
+	const frameTitle = (frame: Frame) => frame.kind === 'domain' ? `${t('bench.domain')} · ${domainLabel(frame.id)}` : projectLabel(frame.id);
 	function ownerLabel(node: Node) {
 		const owner = model.owners.get(node.project);
 		return owner ? `${owner.domainName ? `${domainLabel(owner.domainId!)} / ` : ''}${projectLabel(node.project)}` : '';

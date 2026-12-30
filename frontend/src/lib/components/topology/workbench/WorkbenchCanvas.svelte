@@ -312,7 +312,7 @@
 		{#if grouped}
 			{#each frames as { frame, box } (frame.key)}
 				<button type="button" class="title {frame.kind}" data-frame={frame.key} style:left={`${box.x + 8}px`} style:top={`${box.y + 4}px`} style:max-width={`${box.w - 16}px`}
-					title={frameTitle(frame)} onclick={() => { if (!suppressClick) { fitTo([box]); touched = true; } }}>{frameTitle(frame)}</button>
+					title={frame.kind === 'project' ? `${t('panel.project')} · ${frameTitle(frame)}` : frameTitle(frame)} onclick={() => { if (!suppressClick) { fitTo([box]); touched = true; } }}>{frameTitle(frame)}</button>
 			{/each}
 		{/if}
 		{#each cards as node (node.key)}

@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 토폴로지 **워크벤치**를 다시 만들었습니다. 도메인·프로젝트를 하나씩 열지 않아도 외부 네트워크, 라우터, 스위치, 인스턴스와 연결을 한 캔버스에서 바로 볼 수 있습니다. 카드에는 장치 아이콘과 상태가 있고, 로드밸런서와 유동 IP는 배지로 표시합니다. 주소는 장치를 가리키거나 선택했을 때만 나옵니다. 장치를 끌어 옮긴 위치는 저장되며 확대·이동·화면 맞춤과 검색 강조를 지원합니다.
+- The topology **workbench** has been rebuilt. External networks, routers, switches, instances and their links are all on one canvas as soon as it opens, with no domain or project to drill into. Cards carry a device icon and status, load balancers and floating IPs are badges, and addresses appear only when you point at or select a device. Dragged positions are kept, and zoom, pan, fit and search highlighting are supported.
+
+### Fixed
+
+- 토폴로지에서 도메인과 프로젝트가 UUID나 ‘소유자 미확인’으로 보이던 문제를 고쳤습니다. 네트워크가 없는 프로젝트도 실제 이름으로 표시합니다.
+- Topology no longer shows domains and projects as UUIDs or "Unknown owner". Projects without a network of their own are named too.
+- 워크벤치에서 포트 IP가 겹쳐 읽을 수 없던 문제를 고쳤습니다.
+- Port addresses in the workbench no longer pile up on top of each other.
+
 ## [1.58.42] - 2026-12-29 (UTC)
 
 ### Added
