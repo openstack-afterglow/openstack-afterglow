@@ -1265,7 +1265,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 ### 상주 인스턴스 공유 볼륨
 
-기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/shared-volumes`. `[gpu] resident_shared_volumes_enabled`가 꺼져 있으면(기본값) 만들기·연결·준비를 `409 gpu_shared_volume_disabled`로 거부합니다. 조회·연결 해제·삭제는 계속 사용할 수 있습니다. 재시작 위험과 파일 쓰기 제한은 [평가 문서](../adr/0002-shared-volume-file-system.md)를 참고하세요.
+기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/shared-volumes`. `[gpu] resident_shared_volumes_enabled`가 꺼져 있으면(기본값) 만들기·연결·준비를 `409 gpu_shared_volume_disabled`로 거부합니다. 켜져 있어도 저장소 차단 계정(`[ceph] fence_*`)이 설정되지 않았으면 `409 gpu_shared_volume_fence_missing`으로 거부합니다. 조회·연결 해제·삭제는 계속 사용할 수 있습니다. 외부 서버와 DGX Spark는 `gpu_resident_external_unsupported`로 거부합니다. 재시작 위험과 파일 쓰기 제한은 [평가 문서](../adr/0002-shared-volume-file-system.md)를 참고하세요.
 
 | 메서드 | 상대 경로 | 요청 본문 및 권한 |
 |---|---|---|
@@ -1276,7 +1276,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 | POST | `/{shared}/leave` | 소유자 또는 도메인 매니저. 마운트를 해제하고 분리합니다. 활성 예약은 필요하지 않습니다. `202`. |
 | DELETE | `/{shared}` | `{"confirmation":"볼륨 이름"}`. 소유자 또는 도메인 매니저. 연결된 인스턴스가 없을 때만 삭제합니다. `202`. |
 
-`node`는 `{ready, status, step, last_error_code}`이며 `ready`가 `true`일 때만 공유 볼륨을 쓸 수 있습니다. 볼륨 행은 `id`, `name`, `size_gb`, `is_owner`, `formatted`, `step`, `status`, `last_error_code`, `members`이고, 구성원의 `step`은 `wait` → `attach` → `format`(첫 구성원만) → `mount` → `mounted` → `unmount` → `detach` 순서입니다. 실패한 구성원은 볼륨을 돌려준 뒤 `left`로 남아 이유를 알려 줍니다.
+`node`는 `{ready, status, step, last_error_code}`이며 `ready`가 `true`일 때만 공유 볼륨을 쓸 수 있습니다. 볼륨 행은 `id`, `name`, `size_gb`, `is_owner`, `formatted`, `step`, `status`, `last_error_code`, `members`이고, 구성원의 `step`은 `wait` → `attach` → `format`(첫 구성원만) → `mount` → `mounted` → `unmount` → `detach` 순서입니다. 저장소 응답이 멈춘 구성원은 `mounted` → `fence`(Ceph 클라이언트 차단 중) → `fenced`(차단 확인) → `detach`로 가고, 서버가 꺼진 구성원은 `off`에서 기다립니다. 실패한 구성원은 볼륨을 돌려준 뒤 `left`로 남아 이유를 알려 줍니다.
 
 `gpu_shared_volume_` 접두사의 주요 오류는 `disabled`, `active_booking_required`, `not_prepared`, `booking_confirmation`, `in_use`, `in_progress`, `name_taken`, `count_limit`, `member_limit`, `not_formatted`, `type`(다중 연결 유형이 아님), `outside_attachment`(Cinder에 구성원이 아닌 서버의 연결이 있음), `confirmation_required`입니다. 준비 결과는 `unsupported_system`, `install_failed`, `kernel_needed`, `no_kernel`, `driver_mismatch`, `restart_failed`, `booking_started`, 주소 확인 결과는 `other_network`(이미 준비한 인스턴스와 서브넷이 다름), `address_unknown`(Neutron 포트에서 내부 IPv4를 확인할 수 없음), `address_in_use`(제거된 지 1시간이 안 된 인스턴스의 주소), `address_missing`(할당된 주소가 게스트에 없음), `address_pending`(마운트 중이라 새 주소 목록을 적용할 수 없음), 마운트 결과는 `not_empty`(데이터가 있어 포맷하지 않음), `not_ours`, `peer_unreachable`, `unknown_member`, `no_connection`(TCP 7777로 통신할 수 없음), `address_table`(다른 구성원과 주소 목록이 다름), `peer_address_pending`(볼륨을 마운트한 구성원이 이전 목록을 씀. 요청도 `409`로 거부), `detached_outside`, `busy`로 표시됩니다.
 

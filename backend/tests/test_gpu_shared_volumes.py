@@ -168,7 +168,10 @@ class Cloud:
         return frozenset(
             machine.client
             for key, machine in self.machines.items()
-            if key in attached and machine.power == "ACTIVE" and not machine.silent and machine.client not in self.blocked
+            if key in attached
+            and machine.power == "ACTIVE"
+            and not machine.silent
+            and machine.client not in self.blocked
         ) | frozenset(self.strangers)
 
     def block(self, address):

@@ -159,7 +159,8 @@ class Machine:
         rbd = f"rbd:{IMAGE}:id=nova:keyring=/etc/ceph/ceph.client.nova.keyring"
         with (path.parent / "nbd.log").open("a") as log:
             self.nbd = subprocess.Popen(
-                ["qemu-nbd", "--persistent", "--shared=2", "--cache=none", "-f", "raw", "-k", str(path), rbd], stderr=log
+                ["qemu-nbd", "--persistent", "--shared=2", "--cache=none", "-f", "raw", "-k", str(path), rbd],
+                stderr=log,
             )
         wait(path.exists, 30, "qemu-nbd")
 
@@ -237,7 +238,7 @@ class Machine:
             fence.confirmed_text(self.afterglow.confirmed.items()),
             str(HOLD or 99999),
         ]
-        result = self.ssh(f"bash /root/script.sh {' '.join(arguments)} \"$(cat /root/guard.py)\"", check=False)
+        result = self.ssh(f'bash /root/script.sh {" ".join(arguments)} "$(cat /root/guard.py)"', check=False)
         if expect is not None and result.returncode != expect:
             log = self.ssh("dmesg | tail -n 30", check=False).stdout
             raise SystemExit(f"FAIL: machine {self.number}: {action} = {result.returncode}\n{result.stderr}\n{log}")
@@ -333,7 +334,9 @@ class Afterglow:
                     ready = time.time() - self.blocked[number] >= fence.SETTLE
                     if ready and self.fence.blocked(SERIAL, self.clients[number]):
                         self.confirmed[number] = self.generations[number]
-                        say(f"RESULT Afterglow confirmed that machine {number} is cut off, {since:.0f} s after the start")
+                        say(
+                            f"RESULT Afterglow confirmed that machine {number} is cut off, {since:.0f} s after the start"
+                        )
                 elif fence.stalled(number, self.generations[number], reports[number], others):
                     self.fence.block(self.clients[number])
                     self.blocked[number] = time.time()

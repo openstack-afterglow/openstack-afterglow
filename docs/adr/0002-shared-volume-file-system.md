@@ -93,6 +93,29 @@ OCFS2와 커널 내장 o2cb를 쓴다. 심장 박동 임계값은 모든 구성�
 
 한 구성원의 저장소만 멈췄다면 30분이 되기 전에 그 인스턴스를 강제 종료해야 한다. 이미 30분이 지났다면 모든 구성원에서 쓰기를 멈추고 마운트를 해제한 뒤 `fsck.ocfs2 -fn`으로 확인한다. 해결 방법과 대안은 OpenSpec 변경안 `openspec/changes/shared-cluster-filesystem/`에 있다.
 
+## 저장소 차단 (2026-12-30 추가)
+
+**결정: 멈춘 구성원의 Ceph 클라이언트를 `osd blocklist`로 차단한 것을 확인하기 전에는 아무도 그 구성원의 저널을 복구하지 않는다.** Afterglow가 차단하고, Afterglow가 없을 때는 구성원의 감시기가 복구를 막는다. 설계와 상태 전이는 `openspec/changes/shared-storage-fencing/`에 있다.
+
+`[gpu] resident_shared_volumes_enabled`를 켜도 `fence_keyring_path`나 `fence_pool`이 비어 있으면 준비·만들기·연결을 거부한다. 스위치로 우회할 수 없다.
+
+| 설정(`[ceph]`) | 값 |
+|---|---|
+| `rbd_conf_path` | Ceph 설정 파일(기본 `/etc/ceph/ceph.conf`) |
+| `fence_keyring_path` | 아래 계정의 keyring |
+| `fence_client_name` | `client.afterglow-fence` |
+| `fence_pool` | multiattach 볼륨 유형이 쓰는 풀 |
+
+```
+ceph auth get-or-create client.afterglow-fence \
+  mon 'allow r, allow command "osd blocklist" with blocklistop=add addr regex "^[^/]+/[1-9][0-9]*$"' \
+  osd 'profile rbd-read-only pool=<볼륨 풀>'
+```
+
+이 계정은 차단을 추가하고 이미지를 읽을 수만 있다. 차단 해제, 이미지 쓰기, 호스트 전체 차단(nonce 0)은 할 수 없다. Ceph 19.2.3에서 확인했다. 운영 Ceph에 만들기 전에 Ceph 버전을 확인한다.
+
+<!-- outage-results -->
+
 ## 구성원의 주소 (2026-12-26 추가)
 
 1.58.17은 노드 표에 다른 구성원의 플로팅 IP와 자기 자신의 고정 IP를 적었다. 구성원마다 표가 달라서 플로팅 IP 뒤의 두 번째 구성원은 항상 거부됐다. 또 프로젝트에 하나뿐인 보안 그룹을 인스턴스마다 “나를 뺀 목록”으로 맞춰, 다른 인스턴스에 필요한 규칙을 서로 지웠다.

@@ -8,8 +8,8 @@ from pathlib import Path
 from uuid import UUID, uuid5
 
 from app.services import gpu_access, gpu_resident_capabilities, gpu_resident_ssh, gpu_shared_volume_guard
-from app.services.gpu_shared_volume_fence import HOLD_AFTER, MAX_REPORT, Report, parse_report
 from app.services.gpu_resident_volume_guest import FIND_DISK, HOME_LINK, LAUNCH
+from app.services.gpu_shared_volume_fence import HOLD_AFTER, MAX_REPORT, Report, parse_report
 
 # 901 intervals of 2 s: a member restarts itself only after 30 minutes without storage or contact, and the others
 # wait slightly longer before they recover its journal. That order needs the same value on every member.
@@ -475,9 +475,7 @@ async def report(resident, member, volume, confirmed: str) -> Report:
     return parse_report(output)
 
 
-async def run(
-    resident, node, nodes: str, member, volume, action: str, *, check: str = "", confirmed: str = "-"
-) -> int:
+async def run(resident, node, nodes: str, member, volume, action: str, *, check: str = "", confirmed: str = "-") -> int:
     if gpu_access.is_protected_linux_username(member.access_user) or member.access_user == resident.ssh_user:
         raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
     return await _job(

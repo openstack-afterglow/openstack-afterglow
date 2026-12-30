@@ -567,7 +567,9 @@ async def _guest(resident, node, table, member, volume, action, **kwargs):
 def _addresses(volume, work, *, without=None):
     """The clients of all members, also of blocked ones: those are known, too."""
     return {
-        row.address for row in work.clients.values() if row.shared_id == volume.id and row.address and row is not without
+        row.address
+        for row in work.clients.values()
+        if row.shared_id == volume.id and row.address and row is not without
     }
 
 
