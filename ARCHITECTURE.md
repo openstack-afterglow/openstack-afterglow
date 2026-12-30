@@ -2838,9 +2838,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f79051d80abd8675e04c6f9e0d91c1c1b23228166e5c9991b23ee454a5cd709b",
-  "reviewed_at": "2026-12-30T11:36:31Z",
-  "summary": "Review parallel admin DB detail and tab rendering and refresh in the authorized layout."
+  "source_sha256": "61345fa879ee9c42629df263621417c97d7367f57dc1c38601b1cbc26e2086ec",
+  "reviewed_at": "2026-12-30T11:36:33Z",
+  "summary": "Review compact object layout, independent bucket totals and object filter disclosure coverage."
 }
 ```
 <!-- architecture-review:end -->

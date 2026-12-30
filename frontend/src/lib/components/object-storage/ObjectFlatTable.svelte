@@ -84,8 +84,8 @@
    {/each}
    {/if}
   {/snippet}
-	<div class="min-w-0 max-w-full overflow-x-auto" role="region" tabindex="0" aria-label={t('browser.files')}>
-		<table class="w-full min-w-[72rem] text-sm table-fixed" bind:this={tableRef}>
+	<div class="min-w-0 max-w-full">
+		<table class="w-full text-sm table-fixed [overflow-wrap:anywhere]" bind:this={tableRef}>
 			<colgroup>
 				<col style="width: 2.5rem" />
 				<col style="width: {s.colWidths.name}%" />
@@ -96,7 +96,7 @@
 			</colgroup>
 			<thead>
 				<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
-					<th class="py-3 px-4 w-10">
+					<th class="py-3 px-2 w-10">
 						<input
 							type="checkbox"
 							checked={s.selectedCount > 0 && s.selectedCount === s.filteredObjects.length}
@@ -143,28 +143,28 @@
 							s.toggleSelect(obj.name);
 						}}
 					>
-						<td class="py-3 px-4">
+						<td class="py-3 px-2">
 							<input type="checkbox" checked={s.selected.has(obj.name)} onchange={() => s.toggleSelect(obj.name)} class="w-3.5 h-3.5 rounded border-line-2 bg-surface-sunken accent-indigo-500 cursor-pointer" />
 						</td>
 						<td class="py-3 px-4">
 							<div class="flex items-center gap-2.5">
 								<FileIcon name={obj.name} contentType={obj.content_type} {isDir} />
 								{#if isDir}
-									<button onclick={() => s.navigatePrefix(obj.name)} class="text-ink-0 hover:text-indigo-300 text-left truncate max-w-md font-medium hover:underline">{relName || obj.name}</button>
+									<button onclick={() => s.navigatePrefix(obj.name)} class="text-ink-0 hover:text-indigo-300 text-left min-w-0 [overflow-wrap:anywhere] font-medium hover:underline">{relName || obj.name}</button>
 								{:else}
-									<button onclick={() => s.showMeta(obj.name)} class="text-ink-1 hover:text-ink-0 text-left truncate max-w-md hover:underline">{relName || obj.name}</button>
+									<button onclick={() => s.showMeta(obj.name)} class="text-ink-1 hover:text-ink-0 text-left min-w-0 [overflow-wrap:anywhere] hover:underline">{relName || obj.name}</button>
 								{/if}
 							</div>
 						</td>
-						<td class="py-3 px-4 text-ink-2 whitespace-nowrap">
+						<td class="py-3 px-4 text-ink-2 ">
 							{isDir ? t('views.flatTable.unavailable') : formatObjectSize(obj.bytes)}
 						</td>
-						<td class="py-3 px-4 text-ink-2 text-xs whitespace-nowrap" title={isDir ? t('views.flatTable.folderTitle') : obj.content_type || t('views.flatTable.unavailable')}>
+						<td class="py-3 px-4 text-ink-2 text-xs " title={isDir ? t('views.flatTable.folderTitle') : obj.content_type || t('views.flatTable.unavailable')}>
 							{isDir ? t('views.flatTable.folder') : shortContentType(obj.content_type)}
 						</td>
-						<td class="py-3 px-4 text-ink-2 text-xs whitespace-nowrap">{isDir ? t('views.flatTable.unavailable') : formatDate(obj.last_modified)}</td>
+						<td class="py-3 px-4 text-ink-2 text-xs ">{isDir ? t('views.flatTable.unavailable') : formatDate(obj.last_modified)}</td>
 						<td class="py-3 px-4 text-right">
-							<div class="flex items-center justify-end gap-0.5 transition-opacity {downloadPreparing ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}">
+							<div class="flex flex-wrap items-center justify-end gap-0.5 transition-opacity {downloadPreparing ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}">
 								{#if !isDir && s.isPreviewable(obj.content_type)}
 									<button onclick={() => s.openPreview(obj)} title={t('views.flatTable.preview')} class="p-1.5 text-ink-2 hover:text-ink-0 hover:bg-surface-selected rounded transition-colors">
 										<svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M10 12a2 2 0 100-4 2 2 0 000 4z"/><path fill-rule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd"/></svg>

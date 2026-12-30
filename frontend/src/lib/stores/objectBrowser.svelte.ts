@@ -242,7 +242,7 @@ export function createObjectBrowserStore(opts: ObjectBrowserOpts) {
 	}
 
 	// ——— API ———
-	let metaPending: ReturnType<typeof observe> | undefined;
+	let metaPending = $state.raw<ReturnType<typeof observe>>();
 	async function loadContainerMeta(parent?: ExperienceContext) {
 		if (!opts.token() || !opts.projectId() || !opts.containerName() || metaPending?.current()) return;
 		const observation = observe('container', 'load', parent);
@@ -1037,6 +1037,7 @@ export function createObjectBrowserStore(opts: ObjectBrowserOpts) {
 		set selectedMeta(v: SwiftObjectMeta | null) { selectedMeta = v; },
 		get loadingMeta() { return loadingMeta; },
 		get containerMeta() { return containerMeta; },
+		get containerMetaLoading() { return !!metaPending?.current(); },
 		get colWidths() { return colWidths; },
 		// user-only
 		get searchScope() { return searchScope; },
