@@ -1026,7 +1026,7 @@ Rootless Docker uses a separate advisory status on the same guest timer. On supp
 
 **볼륨 복제.** `POST /api/v1/volumes/{id}/clone`은 요청자 연결로 소유·상태·할당량을 확인하고 `source_volid`로 새 볼륨을 만든다. 복사를 기다리지 않으며 작업 카드가 상태를 읽는다.
 
-**공유 볼륨(기본 꺼짐).** 여러 상주 인스턴스가 Cinder `multiattach` 볼륨 하나를 OCFS2로 동시에 마운트한다. 파일시스템 선택, 10분 저장소 정지 시험, 없앨 수 없는 재시작 위험은 [ADR 0002](docs/adr/0002-shared-volume-file-system.md)에 있다. **한 구성원의 저장소만 30분 넘게 멈췄다가 돌아오면 볼륨이 손상되는 것을 2026-12-28 VM 시험에서 재현했다. 그래서 저장소 차단이 필수다**(아래 **차단**, `openspec/changes/shared-storage-fencing/`). 운영에서 켜는 것은 실제 클라우드의 시험용 VM으로 확인한 뒤의 별도 결정이다. SQL134는 `gpu_shared_volume_nodes`(준비한 인스턴스와 다시 쓰지 않는 노드 번호), `gpu_shared_volumes`, `gpu_shared_volume_members`를 더한다. `gpu_shared_volumes`가 요청을, `gpu_shared_volume_worker`가 상주 tick에서 행마다 한 단계씩, `gpu_shared_volume_guest`가 게스트 스크립트를, `gpu_shared_volume_network`가 프로젝트 전용 보안 그룹을 맡는다. 기능을 꺼도 worker는 계속 돌아 기존 구성원이 나갈 수 있다.
+**공유 볼륨(기본 꺼짐).** 여러 상주 인스턴스가 Cinder `multiattach` 볼륨 하나를 OCFS2로 동시에 마운트한다. 파일시스템 선택, 10분 저장소 정지 시험, 없앨 수 없는 재시작 위험은 [ADR 0002](docs/adr/0002-shared-volume-file-system.md)에 있다. **한 구성원의 저장소만 30분 넘게 멈췄다가 돌아오면 볼륨이 손상되는 것을 2026-12-28 VM 시험에서 재현했다. 그래서 저장소 차단이 필수다**(아래 **차단**, `openspec/changes/shared-storage-fencing/`). 2026-12-30 격리 시험은 대조군에서 손상을 재현하지 못해 차단의 효과를 증명하지 못했으므로 운영에서는 계속 끈다. SQL134는 `gpu_shared_volume_nodes`(준비한 인스턴스와 다시 쓰지 않는 노드 번호), `gpu_shared_volumes`, `gpu_shared_volume_members`를 더한다. `gpu_shared_volumes`가 요청을, `gpu_shared_volume_worker`가 상주 tick에서 행마다 한 단계씩, `gpu_shared_volume_guest`가 게스트 스크립트를, `gpu_shared_volume_network`가 프로젝트 전용 보안 그룹을 맡는다. 기능을 꺼도 worker는 계속 돌아 기존 구성원이 나갈 수 있다.
 
 - **순서:** 구성원 목록에는 변경 횟수의 합인 세대 번호가 있고 게스트는 이전 세대를 거부한다. 볼륨을 마운트했을 수 있는 모든 구성원이 새 목록을 적용했다고 확인하거나 서버가 `SHUTOFF`인 것을 확인해야 새 구성원을 마운트한다. 커널은 모르는 노드의 박동을 무시하므로 이 순서가 깨지면 사용 중인 저널을 복구해 손상된다. 게스트도 마운트 직전에 박동과 TCP 7777 연결을 다시 확인한다.
 - **차단:** 불변식은 “멈춘 구성원의 RBD 클라이언트가 다시 쓸 수 없다고 확인하기 전에는 아무도 그 저널을 복구하지 않는다”이다. `gpu_shared_volume_worker`가 연결 때 새 RADOS watcher로 클라이언트(`주소:0/nonce`)를 식별하고, 박동이 12분 멈추거나 서버가 꺼지면 `gpu_shared_volume_fence`가 제한 계정(`[ceph] fence_*`)으로 `osd blocklist add`를 실행한 뒤 확인을 `gpu_shared_volume_fences`(SQL151)에 `(노드 번호, 박동 세대)`로 남긴다. 게스트의 `gpu_shared_volume_guard`는 25분까지 확인을 받지 못하면 장치 매퍼로 자기 볼륨을 멈춰, Afterglow가 없을 때도 저널 복구를 막는다. 계정이 없으면 `fence_missing`으로 준비·만들기·연결을 거부하며 스위치로 우회할 수 없다.
@@ -2815,9 +2815,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fda359673ab8be932429ebc8d5bda19f9bb05903f287f07124df8af114cf30bf",
-  "reviewed_at": "2026-12-30T00:48:25Z",
-  "summary": "Release 1.58.43: retire project_member and project_reader"
+  "source_sha256": "203c611a83e81bc72c90227e5f16c74fc8e7a3473e5d606f56536a7a37d8d69b",
+  "reviewed_at": "2026-12-30T02:41:52Z",
+  "summary": "Shared volumes gain storage fencing: client identification, osd blocklist with a restricted account, confirmations (SQL151) and a guest guard; the switch stays off because the isolated control run did not reproduce corruption"
 }
 ```
 <!-- architecture-review:end -->

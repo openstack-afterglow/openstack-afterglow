@@ -9,8 +9,8 @@
 
 ### Added
 
-- 공유 볼륨(OCFS2, 기본 꺼짐)에 저장소 차단을 추가했습니다(#213). 저장소 응답이 12분 넘게 멈춘 서버의 Ceph 클라이언트를 차단하고, 차단을 확인하기 전에는 다른 서버가 저널을 복구하지 않습니다. `[ceph] fence_*` 계정이 없으면 기능을 켜도 만들기와 연결을 거부합니다. SQL151이 필요합니다.
-- Shared volumes (OCFS2, off by default) now fence storage (#213). The Ceph client of a server whose storage stalls for more than 12 minutes is blocked, and no other server replays its journal before the block is confirmed. Without the `[ceph] fence_*` account, creating and attaching are refused even when the feature is on. Requires SQL151.
+- 공유 볼륨(OCFS2, 기본 꺼짐)에 저장소 차단을 추가했습니다(#213). 저장소 응답이 12분 넘게 멈춘 서버의 Ceph 클라이언트를 차단하고, 차단을 확인하기 전에는 다른 서버가 저널을 복구하지 않습니다. `[ceph] fence_*` 계정이 없으면 기능을 켜도 만들기와 연결을 거부합니다. SQL151이 필요합니다. 격리 시험의 대조군에서 손상이 재현되지 않아 차단의 효과를 아직 증명하지 못했습니다. 운영에서 켜지 마세요.
+- Shared volumes (OCFS2, off by default) now fence storage (#213). The Ceph client of a server whose storage stalls for more than 12 minutes is blocked, and no other server replays its journal before the block is confirmed. Without the `[ceph] fence_*` account, creating and attaching are refused even when the feature is on. Requires SQL151. The control run of the isolated test did not reproduce the corruption, so the effect of fencing is not proven yet; keep the feature off in production.
 - 예약의 볼륨 연결에서 **복제본을 만들어 연결**을 고르면 복제와 연결을 이어서 합니다. 볼륨 화면에 ‘볼륨 복제’ 튜토리얼을, `/services`에 볼륨 복제·CephFS·공유 볼륨을 비교하는 ‘공유 저장소’ 안내를 추가했습니다.
 - Attaching a volume to a booking can now copy it first and attach the copy. The volumes page has a clone tutorial, and `/services` has a shared storage guide that compares clones, CephFS and shared volumes.
 

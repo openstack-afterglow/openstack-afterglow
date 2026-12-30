@@ -626,12 +626,19 @@ def window(kind, machines):
     if kind == "alone":
         # Afterglow is back too. Only now may the other machine recover the journal and go on.
         victim.afterglow.present = True
-        wait(
-            lambda: any("End replay journal" in quiet(machine, "dmesg", 20).stdout for machine in others),
-            600,
-            "the recovery after Afterglow is back",
-        )
-        say("RESULT alone: the journal was replayed after the confirmation")
+
+        def settled():
+            if any("End replay journal" in quiet(machine, "dmesg", 20).stdout for machine in others):
+                return "the journal was replayed after the confirmation"
+            # Its storage came back before it restarted itself: the heartbeat goes on and there is nothing to recover.
+            reports = [machine.report() for machine in machines]
+            alive = [r and r.well(m.number) for m, r in zip(machines, reports, strict=True)]
+            if not victim.events and all(alive):
+                return "machine 2 went on by itself, nobody had to replay its journal"
+            return None
+
+        wait(settled, 600, "the recovery after Afterglow is back")
+        say(f"RESULT alone: {settled()}")
         for machine in others:
             machine.churn(True)
     time.sleep(90)
