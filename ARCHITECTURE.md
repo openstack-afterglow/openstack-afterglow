@@ -2814,9 +2814,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e57fdb739905d8abe35fffa0130eab63849b62d8c7038327dea00f1c13220a79",
-  "reviewed_at": "2026-12-30T00:26:56Z",
-  "summary": "Qualify #210 on production Keystone; preflight and clean only acknowledged application references before deleting roles; document operational rollback."
+  "source_sha256": "fda359673ab8be932429ebc8d5bda19f9bb05903f287f07124df8af114cf30bf",
+  "reviewed_at": "2026-12-30T00:48:25Z",
+  "summary": "Release 1.58.43: retire project_member and project_reader"
 }
 ```
 <!-- architecture-review:end -->

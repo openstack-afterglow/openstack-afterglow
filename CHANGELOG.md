@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.58.43] - 2026-12-30 (UTC)
+
 ### Removed
 
 - 프로젝트 역할 `project_member`·`project_reader`를 더 이상 사용하지 않습니다(#210). 표준 `member`·`reader`를 사용하고, 프리셋 계층은 `project_owner → project_admin → member → reader`입니다. 옛 역할의 새 할당과 연결은 거부합니다. 역할과 기존 할당은 자동으로 지우지 않습니다.
