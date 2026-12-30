@@ -97,8 +97,10 @@ def identify(watchers: Iterable[str], known: Iterable[str]) -> str | None:
     return next(iter(unknown)) if len(unknown) == 1 else None
 
 
-def confirmed_text(rows: Iterable[tuple[int, str]]) -> str:
-    return ",".join(f"{number}:{generation}" for number, generation in sorted(rows)) or "-"
+def confirmed_text(rows: Iterable[tuple[int, str]], free: Iterable[int] = ()) -> str:
+    """What the guards accept. ``free`` numbers do not have the volume at all, so any heartbeat of theirs is a leftover."""
+    items = [*sorted(rows), *((number, "*") for number in sorted(free))]
+    return ",".join(f"{number}:{generation}" for number, generation in items) or "-"
 
 
 class Fence:

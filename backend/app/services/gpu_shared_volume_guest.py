@@ -133,7 +133,7 @@ REPORT = (
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 umask 077
 member=$1 uuid=$2 path=$3 confirmed=$4
-[[ $member =~ ^[a-f0-9-]{36}$ && $uuid =~ ^[a-f0-9-]{36}$ && $confirmed =~ ^[0-9a-f:,-]{1,4096}$ ]]
+[[ $member =~ ^[a-f0-9-]{36}$ && $uuid =~ ^[a-f0-9-]{36}$ && $confirmed =~ ^[0-9a-f:,*-]{1,4096}$ ]]
 """
     + GUARD
     + r"""
@@ -292,7 +292,7 @@ path=$wrapper/$leaf
     + r"""
 # The file system sits on a linear device over the disk, so that the guard can stop it without touching the disk.
 name=afterglow-shared-$member
-[[ $confirmed =~ ^[0-9a-f:,-]{1,4096}$ && $hold =~ ^[0-9]{1,5}$ ]]
+[[ $confirmed =~ ^[0-9a-f:,*-]{1,4096}$ && $hold =~ ^[0-9]{1,5}$ ]]
 mounts=$(findmnt -rno MAJ:MIN,TARGET)
 actual=$(awk -v p="$path" '$2==p {print $1}' <<<"$mounts")
 if [[ $action == status ]]; then
@@ -378,7 +378,7 @@ if [[ ! $actual ]]; then
         # Mounting recovers the journals of silent members at once. One that nobody confirmed may still write.
         while read -r number _ generation; do
             [[ $number && $number != "$self" && ! $generation =~ ^0*$ ]] || continue
-            [[ ,$confirmed, == *",$number:${generation,,},"* ]] || exit 95
+            [[ ,$confirmed, == *",$number:${generation,,},"* || ,$confirmed, == *",$number:*,"* ]] || exit 95
         done < <(comm -12 <(sort <<<"$before") <(beats | sort))
         while read -r number _; do
             [[ $number ]] || continue

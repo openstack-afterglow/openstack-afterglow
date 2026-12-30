@@ -365,7 +365,8 @@ class Cloud:
             return 0
         assert machine.client not in self.blocked, "mounted through a blocked client"
         for other, (generation, key) in self.heartbeats.items():
-            if other != node.number and self.age(key) > 5 and f"{other}:{generation}" not in confirmed.split(","):
+            accepted = {f"{other}:{generation}", f"{other}:*"} & set(confirmed.split(","))
+            if other != node.number and self.age(key) > 5 and not accepted:
                 return 95
 
         def change():
@@ -690,7 +691,7 @@ async def test_a_new_member_waits_until_every_mounted_member_knows_it(env):
     # After the start it is mounted again, with the list that has the new member.
     env.cloud.machines[A].power, env.cloud.machines[A].table = "ACTIVE", None
     await change(env, GpuResidentInstance, GpuResidentInstance.resident_id == RID[A], status="ready")
-    await tick(env, 4)
+    await tick(env, 7)
     assert env.cloud.machines[A].mounted and ",2=" in env.cloud.machines[A].table
 
 

@@ -66,7 +66,7 @@ class Watch:
 
     def threatened(self, confirmed):
         return any(
-            number != self.me and age >= self.hold and f"{number}:{generation}" not in confirmed
+            number != self.me and age >= self.hold and not confirmed & {f"{number}:{generation}", f"{number}:*"}
             for number, (_, generation, age) in self.known.items()
         )
 
@@ -78,7 +78,7 @@ class Watch:
 def confirmations(path):
     try:
         with open(path) as file:
-            return {item for item in file.read().strip().split(",") if re.fullmatch(r"\d{1,3}:[0-9a-f]{16}", item)}
+            return {item for item in file.read().strip().split(",") if re.fullmatch(r"\d{1,3}:([0-9a-f]{16}|\*)", item)}
     except FileNotFoundError:
         return set()
 

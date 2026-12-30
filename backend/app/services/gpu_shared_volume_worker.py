@@ -14,7 +14,7 @@ for the confirmation; see gpu_shared_volume_fence and openspec/changes/shared-st
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from uuid import UUID
 
@@ -111,9 +111,18 @@ class Work:
     clients: dict
     fences: dict
 
-    def confirmed(self, shared_id):
-        """What the guards accept: these heartbeats can never write again."""
-        return gpu_shared_volume_fence.confirmed_text(self.fences.get(shared_id, {}).items())
+    # Members whose guest just said that it has nothing mounted.
+    idle: set = field(default_factory=set)
+
+    def confirmed(self, volume):
+        """What the guards accept: these heartbeats can never write again, and these numbers do not have the volume."""
+        busy = {
+            row.resident_id
+            for row in self.members
+            if row.shared_id == volume.id and row.step in (*MAY_BE_MOUNTED, "fenced") and row.id not in self.idle
+        }
+        free = [node.number for node in self.project_nodes(volume.project_id) if node.resident_id not in busy]
+        return gpu_shared_volume_fence.confirmed_text(self.fences.get(volume.id, {}).items(), free)
 
     def project_nodes(self, project_id):
         return [node for node in self.nodes if node.project_id == project_id]
@@ -636,7 +645,7 @@ async def _identified(member, volume, work, now):
 async def _report(member, volume, resident, work):
     """None: no answer. That alone never means that the member stopped."""
     try:
-        return await gpu_shared_volume_guest.report(resident, member, volume, work.confirmed(volume.id))
+        return await gpu_shared_volume_guest.report(resident, member, volume, work.confirmed(volume))
     except (gpu_resident_ssh.ManagementSshError, TimeoutError):
         return None
 
@@ -718,6 +727,8 @@ async def _watch(volume, work, now):
             continue
         others = [report for identifier, (report, _) in seen.items() if identifier != member.id and report]
         generation = _generation(member, node, row, others, work)
+        if own is not None and not own.mounted and member.step == "mount":
+            work.idle.add(member.id)  # Or two members that both restarted wait for each other's old heartbeat.
         if own is not None and not own.mounted and generation:
             # It started again and may wait for its turn to mount. Its former heartbeat must not alarm the others.
             await _confirm(volume, node.number, generation, "restarted", work, now)
@@ -849,7 +860,7 @@ async def _mounting(member, volume, node, resident, work, now):
             raise Stop("client_unknown")
         await _save(Member, member, now)
         return
-    rc = await _guest(resident, node, table, member, volume, "mount", confirmed=work.confirmed(volume.id))
+    rc = await _guest(resident, node, table, member, volume, "mount", confirmed=work.confirmed(volume))
     if rc in {0, 74}:
         note = PREFIX + "home_blocked" if rc else None
         await _save(Member, member, now, "mounted", status="ready", error=note)
@@ -962,7 +973,7 @@ async def _advance_member(member, volume, node, resident, work, now, leaving):
         if member.step in {"fence", "fenced"}:
             await _fence(member, volume, node, resident, server, power, work, now, leaving)
         elif member.step == "off":
-            if leaving or power == "ACTIVE":
+            if leaving or (power == "ACTIVE" and resident.status == "ready"):
                 await _save(Member, member, now, "detach" if leaving else "mount")
             else:
                 await _save(Member, member, now)
@@ -1058,7 +1069,9 @@ async def _member(member, work, now):
     volume, resident = work.volumes.get(member.shared_id), work.residents.get(member.resident_id)
     node = work.node(member.resident_id)
     leaving = member.leaving or (member.resident_id, volume.user_id) not in work.bookings
-    if resident is None or (resident.status != "ready" and not (leaving and resident.instance_id)):
+    # A member that is cut off holds the others up, whatever happens to its instance.
+    urgent = (leaving or member.step in ("fence", "fenced", "off")) and resident is not None and resident.instance_id
+    if resident is None or (resident.status != "ready" and not urgent):
         return
     try:
         if not leaving and not await space_policy.allows_deferred_work(resident.domain_id):

@@ -74,7 +74,7 @@ def test_the_guard_holds_until_the_silent_heartbeat_is_confirmed_or_moves():
     assert not watch.threatened(set())
     watch.read({2: (9, GEN)}, now := now + 5)
     assert watch.threatened(set()) and watch.threatened({f"2:{'0' * 16}", f"3:{GEN}"})
-    assert not watch.threatened({f"2:{GEN}"})
+    assert not watch.threatened({f"2:{GEN}"}) and not watch.threatened({"2:*"}) and watch.threatened({"1:*"})
     watch.read({2: (10, GEN)}, now + 5)
     assert not watch.threatened(set())
 
@@ -158,3 +158,12 @@ def test_the_account_needs_both_settings():
     assert not fence.available(Settings(ceph_fence_keyring_path="", ceph_fence_pool=""))
     with pytest.raises(ValueError, match="fence_pool"):
         Settings(ceph_fence_keyring_path="/etc/ceph/f", ceph_fence_pool="")
+
+
+def test_the_guard_reads_only_well_formed_confirmations(tmp_path):
+    text = fence.confirmed_text([(2, GEN)], [7, 3])
+    assert text == f"2:{GEN},3:*,7:*" and fence.confirmed_text([]) == "-"
+    path = tmp_path / "confirmed"
+    assert guard.confirmations(path) == set()
+    path.write_text(text + ",*:*,9:zz")
+    assert guard.confirmations(path) == {f"2:{GEN}", "3:*", "7:*"}
