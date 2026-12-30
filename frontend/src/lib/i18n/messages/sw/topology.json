@@ -239,5 +239,21 @@
 	"bench.confirm": "{name}: endelea na “{action}”?",
 	"bench.stopNote": "Kusimamisha hakutoi mgao wa instansi.",
 	"bench.requested": "Kitendo cha instansi kimeombwa.",
-	"bench.failed": "Kitendo cha instansi hakikukamilika."
+	"bench.failed": "Kitendo cha instansi hakikukamilika.",
+	"bench.traffic": "Trafiki",
+	"bench.trafficNone": "Hakuna data ya trafiki. Miunganisho pekee inaonyeshwa.",
+	"bench.trafficStale": "Hakuna thamani mpya kwa zaidi ya dakika 2, kwa hiyo trafiki imesitishwa.",
+	"bench.trafficUnmeasured": "Haijapimwa",
+	"bench.trafficDirection": "Mwelekeo wenye trafiki zaidi",
+	"bench.trafficRouter": "Trafiki ya kipanga njia haikusanywi.",
+	"bench.trafficNetwork": "Jumla ya NIC za instansi kwenye mtandao huu.",
+	"bench.trafficLb": "Mabadiliko kati ya usomaji mbili, kwa upande wa mteja. Usomaji wa kwanza huonyesha 0.",
+	"bench.trafficSession": "Sampuli {count} kutoka ziara hii",
+	"bench.trafficWaiting": "Inakusanya sampuli za mwenendo.",
+	"bench.fipPath": "Njia ya Floating IP",
+	"bench.fipUnattached": "Haijaunganishwa",
+	"bench.fipHidden": "Kifaa kilichounganishwa hakipo kwenye mwonekano huu.",
+	"bench.fipMore": "+{count} zaidi",
+	"bench.fipFixed": "IP isiyobadilika",
+	"bench.fipRouterUnknown": "Kipanga njia kwenye njia hii hakiwezi kubainishwa."
 }

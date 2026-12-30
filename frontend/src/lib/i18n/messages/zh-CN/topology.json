@@ -239,5 +239,21 @@
 	"bench.confirm": "{name}：继续执行“{action}”吗？",
 	"bench.stopNote": "停止不会释放实例配额。",
 	"bench.requested": "已请求实例操作。",
-	"bench.failed": "无法完成实例操作。"
+	"bench.failed": "无法完成实例操作。",
+	"bench.traffic": "流量",
+	"bench.trafficNone": "没有流量数据，仅显示连接结构。",
+	"bench.trafficStale": "超过 2 分钟没有新数据，已暂停显示流量。",
+	"bench.trafficUnmeasured": "未测量",
+	"bench.trafficDirection": "流量较大的方向",
+	"bench.trafficRouter": "不采集路由器流量。",
+	"bench.trafficNetwork": "此网络上所有实例网卡的合计。",
+	"bench.trafficLb": "两次读取之间的变化量，以客户端为准。首次读取显示为 0。",
+	"bench.trafficSession": "本次访问收集的 {count} 个样本",
+	"bench.trafficWaiting": "正在收集用于绘制趋势的样本。",
+	"bench.fipPath": "浮动 IP 路径",
+	"bench.fipUnattached": "未绑定",
+	"bench.fipHidden": "所连接的设备不在此视图中。",
+	"bench.fipMore": "还有 {count} 个",
+	"bench.fipFixed": "固定 IP",
+	"bench.fipRouterUnknown": "无法确定此路径上的路由器。"
 }

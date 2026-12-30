@@ -6,10 +6,11 @@
 	import { cardKey, cardsOf, focusOf, linkKey, linksOf, type Node, type Workbench } from './model';
 	import { CARD_H, CHIP_H, FRAME_TITLE, GRID, frameBox, layout, place, type Box, type Frame, type Point } from './layout';
 	import { elbow, pathOf, routeLinks } from './route';
+	import { bitrate, DASH, segments, type Loads, type Segment } from './traffic';
 
-	let { model, active, hits, grouped, statuses, storageKey, label, kind, frameTitle, select, clear, openMenu, tools }: {
+	let { model, active, hits, grouped, loads, floating, statuses, storageKey, label, kind, frameTitle, select, clear, openMenu, tools }: {
 		model: Workbench; active: string; /** Cards matching the search, or null while nothing is searched. */ hits: Set<string> | null;
-		grouped: boolean; statuses: Map<string, string>; storageKey: string;
+		grouped: boolean; /** Measured rates, or null while traffic is off or unavailable. */ loads: Loads | null; floating: boolean; statuses: Map<string, string>; storageKey: string;
 		label: (node: Node) => string; kind: (node: Node) => string; frameTitle: (frame: Frame) => string;
 		select: (node: Node) => void; clear: () => void; openMenu: (node: Node) => void; tools: Snippet;
 	} = $props();
@@ -23,7 +24,7 @@
 	const links = $derived(linksOf(model));
 	// 상태나 전송률만 바뀐 새로고침에서는 배치와 배선을 다시 계산하지 않는다.
 	const structure = $derived(JSON.stringify([
-		cards.map(n => [n.key, n.name, n.shape, n.project, model.owners.get(n.project)?.domainId, model.balancers.get(n.id)?.length]), links.map(l => l.key),
+		cards.map(n => [n.key, n.name, n.shape, n.project, model.owners.get(n.project)?.domainId, model.docks.get(n.key)]), links.map(l => l.key),
 	]));
 	const plan = $derived.by(() => {
 		void structure;
@@ -56,22 +57,35 @@
 		return map;
 	});
 	const trees = $derived.by(() => {
-		const byNet = new Map<string, { key: string; d: string; ends: Point[] }[]>();
+		const byNet = new Map<string, { key: string; d: string; points: Point[]; ends: Point[] }[]>();
 		const ends = new Map(links.map(l => [l.key, l]));
 		for (const r of routes) {
 			const link = ends.get(r.key);
 			if (!link) continue;
 			const moving = dragged && (link.from === dragged.key || link.to === dragged.key);
 			const points = moving ? elbow(boxes.get(link.from)!, boxes.get(link.to)!) : r.points;
-			byNet.set(r.net, [...(byNet.get(r.net) ?? []), { key: r.key, d: pathOf(points), ends: moving ? [] : [points[0], points[points.length - 1]] }]);
+			byNet.set(r.net, [...(byNet.get(r.net) ?? []), { key: r.key, d: pathOf(points), points, ends: moving ? [] : [points[0], points[points.length - 1]] }]);
 		}
 		return [...byNet].map(([net, lines]) => ({ net, lines, tone: tones.get(net) ?? 'internal' }));
+	});
+
+	const loaded = $derived(loads && new Map(trees.map(tree => [tree.net, segments(tree.lines, loads.links)])));
+	/** Every path a floating IP takes, drawn as a marker stroke below the cables. */
+	const marked = $derived.by(() => {
+		if (!floating) return '';
+		const keys = new Set([...model.floating.values()].flatMap(path => path.cables));
+		return trees.flatMap(tree => tree.lines.filter(l => keys.has(l.key)).map(l => l.d)).join('');
 	});
 
 	let hovered = $state('');
 	const focus = $derived(focusOf(model, active) ?? (dragged ? null : focusOf(model, hovered)));
 	const picked = $derived(!!active && model.nodes.has(active));
-	const lit = $derived(focus ? trees.flatMap(tree => tree.lines.filter(l => focus.cables.has(l.key)).map(l => ({ ...l, tone: tree.tone }))) : []);
+	const lit = $derived.by(() => {
+		if (!focus) return [];
+		const one = model.floating.has(model.nodes.has(active) ? active : hovered);
+		return trees.flatMap(tree => tree.lines.filter(l => focus.cables.has(l.key)).map(l => ({ ...l, net: tree.net, tone: one ? 'external' : tree.tone })));
+	});
+	const litLoads = $derived(loads ? [...new Set(lit.map(l => l.net))].flatMap(net => segments(lit.filter(l => l.net === net), loads.links)).filter(s => s.measured) : []);
 	const dimmed = (key: string) => hits ? !hits.has(key) : picked && !focus?.notes.has(key);
 	const good = (status?: string) => status === 'ACTIVE' || status === 'ONLINE';
 	const bad = (status?: string) => !!status && ['ERROR', 'DOWN', 'OFFLINE'].includes(status);
@@ -85,10 +99,15 @@
 		const box = node && boxes.get(cardKey(model, hovered));
 		if (!node || !box) return null;
 		const cables = model.byDevice.get(node.key) ?? [];
-		const lines = node.kind === 'network'
+		const path = model.floating.get(node.key);
+		const lines = path
+			? [path.ip.fixed_ip_address ?? '', path.device ? label(model.nodes.get(path.device)!) : t(path.ip.port_id ? 'bench.fipHidden' : 'bench.fipUnattached')]
+			: node.kind === 'network'
 			? [node.detail ?? '', `${t('bench.attached')} ${new Set((model.links.get(node.id) ?? []).map(c => c.node)).size}`]
 			: cables.map(c => `${model.nodes.get(`network:${c.network}`)?.name ?? ''} · ${c.label}`);
 		if (node.floating.length) lines.push(`${t('legend.floatingIp')} · ${node.floating.slice(0, 4).join(', ')}${node.floating.length > 4 ? ` +${node.floating.length - 4}` : ''}`);
+		const rate = loads?.devices.get(node.key);
+		if (rate) lines.unshift(`${t('sparkline.rx')} ${bitrate(rate.rx_bps)} · ${t('sparkline.tx')} ${bitrate(rate.tx_bps)}`);
 		const more = lines.length - 8;
 		const top = offset.y + box.y * zoom, bottom = top + box.h * zoom;
 		const above = bottom > height * .65;
@@ -100,6 +119,8 @@
 	// 축소하면 이름을 키우고 부가 정보를 접어 전체 보기에서도 읽히게 한다. 글자는 카드 안에서만 줄바꿈한다.
 	const nameSize = $derived(Math.min(19, Math.max(12.5, 9 / zoom)));
 	const far = $derived(nameSize > 14);
+	/** Fifteen digits and dots always fit a chip at this size. */
+	const addressSize = $derived(Math.min(15, Math.max(12, nameSize)));
 	/** Long generated names differ in their last characters: shorten the middle, never the end. */
 	function shorten(name: string, size: number, lines = 2, room = 128) {
 		const most = Math.floor(room / (size * .58)) * lines - (lines > 1 ? 3 : 0);
@@ -268,9 +289,19 @@
 		<strong class:single={far && !!note}>{shorten(label(node), nameSize, far && note ? 1 : 2)}</strong>
 		{#if note}<span class="meta note" title={note}>{note}</span>
 		{:else if !far || !good(node.status)}<span class="meta"><i class:good={good(node.status)} class:bad={bad(node.status)}></i><span>{meta(node)}</span>
-			{#if node.floating.length}<b>FIP{node.floating.length > 1 ? ` ${node.floating.length}` : ''}</b>{/if}</span>
+			{#if node.floating.length && !floating}<b>FIP{node.floating.length > 1 ? ` ${node.floating.length}` : ''}</b>{/if}</span>
 		{/if}
 	</span>
+{/snippet}
+
+{#snippet flow(list: Segment[], moving: boolean)}
+	{#each list as s (s.key)}
+		<path class={s.measured ? `load l${s.level}` : 'load none'} d={s.d} style:stroke-width={s.measured ? s.width : null} />
+		{#if s.flow}
+			{#if moving}<path class="dash" d={s.d} style:stroke-width={s.width * .42} style:stroke-dasharray={`6 ${DASH - 6}`} style:animation-duration={`${s.flow}s`} />{/if}
+			{#if s.arrow}<polygon class="l{s.level}" points="-6,-6 7,0 -6,6" transform={`translate(${s.arrow.x} ${s.arrow.y}) rotate(${s.arrow.angle})`} />{/if}
+		{/if}
+	{/each}
 {/snippet}
 
 <div class="camera">
@@ -294,20 +325,22 @@
 			{/each}
 		{/if}
 		<svg aria-hidden="true" class="edges">
-			<g class="rest" class:dim={picked || !!hits}>
+			{#if marked}<path class="marker" class:dim={picked || !!hits} d={marked} />{/if}
+			<g class="rest" class:dim={picked || !!hits} class:loaded={!!loaded}>
 				{#each trees as { net, lines, tone } (net)}
 					{@const d = lines.map(l => l.d).join('')}
 					<path class="halo" {d} />
-					<path class={tone} {d} />
+					{#if loaded}{@render flow(loaded.get(net) ?? [], !picked && !hits)}{:else}<path class={tone} {d} />{/if}
 					<g class={tone}>{#each lines as line (line.key)}{#each line.ends as p, i (i)}<rect x={p.x - 3} y={p.y - 3} width="6" height="6" />{/each}{/each}</g>
 				{/each}
 			</g>
 			{#each lit as line (line.key)}
-				<g class="lit {line.tone}" class:down={statuses.get(line.key) === 'DOWN'} data-lit={line.key}>
+				<g class="lit {line.tone}" class:loaded={!!loads?.links.has(line.key)} class:down={statuses.get(line.key) === 'DOWN'} data-lit={line.key}>
 					<path class="halo" d={line.d} /><path d={line.d} />
 					{#each line.ends as p, i (i)}<rect x={p.x - 4} y={p.y - 4} width="8" height="8" />{/each}
 				</g>
 			{/each}
+			{#if litLoads.length}<g class="over">{@render flow(litLoads, true)}</g>{/if}
 		</svg>
 		{#if grouped}
 			{#each frames as { frame, box } (frame.key)}
@@ -317,7 +350,7 @@
 		{/if}
 		{#each cards as node (node.key)}
 			{@const box = boxes.get(node.key)!}
-			{@const chips = node.kind === 'network' ? model.balancers.get(node.id) ?? [] : []}
+			{@const dock = model.docks.get(node.key)}
 			<div class="device {node.shape} {tones.get(node.id) ?? ''}" class:active={cardKey(model, active) === node.key} class:near={focus?.notes.has(node.key)} class:hit={hits?.has(node.key)} class:dim={dimmed(node.key)} class:error={bad(node.status)}
 				class:moving={dragged?.key === node.key} data-card={node.key} style:left={`${box.x}px`} style:top={`${box.y}px`} style:width={`${box.w}px`} style:height={`${box.h}px`}>
 				<button type="button" class="face" data-node={node.key} style:height={`${CARD_H - 2}px`} aria-pressed={active === node.key}
@@ -325,13 +358,19 @@
 					onclick={() => { if (!suppressClick) select(node); }} oncontextmenu={(e) => { e.preventDefault(); openMenu(node); }}
 					onkeydown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); openMenu(node); } }}
 					onpointerenter={enter(node.key)} onpointerleave={leave} onfocus={(e) => focused(e, node.key)} onblur={leave}>{@render face(node)}</button>
-				{#each chips as chip (chip)}
+				{#each dock?.keys ?? [] as chip (chip)}
 					{@const lb = model.nodes.get(chip)!}
-					<button type="button" class="chip" data-node={chip} style:height={`${CHIP_H - 2}px`} class:active={active === chip} aria-pressed={active === chip}
+					{@const fip = model.floating.get(chip)}
+					{#if fip}<button type="button" class="chip fip" class:loose={!fip.ip.port_id} data-node={chip} style:height={`${CHIP_H - 2}px`} class:active={active === chip} aria-pressed={active === chip}
+						aria-label={`${kind(lb)} · ${lb.name} · ${fip.device ? label(model.nodes.get(fip.device)!) : t(fip.ip.port_id ? 'bench.fipHidden' : 'bench.fipUnattached')}`}
+						onclick={() => { if (!suppressClick) select(lb); }} onpointerenter={enter(chip)} onpointerleave={leave} onfocus={(e) => focused(e, chip)} onblur={leave}>
+						{#if !far}<b>FIP</b>{/if}<span style:font-size={`${addressSize}px`}>{lb.name}</span></button>
+					{:else}<button type="button" class="chip" data-node={chip} style:height={`${CHIP_H - 2}px`} class:active={active === chip} aria-pressed={active === chip}
 						aria-label={`${kind(lb)} · ${label(lb)} · ${lb.status || '—'}`} onclick={() => { if (!suppressClick) select(lb); }} oncontextmenu={(e) => { e.preventDefault(); openMenu(lb); }}
 						onpointerenter={enter(chip)} onpointerleave={leave} onfocus={(e) => focused(e, chip)} onblur={leave}>
-						<i class:good={good(lb.status)} class:bad={bad(lb.status) || lb.status === 'DEGRADED'}></i><b>LB</b><span>{shorten(label(lb), 11, 1, 122)}</span></button>
+						<i class:good={good(lb.status)} class:bad={bad(lb.status) || lb.status === 'DEGRADED'}></i><b>LB</b><span>{shorten(label(lb), 11, 1, 122)}</span></button>{/if}
 				{/each}
+				{#if dock?.more}<button type="button" class="chip more" style:height={`${CHIP_H - 2}px`} onclick={() => { if (!suppressClick) select(node); }}><span>{t('bench.fipMore', { count: dock.more })}</span></button>{/if}
 			</div>
 		{/each}
 	</div>
@@ -368,7 +407,17 @@
 	.edges rect { fill: var(--tone); }
 	.edges path.halo { stroke: var(--color-surface-base); stroke-width: 7; }
 	.rest { opacity: .8; } .rest.dim { opacity: .2; }
+	/* 굵기와 색이 모두 실측 전송률이다. 측정이 없는 구간은 가장 가늘고 회색이며 흐르지 않는다. */
+	.edges path.load.none { stroke: var(--color-ink-3); stroke-width: 1.5; opacity: .7; }
+	.edges .l0 { --tone: var(--color-chart-1); } .edges .l1 { --tone: var(--color-chart-6); } .edges .l2 { --tone: var(--color-chart-4); } .edges .l3 { --tone: var(--color-warm); }
+	.edges polygon { fill: var(--tone); stroke: var(--color-surface-base); stroke-width: 1; }
+	.edges path.dash { stroke: var(--color-surface-base); animation: flow 1s linear infinite; }
+	@keyframes flow { from { stroke-dashoffset: 20px; } to { stroke-dashoffset: 0; } }
+	@media (prefers-reduced-motion: reduce) { .edges path.dash { display: none; } }
+	.edges path.marker { stroke: var(--color-topology-external); stroke-width: 13; opacity: .3; } .edges path.marker.dim { opacity: .08; }
+	.rest.loaded:not(.dim) { opacity: 1; }
 	.lit path { stroke-width: 3.5; } .lit path.halo { stroke-width: 8; }
+	.lit.loaded path:not(.halo) { stroke-width: 11; opacity: .35; } .lit.loaded path.halo { stroke-width: 13; }
 	.lit.down { --tone: var(--color-state-danger); } .lit.down path:not(.halo) { stroke-dasharray: 6 5; }
 
 	.device { position: absolute; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-surface-raised); cursor: grab; }
@@ -393,6 +442,11 @@
 	i.bad { border-radius: 1px; background: var(--color-state-danger); }
 	.chip { display: flex; align-items: center; gap: 5px; width: calc(100% - 12px); margin: 0 6px 2px; padding: 0 5px; border: 1px solid var(--color-line); border-radius: 5px; font-size: 11px; text-align: start; color: var(--color-ink-2); background: var(--color-surface-base); cursor: inherit; }
 	.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.chip.fip { color: var(--color-ink-1); border-color: color-mix(in srgb, var(--color-topology-external) 60%, var(--color-line)); font-variant-numeric: tabular-nums; }
+	.chip.fip span { line-height: 1; font-weight: 600; }
+	.chip.fip.loose { border-style: dashed; color: var(--color-ink-2); }
+	.chip b { flex: none; font-size: 10px; color: var(--color-topology-external); }
+	.chip.more { border-color: transparent; background: none; }
 	.chip.active { border-color: var(--color-state-info); }
 	.far .meta:not(.note) { display: none; }
 	.far .error .meta { display: flex; font-size: 13px; }

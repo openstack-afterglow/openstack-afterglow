@@ -1,28 +1,34 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { t } from '$lib/i18n/ns/topology';
 	import { t as common } from '$lib/i18n/ns/common';
+	import { t as networkPages } from '$lib/i18n/ns/network-pages';
 	import { api } from '$lib/api/client';
 	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
 	import { auth, canWrite } from '$lib/stores/auth';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
-	import type { TopologyData, TopologyTraffic } from '$lib/types/topology';
+	import type { TopologyData, TopologyTraffic, TopologyTrafficHistory } from '$lib/types/topology';
 	import { buildWorkbench, cardKey, linkKey, search, type Kind, type Node } from './model';
 	import type { Frame } from './layout';
 	import { checkConnectivity, type Endpoint, type Policy, type Port } from './connectivity';
 	import Palette from './Palette.svelte';
 	import PortList from './PortList.svelte';
+	import TrafficPanel from './TrafficPanel.svelte';
 	import WorkbenchCanvas from './WorkbenchCanvas.svelte';
+	import WorkbenchLegend from './WorkbenchLegend.svelte';
+	import { buildLoads, remember, seriesOf, STALE_MS } from './traffic';
 
-	let { data, traffic = null, admin = false, ondetail, onrefresh }: {
+	let { data, traffic = null, admin = false, ondetail, onrefresh, insight }: {
 		data: TopologyData; traffic?: TopologyTraffic | null; admin?: boolean;
 		ondetail?: (node: Node) => void; onrefresh?: () => void | Promise<void>;
+		/** More measurements for the inspected device, e.g. flow analytics. Shown below its rates. */ insight?: Snippet<[Node]>;
 	} = $props();
 	const actions = ['start', 'stop', 'console'] as const;
 	const inventory = createAdminInventoryApi();
+	let floating = $state(true), flowing = $state(true);
 	const model = $derived(buildWorkbench(data, admin
 		? { project: inventory.scoped ? inventory.filter.projectId : null }
-		: { project: $auth.projectId, projectName: $auth.projectName, domain: $auth.domainId, domainName: $auth.domainName }));
+		: { project: $auth.projectId, projectName: $auth.projectName, domain: $auth.domainId, domainName: $auth.domainName }, floating));
 	const scope = $derived(JSON.stringify([$auth.userId, $auth.domainId, $auth.projectId, admin, admin ? inventory.filter.revision : null]));
 	const storageKey = $derived(`topology.workbench.v2:${JSON.stringify([$auth.userId, $auth.domainId, $auth.projectId, admin, admin ? inventory.filter.domainId : null, admin ? inventory.filter.projectId : null])}`);
 	let active = $state('');
@@ -32,7 +38,7 @@
 	let devices = $state(false), grouped = $state(true), benchWidth = $state(0);
 	let menu = $state(false), menuButton = $state<HTMLButtonElement>();
 	let report = $state(''), busy = $state(false);
-	const kindKeys = { network: 'resource.networkSwitch', subnet: 'resource.subnet', instance: 'resource.instance', router: 'resource.router', lb: 'resource.loadBalancer' } as const satisfies Record<Kind, Parameters<typeof t>[0]>;
+	const kindKeys = { network: 'resource.networkSwitch', subnet: 'resource.subnet', instance: 'resource.instance', router: 'resource.router', lb: 'resource.loadBalancer', fip: 'legend.floatingIp' } as const satisfies Record<Kind, Parameters<typeof t>[0]>;
 	const kind = (n: Node) => t(n.shape === 'external' ? 'network.external' : n.shape === 'shared' ? 'network.shared' : n.shape === 'database' ? 'card.database' : kindKeys[n.kind]);
 	const label = (n: Node) => n.name || short(n.id);
 	const hits = $derived(query.trim() ? search(model, query, label) : null);
@@ -51,6 +57,8 @@
 	}
 	const frameTitle = (frame: Frame) => frame.kind === 'domain' ? `${t('bench.domain')} · ${domainLabel(frame.id)}` : projectLabel(frame.id);
 	function ownerLabel(node: Node) {
+		const path = model.floating.get(node.key);
+		if (path) return path.device ? label(model.nodes.get(path.device)!) : t(path.ip.port_id ? 'bench.fipHidden' : 'bench.fipUnattached');
 		const owner = model.owners.get(node.project);
 		return owner ? `${owner.domainName ? `${domainLabel(owner.domainId!)} / ` : ''}${projectLabel(node.project)}` : '';
 	}
@@ -162,7 +170,44 @@
 		const a = sources.get(aKey), b = peers.get(bKey);
 		return a && b ? checkConnectivity(data, a, b, protocol, service ?? 0) : null;
 	});
-	const rates = $derived(activeNode?.kind === 'network' ? traffic?.networks[activeNode.id] : undefined);
+
+	// 전송률은 최근 2분 평균이다. 그보다 오래 새 응답이 없으면 지금 값인 것처럼 그리지 않는다.
+	let stale = $state(false), samples = $state.raw<TopologyTraffic[]>([]), samplesFor = '';
+	$effect(() => {
+		const next = traffic, owner = scope;
+		stale = false;
+		untrack(() => {
+			if (samplesFor !== owner) { samplesFor = owner; samples = []; }
+			if (next) samples = remember(samples, next);
+		});
+		if (!next) return;
+		const timer = setTimeout(() => stale = true, STALE_MS);
+		return () => clearTimeout(timer);
+	});
+	const loads = $derived(stale ? null : buildLoads(model, traffic));
+	// 네트워크만 서버에 과거 값이 있다. 고를 때 한 번 읽고 폴링하지 않는다.
+	let history = $state.raw<TopologyTrafficHistory | null>(null);
+	const historyUrl = $derived(activeNode?.kind === 'network' && !(admin && inventory.scoped)
+		? `/api/v1/networks/topology/traffic/history?network_id=${encodeURIComponent(activeNode.id)}&range=15m${admin ? '&all_projects=true' : ''}` : '');
+	$effect(() => {
+		const url = historyUrl;
+		void scope;
+		history = null;
+		const token = untrack(() => $auth.token), pid = untrack(() => $auth.projectId);
+		if (!url || !token) return;
+		const abort = new AbortController();
+		void api.get<TopologyTrafficHistory>(url, token, pid ?? undefined, { signal: abort.signal })
+			.then(value => { if (!abort.signal.aborted) history = value; }).catch(() => { /* the samples of this visit remain */ });
+		return () => abort.abort();
+	});
+	const past = $derived.by(() => {
+		if (history?.series?.length) return { series: history.series, range: t('panel.recent15') };
+		const series = seriesOf(samples, active);
+		return { series, range: t('bench.trafficSession', { count: series.length }) };
+	});
+	const trafficNotes = { router: 'bench.trafficRouter', network: 'bench.trafficNetwork', lb: 'bench.trafficLb' } as const;
+	let fipLimit = $state(12);
+	$effect(() => { void active; fipLimit = 12; });
 	const statuses = $derived.by(() => {
 		const statuses = new Map<string, string>();
 		if (!info) return statuses;
@@ -209,24 +254,49 @@
 			</aside>
 		{/if}
 		<div class="canvas">
-			<WorkbenchCanvas bind:this={canvas} {model} {active} hits={hitCards} {grouped} {statuses} {storageKey} {label} {kind} {frameTitle} {select} {clear} {openMenu}>
+			<WorkbenchCanvas bind:this={canvas} {model} {active} hits={hitCards} {grouped} loads={flowing ? loads : null} {floating} {statuses} {storageKey} {label} {kind} {frameTitle} {select} {clear} {openMenu}>
 				{#snippet tools()}
 					<label class="search"><span class="sr-only">{t('toolbar.searchLabel')}</span>
 						<input type="search" bind:value={query} oninput={() => hitIndex = -1} onkeydown={nextHit} placeholder={t('header.search')} /></label>
 					{#if hits}<span role="status">{t('toolbar.matchCount', { count: hits.length })}</span>{/if}
 					<button type="button" aria-pressed={devices} onclick={() => { devices = !devices; if (devices && narrow) clear(); }}>{t('bench.devices')}</button>
 					<button type="button" aria-pressed={grouped} onclick={() => grouped = !grouped}>{t('bench.groups')}</button>
+					<button type="button" aria-pressed={floating} onclick={() => floating = !floating}>{t('legend.floatingIp')}</button>
+					<button type="button" aria-pressed={flowing} onclick={() => flowing = !flowing}>{t('bench.traffic')}</button>
 					<span class="hint">{t('bench.pick')}</span>
 				{/snippet}
 			</WorkbenchCanvas>
+			{#if flowing || floating}<WorkbenchLegend {flowing} {floating} measured={!!loads} {stale} at={traffic?.ts} />{/if}
 		</div>
 		{#if activeNode}
 			{@const node = activeNode}
 			<aside class="inspector" aria-label={t('bench.inspector')}>
 				<h2>{t('bench.inspector')}<button type="button" class="close" aria-label={common('actions.close')} onclick={clear}>×</button></h2>
 				<h3>{label(node)}</h3><p>{kind(node)}{node.status ? ` · ${node.status}` : ''}</p>
-				{#if ownerLabel(node)}<p>{ownerLabel(node)}</p>{/if}
-				{#if node.floating.length}<p>{t('legend.floatingIp')}: {node.floating.join(', ')}</p>{/if}
+				{#if ownerLabel(node) && node.kind !== 'fip'}<p>{ownerLabel(node)}</p>{/if}
+				{#if node.kind === 'fip'}
+					{@const path = model.floating.get(node.key)!}
+					{#if path.ip.management_only}<p>{networkPages('floatingIpCard.managementOnly')}</p>{/if}
+					{#if path.ip.fixed_ip_address}<p>{t('bench.fipFixed')}: {path.ip.fixed_ip_address}</p>{/if}
+					<h4>{t('bench.fipPath')}</h4>
+					<ol class="path">
+						{#each [path.external, path.router, path.network, path.device].flatMap(key => (key && model.nodes.get(key)) || []) as step (step.key)}
+							<li><button type="button" onclick={() => select(step)}>{kind(step)} · {label(step)}</button></li>
+						{/each}
+					</ol>
+					{#if !path.device}<p>{t(path.ip.port_id ? 'bench.fipHidden' : 'bench.fipUnattached')}</p>
+					{:else if !path.router}<p>{t('bench.fipRouterUnknown')}</p>{/if}
+				{:else if model.floatingOf.has(node.key)}
+					{@const list = model.floatingOf.get(node.key)!}
+					<h4>{t('legend.floatingIp')} <small>{list.length}</small></h4>
+					<ul class="path">
+						{#each list.slice(0, fipLimit) as key (key)}
+							{@const fip = model.nodes.get(key)!}
+							<li><button type="button" onclick={() => select(fip)}>{fip.name} · {node.kind === 'network' ? ownerLabel(fip) : fip.detail}</button></li>
+						{/each}
+					</ul>
+					{#if list.length > fipLimit}<button type="button" onclick={() => fipLimit += 24}>↓ {list.length - fipLimit}</button>{/if}
+				{/if}
 				{#if mayAct && !menu}<div class="actions">{#each actions as act (act)}
 					<button type="button" disabled={busy || !allowed(act, node.status)} onclick={() => action(act)}>{t(`bench.${act}`)}</button>
 				{/each}</div>{/if}
@@ -241,7 +311,10 @@
 					<button type="button" onclick={closeMenu}>{common('actions.cancel')}</button>
 				</div>{/if}
 				{#if report}<p role="status">{report}</p>{/if}
-				{#if rates}<p>{t('bench.observedRate')}: RX {rates.rx_bps.toFixed(0)} · TX {rates.tx_bps.toFixed(0)} bit/s</p>{/if}
+				{#if node.kind !== 'fip' && node.kind !== 'subnet'}{#key node.key}
+					<TrafficPanel rate={loads?.devices.get(node.key)} series={past.series} range={past.range} note={node.kind === 'instance' ? '' : t(trafficNotes[node.kind])} />
+				{/key}{/if}
+				{@render insight?.(node)}
 				{#if node.kind === 'network' && node.children.length}
 					<h4>{t('resource.subnet')}</h4>
 					{#each node.children as key (key)}
@@ -288,6 +361,8 @@
 	.search { flex: 0 1 15rem; margin: 0; }
 	.hint { display: none; color: var(--color-ink-2); font-size: .8125rem; }
 	@container bench (min-width: 64rem) { .panels:not(.inspected) .hint { display: block; } }
+	.path { display: grid; gap: .25rem; margin: .3rem 0; }
+	.path button { width: 100%; text-align: start; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 	.close { float: inline-end; padding: 0 .45rem; }
 	.actions { display: flex; flex-wrap: wrap; gap: .3rem; margin: .4rem 0; }
 	h2 { font-weight: 650; border-bottom: 1px solid var(--color-line); padding-bottom: .55rem; margin-bottom: .6rem; }

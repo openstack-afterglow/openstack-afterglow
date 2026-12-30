@@ -102,7 +102,7 @@ function buildUnits(model: Workbench, cards: Node[]): Unit[] {
 }
 
 export function cardHeight(model: Workbench, key: string): number {
-	const chips = key.startsWith('network:') ? model.balancers.get(key.slice(8))?.length ?? 0 : 0;
+	const dock = model.docks.get(key), chips = dock ? dock.keys.length + Number(dock.more > 0) : 0;
 	return CARD_H + (chips ? chips * CHIP_H + GRID : 0);
 }
 
@@ -117,8 +117,14 @@ function columnBlock(model: Workbench, column: Column, rows: number): Block {
 		y = cardHeight(model, key) + (count ? COL : 0);
 	}
 	// Fill column by column: neighbours in the list stay on the same vertical trunk.
-	column.devices.forEach((key, i) => items.push([key, { x: Math.floor(i / perColumn) * (CARD_W + COL), y: y + (i % perColumn) * (CARD_H + ROW) }]));
-	return { w, h: y + (count ? perColumn * (CARD_H + ROW) - ROW : 0), items };
+	let at = y, bottom = y;
+	column.devices.forEach((key, i) => {
+		if (i % perColumn === 0) at = y;
+		items.push([key, { x: Math.floor(i / perColumn) * (CARD_W + COL), y: at }]);
+		at += cardHeight(model, key) + ROW;
+		bottom = Math.max(bottom, at - ROW);
+	});
+	return { w, h: bottom, items };
 }
 
 function unitBlock(model: Workbench, unit: Unit, rows: number, maxW: number): Block {

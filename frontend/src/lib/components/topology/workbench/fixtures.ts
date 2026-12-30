@@ -1,4 +1,4 @@
-import type { TopologyData, TopologyInstance, TopologyNetwork } from '$lib/types/topology';
+import type { TopologyData, TopologyInstance, TopologyNetwork, TopologyTraffic, TopologyTrafficHistory, TrafficRate } from '$lib/types/topology';
 
 /** Synthetic topologies with the production response shape. Used by tests and browser evidence only. */
 const uuid = (kind: string, n: number) => `${kind}${n.toString(16).padStart(8 - kind.length, '0')}-0000-4000-8000-000000000000`;
@@ -52,7 +52,9 @@ export function sampleTopology({ projects, networks, instances, admin }: Spec): 
 			interface_ips: inside.map(n => ({ ip_address: n.subnet_details[0].gateway_ip!, subnet_id: n.subnet_details[0].id })),
 			is_distributed: false, is_ha: true, connected_subnet_ids: [], dvr_subnet_ids: [], project_id: uuid('a', project), enable_snat: true };
 	});
-	const floating_ips = vms.filter((vm, i) => i % 4 === 0 && vm.ip_addresses[0]?.port_id).map((vm, i) => ({
+	const routed = new Set(routers.flatMap(r => r.interface_ips.map(ip => ip.subnet_id)));
+	const reachable = (vm: TopologyInstance) => nets.some(n => n.id === vm.ip_addresses[0]?.network_id && routed.has(n.subnet_details[0].id));
+	const floating_ips: TopologyData['floating_ips'] = vms.filter((vm, i) => i % 4 === 0 && reachable(vm)).map((vm, i) => ({
 		id: uuid('8', i), floating_ip_address: `203.0.113.${100 + i}`, fixed_ip_address: vm.ip_addresses[0].addr, status: 'ACTIVE', port_id: vm.ip_addresses[0].port_id!,
 		floating_network_id: nets[0].id, project_id: vm.project_id!, instance_id: vm.id, instance_name: vm.name,
 	}));
@@ -62,7 +64,37 @@ export function sampleTopology({ projects, networks, instances, admin }: Spec): 
 			vip_network_id: n.id, provisioning_status: 'ACTIVE', operating_status: i ? 'DEGRADED' : 'ONLINE', project_id: n.project_id, listeners: [],
 			members: vms.filter(vm => vm.ip_addresses[0]?.network_id === n.id).slice(0, 3).map((vm, m) => ({ id: `${i}-${m}`, address: vm.ip_addresses[0].addr, protocol_port: 443, status: 'ONLINE', subnet_id: n.subnet_details[0].id, pool_id: `pool-${i}`, server_id: vm.id })) };
 	});
+	// One address on a load balancer, and some that nobody uses.
+	const web = load_balancers.find(lb => routed.has(lb.vip_subnet_id));
+	if (web) floating_ips.push({ id: uuid('8', 90), floating_ip_address: '203.0.113.200', fixed_ip_address: web.vip_address, status: 'ACTIVE', port_id: web.vip_port_id, floating_network_id: nets[0].id, project_id: web.project_id, instance_id: null, instance_name: null });
+	for (let i = 0; i < Math.max(2, Math.floor(instances / 12)); i++) floating_ips.push({ id: uuid('8', 100 + i), floating_ip_address: `203.0.113.${220 + i}`, fixed_ip_address: null, status: 'DOWN', port_id: null, floating_network_id: nets[0].id, project_id: uuid('a', i % projects), instance_id: null, instance_name: null });
 	const data: TopologyData = { networks: nets, routers, instances: vms, floating_ips, load_balancers };
 	if (admin) data.owners = [...Array.from({ length: projects }, (_, p) => owner(p)), { ...owner(99), project_name: 'admin', domain_id: uuid('d', 9), domain_name: 'Default' }];
 	return data;
+}
+
+/**
+ * Rates in the shape of `GET /networks/topology/traffic`: per NIC where libvirt reports it, only a
+ * total for some instances, nothing for others, and never a router. `tick` moves the values a little.
+ */
+export function sampleTraffic(data: TopologyData, ts = 1_798_600_000, tick = 0): TopologyTraffic {
+	const traffic: TopologyTraffic = { ts, instances: {}, networks: {}, routers: {}, load_balancers: {}, interfaces: {}, _meta: { router_traffic: 'exporter_required' } };
+	const add = (to: Record<string, TrafficRate>, id: string, r: TrafficRate) => { to[id] = { rx_bps: (to[id]?.rx_bps ?? 0) + r.rx_bps, tx_bps: (to[id]?.tx_bps ?? 0) + r.tx_bps }; };
+	data.instances.forEach((vm, i) => {
+		if (vm.status !== 'ACTIVE' || i % 11 === 7) return;
+		const perPort = i % 9 !== 4;
+		vm.ip_addresses.forEach((ip, slot) => {
+			const size = [3e2, 8e3, 6e4, 9e5, 7e6, 4.2e7, 3.1e8][(i * 3 + slot) % 7] * (1 + .25 * Math.sin(tick / 2 + i));
+			const rate = i % 3 ? { rx_bps: size, tx_bps: size / 6 } : { rx_bps: size / 8, tx_bps: size };
+			add(traffic.instances, vm.id, rate);
+			if (perPort) traffic.interfaces![ip.port_id!] = { instance_id: vm.id, network_id: ip.network_id!, mac_address: ip.mac_addr!, ...rate };
+			if (perPort || vm.ip_addresses.length === 1) add(traffic.networks, ip.network_id!, rate);
+		});
+	});
+	for (const [i, lb] of (data.load_balancers ?? []).entries()) traffic.load_balancers[lb.id] = { rx_bps: 2.4e6 * (i + 1), tx_bps: 3e5 };
+	return traffic;
+}
+export function sampleHistory(data: TopologyData, network: string, ts = 1_798_600_000): TopologyTrafficHistory {
+	const series = Array.from({ length: 60 }, (_, i) => ({ ts: ts - (59 - i) * 15, ...(sampleTraffic(data, ts, i - 59).networks[network] ?? { rx_bps: 0, tx_bps: 0 }) }));
+	return { network_id: network, range: '15m', step_s: 15, window: '2m', series, stats: { avg: null, max: null, latest: series.at(-1)! } };
 }

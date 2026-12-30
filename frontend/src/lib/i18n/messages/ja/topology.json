@@ -239,5 +239,21 @@
 	"bench.confirm": "{name}：「{action}」を実行しますか？",
 	"bench.stopNote": "停止してもインスタンスのクォータは解放されません。",
 	"bench.requested": "インスタンス操作を要求しました。",
-	"bench.failed": "インスタンス操作を完了できませんでした。"
+	"bench.failed": "インスタンス操作を完了できませんでした。",
+	"bench.traffic": "トラフィック",
+	"bench.trafficNone": "トラフィックデータがないため、接続構造のみ表示します。",
+	"bench.trafficStale": "2分以上新しい値がないため、トラフィック表示を停止しました。",
+	"bench.trafficUnmeasured": "測定なし",
+	"bench.trafficDirection": "流量が多い方向",
+	"bench.trafficRouter": "ルーターのトラフィックは収集していません。",
+	"bench.trafficNetwork": "このネットワークに接続されたインスタンスNICの合計です。",
+	"bench.trafficLb": "取得間の変化量で、クライアント側から見た値です。初回は0と表示されます。",
+	"bench.trafficSession": "この画面で集めたサンプル {count}件",
+	"bench.trafficWaiting": "推移を描くサンプルを収集中です。",
+	"bench.fipPath": "Floating IPの経路",
+	"bench.fipUnattached": "未接続",
+	"bench.fipHidden": "接続先のデバイスはこの画面にありません。",
+	"bench.fipMore": "ほか{count}件",
+	"bench.fipFixed": "固定IP",
+	"bench.fipRouterUnknown": "経路上のルーターを特定できません。"
 }

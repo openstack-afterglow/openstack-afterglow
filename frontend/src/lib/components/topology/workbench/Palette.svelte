@@ -6,7 +6,7 @@
 		model: Workbench; active: string; /** Search results, or null while nothing is searched. */ hits: Node[] | null;
 		name: (node: Node) => string; kind: (node: Node) => string; owner: (node: Node) => string; choose: (node: Node) => void;
 	} = $props();
-	const order: Kind[] = ['router', 'network', 'instance', 'lb', 'subnet'];
+	const order: Kind[] = ['router', 'network', 'instance', 'lb', 'fip', 'subnet'];
 	const nodes = $derived((hits ?? [...model.nodes.values()].filter(n => n.kind !== 'subnet'))
 		.toSorted((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || name(a).localeCompare(name(b), undefined, { numeric: true })));
 	const PAGE = 60;

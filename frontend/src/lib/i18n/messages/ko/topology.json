@@ -239,5 +239,21 @@
 	"bench.confirm": "{name}: {action} 작업을 계속할까요?",
 	"bench.stopNote": "중지해도 인스턴스 할당량은 반환되지 않습니다.",
 	"bench.requested": "인스턴스 작업을 요청했습니다.",
-	"bench.failed": "인스턴스 작업을 완료하지 못했습니다."
+	"bench.failed": "인스턴스 작업을 완료하지 못했습니다.",
+	"bench.traffic": "트래픽",
+	"bench.trafficNone": "트래픽 데이터가 없어 연결 구조만 표시합니다.",
+	"bench.trafficStale": "2분 넘게 새 값이 없어 트래픽 표시를 멈췄습니다.",
+	"bench.trafficUnmeasured": "측정 없음",
+	"bench.trafficDirection": "더 많이 흐르는 방향",
+	"bench.trafficRouter": "라우터 트래픽은 수집하지 않습니다.",
+	"bench.trafficNetwork": "이 네트워크에 붙은 인스턴스 NIC의 합입니다.",
+	"bench.trafficLb": "조회 사이의 변화량이며 클라이언트 기준입니다. 첫 조회는 0으로 표시됩니다.",
+	"bench.trafficSession": "이 화면에서 모은 표본 {count}개",
+	"bench.trafficWaiting": "추이를 그릴 표본을 모으는 중입니다.",
+	"bench.fipPath": "Floating IP 경로",
+	"bench.fipUnattached": "미연결",
+	"bench.fipHidden": "연결된 장치가 이 화면에 없습니다.",
+	"bench.fipMore": "+{count}개 더 보기",
+	"bench.fipFixed": "고정 IP",
+	"bench.fipRouterUnknown": "경로에 있는 라우터를 특정할 수 없습니다."
 }
