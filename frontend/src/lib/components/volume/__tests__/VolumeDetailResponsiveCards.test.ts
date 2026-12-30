@@ -22,6 +22,7 @@ const detail = vi.hoisted(() => ({
 		attachments: [{ server_id: 'attached-server', device: '/dev/vdb' }],
 	},
 	snapshots: [{ id: 'detail-snapshot', name: 'Detail Snapshot', status: 'available', size: 10 }],
+	snapshotsKnown: true, snapshotsLoading: false, snapshotsReadError: '',
 	attachmentName: vi.fn(() => ({ state: 'resolved', name: 'Attached VM' })),
 	showSnapshotForm: false, snapshotName: '', snapshotDesc: '', snapshotError: '', creatingSnapshot: false,
 	deletingSnapshot: null as string | null,
