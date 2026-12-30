@@ -2810,13 +2810,15 @@ Architecture maintenance는 다음 규칙을 따른다.
 
 Historical fetched-dev marker provenance (not a review of this merge): `source_sha256=6b67f498e9ea24c3643415ec865114abb110067dd79564bf3e4d487aae748455`, `reviewed_at=2026-10-10T01:43:30Z`, summary: “Final1.30.10 application-only sanitized debug and synced configuration, exact first-party admin403 feedback, searchable current role-ID projection with independent external assignment provenance/overlap preservation; local real identity/compiled UI and debug smoke before gates; no grant/schema/dependency/paid-provider change.” The previous local MCP checkpoint was `a6d3213d8b50c9ba7d47f916a53eb2a08b1dd1e2faff1010c87a8b70031833b4` at `2026-10-10T17:53:24Z`. The active marker below reviews the authorized accumulated local commit snapshot, not publication, deployment or production IAM/DB acceptance.
 
+**Frontend framework (source/local):** The frontend runs on SvelteKit 3 (Node 22.17+, TypeScript 6). Project options are passed to the `sveltekit()` plugin in `frontend/vite.config.ts`; the `$lib` alias is declared there and in `tsconfig.json`. Components read `$app/state`; consumers that must subscribe use `lib/utils/pageUrlStore.ts`, and URL helpers accept the read-only `ReadableUrl`. `handleError` now receives `error()` results too and leaves them unchanged, so only unexpected server faults get a reference ID. Version polling stays off (`version.pollInterval: 0`). `adapter-node` still reads `ORIGIN`, `PROTOCOL_HEADER` and `ADDRESS_HEADER` because `paths.origin` is not set. No API, authorization, schema or deployment topology change.
+
 <!-- architecture-review:start -->
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fda359673ab8be932429ebc8d5bda19f9bb05903f287f07124df8af114cf30bf",
-  "reviewed_at": "2026-12-30T00:48:25Z",
-  "summary": "Release 1.58.43: retire project_member and project_reader"
+  "source_sha256": "ad7de8e139a33af754b97ed646530c96e372f634d6b75ea3a9600cb96f645232",
+  "reviewed_at": "2026-12-30T03:48:06Z",
+  "summary": "Dependency security upgrades: SvelteKit 3 migration and patched Python/npm locks"
 }
 ```
 <!-- architecture-review:end -->
