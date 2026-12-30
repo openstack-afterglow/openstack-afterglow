@@ -2,6 +2,7 @@
 	import { t } from '$lib/i18n/ns/topology';
 	import type { TopologyData, TopologyTraffic } from '$lib/types/topology';
 	import type { Policy } from './connectivity';
+	import { bitrate } from './traffic';
 	let { policy, data, traffic }: { policy: Policy; data: TopologyData; traffic?: TopologyTraffic | null } = $props();
 	let limit = $state(16);
 	const nets = $derived(new Map(data.networks.map(n => [n.id, n])));
@@ -25,7 +26,7 @@
 			<dt>{t('bench.adminState')}</dt><dd>{port.admin_state_up === true ? 'UP' : port.admin_state_up === false ? 'DOWN' : '—'}</dd>
 			<dt>{t('resource.subnet')} / IP</dt><dd>{port.fixed_ips.map(ip => `${ip.ip_address} · ${network?.subnet_details.find(s => s.id === ip.subnet_id)?.cidr ?? ip.subnet_id ?? '—'}`).join(', ') || '—'}</dd>
 			<dt>{t('legend.floatingIp')}</dt><dd>{floating.get(port.id)?.join(', ') ?? '—'}</dd>
-			<dt>{t('bench.observedRate')}</dt><dd>{rate ? `RX ${rate.rx_bps.toFixed(0)} · TX ${rate.tx_bps.toFixed(0)} bit/s` : '—'}</dd>
+			<dt>{t('bench.observedRate')}</dt><dd>{rate ? `${t('sparkline.rx')} ${bitrate(rate.rx_bps)} · ${t('sparkline.tx')} ${bitrate(rate.tx_bps)}` : '—'}</dd>
 			<dt>{t('bench.policy')}</dt><dd>{port.security_group_ids?.map(id => groups.get(id)?.name ?? id).join(', ') || '—'}</dd>
 		</dl>
 		{#each port.security_group_ids ?? [] as id (id)}

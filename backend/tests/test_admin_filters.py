@@ -666,6 +666,37 @@ async def test_admin_topology_domain_filter_uses_owner_not_shared_visibility(adm
 
 
 @pytest.mark.asyncio
+async def test_admin_topology_names_owners_of_projects_without_networks(admin_client, mock_conn):
+    mock_conn.identity.get_domain.return_value = {"id": "domain-a", "name": "Research"}
+    mock_conn.identity.projects.return_value = [
+        {"id": "project-net", "name": "Net", "domain_id": "domain-a"},
+        {"id": "project-vm", "name": "Compute", "domain_id": "domain-b"},
+        {"id": "project-idle", "name": "Idle", "domain_id": "domain-b"},
+    ]
+    mock_conn.identity.domains.return_value = [
+        {"id": "domain-a", "name": "Research"},
+        {"id": "domain-b", "name": "Teaching"},
+    ]
+    mock_conn.network.subnets.return_value = []
+    cached = {
+        "networks": [{"id": "n", "name": "n", "status": "ACTIVE", "project_id": "project-net", "is_shared": True}],
+        "instances": [
+            {"id": "vm", "name": "vm", "status": "ACTIVE", "project_id": "project-vm"},
+            {"id": "old", "name": "old", "status": "ACTIVE", "project_id": "removed"},
+            {"id": "none", "name": "none", "status": "ACTIVE", "project_id": None},
+        ],
+    }
+    with patch("app.api.identity.admin.cached_call", new=AsyncMock(return_value=cached)):
+        everything = (await admin_client.get("/api/v1/admin/topology")).json()["owners"]
+        scoped = (await admin_client.get("/api/v1/admin/topology?domain_id=domain-a")).json()["owners"]
+    by_id = {row["project_id"]: row for row in everything}
+    assert set(by_id) == {"project-net", "project-vm", "removed"}
+    assert (by_id["project-vm"]["project_name"], by_id["project-vm"]["domain_name"]) == ("Compute", "Teaching")
+    assert by_id["removed"]["owner_status"] == "deleted_project"
+    assert [row["project_id"] for row in scoped] == ["project-net"]
+
+
+@pytest.mark.asyncio
 async def test_admin_topology_directory_failure_is_not_unknown_ownership_success(admin_client, mock_conn):
     mock_conn.identity.projects.side_effect = RuntimeError("directory unavailable")
     with patch("app.api.identity.admin.cached_call", new=AsyncMock(return_value={"networks": []})):

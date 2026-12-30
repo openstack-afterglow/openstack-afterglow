@@ -2334,9 +2334,13 @@ openstacksdk `Proxy.request`의 raw `get/put/delete` 기본값은 `raise_exc=Fal
 
 **토폴로지 작업 영역 배치 (source/local).** 사용자·관리자 토폴로지 페이지는 `PageShell fill`(`main`의 남은 높이·폭, 최소 `22rem`) 안에 제목 줄과 [`TopologyFrame.svelte`](frontend/src/lib/components/topology/TopologyFrame.svelte) 하나를 둔다. 프레임은 작업 면과 한 줄 바닥글(개수, 레인 범례 팝오버)이며 네 보기 모두 페이지 스크롤을 만들지 않는다. 레인 `GlobalTopology`는 검색 줄 아래의 단일 스크롤 영역에서 네트워크 헤더 행(sticky top)과 리소스 열(sticky left)을 고정하고, 측정한 영역 크기로 레인 폭(`fitLaneWidth`, 180–360px)·레일 높이·좁은 화면의 열 폭(216px)을 정한다. `ConnectionOverlay`의 LB 곡선은 고정 열과 함께 머문다. `TopologyCanvas`와 `IsoGridView`(`fill`)는 `ResizeObserver`로 면을 채우며, [`surfaceRefit.ts`](frontend/src/lib/utils/surfaceRefit.ts)가 창 크기 변경·사용자의 사이드바 접기를 구분해 그 경우에만 카메라를 다시 맞춘다. 상세 패널처럼 그 밖의 크기 변화에는 사용자가 건드리지 않은 화면만 다시 맞추고, 확대·이동한 화면은 배율을 유지한다. API·저장 형식·권한은 바뀌지 않는다.
 
-`/dashboard/network/topology`와 `/admin/topology`의 기본 화면은 공용 `TopologyWorkbench`다. `topology.view.v2`에서 기존 레인/캔버스 및 사용자 등각 보기로 전환할 수 있다. 워크벤치의 도메인·프로젝트·스위치 트리는 네트워크의 관측된 소유권을 사용하며, 소유권 미확인을 공유 망 연결로 추정하지 않는다. 캔버스는 현재 계층의 12개 항목만 페이지로 표시하고, 접힌 스위치에는 포트 연결 수만 나타낸다. 스위치 상세에서 직각 링크와 포트 표시를 그린다. 사용자·도메인·프로젝트·관리자 관측 범위별로 위치만 브라우저에 저장한다.
+`/dashboard/network/topology`와 `/admin/topology`의 기본 화면은 공용 `TopologyWorkbench`다. `topology.view.v2`에서 기존 레인/캔버스 및 사용자 등각 보기로 전환할 수 있다. 워크벤치는 응답에 있는 모든 장치를 계층 이동이나 페이지 없이 한 캔버스에 그린다. `model.ts`가 장치·케이블·소유자·LB 배지를 만들고, `layout.ts`가 외부·공유 네트워크 → 라우터 → 스위치 → 인스턴스 순으로 배치하며 프로젝트·도메인 단위로 묶어 화면 비율에 가장 크게 들어가는 줄바꿈을 고른다. `route.ts`는 10px 격자에서 카드를 벽으로 보는 직교 A* 배선으로, 같은 네트워크는 줄기를 공유하고 다른 네트워크와는 겹쳐 달리지 않는다. 외부 레이아웃 의존성은 없다. 구조가 같은 새로고침은 배치와 배선을 다시 계산하지 않는다. 사용자·도메인·프로젝트·관리자 관측 범위와 넓은/좁은 배치별로 옮긴 장치의 위치만 브라우저(`topology.workbench.v2:*`)에 저장한다.
 
-인스펙터는 기존 인스턴스 보안 그룹 및 기존 포트 목록 API를 선택 시 호출한다. 포트 목록의 선택적 `network_id`·`device_id` 필터는 기존 프로젝트/도메인 범위를 유지하며, 포트 관리자 상태와 보안 활성화 필드를 추가로 반환한다. 구성 판정은 고정 IPv4의 TCP/UDP 목적지 포트에 대해 같은 서브넷 또는 확인된 공통 게이트웨이, 양 끝 포트 상태, 출발지 egress/목적지 ingress를 평가한다. 누락·미지원 정보는 불명으로 유지하며 게스트 방화벽이나 실측 전달을 보장하지 않는다. 시작·중지·콘솔은 기존 권한/상태 조건, 확인 대화상자와 기존 API를 사용한다. 패킷 수집 구현은 포함하지 않는다([ADR 0004](docs/adr/0004-on-demand-packet-metadata.md)는 제안 상태). 워크벤치는 `TopologyFrame`의 남은 영역을 채우고 장치 목록·인스펙터만 안에서 스크롤하며, 작업 영역이 56rem보다 좁으면 두 패널을 캔버스 아래에 하나씩 연다. 열 수(`bestColumns`)는 면 크기로 정하고 다시 맞춤은 `surfaceRefit` 규칙을 따른다.
+소유자 이름은 관리자 응답의 `owners[]`(응답에 나온 모든 프로젝트의 이름·도메인·소유 상태)를 쓴다. 기존에는 네트워크에만 이름이 있어 자기 네트워크가 없는 프로젝트가 소유자 미확인으로 보였다. 디렉터리는 요청마다 새로 읽고 구조 캐시에 넣지 않으며, domain/project scope로 거른 리소스의 소유자만 반환한다. 사용자 응답에는 `owners`가 없고 현재 세션의 프로젝트·도메인 이름만 쓰므로 다른 프로젝트의 공유 네트워크 소유자는 드러나지 않는다.
+
+**워크벤치의 유동 IP와 트래픽 (source/local).** `model.ts`는 유동 IP를 카드가 없는 `fip` 노드로 만들어 연결된 장치(LB면 VIP 스위치) 카드에, 미연결이면 외부 네트워크 카드에 칩으로 붙인다(`docks`, 카드당 최대 5줄). 경로의 라우터는 유동 IP의 외부망을 게이트웨이로 쓰고 고정 IP의 서브넷에 연결된 라우터가 정확히 하나일 때만 정한다. `traffic.ts`의 `buildLoads`는 두 페이지가 이미 15초 간격으로 폴링하는(탭이 숨으면 중단) `GET /api/v1/networks/topology/traffic` 응답만 `Loads`(장치별·케이블별 rx/tx)로 바꾼다. 케이블 값은 NIC별 `interfaces`이고, NIC가 하나뿐인 인스턴스만 인스턴스 합계로 대신한다. 라우터(응답이 항상 비어 있음)와 귀속할 수 없는 다중 NIC는 값 없이 남긴다. `segments`가 같은 네트워크의 공용 줄기를 구간별로 합산한다. 새 응답이 2분(rate 윈도우) 동안 없으면 표시를 멈춘다. 인스펙터 추이는 이 화면에서 받은 응답을 최대 15분 모아 그리며, 네트워크만 선택할 때 기존 `/topology/traffic/history`를 한 번 읽는다. 관리자 도메인·프로젝트 필터에서는 기존과 같이 트래픽을 조회하지 않아 ‘데이터 없음’으로 표시한다. 흐름 분석 같은 다른 출처는 같은 `Loads`를 만들거나 `TopologyWorkbench`의 선택 snippet `insight`로 인스펙터에 추가한다.
+
+인스펙터는 기존 인스턴스 보안 그룹 및 기존 포트 목록 API를 선택 시 호출한다. 포트 목록의 선택적 `network_id`·`device_id` 필터는 기존 프로젝트/도메인 범위를 유지하며, 포트 관리자 상태와 보안 활성화 필드를 추가로 반환한다. 구성 판정은 고정 IPv4의 TCP/UDP 목적지 포트에 대해 같은 서브넷 또는 확인된 공통 게이트웨이, 양 끝 포트 상태, 출발지 egress/목적지 ingress를 평가한다. 누락·미지원 정보는 불명으로 유지하며 게스트 방화벽이나 실측 전달을 보장하지 않는다. 시작·중지·콘솔은 기존 권한/상태 조건, 확인 대화상자와 기존 API를 사용한다. 패킷 수집 구현은 포함하지 않는다([ADR 0004](docs/adr/0004-on-demand-packet-metadata.md)는 제안 상태). 워크벤치는 `TopologyFrame`의 남은 영역을 채우고 기본 화면은 캔버스뿐이다. 인스펙터는 장치를 고를 때, 장치 목록은 버튼으로 옆(56rem보다 좁으면 아래)에 열리며 패널 안에서만 스크롤한다. 배치 비율과 다시 맞춤은 `surfaceRefit` 규칙을 따라 창·사이드바 변경에만 반응한다.
 
 **사용자 상세의 논리 포트 그림 (source/local).** 인스턴스·네트워크·라우터 상세 페이지와 토폴로지의 상세 패널은 `frontend/src/lib/components/ports/`로 포트와 케이블을 그린다. 네트워크와 라우터는 `projectPorts.svelte.ts`가 기존 `GET /api/v1/networks/ports`를 `network_id` 또는 `device_id`로 읽으며 결과는 항상 현재 프로젝트의 포트다. 라우터 외부 게이트웨이처럼 목록에 없는 포트는 상태를 불명으로 둔다. 인스턴스는 상세 controller가 이미 읽은 인터페이스를 쓴다. 다른 프로젝트의 리소스에는 링크를 걸지 않는다. 호스트·스위치의 물리 경로(`physical/`)는 계속 시스템 관리자 전용이다.
 
@@ -2816,9 +2820,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5d3e66ab4a0f482fe105c310e850859837c0217d074bf39de8b4fd1587a9827d",
-  "reviewed_at": "2026-12-30T05:13:32Z",
-  "summary": "Release 1.58.44: dependency security upgrades"
+  "source_sha256": "c6607016b326de69882267aaa6abd29af1ae5bf1b71eaa15cec40d6fd4a37714",
+  "reviewed_at": "2026-12-30T05:17:23Z",
+  "summary": "Merge topology floating IPs and measured traffic onto the 1.58.44 dependency base"
 }
 ```
 <!-- architecture-review:end -->
