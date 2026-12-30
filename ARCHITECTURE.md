@@ -832,6 +832,8 @@ Authenticated `/profile/password/recovery/request`는 strict 빈 본문과 현�
 
 DB-backed API와 Notion worker는 기존 shared dispatcher에 `email-delivery` role을 광고한다. Worker group에도 API의 기존 aiosmtplib·PyJWT가 필요하며 별도 mail container/native cloud writer를 만들지 않는다. 미래 safe ActivityLog failure는 durable marker와 활성화 cutoff로 수집한다. 유한 cohort 순환은 일시 실패 page 뒤 이벤트와 늦게 commit된 낮은 ID를 다시 방문하되 처리 여부는 marker만 결정한다. `mail_resource_notifications.py`는 opt-in 사용자/프로젝트를 bounded 순환하며 현재 VM ERROR·strict native quota90%/full·usage7/3/1일/만료/주의를 같은 outbox로 보낸다. GET dashboard는 발송 부작용이 없고 unknown native 관측을 정상/0으로 바꾸지 않으며 active episode는 polling/재시작으로 중복 발송하지 않는다. 새 API/worker 시작 전105·동일 encryption key/cohort qualification이 필요하고 source/synthetic mail proof는 운영 반영 증거가 아니다.
 
+**Lumen 사용 한도 알림:** `services/usage_limit_notices.py`의 API background role `usage-limit-notices`가 30초마다 Lumen `/v1/internal/usage-limit-events`를 읽고 전달한 뒤 ack한다. 판정·기간·단계는 Lumen이, 수신자·언어·전달은 Afterglow가 소유한다. 요청은 `lumen_ingress.sign_lumen_service`가 기존 ingress secret으로 method·path·query·body를 서명하며 사용자 세션을 쓰지 않는다. 수신자마다 `announcements` 한 행(`dedupe_key` unique, `message_data`는 렌더링할 값)과 `EmailOperation`을 한 트랜잭션으로 저장하므로 재시작·동시 실행·ack 유실에도 중복되지 않는다. 메일은 actor `system`의 공지 메일로 기존 audience·선호·관리자 스위치를 따른다. 문구는 `data/usage_limit_notices.json`(9 locale)이 정본이고 콘솔은 `?locale=`과 `/{id}/translations`로 받는다. `user_locales`(SQL152)는 콘솔이 `PUT /profile/locale`로 저장한 메일 언어다. 조직 크레딧 수치는 `_manager_users`로 확인한 도메인 관리자 알림에만 있다. 이 행은 관리자 공지 목록·수정·삭제 대상이 아니다.
+
 Link의 native/password 증명·계정 소유권 재조회·admission·attachment는 recovery와 같은 identity graph lease 안에서 수행한다. Authenticated link는 originating refresh-JTI의 fresh 사용자/home·blacklist·refresh 만료·절대 수명도 확인한다. 직접 password 증명 또는 fresh password-origin 세션만 `afterglow_local_password=true`를 확정하고 external-only 로그인으로 로컬 비밀번호를 만들어내지 않는다. Provider origin `provider_domain_id`, immutable `identity_domain_id`, 선택 `domain_id`는 서로 다른 session 문맥이며 refresh/rescope가 각각 보존·검증한다. Native mapper는 기존 Accounts의 local username/email 규칙을 허용한다. 실제 계정 선택은 검증된 이메일의 유일한 Accounts ID이며 GitLab username 차이는 계정 UUID를 바꾸지 않는다. 운영자 registry OIDC의 그룹 규칙은 서명된 groups/groups_direct 조건과 현재 조직의 기존 그룹만 허용한다. 로컬 사용자에 대한 native 그룹 소속 반영은 Keystone 인증 드라이버가 담당하며 unconditional/cross-domain group·project/role 자동 부여는 federation 전에503으로 거부한다. 다른 기존 provider의 subject-only 매핑은 지원하지만 OIDC 이메일 연결의 선행 조건이 아니다.
 
 `090_domain_auth.sql`은 로그인 정책/공급자, `091_domain_iam.sql`은 enrollment, `092_domain_quotas.sql`은 조직 allocation/operation, `093_personal_domains.sql`은 과거 개인-domain provenance, `094_project_ownership_transfers.sql`은 ownership journal을 소유한다. 과거 컬럼·identity·미완료 receipt는 보존하되 신규 writer는 shared topology를 사용한다. Enrollment는 disabled accounts user와 disabled personal project의 intent·correlation·계획 grant를 native effect 전에 commit하고 quota·본인 직접 member·전체 native provenance를 검증한 뒤 활성화한다. 명시적 초대·신뢰된 OIDC 조직 admission만 별도로 target Default reader를 추가하며 관리자 생성의 관측 domain은 저장된 admission target이 아니다. Native/SQL의 불명 결과는 replay하지 않고 recovery_required로 보존한다. Enrollment recovery는 자신이 만든 account/project/grant만 exact provenance와 empty-resource 검증 후 정리하며 공유 domain은 삭제하지 않는다. 원래 native 요청 종료가 불명확하면 기존 enrollment settlement의 `native_writes_settled:true`가 필요하다. `create_all`은 기존 schema 업그레이드가 아니다.
@@ -2830,9 +2832,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6b720e52911c0a9f919ab63cdfeb74bcfa8e56ae4e60a517c315679d1f56ba36",
-  "reviewed_at": "2026-12-30T06:07:25Z",
-  "summary": "Release 1.58.45: topology floating IPs and traffic, shared storage, traffic analytics (off)"
+  "source_sha256": "a2f8d9b9ea11abeafe8e5c20d9d689385f651afdde9a363987e30f39a256ce0c",
+  "reviewed_at": "2026-12-30T10:59:16Z",
+  "summary": "Release 1.58.46: Lumen usage limit notifications"
 }
 ```
 <!-- architecture-review:end -->

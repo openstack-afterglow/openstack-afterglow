@@ -176,6 +176,8 @@
 	"notifications.noExpiry": "Ingen utløpsdato",
 	"notifications.new": "ny",
 	"notifications.senderName": "{name} (administrator)",
+	"notifications.language": "Språk for varselet",
+	"notifications.languageFailed": "Kunne ikke laste det andre språket. Velg språk på nytt.",
 	"observability.breadcrumb": "Dashbord / Observerbarhet",
 	"observability.title": "VM-måledata",
 	"observability.selectProject": "Velg et prosjekt for å vise VM-måledata.",

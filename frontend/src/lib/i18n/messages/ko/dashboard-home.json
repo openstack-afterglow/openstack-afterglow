@@ -176,6 +176,8 @@
 	"notifications.noExpiry": "만료 없음",
 	"notifications.new": "new",
 	"notifications.senderName": "{name} (관리자)",
+	"notifications.language": "알림 언어",
+	"notifications.languageFailed": "다른 언어로 불러오지 못했습니다. 언어를 다시 선택해 주세요.",
 	"observability.breadcrumb": "DASHBOARD / OBSERVABILITY",
 	"observability.title": "VM 메트릭",
 	"observability.selectProject": "프로젝트를 선택하면 VM 메트릭이 표시됩니다.",

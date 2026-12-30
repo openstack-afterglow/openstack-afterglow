@@ -176,6 +176,8 @@
 	"notifications.noExpiry": "永不过期",
 	"notifications.new": "新",
 	"notifications.senderName": "{name}（管理员）",
+	"notifications.language": "通知语言",
+	"notifications.languageFailed": "无法加载其他语言。请重新选择语言。",
 	"observability.breadcrumb": "仪表盘 / 可观测性",
 	"observability.title": "虚拟机指标",
 	"observability.selectProject": "选择项目后将显示虚拟机指标。",

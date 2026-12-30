@@ -6,6 +6,8 @@
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import NoticeText from '$lib/components/notifications/NoticeText.svelte';
+	import { getLocale } from '$lib/i18n/runtime.svelte';
 	import UsageScheduleReminders from '$lib/components/instance/UsageScheduleReminders.svelte';
 	import { Alert, Card, EmptyState, PageHeader, PageShell } from '$lib/components/ui';
 	import { formatIsoDateTime } from '$lib/utils/format';
@@ -74,6 +76,11 @@
 		return 'var(--color-accent)';
 	}
 
+	/** A service signs with its own name; only a person is an administrator. */
+	function senderName(notice: AnnouncementUser): string {
+		return notice.locales?.length ? notice.created_by_username : t('notifications.senderName', { name: notice.created_by_username });
+	}
+
 	async function load(experience = beginExperienceLoad('activity', 'resource.list')) {
 		const generation = ++loadGeneration;
 		loading = loadedProject !== ($auth.projectId ?? undefined);
@@ -105,7 +112,7 @@
 				}
 			});
 		try {
-			const items = await api.withExperience(experience).get<AnnouncementUser[]>('/api/v1/announcements', token, projectId);
+			const items = await api.withExperience(experience).get<AnnouncementUser[]>(`/api/v1/announcements?locale=${getLocale()}`, token, projectId);
 			if (generation !== loadGeneration || ($auth.projectId ?? undefined) !== projectId) { experienceDiscarded(experience, 'stale'); return; }
 			loadedProject = projectId;
 			const unread = items.filter((announcement) => !announcement.is_read);
@@ -203,7 +210,7 @@
 											<span class="text-xs uppercase tracking-wide text-[var(--color-accent)] border border-[var(--color-accent)]/40 rounded px-1 py-0.5">{t('notifications.new')}</span>
 										{/if}
 									</span>
-									<span class="block text-xs text-[var(--color-ink-2)] mt-1 tabular-nums">{formatIsoDateTime(a.created_at)} · {t('notifications.senderName', { name: a.created_by_username })}</span>
+									<span class="block text-xs text-[var(--color-ink-2)] mt-1 tabular-nums">{formatIsoDateTime(a.created_at)} · {senderName(a)}</span>
 								</span>
 								<svg
 									class="w-3.5 h-3.5 mt-1 flex-shrink-0 text-[var(--color-ink-3)] transition-transform {expandedId === a.id ? 'rotate-180' : ''}"
@@ -212,10 +219,10 @@
 							</button>
 							{#if expandedId === a.id}
 								<div class="motion-enter ml-5 mb-3.5 rounded-lg px-4 py-3" style="background: var(--color-surface-sunken);">
-									<p class="text-xs text-[var(--color-ink-1)] whitespace-pre-wrap leading-relaxed">{a.body}</p>
+									<NoticeText notice={a} />
 									<dl class="mt-3 pt-3 border-t border-[var(--color-line)] grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
 										<dt class="text-[var(--color-ink-3)]">{t('notifications.sender')}</dt>
-										<dd class="text-[var(--color-ink-1)]">{t('notifications.senderName', { name: a.created_by_username })}</dd>
+										<dd class="text-[var(--color-ink-1)]">{senderName(a)}</dd>
 										<dt class="text-[var(--color-ink-3)]">{t('notifications.sentAt')}</dt>
 										<dd class="text-[var(--color-ink-1)] tabular-nums">{formatIsoDateTime(a.created_at)}</dd>
 										{#if a.starts_at}

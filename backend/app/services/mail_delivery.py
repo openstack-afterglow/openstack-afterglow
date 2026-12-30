@@ -28,6 +28,8 @@ from app.services import domain_auth, identity_roles, mail_crypto, mail_settings
 from app.services.work_dispatcher import checkpoint, drain_task, run_sync, worker_experience_scope
 
 logger = logging.getLogger(__name__)
+# Announcements a service wrote for one person; every other sender must still be a system administrator.
+SYSTEM_ACTOR = "system"
 STATUSES = ("pending", "dispatching", "accepted", "failed", "unknown", "cancelled")
 RESOURCE_TYPES = frozenset(
     {
@@ -147,6 +149,8 @@ async def _recipient(user_id, project_id=None):
 
 
 async def _actor_allowed(actor_id):
+    if actor_id == SYSTEM_ACTOR:
+        return True
     from app.services import keystone
 
     return bool(await run_sync(keystone._is_system_admin, actor_id))
@@ -454,6 +458,21 @@ async def send_announcement(*, actor_id, operation_id, announcement_id):
         subject="",
         body="",
         announcement_id=announcement_id,
+    )
+
+
+async def add_system_announcement_mail(session, row, *, operation_id):
+    """Add the mail intent of a stored system announcement to the caller's own transaction."""
+    await _persist(
+        session,
+        actor_id=SYSTEM_ACTOR,
+        operation_id=_operation_id(operation_id),
+        request_hash=_hash({"kind": "announcement_system", "announcement_id": row.id}),
+        kind="announcement",
+        recipients=[],
+        subject=row.title,
+        body=row.body,
+        announcement=row,
     )
 
 

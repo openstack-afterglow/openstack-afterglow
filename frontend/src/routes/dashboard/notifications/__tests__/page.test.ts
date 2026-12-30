@@ -55,7 +55,7 @@ describe('notification loading boundaries', () => {
 
 		render(Page);
 		await vi.waitFor(() => expect(mockGet.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining([
-			'/api/v1/announcements', '/api/v1/dashboard/quotas?view=overview', '/api/v1/instances/usage-schedules',
+			'/api/v1/announcements?locale=ko', '/api/v1/dashboard/quotas?view=overview', '/api/v1/instances/usage-schedules',
 		])));
 		announcements.resolve([announcement()]);
 		expect(await screen.findByText('Maintenance notice')).toBeTruthy();

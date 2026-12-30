@@ -176,6 +176,8 @@
 	"notifications.noExpiry": "কোনো মেয়াদ নেই",
 	"notifications.new": "নতুন",
 	"notifications.senderName": "{name} (প্রশাসক)",
+	"notifications.language": "বিজ্ঞপ্তির ভাষা",
+	"notifications.languageFailed": "অন্য ভাষাটি লোড করা যায়নি। আবার ভাষা নির্বাচন করুন।",
 	"observability.breadcrumb": "ড্যাশবোর্ড / পর্যবেক্ষণযোগ্যতা",
 	"observability.title": "VM মেট্রিক্স",
 	"observability.selectProject": "VM মেট্রিক্স দেখতে একটি প্রকল্প নির্বাচন করুন।",
