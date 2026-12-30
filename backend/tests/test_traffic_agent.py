@@ -68,6 +68,19 @@ def test_folding_keeps_every_sum_and_every_large_or_noisy_peer(tmp_path):
     assert any(row[4] == "203.0.113.5" and row[10] == 50 for row in small.export(4))
 
 
+def test_memory_stays_bounded_with_many_peers_and_no_connection(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "MAX_ROWS", 1000)
+    book = agent.Book(config(tmp_path))
+    for number in range(3000):
+        book.record(TAP, raw(peer=f"198.51.{number // 250}.{number % 250}"), VALUE, NOW)
+    assert book.held == sum(len(one.rows) for one in book.windows.values()) < 1000 + 2 * (200 + 16)
+    start = NOW // 300 * 300
+    book.expire(start + 301)
+    closed = book.windows[(TAP, 300, start)]
+    assert closed.dirty and len(closed.rows) <= 40 + 10 + 24 + 16
+    assert sum(row[0] for row in closed.rows.values()) == 3000 * 1000
+
+
 def test_addresses_ports_and_scope(tmp_path):
     book = agent.Book(config(tmp_path, internal_cidrs=["203.0.113.0/24"]))
     assert book.key(raw(peer="8.8.8.8")) == (4, 6, 443, 1, "8.8.8.8")

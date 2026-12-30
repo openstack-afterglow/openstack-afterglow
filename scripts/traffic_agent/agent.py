@@ -39,6 +39,8 @@ FINE, COARSE = 300, 3600
 TICK, DRAIN = 10, 60
 LOCAL, FOLDED, GROUP, PRIVATE = 1, 2, 4, 8  # Bits of a row's flags; the kernel uses the same ones.
 MAX_TAPS = 256
+MAX_ROWS = 150_000  # All windows of the node together: about 45 MB of the unit's 128 MB.
+TIGHT = 100  # Conversations kept per window while the node is over MAX_ROWS.
 MAX_BODY = 256 * 1024
 MAX_PENDING = {FINE: 6, COARSE: 2}  # Closed windows kept while Afterglow cannot be reached.
 DEFAULTS = {
@@ -168,6 +170,11 @@ class Window:
             add(folded, key if position < 24 else fold(key, port=True), numbers)
         return [[*key, *numbers] for key, numbers in [*kept.items(), *folded.items()]]
 
+    def close(self, top: int) -> None:
+        """Nothing more is added to a closed window: keep only what is sent, also while Afterglow is away."""
+        if len(self.rows) > top:
+            self.rows = {tuple(row[:5]): row[5:] for row in self.export(top)}
+
 
 class Book:
     """All windows of the node: the open ones and the closed ones that are not delivered yet."""
@@ -175,7 +182,7 @@ class Book:
     def __init__(self, config: dict):
         self.config, self.scope = config, Scope(config["internal_cidrs"])
         self.windows: dict[tuple, Window] = {}
-        self.lost = 0
+        self.lost = self.held = 0
 
     def key(self, raw: tuple) -> tuple:
         _, family, proto, flags, port, peer = raw
@@ -189,9 +196,11 @@ class Book:
         fine = self.window(tap, FINE, at)
         if raw[2] != 6 and key not in fine.rows and key[4] is not None:
             numbers[4] = 1  # Without a handshake, a conversation new to this window counts once.
-        limit = self.config["max_keys_per_window"]
-        fine.add(key, numbers, limit)
-        self.window(tap, COARSE, at).add(key, numbers, limit)
+        limit = self.config["max_keys_per_window"] if self.held < MAX_ROWS else TIGHT
+        for window in (fine, self.window(tap, COARSE, at)):
+            before = len(window.rows)
+            window.add(key, numbers, limit)
+            self.held += len(window.rows) - before
 
     def window(self, tap: tuple, step: int, at: float) -> Window:
         start = int(at) // step * step
@@ -213,6 +222,9 @@ class Book:
             elif age > MAX_PENDING[window.step] * window.step:
                 del self.windows[identity]
                 self.lost += 1
+            elif age > 0:
+                window.close(self.config["top_rows"][window.step])
+        self.held = sum(len(window.rows) for window in self.windows.values())
 
 
 class Reporter:

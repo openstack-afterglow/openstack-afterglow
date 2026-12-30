@@ -118,7 +118,10 @@ class Counter:
                 raise OSError(again.errno, "verifier: " + tail) from None
 
     def update(self, name: str, key: bytes, value: bytes) -> None:
-        key_buffer, value_buffer = ctypes.create_string_buffer(key, len(key)), ctypes.create_string_buffer(value, len(value))
+        key_buffer, value_buffer = (
+            ctypes.create_string_buffer(key, len(key)),
+            ctypes.create_string_buffer(value, len(value)),
+        )
         _bpf(UPDATE, struct.pack("=IxxxxQQQ", self.maps[name], _pointer(key_buffer), _pointer(value_buffer), 0))
 
     def delete(self, name: str, key: bytes) -> None:

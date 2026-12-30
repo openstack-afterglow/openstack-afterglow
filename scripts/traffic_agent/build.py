@@ -15,7 +15,7 @@ SOURCE = HERE / "tap_counter.bpf.c"
 
 def programs(data: bytes) -> dict:
     """Read program sections and their map relocations from a little-endian ELF64 object."""
-    offset, = struct.unpack_from("<Q", data, 40)
+    (offset,) = struct.unpack_from("<Q", data, 40)
     size, count, names_index = struct.unpack_from("<HHH", data, 58)
     sections = [struct.unpack_from("<IIQQQQIIQQ", data, offset + index * size) for index in range(count)]
 
@@ -58,7 +58,9 @@ def main(output, *flags):
     )  # fmt: skip
     artifact = {
         "source_sha256": hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
-        "compiler": subprocess.run(["clang", "--version"], check=True, capture_output=True, text=True).stdout.splitlines()[0],
+        "compiler": subprocess.run(
+            ["clang", "--version"], check=True, capture_output=True, text=True
+        ).stdout.splitlines()[0],
         "license": "GPL",
         "programs": programs(built.read_bytes()),
     }

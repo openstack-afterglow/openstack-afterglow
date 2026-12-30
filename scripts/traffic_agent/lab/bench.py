@@ -38,7 +38,7 @@ def process_cpu(name):
     pid = sh("pidof " + name, check=False).split()
     if not pid:
         return 0.0
-    fields = Path("/proc/%s/stat" % pid[0]).read_text().rsplit(")", 1)[1].split()
+    fields = Path(f"/proc/{pid[0]}/stat").read_text().rsplit(")", 1)[1].split()
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
@@ -51,12 +51,14 @@ class Mode:
         if self.name in ("socket", "tcx"):
             tc = self.name == "tcx"
             artifact = HERE / ("lab/tap_counter_tc.json" if tc else "tap_counter.json")
-            counter = self.counter = bpf.Counter(str(artifact), 3 if tc else 1, "from_instance" if tc else "tap_counter")
+            counter = self.counter = bpf.Counter(
+                str(artifact), 3 if tc else 1, "from_instance" if tc else "tap_counter"
+            )
             if tc:
                 built = json.loads(artifact.read_text())
                 to_instance = counter._load(built["programs"]["to_instance"], "GPL", 3)
             for tap, mac in TAPS.items():
-                index = int(Path("/sys/class/net/%s/ifindex" % tap).read_text())
+                index = int(Path(f"/sys/class/net/{tap}/ifindex").read_text())
                 counter.update("ports", struct.pack("=I", index), bpf.PORT.pack(bytes.fromhex(mac.replace(":", "")), 0))
                 if tc:
                     for program, where in ((counter.program, 46), (to_instance, 47)):
@@ -67,11 +69,10 @@ class Mode:
             self.thread.start()
         elif self.name.startswith("sflow"):
             sh("ovs-vsctl -- --id=@s create sflow agent=lo target='\"127.0.0.1:6343\"' header=128 "
-               "sampling=%s polling=0 -- set bridge br-int sflow=@s" % self.name[5:])  # fmt: skip
+               f"sampling={self.name[5:]} polling=0 -- set bridge br-int sflow=@s")  # fmt: skip
         elif self.name.startswith("ipfix"):
-            sh("ovs-vsctl -- --id=@i create ipfix targets='\"127.0.0.1:4739\"' sampling=%s obs_domain_id=1 "
-               "obs_point_id=1 cache_active_timeout=60 cache_max_flows=16384 -- set bridge br-int ipfix=@i"
-               % self.name[5:])  # fmt: skip
+            sh(f"ovs-vsctl -- --id=@i create ipfix targets='\"127.0.0.1:4739\"' sampling={self.name[5:]} obs_domain_id=1 "
+               "obs_point_id=1 cache_active_timeout=60 cache_max_flows=16384 -- set bridge br-int ipfix=@i")  # fmt: skip
         elif self.name == "acct":
             sh("sysctl -qw net.netfilter.nf_conntrack_acct=1; conntrack -F", check=False)
         time.sleep(0.5)
@@ -110,7 +111,7 @@ def pktgen(rate, seconds, random_ports=False):
                  "udp_dst_max %d" % (30000 if random_ports else 53)]
                 + (["ratep %d" % rate] if rate else []) + (["flag UDPSRC_RND", "flag UDPDST_RND"] if random_ports else []),
     }  # fmt: skip
-    script = "\n".join("echo '%s' > /proc/net/pktgen/%s" % (line, name) for name, rows in lines.items() for line in rows)
+    script = "\n".join(f"echo '{line}' > /proc/net/pktgen/{name}" for name, rows in lines.items() for line in rows)
     subprocess.run(["ip", "netns", "exec", "a", "sh", "-ec", script], check=True, capture_output=True)
     runner = subprocess.Popen(["ip", "netns", "exec", "a", "sh", "-c", "echo start > /proc/net/pktgen/pgctrl"])
     time.sleep(1)
@@ -141,7 +142,9 @@ def main():
         order = random.sample(MODES, len(MODES))
         for name in order:
             with Mode(name):
-                rows.append({"round": number, "mode": name, "max": pktgen(0, 3), "rate": pktgen(50000, 4), "tcp": tcp(4)})
+                rows.append(
+                    {"round": number, "mode": name, "max": pktgen(0, 3), "rate": pktgen(50000, 4), "tcp": tcp(4)}
+                )
             print(name, json.dumps(rows[-1]), flush=True)
             Path(output).write_text(json.dumps(rows))
     base = {row["round"]: row for row in rows if row["mode"] == "none"}
@@ -167,8 +170,14 @@ def program_cost():
                 pktgen(50000, 4, random_ports)
                 shown = sh("bpftool prog show")
                 health = mode.counter.health()
-            costs = [round(int(a) / int(b)) for a, b in re.findall(r"run_time_ns (\d+) run_cnt (\d+)", shown) if int(b) > 100000]
-            print(artifact, "random ports" if random_ports else "one conversation", "ns per run", costs, "health", health)
+            costs = [
+                round(int(a) / int(b))
+                for a, b in re.findall(r"run_time_ns (\d+) run_cnt (\d+)", shown)
+                if int(b) > 100000
+            ]
+            print(
+                artifact, "random ports" if random_ports else "one conversation", "ns per run", costs, "health", health
+            )
         sh("sysctl -qw kernel.bpf_stats_enabled=0")
 
 
