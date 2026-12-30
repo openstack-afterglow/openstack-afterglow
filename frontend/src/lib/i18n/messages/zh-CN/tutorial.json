@@ -805,5 +805,13 @@
 	"tours.gpuVolume.step4.title": "名称、容量和同意",
 	"tours.gpuVolume.step4.description": "设置名称和容量，同意预约期间卷移动到实例所在的项目，然后创建。这是示例数据，不会创建真实的卷。",
 	"tours.gpuVolume.step5.title": "使用路径并结束",
-	"tours.gpuVolume.step5.description": "准备就绪后，请将文件保存到此处显示的 ~/data 路径。预约结束时，卷会自动断开并归还此项目。如需在多个实例上使用相同数据，请在卷页面克隆。"
+	"tours.gpuVolume.step5.description": "准备就绪后，请将文件保存到此处显示的 ~/data 路径。预约结束时，卷会自动断开并归还此项目。如需在多个实例上使用相同数据，请在卷页面克隆。",
+	"tours.volumeClone.label": "克隆卷",
+	"tours.volumeClone.summary": "为每台服务器创建一个副本。",
+	"tours.volumeClone.step1.title": "选择原卷",
+	"tours.volumeClone.step1.description": "打开原卷的操作菜单并选择“克隆”。如需精确副本，请先断开原卷。",
+	"tours.volumeClone.step2.title": "设置名称和容量",
+	"tours.volumeClone.step2.description": "设置副本的名称和容量。容量不能小于原卷。选择“克隆”后，副本会占用配额。",
+	"tours.volumeClone.step3.title": "每台服务器挂接一个副本",
+	"tours.volumeClone.step3.description": "副本可用后，将其挂接到一台服务器。如有更多服务器，请为每台服务器分别克隆。对副本的更改不会写回原卷。"
 }

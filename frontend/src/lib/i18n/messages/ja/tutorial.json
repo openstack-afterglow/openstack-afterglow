@@ -805,5 +805,13 @@
 	"tours.gpuVolume.step4.title": "名前、容量、同意",
 	"tours.gpuVolume.step4.description": "名前と容量を決め、予約中にボリュームがインスタンスのプロジェクトへ移ることに同意してから作成します。例示データなので、実際のボリュームは作成されません。",
 	"tours.gpuVolume.step5.title": "パスの確認と終了",
-	"tours.gpuVolume.step5.description": "準備ができたら、ここに表示される ~/data のパスにファイルを保存してください。予約が終わると自動的に切り離され、このプロジェクトに戻ります。同じデータを複数のインスタンスで使う場合は、ボリュームページで複製してください。"
+	"tours.gpuVolume.step5.description": "準備ができたら、ここに表示される ~/data のパスにファイルを保存してください。予約が終わると自動的に切り離され、このプロジェクトに戻ります。同じデータを複数のインスタンスで使う場合は、ボリュームページで複製してください。",
+	"tours.volumeClone.label": "ボリュームの複製",
+	"tours.volumeClone.summary": "サーバーごとに1つずつ使うコピーを作成します。",
+	"tours.volumeClone.step1.title": "元のボリュームを選ぶ",
+	"tours.volumeClone.step1.description": "元のボリュームの操作メニューを開き、「複製」を選択します。正確なコピーが必要な場合は、先に切断してください。",
+	"tours.volumeClone.step2.title": "名前と容量を決める",
+	"tours.volumeClone.step2.description": "コピーの名前と容量を決めます。元より小さくはできません。「複製」を選択すると、コピーがクォータを使用します。",
+	"tours.volumeClone.step3.title": "サーバーに1つずつ接続する",
+	"tours.volumeClone.step3.description": "コピーが利用可能になったら、1台のサーバーに接続します。サーバーがほかにもある場合は、台数分だけ複製してください。コピーの変更は元のボリュームに反映されません。"
 }

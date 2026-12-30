@@ -110,6 +110,7 @@
 	function errorText(code: string | null) {
 		switch (code?.replace(/^gpu_(shared|resident)_volume_/, '')) {
 			case 'gpu_resident_resize_in_progress': return t('resize.inProgress');
+			case 'gpu_resident_external_unsupported': return t('shared.external');
 			case 'disabled': return t('shared.errorDisabled');
 			case 'fence_missing': return t('shared.errorProtection');
 			case 'fencing': return t('shared.fencing');
