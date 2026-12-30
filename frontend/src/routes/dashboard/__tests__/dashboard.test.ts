@@ -167,7 +167,7 @@ describe('dashboard overview loading', () => {
 			'/api/v1/dashboard/quotas?view=overview',
 			'/api/v1/dashboard/k3s-stats',
 			'/api/v1/dashboard/metrics/trend?range=14d&include_network=false',
-			'/api/v1/announcements',
+			'/api/v1/announcements?locale=ko',
 		]));
 		expect(mocks.usageGet).toHaveBeenCalledWith('/api/v1/instances/usage-schedules', 'token-a', 'project-a', expect.objectContaining({ cache: 'no-store' }));
 		expect(paths.join(' ')).not.toContain('/api/v1/instances');
@@ -182,7 +182,7 @@ describe('dashboard overview loading', () => {
 		requests.get('/api/v1/dashboard/quotas?view=overview')!.resolve(quotas);
 		requests.get('/api/v1/dashboard/k3s-stats')!.resolve({ total: 1, active: 1, available: true });
 		requests.get('/api/v1/dashboard/metrics/trend?range=14d&include_network=false')!.resolve(trend);
-		requests.get('/api/v1/announcements')!.resolve(announcements);
+		requests.get('/api/v1/announcements?locale=ko')!.resolve(announcements);
 		await waitFor(() => expect(screen.getByText('최근 동기화', { exact: false })).toBeTruthy());
 		expect(screen.getAllByText('/ 0').length).toBeGreaterThan(0);
 		expect(screen.queryByText('Manila Shares')).toBeNull();

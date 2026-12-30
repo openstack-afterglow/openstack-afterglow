@@ -836,6 +836,10 @@ SSO 계정도 marker와 무관하게 native actual state/revision을 증명하�
 
 **Runtime/rollback:** DB-backed API와 Notion worker의 shared `email-delivery` role이 명시 메일을 먼저 처리하고 공지 audience·safe future event/current-resource 알림을 진행한다. Global resource alerts와 본인 opt-in은 기본 off이며 공지는 명시 요청만 메일로 발송한다. Unknown/crashed dispatch를 pending으로 되돌리거나 자동 재전송하지 않는다. 이미 접수된 메일은 image rollback으로 취소되지 않는다. 모든 새 writer를 drain하고 encrypted intent/marker·원 key를 보존한 채 실제 SMTP 결과를 대조해야 한다. 이 source/local 검증은 정식 image/architecture publication·Compose/Kolla 운영 cutover를 수행했다는 뜻이 아니다.
 
+### Lumen 사용 한도 알림 (SQL152)
+
+순서: SQL152(`bootstrap_schema.py`) → Afterglow → Lumen migration 049 → Lumen API·worker. 반대로 해도 이벤트는 기간이 끝나거나 7일이 지날 때까지 기다린다. 새 설정은 없으며 `[services] lumen_ingress_secret`과 Lumen `LUMEN_AFTERGLOW_INGRESS_SECRET`이 같아야 한다(32바이트 이상). 메일은 SMTP와 공지 메일 스위치가 켜져 있을 때만 나간다. 배포 뒤 첫 scan부터 이미 80%를 넘은 사용자가 다음 호출 때 알림을 받는다. SQL152는 additive라 image rollback에 schema 되돌리기가 필요 없다.
+
 #### 기존 중복·legacy 연결의 검토된 이관
 
 정규화 이메일이 여러 home에 있거나 issuer/sub/native tuple이 서로 다른 사용자에 연결돼 있으면 자동 merge하지 않습니다. 운영자는 exact canonical user/home을 사용자의 password 또는 authenticated native proof와 대조하고, 보존할 password·이메일 소유권·stable issuer/sub·URL-quoted native tuple 및 모든 멤버십/그룹·역할·프로젝트 소유권·application credential을 inventory로 검토해야 합니다. 선택한 정확한 ID별 변경·회수·복구 지점을 승인받은 뒤 이관하며 mutable username, 표시 이름, email host만으로 계정을 선택/삭제하지 않습니다. Explicit account+external proof는 untracked legacy mutable-name tuple의 제한된 교체만 허용하며 이미 기록된 stable issuer 연결을 덮어쓰는 일반 merge API가 아닙니다. 비슷한 username/email로 native 사용자를 자동 이동·복제/reset하지 않습니다.

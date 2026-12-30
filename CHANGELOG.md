@@ -15,6 +15,13 @@
 
 - 관리자 DB 상세 탭과 오브젝트 브라우저의 버킷 요약·휴지통은 다른 영역을 기다리지 않고 갱신하며, 일시적인 조회 실패 시 같은 범위의 마지막 값을 유지합니다 (#212).
 
+## [1.58.46] - 2026-12-30 (UTC)
+
+### Added
+
+- Lumen 사용 한도(월·주·API 키·조직 크레딧)의 80%와 100%에서 **알림함과 메일로 한 번씩** 알립니다. 사용량·한도·초기화 시각과 429 재시도 안내를 담고, 콘솔이 지원하는 9개 언어로 볼 수 있습니다. 메일은 콘솔에서 마지막으로 고른 언어로 보내며, 모르면 한국어와 영어를 함께 보냅니다. 조직 크레딧의 수치는 조직 관리자에게만 보입니다. SQL152와 Lumen migration 049가 필요합니다.
+- Notices at 80% and 100% of a Lumen usage limit (monthly, weekly, API key, organization credits), **once each in the console and by mail**, with use, limit, reset time and advice on 429 retries. Readable in all nine console languages; mail uses the language last chosen in the console, or Korean and English. Organization credit numbers go to its managers only. Requires SQL152 and Lumen migration 049.
+
 ## [1.58.45] - 2026-12-30 (UTC)
 
 ### Added

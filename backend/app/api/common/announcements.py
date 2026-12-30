@@ -12,10 +12,12 @@ from pydantic import BaseModel
 from app.api.deps import get_token_info
 from app.services.announcements import (
     AnnouncementStorageUnavailable,
+    announcement_translations,
     count_unread,
     list_user_announcements,
     mark_read,
 )
+from app.services.user_locale import Locale
 
 router = APIRouter()
 
@@ -30,6 +32,12 @@ class AnnouncementUserResponse(BaseModel):
     starts_at: str | None = None
     ends_at: str | None = None
     is_read: bool
+    locales: list[str] = []
+
+
+class AnnouncementText(BaseModel):
+    title: str
+    body: str
 
 
 class UnreadCountResponse(BaseModel):
@@ -37,9 +45,13 @@ class UnreadCountResponse(BaseModel):
 
 
 @router.get("", response_model=list[AnnouncementUserResponse])
-async def get_my_announcements(token_info: dict = Depends(get_token_info)):
-    """호출자에게 타겟된 활성 공지만 반환 (전체 / 본인 프로젝트 / 본인 유저)."""
+async def get_my_announcements(locale: Locale | None = None, token_info: dict = Depends(get_token_info)):
+    """호출자에게 타겟된 활성 공지만 반환 (전체 / 본인 프로젝트 / 본인 유저).
+
+    서비스가 만든 알림은 `locale` 언어로, 생략하면 저장된 언어로 반환한다.
+    """
     return await list_user_announcements(
+        locale=locale,
         user_id=token_info.get("user_id", ""),
         project_id=token_info.get("project_id", ""),
     )
@@ -52,6 +64,22 @@ async def get_unread_count(token_info: dict = Depends(get_token_info)):
         project_id=token_info.get("project_id", ""),
     )
     return {"unread_count": unread}
+
+
+@router.get("/{announcement_id}/translations", response_model=dict[str, AnnouncementText])
+async def get_announcement_translations(announcement_id: int, token_info: dict = Depends(get_token_info)):
+    """본인에게 온 서비스 알림을 지원하는 모든 언어로 반환한다."""
+    try:
+        found = await announcement_translations(
+            announcement_id=announcement_id,
+            user_id=token_info.get("user_id", ""),
+            project_id=token_info.get("project_id", ""),
+        )
+    except AnnouncementStorageUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if found is None:
+        raise HTTPException(status_code=404, detail="공지를 찾을 수 없습니다")
+    return found
 
 
 @router.post("/{announcement_id}/read", status_code=204)

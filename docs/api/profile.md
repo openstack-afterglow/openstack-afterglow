@@ -132,6 +132,12 @@ Keystone `master` 소스를 읽어 확인한 내용입니다. 운영 중인 버�
 
 공지는 관리자 명시 이메일 요청과 global announcement policy, 현재 audience 접근·사용자 선호를 모두 따릅니다. Resource alert는 global gate와 본인 opt-in이 모두 필요하고 미래의 safe failure event 및 현재 VM 오류·native quota 임박/가득 참·사용기간 알림을 전달합니다. Opt-in 시각 전에 일어난 event를 새 구독의 history mail로 재발송하지 않고, 권한/home/email 변경이나 opt-out은 아직 pending인 delivery를 거부합니다. 이미 SMTP에 접수된 메일은 회수하지 못합니다. 명시적인 개별 관리자 메시지는 일반 알림 opt-out과 독립입니다.
 
+Lumen 사용 한도 알림 메일은 공지로 취급합니다. `announcements`를 끄면 메일은 오지 않고 알림함에는 남습니다.
+
+`PUT /api/v1/profile/locale` — `{locale}`(`ko`·`en`·`ja`·`zh-CN`·`sw`·`nb`·`ms`·`vi`·`bn`), 204. 서버가 보내는 메일의 언어로 본인 것만 저장합니다. 콘솔이 언어 변경 시 자동으로 호출합니다. 저장소 장애는 503입니다.
+
+`GET /api/v1/announcements?locale=ja`는 서비스가 만든 알림을 그 언어로, 생략하면 저장된 언어로 돌려줍니다. `locales`가 비어 있지 않은 알림은 `GET /api/v1/announcements/{id}/translations`에서 모든 언어의 `{title, body}`를 읽을 수 있습니다. 관리자가 쓴 공지와 다른 사람의 알림은 404입니다.
+
 ## 로그인 작업공간 선호
 
 미저장 기본값은 `{remember_last_workspace:true}`이며, 성공한 작업 공간 continuation이 마지막 접근 domain/project hint를 exact user+immutable home별 Redis에 생성·갱신합니다. 아직 hint가 없는 최초 로그인은 관리자도 자신의 verified personal primary를 사용합니다. PUT true는 현재 활성·접근 가능한 domain/project를 fresh native 확인해 저장하며, body의 선택적 `domain_id`·`project_id`가 현재 인증 scope를 바꾸지는 않습니다. PUT false는 고정할 `domain_id`와 `project_id`를 모두 요구하며 누락은409, 잘못된 필드 형식이나 임의 user/home 필드는422입니다. 고정 pair도 domain context·도메인 소속·project-domain 일치·프로젝트 멤버십을 모두 확인하고 기존403/404를 유지합니다. 다른 작업 공간 continuation은 고정 pair나 legacy `{remember_last_workspace:false}`를 atomic하게 덮어쓰지 않습니다. Pair 없는 legacy opt-out은 personal로 로그인하며 UI에서 고정 pair 선택을 요구합니다.

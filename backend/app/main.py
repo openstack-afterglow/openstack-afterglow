@@ -141,6 +141,7 @@ from app.api.identity.onboarding import router as onboarding_router
 from app.api.identity.organization_bindings import router as organization_bindings_router
 from app.api.identity.profile import router as profile_router
 from app.api.identity.profile_activity import router as profile_activity_router
+from app.api.identity.profile_locale import router as profile_locale_router
 from app.api.identity.profile_mail import router as profile_mail_router
 from app.api.identity.profile_password import admin_router as admin_profile_password_router
 from app.api.identity.profile_password import router as profile_password_router
@@ -873,6 +874,7 @@ app.include_router(admin_resource_policies_router, prefix="/api/v1/admin", tags=
 app.include_router(profile_router, prefix="/api/v1/profile", tags=["profile"])
 app.include_router(profile_password_router, prefix="/api/v1/profile", tags=["profile"])
 app.include_router(profile_mail_router, prefix="/api/v1/profile", tags=["profile"])
+app.include_router(profile_locale_router, prefix="/api/v1/profile", tags=["profile"])
 app.include_router(second_factor_router, prefix="/api/v1/profile", tags=["profile"])
 app.include_router(admin_second_factor_router, prefix="/api/v1/admin", tags=["admin-identity"])
 app.include_router(admin_profile_password_router, prefix="/api/v1/admin/identity", tags=["admin-identity"])
@@ -1596,6 +1598,9 @@ async def start_background_workers():
         from app.services.mail_delivery import scheduler_loop as mail_delivery_loop
 
         roles["email-delivery"] = mail_delivery_loop
+        from app.services.usage_limit_notices import loop as usage_limit_notice_loop
+
+        roles["usage-limit-notices"] = usage_limit_notice_loop
         from app.services.gpu_reservations import scheduler_loop as gpu_reservation_scheduler_loop
 
         roles["gpu-reservations"] = gpu_reservation_scheduler_loop

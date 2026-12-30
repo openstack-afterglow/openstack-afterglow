@@ -1139,6 +1139,47 @@ async def ensure_sql151(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql151)
 
 
+_SQL152_ID = "152-usage-limit-notices"
+_SQL152_PATH = "backend/migrations/152_usage_limit_notices.sql"
+_SQL152_SHA256 = "f011aa0fc30083b0127dd1cb5dcfbd0898d480b89d29a70365c0d10987adc741"
+_SQL152_STARTS = ("ALTER TABLE announcements ADD COLUMN message_data", "CREATE TABLE IF NOT EXISTS user_locales (")
+
+
+def load_sql152() -> list[str]:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL152_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL152_PATH, _SQL152_SHA256):
+        raise MigrationLedgerError("SQL152 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "152_usage_limit_notices.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL152_SHA256:
+        raise MigrationLedgerError("SQL152 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--"))
+    statements = [item.strip() for item in sql.split(";") if item.strip()]
+    if len(statements) != len(_SQL152_STARTS) or any(
+        not statement.startswith(start) for statement, start in zip(statements, _SQL152_STARTS, strict=False)
+    ):
+        raise MigrationLedgerError("SQL152 contains unsupported DDL")
+    return statements
+
+
+def _sql152_columns(sync) -> set[str]:
+    return {column["name"] for column in inspect(sync).get_columns("announcements")} & {"message_data", "dedupe_key"}
+
+
+def _verify_sql152(sync) -> None:
+    schema = inspect(sync)
+    unique = [item["column_names"] for item in schema.get_indexes("announcements") if item["unique"]]
+    if len(_sql152_columns(sync)) != 2 or ["dedupe_key"] not in unique or not schema.has_table("user_locales"):
+        raise MigrationLedgerError("SQL152 usage limit notice schema verification failed")
+
+
+async def ensure_sql152(conn: AsyncConnection) -> None:
+    alter, create = load_sql152()
+    if not await conn.run_sync(_sql152_columns):
+        await conn.exec_driver_sql(alter)
+    await conn.exec_driver_sql(create)
+    await conn.run_sync(_verify_sql152)
+
+
 def load_sql145() -> list[str]:
     migration = next((item for item in load_manifest() if item.logical_id == _SQL145_ID), None)
     if migration is None or (migration.relative_path, migration.sha256) != (_SQL145_PATH, _SQL145_SHA256):
@@ -1830,6 +1871,7 @@ async def bootstrap_database(
         load_sql149()
         load_sql150()
         load_sql151()
+        load_sql152()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -1870,6 +1912,7 @@ async def bootstrap_database(
                 await ensure_sql149(conn)
                 await ensure_sql150(conn)
                 await ensure_sql151(conn)
+                await ensure_sql152(conn)
             return changed
     finally:
         await engine.dispose()
@@ -1906,6 +1949,7 @@ async def verify_database(database_url: str) -> None:
     load_sql149()
     load_sql150()
     load_sql151()
+    load_sql152()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -1949,6 +1993,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql149)
             await conn.run_sync(_verify_sql150)
             await conn.run_sync(_verify_sql151)
+            await conn.run_sync(_verify_sql152)
     finally:
         await engine.dispose()
 
