@@ -2832,9 +2832,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9d3210b885491fc18dfbd784643d88bcdf409fa3684ff2758602a83adf2386db",
-  "reviewed_at": "2026-12-30T10:30:07Z",
-  "summary": "Reviewed Lumen usage limit notices: SQL152, signed collector role, per-person dedupe with mail intent, nine-language rendering, user locale, notification language picker"
+  "source_sha256": "a2f8d9b9ea11abeafe8e5c20d9d689385f651afdde9a363987e30f39a256ce0c",
+  "reviewed_at": "2026-12-30T10:59:16Z",
+  "summary": "Release 1.58.46: Lumen usage limit notifications"
 }
 ```
 <!-- architecture-review:end -->
