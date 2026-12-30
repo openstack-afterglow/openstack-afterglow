@@ -49,7 +49,7 @@
 				<Tabs id="settings-tabs" value={selected} items={tabs} onchange={selectDestination} ariaLabel={t('settings.destinations')} />
 			</div>
 			<div class="md:hidden">
-				<SelectInput value={selected} ariaLabel={t('settings.destinations')} onchange={(event) => selectDestination(event.currentTarget.value)}>
+				<SelectInput value={selected} ariaLabel={t('settings.destinations')} onchange={(event) => selectDestination((event.currentTarget as HTMLSelectElement).value)}>
 					{#each tabs as tab (tab.value)}<option value={tab.value}>{tab.label}</option>{/each}
 				</SelectInput>
 			</div>

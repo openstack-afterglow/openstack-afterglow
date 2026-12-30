@@ -2838,9 +2838,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b27655abf3dcddf7c8ddb3bd45317a86eece45db50761a2a8e8d6be1cbd2463b",
-  "reviewed_at": "2026-12-30T11:41:14Z",
-  "summary": "fix: wrap IAM groups and member tables within the drawer layout (#212)"
+  "source_sha256": "cf61f8ffb502b3b197d2166d0a0f4bc839521ca426f9e016ab3e1f733bf38b34",
+  "reviewed_at": "2026-12-30T11:41:15Z",
+  "summary": "fix: type the mobile settings destination event (#212)"
 }
 ```
 <!-- architecture-review:end -->
