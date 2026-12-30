@@ -24,7 +24,7 @@
 <style>
 	h3 { margin: .6rem 0 .2rem; color: var(--color-ink-2); font-size: .75rem; font-weight: 650; }
 	.item { display: flex; gap: .45rem; align-items: center; width: 100%; min-width: 0; padding: .35rem .4rem; border: 1px solid transparent; text-align: start; color: var(--color-ink-2); }
-	.item:hover { background: var(--color-surface-hover, var(--color-surface-raised)); }
+	.item:hover { background: var(--color-surface-raised); }
 	.item[aria-pressed='true'] { border-color: var(--color-state-info); }
 	.item span { min-width: 0; color: var(--color-ink-1); overflow-wrap: anywhere; font-size: .8125rem; }
 	.item small { display: block; color: var(--color-ink-2); font-size: .6875rem; }

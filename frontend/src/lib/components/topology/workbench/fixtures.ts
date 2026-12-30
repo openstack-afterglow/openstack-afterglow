@@ -50,7 +50,7 @@ export function sampleTopology({ projects, networks, instances, admin }: Spec): 
 		const inside = r < projects ? mine.slice(0, Math.max(1, mine.length - 1)) : mine.slice(-1);
 		return { id: uuid('9', r), name: `${['main', 'edge', 'lab', 'course', 'robot'][r % 5]}-router-${r}`, status: 'ACTIVE', external_gateway_network_id: nets[0].id, external_gateway_ips: [`203.0.113.${10 + r}`],
 			interface_ips: inside.map(n => ({ ip_address: n.subnet_details[0].gateway_ip!, subnet_id: n.subnet_details[0].id })),
-			is_distributed: false, is_ha: true, centralized_subnet_ids: [], dvr_subnet_ids: [], project_id: uuid('a', project), enable_snat: true };
+			is_distributed: false, is_ha: true, connected_subnet_ids: [], dvr_subnet_ids: [], project_id: uuid('a', project), enable_snat: true };
 	});
 	const floating_ips = vms.filter((vm, i) => i % 4 === 0 && vm.ip_addresses[0]?.port_id).map((vm, i) => ({
 		id: uuid('8', i), floating_ip_address: `203.0.113.${100 + i}`, fixed_ip_address: vm.ip_addresses[0].addr, status: 'ACTIVE', port_id: vm.ip_addresses[0].port_id!,

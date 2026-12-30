@@ -17,6 +17,8 @@
 	let viewport: HTMLDivElement;
 	let width = $state(0), height = $state(0);
 	const compact = $derived(width > 0 && width < 560);
+	// 배치 비율은 창 크기나 사이드바가 바뀔 때만 다시 잡는다. 인스펙터를 열어도 장치가 움직이지 않는다.
+	let ratio = $state(1.8);
 	const cards = $derived(cardsOf(model));
 	const links = $derived(linksOf(model));
 	// 상태나 전송률만 바뀐 새로고침에서는 배치와 배선을 다시 계산하지 않는다.
@@ -25,7 +27,7 @@
 	]));
 	const plan = $derived.by(() => {
 		void structure;
-		const surface = compact ? { w: 370, h: 480 } : { w: 1180, h: 640 };
+		const surface = compact ? { w: 370, h: 420 } : { w: 640 * ratio, h: 640 };
 		return untrack(() => layout(model, surface));
 	});
 	let positions = $state.raw<Record<string, Point>>({});
@@ -79,12 +81,12 @@
 	}
 
 	const tip = $derived.by(() => {
-		const node = dragged ? undefined : model.nodes.get(hovered);
+		const node = dragged || hovered === active ? undefined : model.nodes.get(hovered);
 		const box = node && boxes.get(cardKey(model, hovered));
 		if (!node || !box) return null;
 		const cables = model.byDevice.get(node.key) ?? [];
 		const lines = node.kind === 'network'
-			? [node.detail ?? '', `${t('bench.connected')} ${new Set((model.links.get(node.id) ?? []).map(c => c.node)).size}`]
+			? [node.detail ?? '', `${t('bench.attached')} ${new Set((model.links.get(node.id) ?? []).map(c => c.node)).size}`]
 			: cables.map(c => `${model.nodes.get(`network:${c.network}`)?.name ?? ''} · ${c.label}`);
 		if (node.floating.length) lines.push(`${t('legend.floatingIp')} · ${node.floating.slice(0, 4).join(', ')}${node.floating.length > 4 ? ` +${node.floating.length - 4}` : ''}`);
 		const more = lines.length - 8;
@@ -98,6 +100,13 @@
 	// 축소하면 이름을 키우고 부가 정보를 접어 전체 보기에서도 읽히게 한다. 글자는 카드 안에서만 줄바꿈한다.
 	const nameSize = $derived(Math.min(19, Math.max(12.5, 9 / zoom)));
 	const far = $derived(nameSize > 14);
+	/** Long generated names differ in their last characters: shorten the middle, never the end. */
+	function shorten(name: string, size: number, lines = 2, room = 128) {
+		const most = Math.floor(room / (size * .58)) * lines - (lines > 1 ? 3 : 0);
+		if (name.length <= most) return name;
+		const tail = Math.max(4, Math.floor(most * .45));
+		return `${name.slice(0, most - tail - 1)}…${name.slice(-tail)}`;
+	}
 	let touched = false, shownKey = '';
 	let refit: ReturnType<typeof createRefitTrigger> | undefined;
 	onMount(() => { refit = createRefitTrigger(); return () => refit?.destroy(); });
@@ -117,6 +126,22 @@
 		offset = { x: x - (x - offset.x) * next / zoom, y: y - (y - offset.y) * next / zoom };
 		zoom = next;
 	}
+	/** After a selection: keep the view if everything lit is visible, otherwise make room for it. */
+	function follow() {
+		if (compact) {
+			// 닫으면 전체 보기로 돌아가도록 사용자가 직접 옮긴 것으로 치지 않는다.
+			const moved = touched;
+			center(active, .75);
+			touched = moved;
+			return;
+		}
+		const inView = [...focus?.notes.keys() ?? []].every(k => {
+			const b = boxes.get(k);
+			return !b || (offset.x + b.x * zoom >= 0 && offset.y + b.y * zoom >= 0 && offset.x + (b.x + b.w) * zoom <= width && offset.y + (b.y + b.h) * zoom <= height);
+		});
+		if (inView) return;
+		if (touched) reveal(active); else fit();
+	}
 	/** Pan just far enough to see a card, e.g. when the inspector takes part of the surface. */
 	function reveal(key: string) {
 		const box = boxes.get(cardKey(model, key));
@@ -125,11 +150,11 @@
 		offset = { x: offset.x + shift(offset.x + box.x * zoom, box.w * zoom, width), y: offset.y + shift(offset.y + box.y * zoom, box.h * zoom, height) };
 	}
 	/** Centre a device at a readable size. */
-	export function center(key: string) {
+	export function center(key: string, readable = .8) {
 		const box = boxes.get(cardKey(model, key));
 		if (!box) return;
 		touched = true;
-		zoom = Math.max(zoom, .8);
+		zoom = Math.max(zoom, readable);
 		offset = { x: width / 2 - (box.x + box.w / 2) * zoom, y: height / 2 - (box.y + box.h / 2) * zoom };
 	}
 
@@ -145,11 +170,15 @@
 		positions = saved;
 	});
 	$effect(() => {
-		void width; void height; void active;
+		void width; void height; void active; void plan; void ratio;
 		const shape = `${key}\n${structure}`;
 		const id = requestAnimationFrame(() => {
+			if (!compact && width && height && !active && (shape !== shownKey || refit?.armed)) {
+				const next = Math.min(3, Math.max(1, Math.round(width / height * 5) / 5));
+				if (next !== ratio) { ratio = next; touched = false; shownKey = ''; return; }
+			}
 			// 확대·이동했거나 장치를 고른 동안에는 창 크기나 사이드바가 바뀔 때만 다시 맞춘다.
-			if (shape === shownKey && (touched || active) && !refit?.armed) { if (active) reveal(active); return; }
+			if (shape === shownKey && (touched || active) && !refit?.armed) { if (active) follow(); return; }
 			shownKey = shape;
 			fit();
 		});
@@ -236,7 +265,7 @@
 	{@const note = focus?.notes.get(node.key)?.join(', ')}
 	<DeviceIcon shape={node.shape} />
 	<span class="text">
-		<strong class:single={far && !!note}>{label(node)}</strong>
+		<strong class:single={far && !!note}>{shorten(label(node), nameSize, far && note ? 1 : 2)}</strong>
 		{#if note}<span class="meta note" title={note}>{note}</span>
 		{:else if !far || !good(node.status)}<span class="meta"><i class:good={good(node.status)} class:bad={bad(node.status)}></i><span>{meta(node)}</span>
 			{#if node.floating.length}<b>FIP{node.floating.length > 1 ? ` ${node.floating.length}` : ''}</b>{/if}</span>
@@ -258,7 +287,7 @@
 <div role="region" aria-label={t('canvas.label')} tabindex="0" class="viewport" bind:this={viewport} bind:clientWidth={width} bind:clientHeight={height}
 	onpointerdown={down} onpointermove={drag} onpointerup={end} onpointercancel={end} onlostpointercapture={end}
 	onwheel={wheel} onkeydown={keyboard} onmousedown={(e) => { if (e.button === 1) e.preventDefault(); }}>
-	<div class="world" class:far class:picked={picked || !!hits} style:--name={`${nameSize}px`} style:transform={`translate(${offset.x}px, ${offset.y}px) scale(${zoom})`}>
+	<div class="world" class:far class:picked={picked || !!hits} style:--name={`${nameSize}px`} style:--meta={`${Math.min(14, Math.max(11, 9.5 / zoom))}px`} style:transform={`translate(${offset.x}px, ${offset.y}px) scale(${zoom})`}>
 		{#if grouped}
 			{#each frames as { frame, box } (frame.key)}
 				<div class="frame {frame.kind}" style:left={`${box.x}px`} style:top={`${box.y}px`} style:width={`${box.w}px`} style:height={`${box.h}px`}></div>
@@ -301,7 +330,7 @@
 					<button type="button" class="chip" data-node={chip} style:height={`${CHIP_H - 2}px`} class:active={active === chip} aria-pressed={active === chip}
 						aria-label={`${kind(lb)} · ${label(lb)} · ${lb.status || '—'}`} onclick={() => { if (!suppressClick) select(lb); }} oncontextmenu={(e) => { e.preventDefault(); openMenu(lb); }}
 						onpointerenter={enter(chip)} onpointerleave={leave} onfocus={(e) => focused(e, chip)} onblur={leave}>
-						<i class:good={good(lb.status)} class:bad={bad(lb.status) || lb.status === 'DEGRADED'}></i><b>LB</b><span>{label(lb)}</span></button>
+						<i class:good={good(lb.status)} class:bad={bad(lb.status) || lb.status === 'DEGRADED'}></i><b>LB</b><span>{shorten(label(lb), 11, 1, 122)}</span></button>
 				{/each}
 			</div>
 		{/each}
@@ -321,7 +350,7 @@
 	.zoom button { border: 1px solid var(--color-line); padding: .28rem .5rem; background: var(--color-surface-raised); }
 	.zoom button:disabled { opacity: .45; }
 	.zoom output { min-width: 2.8rem; text-align: center; font-variant-numeric: tabular-nums; color: var(--color-ink-2); }
-	.viewport { position: relative; overflow: hidden; flex: 1 1 0; min-height: 0; touch-action: none; cursor: grab; user-select: none;
+	.viewport { position: relative; overflow: clip; flex: 1 1 0; min-height: 0; touch-action: none; cursor: grab; user-select: none;
 		background: radial-gradient(var(--color-topology-grid-major) 1px, transparent 1px) 0 0 / 20px 20px, var(--color-surface-base); }
 	.world { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; }
 	.external { --tone: var(--color-topology-external); } .shared { --tone: var(--color-topology-shared); }
@@ -355,7 +384,7 @@
 	.text { display: grid; flex: 1; min-width: 0; }
 	strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; font-size: var(--name); font-weight: 600; line-height: 1.18; color: var(--color-ink-1); }
 	strong.single { -webkit-line-clamp: 1; line-clamp: 1; word-break: break-all; }
-	.meta { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 11px; line-height: 15px; color: var(--color-ink-2); }
+	.meta { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--meta); line-height: 1.3; color: var(--color-ink-2); }
 	.meta > span, .meta.note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.meta.note { display: block; font-size: calc(var(--name) * .92); line-height: 1.2; font-weight: 600; color: var(--color-state-info); font-variant-numeric: tabular-nums; }
 	.meta b { flex: none; margin-inline-start: auto; padding: 0 4px; border-radius: 4px; font-size: 10px; line-height: 14px; color: var(--color-topology-external); border: 1px solid currentColor; }

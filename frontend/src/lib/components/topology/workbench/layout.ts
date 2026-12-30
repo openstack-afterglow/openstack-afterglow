@@ -177,10 +177,10 @@ export function layout(model: Workbench, surface: { w: number; h: number }): Lay
 		...g.projects.map(p => ({ key: `project:${p.id}`, kind: 'project' as const, id: p.id, members: p.nodes.map(n => n.key) })),
 	]);
 
-	function compose(rows: number, maxW: number): Block {
+	function compose(rows: number, maxW: number, inner: number): Block {
 		const body = pack(groups.map(g => {
-			const inner = pack(g.projects.map(p => framed(pack(p.units.map(u => unitBlock(model, u, rows, maxW)), maxW, UNIT, TIER))), maxW + 2 * PAD, BLOCK, BLOCK);
-			return nested && g.id ? framed(inner) : inner;
+			const block = pack(g.projects.map(p => framed(pack(p.units.map(u => unitBlock(model, u, rows, inner)), inner, UNIT, TIER))), Math.max(inner, maxW / 2) + 2 * PAD, BLOCK, BLOCK);
+			return nested && g.id ? framed(block) : block;
 		}), maxW + 4 * PAD, BLOCK, BLOCK);
 		const items: Block['items'] = [];
 		const width = Math.max(body.w, CARD_W), perRow = Math.max(1, Math.floor((width + UNIT) / (CARD_W + UNIT)));
@@ -196,8 +196,10 @@ export function layout(model: Workbench, surface: { w: number; h: number }): Lay
 	}
 
 	let best: Block | undefined, score = 0;
-	for (let w = CARD_W; w < 12000; w = snap(Math.max(w + CARD_W + COL, w * 1.15))) for (const rows of [2, 3, 4, 5, 6, 8, 12]) {
-		const block = compose(rows, w);
+	for (let w = CARD_W; w < 12000; w = snap(Math.max(w + CARD_W + COL, w * 1.15))) for (const rows of [2, 3, 4, 5, 6, 8, 12]) for (const share of nested ? [1, 2, 3, 4] : [1]) {
+		const inner = Math.max(CARD_W, snap(w / share));
+		if (share > 1 && inner === CARD_W && w < share * CARD_W) continue;
+		const block = compose(rows, w, inner);
 		const zoom = Math.min(1, surface.w / (block.w + 60), surface.h / (block.h + 60));
 		if (!best || zoom > score * 1.02) { best = block; score = zoom; }
 	}
