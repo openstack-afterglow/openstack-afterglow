@@ -2838,9 +2838,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "0750e8da24b7780780283d3ab299cb9f4a620644e95123e5267375a4138c43a1",
-  "reviewed_at": "2026-12-30T11:36:36Z",
-  "summary": "Review scoped independent IAM group member and candidate reads and fail-closed add/remove controls."
+  "source_sha256": "a0cbcd2b61de7688232148a351dce3739a7cf80a713ac9dc332804b1ef031f5e",
+  "reviewed_at": "2026-12-30T11:36:37Z",
+  "summary": "Review independent policy and runtime snapshots, authorization failures and compact settings destination control."
 }
 ```
 <!-- architecture-review:end -->

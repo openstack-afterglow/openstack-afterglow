@@ -203,7 +203,11 @@
 	let loadedRuntimeKeys = $state<Record<string, boolean>>({});
 	let valuesOwner = $state('');
 	let runtimeServiceErrors = $state<ServiceError[]>([]);
-	let loadingValues = $state(true);
+	let loadingPolicies = $state(true);
+	let loadingRuntime = $state(true);
+	const loadingValues = $derived(loadingPolicies || loadingRuntime);
+	let policyReadError = $state('');
+	let runtimeReadError = $state('');
 	let saving = $state<string | null>(null);
 	let error = $state('');
 	let notice = $state('');
@@ -386,46 +390,44 @@
 		const requestToken = token;
 		const requestProject = projectId;
 		const requestOwner = catalogContext;
-		loadingValues = true;
-		valuesOwner = '';
-		loadedPolicyKeys = {};
-		loadedRuntimeKeys = {};
-		policyServiceErrors = [];
-		runtimeServiceErrors = [];
-		options = {};
+		const current = () => requestCurrent(requestGeneration, requestOwner, requestProject);
+		const denied = (cause: unknown) => cause instanceof ApiError && [401, 403, 404].includes(cause.status);
+		loadingPolicies = true;
+		loadingRuntime = true;
+		if (valuesOwner !== requestOwner) {
+			mergePolicyValues({ policies: [], errors: [] });
+			mergeRuntimeValues({ settings: [], errors: [] });
+			options = {};
+			catalogErrors = {};
+			catalogErrorStatuses = {};
+			loadDrafts();
+		}
+		valuesOwner = requestOwner;
 		catalogLoading = {};
-		catalogErrors = {};
-		catalogErrorStatuses = {};
-		selections = {};
-		runtimeValues = {};
-		policies = policyDefinitions.map((policy) => ({ ...policy }));
-		runtimeSettings = runtimeDefinitions.map((setting) => ({ ...setting }));
 		saving = null;
 		notice = '';
-		loadDrafts();
 		error = '';
-		const [policyResult, runtimeResult] = await Promise.allSettled([
-			api.get<PolicyResponse>('/api/v1/admin/resource-policies', requestToken, requestProject, { cache: 'no-store' }),
+		policyReadError = '';
+		runtimeReadError = '';
+		await Promise.allSettled([
+			api.get<PolicyResponse>('/api/v1/admin/resource-policies', requestToken, requestProject, { cache: 'no-store' })
+				.then((result) => {
+					if (!current()) return;
+					mergePolicyValues(result);
+					void loadCatalogs(policies, requestGeneration);
+				}).catch((cause) => {
+					if (!current()) return;
+					if (denied(cause)) { mergePolicyValues({ policies: [], errors: [] }); options = {}; }
+					policyReadError = cause instanceof ApiError ? t('policies.loadFailedDetail', { message: cause.message }) : t('policies.loadFailed');
+				}).finally(() => { if (current()) loadingPolicies = false; }),
 			api.get<RuntimeResponse>('/api/v1/admin/runtime-settings', requestToken, requestProject, { cache: 'no-store' })
+				.then((result) => { if (current()) mergeRuntimeValues(result); })
+				.catch((cause) => {
+					if (!current()) return;
+					if (denied(cause)) mergeRuntimeValues({ settings: [], errors: [] });
+					runtimeReadError = cause instanceof ApiError ? t('policies.runtimeLoadFailedDetail', { message: cause.message }) : t('policies.runtimeLoadFailed');
+				}).finally(() => { if (current()) loadingRuntime = false; })
 		]);
-		if (!requestCurrent(requestGeneration, requestOwner, requestProject)) return;
-		valuesOwner = requestOwner;
-		if (policyResult.status === 'fulfilled') {
-			mergePolicyValues(policyResult.value);
-			void loadCatalogs(policies, requestGeneration);
-		} else {
-			error = policyResult.reason instanceof ApiError
-				? t('policies.loadFailedDetail', { message: policyResult.reason.message })
-				: t('policies.loadFailed');
-		}
-		if (runtimeResult.status === 'fulfilled') {
-			mergeRuntimeValues(runtimeResult.value);
-		} else if (!error) {
-			error = runtimeResult.reason instanceof ApiError
-				? t('policies.runtimeLoadFailedDetail', { message: runtimeResult.reason.message })
-				: t('policies.runtimeLoadFailed');
-		}
-		loadingValues = false;
 	}
 
 	async function loadCatalogs(loadedPolicies: ResourcePolicy[], requestGeneration: number) {
@@ -511,7 +513,7 @@
 	}
 
 	async function save(policy: ResourcePolicy) {
-		if (!policyAvailable(policy.key) || loadingValues) return;
+		if (!policyAvailable(policy.key) || loadingPolicies || !!policyReadError) return;
 		const requestGeneration = generation;
 		const requestOwner = catalogContext;
 		const requestProject = projectId;
@@ -538,7 +540,7 @@
 	}
 
 	async function saveRuntimeSetting(setting: RuntimeSetting) {
-		if (!runtimeCanSave(setting) || loadingValues) return;
+		if (!runtimeCanSave(setting) || loadingRuntime || !!runtimeReadError) return;
 		const requestGeneration = generation;
 		const requestOwner = catalogContext;
 		const requestProject = projectId;
@@ -587,20 +589,21 @@
 			<h2>{t('policies.title')}</h2>
 			<p>{t('policies.description')}</p>
 		</div>
-		<Button variant="secondary" size="sm" onclick={() => void loadPolicies()} disabled={loadingValues}>
+		<Button variant="secondary" size="sm" onclick={() => void loadPolicies()} disabled={loadingValues || saving !== null}>
 			{t('branding.refresh')}
 		</Button>
 	</div>
 
 	{#if error}<Alert tone="danger">{error}</Alert>{/if}
 	{#if notice}<Alert tone="success">{notice}</Alert>{/if}
-	{#if loadingValues}<div class="loading-note"><LoadingState variant="inline" label={t('policies.loading')} /></div>{/if}
 
 	<section class="runtime-settings" aria-labelledby="runtime-settings-title">
 		<div class="section-heading">
 			<h3 id="runtime-settings-title">{t('policies.runtimeTitle')}</h3>
 			<p>{t('policies.runtimeDescription')}</p>
 		</div>
+		{#if loadingRuntime}<div class="loading-note"><LoadingState variant="inline" label={t('policies.loading')} /></div>{/if}
+		{#if runtimeReadError}<Alert tone="danger">{runtimeReadError}</Alert>{/if}
 		{#each runtimeSettings as setting (setting.key)}
 			{@const failure = serviceError(setting.key, runtimeServiceErrors)}
 			<div class="runtime-row">
@@ -631,13 +634,15 @@
 						ariaLabel={t('policies.valueLabel', { title: runtimeCopy(setting).title })}
 					/>
 				{/if}
-				<Button variant="primary" size="sm" onclick={() => saveRuntimeSetting(setting)} disabled={!runtimeCanSave(setting) || loadingValues || saving === setting.key} ariaBusy={saving === setting.key}>
+				<Button variant="primary" size="sm" onclick={() => saveRuntimeSetting(setting)} disabled={!runtimeCanSave(setting) || loadingRuntime || !!runtimeReadError || saving === setting.key} ariaBusy={saving === setting.key}>
 					{#if saving === setting.key}<LoadingState variant="control" label="" aria-hidden="true" />{/if}{saving === setting.key ? t('policies.saving') : t('policies.save')}
 				</Button>
 			</div>
 		{/each}
 	</section>
 
+	{#if loadingPolicies}<div class="loading-note"><LoadingState variant="inline" label={t('policies.loading')} /></div>{/if}
+	{#if policyReadError}<Alert tone="danger">{policyReadError}</Alert>{/if}
 	{#each groupedPolicies() as [group, groupPolicies] (group)}
 		<section class="policy-group" aria-labelledby={`policy-group-${group}`}>
 			<h3 id={`policy-group-${group}`}>{group}</h3>
@@ -670,7 +675,7 @@
 							{#if selections[policy.key]}<span class="selection-id">{selections[policy.key]}</span>{/if}
 						</div>
 						<div class="actions">
-							<Button variant="primary" size="sm" onclick={() => save(policy)} disabled={!policyAvailable(policy.key) || loadingValues || saving === policy.key} ariaBusy={saving === policy.key}>
+							<Button variant="primary" size="sm" onclick={() => save(policy)} disabled={!policyAvailable(policy.key) || loadingPolicies || !!policyReadError || saving === policy.key} ariaBusy={saving === policy.key}>
 								{#if saving === policy.key}<LoadingState variant="control" label="" aria-hidden="true" />{/if}{saving === policy.key ? t('policies.saving') : t('policies.save')}
 							</Button>
 						</div>

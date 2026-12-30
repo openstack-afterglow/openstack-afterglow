@@ -11,7 +11,7 @@
 	import AdminEmailSettingsPanel from '$lib/components/admin/AdminEmailSettingsPanel.svelte';
 	import AdminAptTemplatesPanel from '$lib/components/admin/AdminAptTemplatesPanel.svelte';
 	import { t as apt } from '$lib/i18n/ns/gpu-package-requests';
-	import { PageHeader, PageShell, Tabs } from '$lib/components/ui';
+	import { PageHeader, PageShell, SelectInput, Tabs } from '$lib/components/ui';
 
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
@@ -45,7 +45,14 @@
 
 	<div class="settings-stack">
 		<div data-tour="admin-settings-tabs">
-			<Tabs id="settings-tabs" value={selected} items={tabs} onchange={selectDestination} ariaLabel={t('settings.destinations')} />
+			<div class="hidden md:block">
+				<Tabs id="settings-tabs" value={selected} items={tabs} onchange={selectDestination} ariaLabel={t('settings.destinations')} />
+			</div>
+			<div class="md:hidden">
+				<SelectInput value={selected} ariaLabel={t('settings.destinations')} onchange={(event) => selectDestination(event.currentTarget.value)}>
+					{#each tabs as tab (tab.value)}<option value={tab.value}>{tab.label}</option>{/each}
+				</SelectInput>
+			</div>
 		</div>
 		<p class="settings-help" data-tour="admin-settings-help">{t('settings.draftHelp')}</p>
 		<div id="settings-branding-panel" role="tabpanel" aria-labelledby="settings-tabs-branding" hidden={selected !== 'branding'}>
@@ -74,7 +81,7 @@
 <style>
 	.settings-stack {
 		display: grid;
-		gap: 1rem;
+		gap: 0.5rem;
 	}
 
 	.settings-help {
