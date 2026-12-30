@@ -19,6 +19,7 @@ from app.services import (
     project_service,
 )
 from app.services.project_service import _provider_call
+from app.services.retired_project_roles import current_names
 
 GRADES = ("reader", "member", "manager")
 
@@ -42,7 +43,7 @@ def _grade(catalog, rows, uid, managers, *, direct):
         ids = project_service._direct_ids(rows, uid)
     else:
         ids = project_service._expanded_role_ids(rows, catalog, uid)
-    names = {role["name"] for role in catalog if role["id"] in ids}
+    names = set(current_names(role["name"] for role in catalog if role["id"] in ids))
     if "member" in names:
         return "member"
     return "reader" if "reader" in names or ids else None
@@ -94,7 +95,7 @@ def _role_ids(catalog, direct, uid, grade):
     except KeyError as exc:
         raise HTTPException(409, "Apply the safe project role preset before assigning membership") from exc
     manager_id = domain_projects._canonical(catalog, "manager")["id"]
-    keep = project_service._direct_ids(direct, uid) - {member_id, reader_id, manager_id}
+    keep = project_service.current_direct_ids(direct, uid, catalog) - {member_id, reader_id, manager_id}
     return sorted(keep | ({reader_id, member_id} if grade == "member" else {reader_id}))
 
 

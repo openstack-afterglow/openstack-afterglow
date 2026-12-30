@@ -137,12 +137,12 @@ async def test_admin_created_project_has_common_native_readers_and_explicit_sole
     assert manager_access == {
         "is_owner": False,
         "is_manager": False,
-        "roles": ["member", "project_member", "project_reader", "reader"],
+        "roles": ["member", "reader"],
     }
     assert await project_service.get_project_access(created["id"], "operator") == {
         "is_owner": True,
         "is_manager": True,
-        "roles": ["member", "project_admin", "project_member", "project_owner", "project_reader", "reader"],
+        "roles": ["member", "project_admin", "project_owner", "reader"],
     }
     assert domain_projects.has_manager("creator", "tenant-a")
     assert [call for call in native.calls if call[0] == "grant" and call[2] == "operator"] == [
@@ -365,8 +365,6 @@ async def test_generic_group_inputs_cannot_spoof_or_poison_manager_projection(
     assert domain_projects.has_manager("creator", "tenant-a")
     assert (await project_service.get_project_access("work-a", "creator"))["roles"] == [
         "member",
-        "project_member",
-        "project_reader",
         "reader",
     ]
 

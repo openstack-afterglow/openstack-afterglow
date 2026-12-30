@@ -57,7 +57,7 @@ def cloud(monkeypatch):
         project_name="project",
         project_domain_id=DOMAIN,
         project_domain_name="workspace",
-        role_names=["project_admin", "project_member"],
+        role_names=["project_admin", "member"],
         email="caller@example.invalid",
         auth_token="sensitive",
     )
@@ -77,7 +77,7 @@ def cloud(monkeypatch):
         domain_manager=False,
         domain_kind="organization",
         project_domain_id=DOMAIN,
-        effective=_assignment(USER, "project_admin") + _assignment("z-user", "project_member"),
+        effective=_assignment(USER, "project_admin") + _assignment("z-user", "member"),
         direct=[],
     )
 
@@ -120,10 +120,10 @@ def cloud(monkeypatch):
             "name": name,
             "domain_id": None,
             "system_only": False,
-            "inherited_role_ids": ["role-project_member"] if name == "project_admin" else [],
-            "implied_role_ids": ["role-project_member"] if name == "project_admin" else [],
+            "inherited_role_ids": ["role-member"] if name == "project_admin" else [],
+            "implied_role_ids": ["role-member"] if name == "project_admin" else [],
         }
-        for name in ("project_owner", "project_admin", "project_member")
+        for name in ("project_owner", "project_admin", "member")
     ]
     monkeypatch.setattr(keystone, "_get_admin_ks_client", lambda: ks)
     monkeypatch.setattr(identity_roles, "_trusted_catalog", lambda: catalog)
@@ -177,7 +177,7 @@ async def test_context_projects_only_live_scoped_token_metadata(cloud):
         "project_name": "project",
         "project_domain_id": DOMAIN,
         "project_domain_name": "workspace",
-        "roles": ["project_admin", "project_member"],
+        "roles": ["member", "project_admin"],
     }
     assert cloud.identity_requests == cloud.project_requests == []
 
@@ -194,7 +194,7 @@ async def test_context_and_members_refuse_token_scope_mismatch(cloud, field, ent
 async def test_members_only_expose_effective_roles_and_bound_user_reads(cloud):
     result = await MEMBERS.handler(cloud.context, MEMBERS.arguments(limit=1))
     assert result.model_dump() == {
-        "members": [{"user_id": USER, "username": f"name:{USER}", "roles": ["project_admin", "project_member"]}]
+        "members": [{"user_id": USER, "username": f"name:{USER}", "roles": ["member", "project_admin"]}]
     }
     assert cloud.user_requests == [USER]
 
@@ -208,7 +208,7 @@ async def test_members_refuse_a_system_workspace_even_with_project_admin(cloud, 
     assert cloud.user_requests == []
 
 
-@pytest.mark.parametrize("roles", [["member"], ["admin"], ["project_member"], ["PROJECT_ADMIN"]])
+@pytest.mark.parametrize("roles", [["member"], ["admin"], ["PROJECT_ADMIN"]])
 async def test_members_refuse_non_management_grant_even_for_browser_domain_manager(cloud, roles):
     cloud.access.role_names = roles
     cloud.domain_manager = True
@@ -218,7 +218,7 @@ async def test_members_refuse_non_management_grant_even_for_browser_domain_manag
 
 
 async def test_members_require_live_project_manager_even_with_management_token(cloud):
-    cloud.effective = _assignment(USER, "project_member")
+    cloud.effective = _assignment(USER, "member")
     cloud.domain_manager = True
     with pytest.raises(ValueError, match="Keystone access is denied"):
         await MEMBERS.handler(cloud.context, MEMBERS.arguments())
@@ -227,7 +227,7 @@ async def test_members_require_live_project_manager_even_with_management_token(c
 
 @pytest.mark.parametrize("source", ["effective", "direct"])
 async def test_members_reject_foreign_project_assignment(cloud, source):
-    getattr(cloud, source).extend(_assignment("foreign-user", "project_member", project="foreign"))
+    getattr(cloud, source).extend(_assignment("foreign-user", "member", project="foreign"))
     with pytest.raises(ValueError, match="Keystone identity data is unavailable"):
         await MEMBERS.handler(cloud.context, MEMBERS.arguments())
     assert cloud.user_requests == []

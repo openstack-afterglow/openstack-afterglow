@@ -28,7 +28,7 @@ describe('mockAdminRolesDomains roles', () => {
 		const byName = new Map(roles().map((role) => [role.name, role]));
 		expect(byName.get('admin')).toMatchObject({ protected: true, system_only: true, assignable: false, inherited_role_ids: ['mock-role-manager', 'mock-role-member', 'mock-role-reader'] });
 		expect(byName.get('reader')).toMatchObject({ protected: true, system_only: false, parent_role_ids: ['mock-role-member'] });
-		expect(byName.get('member')?.parent_role_ids).toEqual(['mock-role-manager', 'mock-role-project-member']);
+		expect(byName.get('member')?.parent_role_ids).toEqual(['mock-role-manager', 'mock-role-project-admin']);
 		expect(byName.get('lumen_reader')).toMatchObject({ retired: true, assignable: false, protected: false });
 		expect(byName.get('ops-audit_reader')).toMatchObject({ protected: false, retired: false, implied_role_ids: [], parent_role_ids: [] });
 	});
@@ -49,7 +49,7 @@ describe('mockAdminRolesDomains roles', () => {
 
 	it('never deletes native, retired, linked or seed roles', async () => {
 		expect(status(() => admin('DELETE', '/api/v1/admin/roles/mock-role-reader'))).toBe(409);
-		expect(status(() => admin('DELETE', '/api/v1/admin/roles/mock-role-project-member'))).toBe(409);
+		expect(status(() => admin('DELETE', '/api/v1/admin/roles/mock-role-project-admin'))).toBe(409);
 		expect(admin('DELETE', '/api/v1/admin/roles/mock-role-retired-lumen')).toBeUndefined();
 		expect(admin('DELETE', '/api/v1/admin/roles/mock-role-ops-audit')).toBeUndefined();
 		await expect(maybeMockJson('DELETE', '/api/v1/admin/roles/mock-role-ops-audit', undefined, TOKEN, PROJECT)).rejects.toMatchObject({ status: 409 });

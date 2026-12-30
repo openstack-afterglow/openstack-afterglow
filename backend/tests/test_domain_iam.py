@@ -427,7 +427,7 @@ def email_token(message):
 async def invite(directory, factory, email="new@test.invalid"):
     async with factory() as session:
         result = await domain_iam.invite(
-            {"email": email, "projects": [{"project_id": PROJECT, "role_ids": [rid("project_member")]}]},
+            {"email": email, "projects": [{"project_id": PROJECT, "role_ids": [rid("member")]}]},
             manager(),
             session,
         )
@@ -486,7 +486,7 @@ async def test_invited_account_credentials_cannot_be_managed_by_organization(dir
 
 @pytest.mark.asyncio
 async def test_native_system_role_and_foreign_project_denied(directory):
-    for pid, roles in [(PROJECT, [rid("admin")]), ("foreign-project", [rid("project_member")])]:
+    for pid, roles in [(PROJECT, [rid("admin")]), ("foreign-project", [rid("member")])]:
         with pytest.raises(HTTPException) as denied:
             await domain_iam.validate_invitation_roles(pid, roles, manager())
         assert denied.value.status_code == 403
@@ -496,7 +496,7 @@ async def test_native_system_role_and_foreign_project_denied(directory):
 @pytest.mark.asyncio
 async def test_mixed_native_admin_invitation_is_denied(directory):
     with pytest.raises(HTTPException) as denied:
-        await domain_iam.validate_invitation_roles(PROJECT, [rid("project_member"), rid("admin")], manager())
+        await domain_iam.validate_invitation_roles(PROJECT, [rid("member"), rid("admin")], manager())
     assert denied.value.status_code == 403
     assert not directory.calls and not directory.creates and not directory.updates
 
@@ -515,7 +515,7 @@ async def test_domain_replacement_rejects_new_native_admin_before_mixed_grants(d
         )
     assert denied.value.status_code == 422
     assert directory.calls == []
-    assert project_service._direct_ids(directory.direct, "member") == {rid("project_member")}
+    assert project_service._direct_ids(directory.direct, "member") == {rid("member")}
 
 
 @pytest.mark.asyncio
@@ -523,18 +523,18 @@ async def test_domain_replacement_only_removes_existing_direct_native_admin(dire
     directory.direct.extend(assignment("member", name) for name in ("admin", "reader", "unrelated"))
     with pytest.raises(HTTPException) as protected:
         await project_service.replace_member_roles(
-            PROJECT, "member", [rid("project_member"), rid("reader"), rid("admin")], manager(), domain_management=True
+            PROJECT, "member", [rid("member"), rid("reader"), rid("admin")], manager(), domain_management=True
         )
     assert protected.value.status_code == 403
     assert directory.calls == []
     removed = await project_service.replace_member_roles(
-        PROJECT, "member", [rid("project_member"), rid("reader")], manager(), domain_management=True
+        PROJECT, "member", [rid("member"), rid("reader")], manager(), domain_management=True
     )
-    assert set(removed["direct_role_ids"]) == {rid("project_member"), rid("reader"), rid("unrelated")}
+    assert set(removed["direct_role_ids"]) == {rid("member"), rid("reader"), rid("unrelated")}
     assert directory.calls == [("revoke", "member", rid("admin"))]
     with pytest.raises(HTTPException) as denied:
         await project_service.replace_member_roles(
-            PROJECT, "member", [rid("project_member"), rid("reader"), rid("admin")], manager(), domain_management=True
+            PROJECT, "member", [rid("member"), rid("reader"), rid("admin")], manager(), domain_management=True
         )
     assert denied.value.status_code == 422
     assert directory.calls == [("revoke", "member", rid("admin"))]
@@ -545,8 +545,8 @@ async def test_domain_replacement_only_removes_existing_direct_native_admin(dire
     "desired",
     [
         [],
-        ["project_member", "reader"],
-        ["project_member", "admin", "reader"],
+        ["member", "reader"],
+        ["member", "admin", "reader"],
         ["admin"],
     ],
     ids=["admin-plus-other-removal", "admin-removal-plus-add", "retain-admin-plus-add", "retain-admin-plus-removal"],
@@ -559,7 +559,7 @@ async def test_domain_native_admin_cleanup_exception_does_not_allow_other_member
         )
     assert denied.value.status_code == 403
     assert directory.calls == []
-    assert project_service._direct_ids(directory.direct, "member") == {rid("project_member"), rid("admin")}
+    assert project_service._direct_ids(directory.direct, "member") == {rid("member"), rid("admin")}
 
 
 @pytest.mark.asyncio
@@ -572,10 +572,10 @@ async def test_domain_member_removal_leaves_external_native_admin_read_only(dire
     else:
         directory.inherited.append(assignment("member", "admin", inherited=True))
     removed = await project_service.replace_member_roles(
-        PROJECT, "member", [rid("project_member")], manager(), domain_management=True
+        PROJECT, "member", [rid("member")], manager(), domain_management=True
     )
     assert rid("admin") in removed["external_role_ids"]
-    assert removed["direct_role_ids"] == [rid("project_member")]
+    assert removed["direct_role_ids"] == [rid("member")]
     assert directory.calls == [("revoke", "member", rid("admin"))]
 
 
@@ -599,7 +599,7 @@ async def test_native_admin_removal_exception_preserves_other_privileged_identit
         directory.users["member"].name = "operator"
     with pytest.raises(HTTPException) as denied:
         await project_service.replace_member_roles(
-            PROJECT, "member", [rid("project_member")], manager(), domain_management=True
+            PROJECT, "member", [rid("member")], manager(), domain_management=True
         )
     assert denied.value.status_code == 403
     assert directory.calls == []
@@ -611,7 +611,7 @@ async def test_domain_manager_may_add_project_grants_to_system_admin(directory):
     # every existing grant intact; removals keep the full guard (test above).
     directory.system_admins.add("member")
     result = await project_service.replace_member_roles(
-        PROJECT, "member", [rid("project_member"), rid("project_admin")], manager(), domain_management=True
+        PROJECT, "member", [rid("member"), rid("project_admin")], manager(), domain_management=True
     )
     assert rid("project_admin") in result["direct_role_ids"]
     assert ("grant", "member", rid("project_admin")) in directory.calls
@@ -632,7 +632,7 @@ async def test_system_admin_listed_in_effective_assignments_is_still_additive_on
 
     directory.ks.role_assignments.list = effective
     result = await project_service.replace_member_roles(
-        PROJECT, "member", [rid("project_member"), rid("project_admin")], manager(), domain_management=True
+        PROJECT, "member", [rid("member"), rid("project_admin")], manager(), domain_management=True
     )
     assert rid("project_admin") in result["direct_role_ids"]
     with pytest.raises(HTTPException) as denied:
@@ -650,12 +650,12 @@ async def test_privileged_domain_manager_may_raise_own_project_grade(directory):
         id="domain-manager", name="domain-manager", email="m@test.invalid", enabled=True, domain_id="domain"
     )
     directory.system_admins.add("domain-manager")
-    directory.direct.append(assignment("domain-manager", "project_reader"))
+    directory.direct.append(assignment("domain-manager", "reader"))
     raised = await project_service.replace_member_roles(
-        PROJECT, "domain-manager", [rid("project_reader"), rid("project_member")], manager(), domain_management=True
+        PROJECT, "domain-manager", [rid("reader"), rid("member")], manager(), domain_management=True
     )
-    assert rid("project_member") in raised["direct_role_ids"]
-    assert directory.calls == [("grant", "domain-manager", rid("project_member"))]
+    assert rid("member") in raised["direct_role_ids"]
+    assert directory.calls == [("grant", "domain-manager", rid("member"))]
     with pytest.raises(HTTPException) as native:
         await project_service.replace_member_roles(
             PROJECT, "domain-manager", [rid("admin")], manager(), domain_management=True
@@ -702,7 +702,7 @@ async def test_domain_manager_can_grant_project_manager_without_delegating_domai
     assert {role["id"]: role["grade"] for role in choices["roles"]}[rid("manager")] == "manager"
 
     await project_service.replace_member_roles(
-        PROJECT, "member", [rid("project_member"), rid("manager")], manager(), domain_management=True
+        PROJECT, "member", [rid("member"), rid("manager")], manager(), domain_management=True
     )
 
     access = await project_service.get_project_access(PROJECT, "member")
@@ -755,12 +755,10 @@ async def test_invite_delivery_new_account_membership_and_single_use(directory, 
         assert directory.users[account["user_id"]].domain_id == account["identity_domain_id"] != "domain"
         assert directory.users[account["user_id"]].password == PASSWORD
         assert project_service._direct_ids(directory.personal_direct, account["user_id"]) == {rid("member")}
-        assert project_service._direct_ids(directory.default_direct, account["user_id"]) == {rid("project_reader")}
+        assert project_service._direct_ids(directory.default_direct, account["user_id"]) == {rid("reader")}
         assert len(member_intents) == 1
         assert (await project_service.get_project_access(PROJECT, account["user_id"]))["roles"] == [
             "member",
-            "project_member",
-            "project_reader",
             "reader",
         ]
         with pytest.raises(HTTPException) as used:
@@ -846,11 +844,12 @@ async def test_personal_primary_requires_safe_member_without_seeding(directory, 
     async with enrollments() as session:
         with pytest.raises(HTTPException) as failed:
             await domain_iam.redeem(token, "invitation", session, name="invitee", password=PASSWORD)
-        assert failed.value.status_code == 503
-        assert isinstance(failed.value.__cause__, HTTPException)
-        assert failed.value.__cause__.detail == "Native personal member role has unsafe implications"
+        # The organization part needs the same member role, so the invitation stops before anything changed.
+        assert failed.value.status_code == 409
+        with pytest.raises(HTTPException, match="Native personal member role has unsafe implications"):
+            account_spaces._personal_member_role(directory.catalog)
         row = await session.get(DomainEnrollment, result["id"])
-        assert row.status == "failed" and row.accepted_at is None
+        assert row.status == "pending" and row.accepted_at is None
         assert row.user_id not in directory.users and not row.added_grants
         assert not directory.personal_direct and not directory.default_direct
         assert not directory.personal_projects and len(directory.personal_domains) == 2
@@ -972,7 +971,7 @@ async def test_invited_password_authenticates_only_intended_identity_domain(dire
     assert personal["identity_domain_id"] == verified["identity_domain_id"]
     assert personal["project_id"] == verified["personal_project_id"]
     assert personal["domain_id"] == verified["personal_domain_id"] and personal["domain_kind"] == "personal"
-    assert set(personal["roles"]) == {"member"}
+    assert set(personal["roles"]) == {"member", "reader"}
     assert directory.users[account["user_id"]].password == PASSWORD
     assert directory.users[verified["user_id"]].password == PASSWORD
 
@@ -1051,8 +1050,6 @@ async def test_existing_account_not_taken_over_and_authenticated_accept(director
         assert accepted["user_id"] == "member"
         assert (await project_service.get_project_access(PROJECT, "member"))["roles"] == [
             "member",
-            "project_member",
-            "project_reader",
             "reader",
         ]
     assert not directory.creates and not directory.updates
@@ -1105,7 +1102,7 @@ async def test_smtp_failure_never_reports_invitation_success(directory, enrollme
             await domain_iam.invite(
                 {
                     "email": "new@test.invalid",
-                    "projects": [{"project_id": PROJECT, "role_ids": [rid("project_member")]}],
+                    "projects": [{"project_id": PROJECT, "role_ids": [rid("member")]}],
                 },
                 manager(),
                 session,
@@ -1191,17 +1188,17 @@ async def test_domain_only_manager_can_read_and_manage_native_project(directory)
     directory.default_direct.append(
         {
             "user": {"id": "foreign"},
-            "role": {"id": rid("project_reader")},
+            "role": {"id": rid("reader")},
             "scope": {"project": {"id": "default-project"}},
         }
     )
     added = await project_service.replace_member_roles(
-        PROJECT, "foreign", [rid("project_member")], info, domain_management=True
+        PROJECT, "foreign", [rid("member")], info, domain_management=True
     )
     assert added["domain_id"] == "other" and added["identity_read_only"]
     assert not added["is_manager"] and not added["is_owner"]
-    assert "project_member" in added["roles"]
-    assert directory.calls == [("grant", "foreign", rid("project_member"))]
+    assert "member" in added["roles"]
+    assert directory.calls == [("grant", "foreign", rid("member"))]
 
 
 @pytest.mark.asyncio
@@ -1292,7 +1289,7 @@ async def test_unassigned_foreign_privileged_name_does_not_block_domain_members(
     async with enrollments() as session:
         accepted = await domain_iam.redeem(token, "invitation", session, token_info=manager("member"))
     assert accepted["user_id"] == "member"
-    assert rid("project_reader") in project_service._direct_ids(directory.default_direct, "member")
+    assert rid("reader") in project_service._direct_ids(directory.default_direct, "member")
 
 
 @pytest.mark.asyncio
@@ -1350,7 +1347,7 @@ async def test_existing_invitation_acceptance_preserves_admin_and_unrelated_mana
     async with enrollments() as session:
         accepted = await domain_iam.redeem(token, "invitation", session, token_info=manager("admin"))
     assert accepted["user_id"] == "admin"
-    assert project_service._direct_ids(directory.direct, "admin") == before | {rid("project_member")}
+    assert project_service._direct_ids(directory.direct, "admin") == before | {rid("member")}
     assert (await project_service.get_project_access(PROJECT, "admin"))["is_manager"]
     assert not [call for call in directory.calls if call[0] == "revoke"]
 
@@ -1520,8 +1517,8 @@ async def test_interrupted_native_work_has_durable_plan_and_can_be_recovered(dir
         row = await session.get(DomainEnrollment, result["id"])
         uid = row.user_id
         assert row.status == "granting" and {g["role_id"] for g in row.added_grants} == {
-            rid("project_member"),
-            rid("project_reader"),
+            rid("member"),
+            rid("reader"),
             rid("member"),
         }
         assert not directory.users[uid].enabled
@@ -1570,9 +1567,7 @@ async def test_history_still_rejects_foreign_native_project_metadata(directory, 
 
 @pytest.mark.asyncio
 async def test_native_membership_mutation_invalidates_domain_qualified_caches(directory):
-    await project_service.replace_member_roles(
-        PROJECT, "member", [rid("project_reader")], manager(), domain_management=True
-    )
+    await project_service.replace_member_roles(PROJECT, "member", [rid("reader")], manager(), domain_management=True)
     invalidated = [call.args[0] for call in project_service.cache.invalidate.await_args_list]
     assert "afterglow:user:member:domain:domain:projects" in invalidated
     assert "afterglow:admin:projects:*" in invalidated
@@ -1727,7 +1722,7 @@ async def test_external_invitee_accepts_same_account_and_home_identity_stays_rea
         assert (await session.get(DomainEnrollment, result["id"])).new_user is False
     assert not directory.creates and not directory.updates and vars(external) == original
     access = await project_service.get_project_access(PROJECT, "foreign")
-    assert "project_member" in access["roles"] and not access["is_owner"] and not access["is_manager"]
+    assert "member" in access["roles"] and not access["is_owner"] and not access["is_manager"]
     users = (await domain_iam.list_resources("users", manager()))["items"]
     listed = next(user for user in users if user["id"] == "foreign")
     assert listed["domain_id"] == "other" and listed["protected"]
@@ -1736,9 +1731,9 @@ async def test_external_invitee_accepts_same_account_and_home_identity_stays_rea
             await domain_iam.update_user("foreign", attrs, manager())
         assert protected.value.status_code == 403
     downgraded = await project_service.replace_member_roles(
-        PROJECT, "foreign", [rid("project_reader")], manager(), domain_management=True
+        PROJECT, "foreign", [rid("reader")], manager(), domain_management=True
     )
-    assert downgraded["roles"] == ["project_reader", "reader"]
+    assert downgraded["roles"] == ["reader"]
     assert not directory.updates and vars(external) == original
 
 
@@ -1748,7 +1743,7 @@ async def test_cross_identity_domain_manager_controls_working_domain_not_home_cr
     directory.default_direct.append(
         {
             "user": {"id": "foreign"},
-            "role": {"id": rid("project_reader")},
+            "role": {"id": rid("reader")},
             "scope": {"project": {"id": "default-project"}},
         }
     )
@@ -1795,7 +1790,7 @@ async def test_revoked_invitation_issuer_cannot_grant_external_membership(direct
 @pytest.mark.parametrize("group_id", [None, "team"])
 @pytest.mark.parametrize("alias", [False, True])
 async def test_manager_bearing_user_and_group_grants_require_domain_scope(directory, group_id, alias):
-    directory.default_direct.append(assignment("foreign", "project_reader", project_id="default-project"))
+    directory.default_direct.append(assignment("foreign", "reader", project_id="default-project"))
     directory.groups["team"] = ["foreign"]
     role_id = rid("manager")
     if alias:
@@ -1928,7 +1923,7 @@ async def test_managed_projection_group_cannot_be_tampered_with(directory, actio
                 conn,
                 manager("system-admin"),
                 PROJECT,
-                rid("project_reader"),
+                rid("reader"),
                 group_id="projection",
                 remove=action == "revoke",
             )
@@ -1990,15 +1985,10 @@ async def test_role_graph_cannot_remove_required_default_native_reader_entitleme
     writes = []
     conn = SimpleNamespace(identity=directory.sdk_identity(delete=lambda path: writes.append(path)))
     with pytest.raises(HTTPException) as denied:
-        await identity_roles.change_edge(
-            conn, manager("system-admin"), rid("project_reader"), rid("reader"), remove=True
-        )
+        await identity_roles.change_edge(conn, manager("system-admin"), rid("member"), rid("reader"), remove=True)
     assert denied.value.status_code in {409, 422}
     assert not writes
-    assert (
-        rid("reader")
-        in next(row for row in directory.catalog if row["id"] == rid("project_reader"))["inherited_role_ids"]
-    )
+    assert rid("reader") in next(row for row in directory.catalog if row["id"] == rid("member"))["inherited_role_ids"]
 
 
 @pytest.mark.asyncio
@@ -2038,7 +2028,7 @@ async def test_admin_project_assignment_cannot_admit_outsiders(directory, group)
             conn,
             {**manager("system-admin"), "is_system_admin": True},
             PROJECT,
-            rid("project_reader"),
+            rid("reader"),
             user_id=None if group else "foreign",
             group_id="team" if group else None,
         )
@@ -2058,7 +2048,7 @@ async def test_admin_project_assignment_accepts_external_principal_without_ident
     from app.api.identity import admin_identity
     from tests.admin_gate import synthetic_verified_admin
 
-    directory.default_direct.append(assignment("foreign", "project_reader", project_id="default-project"))
+    directory.default_direct.append(assignment("foreign", "reader", project_id="default-project"))
     identity_before = dict(vars(directory.users["foreign"]))
     directory.groups["external-team"] = ["foreign"]
     get_group = directory.ks.groups.get
@@ -2069,8 +2059,8 @@ async def test_admin_project_assignment_accepts_external_principal_without_ident
     )
 
     def assign_group(project_id, group_id, role_id):
-        assert project_id == PROJECT and role_id == rid("project_reader")
-        directory.direct.append(assignment(None, "project_reader", group=group_id))
+        assert project_id == PROJECT and role_id == rid("reader")
+        directory.direct.append(assignment(None, "reader", group=group_id))
 
     identity = directory.sdk_identity(
         get_domain=directory.ks.domains.get,
@@ -2091,7 +2081,7 @@ async def test_admin_project_assignment_accepts_external_principal_without_ident
     app.dependency_overrides[get_token_info] = lambda: {**manager("system-admin"), "is_system_admin": True}
     app.dependency_overrides[require_admin] = synthetic_verified_admin
     monkeypatch.setattr(identity_roles, "_assignment_invalidation", AsyncMock())
-    body = {"project_id": PROJECT, "role_id": rid("project_reader")}
+    body = {"project_id": PROJECT, "role_id": rid("reader")}
     body["group_id" if group else "user_id"] = "external-team" if group else "foreign"
     path = "/api/v1/admin/roles/assign-group" if group else "/api/v1/admin/roles/assign"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -2105,7 +2095,7 @@ async def test_admin_project_assignment_accepts_external_principal_without_ident
         )
         assert protected.status_code == 403
     access = await project_service.get_project_access(PROJECT, "foreign")
-    assert access == {"is_owner": False, "is_manager": False, "roles": ["project_reader", "reader"]}
+    assert access == {"is_owner": False, "is_manager": False, "roles": ["reader"]}
     with pytest.raises(HTTPException) as denied:
         await domain_iam.context(manager("foreign"))
     assert denied.value.status_code == 403

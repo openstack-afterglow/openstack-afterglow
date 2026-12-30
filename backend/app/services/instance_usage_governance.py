@@ -31,7 +31,7 @@ from app.services import domain_projects, domain_scope, identity_roles, keystone
 from app.services import instance_usage as usage
 
 DEFAULT_REVISION = "0" * 32
-WRITE_ROLES = {"admin", "manager", "member", "project_owner", "project_admin", "project_member"}
+WRITE_ROLES = {"admin", "manager", "member", "project_owner", "project_admin"}
 REVIEW_ROLES = {"admin", "project_owner", "project_admin"}
 # Terminal status for requests whose native instance no longer exists (VARCHAR(16)).
 INSTANCE_DELETED = "instance_deleted"

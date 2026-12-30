@@ -1073,7 +1073,7 @@ def api(env, wire, monkeypatch):
     if not env.keystone.catalog:
         env.keystone.catalog = Membership().catalog
     env.keystone.project_rows[default["id"]] = SimpleNamespace(**default, parent_id=None)
-    env.keystone.roles.grant(rid("project_reader"), user="fed-user", project=default["id"])
+    env.keystone.roles.grant(rid("reader"), user="fed-user", project=default["id"])
 
     async def existing_personal_primary(user_id, *, operation=None):
         assert user_id == "fed-user"
@@ -1538,7 +1538,7 @@ async def test_api_resolve_and_browser_bound_callback(api, wire, monkeypatch, or
         assert done.json()["identity_domain_id"] == "dom-a"
         assert done.json()["project_id"] == done.json()["default_project_id"] == api.personal["id"]
         assert done.json()["project_name"] == api.personal["name"]
-        assert set(done.json()["roles"]) == {"member"}
+        assert set(done.json()["roles"]) == {"member", "reader"}
         assert done.json()["is_domain_manager"] is False and done.json()["can_write"] is True
         assert done.json()["can_create_domain"] is organization_creation_enabled
         assert api.native_preparations == [("fed-user", api.personal["domain_id"])]

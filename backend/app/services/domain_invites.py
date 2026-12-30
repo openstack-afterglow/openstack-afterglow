@@ -19,7 +19,7 @@ from app.services import (
     project_service,
 )
 
-PROJECT_ROLES = ("project_reader", "project_member", "project_admin")
+PROJECT_ROLES = ("reader", "member", "project_admin")
 _field = identity_roles._field
 
 
@@ -87,9 +87,9 @@ async def _access_role(lease, ks, catalog):
     return found[0]["id"], catalog
 
 
-async def _grant_project(lease, ks, project_id, user_id, role_id):
+async def _grant_project(lease, ks, catalog, project_id, user_id, role_id):
     rows = await asyncio.to_thread(project_service._assignment_rows, ks, project_id)
-    if role_id in project_service._direct_ids(rows, user_id):
+    if role_id in project_service.current_direct_ids(rows, user_id, catalog):
         return
     await identity_roles._write(lease, ks.roles.grant, role_id, user=user_id, project=project_id)
     rows = await asyncio.to_thread(project_service._assignment_rows, ks, project_id)
@@ -131,7 +131,7 @@ async def invite(domain_id, user_id, *, access, projects):
                 if user_id not in await asyncio.to_thread(domain_projects._access_users, ks, domain_id, catalog):
                     await identity_roles._write(lease, ks.roles.grant, role_id, user=user_id, domain=domain_id)
             for project_id, role_id in grants:
-                await _grant_project(lease, ks, project_id, user_id, role_id)
+                await _grant_project(lease, ks, catalog, project_id, user_id, role_id)
             await asyncio.to_thread(domain_projects.assert_membership, user_id, domain_id, ks=ks)
         finally:
             await domain_projects._invalidate(domain_id, {user_id})

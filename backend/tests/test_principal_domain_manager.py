@@ -32,7 +32,7 @@ MEMBER = {"user_id": "ordinary", "domain_id": "tenant-a"}
 
 @pytest.fixture
 def native(domain_native):
-    domain_native.raw = [*domain_native.raw, grant("project_reader", user="ordinary", project="default-a")]
+    domain_native.raw = [*domain_native.raw, grant("reader", user="ordinary", project="default-a")]
     return domain_native
 
 
@@ -48,7 +48,7 @@ async def test_the_proof_separates_a_manager_from_a_member(native):
 @pytest.mark.asyncio
 async def test_a_manager_revoked_after_authentication_is_a_member_at_the_consumer(native):
     # The principal was resolved while the user was a manager; the consumer proves it now.
-    native.raw = [*native.raw, grant("project_reader", user="creator", project="default-a")]
+    native.raw = [*native.raw, grant("reader", user="creator", project="default-a")]
     assert await domain_scope.principal_is_domain_manager(MANAGER) is True
     native.raw = [item for item in native.raw if item.role["id"] != "manager"]
     assert await domain_scope.principal_is_domain_manager(MANAGER) is False
@@ -117,7 +117,7 @@ def test_the_default_context_still_carries_the_proof(native):
 def test_direct_manager_proof_reuses_all_native_reads_from_the_context(native):
     native.raw = [
         grant("manager", user="creator", domain="tenant-a"),
-        grant("project_reader", user="creator", project="default-a"),
+        grant("reader", user="creator", project="default-a"),
     ]
     with NativeOperation() as operation:
         skipped = domain_scope.domain_context("creator", "tenant-a", operation=operation, prove_manager=False)

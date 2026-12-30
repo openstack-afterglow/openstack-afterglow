@@ -26,7 +26,7 @@ describe('project role selection catalog', () => {
 	it('honors current server flags without retiring unrelated custom roles or native readers/writers', () => {
 		expect(isAssignableRole({ name: 'custom_reader', retired: true })).toBe(false);
 		expect(isAssignableRole({ name: 'custom_reader', assignable: false })).toBe(false);
-		for (const name of ['member', 'reader', 'manager', 'project_admin', 'project_member', 'project_reader', 'custom_reader']) {
+		for (const name of ['member', 'reader', 'manager', 'project_owner', 'project_admin', 'custom_reader']) {
 			expect(isAssignableRole({ name })).toBe(true);
 		}
 		for (const name of ['admin', 'ADMIN']) expect(isAssignableRole({ name, assignable: true })).toBe(false);

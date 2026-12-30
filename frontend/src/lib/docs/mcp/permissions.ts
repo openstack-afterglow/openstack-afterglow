@@ -34,7 +34,7 @@ export function roleVerdict(
 	if (tool.serviceFlag && services[tool.serviceFlag] === false) return 'service_off';
 	if (!project) return 'role';
 	if (tool.role === 'project_admin' && !roles.some((role) => ['project_admin', 'project_owner'].includes(role.toLowerCase()))) return 'admin_role';
-	if (tool.role === 'project_member') {
+	if (tool.role === 'member') {
 		if (project.can_write === false) return 'role';
 		if (project.can_write !== true) return 'unknown';
 	}
@@ -94,7 +94,7 @@ export interface Requirements {
 }
 
 export function requirementsFor(tools: McpTool[]): Requirements {
-	const rank = ['project_reader', 'project_member', 'project_admin'] as const;
+	const rank = ['reader', 'member', 'project_admin'] as const;
 	const unique = (values: (string | null)[]) => [...new Set(values.filter((value): value is string => value !== null))].sort();
 	return {
 		scopes: tools.some(({ scope }) => scope === 'mcp:write') ? ['mcp:read', 'mcp:write'] : ['mcp:read'],

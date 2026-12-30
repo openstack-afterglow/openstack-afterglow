@@ -13,7 +13,7 @@ const ja: typeof ko = {
 	ovCatalogueTitle: 'カタログバージョンと再接続が必要な理由', ovCatalogueBody: 'ツールはカタログバージョンで分かれます。最新は {latest} です。接続は承認時のバージョンに固定されるため、新しいツールが追加されても既存の接続には表示されません。使うにはクライアントを再接続して承認し直すか、個人キーを新しく発行してください。afterglow_capabilities_get で接続のバージョンと再接続の要否を確認できます。',
 	ovCatalogueRow: 'バージョン {version}', ovCatalogueTools: 'ツール {n} 個',
 	ovConfirmTitle: 'プレビューと確認', ovConfirmBody: '変更ツールは idempotency_key(8〜128 文字)が必須です。確認手順のあるツールは confirmation なしで呼ぶと実行せず、preview と confirmation の値を返します。ユーザーがプレビューを承認したら、同じ引数と idempotency_key に confirmation を加えて再度呼ぶと実行されます。同じキーで再試行すると同じ結果が返ります。取り消しにくいツールは「破壊的」と表示されます。',
-	ovRolesTitle: 'ロールとスコープ', ovRolesBody: '条件は 3 層です。①接続のスコープ(mcp:read/mcp:write)とプロジェクトごとの承認操作(read・create・update)、②そのプロジェクトでのユーザーのロール(変更は project_member 以上、一部の参照は project_admin 以上)、③ Drover・Waygate・Palimpsest はサービス自身の認可。ロールを取り消すと、発行済みの接続もすぐ拒否されます。',
+	ovRolesTitle: 'ロールとスコープ', ovRolesBody: '条件は 3 層です。①接続のスコープ(mcp:read/mcp:write)とプロジェクトごとの承認操作(read・create・update)、②そのプロジェクトでのユーザーのロール(変更は member 以上、一部の参照は project_admin 以上)、③ Drover・Waygate・Palimpsest はサービス自身の認可。ロールを取り消すと、発行済みの接続もすぐ拒否されます。',
 	ovPickerLink: 'ツールを選んで必要な権限を確認', ovGuideLink: 'クライアント別の接続設定ガイド', ovServicesTitle: 'サービス別リファレンス', toolCount: 'ツール {n} 個',
 	ovErrorsTitle: '共通のエラー',
 	err: {
@@ -25,7 +25,7 @@ const ja: typeof ko = {
 	read: '読み取り', write: '書き込み', destructive: '破壊的', role: 'プロジェクトロール', scope: 'OAuth スコープ', operation: '承認操作', servicePermission: 'サービス認可', catalogue: 'カタログ', timeout: '制限時間', resultLimit: '結果の上限',
 	preview: 'プレビュー・確認', previewTwoStep: '2 段階:confirmation なしではプレビューのみ返し、承認後に confirmation を加えて実行します。', previewDirect: '冪等キーで実行します(別の confirmation はありません)。', previewNone: '参照専用のためプレビューはありません。',
 	pName: '名前', pType: '型', pRequired: '必須', pOptional: '任意', pConstraints: '制約', yes: 'はい', none: 'なし', seconds: '{n} 秒', kib: '{n} KiB', openConsole: 'コンソールで開く', openConsoleNote: '同じリソースをコンソールで確認・管理します。', onlyWhenEnabled: '運用者が {service} を有効にした環境でのみ表示されます。',
-	roles: { project_reader: 'project_reader 以上', project_member: 'project_member 以上', project_admin: 'project_admin 以上' },
+	roles: { reader: 'reader 以上', member: 'member 以上', project_admin: 'project_admin 以上' },
 	ops: { read: '参照', create: '作成', update: '変更・削除' },
 	svc: { platform: 'プラットフォーム・操作追跡', compute: 'コンピュート', reservations: 'HPC 予約', storage: 'ブロックストレージ', network: 'ネットワーク', load_balancer: 'ロードバランサー', dns: 'DNS', file_storage: 'ファイルストレージ', object_storage: 'オブジェクトストレージ', database: 'データベース', key_manager: 'キー・シークレット', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: 'オーケストレーション', identity: 'アイデンティティ' },
 	selTitle: '権限の選択・確認', selSummary: 'ツールを選ぶと必要なロールとスコープが分かり、ログインすると自分の権限で使えるか確認できます。',

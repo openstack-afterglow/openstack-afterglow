@@ -164,10 +164,10 @@ describe('role dashboard authorization and stale responses', () => {
 		const confirmed = Promise.withResolvers<boolean>();
 		vi.mocked(confirmDialog).mockReturnValueOnce(confirmed.promise);
 		const existing = role('owner-id', { name: 'project_owner' });
-		const fresh = role('member-id', { name: 'project_member' });
+		const fresh = role('member-id', { name: 'member' });
 		let catalogs = 0;
 		mocks.get.mockImplementation((path: string) => Promise.resolve(path.endsWith('/presets') ? {
-			roles: [{ name: 'lumen-chat_user', description: 'retired snapshot', area: 'lumen-chat', grade: 'user', parent: null }], project_roles: [{ name: fresh.name, description: 'Project resources', area: 'project', grade: 'member', parent: null }], implications: [{ prior: fresh.name, implied: 'member' }], retired_implications: [{ prior: 'lumen_user', implied: 'lumen-chat_user' }]
+			roles: [{ name: 'lumen-chat_user', description: 'retired snapshot', area: 'lumen-chat', grade: 'user', parent: null }], project_roles: [{ name: fresh.name, description: 'Project resources', area: 'project', grade: 'member', parent: null }], implications: [{ prior: 'project_admin', implied: fresh.name }], retired_implications: [{ prior: 'lumen_user', implied: 'lumen-chat_user' }]
 		} : ++catalogs === 1 ? [existing] : [existing, fresh]));
 		mocks.post.mockResolvedValue({ created_roles: [fresh.name], created_implications: [], roles: [existing, fresh] });
 		render(Page);
@@ -176,7 +176,7 @@ describe('role dashboard authorization and stale responses', () => {
 		const preview = await screen.findByRole('dialog', { name: '역할 프리셋 미리보기' });
 		expect(within(preview).getByRole('heading', { name: '제거 대상 기존 서비스 상속 연결' })).toBeTruthy();
 		expect(within(preview).getByText('lumen_user → lumen-chat_user')).toBeTruthy();
-		expect(within(preview).getByText('project_member')).toBeTruthy();
+		expect(within(preview).getByText('member', { exact: true })).toBeTruthy();
 		expect(within(preview).queryByText('lumen-chat_user', { exact: true })).toBeNull();
 		await fireEvent.click(within(preview).getByRole('button', { name: '프리셋 적용' }));
 		expect(mocks.post).not.toHaveBeenCalled();
@@ -186,7 +186,7 @@ describe('role dashboard authorization and stale responses', () => {
 		await waitFor(() => expect(catalogs).toBe(2));
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 		expect(document.body.textContent).toContain('project_owner');
-		expect(document.body.textContent).toContain('project_member');
+		expect(document.body.textContent).toContain('member');
 		vi.mocked(confirmDialog).mockResolvedValueOnce(true);
 		mocks.post.mockResolvedValueOnce({ created_roles: [], created_implications: [], roles: [existing, fresh] });
 		await fireEvent.click(screen.getByRole('button', { name: '역할 프리셋 미리보기' }));
@@ -195,7 +195,7 @@ describe('role dashboard authorization and stale responses', () => {
 		await waitFor(() => expect(catalogs).toBe(3));
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 		expect(document.body.textContent).toContain('project_owner');
-		expect(document.body.textContent).toContain('project_member');
+		expect(document.body.textContent).toContain('member');
 	});
 	it('retains retired metadata while allowing explicit removal of an existing graph edge', async () => {
 		const old = role('old', { name: 'lumen_user', implied_role_ids: ['custom'], inherited_role_ids: ['custom'] });

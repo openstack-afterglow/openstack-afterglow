@@ -13,7 +13,7 @@ const zhCN: typeof ko = {
 	ovCatalogueTitle: '目录版本与需要重新连接的原因', ovCatalogueBody: '工具按目录版本划分,最新版本为 {latest}。连接固定在批准时的版本,因此新增的工具不会出现在已有连接中。要使用新工具,请重新连接客户端并再次批准,或重新签发个人密钥。可用 afterglow_capabilities_get 查看连接的版本以及是否需要重新连接。',
 	ovCatalogueRow: '版本 {version}', ovCatalogueTools: '{n} 个工具',
 	ovConfirmTitle: '预览与确认', ovConfirmBody: '变更工具必须提供 idempotency_key(8~128 个字符)。带确认步骤的工具在没有 confirmation 时不会执行,而是返回 preview 和 confirmation 值。用户批准预览后,使用相同的参数和 idempotency_key 并加上 confirmation 再次调用才会执行。用相同的键重试会返回相同的结果。难以撤销的工具会标为「破坏性」。',
-	ovRolesTitle: '角色与 scope', ovRolesBody: '条件分三层。①连接的 scope(mcp:read/mcp:write)和各项目已批准的操作(read、create、update);②用户在该项目中的角色(变更需要 project_member 及以上,部分查询需要 project_admin 及以上);③ Drover、Waygate、Palimpsest 还需通过服务自身的授权。撤销角色后,已签发的连接也会立即被拒绝。',
+	ovRolesTitle: '角色与 scope', ovRolesBody: '条件分三层。①连接的 scope(mcp:read/mcp:write)和各项目已批准的操作(read、create、update);②用户在该项目中的角色(变更需要 member 及以上,部分查询需要 project_admin 及以上);③ Drover、Waygate、Palimpsest 还需通过服务自身的授权。撤销角色后,已签发的连接也会立即被拒绝。',
 	ovPickerLink: '选择工具并查看所需权限', ovGuideLink: '各客户端的连接设置指南', ovServicesTitle: '按服务的参考', toolCount: '{n} 个工具',
 	ovErrorsTitle: '常见错误',
 	err: {
@@ -25,7 +25,7 @@ const zhCN: typeof ko = {
 	read: '读取', write: '写入', destructive: '破坏性', role: '项目角色', scope: 'OAuth scope', operation: '批准的操作', servicePermission: '服务授权', catalogue: '目录', timeout: '时间限制', resultLimit: '结果上限',
 	preview: '预览·确认', previewTwoStep: '两步:没有 confirmation 时只返回预览;批准后加上 confirmation 才执行。', previewDirect: '使用幂等键执行(没有单独的 confirmation)。', previewNone: '仅查询,没有预览。',
 	pName: '名称', pType: '类型', pRequired: '必填', pOptional: '可选', pConstraints: '约束', yes: '是', none: '无', seconds: '{n} 秒', kib: '{n} KiB', openConsole: '在控制台中打开', openConsoleNote: '在控制台中查看和管理相同的资源。', onlyWhenEnabled: '仅在运维人员启用 {service} 的环境中显示。',
-	roles: { project_reader: 'project_reader 及以上', project_member: 'project_member 及以上', project_admin: 'project_admin 及以上' },
+	roles: { reader: 'reader 及以上', member: 'member 及以上', project_admin: 'project_admin 及以上' },
 	ops: { read: '读取', create: '创建', update: '变更·删除' },
 	svc: { platform: '平台·操作跟踪', compute: '计算', reservations: 'HPC 预约', storage: '块存储', network: '网络', load_balancer: '负载均衡器', dns: 'DNS', file_storage: '文件存储', object_storage: '对象存储', database: '数据库', key_manager: '密钥·机密', k3s: 'Kubernetes · Drover', waygate: 'VPN · Waygate', palimpsest: 'Palimpsest', orchestration: '编排', identity: '身份' },
 	selTitle: '权限选择·检查', selSummary: '选择工具即可查看所需角色和 scope;登录后可检查自己的权限是否允许使用。',

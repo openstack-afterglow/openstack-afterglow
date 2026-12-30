@@ -25,7 +25,7 @@ export interface DomainMonitoring {
 }
 export interface DomainCandidate extends SystemAccountIdentity { id: string; name: string; email: string; domain_id: string; enabled: boolean }
 export type InviteAccess = 'default_reader' | 'domain_only';
-export type InviteRole = 'project_reader' | 'project_member' | 'project_admin';
+export type InviteRole = 'reader' | 'member' | 'project_admin';
 export interface DomainInviteOptions {
   domain_id: string;
   users: Array<{ id: string; name: string; email: string; domain_id: string; domain_name: string; joined: boolean }>;

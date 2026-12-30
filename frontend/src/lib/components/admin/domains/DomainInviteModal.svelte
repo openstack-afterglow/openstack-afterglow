@@ -39,7 +39,7 @@
   });
 
   function addProject(value: string) {
-    if (value) projects.push({ project_id: value, role: 'project_reader' });
+    if (value) projects.push({ project_id: value, role: 'reader' });
   }
 
   async function submit() {

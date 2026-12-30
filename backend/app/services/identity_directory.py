@@ -24,6 +24,7 @@ from app.api.common.errors import public_service_error
 from app.config import get_settings
 from app.services import activity, backup_system_account, identity_observations, keystone
 from app.services.cache import cached_call
+from app.services.retired_project_roles import current_name
 
 _logger = logging.getLogger(__name__)
 
@@ -317,7 +318,7 @@ def _read_roles(conn) -> dict:
                 incomplete.add(scope)
         else:
             holders = [user_id]
-        name = names.get(role_id, role_id)
+        name = current_name(names.get(role_id, role_id))
         for holder in holders:
             if not holder:
                 continue
