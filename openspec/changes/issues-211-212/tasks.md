@@ -1,5 +1,7 @@
-- [x] Admin database detail and object-browser read lanes (responsive verification open)
-- [ ] Remaining detail drawers, IAM, settings, notifications and chat
-- [x] Bilingual topology, clone and conditional traffic coverage
-- [ ] Targeted tests, responsive measurements, Svelte/i18n checks and architecture guard
-- [x] Update the audit and Unreleased changelog
+- [x] Administrator DB detail and object browser: independent read lanes, retained snapshots and compact controls
+- [x] Volume drawer, IAM group members, infrastructure settings, notification history and chat: scoped first-load/refresh changes
+- [x] Bilingual topology and shared-storage clone guides and gated instance traffic guide; no usage-limit guide
+- [x] Targeted regression tests, Svelte/i18n checks and staged architecture guard
+- [ ] Finish first-viewport and overflow matrix for remaining states; see the [audit](../../../docs/design-loading-audit.md)
+- [ ] Re-run full gate when fetched dev’s separate usage notice catalog is current
+- [x] Update audit, architecture and Unreleased changelog

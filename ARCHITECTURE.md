@@ -676,9 +676,11 @@ graph LR
 
 ## Issues #211–#212: section reads and public guides
 
-Administrator DB detail retains same-owner detail and independent tab snapshots across transient read errors; removal or authorization loss invalidates the affected snapshot. Object-browser bucket metadata has its own in-flight read, separate from file and trash inventory; trash fences result assignment by owner and request order. No API, schema, dependency or deployment changes.
+Administrator DB detail retains same-owner detail and independent tab snapshots across transient read errors; removal or authorization loss invalidates the affected snapshot. Object-browser bucket summaries have their own in-flight read, separate from file and trash inventory; trash fences results by owner and request order. Phone DB and settings destinations use selectors instead of wide tab strips. No API, schema, dependency or deployment changes.
 
-The public service reader derives the availability of the instance-traffic guide from server-provided `siteConfig.services.network_traffic`. The same filtered catalog serves both navigation and direct service/article routes, so no guide is published without explicit enablement. Topology and shared-storage content use the existing bilingual reader.
+Volume detail and snapshots have independent request generations; transient failures preserve a settled section only in the same owner scope. IAM group members render independently of the candidate directory, and add stays locked when either source is unverified. Infrastructure settings apply runtime and policy reads separately, retaining the last values on transient failures while locking writes to the failed section. Notification quota and announcement history run in separate lanes fenced by the logical login. Chat starts individual first-paint reads and reconciles durable conversation rows without waiting for active-run recovery; late recovery cannot override a newer selection. The BFF bootstrap endpoint remains unchanged.
+
+The public service reader derives the availability of the instance-traffic guide from server-provided `siteConfig.services.network_traffic`, which defaults off and reads the existing boolean `[network_traffic].enabled` from TOML during SSR. The same filtered catalog serves both navigation and direct service/article routes, so no guide is published without explicit enablement. Topology and shared-storage content use the existing bilingual reader.
 
 ## Runtime flows
 
@@ -2839,8 +2841,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "cf61f8ffb502b3b197d2166d0a0f4bc839521ca426f9e016ab3e1f733bf38b34",
-  "reviewed_at": "2026-12-30T11:41:15Z",
-  "summary": "fix: type the mobile settings destination event (#212)"
+  "reviewed_at": "2026-12-30T11:43:33Z",
+  "summary": "Review #211 SSR guide opt-in and #212 focused read lanes and layout; document measured browser states and outstanding verification."
 }
 ```
 <!-- architecture-review:end -->

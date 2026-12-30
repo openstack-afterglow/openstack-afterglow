@@ -79,7 +79,7 @@ Scope: 170 Svelte page entry points on dev `118019592` plus this branch. Direct 
 - `/dashboard/database/instances/[id]` and the project drawer: detail, the visible tab's row inventory, auto-backup policy, and enrichment no longer share a refresh barrier. The backup table keeps its own loading and last-read states; slow policy reads do not hide its populated rows. Policy and restore controls stay guarded until the inputs they need are known. Detail keeps its last same-owner record on transport failure (not on 404); storage size uses the numeric reel.
 - Tested the delayed backup policy with visible backup rows, retained table conditions, and scope/targeted refresh behavior. Administrator database detail has a different controller and still needs review.
 
-## Remaining (139) — inventory, not a compliance finding for every page
+## Original remaining inventory (139) — see later follow-up for current coverage
 
 1. Project details and drawers, then remaining inventory: cluster details, object browser/admin inventory, database instances and related panels. Prioritize actual render fan-in, and check whether independent response handlers still share a polling barrier.
 2. Usage report, observability, topology and admin resource pages: replace full-content art with local bodies, keep metrics on period changes, and use numeric props instead of formatted placeholder strings.
@@ -245,13 +245,38 @@ Not verified for semantic order, so treat as open:
 - Object trash, recent instances (IP and flavor cells), Windows setup, admin groups (domain column), project usage, chat rate buckets.
 - Any other dynamic or child-component composition not listed in the tests.
 
-## Issues #211–#212 follow-up — dev `f2c974724`
+## Issues #211–#212 follow-up — dev `8cf2e9b83`
+
+This pass follows the requested screen groups in order. It does not certify the entire route inventory or every state within these groups.
 
 | Priority | Applied in this branch | Still open |
 | --- | --- | --- |
-| 1. Admin DB detail | Independent detail and per-tab reads; tab content owns its first loader, retains settled same-owner values on transient errors, and clears invalidated reads. Compact persistent tabs and wrapped identifiers. Backups: name, status, size, created, actions (five cells, five-column placeholder); database and user desktop list columns are name/actions and name/databases/actions. | Measure at 1440/1920/390 in the authorized shell; confirm tab refresh affordance and remaining numeric motion. |
-| 2. Object browser | Bucket totals are refreshed apart from file reads; transient metadata and trash failures retain prior values. Trash ignores stale owner/request replies. Compact wrapping header; trash table order is optional selection, name, deleted, size, actions with four/five-cell placeholder. | Files' tree/flat tables still use a bounded horizontal scroller; reflow them rather than clipping. Measure first content and overflow at all three widths. Review independent all-results search and trash polling. |
-| 3. Detail drawers | No new changes. | Review remaining instance, volume, network and other resource drawers; keep existing shared/project DB drawer behavior. |
-| 4–7. IAM → settings → notifications → chat | No new changes. | Decouple section reads and measure first content and overflow at all three widths. |
+| 1. Admin DB detail | A tab can render its inventory while detail is pending; refresh dispatches detail and the visible tab independently. Transient same-owner errors retain data; authorization loss and 404 invalidate the affected snapshots. A compact selector replaces the tab strip on phones. Backups: name, status, size, created, actions (5); databases: name, actions (2); users: name, databases, actions (3). | Validate the connection and overview states in the browser and add motion for the remaining displayed values. |
+| 2. Object browser | Bucket totals, listing and trash do not gate one another. Totals now roll as numbers; filter and view options are available via disclosure instead of displacing the first rows. File names, type and actions wrap. Desktop file order: selection, name, size, type, modified, actions (6); trash: optional selection, name, deleted, size, actions. | Measure final compact toolbar with populated rows, long paths, open inspector and column resizing. Review separate trash polling and all-results search. |
+| 3. Detail drawers | Project volume and snapshots load separately and retain settled data on same-owner transient failures. Snapshot desktop columns are name, status, size, actions (4). | Confirm the populated drawer at all three widths; audit instance, K3s, network and other remaining drawers separately. Existing project DB drawer is unchanged. |
+| 4. IAM | Group members settle independently of candidates. Add needs both reads; remove needs a current member list, not the candidate directory. Member table order: user, email, actions (3); group list order: name, description, member count, actions (4). Both tables allow wrapping within the available width. | Recheck the list with the drawer open (especially the smallest desktop content width), long translations/identifiers, and review other project and admin IAM pages. |
+| 5. Settings | Infrastructure runtime values and policies apply independently; transient same-owner errors leave values in place and lock writes to the failed section. Phone destinations use a selector. | Tighten phone content start and review other destinations and the account settings modal; the infrastructure check does not validate those surfaces. |
+| 6. Notifications | Announcements and quota warnings load in separate owner-scoped lanes. Announcement history has a stable card; long titles and senders can wrap. The usage limit feature, locale request and notice rendering are unchanged. | Recheck longer localized quota notices and cold authentication/recovery; complete per-section repeat-refresh review. |
+| 7. Chat | History, active runs, models, usage, agents and workspaces start independently. History appears before run recovery; a late recovery cannot override a newer user selection. | Recheck cold load across login/scope change and other chat routes; measure the additional requests relative to the prior bootstrap. |
 
-Topology workbench and usage-limit implementation are excluded. The #211 guide changes add topology and opt-in instance traffic (including disabled deep-link 404s), and extend the existing shared-storage clone guide. Live resource exercises/cleanup and unrelated existing guides are outside this pass.
+### Browser measurements
+
+Loopback Vite and Playwright Chromium with simulated API responses, external requests blocked. Widths 1440/1920/390 and heights 1080/1080/844 CSS px. This measures example states, not production authorization or an exhaustive UI matrix. “First” is the top of the measured content area, not its completion time. A drawer top is relative to its viewport placement. Earlier runs are explicitly identified when a follow-up layout has not been remeasured.
+
+| Example | First content top (1440 / 1920 / 390) | Result |
+| --- | --- | --- |
+| Admin DB backups | 176 / 176 / 177 | Populated rows and matching desktop column order. No document or inspected local overflow after the mobile tab selector replaced the overflowing tab strip. |
+| Object tree, long file name | 217 / 217 / 286 (before moving view and sort into the disclosure) | No document or local horizontal overflow; desktop order matched. Earlier mobile start exceeded 25%; post-change populated measurement required. |
+| IAM group members | 73 / 73 / 16 (drawer header) | Populated three-column member table, no local overflow there; the underlying 1440px group list still overflowed by 44 px with the drawer open (down from 197 px). No document overflow. |
+| Admin infrastructure settings | 224 / 224 / 267 (runtime section) | No document or local overflow. The measured section starts below the 25% target on mobile. |
+| Notifications | 168 / 168 / 164 | Populated announcement card, including expanded long sender; no document or local overflow in the populated run. |
+| Chat | 48 / 48 / 48 | Conversation appeared with no document or local overflow in the populated run; incomplete stub usage payload raised a widget error. No cold-load certification. |
+| Volume drawer | Not measured | Controller and component regressions cover a delayed sibling; populated browser geometry remains open. |
+
+The last browser rerun confirmed DB, IAM and infrastructure settings. It did not display the expected final fixture rows for the object browser, volume drawer, notification or chat; their earlier measurements are not final-layout acceptance.
+
+### Checks and scope limits
+
+- Targeted Vitest: 254 passed across 12 files. The subsequent settings/IAM rerun passed 49 tests, and the final DB/IAM/config/guide rerun passed 44 (overlapping sets). `svelte-check` after the mobile settings typing fix: 0 errors, 19 warnings. Localization check and scan passed; no new hard-coded console text. Working and staged architecture guards passed.
+- Full `npm run test:gate` stops at the experience catalog on fetched dev `8cf2e9b83`. A read-only regeneration comparison identifies exactly two missing keys from the separate usage-limit notice release (`notifications.language`, `notifications.languageFailed`). The generated artifacts were not changed in this pass. Full unit, contract and functional layers did not run through the gate.
+- #211: bilingual topology and opt-in instance traffic guides (disabled/absent deep links return 404); shared-storage clone guide expanded. The public server site configuration reads the existing `[network_traffic].enabled` setting as a boolean. Topology workbench and usage-limit implementation are unchanged. Live exercises, resource cleanup and unrelated existing guides are outside this request.
