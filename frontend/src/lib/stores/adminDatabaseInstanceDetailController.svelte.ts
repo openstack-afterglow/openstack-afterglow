@@ -9,6 +9,9 @@ import type { DbInstance, DbDatabase, DbUser, DbBackup } from '$lib/types/databa
 import { toast } from '$lib/stores/toast';
 import { beginExperienceAction, beginExperienceLoad, experienceState, experienceApplied, experienceDiscarded, type ExperienceAction } from '$lib/utils/experience';
 
+type InventoryTab = 'databases' | 'users' | 'backups';
+const invalidatesRead = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
+
 export interface AdminDbInstanceDetailOpts {
   instanceId: () => string;
   token: () => string | undefined;
@@ -44,10 +47,10 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
   const tok = opts.token;
   const pid = opts.projectId;
 
-  const canMutate = $derived(instance?.id === id() && !!instance?.project_id && instance.project_id === pid());
   const owner = $derived(JSON.stringify([opts.owner?.(), pid(), id()]));
   let loadedOwner = $state('');
   let loadGeneration = $state(0);
+  const canMutate = $derived(loadedOwner === owner && !loadError && instance?.id === id() && !!instance?.project_id && instance.project_id === pid());
 
   function watchStatus() {
     createTargetedRefresh({
@@ -77,8 +80,13 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
     };
   }
 
-  let tabGeneration = 0;
-  let tabLoading = $state(false);
+  const tabGeneration = { databases: 0, users: 0, backups: 0 };
+  let pending = $state<Partial<Record<InventoryTab, boolean>>>({});
+  let settled = $state<Partial<Record<InventoryTab, boolean>>>({});
+
+  function isTabLoading(tab: InventoryTab) {
+    return loadedOwner === owner && !settled[tab] && !!pending[tab];
+  }
 
   async function loadInstance() {
     const requestedOwner = owner;
@@ -90,6 +98,8 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
       users = [];
       backups = [];
       rootInfo = null;
+      pending = {};
+      settled = {};
       loadError = databasesReadError = usersReadError = backupsReadError = '';
       loadedOwner = requestedOwner;
     }
@@ -104,7 +114,12 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
       observation.applied(value ? 'ready' : 'empty');
     } catch (e) {
       if (!current()) return;
-      instance = null;
+      if (invalidatesRead(e)) {
+        instance = null;
+        databases = []; users = []; backups = []; rootInfo = null;
+        settled = {}; pending = {};
+        for (const tab of Object.keys(tabGeneration) as InventoryTab[]) tabGeneration[tab]++;
+      }
       loadError = e instanceof ApiError ? e.message : tr('errors.failed');
       observation.applied('error');
     } finally {
@@ -113,13 +128,13 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
   }
 
   async function loadTab(tab: DbDetailTab) {
-    const generation = ++tabGeneration;
+    if (tab === 'overview' || tab === 'connection' || !tok() || loadedOwner !== owner) return;
+    const generation = ++tabGeneration[tab];
     const requestedOwner = owner;
-    const current = () => generation === tabGeneration && requestedOwner === owner;
-    if (tab === 'overview' || tab === 'connection') { tabLoading = false; return; }
+    const current = () => generation === tabGeneration[tab] && requestedOwner === owner;
     const observation = observe('load');
     experienceState(observation.experience, 'loading');
-    tabLoading = true;
+    pending[tab] = true;
     const url = `/api/v1/admin/database-instances/${id()}/${tab}`;
     try {
       let count: number;
@@ -136,16 +151,19 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
         if (!current()) return;
         backups = rows; backupsReadError = ''; count = rows.length;
       }
+      settled[tab] = true;
       observation.applied(count ? 'ready' : 'empty');
     } catch (e) {
       if (!current()) return;
       const error = e instanceof ApiError ? e.message : tr('errors.failed');
-      if (tab === 'databases') { databases = []; databasesReadError = error; }
-      else if (tab === 'users') { users = []; usersReadError = error; }
-      else { backups = []; backupsReadError = error; }
+      const invalidate = invalidatesRead(e);
+      if (invalidate) settled[tab] = false;
+      if (tab === 'databases') { if (invalidate) databases = []; databasesReadError = error; }
+      else if (tab === 'users') { if (invalidate) users = []; usersReadError = error; }
+      else { if (invalidate) backups = []; backupsReadError = error; }
       observation.applied('error');
     } finally {
-      if (current()) tabLoading = false;
+      if (current()) pending[tab] = false;
     }
   }
 
@@ -285,12 +303,12 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
   }
 
   return {
-    get instance() { return instance; },
+    get instance() { return loadedOwner === owner ? instance : null; },
     get databases() { return databases; },
     get users() { return users; },
     get backups() { return backups; },
-    get loading() { return loading; },
-    get loadError() { return loadError; },
+    get loading() { return loadedOwner !== owner || loading; },
+    get loadError() { return loadedOwner === owner ? loadError : ""; },
     get databasesReadError() { return databasesReadError; },
     get usersReadError() { return usersReadError; },
     get backupsReadError() { return backupsReadError; },
@@ -311,7 +329,7 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
     watchStatus,
     loadInstance,
     loadTab,
-    get tabLoading() { return tabLoading; },
+    isTabLoading,
     deleteInstance,
     enableRoot,
     createDb,

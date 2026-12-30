@@ -2830,9 +2830,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6b720e52911c0a9f919ab63cdfeb74bcfa8e56ae4e60a517c315679d1f56ba36",
-  "reviewed_at": "2026-12-30T06:07:25Z",
-  "summary": "Release 1.58.45: topology floating IPs and traffic, shared storage, traffic analytics (off)"
+  "source_sha256": "0a1b23b5d652e72b583521b212d2efaa56b82d9a5e3f677d77aaed5ca68f2790",
+  "reviewed_at": "2026-12-30T11:11:39Z",
+  "summary": "Admin DB: independent tab and detail reads, retaining transient-failure snapshots within one owner."
 }
 ```
 <!-- architecture-review:end -->

@@ -35,32 +35,31 @@
 	});
 	$effect(() => {
 		const tab = active;
-		if (instanceId && ctrl.instance?.id === instanceId) {
+		void $authDisplayContext.key;
+		if (instanceId) {
 			untrack(() => { void ctrl.loadTab(tab); });
 		}
 	});
 </script>
 
 <PageShell>
-	<div class="flex items-center gap-2 mb-2">
+	<div class="flex min-w-0 flex-wrap items-center gap-2 mb-2">
 		<a href="/admin/database-instances" class="text-ink-2 hover:text-ink-2 text-sm">{tr('instances.title')}</a>
 		<span class="text-ink-2">/</span>
-		<span class="text-ink-0 text-sm font-medium">{ctrl.instance?.name ?? page.params.id?.slice(0, 8)}</span>
+		<span class="text-ink-0 text-sm font-medium break-all">{ctrl.instance?.name ?? page.params.id?.slice(0, 8)}</span>
 	</div>
 
-	{#if ctrl.loading}
-		<LoadingState variant="surface" />
-	{:else if ctrl.loadError}
-		<div role="alert" class="text-state-danger-text text-sm">{ctrl.loadError}</div>
-	{:else if !ctrl.instance}
-		<div class="text-ink-2 text-sm">{tr('instance.notFound')}</div>
-	{:else}
-		<DbInstanceHeader instance={ctrl.instance} />
+	{#if ctrl.instance}<DbInstanceHeader instance={ctrl.instance} />{/if}
+	{#if ctrl.instance && ctrl.loadError}<p role="alert" class="text-state-danger-text text-sm">{ctrl.loadError}</p>{/if}
 
 		<DbDetailTabs {active} onselect={(tab) => void goto(detailTabUrl(page.url, tab), { reset: false })}>
 			{#snippet children(tab)}
-				{#if !ctrl.instance || ctrl.tabLoading}
-					<LoadingState variant="surface" />
+				{#if !ctrl.instance}
+					<div class="rounded-xl border border-line bg-surface-base p-4">
+						{#if ctrl.loading}<LoadingState variant="surface" />
+						{:else if ctrl.loadError}<p role="alert" class="text-state-danger-text text-sm">{ctrl.loadError}</p>
+						{:else}<p class="text-ink-2 text-sm">{tr('instance.notFound')}</p>{/if}
+					</div>
 				{:else if tab === 'overview'}
 					<DbInstanceMetaGrid instance={ctrl.instance} />
 					{#if ctrl.canMutate}
@@ -73,6 +72,7 @@
 				{:else if tab === 'databases'}
 					<DbDatabasesSection
 						databases={ctrl.databases}
+						loading={ctrl.isTabLoading('databases')}
 						canMutate={ctrl.canMutate}
 						loadError={ctrl.databasesReadError}
 						deletingDb={ctrl.deletingDb}
@@ -84,6 +84,7 @@
 				{:else if tab === 'users'}
 					<DbUsersSection
 						users={ctrl.users}
+						loading={ctrl.isTabLoading('users')}
 						canMutate={ctrl.canMutate}
 						loadError={ctrl.usersReadError}
 						deletingUser={ctrl.deletingUser}
@@ -95,6 +96,7 @@
 				{:else}
 					<DbBackupsSection
 						backups={ctrl.backups}
+						loading={ctrl.isTabLoading('backups')}
 						canMutate={ctrl.canMutate}
 						loadError={ctrl.backupsReadError}
 						deletingBackup={ctrl.deletingBackup}
@@ -108,5 +110,4 @@
 				{/if}
 			{/snippet}
 		</DbDetailTabs>
-	{/if}
 </PageShell>
