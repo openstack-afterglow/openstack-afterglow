@@ -1,197 +1,374 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack, type Snippet } from 'svelte';
 	import { createRefitTrigger } from '$lib/utils/surfaceRefit';
 	import { t } from '$lib/i18n/ns/topology';
-	import { CARD_W, CARD_H, GRID, position, anchorPosition, bestColumns, cablePath, type Cable, type Node, type Point } from './model';
-	type Card = { node: Node; anchor?: boolean; count: number };
-	let { cards, cables, statuses, active, sceneKey, storageKey, label, kind, select, openMenu }: {
-		cards: Card[]; cables: Cable[]; statuses: Map<string, string>; active: string; sceneKey: string;
-		storageKey: string; label: (node: Node) => string; kind: (node: Node) => string;
-		select: (node: Node) => void; openMenu: (node: Node) => void;
+	import DeviceIcon from './DeviceIcon.svelte';
+	import { cardKey, cardsOf, focusOf, linkKey, linksOf, type Node, type Workbench } from './model';
+	import { CARD_H, CHIP_H, FRAME_TITLE, GRID, frameBox, layout, place, type Box, type Frame, type Point } from './layout';
+	import { elbow, pathOf, routeLinks } from './route';
+
+	let { model, active, hits, grouped, statuses, storageKey, label, kind, frameTitle, select, clear, openMenu, tools }: {
+		model: Workbench; active: string; /** Cards matching the search, or null while nothing is searched. */ hits: Set<string> | null;
+		grouped: boolean; statuses: Map<string, string>; storageKey: string;
+		label: (node: Node) => string; kind: (node: Node) => string; frameTitle: (frame: Frame) => string;
+		select: (node: Node) => void; clear: () => void; openMenu: (node: Node) => void; tools: Snippet;
 	} = $props();
+
 	let viewport: HTMLDivElement;
-	let width = $state(0), height = $state(0), fullHeight = $state(0);
-	// 좁은 화면에서 아래 패널이 열려 높이만 줄 때는 카드 배열을 바꾸지 않는다.
-	let measured = 0;
-	$effect(() => { if (width !== measured || height > fullHeight) { measured = width; fullHeight = height; } });
+	let width = $state(0), height = $state(0);
+	const compact = $derived(width > 0 && width < 560);
+	const cards = $derived(cardsOf(model));
+	const links = $derived(linksOf(model));
+	// 상태나 전송률만 바뀐 새로고침에서는 배치와 배선을 다시 계산하지 않는다.
+	const structure = $derived(JSON.stringify([
+		cards.map(n => [n.key, n.name, n.shape, n.project, model.owners.get(n.project)?.domainId, model.balancers.get(n.id)?.length]), links.map(l => l.key),
+	]));
+	const plan = $derived.by(() => {
+		void structure;
+		const surface = compact ? { w: 370, h: 480 } : { w: 1180, h: 640 };
+		return untrack(() => layout(model, surface));
+	});
+	let positions = $state.raw<Record<string, Point>>({});
+	let dragged = $state.raw<{ key: string; at: Point } | null>(null);
+	const settled = $derived(place(plan.boxes, positions));
+	const boxes = $derived.by(() => {
+		if (!dragged) return settled;
+		return new Map(settled).set(dragged.key, { ...settled.get(dragged.key)!, ...dragged.at });
+	});
+	const frames = $derived(plan.frames.flatMap(frame => {
+		const box = frameBox(frame, boxes);
+		return box ? [{ frame, box }] : [];
+	}));
+	const routes = $derived.by(() => {
+		const settledBoxes = settled;
+		return untrack(() => routeLinks(settledBoxes, links, plan.frames.flatMap(f => {
+			const box = frameBox(f, settledBoxes);
+			return box ? [{ ...box, h: FRAME_TITLE }] : [];
+		})));
+	});
+	/** Networks in reading order alternate between two hues, so neighbouring trees stay apart. */
+	const tones = $derived.by(() => {
+		const inner = cards.filter(n => n.shape === 'switch').map(n => ({ id: n.id, at: plan.boxes.get(n.key)! })).sort((a, b) => a.at.y - b.at.y || a.at.x - b.at.x);
+		const map = new Map(inner.map((n, i) => [n.id, i % 2 ? 'internal-2' : 'internal']));
+		for (const n of cards) if (n.shape === 'external' || n.shape === 'shared') map.set(n.id, n.shape);
+		return map;
+	});
+	const trees = $derived.by(() => {
+		const byNet = new Map<string, { key: string; d: string; ends: Point[] }[]>();
+		const ends = new Map(links.map(l => [l.key, l]));
+		for (const r of routes) {
+			const link = ends.get(r.key);
+			if (!link) continue;
+			const moving = dragged && (link.from === dragged.key || link.to === dragged.key);
+			const points = moving ? elbow(boxes.get(link.from)!, boxes.get(link.to)!) : r.points;
+			byNet.set(r.net, [...(byNet.get(r.net) ?? []), { key: r.key, d: pathOf(points), ends: moving ? [] : [points[0], points[points.length - 1]] }]);
+		}
+		return [...byNet].map(([net, lines]) => ({ net, lines, tone: tones.get(net) ?? 'internal' }));
+	});
+
+	let hovered = $state('');
+	const focus = $derived(focusOf(model, active) ?? (dragged ? null : focusOf(model, hovered)));
+	const picked = $derived(!!active && model.nodes.has(active));
+	const lit = $derived(focus ? trees.flatMap(tree => tree.lines.filter(l => focus.cables.has(l.key)).map(l => ({ ...l, tone: tree.tone }))) : []);
+	const dimmed = (key: string) => hits ? !hits.has(key) : picked && !focus?.notes.has(key);
+	const good = (status?: string) => status === 'ACTIVE' || status === 'ONLINE';
+	const bad = (status?: string) => !!status && ['ERROR', 'DOWN', 'OFFLINE'].includes(status);
+	function meta(node: Node) {
+		if (node.kind === 'network' && good(node.status) && node.detail) return node.detail;
+		return node.status || '—';
+	}
+
+	const tip = $derived.by(() => {
+		const node = dragged ? undefined : model.nodes.get(hovered);
+		const box = node && boxes.get(cardKey(model, hovered));
+		if (!node || !box) return null;
+		const cables = model.byDevice.get(node.key) ?? [];
+		const lines = node.kind === 'network'
+			? [node.detail ?? '', `${t('bench.connected')} ${new Set((model.links.get(node.id) ?? []).map(c => c.node)).size}`]
+			: cables.map(c => `${model.nodes.get(`network:${c.network}`)?.name ?? ''} · ${c.label}`);
+		if (node.floating.length) lines.push(`${t('legend.floatingIp')} · ${node.floating.slice(0, 4).join(', ')}${node.floating.length > 4 ? ` +${node.floating.length - 4}` : ''}`);
+		const more = lines.length - 8;
+		const top = offset.y + box.y * zoom, bottom = top + box.h * zoom;
+		const above = bottom > height * .65;
+		return { node, lines: more > 0 ? [...lines.slice(0, 8), `+${more}`] : lines.filter(Boolean),
+			x: Math.max(6, Math.min(width - 266, offset.x + box.x * zoom)), y: above ? height - top + 6 : bottom + 6, above };
+	});
+
 	let offset = $state<Point>({ x: 0, y: 0 }), zoom = $state(1);
-	let positions = $state<Record<string, Point>>({});
-	let gesture: { id: number; key?: string; x: number; y: number; origin: Point; moved?: boolean; target: HTMLElement } | undefined;
-	let suppressClick = false;
-	// 확대·이동한 화면은 창 크기나 사이드바가 바뀔 때만 다시 맞춘다(다른 보기와 같은 규칙).
+	// 축소하면 이름을 키우고 부가 정보를 접어 전체 보기에서도 읽히게 한다. 글자는 카드 안에서만 줄바꿈한다.
+	const nameSize = $derived(Math.min(19, Math.max(12.5, 9 / zoom)));
+	const far = $derived(nameSize > 14);
 	let touched = false, shownKey = '';
 	let refit: ReturnType<typeof createRefitTrigger> | undefined;
 	onMount(() => { refit = createRefitTrigger(); return () => refit?.destroy(); });
-	const switched = $derived(cards.some(card => card.anchor));
-	const columns = $derived(bestColumns(cards.length - (switched ? 1 : 0), switched, width, fullHeight));
-	const start = $derived(new Map(cards.map(({ node, anchor }, i) => [node.key, anchor ? anchorPosition(columns) : position(i - (switched ? 1 : 0), switched, columns)])));
-	const placed = $derived(new Map([...start].map(([key, point]) => [key, positions[key] ?? point])));
-	const edges = $derived.by(() => {
-		const anchor = cards.find(c => c.anchor);
-		const base = anchor && placed.get(anchor.node.key);
-		const slots = new Map<string, number>();
-		const counts = new Map<string, number>();
-		for (const c of cables) counts.set(c.node, (counts.get(c.node) ?? 0) + 1);
-		return !base || !anchor ? [] : cables.flatMap((cable, i) => {
-			const target = placed.get(cable.node);
-			if (!target) return [];
-			const slot = slots.get(cable.node) ?? 0;
-			slots.set(cable.node, slot + 1);
-			const a = { x: base.x + CARD_W * (i + 1) / (cables.length + 1), y: base.y + CARD_H };
-			const b = { x: target.x + CARD_W * (slot + 1) / ((counts.get(cable.node) ?? 0) + 1), y: target.y };
-			const gutter = b.y - a.y > 130 ? target.x - 14 - (i % 6) * 7 : undefined;
-			return [{ cable, a, b, d: cablePath(a, b, i, gutter), anchor: anchor.node.key }];
-		});
-	});
 
-	const READABLE = .6;
-	/** `whole` 이면 전부 보이게, 아니면 읽을 수 있는 배율 아래로는 줄이지 않고 선택한 카드를 가운데 둔다. */
-	function fit(whole = true) {
-		if (!width || !height) return;
-		touched = false;
-		const ps = [...placed.values()];
-		const x = Math.min(...ps.map(p => p.x), 24), y = Math.min(...ps.map(p => p.y), 28);
-		const w = Math.max(...ps.map(p => p.x + CARD_W), 220) - x + 24;
-		const h = Math.max(...ps.map(p => p.y + CARD_H), 96) - y + 22;
-		zoom = Math.min(1.25, (width - 16) / w, (height - 16) / h);
-		zoom = Math.max(whole ? .1 : READABLE, zoom);
-		const focus = placed.get(active) ?? ps[0];
-		if (focus && (w * zoom > width || h * zoom > height)) {
-			const centre = (size: number, view: number, from: number, at: number) => size * zoom <= view ? (view - size * zoom) / 2 - from * zoom : Math.min(8 - from * zoom, Math.max(view - 8 - (from + size) * zoom, view / 2 - at * zoom));
-			offset = { x: centre(w, width, x - 12, focus.x + CARD_W / 2), y: centre(h, height, y - 11, focus.y + CARD_H / 2) };
-			return;
-		}
-		offset = { x: (width - w * zoom) / 2 - (x - 12) * zoom, y: (height - h * zoom) / 2 - (y - 11) * zoom };
+	const MARGIN = 14, MIN = .08, MAX = 2;
+	function fitTo(targets: Box[], largest = 1.1) {
+		if (!width || !height || !targets.length) return;
+		const x = Math.min(...targets.map(b => b.x)), y = Math.min(...targets.map(b => b.y));
+		const w = Math.max(...targets.map(b => b.x + b.w)) - x, h = Math.max(...targets.map(b => b.y + b.h)) - y;
+		zoom = Math.max(MIN, Math.min(largest, (width - 2 * MARGIN) / w, (height - 2 * MARGIN) / h));
+		offset = { x: (width - w * zoom) / 2 - x * zoom, y: (height - h * zoom) / 2 - y * zoom };
 	}
+	function fit() { touched = false; fitTo([...boxes.values(), ...(grouped ? frames.map(f => f.box) : [])]); }
 	function changeZoom(factor: number, x = width / 2, y = height / 2) {
-		const next = Math.min(2, Math.max(.1, zoom * factor));
+		const next = Math.min(MAX, Math.max(MIN, zoom * factor));
 		touched = true;
 		offset = { x: x - (x - offset.x) * next / zoom, y: y - (y - offset.y) * next / zoom };
 		zoom = next;
 	}
-	const key = $derived(`${storageKey}:${sceneKey}`);
+	/** Pan just far enough to see a card, e.g. when the inspector takes part of the surface. */
+	function reveal(key: string) {
+		const box = boxes.get(cardKey(model, key));
+		if (!box || !width || !height) return;
+		const shift = (from: number, size: number, view: number) => from < MARGIN ? MARGIN - from : from + size > view - MARGIN ? Math.max(MARGIN - from, view - MARGIN - from - size) : 0;
+		offset = { x: offset.x + shift(offset.x + box.x * zoom, box.w * zoom, width), y: offset.y + shift(offset.y + box.y * zoom, box.h * zoom, height) };
+	}
+	/** Centre a device at a readable size. */
+	export function center(key: string) {
+		const box = boxes.get(cardKey(model, key));
+		if (!box) return;
+		touched = true;
+		zoom = Math.max(zoom, .8);
+		offset = { x: width / 2 - (box.x + box.w / 2) * zoom, y: height / 2 - (box.y + box.h / 2) * zoom };
+	}
+
+	const key = $derived(`${storageKey}:${compact ? 'compact' : 'wide'}`);
 	$effect(() => {
-		const k = key;
-		let saved: Record<string, Point> = {};
+		const saved: Record<string, Point> = {};
 		try {
-			const raw: unknown = JSON.parse(localStorage.getItem(k) ?? '{}');
+			const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '{}');
 			if (raw && typeof raw === 'object') for (const [id, p] of Object.entries(raw)) {
-				if (p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.max(Math.abs(p.x), Math.abs(p.y)) < 20000) saved[id] = { x: p.x, y: p.y };
+				if (p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.max(Math.abs(p.x), Math.abs(p.y)) < 20000) saved[id] = { x: Math.round(p.x / GRID) * GRID, y: Math.round(p.y / GRID) * GRID };
 			}
 		} catch { /* layout is optional */ }
 		positions = saved;
 	});
 	$effect(() => {
-		void key; void width; void height;
+		void width; void height; void active;
+		const shape = `${key}\n${structure}`;
 		const id = requestAnimationFrame(() => {
-			if (key === shownKey && touched && !refit?.armed) return;
-			shownKey = key;
-			fit(false);
+			// 확대·이동했거나 장치를 고른 동안에는 창 크기나 사이드바가 바뀔 때만 다시 맞춘다.
+			if (shape === shownKey && (touched || active) && !refit?.armed) { if (active) reveal(active); return; }
+			shownKey = shape;
+			fit();
 		});
 		return () => cancelAnimationFrame(id);
 	});
+
 	function save() { try { localStorage.setItem(key, JSON.stringify(positions)); } catch { /* optional storage */ } }
-	function move(key: string, p: Point) {
-		// 하나를 옮기면 장면 전체의 배치를 고정한다. 이후 열 수가 바뀌어도 다른 카드가 움직이지 않는다.
-		if (!Object.keys(positions).length) positions = Object.fromEntries(placed);
-		positions[key] = { x: Math.round(p.x / GRID) * GRID, y: Math.round(p.y / GRID) * GRID };
-	}
+	const snapped = (p: Point) => ({ x: Math.round(p.x / GRID) * GRID, y: Math.round(p.y / GRID) * GRID });
+
+	let gesture: { id: number; card?: string; x: number; y: number; origin: Point; moved?: boolean; background: boolean } | undefined;
+	const pointers = new Map<number, Point>();
+	let suppressClick = false;
 	function down(e: PointerEvent) {
-		if (gesture || (e.button !== 0 && e.button !== 1)) return;
-		const button = (e.target as Element).closest<HTMLButtonElement>('[data-node]');
-		const id = e.button === 0 ? button?.dataset.node : undefined;
-		const target = id && button ? button : viewport;
-		gesture = { id: e.pointerId, key: id, x: e.clientX, y: e.clientY, origin: id ? placed.get(id)! : offset, target };
-		target.setPointerCapture(e.pointerId);
+		if (e.button !== 0 && e.button !== 1) return;
+		pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		if (e.button === 1) e.preventDefault();
+		if (pointers.size > 1) { gesture = undefined; dragged = null; return; }
+		const target = e.target as Element, card = e.button === 0 ? target.closest<HTMLElement>('[data-card]')?.dataset.card : undefined;
+		gesture = { id: e.pointerId, card, x: e.clientX, y: e.clientY, origin: card ? boxes.get(card)! : offset, background: !target.closest('button') };
 	}
 	function drag(e: PointerEvent) {
+		const last = pointers.get(e.pointerId);
+		if (!last) return;
+		if (pointers.size === 2) {
+			const other = [...pointers].find(([id]) => id !== e.pointerId)![1], r = viewport.getBoundingClientRect();
+			const before = Math.hypot(last.x - other.x, last.y - other.y), after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+			if (before > 0 && after > 0) changeZoom(after / before, (e.clientX + other.x) / 2 - r.left, (e.clientY + other.y) / 2 - r.top);
+			offset = { x: offset.x + (e.clientX - last.x) / 2, y: offset.y + (e.clientY - last.y) / 2 };
+			suppressClick = true;
+		}
+		pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		if (!gesture || gesture.id !== e.pointerId) return;
 		const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
-		if (!gesture.moved && Math.hypot(dx, dy) < 5) return;
-		gesture.moved = true;
-		if (gesture.key) move(gesture.key, { x: gesture.origin.x + dx / zoom, y: gesture.origin.y + dy / zoom });
+		if (!gesture.moved) {
+			if (Math.hypot(dx, dy) < 5) return;
+			gesture.moved = true;
+			viewport.setPointerCapture(e.pointerId);
+		}
+		if (gesture.card) dragged = { key: gesture.card, at: snapped({ x: gesture.origin.x + dx / zoom, y: gesture.origin.y + dy / zoom }) };
 		else { touched = true; offset = { x: gesture.origin.x + dx, y: gesture.origin.y + dy }; }
 	}
 	function end(e: PointerEvent) {
-		if (!gesture || e.pointerId !== gesture.id) return;
-		const finished = gesture;
+		if (!pointers.delete(e.pointerId)) return;
+		const done = gesture;
+		if (!done || done.id !== e.pointerId) { if (!pointers.size) setTimeout(() => suppressClick = false, 0); return; }
 		gesture = undefined;
-		if (finished.moved && finished.key) { save(); suppressClick = true; setTimeout(() => suppressClick = false, 0); }
+		if (dragged) {
+			if (e.type === 'pointerup') { positions = { ...positions, [dragged.key]: dragged.at }; touched = true; save(); }
+			dragged = null;
+		}
+		if (done.moved) { suppressClick = true; setTimeout(() => suppressClick = false, 0); }
+		else if (done.background && !suppressClick && e.type === 'pointerup' && e.button === 0) clear();
 	}
 	function wheel(e: WheelEvent) {
 		e.preventDefault();
 		const r = viewport.getBoundingClientRect();
-		changeZoom(e.deltaY > 0 ? .88 : 1.13, e.clientX - r.left, e.clientY - r.top);
+		changeZoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 20 : 1))) * (e.ctrlKey ? .01 : .0025)), e.clientX - r.left, e.clientY - r.top);
 	}
 	function keyboard(e: KeyboardEvent) {
 		const arrows: Record<string, Point> = { ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 }, ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 } };
-		const d = arrows[e.key];
-		const id = (e.target as HTMLButtonElement).dataset.node;
-		if (d && id && e.shiftKey) {
-			const p = placed.get(id)!;
-			move(id, { x: p.x + d.x * GRID, y: p.y + d.y * GRID }); save();
-		} else if (d) { touched = true; offset = { x: offset.x - d.x * 32, y: offset.y - d.y * 32 }; }
+		const d = arrows[e.key], card = (e.target as HTMLElement).closest<HTMLElement>('[data-card]')?.dataset.card;
+		if (d && card && e.shiftKey) {
+			const p = boxes.get(card)!;
+			touched = true;
+			positions = { ...positions, [card]: snapped({ x: p.x + d.x * GRID, y: p.y + d.y * GRID }) }; save();
+		} else if (d) { touched = true; offset = { x: offset.x - d.x * 40, y: offset.y - d.y * 40 }; }
 		else if (e.key === '0') fit();
-		else if (e.key === '+') changeZoom(1.2);
+		else if (e.key === '+' || e.key === '=') changeZoom(1.2);
 		else if (e.key === '-') changeZoom(1 / 1.2);
+		else if (e.key === 'Escape' && active) clear();
 		else return;
 		e.preventDefault();
 	}
+	const enter = (key: string) => (e: PointerEvent) => { if (e.pointerType !== 'touch') hovered = key; };
+	const leave = () => { hovered = ''; };
+	function focused(e: FocusEvent, key: string) {
+		if (!(e.target as HTMLElement).matches(':focus-visible')) return;
+		hovered = key;
+		reveal(key);
+	}
 </script>
+
+{#snippet face(node: Node)}
+	{@const note = focus?.notes.get(node.key)?.join(', ')}
+	<DeviceIcon shape={node.shape} />
+	<span class="text">
+		<strong class:single={far && !!note}>{label(node)}</strong>
+		{#if note}<span class="meta note" title={note}>{note}</span>
+		{:else if !far || !good(node.status)}<span class="meta"><i class:good={good(node.status)} class:bad={bad(node.status)}></i><span>{meta(node)}</span>
+			{#if node.floating.length}<b>FIP{node.floating.length > 1 ? ` ${node.floating.length}` : ''}</b>{/if}</span>
+		{/if}
+	</span>
+{/snippet}
+
 <div class="camera">
-	<button type="button" aria-label={t('canvas.zoomOut')} onclick={() => changeZoom(1/1.2)}>−</button>
-	<output>{Math.round(zoom * 100)}%</output>
-	<button type="button" aria-label={t('canvas.zoomIn')} onclick={() => changeZoom(1.2)}>+</button>
-	<button type="button" onclick={() => fit()}>{t('toolbar.fit')}</button>
-	<button type="button" onclick={() => { positions = {}; save(); fit(); }}>{t('toolbar.reset')}</button>
+	{@render tools()}
+	<span class="zoom">
+		<button type="button" aria-label={t('canvas.zoomOut')} onclick={() => changeZoom(1/1.2)}>−</button>
+		<output>{Math.round(zoom * 100)}%</output>
+		<button type="button" aria-label={t('canvas.zoomIn')} onclick={() => changeZoom(1.2)}>+</button>
+		<button type="button" onclick={fit}>{t('toolbar.fit')}</button>
+		<button type="button" disabled={!Object.keys(positions).length} onclick={() => { positions = {}; save(); requestAnimationFrame(fit); }}>{t('toolbar.reset')}</button>
+	</span>
 </div>
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div role="region" aria-label={t('canvas.label')} tabindex="0" class="viewport" bind:this={viewport} bind:clientWidth={width} bind:clientHeight={height}
 	onpointerdown={down} onpointermove={drag} onpointerup={end} onpointercancel={end} onlostpointercapture={end}
 	onwheel={wheel} onkeydown={keyboard} onmousedown={(e) => { if (e.button === 1) e.preventDefault(); }}>
-	<div class="world" style:transform={`translate(${offset.x}px, ${offset.y}px) scale(${zoom})`}>
+	<div class="world" class:far class:picked={picked || !!hits} style:--name={`${nameSize}px`} style:transform={`translate(${offset.x}px, ${offset.y}px) scale(${zoom})`}>
+		{#if grouped}
+			{#each frames as { frame, box } (frame.key)}
+				<div class="frame {frame.kind}" style:left={`${box.x}px`} style:top={`${box.y}px`} style:width={`${box.w}px`} style:height={`${box.h}px`}></div>
+			{/each}
+		{/if}
 		<svg aria-hidden="true" class="edges">
-			{#each edges as { cable, a, b, d, anchor } (cable.key)}
-				{@const emphasized = active === anchor || active === cable.node}
-				<g class:dim={active && !emphasized} class:emphasized class:down={statuses.get(cable.key) === 'DOWN'} class:up={statuses.get(cable.key) === 'ACTIVE'}>
-					<path {d} /><rect x={a.x-3} y={a.y-3} width="6" height="6" /><rect x={b.x-3} y={b.y-3} width="6" height="6" />
-					{#if emphasized && zoom >= .45}
-						<text x={a.x + 4} y={a.y + 15}>{cable.label}</text>
-					{/if}
+			<g class="rest" class:dim={picked || !!hits}>
+				{#each trees as { net, lines, tone } (net)}
+					{@const d = lines.map(l => l.d).join('')}
+					<path class="halo" {d} />
+					<path class={tone} {d} />
+					<g class={tone}>{#each lines as line (line.key)}{#each line.ends as p, i (i)}<rect x={p.x - 3} y={p.y - 3} width="6" height="6" />{/each}{/each}</g>
+				{/each}
+			</g>
+			{#each lit as line (line.key)}
+				<g class="lit {line.tone}" class:down={statuses.get(line.key) === 'DOWN'} data-lit={line.key}>
+					<path class="halo" d={line.d} /><path d={line.d} />
+					{#each line.ends as p, i (i)}<rect x={p.x - 4} y={p.y - 4} width="8" height="8" />{/each}
 				</g>
 			{/each}
 		</svg>
-		{#each cards as { node, count } (node.key)}
-			{@const p = placed.get(node.key)!}
-			<button type="button" class="node" class:active={active === node.key} data-node={node.key} style:left={`${p.x}px`} style:top={`${p.y}px`}
-				onclick={() => { if (!suppressClick) select(node); }} oncontextmenu={(e) => { e.preventDefault(); openMenu(node); }}
-				onkeydown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); openMenu(node); } }}
-				aria-pressed={active === node.key} aria-label={`${kind(node)} · ${label(node)}`} title={label(node)}>
-				<span class="kind"><i class:up={node.status === 'ACTIVE'} class:down={node.status === 'DOWN' || node.status === 'SHUTOFF'}></i>{kind(node)} {count ? `· ${count}` : ''}</span>
-				<strong>{label(node)}</strong>
-				{#if node.detail}<small>{node.detail}</small>{/if}
-			</button>
+		{#if grouped}
+			{#each frames as { frame, box } (frame.key)}
+				<button type="button" class="title {frame.kind}" data-frame={frame.key} style:left={`${box.x + 8}px`} style:top={`${box.y + 4}px`} style:max-width={`${box.w - 16}px`}
+					title={frameTitle(frame)} onclick={() => { if (!suppressClick) { fitTo([box]); touched = true; } }}>{frameTitle(frame)}</button>
+			{/each}
+		{/if}
+		{#each cards as node (node.key)}
+			{@const box = boxes.get(node.key)!}
+			{@const chips = node.kind === 'network' ? model.balancers.get(node.id) ?? [] : []}
+			<div class="device {node.shape} {tones.get(node.id) ?? ''}" class:active={cardKey(model, active) === node.key} class:near={focus?.notes.has(node.key)} class:hit={hits?.has(node.key)} class:dim={dimmed(node.key)} class:error={bad(node.status)}
+				class:moving={dragged?.key === node.key} data-card={node.key} style:left={`${box.x}px`} style:top={`${box.y}px`} style:width={`${box.w}px`} style:height={`${box.h}px`}>
+				<button type="button" class="face" data-node={node.key} style:height={`${CARD_H - 2}px`} aria-pressed={active === node.key}
+					aria-label={`${kind(node)} · ${label(node)} · ${node.status || '—'}`}
+					onclick={() => { if (!suppressClick) select(node); }} oncontextmenu={(e) => { e.preventDefault(); openMenu(node); }}
+					onkeydown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); openMenu(node); } }}
+					onpointerenter={enter(node.key)} onpointerleave={leave} onfocus={(e) => focused(e, node.key)} onblur={leave}>{@render face(node)}</button>
+				{#each chips as chip (chip)}
+					{@const lb = model.nodes.get(chip)!}
+					<button type="button" class="chip" data-node={chip} style:height={`${CHIP_H - 2}px`} class:active={active === chip} aria-pressed={active === chip}
+						aria-label={`${kind(lb)} · ${label(lb)} · ${lb.status || '—'}`} onclick={() => { if (!suppressClick) select(lb); }} oncontextmenu={(e) => { e.preventDefault(); openMenu(lb); }}
+						onpointerenter={enter(chip)} onpointerleave={leave} onfocus={(e) => focused(e, chip)} onblur={leave}>
+						<i class:good={good(lb.status)} class:bad={bad(lb.status) || lb.status === 'DEGRADED'}></i><b>LB</b><span>{label(lb)}</span></button>
+				{/each}
+			</div>
 		{/each}
 	</div>
+	{#if tip}
+		<div class="tip" role="tooltip" style:left={`${tip.x}px`} style:top={tip.above ? null : `${tip.y}px`} style:bottom={tip.above ? `${tip.y}px` : null}>
+			<strong>{label(tip.node)}</strong><span>{kind(tip.node)}{tip.node.status ? ` · ${tip.node.status}` : ''}</span>
+			{#each tip.lines as line, i (i)}<code>{line}</code>{/each}
+		</div>
+	{/if}
 	{#if cards.length === 0}<p class="empty">{t('empty.resources')}</p>{/if}
 </div>
 
 <style>
-	.camera { display: flex; flex: none; flex-wrap: wrap; gap: .3rem; align-items: center; padding: .4rem; border-bottom: 1px solid var(--color-line); }
-	.camera button { border: 1px solid var(--color-line); padding: .25rem .45rem; }
-	.viewport { position: relative; overflow: hidden; flex: 1 1 0; min-height: 0; touch-action: none; cursor: grab; background: radial-gradient(var(--color-line) 1px, transparent 1px) 0 0 / 16px 16px, var(--color-surface-base); }
+	.camera { display: flex; flex: none; flex-wrap: wrap; gap: .35rem; align-items: center; padding: .4rem; border-bottom: 1px solid var(--color-line); }
+	.zoom { display: flex; gap: .3rem; align-items: center; margin-inline-start: auto; }
+	.zoom button { border: 1px solid var(--color-line); padding: .28rem .5rem; background: var(--color-surface-raised); }
+	.zoom button:disabled { opacity: .45; }
+	.zoom output { min-width: 2.8rem; text-align: center; font-variant-numeric: tabular-nums; color: var(--color-ink-2); }
+	.viewport { position: relative; overflow: hidden; flex: 1 1 0; min-height: 0; touch-action: none; cursor: grab; user-select: none;
+		background: radial-gradient(var(--color-topology-grid-major) 1px, transparent 1px) 0 0 / 20px 20px, var(--color-surface-base); }
 	.world { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; }
+	.external { --tone: var(--color-topology-external); } .shared { --tone: var(--color-topology-shared); }
+	.internal { --tone: var(--color-topology-internal); } .internal-2 { --tone: var(--color-topology-internal-2); }
+	.router { --tone: var(--color-topology-gateway); }
+
+	.frame { position: absolute; border: 1px solid var(--color-line); border-radius: 10px; }
+	.frame.domain { border-style: dashed; }
+	.frame.project { background: color-mix(in srgb, var(--color-topology-router) 6%, transparent); }
+	.title { position: absolute; height: 22px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 22px; font-size: min(17px, var(--name)); font-weight: 600; color: var(--color-ink-2); background: var(--color-surface-base); border-radius: 5px; }
+	.title.domain { font-weight: 500; }
+
 	.edges { position: absolute; overflow: visible; inset: 0 auto auto 0; width: 1px; height: 1px; pointer-events: none; }
-	g { color: var(--color-ink-3); } g.up { color: var(--color-state-success); } g.down { color: var(--color-state-danger); }
-	g.emphasized { color: var(--color-state-info); } g.down.emphasized { color: var(--color-state-danger); } g.dim { opacity: .18; }
-	path { stroke: currentColor; fill: none; stroke-width: 2; } g.down path { stroke-dasharray: 5 4; }
-	rect { fill: currentColor; } text { font-size: 11px; fill: var(--color-ink-1); paint-order: stroke; stroke: var(--color-surface-base); stroke-width: 3px; }
-	.node { position: absolute; width: 196px; height: 68px; padding: 6px 10px; display: grid; text-align: start; align-content: center; border: 1px solid var(--color-line); border-inline-start: 4px solid var(--color-ink-3); background: var(--color-surface-raised); cursor: grab; }
-	.node.active { border-color: var(--color-state-info); }
-	.node :is(strong,small,span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-	.kind, small { color: var(--color-ink-2); font-size: 11px; }
-	i { display: inline-block; width: 6px; height: 6px; margin-inline-end: 5px; background: var(--color-ink-3); }
-	i.up { background: var(--color-state-success); } i.down { background: var(--color-state-danger); }
+	.edges path { fill: none; stroke: var(--tone); stroke-width: 2; stroke-linejoin: round; }
+	.edges rect { fill: var(--tone); }
+	.edges path.halo { stroke: var(--color-surface-base); stroke-width: 7; }
+	.rest { opacity: .8; } .rest.dim { opacity: .2; }
+	.lit path { stroke-width: 3.5; } .lit path.halo { stroke-width: 8; }
+	.lit.down { --tone: var(--color-state-danger); } .lit.down path:not(.halo) { stroke-dasharray: 6 5; }
+
+	.device { position: absolute; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-surface-raised); cursor: grab; }
+	.device:is(.external, .shared, .switch) { border-color: color-mix(in srgb, var(--tone) 60%, var(--color-line)); border-top-width: 3px; }
+	.device.router { border-color: color-mix(in srgb, var(--tone) 70%, var(--color-line)); border-radius: 18px; }
+	.device.error { border-color: var(--color-state-danger); }
+	.device.near { outline: 1px solid var(--color-state-info); }
+	.device.active, .device.hit { outline: 3px solid var(--color-state-info); }
+	.device.dim { opacity: .3; }
+	.device.moving { z-index: 1; cursor: grabbing; }
+	.face { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0 8px; text-align: start; cursor: inherit; }
+	.face > :global(svg) { color: var(--tone, var(--color-ink-2)); }
+	.text { display: grid; flex: 1; min-width: 0; }
+	strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; font-size: var(--name); font-weight: 600; line-height: 1.18; color: var(--color-ink-1); }
+	strong.single { -webkit-line-clamp: 1; line-clamp: 1; word-break: break-all; }
+	.meta { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 11px; line-height: 15px; color: var(--color-ink-2); }
+	.meta > span, .meta.note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.meta.note { display: block; font-size: calc(var(--name) * .92); line-height: 1.2; font-weight: 600; color: var(--color-state-info); font-variant-numeric: tabular-nums; }
+	.meta b { flex: none; margin-inline-start: auto; padding: 0 4px; border-radius: 4px; font-size: 10px; line-height: 14px; color: var(--color-topology-external); border: 1px solid currentColor; }
+	i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-ink-3); }
+	i.good { background: var(--color-state-success); }
+	i.bad { border-radius: 1px; background: var(--color-state-danger); }
+	.chip { display: flex; align-items: center; gap: 5px; width: calc(100% - 12px); margin: 0 6px 2px; padding: 0 5px; border: 1px solid var(--color-line); border-radius: 5px; font-size: 11px; text-align: start; color: var(--color-ink-2); background: var(--color-surface-base); cursor: inherit; }
+	.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.chip.active { border-color: var(--color-state-info); }
+	.far .meta:not(.note) { display: none; }
+	.far .error .meta { display: flex; font-size: 13px; }
+	.tip { position: absolute; z-index: 2; display: grid; gap: 2px; width: max-content; max-width: 260px; padding: 8px 10px; pointer-events: none; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-surface-raised); box-shadow: var(--shadow-popover); font-size: 12px; color: var(--color-ink-2); }
+	.tip strong { font-size: 13px; }
+	.tip code { overflow-wrap: anywhere; color: var(--color-ink-1); }
 	.empty { padding: 1rem; }
 </style>

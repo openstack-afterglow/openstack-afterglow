@@ -676,10 +676,22 @@ class TopologyData(BaseModel):
     load_balancers: list[TopologyLoadBalancer] = []
 
 
+class AdminTopologyOwner(BaseModel):
+    """응답에 나온 프로젝트의 현재 이름과 소속 도메인."""
+
+    project_id: str
+    project_name: str | None = None
+    domain_id: str | None = None
+    domain_name: str | None = None
+    owner_status: str = "unknown_owner"
+
+
 class AdminTopologyData(TopologyData):
     """관리자 토폴로지 응답 — 네트워크에 provider 메타데이터가 추가된다."""
 
     networks: list[AdminTopologyNetwork] = []
+    # Every project that owns a returned resource, including projects without a network of their own.
+    owners: list[AdminTopologyOwner] = []
 
 
 # ---------------------------------------------------------------------------

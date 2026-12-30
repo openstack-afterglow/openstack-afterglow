@@ -412,6 +412,7 @@ async def test_topology_user_response_strips_provider_keys_from_admin_models(cli
         _stop(patches)
 
     assert resp.status_code == 200
+    assert "owners" not in resp.json()
     network = resp.json()["networks"][0]
     assert network["id"] == "net-prv"
     assert "provider_segmentation_id" not in network
