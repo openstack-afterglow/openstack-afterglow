@@ -7,10 +7,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- 토폴로지 워크벤치에서 **Floating IP**를 볼 수 있습니다. 주소가 연결된 장치 카드에 그대로 표시되고, 미연결 주소는 외부 네트워크 카드에 점선으로 나옵니다. 주소를 고르면 외부 네트워크 → 라우터 → 스위치 → 장치 경로가 강조됩니다. 장치 목록·검색·인스펙터에서도 찾을 수 있고 버튼으로 끌 수 있습니다.
+- The topology workbench shows **floating IPs**. Each address is written on the card of its device, and unattached ones are dashed on the external network. Selecting an address highlights its path from the external network through the router and switch to the device. Addresses are also in the device list, search and inspector, and one button hides them.
+- 토폴로지 워크벤치에 **트래픽** 표시를 추가했습니다. 연결선의 굵기와 색은 수집된 전송률, 화살표와 흐름은 더 많이 흐르는 방향입니다. 인스펙터에서 장치별 수신·송신과 추이를 볼 수 있습니다. 라우터 연결처럼 수집하지 않는 구간은 ‘측정 없음’으로 표시합니다. 시스템의 동작 줄이기 설정을 따르며 버튼으로 끌 수 있습니다.
+- The topology workbench shows **traffic**. Link width and colour follow the collected rate; arrows and moving dashes show the direction that carries more. The inspector has receive, send and a trend per device. Links that are not collected, such as router links, are marked "Not measured". Reduced motion is respected, and one button turns it off.
+
 ### Changed
 
-- 토폴로지 **워크벤치**를 다시 만들었습니다. 도메인·프로젝트를 하나씩 열지 않아도 외부 네트워크, 라우터, 스위치, 인스턴스와 연결을 한 캔버스에서 바로 볼 수 있습니다. 카드에는 장치 아이콘과 상태가 있고, 로드밸런서와 유동 IP는 배지로 표시합니다. 주소는 장치를 가리키거나 선택했을 때만 나옵니다. 장치를 끌어 옮긴 위치는 저장되며 확대·이동·화면 맞춤과 검색 강조를 지원합니다.
-- The topology **workbench** has been rebuilt. External networks, routers, switches, instances and their links are all on one canvas as soon as it opens, with no domain or project to drill into. Cards carry a device icon and status, load balancers and floating IPs are badges, and addresses appear only when you point at or select a device. Dragged positions are kept, and zoom, pan, fit and search highlighting are supported.
+- 토폴로지 **워크벤치**를 다시 만들었습니다. 도메인·프로젝트를 하나씩 열지 않아도 외부 네트워크, 라우터, 스위치, 인스턴스와 연결을 한 캔버스에서 바로 볼 수 있습니다. 카드에는 장치 아이콘과 상태가 있고, 로드밸런서는 배지로 표시합니다. 고정 IP는 장치를 가리키거나 선택했을 때만 나옵니다. 장치를 끌어 옮긴 위치는 저장되며 확대·이동·화면 맞춤과 검색 강조를 지원합니다.
+- The topology **workbench** has been rebuilt. External networks, routers, switches, instances and their links are all on one canvas as soon as it opens, with no domain or project to drill into. Cards carry a device icon and status, load balancers are badges, and fixed addresses appear only when you point at or select a device. Dragged positions are kept, and zoom, pan, fit and search highlighting are supported.
 
 ### Fixed
 

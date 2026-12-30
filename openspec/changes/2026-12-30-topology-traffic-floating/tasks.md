@@ -1,4 +1,0 @@
-- [ ] Floating IP nodes, chips, path, list and inspector entry with unit tests.
-- [ ] Measured link and device rates, segment sums, direction, legend, stale and empty states with unit tests.
-- [ ] Nine locale catalogs, DESIGN, ARCHITECTURE and changelog.
-- [ ] Browser measurements at 1440, 1920 and 390 px for 20 and 100 devices.

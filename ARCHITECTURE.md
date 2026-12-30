@@ -2338,6 +2338,8 @@ openstacksdk `Proxy.request`의 raw `get/put/delete` 기본값은 `raise_exc=Fal
 
 소유자 이름은 관리자 응답의 `owners[]`(응답에 나온 모든 프로젝트의 이름·도메인·소유 상태)를 쓴다. 기존에는 네트워크에만 이름이 있어 자기 네트워크가 없는 프로젝트가 소유자 미확인으로 보였다. 디렉터리는 요청마다 새로 읽고 구조 캐시에 넣지 않으며, domain/project scope로 거른 리소스의 소유자만 반환한다. 사용자 응답에는 `owners`가 없고 현재 세션의 프로젝트·도메인 이름만 쓰므로 다른 프로젝트의 공유 네트워크 소유자는 드러나지 않는다.
 
+**워크벤치의 유동 IP와 트래픽 (source/local).** `model.ts`는 유동 IP를 카드가 없는 `fip` 노드로 만들어 연결된 장치(LB면 VIP 스위치) 카드에, 미연결이면 외부 네트워크 카드에 칩으로 붙인다(`docks`, 카드당 최대 5줄). 경로의 라우터는 유동 IP의 외부망을 게이트웨이로 쓰고 고정 IP의 서브넷에 연결된 라우터가 정확히 하나일 때만 정한다. `traffic.ts`의 `buildLoads`는 두 페이지가 이미 15초 간격으로 폴링하는(탭이 숨으면 중단) `GET /api/v1/networks/topology/traffic` 응답만 `Loads`(장치별·케이블별 rx/tx)로 바꾼다. 케이블 값은 NIC별 `interfaces`이고, NIC가 하나뿐인 인스턴스만 인스턴스 합계로 대신한다. 라우터(응답이 항상 비어 있음)와 귀속할 수 없는 다중 NIC는 값 없이 남긴다. `segments`가 같은 네트워크의 공용 줄기를 구간별로 합산한다. 새 응답이 2분(rate 윈도우) 동안 없으면 표시를 멈춘다. 인스펙터 추이는 이 화면에서 받은 응답을 최대 15분 모아 그리며, 네트워크만 선택할 때 기존 `/topology/traffic/history`를 한 번 읽는다. 관리자 도메인·프로젝트 필터에서는 기존과 같이 트래픽을 조회하지 않아 ‘데이터 없음’으로 표시한다. 흐름 분석 같은 다른 출처는 같은 `Loads`를 만들거나 `TopologyWorkbench`의 선택 snippet `insight`로 인스펙터에 추가한다.
+
 인스펙터는 기존 인스턴스 보안 그룹 및 기존 포트 목록 API를 선택 시 호출한다. 포트 목록의 선택적 `network_id`·`device_id` 필터는 기존 프로젝트/도메인 범위를 유지하며, 포트 관리자 상태와 보안 활성화 필드를 추가로 반환한다. 구성 판정은 고정 IPv4의 TCP/UDP 목적지 포트에 대해 같은 서브넷 또는 확인된 공통 게이트웨이, 양 끝 포트 상태, 출발지 egress/목적지 ingress를 평가한다. 누락·미지원 정보는 불명으로 유지하며 게스트 방화벽이나 실측 전달을 보장하지 않는다. 시작·중지·콘솔은 기존 권한/상태 조건, 확인 대화상자와 기존 API를 사용한다. 패킷 수집 구현은 포함하지 않는다([ADR 0004](docs/adr/0004-on-demand-packet-metadata.md)는 제안 상태). 워크벤치는 `TopologyFrame`의 남은 영역을 채우고 기본 화면은 캔버스뿐이다. 인스펙터는 장치를 고를 때, 장치 목록은 버튼으로 옆(56rem보다 좁으면 아래)에 열리며 패널 안에서만 스크롤한다. 배치 비율과 다시 맞춤은 `surfaceRefit` 규칙을 따라 창·사이드바 변경에만 반응한다.
 
 **사용자 상세의 논리 포트 그림 (source/local).** 인스턴스·네트워크·라우터 상세 페이지와 토폴로지의 상세 패널은 `frontend/src/lib/components/ports/`로 포트와 케이블을 그린다. 네트워크와 라우터는 `projectPorts.svelte.ts`가 기존 `GET /api/v1/networks/ports`를 `network_id` 또는 `device_id`로 읽으며 결과는 항상 현재 프로젝트의 포트다. 라우터 외부 게이트웨이처럼 목록에 없는 포트는 상태를 불명으로 둔다. 인스턴스는 상세 controller가 이미 읽은 인터페이스를 쓴다. 다른 프로젝트의 리소스에는 링크를 걸지 않는다. 호스트·스위치의 물리 경로(`physical/`)는 계속 시스템 관리자 전용이다.
@@ -2816,9 +2818,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "be8a91e209ca1f20bf78e281ce0d1b9ff183d92860469f3894060dbb4a3b6229",
-  "reviewed_at": "2026-12-30T02:53:43Z",
-  "summary": "Merge release 1.58.43 (project role retirement) with the single-canvas topology workbench"
+  "source_sha256": "94cffb60d8719901409cae7709b086b20fefdfc02ae8e5f78eecb03eeed2c34a",
+  "reviewed_at": "2026-12-30T03:34:34Z",
+  "summary": "Topology workbench shows floating IP paths and measured link traffic from the existing polling endpoint"
 }
 ```
 <!-- architecture-review:end -->

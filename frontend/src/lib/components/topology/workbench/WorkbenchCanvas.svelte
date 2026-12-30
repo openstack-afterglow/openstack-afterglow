@@ -120,7 +120,7 @@
 	const nameSize = $derived(Math.min(19, Math.max(12.5, 9 / zoom)));
 	const far = $derived(nameSize > 14);
 	/** Fifteen digits and dots always fit a chip at this size. */
-	const addressSize = $derived(Math.min(15, Math.max(12, nameSize)));
+	const addressSize = $derived(Math.min(18, Math.max(12, nameSize)));
 	/** Long generated names differ in their last characters: shorten the middle, never the end. */
 	function shorten(name: string, size: number, lines = 2, room = 128) {
 		const most = Math.floor(room / (size * .58)) * lines - (lines > 1 ? 3 : 0);
