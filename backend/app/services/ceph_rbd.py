@@ -22,6 +22,9 @@ _POOL_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _CLIENT_RE = re.compile(r"^client\.[A-Za-z0-9._-]{1,64}$")
 _OBJECT_RE = re.compile(r"^[A-Za-z0-9._-]{1,255}$")
 _PARENT_COMPONENT_RE = re.compile(r"^[A-Za-z0-9._-]{1,255}$")
+# The nonce tells the processes of one host apart. Zero would mean the whole host with all its virtual machines.
+_CLIENT_ADDRESS_RE = re.compile(r"^(?:[0-9.]{7,15}|\[[0-9a-fA-F:.]{2,45}\]):[0-9]{1,5}/[1-9][0-9]{0,19}$")
+_WATCHER_RE = re.compile(r"^watcher=((?:[0-9.]{7,15}|\[[0-9a-fA-F:.]{2,45}\]):[0-9]{1,5}/[1-9][0-9]{0,19}) client\.")
 _ENOENT = "(2) No such file or directory"
 
 
@@ -273,6 +276,30 @@ class RbdClient:
         except (ValueError, json.JSONDecodeError):
             lines = [line for line in stdout.splitlines() if line.strip()]
             return ("present", f"watchers={len(lines)}") if lines else ("absent", "watchers=0")
+
+    def watcher_addresses(self, pool: str, image_id: str) -> tuple[CheckState, frozenset[str]]:
+        """The RADOS clients that have the image open, one per QEMU process. "absent" means that nobody has."""
+        pool = _validate(pool, _POOL_RE, "pool")
+        image_id = _validate(image_id, _IMAGE_ID_RE, "image_id")
+        state, stdout, _ = self._check([*self._base("rados"), "-p", pool, "listwatchers", f"rbd_header.{image_id}"])
+        if state != "present":
+            return "unknown", frozenset()
+        lines = [line for line in stdout.splitlines() if line.strip()]
+        found = [_WATCHER_RE.match(line) for line in lines]
+        if not all(found):
+            return "unknown", frozenset()
+        return ("present" if found else "absent"), frozenset(item[1] for item in found if item)
+
+    def block_client(self, address: str, seconds: int) -> None:
+        """No request of this client is served any more, not even one that it sent before."""
+        address = _validate(address, _CLIENT_ADDRESS_RE, "client_address")
+        self._required([*self._base("ceph"), "osd", "blocklist", "add", address, str(int(seconds))], "blocklist_failed")
+
+    def is_blocked(self, address: str) -> bool:
+        address = _validate(address, _CLIENT_ADDRESS_RE, "client_address")
+        proc = self._required([*self._base("ceph"), "osd", "blocklist", "ls"], "blocklist_unreadable")
+        stdout = proc.stdout.decode(errors="replace") if isinstance(proc.stdout, bytes) else str(proc.stdout or "")
+        return any(line.split(" ", 1)[0] == address for line in stdout.splitlines())
 
     def snapshots_by_id(self, pool: str, image_id: str) -> CheckResult:
         pool = _validate(pool, _POOL_RE, "pool")

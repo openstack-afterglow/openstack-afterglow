@@ -87,3 +87,35 @@ class GpuSharedVolumeMember(_Journal, Base):
         Index("idx_gpu_shared_member_resident", "resident_id"),
         Index("idx_gpu_shared_member_work", "status", "updated_at"),
     )
+
+
+class GpuSharedVolumeClient(Base):
+    """The RADOS client through which one member reaches the volume. It must be known before the member stalls: Ceph
+    forgets a silent client within a minute."""
+
+    __tablename__ = "gpu_shared_volume_clients"
+
+    member_id: Mapped[str] = mapped_column(CHAR(36), primary_key=True)
+    shared_id: Mapped[str] = mapped_column(CHAR(36))
+    address: Mapped[str | None] = mapped_column(VARCHAR(80))
+    candidate: Mapped[str | None] = mapped_column(VARCHAR(80))  # Seen once; the second time makes it the address.
+    generation: Mapped[str | None] = mapped_column(CHAR(16))  # Of its heartbeat; every mount has another one.
+    host_id: Mapped[str | None] = mapped_column(VARCHAR(64))
+    seen_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))  # Everything above was right at this time.
+    blocked_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    checked_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
+
+    __table_args__ = (Index("idx_gpu_shared_client_volume", "shared_id"),)
+
+
+class GpuSharedVolumeFence(Base):
+    """This heartbeat can never write again, so the others may recover its journal. One row per node number: an older
+    heartbeat is gone from the disk when the number mounts again."""
+
+    __tablename__ = "gpu_shared_volume_fences"
+
+    shared_id: Mapped[str] = mapped_column(CHAR(36), primary_key=True)
+    number: Mapped[int] = mapped_column(INT, primary_key=True, autoincrement=False)
+    generation: Mapped[str] = mapped_column(CHAR(16))
+    reason: Mapped[str] = mapped_column(VARCHAR(16))  # blocked | restarted
+    created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))

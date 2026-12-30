@@ -715,6 +715,9 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
     lines.append(
         f"rbd_command_timeout_seconds = {ceph.get('rbd_command_timeout_seconds', 30)}"
     )
+    for key in ("fence_keyring_path", "fence_client_name", "fence_pool"):
+        if key in ceph:
+            lines.append(f"{key} = {_toml_str(ceph[key])}")
     lines.append("[ceph.rbd_volume_pools]")
     for backend, pool in sorted((ceph.get("rbd_volume_pools", {}) or {}).items()):
         lines.append(f"{_toml_str(str(backend))} = {_toml_str(str(pool))}")

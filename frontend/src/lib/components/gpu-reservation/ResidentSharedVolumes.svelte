@@ -29,6 +29,8 @@
 	}
 	interface View {
 		enabled: boolean;
+		/** Afterglow can cut a stalled server off from the storage. Without that nothing new is allowed. */
+		protected: boolean;
 		node: { ready: boolean; status: 'none' | 'working' | 'ready' | 'error'; step: string | null; last_error_code: string | null };
 		can_prepare: boolean;
 		can_write: boolean;
@@ -59,6 +61,7 @@
 		month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
 	}));
 	const affected = $derived(view?.affected ?? []);
+	const usable = $derived(Boolean(view?.enabled && view.protected));
 	// The consent is for exactly these bookings and is withdrawn when the list changes.
 	const affectedKey = $derived(affected.map(row => row.id).join());
 	const valid = $derived(dialog?.action === 'add'
@@ -107,7 +110,18 @@
 	function errorText(code: string | null) {
 		switch (code?.replace(/^gpu_(shared|resident)_volume_/, '')) {
 			case 'gpu_resident_resize_in_progress': return t('resize.inProgress');
+			case 'gpu_resident_external_unsupported': return t('shared.external');
 			case 'disabled': return t('shared.errorDisabled');
+			case 'fence_missing': return t('shared.errorProtection');
+			case 'fencing': return t('shared.fencing');
+			case 'fenced': return t('shared.fenced');
+			case 'fence_unavailable': case 'fence_unknown_client': return t('shared.fenceUnproven');
+			case 'peer_stalled': return t('shared.peerStalled');
+			case 'server_off': return t('shared.serverOff');
+			case 'guard_missing': return t('shared.guardMissing');
+			case 'guard_failed': return t('shared.guardFailed');
+			case 'client_unknown': return t('shared.clientUnknown');
+			case 'peer_unguarded': return t('shared.peerUnguarded');
 			case 'active_booking_required': return t('shared.booking');
 			case 'not_prepared': return t('shared.errorNotPrepared');
 			case 'kernel_needed': return t('shared.errorKernel');
@@ -148,6 +162,9 @@
 			case 'create': return t('volumes.stepCreate');
 			case 'delete': return t('volumes.stepDelete');
 			case 'attach': return t('volumes.stepAttach');
+			case 'identify': return t('shared.stepIdentify');
+			case 'fence': case 'fenced': return t('shared.stepFence');
+			case 'off': return t('shared.serverOff');
 			case 'format': return t('shared.stepFormat');
 			case 'mount': return t('shared.stepMount');
 			case 'mounted': case 'unmount': return t('volumes.stepUnmount');
@@ -213,12 +230,14 @@
 					<h2 id={`${id}-title`} class="text-lg font-semibold text-ink-0">{t('shared.title')}</h2>
 					<p class="mt-1 text-sm text-ink-2">{t('shared.about')}</p>
 				</div>
-				<Button size="sm" disabled={!view.enabled || !view.can_write || !node.ready || sending} onclick={() => show('add')}>{t('shared.add')}</Button>
+				<Button size="sm" disabled={!usable || !view.can_write || !node.ready || sending} onclick={() => show('add')}>{t('shared.add')}</Button>
 			</div>
 			<ul class="mt-2 list-disc space-y-1 ps-5 text-sm text-ink-1">
 				<li>{t('shared.files')}</li>
 				<li>{t('shared.risk')}</li>
 			</ul>
+			<p class="mt-2 text-sm"><a class="inline-flex min-h-11 items-center text-accent underline" href="/services/shared-storage/overview">{t('shared.learn')}</a></p>
+			{#if view.enabled && !view.protected}<Alert tone="warning">{t('shared.errorProtection')}</Alert>{/if}
 			<details class="mt-3 text-sm">
 				<summary class="flex min-h-11 cursor-pointer items-center font-medium text-ink-0">{t('shared.guideTitle')}</summary>
 				<ol class="list-decimal space-y-2 ps-5 text-ink-1">
@@ -242,7 +261,7 @@
 						: node.status === 'working' ? (node.step?.startsWith('restart') ? t('shared.nodeRestarting') : t('shared.nodeWorking'))
 						: view.can_prepare ? t('shared.nodeNone') : t('shared.askManager')}
 				</span>{/if}
-				{#if view.can_prepare && view.enabled && !pending && !node.ready && node.status !== 'working'}
+				{#if view.can_prepare && usable && !pending && !node.ready && node.status !== 'working'}
 					<Button size="sm" variant="secondary" disabled={sending} onclick={() => show('prepare')}>{t('shared.prepare')}</Button>
 				{/if}
 			</div>
@@ -278,7 +297,7 @@
 							{#if code}<Alert tone={failed ? 'danger' : 'warning'}>{errorText(code)}</Alert>{/if}
 							{#if mounted && here?.home_path}<code class="block min-w-0 break-all text-sm">{here.home_path}</code>{/if}
 							<div class="flex flex-wrap gap-2">
-								{#if view.enabled && row.is_owner && row.status === 'ready' && view.can_write && node.ready && (!here || here.step === 'left')}
+								{#if usable && row.is_owner && row.status === 'ready' && view.can_write && node.ready && (!here || here.step === 'left')}
 									<Button size="sm" variant="secondary" disabled={sending} onclick={() => send(row, 'join')}>{t('shared.join')}</Button>
 								{/if}
 								{#if here && here.step !== 'left' && !here.leaving}

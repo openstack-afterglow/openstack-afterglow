@@ -1026,9 +1026,10 @@ Rootless Docker uses a separate advisory status on the same guest timer. On supp
 
 **볼륨 복제.** `POST /api/v1/volumes/{id}/clone`은 요청자 연결로 소유·상태·할당량을 확인하고 `source_volid`로 새 볼륨을 만든다. 복사를 기다리지 않으며 작업 카드가 상태를 읽는다.
 
-**공유 볼륨(기본 꺼짐).** 여러 상주 인스턴스가 Cinder `multiattach` 볼륨 하나를 OCFS2로 동시에 마운트한다. 파일시스템 선택, 10분 저장소 정지 시험, 없앨 수 없는 재시작 위험은 [ADR 0002](docs/adr/0002-shared-volume-file-system.md)에 있다. SQL134는 `gpu_shared_volume_nodes`(준비한 인스턴스와 다시 쓰지 않는 노드 번호), `gpu_shared_volumes`, `gpu_shared_volume_members`를 더한다. `gpu_shared_volumes`가 요청을, `gpu_shared_volume_worker`가 상주 tick에서 행마다 한 단계씩, `gpu_shared_volume_guest`가 게스트 스크립트를, `gpu_shared_volume_network`가 프로젝트 전용 보안 그룹을 맡는다. 기능을 꺼도 worker는 계속 돌아 기존 구성원이 나갈 수 있다.
+**공유 볼륨(기본 꺼짐).** 여러 상주 인스턴스가 Cinder `multiattach` 볼륨 하나를 OCFS2로 동시에 마운트한다. 파일시스템 선택, 10분 저장소 정지 시험, 없앨 수 없는 재시작 위험은 [ADR 0002](docs/adr/0002-shared-volume-file-system.md)에 있다. **한 구성원의 저장소만 30분 넘게 멈췄다가 돌아오면 볼륨이 손상되는 것을 2026-12-28 VM 시험에서 재현했다. 그래서 저장소 차단이 필수다**(아래 **차단**, `openspec/changes/shared-storage-fencing/`). 2026-12-30 격리 시험은 대조군에서 손상을 재현하지 못해 차단의 효과를 증명하지 못했으므로 운영에서는 계속 끈다. SQL134는 `gpu_shared_volume_nodes`(준비한 인스턴스와 다시 쓰지 않는 노드 번호), `gpu_shared_volumes`, `gpu_shared_volume_members`를 더한다. `gpu_shared_volumes`가 요청을, `gpu_shared_volume_worker`가 상주 tick에서 행마다 한 단계씩, `gpu_shared_volume_guest`가 게스트 스크립트를, `gpu_shared_volume_network`가 프로젝트 전용 보안 그룹을 맡는다. 기능을 꺼도 worker는 계속 돌아 기존 구성원이 나갈 수 있다.
 
 - **순서:** 구성원 목록에는 변경 횟수의 합인 세대 번호가 있고 게스트는 이전 세대를 거부한다. 볼륨을 마운트했을 수 있는 모든 구성원이 새 목록을 적용했다고 확인하거나 서버가 `SHUTOFF`인 것을 확인해야 새 구성원을 마운트한다. 커널은 모르는 노드의 박동을 무시하므로 이 순서가 깨지면 사용 중인 저널을 복구해 손상된다. 게스트도 마운트 직전에 박동과 TCP 7777 연결을 다시 확인한다.
+- **차단:** 불변식은 “멈춘 구성원의 RBD 클라이언트가 다시 쓸 수 없다고 확인하기 전에는 아무도 그 저널을 복구하지 않는다”이다. `gpu_shared_volume_worker`가 연결 때 새 RADOS watcher로 클라이언트(`주소:0/nonce`)를 식별하고, 박동이 12분 멈추거나 서버가 꺼지면 `gpu_shared_volume_fence`가 제한 계정(`[ceph] fence_*`)으로 `osd blocklist add`를 실행한 뒤 확인을 `gpu_shared_volume_fences`(SQL151)에 `(노드 번호, 박동 세대)`로 남긴다. 게스트의 `gpu_shared_volume_guard`는 25분까지 확인을 받지 못하면 장치 매퍼로 자기 볼륨을 멈춰, Afterglow가 없을 때도 저널 복구를 막는다. 계정이 없으면 `fence_missing`으로 준비·만들기·연결을 거부하며 스위치로 우회할 수 없다.
 - **주소:** 목록은 모든 구성원에서 글자까지 같아야 한다(`o2dlm`이 비교한다). `gpu_shared_volume_nodes.address`는 Neutron 포트에서 확인한 고정 IPv4이고, 프로젝트의 모든 구성원이 같은 서브넷에 있어야 한다(`gpu_shared_volume_network.member_address`). 플로팅 IP와 게스트가 알려 준 주소는 쓰지 않는다. 다른 서브넷은 준비 단계에서, 이전 목록을 쓰는 구성원이 있으면 볼륨 연결 전에 거부한다. 마운트 중에는 이미 등록된 노드의 주소를 바꾸지 않으며 게스트가 이를 강제한다. 보안 그룹은 프로젝트에 하나이고 항상 전체 구성원의 규칙을 넣으며, 3분마다 다시 맞춘다. 1.58.17의 행(플로팅 IP)은 워커가 고정 IP로 바꾼다.
 - **포맷:** 첫 구성원 하나만 있을 때 한 번만 한다. 공유 볼륨 행의 `id`를 파일시스템 UUID로 쓰므로 반복된 단계는 완성된 파일시스템을 보고 끝낸다. 서명이 있거나 0이 아닌 내용이 있으면 거부한다. ext4·XFS 볼륨은 이 경로로 들어올 수 없고, Cinder에 구성원이 아닌 서버의 연결이 있으면 마운트를 거부한다.
 - **분리:** 게스트가 마운트 해제를 확인했거나 서버가 꺼졌을 때만 분리하며 강제 해제는 하지 않는다. 제거한 인스턴스는 한 시간 뒤 목록에서 빠지고 번호는 다시 쓰지 않는다.
@@ -2820,9 +2821,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c6607016b326de69882267aaa6abd29af1ae5bf1b71eaa15cec40d6fd4a37714",
-  "reviewed_at": "2026-12-30T05:17:23Z",
-  "summary": "Merge topology floating IPs and measured traffic onto the 1.58.44 dependency base"
+  "source_sha256": "9a014d8b32d561fd0cb7942d28ca8138b870f4ebd7dcb46f4ddd5549119e462f",
+  "reviewed_at": "2026-12-30T05:20:16Z",
+  "summary": "Merge shared volume fencing (SQL151, off by default) with the single-canvas topology"
 }
 ```
 <!-- architecture-review:end -->

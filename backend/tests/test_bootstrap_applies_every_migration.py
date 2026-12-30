@@ -49,3 +49,20 @@ def test_sql150_matches_the_model_and_its_absence_is_noticed():
         bootstrap_schema._verify_sql150(conn)
     assert "initialize" in GpuResidentVolumeLoan.__table__.columns
     engine.dispose()
+
+
+def test_sql151_matches_the_models_and_is_applied_at_every_place():
+    source = Path(bootstrap_schema.__file__).read_text(encoding="utf-8")
+    for call in ("load_sql{}()", "await ensure_sql{}(conn)", "await conn.run_sync(_verify_sql{})"):
+        assert source.count(call.format(151)) == source.count(call.format(150))
+    engine = create_engine("sqlite://")
+    with engine.begin() as conn:
+        with pytest.raises(MigrationLedgerError, match="SQL151"):
+            bootstrap_schema._verify_sql151(conn)
+        for statement in bootstrap_schema.load_sql151():
+            # SQLite has neither the engine clause nor an index inside a table.
+            statement = statement.replace(") ENGINE=InnoDB", ")")
+            statement = statement.replace(",\n    INDEX idx_gpu_shared_client_volume (shared_id)", "")
+            conn.exec_driver_sql(statement)
+        bootstrap_schema._verify_sql151(conn)
+    engine.dispose()

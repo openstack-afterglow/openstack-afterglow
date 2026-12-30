@@ -3,6 +3,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api/errors';
 import { t } from '$lib/i18n/ns/gpu-resident';
+import { t as tv } from '$lib/i18n/ns/volume';
 import ResidentVolumeLoans from '../ResidentVolumeLoans.svelte';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn() }));
@@ -263,4 +264,52 @@ it('says that a volume can be added once the booking has started', async () => {
 	view({ embedded: true, waiting: true });
 	await screen.findByText(t('loans.waiting'));
 	expect((screen.getByRole('button', { name: t('loans.newVolume') }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('copies a volume that is in use elsewhere and attaches the copy, never the original', async () => {
+	const copy = { id: 'copy', name: 'other-copy', size: 5, status: 'creating', attachments: [] };
+	api.get.mockImplementation(async (url: string) => url === '/api/v1/volumes' ? disks
+		: url === '/api/v1/volumes/copy' ? { ...copy, status: 'available' } : listing);
+	api.post.mockImplementation(async (url: string) => {
+		if (url.endsWith('/clone')) return copy;
+		return { ...working, step: 'out_create' };
+	});
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	view();
+	const dialog = await openDialog('used');
+	expect(button('borrow', dialog)!.disabled).toBe(true);
+	await fireEvent.click(within(dialog).getByRole('checkbox', { name: t('loans.useClone') }));
+	expect(button('borrow', dialog)!.disabled).toBe(true); // The copy of a volume in use needs its own agreement.
+	await fireEvent.click(within(dialog).getByRole('checkbox', { name: tv('cloneModal.acceptInUse') }));
+	await fireEvent.click(button('borrow', dialog)!);
+	expect(api.post).toHaveBeenCalledWith('/api/v1/volumes/used/clone', { name: 'other-copy', size_gb: 5, allow_in_use: true },
+		'test', 'mine', expect.objectContaining({ replayOnUnauthorized: false }));
+	await within(dialog).findByText(t('loans.cloning', { name: 'other-copy' }));
+	await vi.advanceTimersByTimeAsync(4000);
+	await waitFor(() => expect(api.post).toHaveBeenLastCalledWith(path, { volume_id: 'copy', accept_transfer: true },
+		'test', 'mine', expect.any(Object)));
+	expect(api.post).toHaveBeenCalledTimes(2);
+});
+
+it('attaches the finished copy on a second try and does not make another one', async () => {
+	const copy = { id: 'copy', name: 'dataset-copy', size: 100, status: 'available', attachments: [] };
+	api.post.mockResolvedValueOnce(copy).mockRejectedValueOnce(new ApiError(409, 'gpu_volume_loan_permission'));
+	view();
+	const dialog = await openDialog('free');
+	await fireEvent.click(within(dialog).getByRole('checkbox', { name: t('loans.useClone') }));
+	await fireEvent.click(button('borrow', dialog)!);
+	await within(dialog).findByText(t('loans.permission'));
+	await fireEvent.click(button('borrow', dialog)!);
+	await waitFor(() => expect(api.post).toHaveBeenCalledTimes(3));
+	expect(api.post.mock.calls.map(([url]) => url)).toEqual(['/api/v1/volumes/free/clone', path, path]);
+	expect(api.post).toHaveBeenLastCalledWith(path, { volume_id: 'copy', accept_transfer: true }, 'test', 'mine', expect.any(Object));
+});
+
+it('explains why a copy cannot be made', async () => {
+	api.post.mockRejectedValueOnce(new ApiError(409, 'volume_clone_quota'));
+	view();
+	const dialog = await openDialog('free');
+	await fireEvent.click(within(dialog).getByRole('checkbox', { name: t('loans.useClone') }));
+	await fireEvent.click(button('borrow', dialog)!);
+	await within(dialog).findByText(tv('cloneModal.quota'));
 });

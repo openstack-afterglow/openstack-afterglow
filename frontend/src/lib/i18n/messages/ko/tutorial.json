@@ -805,5 +805,13 @@
 	"tours.gpuVolume.step4.title": "이름, 용량, 동의",
 	"tours.gpuVolume.step4.description": "이름과 용량을 정하고, 예약 동안 볼륨이 인스턴스의 프로젝트로 옮겨지는 데 동의한 뒤 만드세요. 예시 데이터라서 실제 볼륨은 생기지 않습니다.",
 	"tours.gpuVolume.step5.title": "경로 확인과 마무리",
-	"tours.gpuVolume.step5.description": "준비되면 여기에 표시된 ~/data 경로에 파일을 저장하세요. 예약이 끝나면 자동으로 분리되어 이 프로젝트로 돌아옵니다. 같은 데이터를 여러 인스턴스에서 쓰려면 볼륨 페이지에서 복제하세요."
+	"tours.gpuVolume.step5.description": "준비되면 여기에 표시된 ~/data 경로에 파일을 저장하세요. 예약이 끝나면 자동으로 분리되어 이 프로젝트로 돌아옵니다. 같은 데이터를 여러 인스턴스에서 쓰려면 볼륨 페이지에서 복제하세요.",
+	"tours.volumeClone.label": "볼륨 복제",
+	"tours.volumeClone.summary": "서버마다 하나씩 쓸 사본을 만듭니다.",
+	"tours.volumeClone.step1.title": "원본 볼륨 고르기",
+	"tours.volumeClone.step1.description": "원본의 작업 메뉴를 열고 ‘복제’를 누르세요. 정확한 사본이 필요하면 먼저 원본을 분리하세요.",
+	"tours.volumeClone.step2.title": "이름과 용량 정하기",
+	"tours.volumeClone.step2.description": "사본의 이름과 용량을 정합니다. 용량은 원본보다 작을 수 없습니다. ‘복제’를 누르면 사본이 쿼터를 사용합니다.",
+	"tours.volumeClone.step3.title": "서버에 하나씩 연결하기",
+	"tours.volumeClone.step3.description": "사본이 사용 가능 상태가 되면 서버 한 대에 연결하세요. 서버가 더 있으면 서버마다 복제하세요. 사본의 변경은 원본에 반영되지 않습니다."
 }

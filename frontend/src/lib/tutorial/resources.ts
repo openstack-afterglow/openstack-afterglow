@@ -29,7 +29,7 @@ const ROUTES: Record<ResourceKind, KindRoutes> = {
 	resident: { create: at('gpu-reservations/resident-instances'), remove: at(`gpu-reservations/resident-instances/${ID}`), id: ['resident_id', 'id'], href: detail('/dashboard/compute/gpu-reservations/resident') },
 	reservation: { create: at('gpu-reservations(?:/resident)?'), remove: at(`gpu-reservations/${ID}/(?:cancel|finish)`), id: ['reservation_id', 'id'], href: page('/dashboard/compute/gpu-reservations') },
 	volumeBackup: { create: at('volumes/backups'), remove: at(`volumes/backups/${ID}`), id: ['id'], href: page('/dashboard/volumes/backups') },
-	volume: { create: at('volumes'), remove: at(`volumes/${ID}(?:/force-delete)?`), id: ['id'], href: detail('/dashboard/volumes') },
+	volume: { create: at(`volumes(?:/${ID}/clone)?`), remove: at(`volumes/${ID}(?:/force-delete)?`), id: ['id'], href: detail('/dashboard/volumes') },
 	volumeSnapshot: { create: at('volume-snapshots'), remove: at(`volume-snapshots/${ID}`), id: ['id'], href: page('/dashboard/volumes/snapshots') },
 	bucket: { create: at('object-storage'), remove: at(`object-storage/${ID}`), id: ['name'], href: detail('/dashboard/object-storage/buckets') },
 	secret: { create: at('secrets'), remove: at(`secrets/${ID}`), id: ['id'], href: page('/dashboard/secrets') },

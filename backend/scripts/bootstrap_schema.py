@@ -1095,6 +1095,50 @@ async def ensure_sql150(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql150)
 
 
+_SQL151_ID = "151-gpu-shared-volume-fencing"
+_SQL151_PATH = "backend/migrations/151_gpu_shared_volume_fencing.sql"
+_SQL151_SHA256 = "d140059c024388320b53fda6c17a561591feaa89375e2041b5a9d5d3c2614b71"
+_SQL151_TABLES = ("gpu_shared_volume_clients", "gpu_shared_volume_fences")
+
+
+def load_sql151() -> list[str]:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL151_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL151_PATH, _SQL151_SHA256):
+        raise MigrationLedgerError("SQL151 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "151_gpu_shared_volume_fencing.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL151_SHA256:
+        raise MigrationLedgerError("SQL151 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--"))
+    statements = [item.strip() for item in sql.split(";") if item.strip()]
+    if len(statements) != len(_SQL151_TABLES) or any(
+        not statement.startswith(f"CREATE TABLE IF NOT EXISTS {table} (")
+        for statement, table in zip(statements, _SQL151_TABLES, strict=False)
+    ):
+        raise MigrationLedgerError("SQL151 contains unsupported DDL")
+    return statements
+
+
+def _verify_sql151(sync) -> None:
+    from app.models.gpu_shared_volume import GpuSharedVolumeClient, GpuSharedVolumeFence
+
+    schema = inspect(sync)
+    for model in (GpuSharedVolumeClient, GpuSharedVolumeFence):
+        table = model.__table__
+        if not schema.has_table(table.name):
+            raise MigrationLedgerError(f"SQL151 table is missing: {table.name}")
+        actual = {column["name"]: column for column in schema.get_columns(table.name)}
+        if any(
+            name not in actual or actual[name]["nullable"] != col.nullable for name, col in table.columns.items()
+        ) or schema.get_pk_constraint(table.name)["constrained_columns"] != [c.name for c in table.primary_key]:
+            raise MigrationLedgerError(f"SQL151 schema verification failed: {table.name} differs")
+
+
+async def ensure_sql151(conn: AsyncConnection) -> None:
+    for statement in load_sql151():
+        await conn.exec_driver_sql(statement)
+    await conn.run_sync(_verify_sql151)
+
+
 def load_sql145() -> list[str]:
     migration = next((item for item in load_manifest() if item.logical_id == _SQL145_ID), None)
     if migration is None or (migration.relative_path, migration.sha256) != (_SQL145_PATH, _SQL145_SHA256):
@@ -1785,6 +1829,7 @@ async def bootstrap_database(
         load_sql148()
         load_sql149()
         load_sql150()
+        load_sql151()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -1824,6 +1869,7 @@ async def bootstrap_database(
                 await ensure_sql148(conn)
                 await ensure_sql149(conn)
                 await ensure_sql150(conn)
+                await ensure_sql151(conn)
             return changed
     finally:
         await engine.dispose()
@@ -1859,6 +1905,7 @@ async def verify_database(database_url: str) -> None:
     load_sql148()
     load_sql149()
     load_sql150()
+    load_sql151()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -1901,6 +1948,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql148)
             await conn.run_sync(_verify_sql149)
             await conn.run_sync(_verify_sql150)
+            await conn.run_sync(_verify_sql151)
     finally:
         await engine.dispose()
 
