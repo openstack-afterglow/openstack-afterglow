@@ -100,6 +100,9 @@ describe('administrator database detail transport', () => {
       ? Promise.reject(new Error('private-native-error'))
       : Promise.resolve(path.endsWith('/db') ? { id: 'db', project_id: 'personal' } : []));
     const controller = createAdminDatabaseInstanceDetailController(options);
+    // Tab inventory is only requested after the native instance has been confirmed.
+    await controller.loadInstance();
+    vi.clearAllMocks();
     const assignedErrors: string[] = [];
     mocks.applied.mockImplementation(() => { assignedErrors.push(controller.usersReadError); });
     await controller.loadTab('users');

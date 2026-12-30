@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Path, Query, Request, Response
-from pydantic import AwareDatetime, BaseModel, StrictBool
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from app.api import space_deps
 from app.api.compute import (
@@ -283,6 +284,43 @@ async def set_gpu_resident_device_limit(
 ):
     return await gpu_resident.set_gpu_device_limit(
         principal, str(resident_id), request.enabled, confirm_active_bookings=request.confirm_active_bookings
+    )
+
+
+class ResourceLimitsRequest(BaseModel):
+    """Shares of the whole server that its bookings divide by their GPUs. 0 does not limit that resource."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool
+    cpu_percent: Annotated[int, Field(strict=True, ge=0, le=100)]
+    memory_percent: Annotated[int, Field(strict=True, ge=0, le=100)]
+    tasks_per_gpu: Annotated[int, Field(strict=True, ge=0, le=99_999)]
+    confirm_active_bookings: StrictBool = False
+
+    @model_validator(mode="after")
+    def _useful(self):
+        # Below this a login or a container engine does not even start.
+        if any(0 < value < least for value, least in ((self.cpu_percent, 10), (self.memory_percent, 10))):
+            raise ValueError("a share is 0 or at least 10 percent")
+        if 0 < self.tasks_per_gpu < 512:
+            raise ValueError("tasks are 0 or at least 512")
+        if self.enabled and not (self.cpu_percent or self.memory_percent or self.tasks_per_gpu):
+            raise ValueError("nothing to limit")
+        return self
+
+
+@router.put("/gpu-reservations/resident-instances/{resident_id}/resource-limits")
+async def set_gpu_resident_resource_limits(
+    resident_id: UUID,
+    request: ResourceLimitsRequest,
+    principal: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident.set_resource_limits(
+        principal,
+        str(resident_id),
+        request.model_dump(exclude={"confirm_active_bookings"}),
+        confirm_active_bookings=request.confirm_active_bookings,
     )
 
 

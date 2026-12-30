@@ -152,11 +152,11 @@
 				{/snippet}
 			</CompactResourceCard>{/each}
 		{/snippet}
-		<TableShell><table>
+		<TableShell density="compact" class="iam-group-list"><table>
 			<thead><tr><TableColumnHeader view={tableView} columnKey="name" /><TableColumnHeader view={tableView} columnKey="description" /><TableColumnHeader view={tableView} columnKey="members" /><th>{t('actions')}</th></tr></thead>
 			<tbody>
 				{#each tableView.rows as group (group.id)}<tr>
-					<td><span class="font-medium">{group.name}</span>{#if group.protected}<span class="ml-2"><Pill tone="warning" size="xs">{t('protected')}</Pill></span>{/if}{#if group.sso_mapped}<span class="ml-2"><Pill tone="info" size="xs">{t('ssoMapped')}</Pill></span>{/if}</td>
+					<td><span class="font-medium [overflow-wrap:anywhere]">{group.name}</span>{#if group.protected}<span class="ml-2"><Pill tone="warning" size="xs">{t('protected')}</Pill></span>{/if}{#if group.sso_mapped}<span class="ml-2"><Pill tone="info" size="xs">{t('ssoMapped')}</Pill></span>{/if}</td>
 					<td class="max-w-80 whitespace-normal [overflow-wrap:anywhere]">{group.description || '—'}</td>
 					<td>{group.member_count}</td>
 					<td><div class="flex flex-wrap gap-2">
@@ -206,3 +206,7 @@
 		</Field>
 	</div>
 </FormModal>
+
+<style>
+	:global(.iam-group-list) table { min-width: 0; }
+</style>

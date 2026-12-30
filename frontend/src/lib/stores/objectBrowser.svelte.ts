@@ -242,8 +242,11 @@ export function createObjectBrowserStore(opts: ObjectBrowserOpts) {
 	}
 
 	// ——— API ———
+	let metaPending = $state.raw<ReturnType<typeof observe>>();
 	async function loadContainerMeta(parent?: ExperienceContext) {
+		if (!opts.token() || !opts.projectId() || !opts.containerName() || metaPending?.current()) return;
 		const observation = observe('container', 'load', parent);
+		metaPending = observation;
 		try {
 			const value = await observation.client.get<SwiftContainer>(
 				`/api/v1/object-storage/${encodeURIComponent(opts.containerName())}`,
@@ -252,8 +255,13 @@ export function createObjectBrowserStore(opts: ObjectBrowserOpts) {
 			if (!observation.current()) { experienceDiscarded(observation.ctx, 'scope_changed'); return; }
 			containerMeta = value;
 			observation.applied(containerMeta ? 'ready' : 'empty');
-		} catch {
-			if (observation.current()) { containerMeta = null; observation.applied('error'); }
+		} catch (error) {
+			if (observation.current()) {
+				if (error instanceof ApiError && [401, 403, 404].includes(error.status)) containerMeta = null;
+				observation.applied('error');
+			}
+		} finally {
+			if (metaPending === observation) metaPending = undefined;
 		}
 	}
 
@@ -1029,6 +1037,7 @@ export function createObjectBrowserStore(opts: ObjectBrowserOpts) {
 		set selectedMeta(v: SwiftObjectMeta | null) { selectedMeta = v; },
 		get loadingMeta() { return loadingMeta; },
 		get containerMeta() { return containerMeta; },
+		get containerMetaLoading() { return !!metaPending?.current(); },
 		get colWidths() { return colWidths; },
 		// user-only
 		get searchScope() { return searchScope; },

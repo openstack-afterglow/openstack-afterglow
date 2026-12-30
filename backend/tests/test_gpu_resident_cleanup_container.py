@@ -594,21 +594,26 @@ def test_cleanup_keeps_a_cluster_with_an_unrecorded_node(machine):  # noqa: F811
 
 
 # The login windows around a booking: their state and deny policies go with the management, also while they are open.
-@pytest.mark.parametrize("window", ["before", "after", "withdrawn_before"])
+@pytest.mark.parametrize("window", ["before", "after", "withdrawn_before", "capped"])
 def test_the_manual_command_ends_an_open_login_window(machine, window):  # noqa: F811
     before = snapshot(machine)
     afterglow = Afterglow(machine)
     afterglow.setup()
     booking = str(uuid4())
-    devices = "none" if window != "after" else ""
-    assert afterglow.access("grant", "alice", booking, LATER, "", devices, key="alice") == 0
+    devices = {"after": "", "capped": "off"}.get(window, "none")
+    caps = "1/2/50/50/1000" if window == "capped" else ""
+    assert afterglow.access("grant", "alice", booking, LATER, "", devices, caps, key="alice") == 0
     if window == "after":
         assert afterglow.access("post", "alice", booking, LATER, "all", key="alice") == 0
     if window == "withdrawn_before":
         assert afterglow.access("revoke", "alice", booking, "all", "pre") == 0
     else:
         assert machine.works("alice", "alice")
-        assert "afterglow-gpu-limit" in machine.shell("ls /etc/systemd/system")
+        if caps:
+            assert "41-afterglow-resources.conf" in machine.shell("ls /etc/systemd/system/user-*.slice.d")
+            assert "50-MemoryMax.conf" in machine.shell("ls /run/systemd/system.control/user-*.slice.d")
+        else:
+            assert "afterglow-gpu-limit" in machine.shell("ls /etc/systemd/system")
 
     command = cleanup.manual_command(OWN, own=1, public_key=afterglow.key)
     done = machine.ssh("person1", "people", "bash -s", stdin=command)

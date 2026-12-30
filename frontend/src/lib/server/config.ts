@@ -121,6 +121,7 @@ export function loadPublicSiteConfig(): PublicSiteConfig {
 		const chat = (toml.chat ?? {}) as Record<string, unknown>;
 		const mcp = (toml.mcp ?? {}) as Record<string, unknown>;
 		const experience = (toml.experience ?? {}) as Record<string, unknown>;
+		const networkTraffic = (toml.network_traffic ?? {}) as Record<string, unknown>;
 
 		_cached = {
 			site_name: String(app.site_name ?? DEFAULTS.site_name),
@@ -143,6 +144,7 @@ export function loadPublicSiteConfig(): PublicSiteConfig {
 				waygate: Boolean(services.waygate ?? false),
 				chat: Boolean(services.chat ?? false),
 				mcp: Boolean(services.mcp ?? false),
+				network_traffic: networkTraffic.enabled === true,
 			},
 			runtime: {
 				api_base: deriveBrowserApiBase(app),

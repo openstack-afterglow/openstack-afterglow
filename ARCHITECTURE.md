@@ -674,6 +674,14 @@ graph LR
 
 의존 방향은 화면이 OpenStack SDK를 직접 부르지 않고 `frontend → FastAPI → service adapter/OpenStack`로 흐르는 것을 기준으로 한다. Lumen의 model/tool/provider 실행과 공개 ID의 내부 route 해석, Drover의 job/operation worker, Waygate의 gateway state, Palimpsest Hub의 SQL/blob은 이 저장소의 code map에 들어오지 않는다.
 
+## Issues #211–#212: section reads and public guides
+
+Administrator DB detail retains same-owner detail and independent tab snapshots across transient read errors; removal or authorization loss invalidates the affected snapshot. Object-browser bucket summaries have their own in-flight read, separate from file and trash inventory; trash fences results by owner and request order. Phone DB and settings destinations use selectors instead of wide tab strips. No API, schema, dependency or deployment changes.
+
+Volume detail and snapshots have independent request generations; transient failures preserve a settled section only in the same owner scope. IAM group members render independently of the candidate directory, and add stays locked when either source is unverified. Infrastructure settings apply runtime and policy reads separately, retaining the last values on transient failures while locking writes to the failed section. Notification quota and announcement history run in separate lanes fenced by the logical login. Chat starts individual first-paint reads and reconciles durable conversation rows without waiting for active-run recovery; late recovery cannot override a newer selection. The BFF bootstrap endpoint remains unchanged.
+
+The public service reader derives the availability of the instance-traffic guide from server-provided `siteConfig.services.network_traffic`, which defaults off and reads the existing boolean `[network_traffic].enabled` from TOML during SSR. The same filtered catalog serves both navigation and direct service/article routes, so no guide is published without explicit enablement. Topology and shared-storage content use the existing bilingual reader.
+
 ## Runtime flows
 
 ### Bklit 수치 시각화 경계
@@ -1130,6 +1138,8 @@ IAM resource monitoring은 domain aggregate, project native quota/usage와 inven
 **상주 예약 GPU 장치 제한.** 관리자가 인스턴스별로 명시적으로 켜기 전에는 기존·신규 인스턴스 모두 기본 꺼짐이다. 제한을 적용한 적 없는 활성 계정의 OFF 조정은 정책이나 작업을 건드리지 않는다. 기존 제한을 끄면 장치 정책과 작업 등록 차단만 해제하며 실행 중인 프로세스는 종료하지 않는다. 활성 예약이나 SSH 접근 부여 중인 예약이 있을 때 OFF→ON PUT은 `confirm_active_bookings: true`를 요구한다. 설정 변경과 접근 부여의 선점은 같은 상주 인스턴스 행 잠금으로 직렬화하며, 선점 전에 설정이 바뀌면 다음 워커 주기에 다시 읽는다. 관리 UI는 현재 예약 계정에 미치는 영향을 9개 로케일의 확인 대화상자에 표시한다. `gpu_resident_access_guest`가 계정 접근 개방 전에 `gpu_resident_limit_guest`의 NVIDIA PCI→minor 매핑 및 systemd cgroup v2 정책을 확인한다. 대상은 root가 기록한 예약 UID의 `user-UID.slice`이며 PTY·기본 의사 장치·TUN과 필요한 NVIDIA 노드만 허용하고 nvidia-caps·modeset·DRM은 허용하지 않는다. cron·at의 예약 계정 등록을 차단하고, 밖에서 실행되는 프로세스와 sudo·컨테이너 서비스 등 알려진 우회를 보고한다. 워커가 활성 예약을 재조정하며 최초 제한·장치 변경 시에는 제한이 적용·검증된 뒤에만, 기존 GPU 파일 핸들을 남기지 않도록 그 계정의 프로세스와 cron·at·linger를 정리한다(적용에 실패하면 아무것도 종료하지 않는다). 재부팅 시에는 디스크에 남긴 기본 차단 규칙으로 이전 장치 번호를 거부한다. 부팅 훅이 저장된 PCI 위치의 현재 minor를 확인하고 해당 슬라이스에만 런타임 허용 목록을 적용한다. 관리자가 추가한 장치 접근/실행 위임을 완전히 탐지한다는 계약은 아니다.
 
 **예약 SSH 유예의 게스트 단계.** 예약 계정 스크립트의 내부 `none` grant는 계산 권한을 받은 적이 없는 현재 예약에만 적용한다. 상주 인스턴스의 선택적 GPU 장치 제한 설정과 별개로, 해당 UID 슬라이스에서 NVIDIA 제어·UVM을 포함한 GPU 장치 접근을 차단하고 슬라이스 내부에서 검증한다. 검증 또는 알려진 우회 검사에 실패하면 키 로그인을 열지 않는다. 일반 계산 grant는 장치 정책을 바꾸기 전에 유예 표시를 제거한다. 종료 시 `post`는 같은 차단을 적용한 뒤 `end_audit release`로 이미 열린 GPU 핸들·매핑을 가진 프로세스를 종료하고, 확인된 경우에만 `<user>.post` 표시와 함께 로그인을 다시 연다. `<user>.ending` 표시가 있는 예약은 다시 계산 권한을 받을 수 없다. `sync`는 `post:` 항목마다 차단을 다시 검증하고 실패하면 계정을 닫는다. 중단된 실행이 남긴 cgroup freeze는 계정 종료 시 해제한다.
+
+**상주 예약 CPU·메모리 제한.** `instance_request.resource_limits`(서버별, 기본 꺼짐)가 켜지면 `gpu_resident_resource_guest`가 예약 계정의 `user-UID.slice`에 `CPUQuota`·`MemoryMax`·`MemorySwapMax`·`TasksMax`를 예약 GPU 비율로 적용하고, slice 안에서 커널 값을 읽어 확인한다. 이전 값은 root 전용 기록에 남겨 회수 때 되돌린다. 프로세스 종료·`daemon-reload`·재부팅은 없으며, 적용 실패는 접근 개방을 막지 않고 상태로만 알린다. cron·at 거부 항목은 GPU 장치 제한과 공유하므로 둘 다 풀릴 때 지운다. 디스크는 제한하지 않는다. 상세: `docs/resident-resource-limits.md`.
 
 `GpuResidentInstance.instance_request.gpu_device_limit_enabled`는 기본 활성인 매니저 설정이고, `GpuReservation.instance_request`의 내부 관측치는 활성 예약 소유자에게만 공개한다. 정책에 동의했다는 설정과 게스트가 반환한 확인 결과는 독립적이다. 미지원은 기존 SSH 동작을 유지하고 오래되거나 누락된 관측은 알 수 없음으로 표기한다. DB 마이그레이션이나 자동 재부팅은 없다.
 
@@ -2832,9 +2842,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a2f8d9b9ea11abeafe8e5c20d9d689385f651afdde9a363987e30f39a256ce0c",
-  "reviewed_at": "2026-12-30T10:59:16Z",
-  "summary": "Release 1.58.46: Lumen usage limit notifications"
+  "source_sha256": "9b84d4d87ea00fb688de1b1f51217df254e8002f69689c122eb0308286929a1c",
+  "reviewed_at": "2026-12-30T13:59:09Z",
+  "summary": "Release 1.58.47: per-booking CPU and memory limits (off), section loading, guides"
 }
 ```
 <!-- architecture-review:end -->

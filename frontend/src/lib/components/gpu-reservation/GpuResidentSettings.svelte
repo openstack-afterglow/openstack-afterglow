@@ -16,6 +16,7 @@
 	import ExternalServerReboot from './ExternalServerReboot.svelte';
 	import ReservationGuestTools from './ReservationGuestTools.svelte';
 	import ResidentPowerAction from './ResidentPowerAction.svelte';
+	import ResidentResourceLimits from './ResidentResourceLimits.svelte';
 
 	let { residentId }: { residentId: string } = $props();
 	const scope = createPrivateViewScope();
@@ -128,6 +129,13 @@
 				</div>
 				<p class="mt-2 text-sm text-ink-2">{t('deviceLimit.help')}</p>
 			</Card>
+			{#if resident.resource_limits}
+				<ResidentResourceLimits {residentId} limits={resident.resource_limits} status={resident.resource_limit_status}
+					onchanged={(limits) => {
+						// What the guest said before belongs to the previous setting.
+						if (resident) resident = { ...resident, resource_limits: limits, resource_limit_status: undefined };
+					}} />
+			{/if}
 			<Card surface="base"><dl><ReservationGuestTools tools={resident.guest_tools ?? { state: 'unknown', retry_at: null }} /></dl></Card>
 		{/key}
 	{:else}

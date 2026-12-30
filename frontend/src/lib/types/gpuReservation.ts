@@ -75,6 +75,21 @@ export interface GpuDeviceLimit {
 	observed_at: string | null;
 }
 
+export interface BookingResourceLimit extends GpuDeviceLimit {
+	/** 100 is one CPU. Null: not limited. */
+	cpu_percent: number | null;
+	memory_mib: number | null;
+	tasks: number | null;
+}
+
+/** Shares of the whole server that its bookings divide by their GPUs; 0 does not limit that resource. */
+export interface ResidentResourceLimits {
+	enabled: boolean;
+	cpu_percent: number;
+	memory_percent: number;
+	tasks_per_gpu: number;
+}
+
 export interface SessionEndProcess { pid: number; name: string }
 export interface SessionEndReport {
 	clean: boolean;
@@ -126,6 +141,7 @@ export interface GpuReservation {
 	login_window?: BookingLoginWindow | null;
 	ssh_access?: ReservationSshAccess | null;
 	gpu_device_limit?: GpuDeviceLimit | null;
+	resource_limit?: BookingResourceLimit | null;
 	session_end_status?: 'checking' | 'login_open' | 'ended' | null;
 	session_end_report?: SessionEndReport | null;
 	/** The caller's own active booking, once it was extended. */
@@ -398,7 +414,11 @@ export interface BookingQuotaUsage {
 
 export type ResidentSettings = Pick<ResidentInstance,
 	'resident_id' | 'name' | 'management' | 'status' | 'capabilities' | 'power' | 'gpu_device_limit_enabled' | 'guest_tools'
-> & { reboot_allowed: boolean | null };
+> & {
+	reboot_allowed: boolean | null;
+	resource_limits?: ResidentResourceLimits;
+	resource_limit_status?: { active: number; enforced: number; unknown: number; reasons: string[] };
+};
 
 export interface BookingQuotaSettings {
 	default_limit: number | null;

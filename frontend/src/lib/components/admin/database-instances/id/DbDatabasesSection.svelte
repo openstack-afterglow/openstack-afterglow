@@ -20,6 +20,7 @@
 		onDelete,
 		canMutate = true,
 		loadError = '',
+		loading = false,
 	}: {
 		databases: DbDatabase[];
 		deletingDb: string | null;
@@ -29,6 +30,7 @@
 		onDelete: (name: string) => Promise<void>;
 		canMutate?: boolean;
 		loadError?: string;
+		loading?: boolean;
 	} = $props();
 
 	let showForm = $state(false);
@@ -77,11 +79,12 @@
 	<div class="mb-3 space-y-3">
 		<TableControls {view} id="admin-database-databases-search" label={tc('table.search')} bind:search class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
-	{#if loadError}
-		<p role="alert" class="text-state-danger-text text-sm">{loadError}</p>
-	{:else if view.rows.length === 0}
+	{#if loadError}<p role="alert" class="text-state-danger-text text-sm">{loadError}</p>{/if}
+	{#if loading}
+		<LoadingState variant="surface" />
+	{:else if view.rows.length === 0 && !loadError}
 		<div class="text-ink-2 text-xs">{databases.length ? tc('table.noMatches') : tr('databases.empty')}</div>
-	{:else}
+	{:else if view.rows.length > 0}
 		<ResponsiveTable>
 			{#snippet cards()}
 				{#each view.rows as db}
@@ -97,8 +100,8 @@
 				{#if canMutate}<span>{tr('labels.actions')}</span>{/if}
 			</div>
 			{#each view.rows as db}
-				<div class="flex items-center justify-between py-1.5 border-b border-line/50">
-					<span class="text-ink-0 text-sm font-medium">{db.name}</span>
+				<div class="flex items-center justify-between gap-2 py-1.5 border-b border-line/50">
+					<span class="min-w-0 break-all text-ink-0 text-sm font-medium">{db.name}</span>
 					{#if canMutate}
 					<button onclick={() => onDelete(db.name)} disabled={deletingDb === db.name}
 						class="text-red-400 hover:text-red-300 disabled:text-ink-3 text-xs px-2 py-0.5 rounded border border-red-900 hover:border-red-700 transition-colors">

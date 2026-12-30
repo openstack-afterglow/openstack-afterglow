@@ -525,6 +525,7 @@
 	"PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/display-name",
 	"PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/gpu-device-limit",
 	"PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/power",
+	"PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/resource-limits",
 	"PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/vpn",
 	"PUT /api/v1/gpu-reservations/resident-protection",
 	"PUT /api/v1/gpu-reservations/resident/{reservation_id}",

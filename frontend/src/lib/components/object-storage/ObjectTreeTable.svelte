@@ -83,15 +83,15 @@
    {#each s.treeRows as row (row.obj.name)}
     <div class="min-w-0 space-y-1">
      {#if row.isDir}
-      {#if !row.fullPath && (s.filterText.length === 0 || s.searchScope === 'expanded')}<button onclick={() => s.toggleExpand(row.obj.name)} aria-busy={row.isLoading} class="min-h-11 px-2 text-xs text-ink-2">{#if row.isLoading}<LoadingState variant="control" label={commonT('state.loading')} />{:else}{row.isExpanded ? t('views.treeTable.collapse') : t('views.treeTable.expand')}{/if} · {s.baseName(row.obj.name)}</button>{/if}
+      {#if !row.fullPath && (s.filterText.length === 0 || s.searchScope === 'expanded')}<button onclick={() => s.toggleExpand(row.obj.name)} aria-busy={row.isLoading} class="min-h-11 max-w-full px-2 text-xs text-ink-2 [overflow-wrap:anywhere]">{#if row.isLoading}<LoadingState variant="control" label={commonT('state.loading')} />{:else}{row.isExpanded ? t('views.treeTable.collapse') : t('views.treeTable.expand')}{/if} · {s.baseName(row.obj.name)}</button>{/if}
       <ObjectFolderCard obj={row.obj} fullPath={row.fullPath || row.depth > 0} selectable={!row.contextOnly} />
      {:else}<ObjectFileCard obj={row.obj} fullPath={row.fullPath || row.depth > 0} compact />{/if}
     </div>
    {/each}
    {/if}
   {/snippet}
-	<div class="min-w-0 max-w-full overflow-x-auto" role="region" tabindex="0" aria-label={t('browser.files')}>
-		<table class="w-full min-w-[72rem] text-sm table-fixed" bind:this={tableRef}>
+	<div class="min-w-0 max-w-full">
+		<table class="w-full text-sm table-fixed [overflow-wrap:anywhere]" bind:this={tableRef}>
 			<colgroup>
 				<col style="width: 2.5rem" />
 				<col style="width: {s.colWidths.name}%" />
@@ -102,7 +102,7 @@
 			</colgroup>
 			<thead>
 				<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
-					<th class="py-3 px-4 w-10">
+					<th class="py-3 px-2 w-10">
 						<SelectionCheckbox
 							checked={s.visibleSelectedCount > 0 && s.visibleSelectedCount === s.visibleObjectCount}
 							indeterminate={s.visibleSelectedCount > 0 && s.visibleSelectedCount < s.visibleObjectCount}
@@ -152,7 +152,7 @@
 							else s.toggleSelect(obj.name);
 						}}
 					>
-						<td class="py-3 px-4">
+						<td class="py-3 px-2">
 							<SelectionCheckbox
 								checked={!row.contextOnly && s.selected.has(obj.name)}
 								disabled={row.contextOnly || s.bulkDeleting || s.bulkMoving}
@@ -161,7 +161,7 @@
 							/>
 						</td>
 						<td class="py-3 px-4">
-							<div class="flex items-center gap-2.5" style="padding-left: {row.depth * 16}px">
+							<div class="flex items-center gap-2.5" style="padding-left: min({row.depth * 16}px, 20%)">
 								{#if isDir && !row.fullPath && (s.filterText.length === 0 || s.searchScope === 'expanded')}
 									<button
 										onclick={(e) => { e.stopPropagation(); s.toggleExpand(obj.name); }}
@@ -182,21 +182,21 @@
 								{/if}
 								<FileIcon name={obj.name} contentType={obj.content_type} {isDir} />
 								{#if isDir && !row.fullPath}
-									<button onclick={() => s.navigatePrefix(obj.name)} class="text-ink-0 hover:text-indigo-300 text-left truncate max-w-md font-medium hover:underline">{rowLabel}</button>
+									<button onclick={() => s.navigatePrefix(obj.name)} class="text-ink-0 hover:text-indigo-300 text-left min-w-0 [overflow-wrap:anywhere] font-medium hover:underline">{rowLabel}</button>
 								{:else}
-									<button onclick={() => s.showMeta(obj.name)} class="text-ink-1 hover:text-ink-0 text-left truncate max-w-md hover:underline {row.fullPath ? 'font-mono text-xs' : ''}">{rowLabel}</button>
+									<button onclick={() => s.showMeta(obj.name)} class="text-ink-1 hover:text-ink-0 text-left min-w-0 [overflow-wrap:anywhere] hover:underline {row.fullPath ? 'font-mono text-xs' : ''}">{rowLabel}</button>
 								{/if}
 							</div>
 						</td>
-						<td class="py-3 px-4 text-ink-2 whitespace-nowrap">
+						<td class="py-3 px-4 text-ink-2 ">
 							{isDir ? t('views.treeTable.unavailable') : formatObjectSize(obj.bytes)}
 						</td>
-						<td class="py-3 px-4 text-ink-2 text-xs whitespace-nowrap" title={isDir ? t('views.treeTable.folderTitle') : obj.content_type || t('views.treeTable.unavailable')}>
+						<td class="py-3 px-4 text-ink-2 text-xs " title={isDir ? t('views.treeTable.folderTitle') : obj.content_type || t('views.treeTable.unavailable')}>
 							{isDir ? t('views.treeTable.folder') : shortContentType(obj.content_type)}
 						</td>
-						<td class="py-3 px-4 text-ink-2 text-xs whitespace-nowrap">{isDir ? t('views.treeTable.unavailable') : formatDate(obj.last_modified)}</td>
+						<td class="py-3 px-4 text-ink-2 text-xs ">{isDir ? t('views.treeTable.unavailable') : formatDate(obj.last_modified)}</td>
 						<td class="py-3 px-4 text-right">
-							<div class="flex items-center justify-end gap-0.5 transition-opacity {downloadPreparing ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}">
+							<div class="flex flex-wrap items-center justify-end gap-0.5 transition-opacity {downloadPreparing ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}">
 								{#if !isDir && s.isPreviewable(obj.content_type)}
 									<button onclick={() => s.openPreview(obj)} title={t('views.treeTable.preview')} class="p-1.5 text-ink-2 hover:text-ink-0 hover:bg-surface-selected rounded transition-colors">
 										<svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M10 12a2 2 0 100-4 2 2 0 000 4z"/><path fill-rule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd"/></svg>

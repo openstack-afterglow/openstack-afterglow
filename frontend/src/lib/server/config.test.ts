@@ -80,6 +80,13 @@ describe('loadPublicSiteConfig fallback', () => {
 		return loadPublicSiteConfig();
 	}
 
+	it.each([['true', true], ['false', false], ['"true"', false], ['', false]])(
+		'only exposes instance traffic guides for a boolean opt-in (%s)', async (value, expected) => {
+			const config = await loadWithToml(value ? `[network_traffic]\nenabled = ${value}\n` : '[app]\n');
+			expect(config.services.network_traffic).toBe(expected);
+		},
+	);
+
 	it('publishes an explicit bare-origin MCP URL as the exact root resource', async () => {
 		const config = await loadWithToml('[mcp]\npublic_url = "https://MCP.example.test/"\n');
 

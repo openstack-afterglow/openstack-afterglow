@@ -100,6 +100,21 @@ describe('AdminResourcePoliciesPanel', () => {
 		put.mockResolvedValue({ key: 'builder.flavor', resource_id: 'flavor-1', resource_name: 'CPU build' });
 	});
 
+	it('shows runtime settings before policies and retains them on a transient refresh failure', async () => {
+		const baseGet = get.getMockImplementation()!;
+		const policies = Promise.withResolvers<unknown>();
+		get.mockImplementation((path: string) => path.endsWith('/resource-policies') ? policies.promise : baseGet(path));
+		render(AdminResourcePoliciesPanel, { token: 'token', projectId: 'admin-project' });
+		await screen.findByDisplayValue('v1.32.0+k3s1');
+		policies.resolve(await baseGet('/api/v1/admin/resource-policies'));
+		const refresh = screen.getByRole('button', { name: t('branding.refresh') }) as HTMLButtonElement;
+		await waitFor(() => expect(refresh.disabled).toBe(false));
+		get.mockImplementation((path: string) => path.endsWith('/runtime-settings') ? Promise.reject(new ApiError(503, 'runtime unavailable')) : baseGet(path));
+		await fireEvent.click(refresh);
+		await screen.findByText(t('policies.runtimeLoadFailedDetail', { message: 'runtime unavailable' }));
+		expect(screen.getByDisplayValue('v1.32.0+k3s1')).toBeTruthy();
+	});
+
 	it.each(['stale', 'unavailable'] as const)('retains edit semantics for an actually returned local policy whose state is %s', async (state) => {
 		const baseGet = get.getMockImplementation()!;
 		get.mockImplementation(async (path: string, ...rest: unknown[]) => {
