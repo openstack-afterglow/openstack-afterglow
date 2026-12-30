@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **인스턴스 트래픽** 화면을 추가했습니다(#207). 송수신량, 패킷, 연결 시도, IPv4/IPv6, 프로토콜, 포트·서비스, 상대 IP, 국가, 응답 없는 연결과 재설정(RST)을 인스턴스별·네트워크별로 봅니다. 패킷 헤더만 노드에서 집계하며 패킷 내용은 읽지 않습니다. 멤버는 자기 프로젝트의 인스턴스만 보고, 시스템 관리자의 열람은 사유와 함께 대상 프로젝트에 공개됩니다. 기본값은 꺼짐이며 컴퓨트 노드에 수집기를 설치해야 합니다. [운영 안내](docs/network-traffic.md)
+- New **Instance traffic** pages (#207): volume, packets, connection attempts, IPv4/IPv6, protocols, ports and services, peer addresses, countries, unanswered connections and resets, per instance and per network. Nodes count packet headers only; packet contents are never read. Members see their own project's instances, and an administrator's view is recorded with its reason for the project to see. Off by default; compute nodes need the collector. [Operations guide](docs/network-traffic.md)
+
 ## [1.58.43] - 2026-12-30 (UTC)
 
 ### Removed

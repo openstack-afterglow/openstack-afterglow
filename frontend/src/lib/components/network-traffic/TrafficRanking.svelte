@@ -36,8 +36,10 @@
 
 {#snippet content(row: RankingRow)}
 	<span class="line">
-		<span class="name" class:mono={mono && !row.rest} title={row.label}>{row.label}</span>
-		{#if row.detail}<span class="detail" title={row.detail}>{row.detail}</span>{/if}
+		<span class="text">
+			<span class="name" class:mono={mono && !row.rest} title={row.label}>{row.label}</span>
+			{#if row.detail}<span class="detail" title={row.detail}>{row.detail}</span>{/if}
+		</span>
 		<span class="value">{row.text}</span>
 		<span class="share">{formatShare(row.value, total)}</span>
 	</span>
@@ -71,9 +73,11 @@
 	li > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 	li > button[aria-pressed='true'] { background: var(--color-surface-sunken); box-shadow: inset 0 0 0 1px var(--color-accent); }
 	.line { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; margin-bottom: 0.1875rem; font-size: var(--type-support); }
-	.name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-0); }
-	.mono { font-family: var(--font-mono); }
-	.detail { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-2); }
+	/* A detail that does not fit beside a long address or name takes the next line instead of becoming "…". */
+	.text { display: flex; flex: 1 1 0; flex-wrap: wrap; column-gap: 0.5rem; min-width: 0; }
+	.name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-0); }
+	.mono { font-family: var(--font-mono); white-space: normal; overflow-wrap: anywhere; } /* An address is only useful whole. */
+	.detail { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-2); }
 	.value { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; color: var(--color-ink-0); }
 	.share { flex: none; min-width: 3rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--color-ink-2); }
 	.rest .name { color: var(--color-ink-2); }

@@ -108,7 +108,7 @@
 			{ key: 'unanswered', label: t('cards.unanswered'), color: 'var(--color-chart-5)' },
 			{ key: 'resets', label: t('connections.resets'), color: 'var(--color-chart-3)', dashed: true },
 		],
-		formatValue: formatCount, formatAxisTime: at => axisTime(at / 1000, range), formatTime: at => fullTime(at / 1000), timeTickCount: 4,
+		formatValue: formatCount, formatAxisTime: at => axisTime(at / 1000, range), formatTime: at => fullTime(at / 1000),
 	});
 
 	const row = (key: string, label: string, numbers: TrafficNumbers, detail?: string): RankingRow => ({ key, label, detail, value: sumBytes(numbers), text: formatBytes(sumBytes(numbers)) });
