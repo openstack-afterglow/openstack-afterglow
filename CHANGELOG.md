@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 상주 서버 설정에서 **예약별 CPU·메모리 제한**을 켤 수 있습니다(#214, 기본 꺼짐). 예약한 GPU 수에 비례해 CPU·메모리·프로세스 수의 상한을 두며, rootless Docker 컨테이너도 포함됩니다. 예약자는 접속 정보에서 상한과 확인 상태를 봅니다. 디스크 사용량은 제한하지 않습니다. [동작과 한계](docs/resident-resource-limits.md)
+- Resident server settings can now turn on **CPU and memory limits per booking** (#214, off by default). CPU, memory and process counts are capped in proportion to the booked GPUs, rootless Docker containers included. The connection details of a booking show the limits and whether the server confirmed them. Disk usage is not limited. [Behaviour and limits](docs/resident-resource-limits.md)
+
 ## [1.58.45] - 2026-12-30 (UTC)
 
 ### Added

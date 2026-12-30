@@ -1069,6 +1069,8 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 제한을 적용한 적 없는 인스턴스의 활성 예약에는 업그레이드만으로 장치 정책을 쓰거나 실행 중인 프로그램, crontab, at 작업, linger를 건드리지 않습니다. 적용 후 끄면 다음 점검에서 실행 중인 프로그램을 종료하지 않고 장치 정책과 작업 등록 차단을 해제합니다. 앞서 삭제된 작업은 복원되지 않습니다.
 
+`PUT /api/v1/gpu-reservations/resident-instances/{resident_id}/resource-limits`는 예약별 CPU·메모리·프로세스 상한을 정합니다. 도메인 매니저만 호출할 수 있고 기본값은 꺼짐입니다. 요청은 `{"enabled": true, "cpu_percent": 100, "memory_percent": 90, "tasks_per_gpu": 8192}`이며, 비율은 `0`(제한 없음) 또는 10~100, `tasks_per_gpu`는 `0` 또는 512~99999입니다. 활성 예약이 있을 때 켜거나 값을 바꾸려면 `confirm_active_bookings: true`가 필요합니다(없으면 `409` `gpu_resident_resource_limit_confirmation_required`). 활성 예약의 소유자에게는 `resource_limit`(`state`, `reason`, `ways`, `cpu_percent`(100이 CPU 1개), `memory_mib`, `tasks`, `observed_at`)이 반환됩니다. 서버 설정 응답에는 `resource_limits`와 `resource_limit_status`가 있습니다. [동작과 한계](../resident-resource-limits.md)
+
 활성 예약의 소유자에게는 `gpu_device_limit`이 반환됩니다. `state`는 `enforced`, `not_enforced`, `unknown`이며, `reason`은 안정적인 원인 코드 또는 `null`, `ways`는 탐지된 우회 경로 코드 배열(`sudo`, `docker` 등), `observed_at`은 UTC 시각 또는 `null`입니다. 5분이 지난 관측이나 설정 변경 전의 관측은 `unknown`입니다. 환경변수는 장치 제한을 적용할 수 없는 게스트나 매니저가 끈 인스턴스에서도 유지됩니다.
 
 게스트가 systemd·cgroup v2·물리 NVIDIA 장치 매핑을 지원하는 경우 예약 계정의 `user-UID.slice`만 제한합니다. GPU minor는 `/proc/driver/nvidia/gpus`에서 찾으며 DRM·modeset·nvidia-caps는 허용하지 않습니다. 사용자 cron·at을 차단하며 계정 밖에서 실행을 위임할 수 있는 시스템 서비스나 특권 계정은 신뢰 경계 밖입니다. cgroup 필터는 장치를 여는 동작을 막지만, 다른 프로세스가 이미 연 장치 파일 디스크립터를 전달하는 경우나 GPU 대리 서비스까지 격리하는 것은 아닙니다. 기존의 열린 장치 파일을 회수하기 위해, 최초 적용과 장치 재매핑에서 제한이 적용·검증된 뒤에만 해당 예약 계정의 작업을 종료합니다(crontab·at·linger 삭제 포함, 켤 때 활성 상태인 예약도 포함). 적용에 실패하면 아무것도 종료하지 않습니다.
