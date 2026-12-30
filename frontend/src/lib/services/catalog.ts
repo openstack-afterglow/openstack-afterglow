@@ -4,6 +4,7 @@ import { instances } from './instances';
 import { k3s } from './k3s';
 import { mcp } from './mcp';
 import { networks } from './networks';
+import { sharedStorage } from './sharedStorage';
 import { volumes } from './volumes';
 
 export type TutorialLocale = 'ko' | 'en';
@@ -26,6 +27,7 @@ interface TutorialService {
 const SERVICES = [
 	{ id: 'instances', name: { ko: '인스턴스', en: 'Instances' }, pages: instances },
 	{ id: 'volumes', name: { ko: '볼륨', en: 'Volumes' }, pages: volumes },
+	{ id: 'shared-storage', name: { ko: '공유 저장소', en: 'Shared storage' }, pages: sharedStorage },
 	{ id: 'networks', name: { ko: '네트워크', en: 'Networks' }, pages: networks },
 	{ id: 'k3s', name: { ko: 'k3s 클러스터', en: 'k3s clusters' }, pages: k3s },
 	{ id: 'mcp', name: { ko: '외부 AI 연결 (MCP)', en: 'External AI access (MCP)' }, pages: mcp },

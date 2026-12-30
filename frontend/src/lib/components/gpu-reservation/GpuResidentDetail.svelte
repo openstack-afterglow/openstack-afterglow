@@ -253,6 +253,9 @@
 					<ResidentVolumeLoans residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId}
 						instanceProjectId={resident.project_id} projects={$auth.availableProjects} />
 					<ResidentSharedVolumes residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
+				{:else if !leaving}
+					<p class="text-sm text-ink-2">{t('shared.external')}
+						<a class="text-accent underline" href="/services/shared-storage/concepts#unsupported">{t('shared.learn')}</a></p>
 				{/if}
 			{/key}
 		{/if}

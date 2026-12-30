@@ -239,6 +239,7 @@
   <PageHeader breadcrumb={t('page.breadcrumb')} title={ctrl.loading || ctrl.error ? t('page.title') : t('page.titleWithCount', { title: t('page.title'), count: ctrl.volumes.length })}>
     {#snippet actions()}
       <TutorialStartButton tour="volume" />
+      <TutorialStartButton tour="volume-clone" compactOnMobile />
       <Button dataTour="volume-create-open" onclick={() => ctrl.showModal = true} variant="primary">{t('page.create')}</Button>
       <Button variant="outline" disabled={!$canWrite} onclick={() => ctrl.openTransferModal('', '', 'receive')}>{t('transferModal.receiveTitle')}</Button>
       <Button variant="outline" disabled={!$canWrite} onclick={() => ctrl.openTransferModal('', '', 'list')}>{t('transferModal.listTitle')}</Button>

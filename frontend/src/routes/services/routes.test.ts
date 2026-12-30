@@ -19,7 +19,7 @@ describe('public service tutorials', () => {
 
 	it.each(['ko', 'en'] as const)('keeps navigation, ordered pages and outlines aligned in %s', async (locale) => {
 		const services = getTutorialServices(locale);
-		expect(services.map(({ id }) => id)).toEqual(['instances', 'volumes', 'networks', 'k3s', 'mcp', 'hpc']);
+		expect(services.map(({ id }) => id)).toEqual(['instances', 'volumes', 'shared-storage', 'networks', 'k3s', 'mcp', 'hpc']);
 		for (const service of services) expect(service.pages.map(({ slug }) => slug)).toEqual(order);
 		for (const [serviceIndex, service] of services.entries()) for (const [index, slug] of order.entries()) {
 			const result = await loadArticle({ params: { service: service.id, slug }, parent: async () => ({ services, docsLocale: locale }) } as Parameters<typeof loadArticle>[0]);

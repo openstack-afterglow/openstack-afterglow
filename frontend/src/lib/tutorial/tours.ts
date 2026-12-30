@@ -32,6 +32,7 @@ export const TOUR_IDS = [
 	'gpu-resident-create',
 	'gpu-volume',
 	'volume',
+	'volume-clone',
 	'buckets',
 	'secrets',
 	'volume-backups',
@@ -145,6 +146,7 @@ const TOUR_META: Record<TourId, { label: string; summary: string }> = {
 	'gpu-reservation': { get label() { return t('tours.gpuReservation.label'); }, get summary() { return t('tours.gpuReservation.summary'); } },
 	'gpu-resident-create': { get label() { return t('tours.gpuResidentCreate.label'); }, get summary() { return t('tours.gpuResidentCreate.summary'); } },
 	'gpu-volume': { get label() { return t('tours.gpuVolume.label'); }, get summary() { return t('tours.gpuVolume.summary'); } },
+	'volume-clone': { get label() { return t('tours.volumeClone.label'); }, get summary() { return t('tours.volumeClone.summary'); } },
 	volume: { get label() { return t('tours.volume.label'); }, get summary() { return t('tours.volume.summary'); } },
 	buckets: { get label() { return t('tours.buckets.label'); }, get summary() { return t('tours.buckets.summary'); } },
 	secrets: { get label() { return t('tours.secrets.label'); }, get summary() { return t('tours.secrets.summary'); } },
@@ -310,6 +312,34 @@ function volumeSteps(): TourStep[] {
 			element: '[data-tour="volume-list"]',
 			get title() { return t('tours.volume.step3.title'); },
 			get description() { return t('tours.volume.step3.description'); },
+		},
+	];
+}
+
+/** One copy per server instead of one volume for all of them. */
+function volumeCloneSteps(): TourStep[] {
+	return [
+		{
+			element: '[data-tour="volume-list"]',
+			route: '/dashboard/volumes',
+			waitTimeoutMs: 20000,
+			get title() { return t('tours.volumeClone.step1.title'); },
+			get description() { return t('tours.volumeClone.step1.description'); },
+			advanceOn: 'click',
+			advanceElement: '[data-tour="volume-clone-open"]',
+		},
+		{
+			element: '[data-tour="volume-clone-form"]',
+			get title() { return t('tours.volumeClone.step2.title'); },
+			get description() { return t('tours.volumeClone.step2.description'); },
+			advanceOn: 'click',
+			advanceElement: '[data-tour="volume-clone-submit"]',
+			cancelElement: '[data-tour="volume-clone-cancel"]',
+		},
+		{
+			element: '[data-tour="volume-list"]',
+			get title() { return t('tours.volumeClone.step3.title'); },
+			get description() { return t('tours.volumeClone.step3.description'); },
 		},
 	];
 }
@@ -859,6 +889,7 @@ const STEP_BUILDERS: Record<TourId, () => TourStep[]> = {
 	'gpu-resident-create': gpuResidentCreateSteps,
 	'gpu-volume': gpuVolumeSteps,
 	volume: volumeSteps,
+	'volume-clone': volumeCloneSteps,
 	drover: droverSteps,
 	buckets: bucketSteps,
 	secrets: secretSteps,
