@@ -8,12 +8,10 @@
 		SHUTDOWN: 'text-ink-2'
 	};
 
-	let { instance }: { instance: DbInstance } = $props();
+	let { instance, fallbackName = '' }: { instance: DbInstance | null; fallbackName?: string } = $props();
 </script>
 
-<div class="flex items-start justify-between mb-2 min-w-0">
-	<div class="min-w-0">
-		<h1 class="break-all text-xl font-bold text-ink-0">{instance.name}</h1>
-		<span class="text-xs font-medium {statusColor[instance.status] ?? 'text-ink-2'}">{instance.status}</span>
-	</div>
+<div class="flex min-w-0 flex-wrap items-baseline gap-x-2">
+	<h1 class="min-w-0 [overflow-wrap:anywhere] text-lg font-semibold text-ink-0">{instance?.name ?? fallbackName}</h1>
+	{#if instance}<span class="text-xs font-medium {statusColor[instance.status] ?? 'text-ink-2'}">{instance.status}</span>{/if}
 </div>

@@ -2838,9 +2838,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "13644bd33c41d23163b5dd55cbb79fd1cafc01ad96f7037c83d4075c304ddbf5",
-  "reviewed_at": "2026-12-30T11:27:19Z",
-  "summary": "Merge dev 1.58.46 and review retained DB and object read lanes and bilingual guide routing."
+  "source_sha256": "f79051d80abd8675e04c6f9e0d91c1c1b23228166e5c9991b23ee454a5cd709b",
+  "reviewed_at": "2026-12-30T11:36:31Z",
+  "summary": "Review parallel admin DB detail and tab rendering and refresh in the authorized layout."
 }
 ```
 <!-- architecture-review:end -->
