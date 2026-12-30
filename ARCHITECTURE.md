@@ -2842,9 +2842,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6a30aca924e388d8a9c26b473c76aba37b8bc36b5b17a664ab56284a42c3b440",
-  "reviewed_at": "2026-12-30T13:51:27Z",
-  "summary": "1.58.47 integration: #214 resident CPU, memory and task limits with #211 guide opt-in and #212 focused read lanes and layout"
+  "source_sha256": "9b84d4d87ea00fb688de1b1f51217df254e8002f69689c122eb0308286929a1c",
+  "reviewed_at": "2026-12-30T13:59:09Z",
+  "summary": "Release 1.58.47: per-booking CPU and memory limits (off), section loading, guides"
 }
 ```
 <!-- architecture-review:end -->
