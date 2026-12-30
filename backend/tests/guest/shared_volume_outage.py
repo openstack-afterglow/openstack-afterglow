@@ -427,6 +427,8 @@ def cluster(releases):
         say(
             f"RESULT machine {count} ({releases[count - 1]}, {machines[count - 1].ssh('uname -r').stdout.strip()}) mounted"
         )
+    if sys.argv[1] in ("window", "late", "alone"):
+        return machines  # The next question takes ten minutes and is not about outages.
     say(
         f"RESULT one file, 300 lines from each of {len(machines)}: with flock {appended(machines, True)}, without {appended(machines, False)}"
     )

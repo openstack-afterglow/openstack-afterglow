@@ -18,13 +18,20 @@ from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
-from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember, GpuSharedVolumeNode
+from app.models.gpu_shared_volume import (
+    GpuSharedVolume,
+    GpuSharedVolumeClient,
+    GpuSharedVolumeFence,
+    GpuSharedVolumeMember,
+    GpuSharedVolumeNode,
+)
 from app.services import (
     domain_scope,
     gpu_resident,
     gpu_resident_packages,
     gpu_resident_removal,
     gpu_resident_volume_loans,
+    gpu_shared_volume_fence,
     gpu_shared_volume_guest,
     gpu_shared_volume_network,
     nova,
@@ -122,6 +129,13 @@ class Machine:
         self.mounted = False
         self.busy = False
         self.restarts = 0
+        self.reachable = True
+        self.silent = None  # Since when its heartbeat stands still, by the simulated clock.
+        self.host = f"host-{key}"
+        self.client = None  # Its QEMU process, as Ceph names it.
+        self.generation = None
+        self.guarded = True
+        self.guard = set()  # The confirmations that its guard got.
 
 
 class Cloud:
@@ -137,6 +151,62 @@ class Cloud:
         self.crash = None
         self.reject = {}
         self.network = Network()
+        self.numbers = count(1000)
+        self.now = NOW
+        self.blocked = set()
+        self.strangers = set()
+        self.heartbeats = {}  # On the disk: {node number: (generation, machine key)}
+        self.ceph_down = False
+
+    # Ceph
+    def clients(self, volume):
+        assert volume == self.live.id
+        if self.ceph_down:
+            raise gpu_shared_volume_fence.FenceError("fence_unavailable")
+        attached = {KEY[item["server_id"]] for item in self.live.attachments}
+        # Ceph forgets a client that does not answer.
+        return frozenset(
+            machine.client
+            for key, machine in self.machines.items()
+            if key in attached and machine.power == "ACTIVE" and not machine.silent and machine.client not in self.blocked
+        ) | frozenset(self.strangers)
+
+    def block(self, address):
+        if self.ceph_down:
+            raise gpu_shared_volume_fence.FenceError("fence_unavailable")
+        self.calls.append(f"block:{address}")
+        self.blocked.add(address)
+
+    def blocked_client(self, volume, address):
+        return address in self.blocked and address not in self.clients(volume)
+
+    def stop(self, key):
+        """The storage of one machine stops answering. Its management network does not."""
+        self.machines[key].silent = self.now
+
+    def restart(self, key):
+        """The guest starts again; the QEMU process and its Ceph client stay."""
+        machine = self.machines[key]
+        machine.mounted, machine.silent, machine.table, machine.nodes, machine.guard = False, None, None, {}, set()
+
+    def age(self, key):
+        machine = self.machines[key]
+        dead = not machine.mounted or machine.power != "ACTIVE"
+        since = machine.silent or (self.now - timedelta(days=1) if dead else self.now)
+        return (self.now - since).total_seconds()
+
+    async def report(self, resident, member, volume, confirmed):
+        machine = self.machines[KEY[resident.resident_id]]
+        if machine.power != "ACTIVE" or not machine.reachable:
+            raise worker.gpu_resident_ssh.ManagementSshError(worker.gpu_resident_ssh.UNAVAILABLE)
+        if not machine.mounted:
+            return gpu_shared_volume_fence.Report(mounted=False)
+        if not machine.guarded:
+            return gpu_shared_volume_fence.Report(mounted=True)
+        machine.guard = set(confirmed.split(","))
+        slots = {number: (generation, self.age(key)) for number, (generation, key) in self.heartbeats.items()}
+        read_age = (self.now - machine.silent).total_seconds() if machine.silent else 1.0
+        return gpu_shared_volume_fence.Report(True, True, False, read_age, slots)
 
     def _do(self, name, change):
         """Optionally lose the answer after the change, or crash before or after it."""
@@ -184,7 +254,7 @@ class Cloud:
         machine = self.machines[KEY[identifier]]
         if machine.power == "GONE":
             raise ResourceNotFound
-        return SimpleNamespace(id=identifier, project_id="vm-project", status=machine.power)
+        return SimpleNamespace(id=identifier, project_id="vm-project", status=machine.power, host_id=machine.host)
 
     def attachments(self, _conn, identifier):
         self.server(None, identifier)
@@ -202,6 +272,7 @@ class Cloud:
         def change():
             self.live.attachments = [*self.live.attachments, {"server_id": server, "volume_id": volume}]
             self.live.status = "in-use"
+            self.machines[KEY[server]].client = f"10.0.0.1:0/{next(self.numbers)}"
 
         self._do("attach", change)
 
@@ -251,7 +322,7 @@ class Cloud:
         machine.table, machine.nodes = table, wanted
         return 0
 
-    async def guest(self, resident, node, table, member, volume, action, *, check=""):
+    async def guest(self, resident, node, table, member, volume, action, *, check="", confirmed="-"):
         machine = self._reach(resident)
         self.calls.append(f"{action}:{machine.key}")
         if action == "status":
@@ -260,6 +331,7 @@ class Cloud:
             if machine.busy:
                 return 75
             machine.mounted = False
+            self.heartbeats.pop(node.number, None)
             return 0
         assert SERVER[machine.key] in [item["server_id"] for item in self.live.attachments]
         if rc := await self.apply(resident, node, table):
@@ -289,7 +361,18 @@ class Cloud:
                     return 91
                 if other.nodes != machine.nodes:
                     return 94  # dlm_match_nodes in the kernel
-        self._do("mount", lambda: setattr(machine, "mounted", True))
+        if machine.mounted:
+            return 0
+        assert machine.client not in self.blocked, "mounted through a blocked client"
+        for other, (generation, key) in self.heartbeats.items():
+            if other != node.number and self.age(key) > 5 and f"{other}:{generation}" not in confirmed.split(","):
+                return 95
+
+        def change():
+            machine.mounted, machine.generation = True, f"{next(self.numbers):016x}"
+            self.heartbeats[node.number] = (machine.generation, machine.key)
+
+        self._do("mount", change)
         return 0
 
 
@@ -298,6 +381,7 @@ async def env(monkeypatch, tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'shared.sqlite'}")
     models = (GpuReservation, GpuResidentInstance, GpuResidentResize, GpuResidentVolume, GpuResidentVolumeLoan)
     models += (GpuSharedVolumeNode, GpuSharedVolume, GpuSharedVolumeMember, GpuResidentPackageOperation)
+    models += (GpuSharedVolumeClient, GpuSharedVolumeFence)
     async with engine.begin() as conn:
         for model in models:
             await conn.run_sync(model.__table__.create)
@@ -335,6 +419,8 @@ async def env(monkeypatch, tmp_path):
         gpu_resident_shared_volumes_enabled=True,
         gpu_resident_shared_volume_type="multiattach",
         gpu_resident_volume_user_gb_limit=100,
+        ceph_fence_keyring_path="/etc/ceph/fence.keyring",
+        ceph_fence_pool="volumes",
     )
     quota = {key: {"limit": -1, "in_use": 0} for key in ("volumes", "gigabytes")}
     notices = []
@@ -359,6 +445,9 @@ async def env(monkeypatch, tmp_path):
     monkeypatch.setattr(gpu_shared_volume_guest, "reboot", cloud.reboot)
     monkeypatch.setattr(gpu_shared_volume_guest, "apply_nodes", cloud.apply)
     monkeypatch.setattr(gpu_shared_volume_guest, "run", cloud.guest)
+    monkeypatch.setattr(gpu_shared_volume_guest, "report", cloud.report)
+    ceph = SimpleNamespace(clients=cloud.clients, block=cloud.block, blocked=cloud.blocked_client)
+    monkeypatch.setattr(gpu_shared_volume_fence, "current", lambda settings: ceph)
     async with factory() as session:
         for number, key in enumerate((A, B, C), 1):
             session.add(
@@ -412,6 +501,7 @@ def booking(resident_id, user="owner", **changes):
 async def tick(env, times=1, minutes=3):
     for _ in range(times):
         env.now += timedelta(minutes=minutes)
+        env.cloud.now = env.now
         await worker.tick(now=env.now)
 
 
@@ -456,10 +546,10 @@ async def shared(env, *keys):
     """A volume mounted on every given instance."""
     await prepare(env, *keys)
     created = await api.create(OWNER, RID[keys[0]], "sets", 10)
-    await tick(env, 8)
+    await tick(env, 11)
     for key in keys[1:]:
         await api.join(OWNER, RID[key], created["id"])
-    await tick(env, 6)
+    await tick(env, 6 + 5 * len(keys[1:]))
     assert all(env.cloud.machines[key].mounted for key in keys)
     return created["id"]
 
@@ -589,13 +679,13 @@ async def test_a_new_member_waits_until_every_mounted_member_knows_it(env):
     await change(env, GpuResidentInstance, GpuResidentInstance.resident_id == RID[A], status="starting")
     await prepare(env, B)
     await api.join(OWNER, RID[B], volume)
-    await tick(env, 6)
+    await tick(env, 8)
     row = await member(env, B)
     assert (row["step"], row["last_error_code"]) == ("mount", "gpu_shared_volume_peer_unreachable")
     assert not env.cloud.machines[B].mounted
     # A server that is off holds nothing mounted and does not block the others.
     env.cloud.machines[A].power, env.cloud.machines[A].mounted = "SHUTOFF", False
-    await tick(env, 2)
+    await tick(env, 6)
     assert env.cloud.machines[B].mounted
     # After the start it is mounted again, with the list that has the new member.
     env.cloud.machines[A].power, env.cloud.machines[A].table = "ACTIVE", None
@@ -698,7 +788,7 @@ async def test_a_member_whose_server_is_gone_or_off_leaves(env):
     env.cloud.machines[B].power, env.cloud.machines[B].mounted = "SHUTOFF", False
     for key in (A, B):
         await api.leave(OWNER, RID[key], volume)
-    await tick(env, 5)
+    await tick(env, 8)
     assert not await rows(env, GpuSharedVolumeMember) and env.cloud.live.attachments == []
 
 
@@ -751,7 +841,7 @@ async def test_an_instance_without_the_module_is_shown_as_not_ready(env):
     await prepare(env, B)
     env.cloud.machines[B].prepared = False
     await api.join(OWNER, RID[B], volume)
-    await tick(env, 5)
+    await tick(env, 8)
     assert not (await api.list_shared(OWNER, RID[B]))["node"]["ready"]
     await tick(env, 4)
     assert (await member(env, B))["last_error_code"] == "gpu_shared_volume_not_prepared"
@@ -772,7 +862,7 @@ async def test_a_refused_attachment_ends_with_the_reason(env):
     assert (row["step"], row["last_error_code"]) == ("left", "gpu_shared_volume_attach_failed")
     # The volume is still blank, so the same instance may try again and format it then.
     await api.join(OWNER, RID[A], (await rows(env, GpuSharedVolume))[0].id)
-    await tick(env, 6)
+    await tick(env, 9)
     assert env.cloud.machines[A].mounted and env.cloud.formats == 1
 
 
@@ -913,7 +1003,7 @@ async def test_a_refused_create_can_be_cleaned_up_and_made_again(env):
     await tick(env, 2)
     assert not await rows(env, GpuSharedVolume)
     await api.create(OWNER, RID[A], "sets", 10)
-    await tick(env, 8)
+    await tick(env, 11)
     assert env.cloud.machines[A].mounted
 
 
@@ -979,8 +1069,8 @@ async def test_instances_of_the_earlier_release_without_a_mount_move_at_once(env
     await tick(env, 5)
     assert [env.cloud.machines[key].nodes for key in (A, B)] == [{"1": FIXED[A], "2": FIXED[B]}] * 2
     for key in (B, A):
-        await api.join(OWNER, RID[key], volume)
-    await tick(env, 8)
+        await join(env, key, volume)
+    await tick(env, 16)
     assert env.cloud.machines[A].mounted and env.cloud.machines[B].mounted
 
 
@@ -1068,7 +1158,7 @@ async def test_a_second_member_names_the_missing_connection_and_can_join_again(e
     monkeypatch.setattr(gpu_shared_volume_network, "reconcile", lambda *_: None)
     env.cloud.network.rules = []
     await join(env, B, volume)
-    await tick(env, 6, minutes=0.5)
+    await tick(env, 8, minutes=0.5)
     row = await member(env, B)
     assert (row["step"], row["last_error_code"]) == ("mount", "gpu_shared_volume_no_connection")
     await tick(env, 5)
@@ -1079,7 +1169,7 @@ async def test_a_second_member_names_the_missing_connection_and_can_join_again(e
     monkeypatch.setattr(gpu_shared_volume_network, "reconcile", reconcile)
     await tick(env, 2)
     await api.join(OWNER, RID[B], volume)
-    await tick(env, 5)
+    await tick(env, 8)
     assert env.cloud.machines[B].mounted and (await member(env, B))["last_error_code"] is None
 
 
@@ -1185,3 +1275,212 @@ def test_the_address_of_a_member_comes_from_its_port():
     network.server_ports["server-3"] = [network.port("server-3", {"2001:db8::3": "subnet"})]
     with pytest.raises(gpu_shared_volume_network.Refused, match="address_unknown"):
         address("server-3")
+
+
+# Fencing: nobody may recover the journal of a member that could still write.
+
+
+async def client(env, key):
+    member = await member_row(env, key)
+    async with env.factory() as session:
+        return await session.get(GpuSharedVolumeClient, member.id)
+
+
+async def member_row(env, key):
+    return next((row for row in await rows(env, GpuSharedVolumeMember) if row.resident_id == RID[key]), None)
+
+
+def blocks(env):
+    return [call.removeprefix("block:") for call in env.cloud.calls if call.startswith("block:")]
+
+
+def confirmation(env, key, machine=None):
+    number = next(number for number, (_, owner) in env.cloud.heartbeats.items() if owner == key)
+    return f"{number}:{(machine or env.cloud.machines[key]).generation}"
+
+
+@pytest.mark.asyncio
+async def test_a_member_without_storage_is_blocked_before_the_others_hear_of_it(env):
+    volume = await shared(env, A, B, C)
+    victim = env.cloud.machines[B]
+    assert (await client(env, B)).address == victim.client
+    env.cloud.stop(B)
+    await tick(env, 3)  # 9 minutes: it may still come back.
+    assert not blocks(env) and (await member(env, B))["step"] == "mounted"
+    await tick(env, 2)
+    assert blocks(env) == [victim.client]
+    await tick(env, 2)
+    assert (await member(env, B))["step"] == "fenced"
+    assert (await member(env, B))["last_error_code"] == api.PREFIX + "fenced"
+    assert all(confirmation(env, B) in env.cloud.machines[key].guard for key in (A, C))
+    assert (await member(env, A))["step"] == "mounted" and env.cloud.machines[A].mounted
+    # Nothing is taken from the machine while it may have the volume mounted.
+    assert SERVER[B] in [item["server_id"] for item in env.cloud.live.attachments]
+
+    env.cloud.restart(B)
+    await tick(env, 4)
+    row = await member(env, B)
+    assert (row["step"], row["last_error_code"]) == ("left", api.PREFIX + "fenced")
+    assert SERVER[B] not in [item["server_id"] for item in env.cloud.live.attachments]
+    await join(env, B, volume)
+    await tick(env, 6)
+    assert (await member(env, B))["step"] == "mounted" and victim.client not in env.cloud.blocked
+
+
+@pytest.mark.asyncio
+async def test_a_broken_management_network_never_blocks_a_member(env):
+    await shared(env, A, B)
+    env.cloud.machines[B].reachable = False
+    await tick(env, 20)
+    assert not blocks(env) and (await member(env, B))["step"] == "mounted"
+
+
+@pytest.mark.asyncio
+async def test_nobody_is_blocked_when_the_storage_of_all_members_is_away(env):
+    await shared(env, A, B)
+    env.cloud.stop(A)
+    env.cloud.stop(B)
+    await tick(env, 20)
+    assert not blocks(env) and not await rows(env, GpuSharedVolumeFence)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("doubt", ["stranger", "moved", "ceph"])
+async def test_what_cannot_be_proven_is_never_confirmed(env, doubt):
+    await shared(env, A, B)
+    await tick(env)
+    env.cloud.stop(B)
+    if doubt == "stranger":
+        env.cloud.strangers.add("10.0.0.9:0/77")
+    elif doubt == "moved":
+        env.cloud.machines[B].host = "another-host"
+    else:
+        env.cloud.ceph_down = True
+    await tick(env, 12)
+    row = await member(env, B)
+    assert row["step"] == "fence" and not await rows(env, GpuSharedVolumeFence)
+    reason = "fence_unavailable" if doubt == "ceph" else "fence_unknown_client"
+    assert row["last_error_code"] == api.PREFIX + reason
+    assert confirmation(env, B) not in env.cloud.machines[A].guard
+    env.cloud.strangers.clear()
+    env.cloud.ceph_down = False
+    env.cloud.machines[B].host = f"host-{B}"
+    await tick(env, 4)
+    assert (await member(env, B))["step"] == "fenced" and confirmation(env, B) in env.cloud.machines[A].guard
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_is_off_is_blocked_too_and_mounts_again_with_a_new_client(env):
+    await shared(env, A, B)
+    machine = env.cloud.machines[B]
+    address = machine.client
+    machine.power = "SHUTOFF"
+    await tick(env, 3)
+    assert blocks(env) == [address] and confirmation(env, B) in env.cloud.machines[A].guard
+    assert (await member(env, B))["step"] == "off" and (await member(env, A))["step"] == "mounted"
+    env.cloud.restart(B)
+    machine.power, machine.client = "ACTIVE", "10.0.0.1:0/4242"
+    await tick(env, 6)
+    assert (await member(env, B))["step"] == "mounted" and (await client(env, B)).address == "10.0.0.1:0/4242"
+    assert (await client(env, B)).blocked_at is None
+
+
+@pytest.mark.asyncio
+async def test_after_a_failure_of_all_the_first_one_waits_until_the_other_is_cut_off(env):
+    await shared(env, A, B)
+    env.cloud.stop(B)
+    env.cloud.machines[B].reachable = False
+    env.cloud.restart(A)
+    await tick(env, 3)
+    assert not env.cloud.machines[A].mounted and not blocks(env)
+    assert (await member(env, A))["last_error_code"] == api.PREFIX + "peer_unreachable"
+    env.cloud.machines[B].power = "SHUTOFF"
+    await tick(env, 8)
+    assert blocks(env) and env.cloud.machines[A].mounted
+
+
+@pytest.mark.asyncio
+async def test_a_new_member_waits_while_another_one_is_silent(env):
+    volume = await shared(env, A, B)
+    await prepare(env, C)
+    env.cloud.stop(B)
+    env.cloud.strangers.add("10.0.0.9:0/77")  # So that nothing can be confirmed.
+    await tick(env, 6)
+    await join(env, C, volume)
+    env.cloud.strangers.clear()
+    env.cloud.ceph_down = True
+    await tick(env, 3)
+    assert not env.cloud.machines[C].mounted
+    env.cloud.ceph_down = False
+    await tick(env, 12)
+    assert env.cloud.machines[C].mounted and confirmation(env, B) in env.cloud.machines[A].guard
+
+
+@pytest.mark.asyncio
+async def test_a_migrated_member_gets_its_new_client_recorded(env):
+    await shared(env, A, B)
+    env.cloud.machines[B].client = "10.0.0.2:0/5"
+    env.cloud.machines[B].host = "another-host"
+    await tick(env)
+    assert (await client(env, B)).address is None and (await client(env, B)).seen_at is None
+    await tick(env, 2)
+    row = await client(env, B)
+    assert (row.address, row.host_id) == ("10.0.0.2:0/5", "another-host") and not blocks(env)
+
+
+@pytest.mark.asyncio
+async def test_without_the_fencing_account_the_switch_alone_allows_nothing(env):
+    volume = await shared(env, A)
+    env.settings.ceph_fence_keyring_path = ""
+    view = await api.list_shared(OWNER, RID[A])
+    assert view["enabled"] and not view["protected"]
+    with refuses("fence_missing"):
+        await api.create(OWNER, RID[A], "more", 10)
+    with refuses("fence_missing"):
+        await api.join(OWNER, RID[B], volume)
+    with refuses("fence_missing"):
+        await api.prepare(MANAGER, RID[B], api.PrepareRequest())
+    await api.leave(OWNER, RID[A], volume)
+    await tick(env, 4)
+    assert await member(env, A) is None
+
+
+@pytest.mark.asyncio
+async def test_nobody_joins_a_member_that_an_earlier_release_mounted(env):
+    volume = await shared(env, A)
+    await prepare(env, B)
+    async with env.factory() as session:
+        await session.execute(delete(GpuSharedVolumeClient))
+        await session.commit()
+    await join(env, B, volume)
+    await tick(env, 4)
+    assert (await member(env, B))["last_error_code"] == api.PREFIX + "peer_unguarded"
+    assert not env.cloud.machines[B].mounted and env.cloud.machines[A].mounted
+
+
+@pytest.mark.asyncio
+async def test_a_missing_guard_is_shown_and_keeps_others_out(env):
+    volume = await shared(env, A)
+    await prepare(env, B)
+    env.cloud.machines[A].guarded = False
+    await tick(env, 2)
+    assert (await member(env, A))["last_error_code"] == api.PREFIX + "guard_missing"
+    await join(env, B, volume)
+    await tick(env, 6)
+    assert not env.cloud.machines[B].mounted
+    env.cloud.machines[A].guarded = True
+    await tick(env, 4)
+    assert (await member(env, A))["last_error_code"] is None and env.cloud.machines[B].mounted
+
+
+@pytest.mark.asyncio
+async def test_a_member_that_stops_right_after_its_mount_is_cut_off_as_well(env):
+    await shared(env, A)
+    await prepare(env, B)
+    await join(env, B, (await rows(env, GpuSharedVolume))[0].id)
+    while not env.cloud.machines[B].mounted:
+        await tick(env)
+    env.cloud.stop(B)
+    await tick(env, 10)
+    assert (await client(env, B)).generation is None
+    assert (await member(env, B))["step"] == "fenced" and confirmation(env, B) in env.cloud.machines[A].guard

@@ -17,7 +17,7 @@ from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeL
 from app.models.gpu_shared_volume import GpuSharedVolume as Volume
 from app.models.gpu_shared_volume import GpuSharedVolumeMember as Member
 from app.models.gpu_shared_volume import GpuSharedVolumeNode as Node
-from app.services import domain_scope, gpu_resident, gpu_resident_capabilities
+from app.services import domain_scope, gpu_resident, gpu_resident_capabilities, gpu_shared_volume_fence
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_volumes as owned
 from app.services.gpu_shared_volume_guest import MAX_MEMBERS
@@ -52,6 +52,9 @@ def enabled() -> bool:
 def _require_enabled() -> None:
     if not enabled():
         raise error(409, "disabled")
+    if not gpu_shared_volume_fence.available(get_settings()):
+        # A stalled member could not be cut off, and its late writes would destroy the volume. No switch overrides this.
+        raise error(409, "fence_missing")
 
 
 def member_dto(row: Member, resident_id: str, names: dict[str, str]) -> dict:
@@ -129,6 +132,7 @@ async def list_shared(principal: dict, resident_id: str) -> dict:
         affected = await affected_reservations(session, resident_id, now) if manager and enabled() else []
         return {
             "enabled": enabled(),
+            "protected": gpu_shared_volume_fence.available(get_settings()),
             "node": node_dto(await _node(session, resident_id)),
             "can_prepare": manager,
             "can_write": resident.status == "ready" and bool(await owned._booking(session, resident, user, now)),

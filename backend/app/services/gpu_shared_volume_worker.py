@@ -6,6 +6,10 @@ detached only after the guest reported the unmount, or while the server is off.
 
 Every member gets the same list of numbers and addresses, because the kernel refuses a member whose list differs. The
 addresses are the fixed ones that Neutron shows, all in one subnet per project; see gpu_shared_volume_network.
+
+Nobody recovers the journal of a silent member before its Ceph client is blocked or its machine certainly started again.
+``_watch`` keeps the clients known and finds silent members, ``_fence`` cuts them off, and the guard on every member waits
+for the confirmation; see gpu_shared_volume_fence and openspec/changes/shared-storage-fencing.
 """
 
 import asyncio
@@ -15,11 +19,13 @@ from datetime import timedelta
 from uuid import UUID
 
 from openstack.exceptions import HttpException, ResourceNotFound
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, delete, or_, select
 
 from app.config import get_settings
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_shared_volume import GpuSharedVolume as Volume
+from app.models.gpu_shared_volume import GpuSharedVolumeClient as Client
+from app.models.gpu_shared_volume import GpuSharedVolumeFence as Fenced
 from app.models.gpu_shared_volume import GpuSharedVolumeMember as Member
 from app.models.gpu_shared_volume import GpuSharedVolumeNode as Node
 from app.services import gpu_booking_access_window as access_window
@@ -29,6 +35,7 @@ from app.services import (
     gpu_resident_capabilities,
     gpu_resident_packages,
     gpu_resident_ssh,
+    gpu_shared_volume_fence,
     gpu_shared_volume_guest,
     gpu_shared_volume_network,
     mail_delivery,
@@ -52,7 +59,13 @@ JOIN_PATIENCE = timedelta(minutes=5)
 # Longer than the 30 minutes after which the members recover the journal of an instance that disappeared.
 RETIRE_AFTER = timedelta(hours=1)
 NOT_ATTACHED = (LEFT, "wait")
-MAY_BE_MOUNTED = ("mount", "mounted", "unmount")
+# "fence" belongs here: nobody confirmed yet that this member cannot write.
+MAY_BE_MOUNTED = ("mount", "mounted", "unmount", "fence")
+OFF = ("SHUTOFF", "GONE")
+WATCH_EVERY = timedelta(minutes=1)
+PEER_FRESH = timedelta(minutes=3)
+FENCE_AFTER = timedelta(seconds=gpu_shared_volume_fence.FENCE_AFTER)
+FENCE_SETTLE = timedelta(seconds=gpu_shared_volume_fence.SETTLE)
 PREPARE_ERRORS = {
     81: "unsupported_system",
     82: "install_failed",
@@ -75,6 +88,8 @@ MOUNT_ERRORS = {
     90: "unknown_member",
     91: "no_connection",
     94: "address_table",
+    95: "peer_stalled",
+    96: "guard_failed",
 }
 
 
@@ -93,6 +108,12 @@ class Work:
     bookings: set
     closing: set
     changing: set
+    clients: dict
+    fences: dict
+
+    def confirmed(self, shared_id):
+        """What the guards accept: these heartbeats can never write again."""
+        return gpu_shared_volume_fence.confirmed_text(self.fences.get(shared_id, {}).items())
 
     def project_nodes(self, project_id):
         return [node for node in self.nodes if node.project_id == project_id]
@@ -529,6 +550,273 @@ async def _guest(resident, node, table, member, volume, action, **kwargs):
     return await gpu_shared_volume_guest.run(resident, node, table, member, volume, action, **kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Fencing
+# ---------------------------------------------------------------------------
+
+
+def _addresses(volume, work, *, without=None):
+    """The clients of all members, also of blocked ones: those are known, too."""
+    return {
+        row.address for row in work.clients.values() if row.shared_id == volume.id and row.address and row is not without
+    }
+
+
+async def _note_client(row, now, **values):
+    await checkpoint()
+    values["checked_at"] = base._db_time(now)
+    async with base._storage() as session:
+        current = await session.get(Client, row.member_id, with_for_update=True)
+        if current is None:
+            return
+        for name, value in values.items():
+            setattr(current, name, value)
+            setattr(row, name, value)
+        await session.commit()
+
+
+async def _confirm(volume, number, generation, reason, work, now):
+    """The others may recover this journal. Committed before anybody hears of it."""
+    if not generation:
+        return
+    await checkpoint()
+    async with base._storage() as session:
+        row = await session.get(Fenced, (volume.id, number), with_for_update=True)
+        if row is None:
+            row = Fenced(shared_id=volume.id, number=number)
+            session.add(row)
+        row.generation, row.reason, row.created_at = generation, reason, base._db_time(now)
+        await session.commit()
+    work.fences.setdefault(volume.id, {})[number] = generation
+
+
+def _fence_client():
+    try:
+        return gpu_shared_volume_fence.current(get_settings())
+    except gpu_shared_volume_fence.FenceError as exc:
+        raise Stop(str(exc)) from exc
+
+
+async def _ceph(call, *args):
+    try:
+        return await run_native(call, *args)
+    except gpu_shared_volume_fence.FenceError as exc:
+        raise Stop(str(exc)) from exc
+
+
+async def _identified(member, volume, work, now):
+    """Whether the Ceph client of this member is known. Without it a stalled member could not be cut off, so nothing is
+    mounted before. The address must be the only unknown one on two readings, because Cinder can open an image briefly."""
+    fence = _fence_client()
+    row = work.clients.get(member.id)
+    if row is None:
+        row = Client(member_id=member.id, shared_id=volume.id, checked_at=base._db_time(now))
+        await checkpoint()
+        async with base._storage() as session:
+            session.add(row)
+            await session.commit()
+        work.clients[member.id] = row
+    try:
+        found = await _ceph(fence.clients, volume.volume_id)
+        if row.address in found:
+            return True
+        if row.address:
+            # The server runs in another process now, for example after it was off. Make sure that the old one is over.
+            await _ceph(fence.block, row.address)
+    except Stop:
+        return False  # Ceph does not answer now. The caller waits for a while.
+    address = gpu_shared_volume_fence.identify(found, _addresses(volume, work, without=row))
+    known = address is not None and address == row.candidate
+    await _note_client(
+        row, now, address=address if known else None, candidate=address, seen_at=None, blocked_at=None, generation=None
+    )
+    return known
+
+
+async def _report(member, volume, resident, work):
+    """None: no answer. That alone never means that the member stopped."""
+    try:
+        return await gpu_shared_volume_guest.report(resident, member, volume, work.confirmed(volume.id))
+    except (gpu_resident_ssh.ManagementSshError, TimeoutError):
+        return None
+
+
+async def _look(member, volume, work):
+    """The guard's report and the server of one member."""
+    resident = work.residents.get(member.resident_id)
+    if resident is None or not resident.instance_id:
+        return None, None
+    try:
+        async with gpu_resident._resident_connection(resident) as conn:
+            server = await run_native(nova.get_server, conn, resident.instance_id)
+    except ResourceNotFound:
+        return None, "GONE"
+    except DispatcherUnavailable:
+        raise
+    except Exception:
+        server = None
+    if _is_off(server):
+        return None, server
+    return await _report(member, volume, resident, work), server
+
+
+def _is_off(server):
+    return server == "GONE" or (server is not None and str(server.status).upper() == "SHUTOFF")
+
+
+def _watch_due(row, at):
+    # Nothing about a new client is recorded yet, so the first look comes at once.
+    return at - row.checked_at >= (WATCH_EVERY if row.seen_at else timedelta(seconds=10))
+
+
+def _generation(member, node, row, others, work):
+    """The heartbeat of this mount. A member that stopped before anybody recorded it left it on the disk."""
+    if row.generation:
+        return row.generation
+    confirmed = work.fences.get(member.shared_id, {}).get(node.number)
+    slots = (report.slot(node.number) for report in others if report.sees)
+    return next((slot[0] for slot in slots if slot and slot[0] != confirmed), None)
+
+
+async def _watch(volume, work, now):
+    """Every minute: is every member's client still the known one, and does every heartbeat still arrive?"""
+    at = base._db_time(now)
+    members = [
+        row
+        for row in work.members
+        if row.shared_id == volume.id and row.step in MAY_BE_MOUNTED and row.id in work.clients
+    ]
+    if not members or not any(_watch_due(work.clients[row.id], at) for row in members):
+        return
+    looks = await asyncio.gather(*(_look(row, volume, work) for row in members))
+    seen = {row.id: look for row, look in zip(members, looks, strict=True)}
+    try:
+        found = await _ceph(_fence_client().clients, volume.volume_id)
+    except Stop:
+        found = None  # No client can be checked, so new members wait. The guards protect the volume meanwhile.
+    for member in members:
+        row, node = work.clients[member.id], work.node(member.resident_id)
+        own, server = seen[member.id]
+        if node is None:
+            continue
+        values = {}
+        if own is not None and own.well(node.number) and found is not None and server not in (None, "GONE"):
+            if row.address in found:
+                host = str(getattr(server, "host_id", None) or "")[:64] or None
+                values = dict(seen_at=at, generation=own.slot(node.number)[0], host_id=host)
+            else:
+                # Migrated, for example. Until the new client is certain nothing about it may be confirmed.
+                address = gpu_shared_volume_fence.identify(found, _addresses(volume, work, without=row))
+                known = address is not None and address == row.candidate
+                values = dict(address=address if known else None, candidate=address, seen_at=None)
+        await _note_client(row, now, **values)
+        if member.step == "mounted" and own is not None and own.mounted and not own.guarded:
+            await _save(Member, member, now, "mounted", status="ready", error=PREFIX + "guard_missing")
+        elif member.last_error_code == PREFIX + "guard_missing" and own is not None and own.guarded:
+            await _save(Member, member, now, "mounted", status="ready")
+        if member.step == "fence":
+            continue
+        others = [report for identifier, (report, _) in seen.items() if identifier != member.id and report]
+        generation = _generation(member, node, row, others, work)
+        if own is not None and not own.mounted and generation:
+            # It started again and may wait for its turn to mount. Its former heartbeat must not alarm the others.
+            await _confirm(volume, node.number, generation, "restarted", work, now)
+        silent = bool(generation) and gpu_shared_volume_fence.stalled(node.number, generation, own, others)
+        # Nobody has it mounted who could look, but somebody waits because a heartbeat on the disk stands still.
+        waited = (
+            own is None
+            and at - (row.seen_at or member.step_at) >= FENCE_AFTER
+            and any(
+                peer.step == "mount" and peer.last_error_code == PREFIX + "peer_stalled" for peer in work.others(member)
+            )
+        )
+        if _is_off(server) and not member.leaving:
+            await _save(Member, member, now, "fence", error=PREFIX + "server_off")
+        elif silent or waited:
+            LOG.warning("Shared volume member is cut off (member=%s)", member.id)
+            await _save(Member, member, now, "fence", error=PREFIX + "fencing", leaving=True)
+
+
+async def _fence(member, volume, node, resident, server, power, work, now, leaving):
+    """Block the client, make sure, and only then tell the others. What cannot be proven stays unconfirmed: the guards
+    then keep everybody from the journal. A stalled member leaves; one whose server was off mounts again when it runs."""
+    row = work.clients.get(member.id)
+    error = PREFIX + "fenced" if member.last_error_code else None
+    own = await _report(member, volume, resident, work) if power == "ACTIVE" else None
+    if own is not None and not own.mounted:
+        # This guest started again and answers, so its former requests to the disk are over.
+        await _confirm(volume, node.number, row and row.generation, "restarted", work, now)
+        if leaving:
+            await _save(Member, member, now, "detach", error=error)
+        else:
+            await _save(Member, member, now, "mount")
+        return
+    if member.step == "fenced":
+        if power in OFF:
+            await _save(Member, member, now, "detach", error=error)
+        else:
+            await _save(Member, member, now)
+        return
+    fence = _fence_client()
+    if row is None or not row.address:
+        raise Stop("fence_unknown_client")
+    if server is not None and row.host_id and getattr(server, "host_id", None) not in (None, "", row.host_id):
+        raise Stop("fence_unknown_client")  # It moved to another host after the last look.
+    if await _ceph(fence.clients, volume.volume_id) - _addresses(volume, work):
+        raise Stop("fence_unknown_client")
+    if row.blocked_at is None:
+        await _ceph(fence.block, row.address)
+        await _note_client(row, now, blocked_at=base._db_time(now))
+        await _save(Member, member, now)
+    elif base._db_time(now) - row.blocked_at < FENCE_SETTLE:
+        await _save(Member, member, now)
+    elif not await _ceph(fence.blocked, volume.volume_id, row.address):
+        await _note_client(row, now, blocked_at=None)
+        raise Stop("fence_unavailable")
+    else:
+        looks = [
+            await _report(peer, volume, work.residents[peer.resident_id], work)
+            for peer in work.others(member)
+            if not row.generation and peer.step == "mounted" and peer.resident_id in work.residents
+        ]
+        generation = _generation(member, node, row, [report for report in looks if report], work)
+        await _confirm(volume, node.number, generation, "blocked", work, now)
+        if leaving:
+            await _save(Member, member, now, "fenced", error=error)
+        else:
+            await _save(Member, member, now, "off", error=PREFIX + "server_off")
+
+
+def _assert_guarded(member, work):
+    for peer in work.others(member):
+        if peer.step in ("mounted", "unmount") and peer.id not in work.clients:
+            raise Stop("peer_unguarded")  # An earlier release mounted it. It must let the volume go once.
+
+
+def _peers_silent(member, work, now):
+    """A mount recovers the journal of a silent member at once, so every heartbeat must have been seen just now."""
+    for peer in work.others(member):
+        if peer.step == "fence":
+            return "peer_stalled"
+        if peer.step in ("mounted", "unmount"):
+            seen = work.clients[peer.id].seen_at
+            if seen is None or base._db_time(now) - seen > PEER_FRESH:
+                return "peer_unreachable"
+    return None
+
+
+async def _purge(work):
+    """Rows of members and volumes that are gone."""
+    active = {row.id for row in work.members if row.step != LEFT}
+    clients = [key for key in work.clients if key not in active]
+    fences = [key for key in work.fences if key not in work.volumes]
+    if clients or fences:
+        async with base._storage() as session:
+            await session.execute(delete(Client).where(Client.member_id.in_(clients)))
+            await session.execute(delete(Fenced).where(Fenced.shared_id.in_(fences)))
+            await session.commit()
+
+
 async def _mounting(member, volume, node, resident, work, now):
     generation, table = gpu_shared_volume_guest.table(work.project_nodes(node.project_id))
     if member.step == "format":
@@ -552,7 +840,16 @@ async def _mounting(member, volume, node, resident, work, now):
             raise Stop(_reason(node))
         await _save(Member, member, now, error=PREFIX + "peer_unreachable" if waited else None)
         return
-    rc = await _guest(resident, node, table, member, volume, "mount")
+    _assert_guarded(member, work)
+    if reason := _peers_silent(member, work, now):
+        await _save(Member, member, now, error=PREFIX + reason)
+        return
+    if not await _identified(member, volume, work, now):
+        if _age(member, now) >= TIMEOUT:
+            raise Stop("client_unknown")
+        await _save(Member, member, now)
+        return
+    rc = await _guest(resident, node, table, member, volume, "mount", confirmed=work.confirmed(volume.id))
     if rc in {0, 74}:
         note = PREFIX + "home_blocked" if rc else None
         await _save(Member, member, now, "mounted", status="ready", error=note)
@@ -561,6 +858,9 @@ async def _mounting(member, volume, node, resident, work, now):
     elif rc in {91, 94} and base._db_time(now) - member.created_at < JOIN_PATIENCE:
         # The new revision mounts again. The reason is visible meanwhile.
         await _save(Member, member, now, "mount", error=PREFIX + MOUNT_ERRORS[rc])
+    elif rc == 95:
+        # A heartbeat stands still on the disk. ``_watch`` finds whose it is; until then nobody mounts.
+        await _save(Member, member, now, "mount", error=PREFIX + "peer_stalled")
     else:
         await _unprepared(node, now, rc)
         await _fail(member, now, MOUNT_ERRORS.get(rc, "mount_failed"))
@@ -580,7 +880,7 @@ async def _patient(member, now, code):
         await _save(Member, member, now)
 
 
-async def _mounted(member, volume, node, resident, state, outside, table, now):
+async def _mounted(member, volume, node, resident, state, outside, table, work, now):
     if state == "absent":
         return await _fail(member, now, "detached_outside")
     rc = await _guest(
@@ -588,6 +888,9 @@ async def _mounted(member, volume, node, resident, state, outside, table, now):
     )
     if rc == 70:
         # The instance restarted. Nothing in the guest mounts by itself, because only we have the current list.
+        # It answers again, so the requests of its former life are over and its old heartbeat counts for nothing.
+        if row := work.clients.get(member.id):
+            await _confirm(volume, node.number, row.generation, "restarted", work, now)
         await _save(Member, member, now, "mount")
     elif rc != 78:
         note = PREFIX + "outside_attachment" if outside else member.last_error_code
@@ -606,6 +909,8 @@ async def _start(member, node, resident, work, now):
         raise Stop("not_prepared")
     if node.status != "ready":
         return
+    _fence_client()
+    _assert_guarded(member, work)
     _assert_peers_current(member, work)
     generation, _ = gpu_shared_volume_guest.table(work.project_nodes(node.project_id))
     peers = [work.node(row.resident_id) for row in work.others(member) if row.step in MAY_BE_MOUNTED]
@@ -616,6 +921,12 @@ async def _start(member, node, resident, work, now):
     if address == node.address:
         await _save(Member, member, now, "attach")
     # Otherwise the instance gets its new address first; a waiting member does not keep it from that.
+
+
+def _first_to_attach(member, work):
+    """One at a time: a new Ceph client then belongs to the server that was attached last."""
+    queue = [row for row in work.others(member) if row.step in ("attach", "attach_pending", "identify")]
+    return all(row.step == "attach" and (member.created_at, member.id) < (row.created_at, row.id) for row in queue)
 
 
 async def _advance_member(member, volume, node, resident, work, now, leaving):
@@ -644,22 +955,31 @@ async def _advance_member(member, volume, node, resident, work, now, leaving):
                 raise Stop("identity")
             power = str(server.status).upper()
         except ResourceNotFound:
-            power = "GONE"
+            server, power = None, "GONE"
         if native.is_multiattach is not True and not leaving:
             raise Stop("type")
         state, outside = await _observe(conn, native, resident, servers)
-        if member.step in {"attach", "attach_pending"}:
+        if member.step in {"fence", "fenced"}:
+            await _fence(member, volume, node, resident, server, power, work, now, leaving)
+        elif member.step == "off":
+            if leaving or power == "ACTIVE":
+                await _save(Member, member, now, "detach" if leaving else "mount")
+            else:
+                await _save(Member, member, now)
+        elif member.step in {"attach", "attach_pending"}:
             if state == "attached":
                 if leaving:
                     await _save(Member, member, now, "detach")
                 elif outside:
                     await _fail(member, now, "outside_attachment")
                 else:
-                    await _save(Member, member, now, "mount" if volume.formatted else "format")
+                    await _save(Member, member, now, "identify")
             elif state == "absent" and leaving and (member.step == "attach" or _age(member, now) >= SETTLE):
                 await _finish(member, now)
             elif state == "absent" and member.step == "attach":
-                if outside:
+                if not _first_to_attach(member, work):
+                    await _save(Member, member, now)
+                elif outside:
                     await _save(Member, member, now, LEFT, status="error", error=PREFIX + "outside_attachment")
                 elif await _save(Member, member, now, "attach_pending"):
                     await _native(member, now, nova.attach_volume, conn, resident.instance_id, native.id)
@@ -669,6 +989,15 @@ async def _advance_member(member, volume, node, resident, work, now, leaving):
                 await _save(Member, member, now, "attach")  # Nova refuses a second attachment to the same server.
             else:
                 await _patient(member, now, "attach_failed")
+        elif member.step == "identify" and not leaving:
+            if state != "attached" or outside or power != "ACTIVE":
+                await _fail(member, now, "outside_attachment" if outside else "mount_failed")
+            elif await _identified(member, volume, work, now):
+                await _save(Member, member, now, "mount" if volume.formatted else "format")
+            elif _age(member, now) >= RESTART_TIMEOUT:
+                await _fail(member, now, "client_unknown")
+            else:
+                await _save(Member, member, now)
         elif member.step in {"format", "mount"} and not leaving:
             if state != "attached" or outside or power != "ACTIVE":
                 await _fail(member, now, "outside_attachment" if outside else "mount_failed")
@@ -677,11 +1006,13 @@ async def _advance_member(member, volume, node, resident, work, now, leaving):
         elif member.step == "mounted" and not leaving:
             _, table = gpu_shared_volume_guest.table(work.project_nodes(node.project_id))
             if power == "ACTIVE":
-                await _mounted(member, volume, node, resident, state, outside, table, now)
+                await _mounted(member, volume, node, resident, state, outside, table, work, now)
         elif member.step in {"format", "mount", "mounted", "unmount"}:
             if member.step != "unmount":
                 await _save(Member, member, now, "unmount", leaving=True)
-            elif power in {"SHUTOFF", "GONE"}:
+            elif power in OFF and member.id in work.clients:
+                await _save(Member, member, now, "fence", error=member.last_error_code)
+            elif power in OFF:
                 await _save(Member, member, now, "detach", error=member.last_error_code)
             else:
                 await _unmount(member, volume, node, resident, work, now)
@@ -757,6 +1088,8 @@ def _due(member, work, now):
     idle = base._db_time(now) - member.updated_at
     if member.step == "mounted" and not leaving:
         return idle >= CHECK_EVERY
+    if member.step in ("fence", "fenced", "identify", "off"):
+        return idle >= timedelta(seconds=10)
     if member.step == "unmount" and member.last_error_code and member.last_error_code.endswith(("busy", "blocked")):
         return idle >= RETRY_EVERY
     return True
@@ -801,6 +1134,9 @@ async def _read(now) -> Work | None:
             GpuReservation.resource_released_at.is_(None),
             GpuReservation.ends_at > base._db_time(now - SETTLE - timedelta(minutes=120)),
         )
+        fences: dict = {}
+        for row in await session.scalars(select(Fenced)):
+            fences.setdefault(row.shared_id, {})[row.number] = row.generation
         changing = select(Node.resident_id).where(gpu_resident_packages.changing(Node.resident_id))
         return Work(
             nodes,
@@ -814,6 +1150,8 @@ async def _read(now) -> Work | None:
                 if access_window.withdraw_until(row) > base._db_time(now - SETTLE)
             },
             changing=set(await session.scalars(changing)),
+            clients={row.member_id: row for row in await session.scalars(select(Client))},
+            fences=fences,
         )
 
 
@@ -823,6 +1161,13 @@ async def tick(*, now=None) -> int:
     work = await _read(now)
     if work is None:
         return 0
+    await _purge(work)
+    watches = (_watch(row, work, now) for row in work.volumes.values())
+    for result in await asyncio.gather(*watches, return_exceptions=True):
+        if isinstance(result, (DispatcherUnavailable, asyncio.CancelledError)):
+            raise result
+        if isinstance(result, BaseException):
+            LOG.warning("Could not watch a shared volume (type=%s)", type(result).__name__)
     # Package work and volume steps on one instance take turns, like the other volumes.
     jobs = [(_node, node) for node in work.nodes if not node.retired and node.resident_id not in work.changing]
     jobs += [(_volume, row) for row in work.volumes.values() if row.status == "working"]
