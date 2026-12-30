@@ -2842,9 +2842,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ff5115757697c843427e3a99ca9279c9224ebfade17b87c5cc85411a38472d0e",
-  "reviewed_at": "2026-12-30T13:06:09Z",
-  "summary": "Resident CPU, memory and task limits: guest slice caps, per-server setting, booking status and page; disk is not limited (#214)"
+  "source_sha256": "6a30aca924e388d8a9c26b473c76aba37b8bc36b5b17a664ab56284a42c3b440",
+  "reviewed_at": "2026-12-30T13:51:27Z",
+  "summary": "1.58.47 integration: #214 resident CPU, memory and task limits with #211 guide opt-in and #212 focused read lanes and layout"
 }
 ```
 <!-- architecture-review:end -->
