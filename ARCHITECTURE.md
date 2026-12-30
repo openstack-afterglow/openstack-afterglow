@@ -2830,9 +2830,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "0a1b23b5d652e72b583521b212d2efaa56b82d9a5e3f677d77aaed5ca68f2790",
-  "reviewed_at": "2026-12-30T11:11:39Z",
-  "summary": "Admin DB: independent tab and detail reads, retaining transient-failure snapshots within one owner."
+  "source_sha256": "2c0e601a17eb0f2ee8de33de3531d3b15f44e213e621f85f0b992f4211bbd167",
+  "reviewed_at": "2026-12-30T11:11:40Z",
+  "summary": "Object browser: independent bucket metadata and owner-fenced trash reads."
 }
 ```
 <!-- architecture-review:end -->

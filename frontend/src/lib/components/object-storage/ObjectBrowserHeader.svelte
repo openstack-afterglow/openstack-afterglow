@@ -23,13 +23,13 @@
 	</a>
 </div>
 
-<div class="flex items-start justify-between mb-4">
-	<div>
-		<h1 class="text-2xl font-bold text-ink-0">{s.containerName}</h1>
+<div class="flex min-w-0 flex-wrap items-start justify-between gap-2 mb-2">
+	<div class="min-w-0">
+		<h1 class="break-all text-xl font-bold text-ink-0">{s.containerName}</h1>
 		{#if s.containerMeta}<p class="text-ink-2 text-xs mt-1">{t('browserHeader.synced')}</p>{/if}
 	</div>
 	{#if s.containerMeta}
-		<div class="flex gap-4 text-center">
+		<div class="flex min-w-0 flex-wrap gap-2 text-center">
 			<div class="bg-surface-base border border-line rounded-lg px-4 py-2">
 				<div class="text-xs text-ink-2 uppercase tracking-wider">{t('browserHeader.capacity')}</div>
 				<div class="text-lg font-bold text-ink-0">
@@ -51,12 +51,12 @@
 	{/if}
 </div>
 
-<div class="flex items-center gap-1 mb-4 text-sm">
-	<button onclick={() => s.navigatePrefix('')} class="text-indigo-400 hover:text-indigo-300 font-medium">{s.containerName}</button>
+<div class="flex min-w-0 flex-wrap items-center gap-1 mb-2 text-sm">
+	<button onclick={() => s.navigatePrefix('')} class="min-w-0 break-all text-indigo-400 hover:text-indigo-300 font-medium">{s.containerName}</button>
 	{#each s.breadcrumbs as seg, i}
 		<svg class="w-3 h-3 text-ink-2 shrink-0" viewBox="0 0 20 20" fill="currentColor">
 			<path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"/>
 		</svg>
-		<button onclick={() => s.navigatePrefix(s.breadcrumbPrefix(i))} class="text-indigo-400 hover:text-indigo-300 font-medium">{seg}</button>
+		<button onclick={() => s.navigatePrefix(s.breadcrumbPrefix(i))} class="min-w-0 break-all text-indigo-400 hover:text-indigo-300 font-medium">{seg}</button>
 	{/each}
 </div>

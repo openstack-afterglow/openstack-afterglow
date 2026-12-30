@@ -36,15 +36,22 @@
 		token,
 		projectId,
 		selectionEnabled = false,
+		ownerKey = '',
 	}: {
 		containerName: string;
 		token: string | undefined;
 		projectId: string | undefined;
 		selectionEnabled?: boolean;
+		ownerKey?: string;
 	} = $props();
 
 	let items = $state<TrashObject[]>([]);
 	let loading = $state(true);
+	let readFailed = $state(false);
+	let settled = $state(false);
+	let generation = 0;
+	let loadedOwner = $state('');
+	const owner = $derived(JSON.stringify([ownerKey, $authDisplayContext.key, containerName, projectId]));
 	let restoring = $state<string | null>(null);
 	let purging = $state<string | null>(null);
 	let busy = $state(false);
@@ -55,23 +62,34 @@
   { key: 'deleted', label: t('dialogs.trash.columns.deletedAt'), value: row => row.deleted_at },
   { key: 'size', label: t('dialogs.trash.columns.size'), value: row => row.bytes },
  ]);
- const view = createTableView({ locale: intlLocale,rows: () => items, columns: () => columns});
+ const view = createTableView({ locale: intlLocale,rows: () => loadedOwner === owner ? items : [], columns: () => columns});
  $effect(() => { const ids = view.rows.map(row => row.trash_key); untrack(() => selection.retain(ids)); });
 
 	async function load() {
+		if (!token || !containerName || !projectId || loadedOwner !== owner) return;
+		const requestedOwner = owner;
+		const read = ++generation;
+		const current = () => read === generation && owner === requestedOwner;
 		loading = true;
 		try {
-			items = await api.get<TrashObject[]>(
-				`/api/v1/object-storage/${encodeURIComponent(containerName)}/trash`,
-				token,
-				projectId
+			const next = await api.get<TrashObject[]>(
+				`/api/v1/object-storage/${encodeURIComponent(containerName)}/trash`, token, projectId
 			);
-			selection.retain(items.map((item) => item.trash_key));
-		} catch {
-			items = [];
-			selection.clear();
+			if (!current()) return;
+			items = next;
+			selection.retain(next.map((item) => item.trash_key));
+			settled = true;
+			readFailed = false;
+		} catch (error) {
+			if (!current()) return;
+			if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+				items = [];
+				selection.clear();
+				settled = false;
+			}
+			readFailed = true;
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -139,25 +157,23 @@
 		if (!selectionEnabled) selection.clear();
 	});
 	$effect(() => {
-		const currentContainer = containerName;
-		const currentProject = projectId;
+		const nextOwner = owner;
 		untrack(() => {
-			view.reset(); selection.clear();
-			if (!currentContainer || !currentProject) { items = []; loading = false; return; }
+			loadedOwner = nextOwner;
+			items = [];
+			loading = settled = readFailed = false;
+			view.reset();
+			selection.clear();
 			void load();
 		});
 	});
- let viewOwner = '';
- $effect(() => authDisplayContext.subscribe(({ key }) => {
-  if (viewOwner === key) return;
-  viewOwner = key;
-  untrack(() => { view.reset(); });
- }));
 </script>
 
 {#snippet tableState()}
-	{#if loading}
+	{#if loadedOwner !== owner || (loading && !settled)}
 		<LoadingState variant="surface" label={t('dialogs.trash.loading')} />
+	{:else if readFailed}
+		<p role="alert" class="text-state-danger-text">{t('browser.loadFailed')}</p>
 	{:else if items.length === 0}
 		<div class="text-ink-2 text-xs py-12 text-center">{t('dialogs.trash.empty')}</div>
 	{:else}
@@ -165,9 +181,10 @@
 	{/if}
 {/snippet}
 
-<div class="mt-2">
+<div class="mt-2 min-w-0">
+	{#if loadedOwner === owner && readFailed && view.rows.length > 0}<p role="alert" class="text-sm text-state-danger-text">{t('browser.loadFailed')}</p>{/if}
 <TableControls {view} class={items.length === 0 ? '' : 'lg:hidden'} />
-	{#if !loading && items.length > 0}
+	{#if loadedOwner === owner && items.length > 0}
 		<div class="text-xs text-ink-2 mb-2">{t('dialogs.trash.summary', { count: items.length })}</div>
 		{#if selectionEnabled}
 			<div class="mb-2">
@@ -185,7 +202,7 @@
 	{/if}
   <ResponsiveTable>
    {#snippet cards()}
-    {#if loading || view.rows.length === 0}
+    {#if view.rows.length === 0}
      <div class="col-span-full">{@render tableState()}</div>
     {:else}
     {#each view.rows as item (item.trash_key)}
@@ -197,7 +214,7 @@
     {/each}
     {/if}
    {/snippet}
-		<table class="w-full text-xs">
+		<table class="w-full table-fixed text-xs [overflow-wrap:anywhere]">
 			<thead>
 				<tr class="border-b border-line text-ink-2">
 					{#if selectionEnabled}<th class="py-2 px-3 text-left font-medium w-10">{t('dialogs.trash.columns.select')}</th>{/if}
@@ -208,7 +225,7 @@
 				</tr>
 			</thead>
 			<tbody>
-				{#if loading || view.rows.length === 0}
+				{#if view.rows.length === 0}
 					<TablePlaceholderRow colspan={selectionEnabled ? 5 : 4}>{@render tableState()}</TablePlaceholderRow>
 				{:else}
 				{#each view.rows as item (item.trash_key)}
@@ -223,7 +240,7 @@
 								/>
 							</td>
 						{/if}
-						<td class="py-2 px-3 text-ink-2 font-mono truncate max-w-xs" title={item.original_name}>{item.original_name}</td>
+						<td class="py-2 px-3 text-ink-2 font-mono break-all" title={item.original_name}>{item.original_name}</td>
 						<td class="py-2 px-3 text-ink-2">
 							{item.deleted_at
 								? new Date(item.deleted_at * 1000).toLocaleDateString(intlLocale(), {
@@ -235,7 +252,7 @@
 						</td>
 						<td class="py-2 px-3 text-ink-2 text-right">{item.bytes ? formatStorage(item.bytes / 1_073_741_824) : '—'}</td>
 						<td class="py-2 px-3 text-right">
-							<div class="flex gap-1.5 justify-end">
+							<div class="flex flex-wrap gap-1.5 justify-end">
 								<button onclick={() => restore(item.trash_key, item.original_name)} disabled={restoring === item.trash_key || busy} class="text-emerald-400 hover:text-emerald-300 disabled:text-ink-3 px-2 py-0.5 rounded border border-emerald-900 hover:border-emerald-700 disabled:border-line-2 transition-colors">{#if restoring === item.trash_key}<LoadingState variant="control" label="" />{/if}{t(restoring === item.trash_key ? 'dialogs.trash.restoring' : 'dialogs.trash.restore')}</button>
 								<button onclick={() => purge(item.trash_key, item.original_name)} disabled={purging === item.trash_key || busy} class="text-red-400 hover:text-red-300 disabled:text-ink-3 px-2 py-0.5 rounded border border-red-900 hover:border-red-700 disabled:border-line-2 transition-colors">{#if purging === item.trash_key}<LoadingState variant="control" label="" />{/if}{t(purging === item.trash_key ? 'dialogs.trash.purging' : 'dialogs.trash.purge')}</button>
 							</div>
@@ -246,7 +263,7 @@
 			</tbody>
 		</table>
   </ResponsiveTable>
-	{#if !loading && items.length > 0}
+	{#if loadedOwner === owner && items.length > 0}
 		<p class="mt-2 text-xs text-ink-2">{t('dialogs.trash.capacityNotice')}</p>
 		{#if selectionEnabled}
 			<BulkSelectionOverlay
