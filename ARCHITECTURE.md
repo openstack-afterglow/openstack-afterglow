@@ -2838,9 +2838,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "165109907acf28a7cd1e78d183221af1651db2fe7b195e7624b425ed42afe518",
-  "reviewed_at": "2026-12-30T11:41:12Z",
-  "summary": "fix: fit administrator DB section selection on phones (#212)"
+  "source_sha256": "b27655abf3dcddf7c8ddb3bd45317a86eece45db50761a2a8e8d6be1cbd2463b",
+  "reviewed_at": "2026-12-30T11:41:14Z",
+  "summary": "fix: wrap IAM groups and member tables within the drawer layout (#212)"
 }
 ```
 <!-- architecture-review:end -->
