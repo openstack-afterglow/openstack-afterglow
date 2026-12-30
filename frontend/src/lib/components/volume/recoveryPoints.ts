@@ -1,3 +1,4 @@
+import type { ReadableUrl } from '$lib/utils/readableUrl';
 import type { RecoveryPointIdentity, Volume, VolumeBackup } from '$lib/types/volume';
 import type { VolumeBackupPolicy } from '$lib/types/volumeBackupPolicy';
 import { t } from '$lib/i18n/ns/volume';
@@ -47,8 +48,8 @@ export function recoveryCreator(point: RecoveryPointIdentity, userId: string | n
 export function hasFullBackup(backups: VolumeBackup[], volumeId: string): boolean {
  return backups.some(point => point.volume_id === volumeId && point.status === 'available' && point.is_incremental === false);
 }
-export function recoveryVolumeUrl(url: URL, volumeId: string | null): URL {
- const next = new URL(url);
+export function recoveryVolumeUrl(url: ReadableUrl, volumeId: string | null): URL {
+ const next = new URL(url.href);
  next.searchParams.delete('auto-backup');
  if (volumeId) next.searchParams.set('volume', volumeId); else next.searchParams.delete('volume');
  return next;

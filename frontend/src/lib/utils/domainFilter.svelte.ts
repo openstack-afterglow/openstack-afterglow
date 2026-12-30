@@ -65,10 +65,10 @@ export function linkDomainFilter(state: TableViewState): void {
 		untrack(() => {
 			if (next === applied) return;
 			applied = next;
-			const url = new URL(page.url);
+			const url = new URL(page.url.href);
 			if (next) url.searchParams.set('domain_id', next);
 			else url.searchParams.delete('domain_id');
-			void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+			void goto(url, { replaceState: true, reset: false });
 		});
 	});
 }

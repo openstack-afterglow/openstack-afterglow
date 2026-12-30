@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { startLogout } from '$lib/utils/logout';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -84,7 +84,7 @@
 		</div>
 		{#if $authReady && $auth.token && !$logoutInProgress}
 			<div class="workspace-entry-browser">
-				<WorkspaceBrowser bind:busy mockup={$page.data.mockup?.active === true} onSelected={() => continueAfterSelection(true)} onClose={continueSession} />
+				<WorkspaceBrowser bind:busy mockup={page.data.mockup?.active === true} onSelected={() => continueAfterSelection(true)} onClose={continueSession} />
 			</div>
 		{:else}
 			<LoadingState variant="section" label={t('loading')} />

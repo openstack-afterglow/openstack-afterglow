@@ -9,7 +9,7 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -24,7 +24,7 @@
 
 	let { domainId, readOnly = false }: { domainId: string; domainName: string; readOnly?: boolean } = $props();
 
-	const projectId = $derived($page.params.id);
+	const projectId = $derived(page.params.id);
 	const token = $derived($auth.token ?? undefined);
 	const adminProjectId = $derived($auth.projectId ?? undefined);
 

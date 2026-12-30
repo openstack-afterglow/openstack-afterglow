@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import DocCodeBlock from '$lib/components/docs/DocCodeBlock.svelte';
@@ -24,14 +24,14 @@
 {#snippet links(items: DocLink[])}
 	<ul class="content-links">
 		{#each items as link (link.href)}
-			<li><a href={docsContentHref(link.href, locale, $page.url)} target={link.href.startsWith('https://') ? '_blank' : undefined} rel={link.href.startsWith('https://') ? 'noreferrer' : undefined}>{link.label}<span aria-hidden="true"> →</span></a>{#if link.description}<p>{link.description}</p>{/if}</li>
+			<li><a href={docsContentHref(link.href, locale, page.url)} target={link.href.startsWith('https://') ? '_blank' : undefined} rel={link.href.startsWith('https://') ? 'noreferrer' : undefined}>{link.label}<span aria-hidden="true"> →</span></a>{#if link.description}<p>{link.description}</p>{/if}</li>
 		{/each}
 	</ul>
 {/snippet}
 <div class="guide-frame">
 	<article class="guide-article" aria-labelledby="guide-title">
 		<header class="article-heading" data-docs-opening>
-			<nav aria-label={messages.breadcrumbs} class="breadcrumbs"><a href={docsHref(undefined, locale, $page.url)}>Docs</a><span aria-hidden="true">/</span><span>{guide.name}</span></nav>
+			<nav aria-label={messages.breadcrumbs} class="breadcrumbs"><a href={docsHref(undefined, locale, page.url)}>Docs</a><span aria-hidden="true">/</span><span>{guide.name}</span></nav>
 			<h1 id="guide-title">{guide.title}</h1>
 			<p class="guide-summary">{guide.summary}</p>
 		</header>
@@ -80,7 +80,7 @@
 		</section>
 		<section id="related" aria-labelledby="related-title">
 			<h2 id="related-title">{messages.related}</h2>
-			<ul class="related-guides">{#each data.relatedGuides as related (related.slug)}<li><a href={docsHref(related.slug, locale, $page.url)}><strong>{related.name}</strong><span>{related.title}</span><span aria-hidden="true">→</span></a></li>{/each}</ul>
+			<ul class="related-guides">{#each data.relatedGuides as related (related.slug)}<li><a href={docsHref(related.slug, locale, page.url)}><strong>{related.name}</strong><span>{related.title}</span><span aria-hidden="true">→</span></a></li>{/each}</ul>
 			{#if guide.externalLinks}<h3 class="official-heading">{messages.official}</h3>{@render links(guide.externalLinks)}{/if}
 		</section>
 	</article>

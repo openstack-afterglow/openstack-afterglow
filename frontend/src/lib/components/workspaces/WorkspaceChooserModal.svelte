@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { derived } from 'svelte/store';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { t } from '$lib/i18n/ns/workspace-selector';
@@ -29,7 +29,7 @@
 	<div use:portal>
 		<Modal bind:open ariaLabel={t('title')} onClose={() => { open = false; }} dismissible={!busy && !$projectSwitching}>
 			<Card surface="modal" padding="none">
-				<WorkspaceBrowser bind:busy {createDomain} mockup={$page.data.mockup?.active === true} onSelected={() => { open = false; }} onClose={() => { if (!busy && !$projectSwitching) open = false; }} />
+				<WorkspaceBrowser bind:busy {createDomain} mockup={page.data.mockup?.active === true} onSelected={() => { open = false; }} onClose={() => { if (!busy && !$projectSwitching) open = false; }} />
 			</Card>
 		</Modal>
 	</div>

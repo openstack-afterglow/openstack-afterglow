@@ -63,7 +63,7 @@
 	let creatorNames = $state<Record<string, string>>({});
 	function selectVolume(id: string | null) {
 		selection.clear();
-		void goto(recoveryVolumeUrl(page.url, id), { keepFocus: true, noScroll: true });
+		void goto(recoveryVolumeUrl(page.url, id), { reset: false });
 	}
 	async function fetchCreators() {
 		const state = $auth;

@@ -110,8 +110,7 @@
 		requestedTab = next;
 		void goto(`/dashboard/chat/settings?section=usage${next === 'rates' ? '&view=rates' : ''}`, {
 			replaceState: true,
-			keepFocus: true,
-			noScroll: true
+			reset: false
 		});
 	}
 
@@ -119,8 +118,7 @@
 		section = nextSection;
 		void goto(`/dashboard/chat/settings?section=${nextSection}`, {
 			replaceState: true,
-			keepFocus: true,
-			noScroll: true
+			reset: false
 		});
 	}
 

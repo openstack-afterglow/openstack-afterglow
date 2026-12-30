@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { isSeparatedFeaturePath, separatedSpace } from '$lib/stores/separatedSpace';
   import { goto } from '$app/navigation';
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import { palette } from '$lib/stores/palette';
   import { auth } from '$lib/stores/auth';
   import { fuzzyMatch, loadResourceSearchEntries, resourceSearchIcons as ICONS } from '$lib/utils/resourceSearch';
@@ -39,8 +39,8 @@
   let indexedAt = $state(0);
   let resourceItems = $state<PaletteItem[]>([]);
   const listboxId = 'command-palette-results';
-  const mockupAdminActive = $derived($page.data.mockup?.active === true && $page.data.mockup.profile === 'admin');
-  const administratorSurface = $derived($page.url.pathname === '/admin' || $page.url.pathname.startsWith('/admin/'));
+  const mockupAdminActive = $derived(page.data.mockup?.active === true && page.data.mockup.profile === 'admin');
+  const administratorSurface = $derived(page.url.pathname === '/admin' || page.url.pathname.startsWith('/admin/'));
   const paletteBetaFeatures = $derived(mockupAdminActive ? MOCKUP_BETA_FEATURES : $betaFeatures);
 
   // 비활성 서비스 route는 sidebar와 동일하게 command palette에서도 숨긴다.

@@ -19,10 +19,10 @@
   const observationAnchors = ['#domain-observation-summary', '#domain-resource-observations', '#domain-request-observations'];
   const requested = $derived(page.url.searchParams.get('tab') ?? (observationAnchors.includes(page.url.hash) ? 'observation' : 'overview'));
   function select(value: string) {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     url.searchParams.set('tab', value);
     url.hash = '';
-    void goto(url, { keepFocus: true, noScroll: true });
+    void goto(url, { reset: false });
   }
 </script>
 

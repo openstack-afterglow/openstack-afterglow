@@ -4,7 +4,7 @@
 	import { untrack } from 'svelte';
 	import { Alert, Button } from '$lib/components/ui';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { auth } from '$lib/stores/auth';
 	import { projectNames } from '$lib/stores/projectNames';
@@ -37,16 +37,16 @@
 	const projectId = $derived($auth.projectId ?? undefined);
 
 	function scopeKey() {
-		return JSON.stringify([$auth.token, $auth.userId, $auth.projectId, $page.params.id, $page.url.pathname]);
+		return JSON.stringify([$auth.token, $auth.userId, $auth.projectId, page.params.id, page.url.pathname]);
 	}
 
 	$effect(() => {
 		const scope = scopeKey();
 		const ownerRequest = ++ownerGeneration;
-		const id = $page.params.id;
+		const id = page.params.id;
 		const tok = token;
 		const project = projectId;
-		const owner = JSON.stringify([$auth.userId, $auth.projectId, id, $page.url.pathname]);
+		const owner = JSON.stringify([$auth.userId, $auth.projectId, id, page.url.pathname]);
 		untrack(() => {
 			if (logicalOwner !== owner || !tok) network = null;
 			logicalOwner = owner;
@@ -210,7 +210,7 @@
 	{#if error}
 		<Alert tone="danger">
 			{error}
-			<Button variant="outline" size="sm" onclick={() => { const id = $page.params.id; if (id) void fetchNetwork(id, true); }} disabled={loading}>{t('subnetDetailPage.retry')}</Button>
+			<Button variant="outline" size="sm" onclick={() => { const id = page.params.id; if (id) void fetchNetwork(id, true); }} disabled={loading}>{t('subnetDetailPage.retry')}</Button>
 		</Alert>
 	{/if}
 	{#if loading && !network}

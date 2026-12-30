@@ -3,7 +3,7 @@
 	import type { Snippet } from 'svelte';
 	import type { LayoutData } from './$types';
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { siteConfig } from '$lib/config/site';
 	import { resolveLandingLogoPath } from '$lib/config/brandAssets';
@@ -40,32 +40,32 @@
 		if (list) revealCurrentPage(list);
 		requestAnimationFrame(() => document.documentElement.style.removeProperty('scroll-behavior'));
 	});
-	const consoleHref = $derived($page.data.mockup?.active ? $page.data.mockup.homePath : ($isLoggedIn ? ($auth.projectId ? '/dashboard' : '/select-project') : '/login'));
+	const consoleHref = $derived(page.data.mockup?.active ? page.data.mockup.homePath : ($isLoggedIn ? ($auth.projectId ? '/dashboard' : '/select-project') : '/login'));
 	const logoPath = $derived(resolveLandingLogoPath($siteConfig, themeReady ? $resolvedTheme : 'dark'));
-	const currentSlug = $derived($page.params.slug);
+	const currentSlug = $derived(page.params.slug);
 	// The error page has neither, so it gets no outline and no end-of-article block.
-	const article = $derived($page.status === 200 ? $page.data.guide : undefined);
-	const isHome = $derived($page.status === 200 && !currentSlug && Boolean($page.data.guides));
-	const tab = $derived(docsTabFor($page.url.pathname));
+	const article = $derived(page.status === 200 ? page.data.guide : undefined);
+	const isHome = $derived(page.status === 200 && !currentSlug && Boolean(page.data.guides));
+	const tab = $derived(docsTabFor(page.url.pathname));
 	const ref = $derived(refMessages[locale]);
 	const tabs = $derived([
-		{ id: 'guide', label: ref.tabGuide, href: docsHref(undefined, locale, $page.url) },
-		{ id: 'mcp', label: ref.tabMcp, href: docsPathHref(MCP_BASE, locale, $page.url) },
-		{ id: 'changelog', label: ref.tabChangelog, href: docsPathHref(CHANGELOG_PATH, locale, $page.url) },
+		{ id: 'guide', label: ref.tabGuide, href: docsHref(undefined, locale, page.url) },
+		{ id: 'mcp', label: ref.tabMcp, href: docsPathHref(MCP_BASE, locale, page.url) },
+		{ id: 'changelog', label: ref.tabChangelog, href: docsPathHref(CHANGELOG_PATH, locale, page.url) },
 	]);
 	// MCP and release-note pages name their own outline; guides derive it from their sections.
-	const customOutline = $derived($page.status === 200 ? ($page.data.docsOutline as DocsOutlineItem[] | undefined) : undefined);
+	const customOutline = $derived(page.status === 200 ? (page.data.docsOutline as DocsOutlineItem[] | undefined) : undefined);
 	const outline = $derived(customOutline ?? (article ? articleOutline(article, locale) : isHome ? indexOutline(locale) : []));
 	const hasOutline = $derived(Boolean(article) || Boolean(customOutline?.length));
-	const refPages = $derived(tab === 'mcp' ? mcpPages(locale, $page.url) : []);
+	const refPages = $derived(tab === 'mcp' ? mcpPages(locale, page.url) : []);
 	const refPager = $derived.by((): { previous?: DocsPagerLink; next?: DocsPagerLink } => {
-		const index = refPages.findIndex(({ href }) => href.split('?')[0] === $page.url.pathname);
+		const index = refPages.findIndex(({ href }) => href.split('?')[0] === page.url.pathname);
 		if (index < 0) return {};
 		return { previous: refPages[index - 1], next: refPages[index + 1] };
 	});
-	const pager = $derived(tab === 'guide' ? docsPager(article ? currentSlug : undefined, docGuides, locale, $page.url) : refPager);
-	const versions = $derived(tab === 'changelog' && $page.status === 200 ? ($page.data.changelogVersions as string[] | undefined) ?? [] : []);
-	const showEnd = $derived(Boolean(article) || isHome || (tab !== 'guide' && $page.status === 200));
+	const pager = $derived(tab === 'guide' ? docsPager(article ? currentSlug : undefined, docGuides, locale, page.url) : refPager);
+	const versions = $derived(tab === 'changelog' && page.status === 200 ? (page.data.changelogVersions as string[] | undefined) ?? [] : []);
+	const showEnd = $derived(Boolean(article) || isHome || (tab !== 'guide' && page.status === 200));
 	let currentSection = $state<string>();
 	$effect(() => {
 		const ids = outline.map(({ id }) => id);
@@ -80,7 +80,7 @@
 		<nav aria-label={ref.tabMcp} class="docs-navigation">
 			{#each refPages as item, index (item.key)}
 				{#if index === 2}<div class="nav-group"><p>{ref.navServices}</p></div>{/if}
-				<a href={item.href} class:current={item.href.split('?')[0] === $page.url.pathname} aria-current={item.href.split('?')[0] === $page.url.pathname ? 'page' : undefined}>{item.title}</a>
+				<a href={item.href} class:current={item.href.split('?')[0] === page.url.pathname} aria-current={item.href.split('?')[0] === page.url.pathname ? 'page' : undefined}>{item.title}</a>
 			{/each}
 		</nav>
 	{:else if tab === 'changelog'}
@@ -91,13 +91,13 @@
 		</nav>
 	{:else}
 	<nav aria-label={messages.serviceDocs} class="docs-navigation">
-		<a href={docsHref(undefined, locale, $page.url)} aria-current={!currentSlug && $page.url.pathname === '/docs' ? 'page' : undefined} class:current={!currentSlug && $page.url.pathname === '/docs'}>{messages.docsHome}</a>
-		<a href={tutorialHref('', tutorialLocale(locale), $page.url)}>{tutorialMessages[tutorialLocale(locale)].title}</a>
+		<a href={docsHref(undefined, locale, page.url)} aria-current={!currentSlug && page.url.pathname === '/docs' ? 'page' : undefined} class:current={!currentSlug && page.url.pathname === '/docs'}>{messages.docsHome}</a>
+		<a href={tutorialHref('', tutorialLocale(locale), page.url)}>{tutorialMessages[tutorialLocale(locale)].title}</a>
 		{#each docCategories as category (category.id)}
 			<div class="nav-group">
 				<p>{category.label}</p>
 				{#each docGuides.filter((guide) => guide.category === category.id) as guide (guide.slug)}
-					<a href={docsHref(guide.slug, locale, $page.url)} class:current={currentSlug === guide.slug} aria-current={currentSlug === guide.slug ? 'page' : undefined}>{guide.name}</a>
+					<a href={docsHref(guide.slug, locale, page.url)} class:current={currentSlug === guide.slug} aria-current={currentSlug === guide.slug ? 'page' : undefined}>{guide.name}</a>
 				{/each}
 			</div>
 		{/each}
@@ -116,10 +116,10 @@
 					<img src={logoPath} alt="" width="28" height="28" />
 					<span>{$siteConfig.site_name}</span>
 				</a>
-				<a class="docs-label" href={docsHref(undefined, locale, $page.url)}>Docs</a>
+				<a class="docs-label" href={docsHref(undefined, locale, page.url)}>Docs</a>
 				<div class="header-actions">
 					<a class="home-link" href="/">{messages.home}</a>
-					<LocaleSelect id="docs-locale" variant="labelled" {locale} label={messages.language} href={(language) => docsLanguageHref($page.url, language)} bind:open={languageOpen} />
+					<LocaleSelect id="docs-locale" variant="labelled" {locale} label={messages.language} href={(language) => docsLanguageHref(page.url, language)} bind:open={languageOpen} />
 					<ThemeSelect id="docs-theme" {locale} />
 					<Button variant="primary" href={consoleHref} ariaLabel={consoleLabel} title={consoleLabel} class="min-h-11 min-w-11">
 						<svg class="console-icon size-4" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8 3H4v18h4M12 8l4 4-4 4M8 12h12" /></svg>

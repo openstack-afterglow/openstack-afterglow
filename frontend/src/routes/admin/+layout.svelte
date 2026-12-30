@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { afterNavigate, goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { isAdmin, auth, authReady, projectSwitching, isMockAuthActive } from '$lib/stores/auth';
 	import AdminSidebar from '$lib/components/AdminSidebar.svelte';
 	import VmCreatePanel from '$lib/components/VmCreatePanel.svelte';
@@ -23,13 +23,13 @@
 
 	// The root owns /me and recovery. A restored flag never opens this layout,
 	// while an already-ready native continuation keeps mounted work intact.
-	const mockAdmin = $derived($page.data?.mockup?.active === true && isMockAuthActive());
+	const mockAdmin = $derived(page.data?.mockup?.active === true && isMockAuthActive());
 	const allowed = $derived($isAdmin && (mockAdmin || ($authReady && !$projectSwitching)));
 	const checking = $derived(!!$auth.token && !mockAdmin && (!$authReady || $projectSwitching));
 
 	let { children } = $props();
 	// The in-page k3s shell must not be destroyed when only its interface language changes.
-	const pageLocaleKey = $derived($page.route.id === '/admin/drover' ? $page.route.id : getLocale());
+	const pageLocaleKey = $derived(page.route.id === '/admin/drover' ? page.route.id : getLocale());
 	let mainEl = $state<HTMLElement | null>(null);
 
 	afterNavigate((nav) => {
@@ -55,8 +55,8 @@
 		<AdminSidebar />
 		<main bind:this={mainEl} id="main-content" tabindex="-1" class="relative min-w-0 flex-1 overflow-y-auto pt-[var(--app-header-height)] focus:outline-none focus-visible:shadow-[var(--focus-ring)]">
 			{#key `${pageLocaleKey}:${$privateViewScope}`}
-				{#if hasAdminInventoryScope($page.url.pathname)}
-					<AdminInventoryScope historical={['/admin/instances', '/admin/volumes', '/admin/networks', '/admin/file-storage'].includes($page.url.pathname)} traffic={$page.url.pathname === '/admin/topology'}>
+				{#if hasAdminInventoryScope(page.url.pathname)}
+					<AdminInventoryScope historical={['/admin/instances', '/admin/volumes', '/admin/networks', '/admin/file-storage'].includes(page.url.pathname)} traffic={page.url.pathname === '/admin/topology'}>
 						{@render children()}
 					</AdminInventoryScope>
 				{:else}

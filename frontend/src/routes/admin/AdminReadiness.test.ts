@@ -12,10 +12,10 @@ import Layout from './+layout.svelte';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
-vi.mock('$app/stores', async () => {
+vi.mock('$app/state', async () => (await import('../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => {
 	const { readable } = await import('svelte/store');
 	return { page: readable({ data: {}, url: new URL('http://localhost/admin'), state: {}, route: { id: '/admin' } }) };
-});
+}));
 // Hoisted mock factories run before static imports; load the real error class at that boundary.
 vi.mock('$lib/api/client', async () => ({ api: { get: mocks.get }, ApiError: (await import('$lib/api/errors')).ApiError }));
 vi.mock('$lib/tutorial/status', () => ({ loadTutorialStatuses: vi.fn() }));

@@ -10,10 +10,10 @@ import type { Locale } from '$lib/i18n/locales';
 const mocks = vi.hoisted(() => ({ context: vi.fn(), keys: vi.fn(), issue: vi.fn(), inventory: vi.fn(), versions: vi.fn(), detail: vi.fn() }));
 // Hoisted module-boundary mocks load their store/fixture dependencies inside the factories.
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn() }));
-vi.mock('$app/stores', async () => {
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => {
   const { writable } = await import('svelte/store');
   return { page: writable({ url: new URL('http://localhost/palimpsest/packages') }) };
-});
+}));
 vi.mock('$lib/stores/auth', async () => {
   const { writable } = await import('svelte/store');
   return {
@@ -46,7 +46,7 @@ vi.mock('$lib/api/palimpsestPackages', async (importOriginal) => {
 
 import Page from '../+page.svelte';
 import { auth } from '$lib/stores/auth';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import { ApiError } from '$lib/api/errors';
 import { projectPermissions, serviceCapabilities, serviceDenials } from '$lib/stores/servicePermissions';
 import { t } from '$lib/i18n/ns/palimpsest-packages';

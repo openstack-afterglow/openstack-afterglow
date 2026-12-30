@@ -2,7 +2,7 @@
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { api, ApiError } from '$lib/api/client';
 	import { auth, authReady, clearAuth, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { sessionScopeKey } from '$lib/utils/authSession';
@@ -23,8 +23,8 @@
 	const account = translateAccount;
 
 	interface RecoveryInfo { kind: 'username' | 'password' | 'email_change' | 'password_create'; email: string; username?: string; identity_domain_id?: string; identity_domain_name?: string }
-	const token = $derived(($page.params as Record<string, string>)['token'] ?? '');
-	const entryHint = $derived($page.url?.searchParams.get('reauthenticated') === '1');
+	const token = $derived((page.params as Record<string, string>)['token'] ?? '');
+	const entryHint = $derived(page.url?.searchParams.get('reauthenticated') === '1');
 	let reauthenticated = $state(false);
 	let proof = '';
 	let info = $state<RecoveryInfo | null>(null);

@@ -3,7 +3,7 @@ import { createRawSnippet, tick } from 'svelte';
 import type * as StoreModule from 'svelte/store';
 import type { Writable } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import { initLocale, setLocale } from '$lib/i18n/runtime.svelte';
 import Harness from './_ConsoleTerminalLocaleHarness.svelte';
 import DashboardLayout from '../dashboard/+layout.svelte';
@@ -71,10 +71,10 @@ vi.mock('$lib/stores/auth', async () => {
 		projectSwitching: writable(false),
 	};
 });
-vi.mock('$app/stores', async () => {
+vi.mock('$app/state', async () => (await import('../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => {
 	const { writable } = await vi.importActual<typeof StoreModule>('svelte/store');
 	return { page: writable({ url: new URL('http://localhost/dashboard'), route: { id: '/dashboard' } }) };
-});
+}));
 vi.mock('$lib/api/client', () => ({
 	ApiError: class extends Error {},
 	api: {

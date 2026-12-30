@@ -25,7 +25,7 @@ const baseConfig: PublicSiteConfig = {
 	},
 };
 
-vi.mock('$app/environment', () => ({ browser: false, dev: false, building: false, version: 'test' }));
+vi.mock('$app/env', () => ({ browser: false, dev: false, building: false, version: 'test' }));
 vi.mock('svelte', async () => {
 	const actual = await vi.importActual<SvelteModule>('svelte');
 	return { ...actual, onMount: vi.fn() };

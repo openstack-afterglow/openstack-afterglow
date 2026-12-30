@@ -71,9 +71,9 @@
     untrack(() => {
       if (next.every((value, index) => value === applied[index])) return;
       applied = next;
-      const url = new URL(page.url);
+      const url = new URL(page.url.href);
       LINKS.forEach(([param], index) => { if (next[index]) url.searchParams.set(param, next[index]); else url.searchParams.delete(param); });
-      void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+      void goto(url, { replaceState: true, reset: false });
     });
   });
 

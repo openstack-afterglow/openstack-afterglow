@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { writable } from 'svelte/store';
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('$app/stores', () => ({ page: writable({ params: { id: 'instance-a' } }) }));
+vi.mock('$app/state', async () => (await import('../../../../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: writable({ params: { id: 'instance-a' } }) })));
 vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project-a' }) }));
 vi.mock('$lib/api/client', () => ({ api: { get }, ApiError: class ApiError extends Error {} }));
 import Page from '../+page.svelte';

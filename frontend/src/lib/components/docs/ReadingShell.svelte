@@ -2,7 +2,7 @@
 	import { onMount, setContext, tick } from 'svelte';
 	import type { Snippet } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import type { DocsLocale } from '$lib/docs/locales';
 	import { readingOutlineKey, type ReadingLink, type ReadingGroup, type OutlineItem } from '$lib/docs/reading';
 	import Button from '$lib/components/ui/Button.svelte';
@@ -21,7 +21,7 @@
 	} = $props();
 	const messages = $derived(docsMessages[locale]);
 	const consoleLabel = $derived($isLoggedIn ? messages.consoleReturn : messages.consoleAccess);
-	const consoleHref = $derived($page.data.mockup?.active ? $page.data.mockup.homePath : ($isLoggedIn ? ($auth.projectId ? '/dashboard' : '/select-project') : '/login'));
+	const consoleHref = $derived(page.data.mockup?.active ? page.data.mockup.homePath : ($isLoggedIn ? ($auth.projectId ? '/dashboard' : '/select-project') : '/login'));
 	let themeReady = $state(false);
 	const logoPath = $derived(resolveLandingLogoPath($siteConfig, themeReady ? $resolvedTheme : 'dark'));
 	let languageOpen = $state(false);
@@ -142,7 +142,7 @@
 			<a class="docs-label" href={home.href}>{title}</a>
 			<div class="header-actions">
 				<a class="home-link" href="/">{messages.home}</a>
-				<LocaleSelect id="docs-locale" variant="labelled" {locale} locales={localeOptions} label={messages.language} href={(language) => docsLanguageHref($page.url, language)} bind:open={languageOpen} />
+				<LocaleSelect id="docs-locale" variant="labelled" {locale} locales={localeOptions} label={messages.language} href={(language) => docsLanguageHref(page.url, language)} bind:open={languageOpen} />
 				<ThemeSelect id="docs-theme" {locale} />
 				<Button variant="primary" href={consoleHref} ariaLabel={consoleLabel} title={consoleLabel} class="min-h-11 min-w-11">
 					<svg class="console-icon size-4" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8 3H4v18h4M12 8l4 4-4 4M8 12h12" /></svg>

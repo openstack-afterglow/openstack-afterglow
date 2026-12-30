@@ -17,9 +17,9 @@ vi.mock('$lib/stores/auth', () => ({
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({
 	createAutoRefresh: () => ({ active: false, intervalSeconds: 15, intervalOptions: [10, 15, 30, 60] }),
 }));
-vi.mock('$app/stores', () => ({
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({
 	page: writable({ params: { id: 'disk-a' }, url: new URL('http://localhost/dashboard/volumes/disk-a'), data: {} }),
-}));
+})));
 import ListPage from '../+page.svelte';
 import DetailRoute from '../[id]/+page.svelte';
 

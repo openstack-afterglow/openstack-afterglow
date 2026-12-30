@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import type { PageData } from './$types';
 	import McpSelector from '$lib/components/docs/McpSelector.svelte';
 	import { siteConfig } from '$lib/config/site';
@@ -20,7 +20,7 @@
 		<h1 id="ref-title">{m.selTitle}</h1>
 		<p class="summary">{m.selSummary}</p>
 	</header>
-	{#key $page.url.search}<McpSelector {locale} />{/key}
+	{#key page.url.search}<McpSelector {locale} />{/key}
 </article>
 
 <style>

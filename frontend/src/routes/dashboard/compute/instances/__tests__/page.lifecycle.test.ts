@@ -13,7 +13,7 @@ vi.mock('$lib/api/client', () => ({
 	api: { get: mocks.get, post: mocks.post, delete: mocks.delete, withExperience() { return this; } },
 	ApiError: class extends Error { status = 500; },
 }));
-vi.mock('$app/stores', () => ({ page: writable({ url: new URL('http://localhost/dashboard/compute/instances'), data: {} }) }));
+vi.mock('$app/state', async () => (await import('../../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: writable({ url: new URL('http://localhost/dashboard/compute/instances'), data: {} }) })));
 vi.mock('$lib/stores/auth', () => {
 	const auth = writable({ token: 'token-a', projectId: 'project-a', canWrite: true });
 	return { auth, canWrite: derived(auth, ($auth) => $auth.canWrite) };
@@ -30,7 +30,7 @@ vi.mock('$lib/utils/autoRefresh.svelte', () => ({
 }));
 
 import { auth } from '$lib/stores/auth';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import { wizardOpen } from '$lib/stores/wizard';
 import { sidebarOpen } from '$lib/stores/sidebar';
 import { t } from '$lib/i18n/ns/instance';

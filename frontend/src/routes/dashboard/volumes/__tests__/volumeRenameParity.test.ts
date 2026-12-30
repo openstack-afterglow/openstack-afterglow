@@ -27,10 +27,10 @@ vi.mock('$lib/utils/autoRefresh.svelte', () => ({
 	createAutoRefresh: (refresh: (force: boolean) => Promise<void>) => ({ active: false, intervalSeconds: 15, intervalOptions: [10, 15, 30, 60], refresh: () => refresh(true) }),
 }));
 // vi.mock factories are hoisted above static imports, so the store module is loaded inside.
-vi.mock('$app/stores', async () => {
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => {
 	const { writable } = await import('svelte/store');
 	return { page: writable({ params: { id: 'vol-1' }, url: new URL('http://localhost/dashboard/volumes/vol-1'), data: {} }) };
-});
+}));
 
 import { ApiError } from '$lib/api/client';
 import { auth } from '$lib/stores/auth';

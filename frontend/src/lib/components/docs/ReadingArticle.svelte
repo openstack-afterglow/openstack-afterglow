@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import DocCodeBlock from '$lib/components/docs/DocCodeBlock.svelte';
 	import DocScreenshot from '$lib/components/docs/DocScreenshot.svelte';
@@ -26,7 +26,7 @@
 {#snippet links(items: DocLink[])}
 	<ul class="content-links">
 		{#each items as link (link.href)}
-			<li><a href={docsContentHref(link.href, locale, $page.url)} target={link.href.startsWith('https://') ? '_blank' : undefined} rel={link.href.startsWith('https://') ? 'noreferrer' : undefined}>{link.label}<span aria-hidden="true"> →</span></a>{#if link.description}<p>{link.description}</p>{/if}</li>
+			<li><a href={docsContentHref(link.href, locale, page.url)} target={link.href.startsWith('https://') ? '_blank' : undefined} rel={link.href.startsWith('https://') ? 'noreferrer' : undefined}>{link.label}<span aria-hidden="true"> →</span></a>{#if link.description}<p>{link.description}</p>{/if}</li>
 		{/each}
 	</ul>
 {/snippet}

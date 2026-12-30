@@ -3,8 +3,8 @@
   import { t } from '$lib/i18n/ns/containers-shell';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
   import { onDestroy, untrack } from 'svelte';
-  import { derived } from 'svelte/store';
-  import { page } from '$app/stores';
+  import { toStore } from 'svelte/store';
+  import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { auth } from '$lib/stores/auth';
   import { api, ApiError } from '$lib/api/client';
@@ -60,7 +60,7 @@
   const stackResources = $state<ReadState>({ loading: false, loaded: false, failed: false });
   const stackEvents = $state<ReadState>({ loading: false, loaded: false, failed: false });
   let error = $state('');
-  const readScope = createDetailReadScope(derived(page, value => value.params.id ?? ''));
+  const readScope = createDetailReadScope(toStore(() => page.params.id ?? ''));
   let live = true;
   let lanes: ReturnType<typeof createLanes> | undefined;
   let controller = new AbortController();

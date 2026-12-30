@@ -3,7 +3,7 @@
 	import { isSeparatedFeaturePath, separatedSpace } from '$lib/stores/separatedSpace';
 	import { untrack } from 'svelte';
 	import { get } from 'svelte/store';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { isRouteChange, playRouteEntrance } from '$lib/utils/motion';
 	import Sidebar from '$lib/components/Sidebar.svelte';
@@ -19,17 +19,17 @@
 	let { children } = $props();
 	const privateViewScope = createPrivateViewScope();
 	const domainChat = $derived(
-		$page.route.id === '/dashboard/chat'
-		|| $page.route.id === '/dashboard/chat/tools'
-		|| $page.route.id === '/dashboard/chat/settings'
-		|| $page.route.id === '/dashboard/chat/projects'
-		|| $page.route.id === '/dashboard/chat/projects/[id]'
+		page.route.id === '/dashboard/chat'
+		|| page.route.id === '/dashboard/chat/tools'
+		|| page.route.id === '/dashboard/chat/settings'
+		|| page.route.id === '/dashboard/chat/projects'
+		|| page.route.id === '/dashboard/chat/projects/[id]'
 	);
 	// Terminal routes own live sockets and scrollback; language is display state, not their lifetime.
 	const pageLocaleKey = $derived(
-		$page.route.id === '/dashboard/drover'
-		|| $page.route.id === '/dashboard/drover/[id]'
-			? $page.route.id
+		page.route.id === '/dashboard/drover'
+		|| page.route.id === '/dashboard/drover/[id]'
+			? page.route.id
 			: getLocale(),
 	);
 	let mainEl = $state<HTMLElement | null>(null);
@@ -64,9 +64,9 @@
 	<main bind:this={mainEl} id="main-content" tabindex="-1" class="relative min-w-0 flex-1 overflow-y-auto pt-[var(--app-header-height)] focus:outline-none focus-visible:shadow-[var(--focus-ring)]">
 		<div class={$authReady && !$projectSwitching ? 'contents' : 'hidden'} inert={!$authReady || $projectSwitching}>
 			{#key `${pageLocaleKey}:${domainChat ? `chat:${$chatDomainScope.revision}` : `project:${$privateViewScope}`}`}
-				{#if $authReady && !$projectSwitching && $separatedSpace && isSeparatedFeaturePath($page.url.pathname)}
+				{#if $authReady && !$projectSwitching && $separatedSpace && isSeparatedFeaturePath(page.url.pathname)}
 					<SpaceFeatureNotice />
-				{:else if (!isSeparatedFeaturePath($page.url.pathname) || $authReady) && (domainChat ? $chatDomainScope.key : !$projectSwitching)}
+				{:else if (!isSeparatedFeaturePath(page.url.pathname) || $authReady) && (domainChat ? $chatDomainScope.key : !$projectSwitching)}
 					{@render children()}
 				{/if}
 			{/key}

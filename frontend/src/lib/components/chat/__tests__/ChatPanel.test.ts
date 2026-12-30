@@ -60,13 +60,13 @@ vi.mock('$lib/api/client', () => ({
 	ApiError: mocks.ApiError
 }));
 
-vi.mock('$app/stores', async () => {
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => {
 	const { writable } = await import('svelte/store');
 	const initial = { data: {}, url: new URL('http://localhost/dashboard/chat'), state: {} };
 	const page = writable(initial);
 	mocks.setPageState.mockImplementation((state) => page.set({ ...initial, state }));
 	return { page };
-});
+}));
 vi.mock('$app/navigation', () => ({
 	goto: mocks.goto,
 	pushState: (_url: URL, state: unknown) => mocks.setPageState(state)

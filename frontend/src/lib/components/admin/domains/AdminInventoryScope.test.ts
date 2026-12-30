@@ -9,11 +9,11 @@ import { initLocale } from '$lib/i18n/runtime.svelte';
 import { t as nav } from '$lib/i18n/ns/nav';
 import { ApiError } from '$lib/api/errors';
 import Harness from './_AdminSubnetScopeHarness.svelte';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), prefetch: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/api/client', async () => ({ api: mocks, ...(await vi.importActual<{ ApiError: typeof ApiError }>('$lib/api/errors')) }));
-vi.mock('$app/stores', async () => ({ page: (await import('svelte/store')).writable({ url: new URL('http://localhost/admin/subnets'), data: {}, state: {} }) }));
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => ({ page: (await import('svelte/store')).writable({ url: new URL('http://localhost/admin/subnets'), data: {}, state: {} }) })));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
 const route = page as unknown as Writable<{ url: URL; data: object; state: object }>;
 const initial = get(auth);
@@ -72,7 +72,7 @@ describe('administrator independent inventory scope', () => {
 		await waitFor(() => expect(screen.queryByText('late-alpha-row')).toBeNull());
 		expect(get(auth).projectId).toBe('operator-project');
 		expect(get(auth).domainId).toBe('operator-home');
-		expect(mocks.goto).toHaveBeenLastCalledWith('/admin/subnets?domain_id=domain-b', { replaceState: true, noScroll: true, keepFocus: true });
+		expect(mocks.goto).toHaveBeenLastCalledWith('/admin/subnets?domain_id=domain-b', { replaceState: true, reset: false });
 		expect(mocks.post).not.toHaveBeenCalled();
 	});
 

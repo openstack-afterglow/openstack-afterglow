@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { derived, get } from 'svelte/store';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
+	import { pageUrlStore } from '$lib/utils/pageUrlStore';
 	import { goto } from '$app/navigation';
 	import { auth, clearAuth, getRejectedSessionCount, logoutInProgress, projectSwitching, setLoginAuth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
@@ -71,23 +72,25 @@
 		loading = false; providerLoading = null;
 	}
 
+	const pageUrl = pageUrlStore();
+
 	onMount(() => {
 		active = true;
-		storeLumenSourceContinuation($page.url.searchParams.get(LUMEN_SOURCE_QUERY));
+		storeLumenSourceContinuation(page.url.searchParams.get(LUMEN_SOURCE_QUERY));
 		// Subscribe synchronously so A -> B -> A identity/reauth changes cannot revive a response.
 		let owner = '';
 		let rejections = getRejectedSessionCount();
 		let context = '';
-		const unsubscribe = derived([auth, logoutInProgress, projectSwitching, page], ([state, loggingOut, switching, entry]) =>
-			JSON.stringify([sessionScopeKey(state), state.token, loggingOut, switching, entry.url.searchParams.get('reauthenticate') === '1'])
+		const unsubscribe = derived([auth, logoutInProgress, projectSwitching, pageUrl], ([state, loggingOut, switching, url]) =>
+			JSON.stringify([sessionScopeKey(state), state.token, loggingOut, switching, url.searchParams.get('reauthenticate') === '1'])
 		).subscribe(key => {
-			const nextContext = JSON.stringify([get(logoutInProgress), get(projectSwitching), get(page).url.searchParams.get('reauthenticate') === '1']);
+			const nextContext = JSON.stringify([get(logoutInProgress), get(projectSwitching), page.url.searchParams.get('reauthenticate') === '1']);
 			const rejected = !get(auth).token && getRejectedSessionCount() !== rejections;
 			if (owner && key !== owner && !publishing && !(rejected && context === nextContext)) invalidate();
 			rejections = getRejectedSessionCount(); context = nextContext; owner = key;
 		});
-		if (initialAuth.token && $page.url.searchParams.get('reauthenticate') !== '1') {
-			const fallback = $page.data.mockup?.active ? $page.data.mockup.homePath : loginDestination(initialAuth);
+		if (initialAuth.token && page.url.searchParams.get('reauthenticate') !== '1') {
+			const fallback = page.data.mockup?.active ? page.data.mockup.homePath : loginDestination(initialAuth);
 			void goto(postAuthDestination(fallback));
 		} else {
 			void discoverProviders();

@@ -7,7 +7,7 @@ import { t } from '$lib/i18n/ns/chat-settings';
 import { t as ws } from '$lib/i18n/ns/workspace-selector';
 import PersonalWorkspaceNotice from '../PersonalWorkspaceNotice.svelte';
 
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$lib/api/client', async (importOriginal) => {
 	const methods = { get: vi.fn(), post: vi.fn() };
 	return { ...(await importOriginal<typeof ClientModule>()), api: { ...methods, withExperience: () => methods } };

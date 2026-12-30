@@ -94,10 +94,10 @@
 
   function changeTab(tab: 'volumes' | 'snapshots') {
     ctrl.tab = tab;
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     if (tab === 'snapshots') url.searchParams.set('tab', tab);
     else url.searchParams.delete('tab');
-    void goto(url, { noScroll: true, keepFocus: true });
+    void goto(url, { reset: false });
   }
 
   $effect(() => {

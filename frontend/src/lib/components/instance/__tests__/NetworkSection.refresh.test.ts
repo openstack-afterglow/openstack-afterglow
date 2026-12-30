@@ -8,7 +8,7 @@ import type { PortInfo } from '$lib/types/networks';
 import Wrapper from './_NetworkSectionWrapper.svelte';
 
 const { mockFetch, noMockMatch } = vi.hoisted(() => ({ mockFetch: vi.fn(), noMockMatch: Symbol('no-mock-match') }));
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$lib/config/site', () => ({ siteConfig: writable({ runtime: { api_base: 'http://localhost:8000' } }) }));
 vi.mock('$lib/stores/auth', () => ({
 	auth: writable({ token: 'token', projectId: 'project', accessExpiresAt: null }),

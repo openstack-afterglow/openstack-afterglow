@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
  get: vi.fn(), post: vi.fn(), goto: vi.fn(), clearAuth: vi.fn(), close: vi.fn(), success: vi.fn(), error: vi.fn(),
  experienceBegin: vi.fn(), experienceApplied: vi.fn(), experienceDiscarded: vi.fn(), experienceMessage: vi.fn(), experienceState: vi.fn(),
 }));
-vi.mock('$app/stores', () => ({ page: writable({ params: { token: 'recovery_token_12345678901234567890' } }) }));
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: writable({ params: { token: 'recovery_token_12345678901234567890' } }) })));
 vi.mock('$lib/api/client', () => ({ api: mocks, ApiError }));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto, invalidate: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('$lib/stores/toast', () => ({ toast: { success: mocks.success, error: mocks.error } }));
@@ -28,7 +28,7 @@ vi.mock('$lib/utils/experience', async importOriginal => {
 });
 import { auth, authReady, logoutInProgress } from '$lib/stores/auth';
 import { freshLoginDestination } from '$lib/utils/mcpConsent';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import Request from '../AccountEmailRequest.svelte';
 import Recovery from '../../../../routes/recover/[token]/+page.svelte';
 const tokenPage = page as unknown as Writable<{ params: { token: string }; url?: URL }>;

@@ -6,7 +6,7 @@ import { t } from '$lib/i18n/ns/shell';
 import english from '$lib/i18n/messages/en/shell.json';
 import { getLocale } from '$lib/i18n/runtime.svelte';
 import ThemeSelect from '../ThemeSelect.svelte';
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 
 afterEach(() => { theme.set('system'); });
 

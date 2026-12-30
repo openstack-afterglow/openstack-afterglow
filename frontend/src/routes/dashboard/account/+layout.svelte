@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import { t } from '$lib/i18n/ns/account';
   import { accountNavSection } from '$lib/config/nav';
   import Button from '$lib/components/ui/Button.svelte';
@@ -8,7 +8,7 @@
 
   let { children } = $props();
   const currentItem = $derived(
-    accountNavSection.items.find(item => item.href === $page.url.pathname)
+    accountNavSection.items.find(item => item.href === page.url.pathname)
       ?? accountNavSection.items[0],
   );
 </script>

@@ -16,8 +16,8 @@ import { refreshAuthState } from '$lib/utils/authSession';
 import type { SessionTokenResponse } from '$lib/types/auth';
 import type { WorkspaceInventory } from '$lib/stores/workspaceController.svelte';
 
-vi.mock('$app/environment', () => ({ browser: true }));
-vi.mock('$app/stores', () => ({ page: { subscribe(run: (value: unknown) => void) { run({ data: { mockup: { active: false } } }); return () => {}; } } }));
+vi.mock('$app/env', () => ({ browser: true }));
+vi.mock('$app/state', async () => (await import('../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: { subscribe(run: (value: unknown) => void) { run({ data: { mockup: { active: false } } }); return () => {}; } } })));
 vi.mock('$lib/api/client', async (importOriginal) => {
 	const methods = { get: vi.fn(), post: vi.fn() };
 	return { ...(await importOriginal<typeof ClientModule>()), api: { ...methods, withExperience: () => methods } };

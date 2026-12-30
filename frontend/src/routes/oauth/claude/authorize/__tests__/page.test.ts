@@ -29,7 +29,7 @@ const { api, auth, goto, page } = vi.hoisted(() => {
 });
 
 vi.mock('$app/navigation', () => ({ goto }));
-vi.mock('$app/stores', () => ({ page }));
+vi.mock('$app/state', async () => (await import('../../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page })));
 vi.mock('$lib/api/client', () => ({
 	api,
 	ApiError: class ApiError extends Error {},

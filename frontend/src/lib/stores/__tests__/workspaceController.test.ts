@@ -7,7 +7,7 @@ import { acceptAuthVerification, auth, authReady, clearAuth, getAuthVerification
 import { createWorkspaceController, type WorkspaceInventory } from '../workspaceController.svelte';
 import type { AvailableDomain, CreatedDomain } from '$lib/types/auth';
 
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$lib/api/client', async (importOriginal) => ({ ...(await importOriginal<typeof ClientModule>()), api: { get: vi.fn(), post: vi.fn(), withExperience() { return this; } } }));
 
 const home = { id: 'home', name: 'Home' };

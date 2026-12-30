@@ -5,7 +5,7 @@
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
 	import { goto } from '$app/navigation';
@@ -18,7 +18,7 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { provideTableViewVisibility } from '$lib/utils/tableView.svelte';
 
-	const id = $derived($page.params.id);
+	const id = $derived(page.params.id);
 
 	let router = $state<RouterDetail | null>(null);
 	let loading = $state(true);

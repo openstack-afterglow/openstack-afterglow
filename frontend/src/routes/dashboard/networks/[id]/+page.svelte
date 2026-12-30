@@ -6,7 +6,7 @@
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
@@ -31,7 +31,7 @@
 	);
 
 	$effect(() => {
-		const id = $page.params.id;
+		const id = page.params.id;
 		if (!id || !$auth.token) return;
 		fetchNetwork(id);
 	});
@@ -100,7 +100,7 @@
 			addingSubnet = false;
 		}
 	}
-	provideTableViewVisibility(() => !error && !loading && network?.id === $page.params.id);
+	provideTableViewVisibility(() => !error && !loading && network?.id === page.params.id);
 </script>
 
 <PageShell>

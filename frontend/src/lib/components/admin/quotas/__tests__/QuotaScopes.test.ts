@@ -104,7 +104,7 @@ describe('system administrator quota page', () => {
 		const view = render(AdminQuotasPage);
 		const tab = await screen.findByRole('tab', { name: t('quotaPage.tabGpuCount', { count: '1+' }) });
 		await fireEvent.click(tab);
-		expect(mocks.goto).toHaveBeenCalledWith('/admin/quotas?tab=gpu', { keepFocus: true, noScroll: true });
+		expect(mocks.goto).toHaveBeenCalledWith('/admin/quotas?tab=gpu', { reset: false });
 		await view.rerender({ tab: 'gpu' });
 		await screen.findByRole('heading', { name: gpuT('queueTitle') });
 		await screen.findByText('approved-gpu');

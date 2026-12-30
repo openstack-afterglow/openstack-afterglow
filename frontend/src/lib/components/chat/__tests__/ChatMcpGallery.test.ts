@@ -109,8 +109,8 @@ function card(name: string) { return screen.getByRole('article', { name }); }
 describe('Connections workspace', () => {
 	it('opens a deep link and moves tab focus without selecting until activation', async () => {
 		const url = new URL('/dashboard/chat/settings?section=mcp&connections=manage', document.location.origin);
-		route.url.pathname = '/dashboard/chat/settings';
-		route.url.search = url.search;
+		;(route.url as URL).pathname = '/dashboard/chat/settings';
+		;(route.url as URL).search = url.search;
 		document.defaultView!.history.replaceState({}, '', url);
 		render(ChatMcpGallery);
 		const manage = tab('manage'), browse = tab('browse'), connected = tab('connected');
@@ -229,8 +229,8 @@ function expectFixedHeader(name: string) {
 
 beforeEach(() => {
 	vi.resetAllMocks();
-	route.url.pathname = '/';
-	route.url.search = '';
+	;(route.url as URL).pathname = '/';
+	;(route.url as URL).search = '';
 	document.defaultView!.history.replaceState({}, '', '/');
 	initLocale('ko');
 	setVerifiedLumenActor({

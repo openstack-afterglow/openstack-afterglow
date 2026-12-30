@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { isHttpError, isRedirect, type Handle } from '@sveltejs/kit';
+import { isHttpError, isRedirect } from '@sveltejs/kit';
+import { type Handle } from '@sveltejs/kit/hooks';
 
 export interface TrafficEvent {
     schema_version: 2; id: string; at: number; status: number; route: string;

@@ -4,18 +4,18 @@ import { tick } from 'svelte';
 import { get, type Writable } from 'svelte/store';
 import type * as ResourceSearchModule from '$lib/utils/resourceSearch';
 
-vi.mock('$app/environment', () => ({ browser: true }));
-vi.mock('$app/stores', async () => {
+vi.mock('$app/env', () => ({ browser: true }));
+vi.mock('$app/state', async () => (await import('../../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => {
 	// Hoisted factories run before static imports initialize.
 	const { writable } = await import('svelte/store');
 	return { page: writable({ url: new URL('http://localhost/admin/chat/users'), data: {} }) };
-});
+}));
 
 const viewport = vi.hoisted(() => ({ mobile: false }));
 vi.mock('$lib/utils/mobileViewport', () => ({ mobileViewport: { get current() { return viewport.mobile; } } }));
 vi.mock('$lib/utils/resourceSearch', async importOriginal => ({ ...(await importOriginal<typeof ResourceSearchModule>()), loadResourceSearchEntries: vi.fn().mockResolvedValue([]) }));
 
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import { auth } from '$lib/stores/auth';
 import { initSiteConfig, siteConfig } from '$lib/config/site';
 import { betaFeatures, DEFAULT_BETA_FEATURES } from '$lib/stores/betaFeatures';
@@ -109,7 +109,7 @@ describe('administrator contextual sidebar expansion', () => {
 		expect(destination(navigation, '/admin/chat/tools').getAttribute('aria-current')).toBe('page');
 		destination(navigation, '/admin/chat/models');
 		expect(get(auth)).toEqual(authBefore);
-		expect(get(page).url.pathname).toBe('/admin/chat/tools/tool-1');
+		expect(page.url.pathname).toBe('/admin/chat/tools/tool-1');
 	});
 	it('opens system information in the existing System sidebar and keeps it selected in the compact rail', async () => {
 		await navigate('/admin/system-info');

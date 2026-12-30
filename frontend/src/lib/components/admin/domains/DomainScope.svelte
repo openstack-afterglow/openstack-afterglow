@@ -57,9 +57,9 @@
     return () => { alive = false; };
   });
   function select(value: string) {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     url.searchParams.set('domain_id', value);
-    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(url, { replaceState: true, reset: false });
   }
 </script>
 

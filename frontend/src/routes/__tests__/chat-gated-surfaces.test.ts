@@ -3,17 +3,17 @@ import { tick } from 'svelte';
 import { get, type Writable } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/stores', async () => {
+vi.mock('$app/state', async () => (await import('../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => {
 	// Hoisted mock factories run before static imports initialize; load the real store here.
 	const { writable } = await import('svelte/store');
 	return { page: writable({ url: new URL('http://localhost/dashboard'), data: {} }) };
-});
+}));
 vi.mock('$lib/api/client', () => ({ api: { get: vi.fn().mockResolvedValue([]) } }));
 
 import { goto } from '$app/navigation';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import CmdPalette from '$lib/components/CmdPalette.svelte';
 import { auth } from '$lib/stores/auth';
 import { palette } from '$lib/stores/palette';

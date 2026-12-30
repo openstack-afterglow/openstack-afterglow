@@ -18,7 +18,7 @@ const { authState, authSubscribers, mockFetch, mockProfile, noMockMatch } = vi.h
 	noMockMatch: Symbol('no-mock-match'),
 }));
 
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$lib/config/site', async () => {
 	const { writable } = await import('svelte/store');
 	return {

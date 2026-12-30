@@ -2,7 +2,7 @@
 	import { t as tl } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/dashboard-home';
 	import { afterNavigate } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -36,7 +36,7 @@
 	// $derived 문자열은 동일 id 재탐색 시 동등성 때문에 $effect를 깨우지 못하므로,
 	// 최초 마운트와 같은 라우트 내 재탐색 모두에서 호출되는 afterNavigate로 처리한다.
 	async function applyFocus(experience: ExperienceContext | undefined) {
-		const raw = $page.url.searchParams.get('focus');
+		const raw = page.url.searchParams.get('focus');
 		if (!raw) return;
 		const id = Number(raw);
 		if (!Number.isInteger(id)) return;

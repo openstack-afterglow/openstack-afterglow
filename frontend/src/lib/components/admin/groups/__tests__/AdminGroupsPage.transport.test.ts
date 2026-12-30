@@ -4,7 +4,7 @@ import { get } from 'svelte/store';
 import { tick } from 'svelte';
 
 const { noMatch } = vi.hoisted(() => ({ noMatch: Symbol('no-match') }));
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$lib/config/site', async () => {
 	const { writable } = await import('svelte/store');
 	return { siteConfig: writable({ runtime: { api_base: 'http://group.fixture' } }) };

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Handle } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
 
 import type { PublicSiteConfig } from '$lib/types/siteConfig';
 import { LOCALES, LOCALE_COOKIE } from '$lib/i18n/locales';
@@ -77,7 +77,7 @@ async function loadHandle(reporting = false) {
 afterEach(() => {
 	vi.resetModules();
 	vi.doUnmock('$lib/server/config');
-	vi.doUnmock('$app/environment');
+	vi.doUnmock('$app/env');
 	vi.unstubAllEnvs();
 	vi.unstubAllGlobals();
 });
@@ -268,7 +268,7 @@ describe('shared browser language preference', () => {
 	it.each([['ja', 'en'], ['nb', 'ms']] as const)('preloads docs language %s without changing saved %s choice', async (selected, saved) => {
 		const { handle } = await loadHandle();
 		const preload = createRequest(`https://frontend.example.com/docs/nova?lang=${selected}`, { [LOCALE_COOKIE]: saved });
-		preload.event.isDataRequest = true;
+		(preload.event as { isDataRequest: boolean }).isDataRequest = true;
 		expect(await (await renderLanguage(handle, preload)).text()).toBe(`<html lang="${selected}"></html>`);
 		expect(preload.cookies.set).not.toHaveBeenCalled();
 		expect(preload.jar[LOCALE_COOKIE]).toBe(saved);
@@ -547,7 +547,7 @@ describe('hooks.server authenticated 404', () => {
 
 describe('development live picker CSP boundary', () => {
 	it.each([false, true])('preserves runtime origins and gates the picker when dev=%s', async (development) => {
-		vi.doMock('$app/environment', () => ({ dev: development }));
+		vi.doMock('$app/env', () => ({ dev: development }));
 		const { handle } = await loadHandle();
 		const request = createRequest('http://frontend.example.com/login');
 		const response = await handle({ event: request.event, resolve: request.resolve });
@@ -689,7 +689,7 @@ describe('hooks.server unexpected error reporting', () => {
 		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const { event } = createRequest('http://frontend.example.com/dashboard/compute?token=secret', {}, '/dashboard/compute');
 
-		const body = await handleError({ error: new TypeError('boom'), event, status: 500, message: 'Internal Error' });
+		const body = await handleError({ kind: 'unknown', error: new TypeError('boom'), event });
 
 		expect(body?.errorId).toMatch(/^[0-9a-f]{12}$/);
 		expect(body?.message).toBe(`Internal Error · ref ${body?.errorId}`);
@@ -712,9 +712,21 @@ describe('hooks.server unexpected error reporting', () => {
 		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const { event } = createRequest('http://frontend.example.com/missing', {}, null);
 
-		const body = await handleError({ error: new Error('Not found: /missing'), event, status: 404, message: 'Not Found' });
+		const body = await handleError({ kind: 'framework', error: { status: 404, message: 'Not Found' }, event });
 
-		expect(body).toEqual({ message: 'Not Found' });
+		expect(body).toBeUndefined();
+		expect(log).not.toHaveBeenCalled();
+		log.mockRestore();
+	});
+
+	it('leaves an error raised with error() to its own body, even a server status', async () => {
+		const { handleError } = await loadHandle();
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { event } = createRequest('http://frontend.example.com/dashboard', {}, '/dashboard');
+
+		const body = await handleError({ kind: 'app', error: { status: 503, message: 'Unavailable' }, event });
+
+		expect(body).toBeUndefined();
 		expect(log).not.toHaveBeenCalled();
 		log.mockRestore();
 	});

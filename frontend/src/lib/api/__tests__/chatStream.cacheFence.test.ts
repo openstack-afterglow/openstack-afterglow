@@ -2,7 +2,7 @@ import '../../components/chat/__tests__/lumenPermissionFixture';
 import { afterEach, expect, it, vi } from 'vitest';
 
 // The response cache only exists in the browser; chat runs reach Lumen through fetchWithAuth.
-vi.mock('$app/environment', () => ({ browser: true, dev: false, building: false, version: 'test' }));
+vi.mock('$app/env', () => ({ browser: true, dev: false, building: false, version: 'test' }));
 vi.mock('../lumenAccess', () => ({ requireLumenCapability: vi.fn() }));
 
 afterEach(() => { vi.restoreAllMocks(); });

@@ -13,7 +13,7 @@ vi.mock('$lib/stores/confirm.svelte', () => ({ confirmDialog: confirm }));
 vi.mock('$lib/i18n/ns/volume', () => ({ t: (key: string, values?: Record<string, unknown>) => values?.name ? `${key}:${values.name}` : key }));
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({ createAutoRefresh: () => ({ active: false, intervalSeconds: 15, intervalOptions: [10, 15, 30, 60] }) }));
 vi.mock('$app/state', () => ({ page: { url: new SvelteURL('http://localhost/dashboard/volumes/backups?volume=volume-a') } }));
-vi.mock('$app/navigation', () => ({ goto: vi.fn(async (url: URL) => { page.url.search = url.search; }) }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn(async (url: URL) => { (page.url as URL).search = url.search; }) }));
 
 import { auth, canWrite, projectSwitching } from '$lib/stores/auth';
 import { page } from '$app/state';
@@ -49,7 +49,7 @@ async function openSettings() {
 beforeEach(() => {
 	actor.set({ token: 'token-a', projectId: 'project-a', userId: 'member' });
 	writableAccess.set(true); projectSwitching.set(false);
-	page.url.search = '?volume=volume-a';
+	;(page.url as URL).search = '?volume=volume-a';
 	get.mockReset(); post.mockReset(); remove.mockReset(); confirm.mockReset();
 	get.mockImplementation((path: string) => Promise.resolve(path === '/api/v1/volumes' ? [available, other] : []));
 	post.mockImplementation((path: string, body: VolumeBackupPolicyInput) => Promise.resolve(saved({ ...body, volume_id: decodeURIComponent(path.split('/').at(-1)!) })));
@@ -85,7 +85,7 @@ describe('scheduled backup settings', () => {
 	});
 
 	it('loads a deep-linked saved source, updates schedule/counts and preserves its saved force authorization', async () => {
-		page.url.search = '?auto-backup=volume-a';
+		;(page.url as URL).search = '?auto-backup=volume-a';
 		get.mockImplementation((path: string) => Promise.resolve(path === '/api/v1/volumes' ? [attached, other] : path === `${base}/configs` ? [saved({ force: true })] : []));
 		post.mockImplementation((_path: string, body: VolumeBackupPolicyInput) => Promise.resolve(saved({ ...body, last_status: 'skipped', last_error: 'Source not ready', last_backup_id: null })));
 		render(Page);
@@ -187,7 +187,7 @@ describe('scheduled backup settings', () => {
 		] : path === '/api/v1/volumes' ? [available] : []));
 		render(Page);
 		await screen.findByText('Saved policy needs repair.');
-		page.url.search = '?volume=orphan-volume';
+		;(page.url as URL).search = '?volume=orphan-volume';
 		await screen.findByText('Source volume no longer exists.');
 		expect((screen.getByRole('button', { name: 'autoPolicy.resume:orphan-volume' }) as HTMLButtonElement).disabled).toBe(true);
 		const removeOrphan = screen.getByRole('button', { name: 'autoPolicy.remove:orphan-volume' }) as HTMLButtonElement;
@@ -195,7 +195,7 @@ describe('scheduled backup settings', () => {
 		await fireEvent.click(removeOrphan);
 		await waitFor(() => expect(screen.queryByText('Source volume no longer exists.')).toBeNull());
 		expect(remove).toHaveBeenCalledWith(`${base}/orphan-volume`, 'token-a', 'project-a');
-		page.url.search = '?volume=volume-a';
+		;(page.url as URL).search = '?volume=volume-a';
 		expect(await screen.findByText('Saved policy needs repair.')).toBeTruthy();
 	});
 

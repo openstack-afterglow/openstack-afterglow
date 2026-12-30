@@ -3,7 +3,7 @@
 	import { t } from '$lib/i18n/ns/shell';
 	import { t as tn } from '$lib/i18n/ns/nav';
 	import { t as tw } from '$lib/i18n/ns/workspace-selector';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { auth, canManageDomain, isAdmin } from '$lib/stores/auth';
 	import { canManageOrganizationProjects } from '$lib/stores/projectManagement';
 	import ConsoleNavigation from '$lib/components/ConsoleNavigation.svelte';
@@ -16,7 +16,7 @@
 	import { isMockupPathAllowed } from '$lib/mockup/contracts';
 	import { mobileViewport } from '$lib/utils/mobileViewport';
 
-	const mockupProfile = $derived($page.data.mockup?.active ? $page.data.mockup.profile : null);
+	const mockupProfile = $derived(page.data.mockup?.active ? page.data.mockup.profile : null);
 
 	type BetaFeatureKey = keyof BetaFeatures;
 	const overviewItems: NavItem[] = $derived([

@@ -56,10 +56,10 @@
 	$effect(() => { view = page.url.searchParams.get('tab') === 'capacity' ? 'capacity' : 'volumes'; });
 	function changeView(next: string) {
 		view = next === 'capacity' ? 'capacity' : 'volumes';
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		if (next === 'capacity') url.searchParams.set('tab', 'capacity');
 		else url.searchParams.delete('tab');
-		void goto(url, { noScroll: true, keepFocus: true });
+		void goto(url, { reset: false });
 	}
 
 	let allVolumes = $state<AdminVolume[]>([]);
@@ -238,7 +238,7 @@
 	});
 
 	function drillIntoDomain(domainId: string) {
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		url.searchParams.set('domain_id', domainId);
 		url.searchParams.delete('project_id');
 		url.searchParams.delete('tab');
@@ -247,7 +247,7 @@
 			onFilterChange();
 		}
 		view = 'volumes';
-		void goto(url, { noScroll: true, keepFocus: true });
+		void goto(url, { reset: false });
 	}
 
 	function invalidateSearch() {

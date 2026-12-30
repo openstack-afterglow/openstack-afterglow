@@ -581,7 +581,7 @@
 			if (networks.some((network) => network.id === choice.network)) networkId = choice.network;
 			instanceName = choice.name.slice(0, 64);
 		}
-		setTimeout(() => void goto(withoutChoice(window.location.href), { replaceState: true, noScroll: true, keepFocus: true }));
+		setTimeout(() => void goto(withoutChoice(window.location.href), { replaceState: true, reset: false }));
 	}
 
 	/** Re-reads booking and instance state in place; an open form keeps its input. */
@@ -796,7 +796,7 @@
 		if (next === tab) return;
 		const url = tabUrl(next as PageTab);
 		url.searchParams.delete('resident');
-		void goto(url, { noScroll: true, keepFocus: true });
+		void goto(url, { reset: false });
 	}
 
 	function openVpn(): void {
@@ -808,7 +808,7 @@
 	$effect(() => {
 		if (!settings || !requestedTab || requestedTab === tab) return;
 		if (requestedTab === 'vpn' && resident && vpnRelevance === null) return; // Not known yet.
-		const timer = setTimeout(() => void goto(tabUrl('reservations'), { replaceState: true, noScroll: true, keepFocus: true, state: page.state }));
+		const timer = setTimeout(() => void goto(tabUrl('reservations'), { replaceState: true, reset: false, state: page.state }));
 		return () => clearTimeout(timer);
 	});
 
@@ -823,7 +823,7 @@
 			const url = new URL(window.location.href);
 			url.searchParams.delete('booking');
 			openedBooking = '';
-			void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+			void goto(url, { replaceState: true, reset: false });
 		});
 		return () => clearTimeout(timer);
 	});

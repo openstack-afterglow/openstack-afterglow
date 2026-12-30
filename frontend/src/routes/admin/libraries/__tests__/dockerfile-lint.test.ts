@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { writable, type Writable } from 'svelte/store';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import type { DockerfileLintResponse } from '$lib/components/admin/libraries/DockerfileLintPanel.svelte';
 import { auth } from '$lib/stores/auth';
 import { defaultUsageDraft, toLocalDateTime } from '$lib/utils/instanceUsage';
@@ -15,7 +15,7 @@ vi.mock('$lib/stores/auth', () => ({
 	logoutInProgress: writable(false),
 	projectSwitching: writable(false),
 }));
-vi.mock('$app/stores', () => ({ page: writable({ data: {}, url: new URL('http://localhost/admin/libraries'), state: {} }) }));
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: writable({ data: {}, url: new URL('http://localhost/admin/libraries'), state: {} }) })));
 vi.mock('$app/navigation', () => ({ goto: async (url: string) => { routePage.update(value => ({ ...value, url: new URL(url, 'http://localhost') })); } }));
 import Page from '../+page.svelte';
 const routePage = page as unknown as Writable<{ data: Record<string, never>; url: URL; state: Record<string, never> }>;

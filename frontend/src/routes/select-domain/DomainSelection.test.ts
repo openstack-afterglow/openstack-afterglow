@@ -19,9 +19,9 @@ import { dialogState } from '$lib/stores/confirm.svelte';
 import type * as ExperienceModule from '$lib/utils/experience';
 const experience = vi.hoisted(() => ({ begin: vi.fn(), applied: vi.fn(), state: vi.fn(), message: vi.fn(), record: vi.fn() }));
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), goto: vi.fn() }));
-vi.mock('$app/environment', () => ({ browser: true, dev: false, building: false, version: 'test' }));
+vi.mock('$app/env', () => ({ browser: true, dev: false, building: false, version: 'test' }));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
-vi.mock('$app/stores', () => ({ page: { subscribe(run: (value: unknown) => void) { run({ data: { mockup: { active: false } } }); return () => {}; } } }));
+vi.mock('$app/state', async () => (await import('../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: { subscribe(run: (value: unknown) => void) { run({ data: { mockup: { active: false } } }); return () => {}; } } })));
 vi.mock('$lib/api/client', async (importOriginal) => ({ ...(await importOriginal<typeof ClientModule>()), api: { get: mocks.get, post: mocks.post, withExperience: () => ({ get: mocks.get, post: mocks.post }) }, beginSessionRevocation: vi.fn(), endSessionRevocation: vi.fn() }));
 vi.mock('$lib/utils/experience', async importOriginal => {
 	const actual = await importOriginal<typeof ExperienceModule>();

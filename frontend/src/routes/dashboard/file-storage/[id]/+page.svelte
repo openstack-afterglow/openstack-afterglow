@@ -5,8 +5,8 @@
 	import { t } from '$lib/i18n/ns/file-storage';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { onDestroy, untrack } from 'svelte';
-	import { derived } from 'svelte/store';
-	import { page } from '$app/stores';
+	import { toStore } from 'svelte/store';
+	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
@@ -38,7 +38,7 @@
 	const accessTableState = $state<TableViewState>({ sort: null, filters: {} });
 	const metadataTableState = $state<TableViewState>({ sort: null, filters: {} });
 
-	const readScope = createDetailReadScope(derived(page, value => value.params.id ?? ''));
+	const readScope = createDetailReadScope(toStore(() => page.params.id ?? ''));
 	let activeScope = $state.raw<DetailReadScope | null>(null);
 	let detailRefresh: CoalescedRefresh;
 	let rulesRefresh: CoalescedRefresh;

@@ -11,11 +11,11 @@ import McpAccessSection from '../McpAccessSection.svelte';
 
 const { api } = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 vi.mock('$lib/api/client', () => ({ api, ApiError: class extends Error {}, getBaseUrl: () => 'https://api.example.test' }));
-vi.mock('$app/stores', async () => {
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => {
 	// Vitest hoists this factory before static imports; obtain its store at the mock boundary.
 	const { readable } = await import('svelte/store');
 	return { page: readable({ data: {}, url: new URL('https://example.test/dashboard/account/mcp') }) };
-});
+}));
 
 const record = {
 	id: 'private-token', grant_id: 'private-grant', name: 'Private prior actor connection', source: 'personal_token',

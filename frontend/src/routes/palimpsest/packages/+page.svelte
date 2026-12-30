@@ -6,7 +6,7 @@
   import { t } from '$lib/i18n/ns/palimpsest-packages';
   import { intlLocale } from '$lib/i18n/runtime.svelte';
   import { beforeNavigate } from '$app/navigation';
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import { derived, get } from 'svelte/store';
   import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
   import { projectPermissions, serviceCapabilities, serviceDenials } from '$lib/stores/servicePermissions';
@@ -47,7 +47,7 @@
       ? { token: $auth.token, projectId: $auth.projectId, userId: $auth.userId } : null);
   const assetIdentity = $derived<AssetIdentity | null>($auth.token && $auth.projectId && $auth.userId
     ? { token: $auth.token, projectId: $auth.projectId, userId: $auth.userId, sessionId: $auth.sessionId } : null);
-  let workspace = $state(get(page).url.searchParams.get('package') ? 'packages' : 'assets');
+  let workspace = $state(page.url.searchParams.get('package') ? 'packages' : 'assets');
   const controller = createPalimpsestPackagesController(() => workspace === 'packages' ? get(selectedIdentity) : null, undefined, (leaf) => $serviceCapabilities(leaf), (leaf) => $serviceDenials(leaf));
   // A disabled dashboard integration is not a role denial; say so once instead of per-tab "no permission".
   const serviceDisabled = $derived($projectPermissions.permissions?.service_permission_errors?.palimpsest === 'service_disabled');
@@ -129,7 +129,7 @@
     if (tab === 'keys' && (controller.canIssue || controller.canRevoke) && controller.keys === null && !controller.busy.keys && !controller.errors.keys) void controller.loadKeys();
   });
   $effect(() => {
-    const params = $page.url.searchParams;
+    const params = page.url.searchParams;
     const name = params.get('package');
     const key = JSON.stringify([name, params.get('namespace'), params.get('digest')]);
     if (key !== routeLink) {
@@ -139,9 +139,9 @@
   });
   $effect(() => {
     const context = controller.context;
-    const name = $page.url.searchParams.get('package');
-    const namespace = $page.url.searchParams.get('namespace') ?? undefined;
-    const digest = $page.url.searchParams.get('digest') ?? undefined;
+    const name = page.url.searchParams.get('package');
+    const namespace = page.url.searchParams.get('namespace') ?? undefined;
+    const digest = page.url.searchParams.get('digest') ?? undefined;
     const key = `${context?.project_id}:${name}:${namespace}:${digest}`;
     if (workspace === 'packages' && tab === 'inventory' && context?.namespace && controller.canRead && name && key !== linkHandled) {
       linkHandled = key;

@@ -57,7 +57,7 @@
 	{:else}
 		<DbInstanceHeader instance={ctrl.instance} />
 
-		<DbDetailTabs {active} onselect={(tab) => void goto(detailTabUrl(page.url, tab), { keepFocus: true, noScroll: true })}>
+		<DbDetailTabs {active} onselect={(tab) => void goto(detailTabUrl(page.url, tab), { reset: false })}>
 			{#snippet children(tab)}
 				{#if !ctrl.instance || ctrl.tabLoading}
 					<LoadingState variant="surface" />

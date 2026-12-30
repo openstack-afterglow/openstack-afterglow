@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto, pushState } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
 	import { chatDomainScope, chatHistoryStorageOwner } from '$lib/stores/chatDomainScope';
@@ -185,7 +185,7 @@
 	}
 	let { initialWorkspaceId = null }: Props = $props();
 	const projectRoute = $derived.by((): number | null | undefined => {
-		const path = $page.state.chatWorkspacePath ?? $page.url.pathname;
+		const path = page.state.chatWorkspacePath ?? page.url.pathname;
 		if (path === '/dashboard/chat/projects') return null;
 		const match = path.match(/^\/dashboard\/chat\/projects\/(\d+)\/?$/);
 		return match ? Number(match[1]) : undefined;
@@ -601,11 +601,11 @@
 		else pendingWorkspaceId = id; // 신규 대화 — 생성 시 배정
 	}
 	function navigateWorkspace(path: string) {
-		if (($page.state.chatWorkspacePath ?? $page.url.pathname) !== path) {
-			const next = new URL($page.url);
+		if ((page.state.chatWorkspacePath ?? page.url.pathname) !== path) {
+			const next = new URL(page.url.href);
 			next.pathname = path;
 			next.searchParams.delete('workspace');
-			pushState(next, { ...$page.state, chatWorkspacePath: path });
+			pushState(next, { ...page.state, chatWorkspacePath: path });
 		}
 		closeSidebarOnMobile();
 	}

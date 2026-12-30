@@ -5,9 +5,9 @@
 	import { t } from '$lib/i18n/ns/admin-identity';
 
 	function chooseKind(kind: string) {
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		url.searchParams.set('kind', kind);
-		void goto(url, { keepFocus: true, noScroll: true });
+		void goto(url, { reset: false });
 	}
 </script>
 

@@ -4,7 +4,7 @@
 	import { goto, pushState } from '$app/navigation';
 	import { prefersReducedMotion } from '$lib/utils/motion';
 	import type { Snippet } from 'svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import type { NavItem, NavSection } from '$lib/config/nav';
 	import { derivePageTitle } from '$lib/config/routes';
 	import { siteConfig } from '$lib/config/site';
@@ -35,7 +35,7 @@
 	type CurrentContext = { item: NavItem; key: string; label: string; icon?: string; items: NavItem[] };
 	let { rootHref, rootLabel, overviewItems, sections, isItemVisible, isSectionVisible, footer }: Props = $props();
 	let expanded = $state<Record<string, boolean>>({});
-	let previousPath = untrack(() => $page.url.pathname);
+	let previousPath = untrack(() => page.url.pathname);
 	const visibleOverview = $derived(overviewItems.filter(isItemVisible));
 	const visibleSections = $derived(sections.filter(isSectionVisible).map(section => ({ ...section, items: section.items.filter(isItemVisible) })));
 	let serviceQuery = $state('');
@@ -52,7 +52,7 @@
 
 	// Mobile (<768px) drawer: one search over project resources and every menu destination, Hub + Services body.
 	const mobile = $derived(mobileViewport.current);
-	const mockupAdminActive = $derived($page.data.mockup?.active === true && $page.data.mockup.profile === 'admin');
+	const mockupAdminActive = $derived(page.data.mockup?.active === true && page.data.mockup.profile === 'admin');
 	const mobileHub = $derived(visibleOverview.filter(item => !item.mobileHidden));
 	const searchTerm = $derived(serviceQuery.trim());
 	const mobileServiceMatches = $derived(searchTerm ? [...visibleOverview, ...serviceDestinations].filter(item => `${item.label} ${item.searchTerms ?? ''} ${visibleSections.find(section => section.items.some(row => row.href === item.href))?.label ?? rootLabel}`.toLocaleLowerCase().includes(searchTerm.toLocaleLowerCase())) : []);
@@ -114,7 +114,7 @@
 	}
 
 	const current = $derived.by((): CurrentContext | null => {
-		const pathname = $page.url.pathname;
+		const pathname = page.url.pathname;
 		let match: CurrentContext | null = null;
 		const consider = (item: NavItem, key: string, label: string, items: NavItem[], icon?: string) => {
 			if ((pathname === item.href || (item.href !== rootHref && pathname.startsWith(`${item.href}/`))) && (!match || item.href.length > match.item.href.length)) {
@@ -202,7 +202,7 @@
 		document.documentElement.dataset.consoleSidebar = sidebarState;
 		return () => { delete document.documentElement.dataset.consoleSidebar; };
 	});
-	const pageTitle = $derived(current?.item.label ?? derivePageTitle($page.url.pathname));
+	const pageTitle = $derived(current?.item.label ?? derivePageTitle(page.url.pathname));
 	const contextItems = $derived(current?.items ?? []);
 
 	$effect(() => {
@@ -213,7 +213,7 @@
 		});
 	});
 	$effect(() => {
-		const pathname = $page.url.pathname;
+		const pathname = page.url.pathname;
 		if (pathname !== previousPath) {
 			previousPath = pathname;
 			sidebarOpen.close();
@@ -247,7 +247,7 @@
 		untrack(() => {
 			if (open && !menuEntry) {
 				try {
-					pushState('', { ...$page.state, mobileMenu: true });
+					pushState('', { ...page.state, mobileMenu: true });
 					menuEntry = true;
 				} catch { /* Before the router starts there is no history entry to add. */ }
 			} else if (!open && menuEntry) {

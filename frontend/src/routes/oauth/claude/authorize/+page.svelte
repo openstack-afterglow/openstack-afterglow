@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { api, ApiError } from '$lib/api/client';
 	import { auth } from '$lib/stores/auth';
 	import {
@@ -93,7 +93,7 @@
 			previous = key;
 		});
 		beginClaudeGatewayAuthorization();
-		const queryCode = $page.url.searchParams.get('user_code');
+		const queryCode = page.url.searchParams.get('user_code');
 		if (queryCode && !storeClaudeGatewayUserCode(queryCode)) {
 			error = text('claudeConsent.error.invalidUrlCode'); observation.validation('format');
 		}

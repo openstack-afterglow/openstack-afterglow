@@ -50,7 +50,7 @@
 	import { derived } from 'svelte/store';
 	import { api, ApiError, getBaseUrl } from '$lib/api/client';
 	import { siteConfig } from '$lib/config/site';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { docsHref } from '$lib/docs/locales';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { confirmDialog, dialogState } from '$lib/stores/confirm.svelte';
@@ -811,7 +811,7 @@
 		</div>
 
 		<p class="endpoint"><span>{t('mcp.endpoint')}</span><code>{mcpUrl}</code></p>
-		<Button href={docsHref('mcp', getLocale(), $page.url)} variant="link" size="sm">{t('mcp.docs')}</Button>
+		<Button href={docsHref('mcp', getLocale(), page.url)} variant="link" size="sm">{t('mcp.docs')}</Button>
 
 		{#if !isCurrentScope(owner)}
 			<Alert tone="info">{#snippet children()}{t('mcp.workspaceRequired')}{/snippet}</Alert>

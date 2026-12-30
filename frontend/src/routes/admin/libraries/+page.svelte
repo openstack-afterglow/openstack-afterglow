@@ -9,7 +9,7 @@
   import RichText from '$lib/i18n/RichText.svelte';
   import { onMount, untrack } from 'svelte';
   import { goto } from '$app/navigation';
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import Tabs from '$lib/components/ui/Tabs.svelte';
   import { auth } from '$lib/stores/auth';
   import { api, ApiError } from '$lib/api/client';
@@ -158,9 +158,9 @@
     { value: 'builds', label: t('workspace.builds'), panelId: 'library-builds' },
     { value: 'instances', label: t('workspace.instances'), panelId: 'library-instances' },
   ]);
-  const workspace = $derived(workspaceTabs.some(item => item.value === $page.url.searchParams.get('tab')) ? $page.url.searchParams.get('tab')! : 'catalog');
+  const workspace = $derived(workspaceTabs.some(item => item.value === page.url.searchParams.get('tab')) ? page.url.searchParams.get('tab')! : 'catalog');
   function workspaceHref(tab: string, editor = false) {
-    const url = new URL($page.url);
+    const url = new URL(page.url.href);
     url.searchParams.set('tab', tab);
     if (tab === 'studio' && editor) url.searchParams.set('step', 'editor');
     else url.searchParams.delete('step');
@@ -169,9 +169,9 @@
   }
   function openWorkspace(tab: string, editor = false) {
     const href = workspaceHref(tab, editor);
-    if (href === `${$page.url.pathname}${$page.url.search}${$page.url.hash}`) return;
+    if (href === `${page.url.pathname}${page.url.search}${page.url.hash}`) return;
     if (tab !== 'studio' || !editor) resetSourceChoice();
-    void goto(href, { noScroll: true, keepFocus: true });
+    void goto(href, { reset: false });
   }
 
   let builds = $state<LayerBuild[]>([]);
@@ -422,7 +422,7 @@
   let sourceAbort: AbortController | null = null;
   let editorReady = $state(false);
   let baseImagesError = $state('');
-  const editorVisible = $derived(editorReady && $page.url.searchParams.get('step') === 'editor');
+  const editorVisible = $derived(editorReady && page.url.searchParams.get('step') === 'editor');
   function resetSourceChoice() {
     ++sourceSeq;
     sourceAbort?.abort(); sourceAbort = null;
@@ -431,7 +431,7 @@
     sourceLint = null;
   }
   $effect(() => {
-    $page.url.pathname; $page.url.search;
+    page.url.pathname; page.url.search;
     untrack(resetSourceChoice);
   });
   async function chooseBuildSource() {

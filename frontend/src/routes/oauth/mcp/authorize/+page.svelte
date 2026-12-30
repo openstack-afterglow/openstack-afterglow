@@ -2,7 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import { derived, get } from 'svelte/store';
 	import { goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { pageUrlStore } from '$lib/utils/pageUrlStore';
 	import { api, ApiError } from '$lib/api/client';
 	import { auth, projectSwitching, setAuth } from '$lib/stores/auth';
 	import type { SessionTokenResponse } from '$lib/types/auth';
@@ -371,6 +371,8 @@
 		}
 	}
 
+	const pageUrl = pageUrlStore();
+
 	onMount(() => {
 		mounted = true;
 		ticket = pendingMcpConsentTicket();
@@ -383,7 +385,7 @@
 			if (inlineDomainSwitch) return;
 			reload();
 		});
-		const unsubscribePage = page.subscribe(({ url }) => {
+		const unsubscribePage = pageUrl.subscribe((url) => {
 			const queryTicket = url.searchParams.get('ticket');
 			if (!queryTicket) return;
 			const valid = storeMcpConsentTicket(queryTicket);

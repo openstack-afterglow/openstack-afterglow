@@ -2,7 +2,7 @@
 	import { isSeparatedSpace } from '$lib/stores/separatedSpace';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto, onNavigate } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { derived, get } from 'svelte/store';
 	import { createBookingNotices, provideBookingNotices, type BookingNotice } from '$lib/stores/bookingNotices';
 	import BookingNoticeBadge from '$lib/components/gpu-reservation/BookingNoticeBadge.svelte';
@@ -75,7 +75,7 @@
 	const mockup = $derived(data.mockup);
 	const mockupAdminActive = $derived(mockup.active && mockup.profile === 'admin');
 	const publicRoutes = ['/', '/login', '/logout', '/signup', '/recover', '/auth/callback', '/oauth/claude/authorize', '/oauth/mcp/authorize'];
-	const isDocumentationRoute = $derived(isReadingPath($page.url.pathname));
+	const isDocumentationRoute = $derived(isReadingPath(page.url.pathname));
 	const authVerification = createAuthVerificationController();
 	let unreadFetchSerial = 0;
 	let unreadOwnerRevision = $state(0);
@@ -83,7 +83,7 @@
 	let recoveryClock = $state(Date.now());
 	const authenticationUnavailable = $derived(
 		!$secondFactorResultPending && !!$auth.token && $authRecovery?.token === $auth.token
-		&& !mockup.active && !isMockAuthActive() && !isDocumentationRoute && !publicRoutes.includes($page.url.pathname),
+		&& !mockup.active && !isMockAuthActive() && !isDocumentationRoute && !publicRoutes.includes(page.url.pathname),
 	);
 	const recoveryWait = $derived(Math.max(0, Math.ceil((($authRecovery?.retryAt ?? 0) - recoveryClock) / 1000)));
 	$effect(() => {
@@ -123,7 +123,7 @@
 	let experienceCollector: ExperienceCollectorController | undefined;
 	let experienceBootstrapSuppressed = false;
 	if (typeof window !== 'undefined') {
-		const requested = location.pathname === '/logout' ? 'off' : get(page).url.searchParams.get(MOCKUP_QUERY_KEY);
+		const requested = location.pathname === '/logout' ? 'off' : page.url.searchParams.get(MOCKUP_QUERY_KEY);
 		experienceBootstrapSuppressed = isMockupProfileId(requested);
 		if (!experienceBootstrapSuppressed && requested !== 'off') {
 			try { experienceBootstrapSuppressed = isMockupProfileId(sessionStorage.getItem(MOCKUP_SESSION_KEY)); }
@@ -133,7 +133,7 @@
 			frontendBuild: __APP_VERSION__,
 			catalogRevision: EXPERIENCE_CATALOG_REVISION,
 			getOwner: () => get(auth),
-			getRoute: () => get(page).route.id,
+			getRoute: () => page.route.id,
 			getBaseUrl,
 			isSuppressed: () => experienceBootstrapSuppressed || mockup.active || isMockAuthActive() || isTourActive(),
 			isEnabled: () => get(siteConfig).experience_enabled === true,
@@ -216,7 +216,7 @@
 			initSiteConfig({ services: MOCKUP_SERVICE_OVERRIDES });
 			if (mockupClientReady && mockup.profile && clientMockProfile === mockup.profile && enteredMockProfile !== mockup.profile) {
 				if (!isMockAuthActive() || getMockupProfile() !== mockup.profile || !get(auth).token) {
-					enterMockAuth(buildMockAuth(mockup.profile, $page.url.pathname), mockup.profile);
+					enterMockAuth(buildMockAuth(mockup.profile, page.url.pathname), mockup.profile);
 				}
 				enteredMockProfile = mockup.profile;
 			}
@@ -230,19 +230,19 @@
 			enteredMockProfile = null;
 			explicitMockupOff = false;
 		} else if (
-			$page.url.pathname !== '/logout' &&
+			page.url.pathname !== '/logout' &&
 			mockupClientReady &&
 			clientMockProfile &&
 			isMockAuthActive() &&
-			$page.url.searchParams.get(MOCKUP_QUERY_KEY) !== clientMockProfile
+			page.url.searchParams.get(MOCKUP_QUERY_KEY) !== clientMockProfile
 		) {
-			const path = $page.url.pathname;
+			const path = page.url.pathname;
 			const nextPath =
 				(path.startsWith('/dashboard') || path.startsWith('/admin') || isReadingPath(path)) &&
 				isMockupPathAllowed(clientMockProfile, path)
 					? path
 					: getMockupHomePath(clientMockProfile);
-			const next = new URL(nextPath === path ? $page.url.href : nextPath, $page.url.origin);
+			const next = new URL(nextPath === path ? page.url.href : nextPath, page.url.origin);
 			next.searchParams.set(MOCKUP_QUERY_KEY, clientMockProfile);
 			void goto(`${next.pathname}${next.search}${next.hash}`, { replaceState: true });
 		}
@@ -273,13 +273,13 @@
 
 
 	// Domain review requires verified current-domain manager authority; admin exemption remains system-only.
-	const projectAgnostic = $derived(isProjectAgnosticPath($page.url.pathname, $isAdmin,
+	const projectAgnostic = $derived(isProjectAgnosticPath(page.url.pathname, $isAdmin,
 		$authReady && $auth.isDomainManager === true && !!$auth.domainId));
 
 	// Token-bearing onboarding links are public and render without console chrome.
-	const isOnboardingRoute = $derived($page.url.pathname.startsWith('/invitations/') || $page.url.pathname.startsWith('/registrations/') || $page.url.pathname.startsWith('/recover/'));
+	const isOnboardingRoute = $derived(page.url.pathname.startsWith('/invitations/') || page.url.pathname.startsWith('/registrations/') || page.url.pathname.startsWith('/recover/'));
 	const shelllessRoutes = ['/', '/login', '/logout', '/signup', '/recover', '/auth/callback', '/select-project', '/select-domain', '/oauth/claude/authorize', '/oauth/mcp/authorize'];
-	const showAppChrome = $derived($isLoggedIn && !$logoutInProgress && !isDocumentationRoute && !shelllessRoutes.includes($page.url.pathname) && !isOnboardingRoute);
+	const showAppChrome = $derived($isLoggedIn && !$logoutInProgress && !isDocumentationRoute && !shelllessRoutes.includes(page.url.pathname) && !isOnboardingRoute);
 	const bookingNotices = provideBookingNotices(createBookingNotices(async signal => {
 		const bootWait = criticalBootPending();
 		if (bootWait) await bootWait;
@@ -300,27 +300,27 @@
 	});
 
 	$effect(() => {
-		$page.url.pathname;
+		page.url.pathname;
 		sidebarOpen.close();
 	});
 
 	$effect(() => {
 		if (!mockupClientReady || $authRestoring || $secondFactorResultPending) return;
-		if (!$logoutInProgress && !$isLoggedIn && !isDocumentationRoute && !publicRoutes.includes($page.url.pathname) && !isOnboardingRoute) {
-			goto(lumenSourceLoginPath($page.url.pathname), { replaceState: true });
+		if (!$logoutInProgress && !$isLoggedIn && !isDocumentationRoute && !publicRoutes.includes(page.url.pathname) && !isOnboardingRoute) {
+			goto(lumenSourceLoginPath(page.url.pathname), { replaceState: true });
 		}
 	});
 
 	$effect(() => {
-		if (!$secondFactorResultPending && !$logoutInProgress && $page.url.pathname !== '/logout' && $authReady && $isLoggedIn && !$auth.projectId && !isDocumentationRoute && !projectAgnostic && !isOnboardingRoute) {
-			storeLumenSourceContinuation($page.url.pathname);
+		if (!$secondFactorResultPending && !$logoutInProgress && page.url.pathname !== '/logout' && $authReady && $isLoggedIn && !$auth.projectId && !isDocumentationRoute && !projectAgnostic && !isOnboardingRoute) {
+			storeLumenSourceContinuation(page.url.pathname);
 			goto('/select-project');
 		}
 	});
 
 	// Only restored/unverified sessions need /me; fresh mapped logins are ready.
 	$effect(() => {
-		authVerification.setEnabled(!$secondFactorResultPending && $page.url.pathname !== '/logout' && !isDocumentationRoute && !mockup.active);
+		authVerification.setEnabled(!$secondFactorResultPending && page.url.pathname !== '/logout' && !isDocumentationRoute && !mockup.active);
 	});
 
 	// Landing ↔ login only; every other navigation returns undefined and proceeds untouched.
@@ -341,7 +341,7 @@
 	onMount(() => {
 		themeReady = true;
 		restoreKeyDebugMode();
-		const requested = location.pathname === '/logout' ? 'off' : $page.url.searchParams.get(MOCKUP_QUERY_KEY);
+		const requested = location.pathname === '/logout' ? 'off' : page.url.searchParams.get(MOCKUP_QUERY_KEY);
 		let bootstrapUrl: string | null = null;
 		if (isMockupProfileId(requested)) {
 			clientMockProfile = requested;
@@ -366,7 +366,7 @@
 			}
 		}
 		if (clientMockProfile && !isMockAuthActive()) {
-			enterMockAuth(buildMockAuth(clientMockProfile, $page.url.pathname), clientMockProfile);
+			enterMockAuth(buildMockAuth(clientMockProfile, page.url.pathname), clientMockProfile);
 			enteredMockProfile = clientMockProfile;
 		}
 		// A console-log popup may lack the SSR marker while its opener still holds a live session.
@@ -381,10 +381,10 @@
 		mockupClientReady = true;
 		experienceBootstrapSuppressed = false;
 		experienceCollector?.syncOwner();
-		experienceCollector?.navigate(get(page).route.id);
+		experienceCollector?.navigate(page.route.id);
 		interactionAudit = installInteractionAudit({
 			getOwner: () => get(auth),
-			getRoute: () => get(page).route.id,
+			getRoute: () => page.route.id,
 			getBaseUrl,
 			isSuppressed: () => mockup.active || isMockAuthActive() || isTourActive(),
 			subscribeOwner: (changed) => {
@@ -393,7 +393,7 @@
 				return () => { stopAuth(); stopTour(); };
 			},
 		});
-		interactionAudit.navigate(get(page).route.id);
+		interactionAudit.navigate(page.route.id);
 		if (bootstrapUrl) void goto(bootstrapUrl, { replaceState: true });
 		if (!mockup.active && !bootstrapUrl) void refreshPublicSiteConfig();
 
@@ -462,11 +462,11 @@
 			>
 				<svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
 			</button>
-			<a href={$page.url.pathname.startsWith('/admin') ? '/admin' : '/dashboard'} class="flex min-w-0 items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink-0 transition-colors hover:text-ink-1" title={$siteConfig.site_name}>
+			<a href={page.url.pathname.startsWith('/admin') ? '/admin' : '/dashboard'} class="flex min-w-0 items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink-0 transition-colors hover:text-ink-1" title={$siteConfig.site_name}>
 				<img src="/afterglow-symbol.svg" alt="" width="24" height="24" class="shrink-0" />
 				<span class="hidden max-w-36 truncate sm:block">{$siteConfig.site_name}</span>
 			</a>
-			{#if $page.url.pathname !== '/admin' && !$page.url.pathname.startsWith('/admin/')}
+			{#if page.url.pathname !== '/admin' && !page.url.pathname.startsWith('/admin/')}
 				<div class="hidden min-w-0 md:block md:w-36 xl:w-44"><ProjectSelector /></div>
 			{/if}
 		</div>
@@ -489,7 +489,7 @@
 			</button>
 
 			{#if $isAdmin && !mockupAdminActive}
-				{#if $page.url.pathname.startsWith('/admin')}
+				{#if page.url.pathname.startsWith('/admin')}
 					<a href="/dashboard"
 						aria-label={t('mode.adminCurrent')}
 						title={t('mode.switchToUser')}
@@ -532,7 +532,7 @@
 {#if mockup.active && !isDocumentationRoute}
 	<MockupBanner profile={mockup.profile} />
 {/if}
-{#if $isLoggedIn && !$logoutInProgress && $page.url.pathname !== '/logout' && !isDocumentationRoute}
+{#if $isLoggedIn && !$logoutInProgress && page.url.pathname !== '/logout' && !isDocumentationRoute}
 	<TutorialController />
 {/if}
 <Toast />
@@ -543,7 +543,7 @@
      Remounting an entry page can replay a consumed inspection or discard an
      in-memory provider/consent ticket. Their translated markup is reactive. -->
 <div class="min-h-[100dvh] bg-surface-canvas text-ink-1 {mockup.active ? 'mockup-active' : ''}">
-	{#if $page.url.pathname === '/dashboard' || $page.url.pathname.startsWith('/dashboard/') || $page.url.pathname === '/admin' || $page.url.pathname.startsWith('/admin/') || $page.url.pathname.startsWith('/palimpsest/') || isOnboardingRoute || (shelllessRoutes.includes($page.url.pathname) && $page.url.pathname !== '/')}
+	{#if page.url.pathname === '/dashboard' || page.url.pathname.startsWith('/dashboard/') || page.url.pathname === '/admin' || page.url.pathname.startsWith('/admin/') || page.url.pathname.startsWith('/palimpsest/') || isOnboardingRoute || (shelllessRoutes.includes(page.url.pathname) && page.url.pathname !== '/')}
 		{@render children()}
 	{:else}
 		{#key getLocale()}
