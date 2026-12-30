@@ -813,5 +813,13 @@
 	"tours.volumeClone.step2.title": "Weka jina na ukubwa",
 	"tours.volumeClone.step2.description": "Weka jina na ukubwa wa nakala. Haiwezi kuwa ndogo kuliko volumu asili. Ukichagua Nakili, nakala hutumia kiwango.",
 	"tours.volumeClone.step3.title": "Ambatisha nakala moja kwa kila seva",
-	"tours.volumeClone.step3.description": "Nakala ikipatikana, iambatishe kwenye seva moja. Nakili tena kwa kila seva ya ziada. Mabadiliko kwenye nakala hayafiki kwenye volumu asili."
+	"tours.volumeClone.step3.description": "Nakala ikipatikana, iambatishe kwenye seva moja. Nakili tena kwa kila seva ya ziada. Mabadiliko kwenye nakala hayafiki kwenye volumu asili.",
+	"tours.instanceTraffic.label": "Tazama trafiki ya instance",
+	"tours.instanceTraffic.summary": "Tazama trafiki, anwani za upande wa pili na milango ya instance na mitandao yako.",
+	"tours.instanceTraffic.step1.title": "Lengo na kipindi",
+	"tours.instanceTraffic.step1.description": "Chagua mtandao au instance, kipindi na vichujio. Instance za mradi wako pekee ndizo huonyeshwa.",
+	"tours.instanceTraffic.step2.title": "Muhtasari",
+	"tours.instanceTraffic.step2.description": "Trafiki na majaribio ya kuunganisha. Ongezeko la ghafla la miunganisho isiyojibiwa linaweza kumaanisha hitilafu ya huduma au uchunguzi wa milango.",
+	"tours.instanceTraffic.step3.title": "Trafiki kwa muda",
+	"tours.instanceTraffic.step3.description": "Igawanye kwa mwelekeo, toleo la IP, itifaki au ndani na nje. Chagua anwani au mlango kwenye orodha zilizo chini ili kuona hiyo pekee."
 }

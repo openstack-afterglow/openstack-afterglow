@@ -852,6 +852,21 @@ frontend_ingest_key = ""
 
 
 
+[network_traffic]
+# 인스턴스 트래픽 화면. 컴퓨트 노드의 scripts/traffic_agent가 패킷 헤더만 집계해 보냅니다(docs/network-traffic.md).
+# 국가 표시는 [traffic_analytics].geoip_mmdb를 함께 사용합니다.
+enabled = false
+# 5분 단위 집계 보존 시간(1~72)과 1시간 단위 집계 보존 일수(1~31). Redis에만 저장하고 스스로 만료됩니다.
+fine_hours = 24
+coarse_days = 7
+# 수집을 멈출 노드. 관리자 화면에서도 노드별로 즉시 멈출 수 있습니다.
+paused_nodes = []
+# 노드마다 다른 32자 이상 키가 필요합니다. 비밀이므로 보호된 설정이나 NETWORK_TRAFFIC__NODES Secret(JSON)에 둡니다.
+nodes = []
+# [[network_traffic.nodes]]
+# host_id = "compute1"
+# key = ""
+
 [smtp]
 # 이메일 전송 설정 (프로젝트 초대 기능에 사용)
 enabled = false

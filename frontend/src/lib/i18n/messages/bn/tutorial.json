@@ -813,5 +813,13 @@
 	"tours.volumeClone.step2.title": "নাম ও আকার ঠিক করুন",
 	"tours.volumeClone.step2.description": "কপির নাম ও আকার ঠিক করুন। আকার মূল ভলিউমের চেয়ে ছোট হতে পারে না। ক্লোন বেছে নিলে কপিটি কোটা ব্যবহার করবে।",
 	"tours.volumeClone.step3.title": "প্রতি সার্ভারে একটি কপি সংযুক্ত করুন",
-	"tours.volumeClone.step3.description": "কপি ব্যবহারযোগ্য হলে একটি সার্ভারে সংযুক্ত করুন। আরও সার্ভার থাকলে প্রতিটির জন্য আলাদা ক্লোন করুন। কপির পরিবর্তন মূল ভলিউমে যায় না।"
+	"tours.volumeClone.step3.description": "কপি ব্যবহারযোগ্য হলে একটি সার্ভারে সংযুক্ত করুন। আরও সার্ভার থাকলে প্রতিটির জন্য আলাদা ক্লোন করুন। কপির পরিবর্তন মূল ভলিউমে যায় না।",
+	"tours.instanceTraffic.label": "ইনস্ট্যান্স ট্রাফিক দেখুন",
+	"tours.instanceTraffic.summary": "আপনার ইনস্ট্যান্স ও নেটওয়ার্কের ট্রাফিক, অপর পক্ষের IP ও পোর্ট দেখুন।",
+	"tours.instanceTraffic.step1.title": "লক্ষ্য ও সময়কাল",
+	"tours.instanceTraffic.step1.description": "একটি নেটওয়ার্ক বা ইনস্ট্যান্স, সময়কাল ও ফিল্টার বেছে নিন। শুধু আপনার প্রকল্পের ইনস্ট্যান্স দেখানো হয়।",
+	"tours.instanceTraffic.step2.title": "সারাংশ",
+	"tours.instanceTraffic.step2.description": "ট্রাফিক ও সংযোগের চেষ্টা। উত্তরহীন সংযোগ হঠাৎ বেড়ে গেলে তা সেবার ত্রুটি বা পোর্ট স্ক্যান হতে পারে।",
+	"tours.instanceTraffic.step3.title": "সময় অনুযায়ী ট্রাফিক",
+	"tours.instanceTraffic.step3.description": "দিক, IP সংস্করণ, প্রোটোকল বা অভ্যন্তরীণ ও বাহ্যিক হিসেবে ভাগ করুন। নিচের তালিকায় একটি ঠিকানা বা পোর্ট বেছে নিলে শুধু সেটিই দেখা যাবে।"
 }

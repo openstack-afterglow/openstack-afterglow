@@ -1,0 +1,52 @@
+[Unit]
+Description=Afterglow header-only instance traffic counters
+Documentation=https://github.com/openstack-afterglow/openstack-afterglow/blob/dev/docs/network-traffic.md
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/afterglow-traffic/agent.json
+ConditionPathExists=!/etc/afterglow-traffic/off
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=afterglow-traffic
+Group=afterglow-traffic
+LoadCredential=node-key:/etc/afterglow-traffic/node-key
+ExecStart=/usr/bin/python3 -E -s /opt/afterglow-traffic/agent.py
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=15
+# Hard caps for the process. The kernel part is bounded by its fixed maps and by sampling.
+CPUQuota=10%
+MemoryMax=128M
+TasksMax=8
+Nice=10
+OOMScoreAdjust=800
+# No CAP_NET_ADMIN: the agent cannot change an interface, a qdisc, a bridge or a firewall rule.
+CapabilityBoundingSet=CAP_BPF CAP_NET_RAW
+AmbientCapabilities=CAP_BPF CAP_NET_RAW
+NoNewPrivileges=yes
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_PACKET AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service bpf
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

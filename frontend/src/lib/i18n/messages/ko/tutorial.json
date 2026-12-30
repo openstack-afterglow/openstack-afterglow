@@ -813,5 +813,13 @@
 	"tours.volumeClone.step2.title": "이름과 용량 정하기",
 	"tours.volumeClone.step2.description": "사본의 이름과 용량을 정합니다. 용량은 원본보다 작을 수 없습니다. ‘복제’를 누르면 사본이 쿼터를 사용합니다.",
 	"tours.volumeClone.step3.title": "서버에 하나씩 연결하기",
-	"tours.volumeClone.step3.description": "사본이 사용 가능 상태가 되면 서버 한 대에 연결하세요. 서버가 더 있으면 서버마다 복제하세요. 사본의 변경은 원본에 반영되지 않습니다."
+	"tours.volumeClone.step3.description": "사본이 사용 가능 상태가 되면 서버 한 대에 연결하세요. 서버가 더 있으면 서버마다 복제하세요. 사본의 변경은 원본에 반영되지 않습니다.",
+	"tours.instanceTraffic.label": "인스턴스 트래픽 보기",
+	"tours.instanceTraffic.summary": "인스턴스와 네트워크별 송수신량, 상대 IP, 포트를 확인합니다.",
+	"tours.instanceTraffic.step1.title": "대상과 기간",
+	"tours.instanceTraffic.step1.description": "네트워크나 인스턴스를 고르고 기간과 조건을 정하세요. 내 프로젝트의 인스턴스만 표시됩니다.",
+	"tours.instanceTraffic.step2.title": "요약",
+	"tours.instanceTraffic.step2.description": "송수신량과 연결 시도 수입니다. 응답 없는 연결이 갑자기 늘면 접속 장애나 포트 스캔일 수 있습니다.",
+	"tours.instanceTraffic.step3.title": "시간별 트래픽",
+	"tours.instanceTraffic.step3.description": "송수신, IP 버전, 프로토콜, 내부·외부로 나누어 볼 수 있습니다. 아래 목록에서 IP나 포트를 누르면 그 항목만 표시합니다."
 }

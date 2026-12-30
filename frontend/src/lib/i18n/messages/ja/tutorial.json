@@ -813,5 +813,13 @@
 	"tours.volumeClone.step2.title": "名前と容量を決める",
 	"tours.volumeClone.step2.description": "コピーの名前と容量を決めます。元より小さくはできません。「複製」を選択すると、コピーがクォータを使用します。",
 	"tours.volumeClone.step3.title": "サーバーに1つずつ接続する",
-	"tours.volumeClone.step3.description": "コピーが利用可能になったら、1台のサーバーに接続します。サーバーがほかにもある場合は、台数分だけ複製してください。コピーの変更は元のボリュームに反映されません。"
+	"tours.volumeClone.step3.description": "コピーが利用可能になったら、1台のサーバーに接続します。サーバーがほかにもある場合は、台数分だけ複製してください。コピーの変更は元のボリュームに反映されません。",
+	"tours.instanceTraffic.label": "インスタンストラフィックを見る",
+	"tours.instanceTraffic.summary": "インスタンスとネットワークごとの送受信量、相手IP、ポートを確認します。",
+	"tours.instanceTraffic.step1.title": "対象と期間",
+	"tours.instanceTraffic.step1.description": "ネットワークかインスタンスを選び、期間と条件を決めます。自分のプロジェクトのインスタンスだけが表示されます。",
+	"tours.instanceTraffic.step2.title": "概要",
+	"tours.instanceTraffic.step2.description": "送受信量と接続試行数です。応答のない接続が急に増えた場合は、障害やポートスキャンの可能性があります。",
+	"tours.instanceTraffic.step3.title": "時間別トラフィック",
+	"tours.instanceTraffic.step3.description": "送受信、IPバージョン、プロトコル、内部・外部に分けて表示できます。下の一覧でIPやポートを選ぶと、その項目だけを表示します。"
 }

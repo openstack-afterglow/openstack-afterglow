@@ -1670,6 +1670,15 @@ Afterglow 부분 통합의 cleanup 순서는 exact managed-rule GET → 부재�
 대시보드 `QuotaUsageCard`의 CPU/RAM 주 사용량은 domain-scope snapshot에서도 선택 프로젝트의 `project_in_use`만 표시한다. 도메인 전체 `in_use`를 프로젝트 소비로 대체하지 않으며 project 사용량이 null이면 미확인이다. 한도는 native project·domain ceiling·optional project cap 중 유한 최소값이며 모두 -1/부재일 때 무제한이다. Overview projection은 `native_project_limit`을 보존하고 effective `available`은 공유 풀을 반영한 보조 잔여량으로만 표시한다. 기존 API domain 소비 의미·admission·DB·native quota 쓰기에는 구조 변경이 없다.
 
 관리자 `/api/v1/admin/quotas/{project_id}`는 대상 프로젝트의 Nova·Cinder·Neutron·선택적 Manila 상세 사용량을 서비스별로 독립 조회한다. `limit/in_use`가 없는 응답을 0으로 보정하지 않고 해당 서비스의 `availability=false`와 오류 코드로 돌려준다. `PUT`은 제출한 한도만 공급자별로 적용하고 부분 실패를 구분하며, 성공한 compute/volume 쿼터의 dashboard·기간 보고서 캐시를 무효화한다. 프런트엔드는 선택 프로젝트가 바뀐 뒤 도착한 이전 저장 결과를 버리고, 사용할 수 없는 서비스의 한도를 임의로 제출하지 않는다. 상세 계약은 [`docs/api/admin.md`](docs/api/admin.md#쿼터-관리)를 따른다.
+
+### 인스턴스 트래픽 분석 (header-only)
+
+`scripts/traffic_agent`는 컴퓨트 노드의 인스턴스 tap마다 eBPF socket filter를 붙여 Ethernet·IP·TCP/UDP 헤더의 합계만 커널 맵에 더한다. 패킷은 사용자 공간으로 넘어오지 않으며, 1분마다 상위 대화와 정확한 나머지 합계를 `POST /api/v1/monitoring/network-traffic/nodes/{host_id}`(노드별 bearer, 256 KiB)로 보낸다. 같은 창은 전체를 다시 보내 덮어쓰므로 재시도가 중복 집계되지 않는다. 선택 근거와 실측치는 [ADR 0005](docs/adr/0005-instance-traffic-analytics.md), 설치·중지·rollback은 [운영 문서](docs/network-traffic.md)에 있다. 배포본에는 아직 적용하지 않았다.
+
+`services/network_traffic.py`가 수집·Redis 보관·집계를 소유한다. 키는 tap+MAC 단위이고 5분 창 24시간, 1시간 창 7일 뒤 스스로 만료된다. SQL migration은 없다. `services/network_traffic_access.py`만 열람 범위를 정한다: member 이상은 자기 프로젝트의 인스턴스 포트(공유 네트워크에서도 동일), reader는 불가, 여러 명이 쓰는 resident GPU 서버는 프로젝트 관리자 이상이다. 시스템 관리자는 사유를 대상 프로젝트 activity에 먼저 기록한 뒤 30분 view를 열며, 기록 실패 시 열리지 않는다. 다른 프로젝트의 ID는 없는 ID와 같은 404다.
+
+화면은 `frontend/src/lib/components/network-traffic/`를 사용자·관리자 두 경로가 공유하고, `stores/networkTraffic.svelte.ts`가 패널별 요청을 독립적으로 관리한다. 국가 조회는 기존 `traffic_geo`를 재사용한다. HTTP 접속 통계인 `[traffic_analytics]`와 설정·저장·권한이 분리돼 있다.
+
 ### 관리자 자격 증명·호스트·트래픽 관측
 
 Identity의 `/admin/application-credentials`와 `/admin/user-credentials`는 caller-scoped Keystone SDK·native policy를 사용한다. 애플리케이션 자격은 현재 실제 인증 사용자·프로젝트와 token 역할의 부분집합으로만 발급하고 반환 scope/역할/expiry를 검증한다. 목록·상세 metadata에 secret을 저장하지 않으며 생성 secret은 한 번만, 사용자 credential blob은 명시적 sensitive 조회에서만 공개한다. 모든 credential 응답은 no-store이고 frontend는 사용자·프로젝트·인증 전환 시 이전 응답과 열린 비밀을 폐기한다.
@@ -2821,9 +2830,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9a014d8b32d561fd0cb7942d28ca8138b870f4ebd7dcb46f4ddd5549119e462f",
-  "reviewed_at": "2026-12-30T05:20:16Z",
-  "summary": "Merge shared volume fencing (SQL151, off by default) with the single-canvas topology"
+  "source_sha256": "d7751b2bb72adb2dd1410cdf741dceb659761ebf12dddaa8ec6ad3caa574b5fb",
+  "reviewed_at": "2026-12-30T05:21:13Z",
+  "summary": "Merge instance traffic analytics (off until node keys are configured) with topology and shared storage"
 }
 ```
 <!-- architecture-review:end -->

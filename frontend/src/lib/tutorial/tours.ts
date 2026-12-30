@@ -50,6 +50,7 @@ export const TOUR_IDS = [
 	'database-backups',
 	'drover',
 	'waygate',
+	'instance-traffic',
 	'images',
 	'admin-images',
 	'admin-compute',
@@ -164,6 +165,7 @@ const TOUR_META: Record<TourId, { label: string; summary: string }> = {
 	'database-instances': { get label() { return t('tours.databaseInstances.label'); }, get summary() { return t('tours.databaseInstances.summary'); } },
 	'database-backups': { get label() { return t('tours.databaseBackups.label'); }, get summary() { return t('tours.databaseBackups.summary'); } },
 	drover: { get label() { return t('tours.drover.label'); }, get summary() { return t('tours.drover.summary'); } },
+	'instance-traffic': { get label() { return t('tours.instanceTraffic.label'); }, get summary() { return t('tours.instanceTraffic.summary'); } },
 	waygate: { get label() { return t('tours.waygate.label'); }, get summary() { return t('tours.waygate.summary'); } },
 	images: { get label() { return t('tours.images.label'); }, get summary() { return t('tours.images.summary'); } },
 	'admin-images': { get label() { return t('tours.adminImages.label'); }, get summary() { return t('tours.adminImages.summary'); } },
@@ -857,6 +859,29 @@ function waygateSteps(route: string, titleKey: Parameters<typeof t>[0]): TourSte
 	];
 }
 
+function instanceTrafficSteps(): TourStep[] {
+	return [
+		{
+			element: '[data-tour="instance-traffic-filters"]',
+			route: '/dashboard/network/instance-traffic',
+			waitTimeoutMs: 20000,
+			get title() { return t('tours.instanceTraffic.step1.title'); },
+			get description() { return t('tours.instanceTraffic.step1.description'); },
+		},
+		{
+			element: '[data-tour="instance-traffic-cards"]',
+			get title() { return t('tours.instanceTraffic.step2.title'); },
+			get description() { return t('tours.instanceTraffic.step2.description'); },
+		},
+		{
+			element: '[data-tour="instance-traffic-chart"]',
+			waitTimeoutMs: 20000,
+			get title() { return t('tours.instanceTraffic.step3.title'); },
+			get description() { return t('tours.instanceTraffic.step3.description'); },
+		},
+	];
+}
+
 function imageSteps(admin: boolean): TourStep[] {
 	const prefix = admin ? 'admin-images' : 'images';
 	return [
@@ -906,6 +931,7 @@ const STEP_BUILDERS: Record<TourId, () => TourStep[]> = {
 	'containers-clusters': containerClusterSteps,
 	'database-instances': databaseInstanceSteps,
 	'database-backups': databaseBackupSteps,
+	'instance-traffic': instanceTrafficSteps,
 	waygate: () => waygateSteps('/dashboard/network/waygate', 'tours.waygate.step1.title'),
 	images: () => imageSteps(false),
 	'admin-images': () => imageSteps(true),

@@ -813,5 +813,13 @@
 	"tours.volumeClone.step2.title": "Đặt tên và dung lượng",
 	"tours.volumeClone.step2.description": "Đặt tên và dung lượng cho bản sao. Dung lượng không được nhỏ hơn ổ đĩa gốc. Khi bạn chọn Nhân bản, bản sao sẽ dùng hạn mức.",
 	"tours.volumeClone.step3.title": "Gắn mỗi bản sao vào một máy chủ",
-	"tours.volumeClone.step3.description": "Khi bản sao khả dụng, hãy gắn vào một máy chủ. Nếu có thêm máy chủ, hãy nhân bản cho từng máy. Thay đổi trên bản sao không ảnh hưởng đến ổ đĩa gốc."
+	"tours.volumeClone.step3.description": "Khi bản sao khả dụng, hãy gắn vào một máy chủ. Nếu có thêm máy chủ, hãy nhân bản cho từng máy. Thay đổi trên bản sao không ảnh hưởng đến ổ đĩa gốc.",
+	"tours.instanceTraffic.label": "Xem lưu lượng máy chủ ảo",
+	"tours.instanceTraffic.summary": "Xem lưu lượng, địa chỉ IP đối tác và cổng của máy chủ ảo và mạng của bạn.",
+	"tours.instanceTraffic.step1.title": "Đối tượng và khoảng thời gian",
+	"tours.instanceTraffic.step1.description": "Chọn mạng hoặc máy chủ ảo, khoảng thời gian và bộ lọc. Chỉ hiện máy chủ ảo trong dự án của bạn.",
+	"tours.instanceTraffic.step2.title": "Tóm tắt",
+	"tours.instanceTraffic.step2.description": "Lưu lượng và số lần thử kết nối. Kết nối không được trả lời tăng đột ngột có thể là dịch vụ gặp lỗi hoặc bị quét cổng.",
+	"tours.instanceTraffic.step3.title": "Lưu lượng theo thời gian",
+	"tours.instanceTraffic.step3.description": "Chia theo chiều, phiên bản IP, giao thức hoặc nội bộ và bên ngoài. Chọn địa chỉ hoặc cổng trong danh sách bên dưới để chỉ xem mục đó."
 }

@@ -813,5 +813,13 @@
 	"tours.volumeClone.step2.title": "设置名称和容量",
 	"tours.volumeClone.step2.description": "设置副本的名称和容量。容量不能小于原卷。选择“克隆”后，副本会占用配额。",
 	"tours.volumeClone.step3.title": "每台服务器挂接一个副本",
-	"tours.volumeClone.step3.description": "副本可用后，将其挂接到一台服务器。如有更多服务器，请为每台服务器分别克隆。对副本的更改不会写回原卷。"
+	"tours.volumeClone.step3.description": "副本可用后，将其挂接到一台服务器。如有更多服务器，请为每台服务器分别克隆。对副本的更改不会写回原卷。",
+	"tours.instanceTraffic.label": "查看实例流量",
+	"tours.instanceTraffic.summary": "查看实例和网络的流量、对端 IP 和端口。",
+	"tours.instanceTraffic.step1.title": "对象和时间范围",
+	"tours.instanceTraffic.step1.description": "选择网络或实例，并设置时间范围和筛选条件。仅显示您项目中的实例。",
+	"tours.instanceTraffic.step2.title": "概览",
+	"tours.instanceTraffic.step2.description": "流量和连接尝试次数。无响应的连接突然增多，可能表示服务故障或端口扫描。",
+	"tours.instanceTraffic.step3.title": "流量趋势",
+	"tours.instanceTraffic.step3.description": "可按收发方向、IP 版本、协议或内外部拆分。在下方列表中选择 IP 或端口即可仅查看该项。"
 }

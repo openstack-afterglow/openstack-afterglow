@@ -11,6 +11,7 @@
 	"items.gnocchi": "Gnocchi-tjeneste",
 	"items.infrastructureTopology": "Infrastrukturtopologi",
 	"items.trafficAnalytics": "Trafikkanalyse",
+	"items.instanceTraffic": "Instanstrafikk",
 	"items.loginMonitoring": "Innlogginger og økter",
 	"items.applicationCredentials": "Applikasjonslegitimasjon",
 	"items.userCredentials": "Brukerlegitimasjon",

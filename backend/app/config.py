@@ -25,6 +25,7 @@ from app.models.auth_settings import AuthSettings
 from app.models.infrastructure_fabric import FabricSettings
 from app.models.infrastructure_topology import HostObserverIdentity, HostPeerProbeTarget, validate_topology_settings
 from app.models.instance_usage import aware_timestamp
+from app.models.network_traffic import NetworkTrafficSettings
 from app.models.traffic_analytics import TrafficAnalyticsSettings
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -332,6 +333,7 @@ def _load_toml() -> dict:
         for key, value in data.get("traffic_analytics", {}).items()
         if key not in {"frontend_ingest_url", "peer_is_socket"}
     }
+    flat["network_traffic"] = data.get("network_traffic", {})
     flat["prometheus_base_url"] = mon.get("prometheus_base_url", "http://prometheus:9090")
     flat["prometheus_username"] = mon.get("prometheus_username", "")
     flat["prometheus_password"] = mon.get("prometheus_password", "")
@@ -746,6 +748,7 @@ class Settings(BaseSettings):
     monitoring_infrastructure_topology_retention_seconds: int = Field(default=3600, ge=300, le=86400)
     monitoring_infrastructure_fabric: FabricSettings = Field(default_factory=FabricSettings)
     traffic_analytics: TrafficAnalyticsSettings = Field(default_factory=TrafficAnalyticsSettings)
+    network_traffic: NetworkTrafficSettings = Field(default_factory=NetworkTrafficSettings)
 
     # Opt-in structural diagnostics, separate from durable business audit.
     experience_enabled: bool = False

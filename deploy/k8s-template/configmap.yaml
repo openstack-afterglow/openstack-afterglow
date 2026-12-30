@@ -102,6 +102,12 @@ data:
     # HMAC and writer keys are injected from Secret. Exact analytics proxy CIDRs
     # remain independent from FORWARDED_ALLOW_IPS authentication/scheme trust.
 
+    [network_traffic]
+    enabled = false
+    fine_hours = 24
+    coarse_days = 7
+    paused_nodes = []
+
     [logging]
     log_directory = "/app/logs"
     max_bytes = 52428800

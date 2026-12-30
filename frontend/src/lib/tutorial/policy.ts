@@ -45,6 +45,7 @@ export const TOUR_POLICY: Readonly<Record<TourId, TourPolicy>> = {
 	'database-backups': creates('databaseBackup'),
 	drover: creates('k3sCluster'),
 	waygate: looks('everyone', 'on'),
+	'instance-traffic': looks('everyone', 'on'),
 	images: looks('everyone', 'on'),
 	'account-mcp': creates('mcpToken'),
 	'account-api-access': creates('apiCredential'),

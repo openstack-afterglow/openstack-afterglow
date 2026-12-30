@@ -813,5 +813,13 @@
 	"tours.volumeClone.step2.title": "Set the name and size",
 	"tours.volumeClone.step2.description": "Set the name and size of the copy. It cannot be smaller than the original. Selecting Clone uses quota for the copy.",
 	"tours.volumeClone.step3.title": "Attach one copy per server",
-	"tours.volumeClone.step3.description": "When the copy is available, attach it to one server. Make another clone for every further server. Changes to a copy do not reach the original."
+	"tours.volumeClone.step3.description": "When the copy is available, attach it to one server. Make another clone for every further server. Changes to a copy do not reach the original.",
+	"tours.instanceTraffic.label": "View instance traffic",
+	"tours.instanceTraffic.summary": "See the traffic, peer addresses and ports of your instances and networks.",
+	"tours.instanceTraffic.step1.title": "Target and period",
+	"tours.instanceTraffic.step1.description": "Choose a network or an instance, a period and filters. Only instances of your project are shown.",
+	"tours.instanceTraffic.step2.title": "Summary",
+	"tours.instanceTraffic.step2.description": "Traffic and connection attempts. A sudden rise in unanswered attempts can mean a failing service or a port scan.",
+	"tours.instanceTraffic.step3.title": "Traffic over time",
+	"tours.instanceTraffic.step3.description": "Split it by direction, IP version, protocol or scope. Select an address or a port in the lists below to see only that."
 }

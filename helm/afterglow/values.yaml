@@ -114,6 +114,7 @@ secrets:
   monitoringSDToken: ""
   infrastructureTopologyObservers: []
   infrastructureFabricTargets: [] # Protected SNMPv3 authPriv targets; never put credentials in monitoring values.
+  networkTrafficNodes: [] # [{host_id, key}] for scripts/traffic_agent; one key per compute node.
   trafficAnalyticsHmacKey: ""
   trafficAnalyticsFrontendIngestKey: ""
   notionConfigEncryptionKey: ""
@@ -776,6 +777,13 @@ trafficAnalytics:
   backendTrustedProxyCidrs: []
   frontendTrustedProxyCidrs: []
   siteCountry: ""
+
+# Instance traffic counted by scripts/traffic_agent on the compute nodes. Node keys belong in secrets.
+networkTraffic:
+  enabled: false
+  fineHours: 24
+  coarseDays: 7
+  pausedNodes: []
 
 # -----------------------------------------------------------------------------
 # [notion]

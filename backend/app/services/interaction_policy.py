@@ -78,6 +78,7 @@ STATIC_SEGMENTS = frozenset(
         "libraries",
         "monitoring",
         "traffic",
+        "instance-traffic",
         "aodh",
         "gnocchi",
         "logins",

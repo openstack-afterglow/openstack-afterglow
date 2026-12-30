@@ -429,6 +429,12 @@ data:
     site_country = {{ .Values.trafficAnalytics.siteCountry | quote }}
     # HMAC and ingestion secrets are injected by TRAFFIC_ANALYTICS__* environment keys.
 
+    [network_traffic]
+    enabled = {{ .Values.networkTraffic.enabled }}
+    fine_hours = {{ .Values.networkTraffic.fineHours }}
+    coarse_days = {{ .Values.networkTraffic.coarseDays }}
+    paused_nodes = {{ .Values.networkTraffic.pausedNodes | toJson }}
+
     {{- if .Values.notion.enabled }}
 
     [notion]

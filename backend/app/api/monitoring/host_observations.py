@@ -9,6 +9,7 @@ from app.models.infrastructure_topology import HostId, Observation, TraceResult
 from app.services import infrastructure_topology as service
 
 MAX_BODY_BYTES = 256 * 1024
+BOUNDED_PREFIXES = ("/api/v1/monitoring/host-observations/", "/api/v1/monitoring/network-traffic/")
 router = APIRouter()
 
 
@@ -46,7 +47,7 @@ class HostObservationBodyLimit:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not scope["path"].startswith("/api/v1/monitoring/host-observations/"):
+        if scope["type"] != "http" or not scope["path"].startswith(BOUNDED_PREFIXES):
             return await self.app(scope, receive, send)
         headers = dict(scope.get("headers", []))
         if headers.get(b"content-encoding", b"identity") != b"identity":

@@ -11,6 +11,7 @@
 	"items.gnocchi": "Gnocchi সার্ভিস",
 	"items.infrastructureTopology": "ইনফ্রাস্ট্রাকচার টপোলজি",
 	"items.trafficAnalytics": "ট্রাফিক বিশ্লেষণ",
+	"items.instanceTraffic": "ইনস্ট্যান্স ট্রাফিক",
 	"items.loginMonitoring": "লগইন ও সেশন",
 	"items.applicationCredentials": "অ্যাপ্লিকেশন ক্রেডেনশিয়াল",
 	"items.userCredentials": "ব্যবহারকারী ক্রেডেনশিয়াল",
