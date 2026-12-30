@@ -674,6 +674,12 @@ graph LR
 
 의존 방향은 화면이 OpenStack SDK를 직접 부르지 않고 `frontend → FastAPI → service adapter/OpenStack`로 흐르는 것을 기준으로 한다. Lumen의 model/tool/provider 실행과 공개 ID의 내부 route 해석, Drover의 job/operation worker, Waygate의 gateway state, Palimpsest Hub의 SQL/blob은 이 저장소의 code map에 들어오지 않는다.
 
+## Issues #211–#212: section reads and public guides
+
+Administrator DB detail retains same-owner detail and independent tab snapshots across transient read errors; removal or authorization loss invalidates the affected snapshot. Object-browser bucket metadata has its own in-flight read, separate from file and trash inventory; trash fences result assignment by owner and request order. No API, schema, dependency or deployment changes.
+
+The public service reader derives the availability of the instance-traffic guide from server-provided `siteConfig.services.network_traffic`. The same filtered catalog serves both navigation and direct service/article routes, so no guide is published without explicit enablement. Topology and shared-storage content use the existing bilingual reader.
+
 ## Runtime flows
 
 ### Bklit 수치 시각화 경계
@@ -2830,9 +2836,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "2c0e601a17eb0f2ee8de33de3531d3b15f44e213e621f85f0b992f4211bbd167",
-  "reviewed_at": "2026-12-30T11:11:40Z",
-  "summary": "Object browser: independent bucket metadata and owner-fenced trash reads."
+  "source_sha256": "1db79b0ebfc253eceb14a9c32b748b48988c33e39882f9ffee2903af96289f51",
+  "reviewed_at": "2026-12-30T11:11:42Z",
+  "summary": "Reviewed DB and object read lanes and bilingual service tutorial catalog with opt-in instance traffic."
 }
 ```
 <!-- architecture-review:end -->

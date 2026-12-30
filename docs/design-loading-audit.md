@@ -244,3 +244,14 @@ Not verified for semantic order, so treat as open:
 - Waygate client and attachment tables.
 - Object trash, recent instances (IP and flavor cells), Windows setup, admin groups (domain column), project usage, chat rate buckets.
 - Any other dynamic or child-component composition not listed in the tests.
+
+## Issues #211–#212 follow-up — dev `f2c974724`
+
+| Priority | Applied in this branch | Still open |
+| --- | --- | --- |
+| 1. Admin DB detail | Independent detail and per-tab reads; tab content owns its first loader, retains settled same-owner values on transient errors, and clears invalidated reads. Compact persistent tabs and wrapped identifiers. Backups: name, status, size, created, actions (five cells, five-column placeholder); database and user desktop list columns are name/actions and name/databases/actions. | Measure at 1440/1920/390 in the authorized shell; confirm tab refresh affordance and remaining numeric motion. |
+| 2. Object browser | Bucket totals are refreshed apart from file reads; transient metadata and trash failures retain prior values. Trash ignores stale owner/request replies. Compact wrapping header; trash table order is optional selection, name, deleted, size, actions with four/five-cell placeholder. | Files' tree/flat tables still use a bounded horizontal scroller; reflow them rather than clipping. Measure first content and overflow at all three widths. Review independent all-results search and trash polling. |
+| 3. Detail drawers | No new changes. | Review remaining instance, volume, network and other resource drawers; keep existing shared/project DB drawer behavior. |
+| 4–7. IAM → settings → notifications → chat | No new changes. | Decouple section reads and measure first content and overflow at all three widths. |
+
+Topology workbench and usage-limit implementation are excluded. The #211 guide changes add topology and opt-in instance traffic (including disabled deep-link 404s), and extend the existing shared-storage clone guide. Live resource exercises/cleanup and unrelated existing guides are outside this pass.

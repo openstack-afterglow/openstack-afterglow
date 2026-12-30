@@ -1,0 +1,5 @@
+- [x] Admin database detail and object-browser read lanes (responsive verification open)
+- [ ] Remaining detail drawers, IAM, settings, notifications and chat
+- [x] Bilingual topology, clone and conditional traffic coverage
+- [ ] Targeted tests, responsive measurements, Svelte/i18n checks and architecture guard
+- [x] Update the audit and Unreleased changelog
