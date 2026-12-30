@@ -17,7 +17,16 @@ from uuid import uuid4
 import pytest
 import requests
 
-from app.services.retired_role_migration import Grant, Identity, Migration, NoStore, Refused, Snapshot, read_state
+from app.services.retired_role_migration import (
+    Grant,
+    Identity,
+    Migration,
+    NoStore,
+    Refused,
+    Snapshot,
+    effective_rights,
+    read_state,
+)
 from tests.fake_role_identity import FakeIdentity
 
 OLD = {"project_member", "project_reader"}
@@ -245,7 +254,17 @@ class Cloud:
         self.api.put(self.grant(role, *place).path)
 
     def rights(self):
-        return {(u, p): self.side.roles(u, p) - OLD for u in self.users for p in self.projects}
+        # Still issue a token on every occupied scope. Empty scopes are also covered by
+        # the live assignment set (and the explicit denied-login regression below).
+        effective = self.effective()
+        return {
+            (u, p): self.side.roles(u, p) - OLD if (u, "project", p) in effective else set()
+            for u in self.users
+            for p in self.projects
+        }
+
+    def effective(self):
+        return effective_rights(self.api, {self.ids[name] for name in OLD})
 
     def names(self):
         return {row["name"] for row in read_state(self.api, grants=False).roles.values()}
@@ -294,6 +313,7 @@ def test_everybody_keeps_exactly_their_rights_and_the_way_back_restores_the_old_
 def test_an_interrupted_migration_continues_and_nobody_notices(cloud):
     """Dies after every few writes, before or after the write reached Keystone, until it is done."""
     request, budget = cloud.api.request, [0]
+    effective_before = cloud.effective()
 
     def dying(method, path, **kwargs):
         if method in {"PUT", "DELETE"}:
@@ -314,7 +334,9 @@ def test_an_interrupted_migration_continues_and_nobody_notices(cloud):
         try:
             cloud.migration().apply(cloud.path)
         except Interrupted:
-            assert cloud.rights() == cloud.before
+            # Compare the full live effective set at each interruption. Token checks
+            # at the boundaries below are independent of the assignment listing.
+            assert cloud.effective() == effective_before
     assert runs > 5
     cloud.api.request = request
     assert cloud.rights() == cloud.before
@@ -327,6 +349,10 @@ def test_an_interrupted_migration_continues_and_nobody_notices(cloud):
 def test_delegations_that_would_break_stop_the_migration(cloud):
     direct, project = cloud.members[1], cloud.projects[1]
     names_old = cloud.side.application(direct, project, "script", [{"id": cloud.ids["project_member"]}])
+    standard = cloud.side.application(direct, project, "standard", [{"id": cloud.ids["member"]}])
+    expired = cloud.side.application(direct, project, "expired", [{"id": cloud.ids["project_reader"]}])
+    if not cloud.side.real:
+        cloud.side.session.applications[expired]["expires_at"] = "2000-01-01T00:00:00Z"
     service = cloud.user()
     lent = cloud.side.trust(direct, service, project, [{"id": cloud.ids["member"]}])
     other = cloud.user()
@@ -334,18 +360,23 @@ def test_delegations_that_would_break_stop_the_migration(cloud):
 
     with pytest.raises(Refused) as refused:
         cloud.migration(service_user=service).apply(cloud.path)
-    assert names_old in str(refused.value) and old_trust in str(refused.value) and lent not in str(refused.value)
-    assert len(cloud.old_grants()) == 20 and cloud.rights() == {**cloud.before, **cloud.rights()}
+    assert all(entry in str(refused.value) for entry in (names_old, standard, expired, old_trust))
+    assert lent not in str(refused.value)
+    live = cloud.rights()
+    assert len(cloud.old_grants()) == 20 and all(live[scope] == roles for scope, roles in cloud.before.items())
 
     # The same trust given to Afterglow itself is running work: never accepted.
     with pytest.raises(Refused, match="let them end first"):
-        cloud.migration(service_user=other, accepted=[names_old, old_trust]).apply(cloud.path)
+        cloud.migration(service_user=other, accepted=[names_old, standard, expired, old_trust]).apply(cloud.path)
     assert len(cloud.old_grants()) == 20
 
-    cloud.migration(service_user=service, accepted=[names_old, old_trust]).apply(cloud.path)
+    cloud.migration(service_user=service, accepted=[names_old, standard, expired, old_trust]).apply(cloud.path)
     assert not cloud.names() & OLD
+    listed = cloud.api.rows(f"/users/{direct}/{APPLICATIONS}", APPLICATIONS)
+    assert {row["id"] for row in listed} == {standard}
     if cloud.side.real:
         assert not cloud.side.application_works(names_old)
+        assert cloud.side.application_works(standard)
         assert not cloud.side.trust_works(old_trust, other)
         assert cloud.side.trust_works(lent, service)
 

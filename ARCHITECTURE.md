@@ -390,7 +390,7 @@ User inventory v2 응답 cache identity는 configured Keystone endpoint·사용�
 
 서비스 정책은 API와 worker의 동일 read-only `/etc/<service>/policy.yaml`·`policy.d` 경로에서 읽는다. 개발 Compose는 정책 파일을 mount하지 않고 코드 기본값을 사용하며, 운영 Compose는 운영자 `<SERVICE>_POLICY_DIR`를 mount하며 기존 파일을 덮어쓰지 않는다. Native standard-role floor와 project/user ownership·원본 credential scope·key action ceiling·system-only API·provider send fence는 YAML `@`로도 해제되지 않는다. Reader의 유료 추론·리소스 mutation·kubeconfig/VPN 자격 발급은 허용되지 않으며 provider 실행의 별도 최소 native role·Trust/executor 조건도 유지한다. BFF는 각 native action/capability verdict를 사용하고 장애를 역할 이름으로 우회하지 않는다. 기존 service-role override 파일은 새 정책 전환 전에 별도 검토해야 한다.
 
-**`project_member`·`project_reader` 폐지(전환기).** 표준 `member`·`reader`만 만들고 부여하고 보여 준다. 역할 마이그레이션 전의 설치에는 옛 할당·implied rule이 남아 있으므로 `services/retired_project_roles.py`가 읽을 때 옛 역할을 후속 역할로 취급한다(로그인·멤버 목록·등급·초대·manager projection 검증). 편집에서 후속 역할을 빼면 옛 직접 grant도 함께 회수한다. 옛 이름의 새 역할·grant·edge는 거부하고 기존 것을 자동으로 지우지 않는다. 데이터 이전은 배포와 별개의 명시적 명령 `backend/scripts/retire_project_roles.py`(`retired_role_migration.py`·`retired_role_store.py`, 기본 dry-run, 0600 snapshot, rollback)만 수행한다. 이 릴리스가 manager projection에 `member`를 쓰기 시작한 뒤 이전 이미지로만 되돌리면 그 도메인 로그인이 거부되므로, 되돌릴 때는 먼저 script rollback을 적용한다. 절차·위험은 [`docs/operations/retire-project-roles.md`](docs/operations/retire-project-roles.md).
+**`project_member`·`project_reader` 폐지(전환기).** 표준 `member`·`reader`만 만들고 부여하고 보여 준다. 역할 마이그레이션 전의 설치에는 옛 할당·implied rule이 남아 있으므로 `services/retired_project_roles.py`가 읽을 때 옛 역할을 후속 역할로 취급한다(로그인·멤버 목록·등급·초대·manager projection 검증). 편집에서 후속 역할을 빼면 옛 직접 grant도 함께 회수한다. 옛 이름의 새 역할·grant·edge는 거부하고 기존 것을 자동으로 지우지 않는다. 데이터 이전은 배포와 별개의 명시적 명령 `backend/scripts/retire_project_roles.py`(`retired_role_migration.py`·`retired_role_store.py`, 기본 dry-run, 0600 snapshot, rollback)만 수행한다. 이 릴리스가 manager projection에 `member`를 쓰기 시작한 뒤 이전 이미지로만 되돌리면 그 도메인 로그인이 거부되므로, 되돌릴 때는 먼저 script rollback을 적용한다. 옛 역할 ID로 발급된 MCP 연결은 역할 삭제 후 재승인이 필요하며, 직접 할당 회수 후보는 따로 집계한다. 역할 삭제 전에 승인된 자격 증명 참조만 정리해 해당 사용자의 다른 자격 증명 목록 조회를 보호한다. 절차·위험은 [`docs/operations/retire-project-roles.md`](docs/operations/retire-project-roles.md).
 
 Custom 역할 연결 검증은 이름이 프리셋 밖인지와 알려진 core/project 권한 ceiling을 넘는지를 구분한다. 명시적인 `reader → audit` 같은 실제 native custom edge·group/domain inference는 보존한다. `identity_roles._validate_preset_catalog`와 `project_service._managed_roles`는 현재 graph를 사용하며 별도 서비스 grade/leaf를 권한으로 합성하지 않는다. Exact retired 역할은 새 이름 생성·grant·edge target에서 제외하지만 기존 role ID·할당·custom graph를 자동 정리하거나 provenance heuristic으로 core 권한을 잘라내지 않는다. Domain·순환·canonical ID·owner workflow·lease/세션 회수 경계와 운영자의 native policy 검토 의무는 유지한다.
 
@@ -2814,9 +2814,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "2e7479ded1c4aef23425e70cf11a3298b20c34c5bd6c32c6c6275d4e92653f0f",
-  "reviewed_at": "2026-12-30T00:05:49Z",
-  "summary": "Review #210 role retirement against 1.58.42; retain release notes and regenerate translated catalog."
+  "source_sha256": "e57fdb739905d8abe35fffa0130eab63849b62d8c7038327dea00f1c13220a79",
+  "reviewed_at": "2026-12-30T00:26:56Z",
+  "summary": "Qualify #210 on production Keystone; preflight and clean only acknowledged application references before deleting roles; document operational rollback."
 }
 ```
 <!-- architecture-review:end -->

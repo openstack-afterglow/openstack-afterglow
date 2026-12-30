@@ -19,8 +19,8 @@
 
 ### Added
 
-- 운영자용 `backend/scripts/retire_project_roles.py`: 기본 dry-run(건수·ID만 출력), 0600 snapshot, 재실행 가능한 적용, rollback. 적용하면 Keystone이 해당 application credential(MCP 연결 포함)을 삭제하므로 [절차 문서](docs/operations/retire-project-roles.md)를 먼저 읽어야 합니다.
-- Operator script `backend/scripts/retire_project_roles.py`: dry run by default (counts and IDs only), 0600 snapshot, repeatable apply and rollback. Applying makes Keystone delete the affected application credentials, including MCP connections; read the [procedure](docs/operations/retire-project-roles.md) first.
+- 운영자용 `backend/scripts/retire_project_roles.py`: 기본 dry-run(건수·ID만 출력), 0600 snapshot, 재실행 가능한 적용, rollback. 옛 역할 ID가 들어 있는 MCP 연결은 적용 뒤 다시 승인해야 합니다. [운영 절차](docs/operations/retire-project-roles.md)를 먼저 확인하세요.
+- Operator script `backend/scripts/retire_project_roles.py`: dry run by default (counts and IDs only), 0600 snapshot, repeatable apply and rollback. MCP connections containing retired role IDs must be approved again after applying; see the [procedure](docs/operations/retire-project-roles.md).
 
 ## [1.58.42] - 2026-12-29 (UTC)
 

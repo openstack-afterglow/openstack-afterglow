@@ -261,6 +261,13 @@ class Delegation:
     name: str
     reason: str
     loan: bool = False
+    direct_only: bool = False
+    expired: bool = False
+
+    def snapshot(self):
+        data = asdict(self)
+        del data["name"]  # The owner chose it; counts and IDs are sufficient.
+        return data
 
 
 def _live(row, now):
@@ -273,25 +280,39 @@ def _live(row, now):
 
 def _applications(identity, user_id):
     path = f"/users/{quote(user_id, safe='')}/application_credentials"
-    if identity.request("GET", path, missing=True) is None:  # The account is gone.
+    response = identity.request("GET", path, missing=True)
+    if response is None:
+        if identity.request("GET", f"/users/{quote(user_id, safe='')}", missing=True) is not None:
+            raise RuntimeError(f"Keystone could not list applications for existing user {user_id}")
         return []
-    return identity.rows(path, "application_credentials")
+    body = response.json()
+    if (
+        not isinstance(body.get("application_credentials"), list)
+        or body.get("truncated")
+        or (body.get("links") or {}).get("next")
+    ):
+        raise RuntimeError(f"Keystone did not return the complete list of {path}")
+    return body["application_credentials"]
 
 
 def _delegation_of(row, retired, direct, now):
     """Why this access entry ends with the migration, or None."""
-    if not _live(row, now):
-        return None
-    if (row["user_id"], row["project_id"]) in direct:
-        # Keystone deletes all of them when any role of the user on that project is removed.
-        reason = "Keystone deletes it with the old assignment"
-    elif any(role["id"] in retired for role in row.get("roles") or []):
-        reason = "it names an old role"
+    expired = not _live(row, now)
+    names_old = any(role["id"] in retired for role in row.get("roles") or [])
+    direct_only = not names_old and not expired and (row["user_id"], row["project_id"]) in direct
+    if names_old:
+        reason = "expired but still names an old role" if expired else "it names an old role"
+    elif direct_only:
+        # Keep the acknowledgement conservative for Keystone implementations that bulk-delete
+        # on direct revocation. The production v3 endpoint does not invoke that callback.
+        reason = "direct assignment removal: precaution for other Keystone versions"
     else:
         return None
     if row["name"].startswith(MCP_PREFIX):
-        reason += "; an assistant connection (MCP) that its owner has to approve again"
-    return Delegation("application", row["id"], row["user_id"], row["project_id"], row["name"], reason)
+        reason += "; assistant connection (MCP)"
+    return Delegation(
+        "application", row["id"], row["user_id"], row["project_id"], row["name"], reason, direct_only=direct_only
+    )
 
 
 def _direct(grants, retired):
@@ -330,7 +351,8 @@ def find_trusts(identity, retired, *, loan_trusts=frozenset(), service_user=None
 def find_delegations(identity, state, retired, *, loan_trusts=frozenset(), service_user=None, users=()):
     now, direct = datetime.now(UTC), _direct(state.grants, retired)
     found = find_trusts(identity, retired, loan_trusts=loan_trusts, service_user=service_user)
-    holders = {g.actor_id for g in _assignments(identity, effective=True)} | set(users) | {uid for uid, _ in direct}
+    # A user can retain a delegation referencing a role even after losing all assignments.
+    holders = {row["id"] for row in identity.rows("/users", "users")} | set(users) | {uid for uid, _ in direct}
     for user_id in sorted(holders):
         rows = (_delegation_of(row, retired, direct, now) for row in _applications(identity, user_id))
         found.extend(row for row in rows if row)
@@ -372,7 +394,7 @@ class Snapshot:
             "rules": sorted(state.rules),
             "grants": [asdict(g) for g in sorted(state.grants) if g.role in old],
             "effective": [[*place, sorted(roles)] for place, roles in sorted(effective.items())],
-            "delegations": [asdict(row) for row in delegations],
+            "delegations": [row.snapshot() for row in delegations],
             "stored": stored,
             "added_rules": [],
             "added_grants": [],
@@ -462,11 +484,21 @@ class Migration:
             self.say(f"count: {' '.join(key)}: {count}")
         self.say(
             f"count: assignments {sum(counts.values())}, implied rules to add {len(plan.rules)},"
-            f" access entries or trusts that would stop {len(delegations)}"
-            f" (assistant connections {sum(row.name.startswith(MCP_PREFIX) for row in delegations)},"
+            f" access entries or trusts requiring acknowledgement {len(delegations)}"
+            f" (assistant connections {sum(row.name.startswith(MCP_PREFIX) and not row.expired for row in delegations)},"
             f" owners {len({row.user_id for row in delegations})}), stored records {len(stored)},"
             f" unfinished enrolments {len(running)}, rights that would change {len(plan.problems)}"
         )
+        for label, impacts in (
+            (
+                "applications naming old roles",
+                [r for r in delegations if r.kind == "application" and not r.direct_only and not r.expired],
+            ),
+            ("expired applications requiring cleanup", [r for r in delegations if r.expired]),
+            ("applications direct-revocation precaution only", [r for r in delegations if r.direct_only]),
+            ("trusts naming old roles", [r for r in delegations if r.kind == "trust"]),
+        ):
+            self.say(f"count: {label} {len(impacts)}, owners {len({r.user_id for r in impacts})}")
         for rid, name in plan.retired.items():
             grants = sorted(g for g in state.grants if g.role == rid)
             new = ", ".join(names[r] for r in plan.successors[rid]) or "nothing"
@@ -498,7 +530,7 @@ class Migration:
             raise Refused("Running servers or lent volumes use a trust with an old role; let them end first")
         if refused:
             raise Refused(
-                "These would stop working. Tell their owners, then name each with --accept: "
+                "These could stop working. Tell their owners, then name each with --accept: "
                 + " ".join(row.id for row in refused)
             )
 
@@ -539,6 +571,7 @@ class Migration:
         self.report(*survey)
         if plan.problems or running:
             raise Refused("Nothing was changed")
+        self._permit(delegations)
         old = set(plan.retired)
         before = effective_rights(self.identity, old)
         # a. snapshot; a run that continues keeps the first one and adds what appeared since
@@ -580,7 +613,7 @@ class Migration:
         for grant in sorted(g for g in _assignments(self.identity) if g.role in old):
             self._remove_old(known, grant, plan.successors[grant.role], old)
         self._verify(before, old, "e. old assignments removed")
-        self._remove_roles(before, old)
+        self._remove_roles(before, old, known)
         self.say("done: project_member and project_reader are gone")
 
     def _delegations(self, old, known=None):
@@ -617,7 +650,7 @@ class Migration:
                 raise Refused(f"The new role is missing for {grant}; run the command again")
         self.identity.delete(grant.path)
 
-    def _remove_roles(self, before, old):
+    def _remove_roles(self, before, old, known):
         state = read_state(self.identity)
         left = [str(g) for g in state.grants if g.role in old]
         problems = make_plan(state)
@@ -627,7 +660,20 @@ class Migration:
             if prior in old or implied in old:
                 self.identity.delete(f"/roles/{prior}/implies/{implied}")
         self._verify(before, old, "e. old implied rules removed")
-        self._permit(self._delegations(old))
+        # The v3 grant API can leave broken rows. Their missing role would cause the
+        # owner's whole list request to fail, not just authentication for those IDs.
+        delegations = self._delegations(old, known)
+        self._permit(delegations)
+        for row in delegations:
+            if row.kind == "application" and not row.direct_only:
+                user_id, entry_id = quote(row.user_id, safe=""), quote(row.id, safe="")
+                known.note("delegations", row.snapshot())
+                self.identity.delete(f"/users/{user_id}/application_credentials/{entry_id}")
+                self.say(f"removed application {row.id} referencing a retired role")
+        remaining = self._delegations(old, known)
+        if any(row.kind == "application" and not row.direct_only for row in remaining):
+            raise Refused("Applications still reference an old role; stop concurrent issuance and run it again")
+        self._permit(remaining)
         for role in sorted(old):
             # Deleting a role silently deletes its assignments, so look once more.
             if any(g.role == role for g in _assignments(self.identity)):
@@ -721,7 +767,7 @@ class Migration:
             blocked = [r["id"] for r in rows if r["id"] not in set(self.accepted)]
             if blocked:
                 self.say(
-                    f"kept beside the old role, because Keystone would delete access entries with it: {grant};"
+                    f"kept beside the old role, to avoid possible access entry deletion on direct revocation: {grant};"
                     f" to remove it, run the rollback again with --accept {' '.join(blocked)}"
                 )
                 return

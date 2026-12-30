@@ -66,6 +66,16 @@ class FakeIdentity:
         if path.startswith("/OS-TRUST/trusts/"):
             return 200, {"trust": self.trusts[path.rsplit("/", 1)[1]]}
         if path.startswith("/users/"):
+            parts = path.split("/")
+            if len(parts) == 3:
+                row = self.tables["users"].get(parts[2])
+                return (200, {"user": row}) if row else (404, {})
+            if len(parts) == 5 and method == "DELETE":
+                row = self.applications.get(parts[4])
+                if row and row["user_id"] == parts[2]:
+                    del self.applications[parts[4]]
+                    return 204, {}
+                return 404, {}
             uid, kind = path.split("/")[2:4]
             return 200, {kind: [row for row in self.applications.values() if row["user_id"] == uid]}
         table = path.split("/")[1]
