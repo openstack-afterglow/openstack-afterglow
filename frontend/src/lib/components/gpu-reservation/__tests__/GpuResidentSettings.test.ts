@@ -96,3 +96,29 @@ it('only offers external restart policy for external servers; confirms enabling 
 	await screen.findByRole('button', { name: t('deviceLimit.turnOn') });
 	expect(mocks.put).toHaveBeenLastCalledWith(`${base}/gpu-device-limit`, { enabled: false }, 'test', 'alpha');
 });
+
+it('shows confirmed resource limits, refuses invalid shares and confirms before turning them on', async () => {
+	const limits = { enabled: false, cpu_percent: 100, memory_percent: 90, tasks_per_gpu: 8192 };
+	mocks.get.mockResolvedValueOnce({ ...row, resource_limits: limits, resource_limit_status: { active: 1, enforced: 0, unknown: 1, reasons: [] } });
+	mocks.put.mockImplementation(async (_path, { confirm_active_bookings: _confirmed, ...body }) => ({ resource_limits: body }));
+	render(GpuResidentSettings, { residentId: row.resident_id });
+	render(ConfirmDialog);
+	const enable = await screen.findByRole('button', { name: t('resourceLimit.turnOn') }) as HTMLButtonElement;
+	expect(screen.getByText(t('resourceLimit.disabled'))).toBeTruthy();
+	const memory = screen.getByRole('textbox', { name: t('resourceLimit.memory') });
+	await fireEvent.input(memory, { target: { value: '5' } });
+	expect(enable.disabled).toBe(true);
+	expect(screen.getByText(t('resourceLimit.invalid'))).toBeTruthy();
+	await fireEvent.input(memory, { target: { value: '80' } });
+	await fireEvent.click(enable);
+	const dialog = within(await screen.findByRole('dialog', { name: t('resourceLimit.confirm') }));
+	expect(mocks.put).not.toHaveBeenCalled();
+	await fireEvent.click(dialog.getByRole('button', { name: t('resourceLimit.turnOn') }));
+	const disable = await screen.findByRole('button', { name: t('resourceLimit.turnOff') });
+	expect(mocks.put).toHaveBeenCalledWith(`${base}/resource-limits`,
+		{ ...limits, enabled: true, memory_percent: 80, confirm_active_bookings: true }, 'test', 'alpha');
+	expect(screen.getByText(t('resourceLimit.unknown'))).toBeTruthy();
+	await fireEvent.click(disable);
+	await screen.findByRole('button', { name: t('resourceLimit.turnOn') });
+	expect(mocks.put).toHaveBeenLastCalledWith(`${base}/resource-limits`, { ...limits, memory_percent: 80 }, 'test', 'alpha');
+});

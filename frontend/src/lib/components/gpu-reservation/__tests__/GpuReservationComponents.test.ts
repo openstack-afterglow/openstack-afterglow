@@ -741,6 +741,22 @@ describe('GpuAccessPanel', () => {
 		expect(screen.getAllByRole('status')).toHaveLength(1);
 	});
 
+	it('shows the resource limits the server confirmed, and not those of an old answer', () => {
+		const now = Date.parse(reservation().starts_at) + 1000;
+		const limit = { state: 'enforced' as const, reason: null, ways: [], cpu_percent: 800, memory_mib: 65536, tasks: null,
+			observed_at: new Date(now).toISOString() };
+		const show = (resource_limit: typeof limit) => render(GpuAccessPanel, {
+			props: { reservation: reservation({ resource_limit }), statusLabel: (status: string) => status, now },
+		});
+		const values = tResident('resourceLimit.values', { cpu: '8', memory: '64 GiB', tasks: tResident('resourceLimit.unlimited') });
+		const view = show(limit);
+		expect(screen.getByText(values)).toBeTruthy();
+		view.unmount();
+		show({ ...limit, observed_at: new Date(now - 301_000).toISOString() });
+		expect(screen.queryByText(values)).toBeNull();
+		expect(screen.getByText(tResident('resourceLimit.unknown'))).toBeTruthy();
+	});
+
 	const writeText = vi.fn();
 	beforeEach(() => {
 		writeText.mockReset();
