@@ -545,6 +545,7 @@ def render_secret(cfg: dict, namespace: str = "afterglow") -> str:
         [
             f"  MONITORING_INFRASTRUCTURE_TOPOLOGY_OBSERVERS: {_yaml_str(json.dumps(mon.get('infrastructure_topology_observers', [])))}",
             f"  MONITORING_INFRASTRUCTURE_FABRIC__TARGETS: {_yaml_str(json.dumps(mon.get('infrastructure_fabric', {}).get('targets', [])))}",
+            f"  NETWORK_TRAFFIC__NODES: {_yaml_str(json.dumps(cfg.get('network_traffic', {}).get('nodes', [])))}",
             f"  TRAFFIC_ANALYTICS__HMAC_KEY: {_yaml_str(traffic.get('hmac_key', ''))}",
             f"  TRAFFIC_ANALYTICS__FRONTEND_INGEST_KEY: {_yaml_str(traffic.get('frontend_ingest_key', ''))}",
             f"  TRAFFIC_ANALYTICS_INGEST_KEY: {_yaml_str(traffic.get('frontend_ingest_key', ''))}",
@@ -1224,6 +1225,18 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
     lines.append(
         "# hmac_key and frontend_ingest_key are injected through TRAFFIC_ANALYTICS__* Secret environment keys"
     )
+    lines.append("")
+    network_traffic = cfg.get("network_traffic", {})
+    lines.append("[network_traffic]")
+    lines.append(f"enabled = {_toml_bool(network_traffic.get('enabled', False))}")
+    lines.append(f"fine_hours = {network_traffic.get('fine_hours', 24)}")
+    lines.append(f"coarse_days = {network_traffic.get('coarse_days', 7)}")
+    lines.append(
+        "paused_nodes = ["
+        + ", ".join(_toml_str(value) for value in network_traffic.get("paused_nodes", []))
+        + "]"
+    )
+    lines.append("# nodes (host_id and key) come from NETWORK_TRAFFIC__NODES in Secret")
     lines.append("")
 
     # [notion]

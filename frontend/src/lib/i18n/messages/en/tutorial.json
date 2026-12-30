@@ -805,5 +805,13 @@
 	"tours.gpuVolume.step4.title": "Name, size and consent",
 	"tours.gpuVolume.step4.description": "Set the name and size, agree that the volume moves to the instance’s project during the reservation, then create it. This is example data, so no real volume is made.",
 	"tours.gpuVolume.step5.title": "Use the path and finish",
-	"tours.gpuVolume.step5.description": "When it is ready, save files in the ~/data path shown here. When the reservation ends, the volume is detached and returns to this project. To use the same data on several instances, clone it on the volume page."
+	"tours.gpuVolume.step5.description": "When it is ready, save files in the ~/data path shown here. When the reservation ends, the volume is detached and returns to this project. To use the same data on several instances, clone it on the volume page.",
+	"tours.instanceTraffic.label": "View instance traffic",
+	"tours.instanceTraffic.summary": "See the traffic, peer addresses and ports of your instances and networks.",
+	"tours.instanceTraffic.step1.title": "Target and period",
+	"tours.instanceTraffic.step1.description": "Choose a network or an instance, a period and filters. Only instances of your project are shown.",
+	"tours.instanceTraffic.step2.title": "Summary",
+	"tours.instanceTraffic.step2.description": "Traffic and connection attempts. A sudden rise in unanswered attempts can mean a failing service or a port scan.",
+	"tours.instanceTraffic.step3.title": "Traffic over time",
+	"tours.instanceTraffic.step3.description": "Split it by direction, IP version, protocol or scope. Select an address or a port in the lists below to see only that."
 }

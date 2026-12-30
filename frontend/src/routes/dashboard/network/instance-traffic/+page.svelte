@@ -8,6 +8,7 @@
 	import InstanceTraffic from '$lib/components/network-traffic/InstanceTraffic.svelte';
 	import { Alert, Button, Card, EmptyState, LoadingState, PageHeader, PageShell } from '$lib/components/ui';
 	import type { TrafficReports, TrafficSection, TrafficTargets } from '$lib/types/networkTraffic';
+	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import { fullTime } from '$lib/utils/networkTraffic';
 
 	interface Access { at: string; username: string; scope: string | null; reason: string | null }
@@ -68,7 +69,9 @@
 <svelte:head><title>{t('title')}</title></svelte:head>
 
 <PageShell wide>
-	<PageHeader breadcrumb={t('breadcrumb')} title={t('title')} subtitle={t('description')} />
+	<PageHeader breadcrumb={t('breadcrumb')} title={t('title')} subtitle={t('description')}>
+		{#snippet actions()}{#if targets?.instances.length}<TutorialStartButton tour="instance-traffic" compactOnMobile />{/if}{/snippet}
+	</PageHeader>
 	{#if failure}
 		{#if code.includes('network_traffic_disabled')}
 			<Card><EmptyState headline={t('page.disabled')} /></Card>

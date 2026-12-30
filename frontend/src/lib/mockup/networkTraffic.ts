@@ -100,7 +100,7 @@ export function mockNetworkTraffic(method: string, path: string, params: URLSear
 	if (path.startsWith('/api/v1/network-traffic/') && method === 'GET') {
 		const rest = path.slice('/api/v1/network-traffic/'.length);
 		if (rest === 'targets') return targets('on');
-		if (rest === 'access-log') return { items: [{ at: '2026-07-08T05:12:00Z', username: 'sample-operator', scope: 'project', reason: '외부 연결 장애 문의 확인' }] };
+		if (rest === 'access-log') return { items: [{ at: '2026-07-08T05:12:00Z', username: 'sample-operator', scope: 'project', reason: 'Checking a reported connection failure' }] };
 		if (rest.startsWith('report/')) return report(rest.slice(7), params);
 	}
 	if (profile !== 'admin' || !path.startsWith('/api/v1/admin/network-traffic/')) return undefined;

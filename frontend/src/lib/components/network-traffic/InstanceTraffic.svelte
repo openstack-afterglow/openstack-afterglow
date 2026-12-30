@@ -78,7 +78,7 @@
 	const seconds = $derived(overview ? Math.max(1, overview.until - Math.max(overview.since, overview.first_observed_at ?? overview.since)) : 1);
 	const cards = $derived.by(() => {
 		const totals = overview?.totals;
-		const of = (pick: (row: TrafficNumbers) => number) => ({ value: totals ? pick(totals) : undefined, points: series.map(pick) });
+		const of = (pick: (row: TrafficNumbers) => number) => ({ note: '', value: totals ? pick(totals) : undefined, points: series.map(pick) });
 		return [
 			{ id: 'bytes', label: t('cards.bytes'), color: 'var(--color-chart-1)', format: formatBytes, ...of(sumBytes),
 				note: totals ? t('cards.rate', { value: `${formatBytes((sumBytes(totals) * 8) / seconds).replace(/B$/, 'b')}/s` }) : '' },
@@ -141,7 +141,7 @@
 </script>
 
 <div class="traffic">
-	<Card padding="sm" class="filter-card">
+	<div class="filter-bar">
 		<div class="filters" class:more={moreFilters} data-tour="instance-traffic-filters">
 			<div class="wide"><SearchSelect id="traffic-network" value={filters.network_id} options={networkOptions} ariaLabel={t('filters.networkLabel')} onchange={setNetwork} /></div>
 			<div class="wide"><SearchSelect id="traffic-instance" value={filters.instance_id} options={instanceOptions} ariaLabel={t('filters.instanceLabel')} onchange={value => set('instance_id', value)} /></div>
@@ -166,7 +166,7 @@
 				<Button variant="link" size="xs" onclick={() => { filters = { ...EMPTY_FILTERS, instance_id: filters.instance_id, network_id: filters.network_id }; }}>{t('chips.clear')}</Button>
 			</div>
 		{/if}
-	</Card>
+	</div>
 
 	<section class="cards" aria-label={t('cards.title')} aria-busy={panels.overview.loading} data-tour="instance-traffic-cards">
 		{#each cards as card (card.id)}
@@ -247,7 +247,6 @@
 
 <style>
 	.traffic { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
-	.traffic :global(.filter-card) { overflow: visible; }
 	.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 	.wide { flex: 1 1 12rem; min-width: 0; }
 	.extra { flex: 0 1 8.5rem; min-width: 7rem; }
@@ -275,7 +274,7 @@
 		.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
 		.grid { grid-template-columns: minmax(0, 1fr); }
 		.grid :global(.span-2) { grid-column: auto; }
-		.wide { flex-basis: 100%; }
+		.wide { flex-basis: calc(50% - 0.25rem); }
 		.extra { display: none; flex: 1 1 8rem; }
 		.more .extra { display: block; }
 		.filters :global(.more-button) { display: inline-flex; }

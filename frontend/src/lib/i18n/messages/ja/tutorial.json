@@ -805,5 +805,13 @@
 	"tours.gpuVolume.step4.title": "名前、容量、同意",
 	"tours.gpuVolume.step4.description": "名前と容量を決め、予約中にボリュームがインスタンスのプロジェクトへ移ることに同意してから作成します。例示データなので、実際のボリュームは作成されません。",
 	"tours.gpuVolume.step5.title": "パスの確認と終了",
-	"tours.gpuVolume.step5.description": "準備ができたら、ここに表示される ~/data のパスにファイルを保存してください。予約が終わると自動的に切り離され、このプロジェクトに戻ります。同じデータを複数のインスタンスで使う場合は、ボリュームページで複製してください。"
+	"tours.gpuVolume.step5.description": "準備ができたら、ここに表示される ~/data のパスにファイルを保存してください。予約が終わると自動的に切り離され、このプロジェクトに戻ります。同じデータを複数のインスタンスで使う場合は、ボリュームページで複製してください。",
+	"tours.instanceTraffic.label": "インスタンストラフィックを見る",
+	"tours.instanceTraffic.summary": "インスタンスとネットワークごとの送受信量、相手IP、ポートを確認します。",
+	"tours.instanceTraffic.step1.title": "対象と期間",
+	"tours.instanceTraffic.step1.description": "ネットワークかインスタンスを選び、期間と条件を決めます。自分のプロジェクトのインスタンスだけが表示されます。",
+	"tours.instanceTraffic.step2.title": "概要",
+	"tours.instanceTraffic.step2.description": "送受信量と接続試行数です。応答のない接続が急に増えた場合は、障害やポートスキャンの可能性があります。",
+	"tours.instanceTraffic.step3.title": "時間別トラフィック",
+	"tours.instanceTraffic.step3.description": "送受信、IPバージョン、プロトコル、内部・外部に分けて表示できます。下の一覧でIPやポートを選ぶと、その項目だけを表示します。"
 }

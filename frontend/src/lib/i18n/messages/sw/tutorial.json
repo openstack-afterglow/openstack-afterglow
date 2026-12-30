@@ -805,5 +805,13 @@
 	"tours.gpuVolume.step4.title": "Jina, ukubwa na idhini",
 	"tours.gpuVolume.step4.description": "Weka jina na ukubwa, kubali volumu ihamie mradi wa instansi wakati wa nafasi, kisha uiunde. Hii ni data ya mfano, kwa hiyo hakuna volumu halisi inayoundwa.",
 	"tours.gpuVolume.step5.title": "Tumia njia na umalize",
-	"tours.gpuVolume.step5.description": "Ikiwa tayari, hifadhi faili katika njia ya ~/data iliyoonyeshwa hapa. Nafasi ikiisha, volumu hutenganishwa na kurudi katika mradi huu. Kutumia data ileile kwenye instansi kadhaa, inakili kwenye ukurasa wa volumu."
+	"tours.gpuVolume.step5.description": "Ikiwa tayari, hifadhi faili katika njia ya ~/data iliyoonyeshwa hapa. Nafasi ikiisha, volumu hutenganishwa na kurudi katika mradi huu. Kutumia data ileile kwenye instansi kadhaa, inakili kwenye ukurasa wa volumu.",
+	"tours.instanceTraffic.label": "Tazama trafiki ya instance",
+	"tours.instanceTraffic.summary": "Tazama trafiki, anwani za upande wa pili na milango ya instance na mitandao yako.",
+	"tours.instanceTraffic.step1.title": "Lengo na kipindi",
+	"tours.instanceTraffic.step1.description": "Chagua mtandao au instance, kipindi na vichujio. Instance za mradi wako pekee ndizo huonyeshwa.",
+	"tours.instanceTraffic.step2.title": "Muhtasari",
+	"tours.instanceTraffic.step2.description": "Trafiki na majaribio ya kuunganisha. Ongezeko la ghafla la miunganisho isiyojibiwa linaweza kumaanisha hitilafu ya huduma au uchunguzi wa milango.",
+	"tours.instanceTraffic.step3.title": "Trafiki kwa muda",
+	"tours.instanceTraffic.step3.description": "Igawanye kwa mwelekeo, toleo la IP, itifaki au ndani na nje. Chagua anwani au mlango kwenye orodha zilizo chini ili kuona hiyo pekee."
 }

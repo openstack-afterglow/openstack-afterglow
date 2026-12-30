@@ -57,7 +57,7 @@
 		opening = true;
 		openFailed = expired = false;
 		try {
-			const opened = await api.post<TrafficView>(`${base}/views`, { scope, target_id: scope === 'all' ? null : targetId, reason: reason.trim() }, $auth.token ?? undefined, $auth.projectId ?? undefined);
+			const opened = await api.post<TrafficView>('/api/v1/admin/network-traffic/views', { scope, target_id: scope === 'all' ? null : targetId, reason: reason.trim() }, $auth.token ?? undefined, $auth.projectId ?? undefined);
 			view = opened;
 			reason = '';
 			timer = setTimeout(expire, Math.max(0, opened.expires_at * 1000 - Date.now()));
@@ -80,7 +80,7 @@
 		busyNode = node.host_id;
 		nodeActionFailed = false;
 		try {
-			await api.put(`${base}/nodes/${encodeURIComponent(node.host_id)}/paused`, { paused: !node.paused }, $auth.token ?? undefined, $auth.projectId ?? undefined);
+			await api.put(`/api/v1/admin/network-traffic/nodes/${encodeURIComponent(node.host_id)}/paused`, { paused: !node.paused }, $auth.token ?? undefined, $auth.projectId ?? undefined);
 			await loadNodes();
 		} catch { nodeActionFailed = true; } finally { busyNode = ''; }
 	}
