@@ -8,6 +8,12 @@ nav_order: 8
 
 > **2026-12-20 (1.58.0) 안내:** OpenStack Zun(컨테이너 서비스)과 이를 사용하던 전역 Cloud Shell 구현은 제거되었습니다. 아래 날짜별 검증 기록에 남은 Zun·Cloud Shell·Kuryr 관련 내용은 당시의 과거 증거이며 현재 지원 범위나 실행 가능한 테스트 명령이 아닙니다(`test:cloud-shell`, `test:live:cloud-shell` 등은 더 이상 없음).
 
+## 상주 예약 CPU·메모리 제한 게스트 시험 (2026-12-30, source/local, #214)
+
+- `bash backend/tests/guest/resident_resource_rootless.sh 24.04`와 `22.04`: `ALL-OK`(amd64). Docker 공식 rootless 엔진의 컨테이너가 예약 계정 slice 안에 있고, 1 CPU 상한에서 `--privileged` 컨테이너의 무한 루프 4개가 합계 100%를 썼다. 1GiB 상한에서 1400MiB를 쓰는 컨테이너만 종료되고 데몬과 다른 컨테이너는 계속 실행됐다. `--cgroup-parent`로 slice를 벗어나지 못했으며 예약 회수 뒤 파일과 프로세스가 남지 않았다.
+- `AFTERGLOW_TEST_GUEST_DOCKER=1 pytest tests/test_gpu_resident_resource_guest.py`: 실제 SSH 로그인으로 다른 사용자의 값과 프로세스 보존, 관리자 설정 보존, 중단 복구, 게스트 재시작을 확인한다.
+- arm64와 DGX OS, 운영 서버에서는 실행하지 않았다.
+
 ## HPC 예약 전 SSH 검증 (2026-12-28, source/local)
 
 - 예약·정책·외부 서버·VPN·MCP·부트스트랩 관련 pytest 332 통과, 1건 건너뜀. 별도 MariaDB 11.4 빈 스키마에서 SQL148/149 적용 전 상태의 업그레이드·재실행·`CHECK` 거부 테스트 1건 통과.

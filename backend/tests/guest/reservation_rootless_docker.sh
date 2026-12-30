@@ -51,11 +51,8 @@ RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -yqq --
 CMD ["/sbin/init"]
 EOF
 docker build -q -t "$name" --label "$label" "$work" >/dev/null
-# AFTERGLOW_TEST_VOLUMES=tmpfs keeps images and layers off the disk of the test host.
-options=()
-[[ ${AFTERGLOW_TEST_VOLUMES-} != tmpfs ]] || options=(--opt type=tmpfs --opt device=tmpfs --opt o=size=6g)
 for volume in "$home_volume" "$docker_volume" "$containerd_volume"; do
-    docker volume create --label "$label" "${options[@]}" "$volume" >/dev/null
+    docker volume create --label "$label" "$volume" >/dev/null
 done
 docker run -d --name "$name" --hostname "$name" --label "$label" --privileged \
     --cgroupns private --tmpfs /run --tmpfs /run/lock -v "$home_volume:/home" \
@@ -284,39 +281,6 @@ for pid in $(pgrep -f 'sleep 3000'); do
 done
 [[ ! -e /var/lib/systemd/linger/alice ]] || fail 'linger is enabled'
 echo 'ok   grant, rootless container in the user slice, no rootful access'
-
-# The caps of the booking hold for the daemon and all containers together, whatever a container asks for itself.
-cpus=$(getconf _NPROCESSORS_ONLN)
-group=/sys/fs/cgroup/user.slice/user-$uid.slice
-before=$(cat "$group"/{memory.max,pids.max})
-caps() { manage grant alice "$A" 20990101000000Z '' off "$1" </w/alice.pub | grep '^resources'; }
-seen=$(caps "1/$cpus/100/1/900") || fail "caps: $seen"
-[[ $seen == "resources alice $A enforced - - 100 1024 900" ]] || fail "caps: $seen"
-[[ $(login 'docker inspect -f "{{.State.Running}}" tarsus-rootless-payload') == true ]] || fail 'the caps ended a container'
-run='docker run --label agentos.test=AgentOS-test-rootless-Docker'
-login "$run -d --rm --privileged --cpus $cpus --name tarsus-rootless-cpu alpine:3.22 sh -c 'for i in 1 2 3 4; do timeout 20 sh -c \"while :; do :; done\" & done; wait'" >/dev/null || fail 'CPU container'
-sleep 2
-used() { awk '$1 == "usage_usec" { print $2 }' "$group/cpu.stat"; }
-first=$(used); sleep 4; percent=$((($(used) - first) / 40000))
-echo "rootless containers got $percent% of one CPU"
-(( percent > 50 && percent <= 115 )) || fail 'the containers got past the CPU cap'
-login 'docker rm -f tarsus-rootless-cpu' >/dev/null
-# tail keeps the whole line in memory.
-hog='head -c 1400m /dev/zero | tail | wc -c'
-if login "$run --rm --privileged --memory 3g --name tarsus-rootless-memory alpine:3.22 sh -c 'set -o pipefail; $hog'"; then
-    fail 'a container got more memory than the booking has'
-fi
-grep -q '^oom_kill [1-9]' "$group/memory.events" || fail 'nothing was ended for its memory'
-for parent in / /system.slice; do
-    path=$(login "$run --rm --privileged --cgroupns host --cgroup-parent $parent --name tarsus-rootless-parent alpine:3.22 cat /proc/self/cgroup" 2>&1) || :
-    ! grep '^0::' <<< "$path" | grep -v "/user-$uid.slice/" | grep . || fail "a container with the parent $parent left the slice"
-done
-login 'docker info >/dev/null' || fail 'the daemon did not survive a container at the cap'
-[[ $(login 'docker inspect -f "{{.State.Running}}" tarsus-rootless-payload') == true ]] || fail 'another container was ended'
-seen=$(caps off)
-[[ $seen == "resources alice $A not_enforced disabled - - - -" && $(cat "$group"/{memory.max,pids.max}) == "$before" ]] ||
-    fail "caps off: $seen"
-echo 'ok   CPU and memory caps hold for privileged rootless containers and can be taken back'
 
 # The booking GPU limit is a device filter on user-<uid>.slice (set here the way the limit helper sets it, with two
 # made-up device nodes). Even a --privileged rootless container must not get past it. "not permitted" is the filter;
