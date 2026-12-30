@@ -267,7 +267,7 @@ async def test_manager_precedence_is_not_an_owner_inference_edge(directory):
 
 @pytest.mark.asyncio
 async def test_project_admin_adds_only_joined_users_without_foreign_credential_metadata(directory):
-    directory.default_direct.append(assignment("foreign", "project_reader", project_id="default-project"))
+    directory.default_direct.append(assignment("foreign", "reader", project_id="default-project"))
     async with AsyncClient(transport=ASGITransport(app=app_for("admin")), base_url="http://test") as client:
         users = await client.get(f"/api/v1/projects/{PROJECT}/eligible-users")
         assert users.status_code == 200
@@ -275,7 +275,7 @@ async def test_project_admin_adds_only_joined_users_without_foreign_credential_m
         assert set(foreign) == {"id", "name", "email", "domain_id", "enabled"}
         assert foreign["domain_id"] == "other"
         added = await client.put(
-            f"/api/v1/projects/{PROJECT}/members/foreign/roles", json={"role_ids": [rid("project_reader")]}
+            f"/api/v1/projects/{PROJECT}/members/foreign/roles", json={"role_ids": [rid("reader")]}
         )
         assert added.status_code == 200
         assert added.json()["identity_read_only"] is True
@@ -287,14 +287,14 @@ async def test_project_member_candidates_are_limited_to_default_project(director
 
     directory.default_direct.extend(
         [
-            assignment("foreign", "project_reader", project_id="default-project"),
-            assignment("domain-manager", "project_reader", project_id="default-project"),
+            assignment("foreign", "reader", project_id="default-project"),
+            assignment("domain-manager", "reader", project_id="default-project"),
         ]
     )
     directory.users["project-only"] = SimpleNamespace(
         id="project-only", name="Project only", email="project-only@other.test", enabled=True, domain_id="other"
     )
-    directory.direct.append(assignment("project-only", "project_reader"))
+    directory.direct.append(assignment("project-only", "reader"))
     async with AsyncClient(transport=ASGITransport(app=app_for("admin")), base_url="http://test") as client:
         response = await client.get(f"/api/v1/projects/{PROJECT}/eligible-users")
     assert response.status_code == 200

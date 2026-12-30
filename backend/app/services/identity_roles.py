@@ -27,6 +27,14 @@ from redis.exceptions import WatchError
 from app.api.common.errors import public_service_error
 from app.services import activity, keystone, session_store
 from app.services.cache import cached_call, invalidate, ttl_slow
+from app.services.retired_project_roles import SUCCESSORS as RETIRED_PROJECT_ROLES
+from app.services.retired_project_roles import (
+    current_catalog,
+    current_name,
+    current_names,
+    current_role_rows,
+    same_role_ids,
+)
 from app.services.service_permissions import (
     RETIRED_SERVICE_IMPLICATIONS,
     RETIRED_SERVICE_ROLE_NAMES,
@@ -40,6 +48,7 @@ _GRAPH_LOCK_TTL_SECONDS = 60
 _GRAPH_WAIT_SECONDS = 15
 _GRAPH_WAIT_POLL_SECONDS = 0.05
 
+RETIRED_ROLE_NAMES = RETIRED_SERVICE_ROLE_NAMES | RETIRED_PROJECT_ROLES.keys()
 CORE_NAMES = frozenset({"admin", "manager", "member", "reader"})
 SYSTEM_NAMES = frozenset({"admin", "manager"})
 VISIBILITY_KEY = "afterglow:identity:role-visibility"
@@ -88,8 +97,8 @@ def _catalog(roles, inferences):
             "description": description,
             "domain_id": domain,
             "protected": name.casefold() in CORE_NAMES | {"project_owner"},
-            "retired": name.casefold() in RETIRED_SERVICE_ROLE_NAMES,
-            "assignable": name.casefold() not in RETIRED_SERVICE_ROLE_NAMES | {"admin"},
+            "retired": name.casefold() in RETIRED_ROLE_NAMES,
+            "assignable": name.casefold() not in RETIRED_ROLE_NAMES | {"admin"},
             "implied_role_ids": set(),
             "parent_role_ids": set(),
         }
@@ -221,7 +230,9 @@ def user_permissions(conn, user_id: str) -> dict:
                 "scope_type": row["scope_type"],
                 "scope_id": row["scope_id"],
                 "scope_name": row["scope_name"],
-                "roles": [{"id": rid, "name": catalog[rid]["name"]} for rid in sorted(row["role_ids"])],
+                "roles": current_role_rows(
+                    {"id": rid, "name": catalog[rid]["name"]} for rid in sorted(row["role_ids"])
+                ),
             }
             for _, row in sorted(scopes.items())
         ]
@@ -312,6 +323,7 @@ async def visible_role_names(names: list[str], is_system_admin: bool) -> list[st
     Login and /me must not fail because presentation metadata is stale or down:
     noncore names that cannot be classified are hidden, never shown or raised.
     """
+    names = current_names(names)
     if is_system_admin:
         return names
     core = [name for name in names if name.casefold() in CORE_NAMES - SYSTEM_NAMES]
@@ -367,8 +379,8 @@ def _ancestors(catalog, role_id):
 
 def _validate_edge(catalog, prior_id, implied_id):
     prior, implied = _role(catalog, prior_id), _role(catalog, implied_id)
-    if any(row["name"].casefold() in RETIRED_SERVICE_ROLE_NAMES for row in (prior, implied)):
-        raise HTTPException(status_code=409, detail="Retired service roles cannot acquire new implications")
+    if any(row["name"].casefold() in RETIRED_ROLE_NAMES for row in (prior, implied)):
+        raise HTTPException(status_code=409, detail="Retired roles cannot acquire new implications")
     if _owner_bearing_role(catalog, implied_id):
         raise HTTPException(status_code=409, detail="Owner-bearing implications require explicit project ownership")
     if prior_id == implied_id or prior_id in implied["inherited_role_ids"]:
@@ -481,8 +493,6 @@ def _preset_names_below(name):
     edges = {}
     for prior, implied in ROLE_IMPLICATIONS:
         edges.setdefault(prior, set()).add(implied)
-    # Do not seed a native edge; account for an already implied reader in bounds.
-    edges.setdefault("member", set()).add("reader")
     result, pending = set(), list(edges.get(name, ()))
     while pending:
         child = pending.pop()
@@ -847,7 +857,7 @@ async def update_role(conn, token_info, role_id, attrs):
         row = _role(catalog, role_id)
         await _assert_role_mutable(conn, catalog, role_id)
         if row["retired"]:
-            raise HTTPException(status_code=409, detail="Retired service role identities are read-only")
+            raise HTTPException(status_code=409, detail="Retired role identities are read-only")
         renamed = "name" in attrs and attrs["name"] != row["name"]
         if renamed and (_owner_bearing_role(catalog, role_id) or attrs["name"].casefold() == "project_owner"):
             raise HTTPException(status_code=409, detail="Owner-bearing role identities cannot be renamed")
@@ -1088,7 +1098,7 @@ async def apply_role_presets(conn, token_info):
         "created_roles": created_roles,
         "created_implications": created_edges,
         "removed_implications": removed_edges,
-        "roles": fresh,
+        "roles": current_catalog(fresh),
     }
 
 
@@ -1149,6 +1159,22 @@ async def _sync_domain_managers(conn, lease, domain_ids, *, ks=None):
         await domain_projects.sync_manager_access(domain_id, mutation=(lease, ks, catalog))
 
 
+def _with_retired_grants(conn, catalog, args, is_user):
+    """Revoking a role also revokes the old project role it replaced, which lists show as this role."""
+    project_id, principal_id, role_id = args
+    if len(same_role_ids(catalog, role_id)) == 1:
+        return [args]
+    kind = "user" if is_user else "group"
+    held = {
+        _field(_field(row, "role"), "id")
+        for row in conn.identity.role_assignments(scope_project_id=project_id)
+        if _field(_field(row, kind, {}) or {}, "id") == principal_id
+        and "OS-INHERIT:inherited_to" not in (_field(row, "scope", {}) or {})
+    }
+    found = sorted(same_role_ids(catalog, role_id) & held)
+    return [(project_id, principal_id, rid) for rid in found] or [args]
+
+
 @_complete_mutation
 async def change_project_assignment(
     conn, token_info, project_id, role_id, *, user_id=None, group_id=None, remove=False
@@ -1164,10 +1190,8 @@ async def change_project_assignment(
         catalog = await asyncio.to_thread(load_catalog, conn)
         if not remove and _role(catalog, role_id)["name"].casefold() == "admin":
             raise HTTPException(status_code=422, detail="Native admin project grants are removal-only")
-        if not remove and _role(catalog, role_id)["name"].casefold() in RETIRED_SERVICE_ROLE_NAMES:
-            raise HTTPException(
-                status_code=422, detail="Retired service grants are read-only; use standard project roles"
-            )
+        if not remove and _role(catalog, role_id)["name"].casefold() in RETIRED_ROLE_NAMES:
+            raise HTTPException(status_code=422, detail="Retired grants are read-only; use standard project roles")
         if _owner_bearing_role(catalog, role_id):
             raise HTTPException(status_code=409, detail="Use the project ownership workflow for owner-bearing roles")
         if (user_id is None) == (group_id is None):
@@ -1175,7 +1199,7 @@ async def change_project_assignment(
         from app.services import account_spaces, domain_projects, keystone
 
         manager_role = _manager_bearing_role(catalog, role_id)
-        required_reader = remove and _role(catalog, role_id)["name"] == "project_reader"
+        required_reader = remove and user_id is not None and current_name(_role(catalog, role_id)["name"]) == "reader"
         ks = await asyncio.to_thread(keystone._get_admin_ks_client)
         project = await asyncio.to_thread(domain_projects._exact, ks.projects, project_id)
         project_domain = _field(project, "domain_id")
@@ -1242,10 +1266,15 @@ async def change_project_assignment(
                 conn.identity.unassign_project_role_from_user if remove else conn.identity.assign_project_role_to_user
             )
             args = (project_id, user_id, role_id)
+        if remove:
+            args = await asyncio.to_thread(_with_retired_grants, conn, catalog, args, user_id is not None)
+        else:
+            args = [args]
         await _session_ready(users)
         succeeded = False
         try:
-            await _write(lease, method, *args)
+            for call in args:
+                await _write(lease, method, *call)
             succeeded = True
         finally:
             # An uncertain provider response can still have committed the change.

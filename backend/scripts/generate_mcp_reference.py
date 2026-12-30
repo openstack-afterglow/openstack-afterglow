@@ -375,11 +375,11 @@ def _tool(entry: Any) -> dict[str, Any]:
     output = entry.output_schema()
     write = entry.effect == "external_mutation"
     if entry.operation is None:
-        role = "project_reader"
+        role = "reader"
     elif entry.management_role_required:
         role = "project_admin"
     else:
-        role = "project_member" if write else "project_reader"
+        role = "member" if write else "reader"
     flag = entry.service_flag
     return {
         "name": entry.name,

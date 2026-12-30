@@ -20,6 +20,7 @@ from waygate_sdk.proxy import Proxy as WaygateProxy
 
 from app.config import get_settings
 from app.services import native_transport
+from app.services.retired_project_roles import current_names
 from app.utils.auth_diagnostics import authentication_step
 
 if TYPE_CHECKING:
@@ -426,7 +427,7 @@ def _access_info(access, *, operation=None, prove_manager: bool = True) -> dict:
         "username": access.username or "",
         "expires_at": access.expires.isoformat() if access.expires else "",
         # An unscoped subject must never inherit domain roles as project roles.
-        "roles": list(access.role_names or []) if project_id else [],
+        "roles": current_names(access.role_names or []) if project_id else [],
         "is_system_admin": is_system_admin,
         "email": user["email"],
         "default_project_id": user["default_project_id"],

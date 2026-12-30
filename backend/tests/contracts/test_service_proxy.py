@@ -23,7 +23,7 @@ from app.services.service_proxy import (
 @pytest.fixture(autouse=True)
 def current_access(monkeypatch):
     """Current project membership only; native services own all action verdicts."""
-    access = {"roles": ["project_member", "member", "project_reader", "reader"]}
+    access = {"roles": ["member", "reader"]}
     monkeypatch.setattr("app.services.project_service.get_project_access", AsyncMock(return_value=access))
     return access
 
@@ -472,7 +472,7 @@ async def test_policy_capabilities_preserve_exact_native_verdict_and_original_su
         "connection_project_id": "connection-project",
         "_live_system_admin": True,
         "_native_access": native_access,
-        "roles": ["project_owner", "project_admin", "project_member", "member"],
+        "roles": ["project_owner", "project_admin", "member"],
         "service_permissions": {service: [f"{service}-inventory_reader"]},
     }
     with patch("app.services.service_proxy._get_internal_endpoint", return_value="https://native.test/v1") as endpoint:
@@ -747,7 +747,7 @@ async def test_policy_capability_outage_never_falls_back_to_project_role_hierarc
                 {
                     "token": "original-subject",
                     "project_id": "project",
-                    "roles": ["project_owner", "project_admin", "project_member", "member"],
+                    "roles": ["project_owner", "project_admin", "member"],
                     "service_permissions": {"drover": ["drover-inventory_reader"]},
                 },
             )

@@ -205,7 +205,7 @@ async def test_external_account_home_and_personal_project_preserve_reader_only_o
         rid("member"),
     }
     assert project_service._direct_ids(env.keystone.role_assignments.list(project="default-a"), user.id) == {
-        rid("project_reader"),
+        rid("reader"),
     }
     domain_projects.assert_membership(user.id, "dom-a", ks=env.keystone)
     assert env.keystone.domains.get(home).name == "Accounts" and home == "dom-accounts"
@@ -242,7 +242,7 @@ async def test_external_account_home_and_personal_project_preserve_reader_only_o
     assert denied.value.code == "invitation_required"
     assert len(env.wire.federation.calls) == exchanges
     # Model separately accepted invitation authority with an actual native grant.
-    env.keystone.roles.grant(rid("project_reader"), user=user.id, project="default-b")
+    env.keystone.roles.grant(rid("reader"), user=user.id, project="default-b")
     state, browser = await start(env.wire.idp, other["id"], "dom-b")
     joined = await svc.complete_authorization("good-code", state, browser)
     assert joined.user_id == first.user_id and joined.domain_id == "dom-b"
@@ -314,7 +314,7 @@ async def test_new_oidc_organization_admission_intersects_file_rules_and_saved_m
     assert user.domain_id == "dom-accounts"
     assert account_spaces.personal_project(user.id, ks=env.keystone)["domain_id"] == "dom-personal"
     assert project_service._direct_ids(env.keystone.role_assignments.list(project="default-a"), user.id) == {
-        rid("project_reader")
+        rid("reader")
     }
     env.settings.smtp_enabled, env.settings.smtp_host = True, "smtp.example"
     current = await svc.get_policy("dom-a")
@@ -392,7 +392,7 @@ async def test_saved_manager_policy_blocks_bound_nonmember_readmission_without_g
         first = await svc.complete_account_entry(required.value.entry_token, browser, action="create")
     else:
         first = await svc.complete_authorization("good-code", state, browser)
-    env.keystone.roles.revoke(rid("project_reader"), user=first.user_id, project="default-a")
+    env.keystone.roles.revoke(rid("reader"), user=first.user_id, project="default-a")
     assert env.keystone.role_assignments.list(project="default-a", user=first.user_id) == []
     env.settings.smtp_enabled, env.settings.smtp_host = True, "smtp.example"
     await svc.update_policy(
@@ -1224,7 +1224,7 @@ async def test_external_enrollment_has_no_implicit_provider_origin_membership(ex
     assert not any(p.domain_id == user.domain_id for p in env.keystone.projects.list())
     assert user.afterglow_external_identities == [{"issuer": ISSUER, "subject": "stable-sub"}]
     roles_a = project_service._direct_ids(env.keystone.role_assignments.list(project="default-a"), user.id)
-    assert roles_a == ({rid("project_reader")} if admission == "dom-a" else set())
+    assert roles_a == ({rid("reader")} if admission == "dom-a" else set())
     assert not project_service._direct_ids(env.keystone.role_assignments.list(project="default-b"), user.id)
 
 
@@ -1421,7 +1421,7 @@ async def test_tenant_managed_oidc_cannot_claim_accounts_member_by_its_verified_
     env.keystone.project_rows["existing-organization"] = SimpleNamespace(
         id="existing-organization", name="Existing membership", domain_id="dom-a", enabled=True, parent_id=None
     )
-    env.keystone.roles.grant(rid("project_reader"), user=user.id, project="existing-organization")
+    env.keystone.roles.grant(rid("reader"), user=user.id, project="existing-organization")
     provider = await svc.create_provider("dom-a", actor_user_id="tenant-manager", fields=oidc_fields())
     env.settings.auth.default.allow_providers.append(provider["id"])
     state, browser = await start(env.wire.idp, provider["id"])

@@ -296,14 +296,14 @@ describe('project grant and invitation boundaries', () => {
 	});
 	it('opens project selection before sending and publishes email delivery failure without success', async () => {
 		api.post.mockRejectedValue(new Error('smtp delivery failed'));
-		api.get.mockImplementation((path: string) => Promise.resolve(path.endsWith('/assignable-roles') ? { ...catalog, roles: [{ ...catalog.roles[0], name: 'project_reader', area: 'project', grade: 'reader' }] } : fixture(path)));
+		api.get.mockImplementation((path: string) => Promise.resolve(path.endsWith('/assignable-roles') ? { ...catalog, roles: [{ ...catalog.roles[0], name: 'reader', area: 'project', grade: 'reader' }] } : fixture(path)));
 		render(IamInvitations, { session, onDenied: vi.fn() }); await screen.findByText('invitee@example.com');
 		expect(screen.queryByRole('checkbox')).toBeNull();
 		await fireEvent.input(screen.getByRole('textbox', { name: /^이메일/ }), { target: { value: 'new@example.com' } });
 		await fireEvent.click(screen.getByRole('button', { name: '초대 이메일 발송' }));
 		expect(api.post).not.toHaveBeenCalled();
 		await fireEvent.click(screen.getByRole('checkbox', { name: /Project A/ }));
-		await fireEvent.click(await screen.findByRole('checkbox', { name: 'project_reader' }));
+		await fireEvent.click(await screen.findByRole('checkbox', { name: 'reader' }));
 		await fireEvent.click(screen.getByRole('button', { name: ti('inviteProjectsSend') }));
 		await screen.findByText('smtp delivery failed'); expect(screen.queryByText('초대 이메일을 발송했습니다.')).toBeNull();
 		expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/v1/iam/invitations', { email: 'new@example.com', projects: [{ project_id: 'project-a', role_ids: ['role-a'] }] }, 'token', undefined, { replayOnUnauthorized: false });
@@ -328,7 +328,7 @@ describe('project grant and invitation boundaries', () => {
 		expect(api.get.mock.calls.some(([path]) => String(path).endsWith('/assignable-roles'))).toBe(false);
 	});
 	it('disposes the open invitation draft on an actual console domain switch', async () => {
-		api.get.mockImplementation((path: string) => Promise.resolve(path.endsWith('/assignable-roles') ? { ...catalog, roles: [{ ...catalog.roles[0], name: 'project_reader', area: 'project', grade: 'reader' }] } : fixture(path)));
+		api.get.mockImplementation((path: string) => Promise.resolve(path.endsWith('/assignable-roles') ? { ...catalog, roles: [{ ...catalog.roles[0], name: 'reader', area: 'project', grade: 'reader' }] } : fixture(path)));
 		render(DomainIamConsole); await screen.findByText('Alice');
 		await fireEvent.click(screen.getByRole('button', { name: ti('invitations') }));
 		await screen.findByText('invitee@example.com');
@@ -336,7 +336,7 @@ describe('project grant and invitation boundaries', () => {
 		await fireEvent.click(screen.getByRole('button', { name: ti('sendInvite') }));
 		const modal = within(screen.getByRole('dialog'));
 		await fireEvent.click(modal.getByRole('checkbox', { name: /Project A/ }));
-		await fireEvent.click(await modal.findByRole('checkbox', { name: 'project_reader' }));
+		await fireEvent.click(await modal.findByRole('checkbox', { name: 'reader' }));
 		auth.update(state => ({ ...state, domainId: 'domain-b' }));
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 		expect(screen.queryByDisplayValue('scope-private@example.com')).toBeNull();

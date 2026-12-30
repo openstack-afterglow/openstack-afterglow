@@ -263,7 +263,7 @@ async def test_browser_metadata_survives_refresh_and_scope_switches(login_proof,
 @pytest.fixture
 async def selected_domain_login_proof(login_proof):
     client, state = login_proof
-    state.raw.append(grant("project_reader", user="ordinary", project="default-b"))
+    state.raw.append(grant("reader", user="ordinary", project="default-b"))
     state.raw.append(grant("project_admin", user="ordinary", project="work-b"))
     response = await organization_login(client)
     assert response.status_code == 200, response.text
@@ -393,7 +393,7 @@ async def test_projectless_selected_domain_still_requires_live_identity_and_memb
     refresh_claims(refreshed)
     tokens = refreshed.json()
     if invalid == "membership":
-        state.roles.revoke("project_reader", user="ordinary", project="default-b")
+        state.roles.revoke("reader", user="ordinary", project="default-b")
     elif invalid in {"domain", "home_domain"}:
         state.domain_rows["tenant-b" if invalid == "domain" else "account"].enabled = False
     elif invalid == "home_changed":
@@ -457,7 +457,7 @@ async def test_own_project_role_edit_renews_current_roles_without_logout(login_p
     jti, original = await stored(response)
     changed = await client.put(
         "/api/v1/projects/work-a/members/ordinary/roles",
-        json={"role_ids": ["project_reader"]},
+        json={"role_ids": ["reader"]},
         headers=headers(tokens),
     )
     assert changed.status_code == 200, changed.text
@@ -465,9 +465,9 @@ async def test_own_project_role_edit_renews_current_roles_without_logout(login_p
     me = await client.get("/api/v1/auth/me", headers=headers(tokens))
     assert me.status_code == 200, me.text
     assert "project_admin" not in me.json()["roles"]
-    assert "project_reader" in me.json()["roles"]
-    # Still a domain manager: the inherited project_member keeps write on every project of the domain.
-    assert "project_member" in me.json()["roles"]
+    assert "reader" in me.json()["roles"]
+    # Still a domain manager: the inherited member keeps write on every project of the domain.
+    assert "member" in me.json()["roles"]
     assert me.json()["can_write"] is True
     _, after = await stored(response)
     assert state.issued[after["keystone_token"]] == ("ordinary", "")
@@ -517,7 +517,7 @@ async def test_project_loss_is_403_refresh_projectless_and_selection_still_works
         if row.scope.get("project", {}).get("id") != "work-a" or getattr(row, "user", {}).get("id") != "ordinary"
     ]
     effective = state.assignments(user="ordinary", project="work-a", effective=True)
-    assert {row.role["id"] for row in effective} == {"project_member"}
+    assert {row.role["id"] for row in effective} == {"member"}
     grants_after_removal, mutations_after_removal = list(state.raw), list(state.calls)
     # The separate Default reader grant keeps the domain accessible.
     denied = await client.get("/api/v1/projects/current/permissions", headers=headers(tokens))
@@ -600,7 +600,7 @@ async def test_legacy_scoped_record_is_persisted_unscoped_before_role_write(logi
     monkeypatch.setattr(session_store, "update_session_token", persist)
     changed = await client.put(
         "/api/v1/projects/work-a/members/ordinary/roles",
-        json={"role_ids": ["project_reader"]},
+        json={"role_ids": ["reader"]},
         headers=headers(tokens),
     )
     assert changed.status_code == 200, changed.text

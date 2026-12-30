@@ -25,8 +25,8 @@ PUT는 현재 권위 확인 후 bounded configured writer와 graph lease로 `aft
 ## 셀프서비스 권한 모델
 
 - **현재 Keystone 권한** — 역할 카탈로그·직접 상속 DAG·유효 프로젝트 할당을 다시 조회합니다. 같은 이름의 도메인 역할, 오래된 JWT 역할 배열, 앱 DB의 기존 `project_roles` 행은 권한 근거가 아닙니다. 조회 실패는 `503`이며 오래된 권한으로 대체하지 않습니다.
-- **기존 프로젝트 계층 유지** — `project_owner → project_admin → project_member → project_reader`, `project_member → member`, `project_reader → reader`. 기존 역할 ID·할당을 재사용하며 서비스 권한은 이 계층에 자동 연결하지 않습니다.
-- **시스템 관리자가 확장한 하위 역할** — 전역 custom 역할(예: `project_reader → audit`)을 명시적으로 연결한 그래프에서도 기존 프로젝트 등급의 관리·멤버 할당을 유지합니다. Custom 역할의 직접 독립 위임은 허용하지 않으며 해당 등급을 통해 현재 ID 그래프대로만 상속합니다. 알려진 core/project/서비스 권한 승격·도메인 혼합·중복 역할 ID 바인딩은 계속 거부합니다.
+- **기존 프로젝트 계층 유지** — `project_owner → project_admin → member → reader`. 기존 역할 ID·할당을 재사용하며 서비스 권한은 이 계층에 자동 연결하지 않습니다.
+- **시스템 관리자가 확장한 하위 역할** — 전역 custom 역할(예: `reader → audit`)을 명시적으로 연결한 그래프에서도 기존 프로젝트 등급의 관리·멤버 할당을 유지합니다. Custom 역할의 직접 독립 위임은 허용하지 않으며 해당 등급을 통해 현재 ID 그래프대로만 상속합니다. 알려진 core/project/서비스 권한 승격·도메인 혼합·중복 역할 ID 바인딩은 계속 거부합니다.
 - **프로젝트 생성** — 조직/legacy는 현재 enabled canonical Default 프로젝트의 effective `manager`(도메인 manager)와 실제 참여를 요구합니다. 다른 프로젝트나 legacy domain scope의 동명 grant, JWT flag는 생성 권위가 아닙니다. 과거 `project_creator` 위임은 폐지되었으며, native에 남아 있는 `project_creator` role/grant는 서버가 읽지도 삭제·거부하지도 않는 비활성 데이터입니다. Personal은 본인 primary의 marker·직접 native member provenance를 검증하고 이름을 정규화 username 최대47자+하이픈+임의 소문자8자+숫자8자리로 생성합니다. Personal 요청은 name을 생략해야 하며 nonempty name은422 personal_project_name_is_generated입니다. Disabled project에 본인 직접 member 하나와 동결된 project quota를 준비·readback한 뒤 활성화하고 owner/admin/reader·domain manager/projection/allocation pool은 자동 부여하지 않습니다. 기존 owner 기반 personal grant는 보존합니다. 조직 생성의 기존 projection·quota defaults와 불명 native effect의 replay 금지는 유지합니다.
 - **유일한 명시적 소유권** — 일반 프로젝트는 정확한 `project_owner` 직접 사용자 할당 하나만 정상 소유권입니다. 복수 owner, owner를 함의하는 다른 역할, group/domain/ancestor 상속 owner는 conflict이며 자동으로 한 명을 선택하지 않습니다. `manager > owner`는 도메인 관리 우선순위이지 `manager → project_owner` inference edge가 아닙니다. Default는 별도의 도메인 권위 프로젝트이며 소유권 이전·삭제 대상이 아닙니다.
 - **멤버 관리와 소유권 분리** — owner 또는 도메인 manager는 `project_admin`을 변경할 수 있고 project admin은 그보다 낮은 허용 역할만 관리합니다. 일반 역할 편집·멤버 제거는 owner-bearing grant를 추가/제거할 수 없습니다. 소유권 변경은 전용 transfer 경로만 사용하며 `assignable-roles.can_manage_owners`는 항상 `false`입니다. 직접 역할만 교체하고 편집 불가 기존 직접 할당과 그룹·도메인 상속은 유지합니다.
@@ -184,7 +184,7 @@ Waygate의 `waygate-inventory_reader`는 비밀 없는 metadata, `waygate-connec
       "identity_read_only": false,
       "is_manager": true,
       "is_owner": false,
-      "roles": ["project_admin", "project_member", "member", "project_reader", "reader"],
+      "roles": ["project_admin", "member", "reader"],
       "direct_role_ids": ["project-admin-role-id"],
       "direct_roles": [{"id": "project-admin-role-id", "name": "project_admin", "inherited_role_ids": ["project-member-role-id", "native-member-role-id", "project-reader-role-id", "native-reader-role-id"]}],
       "effective_role_ids": ["project-admin-role-id", "project-member-role-id", "native-member-role-id", "project-reader-role-id", "native-reader-role-id"],
@@ -199,7 +199,7 @@ Waygate의 `waygate-inventory_reader`는 비밀 없는 metadata, `waygate-connec
       "identity_read_only": true,
       "is_manager": false,
       "is_owner": false,
-      "roles": ["project_reader", "reader"],
+      "roles": ["reader"],
       "direct_role_ids": [],
       "direct_roles": [],
       "effective_role_ids": ["project-reader-role-id", "native-reader-role-id"],
@@ -239,7 +239,7 @@ Waygate의 `waygate-inventory_reader`는 비밀 없는 metadata, `waygate-connec
 
 `PUT /projects/{project_id}/members/{user_id}/roles`는 `{ "role_ids": ["exact-role-id"] }`를 받으며 응답 `200`은 갱신된 단일 member 객체입니다. Enabled home/joined 사용자를 대상으로 아직 프로젝트 멤버가 아니어도 허용 역할을 직접 부여할 수 있습니다. 정확한 안전한 전역 프로젝트/서비스 ID만 추가할 수 있고 기존 편집 불가 직접 ID는 payload에 보존할 수 있지만 추가/제거할 수 없습니다. 중복·안전 카탈로그 밖 신규 ID는 `422`, admin의 owner/admin 변경이나 다른 owner 편집은 `403`, owner-bearing 직접 grant의 변경은 owner/도메인 manager에게도 `409`(`Use explicit project ownership transfer`)입니다. `project_owner`를 generic 역할 선택으로 추가하거나 소유자를 제거하지 않습니다.
 
-`DELETE /members/{user_id}`는 같은 정책으로 관리 가능한 직접 역할만 제거하고 `200 {"status":"removed","member":{...}}`를 반환합니다. 유효 멤버가 아니면 `404`이고, 직접 제거할 수 없는 group/inherited grant는 유지됩니다. Default의 필수 직접 `project_reader` baseline도 유지되므로 성공이 모든 유효 멤버십 제거를 뜻하지 않습니다. Native 경계·provider 오류는 `403/404/409/422/503`으로 전파될 수 있습니다.
+`DELETE /members/{user_id}`는 같은 정책으로 관리 가능한 직접 역할만 제거하고 `200 {"status":"removed","member":{...}}`를 반환합니다. 유효 멤버가 아니면 `404`이고, 직접 제거할 수 없는 group/inherited grant는 유지됩니다. Default의 필수 직접 `reader` baseline도 유지되므로 성공이 모든 유효 멤버십 제거를 뜻하지 않습니다. Native 경계·provider 오류는 `403/404/409/422/503`으로 전파될 수 있습니다.
 
 멤버 응답은 `direct_role_ids`(현재 직접 할당), `direct_roles`(직접 역할별 실제 이름·전체 descendant), `effective_role_ids`(모든 유효 할당의 현재 ID 그래프 확장), `external_role_ids`(group/domain inherited 할당만 같은 그래프로 확장)를 분리합니다. Direct metadata는 assignable 목록과 독립적인 읽기 전용 관측이며 admin을 선택지에 되돌리지 않습니다. `external_role_ids`는 merged effective 목록에서 직접 부모의 descendant를 빼서 추정하지 않습니다. 공유 descendant는 편집 가능한 직접 부모를 해제해도 다른 직접 부모 또는 group/domain 상속이 남으면 checked/read-only로 유지합니다. 이 projection은 실제 Keystone 할당·인가·DB schema를 변경하지 않습니다.
 
@@ -269,7 +269,7 @@ Waygate의 `waygate-inventory_reader`는 비밀 없는 metadata, `waygate-connec
 
 ### Creator 위임 폐지
 
-`project_creator` 위임 경로는 제거되었습니다. `GET /api/v1/projects/creators`는 이제 `DELETE /api/v1/projects/{project_id}` 경로 template에만 일치하므로 `405`, `PUT /api/v1/projects/creators/{user_id}`는 `404`입니다. `project_creator`는 [역할 프리셋](admin.md#역할시스템-역할-관리)에서도 빠져 프리셋은 `project_owner`/`project_admin`/`project_member`/`project_reader`만 다룹니다. SQL migration이나 자동 정리는 없으며 기존 native `project_creator` role·grant는 읽거나 삭제·거부하지 않고 그대로 남는 비활성 데이터입니다. 그 결과 manager가 아닌 sole owner는 personal이 아닌 프로젝트를 스스로 삭제할 수 없습니다([빈 프로젝트 안전 삭제](#빈-프로젝트-안전-삭제)).
+`project_creator` 위임 경로는 제거되었습니다. `GET /api/v1/projects/creators`는 이제 `DELETE /api/v1/projects/{project_id}` 경로 template에만 일치하므로 `405`, `PUT /api/v1/projects/creators/{user_id}`는 `404`입니다. `project_creator`는 [역할 프리셋](admin.md#역할시스템-역할-관리)에서도 빠져 프리셋은 `project_owner`/`project_admin`만 다룹니다. SQL migration이나 자동 정리는 없으며 기존 native `project_creator` role·grant는 읽거나 삭제·거부하지 않고 그대로 남는 비활성 데이터입니다. 그 결과 manager가 아닌 sole owner는 personal이 아닌 프로젝트를 스스로 삭제할 수 없습니다([빈 프로젝트 안전 삭제](#빈-프로젝트-안전-삭제)).
 
 ---
 

@@ -44,6 +44,7 @@ from app.services import login_guard as _login_guard
 from app.services.cache import cached_call, invalidate, ttl_slow
 from app.services.domain_scope import invalidate_authority
 from app.services.project_deletion import inspect_project_resources
+from app.services.retired_project_roles import current_catalog, current_name
 from app.services.service_permissions import normalize_role_name, preset_preview
 
 _logger = logging.getLogger(__name__)
@@ -1276,7 +1277,14 @@ async def list_project_members(
                             "group_id": group["id"],
                         }
                     )
-            return assignments
+            # Until the migration an old project role is listed as the role that replaced it.
+            held = {(row["user_id"], row["role_name"]) for row in assignments}
+            return [
+                {**row, "role_name": current_name(row["role_name"])}
+                for row in assignments
+                if current_name(row["role_name"]) == row["role_name"]
+                or (row["user_id"], current_name(row["role_name"])) not in held
+            ]
         except Exception as e:
             _logger.warning("멤버 목록 조회 실패: %s", e)
 
@@ -1732,7 +1740,7 @@ async def remove_user_from_group(
 @router.get("/roles", dependencies=[Depends(require_admin)])
 async def list_roles(conn: openstack.connection.Connection = Depends(get_admin_os_conn)):
     """Fresh real implication graph; provider failures must never become an empty list."""
-    return await asyncio.to_thread(identity_roles.load_catalog, conn)
+    return current_catalog(await asyncio.to_thread(identity_roles.load_catalog, conn))
 
 
 @router.get("/roles/presets", dependencies=[Depends(require_admin)])
@@ -2122,7 +2130,7 @@ async def get_identity_summary(
             partial_reasons.append(f"projects:{_classify_exc(exc)}")
         roles: list = []
         try:
-            roles = list(conn.identity.roles())
+            roles = [row for row in conn.identity.roles() if current_name(row.name) == row.name]
         except Exception as exc:
             _logger.warning("identity summary partial: roles failed: %s", exc, exc_info=True)
             partial = True

@@ -19,6 +19,7 @@ from fastapi import HTTPException
 from app.services import activity, domain_iam, domain_projects, domain_scope, identity_roles, keystone, project_service
 from app.services.cache import invalidate
 from app.services.project_service import _provider_call
+from app.services.retired_project_roles import current_id
 
 _field = identity_roles._field
 _ADMIN_GROUPS_CACHE = "afterglow:admin:groups:*"
@@ -55,9 +56,10 @@ def _manageable(ks, catalog, group_id, domain_id, *, reads):
         meta = domain_projects._assignment(row, catalog)
         if meta["group_id"] != group_id:
             raise identity_roles._unavailable("Group assignment scope is unavailable")
-        if meta["role_id"] not in managed:
+        role_id = current_id(catalog, meta["role_id"])
+        if role_id not in managed:
             return False
-        if managed[meta["role_id"]]["name"] == "manager" and (
+        if managed[role_id]["name"] == "manager" and (
             meta["kind"] != "project" or domain_projects._is_default_project(ks, meta["scope_id"], reads=reads)
         ):
             # A group holding domain manager authority (domain scope, or the legacy Default form) makes domain

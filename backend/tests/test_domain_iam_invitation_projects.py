@@ -31,8 +31,8 @@ SECOND = "22222222-2222-4222-8222-222222222222"
 
 def plan():
     return [
-        {"project_id": PROJECT, "role_ids": [rid("project_member")]},
-        {"project_id": SECOND, "role_ids": [rid("project_reader")]},
+        {"project_id": PROJECT, "role_ids": [rid("member")]},
+        {"project_id": SECOND, "role_ids": [rid("reader")]},
     ]
 
 
@@ -52,7 +52,7 @@ async def issue(directory, enrollments, *, email="member@test.invalid"):
         for part in directory.sent[-1].walk()
         if part.get_content_type() == "text/plain"
     )
-    assert all(value in body for value in (PROJECT, SECOND, rid("project_member"), rid("project_reader")))
+    assert all(value in body for value in (PROJECT, SECOND, rid("member"), rid("reader")))
     return result, email_token(directory.sent[-1])
 
 
@@ -65,7 +65,7 @@ async def test_invitation_accepts_standard_native_project_role_without_service_g
 async def test_pending_legacy_service_invitation_requires_explicit_reissue(directory):
     directory.add_roles("lumen_user")
     with pytest.raises(HTTPException) as retired:
-        await domain_iam.validate_invitation_roles(PROJECT, [rid("project_member"), rid("lumen_user")], manager())
+        await domain_iam.validate_invitation_roles(PROJECT, [rid("member"), rid("lumen_user")], manager())
     assert retired.value.status_code == 422
     assert "re-invite" in retired.value.detail
     assert not directory.sent
@@ -87,9 +87,9 @@ async def test_one_email_accepts_both_exact_projects_plus_Default(directory, enr
             **({"name": "new-invitee", "password": PASSWORD} if new_account else {"token_info": manager("member")}),
         )
         uid = account["user_id"]
-        assert rid("project_member") in project_service._direct_ids(directory.direct, uid)
-        assert project_service._direct_ids(directory.extra_direct, uid) == {rid("project_reader")}
-        assert project_service._direct_ids(directory.default_direct, uid) == {rid("project_reader")}
+        assert rid("member") in project_service._direct_ids(directory.direct, uid)
+        assert project_service._direct_ids(directory.extra_direct, uid) == {rid("reader")}
+        assert project_service._direct_ids(directory.default_direct, uid) == {rid("reader")}
         row = await session.get(DomainEnrollment, issued["id"])
         assert row.status == "accepted" and all(g["phase"] == "confirmed" for g in row.added_grants)
         with pytest.raises(HTTPException) as replay:
@@ -106,7 +106,7 @@ async def test_every_selected_project_and_role_revalidated_before_any_accept_wri
     elif change == "disabled":
         directory.extra_projects[SECOND].enabled = False
     elif change == "role_revoked":
-        directory.catalog = [r for r in directory.catalog if r["id"] != rid("project_reader")]
+        directory.catalog = [r for r in directory.catalog if r["id"] != rid("reader")]
     else:
         directory.managers.clear()
     async with enrollments() as session:
@@ -116,9 +116,7 @@ async def test_every_selected_project_and_role_revalidated_before_any_accept_wri
     assert not directory.default_direct and not directory.extra_direct
 
 
-@pytest.mark.parametrize(
-    "roles", [[rid("admin")], [rid("project_owner")], ["missing-role"], [rid("project_reader"), rid("project_reader")]]
-)
+@pytest.mark.parametrize("roles", [[rid("admin")], [rid("project_owner")], ["missing-role"], [rid("reader")] * 2])
 async def test_invitation_project_roles_reject_escalation_invalid_and_duplicate(directory, enrollments, roles):
     second_project(directory)
     async with enrollments() as session:
@@ -152,7 +150,7 @@ async def test_partial_second_project_grant_is_not_replayed_or_compensated_until
         assert row.added_grants[-1] == {
             "project_id": SECOND,
             "domain_id": "domain",
-            "role_id": rid("project_reader"),
+            "role_id": rid("reader"),
             "phase": "unknown",
         }
         before = list(attempts)
@@ -178,13 +176,13 @@ async def test_legacy_persisted_single_project_invitation_still_redeems(director
             domain_id="domain",
             email="member@test.invalid",
             project_id=PROJECT,
-            role_ids=[rid("project_member")],
+            role_ids=[rid("member")],
             invited_by="domain-manager",
         )
         token = email_token(directory.sent[-1])
         await domain_iam.redeem(token, "invitation", session, token_info=manager("member"))
-    assert rid("project_member") in project_service._direct_ids(directory.direct, "member")
-    assert project_service._direct_ids(directory.default_direct, "member") == {rid("project_reader")}
+    assert rid("member") in project_service._direct_ids(directory.direct, "member")
+    assert project_service._direct_ids(directory.default_direct, "member") == {rid("reader")}
 
 
 async def test_http_invitation_projects_contract_and_accept_existing(directory, enrollments):
@@ -193,7 +191,7 @@ async def test_http_invitation_projects_contract_and_accept_existing(directory, 
     directory.extra_projects[first] = SimpleNamespace(
         id=first, name="First UUID project", domain_id="domain", enabled=True, description=""
     )
-    selected = [{"project_id": first, "role_ids": [rid("project_member")]}, plan()[1]]
+    selected = [{"project_id": first, "role_ids": [rid("member")]}, plan()[1]]
     app = FastAPI()
     app.include_router(iam.router, prefix="/api/v1/iam")
     app.include_router(onboarding.router, prefix="/api/v1/auth")
@@ -208,7 +206,7 @@ async def test_http_invitation_projects_contract_and_accept_existing(directory, 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         legacy = await client.post(
             "/api/v1/iam/invitations",
-            json={"email": "member@test.invalid", "project_id": PROJECT, "role_ids": [rid("project_member")]},
+            json={"email": "member@test.invalid", "project_id": PROJECT, "role_ids": [rid("member")]},
         )
         assert legacy.status_code == 422 and not directory.sent
         result = await client.post(
@@ -229,7 +227,7 @@ async def test_duplicate_or_foreign_project_plan_never_delivers(directory, enrol
     second_project(directory)
     for requested in (
         [plan()[0], plan()[0]],
-        [*plan()[:1], {"project_id": "foreign", "role_ids": [rid("project_reader")]}],
+        [*plan()[:1], {"project_id": "foreign", "role_ids": [rid("reader")]}],
     ):
         async with enrollments() as session:
             with pytest.raises(HTTPException) as denied:
@@ -246,7 +244,7 @@ async def test_zero_project_plan_admits_only_Default_without_changing_existing_a
         assert result["projects"] == []
         await domain_iam.redeem(email_token(directory.sent[-1]), "invitation", session, token_info=manager("member"))
     assert directory.direct == direct and not directory.extra_direct
-    assert project_service._direct_ids(directory.default_direct, "member") == {rid("project_reader")}
+    assert project_service._direct_ids(directory.default_direct, "member") == {rid("reader")}
     assert vars(directory.users["member"]) == before
 
 

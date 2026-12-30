@@ -26,7 +26,7 @@ async def test_personal_member_can_enter_only_own_workspace_and_cannot_lose_prim
     assert project["domain_id"] in {d["id"] for d in domain_projects.accessible_domains("foreign")}
     assert project["domain_id"] not in {d["id"] for d in domain_projects.accessible_domains("member")}
     access = await project_service.get_project_access(project["id"], "foreign")
-    assert access == {"is_owner": False, "is_manager": False, "roles": ["member"]}
+    assert access == {"is_owner": False, "is_manager": False, "roles": ["member", "reader"]}
     assert not await project_service.can_create_project("foreign", project["domain_id"])
     connection = keystone.get_admin_project_connection()
     connection.identity = SimpleNamespace(
@@ -53,7 +53,7 @@ async def test_personal_member_can_enter_only_own_workspace_and_cannot_lose_prim
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("role", ["project_admin", "project_member", "reader", "custom-project-auditor"])
+@pytest.mark.parametrize("role", ["project_admin", "reader", "custom-project-auditor"])
 async def test_system_assignment_cannot_add_other_roles_to_personal_member(directory, enrollments, role, monkeypatch):
     directory.add_roles("custom-project-auditor")
     project = await account_spaces.ensure_personal_project("foreign")

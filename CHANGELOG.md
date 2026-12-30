@@ -11,6 +11,23 @@
 
 - 공유 볼륨(OCFS2, 기본 꺼짐)의 30분 초과 장애 시험 결과를 기록했습니다. 한 서버의 저장소만 30분 넘게 멈췄다가 돌아오면 볼륨이 손상될 수 있으므로, 해결하기 전에는 이 기능을 켜지 마세요. 자동으로 준비할 수 없는 VM을 위한 수동 절차와 대안 비교도 추가했습니다.
 
+## [1.58.43] - 2026-12-30 (UTC)
+
+### Removed
+
+- 프로젝트 역할 `project_member`·`project_reader`를 더 이상 사용하지 않습니다(#210). 표준 `member`·`reader`를 사용하고, 프리셋 계층은 `project_owner → project_admin → member → reader`입니다. 옛 역할의 새 할당과 연결은 거부합니다. 역할과 기존 할당은 자동으로 지우지 않습니다.
+- The project roles `project_member` and `project_reader` are retired (#210). Use the standard `member` and `reader`; the preset hierarchy is `project_owner → project_admin → member → reader`. New grants and links of the old roles are refused. Existing roles and assignments are not removed automatically.
+
+### Changed
+
+- 마이그레이션 전에도 옛 할당을 가진 사용자의 권한은 그대로이며, 화면·API·MCP는 `member`·`reader`로 보여 줍니다. 멤버 편집에서 역할을 빼면 옛 할당도 함께 회수합니다.
+- Before the migration, holders of the old assignments keep their rights and see them as `member`/`reader`; removing a role also revokes the old grant.
+
+### Added
+
+- 운영자용 `backend/scripts/retire_project_roles.py`: 기본 dry-run(건수·ID만 출력), 0600 snapshot, 재실행 가능한 적용, rollback. 옛 역할 ID가 들어 있는 MCP 연결은 적용 뒤 다시 승인해야 합니다. [운영 절차](docs/operations/retire-project-roles.md)를 먼저 확인하세요.
+- Operator script `backend/scripts/retire_project_roles.py`: dry run by default (counts and IDs only), 0600 snapshot, repeatable apply and rollback. MCP connections containing retired role IDs must be approved again after applying; see the [procedure](docs/operations/retire-project-roles.md).
+
 ## [1.58.42] - 2026-12-29 (UTC)
 
 ### Added

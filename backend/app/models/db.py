@@ -468,7 +468,7 @@ class ProjectInvitation(Base):
     invited_by_name: Mapped[str] = mapped_column(VARCHAR(255), nullable=False, default="")
     token_hash: Mapped[str] = mapped_column(VARCHAR(64), nullable=False, unique=True)
     status: Mapped[str] = mapped_column(VARCHAR(16), nullable=False, default="pending")
-    keystone_role: Mapped[str] = mapped_column(VARCHAR(64), nullable=False, default="project_member")
+    keystone_role: Mapped[str] = mapped_column(VARCHAR(64), nullable=False, default="member")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)

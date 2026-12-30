@@ -102,7 +102,7 @@ async def test_promoting_manager_writes_domain_grant_and_keeps_default_reader(do
     native = domain_native
     native.raw = [
         grant("manager", user="creator", domain="tenant-a"),
-        grant("project_reader", user="ordinary", project="default-a"),
+        grant("reader", user="ordinary", project="default-a"),
     ]
     async with domain_owner.session() as db:
         await domain_owner.assign(db, "tenant-a", "creator", "creator")
@@ -111,7 +111,7 @@ async def test_promoting_manager_writes_domain_grant_and_keeps_default_reader(do
 
     assert result == {"user_id": "ordinary", "grade": "manager"}
     assert [(row.role["id"], row.scope) for row in native.assignments(user="ordinary")] == [
-        ("project_reader", {"project": {"id": "default-a"}}),
+        ("reader", {"project": {"id": "default-a"}}),
         ("manager", {"domain": {"id": "tenant-a"}}),
     ]
     assert domain_projects.has_manager("ordinary", "tenant-a")
