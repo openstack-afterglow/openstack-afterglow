@@ -2830,9 +2830,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "03bab0e46ea48f82b436e4fbaa3f4cca4326419f6df41f532bfe0a72004e24a8",
-  "reviewed_at": "2026-12-30T05:38:34Z",
-  "summary": "Shared volume database tests also reset the SQL151 tables"
+  "source_sha256": "6b720e52911c0a9f919ab63cdfeb74bcfa8e56ae4e60a517c315679d1f56ba36",
+  "reviewed_at": "2026-12-30T06:07:25Z",
+  "summary": "Release 1.58.45: topology floating IPs and traffic, shared storage, traffic analytics (off)"
 }
 ```
 <!-- architecture-review:end -->
