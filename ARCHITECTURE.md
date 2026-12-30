@@ -2838,9 +2838,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a0cbcd2b61de7688232148a351dce3739a7cf80a713ac9dc332804b1ef031f5e",
-  "reviewed_at": "2026-12-30T11:36:37Z",
-  "summary": "Review independent policy and runtime snapshots, authorization failures and compact settings destination control."
+  "source_sha256": "cc09b65a542cb618d043301201c536e8392f7ac96f5f9aabc50e5a47196c30a5",
+  "reviewed_at": "2026-12-30T11:36:38Z",
+  "summary": "Review logical-owner notification lanes, refresh retention and unchanged locale-specific notice rendering."
 }
 ```
 <!-- architecture-review:end -->
