@@ -1669,6 +1669,7 @@ Afterglow 부분 통합의 cleanup 순서는 exact managed-rule GET → 부재�
 대시보드 `QuotaUsageCard`의 CPU/RAM 주 사용량은 domain-scope snapshot에서도 선택 프로젝트의 `project_in_use`만 표시한다. 도메인 전체 `in_use`를 프로젝트 소비로 대체하지 않으며 project 사용량이 null이면 미확인이다. 한도는 native project·domain ceiling·optional project cap 중 유한 최소값이며 모두 -1/부재일 때 무제한이다. Overview projection은 `native_project_limit`을 보존하고 effective `available`은 공유 풀을 반영한 보조 잔여량으로만 표시한다. 기존 API domain 소비 의미·admission·DB·native quota 쓰기에는 구조 변경이 없다.
 
 관리자 `/api/v1/admin/quotas/{project_id}`는 대상 프로젝트의 Nova·Cinder·Neutron·선택적 Manila 상세 사용량을 서비스별로 독립 조회한다. `limit/in_use`가 없는 응답을 0으로 보정하지 않고 해당 서비스의 `availability=false`와 오류 코드로 돌려준다. `PUT`은 제출한 한도만 공급자별로 적용하고 부분 실패를 구분하며, 성공한 compute/volume 쿼터의 dashboard·기간 보고서 캐시를 무효화한다. 프런트엔드는 선택 프로젝트가 바뀐 뒤 도착한 이전 저장 결과를 버리고, 사용할 수 없는 서비스의 한도를 임의로 제출하지 않는다. 상세 계약은 [`docs/api/admin.md`](docs/api/admin.md#쿼터-관리)를 따른다.
+
 ### 인스턴스 트래픽 분석 (header-only)
 
 `scripts/traffic_agent`는 컴퓨트 노드의 인스턴스 tap마다 eBPF socket filter를 붙여 Ethernet·IP·TCP/UDP 헤더의 합계만 커널 맵에 더한다. 패킷은 사용자 공간으로 넘어오지 않으며, 1분마다 상위 대화와 정확한 나머지 합계를 `POST /api/v1/monitoring/network-traffic/nodes/{host_id}`(노드별 bearer, 256 KiB)로 보낸다. 같은 창은 전체를 다시 보내 덮어쓰므로 재시도가 중복 집계되지 않는다. 선택 근거와 실측치는 [ADR 0005](docs/adr/0005-instance-traffic-analytics.md), 설치·중지·rollback은 [운영 문서](docs/network-traffic.md)에 있다. 배포본에는 아직 적용하지 않았다.
@@ -2822,9 +2823,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fda359673ab8be932429ebc8d5bda19f9bb05903f287f07124df8af114cf30bf",
-  "reviewed_at": "2026-12-30T00:48:25Z",
-  "summary": "Release 1.58.43: retire project_member and project_reader"
+  "source_sha256": "f00ad09c5b877886b0aae9f168de579caabe6ddc027c6214cc54f9cf04d7b112",
+  "reviewed_at": "2026-12-30T03:30:15Z",
+  "summary": "Instance traffic analytics (#207): header-only node agent, per-port ingest and Redis windows, project and audited administrator views; not deployed"
 }
 ```
 <!-- architecture-review:end -->

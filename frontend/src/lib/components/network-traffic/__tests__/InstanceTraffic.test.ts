@@ -11,7 +11,8 @@ const answer = (path: string) => {
 	return mockNetworkTraffic('GET', `/api/v1/network-traffic/${name}`, new URLSearchParams(query), null, 'on');
 };
 const targets = answer('targets') as TrafficTargets;
-const read = vi.fn(<K extends TrafficSection>(section: K, query: string) => Promise.resolve(answer(`report/${section}?${query}`) as TrafficReports[K]));
+const read = vi.fn((section: TrafficSection, query: string): Promise<unknown> => Promise.resolve(answer(`report/${section}?${query}`)));
+const ask = <K extends TrafficSection>(section: K, query: string) => read(section, query) as Promise<TrafficReports[K]>;
 const list = (name: Parameters<typeof t>[0]) => screen.findByRole('list', { name: t(name) });
 
 beforeEach(() => {
@@ -25,7 +26,7 @@ describe('InstanceTraffic', () => {
 	it('asks for every panel at once and shows each on its own', async () => {
 		const slow = Promise.withResolvers<never>();
 		read.mockImplementation((section, query) => (section === 'peers' ? slow.promise : Promise.resolve(answer(`report/${section}?${query}`))) as never);
-		render(InstanceTraffic, { owner: 'a', targets, read });
+		render(InstanceTraffic, { owner: 'a', targets, read: ask });
 		expect(read.mock.calls.map(call => call[0]).toSorted()).toEqual(['distribution', 'instances', 'overview', 'peers', 'services']);
 		await list('services.title');
 		expect(screen.queryByRole('list', { name: t('peers.title') })).toBeNull();
@@ -36,7 +37,7 @@ describe('InstanceTraffic', () => {
 
 	it('filters by a listed address and never by a combined row', async () => {
 		read.mockImplementation((section, query) => Promise.resolve(answer(`report/${section}?${query}`)) as never);
-		render(InstanceTraffic, { owner: 'a', targets, read, networkId: 'mock-net-private' });
+		render(InstanceTraffic, { owner: 'a', targets, read: ask, networkId: 'mock-net-private' });
 		const peers = within(await list('peers.title'));
 		expect(read.mock.calls.every(call => call[1].includes('network_id=mock-net-private'))).toBe(true);
 		expect(peers.getByText(t('list.unlisted')).closest('button')).toBeNull();
@@ -51,7 +52,7 @@ describe('InstanceTraffic', () => {
 	it('drops the answers and the numbers of another owner', async () => {
 		const old = Promise.withResolvers<never>();
 		read.mockImplementation(() => old.promise as never);
-		const view = render(InstanceTraffic, { owner: 'project-a', targets, read });
+		const view = render(InstanceTraffic, { owner: 'project-a', targets, read: ask });
 		read.mockImplementation(() => new Promise(() => {}) as never);
 		await view.rerender({ owner: 'project-b' });
 		old.resolve(answer('report/peers?range=24h') as never);
