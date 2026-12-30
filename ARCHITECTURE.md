@@ -2838,9 +2838,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "61345fa879ee9c42629df263621417c97d7367f57dc1c38601b1cbc26e2086ec",
-  "reviewed_at": "2026-12-30T11:36:33Z",
-  "summary": "Review compact object layout, independent bucket totals and object filter disclosure coverage."
+  "source_sha256": "074c25c35f2183cf3126573916a151d63888b9327ff713ab073203c2b2cae928",
+  "reviewed_at": "2026-12-30T11:36:34Z",
+  "summary": "Review volume and snapshot response generations, same-owner retention and local loading states."
 }
 ```
 <!-- architecture-review:end -->

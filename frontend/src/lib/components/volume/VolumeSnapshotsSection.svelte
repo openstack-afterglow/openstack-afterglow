@@ -67,9 +67,12 @@
 
 <TableControls {view} compact />
 {#if s.snapshots.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
-  {#if s.snapshots.length === 0}
+  {#if s.snapshotsReadError}<p role="status" class="mb-2 break-words text-xs text-state-warning-text">{s.snapshotsReadError}</p>{/if}
+  {#if s.snapshotsLoading && !s.snapshotsKnown}
+    <div class="rounded-lg border border-line p-3"><LoadingState variant="section" /></div>
+  {:else if s.snapshotsKnown && s.snapshots.length === 0}
     <p class="text-xs text-ink-2">{t('snapshotsSection.empty')}</p>
-  {:else}
+  {:else if s.snapshotsKnown}
     <ResponsiveTable>
       {#snippet cards()}
         {#each view.rows as snap (snap.id)}

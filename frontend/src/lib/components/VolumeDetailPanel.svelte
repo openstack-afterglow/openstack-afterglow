@@ -98,7 +98,7 @@
 	});
 </script>
 
-<div class="flex min-h-full flex-col {onClose && !(s.loading && !s.volume) ? 'p-6' : ''}">
+<div class="flex min-h-full flex-col {onClose ? 'p-4 @md/panel:p-6' : ''}">
 	<!-- SlidePanel 안(onClose 전달)에서는 닫기를 SlidePanel 이 그린다. 단독 라우트에서만 목록 백링크를 둔다. -->
 	{#if !onClose}
 		<a href="/dashboard/volumes" class="mb-4 inline-block text-ink-2 hover:text-ink-1 text-sm transition-colors">{t('detailPanel.backToList')}</a>
@@ -106,7 +106,7 @@
 	<VolumeDetailHeader {ar} />
 
 	{#if s.loading && !s.volume}
-		<LoadingState variant="surface" label={t('detailPanel.loading')} />
+		<div class="rounded-lg border border-line p-4"><LoadingState variant="section" label={t('detailPanel.loading')} /></div>
 	{:else}
 		{#if s.error}
 			<div class="text-red-400 text-sm bg-red-900/20 border border-red-800 rounded-lg px-4 py-3 mb-4">{s.error}</div>
