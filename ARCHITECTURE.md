@@ -2838,9 +2838,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "593b5dee4e716f26283043e10f57a1b0a2a3b102e676b2a8f5459b86d48d5491",
-  "reviewed_at": "2026-12-30T11:41:11Z",
-  "summary": "fix: read the instance traffic guide opt-in at SSR (#211)"
+  "source_sha256": "165109907acf28a7cd1e78d183221af1651db2fe7b195e7624b425ed42afe518",
+  "reviewed_at": "2026-12-30T11:41:12Z",
+  "summary": "fix: fit administrator DB section selection on phones (#212)"
 }
 ```
 <!-- architecture-review:end -->

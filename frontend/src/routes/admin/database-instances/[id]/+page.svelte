@@ -59,7 +59,7 @@
 	</div>
 	{#if ctrl.loadError && (ctrl.instance || !['overview', 'connection'].includes(active))}<p role="alert" class="text-state-danger-text text-sm break-words">{ctrl.loadError}</p>{/if}
 
-		<DbDetailTabs {active} onselect={(tab) => void goto(detailTabUrl(page.url, tab), { reset: false })}>
+		<DbDetailTabs {active} compactMobile onselect={(tab) => void goto(detailTabUrl(page.url, tab), { reset: false })}>
 			{#snippet children(tab)}
 				{#if (tab === 'overview' || tab === 'connection') && !ctrl.instance}
 					<div class="rounded-xl border border-line bg-surface-base p-4">
