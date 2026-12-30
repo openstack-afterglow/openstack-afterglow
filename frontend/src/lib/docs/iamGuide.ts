@@ -46,16 +46,16 @@ export const iamGuide: DocGuide = {
 				levels: [
 					{ role: 'project_owner' },
 					{ role: 'project_admin' },
-					{ role: 'project_member', alsoIncludes: ['member'] },
-					{ role: 'project_reader', alsoIncludes: ['reader'] },
+					{ role: 'member' },
+					{ role: 'reader' },
 				],
 			},
 			bullets: [
-				'project_reader: 프로젝트의 일반 읽기 접근입니다. native reader로 연결되지만 비밀 값·접속 자격이나 모든 서비스 데이터를 읽을 수 있다는 뜻은 아닙니다. 자원 생성·수정·삭제에는 부족합니다.',
-				'project_member: 프로젝트의 일반 작업자입니다. project_reader와 native member로 연결되어 통상적인 클라우드 쓰기 검사를 통과할 수 있습니다. 서비스별 정책·소유권·쿼터는 별도이며 멤버 권한을 관리하지는 못합니다.',
-				'project_admin: 해당 프로젝트 구성원과 위임 가능한 프로젝트 역할을 관리합니다. project_member 권한도 포함하지만 다른 project_admin의 추가·회수와 소유권 변경을 일반 멤버 편집으로 할 수는 없습니다.',
+				'reader: 프로젝트의 일반 읽기 접근입니다. 비밀 값·접속 자격이나 모든 서비스 데이터를 읽을 수 있다는 뜻은 아닙니다. 자원 생성·수정·삭제에는 부족합니다.',
+				'member: 프로젝트의 일반 작업자입니다. reader를 포함하며 통상적인 클라우드 쓰기 검사를 통과할 수 있습니다. 서비스별 정책·소유권·쿼터는 별도이며 멤버 권한을 관리하지는 못합니다.',
+				'project_admin: 해당 프로젝트 구성원과 위임 가능한 프로젝트 역할을 관리합니다. member 권한도 포함하지만 다른 project_admin의 추가·회수와 소유권 변경을 일반 멤버 편집으로 할 수는 없습니다.',
 				'project_owner: 프로젝트 소유자입니다. project_admin을 위임하고 전용 소유권 이전 절차를 이용합니다. 일반 역할 선택으로 두 번째 소유자를 만들지 않으며 소유권을 정리하지 않은 삭제·탈퇴는 차단될 수 있습니다.',
-				'프로젝트 계층은 project_owner → project_admin → project_member → project_reader이고, project_member → member 및 project_reader → reader가 연결됩니다. 실제 Keystone 연결이 준비되어 있어야 하며 이름만 같은 사용자 정의 역할로 대체하지 않습니다.',
+				'프로젝트 계층은 project_owner → project_admin → member → reader입니다. 실제 Keystone 연결이 준비되어 있어야 하며 이름만 같은 사용자 정의 역할로 대체하지 않습니다.',
 				'프로젝트 생성: 도메인 manager만 조직 프로젝트를 만들 수 있습니다. 생성자는 새 프로젝트의 소유자가 되지만 다른 프로젝트·조직 사용자·로그인 정책을 관리할 권한까지 얻지는 않습니다. 이전에 project_creator로 위임된 권한은 더 이상 사용하지 않으며, 조직 프로젝트의 삭제는 도메인 manager가 빈 프로젝트 확인 후 수행합니다.',
 				'reader는 허용된 일반 조회, member·manager·admin은 현재 프로젝트 자원 관리에 사용합니다. member가 project_admin의 멤버 관리 권한을 자동으로 얻지는 않습니다. 사용자 정의·프로젝트 역할은 현재 native 역할 그래프의 실제 연결로 표준 core 권한을 얻은 경우에만 그 권한으로 인정합니다. 이름이나 정책 설정만으로 core reader·member 권한을 만들지는 않습니다.'
 			],
@@ -64,7 +64,7 @@ export const iamGuide: DocGuide = {
 		{
 			id: 'core-services', title: '4. 기본 클라우드 서비스는 어떤 권한을 쓰나요?',
 			paragraphs: [
-				'다음은 프로젝트 사용자 경로입니다. 일반 조회와 변경은 현재 프로젝트 범위와 각 서비스의 native 정책을 따릅니다. Afterglow의 일부 변경 경로는 별도로 유효 member를 포함한 프로젝트 쓰기 권한을 확인합니다. project_member는 쓰기가 필요한 사용자의 표준 선택이지만 모든 작업의 허용을 보장하지 않습니다. project_reader는 조회 전용 선택입니다.',
+				'다음은 프로젝트 사용자 경로입니다. 일반 조회와 변경은 현재 프로젝트 범위와 각 서비스의 native 정책을 따릅니다. Afterglow의 일부 변경 경로는 별도로 유효 member를 포함한 프로젝트 쓰기 권한을 확인합니다. member는 쓰기가 필요한 사용자의 표준 선택이지만 모든 작업의 허용을 보장하지 않습니다. reader는 조회 전용 선택입니다.',
 				'Afterglow는 아래 서비스에 nova_user나 cinder_admin 같은 별도 서비스 등급 프리셋을 정의하지 않습니다. 읽기 역할도 모든 정보·비밀 다운로드를 보장하지 않고, member도 모든 native 작업을 보장하지 않습니다.'
 			],
 			bullets: [
@@ -83,7 +83,7 @@ export const iamGuide: DocGuide = {
 		{
 			id: 'service-access', title: '5. 네 서비스도 같은 표준 프로젝트 역할을 사용합니다',
 			paragraphs: [
-				'Waygate·Drover·Lumen·Palimpsest는 reader로 허용된 비밀 없는 정보를 조회하고 member·manager·admin으로 현재 프로젝트 자원을 관리합니다. project_owner·project_admin·project_member·project_reader는 위의 실제 Keystone 연결을 통해 평가합니다.',
+				'Waygate·Drover·Lumen·Palimpsest는 reader로 허용된 비밀 없는 정보를 조회하고 member·manager·admin으로 현재 프로젝트 자원을 관리합니다. project_owner·project_admin은 위의 실제 Keystone 연결을 통해 평가합니다.',
 				'capability와 API의 action·scope 이름은 작업을 구분하는 내부 식별자이지 추가로 할당할 IAM 역할이 아닙니다. 과거 서비스 역할 할당은 읽기 전용 이력으로 남지만 그 이름만으로 서비스 권한을 주지 않습니다. 현재 native 그래프의 실제 연결로 얻은 표준 core 권한은 역할 출처와 관계없이 인정하며, 이 안내가 기존 할당이나 연결을 자동 변경하지는 않습니다.',
 				'프로젝트·소유자·비공개/공유 범위·자격 제한·쿼터·현재 native capability는 계속 적용됩니다. personal_project_owner metadata만으로 권한을 우회하지 않습니다. native 정책은 작업을 더 제한할 수 있지만 유효한 core 쓰기 권한이 없는 reader·사용자 정의 역할만으로 변경·접속 자격 발급·유료 추론을 허용할 수는 없습니다. 정책 차이는 운영자에게 확인하며 화면에서 허용을 만들어 내지 않습니다.',
 				'전역 provider 자격·통계·정책·카탈로그·controller 운영은 검증된 system-admin 전용입니다. 현재 프로젝트의 admin이나 project_owner라는 이유로 이 전역 권한을 얻지는 않습니다.'
@@ -137,7 +137,7 @@ export const iamGuide: DocGuide = {
 			id: 'assign', title: '11. 사용자에게 필요한 권한을 정하고 부여하기',
 			steps: [
 				{ title: '대상 사용자와 프로젝트를 확인합니다', text: ['manager는 조직 IAM에서 초대받을 이메일과 대상 프로젝트를 선택합니다. 기존 참여자는 정확한 사용자 ID를 확인합니다. 프로젝트별로 어떤 조회·사용·편집·삭제가 필요한지 구분하며 다른 조직의 동명 프로젝트와 혼동하지 않습니다.'] },
-				{ title: '표준 프로젝트 역할을 선택합니다', text: ['조회만 필요하면 project_reader 또는 reader, 실행·자원 관리가 필요하면 project_member 또는 member를 선택합니다. 프로젝트 구성원 관리가 실제로 필요할 때 project_admin을 위임합니다. 네 서비스의 별도 등급이나 세부 역할은 추가하지 않습니다.'] },
+				{ title: '표준 프로젝트 역할을 선택합니다', text: ['조회만 필요하면 reader, 실행·자원 관리가 필요하면 member를 선택합니다. 프로젝트 구성원 관리가 실제로 필요할 때 project_admin을 위임합니다. 네 서비스의 별도 등급이나 세부 역할은 추가하지 않습니다.'] },
 				{ title: '위임 가능한 범위에서 저장합니다', text: ['manager는 같은 조직의 프로젝트 멤버·역할을, project_owner와 project_admin은 허용된 해당 프로젝트 역할을 관리합니다. project_admin 추가·회수는 owner 또는 manager가 담당합니다. 소유권은 별도의 이전 기능을 사용합니다. 그룹·상속 역할은 원래 할당 경로에서 변경해야 합니다.'] },
 				{ title: '대상 사용자로 실제 필요한 작업을 확인합니다', text: ['사용자는 대상 프로젝트로 전환하고 권한을 새로 조회합니다. 새 권한이 기존 자격에 반영되지 않았다면 재로그인하거나 제한된 키를 적절한 범위로 다시 발급합니다. 역할 변경 뒤에도 예전 화면·다운로드 파일을 현재 권한의 증거로 쓰지 않습니다. 조회와 실제 변경은 구분하여 필요한 작업만 확인하세요.'] }
 			],

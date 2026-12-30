@@ -11,6 +11,8 @@ from collections.abc import Mapping
 
 from fastapi import HTTPException
 
+from app.services.retired_project_roles import SUCCESSORS as _RETIRED_PROJECT_ROLES
+
 CORE_ROLE_NAMES = frozenset({"admin", "manager", "member", "reader"})
 # Afterglow's own gates: resource control is the reader/member boundary.
 # `manager` is domain administration held on the Default project; it is not
@@ -18,7 +20,7 @@ CORE_ROLE_NAMES = frozenset({"admin", "manager", "member", "reader"})
 # admit manager as member in their own policies and core OpenStack services apply
 # their native policy, so neither is widened by this application-layer set.
 PROJECT_WRITE_ROLE_NAMES = frozenset({"admin", "member"})
-PROJECT_ROLE_NAMES = ("project_owner", "project_admin", "project_member", "project_reader")
+PROJECT_ROLE_NAMES = ("project_owner", "project_admin")
 SERVICE_CAPABILITIES: dict[str, tuple[str, ...]] = {
     "waygate": (
         "waygate-inventory_reader",
@@ -75,24 +77,10 @@ ROLE_PRESETS = (
         "grade": "admin",
         "parent": "project_owner",
     },
-    {
-        "name": "project_member",
-        "description": "프로젝트 리소스 생성·관리·OpenStack member",
-        "area": "project",
-        "grade": "member",
-        "parent": "project_admin",
-    },
-    {
-        "name": "project_reader",
-        "description": "프로젝트 읽기 전용·OpenStack reader",
-        "area": "project",
-        "grade": "reader",
-        "parent": "project_member",
-    },
 )
 ROLE_IMPLICATIONS = tuple(
     (row["parent"], row["name"]) for row in ROLE_PRESETS if row["area"] == "project" and row["parent"]
-) + (("project_member", "member"), ("project_reader", "reader"))
+) + (("project_admin", "member"), ("member", "reader"))
 
 # Historical migration data only. Explicit preset apply may retire exactly these
 # former shipped edges; never delete native role identities or assignments.
@@ -172,6 +160,8 @@ def normalize_role_name(name: str) -> str:
     result = "_".join(parts)
     if len(result) > 255:
         raise ValueError("Role name exceeds 255 characters")
+    if result in _RETIRED_PROJECT_ROLES:
+        raise ValueError(f"Retired project role; use the standard role {_RETIRED_PROJECT_ROLES[result]}")
     if result in RETIRED_SERVICE_ROLE_NAMES:
         raise ValueError("Retired service roles are not assignable; use standard project roles")
     return result

@@ -399,7 +399,7 @@ Chooser는 알고 있는 대상 도메인의 directory/workspace 읽기를 병�
 
 ### 도메인 생성
 
-`POST /api/v1/auth/domains` 본문은 `{ "name": "Example", "description": "optional" }`입니다. Name은 trim 후1–64자 표시 이름, description은최대4096자, extra field는 금지합니다. 서버는 현재 native identity와 live `system:all` admin 여부를 다시 확인하고, 일반 사용자는 독립 `[auth].organization_creation_enabled`와 `max_organizations_per_user`를 충족해야 합니다. 공개 signup과 원래 home의 `signup_enabled`는 조직 생성 권위가 아닙니다. 성공201은 `{id,name,description,enabled,kind:"organization",default_project_id}`이며 새 조직과 canonical Default 및 실제 호출자의 `manager`·`project_owner`·직접 `project_reader` grant가 검증됐음을 뜻합니다. Manager는 Default의 조직 관리 권위이며 system admin이 아닙니다. Creator의 원래 계정 ID/home과 로그인 세션은 보존하고 API 자체는 새 작업 조직으로 자동 전환하지 않습니다.
+`POST /api/v1/auth/domains` 본문은 `{ "name": "Example", "description": "optional" }`입니다. Name은 trim 후1–64자 표시 이름, description은최대4096자, extra field는 금지합니다. 서버는 현재 native identity와 live `system:all` admin 여부를 다시 확인하고, 일반 사용자는 독립 `[auth].organization_creation_enabled`와 `max_organizations_per_user`를 충족해야 합니다. 공개 signup과 원래 home의 `signup_enabled`는 조직 생성 권위가 아닙니다. 성공201은 `{id,name,description,enabled,kind:"organization",default_project_id}`이며 새 조직과 canonical Default 및 실제 호출자의 `manager`·`project_owner`·직접 `reader` grant가 검증됐음을 뜻합니다. Manager는 Default의 조직 관리 권위이며 system admin이 아닙니다. Creator의 원래 계정 ID/home과 로그인 세션은 보존하고 API 자체는 새 작업 조직으로 자동 전환하지 않습니다.
 
 활성 도메인 안에서 Default를 비활성 상태로 준비하고 단일 소유권·manager/reader grant·읽기 projection·quota defaults를 확인한 뒤 활성화합니다. Initial owner는 기존 ownership journal에 기록하며 결과가 applying/unknown이면 정확한 disabled 프로젝트와 intent를 보존해 운영자 settlement/reconciliation 없이 재전송·삭제하지 않습니다. 확정된 후속 실패의 보상도 이번 호출이 소유권을 확인한 정확한 신규 ID만 대상으로 합니다. 이름으로 재생성/삭제하지 않습니다. 기존 도메인의 최초 creator/manager는 추정하지 않으며 새 Default의 프로젝트 생성자와 도메인 생성자를 구분합니다.
 

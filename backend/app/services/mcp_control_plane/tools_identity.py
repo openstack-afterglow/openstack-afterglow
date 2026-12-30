@@ -25,6 +25,7 @@ from app.services.mcp_control_plane.registry_types import (
     RegistryEntry,
 )
 from app.services.mcp_control_plane.sdk import check_mutation_dispatch, run_sdk
+from app.services.retired_project_roles import current_names, current_role_rows
 
 _MANAGEMENT_ROLES = frozenset({"project_owner", "project_admin"})
 _KeystoneName = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[^\x00-\x1f\x7f-\x9f]+$")]
@@ -117,7 +118,7 @@ async def _context_get(context: ConsumerCloudContext, arguments: McpDomainArgume
                 project_name=access.project_name,
                 project_domain_id=access.project_domain_id,
                 project_domain_name=access.project_domain_name,
-                roles=sorted(set(access.role_names or ())),
+                roles=sorted(set(current_names(access.role_names or ()))),
             )
 
 
@@ -156,7 +157,7 @@ async def _project_member_list(
                     ProjectMemberOutput(
                         user_id=uid,
                         username=identity_roles._field(user, "name"),
-                        roles=sorted({names[rid] for rid in role_ids}),
+                        roles=sorted(set(current_names(names[rid] for rid in role_ids))),
                     )
                 )
             return ProjectMemberListOutput(members=members)
@@ -222,7 +223,9 @@ def _list_credentials(conn, user_id, project_id, limit):
                 description=row.get("description"),
                 project_id=project_id,
                 expires_at=row.get("expires_at"),
-                roles=[CredentialRoleOutput(id=role.get("id"), name=role.get("name")) for role in roles],
+                roles=[
+                    CredentialRoleOutput(id=role.get("id"), name=role.get("name")) for role in current_role_rows(roles)
+                ],
                 unrestricted=row.get("unrestricted") if row.get("unrestricted") is not None else False,
             )
         )

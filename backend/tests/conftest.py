@@ -354,7 +354,7 @@ def auth_directory(monkeypatch):
             }
             state.assignments.extend(
                 {"user": {"id": uid}, "role": {"id": role + "-role"}, "scope": {"project": {"id": pid}}}
-                for role in ("project_owner", "project_reader")
+                for role in ("project_owner", "reader")
             )
             state.grants.setdefault(uid, []).append(pid)
         return account_spaces.personal_project(uid, ks=ks)

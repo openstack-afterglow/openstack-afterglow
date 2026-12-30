@@ -316,7 +316,7 @@ async def test_users_in_accounts_get_distinct_private_personal_projects(native_l
     for response, uid in ((first, "ordinary"), (second, "participant")):
         body = response.json()
         assert body["domain_id"] == "personal" and body["identity_domain_id"] == "account"
-        assert set(body["roles"]) == {"member"} and body["can_write"] is True
+        assert set(body["roles"]) == {"member", "reader"} and body["can_write"] is True
         assert body["is_domain_manager"] is False
         project = native.project_rows[body["project_id"]]
         assert project.afterglow_personal_user_id == uid
@@ -567,11 +567,7 @@ async def test_catalog_reads_overlap_and_share_one_owned_client(blocked_catalog)
             release.set()
     catalog = await task
     assert {role["name"] for role in catalog} == {role.name for role in state.native.role_rows}
-    assert next(role for role in catalog if role["id"] == "project_member")["inherited_role_ids"] == [
-        "member",
-        "project_reader",
-        "reader",
-    ]
+    assert next(role for role in catalog if role["id"] == "member")["inherited_role_ids"] == ["reader"]
     assert sorted(state.calls) == ["inference", "roles"]
     state.native.session.session.close.assert_called_once_with()
     assert state.operation.reads == {}

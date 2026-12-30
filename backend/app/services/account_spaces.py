@@ -14,6 +14,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.database import get_session_factory
 from app.models.account_spaces import PersonalProjectIntent, SharedDomainIntent
+from app.services.retired_project_roles import current_id, current_ids
 
 _NATIVE_NAMES = {"account": "Accounts", "personal": "Personal"}
 _RESERVED = frozenset(_NATIVE_NAMES)
@@ -920,11 +921,13 @@ async def settle_personal_project(operation_id, actor, *, native_calls_settled):
                 raise HTTPException(503, "Personal project provenance changed")
             member = _personal_member_role(catalog)
             allowed = {member["id"]}
-            planned = {grant["role_id"] for grant in row.added_grants if grant["project_id"] == pid}
+            planned = current_ids(
+                catalog, (grant["role_id"] for grant in row.added_grants if grant["project_id"] == pid)
+            )
             legacy = bool(planned - allowed)
             if legacy:
                 owner = project_service._required_project_role(catalog, "project_owner", require_hierarchy=True)
-                reader = project_service._required_project_role(catalog, "project_reader", require_hierarchy=True)
+                reader = project_service._required_project_role(catalog, "reader", require_hierarchy=True)
                 allowed = {owner["id"], reader["id"]}
                 if not planned <= allowed:
                     raise HTTPException(409, "Personal project recovery plan has unexpected authority")
@@ -941,12 +944,12 @@ async def settle_personal_project(operation_id, actor, *, native_calls_settled):
                     or meta["inherited"]
                     or meta["kind"] != "project"
                     or meta["scope_id"] != pid
-                    or meta["role_id"] not in allowed
+                    or current_id(catalog, meta["role_id"]) not in allowed
                 ):
                     raise HTTPException(409, "Personal project has unowned authority")
             direct = project_service._direct_ids(raw, row.user_id)
             if _field(checked, "enabled") is True:
-                if direct != allowed or not await _quota_matches(pid, row.personal_quotas, lease):
+                if current_ids(catalog, direct) != allowed or not await _quota_matches(pid, row.personal_quotas, lease):
                     raise HTTPException(409, "Active personal project is not fully verified")
                 if legacy:
                     await project_service._verify_unique_owner(ks, catalog, pid, row.user_id)

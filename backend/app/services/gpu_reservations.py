@@ -571,7 +571,7 @@ async def _verify_project_writer(project_id: str, user_id: str) -> dict:
     if native_user_id != user_id or enabled is not True:
         raise HTTPException(403, "gpu_reservation_requester_disabled")
     access = await get_project_access(project_id, user_id, ks=ks)
-    write_roles = {"project_owner", "project_admin", "project_member", "owner", "admin", "member"}
+    write_roles = {"project_owner", "project_admin", "owner", "admin", "member"}
     if not set(access.get("roles", [])) & write_roles:
         raise HTTPException(403, "gpu_reservation_project_write_required")
     return access

@@ -11,6 +11,7 @@ from sqlalchemy import select
 from app.models.db import ProjectRole
 from app.services import activity, backup_system_account, cache, identity_roles, keystone, space_policy
 from app.services.cache import keys
+from app.services.retired_project_roles import current_catalog, current_id, current_ids, current_names
 from app.services.service_permissions import ROLE_PRESETS
 
 _logger = logging.getLogger(__name__)
@@ -180,11 +181,12 @@ async def create_project_for_user(
 # project, see ``domain_projects.assert_manager_assignment``) is granted only by the project owner, a domain
 # manager or a system administrator.
 _PROJECT_MANAGEMENT = frozenset({"project_owner", "project_admin", "manager"})
+# What each project grade includes. ``manager`` is a core persona an operator may place above these.
 _PROJECT_GRADES = {
-    "project_owner": "owner",
-    "project_admin": "admin",
-    "project_member": "member",
-    "project_reader": "reader",
+    "project_owner": frozenset({"project_admin", "member", "reader"}),
+    "project_admin": frozenset({"member", "reader"}),
+    "member": frozenset({"reader"}),
+    "reader": frozenset(),
 }
 
 
@@ -286,7 +288,7 @@ def _expanded_role_ids(rows, catalog, user_id):
 
 def _access(rows, catalog, user_id):
     ids = _expanded_role_ids(rows, catalog, user_id)
-    names = sorted(role["name"] for role in catalog if role["id"] in ids)
+    names = sorted(set(current_names(role["name"] for role in catalog if role["id"] in ids)))
     if _PROJECT_MANAGEMENT & set(names):
         safe = _managed_roles(catalog)
         for name in _PROJECT_MANAGEMENT & set(names):
@@ -425,6 +427,11 @@ def _direct_ids(rows, user_id):
     }
 
 
+def current_direct_ids(rows, user_id, catalog):
+    """Direct grants of a user, an old grant counted as the role that replaced it."""
+    return current_ids(catalog, _direct_ids(rows, user_id))
+
+
 def _group_ids(row):
     group_id = _principal(row, "group")
     if group_id:
@@ -458,6 +465,7 @@ async def _member(ks, user_id, catalog, effective, direct, domain_id):
     direct_ids = _direct_ids(direct, user_id)
     if not direct_ids <= {row["id"] for row in catalog}:
         raise identity_roles._unavailable("Direct assignment role is absent from the current catalog")
+    direct_ids = current_ids(catalog, direct_ids)
     user = await _provider_call(ks.users.get, user_id)
     marker = backup_system_account.system_account_marker(user)
     groups = set()
@@ -497,11 +505,11 @@ async def _member(ks, user_id, catalog, effective, direct, domain_id):
         "direct_role_ids": sorted(direct_ids),
         "direct_roles": [
             {"id": role["id"], "name": role["name"], "inherited_role_ids": role["inherited_role_ids"]}
-            for role in catalog
+            for role in current_catalog(catalog)
             if role["id"] in direct_ids
         ],
-        "effective_role_ids": sorted(effective_ids),
-        "external_role_ids": sorted(_expanded_role_ids(external, catalog, user_id)),
+        "effective_role_ids": sorted(current_ids(catalog, effective_ids)),
+        "external_role_ids": sorted(current_ids(catalog, _expanded_role_ids(external, catalog, user_id))),
     }
     if group_names:
         result["group_name"] = ", ".join(group_names)
@@ -546,18 +554,8 @@ def _managed_roles(catalog):
             raise identity_roles._unavailable("Managed role binding is ambiguous")
         row = matches[0]
         area, grade = definition["area"], definition["grade"]
-        if name in _PROJECT_GRADES:
-            order = ["project_owner", "project_admin", "project_member", "project_reader"]
-            allowed = set(order[order.index(name) :]) | {"member", "reader"}
-            if name == "project_reader":
-                allowed.discard("member")
-        elif name == "manager":
-            # An operator may place manager above the project grades it administers, never above owner or admin.
-            allowed = {"project_admin", "project_member", "project_reader", "member", "reader"}
-        elif name == "member":
-            allowed = {"reader"}
-        else:
-            allowed = set()
+        # An operator may place manager above the project grades it administers, never above owner or admin.
+        allowed = _PROJECT_GRADES.get(name, _PROJECT_GRADES["project_owner"])
         descendant_ids = row["inherited_role_ids"]
         descendants = {by_id[rid]["name"] for rid in descendant_ids}
         bounded_descendants = {
@@ -589,13 +587,9 @@ def _required_project_role(catalog, name, *, require_hierarchy=False):
         raise HTTPException(status_code=409, detail="Apply the safe project role preset before assigning membership")
     row = matches[0]
     if require_hierarchy:
-        order = ["project_owner", "project_admin", "project_member", "project_reader"]
-        expected = set(order[order.index(name) + 1 :]) | {"reader"}
-        if name != "project_reader":
-            expected.add("member")
         by_id = {item["id"]: item for item in catalog}
         descendants = {by_id[rid]["name"] for rid in row["inherited_role_ids"]}
-        if not expected <= descendants:
+        if not _PROJECT_GRADES[name] <= descendants:
             raise HTTPException(status_code=409, detail="Project role hierarchy is incomplete")
     return row
 
@@ -609,7 +603,7 @@ async def assignable_roles(project_id, token_info, *, domain_management=False):
     return {
         "roles": [
             row
-            for row in _managed_roles(catalog).values()
+            for row in _managed_roles(current_catalog(catalog)).values()
             if row["name"] != "project_owner"
             and (authority or access["is_owner"] or row["name"] not in {"project_admin", "manager"})
         ],
@@ -659,6 +653,10 @@ async def replace_member_roles(
         retired_ids = {
             row["id"] for row in catalog if row["name"].casefold() in identity_roles.RETIRED_SERVICE_ROLE_NAMES
         }
+        # An old project grant counts as its successor: choosing the successor keeps it, leaving it out revokes it.
+        old_grants = {rid: current_id(catalog, rid) for rid in direct_ids if current_id(catalog, rid) != rid}
+        role_ids = [old_grants.get(rid, rid) for rid in role_ids]
+        direct_ids = current_ids(catalog, direct_ids)
         removable = set(managed) | native_admin_ids | retired_ids
         current = direct_ids & removable
         requested = set(role_ids)
@@ -691,7 +689,7 @@ async def replace_member_roles(
         if (default is not None and default["id"] == project_id) or legacy_personal:
             # Organizational Default and established owner-based personal projects
             # retain their reader baseline. Native member grants remain untouched.
-            baseline = _required_project_role(catalog, "project_reader", require_hierarchy=True)
+            baseline = _required_project_role(catalog, "reader", require_hierarchy=True)
             desired.add(baseline["id"])
         if domain_management:
             # Native-admin holders remain protected except for a locked,
@@ -737,7 +735,9 @@ async def replace_member_roles(
             for rid in sorted(desired - current):
                 changed = True
                 await identity_roles._write(lease, ks.roles.grant, rid, user=user_id, project=project_id)
-            for rid in sorted(current - desired):
+            for rid in sorted(_direct_ids(direct, user_id)):
+                if old_grants.get(rid, rid) not in current - desired:
+                    continue
                 changed = True
                 await identity_roles._write(lease, ks.roles.revoke, rid, user=user_id, project=project_id)
             if changed:
@@ -774,7 +774,7 @@ async def _grant_project_role(project_id, user_id, name, *, require_hierarchy=Fa
             state = await _ownership_state(ks, catalog, project_id)
             if state["status"] != "missing" and not (state["status"] == "unique" and state["owner_user_id"] == user_id):
                 raise HTTPException(status_code=409, detail="Project ownership is already assigned or ambiguous")
-        if role["id"] not in _direct_ids(direct, user_id):
+        if role["id"] not in current_direct_ids(direct, user_id, catalog):
             if name == "project_owner":
                 await _write_initial_owner(ks, catalog, lease, project_id, user_id, role)
             else:

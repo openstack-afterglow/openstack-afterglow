@@ -400,10 +400,10 @@ describe('account controls follow real pending work', () => {
 		expect(screen.queryByRole('checkbox', { name: /^admin\b/i })).toBeNull();
 	});
 	it('keeps member rows mounted during a direct-role update refresh', async () => {
-		const member = { user_id: 'other', username: 'Other', email: '', source: 'direct', is_manager: false, is_owner: false, roles: ['project_member'], direct_role_ids: ['member'], direct_roles: [{ id: 'member', name: 'project_member', inherited_role_ids: [] }], effective_role_ids: ['member'], external_role_ids: [] };
+		const member = { user_id: 'other', username: 'Other', email: '', source: 'direct', is_manager: false, is_owner: false, roles: ['member'], direct_role_ids: ['member'], direct_roles: [{ id: 'member', name: 'member', inherited_role_ids: [] }], effective_role_ids: ['member'], external_role_ids: [] };
 		const refresh = deferred<{ items: typeof member[] }>();
 		let loads = 0;
-		api.get.mockImplementation((path: string) => authorityFixture(path) ? Promise.resolve(authorityFixture(path)) : path.endsWith('/assignable-roles') ? Promise.resolve({ is_owner: true, can_manage_owners: false, roles: [{ id: 'member', name: 'project_member', area: 'project', grade: 'member', implied_role_ids: [], inherited_role_ids: [] }, { id: 'admin', name: 'project_admin', area: 'project', grade: 'admin', implied_role_ids: ['member'], inherited_role_ids: ['member'] }] }) : ++loads === 1 ? Promise.resolve({ items: [member] }) : refresh.promise);
+		api.get.mockImplementation((path: string) => authorityFixture(path) ? Promise.resolve(authorityFixture(path)) : path.endsWith('/assignable-roles') ? Promise.resolve({ is_owner: true, can_manage_owners: false, roles: [{ id: 'member', name: 'member', area: 'project', grade: 'member', implied_role_ids: [], inherited_role_ids: [] }, { id: 'admin', name: 'project_admin', area: 'project', grade: 'admin', implied_role_ids: ['member'], inherited_role_ids: ['member'] }] }) : ++loads === 1 ? Promise.resolve({ items: [member] }) : refresh.promise);
 		api.put.mockResolvedValue({});
 		render(ProjectSettingsSection);
 		const originalRow = (await screen.findByText('Other')).closest('tr');
@@ -453,9 +453,9 @@ describe('account controls follow real pending work', () => {
 	});
 
 	it('requires removal confirmation and never offers group-grant mutations', async () => {
-		const direct = { user_id: 'direct', username: 'Direct user', email: '', source: 'direct', is_manager: false, is_owner: false, roles: ['project_member'], direct_role_ids: ['member'], direct_roles: [{ id: 'member', name: 'project_member', inherited_role_ids: [] }], effective_role_ids: ['member'], external_role_ids: [] };
+		const direct = { user_id: 'direct', username: 'Direct user', email: '', source: 'direct', is_manager: false, is_owner: false, roles: ['member'], direct_role_ids: ['member'], direct_roles: [{ id: 'member', name: 'member', inherited_role_ids: [] }], effective_role_ids: ['member'], external_role_ids: [] };
 		const group = { ...direct, user_id: 'group', username: 'Group user', source: 'group', direct_role_ids: [], direct_roles: [], external_role_ids: ['member'], group_name: 'Team' };
-		api.get.mockImplementation((path: string) => Promise.resolve(authorityFixture(path) ?? (path.endsWith('/assignable-roles') ? { is_owner: true, can_manage_owners: true, roles: [{ id: 'member', name: 'project_member', area: 'project', grade: 'member', implied_role_ids: [], inherited_role_ids: [] }] } : { items: [direct, group] })));
+		api.get.mockImplementation((path: string) => Promise.resolve(authorityFixture(path) ?? (path.endsWith('/assignable-roles') ? { is_owner: true, can_manage_owners: true, roles: [{ id: 'member', name: 'member', area: 'project', grade: 'member', implied_role_ids: [], inherited_role_ids: [] }] } : { items: [direct, group] })));
 		const decision = deferred<boolean>(); confirmDialog.mockReturnValueOnce(decision.promise);
 		api.delete.mockResolvedValue({}); render(ProjectSettingsSection);
 		await screen.findByText('Group user');
@@ -489,7 +489,7 @@ describe('account controls follow real pending work', () => {
 		expect(screen.queryByPlaceholderText('user@example.com')).toBeNull();
 	});
 	it('adds joined users with a foreign home identity through the existing role editor', async () => {
-		api.get.mockImplementation((path: string) => Promise.resolve(authorityFixture(path) ?? (path.endsWith('/assignable-roles') ? { is_owner: true, can_manage_owners: true, roles: [{ id: 'reader-id', name: 'project_reader', area: 'project', grade: 'reader', implied_role_ids: [], inherited_role_ids: [] }] } : { items: [] })));
+		api.get.mockImplementation((path: string) => Promise.resolve(authorityFixture(path) ?? (path.endsWith('/assignable-roles') ? { is_owner: true, can_manage_owners: true, roles: [{ id: 'reader-id', name: 'reader', area: 'project', grade: 'reader', implied_role_ids: [], inherited_role_ids: [] }] } : { items: [] })));
 		api.put.mockResolvedValue({});
 		render(ProjectSettingsSection);
 		const picker = screen.getByRole('button', { name: '사용자' });
@@ -497,7 +497,7 @@ describe('account controls follow real pending work', () => {
 		await fireEvent.click(picker);
 		await fireEvent.click(await screen.findByRole('option', { name: /Joined user.*joined@example.com/ }));
 		await fireEvent.click(screen.getByRole('button', { name: '사용자 역할 할당' }));
-		await fireEvent.click(screen.getByRole('checkbox', { name: /^project_reader/ }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: /^reader/ }));
 		await fireEvent.click(screen.getByRole('button', { name: '역할 저장' }));
 		expect(api.put).toHaveBeenCalledWith('/api/v1/projects/project/members/joined-user/roles', { role_ids: ['reader-id'] }, 'token', 'project', { replayOnUnauthorized: false });
 	});

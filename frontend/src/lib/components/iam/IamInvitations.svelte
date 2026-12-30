@@ -43,7 +43,7 @@
 	let modalError = $state('');
 	let notice = $state('');
 	let invitationForm = $state<HTMLFormElement>();
-	const valid = $derived(!roleLoading.length && Object.entries(selected).every(([id, roles]) => catalogs[id] && roles.some(role => catalogs[id].roles.some(row => row.id === role && ['member', 'reader', 'project_admin', 'project_member', 'project_reader'].includes(row.name.toLowerCase())))));
+	const valid = $derived(!roleLoading.length && Object.entries(selected).every(([id, roles]) => catalogs[id] && roles.some(role => catalogs[id].roles.some(row => row.id === role && ['member', 'reader', 'project_admin'].includes(row.name.toLowerCase())))));
 	function current() { return live && session.isCurrent(); }
 	function fail(cause: unknown) { if (!current()) return; error = iamErrorMessage(cause, t('saveFailed')); if (cause instanceof ApiError && cause.status === 403) onDenied(); }
 	function close() { revision++; choosing = false; recipient = ''; selected = {}; catalogs = {}; roleLoading = []; modalError = ''; }

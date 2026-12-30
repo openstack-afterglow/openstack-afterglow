@@ -84,7 +84,7 @@ async def test_invites_share_account_and_personal_but_never_projects(directory, 
             assert project.afterglow_personal_user_id == uid and project.afterglow_personal_primary is True
             direct = [r for r in directory.personal_direct if r["scope"]["project"]["id"] == pid]
             assert project_service._direct_ids(direct, uid) == {rid("member")}
-            assert project_service._direct_ids(directory.default_direct, uid) == {rid("project_reader")}
+            assert project_service._direct_ids(directory.default_direct, uid) == {rid("reader")}
             assert not any(p.domain_id == result["identity_domain_id"] for p in directory.ks.projects.list())
             assert {section for project_id, section, _ in directory.quota_writes if project_id == pid} == {
                 "compute",
@@ -774,7 +774,7 @@ async def test_joined_directory_drops_revoked_foreign_membership_and_keeps_disab
     directory.default_direct.append(
         {
             "user": {"id": "foreign"},
-            "role": {"id": rid("project_reader")},
+            "role": {"id": rid("reader")},
             "scope": {"project": {"id": "default-project"}},
         }
     )
@@ -975,7 +975,7 @@ async def test_existing_owner_personal_home_password_and_external_tuple_are_neve
         afterglow_personal_user_id="foreign",
         afterglow_personal_primary=True,
     )
-    for role in ("project_owner", "project_reader"):
+    for role in ("project_owner", "reader"):
         directory.ks.roles.grant(rid(role), user="foreign", project=legacy.id)
     original_user, original_project = vars(user).copy(), vars(legacy).copy()
     original_grants = list(directory.personal_direct)
@@ -1006,7 +1006,7 @@ async def test_personal_activation_rejects_native_domain_inherited_authority(dir
                 rows.append(
                     {
                         "user": {"id": "foreign"},
-                        "role": {"id": rid("project_reader")},
+                        "role": {"id": rid("reader")},
                         "scope": {"domain": {"id": domain.id}, "OS-INHERIT:inherited_to": "projects"},
                     }
                 )

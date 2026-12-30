@@ -63,7 +63,7 @@ async def org_env(env, monkeypatch):
             **kwargs["metadata"],
         ).id
         pid = env.keystone.projects.create(name="Default", domain=did, enabled=True, parent_id=None).id
-        for role in ("manager", "project_owner", "project_reader"):
+        for role in ("manager", "project_owner", "reader"):
             env.keystone.roles.grant(rid(role), user=kwargs["creator_id"], project=pid)
         return {"id": did, "default_project_id": pid}
 
@@ -108,7 +108,7 @@ async def test_manager_callback_creates_one_org_with_same_canonical_user(org_env
     assert len(env.keystone.user_rows) == 1 and len(env.org_creates) == 1
     project = domain_projects.default_project(saved.domain_id, ks=env.keystone)
     roles = project_service._direct_ids(env.keystone.role_assignments.list(project=project["id"]), first.user_id)
-    assert roles == {rid("manager"), rid("project_owner"), rid("project_reader")}
+    assert roles == {rid("manager"), rid("project_owner"), rid("reader")}
     again = await callback(env)
     assert again.user_id == first.user_id and len(env.org_creates) == 1
     # Name/provider alias changes are not a second organization identity.
@@ -128,7 +128,7 @@ async def test_ordinary_subject_joins_existing_org_as_reader_not_manager(org_env
     login = await callback(env)
     project = domain_projects.default_project(saved.domain_id, ks=env.keystone)
     roles = project_service._direct_ids(env.keystone.role_assignments.list(project=project["id"]), login.user_id)
-    assert roles == {rid("project_reader")}
+    assert roles == {rid("reader")}
     assert not domain_projects.has_manager(login.user_id, saved.domain_id, ks=env.keystone)
     assert len(env.org_creates) == 1 and (await binding(env)).status == "active"
 
@@ -187,7 +187,7 @@ async def test_refresh_rechecks_configured_organization_even_outside_its_workspa
     }
     await auth_api._enforce_session_policy(session, identity)
     project = domain_projects.default_project(saved.domain_id, ks=org_env.keystone)
-    org_env.keystone.roles.revoke(rid("project_reader"), user=login.user_id, project=project["id"])
+    org_env.keystone.roles.revoke(rid("reader"), user=login.user_id, project=project["id"])
     with pytest.raises(HTTPException) as denied:
         await auth_api._enforce_session_policy(session, identity)
     assert denied.value.status_code == 403
@@ -357,7 +357,7 @@ async def test_existing_domain_configured_email_autojoin_adds_reader_only(org_en
     state, browser = await start(env.wire.idp, "cfg:corp")
     login = await auth.complete_authorization("good-code", state, browser)
     roles = project_service._direct_ids(env.keystone.role_assignments.list(project="default-a"), login.user_id)
-    assert roles == {rid("project_reader")} and not env.org_creates
+    assert roles == {rid("reader")} and not env.org_creates
     assert not domain_projects.has_manager(login.user_id, "dom-a", ks=env.keystone)
 
 

@@ -460,7 +460,7 @@ Caller NFS consume은 기존 SQL `LayerConsume`과 Redis work journal을 사용�
 
 ### 프로젝트 package 권한 (표준 project role)
 
-Palimpsest는 별도 서비스 role 없이 사용자의 표준 Keystone project role로 동작합니다. Native Palimpsest의 `oslo.policy` 기본값은 `reader`에게 조회·다운로드·본인 키 목록을, `member`에게 게시·tag·build-cache 쓰기·이미지 가져오기와 빌드·본인 키 발급과 폐기를, `manager`/`admin`에게 package 삭제와 관리를 허용합니다. Afterglow의 `project_reader`/`project_member`/`project_admin`/`project_owner` 프리셋은 각각 `reader`/`member`를 함의하므로 프로젝트에 멤버로 추가하는 것만으로 충분합니다. 옛 `palimpsest_admin/editor/user/reader`와 `palimpsest-*` 이름의 role은 폐기되어 할당할 수 없습니다.
+Palimpsest는 별도 서비스 role 없이 사용자의 표준 Keystone project role로 동작합니다. Native Palimpsest의 `oslo.policy` 기본값은 `reader`에게 조회·다운로드·본인 키 목록을, `member`에게 게시·tag·build-cache 쓰기·이미지 가져오기와 빌드·본인 키 발급과 폐기를, `manager`/`admin`에게 package 삭제와 관리를 허용합니다. Afterglow의 `reader`/`member`/`project_admin`/`project_owner` 프리셋은 각각 `reader`/`member`를 함의하므로 프로젝트에 멤버로 추가하는 것만으로 충분합니다. 옛 `palimpsest_admin/editor/user/reader`와 `palimpsest-*` 이름의 role은 폐기되어 할당할 수 없습니다.
 
 화면에 쓰이는 `palimpsest-inventory_reader`(metadata/manifest), `palimpsest-download_user`(다운로드), `palimpsest-publish_editor`(게시·빌드·실행), `palimpsest-keys_editor`(본인 키 발급), `palimpsest-keys_admin`(본인 키 폐기)은 할당하는 role이 아니라 native 정책이 돌려준 action(`packages:inventory`, `packages:read`, `packages:write`, `keys:issue`, `keys:revoke`)을 Afterglow가 이름 붙인 표시값입니다. 운영자는 `policy.yaml`로 action별 규칙을 바꿀 수 있지만 project/namespace/package·user ownership과 machine/key ceiling은 유지됩니다.
 

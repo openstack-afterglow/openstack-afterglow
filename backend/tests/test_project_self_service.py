@@ -43,7 +43,7 @@ async def test_project_create_and_invite_deny_ordinary_project_roles(directory, 
                 "/api/v1/iam/invitations",
                 {
                     "email": "new@test.invalid",
-                    "projects": [{"project_id": PROJECT, "role_ids": [rid("project_member")]}],
+                    "projects": [{"project_id": PROJECT, "role_ids": [rid("member")]}],
                 },
             ),
         ]:
@@ -213,7 +213,7 @@ async def test_iam_invitation_rejects_foreign_domain(directory, enrollments):
             "/api/v1/iam/invitations",
             json={
                 "email": "new@test.invalid",
-                "projects": [{"project_id": "foreign-project", "role_ids": [rid("project_member")]}],
+                "projects": [{"project_id": "foreign-project", "role_ids": [rid("member")]}],
             },
         )
         assert response.status_code == 403

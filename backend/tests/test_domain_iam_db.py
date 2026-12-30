@@ -88,7 +88,7 @@ async def issue(directory, enrollment_db):
     email = f"race-{uuid4().hex}@test.invalid"
     async with factory() as session:
         row = await domain_iam.invite(
-            {"email": email, "projects": [{"project_id": PROJECT, "role_ids": [rid("project_member")]}]},
+            {"email": email, "projects": [{"project_id": PROJECT, "role_ids": [rid("member")]}]},
             manager(),
             session,
         )
@@ -134,11 +134,9 @@ async def test_competing_redemptions_create_exactly_one_account_and_grant(direct
         assert directory.personal_projects[pid].enabled and directory.users[uid].enabled
         assert project_service._direct_ids(directory.ks.role_assignments.list(project=pid), uid) == {rid("member")}
         assert project_service._direct_ids(directory.ks.role_assignments.list(project="default-project"), uid) == {
-            rid("project_reader")
+            rid("reader")
         }
-        assert project_service._direct_ids(directory.ks.role_assignments.list(project=PROJECT), uid) == {
-            rid("project_member")
-        }
+        assert project_service._direct_ids(directory.ks.role_assignments.list(project=PROJECT), uid) == {rid("member")}
         personal = account_spaces.personal_project(uid, ks=directory.ks)
         assert personal["id"] == pid and personal["domain_id"] == persisted.personal_domain_id
         assert all(grant["phase"] == "confirmed" for grant in persisted.added_grants)
