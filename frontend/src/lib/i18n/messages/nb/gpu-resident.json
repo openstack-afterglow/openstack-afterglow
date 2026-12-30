@@ -287,7 +287,7 @@
 	"resourceLimit.turnOn": "Slå på CPU- og minnegrenser",
 	"resourceLimit.save": "Lagre endringer",
 	"resourceLimit.turnOff": "Slå av CPU- og minnegrenser",
-	"resourceLimit.confirm": "Dette gjelder også aktive reservasjoner fra neste kontroll. Ingen programmer avsluttes med en gang, men de kan bli tregere, og et program som senere overskrider minnegrensen, avsluttes. Vil du fortsette?",
+	"resourceLimit.confirm": "Dette gjelder også aktive reservasjoner fra neste kontroll. Ingen programmer avsluttes med en gang, men de kan bli tregere, og hvis en reservasjon senere overskrider minnegrensen, avsluttes programmer i den. Vil du fortsette?",
 	"resourceLimit.saveError": "Kunne ikke lagre innstillingen for CPU- og minnegrenser.",
 	"resourceLimit.status": "Bekreftet for {enforced} av {active} aktive reservasjoner",
 	"resourceLimit.statusNone": "Det er ingen aktive reservasjoner nå.",

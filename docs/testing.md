@@ -10,9 +10,10 @@ nav_order: 8
 
 ## 상주 예약 CPU·메모리 제한 게스트 시험 (2026-12-30, source/local, #214)
 
-- `bash backend/tests/guest/resident_resource_rootless.sh 24.04`와 `22.04`: `ALL-OK`(amd64). Docker 공식 rootless 엔진의 컨테이너가 예약 계정 slice 안에 있고, 1 CPU 상한에서 `--privileged` 컨테이너의 무한 루프 4개가 합계 100%를 썼다. 1GiB 상한에서 1400MiB를 쓰는 컨테이너만 종료되고 데몬과 다른 컨테이너는 계속 실행됐다. `--cgroup-parent`로 slice를 벗어나지 못했으며 예약 회수 뒤 파일과 프로세스가 남지 않았다.
-- `AFTERGLOW_TEST_GUEST_DOCKER=1 pytest tests/test_gpu_resident_resource_guest.py`: 실제 SSH 로그인으로 다른 사용자의 값과 프로세스 보존, 관리자 설정 보존, 중단 복구, 게스트 재시작을 확인한다.
-- arm64와 DGX OS, 운영 서버에서는 실행하지 않았다.
+- `bash backend/tests/guest/resident_resource_rootless.sh 24.04`와 `22.04`: `ALL-OK`(amd64, arm64). Docker 공식 rootless 엔진의 컨테이너가 예약 계정 slice 안에 있고, 1 CPU 상한에서 `--privileged` 컨테이너의 무한 루프 4개가 합계 100%를 썼다. 1GiB 상한에서 1400MiB를 쓰는 컨테이너가 종료됐고 slice 밖에서는 아무것도 종료되지 않았다. arm64(Docker Desktop)에서는 커널이 같은 예약의 dockerd까지 종료한 실행이 있었으며, 데몬은 스스로 다시 시작됐다. `--cgroup-parent`로 slice를 벗어나지 못했으며 예약 회수 뒤 파일과 프로세스가 남지 않았다.
+- `AFTERGLOW_TEST_GUEST_DOCKER=1 pytest tests/test_gpu_resident_resource_guest.py`: 실제 SSH 로그인으로 다른 사용자의 값과 프로세스 보존, 관리자 설정 보존, 중단 복구, 게스트 재시작을 확인한다. 두 Ubuntu 버전의 amd64와 arm64에서 `ALL-OK`.
+- `tests/test_gpu_resident_limit_guest.py`는 실제 NVIDIA 드라이버가 있는 호스트에서 변경 전후 모두 실패한다. 시험용 가짜 장치를 드라이버가 열어 주기 때문이며, 드라이버가 없는 호스트에서 실행해야 한다.
+- DGX OS와 실제 GPU 서버, 운영 서버에서는 실행하지 않았다.
 
 ## HPC 예약 전 SSH 검증 (2026-12-28, source/local)
 

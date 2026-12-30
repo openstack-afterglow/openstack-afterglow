@@ -287,7 +287,7 @@
 	"resourceLimit.turnOn": "Washa vikomo vya CPU na kumbukumbu",
 	"resourceLimit.save": "Hifadhi mabadiliko",
 	"resourceLimit.turnOff": "Zima vikomo vya CPU na kumbukumbu",
-	"resourceLimit.confirm": "Hii pia itatumika kwa nafasi zinazotumika kuanzia ukaguzi unaofuata. Hakuna programu itakayosimamishwa mara moja, lakini zinaweza kuwa polepole, na programu itakayozidi kikomo cha kumbukumbu baadaye itasimamishwa. Ungependa kuendelea?",
+	"resourceLimit.confirm": "Hii pia itatumika kwa nafasi zinazotumika kuanzia ukaguzi unaofuata. Hakuna programu itakayosimamishwa mara moja, lakini zinaweza kuwa polepole, na nafasi ikizidi kikomo cha kumbukumbu baadaye, programu zake zitasimamishwa. Ungependa kuendelea?",
 	"resourceLimit.saveError": "Imeshindikana kuhifadhi mpangilio wa vikomo vya CPU na kumbukumbu.",
 	"resourceLimit.status": "Imethibitishwa kwa nafasi {enforced} kati ya {active} zinazotumika",
 	"resourceLimit.statusNone": "Hakuna nafasi zinazotumika sasa.",

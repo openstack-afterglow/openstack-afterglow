@@ -9,7 +9,7 @@
 | 설정 | 기본값 | 적용되는 systemd 속성 | 넘으면 |
 | --- | --- | --- | --- |
 | `cpu_percent` | 100 | `CPUQuota` (최소 CPU 1개) | 느려짐 |
-| `memory_percent` | 90 | `MemoryMax` (최소 1GiB), `MemorySwapMax=0` | 그 예약의 프로그램만 커널이 종료 |
+| `memory_percent` | 90 | `MemoryMax` (최소 1GiB), `MemorySwapMax=0` | 커널이 그 예약의 프로그램을 종료 |
 | `tasks_per_gpu` | 8192 | `TasksMax` | 새 프로세스·스레드 생성 실패 |
 
 값이 `0`이면 그 자원은 제한하지 않습니다. 관리자가 이미 더 엄격한 값을 두었으면 그대로 둡니다.
@@ -19,6 +19,7 @@
 - 대상은 예약 계정의 `user-<uid>.slice` 하나입니다. SSH 세션, 사용자 서비스, tmux, rootless Docker 데몬과 컨테이너가 모두 그 아래에 있습니다. 다른 사용자의 slice 값은 바꾸지 않습니다. Ubuntu 22.04에서는 옆 slice에도 `cpu.max` 파일이 생기지만 값은 `max`(제한 없음)입니다.
 - `systemctl --runtime set-property`로 실행 중에 바꿉니다. 재시작, `daemon-reload`, 재부팅이 없고 프로그램을 종료하지 않습니다.
 - 켤 때 이미 상한의 90% 넘게 쓰는 예약은 메모리만 보류하고(`memory`) 점검 때마다 다시 시도합니다. 페이지 캐시는 사용량에서 뺍니다.
+- 메모리 상한을 넘으면 커널은 같은 예약 안에서 가장 큰 프로그램부터 종료합니다. 메모리가 반환되기 전에 하나를 더 고를 때가 있어 **그 예약의 rootless Docker 데몬과 컨테이너도 종료될 수 있습니다.** 데몬은 systemd가 다시 시작하지만 컨테이너는 재시작 정책이 있어야 돌아옵니다. 다른 사용자의 프로그램은 종료하지 않습니다.
 - cron·at 작업은 slice 밖에서 실행되므로 켜져 있는 동안 그 계정에 막습니다. 이미 등록된 crontab은 지우지 않고 `jobs`로 표시합니다.
 - 예약 전후 접속 시간에도 상한이 유지됩니다. 예약 회수가 끝나면 원래 값으로 되돌리고 파일을 지웁니다.
 - 게스트를 재부팅하면 첫 로그인부터 적용됩니다(`/etc/systemd/system/user-<uid>.slice.d/41-afterglow-resources.conf`).

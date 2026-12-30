@@ -75,9 +75,15 @@ uid=$(id -u alice)
 group=/sys/fs/cgroup/user.slice/user-$uid.slice
 values() { cat "$group"/{memory.max,memory.swap.max,pids.max}; }
 before=$(values)
-login 'docker run -d --name payload alpine:3.22 sleep 3000' >/dev/null || fail 'payload'
-pid=$(login 'docker inspect -f "{{.State.Pid}}" payload')
-grep "/user-$uid.slice/" "/proc/$pid/cgroup" || fail 'the container is outside of the slice'
+payload() {
+    login 'docker rm -f payload >/dev/null 2>&1; docker run -d --name payload alpine:3.22 sleep 3000' >/dev/null || fail 'payload'
+    pid=$(login 'docker inspect -f "{{.State.Pid}}" payload')
+    grep "/user-$uid.slice/" "/proc/$pid/cgroup" || fail 'the container is outside of the slice'
+}
+payload
+# Programs of somebody else on the same server.
+ssh "${options[@]}" -i /w/manager agm_test@127.0.0.1 'setsid -f sleep 3001 >/dev/null 2>&1' </dev/null
+bystander=$(pgrep -u agm_test -f 'sleep 3001') || fail 'no bystander'
 alive() { [[ $(login 'docker inspect -f "{{.State.Pid}} {{.State.Running}}" payload') == "$pid true" ]]; }
 
 cpus=$(getconf _NPROCESSORS_ONLN)
@@ -97,16 +103,24 @@ login 'docker rm -f cpu' >/dev/null
 echo "four busy loops in a privileged container got $percent% of one CPU"
 (( percent > 50 && percent <= 115 )) || fail 'the CPU cap does not hold'
 
-oom() { awk '$1 == "oom_kill" { print $2 }' "$group/memory.events"; }
+oom() { awk '$1 == "oom_kill" { print $2 }' "${1:-$group}/memory.events"; }
 killed=$(oom)
 # tail keeps the whole line in memory.
 if login 'docker run --rm --privileged --memory 3g --name memory alpine:3.22 sh -c "set -o pipefail; head -c 1400m /dev/zero | tail | wc -c"'; then
     fail 'a container got more memory than the booking has'
 fi
 (( $(oom) > killed )) || fail 'nothing was ended for its memory'
-login 'docker info >/dev/null' || fail 'the daemon did not survive'
-alive || fail 'another container was ended'
-echo 'ok   memory cap; the daemon and the other container go on'
+# While the first program still gives its memory back, the kernel may end the next largest one of the same booking.
+# That can be the daemon, and its containers with it. systemd starts the daemon again. Nobody else may notice.
+[[ $(oom /sys/fs/cgroup/user.slice) == "$(oom)" ]] || fail 'the kernel ended something outside of the slice'
+kill -0 "$bystander" || fail 'a program of somebody else was ended'
+if login 'docker info >/dev/null 2>&1' && alive; then
+    echo 'ok   memory cap; the daemon and the other container go on'
+else
+    login 'for i in $(seq 60); do docker info >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1' || fail 'the daemon did not come back'
+    payload
+    echo 'ok   memory cap; the kernel ended the daemon of the booking too, and it came back'
+fi
 
 for parent in / /system.slice system.slice; do
     found=$(login "docker run -d --privileged --cgroupns host --cgroup-parent $parent --name parent alpine:3.22 sleep 60 >/dev/null 2>&1 &&
@@ -129,6 +143,7 @@ if pgrep -u alice >/dev/null || [[ -d /proc/$pid ]]; then fail 'processes remain
 if find /etc /run /var/lib \( -name '*afterglow-resources*' -o -name '*.resources' -o -name '50-MemoryMax.conf' \) | grep .; then
     fail 'files remain'
 fi
+kill -0 "$bystander" || fail 'a program of somebody else was ended'
 echo 'ok   taken back at the end'
 echo ALL-OK
 GUEST

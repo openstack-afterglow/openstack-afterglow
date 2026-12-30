@@ -287,7 +287,7 @@
 	"resourceLimit.turnOn": "Bật giới hạn CPU và bộ nhớ",
 	"resourceLimit.save": "Lưu thay đổi",
 	"resourceLimit.turnOff": "Tắt giới hạn CPU và bộ nhớ",
-	"resourceLimit.confirm": "Các lượt đặt đang hoạt động cũng bị áp dụng từ lần kiểm tra tiếp theo. Không chương trình nào bị dừng ngay, nhưng có thể chạy chậm hơn, và chương trình vượt giới hạn bộ nhớ sau đó sẽ bị dừng. Tiếp tục?",
+	"resourceLimit.confirm": "Các lượt đặt đang hoạt động cũng bị áp dụng từ lần kiểm tra tiếp theo. Không chương trình nào bị dừng ngay, nhưng có thể chạy chậm hơn, và nếu sau đó lượt đặt vượt giới hạn bộ nhớ, chương trình của lượt đó sẽ bị dừng. Tiếp tục?",
 	"resourceLimit.saveError": "Không lưu được cài đặt giới hạn CPU và bộ nhớ.",
 	"resourceLimit.status": "Đã xác nhận {enforced} trong {active} lượt đặt đang hoạt động",
 	"resourceLimit.statusNone": "Hiện không có lượt đặt nào đang hoạt động.",

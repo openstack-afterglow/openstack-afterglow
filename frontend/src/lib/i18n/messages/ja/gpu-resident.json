@@ -287,7 +287,7 @@
 	"resourceLimit.turnOn": "CPU・メモリ制限を有効にする",
 	"resourceLimit.save": "変更を保存",
 	"resourceLimit.turnOff": "CPU・メモリ制限を無効にする",
-	"resourceLimit.confirm": "次回の確認から現在有効な予約にも適用されます。プログラムをすぐに終了することはありませんが、遅くなる場合があり、その後メモリ上限を超えたプログラムは終了します。続行しますか？",
+	"resourceLimit.confirm": "次回の確認から現在有効な予約にも適用されます。プログラムをすぐに終了することはありませんが、遅くなる場合があり、その後メモリ上限を超えると、その予約のプログラムが終了します。続行しますか？",
 	"resourceLimit.saveError": "CPU・メモリ制限の設定を保存できませんでした。",
 	"resourceLimit.status": "有効な予約 {active} 件中 {enforced} 件で確認済み",
 	"resourceLimit.statusNone": "現在有効な予約はありません。",

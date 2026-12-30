@@ -287,7 +287,7 @@
 	"resourceLimit.turnOn": "CPU·메모리 제한 켜기",
 	"resourceLimit.save": "변경 저장",
 	"resourceLimit.turnOff": "CPU·메모리 제한 끄기",
-	"resourceLimit.confirm": "현재 활성 예약에도 다음 점검부터 적용됩니다. 프로그램을 바로 종료하지는 않지만 느려질 수 있고, 이후 메모리 상한을 넘은 프로그램은 종료됩니다. 계속할까요?",
+	"resourceLimit.confirm": "현재 활성 예약에도 다음 점검부터 적용됩니다. 프로그램을 바로 종료하지는 않지만 느려질 수 있고, 이후 메모리 상한을 넘으면 그 예약의 프로그램이 종료됩니다. 계속할까요?",
 	"resourceLimit.saveError": "CPU·메모리 제한 설정을 저장하지 못했습니다.",
 	"resourceLimit.status": "활성 예약 {active}건 중 {enforced}건에서 확인됨",
 	"resourceLimit.statusNone": "지금 활성 예약이 없습니다.",

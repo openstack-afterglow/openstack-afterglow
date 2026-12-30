@@ -287,7 +287,7 @@
 	"resourceLimit.turnOn": "启用 CPU 和内存限制",
 	"resourceLimit.save": "保存更改",
 	"resourceLimit.turnOff": "关闭 CPU 和内存限制",
-	"resourceLimit.confirm": "从下次检查起也会应用于当前活跃的预订。不会立即终止程序，但程序可能变慢，之后超过内存上限的程序会被终止。是否继续？",
+	"resourceLimit.confirm": "从下次检查起也会应用于当前活跃的预订。不会立即终止程序，但程序可能变慢，之后若超过内存上限，该预订的程序会被终止。是否继续？",
 	"resourceLimit.saveError": "无法保存 CPU 和内存限制设置。",
 	"resourceLimit.status": "{active} 个活跃预订中有 {enforced} 个已确认",
 	"resourceLimit.statusNone": "目前没有活跃的预订。",

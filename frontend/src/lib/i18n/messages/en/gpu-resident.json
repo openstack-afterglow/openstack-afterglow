@@ -287,7 +287,7 @@
 	"resourceLimit.turnOn": "Turn on CPU and memory limits",
 	"resourceLimit.save": "Save changes",
 	"resourceLimit.turnOff": "Turn off CPU and memory limits",
-	"resourceLimit.confirm": "This also applies to active bookings from the next check. No program is ended at once, but programs may slow down, and a program that later exceeds the memory limit is ended. Continue?",
+	"resourceLimit.confirm": "This also applies to active bookings from the next check. No program is ended at once, but programs may slow down, and programs of a booking that later exceeds its memory limit are ended. Continue?",
 	"resourceLimit.saveError": "Could not save the CPU and memory limit setting.",
 	"resourceLimit.status": "Confirmed for {enforced} of {active} active bookings",
 	"resourceLimit.statusNone": "There are no active bookings now.",
