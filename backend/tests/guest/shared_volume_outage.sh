@@ -12,7 +12,7 @@
 # its journal, 24.04 (HZ=1000) before that, so only 22.04 shows the damage.
 #
 # SCRIPTS is a directory that this command, run in backend/, fills with the texts of gpu_shared_volume_guest.py:
-#   uv run python tests/guest/shared_volume_scripts.py SCRIPTS
+#   PYTHONPATH=. uv run python tests/guest/shared_volume_scripts.py SCRIPTS
 #
 # Needs Docker and a readable /dev/kvm; one run takes about 45 minutes, 8 GB of memory and 15 GB of disk. The cluster file
 # system runs only in the kernels of the virtual machines. Ceph runs in the container on 127.0.0.1 with its own keys and

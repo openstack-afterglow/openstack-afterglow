@@ -29,22 +29,22 @@ export const sharedStorage: Record<'ko' | 'en', TutorialPage[]> = {
 			{ id: 'cephfs', title: 'CephFS 파일 스토리지 쓰기', steps: [
 				{ title: '파일 스토리지를 만듭니다', text: ['프로토콜로 CephFS를 고르고 이름과 용량을 정합니다. 목록에 CephFS 유형이 없으면 관리자에게 문의하세요.'] },
 				{ title: '접근 규칙을 추가합니다', text: ['상세 화면에서 CephX 접근 규칙을 만들고 필요한 권한(읽기 또는 읽기·쓰기)만 줍니다. 표시된 키는 비밀번호처럼 보관하세요.'] },
-				{ title: '인스턴스마다 마운트합니다', text: ['아래 명령에서 주소와 경로는 상세 화면의 내보내기 경로로 바꿉니다. 키는 명령에 직접 적지 말고 파일로 전달합니다.'], code: [
+				{ title: '인스턴스마다 마운트합니다', text: ['아래 명령에서 주소와 경로는 상세 화면의 내보내기 경로로 바꿉니다. 키는 명령에 직접 적지 말고 파일로 전달합니다.'], command: { label: 'CephFS 마운트', code: [
 					'sudo apt-get install -y ceph-common',
 					'sudo install -m 0600 /dev/null /etc/ceph/share.key   # 편집기로 이 파일에 키를 넣습니다',
 					'sudo mkdir -p /mnt/share',
 					'sudo mount -t ceph <모니터 주소>:<경로> /mnt/share -o name=<접근 ID>,secretfile=/etc/ceph/share.key',
-				].join('\n') },
+				].join('\n') } },
 			] },
 			{ id: 'shared-volume', title: '예약에서 공유 볼륨 쓰기', steps: [
 				{ title: '관리자가 서버를 준비합니다', text: ['도메인 매니저가 상주 인스턴스 상세의 ‘공유 볼륨’에서 ‘인스턴스 준비’를 누릅니다. 커널을 바꿔야 하면 재시작 동의가 필요하고, 실행 중인 작업이 종료됩니다.'] },
 				{ title: '첫 번째 서버에서 볼륨을 만듭니다', text: ['예약이 진행 중일 때 이름과 용량을 정합니다. 새 볼륨은 자동으로 포맷되고 ~/data/<이름>에 마운트됩니다.'] },
 				{ title: '다른 서버에서 연결합니다', text: ['그 서버에도 내 예약이 진행 중이어야 합니다. 같은 볼륨의 ‘이 인스턴스에 연결’을 누르고 준비될 때까지 기다립니다.'] },
-				{ title: '서버마다 다른 파일에 씁니다', text: ['같은 파일에 함께 써야 한다면 flock으로 잠급니다. 잠그지 않으면 내용이 사라집니다.'], code: [
+				{ title: '서버마다 다른 파일에 씁니다', text: ['같은 파일에 함께 써야 한다면 flock으로 잠급니다. 잠그지 않으면 내용이 사라집니다.'], command: { label: '서버마다 다른 파일에 쓰기', code: [
 					'python train.py > ~/data/<이름>/train-$(hostname).log',
 					'cd ~/data/<이름> && touch result.lock',
 					'flock result.lock sh -c \'echo "$(hostname) done" >> result.txt\'',
-				].join('\n') },
+				].join('\n') } },
 			] },
 			{ id: 'cleanup', title: '정리하기', paragraphs: ['열린 파일을 닫고 연결을 해제합니다. 예약이 끝나면 공유 볼륨은 자동으로 마운트 해제됩니다. 사본, 공유 볼륨, 파일 스토리지는 삭제할 때까지 쿼터를 사용합니다. 삭제한 데이터는 되돌릴 수 없습니다.'] },
 		] },
@@ -95,22 +95,22 @@ export const sharedStorage: Record<'ko' | 'en', TutorialPage[]> = {
 			{ id: 'cephfs', title: 'Use CephFS file storage', steps: [
 				{ title: 'Create the file storage', text: ['Choose CephFS as the protocol and set a name and size. If no CephFS type is listed, ask your administrator.'] },
 				{ title: 'Add an access rule', text: ['Create a CephX access rule on the detail page and grant only what is needed: read, or read and write. Keep the key like a password.'] },
-				{ title: 'Mount it on every instance', text: ['Replace the address and path with the export path from the detail page. Pass the key in a file, not on the command line.'], code: [
+				{ title: 'Mount it on every instance', text: ['Replace the address and path with the export path from the detail page. Pass the key in a file, not on the command line.'], command: { label: 'Mount CephFS', code: [
 					'sudo apt-get install -y ceph-common',
 					'sudo install -m 0600 /dev/null /etc/ceph/share.key   # put the key into this file with an editor',
 					'sudo mkdir -p /mnt/share',
 					'sudo mount -t ceph <monitor addresses>:<path> /mnt/share -o name=<access ID>,secretfile=/etc/ceph/share.key',
-				].join('\n') },
+				].join('\n') } },
 			] },
 			{ id: 'shared-volume', title: 'Use a shared volume in bookings', steps: [
 				{ title: 'A manager prepares the servers', text: ['A domain manager presses "Prepare instance" under "Shared volumes" on the resident instance page. If the kernel has to change, the manager must agree to a restart, which ends running jobs.'] },
 				{ title: 'Create the volume on the first server', text: ['During your booking, set a name and size. The new volume is formatted and mounted at ~/data/<name> automatically.'] },
 				{ title: 'Connect it on the other servers', text: ['You need a running booking there too. Press "Attach to this instance" on the same volume and wait until it is ready.'] },
-				{ title: 'Write to a different file on every server', text: ['If you must write to the same file, lock it with flock. Without a lock, contents get lost.'], code: [
+				{ title: 'Write to a different file on every server', text: ['If you must write to the same file, lock it with flock. Without a lock, contents get lost.'], command: { label: 'Write to separate files', code: [
 					'python train.py > ~/data/<name>/train-$(hostname).log',
 					'cd ~/data/<name> && touch result.lock',
 					'flock result.lock sh -c \'echo "$(hostname) done" >> result.txt\'',
-				].join('\n') },
+				].join('\n') } },
 			] },
 			{ id: 'cleanup', title: 'Clean up', paragraphs: ['Close open files and disconnect. A shared volume is unmounted automatically at the end of the booking. Copies, shared volumes and file storage use quota until you delete them. Deleted data cannot be recovered.'] },
 		] },
