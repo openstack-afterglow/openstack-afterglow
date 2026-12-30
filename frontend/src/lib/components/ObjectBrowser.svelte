@@ -95,6 +95,7 @@
 
 	const ar = createAutoRefresh(
 		() => {
+			void s.loadContainerMeta();
 			if (s.loading) return;
 			return mode === 'user' ? s.refreshAll({ silent: true }) : s.load({ silent: true });
 		},
@@ -103,10 +104,9 @@
 
 	function onManualRefresh() {
 		const experience = beginExperienceAction('object_storage', 'refresh', 'resource.list');
-		if (mode === 'user') {
-			s.refreshAll({ experience });
-			s.loadContainerMeta(experience);
-		} else s.load({ experience });
+		void s.loadContainerMeta(experience);
+		if (mode === 'user') void s.refreshAll({ experience });
+		else void s.load({ experience });
 	}
 
 	function onUploadSuccess() {
@@ -163,7 +163,7 @@
 
 <ObjectDragOverlay />
 
-<PageShell class={mode === 'user' ? 'bulk-selection-page space-y-4' : 'space-y-4'}>
+<PageShell class={mode === 'user' ? 'bulk-selection-page space-y-2' : 'space-y-2'}>
 	<ObjectBrowserHeader />
 	<Tabs
 		id="object-browser-tabs"
@@ -181,7 +181,7 @@
 
 	{#if showTrash}
 		<div id="object-trash-panel" role="tabpanel" aria-labelledby="object-browser-tabs-trash" tabindex="0">
-		<ObjectTrashView {containerName} {token} {projectId} selectionEnabled={mode === 'user'} />
+		<ObjectTrashView {containerName} {token} {projectId} ownerKey={sourceOwner} selectionEnabled={mode === 'user'} />
 		</div>
 	{:else}
 		<div id="object-files-panel" role="tabpanel" aria-labelledby="object-browser-tabs-files" tabindex="0">

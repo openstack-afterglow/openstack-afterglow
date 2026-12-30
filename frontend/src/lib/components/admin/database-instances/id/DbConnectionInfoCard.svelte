@@ -38,9 +38,9 @@
 <div class="bg-surface-base border border-line rounded-xl p-4 mb-4">
 	<h2 class="text-sm font-semibold text-ink-0 mb-3">{tr('connection.title')}</h2>
 	<div class="space-y-2 text-sm">
-		<div class="flex gap-4">
-			<div><div class="text-ink-2 text-xs mb-0.5">{tr('labels.host')}</div><div class="text-ink-0 font-mono">{instance.ip || instance.hostname || '-'}</div></div>
-			<div><div class="text-ink-2 text-xs mb-0.5">{tr('labels.port')}</div><div class="text-ink-0 font-mono">{dbPort}</div></div>
+		<div class="flex flex-wrap gap-4">
+			<div><div class="text-ink-2 text-xs mb-0.5">{tr('labels.host')}</div><div class="break-all text-ink-0 font-mono">{instance.ip || instance.hostname || '-'}</div></div>
+			<div><div class="text-ink-2 text-xs mb-0.5">{tr('labels.port')}</div><div class="break-all text-ink-0 font-mono">{dbPort}</div></div>
 		</div>
 		{#if connectCmd}
 			<div>
@@ -51,7 +51,7 @@
 		{#if rootInfo}
 			<div class="bg-amber-950/30 border border-action-warm rounded-lg px-3 py-2">
 				<div class="text-warm-text text-xs font-medium mb-1">{tr('connection.rootAccount')}</div>
-				<div class="font-mono text-xs text-ink-0">{tr('connection.credentials', { name: rootInfo.name, password: rootInfo.password })}</div>
+				<div class="break-all font-mono text-xs text-ink-0">{tr('connection.credentials', { name: rootInfo.name, password: rootInfo.password })}</div>
 			</div>
 		{:else if canMutate}
 			<button onclick={onEnableRoot} disabled={enablingRoot}

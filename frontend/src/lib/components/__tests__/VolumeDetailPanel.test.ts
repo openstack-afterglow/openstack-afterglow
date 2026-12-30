@@ -86,6 +86,23 @@ describe('VolumeDetailPanel', () => {
 		expect(mocks.get).toHaveBeenCalledWith('/api/v1/instances/server-a', 'token', 'project-a');
 	});
 
+	it('renders the volume while snapshots are pending and retains snapshots on failure', async () => {
+		betaFeatures.set({ ...DEFAULT_BETA_FEATURES, volumeSnapshots: true });
+		const pending = Promise.withResolvers<unknown[]>();
+		mocks.get.mockImplementation((path: string) => path.startsWith('/api/v1/volume-snapshots')
+			? pending.promise : Promise.resolve(attachedVolume({ attachments: [] })));
+		const view = render(VolumeDetailPanel, { props: { volumeId: 'vol-1', refreshKey: 0 } });
+		await screen.findByRole('heading', { name: 'data-disk' });
+		pending.resolve([{ id: 'snapshot-1', name: 'snapshot-before-refresh', status: 'available', size: 20 }]);
+		await screen.findByText('snapshot-before-refresh');
+		mocks.get.mockImplementation((path: string) => path.startsWith('/api/v1/volume-snapshots')
+			? Promise.reject(new ApiError(503, 'snapshot temporarily unavailable')) : Promise.resolve(attachedVolume({ name: 'updated-volume', attachments: [] })));
+		await view.rerender({ volumeId: 'vol-1', refreshKey: 1 });
+		await screen.findByRole('heading', { name: 'updated-volume' });
+		await screen.findByText('snapshot temporarily unavailable');
+		expect(screen.getByText('snapshot-before-refresh')).toBeTruthy();
+	});
+
 	it('keeps loaded details visible when a background refresh fails', async () => {
 		const volume = attachedVolume({ attachments: [{ server_id: 'server-a' }] });
 		routeGets(volume, { 'server-a': 'web-01' });

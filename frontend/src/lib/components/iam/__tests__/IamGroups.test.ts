@@ -103,6 +103,23 @@ describe('domain manager group table', () => {
 		expect(screen.getByText(t('saved'))).toBeTruthy();
 	});
 
+	it('shows group members before the add-candidate directory settles', async () => {
+		const directory = Promise.withResolvers<{ items: IamUser[] }>();
+		api.get.mockImplementation(async (path: string) => path.endsWith('/iam/users') ? directory.promise : fixture(path));
+		render(IamGroups, { session, onDenied: vi.fn() });
+		await screen.findByText('Team', { selector: 'span' });
+		await fireEvent.click(within(row('Team')).getByRole('button', { name: t('members') }));
+		const panel = within(slideOver());
+		const member = (await panel.findByText('Alice')).closest('tr')!;
+		const table = member.closest('table')!;
+		expect([...table.rows[0].cells].map(cell => cell.textContent)).toEqual([t('user'), t('email'), t('actions')]);
+		expect(member.cells[1].textContent).toBe(alice.email);
+		expect((panel.getByRole('combobox') as HTMLSelectElement).disabled).toBe(true);
+		directory.reject(new ApiError(503, 'directory unavailable'));
+		await panel.findByRole('alert');
+		expect(panel.getByText('Alice')).toBeTruthy();
+	});
+
 	it('adds and removes members from the members slide-in', async () => {
 		api.put.mockImplementation(async () => { members = [alice, { ...bob, identity_read_only: false }]; });
 		api.delete.mockImplementation(async () => { members = [{ ...bob, identity_read_only: false }]; });

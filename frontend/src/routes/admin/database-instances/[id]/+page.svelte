@@ -6,6 +6,8 @@
 	import { auth } from '$lib/stores/auth';
 	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 	import { createAdminDatabaseInstanceDetailController } from '$lib/stores/adminDatabaseInstanceDetailController.svelte';
+	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
+	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import DbInstanceHeader from '$lib/components/admin/database-instances/id/DbInstanceHeader.svelte';
@@ -28,6 +30,11 @@
 		owner: () => $authDisplayContext.key,
 	});
 
+	function refreshDetail() {
+		void ctrl.loadInstance();
+		void ctrl.loadTab(active);
+	}
+	const refresh = createAutoRefresh(refreshDetail, { storageKey: 'admin-db-detail', invokeOnMount: false, defaultInterval: 30 });
 	ctrl.watchStatus();
 	$effect(() => {
 		void $authDisplayContext.key;
@@ -35,44 +42,44 @@
 	});
 	$effect(() => {
 		const tab = active;
-		if (instanceId && ctrl.instance?.id === instanceId) {
+		void $authDisplayContext.key;
+		if (instanceId) {
 			untrack(() => { void ctrl.loadTab(tab); });
 		}
 	});
 </script>
 
 <PageShell>
-	<div class="flex items-center gap-2 mb-2">
-		<a href="/admin/database-instances" class="text-ink-2 hover:text-ink-2 text-sm">{tr('instances.title')}</a>
-		<span class="text-ink-2">/</span>
-		<span class="text-ink-0 text-sm font-medium">{ctrl.instance?.name ?? page.params.id?.slice(0, 8)}</span>
+	<div class="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
+		<div class="min-w-0">
+			<a href="/admin/database-instances" class="text-ink-2 text-xs hover:underline">{tr('instances.title')}</a>
+			<DbInstanceHeader instance={ctrl.instance} fallbackName={instanceId ?? ''} />
+		</div>
+		<AutoRefreshControl bind:active={refresh.active} bind:intervalSeconds={refresh.intervalSeconds} intervalOptions={refresh.intervalOptions} onManualRefresh={refreshDetail} />
 	</div>
+	{#if ctrl.loadError && (ctrl.instance || !['overview', 'connection'].includes(active))}<p role="alert" class="text-state-danger-text text-sm break-words">{ctrl.loadError}</p>{/if}
 
-	{#if ctrl.loading}
-		<LoadingState variant="surface" />
-	{:else if ctrl.loadError}
-		<div role="alert" class="text-state-danger-text text-sm">{ctrl.loadError}</div>
-	{:else if !ctrl.instance}
-		<div class="text-ink-2 text-sm">{tr('instance.notFound')}</div>
-	{:else}
-		<DbInstanceHeader instance={ctrl.instance} />
-
-		<DbDetailTabs {active} onselect={(tab) => void goto(detailTabUrl(page.url, tab), { reset: false })}>
+		<DbDetailTabs {active} compactMobile onselect={(tab) => void goto(detailTabUrl(page.url, tab), { reset: false })}>
 			{#snippet children(tab)}
-				{#if !ctrl.instance || ctrl.tabLoading}
-					<LoadingState variant="surface" />
-				{:else if tab === 'overview'}
+				{#if (tab === 'overview' || tab === 'connection') && !ctrl.instance}
+					<div class="rounded-xl border border-line bg-surface-base p-4">
+						{#if ctrl.loading}<LoadingState variant="section" />
+						{:else if ctrl.loadError}<p role="alert" class="text-state-danger-text text-sm">{ctrl.loadError}</p>
+						{:else}<p class="text-ink-2 text-sm">{tr('instance.notFound')}</p>{/if}
+					</div>
+				{:else if tab === 'overview' && ctrl.instance}
 					<DbInstanceMetaGrid instance={ctrl.instance} />
 					{#if ctrl.canMutate}
 						<Button variant="danger-outline" size="sm" onclick={ctrl.deleteInstance} disabled={ctrl.deleting}>
 							{#if ctrl.deleting}<span class="inline-flex items-center gap-2" role="status"><LoadingState variant="control" label="" aria-hidden="true" /><span>{tr('state.deleting')}</span></span>{:else}{tr('actions.deleteInstance')}{/if}
 						</Button>
 					{/if}
-				{:else if tab === 'connection'}
+				{:else if tab === 'connection' && ctrl.instance}
 					<DbConnectionInfoCard instance={ctrl.instance} rootInfo={ctrl.rootInfo} enablingRoot={ctrl.enablingRoot} canMutate={ctrl.canMutate} onEnableRoot={ctrl.enableRoot} />
 				{:else if tab === 'databases'}
 					<DbDatabasesSection
 						databases={ctrl.databases}
+						loading={ctrl.isTabLoading('databases')}
 						canMutate={ctrl.canMutate}
 						loadError={ctrl.databasesReadError}
 						deletingDb={ctrl.deletingDb}
@@ -84,6 +91,7 @@
 				{:else if tab === 'users'}
 					<DbUsersSection
 						users={ctrl.users}
+						loading={ctrl.isTabLoading('users')}
 						canMutate={ctrl.canMutate}
 						loadError={ctrl.usersReadError}
 						deletingUser={ctrl.deletingUser}
@@ -92,9 +100,10 @@
 						onAdd={ctrl.createUser}
 						onDelete={ctrl.deleteUser}
 					/>
-				{:else}
+				{:else if tab === 'backups'}
 					<DbBackupsSection
 						backups={ctrl.backups}
+						loading={ctrl.isTabLoading('backups')}
 						canMutate={ctrl.canMutate}
 						loadError={ctrl.backupsReadError}
 						deletingBackup={ctrl.deletingBackup}
@@ -108,5 +117,4 @@
 				{/if}
 			{/snippet}
 		</DbDetailTabs>
-	{/if}
 </PageShell>

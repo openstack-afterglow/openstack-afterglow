@@ -253,6 +253,8 @@ describe('ObjectBrowser failed read boundaries', () => {
 		render(ObjectBrowser, { mode: 'user', containerName: 'private-bucket', token: 'token-a', projectId: 'project-a' });
 		await screen.findByRole('alert');
 		expect(screen.queryByText('오브젝트가 없습니다')).toBeNull();
+		expect(screen.queryByRole('searchbox')).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: '파일 필터...' }));
 		const filter = screen.getByRole('searchbox');
 		await fireEvent.input(filter, { target: { value: 'PRIVATE_FILTER_CANARY' } });
 		await fireEvent.click(screen.getByRole('button', { name: '지금 새로고침' }));
@@ -282,6 +284,8 @@ describe('ObjectBrowser failed read boundaries', () => {
 	it('retains the valid same-owner row and filter when a later read fails', async () => {
 		render(ObjectBrowser, { mode: 'user', containerName: 'private-bucket', token: 'token-a', projectId: 'project-a' });
 		await screen.findByRole('button', { name: '파일 retained.bin' });
+		expect(screen.queryByRole('searchbox')).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: '파일 필터...' }));
 		const filter = screen.getByRole('searchbox');
 		await fireEvent.input(filter, { target: { value: 'retained' } });
 		failListing = true;
@@ -336,6 +340,8 @@ describe('ObjectBrowser failed read boundaries', () => {
 		const props = { mode: 'user' as const, containerName: 'private-bucket', token: 'token-a', projectId: 'project-a' };
 		const view = render(ObjectBrowser, props);
 		await screen.findByRole('button', { name: '파일 retained.bin' });
+		expect(screen.queryByRole('searchbox')).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: '파일 필터...' }));
 		const filter = screen.getByRole('searchbox');
 		await fireEvent.input(filter, { target: { value: 'retained' } });
 		await fireEvent.click(screen.getByRole('button', { name: '지금 새로고침' }));

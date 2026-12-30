@@ -25,6 +25,7 @@
 		onRestore,
 		canMutate = true,
 		loadError = '',
+		loading = false,
 	}: {
 		backups: DbBackup[];
 		deletingBackup: string | null;
@@ -36,6 +37,7 @@
 		onRestore: (id: string) => Promise<void>;
 		canMutate?: boolean;
 		loadError?: string;
+		loading?: boolean;
 	} = $props();
 
 	let showForm = $state(false);
@@ -90,7 +92,9 @@
 		<TableControls {view} id="admin-database-backups-search" label={tc('table.search')} bind:search class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
 	{#snippet backupState()}
-		{#if loadError}
+		{#if loading}
+			<LoadingState variant="surface" />
+		{:else if loadError}
 			<p role="alert" class="text-state-danger-text text-sm">{loadError}</p>
 		{:else}
 			<div class="text-ink-2 text-xs">{backups.length ? tc('table.noMatches') : tr('backups.empty')}</div>
@@ -98,7 +102,7 @@
 	{/snippet}
 		<ResponsiveTable>
 			{#snippet cards()}
-				{#if loadError || view.rows.length === 0}{@render backupState()}{/if}
+				{#if loading || loadError || view.rows.length === 0}{@render backupState()}{/if}
 				{#each view.rows as b (b.id)}
 					<CompactResourceCard>
 						<div class="flex items-start justify-between gap-2"><h3 class="break-all font-medium text-ink-0">{b.name}</h3><StatusChip status={b.status} /></div><p class="text-xs text-ink-2">{b.size === null || b.size === undefined ? '-' : `${b.size} GB`} · {b.created_at?.slice(0, 10) ?? '-'}</p>
@@ -107,7 +111,7 @@
 					</CompactResourceCard>
 				{/each}
 			{/snippet}
-		<table class="w-full text-sm">
+		<table class="w-full table-fixed text-sm [overflow-wrap:anywhere]">
 			<thead>
 				<tr class="text-ink-2 text-xs">
 					<TableColumnHeader {view} columnKey="name" />
@@ -118,18 +122,18 @@
 				</tr>
 			</thead>
 			<tbody>
-				{#if loadError || view.rows.length === 0}
+				{#if loading || loadError || view.rows.length === 0}
 					<TablePlaceholderRow colspan={5}>{@render backupState()}</TablePlaceholderRow>
 				{/if}
 				{#each view.rows as b (b.id)}
 					<tr class="border-t border-line/50" in:rowEnter out:rowExit use:rowChanged={b}>
 						<td class="py-2 text-ink-0">{b.name}</td>
 						<td class="py-2 text-ink-2 text-xs">{b.status}</td>
-						<td class="py-2 text-ink-2 text-xs">{b.size ? `${b.size} GB` : '-'}</td>
+						<td class="py-2 text-ink-2 text-xs">{b.size == null ? '-' : `${b.size} GB`}</td>
 						<td class="py-2 text-ink-2 text-xs">{b.created_at ? b.created_at.slice(0, 10) : '-'}</td>
 						<td class="py-2 text-right">
 							{#if canMutate}
-							<div class="flex justify-end gap-1">
+							<div class="flex flex-wrap justify-end gap-1">
 								<button onclick={() => onRestore(b.id)} disabled={restoringBackup === b.id}
 									class="text-warm-text hover:text-warm-text-hover disabled:text-ink-3 text-xs px-2 py-0.5 rounded border border-action-warm hover:border-action-warm transition-colors">
 									{#if restoringBackup === b.id}<span class="inline-flex items-center gap-2" role="status"><LoadingState variant="control" label="" aria-hidden="true" /><span>{tr('state.restoring')}</span></span>{:else}{tr('actions.restore')}{/if}

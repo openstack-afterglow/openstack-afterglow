@@ -20,6 +20,7 @@
 		onDelete,
 		canMutate = true,
 		loadError = '',
+		loading = false,
 	}: {
 		users: DbUser[];
 		deletingUser: string | null;
@@ -29,6 +30,7 @@
 		onDelete: (name: string) => Promise<void>;
 		canMutate?: boolean;
 		loadError?: string;
+		loading?: boolean;
 	} = $props();
 
 	let showForm = $state(false);
@@ -82,11 +84,12 @@
 	<div class="mb-3 space-y-3">
 		<TableControls {view} id="admin-database-users-search" label={tc('table.search')} bind:search class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
-	{#if loadError}
-		<p role="alert" class="text-state-danger-text text-sm">{loadError}</p>
-	{:else if view.rows.length === 0}
+	{#if loadError}<p role="alert" class="text-state-danger-text text-sm">{loadError}</p>{/if}
+	{#if loading}
+		<LoadingState variant="surface" />
+	{:else if view.rows.length === 0 && !loadError}
 		<div class="text-ink-2 text-xs">{users.length ? tc('table.noMatches') : tr('users.empty')}</div>
-	{:else}
+	{:else if view.rows.length > 0}
 		<ResponsiveTable>
 			{#snippet cards()}
 				{#each view.rows as u}

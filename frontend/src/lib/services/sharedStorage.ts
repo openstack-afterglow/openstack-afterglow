@@ -26,6 +26,7 @@ export const sharedStorage: Record<'ko' | 'en', TutorialPage[]> = {
 				{ title: '서버 수만큼 복제합니다', text: ['볼륨 화면에서 원본의 작업 메뉴를 열고 ‘복제’를 누릅니다. 사본마다 용량 쿼터를 사용합니다.'] },
 				{ title: '사본을 하나씩 연결합니다', text: ['인스턴스에는 볼륨 상세에서 연결합니다. 진행 중인 예약에서는 ‘볼륨 연결’에서 원본을 고르고 ‘복제본을 만들어 연결’을 선택하면 복제와 연결을 이어서 합니다.'] },
 			] },
+			{ id: 'verify-clone', title: '사본과 연결 상태 확인하기', paragraphs: ['볼륨 화면에서 새 볼륨과 연결 대상을 확인합니다. 예약 화면에서 연결이 실패하면 복제를 다시 요청하기 전에 사본이 이미 생겼는지 확인하세요. 기존 사본을 연결하거나 필요 없는 사본을 삭제해 쿼터를 돌려받을 수 있습니다. 사본의 데이터가 필요하면 포맷하지 마세요.'] },
 			{ id: 'cephfs', title: 'CephFS 파일 스토리지 쓰기', steps: [
 				{ title: '파일 스토리지를 만듭니다', text: ['프로토콜로 CephFS를 고르고 이름과 용량을 정합니다. 목록에 CephFS 유형이 없으면 관리자에게 문의하세요.'] },
 				{ title: '접근 규칙을 추가합니다', text: ['상세 화면에서 CephX 접근 규칙을 만들고 필요한 권한(읽기 또는 읽기·쓰기)만 줍니다. 표시된 키는 비밀번호처럼 보관하세요.'] },
@@ -92,6 +93,7 @@ export const sharedStorage: Record<'ko' | 'en', TutorialPage[]> = {
 				{ title: 'Make one clone per server', text: ['On the Volumes page open the action menu of the original and choose Clone. Every copy uses capacity quota.'] },
 				{ title: 'Attach the copies one by one', text: ['Attach a copy to an instance on the volume detail page. In a running booking choose "Attach a volume", pick the original and select "Make a copy and attach it": both steps then run in a row.'] },
 			] },
+			{ id: 'verify-clone', title: 'Verify the copy and attachment', paragraphs: ['Check the new volume and its attachment in Volumes. If the booking shows an attachment failure, check whether the copy already exists before cloning again. Attach an existing copy or delete the unused copy to free quota. Do not format a copy if you need its data.'] },
 			{ id: 'cephfs', title: 'Use CephFS file storage', steps: [
 				{ title: 'Create the file storage', text: ['Choose CephFS as the protocol and set a name and size. If no CephFS type is listed, ask your administrator.'] },
 				{ title: 'Add an access rule', text: ['Create a CephX access rule on the detail page and grant only what is needed: read, or read and write. Keep the key like a password.'] },
