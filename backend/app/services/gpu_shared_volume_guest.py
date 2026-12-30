@@ -4,9 +4,11 @@ docs/adr/0002-shared-volume-file-system.md explains the choices and what the lab
 """
 
 import shlex
+from pathlib import Path
 from uuid import UUID, uuid5
 
-from app.services import gpu_access, gpu_resident_capabilities, gpu_resident_ssh
+from app.services import gpu_access, gpu_resident_capabilities, gpu_resident_ssh, gpu_shared_volume_guard
+from app.services.gpu_shared_volume_fence import HOLD_AFTER, MAX_REPORT, Report, parse_report
 from app.services.gpu_resident_volume_guest import FIND_DISK, HOME_LINK, LAUNCH
 
 # 901 intervals of 2 s: a member restarts itself only after 30 minutes without storage or contact, and the others
@@ -14,6 +16,7 @@ from app.services.gpu_resident_volume_guest import FIND_DISK, HOME_LINK, LAUNCH
 THRESHOLD = 901
 CLUSTER = "afterglow"
 MAX_MEMBERS = 8
+GUARD_SOURCE = Path(gpu_shared_volume_guard.__file__).read_text(encoding="utf-8")
 
 # Whether the list of members and the firewall table are exactly what Afterglow writes. Releases before the records below
 # /var/lib/afterglow-shared-volumes left no other evidence, and neither does an interruption before a record is saved.
@@ -55,12 +58,12 @@ running=$(uname -r)
 apt=(apt-get -y -q --no-install-recommends -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confold)
 has_module() { modinfo -k "$1" ocfs2 >/dev/null 2>&1 && modinfo -k "$1" ocfs2_stack_o2cb >/dev/null 2>&1; }
 available() { [[ $(apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ {print $2}') =~ ^[0-9] ]]; }
-if has_module "$running" && command -v mkfs.ocfs2 debugfs.ocfs2 setfacl nft >/dev/null; then
+if has_module "$running" && command -v mkfs.ocfs2 debugfs.ocfs2 setfacl nft dmsetup python3 >/dev/null; then
     rm -f -- "$state/boot"
     exit 0
 fi
 "${apt[@]}" update || exit 82
-"${apt[@]}" install ocfs2-tools acl nftables kmod || exit 82
+"${apt[@]}" install ocfs2-tools acl nftables kmod dmsetup python3-minimal || exit 82
 if has_module "$running"; then exit 0; fi
 if available "linux-modules-extra-$running"; then
     "${apt[@]}" install "linux-modules-extra-$running" || exit 82
@@ -111,11 +114,51 @@ if [ -n "$(findmnt -rn -t ocfs2)" ]; then exit 75; fi
 systemd-run --quiet --collect --on-active=2 systemctl reboot
 """
 
+# The guard of a mounted volume; see gpu_shared_volume_guard.py. Everything lives in /run: a restarted machine has neither
+# a mount nor a guard. The unit starts again after a crash and is the last program that the kernel kills for memory.
+GUARD = r"""guards=/run/afterglow-shared-volumes
+start_guard() { # member
+    local unit=afterglow-shared-guard-$1
+    systemctl is-active --quiet "$unit" && return 0
+    systemctl reset-failed "$unit" 2>/dev/null || :
+    mapfile -d '' -t words < "$guards/$1.args"
+    systemd-run --quiet --collect --unit "$unit" --property=Restart=always --property=RestartSec=1 \
+        --property=StartLimitIntervalSec=0 --property=OOMScoreAdjust=-1000 --property=Nice=-10 \
+        /usr/bin/python3 -I "$guards/$1.py" "${words[@]}"
+}
+"""
+
+REPORT = (
+    r"""set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+umask 077
+member=$1 uuid=$2 path=$3 confirmed=$4
+[[ $member =~ ^[a-f0-9-]{36}$ && $uuid =~ ^[a-f0-9-]{36}$ && $confirmed =~ ^[0-9a-f:,-]{1,4096}$ ]]
+"""
+    + GUARD
+    + r"""
+# Only memory is read here: with the storage away this must still answer.
+region=$(find /sys/kernel/config/cluster/afterglow/heartbeat -mindepth 1 -maxdepth 1 -type d -iname "${uuid//-/}" -print -quit 2>/dev/null || :)
+if ! awk -v p="$path" '$5==p {found=1} END {exit !found}' /proc/self/mountinfo && [[ ! $region ]]; then
+    echo '{"mounted": false}'
+    exit 0
+fi
+guard=null
+if [[ -f $guards/$member.args ]]; then
+    printf %s "$confirmed" > "$guards/$member.confirmed.new"
+    mv -fT -- "$guards/$member.confirmed.new" "$guards/$member.confirmed"
+    if start_guard "$member" && [[ -s $guards/$member.json ]]; then guard=$(<"$guards/$member.json"); fi
+fi
+printf '{"mounted": true, "now": %s, "guard": %s}\n' "$(python3 -Ic 'import time; print(time.monotonic())')" "$guard"
+"""
+)
+
 SCRIPT = (
     r"""set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 umask 077
 action=$1 table=$2 self=$3 user=$4 member=$5 leaf=$6 serial=$7 uuid=$8 size=$9
+confirmed=${10:--} hold=${11:-0} guard_source=${12:-}
 [[ $action =~ ^(nodes|format|mount|unmount|status)$ && $self =~ ^[0-9]{1,3}$ ]]
 [[ $table =~ ^[0-9]{1,9}:[0-9]{1,3}=[0-9.]{7,15}(,[0-9]{1,3}=[0-9.]{7,15})*$ ]]
 generation=${table%%:*} table=${table#*:}
@@ -141,7 +184,7 @@ apply_nodes() {
     # A job that started late must not bring back an older list and drop a member that has joined since.
     local seen=/run/afterglow-shared-volumes.generation
     if [[ -f $seen ]] && (( $(<"$seen") > generation )); then exit 76; fi
-    modinfo ocfs2 >/dev/null 2>&1 && command -v mkfs.ocfs2 debugfs.ocfs2 setfacl nft >/dev/null || exit 89
+    modinfo ocfs2 >/dev/null 2>&1 && command -v mkfs.ocfs2 debugfs.ocfs2 setfacl nft dmsetup python3 >/dev/null || exit 89
     modprobe -a configfs ocfs2_nodemanager ocfs2_stack_o2cb ocfs2 || exit 89
     mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config
     [[ $(</sys/fs/ocfs2/cluster_stack) == o2cb ]] || echo o2cb > /sys/fs/ocfs2/cluster_stack
@@ -245,7 +288,11 @@ path=$wrapper/$leaf
 """
     + HOME_LINK
     + FIND_DISK
+    + GUARD
     + r"""
+# The file system sits on a linear device over the disk, so that the guard can stop it without touching the disk.
+name=afterglow-shared-$member
+[[ $confirmed =~ ^[0-9a-f:,-]{1,4096}$ && $hold =~ ^[0-9]{1,5}$ ]]
 mounts=$(findmnt -rno MAJ:MIN,TARGET)
 actual=$(awk -v p="$path" '$2==p {print $1}' <<<"$mounts")
 if [[ $action == status ]]; then
@@ -261,6 +308,12 @@ if [[ $action == unmount ]]; then
             exit 77
         fi
     fi
+    systemctl stop "afterglow-shared-guard-$member" 2>/dev/null || :
+    rm -f -- "$guards/$member".*
+    if [[ -b /dev/mapper/$name ]]; then
+        dmsetup resume "$name"
+        dmsetup remove --retry "$name"
+    fi
     if [[ -d $path && ! -L $path ]]; then rmdir -- "$path"; fi
     if [[ -d $wrapper && ! -L $wrapper ]]; then rmdir -- "$wrapper"; fi
     if id -u -- "$user" >/dev/null 2>&1; then home_link remove "$leaf" "$path" || :; fi
@@ -270,7 +323,9 @@ if (( ${#disks[@]} == 0 )); then exit 76; fi
 [[ ${#disks[@]} == 1 ]] || exit 77
 for disk in "${!disks[@]}"; do [[ -b $disk ]]; done
 dev=$(lsblk -dnro MAJ:MIN -- "$disk")
-[[ $dev =~ ^[0-9]+:[0-9]+$ && ( ! $actual || $actual == "$dev" ) ]]
+mapped=''
+if [[ -b /dev/mapper/$name ]]; then mapped=$(lsblk -dnro MAJ:MIN -- "/dev/mapper/$name"); fi
+[[ $dev =~ ^[0-9]+:[0-9]+$ && ( ! $actual || $actual == "$dev" || $actual == "$mapped" ) ]]
 awk -v d="$dev" -v p="$path" '$1==d && $2!=p {exit 1}' <<<"$mounts" || exit 77
 ours() { # The whole disk is the one file system that Afterglow made for this volume.
     local info
@@ -315,11 +370,16 @@ if [[ ! $actual ]]; then
     root_dir "$path"
     # The kernel silently ignores a node that it does not know. Mounting next to one would recover a journal
     # that is in use. Compare two readings of the on-disk heartbeat and refuse any unknown live node, and our own number.
-    beats() { debugfs.ocfs2 -n -R hb -- "$disk" 2>/dev/null | awk '$1 ~ /^[0-9]+:$/ {print $2, $3}'; }
+    beats() { debugfs.ocfs2 -n -R hb -- "$disk" 2>/dev/null | awk '$1 ~ /^[0-9]+:$/ {print $2, $3, $4}'; }
     active=$(find "$config/$cluster/heartbeat" -mindepth 1 -maxdepth 1 -type d -iname "${uuid//-/}" -print -quit)
     if [[ ! $active ]]; then
         before=$(beats)
         sleep 5
+        # Mounting recovers the journals of silent members at once. One that nobody confirmed may still write.
+        while read -r number _ generation; do
+            [[ $number && $number != "$self" && ! $generation =~ ^0*$ ]] || continue
+            [[ ,$confirmed, == *",$number:${generation,,},"* ]] || exit 95
+        done < <(comm -12 <(sort <<<"$before") <(beats | sort))
         while read -r number _; do
             [[ $number ]] || continue
             [[ $number != "$self" && ,$table == *",$number="* ]] || exit 90
@@ -331,7 +391,11 @@ if [[ ! $actual ]]; then
     fi
     note="afterglow-shared-volumes: mount $member $$-$RANDOM"
     echo "$note" > /dev/kmsg
-    if ! mount -t ocfs2 -o nosuid,nodev,noatime,acl -- "$disk" "$path"; then
+    if [[ $mapped ]]; then dmsetup remove --retry "$name"; fi # Left by an interrupted mount.
+    dmsetup create "$name" --table "0 $(blockdev --getsz "$disk") linear $disk 0"
+    mapped=$(lsblk -dnro MAJ:MIN -- "/dev/mapper/$name")
+    if ! mount -t ocfs2 -o nosuid,nodev,noatime,acl -- "/dev/mapper/$name" "$path"; then
+        dmsetup remove --retry "$name" || :
         # Only the kernel knows why. Its messages stay on this machine; the exit status names the cause.
         messages=$(dmesg | sed "1,/$note/d")
         if grep -Eq 'node mismatch|registered in (joining|local) node' <<<"$messages"; then exit 94; fi
@@ -339,7 +403,21 @@ if [[ ! $actual ]]; then
         exit 32
     fi
 fi
-[[ $(findmnt -rn -M "$path" -o MAJ:MIN,FSTYPE) == "$dev ocfs2" ]]
+[[ $(findmnt -rn -M "$path" -o MAJ:MIN,FSTYPE) == "${mapped:-$dev} ocfs2" ]]
+if [[ $mapped ]]; then # A volume that an earlier release mounted has no such device and stays without a guard.
+    install -d -m 0700 -- "$guards"
+    region=$(find "$config/$cluster/heartbeat" -mindepth 1 -maxdepth 1 -type d -iname "${uuid//-/}" -print -quit)
+    printf %s "$confirmed" > "$guards/$member.confirmed"
+    printf %s "$guard_source" > "$guards/$member.py"
+    printf '%s\0' "$name" "$disk" "$region" "$self" "$hold" "$guards/$member.json" "$guards/$member.confirmed" > "$guards/$member.args"
+    start_guard "$member" || :
+    for _ in {1..20}; do [[ ! -s $guards/$member.json ]] || break; sleep 1; done
+    if [[ ! -s $guards/$member.json ]]; then # Nobody uses the volume yet, so it can go again.
+        systemctl stop "afterglow-shared-guard-$member" 2>/dev/null || :
+        umount -- "$path" && rm -f -- "$guards/$member".* && dmsetup remove --retry "$name"
+        exit 96
+    fi
+fi
 # One person has a different UID on every member, and this file system has no idmapped mounts. The wrapper
 # lets only the reservation user of this instance in; inside, new files are open to whoever got that far.
 if [[ $(stat -c %u:%a -- "$path") == 0:755 ]]; then
@@ -384,7 +462,22 @@ async def apply_nodes(resident, node, nodes: str) -> int:
     return await _job(resident, job, revision, SCRIPT, "nodes", nodes, str(node.number), *[""] * 6)
 
 
-async def run(resident, node, nodes: str, member, volume, action: str, *, check: str = "") -> int:
+async def report(resident, member, volume, confirmed: str) -> Report:
+    """What the guard sees, and the confirmations for it. Never waits for a disk or for a running job."""
+    command = gpu_resident_ssh.root_script(
+        REPORT, str(UUID(member.id)), str(UUID(volume.id)), member.mount_path, confirmed
+    )
+    status, output = await gpu_resident_ssh.run_output(
+        resident, resident.floating_ip, command, stdin="", limit=MAX_REPORT
+    )
+    if status:
+        raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
+    return parse_report(output)
+
+
+async def run(
+    resident, node, nodes: str, member, volume, action: str, *, check: str = "", confirmed: str = "-"
+) -> int:
     if gpu_access.is_protected_linux_username(member.access_user) or member.access_user == resident.ssh_user:
         raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
     return await _job(
@@ -401,4 +494,5 @@ async def run(resident, node, nodes: str, member, volume, action: str, *, check:
         str(UUID(volume.volume_id)),
         str(UUID(volume.id)),
         str(volume.size_gb),
+        *((confirmed, str(HOLD_AFTER), GUARD_SOURCE) if action == "mount" else ()),
     )

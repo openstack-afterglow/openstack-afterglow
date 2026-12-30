@@ -1,9 +1,11 @@
 """Outages longer than the heartbeat threshold on a shared volume of Ubuntu 22.04 and 24.04 machines.
 
-Runs only inside the container of shared_volume_outage.sh. Every machine has its own qemu-nbd process on one raw file, so
-stopping one process stops the storage of one machine without an error, like a Ceph client whose requests do not return.
-The machines run the real guest scripts of gpu_shared_volume_guest.py. This prints facts (RESULT lines); it fails only
-when the lab itself does not work.
+Runs only inside the container of shared_volume_outage.sh, which also starts a small Ceph cluster there. Every machine has
+its own qemu-nbd process on one RBD image without exclusive lock, as Cinder makes them for multiattach. Stopping one
+process stops the storage of one machine without an error and keeps its requests for later, like a hypervisor that loses
+Ceph for a while. The machines run the real guest scripts of gpu_shared_volume_guest.py with the real guard, and
+``Afterglow`` below uses the real decisions and Ceph calls of gpu_shared_volume_fence.py. This prints facts (RESULT
+lines); it fails only when the lab itself does not work.
 """
 
 import json
@@ -16,6 +18,9 @@ import sys
 import threading
 import time
 from pathlib import Path
+
+from app.services import gpu_shared_volume_fence as fence
+from app.services.ceph_rbd import RbdClient
 
 LAB = Path("/lab")
 CACHE = Path("/cache")
@@ -92,6 +97,9 @@ while True:
     time.sleep(1)
 """
 GUARD_LIMIT = os.environ.get("GUARD_LIMIT", "")
+FENCING = os.environ.get("FENCING", "on") == "on"  # Afterglow is there and blocks stalled clients.
+HOLD = int(os.environ.get("HOLD", str(fence.HOLD_AFTER)))  # 0 leaves the guards without effect, as before them.
+IMAGE = f"volumes/volume-{SERIAL}"
 
 
 def say(text):
@@ -134,17 +142,30 @@ class Machine:
         command += ["-netdev", "socket,id=p,mcast=230.0.0.9:7700,localaddr=127.0.0.1"]
         command += ["-device", f"virtio-net-pci,netdev=p,id=peers,mac=52:54:00:a5:02:0{self.number}"]
         if shared:
-            image = f"driver=raw,file.driver=file,file.filename={LAB}/shared.raw,file.locking=off"
-            nbd = ["qemu-nbd", "--persistent", "--shared=2", "-k", f"{base}/nbd", "--image-opts", image]
-            self.nbd = subprocess.Popen(nbd)
-            wait(lambda: (base / "nbd").exists(), 20, "qemu-nbd")
-            drive = (
-                f"driver=raw,file.driver=nbd,file.server.type=unix,file.server.path={base}/nbd,if=none,id=s,cache=none"
-            )
+            self.connect()
+            drive = f"driver=raw,file.driver=nbd,file.server.type=unix,file.server.path={base}/nbd,if=none,id=s"
+            drive += ",cache=none,file.reconnect-delay=300"
             command += ["-drive", drive, "-device", f"virtio-blk-pci,drive=s,serial={SERIAL[:20]}"]
         self.qemu = subprocess.Popen(command)
         threading.Thread(target=self.listen, args=(base / "qmp",), daemon=True).start()
         threading.Thread(target=self.console, args=(base / "console.log",), daemon=True).start()
+
+    def connect(self):
+        """A new RADOS client, like a new attachment."""
+        path = LAB / f"vm{self.number}" / "nbd"
+        path.unlink(missing_ok=True)
+        rbd = f"rbd:{IMAGE}:id=nova:keyring=/etc/ceph/ceph.client.nova.keyring"
+        self.nbd = subprocess.Popen(
+            ["qemu-nbd", "--persistent", "--shared=2", "--cache=none", "-f", "raw", "-k", str(path), rbd]
+        )
+        wait(path.exists, 30, "qemu-nbd")
+
+    def report(self):
+        """The real report script; None when the machine does not answer in time, as over a broken network."""
+        path = f"/mnt/afterglow/booker/shared-{MEMBER.format(self.number)}/sets"
+        text = fence.confirmed_text(self.afterglow.confirmed.items())
+        result = quiet(self, f"bash /root/report.sh {MEMBER.format(self.number)} {UUID} {path} {text}", 12)
+        return fence.parse_report(result.stdout.encode()) if result.returncode == 0 else None
 
     def console(self, path):
         """The kernel's own word on a fence. QEMU reports a reset only after its last request to the disk returned."""
@@ -205,8 +226,10 @@ class Machine:
             SERIAL,
             UUID,
             str(SIZE),
+            fence.confirmed_text(self.afterglow.confirmed.items()),
+            str(HOLD or 99999),
         ]
-        result = self.ssh(f"bash /root/script.sh {' '.join(arguments)}", check=False)
+        result = self.ssh(f"bash /root/script.sh {' '.join(arguments)} \"$(cat /root/guard.py)\"", check=False)
         if expect is not None and result.returncode != expect:
             log = self.ssh("dmesg | tail -n 30", check=False).stdout
             raise SystemExit(f"FAIL: machine {self.number}: {action} = {result.returncode}\n{result.stderr}\n{log}")
@@ -257,6 +280,47 @@ class Machine:
     def acknowledged(self):
         lines = self.ssh("cat /var/log/writer.log").stdout.splitlines()
         return [int(line.split()[1]) for line in lines if re.fullmatch(r"\d+\.\d \d+", line)]
+
+
+class Afterglow:
+    """What gpu_shared_volume_worker does about stalled members, without its journal."""
+
+    def __init__(self):
+        client = RbdClient(
+            conf_path="/etc/ceph/ceph.conf",
+            keyring_path="/etc/ceph/ceph.client.afterglow-fence.keyring",
+            client_name="client.afterglow-fence",
+            timeout_seconds=30,
+        )
+        self.fence = fence.Fence(client, "volumes")
+        self.clients, self.generations, self.confirmed, self.blocked = {}, {}, {}, {}
+
+    def attached(self, machine):
+        wait(lambda: fence.identify(self.fence.clients(SERIAL), self.clients.values()), 60, "a new Ceph client")
+        self.clients[machine.number] = fence.identify(self.fence.clients(SERIAL), self.clients.values())
+        say(f"machine {machine.number} is Ceph client {self.clients[machine.number]}")
+
+    def watch(self, machines, began):
+        while True:
+            reports = {machine.number: machine.report() for machine in machines}
+            for number, report in reports.items():
+                if report and report.well(number) and number not in self.blocked:
+                    self.generations[number] = report.slot(number)[0]
+            for machine in machines if FENCING else ():
+                number, others = machine.number, [r for n, r in reports.items() if n != machine.number and r]
+                if number in self.confirmed or number not in self.generations:
+                    continue
+                since = time.time() - began
+                if number in self.blocked:
+                    ready = time.time() - self.blocked[number] >= fence.SETTLE
+                    if ready and self.fence.blocked(SERIAL, self.clients[number]):
+                        self.confirmed[number] = self.generations[number]
+                        say(f"RESULT Afterglow confirmed that machine {number} is cut off, {since:.0f} s after the start")
+                elif fence.stalled(number, self.generations[number], reports[number], others):
+                    self.fence.block(self.clients[number])
+                    self.blocked[number] = time.time()
+                    say(f"RESULT Afterglow blocked machine {number}, {since:.0f} s after the start")
+            time.sleep(20)
 
 
 def run(*command, **options):
@@ -336,18 +400,21 @@ def appended(machines, locked):
 
 def cluster(releases):
     """Join one after the other while the earlier members write, as gpu_shared_volume_worker orders it."""
-    run("truncate", "-s", f"{SIZE}G", str(LAB / "shared.raw"))
-    machines = []
+    run("rbd", "create", IMAGE, "--size", f"{SIZE}G", "--image-feature", "layering")
+    machines, afterglow = [], Afterglow()
     for number, release in enumerate(releases, 1):
         disk = LAB / f"vm{number}.qcow2"
         run(
             "qemu-img", "create", "-q", "-f", "qcow2", "-b", f"{CACHE}/outage-{release}.qcow2", "-F", "qcow2", str(disk)
         )
         machines.append(Machine(number, release, disk))
+        machines[-1].afterglow = afterglow
         machines[-1].start()
+        afterglow.attached(machines[-1])
     for machine in machines:
         machine.up()
-        machine.ssh("cat > /root/script.sh", stdin=(LAB / "script.sh").read_text())
+        for name in ("script.sh", "report.sh", "guard.py"):
+            machine.ssh(f"cat > /root/{name}", stdin=(LAB / name).read_text())
         machine.ssh(f"bash -s {1600 + machine.number}", stdin=SETUP)
     for count in range(1, len(machines) + 1):
         nodes = table(count, machines[:count])
@@ -364,6 +431,11 @@ def cluster(releases):
         f"RESULT one file, 300 lines from each of {len(machines)}: with flock {appended(machines, True)}, without {appended(machines, False)}"
     )
     return machines
+
+
+def check_volume():
+    run("rbd", "export", "--no-progress", IMAGE, str(LAB / "shared.raw"))
+    return subprocess.run(["fsck.ocfs2", "-fn", str(LAB / "shared.raw")], capture_output=True, text=True)
 
 
 FILL = r"""cd /home/booker/data/sets && mkdir -p after-{0} && cd after-{0} && for i in $(seq 40); do head -c 4M /dev/urandom > f$i; done; sync; sha256sum f* > ../after-{0}.sums"""
@@ -455,7 +527,7 @@ def after(kind, machines, began, filled):
         machine.qemu.wait(60)
         machine.nbd.terminate()
         machine.nbd.wait(60)
-    result = subprocess.run(["fsck.ocfs2", "-fn", str(LAB / "shared.raw")], capture_output=True, text=True)
+    result = check_volume()
     say(f"RESULT {kind}: fsck.ocfs2 -fn = {result.returncode}\n{result.stdout[-1500:]}{result.stderr[-500:]}")
 
 
@@ -470,7 +542,8 @@ def quiet(machine, command, timeout=60):
 def window(kind, machines):
     """The storage of machine 2 stops while everybody creates files, and returns
     - window: as soon as another machine has replayed its journal, whether or not it has restarted itself by then;
-    - late:   60 s after its own restart."""
+    - late:   60 s after its own restart;
+    - alone:  after 1,860 s without Afterglow. The guards must have kept everybody from the journal until then."""
     victim, others = machines[1], [machine for machine in machines if machine is not machines[1]]
     if GUARD_LIMIT:
         for machine in machines:
@@ -487,12 +560,13 @@ def window(kind, machines):
     time.sleep(20)
     victim.nbd.send_signal(signal.SIGSTOP)
     began = time.time()
-    say(f"{kind}: storage of machine 2 (HZ={hz}) stopped")
+    say(f"{kind}: storage of machine 2 (HZ={hz}) stopped, fencing {FENCING}, guards hold after {HOLD or 'never'}")
+    threading.Thread(target=victim.afterglow.watch, args=(machines, began), daemon=True).start()
     time.sleep(15)
     for machine in others:
         machine.churn(False)
     replayed = None
-    while not replayed:
+    while not replayed and not (kind == "alone" and time.time() - began > 1860):
         time.sleep(1)
         if time.time() - began > 2400:
             raise SystemExit("FAIL: nobody replayed the journal")
@@ -505,14 +579,23 @@ def window(kind, machines):
                 break
     fenced = [event for event in victim.events if event[1].startswith("FENCE")]
     say(f"RESULT {kind}: machine 2 had {'already' if fenced else 'NOT'} restarted itself at that time")
-    for machine in others:
+    if kind == "alone":
+        say(f"RESULT alone: somebody replayed the journal: {bool(replayed)}")
+    for machine in others if replayed else ():
         machine.churn(True)
     time.sleep(5)
+    for machine in others:
+        for line in quiet(machine, "dmesg | grep afterglow-shared-guard", 20).stdout.splitlines():
+            say(f"RESULT {kind}: machine {machine.number}: {line}")
     if kind == "late":
         wait(lambda: any(event[1].startswith("FENCE") for event in victim.events), 300, "the restart of machine 2")
         time.sleep(60)
     victim.nbd.send_signal(signal.SIGCONT)
     say(f"{kind}: the storage of machine 2 is back")
+    if kind == "alone":
+        time.sleep(60)
+        for machine in machines:
+            machine.churn(True)
     time.sleep(90)
     for machine in machines:
         for moment, event in machine.events:
@@ -543,6 +626,8 @@ def window(kind, machines):
             f"RESULT {kind}: machine {machine.number}: {len(files)} fsynced files, {len([b for b in bad if ': FAILED' in b or b == 'timeout'])} wrong or missing"
         )
         print("\n".join(f"      {line}" for line in bad[:12]))
+    if victim.number in victim.afterglow.confirmed:
+        rejoin(kind, machines, victim)
     for machine in machines:
         code = quiet(machine, "timeout 60 umount /mnt/afterglow/booker/shared-*/sets", 90).returncode
         say(f"RESULT {kind}: machine {machine.number} unmount = {code}")
@@ -551,10 +636,31 @@ def window(kind, machines):
         machine.qemu.wait(60)
         machine.nbd.terminate()
         machine.nbd.wait(60)
-    result = subprocess.run(["fsck.ocfs2", "-fn", str(LAB / "shared.raw")], capture_output=True, text=True)
+    result = check_volume()
     errors = [line for line in result.stdout.splitlines() if line.startswith("[")]
     say(f"RESULT {kind}: fsck.ocfs2 -fn = {result.returncode}, {len(errors)} errors")
     print("\n".join(f"      {line}" for line in errors[:15]))
+
+
+def rejoin(kind, machines, victim):
+    """The blocked machine after its restart: still refused with the old client, welcome with a new attachment."""
+    wait(lambda: any(event[1] == "RESET" for event in victim.events), 300, "the restart of machine 2")
+    victim.up()
+    report, nodes = victim.report(), table(len(machines), machines)
+    say(f"RESULT {kind}: machine 2 after its restart: mounted = {report.mounted if report else 'no answer'}")
+    code = victim.guest("mount", nodes, expect=None)
+    say(f"RESULT {kind}: machine 2 mounts with the blocked client = {code} (must not be 0)")
+    victim.nbd.kill()
+    victim.nbd.wait(60)
+    victim.connect()
+    time.sleep(10)
+    code = victim.guest("mount", nodes, expect=None)
+    if code:
+        victim.ssh("systemctl reboot", check=False)  # The kernel keeps a disk that failed as it is.
+        time.sleep(20)
+        victim.up()
+        code = victim.guest("mount", nodes, expect=None)
+    say(f"RESULT {kind}: machine 2 joins again with a new client = {code}")
 
 
 def main():
@@ -566,7 +672,7 @@ def main():
     kind, *releases = sys.argv[1:]
     machines = cluster(releases)
     time.sleep(20)
-    if kind in ("window", "late"):
+    if kind in ("window", "late", "alone"):
         window(kind, machines)
     else:
         after(kind, machines, *outage(kind, machines))
