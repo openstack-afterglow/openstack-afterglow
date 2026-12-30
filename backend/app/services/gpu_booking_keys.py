@@ -158,7 +158,13 @@ async def install_early(resident, row: GpuReservation) -> str | None:
     try:
         async with writing(row.reservation_id, keys):
             await gpu_resident_ssh.grant_pre_access(
-                resident, resident.floating_ip, row.reservation_id, row.access_user, keys, row.starts_at
+                resident,
+                resident.floating_ip,
+                row.reservation_id,
+                row.access_user,
+                keys,
+                row.starts_at,
+                gpu_indices=gpu_resident._chosen_gpus(row, resident),
             )
     except gpu_resident_ssh.ManagementSshError as exc:
         if str(exc) == gpu_resident_ssh.PRE_ACCESS_UNVERIFIED:

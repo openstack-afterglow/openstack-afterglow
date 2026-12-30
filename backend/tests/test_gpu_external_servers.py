@@ -488,7 +488,7 @@ async def test_two_people_share_a_server_by_gpu(lab, enable_limit):
     await book(row, BOB, gpu_indices=[1])
     await tick()
     grants = [command for command in lab.server.commands if " bash grant" in command]
-    assert sorted(command.rsplit(" ", 1)[1] for command in grants) == (["0", "1"] if enable_limit else ["off", "off"])
+    assert sorted(command.split(" ")[-2] for command in grants) == (["0", "1"] if enable_limit else ["off", "off"])
 
 
 async def test_without_a_driver_only_the_whole_server_is_offered(lab):

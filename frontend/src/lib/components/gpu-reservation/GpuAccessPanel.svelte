@@ -60,6 +60,10 @@
 	const limitRecent = $derived(Boolean(limit?.observed_at && now - Date.parse(limit.observed_at) <= 300_000));
 	// Only a restriction that should hold and does not is worth a line outside of the collapsed details.
 	const limitWarning = $derived(limitRecent && limit?.state === 'not_enforced' && limit.reason !== 'disabled');
+	const resources = $derived(phase === 'active' && reservation.mode === 'resident' ? reservation.resource_limit : undefined);
+	const resourcesRecent = $derived(Boolean(resources?.observed_at && now - Date.parse(resources.observed_at) <= 300_000));
+	const resourceWarning = $derived(resourcesRecent && resources?.state === 'not_enforced' && resources.reason !== 'disabled');
+	const resourceNumber = $derived(new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 1 }));
 	const resizeNotice = $derived(phase === 'ended' || phase === 'terminal' ? undefined : bookingResizeNotice(reservation));
 	const login = $derived(reservation.ssh_access);
 	// Nothing is opened while the booked GitHub account has no keys that work.
@@ -147,6 +151,27 @@
 	{/if}
 {/snippet}
 
+{#snippet resourceLimit()}
+	{#if resources}
+		<p class="mt-2 text-sm {resourceWarning ? 'text-[var(--color-state-warning-text)]' : 'text-ink-2'}">
+			{#if !resourcesRecent || resources.state === 'unknown'}
+				{residentText('resourceLimit.unknown')}
+			{:else if resources.reason === 'disabled'}
+				{residentText('resourceLimit.disabled')}
+			{:else}
+				{residentText(resources.state === 'enforced' ? 'resourceLimit.enforced' : 'resourceLimit.notEnforced')}
+				{#if resources.reason === 'memory'}{residentText('resourceLimit.memoryInUse')}
+				{:else if resources.reason}<code>{[resources.reason, ...resources.ways].join(', ')}</code>{/if}
+				<span class="block">{residentText('resourceLimit.values', {
+					cpu: resources.cpu_percent === null ? residentText('resourceLimit.unlimited') : resourceNumber.format(resources.cpu_percent / 100),
+					memory: resources.memory_mib === null ? residentText('resourceLimit.unlimited') : `${resourceNumber.format(resources.memory_mib / 1024)} GiB`,
+					tasks: resources.tasks === null ? residentText('resourceLimit.unlimited') : resourceNumber.format(resources.tasks),
+				})}</span>
+			{/if}
+		</p>
+	{/if}
+{/snippet}
+
 {#if reservation.can_manage}
 	<section aria-labelledby={titleId} class={embedded ? 'min-w-0 border-t border-line pt-4' : 'min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6'}>
 		<div class="flex flex-wrap items-center gap-2">
@@ -174,6 +199,7 @@
 		{/if}
 		{#if reservation.session_end_status !== 'login_open'}<SessionEndStatus status={reservation.session_end_status} />{/if}
 		{#if limitWarning}{@render deviceLimit()}{/if}
+		{#if resourceWarning}{@render resourceLimit()}{/if}
 		{#if onextended && $canWrite && canExtend(reservation, now)}
 			{#key reservation.reservation_id}<GpuBookingExtension {reservation} {now} open={extending} {onextended} />{/key}
 		{/if}
@@ -220,6 +246,7 @@
 				{#if reservation.mode === 'resident' && access?.user}<p>{t('access.accountHelp')}</p>{/if}
 				{#if reservation.mode === 'on_demand' && access}<p>{t('access.onDemand')}</p>{/if}
 				{#if !limitWarning}{@render deviceLimit()}{/if}
+				{#if !resourceWarning}{@render resourceLimit()}{/if}
 				{#if access || embedded}
 					<dl>
 						<div class="grid gap-x-3 gap-y-1 border-b border-line py-2 sm:grid-cols-[8rem_1fr]">

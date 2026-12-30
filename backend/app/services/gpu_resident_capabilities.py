@@ -18,6 +18,10 @@ PACKAGES = "packages"
 # Explicit manager opt-in. An unset or malformed value must never enable guest enforcement.
 GPU_DEVICE_LIMIT = "gpu_device_limit_enabled"
 REBOOT_ALLOWED = "reboot_allowed"
+# CPU, memory and tasks of each booking, by its share of the GPUs. 0 leaves one of them alone.
+RESOURCE_LIMITS = "resource_limits"
+RESOURCE_DEFAULTS = {"enabled": False, "cpu_percent": 100, "memory_percent": 90, "tasks_per_gpu": 8192}
+_RESOURCE_MAXIMUM = {"cpu_percent": 100, "memory_percent": 100, "tasks_per_gpu": 99_999}
 
 
 def is_external(resident) -> bool:
@@ -30,6 +34,20 @@ def _facts(resident) -> dict:
 
 def gpu_device_limit_enabled(resident) -> bool:
     return _facts(resident).get(GPU_DEVICE_LIMIT) is True
+
+
+def resource_limits(resident) -> dict:
+    """The stored choice of the manager. Anything malformed is off, with the values a manager would start from."""
+    stored = _facts(resident).get(RESOURCE_LIMITS)
+    if (
+        not isinstance(stored, dict)
+        or type(stored.get("enabled")) is not bool
+        or any(
+            type(stored.get(key)) is not int or not 0 <= stored[key] <= top for key, top in _RESOURCE_MAXIMUM.items()
+        )
+    ):
+        return dict(RESOURCE_DEFAULTS)
+    return {key: stored[key] for key in RESOURCE_DEFAULTS}
 
 
 def reboot_allowed(resident) -> bool:

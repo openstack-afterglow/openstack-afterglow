@@ -407,7 +407,8 @@ clear_limit() {
             rmdir -- "$boot_slices/user-$old.slice.d" 2>/dev/null || :
         fi
     fi
-    allow_jobs || return 1
+    # The resource caps need the same entries in the deny lists.
+    if [ ! -f "$state/$user.resources" ]; then allow_jobs || return 1; fi
     rm -f -- "$state/$user.gpu-limit" "$state/$user.gpu-state"
     remove_boot
 }

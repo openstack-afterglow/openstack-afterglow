@@ -317,10 +317,14 @@ def _access_dto(row: GpuReservation, now: datetime | None = None) -> dict[str, A
 
 
 _GPU_DEVICE_LIMIT = "_gpu_device_limit"
+_RESOURCE_LIMIT = "_resource_limit"
 
 
 async def _record_gpu_limit(reservation_id, resident_id, user, enabled, observation, now) -> None:
-    from app.services.gpu_resident_capabilities import gpu_device_limit_enabled
+    from app.services.gpu_resident_capabilities import gpu_device_limit_enabled, resource_limits
+
+    observation = dict(observation) if observation else observation
+    resources = observation.pop("resources", None) if observation else None
 
     async with _storage() as session:
         resident = await session.get(GpuResidentInstance, resident_id)
@@ -339,21 +343,43 @@ async def _record_gpu_limit(reservation_id, resident_id, user, enabled, observat
             if _GPU_DEVICE_LIMIT not in request:
                 return
             request.pop(_GPU_DEVICE_LIMIT)
+            request.pop(_RESOURCE_LIMIT, None)
         else:
             request[_GPU_DEVICE_LIMIT] = {**observation, "observed_at": _iso(_db_time(now))}
+        if resources and resources["setting"] == resource_limits(resident):
+            request[_RESOURCE_LIMIT] = {
+                **{key: value for key, value in resources.items() if key != "setting"},
+                "observed_at": _iso(_db_time(now)),
+            }
         row.instance_request = request
         await session.commit()
 
 
-def _gpu_device_limit_dto(row: GpuReservation, now: datetime) -> dict:
-    result = row.instance_request.get(_GPU_DEVICE_LIMIT)
+def _recent(row: GpuReservation, key: str, now: datetime) -> dict | None:
+    result = row.instance_request.get(key)
     if isinstance(result, dict):
         from contextlib import suppress
 
         with suppress(KeyError, TypeError, ValueError):
             if _db_time(now) - _db_time(datetime.fromisoformat(result["observed_at"])) <= timedelta(minutes=5):
                 return result
-    return {"state": "unknown", "reason": None, "ways": [], "observed_at": None}
+    return None
+
+
+_UNKNOWN_LIMIT = {"state": "unknown", "reason": None, "ways": [], "observed_at": None}
+
+
+def _gpu_device_limit_dto(row: GpuReservation, now: datetime) -> dict:
+    return _recent(row, _GPU_DEVICE_LIMIT, now) or dict(_UNKNOWN_LIMIT)
+
+
+def _resource_limit_dto(row: GpuReservation, now: datetime) -> dict:
+    return _recent(row, _RESOURCE_LIMIT, now) or {
+        **_UNKNOWN_LIMIT,
+        "cpu_percent": None,
+        "memory_mib": None,
+        "tasks": None,
+    }
 
 
 def _session_end_status(row: GpuReservation) -> str | None:
@@ -503,6 +529,9 @@ def _dto(
         "access": _access_dto(row, now) if own_reservation and reachable else None,
         "extension": _extension_dto(row) if own_reservation and row.status == "active" else None,
         "ssh_access": gpu_github_keys.access_dto(row) if own_reservation and row.mode == "resident" else None,
+        "resource_limit": _resource_limit_dto(row, now or datetime.now(UTC))
+        if own_reservation and row.mode == "resident" and row.status == "active" and not ended
+        else None,
         "gpu_device_limit": _gpu_device_limit_dto(row, now or datetime.now(UTC))
         if own_reservation and row.mode == "resident" and row.status == "active" and not ended
         else None,

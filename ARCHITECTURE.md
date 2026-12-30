@@ -1131,6 +1131,8 @@ IAM resource monitoring은 domain aggregate, project native quota/usage와 inven
 
 **예약 SSH 유예의 게스트 단계.** 예약 계정 스크립트의 내부 `none` grant는 계산 권한을 받은 적이 없는 현재 예약에만 적용한다. 상주 인스턴스의 선택적 GPU 장치 제한 설정과 별개로, 해당 UID 슬라이스에서 NVIDIA 제어·UVM을 포함한 GPU 장치 접근을 차단하고 슬라이스 내부에서 검증한다. 검증 또는 알려진 우회 검사에 실패하면 키 로그인을 열지 않는다. 일반 계산 grant는 장치 정책을 바꾸기 전에 유예 표시를 제거한다. 종료 시 `post`는 같은 차단을 적용한 뒤 `end_audit release`로 이미 열린 GPU 핸들·매핑을 가진 프로세스를 종료하고, 확인된 경우에만 `<user>.post` 표시와 함께 로그인을 다시 연다. `<user>.ending` 표시가 있는 예약은 다시 계산 권한을 받을 수 없다. `sync`는 `post:` 항목마다 차단을 다시 검증하고 실패하면 계정을 닫는다. 중단된 실행이 남긴 cgroup freeze는 계정 종료 시 해제한다.
 
+**상주 예약 CPU·메모리 제한.** `instance_request.resource_limits`(서버별, 기본 꺼짐)가 켜지면 `gpu_resident_resource_guest`가 예약 계정의 `user-UID.slice`에 `CPUQuota`·`MemoryMax`·`MemorySwapMax`·`TasksMax`를 예약 GPU 비율로 적용하고, slice 안에서 커널 값을 읽어 확인한다. 이전 값은 root 전용 기록에 남겨 회수 때 되돌린다. 프로세스 종료·`daemon-reload`·재부팅은 없으며, 적용 실패는 접근 개방을 막지 않고 상태로만 알린다. cron·at 거부 항목은 GPU 장치 제한과 공유하므로 둘 다 풀릴 때 지운다. 디스크는 제한하지 않는다. 상세: `docs/resident-resource-limits.md`.
+
 `GpuResidentInstance.instance_request.gpu_device_limit_enabled`는 기본 활성인 매니저 설정이고, `GpuReservation.instance_request`의 내부 관측치는 활성 예약 소유자에게만 공개한다. 정책에 동의했다는 설정과 게스트가 반환한 확인 결과는 독립적이다. 미지원은 기존 SSH 동작을 유지하고 오래되거나 누락된 관측은 알 수 없음으로 표기한다. DB 마이그레이션이나 자동 재부팅은 없다.
 
 **상주 예약 종료 감사.** `gpu_resident_access_guest`는 Afterglow가 생성할 때 기록한 UID와 현재 계정이 일치할 때만 예약 계정을 잠그고 기존 UID 전체 신호, user unit, cron·at·linger 정리를 유지한다. 동일 UID 작업은 system slice 밖에서도 정리하되 system 서비스 자체를 정지하지 않는다. Ubuntu 게스트 감사는 예약 GPU 장치의 파일 디스크립터, 계정으로 활성화된 system service, 로컬 rootful 런타임의 소유권 미확인 작업을 검사한다. 관리자 권한이 있는 예약 사용자가 만든 rootful 작업은 런타임 메타데이터만으로 생성자를 증명할 수 없으므로 자동 정지하지 않는다. 게스트 보고서는 `/var/lib/afterglow-resident-access/<booking>.end.json`에 root 전용으로 덮어 쓰며, PID·comm 이름과 제한된 사유만 남긴다. 핀 검증된 SSH로 돌아온 제한된 JSON을 검증해 SQL 148의 `gpu_reservations.session_end_report`에 저장한다. 정상 보고서 저장과 `resource_released_at` 갱신은 한 트랜잭션에서 처리한다. 잔류·검사 실패·보고서 누락은 기존 `_claim_grant`의 계정/장치 중첩 차단을 유지한다. `include_session_end_reports`는 같은 도메인의 매니저만 요청할 수 있고, 예약자는 자신이 예약한 세션의 종료 상태만 받는다. 컨테이너 검사는 `sudo -l -U` 출력(권한이 없어도 종료 코드는 0이다)이나 엔진 소켓 쓰기 권한이 있는 계정에서만 엔진에 `ps`를 묻는다. 예약 GPU 장치의 점유자는 UID 1000 이상인 fd 보유 프로세스와 `nvidia-smi --query-compute-apps`의 연산 프로세스이며, 장치를 상시 여는 시스템 데몬은 제외한다. 회귀 검증은 `tests/guest/resident_ssh_access.sh`의 systemd·sshd 컨테이너(가짜 엔진·가짜 GPU 장치)다.
@@ -2832,9 +2834,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a2f8d9b9ea11abeafe8e5c20d9d689385f651afdde9a363987e30f39a256ce0c",
-  "reviewed_at": "2026-12-30T10:59:16Z",
-  "summary": "Release 1.58.46: Lumen usage limit notifications"
+  "source_sha256": "ff5115757697c843427e3a99ca9279c9224ebfade17b87c5cc85411a38472d0e",
+  "reviewed_at": "2026-12-30T13:06:09Z",
+  "summary": "Resident CPU, memory and task limits: guest slice caps, per-server setting, booking status and page; disk is not limited (#214)"
 }
 ```
 <!-- architecture-review:end -->

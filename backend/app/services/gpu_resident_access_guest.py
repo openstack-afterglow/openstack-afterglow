@@ -14,12 +14,14 @@ an interruption at any point.
 
 ``post`` ends the use of the GPUs at the end of a booking and leaves login open until a later time.
 ``resolve`` prints the Linux login name without enabling access.
-``grant`` and ``sync`` print the state of the GPU limit, see ``gpu_resident_limit_guest``. ``check`` only tests whether
+``grant`` and ``sync`` print the state of the GPU limit and of the resource caps, see ``gpu_resident_limit_guest`` and
+``gpu_resident_resource_guest``. ``check`` only tests whether
 the guest supports it, and ``boot`` is what its own service runs after a restart of the guest.
 """
 
 from app.services.gpu_resident_end_guest import END_AUDIT
 from app.services.gpu_resident_limit_guest import LIMIT
+from app.services.gpu_resident_resource_guest import RESOURCES
 
 # Also used on its own to check a server before it is added.
 CONFIG_SUPPORTED = r"""# In sshd the first matching Match block wins, so nothing conditional may be read before our files.
@@ -529,8 +531,10 @@ write_keys() { write_keys_text "$1" | put "$key_file" 0644; }
 """
     + END_AUDIT
     + LIMIT
+    + RESOURCES
     + r"""forget_booking() {
     clear_limit || return 1
+    clear_resources || return 1
     rm -f -- "$ends" "$active" "$grace" "$post" "$state/$user.ending"
 }
 
@@ -559,14 +563,18 @@ reconcile_limit() { # booking indices, or off
     print_state
 }
 
+# off, or booked GPUs/all GPUs/percent of the CPUs/percent of the memory/tasks for each GPU
+resource_format='^(off|[1-9][0-9]{0,2}/[1-9][0-9]{0,2}/(0|[1-9][0-9]?|100)/(0|[1-9][0-9]?|100)/(0|[1-9][0-9]{2,5}))$'
+
 case $action in
 resolve) resolve_account "$@" ;;
 grant)
     select_user "$1"
-    reservation=$2 expires=$3 devices=${4-} gpus=${5-}
+    reservation=$2 expires=$3 devices=${4-} gpus=${5-} resources=${6-}
     public_keys=$(cat)  # one on each line
     [[ $reservation =~ ^[a-f0-9-]{36}$ && $expires =~ ^[0-9]{14}Z$ && $public_keys ]] || exit 1
     [[ $devices =~ ^([0-9]+(,[0-9]+)*)?$ && $gpus =~ ^(none|off|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
+    [[ ! $resources || $resources =~ $resource_format ]] || exit 1
     if [[ -f $active && $(cat -- "$active") == "$reservation" ]]; then
         # Never treat a live compute grant as safe just because future device opens would be denied.
         if [[ $gpus == none && $(cat -- "$grace" 2>/dev/null) != "$reservation" ]]; then exit 75; fi
@@ -628,6 +636,7 @@ grant)
         rm -f -- "$grace"
         if [ "$gpus" ]; then reconcile_limit "$reservation" "$gpus"; fi
     fi
+    if [ "$resources" ]; then reconcile_resources "$reservation" "$resources" || :; fi
     if [[ ! -f $key_file || $(write_keys_text "$expires") != "$(cat -- "$key_file")" ]]; then write_keys "$expires"; fi
     # Without the UUIDs nothing is written: a wrong selection is worse than the one that is already there.
     rc=$selection
@@ -747,6 +756,7 @@ sync)
             rm -f -- "$key_file"
             # Drop files belonging to the old UID, never change the replacement account.
             clear_limit || result=1
+            clear_resources || result=1
             continue
         fi
         if [ -f "$active" ]; then
@@ -754,12 +764,14 @@ sync)
             for entry; do
                 case $entry in
                 "active:$booking:"*)
-                    IFS=: read -r _ _ _ gpus devices <<< "$entry"
+                    IFS=: read -r _ _ _ gpus devices resources <<< "$entry"
                     [[ $gpus =~ ^(off|[0-9]+(,[0-9]+)*)$ && $devices =~ ^(all|[0-9]+(,[0-9]+)*)?$ ]] || exit 1
+                    [[ ! $resources || $resources =~ $resource_format ]] || exit 1
                     # A stale GPU selection gets no limit result here, so that the service grants the booking again.
                     if [[ ! -f $grace ]] && is_open && { [ ! "$devices" ] || selection_current "$devices"; } &&
                         reconcile_limit "$(cat -- "$active")" "$gpus"; then
                         if expired; then usermod --lock --expiredate '' -- "$user"; fi
+                        if [ "$resources" ]; then reconcile_resources "$(cat -- "$active")" "$resources" || :; fi
                     else
                         again=1
                     fi
