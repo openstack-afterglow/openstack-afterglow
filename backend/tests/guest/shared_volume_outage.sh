@@ -4,9 +4,12 @@
 #   shared_volume_outage.sh SCRIPTS prepare
 #   shared_volume_outage.sh SCRIPTS storage|network|all-storage|window|late|alone RELEASE RELEASE [RELEASE]
 #
-#   FENCING=off HOLD=0 ... window 24.04 24.04   the control: without protection this damages the volume
+#   FENCING=off HOLD=0 ... late 24.04 22.04     the control: without protection this damages the volume
 #   ... window|late 24.04 22.04                 Afterglow blocks the stalled client
-#   FENCING=off ... alone 24.04 24.04           Afterglow is away; the guards of the machines must hold
+#   FENCING=off ... alone 24.04 22.04           Afterglow is away; the guards of the machines must hold
+#
+# Machine 2 is the one that stalls. Keep 22.04 there: its kernel (HZ=250) restarts itself after the others have recovered
+# its journal, 24.04 (HZ=1000) before that, so only 22.04 shows the damage.
 #
 # SCRIPTS is a directory that this command, run in backend/, fills with the texts of gpu_shared_volume_guest.py:
 #   uv run python tests/guest/shared_volume_scripts.py SCRIPTS

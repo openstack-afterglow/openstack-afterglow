@@ -144,7 +144,9 @@ class Machine:
         if shared:
             self.connect()
             drive = f"driver=raw,file.driver=nbd,file.server.type=unix,file.server.path={base}/nbd,if=none,id=s"
-            drive += ",cache=none,file.reconnect-delay=300"
+            # No reconnect-delay: qemu-nbd hangs up when Ceph refuses a request, and QEMU would repeat it for ever. Like this
+            # the machine sees an I/O error at once, as from librbd under Nova. A stopped qemu-nbd keeps the connection.
+            drive += ",cache=none"
             command += ["-drive", drive, "-device", f"virtio-blk-pci,drive=s,serial={SERIAL[:20]}"]
         self.qemu = subprocess.Popen(command)
         threading.Thread(target=self.listen, args=(base / "qmp",), daemon=True).start()
@@ -155,10 +157,16 @@ class Machine:
         path = LAB / f"vm{self.number}" / "nbd"
         path.unlink(missing_ok=True)
         rbd = f"rbd:{IMAGE}:id=nova:keyring=/etc/ceph/ceph.client.nova.keyring"
-        self.nbd = subprocess.Popen(
-            ["qemu-nbd", "--persistent", "--shared=2", "--cache=none", "-f", "raw", "-k", str(path), rbd]
-        )
+        with (path.parent / "nbd.log").open("a") as log:
+            self.nbd = subprocess.Popen(
+                ["qemu-nbd", "--persistent", "--shared=2", "--cache=none", "-f", "raw", "-k", str(path), rbd], stderr=log
+            )
         wait(path.exists, 30, "qemu-nbd")
+
+    def refused(self):
+        """How many writes of this machine Ceph refused because the client is blocked."""
+        with (LAB / f"vm{self.number}" / "nbd.log").open(errors="replace") as log:
+            return sum("rbd request failed: cmd 1 " in line and "ret -108" in line for line in log)
 
     def report(self):
         """The real report script; None when the machine does not answer in time, as over a broken network."""
@@ -249,15 +257,17 @@ class Machine:
 
     def churn(self, on):
         if not on:
-            self.ssh("systemctl kill -s KILL churn; true", check=False)
+            self.ssh("systemctl kill -s KILL 'churn-*'; true", check=False)
             return
         self.ssh(
             "cat > /root/churn.py; chmod 644 /root/churn.py; touch /var/log/churn.log; chown booker /var/log/churn.log",
             stdin=CHURN,
         )
         path = f"/home/booker/data/sets/churn-{self.number}"
+        # A new name each time: a killed process that waits for the file system keeps its unit.
+        self.rounds = getattr(self, "rounds", 0) + 1
         self.ssh(
-            f"systemctl reset-failed churn 2>/dev/null; systemd-run -q --unit churn --uid booker python3 /root/churn.py {path} /var/log/churn.log"
+            f"systemd-run -q --unit churn-{self.rounds} --uid booker python3 /root/churn.py {path} /var/log/churn.log"
         )
 
     def churned(self):
@@ -294,6 +304,7 @@ class Afterglow:
         )
         self.fence = fence.Fence(client, "volumes")
         self.clients, self.generations, self.confirmed, self.blocked = {}, {}, {}, {}
+        self.present = FENCING
 
     def attached(self, machine):
         wait(lambda: fence.identify(self.fence.clients(SERIAL), self.clients.values()), 60, "a new Ceph client")
@@ -306,7 +317,14 @@ class Afterglow:
             for number, report in reports.items():
                 if report and report.well(number) and number not in self.blocked:
                     self.generations[number] = report.slot(number)[0]
-            for machine in machines if FENCING else ():
+            for machine in machines if self.present else ():
+                report = reports[machine.number]
+                if report and not report.mounted and machine.number not in self.confirmed:
+                    # It answers after a restart, so its QEMU has finished every earlier request.
+                    if machine.number in self.generations and machine.events:
+                        self.confirmed[machine.number] = self.generations[machine.number]
+                        say(f"RESULT Afterglow confirmed that machine {machine.number} has restarted")
+                    continue
                 number, others = machine.number, [r for n, r in reports.items() if n != machine.number and r]
                 if number in self.confirmed or number not in self.generations:
                     continue
@@ -428,6 +446,11 @@ def cluster(releases):
             f"RESULT machine {count} ({releases[count - 1]}, {machines[count - 1].ssh('uname -r').stdout.strip()}) mounted"
         )
     if sys.argv[1] in ("window", "late", "alone"):
+        # Little free space: what the stalled machine was about to write to is soon used by the other one.
+        machines[0].ssh(
+            "cd /home/booker/data/sets && free=$(df --output=avail -B1M . | tail -n 1) && "
+            "runuser -u booker -- fallocate -l $((free - 500))M filler && df -h . | tail -n 1"
+        )
         return machines  # The next question takes ten minutes and is not about outages.
     say(
         f"RESULT one file, 300 lines from each of {len(machines)}: with flock {appended(machines, True)}, without {appended(machines, False)}"
@@ -585,7 +608,7 @@ def window(kind, machines):
         say(f"RESULT alone: somebody replayed the journal: {bool(replayed)}")
     for machine in others if replayed else ():
         machine.churn(True)
-    time.sleep(5)
+    time.sleep(45)  # Time to use the space that the stalled machine had begun to write to.
     for machine in others:
         for line in quiet(machine, "dmesg | grep afterglow-shared-guard", 20).stdout.splitlines():
             say(f"RESULT {kind}: machine {machine.number}: {line}")
@@ -594,15 +617,34 @@ def window(kind, machines):
         time.sleep(60)
     victim.nbd.send_signal(signal.SIGCONT)
     say(f"{kind}: the storage of machine 2 is back")
+    time.sleep(10)
+    for machine in others if replayed else ():
+        machine.churn(False)  # Its files stay, so that a late write into one of them is found.
     if kind == "alone":
-        time.sleep(60)
-        for machine in machines:
+        # Afterglow is back too. Only now may the other machine recover the journal and go on.
+        victim.afterglow.present = True
+        wait(
+            lambda: any("End replay journal" in quiet(machine, "dmesg", 20).stdout for machine in others),
+            600,
+            "the recovery after Afterglow is back",
+        )
+        say("RESULT alone: the journal was replayed after the confirmation")
+        for machine in others:
             machine.churn(True)
     time.sleep(90)
+    if any(event[1].startswith("FENCE") for event in victim.events):
+        wait(lambda: any(event[1] == "RESET" for event in victim.events), 300, "the restart of machine 2")
+        victim.up()  # Its own log names the files that it had saved before the outage.
+    elif victim.number in victim.afterglow.blocked:
+        # Cut off but still running. Its owner restarts it; the page asks for that.
+        victim.command("system_reset")
+        wait(lambda: any(event[1] == "RESET" for event in victim.events), 60, "the reset of machine 2")
+        victim.up()
+    say(f"RESULT {kind}: Ceph refused {victim.refused()} late writes of machine 2")
     for machine in machines:
         for moment, event in machine.events:
             say(f"RESULT {kind}: machine {machine.number} {event} {moment - began:.0f} s after the start")
-        quiet(machine, "systemctl kill -s KILL churn writer")
+        quiet(machine, "systemctl kill -s KILL 'churn-*' writer")
     time.sleep(10)
     for machine in machines:
         lines = quiet(
@@ -646,9 +688,10 @@ def window(kind, machines):
 
 def rejoin(kind, machines, victim):
     """The blocked machine after its restart: still refused with the old client, welcome with a new attachment."""
-    wait(lambda: any(event[1] == "RESET" for event in victim.events), 300, "the restart of machine 2")
-    victim.up()
     report, nodes = victim.report(), table(len(machines), machines)
+    if victim.number not in victim.afterglow.blocked:
+        say(f"RESULT {kind}: machine 2 joins again = {victim.guest('mount', nodes, expect=None)}")
+        return
     say(f"RESULT {kind}: machine 2 after its restart: mounted = {report.mounted if report else 'no answer'}")
     code = victim.guest("mount", nodes, expect=None)
     say(f"RESULT {kind}: machine 2 mounts with the blocked client = {code} (must not be 0)")
