@@ -694,7 +694,13 @@ async def test_a_new_member_waits_until_every_mounted_member_knows_it(env):
     # After the start it is mounted again, with the list that has the new member.
     env.cloud.machines[A].power, env.cloud.machines[A].table = "ACTIVE", None
     await change(env, GpuResidentInstance, GpuResidentInstance.resident_id == RID[A], status="ready")
+    # Its Ceph client was blocked while it was off, so with that client it never mounts.
+    assert env.cloud.machines[A].client in env.cloud.blocked
     await tick(env, 7)
+    assert not env.cloud.machines[A].mounted
+    # The start made another QEMU process, which is a new client.
+    env.cloud.machines[A].client = "10.0.0.1:0/4242"
+    await tick(env, 4)
     assert env.cloud.machines[A].mounted and ",2=" in env.cloud.machines[A].table
 
 
