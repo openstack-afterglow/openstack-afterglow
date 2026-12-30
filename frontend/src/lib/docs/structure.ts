@@ -1,3 +1,4 @@
+import type { ReadableUrl } from '$lib/utils/readableUrl';
 import type { DocsLocale } from './locales';
 import { docsHref, docsMessages } from './locales';
 import type { DocGuide } from './types';
@@ -29,7 +30,7 @@ export function docsPager(
 	slug: string | undefined,
 	guides: Pick<DocGuide, 'slug' | 'name' | 'category'>[],
 	locale: DocsLocale,
-	url: URL,
+	url: ReadableUrl,
 ): { previous?: DocsPagerLink; next?: DocsPagerLink } {
 	const messages = docsMessages[locale];
 	const pages: DocsPagerLink[] = [{ href: docsHref(undefined, locale, url), title: messages.docsHome }];

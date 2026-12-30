@@ -2,12 +2,12 @@
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/instance';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 
-	const instanceId = $derived($page.params.id ?? '');
+	const instanceId = $derived(page.params.id ?? '');
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 

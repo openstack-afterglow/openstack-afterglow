@@ -7,6 +7,28 @@
 
 ## [Unreleased]
 
+## [1.58.44] - 2026-12-30 (UTC)
+
+### Security
+
+- Dependabot이 보고한 의존성 취약점 185건 중 183건을 해소합니다(180건은 버전 상향, 3건은 이미 제거된 `cloud-shell` 잠금 파일). 주요 상향: `pypdf` 7.2.0, `mcp` 1.30.0, `soupsieve` 4.0, `msgpack` 1.2.3, `setuptools` 84.1.0, `@sveltejs/kit` 3.1.1, `vite` 8.2.6, `dompurify` 3.5.0, `katex` 0.18.2, `es-toolkit` 1.53.1.
+- Dependabot에 아직 올라오지 않았지만 `pip-audit`·`npm audit`이 찾은 `pyasn1`(0.6.5)과 테스트 전용 `parse5`(`jsdom` 29.1.1 경유 8.1.1)도 함께 올립니다.
+- 남은 2건(`Pillow` GHSA-rr9w-vmjp-9cg9, 같은 취약점의 두 잠금 위치)은 배포된 수정 버전이 없습니다. 취약한 `ImageMath` 나눗셈·나머지 연산은 Afterglow에서 사용하지 않습니다.
+
+### Changed
+
+- 프런트엔드를 SvelteKit 3과 TypeScript 6으로 올렸습니다. 빌드에는 Node 22.17 이상이 필요합니다. 설정은 `svelte.config.js` 대신 `vite.config.ts`에 있습니다. 운영 환경변수(`ORIGIN` 등)는 그대로 씁니다.
+
+### Security (English)
+
+- Resolves 183 of 185 Dependabot alerts (180 by upgrades, 3 belong to the already removed `cloud-shell` lock file). Notable upgrades: `pypdf` 7.2.0, `mcp` 1.30.0, `soupsieve` 4.0, `msgpack` 1.2.3, `setuptools` 84.1.0, `@sveltejs/kit` 3.1.1, `vite` 8.2.6, `dompurify` 3.5.0, `katex` 0.18.2, `es-toolkit` 1.53.1.
+- Also upgrades two findings from `pip-audit` and `npm audit` that Dependabot had not raised: `pyasn1` (0.6.5) and the test-only `parse5` (8.1.1 through `jsdom` 29.1.1).
+- The remaining 2 (`Pillow` GHSA-rr9w-vmjp-9cg9, one advisory in two manifests) have no released fix. Afterglow does not use the affected `ImageMath` divide or modulo operations.
+
+### Changed (English)
+
+- The frontend now runs on SvelteKit 3 and TypeScript 6. Building needs Node 22.17 or newer. Configuration lives in `vite.config.ts` instead of `svelte.config.js`. Production environment variables such as `ORIGIN` are unchanged.
+
 ## [1.58.43] - 2026-12-30 (UTC)
 
 ### Removed

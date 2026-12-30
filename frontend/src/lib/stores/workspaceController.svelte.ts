@@ -1,5 +1,5 @@
 import { moveItem } from '$lib/utils/reorder';
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { derived, get } from 'svelte/store';
 import { api, ApiError, getBaseUrl } from '$lib/api/client';
 import { siteConfig } from '$lib/config/site';

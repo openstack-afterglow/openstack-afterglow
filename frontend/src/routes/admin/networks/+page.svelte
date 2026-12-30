@@ -5,7 +5,7 @@
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { onDestroy, untrack } from 'svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { Alert, Button, Field, Pagination, ResourceToolbar, SelectInput } from '$lib/components/ui';
 	import { projectNames } from '$lib/stores/projectNames';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
@@ -71,7 +71,7 @@
 	}
 
 	function scopeKey() {
-		return JSON.stringify([$auth.token, $auth.userId, $auth.projectId, $page.url.pathname]);
+		return JSON.stringify([$auth.token, $auth.userId, $auth.projectId, page.url.pathname]);
 	}
 	const currentScope = $derived(scopeKey());
 
@@ -80,7 +80,7 @@
 		const tok = token;
 		const project = projectId;
 		const user = $auth.userId ?? undefined;
-		const pathname = $page.url.pathname;
+		const pathname = page.url.pathname;
 		untrack(() => {
 			networks = [];
 			tsData = [];
@@ -120,7 +120,7 @@
 	const projectId = $derived($auth.projectId ?? undefined);
 
 	async function loadNetworks(force = false) {
-		if (!token || $page.url.pathname !== '/admin/networks') return;
+		if (!token || page.url.pathname !== '/admin/networks') return;
 		const generation = ++requestGeneration;
 		const scope = scopeKey();
 		const tok = token;
@@ -141,7 +141,7 @@
 	}
 
 	async function loadTimeseries(range: string, opts?: { background?: boolean; force?: boolean }) {
-		if (!token || $page.url.pathname !== '/admin/networks') return;
+		if (!token || page.url.pathname !== '/admin/networks') return;
 		const generation = ++timeseriesGeneration;
 		const scope = scopeKey();
 		const tok = token;

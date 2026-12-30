@@ -6,7 +6,7 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { auth } from '$lib/stores/auth';
 	import { toast } from '$lib/stores/toast';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
@@ -63,7 +63,7 @@
 	let submitting = $state(false);
 	let resettingProjects = $state<Record<string, boolean>>({});
 	const keyManagerEnabled = $derived(
-		$betaFeatures.keyManager || ($page.data.mockup?.active === true && $page.data.mockup.profile === 'admin'),
+		$betaFeatures.keyManager || (page.data.mockup?.active === true && page.data.mockup.profile === 'admin'),
 	);
 
 	function clearKeyManagerState() {

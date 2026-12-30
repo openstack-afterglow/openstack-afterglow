@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 	experienceDiscarded: vi.fn(), experienceMessage: vi.fn(), experienceState: vi.fn(),
 }));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
-vi.mock('$app/stores', () => ({ page: writable({ url: new URL('http://localhost/auth/callback?code=code&state=state'), data: {} }) }));
+vi.mock('$app/state', async () => (await import('../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: writable({ url: new URL('http://localhost/auth/callback?code=code&state=state'), data: {} }) })));
 vi.mock('$lib/api/client', () => ({ api: { get: mocks.get, post: mocks.post }, ApiError }));
 vi.mock('$lib/utils/experience', async importOriginal => {
 	const actual = await importOriginal<typeof ExperienceModule>();
@@ -31,7 +31,7 @@ vi.mock('$lib/utils/experience', async importOriginal => {
 		experienceState: mocks.experienceState,
 	};
 });
-import { page } from '$app/stores';
+import { page } from '$app/state';
 const callbackPage = page as unknown as Writable<{ url: URL; data: object }>;
 const response = {
 	token: 'provider-token', user_id: 'alice', username: 'alice',

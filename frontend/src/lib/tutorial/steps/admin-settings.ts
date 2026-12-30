@@ -15,7 +15,7 @@ function openTab(tab: SettingsTab): () => Promise<void> {
 		const url = new URL(window.location.href);
 		if ((url.searchParams.get('tab') ?? 'branding') === tab) return;
 		url.searchParams.set('tab', tab);
-		await goto(`${url.pathname}${url.search}`, { replaceState: true, keepFocus: true, noScroll: true });
+		await goto(`${url.pathname}${url.search}`, { replaceState: true, reset: false });
 	};
 }
 

@@ -8,7 +8,7 @@ import { initLocale } from '$lib/i18n/runtime.svelte';
 import SecondFactorSection from '../SecondFactorSection.svelte';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), goto: vi.fn() }));
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
 vi.mock('$lib/api/client', async importOriginal => ({ ...await importOriginal<typeof import('$lib/api/client')>(), api: { get: mocks.get, post: mocks.post } }));
 const base = '/api/v1/profile/second-factor';

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { writable, type Writable } from 'svelte/store';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import type { AnnouncementUser } from '$lib/types/announcements';
 
 const { mockGet, mockPost } = vi.hoisted(() => ({ mockGet: vi.fn(), mockPost: vi.fn() }));
@@ -9,9 +9,9 @@ const { mockGet, mockPost } = vi.hoisted(() => ({ mockGet: vi.fn(), mockPost: vi
 vi.mock('$app/navigation', () => ({
 	afterNavigate: (callback: () => void) => { queueMicrotask(callback); },
 }));
-vi.mock('$app/stores', () => ({
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({
 	page: writable({ url: new URL('http://localhost/dashboard/notifications'), data: {} }),
-}));
+})));
 vi.mock('$lib/api/client', () => ({
 	api: { get: mockGet, post: mockPost, withExperience: () => ({ get: mockGet, post: mockPost }) },
 	ApiError: class ApiError extends Error { status = 500; },

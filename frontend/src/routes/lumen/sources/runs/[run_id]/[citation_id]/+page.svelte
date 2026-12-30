@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import ChatSourcePage from '$lib/components/chat/ChatSourcePage.svelte';
 </script>
 
-<ChatSourcePage runId={$page.params.run_id} citationId={$page.params.citation_id} />
+<ChatSourcePage runId={page.params.run_id} citationId={page.params.citation_id} />

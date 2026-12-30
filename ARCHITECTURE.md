@@ -272,7 +272,7 @@ Kolla uWSGI API 컨테이너(`service-uwsgi-config`)는 `lazy-apps`와 `master`�
 
 Notion worker 종료는 dependency timeout의 일시적 `Task.cancelling()` 상태를 shutdown 요청으로 간주하지 않는다. 각 drain이 자기 취소를 한 번 요청하고 실제 HTTP/SDK 완료까지 shield한 뒤 target/output lease를 해제한다. 공통 dispatcher cleanup은 진입 전 pending 취소와 cleanup 중 취소를 모두 호출자에게 전달하되 자식만 취소된 경우와 구분한다. 이 수정은 새 background role/schema·토큰 권위 cache·운영 설정을 추가하지 않는다.
 
-`PRODUCT.md`는 사용자 확인을 거친 범용 클라우드 소비자 우선·클라우드/AI 통합 workspace라는 제품 맥락을 기록하며 구현 정본이나 `DESIGN.md`의 시각 권위를 대체하지 않는다. `.impeccable/config.json`은 랜딩·쇼케이스의 image-first 제작 기본값만, `frontend/.impeccable/live/config.json`은 SvelteKit live entry만 소유한다. Live injection은 init에서 실행하지 않는다. 승인된 개발 CSP 예외는 정확히 `http://localhost:8400`이다. `svelte.config.js`의 development-only script source와 `hooks.server.ts`의 `$app/environment.dev` script/connect source에만 추가하고 nonce/hash·기존 runtime API/WebSocket origins와 production CSP는 보존한다. Backend/API·권한·DB/schema·배포 topology에는 영향이 없다.
+`PRODUCT.md`는 사용자 확인을 거친 범용 클라우드 소비자 우선·클라우드/AI 통합 workspace라는 제품 맥락을 기록하며 구현 정본이나 `DESIGN.md`의 시각 권위를 대체하지 않는다. `.impeccable/config.json`은 랜딩·쇼케이스의 image-first 제작 기본값만, `frontend/.impeccable/live/config.json`은 SvelteKit live entry만 소유한다. Live injection은 init에서 실행하지 않는다. 승인된 개발 CSP 예외는 정확히 `http://localhost:8400`이다. `vite.config.ts`의 development-only script source와 `hooks.server.ts`의 `$app/env.dev` script/connect source에만 추가하고 nonce/hash·기존 runtime API/WebSocket origins와 production CSP는 보존한다. Backend/API·권한·DB/schema·배포 topology에는 영향이 없다.
 
 Palimpsest dashboard의 source 계약은 [catalog·이름 기반 사용](docs/palimpsest.md#46a-이름-기반-에셋-탐색과-관리자-계보-2026-10-25-source)을 따른다. 관리자 catalog는 legacy Dockerfile studio 앞에서 managed SQL/native Hub origin·ancestry를 분리하고, consumer는 native visible bundle·project-private package·published cloud environment를 독립 조회한다. 새 native read routes는 human global system policy와 기존 caller visibility를 분리하며 wrapper가 service credential로 권위를 만들지 않는다. Caller environment POST는 immutable published chain·native write/quota를 확인한 뒤 caller compute와 source-service Manila를 분리해 실행하고, SQL/Redis journal의 lease·allocation·unknown outcome·exact cleanup receipt를 ordinary/admin/MCP 삭제와 공유한다. GET은 side-effect-free이며 새 SQL schema는 없다. Local package unpack은 sibling client의 원자적 graph/digest 검증을 재사용하는 새 CLI command로, matching source release가 필요하다. 기존 Palimpsest 설치/운영 수용 기록은 이 source의 검증으로 승격하지 않는다.
 
@@ -2810,13 +2810,15 @@ Architecture maintenance는 다음 규칙을 따른다.
 
 Historical fetched-dev marker provenance (not a review of this merge): `source_sha256=6b67f498e9ea24c3643415ec865114abb110067dd79564bf3e4d487aae748455`, `reviewed_at=2026-10-10T01:43:30Z`, summary: “Final1.30.10 application-only sanitized debug and synced configuration, exact first-party admin403 feedback, searchable current role-ID projection with independent external assignment provenance/overlap preservation; local real identity/compiled UI and debug smoke before gates; no grant/schema/dependency/paid-provider change.” The previous local MCP checkpoint was `a6d3213d8b50c9ba7d47f916a53eb2a08b1dd1e2faff1010c87a8b70031833b4` at `2026-10-10T17:53:24Z`. The active marker below reviews the authorized accumulated local commit snapshot, not publication, deployment or production IAM/DB acceptance.
 
+**Frontend framework (source/local):** The frontend runs on SvelteKit 3 (Node 22.17+, TypeScript 6). Project options are passed to the `sveltekit()` plugin in `frontend/vite.config.ts`; the `$lib` alias is declared there and in `tsconfig.json`. Components read `$app/state`; consumers that must subscribe use `lib/utils/pageUrlStore.ts`, and URL helpers accept the read-only `ReadableUrl`. `handleError` now receives `error()` results too and leaves them unchanged, so only unexpected server faults get a reference ID. Version polling stays off (`version.pollInterval: 0`). `adapter-node` still reads `ORIGIN`, `PROTOCOL_HEADER` and `ADDRESS_HEADER` because `paths.origin` is not set. No API, authorization, schema or deployment topology change.
+
 <!-- architecture-review:start -->
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fda359673ab8be932429ebc8d5bda19f9bb05903f287f07124df8af114cf30bf",
-  "reviewed_at": "2026-12-30T00:48:25Z",
-  "summary": "Release 1.58.43: retire project_member and project_reader"
+  "source_sha256": "5d3e66ab4a0f482fe105c310e850859837c0217d074bf39de8b4fd1587a9827d",
+  "reviewed_at": "2026-12-30T05:13:32Z",
+  "summary": "Release 1.58.44: dependency security upgrades"
 }
 ```
 <!-- architecture-review:end -->

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { derived } from 'svelte/store';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { sessionScopeKey } from '$lib/utils/authSession';
@@ -20,7 +20,7 @@
 	import { beginAuthExperience, observedAuthText, createAuthNoticePresenter, type ExperienceContext } from '$lib/components/auth/authExperience';
 	import type { AuthExperience } from '$lib/components/auth/authExperience';
 
-	const token = $derived(($page.params as Record<string, string>)['token'] ?? '');
+	const token = $derived((page.params as Record<string, string>)['token'] ?? '');
 
 	let info = $state<DomainInvitationInfo | null>(null);
 	let loading = $state(true);

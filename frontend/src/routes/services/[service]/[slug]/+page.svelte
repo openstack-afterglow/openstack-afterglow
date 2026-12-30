@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import ReadingArticle from '$lib/components/docs/ReadingArticle.svelte';
 	import { tutorialHref, tutorialMessages } from '$lib/services/catalog';
 	import type { PageData } from './$types';
@@ -8,7 +8,7 @@
 	const locale = $derived(data.docsLocale);
 	const copy = $derived(tutorialMessages[locale]);
 	const article = $derived(data.article);
-	const href = (path: string) => tutorialHref(path, locale, $page.url);
+	const href = (path: string) => tutorialHref(path, locale, page.url);
 </script>
 
 <ReadingArticle name={article.name} summary={article.summary} sections={article.sections} {locale}

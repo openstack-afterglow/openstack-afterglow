@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { afterNavigate, goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import 'driver.js/dist/driver.css';
 	import { auth, authReady } from '$lib/stores/auth';
 	import { canOfferTour, isPracticeSession } from './access';
@@ -53,15 +53,15 @@
 		if (isPracticeSession()) { void startTour(param); return; }
 		if (tutorialViewport.current && canOfferTour(param)) chooseTourMode(param);
 		// The link has done its work: a reload must not ask again.
-		const next = new URL($page.url);
+		const next = new URL(page.url.href);
 		next.searchParams.delete(TOUR_QUERY_KEY);
 		next.searchParams.delete('tutorial');
-		void goto(`${next.pathname}${next.search}${next.hash}`, { replaceState: true, keepFocus: true, noScroll: true });
+		void goto(`${next.pathname}${next.search}${next.hash}`, { replaceState: true, reset: false });
 	}
 
 	// ?tour=<id> 딥링크 시작 + 새로고침 재개 담당 (시작 버튼은 각 페이지에 있다)
 	$effect(() => {
-		const param = $page.url.searchParams.get(TOUR_QUERY_KEY);
+		const param = page.url.searchParams.get(TOUR_QUERY_KEY);
 		// A restored real session is unverified for a moment; permissions decide what may start.
 		if (!isPracticeSession() && !($authReady && $auth.token)) return;
 		if (!resumeChecked) {

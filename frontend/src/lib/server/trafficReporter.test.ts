@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { error, redirect, type Handle, type RequestEvent } from '@sveltejs/kit';
+import { error, redirect, type RequestEvent } from '@sveltejs/kit';
+import { type Handle } from '@sveltejs/kit/hooks';
 import { createTrafficReporter, observeResponse, reporterConfig, trafficCategory, type TrafficEvent } from './trafficReporter';
 
 const config = { url: 'http://backend:8000/api/v1/monitoring/traffic/events', key: 'k'.repeat(32), peerIsSocket: false };
@@ -143,7 +144,7 @@ describe('server reporter transport and privacy', () => {
 		const send = vi.fn<typeof fetch>(async () => new Response(null, { status: 202 }));
 		const reporter = createTrafficReporter(config, { fetch: send });
 		const security: Handle = async () => new Response(null, { status: 302, headers: { location: '/login', 'x-security': 'same' } });
-		const handle: Handle = ({ event, resolve }) => reporter({ event, resolve: (inner) => security({ event: inner, resolve }) });
+		const handle: Handle = ({ event, resolve }) => reporter({ event, resolve: async (inner) => security({ event: inner, resolve }) });
 		const response = await invoke(handle); expect(response.headers.get('location')).toBe('/login'); expect(response.headers.get('x-security')).toBe('same'); expect(payload(send).status).toBe(302); await settle();
 		for (const [throwError, status] of [[() => redirect(307, '/login'), 307], [() => error(403, 'denied'), 403], [() => { throw new Error('failure'); }, 500]] as const) {
 			let original: unknown; try { throwError(); } catch (caught) { original = caught; }

@@ -14,14 +14,14 @@ import Detail from '../../../../routes/dashboard/compute/gpu-reservations/reside
 import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), params: { id: 'resident-one' } }));
-vi.mock('$app/stores', () => ({
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({
 	page: {
 		subscribe(run: (value: { params: typeof mocks.params }) => void) {
 			run({ params: mocks.params });
 			return () => {};
 		},
 	},
-}));
+})));
 vi.mock('$lib/api/client', () => ({ api: { get: mocks.get, put: mocks.put, post: mocks.post } }));
 
 const initialAuth = get(auth);

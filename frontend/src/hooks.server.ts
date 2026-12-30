@@ -1,5 +1,5 @@
-import type { Handle, HandleServerError } from '@sveltejs/kit';
-import { dev } from '$app/environment';
+import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
+import { dev } from '$app/env';
 import { createTrafficReporter, reporterConfig } from '$lib/server/trafficReporter';
 import { loadPublicSiteConfig } from '$lib/server/config';
 import type { PublicSiteConfig } from '$lib/types/siteConfig';
@@ -243,12 +243,16 @@ const securityHandle: Handle = async ({ event, resolve: resolveEvent }) => {
 // Outer reporter observes every security-hook exit; transformPageChunk stays on the real resolve.
 const trafficHandle = createTrafficReporter(reporterConfig(process.env));
 export const handle: Handle = ({ event, resolve }) =>
-	trafficHandle({ event, resolve: (inner) => securityHandle({ event: inner, resolve }) });
+	trafficHandle({ event, resolve: async (inner) => securityHandle({ event: inner, resolve }) });
 
 // Unexpected faults get a reference that appears both on the error page and in the log line, so a user's
 // report can be matched to the stack trace. The page itself never shows the exception text.
-export const handleError: HandleServerError = ({ error, event, status, message }) => {
-	if (!isReportableStatus(status)) return { message };
+export const handleError: HandleServerError = (caught) => {
+	// SvelteKit 3 also reports errors thrown with `error(...)`; those keep their own body.
+	if (caught.kind === 'app' || caught.kind === 'validation') return;
+	const { error, event } = caught;
+	const { status, message } = caught.kind === 'framework' ? caught.error : { status: 500, message: 'Internal Error' };
+	if (!isReportableStatus(status)) return;
 	const errorId = newErrorId();
 	console.error(unexpectedErrorLogLine({
 		errorId,

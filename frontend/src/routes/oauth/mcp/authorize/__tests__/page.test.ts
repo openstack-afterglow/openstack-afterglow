@@ -39,7 +39,7 @@ const { api, auth, projectSwitching, goto, page, setAuth, domainAuthState } = vi
 });
 
 vi.mock('$app/navigation', () => ({ goto }));
-vi.mock('$app/stores', () => ({ page }));
+vi.mock('$app/state', async () => (await import('../../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page })));
 vi.mock('$lib/api/client', () => ({ api, ApiError: class ApiError extends Error { constructor(_status: number, detail: string) { super(detail); } } }));
 vi.mock('$lib/stores/auth', () => ({ auth, projectSwitching, setAuth }));
 vi.mock('$lib/utils/authSession', () => ({ domainAuthState }));

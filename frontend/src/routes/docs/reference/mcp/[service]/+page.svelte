@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import type { PageData } from './$types';
 	import McpToolDoc from '$lib/components/docs/McpToolDoc.svelte';
 	import { siteConfig } from '$lib/config/site';
@@ -24,11 +24,11 @@
 
 <article class="ref" aria-labelledby="ref-title">
 	<header class="heading" data-docs-opening>
-		<p class="crumbs"><a href={docsPathHref('/docs/reference/mcp', locale, $page.url)}>{m.mcpTitle}</a><span aria-hidden="true"> / </span><span>{name}</span></p>
+		<p class="crumbs"><a href={docsPathHref('/docs/reference/mcp', locale, page.url)}>{m.mcpTitle}</a><span aria-hidden="true"> / </span><span>{name}</span></p>
 		<h1 id="ref-title">{name}</h1>
 		<p class="summary">{fmt(m.toolCount, { n: service.tools.length })}{#if gate} · {fmt(m.onlyWhenEnabled, { service: name })}{/if}</p>
 		<p class="links">
-			<a href={docsPathHref(MCP_PERMISSIONS, locale, $page.url)}>{m.ovPickerLink}<span aria-hidden="true"> →</span></a>
+			<a href={docsPathHref(MCP_PERMISSIONS, locale, page.url)}>{m.ovPickerLink}<span aria-hidden="true"> →</span></a>
 			{#each consoles as href (href)}<a href={href}>{m.openConsole}: {screenLabel(href, locale)}<span aria-hidden="true"> →</span></a>{/each}
 		</p>
 	</header>

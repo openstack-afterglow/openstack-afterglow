@@ -73,8 +73,7 @@ describe('ChatSettings', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'MCP 서버' }));
 		expect(mocks.goto).toHaveBeenCalledWith('/dashboard/chat/settings?section=mcp', {
 			replaceState: true,
-			keepFocus: true,
-			noScroll: true
+			reset: false
 		});
 		expect(screen.getByRole('button', { name: 'MCP 서버' }).classList.contains('active')).toBe(true);
 		expect(screen.getByRole('heading', { level: 2, name: 'MCP 연결' })).toBeTruthy();
@@ -239,7 +238,7 @@ describe('ChatSettings rate and limits tab', () => {
 		serve(() => rates);
 		render(ChatSettings);
 		await fireEvent.click(await screen.findByRole('tab', { name: limitsT('title') }));
-		expect(mocks.goto).toHaveBeenCalledWith('/dashboard/chat/settings?section=usage&view=rates', { replaceState: true, keepFocus: true, noScroll: true });
+		expect(mocks.goto).toHaveBeenCalledWith('/dashboard/chat/settings?section=usage&view=rates', { replaceState: true, reset: false });
 		expect(await screen.findByRole('heading', { name: limitsT('current.title') })).toBeTruthy();
 		expect(screen.getByRole('heading', { level: 2, name: limitsT('title') })).toBeTruthy();
 		await fireEvent.click(screen.getByRole('tab', { name: limitsT('tabs.usage') }));

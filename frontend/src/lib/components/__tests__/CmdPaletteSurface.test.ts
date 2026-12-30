@@ -3,13 +3,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { get, type Writable } from 'svelte/store';
 import { tick } from 'svelte';
 
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/stores', async () => {
+vi.mock('$app/state', async () => (await import('../../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => {
 	// vi.mock is hoisted before static imports initialize; resolve the real store inside its factory.
 	const { writable } = await import('svelte/store');
 	return { page: writable({ url: new URL('http://localhost/dashboard'), data: {} }) };
-});
+}));
 vi.mock('$lib/api/client', () => ({ api: { get: vi.fn().mockResolvedValue([]) } }));
 vi.mock('$lib/stores/projectManagement', async () => {
 	// Vitest hoists this factory before static imports initialize.
@@ -17,7 +17,7 @@ vi.mock('$lib/stores/projectManagement', async () => {
 	return { canManageOrganizationProjects: writable(false) };
 });
 
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import { auth } from '$lib/stores/auth';
 import { canManageOrganizationProjects } from '$lib/stores/projectManagement';
 import { palette } from '$lib/stores/palette';

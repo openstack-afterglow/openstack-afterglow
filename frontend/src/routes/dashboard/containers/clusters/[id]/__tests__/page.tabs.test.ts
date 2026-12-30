@@ -7,9 +7,9 @@ import { t as tc } from '$lib/i18n/ns/common';
 
 const { mockGet, polling } = vi.hoisted(() => ({ mockGet: vi.fn(), polling: vi.fn<(force?: boolean) => void>() }));
 
-vi.mock('$app/stores', () => ({
+vi.mock('$app/state', async () => (await import('../../../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({
 	page: writable({ params: { id: 'cluster-1' }, data: {} }),
-}));
+})));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$lib/stores/auth', () => ({
 	auth: writable({ token: 'token', projectId: 'project' }),

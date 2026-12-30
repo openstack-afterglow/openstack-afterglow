@@ -2182,7 +2182,7 @@ budget flow는 이 endpoint를 호출하지 않습니다(`budget/final-admin-del
 ## Impeccable 제품 맥락 초기화·개발 CSP (2026-10-25, source 한정)
 
 - 사용자 확인으로 primary audience를 범용 클라우드 소비자, 핵심 가치를 클라우드·AI 통합 작업 공간으로 기록했다. `PRODUCT.md`는 durable product truth만 소유하며 `DESIGN.md`·기존 UI를 변경하지 않았다. 랜딩·쇼케이스 제작 기본값 `buildPath=comp`는 `.impeccable/config.json`에만 저장했고 앱·문서의 code-first 원칙과 분리했다.
-- 별도 승인한 Live CSP는 정확히 `http://localhost:8400` script/connect 개발 예외다. SvelteKit config의 `NODE_ENV=development`와 effective response hook의 `$app/environment.dev` 경계로 production에서 제외한다. Hooks가 runtime connect origins를 최종 합성하므로 config의 script-src만 변경하는 것으로는 동작하지 않는다. 기존 API/WebSocket origins·nonce/hash·다른 resource directives는 보존한다.
+- 별도 승인한 Live CSP는 정확히 `http://localhost:8400` script/connect 개발 예외다. SvelteKit config의 `NODE_ENV=development`와 effective response hook의 `$app/env.dev` 경계로 production에서 제외한다. Hooks가 runtime connect origins를 최종 합성하므로 config의 script-src만 변경하는 것으로는 동작하지 않는다. 기존 API/WebSocket origins·nonce/hash·다른 resource directives는 보존한다.
 - `npx vitest run src/hooks.server.test.ts`: **80passed**, production/dev picker origin 경계·기존 runtime 연결 허용·nonce/hash 보존 회귀 포함. 실제 `NODE_ENV=production`의 SvelteKit config import에서 script source가 기존 `['self']`임을 확인했다.
 - 독립 Vite `127.0.0.1:51487/login` 실제 HTTP200에서 helper script/connect 허용, generated nonce 보존과 unsafe-inline script 미허용을 확인했다. Header smoke 후 owned Vite를 종료했다. Live helper/injection·실제 picker 상호작용은 시작하지 않았으며 화면 변경이 없어 visual QA/이미지 생성은 실행하지 않았다. 전체 test:gate·production build·배포 수용을 이 국소 검증으로 주장하지 않는다.
 

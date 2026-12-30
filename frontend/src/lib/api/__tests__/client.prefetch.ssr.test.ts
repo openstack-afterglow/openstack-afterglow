@@ -4,7 +4,7 @@ import { api } from '../client';
 
 const { mockFetch } = vi.hoisted(() => ({ mockFetch: vi.fn() }));
 
-vi.mock('$app/environment', () => ({ browser: false }));
+vi.mock('$app/env', () => ({ browser: false }));
 vi.mock('$lib/config/site', async () => {
 	const { writable } = await import('svelte/store');
 	return {

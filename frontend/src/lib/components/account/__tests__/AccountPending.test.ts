@@ -9,7 +9,7 @@ const { api, confirmDialog } = vi.hoisted(() => ({
 vi.mock('$lib/api/client', () => ({ api, ApiError: class ApiError extends Error {
 	constructor(public status: number, message: string, public code?: string) { super(message); }
 } }));
-vi.mock('$app/stores', () => ({ page: writable({ data: { mockup: { active: false } } }) }));
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: writable({ data: { mockup: { active: false } } }) })));
 vi.mock('$app/navigation', () => ({ goto: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('$lib/stores/auth', () => ({
 	auth: writable({ token: 'token', projectId: 'project', userId: 'me', federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false }),

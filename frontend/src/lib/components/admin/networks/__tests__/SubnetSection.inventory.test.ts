@@ -8,7 +8,7 @@ import { t } from '$lib/i18n/ns/admin-network';
 const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('$lib/api/client', () => ({ api: { get: mocks.get }, ApiError: class extends Error {} }));
 vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', userId: 'user', projectId: 'scope' }) }));
-vi.mock('$app/stores', () => ({ page: writable({ params: { id: 'network' }, url: new URL('https://example.test/admin/networks/network') }) }));
+vi.mock('$app/state', async () => (await import('../../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: writable({ params: { id: 'network' }, url: new URL('https://example.test/admin/networks/network') }) })));
 
 import SubnetSection from '../SubnetSection.svelte';
 

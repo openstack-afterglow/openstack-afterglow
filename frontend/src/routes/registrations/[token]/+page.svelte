@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { derived } from 'svelte/store';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { api, ApiError } from '$lib/api/client';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { sessionScopeKey } from '$lib/utils/authSession';
@@ -18,7 +18,7 @@
 	import type { AuthExperience } from '$lib/components/auth/authExperience';
 
 	interface RegistrationInfo { email: string; account_exists: boolean; identity_domain_id?: string; identity_domain_name?: string }
-	const token = $derived(($page.params as Record<string, string>)['token'] ?? '');
+	const token = $derived((page.params as Record<string, string>)['token'] ?? '');
 	let info = $state<RegistrationInfo | null>(null);
 	let created = $state<DomainAccountResult | null>(null);
 	let error = $state('');

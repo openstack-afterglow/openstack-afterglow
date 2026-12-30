@@ -100,7 +100,7 @@ describe('projects of every domain', () => {
 	});
 
 	it('opens a link that names a domain already filtered', async () => {
-		page.url.search = '?domain_id=domain-a';
+		;(page.url as URL).search = '?domain_id=domain-a';
 		render(Route); await loaded();
 		expect(links()).toHaveLength(2);
 		expect(mocks.goto).not.toHaveBeenCalled();

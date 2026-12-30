@@ -19,9 +19,8 @@ export default defineConfig({
 		alias: [
 			{ find: '$lib/stores/servicePermissions', replacement: here('./stubs/service-permissions.ts') },
 			{ find: /^\$lib\//, replacement: here('../../src/lib/') },
-			{ find: '$app/environment', replacement: here('./stubs/app-environment.ts') },
+			{ find: '$app/env', replacement: here('./stubs/app-environment.ts') },
 			{ find: '$app/navigation', replacement: here('./stubs/app-navigation.ts') },
-			{ find: '$app/stores', replacement: here('./stubs/app-stores.ts') },
 			{ find: '$app/state', replacement: here('./stubs/app-state.ts') },
 			{ find: '$env/dynamic/public', replacement: here('./stubs/env-public.ts') },
 			{ find: /^shiki$/, replacement: here('./stubs/shiki.ts') },

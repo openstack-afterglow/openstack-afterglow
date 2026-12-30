@@ -3,7 +3,7 @@
 	import { tourTargetId } from '$lib/tutorial/target.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { untrack } from 'svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { auth } from '$lib/stores/auth';
 	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { goto } from '$app/navigation';
@@ -21,7 +21,7 @@
 
 	const owner = $derived(`${sessionScopeKey($auth)}:${Boolean($auth.token)}`);
 	const ctrl = createNetworkLoadbalancerDetailController({
-		lbId: () => $page.params.id!,
+		lbId: () => page.params.id!,
 		token: () => $auth.token ?? undefined,
 		projectId: () => $auth.projectId ?? undefined,
 		owner: () => owner,
@@ -38,10 +38,10 @@
 
 	$effect(() => {
 		owner;
-		if ($page.params.id && $auth.projectId && untrack(() => $auth.token)) untrack(() => ctrl.fetchAll());
+		if (page.params.id && $auth.projectId && untrack(() => $auth.token)) untrack(() => ctrl.fetchAll());
 	});
 	$effect(() => { ctrl.loadPoolMembers(); });
-	provideTableViewVisibility(() => !ctrl.error && ctrl.lb?.id === $page.params.id);
+	provideTableViewVisibility(() => !ctrl.error && ctrl.lb?.id === page.params.id);
 </script>
 
 <PageShell class="text-ink-1">
@@ -61,12 +61,12 @@
 	{#if ctrl.error}
 		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm">{ctrl.error}</div>
 	{/if}
-	{#if ctrl.loading && ctrl.lb?.id !== $page.params.id}
+	{#if ctrl.loading && ctrl.lb?.id !== page.params.id}
 		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('loadBalancers.title') })} />
 	{/if}
 	{#if ctrl.lb}
 	{#key `${$auth.projectId ?? ''}:${ctrl.lb.id}`}
-	<div hidden={Boolean(ctrl.error) || ctrl.lb.id !== $page.params.id}>
+	<div hidden={Boolean(ctrl.error) || ctrl.lb.id !== page.params.id}>
 		{#if ctrl.loading}<LoadingState variant="inline" label={tl('state.loadingNamed', { name: t('loadBalancers.title') })} />{/if}
 		<!-- Tutorial delete anchor: only the load balancer created in this tab, once Octavia accepts deletes. -->
 		<LbDetailHeader lb={ctrl.lb} saving={ctrl.saving} onDelete={ctrl.deleteLb} highlightDelete={tourTargetId('loadBalancer', createdLoadBalancer.id) === ctrl.lb.id && (ctrl.lb.status === 'ACTIVE' || ctrl.lb.status === 'ERROR')} />

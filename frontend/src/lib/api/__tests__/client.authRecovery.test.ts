@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
-import type * as AppEnvironment from '$app/environment';
+import type * as AppEnvironment from '$app/env';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 const mockFetch = vi.fn();
@@ -711,11 +711,11 @@ describe('passive request ownership fencing', () => {
 describe('restoring a browser session', () => {
 	// Restore runs only in the browser; reload client and store after configuring the stand-in.
 	beforeEach(() => {
-		vi.doMock('$app/environment', async (importOriginal) => ({
+		vi.doMock('$app/env', async (importOriginal) => ({
 			...(await importOriginal<typeof AppEnvironment>()), browser: true,
 		}));
 	});
-	afterEach(() => { vi.doUnmock('$app/environment'); });
+	afterEach(() => { vi.doUnmock('$app/env'); });
 
 	it('rotates the cookie after the peer timeout and publishes the restored scope', async () => {
 		vi.useFakeTimers();

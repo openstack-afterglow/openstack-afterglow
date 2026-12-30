@@ -62,7 +62,7 @@
 
 	function openPanel(id: string) {
 		const tab = readPersistedTour()?.tourId === 'database-backups' ? 'backups' : 'overview';
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		url.pathname = `/dashboard/database/instances/${id}`;
 		if (tab === 'backups') url.searchParams.set('tab', tab);
 		else url.searchParams.delete('tab');

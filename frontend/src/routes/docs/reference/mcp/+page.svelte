@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import type { PageData } from './$types';
 	import DocCodeBlock from '$lib/components/docs/DocCodeBlock.svelte';
 	import { siteConfig } from '$lib/config/site';
@@ -12,8 +12,8 @@
 	const locale = $derived(data.docsLocale);
 	const m = $derived(refMessages[locale]);
 	const messages = $derived(docsMessages[locale]);
-	const endpoint = $derived($siteConfig.mcp_url || `${$page.url.origin}/mcp`);
-	const services = $derived(mcpPages(locale, $page.url).filter(({ key }) => key !== 'overview' && key !== 'permissions'));
+	const endpoint = $derived($siteConfig.mcp_url || `${page.url.origin}/mcp`);
+	const services = $derived(mcpPages(locale, page.url).filter(({ key }) => key !== 'overview' && key !== 'permissions'));
 	const counts = $derived(Object.fromEntries(mcpReference.services.map((service) => [service.id, service.tools.length])));
 	const allTools = $derived(mcpReference.services.flatMap(({ tools }) => tools));
 	const versions = $derived(Array.from({ length: mcpReference.catalogue.latest }, (_, index) => index + 1));
@@ -30,7 +30,7 @@
 	<header class="heading" data-docs-opening>
 		<h1 id="ref-title">{m.mcpTitle}</h1>
 		<p class="summary">{m.mcpSummary}</p>
-		<p class="links"><a href={docsPathHref(MCP_PERMISSIONS, locale, $page.url)}>{m.ovPickerLink}<span aria-hidden="true"> →</span></a><a href={docsHref('mcp', locale, $page.url)}>{m.ovGuideLink}<span aria-hidden="true"> →</span></a></p>
+		<p class="links"><a href={docsPathHref(MCP_PERMISSIONS, locale, page.url)}>{m.ovPickerLink}<span aria-hidden="true"> →</span></a><a href={docsHref('mcp', locale, page.url)}>{m.ovGuideLink}<span aria-hidden="true"> →</span></a></p>
 	</header>
 	<section id="what" aria-labelledby="what-title"><h2 id="what-title">{m.ovWhatTitle}</h2><p>{m.ovWhat1}</p><p>{m.ovWhat2}</p></section>
 	<section id="connect" aria-labelledby="connect-title">

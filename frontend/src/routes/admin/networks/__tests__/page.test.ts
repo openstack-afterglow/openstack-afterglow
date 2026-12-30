@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('$lib/api/client', () => ({ api: mocks, ApiError: class ApiError extends Error {} }));
 vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', userId: 'user', projectId: 'project' }) }));
-vi.mock('$app/stores', () => ({ page: writable({ url: new URL('https://example.test/admin/networks'), params: {} }) }));
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: writable({ url: new URL('https://example.test/admin/networks'), params: {} }) })));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
 vi.mock('$lib/mockup/transport', () => ({ getActiveMockupProfile: () => null }));
 vi.mock('$lib/mockup/state', () => ({ getMockupRevision: () => 0, onMockupRevisionChange: () => () => {} }));
@@ -37,7 +37,7 @@ vi.mock('$lib/i18n/ns/admin-network', () => ({
 vi.mock('$lib/i18n/ns/shared', () => ({ t: (key: string) => key }));
 
 import { auth } from '$lib/stores/auth';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import { projectNames } from '$lib/stores/projectNames';
 import Page from '../+page.svelte';
 import InventoryBoundary from '$lib/components/admin/domains/_AdminInventoryBoundaryHarness.svelte';

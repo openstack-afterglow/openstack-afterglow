@@ -32,7 +32,7 @@ export function reservationHref(choice: { flavor: string; image?: string | null;
 	return `${RESERVATIONS_PATH}?${params}`;
 }
 
-export function carriedChoice(params: URLSearchParams): CarriedChoice | null {
+export function carriedChoice(params: Pick<URLSearchParams, 'get'>): CarriedChoice | null {
 	const flavor = params.get('flavor');
 	return flavor ? { flavor, image: params.get('image') ?? '', network: params.get('network') ?? '', name: params.get('name') ?? '' } : null;
 }

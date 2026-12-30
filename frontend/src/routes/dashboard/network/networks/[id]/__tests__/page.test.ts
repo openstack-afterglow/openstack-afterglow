@@ -23,14 +23,14 @@ vi.mock('$lib/stores/auth', () => ({
 		},
 	},
 }));
-vi.mock('$app/stores', () => ({
+vi.mock('$app/state', async () => (await import('../../../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({
 	page: {
 		subscribe: (fn: (val: { params: { id: string } }) => void) => {
 			fn({ params: { id: 'net-1' } });
 			return () => {};
 		},
 	},
-}));
+})));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({
 	createAutoRefresh: (callback: (force?: boolean) => Promise<void>) => {

@@ -9,12 +9,12 @@ import { takePendingInvitationPath } from '$lib/utils/domainLogin';
 import { pendingMcpConsentTicket, storeMcpConsentTicket } from '$lib/utils/mcpConsent';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), goto: vi.fn() }));
-vi.mock('$app/stores', () => ({ page: writable({ params: { token: 'verified_onboarding_token_1234567890' } }) }));
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: writable({ params: { token: 'verified_onboarding_token_1234567890' } }) })));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
 vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: null, userId: null, domainId: null, username: null }), authReady: writable(true), logoutInProgress: writable(false), projectSwitching: writable(false) }));
 vi.mock('$lib/api/client', () => ({ api: mocks, ApiError }));
 import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import Request from '../AccountEmailRequest.svelte';
 import Registration from '../../../../routes/registrations/[token]/+page.svelte';
 import Invitation from '../../../../routes/invitations/[token]/+page.svelte';

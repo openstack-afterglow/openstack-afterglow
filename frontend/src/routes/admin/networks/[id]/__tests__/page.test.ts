@@ -11,12 +11,12 @@ vi.mock('$lib/stores/auth', () => ({
 	isMockAuthActive: () => false,
 	getMockupProfile: () => null,
 }));
-vi.mock('$app/stores', () => ({ page: writable({ params: { id: 'net-a' }, url: new URL('https://example.test/admin/networks/net-a') }) }));
+vi.mock('$app/state', async () => (await import('../../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: writable({ params: { id: 'net-a' }, url: new URL('https://example.test/admin/networks/net-a') }) })));
 
 import { auth } from '$lib/stores/auth';
 import { projectNames } from '$lib/stores/projectNames';
 import { tick } from 'svelte';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import Page from '../+page.svelte';
 const routePage = page as unknown as Writable<{ params: { id: string }; url: URL }>;
 

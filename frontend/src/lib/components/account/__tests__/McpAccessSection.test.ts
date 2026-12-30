@@ -17,10 +17,10 @@ const { api, ApiError, confirmDialog, getBaseUrl } = vi.hoisted(() => ({
 
 vi.mock('$lib/api/client', () => ({ api, ApiError, getBaseUrl }));
 vi.mock('$lib/stores/confirm.svelte', () => ({ confirmDialog, dialogState: { requestId: 0, open: false, reject: vi.fn() } }));
-vi.mock('$app/stores', async () => {
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => {
 	const { readable } = await import('svelte/store');
 	return { page: readable({ data: {}, url: new URL('https://afterglow.example.test/dashboard/account') }) };
-});
+}));
 
 import McpAccessSection from '../McpAccessSection.svelte';
 import type { McpClientObservation } from '../McpAccessSection.svelte';

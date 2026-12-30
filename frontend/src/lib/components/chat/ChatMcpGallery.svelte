@@ -46,7 +46,7 @@
 	} = $props();
 	const id = $props.id();
 	const tabParam = 'connections';
-	const tabs = (search: URLSearchParams): ConnectionTab => {
+	const tabs = (search: Pick<URLSearchParams, 'get'>): ConnectionTab => {
 		const value = search.get(tabParam);
 		return value === 'connected' || value === 'manage' ? value : 'browse';
 	};
@@ -151,7 +151,7 @@
 	const fullRows = $derived(entries.filter((entry) => entry.access !== 'managed'));
 
 	function browseParams() {
-		const params = new URLSearchParams(page.url.searchParams);
+		const params = new URLSearchParams(page.url.search);
 		params.set(tabParam, 'browse');
 		return params;
 	}

@@ -1,10 +1,10 @@
 <script lang="ts">
 	import PageShell from '$lib/components/ui/PageShell.svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import VolumeDetailPanel from '$lib/components/VolumeDetailPanel.svelte';
 
-	const volumeId = $derived($page.params.id ?? '');
+	const volumeId = $derived(page.params.id ?? '');
 </script>
 
 <PageShell>

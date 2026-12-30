@@ -12,7 +12,7 @@ import { goto } from '$app/navigation';
 import { captureFlowExperience } from './experienceFlowHarness';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$lib/mockup/transport', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('$lib/mockup/transport')>();
 	return { ...actual, maybeMockInstanceCreateStream: () => null };

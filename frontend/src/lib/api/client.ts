@@ -1,4 +1,4 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { get } from 'svelte/store';
 import { siteConfig } from '$lib/config/site';
 import { auth, authRestoring, clearSessionMarker, getAuthVerificationEpoch, hasSessionMarker, isMockAuthActive, logoutInProgress, projectSwitching, recordAuthServiceFailure, requestSharedAuth, setAuth, setLoginAuth } from '$lib/stores/auth';

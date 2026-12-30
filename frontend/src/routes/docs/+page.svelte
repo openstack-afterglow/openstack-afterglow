@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import type { PageData } from './$types';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
@@ -27,7 +27,7 @@
 	<header class="intro" data-docs-opening>
 		<h1>{messages.heroTitle[0]}<br />{messages.heroTitle[1]}</h1>
 		<p class="intro-copy">{messages.heroCopy[0]}<br />{messages.heroCopy[1]}</p>
-		<Button variant="primary" href={docsHref('getting-started', locale, $page.url)} class="min-h-11 mt-6">{messages.getStarted} →</Button>
+		<Button variant="primary" href={docsHref('getting-started', locale, page.url)} class="min-h-11 mt-6">{messages.getStarted} →</Button>
 	</header>
 	<div class="search-area">
 		<Field for="docs-search" label={messages.searchLabel} help={messages.searchHelp}>
@@ -47,7 +47,7 @@
 					<div class="group-heading"><h2 id={`category-${category.id}`}>{category.label}</h2><p>{category.description}</p></div>
 					<div class="guide-list">
 						{#each guides as guide (guide.slug)}
-							<a href={docsHref(guide.slug, locale, $page.url)} class="guide-link">
+							<a href={docsHref(guide.slug, locale, page.url)} class="guide-link">
 								<div class="guide-name"><h3>{guide.name}</h3><span aria-hidden="true">↗</span></div>
 								<p class="guide-title">{guide.title}</p>
 								<p class="guide-summary">{guide.summary}</p>

@@ -48,7 +48,7 @@
 			{ value: 'quotas', label: t('quotaPage.tabQuotas'), panelId: 'admin-quota-panel' },
 			{ value: 'gpu', label: openCount ? t('quotaPage.tabGpuCount', { count: openCount }) : t('quotaPage.tabGpu'), panelId: 'admin-quota-panel' }
 		]}
-		onchange={(value) => { void goto(value === 'gpu' ? '/admin/quotas?tab=gpu' : '/admin/quotas', { keepFocus: true, noScroll: true }); }}
+		onchange={(value) => { void goto(value === 'gpu' ? '/admin/quotas?tab=gpu' : '/admin/quotas', { reset: false }); }}
 	/>
 	<div id="admin-quota-panel" role="tabpanel" aria-labelledby={`admin-quota-tabs-${active}`}>
 		{#if owner}

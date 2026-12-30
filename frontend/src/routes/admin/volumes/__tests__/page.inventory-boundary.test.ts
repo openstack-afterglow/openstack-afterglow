@@ -174,7 +174,7 @@ describe('administrator volume complete inventory and publication boundaries', (
 		expect(destination.searchParams.get('domain_id')).toBe('domain-a');
 		expect(destination.searchParams.has('project_id')).toBe(false);
 		expect(destination.searchParams.has('tab')).toBe(false);
-		expect(mocks.goto.mock.calls[0][1]).toEqual({ noScroll: true, keepFocus: true });
+		expect(mocks.goto.mock.calls[0][1]).toEqual({ reset: false });
 		expect(get(adminInventoryScope)).toEqual(before);
 		expect(screen.getByRole('tab', { name: '리소스 목록' }).getAttribute('aria-selected')).toBe('true');
 	});

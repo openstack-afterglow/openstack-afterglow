@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ClientModule from '$lib/api/client';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), baseUrl: 'http://localhost:8000', withExperience() { return this; } }));
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$lib/api/client', async importOriginal => ({ ...(await importOriginal<typeof ClientModule>()), api: mocks, getBaseUrl: () => mocks.baseUrl }));
 const key = 'afterglow_workspace_display_v1';
 const home = { id: 'home', name: 'Home' };

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/instance';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -67,7 +67,7 @@
 	onDestroy(() => { unsubscribeAuth(); scopeRevision += 1; });
 
 	$effect(() => {
-		const requestedId = $page.url.searchParams.get('instance');
+		const requestedId = page.url.searchParams.get('instance');
 		if (!requestedId || loading || instancesRevision !== scopeRevision) return;
 		if (instances.some((instance) => instance.id === requestedId)) selectedInstanceId = requestedId;
 	});

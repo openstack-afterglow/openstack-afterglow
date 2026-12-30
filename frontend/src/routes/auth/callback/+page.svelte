@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { auth, authReady, clearAuth, getRejectedSessionCount, logoutInProgress, projectSwitching, setLoginAuth } from '$lib/stores/auth';
 	import { derived, get } from 'svelte/store';
 	import { api, ApiError } from '$lib/api/client';
@@ -246,7 +246,7 @@
 			viewExperience = observation;
 			const text = observedAuthText(observation, 'domain-auth', t);
 			observation.state('loading', 0);
-			const params = $page.url.searchParams;
+			const params = page.url.searchParams;
 			const code = params.get('code');
 			const state = params.get('state');
 			const providerError = params.get('error');

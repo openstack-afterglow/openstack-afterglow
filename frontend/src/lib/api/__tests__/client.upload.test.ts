@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('$env/dynamic/public', () => ({
 	env: { PUBLIC_API_BASE: 'http://localhost:8000' },
 }));
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 
 
 const mockFetch = vi.fn();

@@ -6,7 +6,7 @@ import { t as tc } from '$lib/i18n/ns/common';
 import { t as ti } from '$lib/i18n/ns/admin-identity';
 
 const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }));
-vi.mock('$app/stores', () => ({ page: writable({ params: { id: 'project-1' }, data: {} }) }));
+vi.mock('$app/state', async () => (await import('../../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({ page: writable({ params: { id: 'project-1' }, data: {} }) })));
 vi.mock('$lib/api/client', () => ({
   api: { get: mockGet },
   ApiError: class ApiError extends Error { constructor(public status: number, message: string) { super(message); } },

@@ -126,11 +126,11 @@ describe('users of every domain', () => {
 	});
 
 	it('turns a link that names a domain into the filter and follows a changed address', async () => {
-		page.url.search = '?domain_id=domain-a';
+		;(page.url as URL).search = '?domain_id=domain-a';
 		render(Route); await loaded();
 		expect(shown()).toEqual(['user-estimated', 'user-old']);
 		expect(mocks.goto).not.toHaveBeenCalled();
-		page.url.search = ''; await tick();
+		;(page.url as URL).search = ''; await tick();
 		expect(shown()).toHaveLength(4);
 	});
 
@@ -226,7 +226,7 @@ describe('changes name the domain of their target', () => {
 	});
 
 	it('creates in the domain chosen in the dialog and shows that domain when another one was filtered', async () => {
-		page.url.search = '?domain_id=domain-a';
+		;(page.url as URL).search = '?domain_id=domain-a';
 		const created = user('user-created', { name: 'erin', domain_id: 'domain-b', created_at: '2026-12-20T00:00:00+00:00', created_at_source: 'record' });
 		mocks.post.mockImplementation(async () => {
 			answer = directory([...answer.items, created]);

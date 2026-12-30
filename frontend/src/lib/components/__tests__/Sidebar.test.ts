@@ -5,12 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ResourceSearchModule from '$lib/utils/resourceSearch';
 import type { ResourceSearchEntry } from '$lib/utils/resourceSearch';
 
-vi.mock('$app/environment', () => ({ browser: true }));
-vi.mock('$app/stores', async () => {
+vi.mock('$app/env', () => ({ browser: true }));
+vi.mock('$app/state', async () => (await import('../../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => {
 	// Hoisted factories run before static imports initialize.
 	const { writable } = await import('svelte/store');
 	return { page: writable({ url: new URL('http://localhost/dashboard'), data: {} }) };
-});
+}));
 vi.mock('$lib/stores/projectManagement', async () => {
 	// Hoisted factories run before static imports initialize.
 	const { writable } = await import('svelte/store');
@@ -20,7 +20,7 @@ const viewport = vi.hoisted(() => ({ mobile: false, loadResources: vi.fn() }));
 vi.mock('$lib/utils/mobileViewport', () => ({ mobileViewport: { get current() { return viewport.mobile; } } }));
 vi.mock('$lib/utils/resourceSearch', async importOriginal => ({ ...(await importOriginal<typeof ResourceSearchModule>()), loadResourceSearchEntries: viewport.loadResources }));
 
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import { initSiteConfig, siteConfig } from '$lib/config/site';
 import { auth } from '$lib/stores/auth';
 import { canManageOrganizationProjects } from '$lib/stores/projectManagement';
@@ -164,7 +164,7 @@ describe('Sidebar global navigation', () => {
 		const reopened = await openDrawer();
 		expect(within(reopened.getByRole('region', { name: t('sections.favorites') })).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/dashboard/compute/instances']);
 		expect(reopened.getByRole('navigation', { name: t('accessibility.allServices') })).toBeTruthy();
-		expect(get(page).url.pathname).toBe('/dashboard');
+		expect(page.url.pathname).toBe('/dashboard');
 	});
 	it('restores visible categories and clears search on Escape, the close button, and route transitions', async () => {
 		render(Sidebar);
@@ -326,7 +326,7 @@ describe('Sidebar account navigation', () => {
 		for (const href of accountDestinations) destination(panel, href);
 		expect(activeDestinations(panel)).toEqual(['/dashboard/account/sessions']);
 		expect(get(auth)).toEqual(authBefore);
-		expect(get(page).url.pathname).toBe('/dashboard/account/sessions');
+		expect(page.url.pathname).toBe('/dashboard/account/sessions');
 	});
 	it.each([375, 1280])('shows account category while its destinations wait for explicit expansion at %ipx', async width => {
 		const previousWidth = window.innerWidth;
@@ -377,7 +377,7 @@ describe('Sidebar navigation ownership', () => {
 		expect(document.activeElement).toBe(toggle);
 		expect(menuElement()).toBeNull();
 		expect(get(auth)).toEqual(authBefore);
-		expect(get(page).url.pathname).toBe('/dashboard/compute/instances/instance-1');
+		expect(page.url.pathname).toBe('/dashboard/compute/instances/instance-1');
 	});
 	it('switches locales without replacing chrome or resetting manual navigation state', async () => {
 		await navigate('/dashboard/volumes');
@@ -398,7 +398,7 @@ describe('Sidebar navigation ownership', () => {
 			expect(within(menu).getByRole('button', { name: t('sections.volumes') })).toBe(volumeGroup);
 			expect(volumeGroup.getAttribute('aria-expanded')).toBe('false');
 			destination(within(menu), '/palimpsest/packages');
-			expect(get(page).url.pathname).toBe('/dashboard/volumes');
+			expect(page.url.pathname).toBe('/dashboard/volumes');
 		}
 	});
 	it('keeps project settings outside global and service menus', async () => {
@@ -429,7 +429,7 @@ describe('Sidebar navigation ownership', () => {
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: t('accessibility.allServices') }));
 		expect(get(wizardOpen)).toBe(false);
 		expect(get(auth)).toEqual(authBefore);
-		expect(get(page).url.pathname).toBe('/dashboard/compute/instances/instance-1');
+		expect(page.url.pathname).toBe('/dashboard/compute/instances/instance-1');
 		expect(get(sidebarExpanded)).toBe(expanded);
 	});
 	it('docks the all-services menu without a scrim and returns focus to its opener', async () => {

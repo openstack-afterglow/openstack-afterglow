@@ -12,13 +12,13 @@ const mocks = vi.hoisted(() => ({ restore: vi.fn() }));
 vi.mock('$app/navigation', () => ({
 	afterNavigate: vi.fn(), beforeNavigate: vi.fn(), onNavigate: vi.fn(), goto: vi.fn(),
 }));
-vi.mock('$app/stores', async () => {
+vi.mock('$app/state', async () => (await import('../../__mocks__/sveltekit/store-page.svelte')).storePage(async () => {
 	const { readable } = await import('svelte/store');
 	return { page: readable({
 		data: {}, state: {}, params: {}, route: { id: '/dashboard/compute/instances' },
 		url: new URL('http://localhost/dashboard/compute/instances'),
 	}) };
-});
+}));
 vi.mock('$lib/api/client', async (importOriginal) => ({
 	...await importOriginal<typeof ApiClient>(),
 	api: { get: vi.fn().mockRejectedValue(new Error('offline')) },

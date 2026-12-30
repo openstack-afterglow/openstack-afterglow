@@ -14,7 +14,7 @@ export async function selectOwnDomain(): Promise<void> {
 	const domainId = get(auth).domainId;
 	if (url.searchParams.get('domain_id') || !domainId) return;
 	url.searchParams.set('domain_id', domainId);
-	await goto(`${url.pathname}${url.search}`, { replaceState: true, keepFocus: true, noScroll: true });
+	await goto(`${url.pathname}${url.search}`, { replaceState: true, reset: false });
 }
 
 export function adminProjectSteps(): TourStep[] {

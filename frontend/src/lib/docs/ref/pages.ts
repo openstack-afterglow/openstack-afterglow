@@ -1,3 +1,4 @@
+import type { ReadableUrl } from '$lib/utils/readableUrl';
 import type { DocsLocale } from '../locales';
 import { MCP_SERVICE_IDS } from '../mcp/services';
 import { refMessages } from './index';
@@ -14,7 +15,7 @@ export function docsTabFor(pathname: string): DocsTab {
 }
 
 /** A documentation URL that keeps the chosen language and tutorial mode, like `docsHref`. */
-export function docsPathHref(path: string, locale: DocsLocale, url: URL): string {
+export function docsPathHref(path: string, locale: DocsLocale, url: ReadableUrl): string {
 	const params = new URLSearchParams();
 	if (locale !== 'ko') params.set('lang', locale);
 	const tutorial = url.searchParams.get('tutorial');
@@ -26,7 +27,7 @@ export function docsPathHref(path: string, locale: DocsLocale, url: URL): string
 export type McpPage = { key: string; href: string; title: string };
 
 /** Pages of the MCP tab in reading order. */
-export function mcpPages(locale: DocsLocale, url: URL): McpPage[] {
+export function mcpPages(locale: DocsLocale, url: ReadableUrl): McpPage[] {
 	const m = refMessages[locale];
 	return [
 		{ key: 'overview', href: docsPathHref(MCP_BASE, locale, url), title: m.navOverview },

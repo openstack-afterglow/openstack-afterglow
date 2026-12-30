@@ -10,7 +10,7 @@ import VmCreateStoreLoadWrapper from './_VmCreateStoreLoadWrapper.svelte';
 import type * as MockTransport from '$lib/mockup/transport';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$lib/mockup/transport', async (importOriginal) => {
 	const actual = await importOriginal<typeof MockTransport>();
 	return { ...actual, maybeMockInstanceCreateStream: () => null };

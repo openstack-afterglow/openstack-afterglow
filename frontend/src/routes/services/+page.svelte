@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { siteConfig } from '$lib/config/site';
 	import { tutorialHref, tutorialMessages } from '$lib/services/catalog';
 	import type { PageData } from './$types';
@@ -19,7 +19,7 @@
 	<section aria-labelledby={`service-${service.id}`}>
 		<h2 id={`service-${service.id}`}>{service.name}</h2>
 		<p>{service.pages[0].summary}</p>
-		<ul>{#each service.pages as article (article.slug)}<li><a href={tutorialHref(`${service.id}/${article.slug}`, data.docsLocale, $page.url)}>{article.name}</a></li>{/each}</ul>
+		<ul>{#each service.pages as article (article.slug)}<li><a href={tutorialHref(`${service.id}/${article.slug}`, data.docsLocale, page.url)}>{article.name}</a></li>{/each}</ul>
 	</section>
 {/each}
 

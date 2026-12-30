@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/shell';
 	import { t as tn } from '$lib/i18n/ns/nav';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { auth } from '$lib/stores/auth';
 	import { siteConfig } from '$lib/config/site';
 	import { betaFeatures } from '$lib/stores/betaFeatures';
@@ -12,7 +12,7 @@
 	import { mobileViewport } from '$lib/utils/mobileViewport';
 
 	type BetaFeatureKey = keyof BetaFeatures;
-	const mockupAdminActive = $derived($page.data.mockup?.active === true && $page.data.mockup.profile === 'admin');
+	const mockupAdminActive = $derived(page.data.mockup?.active === true && page.data.mockup.profile === 'admin');
 
 	function isBetaVisible(beta?: BetaFeatureKey): boolean {
 		return mockupAdminActive || !beta || Boolean($betaFeatures[beta]);

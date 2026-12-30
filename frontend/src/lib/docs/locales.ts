@@ -1,3 +1,4 @@
+import type { ReadableUrl } from '$lib/utils/readableUrl';
 import type { Locale } from '$lib/i18n/locales';
 import { DEFAULT_LOCALE, LOCALES, LOCALE_NATIVE_NAMES, isLocale } from '$lib/i18n/locales';
 import { isReadingPath } from './paths';
@@ -7,20 +8,20 @@ export const docsLocales = LOCALES.map((id) => ({ id, name: LOCALE_NATIVE_NAMES[
 export type DocsLocale = Locale;
 
 /** Explicit documentation links select a language; ordinary visits use the shared preference. */
-export function docsLocaleFromUrl(url: URL, preference: DocsLocale = DEFAULT_LOCALE): DocsLocale {
+export function docsLocaleFromUrl(url: ReadableUrl, preference: DocsLocale = DEFAULT_LOCALE): DocsLocale {
 	const requested = url.searchParams.get('lang');
 	return isLocale(requested) ? requested : preference;
 }
 
 /** Language changes retain the article, section and any existing reader context. */
-export function docsLanguageHref(url: URL, locale: DocsLocale): string {
-	const next = new URL(url);
+export function docsLanguageHref(url: ReadableUrl, locale: DocsLocale): string {
+	const next = new URL(url.href);
 	next.searchParams.set('lang', locale);
 	return `${next.pathname}${next.search}${next.hash}`;
 }
 
 /** Ordinary guide links retain language/tutorial, but not a different article's fragment. */
-export function docsHref(slug: string | undefined, locale: DocsLocale, url: URL): string {
+export function docsHref(slug: string | undefined, locale: DocsLocale, url: ReadableUrl): string {
 	const params = new URLSearchParams();
 	if (locale !== 'ko') params.set('lang', locale);
 	const tutorial = url.searchParams.get('tutorial');
@@ -29,9 +30,9 @@ export function docsHref(slug: string | undefined, locale: DocsLocale, url: URL)
 	return `/docs${slug ? `/${slug}` : ''}${query ? `?${query}` : ''}`;
 }
 
-export function docsContentHref(href: string, locale: DocsLocale, url: URL): string {
+export function docsContentHref(href: string, locale: DocsLocale, url: ReadableUrl): string {
 	if (!href.startsWith('/') || href.startsWith('//')) return href;
-	const target = new URL(href, url);
+	const target = new URL(href, url.href);
 	if (!isReadingPath(target.pathname)) return href;
 	const tutorial = url.searchParams.get('tutorial');
 	if (tutorial === 'on' || tutorial === 'admin') target.searchParams.set('tutorial', tutorial);

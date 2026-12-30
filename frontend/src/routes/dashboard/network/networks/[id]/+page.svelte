@@ -6,7 +6,7 @@
 	import { t } from '$lib/i18n/ns/network-pages';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { untrack } from 'svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
@@ -47,7 +47,7 @@
 	}
 
 	async function refreshCurrentNetwork(force = false) {
-		const id = $page.params.id;
+		const id = page.params.id;
 		if (id) await fetchNetwork(id, force);
 	}
 
@@ -60,7 +60,7 @@
 	});
 
 	$effect(() => {
-		const id = $page.params.id;
+		const id = page.params.id;
 		if (!id || !$auth.token) return;
 		untrack(() => {
 			fetchNetwork(id);
@@ -233,7 +233,7 @@
 			toast.error(t('networkDetail.subnetDeleteFailed', { error: e instanceof ApiError ? e.message : String(e) }));
 		}
 	}
-	provideTableViewVisibility(() => !error && !loading && network?.id === $page.params.id);
+	provideTableViewVisibility(() => !error && !loading && network?.id === page.params.id);
 </script>
 
 <PageShell>

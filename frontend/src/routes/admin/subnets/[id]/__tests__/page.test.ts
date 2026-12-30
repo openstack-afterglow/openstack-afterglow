@@ -3,15 +3,15 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { writable, type Writable } from 'svelte/store';
 import type { AdminSubnetDetail } from '$lib/types/networks';
 import { setLocale } from '$lib/i18n/runtime.svelte';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import { tick } from 'svelte';
 import { t } from '$lib/i18n/ns/admin-network';
 
 const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }));
 
-vi.mock('$app/stores', () => ({
+vi.mock('$app/state', async () => (await import('../../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({
 	page: writable({ params: { id: 'sub-100' }, data: {} }),
-}));
+})));
 
 vi.mock('$lib/stores/auth', () => ({
 	auth: writable({ token: 'token', userId: 'admin-user', projectId: 'admin-project' }),

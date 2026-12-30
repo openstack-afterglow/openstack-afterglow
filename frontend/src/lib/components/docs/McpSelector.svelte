@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { api } from '$lib/api/client';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
@@ -15,7 +15,7 @@
 	let { locale }: { locale: DocsLocale } = $props();
 	const m = $derived(refMessages[locale]);
 	const tools = mcpReference.services.flatMap((service) => service.tools.map((tool) => ({ ...tool, service: service.id })));
-	const initial = ($page.url.searchParams.get('service') ?? '').split(',').filter(isMcpServiceId);
+	const initial = (page.url.searchParams.get('service') ?? '').split(',').filter(isMcpServiceId);
 	let services = $state<string[]>(initial);
 	let query = $state('');
 	let picked = $state<string[]>(initial.length ? tools.filter(({ service }) => initial.includes(service)).map(({ name }) => name) : []);

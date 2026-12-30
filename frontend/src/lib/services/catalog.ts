@@ -1,3 +1,4 @@
+import type { ReadableUrl } from '$lib/utils/readableUrl';
 import type { DocsLocale } from '$lib/docs/locales';
 import { hpc, type TutorialPage } from './hpc';
 import { instances } from './instances';
@@ -36,7 +37,7 @@ export function getTutorialServices(locale: TutorialLocale): TutorialService[] {
 	return SERVICES.map((service) => ({ id: service.id, name: service.name[locale], pages: service.pages[locale] }));
 }
 
-export function tutorialHref(path: string, locale: TutorialLocale, url: URL): string {
+export function tutorialHref(path: string, locale: TutorialLocale, url: ReadableUrl): string {
 	const params = new URLSearchParams({ lang: locale });
 	const tutorial = url.searchParams.get('tutorial');
 	if (tutorial === 'on' || tutorial === 'admin') params.set('tutorial', tutorial);

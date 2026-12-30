@@ -24,9 +24,9 @@
 		dataTour: `admin-settings-tab-${value}`,
 		panelId: value === 'branding' || value === 'infrastructure' || value === 'email' || value === 'security' || value === 'apt' ? `settings-${value}-panel` : 'settings-enrollment-panel' })));
 	function selectDestination(value: string) {
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		url.searchParams.set('tab', value);
-		void goto(url, { keepFocus: true, noScroll: true });
+		void goto(url, { reset: false });
 	}
 </script>
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import ProfileImage from '$lib/components/account/ProfileImage.svelte';
 	import { theme, resolvedTheme, themeFollowsSystemOnly } from '$lib/stores/theme';
 	import { t } from '$lib/i18n/ns/shell';
@@ -133,7 +133,7 @@
 	});
 
 	$effect(() => {
-		$page.url.pathname;
+		page.url.pathname;
 		open = false;
 	});
 </script>

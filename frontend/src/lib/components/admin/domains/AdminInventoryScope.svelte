@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { adminInventoryScope, setAdminInventoryScope } from '$lib/stores/adminInventoryScope';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -11,16 +11,16 @@
 	let { children, historical = false, traffic = false }: { children: Snippet; historical?: boolean; traffic?: boolean } = $props();
 	let synchronized = $state(false);
 	$effect(() => {
-		const url = $page.url;
+		const url = page.url;
 		setAdminInventoryScope(url.searchParams.get('domain_id') ?? '', url.searchParams.get('project_id') ?? '');
 		synchronized = true;
 	});
 	function chooseScope(domainId: string, projectId: string) {
 		setAdminInventoryScope(domainId, projectId);
-		const url = new URL($page.url);
+		const url = new URL(page.url.href);
 		if (domainId) url.searchParams.set('domain_id', domainId); else url.searchParams.delete('domain_id');
 		if (projectId) url.searchParams.set('project_id', projectId); else url.searchParams.delete('project_id');
-		if (url.href !== $page.url.href) void goto(`${url.pathname}${url.search}${url.hash}`, { replaceState: true, noScroll: true, keepFocus: true });
+		if (url.href !== page.url.href) void goto(`${url.pathname}${url.search}${url.hash}`, { replaceState: true, reset: false });
 	}
 </script>
 

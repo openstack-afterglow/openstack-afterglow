@@ -13,11 +13,11 @@ import type { SignupOptions } from '$lib/types/enrollmentPolicy';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), optionsGet: vi.fn(), signupGet: vi.fn(), post: vi.fn(), goto: vi.fn() }));
 
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
-vi.mock('$app/stores', () => ({
+vi.mock('$app/state', async () => (await import('../../../../__mocks__/sveltekit/store-page.svelte')).storePage(() => ({
 	page: writable({ data: { mockup: { active: false } }, url: new URL('http://localhost/login') }),
-}));
+})));
 vi.mock('$lib/stores/theme', () => ({ resolvedTheme: readable('dark'), theme: writable('system') }));
 vi.mock('$lib/api/client', async () => ({
 	ApiError: (await import('$lib/api/errors')).ApiError,
@@ -25,7 +25,7 @@ vi.mock('$lib/api/client', async () => ({
 }));
 
 import { ApiError } from '$lib/api/client';
-import { page } from '$app/stores';
+import { page } from '$app/state';
 import LoginPage from '../LoginPage.svelte';
 
 const options: LoginOptions = { providers: [
