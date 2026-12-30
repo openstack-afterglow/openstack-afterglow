@@ -2,8 +2,8 @@ apiVersion: v2
 name: afterglow
 description: OpenStack VM + OverlayFS 배포 플랫폼
 type: application
-version: 1.58.43
-appVersion: "1.58.43"
+version: 1.58.44
+appVersion: "1.58.44"
 keywords:
   - openstack
   - k3s

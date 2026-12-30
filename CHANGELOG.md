@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.58.44] - 2026-12-30 (UTC)
+
 ### Security
 
 - Dependabot이 보고한 의존성 취약점 185건 중 183건을 해소합니다(180건은 버전 상향, 3건은 이미 제거된 `cloud-shell` 잠금 파일). 주요 상향: `pypdf` 7.2.0, `mcp` 1.30.0, `soupsieve` 4.0, `msgpack` 1.2.3, `setuptools` 84.1.0, `@sveltejs/kit` 3.1.1, `vite` 8.2.6, `dompurify` 3.5.0, `katex` 0.18.2, `es-toolkit` 1.53.1.
