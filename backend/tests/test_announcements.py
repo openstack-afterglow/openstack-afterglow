@@ -163,5 +163,6 @@ def test_serialize_user_payload_contract():
         "severity": "info",
         "starts_at": None,
         "ends_at": ends.isoformat(),
+        "locales": [],
         "is_read": False,
     }

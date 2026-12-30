@@ -13,6 +13,7 @@
 	import type { DashboardAlert, DashboardOverviewQuotas } from '$lib/types/quotas';
 	import type { DashboardK3sStats } from '$lib/types/k3s';
 	import type { AnnouncementUser } from '$lib/types/announcements';
+	import { getLocale } from '$lib/i18n/runtime.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import { Alert, AnimatedNumber, Button, PageShell, SectionHeader } from '$lib/components/ui';
 	import BklitChart from '$lib/components/charts/BklitChart.svelte';
@@ -314,7 +315,7 @@
 	}
 
 	async function loadAnnouncements(batch: BatchState | null): Promise<void> {
-		await loadResource('announcements', announcementsState, '/api/v1/announcements', batch);
+		await loadResource('announcements', announcementsState, `/api/v1/announcements?locale=${getLocale()}`, batch);
 	}
 
 	async function loadTrend(batch: BatchState | null, requestedRange = range): Promise<void> {

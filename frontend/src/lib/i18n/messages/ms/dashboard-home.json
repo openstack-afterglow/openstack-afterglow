@@ -176,6 +176,8 @@
 	"notifications.noExpiry": "Tiada tamat tempoh",
 	"notifications.new": "baharu",
 	"notifications.senderName": "{name} (pentadbir)",
+	"notifications.language": "Bahasa notis",
+	"notifications.languageFailed": "Bahasa lain tidak dapat dimuatkan. Pilih bahasa sekali lagi.",
 	"observability.breadcrumb": "Papan pemuka / Kebolehcerapan",
 	"observability.title": "Metrik VM",
 	"observability.selectProject": "Pilih projek untuk melihat metrik VM.",

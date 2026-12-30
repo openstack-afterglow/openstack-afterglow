@@ -176,6 +176,8 @@
 	"notifications.noExpiry": "Hakuna muda wa kuisha",
 	"notifications.new": "mpya",
 	"notifications.senderName": "{name} (msimamizi)",
+	"notifications.language": "Lugha ya arifa",
+	"notifications.languageFailed": "Imeshindwa kupakia lugha nyingine. Chagua lugha tena.",
 	"observability.breadcrumb": "Dashibodi / Uwezo wa kufuatilia mfumo",
 	"observability.title": "Vipimo vya VM",
 	"observability.selectProject": "Chagua mradi ili kuona vipimo vya VM.",

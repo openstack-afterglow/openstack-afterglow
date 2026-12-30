@@ -14,6 +14,8 @@ export interface AnnouncementUser {
 	starts_at: string | null;
 	ends_at: string | null;
 	is_read: boolean;
+	/** 서비스가 만든 알림을 볼 수 있는 언어. 관리자가 쓴 공지는 비어 있다. */
+	locales?: string[];
 }
 
 /** 관리자 CRUD 뷰 — 발송 이력·타겟·활성 상태 포함. */
