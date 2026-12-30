@@ -126,15 +126,6 @@
 		before_cursor: string | null;
 		after_cursor: string | null;
 	}
-	// Lumen GET /v1/bootstrap section -> the browser route each first-paint loader requests.
-	const CHAT_BOOTSTRAP_SECTIONS = {
-		models: '/api/v1/chat/models',
-		conversations: '/api/v1/chat/conversations',
-		active_runs: '/api/v1/chat/runs?active=true',
-		usage: '/api/v1/chat/usage',
-		agents: '/api/v1/chat/agents',
-		workspaces: '/api/v1/chat/workspaces',
-	} as const;
 	const HISTORY_PAGE_SIZE = 40;
 	const HISTORY_WINDOW_PAGES = 3;
 	type DisplayMessage = ChatMsg & {
@@ -197,6 +188,8 @@
 	const canTools = $derived($serviceCapabilities('lumen-tools_user'));
 
 	let conversations = $state<Conversation[]>([]);
+	let conversationsLoading = $state(true);
+	let conversationsError = $state('');
 	let newlyCreatedConversationId = $state<string | null>(null);
 	let newlyCreatedConversationEpoch = 0;
 	let localMutationEpoch = 0;
@@ -1040,11 +1033,11 @@
 		const capturedSelectionGeneration = selectionGeneration;
 		const capturedMutationEpoch = localMutationEpoch;
 		const capturedActiveConversationId = activeConvId;
+		const activeRunRead = refreshServerRunSnapshot();
+		conversationsLoading = true;
+		conversationsError = '';
 		try {
-			const [loaded, activeRuns] = await Promise.all([
-				api.get<Conversation[]>('/api/v1/chat/conversations', token, projectId),
-				refreshServerRunSnapshot()
-			]);
+			const loaded = await api.get<Conversation[]>('/api/v1/chat/conversations', token, projectId);
 			if (destroyed || owner !== $chatDomainScope) return;
 			if (
 				selectionGeneration !== capturedSelectionGeneration ||
@@ -1075,14 +1068,21 @@
 			}
 			const savedId = loadActiveConversationId(storageOwner);
 			const savedConversation = savedId ? conversations.find((c) => c.id === savedId) : undefined;
-			const activeConversation = (requestProject === projectId ? activeRuns : [])
+			if (savedConversation) { void selectConversation(savedConversation); return; }
+			// Activity can restore selection, but never holds back the sidebar or wins over user input.
+			conversationsLoading = false;
+			const activeRuns = await activeRunRead;
+			if (destroyed || owner !== $chatDomainScope || requestProject !== projectId || $projectSwitching ||
+				selectionGeneration !== capturedSelectionGeneration || localMutationEpoch !== capturedMutationEpoch || activeConvId !== capturedActiveConversationId) return;
+			const activeConversation = activeRuns
 				.map((run) => (run.conversation_id ? conversations.find((c) => c.id === run.conversation_id) : undefined))
 				.find((c): c is Conversation => Boolean(c));
-			const conversation = savedConversation ?? activeConversation;
-			if (conversation) void selectConversation(conversation);
+			if (activeConversation) void selectConversation(activeConversation);
 			else if (savedId) clearActiveConversationId(storageOwner);
-		} catch (e) {
-			if (!destroyed && owner === $chatDomainScope) error = e instanceof Error ? e.message : t('panel.errors.loadConversations');
+		} catch {
+			if (!destroyed && owner === $chatDomainScope) conversationsError = t('panel.errors.loadConversations');
+		} finally {
+			if (!destroyed && owner === $chatDomainScope) conversationsLoading = false;
 		}
 	}
 
@@ -3158,7 +3158,7 @@
 				if (owner !== loadedDomain && loadedDomain !== null) {
 					selectionGeneration += 1;
 					teardownAllTitlePolling();
-					conversations = []; workspaces = []; agents = []; activeAgent = null;
+					conversations = []; conversationsLoading = true; conversationsError = ''; workspaces = []; agents = []; activeAgent = null;
 					activeConvId = null; activeLeafId = null; historyPages = []; allMessages = [];
 					historyLoading = false; historyNewActivity = false; newlyCreatedConversationId = null;
 					input = ''; error = null; pendingWorkspaceId = null;
@@ -3191,17 +3191,12 @@
 				loadedDomain = owner;
 				loadedProject = requestProject;
 				loadedModelToken = requestToken;
-				// One authenticated read stands in for the six first-paint reads below; each loader
-				// keeps its own request and joins the bundle (or reads its route if the bundle refuses it).
-				// Agents and workspaces load after the first wave and change only through api mutations,
-				// so only they stay warm; runs, usage and conversations change with every chat run.
-				api.prefetchBundle('/api/v1/chat/bootstrap', requestToken, requestProject, CHAT_BOOTSTRAP_SECTIONS, { warm: ['agents', 'workspaces'] });
-				void (async () => {
-					await Promise.allSettled([restoreInitialSelection(), loadModels(), loadUsage()]);
-					if (destroyed || owner !== $chatDomainScope) return;
-					await loadAgents();
-					if (!destroyed && owner === $chatDomainScope) await loadWorkspaces();
-				})();
+				// Each first-paint region owns its read; a blocked run/model cannot starve the history or composer.
+				void restoreInitialSelection();
+				void loadModels();
+				void loadUsage();
+				void loadAgents();
+				void loadWorkspaces();
 			} else if (loadedProject !== requestProject) {
 				loadedProject = requestProject;
 				loadedModelToken = requestToken;
@@ -3237,6 +3232,8 @@
 <div class="chat-shell" class:sidebar-closed={!sidebarOpen}>
 	<ChatSidebar
 		{conversations}
+		{conversationsLoading}
+		{conversationsError}
 		{workspaces}
 		{activeConvId}
 		{newlyCreatedConversationId}

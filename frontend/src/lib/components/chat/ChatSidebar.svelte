@@ -19,6 +19,8 @@
 	}
 	interface Props {
 		conversations: Conversation[];
+		conversationsLoading?: boolean;
+		conversationsError?: string;
 		workspaces: Workspace[];
 		activeConvId: string | null;
 		newlyCreatedConversationId?: string | null;
@@ -44,6 +46,8 @@
 	}
 	let {
 		conversations,
+		conversationsLoading = false,
+		conversationsError = '',
 		workspaces,
 		activeConvId,
 		newlyCreatedConversationId = null,
@@ -241,8 +245,11 @@
 		<kbd>{t('sidebar.searchShortcut')}</kbd>
 	</button>
 
-	<div class="list">
-		{#if grouped.total === 0 && !grouped.hasGroups}
+	<div class="list" aria-busy={conversationsLoading}>
+		{#if conversationsError}<p role="status" class="empty">{conversationsError}</p>{/if}
+		{#if conversationsLoading && grouped.total === 0}
+			<LoadingState variant="inline" />
+		{:else if grouped.total === 0 && !grouped.hasGroups && !conversationsError}
 			<p class="empty">{t('sidebar.empty')}</p>
 		{:else if !grouped.hasGroups}
 			{#each grouped.unassigned as conv (conv.id)}
