@@ -2838,9 +2838,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "72904bcc5d284a16510793b1a328d6bb658b4d752166489e065215c3871c24aa",
-  "reviewed_at": "2026-12-30T11:36:40Z",
-  "summary": "Review independent first-paint chat reads and scope-checked selection after delayed active-run reads."
+  "source_sha256": "593b5dee4e716f26283043e10f57a1b0a2a3b102e676b2a8f5459b86d48d5491",
+  "reviewed_at": "2026-12-30T11:41:11Z",
+  "summary": "fix: read the instance traffic guide opt-in at SSR (#211)"
 }
 ```
 <!-- architecture-review:end -->
