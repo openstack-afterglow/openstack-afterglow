@@ -24,9 +24,10 @@ from app.services import gpu_access, k3s_crypto
 from app.services import gpu_external_policy as external_policy
 from app.services import gpu_reservations as base
 from app.services.gpu_resident_access_guest import ACCESS_SCRIPT
-from app.services.gpu_resident_capabilities import gpu_device_limit_enabled, is_external
+from app.services.gpu_resident_capabilities import gpu_device_limit_enabled, is_external, resource_limits
 from app.services.gpu_resident_end_report import parse as parse_end
 from app.services.gpu_resident_limit_guest import parse
+from app.services.gpu_resident_resource_guest import parse as parse_resources
 
 UNAVAILABLE = "gpu_resident_management_ssh_unavailable"
 HOST_KEY_MISMATCH = "gpu_resident_host_key_mismatch"
@@ -331,7 +332,12 @@ async def _access(
         if status in (71, 72):
             error.limit_observation = next(iter(parse(output).values()), None)
         raise error
-    return status, parse(output)
+    results = parse(output)
+    for key, observed in parse_resources(output).items():
+        if key in results:
+            # With the setting it belongs to: a manager may change that while the guest answers.
+            results[key]["resources"] = {**observed, "setting": resource_limits(resident)}
+    return status, results
 
 
 def _booking_account(resident: GpuResidentInstance, user: str) -> str:
@@ -378,6 +384,17 @@ def _limit_argument(resident: GpuResidentInstance, indices: list[int] | None) ->
     return ",".join(map(str, indices or range(resident.gpu_count)))
 
 
+def _resource_argument(resident: GpuResidentInstance, indices: list[int] | None) -> str:
+    setting = resource_limits(resident)
+    if not setting["enabled"]:
+        return "off"
+    total = resident.gpu_count or 1  # A server without GPUs is booked as a whole.
+    share = len(indices) if indices else total
+    return "/".join(
+        map(str, (share, total, setting["cpu_percent"], setting["memory_percent"], setting["tasks_per_gpu"]))
+    )
+
+
 async def grant(
     resident: GpuResidentInstance,
     address: str,
@@ -393,6 +410,7 @@ async def grant(
     """
     arguments = ["grant", _booking_account(resident, user), str(UUID(reservation_id)), _expiry(expires_at)]
     arguments.extend([",".join(map(str, gpu_indices or [])), _limit_argument(resident, gpu_indices)])
+    arguments.append(_resource_argument(resident, gpu_indices))
     _, results = await _access(
         resident, address, *arguments, stdin=normalize_ssh_public_keys(public_keys), reports=True
     )
@@ -400,8 +418,15 @@ async def grant(
 
 
 async def grant_pre_access(
-    resident: GpuResidentInstance, address: str, reservation_id: str, user: str, public_keys: str, starts_at: datetime
+    resident: GpuResidentInstance,
+    address: str,
+    reservation_id: str,
+    user: str,
+    public_keys: str,
+    starts_at: datetime,
+    gpu_indices: list[int] | None = None,
 ) -> None:
+    """Login without GPUs. ``gpu_indices`` are those of the booking: its share of CPU and memory holds already."""
     booking, account = str(UUID(reservation_id)), _booking_account(resident, user)
     status, results = await _access(
         resident,
@@ -412,6 +437,7 @@ async def grant_pre_access(
         _expiry(starts_at),
         "",
         "none",
+        _resource_argument(resident, gpu_indices),
         stdin=normalize_ssh_public_keys(public_keys),
         reports=True,
     )
@@ -529,6 +555,7 @@ async def sync(
         f"{state}:{_booking_account(resident, user)}:{UUID(reservation_id)}"
         + (
             f":{_limit_argument(resident, indices)}:{','.join(map(str, indices or [])) or 'all'}"
+            f":{_resource_argument(resident, indices)}"
             if state == "active"
             else ""
         )

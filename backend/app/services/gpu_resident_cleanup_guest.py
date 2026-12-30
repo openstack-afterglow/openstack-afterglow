@@ -190,7 +190,7 @@ remove_account() {
     mark
 }
 
-# What a booking that is still open leaves behind: the GPU limit of its account and its entries in the job deny lists.
+# What a booking that is still open leaves behind: the limits of its account and its entries in the job deny lists.
 # The accounts and their processes are gone by now. The live unit of a number that means somebody else is not touched.
 clean_limits() {
     local file name target tmp number owner directory
@@ -227,6 +227,37 @@ clean_limits() {
                 rmdir -- "/run/systemd/system.control/$directory" 2>/dev/null || :
             fi
             rm -f -- "/etc/systemd/system/$directory/40-afterglow-gpu-limit.conf" || fail state_failed
+            rmdir -- "/etc/systemd/system/$directory" 2>/dev/null || :
+        fi
+        rm -f -- "$file" || fail state_failed
+        mark
+    done
+    # The CPU, memory and task caps of an open booking: the slice gets back what it had before them.
+    local property value before props
+    for file in "$access"/*.resources; do
+        name=${file##*/} name=${name%.resources}
+        [[ -f $file && ! -L $file ]] && valid_name "$name" || continue
+        number=$(sed -n 's/^uid //p' "$file")
+        if [[ $number =~ ^[0-9]{4,10}$ ]]; then
+            directory=user-$number.slice.d props=()
+            rm -f -- "/etc/systemd/system/$directory/41-afterglow-resources.conf" || fail state_failed
+            while read -r _ property value before; do
+                [[ $before =~ ^[0-9]+$ ]] || continue
+                case $property:$before in
+                CPUQuota:18446744073709551615) props+=(CPUQuota=) ;;
+                CPUQuota:*) props+=("$(printf 'CPUQuota=%d.%02d%%' $((before / 10000)) $((before / 100 % 100)))") ;;
+                MemoryMax:18446744073709551615 | MemorySwapMax:18446744073709551615 | TasksMax:18446744073709551615)
+                    props+=("$property=infinity") ;;
+                MemoryMax:* | MemorySwapMax:* | TasksMax:*) props+=("$property=$before") ;;
+                esac
+            done < <(grep '^set ' "$file")
+            if (( ${#props[@]} )); then
+                timeout 25 systemctl --runtime set-property "user-$number.slice" "${props[@]}" >/dev/null 2>&1 ||
+                    ! active "user-$number.slice" || fail state_failed
+                rm -f -- "/run/systemd/system.control/$directory"/50-{CPUQuota,MemoryMax,MemorySwapMax,TasksMax}.conf ||
+                    fail state_failed
+            fi
+            rmdir -- "/run/systemd/system.control/$directory" 2>/dev/null || :
             rmdir -- "/etc/systemd/system/$directory" 2>/dev/null || :
         fi
         rm -f -- "$file" || fail state_failed

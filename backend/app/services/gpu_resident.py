@@ -945,6 +945,25 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
 # ---------------------------------------------------------------------------
 
 
+async def _resource_limit_status(session, resident_id: str) -> dict[str, Any]:
+    """What the guest last said about the bookings that run now. Names nobody."""
+    now = base._clock()
+    rows = await session.scalars(
+        select(GpuReservation).where(
+            GpuReservation.resident_id == resident_id,
+            GpuReservation.status == "active",
+            GpuReservation.ends_at > base._db_time(now),
+        )
+    )
+    observed = [base._resource_limit_dto(row, now) for row in rows]
+    return {
+        "active": len(observed),
+        "enforced": sum(item["state"] == "enforced" for item in observed),
+        "unknown": sum(item["state"] == "unknown" for item in observed),
+        "reasons": sorted({item["reason"] for item in observed if item["reason"]}),
+    }
+
+
 async def get_resident_settings(principal: dict, resident_id: str) -> dict[str, Any]:
     from app.services import reservation_guest_tools
 
@@ -968,6 +987,8 @@ async def get_resident_settings(principal: dict, resident_id: str) -> dict[str, 
             "capabilities": gpu_resident_capabilities.capabilities(row),
             "power": gpu_resident_power.dto(row),
             "gpu_device_limit_enabled": gpu_resident_capabilities.gpu_device_limit_enabled(row),
+            "resource_limits": gpu_resident_capabilities.resource_limits(row),
+            "resource_limit_status": await _resource_limit_status(session, resident_id),
             "reboot_allowed": (
                 gpu_resident_capabilities.reboot_allowed(row) if gpu_resident_capabilities.is_external(row) else None
             ),
@@ -1011,6 +1032,49 @@ async def rename_resident(principal: dict, resident_id: str, name: str) -> dict[
     return {"resident_id": resident_id, "name": name}
 
 
+async def _open_bookings(session, resident_id: str) -> list[GpuReservation]:
+    bookings = await session.scalars(
+        select(GpuReservation)
+        .where(
+            GpuReservation.resident_id == resident_id,
+            (GpuReservation.status == "active")
+            # A claimed grant can already have opened SSH even though its DB status is not active yet.
+            | (
+                GpuReservation.status.in_(base._EDITABLE)
+                & GpuReservation.instance_id.is_not(None)
+                & GpuReservation.resource_released_at.is_(None)
+            ),
+        )
+        .with_for_update()
+    )
+    return list(bookings.all())
+
+
+async def set_resource_limits(
+    principal: dict, resident_id: str, setting: dict[str, Any], *, confirm_active_bookings: bool = False
+) -> dict:
+    """The guest follows at the next check. Nothing is ended for it, but running programs get less from then on."""
+    _, domain_id, _ = _scope(principal)
+    async with base._storage() as session:
+        row = await session.get(GpuResidentInstance, resident_id, with_for_update=True)
+        if row is None or row.domain_id != domain_id or row.status == "removing":
+            raise HTTPException(404, "gpu_resident_not_found")
+        before = gpu_resident_capabilities.resource_limits(row)
+        if before == setting:
+            return {"resource_limits": setting}
+        access = await _open_bookings(session, resident_id)
+        if setting["enabled"] and access and confirm_active_bookings is not True:
+            raise HTTPException(409, "gpu_resident_resource_limit_confirmation_required")
+        request = row.instance_request if isinstance(row.instance_request, dict) else {}
+        row.instance_request = {**request, gpu_resident_capabilities.RESOURCE_LIMITS: setting}
+        for booking in access:
+            booking.instance_request = {
+                key: value for key, value in booking.instance_request.items() if key != base._RESOURCE_LIMIT
+            }
+        await session.commit()
+    return {"resource_limits": setting}
+
+
 async def set_gpu_device_limit(
     principal: dict, resident_id: str, enabled: bool, *, confirm_active_bookings: bool = False
 ) -> dict:
@@ -1021,21 +1085,7 @@ async def set_gpu_device_limit(
             raise HTTPException(404, "gpu_resident_not_found")
         if gpu_resident_capabilities.gpu_device_limit_enabled(row) == enabled:
             return {"gpu_device_limit_enabled": enabled}
-        bookings = await session.scalars(
-            select(GpuReservation)
-            .where(
-                GpuReservation.resident_id == resident_id,
-                (GpuReservation.status == "active")
-                # A claimed grant can already have opened SSH even though its DB status is not active yet.
-                | (
-                    GpuReservation.status.in_(base._EDITABLE)
-                    & GpuReservation.instance_id.is_not(None)
-                    & GpuReservation.resource_released_at.is_(None)
-                ),
-            )
-            .with_for_update()
-        )
-        access = bookings.all()
+        access = await _open_bookings(session, resident_id)
         if enabled and access and confirm_active_bookings is not True:
             raise HTTPException(409, "gpu_resident_gpu_limit_confirmation_required")
         request = row.instance_request if isinstance(row.instance_request, dict) else {}
@@ -1817,6 +1867,7 @@ async def _claim_grant(
             # Re-read next tick if the setting changed before the grant was claimed.
             or gpu_resident_capabilities.gpu_device_limit_enabled(current)
             != gpu_resident_capabilities.gpu_device_limit_enabled(resident)
+            or gpu_resident_capabilities.resource_limits(current) != gpu_resident_capabilities.resource_limits(resident)
         ):
             return False
         stored = await session.get(GpuReservation, row.reservation_id, with_for_update=True)
@@ -2043,7 +2094,13 @@ async def _grant(row: GpuReservation, now: datetime, *, pre: bool = False) -> No
             try:
                 async with gpu_booking_keys.writing(row.reservation_id, keys):
                     await gpu_resident_ssh.grant_pre_access(
-                        resident, resident.floating_ip, row.reservation_id, access_user, keys, row.starts_at
+                        resident,
+                        resident.floating_ip,
+                        row.reservation_id,
+                        access_user,
+                        keys,
+                        row.starts_at,
+                        gpu_indices=_chosen_gpus(row, resident),
                     )
             except gpu_resident_ssh.ManagementSshError as exc:
                 await _record_pre(row, now, str(exc), exc.limit_observation)
