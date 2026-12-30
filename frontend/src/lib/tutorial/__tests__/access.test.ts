@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { get } from 'svelte/store';
+import { initSiteConfig } from '$lib/config/site';
 import { auth, authReady, enterMockAuth, exitMockAuth, projectSwitching, setLoginAuth } from '$lib/stores/auth';
 import { buildMockAuth } from '$lib/mockup/auth';
 import { canOfferTour, canStartTour, isRealAdminSession, practiceRefusal, realRefusal } from '../access';
@@ -93,5 +94,19 @@ describe('personal and account spaces', () => {
 	it('keeps them in an organization space', () => {
 		inSpace('organization', false);
 		for (const tour of orgTours) expect(canOfferTour(tour)).toBe(true);
+	});
+});
+
+describe('instance traffic', () => {
+	afterEach(() => initSiteConfig({ services: { network_traffic: false } }));
+
+	it('is offered only where the feature is on, or with example data', () => {
+		signInReal(false);
+		expect(canOfferTour('instance-traffic')).toBe(false);
+		initSiteConfig({ services: { network_traffic: true } });
+		expect(canOfferTour('instance-traffic')).toBe(true);
+		initSiteConfig({ services: { network_traffic: false } });
+		enterMockAuth(buildMockAuth('on', '/dashboard'), 'on');
+		expect(canOfferTour('instance-traffic')).toBe(true);
 	});
 });

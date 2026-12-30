@@ -138,7 +138,7 @@ export const userNavSections: NavSection[] = [
       withLabel('items.networks', { href: '/dashboard/network/networks', icon: navIcons.network, service: null }),
       withLabel('items.floatingIps', { href: '/dashboard/network/floating-ips', icon: navIcons.floatingIp, service: null }),
       withLabel('items.routers', { href: '/dashboard/network/routers', icon: navIcons.router, service: null }),
-      withLabel('items.instanceTraffic', { href: '/dashboard/network/instance-traffic', icon: navIcons.chart, service: null }),
+      withLabel('items.instanceTraffic', { href: '/dashboard/network/instance-traffic', icon: navIcons.chart, service: 'network_traffic' }),
       withLabel('items.loadBalancers', { href: '/dashboard/network/loadbalancers', icon: navIcons.balance, service: null }),
       withLabel('items.securityGroups', { href: '/dashboard/network/security-groups', icon: navIcons.shield, service: null }),
       withLabel('items.waygate', { href: '/dashboard/network/waygate', icon: navIcons.tunnel, service: 'waygate' }),
@@ -307,7 +307,7 @@ export const adminNavSections: NavSection[] = [
     items: [
       withLabel('items.monitoringOverview', { href: '/admin/monitoring', icon: navIcons.monitor, service: null }),
       withLabel('items.trafficAnalytics', { href: '/admin/monitoring/traffic', icon: navIcons.chart, service: null }),
-      withLabel('items.instanceTraffic', { href: '/admin/monitoring/instance-traffic', icon: navIcons.network, service: null }),
+      withLabel('items.instanceTraffic', { href: '/admin/monitoring/instance-traffic', icon: navIcons.network, service: 'network_traffic' }),
       withLabel('items.loginMonitoring', { href: '/admin/monitoring/logins', icon: navIcons.users, service: null }),
       withLabel('items.aodhAlarms', { href: '/admin/monitoring/aodh', icon: navIcons.activity, service: null }),
       withLabel('items.gnocchi', { href: '/admin/monitoring/gnocchi', icon: navIcons.chart, service: null }),

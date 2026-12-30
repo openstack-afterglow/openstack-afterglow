@@ -1677,7 +1677,7 @@ Afterglow 부분 통합의 cleanup 순서는 exact managed-rule GET → 부재�
 
 `services/network_traffic.py`가 수집·Redis 보관·집계를 소유한다. 키는 tap+MAC 단위이고 5분 창 24시간, 1시간 창 7일 뒤 스스로 만료된다. SQL migration은 없다. `services/network_traffic_access.py`만 열람 범위를 정한다: member 이상은 자기 프로젝트의 인스턴스 포트(공유 네트워크에서도 동일), reader는 불가, 여러 명이 쓰는 resident GPU 서버는 프로젝트 관리자 이상이다. 시스템 관리자는 사유를 대상 프로젝트 activity에 먼저 기록한 뒤 30분 view를 열며, 기록 실패 시 열리지 않는다. 다른 프로젝트의 ID는 없는 ID와 같은 404다.
 
-화면은 `frontend/src/lib/components/network-traffic/`를 사용자·관리자 두 경로가 공유하고, `stores/networkTraffic.svelte.ts`가 패널별 요청을 독립적으로 관리한다. 국가 조회는 기존 `traffic_geo`를 재사용한다. HTTP 접속 통계인 `[traffic_analytics]`와 설정·저장·권한이 분리돼 있다.
+화면은 `frontend/src/lib/components/network-traffic/`를 사용자·관리자 두 경로가 공유하고, `stores/networkTraffic.svelte.ts`가 패널별 요청을 독립적으로 관리한다. 국가 조회는 기존 `traffic_geo`를 재사용한다. 메뉴·링크·튜토리얼은 공개 site-config의 `services.network_traffic`(`[network_traffic].enabled`)이 참일 때만 보이고, 켜져 있으면 사용자 토폴로지 워크벤치 인스펙터에도 이 화면으로 가는 링크가 나온다. HTTP 접속 통계인 `[traffic_analytics]`와 설정·저장·권한이 분리돼 있다.
 
 ### 관리자 자격 증명·호스트·트래픽 관측
 
@@ -2830,9 +2830,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d7751b2bb72adb2dd1410cdf741dceb659761ebf12dddaa8ec6ad3caa574b5fb",
-  "reviewed_at": "2026-12-30T05:21:13Z",
-  "summary": "Merge instance traffic analytics (off until node keys are configured) with topology and shared storage"
+  "source_sha256": "245c9ee9443296c2d4e75b38cc57b80f6a4a278a684783aedd2f3b644c8bbec8",
+  "reviewed_at": "2026-12-30T05:27:51Z",
+  "summary": "Instance traffic entry points stay hidden until [network_traffic].enabled; workbench inspector links to it when on"
 }
 ```
 <!-- architecture-review:end -->

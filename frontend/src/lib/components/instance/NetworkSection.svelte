@@ -7,6 +7,7 @@
 	import { useInstanceDetailController } from '$lib/stores/instanceDetailController.svelte';
 	import type { PortInfo } from '$lib/types/networks';
 	import { t } from '$lib/i18n/ns/instance';
+	import { siteConfig } from '$lib/config/site';
 	import { t as trafficT } from '$lib/i18n/ns/instance-traffic';
 	import SecurityGroupUnion from './SecurityGroupUnion.svelte';
 	import { buildSecurityGroupUnion } from '$lib/utils/securityGroupUnion';
@@ -92,7 +93,7 @@
 	<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
 		<h2 class="text-sm font-semibold text-ink-2 uppercase tracking-wide">{t('network.title')}</h2>
 		<div class="flex flex-wrap items-center gap-3">
-			{#if s.instance && !s.adminMode && s.instance.project_id === $auth.projectId}<a class="text-xs text-accent hover:underline" href={`/dashboard/network/instance-traffic?instance=${encodeURIComponent(s.instance.id)}`}>{trafficT('link.open')}</a>{/if}
+			{#if $siteConfig.services?.network_traffic && s.instance && !s.adminMode && s.instance.project_id === $auth.projectId}<a class="text-xs text-accent hover:underline" href={`/dashboard/network/instance-traffic?instance=${encodeURIComponent(s.instance.id)}`}>{trafficT('link.open')}</a>{/if}
 			<IsoViewToggle value={viewMode} onchange={mode => { viewMode = mode; }} storageKey="instance.network.view" />
 		</div>
 	</div>

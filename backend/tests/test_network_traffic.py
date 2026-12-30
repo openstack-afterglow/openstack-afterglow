@@ -404,3 +404,12 @@ def test_settings_reject_weak_or_shared_keys():
         NetworkTrafficSettings(nodes=[TrafficNode(host_id="a", key=KEY), TrafficNode(host_id="b", key=KEY)])
     assert KEY not in repr(TrafficNode(host_id="a", key=KEY))
     assert json.loads(NetworkTrafficSettings().model_dump_json())["enabled"] is False
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_the_public_flag_that_shows_the_pages_follows_the_setting(enabled):
+    from app.services.site_branding import configured_public_site_config
+
+    assert NetworkTrafficSettings().enabled is False
+    settings = get_settings().model_copy(update={"network_traffic": NetworkTrafficSettings(enabled=enabled)})
+    assert configured_public_site_config(settings)["services"]["network_traffic"] is enabled

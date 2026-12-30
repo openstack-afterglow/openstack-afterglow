@@ -138,6 +138,7 @@ def configured_public_site_config(settings: Settings | None = None) -> dict[str,
             "palimpsest": bool(s.service_palimpsest_enabled),
             "chat": bool(s.service_chat_enabled),
             "mcp": bool(s.service_mcp_enabled),
+            "network_traffic": s.network_traffic.enabled,
         },
     }
 

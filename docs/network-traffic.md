@@ -30,6 +30,8 @@ coarse_days = 7   # 1-31
 paused_nodes = []
 ```
 
+While `enabled` is false the menu entries, links and tutorial stay hidden, and the API answers 404.
+
 Each node has its own key. Generate it with `openssl rand -hex 32` and give the list to the backend as a secret:
 `NETWORK_TRAFFIC__NODES=[{"host_id":"compute1","key":"..."}]` (Helm: `secrets.networkTrafficNodes`). `host_id` is the inventory name.
 Countries use `[traffic_analytics].geoip_mmdb`; without it the panel says so. No SQL migration.

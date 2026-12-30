@@ -1,4 +1,5 @@
-import { derived, get, readable, type Readable } from 'svelte/store';
+import { derived, get, type Readable } from 'svelte/store';
+import { siteConfig } from '$lib/config/site';
 import * as authStores from '$lib/stores/auth';
 import { isSeparatedSpace } from '$lib/stores/separatedSpace';
 import { TOUR_POLICY, type PracticeOnlyReason } from './policy';
@@ -71,6 +72,7 @@ export function canOfferTour(tourId: string): boolean {
 	if (!isTourId(tourId)) return false;
 	// The feature itself is not there in this space, so its guide is not advertised either.
 	if (refusedBySpace(tourId)) return false;
+	if (tourId === 'instance-traffic' && !isPracticeSession() && !get(siteConfig).services?.network_traffic) return false;
 	if (canStartTour(tourId)) return true;
 	if (isPracticeSession() || !isRealSession() || TOUR_POLICY[tourId].practice === null) return false;
 	// Administrator pages exist for administrators only; their tours are not advertised to others.
@@ -79,10 +81,10 @@ export function canOfferTour(tourId: string): boolean {
 
 /** Reactive presentation gate shared by launchers and route-level layout wrappers. */
 export function tourAvailability(tourId: string): Readable<boolean> {
-	const stores: Readable<unknown>[] = [];
+	const stores: Readable<unknown>[] = [siteConfig];
 	if (Object.hasOwn(authStores, 'auth')) stores.push(authStores.auth as Readable<unknown>);
 	if (Object.hasOwn(authStores, 'authReady')) stores.push(authStores.authReady as Readable<unknown>);
 	if (Object.hasOwn(authStores, 'projectSwitching')) stores.push(authStores.projectSwitching as Readable<unknown>);
 	if (Object.hasOwn(authStores, 'logoutInProgress')) stores.push(authStores.logoutInProgress as Readable<unknown>);
-	return derived(stores.length > 0 ? stores : readable(null), () => canOfferTour(tourId));
+	return derived(stores, () => canOfferTour(tourId));
 }
