@@ -2814,9 +2814,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f9cc696fec2bd6755daa9b48cc45d8687924f6d5f18df95f0d54977d3c212a9e",
-  "reviewed_at": "2026-12-29T19:22:23Z",
-  "summary": "Release 1.58.42: keep schedule booking names in view"
+  "source_sha256": "1d34f997985427f578e24f1ce091039e68f06fbbbd21b443f4169ddae368132a",
+  "reviewed_at": "2026-12-30T01:10:21Z",
+  "summary": "Topology workbench draws every device on one canvas; administrator topology names all project owners"
 }
 ```
 <!-- architecture-review:end -->

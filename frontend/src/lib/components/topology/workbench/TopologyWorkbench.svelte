@@ -295,7 +295,7 @@
 	p { margin-block: .3rem; color: var(--color-ink-2); overflow-wrap: anywhere; }
 	button, select, input { padding: .28rem .45rem; border: 1px solid var(--color-line); background: var(--color-surface-raised); }
 	button:disabled { opacity: .45; }
-	button:is([aria-pressed='true'], [aria-expanded='true']) { border-color: var(--color-state-info); }
+	button[aria-pressed='true'] { border-color: var(--color-state-info); }
 	.menu { display: grid; gap: .2rem; padding: .4rem; border: 1px solid var(--color-line); margin-top: .4rem; }
 	.check { border-top: 1px solid var(--color-line); margin-top: .75rem; padding-top: .5rem; }
 	summary { cursor: pointer; }
