@@ -2830,9 +2830,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "245c9ee9443296c2d4e75b38cc57b80f6a4a278a684783aedd2f3b644c8bbec8",
-  "reviewed_at": "2026-12-30T05:27:51Z",
-  "summary": "Instance traffic entry points stay hidden until [network_traffic].enabled; workbench inspector links to it when on"
+  "source_sha256": "03bab0e46ea48f82b436e4fbaa3f4cca4326419f6df41f532bfe0a72004e24a8",
+  "reviewed_at": "2026-12-30T05:38:34Z",
+  "summary": "Shared volume database tests also reset the SQL151 tables"
 }
 ```
 <!-- architecture-review:end -->

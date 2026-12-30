@@ -11,7 +11,13 @@ from app.models.gpu_package_request import GpuPackageRepositoryAnalysis, GpuPack
 from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
-from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember, GpuSharedVolumeNode
+from app.models.gpu_shared_volume import (
+    GpuSharedVolume,
+    GpuSharedVolumeClient,
+    GpuSharedVolumeFence,
+    GpuSharedVolumeMember,
+    GpuSharedVolumeNode,
+)
 from tests import test_gpu_shared_volumes as scenarios
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -24,6 +30,8 @@ TABLES = (
     GpuSharedVolumeNode,
     GpuSharedVolume,
     GpuSharedVolumeMember,
+    GpuSharedVolumeClient,
+    GpuSharedVolumeFence,
     GpuResidentPackageOperation,
     GpuResidentPackageInventory,
     GpuPackageRepositoryAnalysis,
