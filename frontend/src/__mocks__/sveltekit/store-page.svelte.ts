@@ -1,3 +1,5 @@
+import { flushSync } from 'svelte';
+
 /** The part of a store contract these mocks rely on; hand-rolled test stores qualify. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type PageSource = { subscribe: (run: (value: any) => void) => unknown };
@@ -16,6 +18,9 @@ export async function storePage<S extends PageSource>(factory: () => { page: S }
 	source.subscribe((value: unknown) => {
 		current = value as Record<string, unknown>;
 		version = ++writes;
+		// SvelteKit changes `page` only through navigations, which are asynchronous, so effects see
+		// every URL. Flush each write; otherwise two writes in one test turn would collapse into one.
+		flushSync();
 	});
 	const page = { ...source };
 	for (const key of KEYS) {
