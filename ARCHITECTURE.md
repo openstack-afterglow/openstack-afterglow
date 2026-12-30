@@ -2834,8 +2834,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9c9eadde784b1fdb484586c67940b312d4a47ba3fdb34086b692dced826aaf12",
-  "reviewed_at": "2026-12-30T12:35:15Z",
+  "source_sha256": "ff5115757697c843427e3a99ca9279c9224ebfade17b87c5cc85411a38472d0e",
+  "reviewed_at": "2026-12-30T13:06:09Z",
   "summary": "Resident CPU, memory and task limits: guest slice caps, per-server setting, booking status and page; disk is not limited (#214)"
 }
 ```
