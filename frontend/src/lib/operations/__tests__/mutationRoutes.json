@@ -553,6 +553,7 @@
 	"PUT /api/v1/profile/email-notifications",
 	"PUT /api/v1/profile/image",
 	"PUT /api/v1/profile/image/upload",
+	"PUT /api/v1/profile/locale",
 	"PUT /api/v1/profile/login-preference",
 	"PUT /api/v1/profile/ssh-key-preference",
 	"PUT /api/v1/projects/{project_id}/display-name",

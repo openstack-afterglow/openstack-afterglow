@@ -12,6 +12,13 @@
 - 상주 서버 설정에서 **예약별 CPU·메모리 제한**을 켤 수 있습니다(#214, 기본 꺼짐). 예약한 GPU 수에 비례해 CPU·메모리·프로세스 수의 상한을 두며, rootless Docker 컨테이너도 포함됩니다. 예약자는 접속 정보에서 상한과 확인 상태를 봅니다. 디스크 사용량은 제한하지 않습니다. [동작과 한계](docs/resident-resource-limits.md)
 - Resident server settings can now turn on **CPU and memory limits per booking** (#214, off by default). CPU, memory and process counts are capped in proportion to the booked GPUs, rootless Docker containers included. The connection details of a booking show the limits and whether the server confirmed them. Disk usage is not limited. [Behaviour and limits](docs/resident-resource-limits.md)
 
+## [1.58.46] - 2026-12-30 (UTC)
+
+### Added
+
+- Lumen 사용 한도(월·주·API 키·조직 크레딧)의 80%와 100%에서 **알림함과 메일로 한 번씩** 알립니다. 사용량·한도·초기화 시각과 429 재시도 안내를 담고, 콘솔이 지원하는 9개 언어로 볼 수 있습니다. 메일은 콘솔에서 마지막으로 고른 언어로 보내며, 모르면 한국어와 영어를 함께 보냅니다. 조직 크레딧의 수치는 조직 관리자에게만 보입니다. SQL152와 Lumen migration 049가 필요합니다.
+- Notices at 80% and 100% of a Lumen usage limit (monthly, weekly, API key, organization credits), **once each in the console and by mail**, with use, limit, reset time and advice on 429 retries. Readable in all nine console languages; mail uses the language last chosen in the console, or Korean and English. Organization credit numbers go to its managers only. Requires SQL152 and Lumen migration 049.
+
 ## [1.58.45] - 2026-12-30 (UTC)
 
 ### Added

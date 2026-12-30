@@ -66,3 +66,13 @@ def test_sql151_matches_the_models_and_is_applied_at_every_place():
             conn.exec_driver_sql(statement)
         bootstrap_schema._verify_sql151(conn)
     engine.dispose()
+
+
+def test_sql152_is_applied_and_checked_at_every_place():
+    source = Path(bootstrap_schema.__file__).read_text(encoding="utf-8")
+    assert "await ensure_sql152(conn)" in source
+    assert "await conn.run_sync(_verify_sql152)" in source
+    assert source.count("    load_sql152()\n") == 2
+    alter, create = bootstrap_schema.load_sql152()
+    assert "ADD UNIQUE INDEX uq_announcement_dedupe (dedupe_key)" in alter
+    assert create.startswith("CREATE TABLE IF NOT EXISTS user_locales")

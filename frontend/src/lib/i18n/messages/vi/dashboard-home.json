@@ -176,6 +176,8 @@
 	"notifications.noExpiry": "Không hết hạn",
 	"notifications.new": "mới",
 	"notifications.senderName": "{name} (quản trị viên)",
+	"notifications.language": "Ngôn ngữ thông báo",
+	"notifications.languageFailed": "Không tải được ngôn ngữ khác. Hãy chọn lại ngôn ngữ.",
 	"observability.breadcrumb": "Bảng điều khiển / Khả năng quan sát",
 	"observability.title": "Chỉ số VM",
 	"observability.selectProject": "Chọn một dự án để xem chỉ số VM.",

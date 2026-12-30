@@ -176,6 +176,8 @@
 	"notifications.noExpiry": "No expiration",
 	"notifications.new": "new",
 	"notifications.senderName": "{name} (administrator)",
+	"notifications.language": "Notice language",
+	"notifications.languageFailed": "Could not load the other language. Select it again.",
 	"observability.breadcrumb": "Dashboard / Observability",
 	"observability.title": "VM metrics",
 	"observability.selectProject": "Select a project to view VM metrics.",

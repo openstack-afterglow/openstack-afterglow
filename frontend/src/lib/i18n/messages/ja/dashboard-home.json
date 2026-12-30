@@ -176,6 +176,8 @@
 	"notifications.noExpiry": "有効期限なし",
 	"notifications.new": "新着",
 	"notifications.senderName": "{name}（管理者）",
+	"notifications.language": "通知の言語",
+	"notifications.languageFailed": "他の言語を読み込めませんでした。言語をもう一度選択してください。",
 	"observability.breadcrumb": "ダッシュボード / オブザーバビリティ",
 	"observability.title": "VMメトリクス",
 	"observability.selectProject": "プロジェクトを選択すると、VMメトリクスが表示されます。",

@@ -46,3 +46,22 @@ def attach_lumen_ingress(headers: dict[str, str], *, secret: SecretStr, method: 
         project=headers.get("x-project-id", ""),
         target_project=headers.get("x-target-project-id", ""),
     )
+
+
+SERVICE_HEADER = "X-Lumen-Service"
+
+
+def sign_lumen_service(secret: bytes, *, timestamp: int, method: str, url: str | httpx.URL, body: bytes = b"") -> str:
+    """Sign a request Afterglow makes for itself, without anyone's session, over its path, query and body."""
+    path, _, query = httpx.URL(url).raw_path.partition(b"?")
+    message = b"\n".join(
+        (
+            b"service-v1",
+            str(timestamp).encode(),
+            method.upper().encode(),
+            path,
+            query,
+            hashlib.sha256(body).hexdigest().encode(),
+        )
+    )
+    return f"v1:{timestamp}:{hmac.digest(secret, message, 'sha256').hex()}"

@@ -49,6 +49,7 @@
 	import { t as tn } from '$lib/i18n/ns/nav';
 	import { getLocale, initLocale, restoreKeyDebugMode, setLocale } from '$lib/i18n/runtime.svelte';
 	import LocaleSelect from '$lib/i18n/LocaleSelect.svelte';
+	import { rememberLocale } from '$lib/api/userLocale';
 	import HeaderAccountControls from '$lib/components/HeaderAccountControls.svelte';
 	import { isReadingPath } from '$lib/docs/paths';
 	import { isProjectAgnosticPath } from '$lib/config/routes';
@@ -176,6 +177,14 @@
 			// 표시는 best-effort다. 기존 미읽음 상태는 일시적인 조회 실패로 지우지 않는다.
 		}
 	}
+
+	// Mail is written on the server, which cannot read this browser's language cookie.
+	$effect(() => {
+		const locale = getLocale();
+		const { token, userId, projectId } = $auth;
+		if (isDocumentationRoute || mockup.active || isMockAuthActive() || !$authReady || !token || !userId) return;
+		untrack(() => void rememberLocale(locale, { token, userId, project: projectId ?? undefined }));
+	});
 
 	const usageBell = createUsageScheduleBell({ enabled: () => !isDocumentationRoute && !mockup.active && !isMockAuthActive() });
 	// Fence same-tick scope/logout ABA before effects can batch it away. Token

@@ -17,6 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import get_session_factory, is_db_available, mark_db_unhealthy
 from app.models.announcement import Announcement, AnnouncementRead
+from app.services.user_locale import LOCALES, Locale
 
 SEVERITIES: tuple[str, ...] = ("info", "warning", "danger")
 TARGET_TYPES: tuple[str, ...] = ("all", "project", "user")
@@ -107,17 +108,24 @@ def _serialize_admin(a: Announcement) -> dict[str, Any]:
     }
 
 
-def _serialize_user(a: Announcement, *, is_read: bool) -> dict[str, Any]:
+def _serialize_user(a: Announcement, *, is_read: bool, locale: Locale | None = None) -> dict[str, Any]:
     # 알림함 상세 보기에서 발송자·게시/만료 시각을 표시하기 위해 노출한다.
     # 타겟 정보(target_type/target_id)는 다른 수신자 추론에 쓰일 수 있고,
     # created_by_user_id(Keystone 내부 UUID)는 일반 사용자에게 불필요한
     # 내부 식별자라 노출하지 않는다 — 발송자는 username으로 충분.
+    title, body = a.title, a.body
+    if a.message_data is not None and locale is not None:
+        from app.services.usage_limit_notices import render
+
+        title, body = render(a.message_data, locale)
     return {
         "id": a.id,
         "created_at": a.created_at.isoformat(),
         "created_by_username": a.created_by_username,
-        "title": a.title,
-        "body": a.body,
+        "title": title,
+        "body": body,
+        # 서비스가 만든 알림은 언어별로 다시 렌더링할 수 있다. 관리자가 쓴 공지는 원문뿐이라 빈 목록이다.
+        "locales": list(LOCALES) if a.message_data is not None else [],
         "severity": a.severity,
         "starts_at": a.starts_at.isoformat() if a.starts_at else None,
         "ends_at": a.ends_at.isoformat() if a.ends_at else None,
@@ -187,7 +195,11 @@ async def list_admin_announcements(*, limit: int = 100, offset: int = 0) -> list
             rows = (
                 (
                     await session.execute(
-                        select(Announcement).order_by(Announcement.created_at.desc()).limit(limit).offset(offset)
+                        select(Announcement)
+                        .where(Announcement.dedupe_key.is_(None))
+                        .order_by(Announcement.created_at.desc())
+                        .limit(limit)
+                        .offset(offset)
                     )
                 )
                 .scalars()
@@ -206,7 +218,8 @@ async def update_announcement(announcement_id: int, **patch: Any) -> dict[str, A
             row = (
                 await session.execute(select(Announcement).where(Announcement.id == announcement_id).with_for_update())
             ).scalar_one_or_none()
-            if row is None:
+            # 서비스가 만든 개인 알림은 관리자 공지가 아니다.
+            if row is None or row.dedupe_key is not None:
                 raise AnnouncementNotFoundError(f"공지를 찾을 수 없습니다: {announcement_id}")
             if "title" in patch and patch["title"] is not None:
                 row.title = validate_title(patch["title"])
@@ -243,7 +256,8 @@ async def delete_announcement(announcement_id: int) -> None:
             row = (
                 await session.execute(select(Announcement).where(Announcement.id == announcement_id).with_for_update())
             ).scalar_one_or_none()
-            if row is None:
+            # 서비스가 만든 개인 알림은 관리자 공지가 아니다.
+            if row is None or row.dedupe_key is not None:
                 raise AnnouncementNotFoundError(f"공지를 찾을 수 없습니다: {announcement_id}")
             from app.services.mail_delivery import cancel_announcement_mail
 
@@ -273,7 +287,9 @@ def _visibility_predicate(*, user_id: str, project_id: str):
     )
 
 
-async def list_user_announcements(*, user_id: str, project_id: str, limit: int = 50) -> list[dict[str, Any]]:
+async def list_user_announcements(
+    *, user_id: str, project_id: str, limit: int = 50, locale: Locale | None = None
+) -> list[dict[str, Any]]:
     """호출자에게 타겟된 공지만 반환. target 필터는 서버가 user_id/project_id로 직접 계산한다."""
     if not is_db_available():
         return []
@@ -311,7 +327,30 @@ async def list_user_announcements(*, user_id: str, project_id: str, limit: int =
     except SQLAlchemyError:
         mark_db_unhealthy()
         return []
-    return [_serialize_user(row, is_read=row.id in read_ids) for row in rows]
+    return [_serialize_user(row, is_read=row.id in read_ids, locale=locale) for row in rows]
+
+
+async def announcement_translations(
+    *, announcement_id: int, user_id: str, project_id: str
+) -> dict[str, dict[str, str]] | None:
+    """호출자에게 타겟된 서비스 알림의 언어별 제목·본문. 보이지 않거나 원문뿐인 공지는 None."""
+    factory = _require_session_factory()
+    try:
+        async with factory() as session:
+            message = await session.scalar(
+                select(Announcement.message_data).where(
+                    Announcement.id == announcement_id,
+                    _visibility_predicate(user_id=user_id, project_id=project_id),
+                )
+            )
+    except SQLAlchemyError as exc:
+        mark_db_unhealthy()
+        raise AnnouncementStorageUnavailable("공지를 조회할 수 없습니다") from exc
+    if message is None:
+        return None
+    from app.services.usage_limit_notices import translations
+
+    return translations(message)
 
 
 async def count_unread(*, user_id: str, project_id: str) -> int:
