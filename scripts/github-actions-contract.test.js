@@ -365,9 +365,6 @@ function runsOnValue(job) {
 // mapping, 사용자 label 은 self-hosted 일 수 있는 것으로 본다(fail-closed).
 const HOSTED_LABEL = /^(ubuntu|windows|macos)-[A-Za-z0-9.]+$/
 const PR_EXCLUSION = "github.event_name != 'pull_request'"
-// push/workflow_dispatch 에서만 ARC, 그 밖의 모든 이벤트는 hosted 를 고르는 유일하게 허용하는 expression(정확히 일치).
-const ARC_ON_TRUSTED_EVENTS =
-	"${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'afterglow-arc' || 'ubuntu-latest' }}"
 
 /** GitHub expression 의 최상위 `&&` 항. 최상위 `||` 가 있으면 null(어떤 항도 전체를 제한하지 못한다). */
 function topLevelConjuncts(expression) {
@@ -517,7 +514,7 @@ function selfHostedPrViolations(workflows) {
 				}
 				continue
 			}
-			if (!HOSTED_LABEL.test(runsOn) && runsOn !== ARC_ON_TRUSTED_EVENTS) {
+			if (!HOSTED_LABEL.test(runsOn)) {
 				nonHosted.push(label)
 				const guarded = excludedFromPrEvents(block, prEvents.length > 0 ? prEvents : ["pull_request"])
 				if (!guarded) {
@@ -537,8 +534,7 @@ function selfHostedPrViolations(workflows) {
 			continue
 		}
 		for (const [job, block] of workflowJobs(byName.get(callee))) {
-			const runsOn = runsOnValue(block) ?? ""
-			if (!/^ubuntu-/.test(runsOn) && runsOn !== ARC_ON_TRUSTED_EVENTS) violations.push(`${callee} ${job} runs PR code and must use ubuntu-*`)
+			if (!/^ubuntu-/.test(runsOnValue(block) ?? "")) violations.push(`${callee} ${job} runs PR code and must use ubuntu-*`)
 		}
 	}
 	return { violations, nonHosted, prReachableCallees }
@@ -561,18 +557,6 @@ test("the PR-exclusion parser only accepts a real top-level conjunct", () => {
 	assert.equal(HOSTED_LABEL.test(runsOnValue("    runs-on: [self-hosted, linux, x64]")), false)
 	assert.equal(HOSTED_LABEL.test(runsOnValue("    runs-on: ${{ matrix.runner }}")), false)
 	assert.equal(HOSTED_LABEL.test(runsOnValue("    runs-on:\n      group: build")), false)
-})
-
-test("only the exact trusted-event ARC expression is accepted for PR-reachable jobs", () => {
-	const caller = "name: x\non:\n  pull_request:\njobs:\n  j:\n    uses: ./.github/workflows/callee.yml\n"
-	const violations = (runsOn) =>
-		selfHostedPrViolations([
-			["w.yml", caller],
-			["callee.yml", `name: c\non:\n  workflow_call:\njobs:\n  k:\n    runs-on: ${runsOn}\n    steps:\n      - run: true\n`],
-		]).violations
-	assert.deepEqual(violations(ARC_ON_TRUSTED_EVENTS), [])
-	assert.notDeepEqual(violations(ARC_ON_TRUSTED_EVENTS.replace("== 'workflow_dispatch'", "== 'pull_request'")), [])
-	assert.notDeepEqual(violations("${{ github.event_name != 'pull_request' && 'afterglow-arc' || 'ubuntu-latest' }}"), [])
 })
 
 test("workflow triggers parse in scalar, inline list, block list and mapping form", () => {
