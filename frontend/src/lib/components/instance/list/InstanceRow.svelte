@@ -111,7 +111,7 @@
 		<StatusChip status={instance.status} kind="server" class="max-w-full truncate" />
 		{#if acting}<div class="mt-1"><LoadingState variant="control" label={t('rowActions.processing')} /></div>{/if}
 	</td>
-	<td class="text-xs">
+	<td class="narrow-secondary text-xs">
 		<div class="truncate text-ink-2" title={instance.image_name ?? undefined}>{instance.image_name ?? t('row.bootFromVolume')}</div>
 			<div class="mt-0.5 flex items-center gap-1.5 text-ink-2">
 				<span class="min-w-0 truncate" title={consumerInstanceFlavorLabel(instance)}>{consumerInstanceFlavorLabel(instance)}</span>
@@ -120,15 +120,15 @@
 				{/if}
 			</div>
 	</td>
-	<td class="text-xs"><InstanceIpCell addresses={instance.ip_addresses} /></td>
-	<td>
+	<td class="narrow-secondary text-xs"><InstanceIpCell addresses={instance.ip_addresses} /></td>
+	<td class="narrow-secondary">
 		<div class="flex flex-wrap gap-1">
 			{#each instance.union_libraries.filter(Boolean) as lib}
 				<span class="max-w-full break-all rounded bg-surface-selected px-1.5 py-0.5 text-xs text-ink-1">{lib}</span>
 			{/each}
 		</div>
 	</td>
-	<td class="break-words text-xs text-ink-2">{instance.union_strategy ? (strategyKeys[instance.union_strategy] ? t(strategyKeys[instance.union_strategy]) : instance.union_strategy) : '—'}</td>
+	<td class="narrow-secondary break-words text-xs text-ink-2">{instance.union_strategy ? (strategyKeys[instance.union_strategy] ? t(strategyKeys[instance.union_strategy]) : instance.union_strategy) : '—'}</td>
 	<td class="text-right"><InstanceRowActions {instance} {onAction} bind:acting /></td>
 </tr>
 {/if}

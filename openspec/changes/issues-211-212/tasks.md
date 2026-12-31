@@ -5,3 +5,6 @@
 - [ ] Finish first-viewport and overflow matrix for remaining states; see the [audit](../../../docs/design-loading-audit.md)
 - [ ] Re-run full gate when fetched dev’s separate usage notice catalog is current
 - [x] Update audit, architecture and Unreleased changelog
+- [x] Follow-up: lists beside an open drawer fit at 1440/1920/390 on the measured screens (IAM group 44px overflow)
+- [x] Follow-up: independent reads for IAM login, invitations, project members and k3s Stampede
+- [ ] Follow-up: measure the remaining drawers and lower the content start of the admin overview, users, volumes and hypervisors

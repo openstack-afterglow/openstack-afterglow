@@ -246,7 +246,7 @@
     {/snippet}
   </PageHeader>
   <VolumeSummaryCards volumes={ctrl.volumes} volumesKnown={ctrl.volumesKnown} snapshots={ctrl.snapshots} quotas={ctrl.quotas} showSnapshots={$betaFeatures.volumeSnapshots} snapshotsKnown={ctrl.snapshotsKnown} backups={ctrl.backups} backupsKnown={ctrl.backupsKnown} />
-  <VolumesTabs tab={ctrl.tab} onChange={changeTab} volumeCount={ctrl.volumesKnown ? ctrl.volumes.length : null} snapshotCount={ctrl.snapshotsKnown ? ctrl.snapshots.length : null} showSnapshots={$betaFeatures.volumeSnapshots} />
+  {#if $betaFeatures.volumeSnapshots}<VolumesTabs tab={ctrl.tab} onChange={changeTab} volumeCount={ctrl.volumesKnown ? ctrl.volumes.length : null} snapshotCount={ctrl.snapshotsKnown ? ctrl.snapshots.length : null} />{/if}
   <ResourceToolbar label={t('page.toolbar')}>
     {#snippet filters()}
       {#if ctrl.tab === 'volumes'}
@@ -270,7 +270,7 @@
   {#if ctrl.quotasError}<Alert tone="warning">{ctrl.quotasError}</Alert>{/if}
 
     {#if ctrl.tab === 'volumes'}
-      <div id="volume-resource-panel" role="tabpanel" aria-labelledby="volume-resource-tabs-volumes" tabindex="0" data-tour={ctrl.loading ? undefined : 'volume-list'}>
+      <div id="volume-resource-panel" {...($betaFeatures.volumeSnapshots ? { role: 'tabpanel', 'aria-labelledby': 'volume-resource-tabs-volumes', tabindex: 0 } : {})} data-tour={ctrl.loading ? undefined : 'volume-list'}>
       <VolumeListTable
         placeholder={volumeState}
         volumes={pageVolumes}

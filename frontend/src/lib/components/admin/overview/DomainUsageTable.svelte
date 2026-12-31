@@ -105,7 +105,7 @@
 					{@render placeholder()}
 				{/each}
 			{/snippet}
-		<TableShell><table>
+		<TableShell><table class="fit-table">
 			<thead><tr>
 				{#each columns as column (column.key)}
 					{#if !detailColumns.has(column.key)}<TableColumnHeader {view} columnKey={column.key} />{/if}

@@ -64,15 +64,15 @@
 		{/each}
 	{/snippet}
 <TableShell class={hasSelection ? 'has-selection' : ''}>
-	<table class="instances-table" aria-label={t('table.instanceList')}>
+	<table class="instances-table narrow-table" aria-label={t('table.instanceList')}>
 		<colgroup>
 			<col class="w-10" />
 			<col />
 			<col class="w-36" />
-			<col />
-			<col class="w-48" />
-			<col class="w-32" />
-			<col class="w-28" />
+			<col class="narrow-secondary" />
+			<col class="narrow-secondary w-48" />
+			<col class="narrow-secondary w-32" />
+			<col class="narrow-secondary w-28" />
 			<col class="w-20" />
 		</colgroup>
 		<thead>
@@ -87,7 +87,7 @@
 					/>
 				</th>
 				{#each ['name', 'status', 'image', 'ip', 'library', 'strategy'] as columnKey}
-					<TableColumnHeader {view} {columnKey} />
+					<TableColumnHeader {view} {columnKey} class={columnKey === 'name' || columnKey === 'status' ? '' : 'narrow-secondary'} />
 				{/each}
 				<th scope="col"><span class="sr-only">{t('table.actions')}</span></th>
 			</tr>

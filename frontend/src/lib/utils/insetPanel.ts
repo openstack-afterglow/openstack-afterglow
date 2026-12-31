@@ -16,6 +16,9 @@ const PANEL_COMFORT = 480;
 const SIDEBAR = 240;
 const RAIL = 68;
 
+/** Beside a pane, a page narrower than a full list table (64rem and page padding) drops its secondary columns. */
+const PAGE_COMFORT = 1072;
+
 export interface InsetPlan { inset: boolean; width: number; fold: boolean }
 
 export function planInsetPanel({ viewport, preferred, sidebar, expanded }: {
@@ -38,11 +41,23 @@ export function planInsetPanel({ viewport, preferred, sidebar, expanded }: {
 const widths = new Map<symbol, number>();
 const folds = new Set<symbol>();
 
+/** Whether lists beside a pane should drop `.narrow-secondary` columns instead of scrolling sideways. */
+export function isPageNarrow({ viewport, column, reserved }: { viewport: number; column: number; reserved: number }): boolean {
+	return reserved > 0 && viewport - column - reserved < PAGE_COMFORT;
+}
+
+function sidebarColumn(): number {
+	const state = document.documentElement.dataset.consoleSidebar;
+	if (!state || state === 'hidden') return 0;
+	return get(sidebarExpanded) ? SIDEBAR : RAIL;
+}
+
 function publish() {
 	const reserved = Math.max(0, ...widths.values());
 	const root = document.documentElement;
 	if (reserved) root.style.setProperty('--app-inset-panel', `${reserved}px`);
 	else root.style.removeProperty('--app-inset-panel');
+	root.toggleAttribute('data-page-narrow', isPageNarrow({ viewport: window.innerWidth, column: sidebarColumn(), reserved }));
 }
 
 /** One open pane: its share of the page, and whether it needs the sidebar folded. */
@@ -51,7 +66,7 @@ export function createInsetPanel() {
 	return {
 		plan(viewport: number, preferred: number | null): InsetPlan {
 			const state = document.documentElement.dataset.consoleSidebar;
-			return planInsetPanel({
+			const next = planInsetPanel({
 				viewport,
 				preferred,
 				sidebar: !state || state === 'hidden' ? 'none' : sidebarExpanded.chosen() ? 'open' : 'rail',
@@ -62,6 +77,9 @@ export function createInsetPanel() {
 					return get(sidebarExpanded);
 				},
 			});
+			// The sidebar or the window may have changed while the pane kept its width.
+			publish();
+			return next;
 		},
 		/** Pushes the page by the pane's width and the gap on both sides of it. */
 		reserve(panelWidth: number) {

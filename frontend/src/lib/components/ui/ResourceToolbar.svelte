@@ -63,6 +63,10 @@
 	.resource-toolbar-controls[hidden] { display: none; }
 	.resource-toolbar :global(.table-controls) { width: auto; flex: 1 1 14rem; margin-bottom: 0; }
 	.resource-toolbar :global(.table-view-controls) { margin-block: 0; }
+	/* On a phone the lone filter button takes its own width, so the next control shares its row. */
+	@media (max-width: 767px) {
+		.resource-toolbar :global(.table-controls:not(:has(.table-controls-search))) { flex: 0 1 auto; }
+	}
 	/* Labelled filters stay one control high: the label sits beside its control, help and errors wrap below. */
 	@media (min-width: 768px) {
 		.resource-toolbar :global(.field:not(.table-controls-search)) {

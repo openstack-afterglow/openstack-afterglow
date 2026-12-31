@@ -35,7 +35,14 @@
 	let members = $state<ProjectAccessMember[]>([]);
 	let catalog = $state<IamAssignableRoles | null>(null);
 	let editing = $state<ProjectAccessMember | null>(null);
-	let loading = $state(true);
+	let membersLoading = $state(true);
+	let accessLoading = $state(true);
+	let membersCurrent = $state(false);
+	let accessCurrent = $state(false);
+	let membersError = $state('');
+	let accessError = $state('');
+	// Changing access needs both current reads; showing either one does not.
+	const loading = $derived(membersLoading || accessLoading || !membersCurrent || !accessCurrent);
 	let busy = $state(false);
 	let error = $state('');
 	const ownerCount = $derived(new Set(members.filter(member => member.is_owner).map(member => member.user_id)).size);
@@ -45,14 +52,32 @@
 		error = iamErrorMessage(cause, t('loadFailed'));
 		if (cause instanceof ApiError && cause.status === 403) onDenied();
 	}
+	function readFailed(cause: unknown): string {
+		if (cause instanceof ApiError && cause.status === 403) { members = []; users = []; catalog = null; onDenied(); }
+		return iamErrorMessage(cause, t('loadFailed'));
+	}
 	async function load() {
 		const pending = ++revision;
-		loading = true; error = ''; catalog = null; editing = null; members = []; users = []; user = '';
+		error = ''; editing = null; user = '';
+		await Promise.all([loadMembers(pending), loadAccess(pending)]);
+	}
+	async function loadMembers(pending: number) {
+		const current = () => live && session.isCurrent() && pending === revision;
+		membersLoading = true; membersCurrent = false; membersError = '';
 		try {
-			const [rows, roles, eligible] = await Promise.all([client.members(project.id), client.roles(project.id), authority.eligibleUsers(project.id)]);
-			if (live && session.isCurrent() && pending === revision) { members = rows.items; catalog = roles; users = eligible.filter(row => row.enabled && !isSystemAccount(row)); }
-		} catch (cause) { if (pending === revision) fail(cause); }
-		finally { if (live && pending === revision) loading = false; }
+			const rows = await client.members(project.id);
+			if (current()) { members = rows.items; membersCurrent = true; }
+		} catch (cause) { if (current()) membersError = readFailed(cause); }
+		finally { if (live && pending === revision) membersLoading = false; }
+	}
+	async function loadAccess(pending: number) {
+		const current = () => live && session.isCurrent() && pending === revision;
+		accessLoading = true; accessCurrent = false; accessError = '';
+		try {
+			const [roles, eligible] = await Promise.all([client.roles(project.id), authority.eligibleUsers(project.id)]);
+			if (current()) { catalog = roles; users = eligible.filter(row => row.enabled && !isSystemAccount(row)); accessCurrent = true; }
+		} catch (cause) { if (current()) accessError = readFailed(cause); }
+		finally { if (live && pending === revision) accessLoading = false; }
 	}
 	// Group/inherited grants stay read-only in the editor; adding direct roles matches assign().
 	function editable(member: ProjectAccessMember) { return !isSystemAccount(member) && !loading && !!catalog && (catalog.can_manage_owners || !member.is_owner); }
@@ -95,8 +120,10 @@
 </script>
 
 <div class="space-y-4">
-	{#if loading && members.length}<LoadingState variant="inline" label={t('loading')} />{/if}
+	{#if membersLoading && members.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if error && !editing}<Alert tone="danger">{error}</Alert>{/if}
+	{#if accessError && accessError !== membersError}<Alert tone="danger">{accessError}</Alert>{/if}
+	{#if accessLoading && !catalog}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if catalog}
 		<Alert tone="info">{t('rolesHelp')}</Alert>
 		<div class="grid items-end gap-4 md:grid-cols-[1fr_auto]">
@@ -106,6 +133,7 @@
 			<div><Button variant="primary" disabled={blocked || !session.canSubmit() || busy || loading || !user} onclick={assign}>{t('assignRoles')}</Button></div>
 		</div>
 	{/if}
+	{#if membersError}<Alert tone="danger">{membersError}</Alert>{/if}
 	<TableControls view={tableView} class="lg:hidden" />
 	<ResponsiveTable>
 		{#snippet cards()}
@@ -115,8 +143,8 @@
 				{#snippet details()}<p class="text-xs [overflow-wrap:anywhere]">{member.roles.join(', ') || '—'}</p>{/snippet}
 				{#snippet actions()}<Button variant="secondary" size="sm" disabled={busy || !editable(member)} onclick={() => startEdit(member)}>{t('editRoles')}</Button><Button variant="danger-outline" size="sm" disabled={blocked || !session.canSubmit() || busy || !removable(member)} onclick={() => remove(member)}>{t('removeMember')}</Button>{/snippet}
 			</CompactResourceCard>{/each}
-			{#if loading && !members.length}<LoadingState variant="surface" label={t('loading')} />{/if}
-			{#if !loading && !error && !members.length}<p class="text-sm text-ink-2">{t('emptyMembers')}</p>{/if}
+			{#if membersLoading && !members.length}<LoadingState variant="surface" label={t('loading')} />{/if}
+			{#if !membersLoading && !membersError && !members.length}<p class="text-sm text-ink-2">{t('emptyMembers')}</p>{/if}
 		{/snippet}
 		<TableShell><table>
 			<thead><tr><TableColumnHeader view={tableView} columnKey="user" /><TableColumnHeader view={tableView} columnKey="roles" /><TableColumnHeader view={tableView} columnKey="source" /><th>{t('actions')}</th></tr></thead>
@@ -127,8 +155,8 @@
 					<td>{member.source ? t(member.source) : '—'}</td>
 					<td><div class="flex flex-wrap gap-2"><Button variant="secondary" size="sm" disabled={busy || !editable(member)} onclick={() => startEdit(member)}>{t('editRoles')}</Button><Button variant="danger-outline" size="sm" disabled={blocked || !session.canSubmit() || busy || !removable(member)} onclick={() => remove(member)}>{t('removeMember')}</Button></div></td>
 				</tr>{/each}
-				{#if loading && !members.length}<TableLoadingRow colspan={4} label={t('loading')} />{/if}
-				{#if !loading && !error && !members.length}<tr><td colspan="4">{t('emptyMembers')}</td></tr>{/if}
+				{#if membersLoading && !members.length}<TableLoadingRow colspan={4} label={t('loading')} />{/if}
+				{#if !membersLoading && !membersError && !members.length}<tr><td colspan="4">{t('emptyMembers')}</td></tr>{/if}
 			</tbody>
 		</table></TableShell>
 	</ResponsiveTable>

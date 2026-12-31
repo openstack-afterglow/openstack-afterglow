@@ -77,15 +77,15 @@
     {/each}
   {/snippet}
 <div class="overflow-x-auto">
-  <table class="w-full text-sm">
+  <table class="narrow-table w-full text-sm">
     <thead>
       <tr class="db-instances-table__head text-xs uppercase tracking-wide">
         <th class="text-left py-3 px-3"><div class="inline-flex items-center gap-2"><SelectionCheckbox checked={allSelected} indeterminate={indeterminate} disabled={selectionDisabled} ariaLabel={tr('selection.allInstances')} onclick={onToggleAll} /><span>{tr('selection.all')}</span><span class="db-instances-table__selection-count normal-case" aria-live="polite">{tr('selection.count', { count: selectedSelectableCount })}</span></div></th>
         <TableColumnHeader {view} columnKey="name" />
         <TableColumnHeader {view} columnKey="status" />
-        <TableColumnHeader {view} columnKey="datastore" />
-        <TableColumnHeader {view} columnKey="size" />
-        <TableColumnHeader {view} columnKey="created" />
+        <TableColumnHeader {view} columnKey="datastore" class="narrow-secondary" />
+        <TableColumnHeader {view} columnKey="size" class="narrow-secondary" />
+        <TableColumnHeader {view} columnKey="created" class="narrow-secondary" />
         <th class="text-right py-3 px-4 font-medium">{tr('labels.actions')}</th>
       </tr>
     </thead>
@@ -96,11 +96,11 @@
           <td class="py-3 px-3"><SelectionCheckbox checked={selectedIds.has(inst.id)} disabled={selectionDisabled || !selectableIds.has(inst.id)} ariaLabel={tr('selection.item', { name: inst.name })} onclick={() => onToggleSelect(inst.id)} /></td>
           <td class="py-3 px-4"><button data-tour={backupTourOpenId === inst.id ? 'database-backups-instance-open' : undefined} onclick={() => onOpen(inst.id)} class="db-instances-table__name font-medium text-left max-md:block max-md:max-w-[66vw] max-md:truncate" title={inst.name}>{inst.name}</button></td>
           <td class="py-3 px-4"><StatusChip status={inst.status} /></td>
-          <td class="db-instances-table__detail py-3 px-4">{inst.datastore?.type ?? '-'} {inst.datastore?.version ?? ''}</td>
-          <td class="db-instances-table__detail py-3 px-4">{inst.size ?? '-'}</td>
-          <td class="db-instances-table__selection-count py-3 px-4 text-xs">{inst.created_at ? inst.created_at.slice(0, 10) : '-'}</td>
+          <td class="narrow-secondary db-instances-table__detail py-3 px-4">{inst.datastore?.type ?? '-'} {inst.datastore?.version ?? ''}</td>
+          <td class="narrow-secondary db-instances-table__detail py-3 px-4">{inst.size ?? '-'}</td>
+          <td class="narrow-secondary db-instances-table__selection-count py-3 px-4 text-xs">{inst.created_at ? inst.created_at.slice(0, 10) : '-'}</td>
           <td class="py-3 px-4 text-right">
-            <div class="flex justify-end gap-1">
+            <div class="flex flex-wrap justify-end gap-1">
               <button onclick={() => onRestart(inst.id, inst.name)} disabled={restarting === inst.id || selectionDisabled} class="db-instances-table__action db-instances-table__restart inline-flex items-center gap-1 text-xs px-2 py-1 rounded">{#if restarting === inst.id}<LoadingState variant="control" label="" />{tr('state.restarting')}{:else}{tr('actions.restart')}{/if}</button>
               <button data-tour={highlightId === inst.id ? 'database-instances-delete' : undefined} onclick={(e) => { e.stopPropagation(); onDelete(inst.id, inst.name); }} disabled={deleting === inst.id || selectionDisabled} class="db-instances-table__action db-instances-table__delete inline-flex items-center gap-1 text-xs px-2 py-1 rounded">{#if deleting === inst.id}<LoadingState variant="control" label="" />{tr('state.deletingShort')}{:else}{tr('actions.delete')}{/if}</button>
             </div>

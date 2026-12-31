@@ -180,16 +180,16 @@
     {#if !view.rows.length}{@render clusterState()}{/if}
    {/snippet}
 		<TableShell density="compact">
-			<table class="min-w-[58rem] text-sm">
+			<table class="narrow-table min-w-[58rem] text-sm">
 				<thead>
 					<tr class="text-xs uppercase tracking-wide">
 						<TableColumnHeader {view} columnKey="name" />
 						<TableColumnHeader {view} columnKey="status" />
-						<TableColumnHeader {view} columnKey="project" />
-						<TableColumnHeader {view} columnKey="serverIp" />
+						<TableColumnHeader {view} columnKey="project" class="narrow-secondary" />
+						<TableColumnHeader {view} columnKey="serverIp" class="narrow-secondary" />
 						<TableColumnHeader {view} columnKey="nodes" />
-						<TableColumnHeader {view} columnKey="version" />
-						<TableColumnHeader {view} columnKey="created" />
+						<TableColumnHeader {view} columnKey="version" class="narrow-secondary" />
+						<TableColumnHeader {view} columnKey="created" class="narrow-secondary" />
 					</tr>
 				</thead>
 				<tbody>
@@ -213,13 +213,13 @@
 							<td>
 								<StatusChip status={c.status} />
 							</td>
-							<td class="text-ink-2">
+							<td class="narrow-secondary text-ink-2">
 								{c.project_id ? ($projectNames.get(c.project_id) ?? c.project_id.slice(0, 8)) : '-'}
 							</td>
-							<td class="font-mono text-ink-2">{c.server_ip || '-'}</td>
+							<td class="narrow-secondary font-mono text-ink-2">{c.server_ip || '-'}</td>
 							<td class="text-ink-2">{t('admin.nodeCount', { current: c.agent_vm_ids?.length ?? 0, total: c.agent_count })}</td>
-							<td class="text-ink-2">{c.k3s_version || '-'}</td>
-							<td class="text-ink-2">{c.created_at ? c.created_at.slice(0, 10) : '-'}</td>
+							<td class="narrow-secondary text-ink-2">{c.k3s_version || '-'}</td>
+							<td class="narrow-secondary text-ink-2">{c.created_at ? c.created_at.slice(0, 10) : '-'}</td>
 						</tr>
 					{/each}
 				</tbody>

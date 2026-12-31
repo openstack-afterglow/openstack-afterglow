@@ -1457,7 +1457,7 @@ Lumen `ChatPanel`의 공통 텍스트 채팅 header는 모델·에이전트 선�
 
 개요 root(`/dashboard`, `/admin`)는 자체 sidebar를 유지하고 독립 topology만 sidebar 폭을 예약하지 않는다. 세부 route는 visible item의 정확 경로 또는 slash descendant 중 가장 긴 일치로 현재 서비스와 페이지를 정한다. Tablet/desktop은 15rem 전체 sidebar 또는 4.25rem 아이콘 rail을 표시한다. 펼친 panel은 현재 페이지 이름을 상단에 표시하고, 접힌 rail도 각 목적지의 icon·accessible name·tooltip·선택을 유지한다. Sidebar 최상단의 같은 control이 접기/펼치기로 전환되며 keyboard focus·route·project·mode를 바꾸지 않는다. Mobile은 서비스 panel/rail을 숨기고 drawer의 소속 그룹을 펼치되 중복 현재 페이지 메뉴 row를 만들지 않는다. 독립 `sidebarExpanded`가 서비스 panel/rail을, `sidebarOpen`이 전체 메뉴를 제어한다. `--app-sidebar-offset`은 panel과 공통인 15rem/4.25rem/0이며 mobile frame은 0이다. SlidePanel은 1024px 미만에서 workspace의 end-aligned flex child로(그 이상은 아래 셸 배치의 inset) 기본·저장 폭 모두 경계 안에서 줄고 선호 폭은 보존된다.
 
-**셸 배치·모션 (2026-12-28, display 전용; API·권한·schema·설정 영향 없음).** 왼쪽 열은 `ConsoleNavigation` 하나가 소유한다. `stores/sidebar.ts`의 `sidebarExpanded`는 사람별 선택(`afterglow.sidebar.expanded[.<home>.<user>]`)과 임시 접힘(1024px 미만, 오른쪽 패널이 자리를 요구할 때)을 분리하며, `app.html`의 nonce 인라인 script가 첫 frame의 `data-console-sidebar`를 정한다. 접으면 4.25rem 아이콘 레일이 되고 `≥768px`의 모든 서비스 메뉴는 같은 열에 도킹된다. `SlidePanel`/`SlideOver`는 `≥1024px`에서 `lib/utils/insetPanel.ts`로 inset 배치를 정해 `#main-content`를 `--app-inset-panel`만큼 밀고 본문 최소 560px를 지키며, 본문 click은 capture 단계에서 패널을 먼저 닫아 다른 행이 항상 새 패널을 연다. `<768px` 메뉴는 `data-mobile-menu`로 본문을 밀어내고 SvelteKit shallow history 한 칸으로 뒤로가기가 메뉴를 먼저 닫는다.
+**셸 배치·모션 (2026-12-28, display 전용; API·권한·schema·설정 영향 없음).** 왼쪽 열은 `ConsoleNavigation` 하나가 소유한다. `stores/sidebar.ts`의 `sidebarExpanded`는 사람별 선택(`afterglow.sidebar.expanded[.<home>.<user>]`)과 임시 접힘(1024px 미만, 오른쪽 패널이 자리를 요구할 때)을 분리하며, `app.html`의 nonce 인라인 script가 첫 frame의 `data-console-sidebar`를 정한다. 접으면 4.25rem 아이콘 레일이 되고 `≥768px`의 모든 서비스 메뉴는 같은 열에 도킹된다. `SlidePanel`/`SlideOver`는 `≥1024px`에서 `lib/utils/insetPanel.ts`로 inset 배치를 정해 `#main-content`를 `--app-inset-panel`만큼 밀고 본문 최소 560px를 지키며, 본문 click은 capture 단계에서 패널을 먼저 닫아 다른 행이 항상 새 패널을 연다. `<768px` 메뉴는 `data-mobile-menu`로 본문을 밀어내고 SvelteKit shallow history 한 칸으로 뒤로가기가 메뉴를 먼저 닫는다. 패널이 열려 본문이 1072px보다 좁아지면 같은 파일이 루트에 `data-page-narrow`를 표시하고, `routes/layout.css`가 `narrow-table` 목록 표의 `narrow-secondary` 열을 숨긴다(DOM·포커스 유지, 닫으면 복원). `fit-table`은 열이 많은 관리자 표의 셀 줄바꿈을 허용한다.
 
 Responsive footer 안의 숨겨진 조상·inert 아래 컨트롤은 focus 순환에서 제외한다. Drawer의 ProjectSelector portal은 같은 dialog 안에 남아 배경 격리에 막히지 않는다. VM tutorial은 모든 폭에서 drawer를 열고 `tick()` 이후 현재 활성 surface의 launcher를 찾는다. 기존 URL·project/mode 상태·검색 결과 계약은 바뀌지 않는다. UI 상세 계약은 [`DESIGN.md`](DESIGN.md)를 따른다.
 
@@ -2842,9 +2842,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9b84d4d87ea00fb688de1b1f51217df254e8002f69689c122eb0308286929a1c",
-  "reviewed_at": "2026-12-30T13:59:09Z",
-  "summary": "Release 1.58.47: per-booking CPU and memory limits (off), section loading, guides"
+  "source_sha256": "b6a683cc7a53224f86b1785deeafff1841dbf92c014007d85461ecb4b2b666fc",
+  "reviewed_at": "2026-12-31T08:45:48Z",
+  "summary": "Release 1.58.48: list and drawer layout, section loading"
 }
 ```
 <!-- architecture-review:end -->

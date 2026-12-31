@@ -38,6 +38,11 @@
 	let roleLoading = $state<string[]>([]);
 	let choosing = $state(false);
 	let loading = $state(true);
+	let projectsLoading = $state(true);
+	let projectsCurrent = $state(false);
+	let projectsError = $state('');
+	let rowsError = $state('');
+	let loadRevision = 0;
 	let busy = $state(false);
 	let error = $state('');
 	let modalError = $state('');
@@ -48,16 +53,36 @@
 	function fail(cause: unknown) { if (!current()) return; error = iamErrorMessage(cause, t('saveFailed')); if (cause instanceof ApiError && cause.status === 403) onDenied(); }
 	function close() { revision++; choosing = false; recipient = ''; selected = {}; catalogs = {}; roleLoading = []; modalError = ''; }
 	async function load() {
-		loading = true; error = '';
+		const pending = ++loadRevision;
+		error = '';
+		await Promise.all([loadInvitations(pending), loadProjects(pending)]);
+	}
+	// The invitation list and the project choices settle on their own; a failed refresh keeps the last read.
+	function readFailed(cause: unknown): string {
+		if (cause instanceof ApiError && cause.status === 403) { rows = []; projects = []; onDenied(); }
+		return iamErrorMessage(cause, t('loadFailed'));
+	}
+	async function loadInvitations(pending: number) {
+		const latest = () => current() && pending === loadRevision;
+		loading = true; rowsError = '';
 		try {
-			const [p, invitations] = await Promise.all([client.projects(), client.invitations()]);
-			if (current()) { projects = p.items; rows = invitations.items; }
-		} catch (cause) { fail(cause); }
-		finally { if (current()) loading = false; }
+			const invitations = await client.invitations();
+			if (latest()) rows = invitations.items;
+		} catch (cause) { if (latest()) rowsError = readFailed(cause); }
+		finally { if (latest()) loading = false; }
+	}
+	async function loadProjects(pending: number) {
+		const latest = () => current() && pending === loadRevision;
+		projectsLoading = true; projectsCurrent = false; projectsError = '';
+		try {
+			const result = await client.projects();
+			if (latest()) { projects = result.items; projectsCurrent = true; }
+		} catch (cause) { if (latest()) projectsError = readFailed(cause); }
+		finally { if (latest()) projectsLoading = false; }
 	}
 	function prepare(event: SubmitEvent) {
 		event.preventDefault();
-		if (!current() || !session.canSubmit() || blocked || busy || loading || !email.trim() || !invitationForm?.reportValidity()) return;
+		if (!current() || !session.canSubmit() || blocked || busy || loading || !projectsCurrent || !email.trim() || !invitationForm?.reportValidity()) return;
 		close(); recipient = email.trim(); choosing = true; error = ''; notice = '';
 	}
 	async function sendDomainInvite() {
@@ -117,9 +142,11 @@
 	{#if loading && rows.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 	<Card><form bind:this={invitationForm} class="space-y-4" onsubmit={prepare}>
 		<Field label={t('email')} required for={`${uid}-email`}><TextInput id={`${uid}-email`} type="email" bind:value={email} required disabled={blocked || busy || loading} autocomplete="off" /></Field>
-		<div class="flex flex-wrap gap-2"><Button type="button" onclick={() => void sendDomainInvite()} variant="primary" disabled={blocked || !session.canSubmit() || busy || loading}>{t('inviteToDomain')}</Button><Button type="submit" variant="secondary" disabled={blocked || !session.canSubmit() || busy || loading}>{t('sendInvite')}</Button></div>
+		<div class="flex flex-wrap gap-2"><Button type="button" onclick={() => void sendDomainInvite()} variant="primary" disabled={blocked || !session.canSubmit() || busy || loading}>{t('inviteToDomain')}</Button><Button type="submit" variant="secondary" disabled={blocked || !session.canSubmit() || busy || loading || !projectsCurrent} ariaBusy={projectsLoading}>{t('sendInvite')}</Button></div>
 	</form></Card>
-	<div><Button variant="secondary" disabled={busy || loading} onclick={load}>{t('refresh')}</Button></div>
+	{#if projectsError && projectsError !== rowsError}<Alert tone="danger">{projectsError}</Alert>{/if}
+	{#if rowsError}<Alert tone="danger">{rowsError}</Alert>{/if}
+	<div><Button variant="secondary" disabled={busy || loading || projectsLoading} onclick={load}>{t('refresh')}</Button></div>
 	<TableControls view={tableView} class="lg:hidden" />
 <ResponsiveTable>
 		{#snippet cards()}
@@ -129,10 +156,10 @@
 				{#snippet actions()}<Button variant="danger-outline" size="sm" disabled={blocked || busy || loading || !(row.status === 'pending' || row.recovery_required)} onclick={() => revoke(row)}>{t('revoke')}</Button>{/snippet}
 			</CompactResourceCard>{/each}
 			{#if loading && !rows.length}<LoadingState variant="surface" label={t('loading')} />{/if}
-			{#if !loading && !error && !rows.length}<p class="text-sm text-ink-2">{t('emptyInvites')}</p>{/if}
+			{#if !loading && !rowsError && !rows.length}<p class="text-sm text-ink-2">{t('emptyInvites')}</p>{/if}
 		{/snippet}
 		<TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="email" /><TableColumnHeader view={tableView} columnKey="project" /><TableColumnHeader view={tableView} columnKey="status" /><TableColumnHeader view={tableView} columnKey="expires" /><th>{t('actions')}</th></tr></thead>
-			<tbody>{#each tableView.rows as row (row.id)}<tr><td>{row.email}</td><td class="[overflow-wrap:anywhere]">{projectNames(row)}</td><td>{enrollmentStatusLabel(row.status)}</td><td>{date(row.expires_at)}</td><td><Button variant="danger-outline" size="sm" disabled={blocked || busy || loading || !(row.status === 'pending' || row.recovery_required)} onclick={() => revoke(row)}>{t('revoke')}</Button></td></tr>{/each}{#if !loading && !error && !rows.length}<tr><td colspan="5">{t('emptyInvites')}</td></tr>{/if}</tbody>
+			<tbody>{#each tableView.rows as row (row.id)}<tr><td>{row.email}</td><td class="[overflow-wrap:anywhere]">{projectNames(row)}</td><td>{enrollmentStatusLabel(row.status)}</td><td>{date(row.expires_at)}</td><td><Button variant="danger-outline" size="sm" disabled={blocked || busy || loading || !(row.status === 'pending' || row.recovery_required)} onclick={() => revoke(row)}>{t('revoke')}</Button></td></tr>{/each}{#if !loading && !rowsError && !rows.length}<tr><td colspan="5">{t('emptyInvites')}</td></tr>{/if}</tbody>
 			<tbody>{#if loading && !rows.length}<TableLoadingRow colspan={5} label={t('loading')} />{/if}</tbody>
 		</table></TableShell>
 	</ResponsiveTable>

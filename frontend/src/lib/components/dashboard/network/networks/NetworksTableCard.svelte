@@ -66,10 +66,10 @@
     {/each}
   {/snippet}
   <div class="rounded-lg border border-line bg-surface-base overflow-x-auto">
-    <table class="w-full text-sm">
+    <table class="narrow-table w-full text-sm">
       <thead><tr class="border-b border-line text-left text-[13px] text-ink-2">
         <th scope="col" aria-sort={view.direction('name')} class="px-4 py-2 font-medium"><div class="flex flex-wrap items-center gap-2"><SelectionToolbar label={t('networksTable.title')} ariaLabel={t('networksTable.selectAll')} checked={allSelected} {indeterminate} {selectedCount} disabled={selectionDisabled || selectableIds.size === 0} onToggle={onToggleAll} /><TableColumnControl {view} columnKey="name" /></div></th>
-        <TableColumnHeader {view} columnKey="cidr" /><TableColumnHeader {view} columnKey="type" /><TableColumnHeader {view} columnKey="subnets" /><TableColumnHeader {view} columnKey="status" /><th class="px-4 py-2"></th>
+        <TableColumnHeader {view} columnKey="cidr" class="narrow-secondary" /><TableColumnHeader {view} columnKey="type" class="narrow-secondary" /><TableColumnHeader {view} columnKey="subnets" class="narrow-secondary" /><TableColumnHeader {view} columnKey="status" /><th class="px-4 py-2"></th>
       </tr></thead>
       <tbody>
         {#if networks.length === 0 && !!placeholder}
@@ -78,8 +78,8 @@
         {#each networks as net (net.id)}
           <tr class="resource-selection-surface border-b border-line last:border-b-0" data-selected={selectedIds.has(net.id)} aria-busy={deleting === net.id || settingDefault === net.id} in:rowEnter out:rowExit use:rowChanged={net}>
             <td class="px-4 py-2"><div class="flex items-center gap-2">{@render selection(net)}<div class="min-w-0"><button type="button" onclick={() => onOpenPanel(net.id)} class="text-left font-medium text-ink-0 hover:text-warm-text">{net.name || net.id.slice(0, 12)}</button><ResourceIdentifier id={net.id} /></div></div></td>
-            <td class="px-4 py-2 font-mono text-xs text-ink-2" title={net.cidrs?.length ? net.cidrs.join(', ') : undefined}>{net.cidrs?.length ? net.cidrs.join(', ') : '—'}</td>
-            <td class="px-4 py-2">{@render networkType(net)}</td><td class="px-4 py-2 text-right tabular-nums text-ink-2">{net.subnets.length}</td><td class="px-4 py-2"><StatusChip status={net.status} /></td><td class="px-4 py-2">{@render networkActions(net, 'row')}</td>
+            <td class="narrow-secondary px-4 py-2 font-mono text-xs text-ink-2" title={net.cidrs?.length ? net.cidrs.join(', ') : undefined}>{net.cidrs?.length ? net.cidrs.join(', ') : '—'}</td>
+            <td class="narrow-secondary px-4 py-2">{@render networkType(net)}</td><td class="narrow-secondary px-4 py-2 text-right tabular-nums text-ink-2">{net.subnets.length}</td><td class="px-4 py-2"><StatusChip status={net.status} /></td><td class="px-4 py-2">{@render networkActions(net, 'row')}</td>
           </tr>
         {/each}
       </tbody>
