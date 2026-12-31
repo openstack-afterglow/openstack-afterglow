@@ -19,6 +19,7 @@ import DomainIamConsole from '../DomainIamConsole.svelte';
 import IamUsers from '../IamUsers.svelte';
 import IamLogin from '../IamLogin.svelte';
 import IamProjects from '../IamProjects.svelte';
+import IamProjectMembers from '../IamProjectMembers.svelte';
 import IamInvitations from '../IamInvitations.svelte';
 import IamRecovery from '../IamRecovery.svelte';
 
@@ -448,5 +449,41 @@ describe('automatic-backup identity protection', () => {
 		expect(screen.queryByRole('option', { name: /Alice/ })).toBeNull();
 		expect(api.put).not.toHaveBeenCalled();
 		expect(api.delete).not.toHaveBeenCalled();
+	});
+});
+
+describe('independent IAM reads', () => {
+	const stall = (suffix: string) => api.get.mockImplementation((path: string) => path.endsWith(suffix) ? new Promise(() => {}) : Promise.resolve(fixture(path)));
+	const props = () => ({ session, onDenied: vi.fn() });
+
+	it('shows providers while the login policy is pending', async () => {
+		stall('/login-policy'); render(IamLogin, props());
+		expect(await screen.findByText('Corporate SSO')).toBeTruthy();
+	});
+	it('shows the login policy while providers are pending', async () => {
+		stall('/providers'); render(IamLogin, props());
+		expect(await screen.findByRole('button', { name: ti('savePolicy') })).toBeTruthy();
+	});
+	it('shows invitations while projects are pending, without offering the project choice', async () => {
+		stall('/projects'); render(IamInvitations, props());
+		expect(await screen.findByText('invitee@example.com')).toBeTruthy();
+		expect((screen.getByRole('button', { name: ti('sendInvite') }) as HTMLButtonElement).disabled).toBe(true);
+	});
+	it('keeps invitations when a refresh fails and clears them on a definitive denial', async () => {
+		const given = props(); render(IamInvitations, given);
+		await screen.findByText('invitee@example.com');
+		api.get.mockRejectedValue(new Error('offline'));
+		await fireEvent.click(screen.getByRole('button', { name: ti('refresh') }));
+		await screen.findByRole('alert');
+		expect(screen.getByText('invitee@example.com')).toBeTruthy();
+		api.get.mockRejectedValue(new ApiError(403, 'denied'));
+		await fireEvent.click(screen.getByRole('button', { name: ti('refresh') }));
+		await waitFor(() => expect(screen.queryByText('invitee@example.com')).toBeNull());
+		expect(given.onDenied).toHaveBeenCalled();
+	});
+	it('shows project members while role choices are pending, with changes locked', async () => {
+		stall('/assignable-roles'); render(IamProjectMembers, { ...props(), project: project as never });
+		expect(await screen.findByText('Alice')).toBeTruthy();
+		expect((screen.getByRole('button', { name: ti('editRoles') }) as HTMLButtonElement).disabled).toBe(true);
 	});
 });
