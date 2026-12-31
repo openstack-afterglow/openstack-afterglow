@@ -2842,9 +2842,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d1f21445ce24a5d6d1c38c4935dcacf67cd1d2493440f86c29061552d12f53a9",
-  "reviewed_at": "2026-12-31T08:24:55Z",
-  "summary": "Reviewed #212 follow-up: inset-pane narrow list columns incl. IAM projects, independent IAM and Stampede reads; no API, permission, schema or deployment change"
+  "source_sha256": "b6a683cc7a53224f86b1785deeafff1841dbf92c014007d85461ecb4b2b666fc",
+  "reviewed_at": "2026-12-31T08:45:48Z",
+  "summary": "Release 1.58.48: list and drawer layout, section loading"
 }
 ```
 <!-- architecture-review:end -->
