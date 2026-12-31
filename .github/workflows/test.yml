@@ -9,6 +9,9 @@ on:
         required: false
         type: boolean
         default: false
+# 러너: test-frontend 만 push/workflow_dispatch 에서 self-hosted ARC(`afterglow-arc`)를 쓰고, 그 밖의 이벤트(PR)는
+# GitHub-hosted 다(CI 규정 10번). version-check·backend·contract·functional 은 ARC runner image 에 gcc/make 와
+# docker compose plugin 이 없어 hosted 에 둔다. secrets 를 쓰는 detect-live/test-live 도 hosted 다.
 jobs:
   # ─── 게이트 병렬성: version-check 는 어떤 테스트 잡의 needs: 도 아니다 ──────────
   # 모든 테스트 잡은 t=0 에 병렬로 시작한다. 이미지 빌드 게이팅은 docker-build.yml 의
@@ -191,7 +194,7 @@ jobs:
   # runner image 의 Node 갱신에 흔들리지 않게 version-check 와 같은 major 22 로 고정한다.
   test-frontend:
     name: Frontend (unit tests ${{ matrix.shard }}/2)
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'afterglow-arc' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
