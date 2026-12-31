@@ -404,6 +404,11 @@ body {
     transition: padding-inline-end var(--motion-duration-sidebar) var(--motion-ease-sidebar);
   }
 
+  /* Beside a pane the list keeps its identity, state and actions; the other columns return when it closes. */
+  :root[data-page-narrow] #main-content .narrow-secondary { display: none; }
+  :root[data-page-narrow] #main-content table.narrow-table { min-width: 0; }
+  :root[data-page-narrow] #main-content table.narrow-table :is(th, td) { padding-inline: 0.5rem; }
+
   .app-panel-frame.app-panel-inset {
     top: calc(var(--app-header-height) + 0.5rem);
     right: 0.5rem;

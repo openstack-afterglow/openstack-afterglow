@@ -97,7 +97,7 @@
 		{/each}
 	{/snippet}
 <TableShell class={hasSelection ? 'has-selection' : ''}>
-	<table class="selection-table w-full text-sm" aria-label={t('instances.page.title')}>
+	<table class="selection-table narrow-table w-full text-sm" aria-label={t('instances.page.title')}>
 		<thead>
 			<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
 				<th class="py-2 pr-2 w-8">
@@ -110,7 +110,7 @@
 					/>
 				</th>
 				{#each COLUMN_KEYS as columnKey (columnKey)}
-					<TableColumnHeader {view} {columnKey} />
+					<TableColumnHeader {view} {columnKey} class={columnKey === 'name' || columnKey === 'status' ? '' : 'narrow-secondary'} />
 				{/each}
 			</tr>
 		</thead>
@@ -160,14 +160,14 @@
 							<Alert tone="danger" class="mt-1 max-w-xs break-words">{s.fault}</Alert>
 						{/if}
 					</td>
-					<td class="py-2 pr-4 text-ink-2">{s.flavor_display_name ?? (s.flavor || '-')}</td>
-					<td class="py-2 pr-4 text-ink-2">{s.host || '-'}</td>
-					<td class="py-2 pr-4">
+					<td class="narrow-secondary py-2 pr-4 text-ink-2">{s.flavor_display_name ?? (s.flavor || '-')}</td>
+					<td class="narrow-secondary py-2 pr-4 text-ink-2">{s.host || '-'}</td>
+					<td class="narrow-secondary py-2 pr-4">
 						{@render ownership(s)}
 					</td>
-					<td class="py-2 pr-4 text-ink-2">{s.created_at?.slice(0, 10) ?? '-'}</td>
-					<td class="py-2 pr-4 text-ink-2">{@render ipAddresses(s.fixed_ips)}</td>
-					<td class="py-2 text-ink-2">{@render ipAddresses(s.floating_ips)}</td>
+					<td class="narrow-secondary py-2 pr-4 text-ink-2">{s.created_at?.slice(0, 10) ?? '-'}</td>
+					<td class="narrow-secondary py-2 pr-4 text-ink-2">{@render ipAddresses(s.fixed_ips)}</td>
+					<td class="narrow-secondary py-2 text-ink-2">{@render ipAddresses(s.floating_ips)}</td>
 				</tr>
 			{/each}
 		</tbody>
