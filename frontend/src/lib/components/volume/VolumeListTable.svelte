@@ -73,7 +73,7 @@
 		onDelete: (id: string, name: string) => void;
 	} = $props();
 
-	const volumeGridClass = 'grid min-w-[72rem] grid-cols-[32px_minmax(220px,1.6fr)_112px_112px_136px_minmax(160px,1fr)_112px_100px_44px] gap-2';
+	const volumeGridClass = 'volume-grid grid min-w-[71rem] grid-cols-[32px_minmax(220px,1.6fr)_112px_112px_136px_minmax(160px,1fr)_112px_100px_44px] gap-2';
 	const selectedSelectableCount = $derived([...selectedIds].filter((id) => selectableIds.has(id)).length);
 </script>
 
@@ -145,12 +145,12 @@
 	<div class="{volumeGridClass} px-4 py-2.5 border-b border-line text-[13px] text-ink-2 font-medium">
 		<div><SelectionCheckbox checked={selectableIds.size > 0 && selectedSelectableCount === selectableIds.size} indeterminate={selectedSelectableCount > 0 && selectedSelectableCount < selectableIds.size} disabled={selectionDisabled || selectableIds.size === 0} onclick={onToggleAll} ariaLabel={t('listTable.selectAll')} /></div>
 		<div><TableColumnControl {view} columnKey="name" /></div>
-		<div class="text-right"><TableColumnControl {view} columnKey="size" /></div>
-		<div class="hidden sm:block"><TableColumnControl {view} columnKey="type" /></div>
+		<div class="narrow-secondary text-right"><TableColumnControl {view} columnKey="size" /></div>
+		<div class="narrow-secondary hidden sm:block"><TableColumnControl {view} columnKey="type" /></div>
 		<div class="whitespace-nowrap"><TableColumnControl {view} columnKey="status" /></div>
-		<div class="hidden lg:block"><TableColumnControl {view} columnKey="attachments" /></div>
-		<div class="hidden lg:block"><TableColumnControl {view} columnKey="bootable" /></div>
-		<div class="hidden lg:block text-center whitespace-nowrap">{t('listTable.autoBackup')}</div>
+		<div class="narrow-secondary hidden lg:block"><TableColumnControl {view} columnKey="attachments" /></div>
+		<div class="narrow-secondary hidden lg:block"><TableColumnControl {view} columnKey="bootable" /></div>
+		<div class="narrow-secondary hidden lg:block text-center whitespace-nowrap">{t('listTable.autoBackup')}</div>
 		<div class="hidden lg:block"></div>
 	</div>
 	{#if !volumes.length}{@render placeholder?.()}{/if}
@@ -175,9 +175,9 @@
 				{#if deleting === vol.id}<span class="inline-flex items-center gap-1 text-xs text-state-danger-text"><LoadingState variant="control" label="" />{t('operationItems.deleting')}</span>{/if}
 			</div>
 			<!-- 크기 -->
-			<div class="text-right text-ink-1 tabular-nums">{formatStorage(vol.size)}</div>
+			<div class="narrow-secondary text-right text-ink-1 tabular-nums">{formatStorage(vol.size)}</div>
 			<!-- 유형 -->
-			<div class="hidden sm:block">
+			<div class="narrow-secondary hidden sm:block">
 				<span class="text-[13px] text-ink-2">
 					{vol.volume_type ?? t('listTable.defaultType')}
 				</span>
@@ -186,7 +186,7 @@
 			<!-- 상태 -->
 			<div><StatusChip status={vol.status} kind="volume" /></div>
 			<!-- 연결 -->
-			<div class="hidden lg:block text-xs">
+			<div class="narrow-secondary hidden lg:block text-xs">
 				{#if vol.attachments.length > 0}
 					<span class="text-warm-text">{t('listTable.attachmentCount', { count: vol.attachments.length })}</span>
 				{:else}
@@ -194,7 +194,7 @@
 				{/if}
 			</div>
 			<!-- 부트 -->
-			<div class="hidden lg:flex flex-col gap-0.5">
+			<div class="narrow-secondary hidden lg:flex flex-col gap-0.5">
 				{#if vol.bootable}
 					<span class="text-xs px-2 py-0.5 rounded-md bg-surface-selected/30 border border-action-warm text-warm-text w-fit">{t('listTable.boot')}</span>
 					{#if vol.volume_image_metadata?.os_distro}
@@ -203,7 +203,7 @@
 				{/if}
 			</div>
 			<!-- 자동 백업 설정 -->
-			<div class="hidden lg:flex items-center justify-center">
+			<div class="narrow-secondary hidden lg:flex items-center justify-center">
 				<a
 					href={`/dashboard/volumes/backups?auto-backup=${encodeURIComponent(vol.id)}`}
 					class="w-full min-w-0 whitespace-normal break-words text-xs text-center text-warm-text hover:text-warm-text-hover transition-colors"
@@ -221,3 +221,11 @@
 {/each}
 </div>
 </ResponsiveTable>
+
+<style>
+	/* Beside a drawer only selection, name, state and the action menu stay (see layout.css). */
+	:global(:root[data-page-narrow]) .volume-grid {
+		min-width: 0;
+		grid-template-columns: 32px minmax(0, 1fr) minmax(136px, max-content) 44px;
+	}
+</style>

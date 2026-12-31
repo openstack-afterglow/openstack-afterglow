@@ -123,7 +123,7 @@ jobs:
     name: Detect changed targets
     needs: [test, test-pr]
     if: ${{ !cancelled() && ((github.event_name != 'pull_request' && needs.test.result == 'success') || (github.event_name == 'pull_request' && needs.test-pr.result == 'success')) }}
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'afterglow-arc' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     # contents: read 는 checkout 과 before/revision fetch, compare API 용이다. packages: read 는 dev push 의
     # 발행 revision 조회(registry login)용이며 PR 에서는 쓰지 않는다. PR 에서는 토큰을 스크립트에 넘기지 않는다
     # (GH_TOKEN 이 '', login step 이 push 전용, persist-credentials: false). PR diff 를 계산하지 않으므로
@@ -166,12 +166,6 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
           password: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_TOKEN }}
-
-      # ARC runner image 에는 node 가 PATH 에 없다.
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
 
       - name: Detect build targets
         id: set-targets
@@ -362,7 +356,7 @@ jobs:
     name: Manifest ${{ matrix.target }}
     needs: [changes, build]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.is_pr != 'true' && needs.changes.outputs.targets != '[]' }}
-    runs-on: afterglow-arc
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
@@ -378,11 +372,6 @@ jobs:
           ref: ${{ github.sha }}
           sparse-checkout: scripts/ci
           persist-credentials: false
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4

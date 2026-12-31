@@ -7,6 +7,17 @@
 
 ## [Unreleased]
 
+## [1.58.48] - 2026-12-31 (UTC)
+
+### Changed
+
+- 상세 서랍을 열면 목록이 가로로 넘치지 않도록 보조 열을 잠시 숨기고, 닫으면 되돌립니다. 인스턴스·볼륨·네트워크·DB·IAM과 관리자 목록에 적용했습니다. 열이 많은 관리자 표는 셀 안에서 줄바꿈합니다. (#212)
+- IAM 로그인 설정·초대·프로젝트 구성원과 k3s Stampede 탭은 영역마다 따로 불러오고, 새로고침에 실패해도 마지막 값을 유지합니다. (#212)
+- 탭이 하나뿐인 볼륨 화면에서 탭 줄을 없애고, 휴대폰의 필터 버튼을 다음 버튼과 한 줄에 놓아 목록이 더 위에서 시작합니다. (#212)
+- Opening a detail drawer no longer makes the list overflow sideways: secondary columns hide and return when it closes. This covers instances, volumes, networks, databases, IAM and administrator lists. Administrator tables with many columns wrap inside their cells. (#212)
+- IAM login settings, invitations, project members and the k3s Stampede tab load each area separately and keep the last values when a refresh fails. (#212)
+- The volumes page drops its tab row when there is only one tab, and the phone filter button shares a row with the next control, so lists start higher. (#212)
+
 ## [1.58.47] - 2026-12-30 (UTC)
 
 ### Added

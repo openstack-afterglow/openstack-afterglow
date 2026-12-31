@@ -8,6 +8,7 @@
 	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api } from '$lib/api/client';
+	import { ApiError } from '$lib/api/errors';
 	import type { StampedeStatus } from '$lib/types/k3s';
 	import { useK3sClusterDetailController } from '$lib/stores/k3sClusterDetailController.svelte';
 
@@ -27,29 +28,60 @@
 
 	let events = $state<StampedeEvent[]>([]);
 	let status = $state<StampedeStatus | null>(null);
-	let loading = $state(false);
-	let error = $state('');
+	let statusLoading = $state(false);
+	let eventsLoading = $state(false);
+	let statusError = $state('');
+	let eventsError = $state('');
+	const loading = $derived(statusLoading || eventsLoading);
+	let revision = 0;
 
 	$effect(() => {
-		if (clusterId) untrack(() => void load());
+		const cluster = clusterId;
+		untrack(() => {
+			status = null;
+			events = [];
+			if (cluster) load();
+			else revision++;
+		});
+		return () => { revision++; };
 	});
 
-	async function load() {
-		loading = true;
-		error = '';
+	/** Node groups and events settle on their own; a failed refresh keeps the last read of that part. */
+	function load() {
+		const pending = ++revision;
+		void loadStatus(pending);
+		void loadEvents(pending);
+	}
+	async function loadStatus(pending: number) {
+		statusLoading = true;
+		statusError = '';
 		try {
-			const [nextStatus, nextEvents] = await Promise.all([
-				api.get<StampedeStatus>(`/api/v1/k3s/clusters/${clusterId}/stampede`, token, projectId),
-				api.get<StampedeEvent[]>(`/api/v1/k3s/clusters/${clusterId}/stampede/events?limit=100`, token, projectId),
-			]);
-			status = nextStatus;
-			events = nextEvents;
-		} catch {
-			error = t('stampede.loadFailed');
-			events = [];
+			const next = await api.get<StampedeStatus>(`/api/v1/k3s/clusters/${clusterId}/stampede`, token, projectId);
+			if (pending === revision) status = next;
+		} catch (cause) {
+			if (pending !== revision) return;
+			if (accessLost(cause)) status = null;
+			statusError = t('stampede.loadFailed');
 		} finally {
-			loading = false;
+			if (pending === revision) statusLoading = false;
 		}
+	}
+	async function loadEvents(pending: number) {
+		eventsLoading = true;
+		eventsError = '';
+		try {
+			const next = await api.get<StampedeEvent[]>(`/api/v1/k3s/clusters/${clusterId}/stampede/events?limit=100`, token, projectId);
+			if (pending === revision) events = next;
+		} catch (cause) {
+			if (pending !== revision) return;
+			if (accessLost(cause)) events = [];
+			eventsError = t('stampede.loadFailed');
+		} finally {
+			if (pending === revision) eventsLoading = false;
+		}
+	}
+	function accessLost(cause: unknown): boolean {
+		return cause instanceof ApiError && [401, 403, 404].includes(cause.status);
 	}
 
 	function formatResource(value: unknown, kind: 'cpu' | 'memory' | 'gpu'): string {
@@ -132,6 +164,8 @@
 
 <div class="bg-surface-base border border-line rounded-xl p-4">
 	<TableControls view={nodegroupView} compact />
+	{#if statusLoading && !status}<LoadingState variant="control" label={t('stampede.fetching')} class="mb-4 py-2 text-xs" />{/if}
+	{#if statusError}<div class="mb-4 text-xs text-state-danger-text" role="alert">{statusError}</div>{/if}
 	{#if status?.nodegroups?.length}
 		<div class="grid gap-2 mb-4 md:grid-cols-2">
 			{#each nodegroupView.rows as ng (ng.id)}
@@ -185,9 +219,10 @@
 
 	<TableControls {view} compact />
 	<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
-	{#if error}
-		<div class="text-xs text-red-400 py-2">{error}</div>
-	{:else if loading && events.length === 0}
+	{#if eventsError}<div class="py-2 text-xs text-state-danger-text" role="alert">{eventsError}</div>{/if}
+	{#if eventsError && events.length === 0}
+		<!-- The error above is the state of this list. -->
+	{:else if eventsLoading && events.length === 0}
 		<LoadingState variant="control" label={t('stampede.fetching')} class="py-2 text-xs" />
 	{:else if events.length === 0}
 		<div class="text-xs text-ink-2 py-4 text-center">

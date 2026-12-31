@@ -103,7 +103,7 @@
 		{/each}
 	{/snippet}
 <TableShell density="compact">
-	<table class="w-full text-sm">
+	<table class="narrow-table fit-table w-full text-sm">
 		<thead>
 			<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
 				<th class="py-2 pr-2 w-8">
@@ -115,8 +115,8 @@
 						ariaLabel={t('volumeList.selectPage')}
 					/>
 				</th>
-				{#each view.columns as column (column.key)}
-					<TableColumnHeader {view} columnKey={column.key} />
+				{#each view.columns as column, index (column.key)}
+					<TableColumnHeader {view} columnKey={column.key} class={index < 2 ? '' : 'narrow-secondary'} />
 				{/each}
 				<th class="text-left py-2">{t('volumeList.column.actions')}</th>
 			</tr>
@@ -140,15 +140,15 @@
 						/>
 					</td>
 					<td>
-						<div class="flex items-center gap-2"><button type="button" data-tour={index === 0 ? 'admin-storage-row-open' : undefined} onclick={() => onSelect(v.id)} class="max-w-56 truncate font-medium text-ink-0 hover:text-warm-text-hover transition-colors text-left" title={v.name || v.id}>{v.name || v.id.slice(0, 8)}</button><ResourceIdentifier id={v.id} /></div>
+						<div class="flex items-center gap-2"><button type="button" data-tour={index === 0 ? 'admin-storage-row-open' : undefined} onclick={() => onSelect(v.id)} class="max-w-48 truncate font-medium text-ink-0 hover:text-warm-text-hover transition-colors text-left" title={v.name || v.id}>{v.name || v.id.slice(0, 8)}</button><ResourceIdentifier id={v.id} /></div>
 					</td>
 					<td class="py-2 pr-4"><StatusChip status={v.status} kind="volume" /></td>
-					<td class="py-2 pr-4 text-ink-1 tabular-nums" style="text-align: right">{formatNumber(v.size)} GiB</td>
-					<td class="py-2 pr-4 text-ink-2">{v.volume_type || '—'}</td>
-					<td class="py-2 pr-4 text-ink-2"><span title={v.domain_id ?? undefined}>{domainLabel(v)}</span>{#if v.domain_id}<ResourceIdentifier id={v.domain_id} />{/if}</td>
-					<td class="py-2 pr-4 text-ink-2"><span title={v.project_id ?? undefined}>{projectLabel(v)}</span>{#if v.project_id}<ResourceIdentifier id={v.project_id} />{/if}
+					<td class="narrow-secondary py-2 pr-4 text-ink-1 tabular-nums" style="text-align: right">{formatNumber(v.size)} GiB</td>
+					<td class="narrow-secondary py-2 pr-4 text-ink-2">{v.volume_type || '—'}</td>
+					<td class="narrow-secondary py-2 pr-4 text-ink-2"><span title={v.domain_id ?? undefined}>{domainLabel(v)}</span>{#if v.domain_id}<ResourceIdentifier id={v.domain_id} />{/if}</td>
+					<td class="narrow-secondary py-2 pr-4 text-ink-2"><span title={v.project_id ?? undefined}>{projectLabel(v)}</span>{#if v.project_id}<ResourceIdentifier id={v.project_id} />{/if}
 					</td>
-					<td class="py-2 pr-4 text-ink-2">{v.created_at?.slice(0, 10) ?? '-'}</td>
+					<td class="narrow-secondary py-2 pr-4 text-ink-2">{v.created_at?.slice(0, 10) ?? '-'}</td>
 					<td class="py-2" onclick={(e) => e.stopPropagation()}>
 						<div class="flex justify-end">
 							<ActionMenu

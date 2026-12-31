@@ -128,14 +128,14 @@
 				{/snippet}
 			</CompactResourceCard>{/each}
 		{/snippet}
-		<TableShell><table>
-			<thead><tr><TableColumnHeader view={tableView} columnKey="name" /><TableColumnHeader view={tableView} columnKey="description" /><TableColumnHeader view={tableView} columnKey="status" /><TableColumnHeader view={tableView} columnKey="created" /><th>{t('actions')}</th></tr></thead>
+		<TableShell><table class="narrow-table fit-table">
+			<thead><tr><TableColumnHeader view={tableView} columnKey="name" /><TableColumnHeader view={tableView} columnKey="description" class="narrow-secondary" /><TableColumnHeader view={tableView} columnKey="status" /><TableColumnHeader view={tableView} columnKey="created" class="narrow-secondary" /><th>{t('actions')}</th></tr></thead>
 			<tbody>
 				{#each tableView.rows as project (project.id)}<tr>
-					<td><span class="font-medium">{project.name}</span>{#if isDefault(project)}<span class="block text-xs text-ink-2">{t('defaultProtected')}</span>{/if}</td>
-					<td class="max-w-80 whitespace-normal [overflow-wrap:anywhere]">{project.description || '—'}</td>
+					<td><span class="font-medium [overflow-wrap:anywhere]">{project.name}</span>{#if isDefault(project)}<span class="block text-xs text-ink-2">{t('defaultProtected')}</span>{/if}</td>
+					<td class="narrow-secondary max-w-80 whitespace-normal [overflow-wrap:anywhere]">{project.description || '—'}</td>
 					<td><Pill tone={project.enabled ? 'success' : 'danger'}>{project.enabled ? t('enabled') : t('disabled')}</Pill></td>
-					<td>{project.created_at?.slice(0, 10) ?? '—'}</td>
+					<td class="narrow-secondary">{project.created_at?.slice(0, 10) ?? '—'}</td>
 					<td><div class="flex flex-wrap gap-2">
 						<Button variant="secondary" size="sm" disabled={actionsDisabled || isDefault(project)} onclick={() => { panel = { mode: 'edit', project }; }}>{t('projectEdit')}</Button>
 						<Button variant="secondary" size="sm" disabled={actionsDisabled} onclick={() => { panel = { mode: 'members', project }; }}>{t('projectMembers')}</Button>{#if canEditQuota}<Button variant="secondary" size="sm" disabled={actionsDisabled} href={`/dashboard/iam/quotas?project=${encodeURIComponent(project.id)}`}>{t('projectQuota')}</Button>{/if}

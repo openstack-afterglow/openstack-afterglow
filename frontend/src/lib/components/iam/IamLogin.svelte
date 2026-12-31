@@ -27,7 +27,11 @@
 	const uid = $props.id();
 	let live = true;
 	let revision = 0;
+	/** Provider list; the policy has its own state. */
 	let loading = $state(true);
+	let policyLoading = $state(true);
+	let policyError = $state('');
+	let providersError = $state('');
 	let busy = $state(false);
 	let error = $state('');
 	let notice = $state('');
@@ -65,16 +69,33 @@
 		policy = result; passwordEnabled = result.password_enabled; signupEnabled = result.signup_enabled;
 		loginDomains = result.allowed_email_domains.join(', '); signupDomains = result.signup_email_domains.join(', ');
 	}
+	// Policy and providers settle on their own; a failed refresh keeps the last read of that part.
 	async function load() {
-		const pending = ++revision; loading = true; error = '';
+		const pending = ++revision; error = '';
+		await Promise.all([loadPolicy(pending), loadProviders(pending)]);
+	}
+	function readFailed(cause: unknown): string {
+		if (cause instanceof ApiError && cause.status === 403) { policy = null; providers = []; onDenied(); }
+		return iamErrorMessage(cause, t('loadFailed'));
+	}
+	async function loadPolicy(pending: number) {
+		policyLoading = true; policyError = '';
 		try {
-			const [p, rows] = await Promise.all([client.policy(), client.providers()]);
-			if (live && revision === pending) { applyPolicy(p); providers = rows.items; }
-		} catch (cause) { if (revision === pending) fail(cause); }
+			const result = await client.policy();
+			if (live && revision === pending) applyPolicy(result);
+		} catch (cause) { if (live && revision === pending) policyError = readFailed(cause); }
+		finally { if (live && revision === pending) policyLoading = false; }
+	}
+	async function loadProviders(pending: number) {
+		loading = true; providersError = '';
+		try {
+			const rows = await client.providers();
+			if (live && revision === pending) providers = rows.items;
+		} catch (cause) { if (live && revision === pending) providersError = readFailed(cause); }
 		finally { if (live && revision === pending) loading = false; }
 	}
 	async function savePolicy(event: SubmitEvent) {
-		event.preventDefault(); if (!live || blocked || !policy || busy || loading) return;
+		event.preventDefault(); if (!live || blocked || !policy || busy || policyLoading) return;
 		busy = true; error = ''; notice = '';
 		try {
 			const result = await client.savePolicy({ password_enabled: passwordEnabled, signup_enabled: signupEnabled, allowed_email_domains: split(loginDomains), signup_email_domains: split(signupDomains), revision: policy.revision });
@@ -154,7 +175,7 @@
 
 {#snippet providerTableState()}
 	{#if loading && !providers.length}<LoadingState variant="surface" label={t('loading')} />
-	{:else if error && !open}<Alert tone="danger">{error}</Alert>
+	{:else if providersError && !open}<Alert tone="danger">{providersError}</Alert>
 	{:else if providers.length}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>
 	{:else if !open}<p class="text-sm text-ink-2">{t('emptyProviders')}</p>
 	{/if}
@@ -162,16 +183,17 @@
 
 
 <div class="space-y-4">
-	{#if error && !open && tableView.rows.length}<Alert tone="danger">{error}</Alert>{/if}
+	{#if error && !open}<Alert tone="danger">{error}</Alert>{/if}
 	{#if notice}<Alert tone="success">{notice}</Alert>{/if}
-	<Button variant="secondary" disabled={loading || busy} onclick={load}>{t('refresh')}</Button>
-	{#if loading}<LoadingState variant="inline" label={t('loading')} />{/if}
+	<Button variant="secondary" disabled={loading || policyLoading || busy} onclick={load}>{t('refresh')}</Button>
+	{#if policyError}<Alert tone="danger">{policyError}</Alert>{/if}
+	{#if policyLoading && !policy}<Card><LoadingState variant="section" label={t('loading')} /></Card>{/if}
 	{#if policy}
 		<Card><form class="space-y-4" onsubmit={savePolicy}>
 			<h2 class="text-base font-semibold text-ink-0">{t('policy')}</h2>
 			<Alert tone="info">{t('policyHelp')}</Alert>
 			{#if !policy.smtp_configured}<Alert tone="warning">{t('smtpMissing')}</Alert>{/if}
-			<fieldset disabled={loading || busy} class="space-y-4">
+			<fieldset disabled={policyLoading || busy} class="space-y-4">
 				<label class="flex min-h-11 items-center gap-3 text-sm text-ink-1"><input type="checkbox" bind:checked={passwordEnabled} />{t('passwordLogin')}</label>
 				<Field label={t('loginDomains')} help={t('loginDomainsHelp')} for={`${uid}-login-domains`}><TextInput id={`${uid}-login-domains`} bind:value={loginDomains} /></Field>
 				<label class="flex min-h-11 items-center gap-3 text-sm text-ink-1"><input type="checkbox" bind:checked={signupEnabled} />{t('signup')}</label>
@@ -185,6 +207,7 @@
 		<Alert tone="info">{t('federationHelp')}</Alert>
 		{#if policy}<p class="my-3 text-sm text-ink-2">{t('usableProviders', { count: policy.usable_provider_count })}</p>{/if}
 		<p class="mb-3 text-sm text-ink-2">{t('verificationHelp')}</p>
+		{#if providersError && tableView.rows.length}<Alert tone="danger" class="mb-3">{providersError}</Alert>{/if}
 		<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
 <ResponsiveTable>{#snippet cards()}
 			{#each tableView.rows as provider (provider.id)}<CompactResourceCard>

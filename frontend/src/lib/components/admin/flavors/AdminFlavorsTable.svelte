@@ -77,11 +77,11 @@
 		{/each}
 	{/snippet}
 	<div class="overflow-x-auto">
-		<table class="w-full text-sm">
+		<table class="narrow-table w-full text-sm">
 			<thead>
 				<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
 					{#each view.columns as column (column.key)}
-						<TableColumnHeader {view} columnKey={column.key} />
+						<TableColumnHeader {view} columnKey={column.key} class={column.key === 'disk' || column.key === 'is_public' || column.key === 'gpu' ? 'narrow-secondary' : ''} />
 					{/each}
 					<th class="text-right py-2">{t('flavors.table.actions')}</th>
 				</tr>
@@ -103,8 +103,8 @@
 						</td>
 						<td class="py-2 pr-4 text-ink-2">{f.vcpus}</td>
 						<td class="py-2 pr-4 text-ink-2">{formatRam(f.ram)}</td>
-						<td class="py-2 pr-4 text-ink-2">{f.disk} GB</td>
-						<td class="py-2 pr-4">
+						<td class="narrow-secondary py-2 pr-4 text-ink-2">{f.disk} GB</td>
+						<td class="narrow-secondary py-2 pr-4">
 							<div class="flex flex-wrap items-center gap-1">
 								<span
 									class="px-1.5 py-0.5 rounded text-xs font-medium {f.is_public
@@ -113,7 +113,7 @@
 								>{f.is_public ? t('flavors.visibility.public') : t('flavors.visibility.private')}</span>
 							</div>
 						</td>
-						<td class="py-2 pr-4 text-ink-2">
+						<td class="narrow-secondary py-2 pr-4 text-ink-2">
 							{#if f.gpu_count === null || f.is_gpu === null}
 								<span>GPU · {poolText('unknown')}</span>
 							{:else if f.is_gpu}
