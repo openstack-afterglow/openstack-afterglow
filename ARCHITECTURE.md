@@ -2842,9 +2842,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c2780230826c8ea23036f621b24ef9bb1332f14ae2ef4de8de3530902b606bf4",
-  "reviewed_at": "2026-12-31T08:15:28Z",
-  "summary": "Reviewed #212 follow-up: inset-pane narrow list columns, independent IAM and Stampede reads; no API, permission, schema or deployment change"
+  "source_sha256": "d1f21445ce24a5d6d1c38c4935dcacf67cd1d2493440f86c29061552d12f53a9",
+  "reviewed_at": "2026-12-31T08:24:55Z",
+  "summary": "Reviewed #212 follow-up: inset-pane narrow list columns incl. IAM projects, independent IAM and Stampede reads; no API, permission, schema or deployment change"
 }
 ```
 <!-- architecture-review:end -->

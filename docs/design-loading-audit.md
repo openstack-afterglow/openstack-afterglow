@@ -292,6 +292,7 @@ Mock tutorial data (IAM: simulated API replies), Playwright Chromium, 1440×900,
 | List with its drawer open | Overflow at 1440 before → after | Columns kept beside the drawer |
 | --- | --- | --- |
 | IAM groups (en, ko, vi, sw) | 44 → 0 (en) | name, members, actions |
+| IAM projects (en, ko; simulated replies) | 3 left (en; ko 0) with the rule applied; 54 → 0 closed | name, status, actions |
 | Instances | 514 → 0 | selection, name, status, actions |
 | Admin instances | 980 → 0 | selection, name, status |
 | Database instances | 394 → 0 | selection, name, status, actions |
@@ -300,7 +301,7 @@ Mock tutorial data (IAM: simulated API replies), Playwright Chromium, 1440×900,
 | Volumes, admin volumes, admin roles | not measured before → 0 | identity, status or badges, actions where present |
 | Routers, file storage | 0 → 0 | card lists, unchanged |
 
-At 1920 and 390 the same lists also measured 0, and no document overflow was found. The phone tab strip of the database drawer still scrolls sideways (149px) by design. Closed at 1440: admin instances 340 → 0, admin volumes 392 → 0, admin roles 346 → 0, admin overview domain table 880 → 60.
+At 1920 and 390 the listed screens measured 0, and no document overflow was found. The phone tab strip of the database drawer still scrolls sideways (149px) by design. Closed at 1440: admin instances 340 → 0, admin volumes 392 → 0, admin roles 346 → 0, admin overview domain table 880 → 60.
 
 **Independent reads.** IAM login (policy, providers), IAM invitations (invitations, project choices), IAM project members (members, role choices) and the k3s Stampede tab (node groups, events) show each part when it arrives and keep the last values when a refresh fails. A 403 clears them. Changes stay locked until the reads they depend on are current.
 
@@ -308,7 +309,8 @@ At 1920 and 390 the same lists also measured 0, and no document overflow was fou
 
 **Still open**
 
-- The same columns rule is applied but not measured with an open drawer in: IAM projects, admin load balancers, admin Drover clusters. The mock data does not reach them.
+- The English IAM project list still overflows by 3px beside its drawer at 1440.
+- The same columns rule is applied but not measured with an open drawer in: admin load balancers and admin Drover clusters. The mock data does not reach them.
 - Not checked: K3s, hypervisor, image, topology and reservation drawers, the inside of every drawer tab, and languages other than those named above.
 - Content still starts below 25% of the height, mock banner included: admin overview (1124 at 1440), admin users (457), admin volumes (380), hypervisors (342), admin instances (265), and most phone lists (network list, volumes). Some of these have summary cards above the table that count as content; they need a layout decision.
 - Combined reads remain in account project settings, project ownership, agent and extension managers, MCP gallery, physical switches, the snapshot and backup recovery pages, and reservation screens.

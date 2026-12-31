@@ -128,11 +128,11 @@
 				{/snippet}
 			</CompactResourceCard>{/each}
 		{/snippet}
-		<TableShell><table class="narrow-table">
+		<TableShell><table class="narrow-table fit-table">
 			<thead><tr><TableColumnHeader view={tableView} columnKey="name" /><TableColumnHeader view={tableView} columnKey="description" class="narrow-secondary" /><TableColumnHeader view={tableView} columnKey="status" /><TableColumnHeader view={tableView} columnKey="created" class="narrow-secondary" /><th>{t('actions')}</th></tr></thead>
 			<tbody>
 				{#each tableView.rows as project (project.id)}<tr>
-					<td><span class="font-medium">{project.name}</span>{#if isDefault(project)}<span class="block text-xs text-ink-2">{t('defaultProtected')}</span>{/if}</td>
+					<td><span class="font-medium [overflow-wrap:anywhere]">{project.name}</span>{#if isDefault(project)}<span class="block text-xs text-ink-2">{t('defaultProtected')}</span>{/if}</td>
 					<td class="narrow-secondary max-w-80 whitespace-normal [overflow-wrap:anywhere]">{project.description || '—'}</td>
 					<td><Pill tone={project.enabled ? 'success' : 'danger'}>{project.enabled ? t('enabled') : t('disabled')}</Pill></td>
 					<td class="narrow-secondary">{project.created_at?.slice(0, 10) ?? '—'}</td>
