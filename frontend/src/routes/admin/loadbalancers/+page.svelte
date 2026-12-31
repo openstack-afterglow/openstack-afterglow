@@ -194,11 +194,11 @@
 				<p class="col-span-full text-xs text-ink-2">{t('loadbalancersPage.summary.total', { count: loadbalancers.length })}</p>
 			{/snippet}
 		<div class="overflow-x-auto bg-surface-base/20 border border-line/50 rounded-lg p-5">
-			<table class="w-full text-sm">
+			<table class="narrow-table w-full text-sm">
 				<thead>
 					<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
 						<th class="py-2 pr-3 w-8 text-left" aria-label={t('loadbalancersPage.selection.label')}></th>
-						{#each columns as column (column.key)}<TableColumnHeader {view} columnKey={column.key} />{/each}
+						{#each columns as column (column.key)}<TableColumnHeader {view} columnKey={column.key} class={column.key === 'name' || column.key === 'status' ? '' : 'narrow-secondary'} />{/each}
 						<th class="text-left py-2">{t('loadbalancersPage.table.actions')}</th>
 					</tr>
 				</thead>
@@ -229,10 +229,10 @@
 									</span>
 								</button>
 							</td>
-							<td class="py-3 pr-4 text-ink-2 font-mono text-xs select-all" title={lb.project_id}>
+							<td class="narrow-secondary py-3 pr-4 text-ink-2 font-mono text-xs select-all" title={lb.project_id}>
 								{lb.project_id ? lb.project_id.slice(0, 8) + '...' : '—'}
 							</td>
-							<td class="py-3 pr-4 text-ink-2 font-mono">
+							<td class="narrow-secondary py-3 pr-4 text-ink-2 font-mono">
 								{lb.vip_address ?? '—'}
 							</td>
 							<td class="py-3 pr-4 font-medium">
@@ -240,7 +240,7 @@
 									{lb.status ?? '—'}
 								</span>
 							</td>
-							<td class="py-3 pr-4">
+							<td class="narrow-secondary py-3 pr-4">
 								<span class={lb.operating_status === 'ONLINE' ? 'text-green-400' : lb.operating_status === 'OFFLINE' ? 'text-red-400' : 'text-ink-2'}>
 									{lb.operating_status ?? '—'}
 								</span>

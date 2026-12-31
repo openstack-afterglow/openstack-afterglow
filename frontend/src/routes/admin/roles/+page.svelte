@@ -310,18 +310,18 @@
 						{/each}
 					{/snippet}
 					<TableShell class="max-w-full">
-					<table aria-label={t('projectAccess.roleListLabel')}>
+					<table class="narrow-table fit-table" aria-label={t('projectAccess.roleListLabel')}>
 						<thead><tr>
-							{#each roleView.columns as column (column.key)}<TableColumnHeader view={roleView} columnKey={column.key} />{/each}
+							{#each roleView.columns as column, index (column.key)}<TableColumnHeader view={roleView} columnKey={column.key} class={index === 0 || index === 2 ? '' : 'narrow-secondary'} />{/each}
 						</tr></thead>
 						<tbody>
 						{#if !filtered.length}<TablePlaceholderRow colspan={roleView.columns.length}>{@render roleTableState()}</TablePlaceholderRow>{/if}
 						{#each filtered as role (role.id)}<tr data-selected={selectedId === role.id}>
 							<td><Button variant="link" class="max-w-64 truncate" ariaLabel={t('rolePage.detailLabel', { name: role.name })} title={role.name} dataTour={role.id === createdRoleId ? 'admin-roles-created' : undefined} onclick={() => selectRole(role)}>{role.name}</Button></td>
-							<td class="font-mono text-ink-2" title={role.id}>{role.id.slice(0, 12)}</td><td><RoleBadges {role} /></td>
-							<td>{role.implied_role_ids.length}</td><td>{role.inherited_role_ids.length}</td><td>{role.parent_role_ids.length}</td>
-							<td class="max-w-64 whitespace-pre-wrap break-words">{role.description || t('rolePage.noDescription')}</td>
-							<td class="font-mono break-all">{role.domain_id ?? t('roleDetail.global')}</td>
+							<td class="narrow-secondary font-mono text-ink-2" title={role.id}>{role.id.slice(0, 12)}</td><td><RoleBadges {role} /></td>
+							<td class="narrow-secondary">{role.implied_role_ids.length}</td><td class="narrow-secondary">{role.inherited_role_ids.length}</td><td class="narrow-secondary">{role.parent_role_ids.length}</td>
+							<td class="narrow-secondary max-w-64 whitespace-pre-wrap break-words">{role.description || t('rolePage.noDescription')}</td>
+							<td class="narrow-secondary font-mono break-all">{role.domain_id ?? t('roleDetail.global')}</td>
 						</tr>{/each}</tbody>
 					</table>
 					</TableShell>

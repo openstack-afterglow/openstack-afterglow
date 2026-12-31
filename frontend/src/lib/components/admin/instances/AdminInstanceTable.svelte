@@ -97,7 +97,7 @@
 		{/each}
 	{/snippet}
 <TableShell class={hasSelection ? 'has-selection' : ''}>
-	<table class="selection-table narrow-table w-full text-sm" aria-label={t('instances.page.title')}>
+	<table class="selection-table narrow-table fit-table w-full text-sm" aria-label={t('instances.page.title')}>
 		<thead>
 			<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
 				<th class="py-2 pr-2 w-8">
