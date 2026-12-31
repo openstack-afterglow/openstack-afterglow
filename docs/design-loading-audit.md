@@ -280,3 +280,36 @@ The last browser rerun confirmed DB, IAM and infrastructure settings. It did not
 - Targeted Vitest: 254 passed across 12 files. The subsequent settings/IAM rerun passed 49 tests, and the final DB/IAM/config/guide rerun passed 44 (overlapping sets). `svelte-check` after the mobile settings typing fix: 0 errors, 19 warnings. Localization check and scan passed; no new hard-coded console text. Working and staged architecture guards passed.
 - Full `npm run test:gate` stops at the experience catalog on fetched dev `8cf2e9b83`. A read-only regeneration comparison identifies exactly two missing keys from the separate usage-limit notice release (`notifications.language`, `notifications.languageFailed`). The generated artifacts were not changed in this pass. Full unit, contract and functional layers did not run through the gate.
 - #211: bilingual topology and opt-in instance traffic guides (disabled/absent deep links return 404); shared-storage clone guide expanded. The public server site configuration reads the existing `[network_traffic].enabled` setting as a boolean. Topology workbench and usage-limit implementation are unchanged. Live exercises, resource cleanup and unrelated existing guides are outside this request.
+
+## Issue #212 follow-up: drawers beside lists and IAM reads (after 1.58.47)
+
+Mock tutorial data (IAM: simulated API replies), Playwright Chromium, 1440×900, 1920×1080 and 390×844, reduced motion. English unless noted. This covers the screens listed here, not every route or state.
+
+**Cause of the 44px overflow.** With a drawer open at 1440px the page keeps about 510px for its list. The English IAM group table needed 554px; Korean fitted, so only some languages showed it. Wider tables overflowed the same way.
+
+**Shared rule.** `insetPanel.ts` sets `data-page-narrow` on the root while an open inset pane leaves the page under 1072px. Tables opt in with `narrow-table` and mark secondary cells `narrow-secondary`; those columns return when the drawer closes. The DOM is not swapped, so focus and the pressed row stay. `fit-table` lets many-column admin tables wrap instead of holding one line per cell.
+
+| List with its drawer open | Overflow at 1440 before → after | Columns kept beside the drawer |
+| --- | --- | --- |
+| IAM groups (en, ko, vi, sw) | 44 → 0 (en) | name, members, actions |
+| Instances | 514 → 0 | selection, name, status, actions |
+| Admin instances | 980 → 0 | selection, name, status |
+| Database instances | 394 → 0 | selection, name, status, actions |
+| Networks | 243 → 0 | name, status, actions |
+| Admin flavors | 211 → 0 | name, vCPU, RAM, actions |
+| Volumes, admin volumes, admin roles | not measured before → 0 | identity, status or badges, actions where present |
+| Routers, file storage | 0 → 0 | card lists, unchanged |
+
+At 1920 and 390 the same lists also measured 0, and no document overflow was found. The phone tab strip of the database drawer still scrolls sideways (149px) by design. Closed at 1440: admin instances 340 → 0, admin volumes 392 → 0, admin roles 346 → 0, admin overview domain table 880 → 60.
+
+**Independent reads.** IAM login (policy, providers), IAM invitations (invitations, project choices), IAM project members (members, role choices) and the k3s Stampede tab (node groups, events) show each part when it arrives and keep the last values when a refresh fails. A 403 clears them. Changes stay locked until the reads they depend on are current.
+
+**First screen.** The volumes page drops its tab row when volumes are the only tab. On phones a lone filter button shares its row with the next control.
+
+**Still open**
+
+- The same columns rule is applied but not measured with an open drawer in: IAM projects, admin load balancers, admin Drover clusters. The mock data does not reach them.
+- Not checked: K3s, hypervisor, image, topology and reservation drawers, the inside of every drawer tab, and languages other than those named above.
+- Content still starts below 25% of the height, mock banner included: admin overview (1124 at 1440), admin users (457), admin volumes (380), hypervisors (342), admin instances (265), and most phone lists (network list, volumes). Some of these have summary cards above the table that count as content; they need a layout decision.
+- Combined reads remain in account project settings, project ownership, agent and extension managers, MCP gallery, physical switches, the snapshot and backup recovery pages, and reservation screens.
+- Full `npm run test:gate`, live data and Safari/Firefox were not run.
