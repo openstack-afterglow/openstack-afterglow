@@ -1,0 +1,4 @@
+- [x] changes / manifest / test-frontend workflow 변경과 계약 테스트
+- [ ] ARC 실행 성공 확인과 전후 시간 측정
+- [ ] version-check / backend / contract / functional: ARC 에 gcc·compose 를 준비한 뒤 이전
+- [ ] fork PR 승인 설정·runner group 제한 확인 (관리자)

@@ -280,6 +280,7 @@ npm run test:gate
    - push 실행에는 `cancel-in-progress`를 두지 않는다. 오래된 실행의 재발행은 발행 revision 가드로 막는다.
    - 가드는 ancestry만으로 판단하지 않는다. 이번 SHA가 태그가 추적하는 브랜치(`:dev`→`dev`, `:nightly`→`main`, 실행 ref가 아님)의 끝이면(force-push rollback 포함) 발행하고, 그 브랜치 끝이 바뀌었고 발행본이 더 새로울 때만 건너뛴다. rollback할 때는 되돌릴 commit의 진행 중인 실행을 취소한다.
 10. **보안: public 저장소의 `pull_request` 코드를 self-hosted runner에서 실행하지 않는다.**
+    - 예외: `runs-on`이 정확히 `${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'afterglow-arc' || 'ubuntu-latest' }}`인 잡은 PR에서 hosted를 쓰므로 `if:` 없이 허용한다. 다른 expression은 허용하지 않는다.
     - 워크플로우 YAML의 `if:` guard를 둔다. PR이 YAML을 수정할 수 있으므로 settings-level 통제(runner group의 저장소 제한, fork PR 승인 설정)로도 보장한다. 두 층이 모두 필요하다.
     - PR 이벤트에서는 레지스트리 자격 증명을 쓰는 step을 실행하지 않는다.
     - PR에서 도달하는 trigger는 `pull_request`만이 아니다. `pull_request_review`, `pull_request_review_comment`, `issue_comment`, `workflow_run`, `merge_group`도 PR 코드를 실행하거나 PR head를 checkout할 수 있다. `pull_request_target`은 쓰지 않는다.
