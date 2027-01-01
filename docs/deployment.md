@@ -836,6 +836,10 @@ SSO 계정도 marker와 무관하게 native actual state/revision을 증명하�
 
 **Runtime/rollback:** DB-backed API와 Notion worker의 shared `email-delivery` role이 명시 메일을 먼저 처리하고 공지 audience·safe future event/current-resource 알림을 진행한다. Global resource alerts와 본인 opt-in은 기본 off이며 공지는 명시 요청만 메일로 발송한다. Unknown/crashed dispatch를 pending으로 되돌리거나 자동 재전송하지 않는다. 이미 접수된 메일은 image rollback으로 취소되지 않는다. 모든 새 writer를 drain하고 encrypted intent/marker·원 key를 보존한 채 실제 SMTP 결과를 대조해야 한다. 이 source/local 검증은 정식 image/architecture publication·Compose/Kolla 운영 cutover를 수행했다는 뜻이 아니다.
 
+### 호스트 제공 조직 (SQL153)
+
+순서: SQL153(`bootstrap_schema.py`) → Afterglow. 새 테이블 두 개만 추가하며 새 설정은 없다. 배포 직후 모든 호스트는 플랫폼 소유로 표시된다. 이전 image로 되돌릴 때 schema를 되돌릴 필요가 없다.
+
 ### Lumen 사용 한도 알림 (SQL152)
 
 순서: SQL152(`bootstrap_schema.py`) → Afterglow → Lumen migration 049 → Lumen API·worker. 반대로 해도 이벤트는 기간이 끝나거나 7일이 지날 때까지 기다린다. 새 설정은 없으며 `[services] lumen_ingress_secret`과 Lumen `LUMEN_AFTERGLOW_INGRESS_SECRET`이 같아야 한다(32바이트 이상). 메일은 SMTP와 공지 메일 스위치가 켜져 있을 때만 나간다. 배포 뒤 첫 scan부터 이미 80%를 넘은 사용자가 다음 호출 때 알림을 받는다. SQL152는 additive라 image rollback에 schema 되돌리기가 필요 없다.

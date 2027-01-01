@@ -1,0 +1,23 @@
+{
+	"hostProviders.label": "Provider",
+	"hostProviders.platform": "Platform",
+	"hostProviders.unknown": "Provider unavailable",
+	"hostProviders.loading": "Loading providers",
+	"hostProviders.summary": "Hosts by provider",
+	"hostProviders.hosts": "Hosts: {count}",
+	"hostProviders.gpus": "GPU {used}/{total}",
+	"hostProviders.gpusUnknown": "GPU unavailable",
+	"hostProviders.external": "External servers: {servers} (GPUs: {gpus})",
+	"hostProviders.lastKnown": "Previous value",
+	"hostProviders.title": "Hardware provider",
+	"hostProviders.help": "Records which organization provided this host. Quotas, scheduling and billing do not change.",
+	"hostProviders.select": "Select provider",
+	"hostProviders.reason": "Reason for change",
+	"hostProviders.reasonHelp": "Optional. Kept in the change history.",
+	"hostProviders.save": "Save provider",
+	"hostProviders.saving": "Saving",
+	"hostProviders.saved": "Provider saved.",
+	"hostProviders.failed": "The provider could not be saved.",
+	"hostProviders.changedAt": "Last changed {time}",
+	"hostProviders.domainsIncomplete": "Some organizations could not be loaded, so this list may be incomplete."
+}

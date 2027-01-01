@@ -1,0 +1,23 @@
+{
+	"hostProviders.label": "প্রদানকারী",
+	"hostProviders.platform": "প্ল্যাটফর্ম",
+	"hostProviders.unknown": "প্রদানকারী জানা যায়নি",
+	"hostProviders.loading": "প্রদানকারী লোড হচ্ছে",
+	"hostProviders.summary": "প্রদানকারী অনুযায়ী হোস্ট",
+	"hostProviders.hosts": "হোস্ট: {count}",
+	"hostProviders.gpus": "GPU {used}/{total}",
+	"hostProviders.gpusUnknown": "GPU জানা যায়নি",
+	"hostProviders.external": "বাহ্যিক সার্ভার: {servers} (GPU: {gpus})",
+	"hostProviders.lastKnown": "আগের মান",
+	"hostProviders.title": "হার্ডওয়্যার প্রদানকারী",
+	"hostProviders.help": "কোন সংস্থা এই হোস্টটি দিয়েছে তা নথিভুক্ত করে। কোটা, শিডিউলিং ও বিলিং বদলায় না।",
+	"hostProviders.select": "প্রদানকারী বেছে নিন",
+	"hostProviders.reason": "পরিবর্তনের কারণ",
+	"hostProviders.reasonHelp": "ঐচ্ছিক। পরিবর্তনের ইতিহাসে থাকে।",
+	"hostProviders.save": "প্রদানকারী সংরক্ষণ করুন",
+	"hostProviders.saving": "সংরক্ষণ হচ্ছে",
+	"hostProviders.saved": "প্রদানকারী সংরক্ষিত হয়েছে।",
+	"hostProviders.failed": "প্রদানকারী সংরক্ষণ করা যায়নি।",
+	"hostProviders.changedAt": "সর্বশেষ পরিবর্তন {time}",
+	"hostProviders.domainsIncomplete": "কিছু সংস্থা লোড করা যায়নি, তাই তালিকাটি অসম্পূর্ণ হতে পারে।"
+}

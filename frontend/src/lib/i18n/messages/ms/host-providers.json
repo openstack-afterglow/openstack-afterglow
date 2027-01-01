@@ -1,0 +1,23 @@
+{
+	"hostProviders.label": "Penyedia",
+	"hostProviders.platform": "Platform",
+	"hostProviders.unknown": "Penyedia tidak tersedia",
+	"hostProviders.loading": "Memuatkan penyedia",
+	"hostProviders.summary": "Hos mengikut penyedia",
+	"hostProviders.hosts": "Hos: {count}",
+	"hostProviders.gpus": "GPU {used}/{total}",
+	"hostProviders.gpusUnknown": "GPU tidak tersedia",
+	"hostProviders.external": "Pelayan luar: {servers} (GPU: {gpus})",
+	"hostProviders.lastKnown": "Nilai terdahulu",
+	"hostProviders.title": "Penyedia perkakasan",
+	"hostProviders.help": "Merekodkan organisasi yang menyediakan hos ini. Kuota, penjadualan dan pengebilan tidak berubah.",
+	"hostProviders.select": "Pilih penyedia",
+	"hostProviders.reason": "Sebab perubahan",
+	"hostProviders.reasonHelp": "Pilihan. Disimpan dalam sejarah perubahan.",
+	"hostProviders.save": "Simpan penyedia",
+	"hostProviders.saving": "Menyimpan",
+	"hostProviders.saved": "Penyedia disimpan.",
+	"hostProviders.failed": "Penyedia tidak dapat disimpan.",
+	"hostProviders.changedAt": "Terakhir diubah {time}",
+	"hostProviders.domainsIncomplete": "Sesetengah organisasi tidak dapat dimuatkan, jadi senarai ini mungkin tidak lengkap."
+}

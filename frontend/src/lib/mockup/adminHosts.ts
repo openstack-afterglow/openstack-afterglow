@@ -2,6 +2,7 @@ import { ApiError } from '$lib/api/errors';
 import type { AggregatedHost, GpuDevice, GpuResponse } from '$lib/types/gpu';
 import type { HostHealthSnapshot, HostMetric, MonitoredHost } from '$lib/types/hostHealth';
 import type { GpuGuest, HostSensorsResponse, SensorHost, SensorPoint } from '$lib/types/hostSensors';
+import type { HostProviderSnapshot } from '$lib/types/hostProviders';
 import type { MockupProfileId } from './contracts';
 import { getMockupState } from './state';
 
@@ -43,11 +44,22 @@ export function mockAdminHosts(method: string, path: string, profile: MockupProf
 	if (path === '/api/v1/admin/gpu-hosts') return gpuHosts();
 	if (path === '/api/v1/admin/host-health') return hostHealth();
 	if (path === '/api/v1/admin/host-sensors') return hostSensors();
+	if (path === '/api/v1/admin/host-providers') return hostProviders();
 	const item = path.match(/^\/api\/v1\/admin\/hypervisors\/([^/]+)$/);
 	if (!item) return undefined;
 	const host = HOSTS.find((row) => row.id === decodeURIComponent(item[1]));
 	if (!host) throw new ApiError(404, 'Hypervisor not found.');
 	return detail(host);
+}
+
+/** One host provided by an organization, the others owned by the platform. */
+function hostProviders(): HostProviderSnapshot {
+	return {
+		hosts: [{ host_id: 'mock-hypervisor-gpu', host_name: 'sample-hypervisor-gpu', provider_domain_id: 'mock-domain-research', updated_by_user_id: null, updated_at: '2026-12-01T00:00:00Z' }],
+		external_servers: [],
+		domains: [{ id: 'mock-domain-research', name: 'Sample Research', selectable: true }],
+		domains_complete: true,
+	};
 }
 
 function listed(host: MockHypervisor) {

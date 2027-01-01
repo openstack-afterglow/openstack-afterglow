@@ -112,6 +112,7 @@ from app.api.identity.admin_flavors import router as admin_flavors_router
 from app.api.identity.admin_gpu import router as admin_gpu_router
 from app.api.identity.admin_host_health import router as admin_host_health_router
 from app.api.identity.admin_host_sensors import router as admin_host_sensors_router
+from app.api.identity.admin_host_providers import router as admin_host_providers_router
 from app.api.identity.admin_identity import router as admin_identity_router
 from app.api.identity.admin_images import router as admin_images_router
 from app.api.identity.admin_infrastructure_topology import router as admin_infrastructure_topology_router
@@ -859,6 +860,7 @@ app.include_router(enrollment_policy_router, prefix="/api/v1/admin", tags=["admi
 app.include_router(second_factor_policy_router, prefix="/api/v1/admin", tags=["admin-second-factor"])
 app.include_router(admin_host_health_router, prefix="/api/v1/admin", tags=["admin-host-health"])
 app.include_router(admin_host_sensors_router, prefix="/api/v1/admin", tags=["admin-host-sensors"])
+app.include_router(admin_host_providers_router, prefix="/api/v1/admin", tags=["admin-host-providers"])
 app.include_router(admin_infrastructure_topology_router, prefix="/api/v1/admin", tags=["admin-infrastructure-topology"])
 app.include_router(admin_physical_paths_router, prefix="/api/v1/admin", tags=["admin-physical-paths"])
 app.include_router(host_observations_router, prefix="/api/v1/monitoring", tags=["host-observations"])

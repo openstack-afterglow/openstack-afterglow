@@ -103,6 +103,7 @@ export const RULES: readonly Rule[] = [
 	rule('POST', '/admin/hypervisors/{id}/remove', 'host', 'delete'),
 	rule('POST', '/admin/hypervisors/{id}/relocate', 'host', 'migrate', 'accepted'),
 	rule('PUT', '/admin/hypervisors/{id}/service', 'host', ({ body }) => body.status === 'disabled' ? 'disable' : 'enable'),
+	rule('PUT', '/admin/hypervisors/{id}/provider', 'host', 'update'),
 	rule('POST', '/admin/orphans/cleanup', 'orphans', 'cleanup'),
 
 	// Block storage

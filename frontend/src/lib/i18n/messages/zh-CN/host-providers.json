@@ -1,0 +1,23 @@
+{
+	"hostProviders.label": "提供组织",
+	"hostProviders.platform": "平台",
+	"hostProviders.unknown": "无法确认提供组织",
+	"hostProviders.loading": "正在加载提供组织",
+	"hostProviders.summary": "按提供组织统计",
+	"hostProviders.hosts": "主机 {count} 台",
+	"hostProviders.gpus": "GPU {used}/{total}",
+	"hostProviders.gpusUnknown": "无法确认 GPU",
+	"hostProviders.external": "外部服务器 {servers} 台（GPU {gpus} 个）",
+	"hostProviders.lastKnown": "先前的值",
+	"hostProviders.title": "设备提供组织",
+	"hostProviders.help": "记录提供此主机的组织。配额、调度和计费不会改变。",
+	"hostProviders.select": "选择提供组织",
+	"hostProviders.reason": "变更原因",
+	"hostProviders.reasonHelp": "可选，会保留在变更历史中。",
+	"hostProviders.save": "保存提供组织",
+	"hostProviders.saving": "正在保存",
+	"hostProviders.saved": "已保存提供组织。",
+	"hostProviders.failed": "无法保存提供组织。",
+	"hostProviders.changedAt": "上次变更 {time}",
+	"hostProviders.domainsIncomplete": "部分组织未能加载，列表可能不完整。"
+}

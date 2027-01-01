@@ -1,0 +1,23 @@
+{
+	"hostProviders.label": "Mtoaji",
+	"hostProviders.platform": "Jukwaa",
+	"hostProviders.unknown": "Mtoaji hajulikani",
+	"hostProviders.loading": "Inapakia watoaji",
+	"hostProviders.summary": "Seva kwa mtoaji",
+	"hostProviders.hosts": "Seva mwenyeji: {count}",
+	"hostProviders.gpus": "GPU {used}/{total}",
+	"hostProviders.gpusUnknown": "GPU haijulikani",
+	"hostProviders.external": "Seva za nje: {servers} (GPU: {gpus})",
+	"hostProviders.lastKnown": "Thamani ya awali",
+	"hostProviders.title": "Mtoaji wa vifaa",
+	"hostProviders.help": "Hurekodi shirika lililotoa seva hii. Mgao, upangaji na malipo havibadiliki.",
+	"hostProviders.select": "Chagua mtoaji",
+	"hostProviders.reason": "Sababu ya mabadiliko",
+	"hostProviders.reasonHelp": "Si lazima. Huhifadhiwa katika historia ya mabadiliko.",
+	"hostProviders.save": "Hifadhi mtoaji",
+	"hostProviders.saving": "Inahifadhi",
+	"hostProviders.saved": "Mtoaji amehifadhiwa.",
+	"hostProviders.failed": "Mtoaji hakuweza kuhifadhiwa.",
+	"hostProviders.changedAt": "Ilibadilishwa mwisho {time}",
+	"hostProviders.domainsIncomplete": "Baadhi ya mashirika hayakupakiwa, kwa hiyo orodha inaweza kuwa pungufu."
+}

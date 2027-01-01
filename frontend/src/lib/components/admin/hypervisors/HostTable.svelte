@@ -21,11 +21,15 @@
 	import { gpuSummary, sensorGap, sensorsOf, type GpuSummary } from './hostSensors';
 	import { sensorValue } from './sensorValue';
 	import HypervisorUsageBar from './HypervisorUsageBar.svelte';
+	import HostProviderBadge from './HostProviderBadge.svelte';
+	import type { HostProviders } from './hostProviders.svelte';
+	import { t as tp } from '$lib/i18n/ns/host-providers';
 	import { allocated, gpuFor, hostOverall, sendsHeartbeat, type HostRow, type HostSources, type HypervisorRow } from './hostInventory';
 
-	let { rows, sources, expectedRows, selectedId, onSelect }: {
+	let { rows, sources, providers, expectedRows, selectedId, onSelect }: {
 		rows: HostRow[];
 		sources: HostSources;
+		providers: HostProviders;
 		/** Rows to hold open while a source is loading, from the last visit. */
 		expectedRows: number;
 		selectedId: string | null;
@@ -68,6 +72,7 @@
 	const columns = $derived<TableColumn<HostRow>[]>([
 		{ key: 'name', label: t('hostHealth.host'), value: (row) => row.name, searchText: (row) => [row.address, row.allocation?.service_host, ...row.observations.flatMap((host) => [host.name, host.address])] },
 		{ key: 'role', label: t('hostTable.column.role'), sortable: false, value: (row) => row.roles.map((role) => t(`hostHealth.role.${role}`)).join(', '), filterValues: (row) => row.roles.map((role) => t(`hostHealth.role.${role}`)) },
+		{ key: 'provider', label: tp('hostProviders.label'), value: (row) => { const provider = row.allocation && providers.of(row.allocation.id); return provider && (provider.name ?? tp('hostProviders.platform')); }, searchText: (row) => [row.allocation && providers.of(row.allocation.id)?.domainId] },
 		{ key: 'overall', label: t('hostTable.column.overall'), value: (row) => { const state = hostOverall(row, sources); return state && t(`hostTable.overall.${state}`); } },
 		{ key: 'running_vms', label: t('hostTable.column.vms'), value: (row) => row.allocation?.running_vms, format: (value) => formatNumber(value as number) },
 		{ key: 'vcpus_used', label: t('hostTable.column.vcpu'), value: (row) => row.allocation && vcpuOf(row.allocation)?.used, format: (value) => formatNumber(value as number) },
@@ -217,7 +222,7 @@
 {/snippet}
 {#snippet identity(row: HostRow)}
 	{#if row === PENDING_ROW}<span class="host-role w-full"><HostCellPending label="" offset={2} /></span>
-	{:else}<span class="host-role" title={row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}>{row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}</span>
+	{:else}<span class="host-role" title={row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}>{#if row.allocation}<HostProviderBadge {providers} hostId={row.allocation.id} />{' · '}{/if}{row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}</span>
 	{#if row.gap}<span class="host-gap" title={t(`hostTable.gap.${row.gap}`)}>{t(`hostTable.gap.${row.gap}`)}</span>{:else}<span class="host-address" title={row.address}>{row.address ?? '—'}</span>{/if}{/if}
 {/snippet}
 {#snippet card(row: HostRow)}
@@ -257,7 +262,7 @@
 		<table aria-label={t('hostTable.title')} style="table-layout: fixed; min-width: 60rem;">
 			<colgroup>{#each COLUMN_WIDTHS as width, index (index)}<col style="width: {width}%" />{/each}</colgroup>
 			<thead><tr>
-				<th scope="col" aria-sort={view.direction('name')}><TableColumnControl {view} columnKey="name" /><TableColumnControl {view} columnKey="role" /></th>
+				<th scope="col" aria-sort={view.direction('name')}><TableColumnControl {view} columnKey="name" /><TableColumnControl {view} columnKey="role" /><TableColumnControl {view} columnKey="provider" /></th>
 				{#each ['overall', 'running_vms', 'vcpus_used', 'memory_used_mb', 'gpu_used', ...rowMetrics, 'cpu_temperature', 'gpu_load'] as key (key)}<TableColumnHeader {view} columnKey={key} />{/each}
 			</tr></thead>
 			<tbody>
