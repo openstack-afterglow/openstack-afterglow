@@ -346,6 +346,8 @@
 	"hypervisors.gpu.available": "利用可能",
 	"hypervisors.detail.vmList": "VM一覧（{count}）",
 	"hypervisors.detail.move": "移動",
+	"hypervisors.detail.instanceSearch": "インスタンスを検索",
+	"hypervisors.detail.instanceSearchPlaceholder": "名前、ID、ドメイン、プロジェクト、状態、フレーバー",
 	"hypervisors.migrate.allHostsHint": "すべてのホストを表示（CPUモデル不問）",
 	"hypervisors.migrate.compatibleHostsHint": "{model}と互換性のあるホストのみ表示",
 	"hypervisors.migrate.failed": "マイグレーションに失敗しました",

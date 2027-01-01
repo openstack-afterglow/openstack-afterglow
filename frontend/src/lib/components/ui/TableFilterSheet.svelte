@@ -14,7 +14,13 @@
 	 * Mobile card-mode replacement for the per-column control row: one trigger opens a full-width
 	 * sheet. Local choices change rows immediately; provider queries are applied together.
 	 */
-	let { view, searchId, search = $bindable(''), label, placeholder }: { view: TableView<Row>; searchId?: string; search?: string; label?: string; placeholder?: string } = $props();
+	let { view, searchId, search = $bindable(''), label, placeholder, iconTrigger = false, selectAll = false }: {
+		view: TableView<Row>; searchId?: string; search?: string; label?: string; placeholder?: string;
+		/** A settings icon without text, for toolbars that already carry a search box. */
+		iconTrigger?: boolean;
+		/** Offer choosing every value of a column at once. */
+		selectAll?: boolean;
+	} = $props();
 
 	const uid = $props.id();
 	const ownerVisible = getContext<(() => boolean) | undefined>(TABLE_VIEW_VISIBILITY);
@@ -93,9 +99,13 @@
 	});
 </script>
 
-<Button variant="secondary" size="sm" ariaLabel={triggerLabel} title={triggerLabel} ariaExpanded={open} class="table-filter-trigger" onclick={openSheet}>
-	<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h12L9.5 8v4l-3 1V8L2 3Z" /></svg>
-	<span>{t('table.filters')}</span>
+<Button variant="secondary" size={iconTrigger ? 'icon' : 'sm'} ariaLabel={triggerLabel} title={triggerLabel} ariaExpanded={open} class="table-filter-trigger" onclick={openSheet}>
+	{#if iconTrigger}
+		<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" /></svg>
+	{:else}
+		<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h12L9.5 8v4l-3 1V8L2 3Z" /></svg>
+		<span>{t('table.filters')}</span>
+	{/if}
 	{#if activeCount}<span class="filter-badge" aria-hidden="true">{activeCount.toLocaleString(intlLocale())}</span>{/if}
 </Button>
 
@@ -135,7 +145,7 @@
 							<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
 						</button>
 					</h3>
-					{#if expanded === column.key}<TableColumnFilter view={sheetView} {column} layout="sheet" />{/if}
+					{#if expanded === column.key}<TableColumnFilter view={sheetView} {column} layout="sheet" {selectAll} />{/if}
 				</section>
 			{/each}
 			{#snippet footer()}

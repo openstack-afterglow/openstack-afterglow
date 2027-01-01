@@ -346,6 +346,8 @@
 	"hypervisors.gpu.available": "可用",
 	"hypervisors.detail.vmList": "虚拟机列表（{count}）",
 	"hypervisors.detail.move": "移动",
+	"hypervisors.detail.instanceSearch": "搜索实例",
+	"hypervisors.detail.instanceSearchPlaceholder": "名称、ID、域、项目、状态、规格",
 	"hypervisors.migrate.allHostsHint": "显示所有主机（不限 CPU 型号）",
 	"hypervisors.migrate.compatibleHostsHint": "仅显示与 {model} 兼容的主机",
 	"hypervisors.migrate.failed": "迁移失败",

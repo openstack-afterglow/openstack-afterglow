@@ -226,21 +226,17 @@ describe('admin hypervisor host controls', () => {
 		expect(api.post).not.toHaveBeenCalled();
 	});
 
-	it('lists every VM on the host as a chip with its status and never opens an instance without a project', async () => {
+	it('lists every VM on the host exactly once and never opens an instance without a project', async () => {
 		serve(host('up', 'enabled', [server, { ...server, id: 'vm-2-abcdef-0123', name: '', status: 'SHUTOFF', project_id: '' }]));
 		await openHost();
-		const chips = within(await screen.findByTestId('hypervisor-vm-chips')).getAllByRole('button');
-		expect(chips).toHaveLength(2);
-		expect(chips[0].textContent).toContain('production-vm'); expect(chips[0].textContent).toContain('vm-1'); expect((chips[0] as HTMLButtonElement).disabled).toBe(false);
-		// No name: the id stands in. No project: the chip is inert rather than guessing a scope.
-		expect(chips[1].textContent).toContain('vm-2-abcdef-0123'); expect(chips[1].textContent).toContain('vm-2-abc'); expect((chips[1] as HTMLButtonElement).disabled).toBe(true);
-		cleanup();
-		serve(host('up', 'enabled', []));
-		await openHost();
 		expect(screen.queryByTestId('hypervisor-vm-chips')).toBeNull();
+		expect(screen.getAllByRole('button', { name: 'production-vm' })).toHaveLength(1);
+		// No name: the short id stands in. No project: the name is inert rather than guessing a scope.
+		const unnamed = within(screen.getByRole('row', { name: 'vm-2-abcdef-0123 (vm-2-abcdef-0123)' }));
+		expect((unnamed.getByRole('button', { name: 'vm-2-abc' }) as HTMLButtonElement).disabled).toBe(true);
 	});
 
-	it('shows actual domain, project and flavor names with full UUIDs even when names repeat', async () => {
+	it('shows domain, project and flavor by name and keeps their IDs on hover and copy even when names repeat', async () => {
 		serve(host('up', 'enabled', [
 			{ ...server, project_name: 'Repeated project', domain_id: 'domain-a', domain_name: 'Repeated domain', owner_status: 'known', flavor_id: 'flavor-a', flavor_name: 'Repeated flavor' },
 			{ ...server, id: 'vm-2', name: 'second-vm', project_id: 'project-2', project_name: 'Repeated project', domain_id: 'domain-b', domain_name: 'Repeated domain', owner_status: 'known', flavor_id: 'flavor-b', flavor_name: 'Repeated flavor' },
@@ -249,9 +245,9 @@ describe('admin hypervisor host controls', () => {
 		const first = within(await screen.findByRole('row', { name: 'production-vm (vm-1)' }));
 		const second = within(screen.getByRole('row', { name: 'second-vm (vm-2)' }));
 		for (const [row, domain, project, flavor] of [[first, 'domain-a', 'project-1', 'flavor-a'], [second, 'domain-b', 'project-2', 'flavor-b']] as const) {
-			expect(row.getByText('Repeated domain', { exact: false }).textContent).toContain(domain);
-			expect(row.getByText('Repeated project', { exact: false }).textContent).toContain(project);
-			expect(row.getByText('Repeated flavor', { exact: false }).textContent).toContain(flavor);
+			expect(row.getByText('Repeated domain').title).toBe(`ID: ${domain}`);
+			expect(row.getByText('Repeated project').title).toBe(`ID: ${project}`);
+			expect(row.getByTitle(`Repeated flavor · ID: ${flavor}`).textContent).toContain('Repeated flavor');
 		}
 		expect(api.get.mock.calls.some(([path]) => path === '/api/v1/admin/projects')).toBe(false);
 	});
@@ -265,28 +261,27 @@ describe('admin hypervisor host controls', () => {
 		await openHost();
 		const deleted = within(await screen.findByRole('row', { name: 'production-vm (vm-1)' }));
 		expect(deleted.getByText('삭제된 프로젝트')).toBeTruthy();
-		expect(deleted.getByText('project-1')).toBeTruthy();
-		expect(deleted.getByText('deleted-flavor-id')).toBeTruthy();
+		expect(deleted.getByText('project-').title).toBe('ID: project-1');
+		expect(deleted.getByTitle('deleted-flavor-id · ID: deleted-flavor-id')).toBeTruthy();
 		expect(deleted.queryByText('Project One')).toBeNull();
 		const unknown = within(screen.getByRole('row', { name: 'unknown-owner-vm (vm-2)' }));
 		expect(unknown.getAllByText('소유자 미확인').length).toBeGreaterThan(0);
-		expect(unknown.getByText('legacy-flavor')).toBeTruthy();
+		expect(unknown.getByTitle('legacy-flavor')).toBeTruthy();
 		expect((unknown.getByRole('button', { name: 'unknown-owner-vm' }) as HTMLButtonElement).disabled).toBe(true);
 		const deletedDomain = within(screen.getByRole('row', { name: 'deleted-domain-vm (vm-3)' }));
 		expect(deletedDomain.getByText('삭제된 도메인')).toBeTruthy();
-		expect(deletedDomain.getByText('deleted-domain-id')).toBeTruthy();
+		expect(deletedDomain.getByText('deleted-').title).toBe('ID: deleted-domain-id');
 	});
 
-	it('retains domain/project/flavor UUIDs and per-instance actions in compact host cards', async () => {
+	it('keeps names, hover IDs and per-instance actions in the same list on narrow screens', async () => {
 		viewport.desktop = false;
 		serve(host('up', 'disabled', [{ ...server, domain_id: 'domain-a', domain_name: 'Domain', project_name: 'Project', flavor_id: 'flavor-a', flavor_name: 'Small' }]));
 		render(Page);
 		await fireEvent.click(await screen.findByRole('button', { name: 'compute-1' }));
-		const open = await screen.findByRole('button', { name: 'production-vm' });
-		const card = within(open.closest('article')!);
-		expect(card.getByText('Domain', { exact: false, selector: 'dd' }).textContent).toContain('domain-a');
-		expect(card.getByText('Project', { exact: false, selector: 'dd' }).textContent).toContain('project-1');
-		expect(card.getByText('Small', { exact: false, selector: 'dd' }).textContent).toContain('flavor-a');
-		expect(card.getByRole('button', { name: '이동' })).toBeTruthy();
+		const row = within(await screen.findByRole('row', { name: 'production-vm (vm-1)' }));
+		expect(row.getByText('Domain').title).toBe('ID: domain-a');
+		expect(row.getByText('Project').title).toBe('ID: project-1');
+		expect(row.getByTitle('Small · ID: flavor-a')).toBeTruthy();
+		expect(row.getByRole('button', { name: '이동' })).toBeTruthy();
 	});
 });

@@ -346,6 +346,8 @@
 	"hypervisors.gpu.available": "Tilgjengelig",
 	"hypervisors.detail.vmList": "VM-liste ({count})",
 	"hypervisors.detail.move": "Flytt",
+	"hypervisors.detail.instanceSearch": "Søk i instanser",
+	"hypervisors.detail.instanceSearchPlaceholder": "Navn, ID, domene, prosjekt, status, flavor",
 	"hypervisors.migrate.allHostsHint": "Viser alle verter (uavhengig av CPU-modell)",
 	"hypervisors.migrate.compatibleHostsHint": "Viser bare verter som er kompatible med {model}",
 	"hypervisors.migrate.failed": "Migrering mislyktes",

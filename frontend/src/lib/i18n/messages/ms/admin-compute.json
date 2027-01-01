@@ -346,6 +346,8 @@
 	"hypervisors.gpu.available": "Tersedia",
 	"hypervisors.detail.vmList": "Senarai VM ({count})",
 	"hypervisors.detail.move": "Pindah",
+	"hypervisors.detail.instanceSearch": "Cari instans",
+	"hypervisors.detail.instanceSearchPlaceholder": "Nama, ID, domain, projek, status, flavor",
 	"hypervisors.migrate.allHostsHint": "Memaparkan semua hos (tanpa mengira model CPU)",
 	"hypervisors.migrate.compatibleHostsHint": "Memaparkan hanya hos yang serasi dengan {model}",
 	"hypervisors.migrate.failed": "Migrasi gagal",
