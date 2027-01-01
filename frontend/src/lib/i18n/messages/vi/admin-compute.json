@@ -346,6 +346,8 @@
 	"hypervisors.gpu.available": "Khả dụng",
 	"hypervisors.detail.vmList": "Danh sách VM ({count})",
 	"hypervisors.detail.move": "Di chuyển",
+	"hypervisors.detail.instanceSearch": "Tìm máy ảo",
+	"hypervisors.detail.instanceSearchPlaceholder": "Tên, ID, miền, dự án, trạng thái, cấu hình",
 	"hypervisors.migrate.allHostsHint": "Đang hiển thị tất cả máy chủ (không phân biệt mẫu CPU)",
 	"hypervisors.migrate.compatibleHostsHint": "Chỉ hiển thị các máy chủ tương thích với {model}",
 	"hypervisors.migrate.failed": "Di chuyển thất bại",

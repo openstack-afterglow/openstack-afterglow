@@ -346,6 +346,8 @@
 	"hypervisors.gpu.available": "Inapatikana",
 	"hypervisors.detail.vmList": "Orodha ya VM ({count})",
 	"hypervisors.detail.move": "Hamisha",
+	"hypervisors.detail.instanceSearch": "Tafuta mashine",
+	"hypervisors.detail.instanceSearchPlaceholder": "Jina, ID, kikoa, mradi, hali, aina ya mashine",
 	"hypervisors.migrate.allHostsHint": "Inaonyesha Host zote (bila kujali modeli ya CPU)",
 	"hypervisors.migrate.compatibleHostsHint": "Inaonyesha Host zinazooana na {model} pekee",
 	"hypervisors.migrate.failed": "Uhamishaji umeshindwa",

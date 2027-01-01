@@ -346,6 +346,8 @@
 	"hypervisors.gpu.available": "사용 가능",
 	"hypervisors.detail.vmList": "VM 목록 ({count})",
 	"hypervisors.detail.move": "이동",
+	"hypervisors.detail.instanceSearch": "인스턴스 검색",
+	"hypervisors.detail.instanceSearchPlaceholder": "이름, ID, 도메인, 프로젝트, 상태, Flavor",
 	"hypervisors.migrate.allHostsHint": "모든 호스트 표시 (CPU 모델 무관)",
 	"hypervisors.migrate.compatibleHostsHint": "{model} 호환 호스트만 표시",
 	"hypervisors.migrate.failed": "마이그레이션 실패",

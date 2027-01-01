@@ -346,6 +346,8 @@
 	"hypervisors.gpu.available": "Available",
 	"hypervisors.detail.vmList": "VM list ({count})",
 	"hypervisors.detail.move": "Move",
+	"hypervisors.detail.instanceSearch": "Search instances",
+	"hypervisors.detail.instanceSearchPlaceholder": "Name, ID, domain, project, status, flavor",
 	"hypervisors.migrate.allHostsHint": "Showing all hosts (regardless of CPU model)",
 	"hypervisors.migrate.compatibleHostsHint": "Showing only hosts compatible with {model}",
 	"hypervisors.migrate.failed": "Migration failed",

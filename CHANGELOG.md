@@ -12,6 +12,11 @@
 - 관리자 **하이퍼바이저** 화면에 호스트 온도와 GPU 온도·사용률을 추가했습니다. 표에는 CPU 패키지 온도와 측정된 GPU의 최고 온도·평균 사용률을 최근 1시간 추이와 함께 표시하고, 펼친 행에는 나머지 온도 센서와 VM별 GPU 값을 표시합니다. GPU는 VM 전용이라 호스트가 읽을 수 없으므로 VM 안의 DCGM 수집기가 보낸 값만 쓰며, 값이 없는 GPU에는 이유(수집기 없음·응답 없음·VM 정지·미할당)를 적습니다.
 - The administrator **Hypervisors** page now shows host temperatures and GPU temperature and utilization. The table shows the CPU package temperature and the highest temperature and average utilization of the measured GPUs, each with the last hour's trend; the expanded row lists the other temperature sensors and each VM's GPUs. Hosts cannot read GPUs reserved for VMs, so only values from a DCGM collector inside the VM are used, and a GPU without data says why (no collector, no answer, VM stopped or unallocated).
 
+### Changed
+
+- 관리자 하이퍼바이저 상세의 VM 목록을 하나로 합쳤습니다. 위쪽 칩 목록을 없애고, 한 목록에서 도메인·프로젝트는 이름으로, 서버는 짧은 ID로 보여줍니다(전체 ID는 마우스를 올리거나 눌러 복사). 열마다 있던 정렬·필터 버튼 대신 설정 아이콘 하나와, 이름·ID·도메인·프로젝트·상태·Flavor를 함께 찾는 검색창 하나를 둡니다.
+- The VM list in the administrator hypervisor detail is now a single list. The chip list above it is gone; domains and projects show by name and servers by short ID, with full IDs on hover and copy. One settings icon replaces the per-column sort and filter buttons, and one search box matches name, ID, domain, project, status and flavor.
+
 ## [1.58.48] - 2026-12-31 (UTC)
 
 ### Changed

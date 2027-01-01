@@ -346,6 +346,8 @@
 	"hypervisors.gpu.available": "ব্যবহারের জন্য উপলব্ধ",
 	"hypervisors.detail.vmList": "VM তালিকা ({count})",
 	"hypervisors.detail.move": "স্থানান্তর করুন",
+	"hypervisors.detail.instanceSearch": "ইনস্ট্যান্স খুঁজুন",
+	"hypervisors.detail.instanceSearchPlaceholder": "নাম, ID, ডোমেইন, প্রকল্প, অবস্থা, ফ্লেভার",
 	"hypervisors.migrate.allHostsHint": "সব হোস্ট দেখানো হচ্ছে (CPU মডেল নির্বিশেষে)",
 	"hypervisors.migrate.compatibleHostsHint": "শুধু {model}-এর সঙ্গে সামঞ্জস্যপূর্ণ হোস্ট দেখানো হচ্ছে",
 	"hypervisors.migrate.failed": "মাইগ্রেশন ব্যর্থ হয়েছে",
