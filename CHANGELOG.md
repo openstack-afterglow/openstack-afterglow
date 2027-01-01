@@ -11,6 +11,12 @@
 
 - 백엔드와 Redis 사이 연결이 잠시 끊기면 **웹 트래픽 기록이 사라지고 `traffic/events`가 503을 반복하던 문제**를 고쳤습니다. 이제 기록을 메모리에 최대 2분 보관했다가 연결이 돌아오면 한 번씩만 집계합니다. 실패 응답이 감사 기록 저장을 기다리느라 수 초씩 늦어지지도 않습니다.
 - Web traffic records are no longer lost, and `traffic/events` no longer keeps returning 503, **when the backend briefly loses its connection to Redis**. Records wait in memory for up to two minutes and are counted exactly once when the connection returns. Failed replies also no longer wait several seconds for an audit record to be stored.
+- 시스템 관리자가 페이지를 열 때 **동시에 나간 요청이 서로의 인증을 기다린 뒤 처음부터 다시 인증해 최대 두 배로 느려지던 문제**를 고쳤습니다. 예약 화면의 서버 시각은 같은 세션에서 방금 확인한 인증을 써서 바로 응답합니다.
+- When a system administrator opens a page, **requests sent together no longer wait for each other's sign-in check and then repeat it, which could double their response time**. The server clock on the reservation page now answers at once from the sign-in check that the same session has just passed.
+- 외부 GPU 서버를 동시에 점검하는 수를 8대에서 3대로 줄이고 시작 시각을 분산해 API 응답에 주는 영향을 줄였습니다. 서버별 기한과 정체 감시는 그대로입니다.
+- External GPU servers are now checked three at a time instead of eight, at spread-out moments, so that the checks disturb API responses less. The deadline per server and the stall watch stay as they are.
+- 서버 로그에 원격 점검 명령의 전문이 남지 않습니다. 대신 점검 단계별 소요 시간이 로그와 `afterglow_gpu_worker_phase_seconds` 지표에 남습니다.
+- The server log no longer contains the full text of remote check commands. Instead, the time each part of a check takes appears in the log and in the `afterglow_gpu_worker_phase_seconds` metric.
 
 ## [1.58.49] - 2027-01-01 (UTC)
 

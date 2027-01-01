@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import random
 import secrets
 import time
 from collections import defaultdict
@@ -56,6 +57,7 @@ from app.services import (
     nova,
     reservation_compute,
     space_policy,
+    worker_phases,
 )
 from app.services import (
     gpu_booking_access_window as access_window,
@@ -78,7 +80,9 @@ _PAGE_LIMIT = 128
 _ACCESS_RESCAN = 2.0
 _PREPARE_AHEAD = timedelta(seconds=60)
 # Servers outside of OpenStack share nothing, so one that answers slowly does not delay the others.
-_EXTERNAL_PARALLEL = 8
+# A few at a time: the checks run in the process that also answers API requests, mostly on a busy controller.
+_EXTERNAL_PARALLEL = 3
+_EXTERNAL_SPREAD_SECONDS = 0.5  # Random wait before each check, so that they do not connect in step.
 # Above the sum of the limits of the single commands and calls: only something without a limit of its own gets here.
 _EXTERNAL_CHECK_SECONDS = 300.0
 _CHECK_SECONDS = 900.0  # Creation and removal, in OpenStack or of accounts, have many steps.
@@ -2173,12 +2177,27 @@ async def _grant(row: GpuReservation, now: datetime, *, pre: bool = False) -> No
 
 async def resident_tick(*, now: datetime | None = None) -> int:
     """Reconcile resident health and provisioning without blocking the booking scheduler."""
+    started = time.monotonic()
+    with worker_phases.collect() as phases:
+        processed = await _resident_pass(now)
+    if processed:
+        _logger.info(
+            "GPU resident pass: %d checks in %.1f seconds (sum of parts: %s)",
+            processed,
+            time.monotonic() - started,
+            worker_phases.summary(phases),
+        )
+    return processed
+
+
+async def _resident_pass(now: datetime | None) -> int:
     clock = base._clock(now)
     from app.services import gpu_resident_protection, gpu_resident_status
     from app.services.gpu_resident_resize_worker import tick as resize_tick
 
     # First, so that bookings waiting for a resized server can start in the same pass.
-    processed = await resize_tick(now=now)
+    with worker_phases.phase("resize"):
+        processed = await resize_tick(now=now)
     async with base._storage() as session:
         resident_domains = (
             (
@@ -2243,7 +2262,8 @@ async def resident_tick(*, now: datetime | None = None) -> int:
         limit = _EXTERNAL_CHECK_SECONDS if short else _CHECK_SECONDS
         started = time.monotonic()
         try:
-            await run_within(limit, work())
+            with worker_phases.phase("check_external" if short else "check_cloud"):
+                await run_within(limit, work())
         except DispatcherUnavailable:
             raise
         except Exception as exc:
@@ -2267,6 +2287,7 @@ async def resident_tick(*, now: datetime | None = None) -> int:
 
     async def check_external(resident: GpuResidentInstance) -> None:
         async with slots:
+            await asyncio.sleep(random.uniform(0, _EXTERNAL_SPREAD_SECONDS))
             await check(resident)
 
     async def check_cloud(rows: list[GpuResidentInstance]) -> None:

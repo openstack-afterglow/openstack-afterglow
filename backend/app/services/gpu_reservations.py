@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import random
 import secrets
 import time
 from contextlib import asynccontextmanager, contextmanager
@@ -42,6 +43,7 @@ from app.services import (
     nova,
     reservation_compute,
     space_policy,
+    worker_phases,
 )
 from app.services import (
     gpu_booking_access_window as access_window,
@@ -52,6 +54,7 @@ from app.services.work_dispatcher import DispatcherUnavailable, close_connection
 _logger = logging.getLogger(__name__)
 _STORAGE_TIMEOUT_SECONDS = 15
 _PASS_SECONDS = 30.0  # between full passes of the scheduler
+_PASS_JITTER = 0.1  # share of it, so that passes do not stay in step with other periodic work
 _STEP_SECONDS = 5.0  # between steps of volume and package work
 _WATCH_SECONDS = 60.0
 _STALL_WARNING_SECONDS = 300.0
@@ -1741,7 +1744,8 @@ class _Watch:
     def step(self, stage: str):
         self.stage, self.since = stage, time.monotonic()
         try:
-            yield
+            with worker_phases.phase(stage):
+                yield
         finally:
             self.stage = None
 
@@ -1766,7 +1770,7 @@ async def _between_passes(watch: _Watch | None = None) -> None:
 
     watch = watch or _Watch()
     clock = asyncio.get_running_loop().time
-    deadline = clock() + _PASS_SECONDS
+    deadline = clock() + _PASS_SECONDS * random.uniform(1 - _PASS_JITTER, 1 + _PASS_JITTER)
     while (left := deadline - clock()) > 0:
         await asyncio.sleep(min(_STEP_SECONDS, left))
         if clock() >= deadline:

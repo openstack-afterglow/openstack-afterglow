@@ -530,6 +530,10 @@ async def _resolve_jwt_session(request, bearer_token, x_project_id, *, preserve_
         request.method == "DELETE" and re.fullmatch(r"/api/v1/auth/sessions/[^/]+", path) is not None
     )
     is_system_admin = await operation.run(keystone._is_system_admin, payload["sub"], operation=operation)
+    if is_system_admin:
+        from app.services import auth_reuse
+
+        auth_reuse.step_aside(getattr(request.state, "_auth_reuse_key", None))
     if logical_workspace and not is_system_admin and not account_mcp:
         raise HTTPException(status_code=403, detail="Current system administrator authority is required")
     admin_context = is_system_admin and logical_workspace and context_path and not account_mcp
@@ -650,8 +654,11 @@ async def _resolve_with_reuse(request, bearer: str, x_project_id: str | None, op
         return await _resolve_jwt_token_info(request, bearer, x_project_id, operation=operation), False
     key = auth_reuse.key_for(request, bearer, x_project_id)
     leading = False
+    clock_key = auth_reuse.clock_key(key)
     cached = auth_reuse.lookup(key)
-    if cached is None:
+    if cached is None and request.url.path == auth_reuse.CLOCK_PATH:
+        cached = auth_reuse.lookup(clock_key)
+    if cached is None and not auth_reuse.unshared(key):
         pending = auth_reuse.leader(key)
         if pending is None:
             leading = True
@@ -663,11 +670,15 @@ async def _resolve_with_reuse(request, bearer: str, x_project_id: str | None, op
     published = False
     try:
         request.state._auth_policy_identity = None
+        request.state._auth_reuse_key = key if leading else None
         principal = await _resolve_jwt_token_info(request, bearer, x_project_id, operation=operation)
         identity = request.state._auth_policy_identity
-        if leading and identity and identity.get("email") and auth_reuse.reusable(principal):
-            auth_reuse.store(key, principal, identity)
-            published = True
+        if identity and identity.get("email"):
+            if auth_reuse.clock_usable(principal):
+                auth_reuse.store(clock_key, principal, identity, auth_reuse.CLOCK_TTL_SECONDS)
+            if leading and auth_reuse.reusable(principal):
+                auth_reuse.store(key, principal, identity)
+                published = True
         return principal, False
     finally:
         if leading:

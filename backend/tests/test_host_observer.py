@@ -21,6 +21,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.python_script import python_head
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/host_observer.py"
 spec = importlib.util.spec_from_file_location("host_observer_cli", SCRIPT)
 cli = importlib.util.module_from_spec(spec)
@@ -543,7 +545,7 @@ def test_route_unavailable_stops_before_active_trace(monkeypatch):
 
 def local_command(monkeypatch, tmp_path, code):
     path = tmp_path / "command"
-    path.write_text("#!" + sys.executable + "\n" + code)
+    path.write_text(python_head() + code)
     path.chmod(0o700)
     monkeypatch.setattr(cli.shutil, "which", lambda name, path: str(tmp_path / "command"))
     return path

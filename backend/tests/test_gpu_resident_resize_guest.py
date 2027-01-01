@@ -1,5 +1,6 @@
 """What a resident resize asks of the guest and of the compute host before it deletes the server."""
 
+import shlex
 import subprocess
 from collections import Counter
 from types import SimpleNamespace
@@ -103,7 +104,7 @@ def _prepare(root, key=KEY):
     }.items():
         (tools / name).write_text(f"#!/bin/sh\n{body}\n")
         (tools / name).chmod(0o755)
-    script = guest.PREPARE.replace("export PATH=", f"export PATH={tools}:/usr/local/bin:", 1)
+    script = guest.PREPARE.replace("export PATH=", f"export PATH={shlex.quote(str(tools))}:/usr/local/bin:", 1)
     return subprocess.run(
         ["bash", "-c", script, "bash", key],
         env={"AFTERGLOW_TEST_ROOT": str(root), "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"},

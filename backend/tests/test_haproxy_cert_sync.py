@@ -17,6 +17,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from tests.python_script import python_head
+
 _TOOL = Path(__file__).resolve().parents[2] / "deploy/kolla/operator/afterglow_kolla_operator/haproxy_cert_sync.py"
 _NOW = dt.datetime(2026, 12, 14, tzinfo=dt.UTC)
 
@@ -153,8 +155,7 @@ def _fake_docker(tmp_path: Path, *, config_ok: bool = True, reloads: bool = True
     pid.write_text("18")
     script = bin_dir / "docker"
     script.write_text(
-        f"""#!{sys.executable}
-import sys
+        f"""{python_head()}import sys
 args = sys.argv[1:]
 data = sys.stdin.read() if "-i" in args else ""
 with open({str(log)!r}, "a") as handle:

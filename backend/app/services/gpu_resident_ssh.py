@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import re
 import shlex
+import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from datetime import UTC, datetime
@@ -20,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models.db import GpuResidentInstance, GpuResidentManagementKey
 from app.models.gpu_reservations import normalize_ssh_public_keys
-from app.services import gpu_access, k3s_crypto
+from app.services import gpu_access, k3s_crypto, worker_phases
 from app.services import gpu_external_policy as external_policy
 from app.services import gpu_reservations as base
 from app.services.gpu_resident_access_guest import ACCESS_SCRIPT
@@ -212,6 +213,7 @@ async def _run(
         host = str(ip_address(address))
         async with asyncio.timeout(12) as deadline:
             key = await _private_key(resident.domain_id)
+            started = time.monotonic()
             async with asyncssh.connect(
                 host,
                 port=port,
@@ -224,6 +226,7 @@ async def _run(
                 agent_path=None,
                 config=None,
             ) as connection:
+                worker_phases.observe("ssh_connect", time.monotonic() - started)
                 if external and str(ip_address(connection.get_extra_info("peername")[0])) != host:
                     raise ValueError("another address answered")
                 if before is not None:
@@ -231,12 +234,14 @@ async def _run(
                 # An unreachable guest fails early; only the command itself may take longer.
                 deadline.reschedule(asyncio.get_running_loop().time() + limit)
                 if capture:
-                    captured = await _capture(connection, command, stdin, capture)
+                    with worker_phases.phase("ssh_command"):
+                        captured = await _capture(connection, command, stdin, capture)
                     return captured if policy.accepted is not None else (-1, b"")
                 # Do not buffer guest-controlled output or log any command payload.
-                result = await connection.run(
-                    command, input=stdin, stdout=asyncssh.DEVNULL, stderr=asyncssh.DEVNULL, check=not return_status
-                )
+                with worker_phases.phase("ssh_command"):
+                    result = await connection.run(
+                        command, input=stdin, stdout=asyncssh.DEVNULL, stderr=asyncssh.DEVNULL, check=not return_status
+                    )
         if policy.accepted is not None:
             if return_status and result.exit_status is not None and result.exit_status >= 0:
                 return result.exit_status
