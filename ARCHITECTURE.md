@@ -2852,9 +2852,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "da6a2c3c886679d0698508f38bb671c4597eca874c1d7c2eb3f4182da2ac6fc1",
-  "reviewed_at": "2027-01-01T12:04:09Z",
-  "summary": "release 1.58.49 integration: host temperatures and GPU readings, single hypervisor VM list, host providers (SQL153), one toolbar overflow menu, 5-minute bookings, bounded resident collection"
+  "source_sha256": "a085a1d211ca135e3216b8bf3f87ef12cde78b488579c5e4e63d5bf97d3460f2",
+  "reviewed_at": "2027-01-01T12:20:26Z",
+  "summary": "Release 1.58.49: host temperatures and providers, 5-minute bookings, toolbar, collection stall fix"
 }
 ```
 <!-- architecture-review:end -->
