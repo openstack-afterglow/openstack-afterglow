@@ -1180,6 +1180,50 @@ async def ensure_sql152(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql152)
 
 
+_SQL153_ID = "153-host-providers"
+_SQL153_PATH = "backend/migrations/153_host_providers.sql"
+_SQL153_SHA256 = "f9228915ca1c6bce18834b4d82073941f16808bcedc737c63ed99cdf1d2db222"
+_SQL153_TABLES = ("host_providers", "host_provider_changes")
+
+
+def load_sql153() -> list[str]:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL153_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL153_PATH, _SQL153_SHA256):
+        raise MigrationLedgerError("SQL153 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "153_host_providers.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL153_SHA256:
+        raise MigrationLedgerError("SQL153 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--"))
+    statements = [item.strip() for item in sql.split(";") if item.strip()]
+    if len(statements) != len(_SQL153_TABLES) or any(
+        not statement.startswith(f"CREATE TABLE IF NOT EXISTS {table} (")
+        for statement, table in zip(statements, _SQL153_TABLES, strict=False)
+    ):
+        raise MigrationLedgerError("SQL153 contains unsupported DDL")
+    return statements
+
+
+def _verify_sql153(sync) -> None:
+    from app.models.host_provider import HostProvider, HostProviderChange
+
+    schema = inspect(sync)
+    for model in (HostProvider, HostProviderChange):
+        table = model.__table__
+        if not schema.has_table(table.name):
+            raise MigrationLedgerError(f"SQL153 table is missing: {table.name}")
+        actual = {column["name"]: column for column in schema.get_columns(table.name)}
+        if any(
+            name not in actual or actual[name]["nullable"] != col.nullable for name, col in table.columns.items()
+        ) or schema.get_pk_constraint(table.name)["constrained_columns"] != [c.name for c in table.primary_key]:
+            raise MigrationLedgerError(f"SQL153 schema verification failed: {table.name} differs")
+
+
+async def ensure_sql153(conn: AsyncConnection) -> None:
+    for statement in load_sql153():
+        await conn.exec_driver_sql(statement)
+    await conn.run_sync(_verify_sql153)
+
+
 def load_sql145() -> list[str]:
     migration = next((item for item in load_manifest() if item.logical_id == _SQL145_ID), None)
     if migration is None or (migration.relative_path, migration.sha256) != (_SQL145_PATH, _SQL145_SHA256):
@@ -1634,6 +1678,7 @@ def model_metadata() -> MetaData:
         gpu_resident_volume,
         gpu_shared_volume,
         gpu_vpn,
+        host_provider,
         identity_observation,
         instance_usage_governance,
         mcp_authority,
@@ -1872,6 +1917,7 @@ async def bootstrap_database(
         load_sql150()
         load_sql151()
         load_sql152()
+        load_sql153()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -1913,6 +1959,7 @@ async def bootstrap_database(
                 await ensure_sql150(conn)
                 await ensure_sql151(conn)
                 await ensure_sql152(conn)
+                await ensure_sql153(conn)
             return changed
     finally:
         await engine.dispose()
@@ -1950,6 +1997,7 @@ async def verify_database(database_url: str) -> None:
     load_sql150()
     load_sql151()
     load_sql152()
+    load_sql153()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -1994,6 +2042,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql150)
             await conn.run_sync(_verify_sql151)
             await conn.run_sync(_verify_sql152)
+            await conn.run_sync(_verify_sql153)
     finally:
         await engine.dispose()
 

@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import create_engine
 
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan
+from app.models.host_provider import HostProvider, HostProviderChange
 from scripts import bootstrap_schema
 from scripts.baseline_migrations import MigrationLedgerError
 
@@ -76,3 +77,17 @@ def test_sql152_is_applied_and_checked_at_every_place():
     alter, create = bootstrap_schema.load_sql152()
     assert "ADD UNIQUE INDEX uq_announcement_dedupe (dedupe_key)" in alter
     assert create.startswith("CREATE TABLE IF NOT EXISTS user_locales")
+
+
+def test_sql153_matches_the_models_and_is_applied_at_every_place():
+    source = Path(bootstrap_schema.__file__).read_text(encoding="utf-8")
+    assert "await ensure_sql153(conn)" in source
+    assert "await conn.run_sync(_verify_sql153)" in source
+    assert source.count("    load_sql153()\n") == 2
+    with pytest.raises(MigrationLedgerError, match="SQL153"):
+        engine = create_engine("sqlite://")
+        with engine.begin() as conn:
+            bootstrap_schema._verify_sql153(conn)
+    for statement, model in zip(bootstrap_schema.load_sql153(), (HostProvider, HostProviderChange), strict=True):
+        columns = [line.split()[0] for line in statement.splitlines()[1:-1] if not line.strip().startswith("INDEX")]
+        assert columns == list(model.__table__.columns.keys())
