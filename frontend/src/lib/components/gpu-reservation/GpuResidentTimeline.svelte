@@ -5,7 +5,7 @@
 	import ResidentHardwareSpec from './ResidentHardwareSpec.svelte';
 	import ResidentGraphLane from './ResidentGraphLane.svelte';
 	import { tick, untrack, type Snippet } from 'svelte';
-	import { Alert, Button, Pill, SelectInput, SlideOver, TextInput, ToggleGroup } from '$lib/components/ui';
+	import { Alert, Button, OverflowMenu, Pill, SelectInput, SlideOver, TextInput, ToggleGroup } from '$lib/components/ui';
 	import { mobileViewport } from '$lib/utils/mobileViewport';
 	import { REDUCED_MOTION_QUERY } from '$lib/design/tokens';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -13,7 +13,8 @@
 	import { t } from '$lib/i18n/ns/gpu-reservation';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { residentStatusLabel } from '$lib/utils/residentStatus';
-	import type { GpuReservation, HistoryLane, HistoryMetricKey, ResidentInstance } from '$lib/types/gpuReservation';
+	import { quotaBlockedText, quotaCompactText, quotaLevel, quotaUsageText } from '$lib/utils/gpuBookingQuota';
+	import type { BookingQuotaUsage, GpuReservation, HistoryLane, HistoryMetricKey, ResidentInstance } from '$lib/types/gpuReservation';
 	import type { FlavorOption } from '$lib/types/flavor';
 	import {
 		HOUR_MS, MAX_HORIZON_MS, QUARTER_HOUR_MS, defaultResidentSelection, residentWindowConflict, residentWindowTaken, selectResidentWindow,
@@ -29,11 +30,13 @@
 		flavors?: FlavorOption[];
 		list?: Snippet;
 		onlist?: () => void;
+		/** The refresh button of the toolbar, and its interval for the menu. */
 		refresh?: Snippet;
-		/** Starts the tutorial; shown right beside the registration button. */
+		refreshInterval?: Snippet;
+		/** Starts the tutorial; an entry of the toolbar menu. */
 		tutorial?: Snippet;
-		/** Shown left of the registration button. */
-		quota?: Snippet;
+		/** Shown as a badge in the registration button; null when it could not be read. */
+		quota?: BookingQuotaUsage | null;
 		mobileHelpExtra?: Snippet;
 		serverClockDisplay?: Snippet;
 		onopendetail?: (id: string) => void;
@@ -64,6 +67,7 @@
 		list,
 		onlist,
 		refresh,
+		refreshInterval,
 		quota,
 		tutorial,
 		mobileHelpExtra,
@@ -387,6 +391,7 @@
 			: compareHardware(specs.get(a)!, specs.get(b)!, sort, ascending === 'asc'))
 			|| collator.compare(a.name, b.name) || a.resident_id.localeCompare(b.resident_id));
 	});
+	const quotaTitle = $derived(quota ? [quotaUsageText(quota.used, quota.limit), quotaBlockedText(quota)].filter(Boolean).join(' ') : quota === null ? t('quota.unavailable') : undefined);
 	const firstBookableLane = $derived(visibleLanes.find((lane) => lane.status !== 'removing') ?? lanes.find((lane) => lane.status !== 'removing'));
 
 	const dateFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', weekday: 'short' }));
@@ -529,10 +534,13 @@
 </script>
 
 {#snippet registerButton()}
-			{#if tutorial}{@render tutorial()}{/if}
-			{#if canRegister}
-				<span data-tour="gpu-booking-open"><Button size="sm" class="register-pill" ariaLabel={t('reserve.title')} disabled={!firstBookableLane} onclick={() => { selectionError = ''; onregister(firstBookableLane?.resident_id); }}>+ {t('reserve.title')}</Button></span>
-			{/if}
+	{#if canRegister}
+		<span class="toolbar-item" data-tour="gpu-booking-open"><Button size="sm" ariaLabel={t('reserve.title')} title={quotaTitle} disabled={!firstBookableLane} onclick={() => { selectionError = ''; onregister(firstBookableLane?.resident_id); }}>
+			+ {t('reserve.title')}
+			{#if quota}<span class="quota-badge" data-quota-level={quotaLevel(quota)}>{#if quotaLevel(quota) !== 'normal'}{quotaLevel(quota) === 'full' ? '⛔' : '⚠'} {/if}{numberFormat.format(quota.used)}/{numberFormat.format(quota.limit)}</span>{/if}
+		</Button></span>
+		{#if quota}<span class="sr-only" aria-live="polite">{quotaCompactText(quota)}</span>{/if}
+	{/if}
 {/snippet}
 
 {#snippet zoomButtons()}
@@ -541,57 +549,64 @@
 			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomIn')} title={t('timeline.zoomIn')} disabled={zoom >= MAX_TIMELINE_ZOOM} onclick={() => changeZoom(zoom * 1.4)}>+</Button>
 {/snippet}
 
-{#snippet viewOptions()}
-			<div class="flex items-center gap-2 text-sm text-ink-2">
-				<label class="shrink-0 whitespace-nowrap" for="gpu-timeline-sort">{t('timeline.sort')}</label>
-				<div class="w-44">
-					<SelectInput id="gpu-timeline-sort" bind:value={sort}>
-						<option value="hardware">{t('timeline.sortHardware')}</option>
-						{#each HARDWARE_SORT_KEYS as key}<option value={key}>{t(`timeline.hardware.${key}`)}</option>{/each}
-						<option value="name">{t('timeline.sortName')}</option>
-						<option value="bookings">{t('timeline.sortBookings')}</option>
-					</SelectInput>
-				</div>
-				<SelectInput ariaLabel={t('timeline.sortDirection')} bind:value={ascending}>
-					<option value="desc">{t('timeline.sortDescending')}</option>
-					<option value="asc">{t('timeline.sortAscending')}</option>
-				</SelectInput>
-			</div>
-			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={bookedOnly} />{t('timeline.bookedOnly')}</label>
-			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={compact} />{t('timeline.compact')}</label>
+{#snippet graphSelect(id: string)}
+	<SelectInput {id} ariaLabel={tm('graph.label')} value={graph.key} onchange={(event) => ongraph?.((event.currentTarget as HTMLSelectElement).value)}>
+		{#each ['gpu', 'machine'] as scope (scope)}
+			<optgroup label={tm(`graph.${scope as 'gpu' | 'machine'}`)}>
+				{#each RESIDENT_GRAPHS.filter((item) => item.scope === scope) as item (item.key)}<option value={item.key}>{tm(`graph.${item.key}`)}</option>{/each}
+			</optgroup>
+		{/each}
+	</SelectInput>
 {/snippet}
 
-{#snippet filters()}
-	<div class={mobile ? 'sheet-controls flex flex-wrap items-center gap-x-3 gap-y-2' : 'contents'} role="group" aria-label={t('timeline.filters')}>
-		{#if viewMode === 'grid'}
-			<div class="w-full sm:w-36"><TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} /></div>
-			<div class="flex items-center gap-2 text-sm text-ink-2">
-				<label class={mobile ? 'shrink-0 whitespace-nowrap' : 'sr-only'} for="gpu-timeline-graph">{tm('graph.label')}</label>
-				<div class="w-44">
-					<SelectInput id="gpu-timeline-graph" value={graph.key} onchange={(event) => ongraph?.((event.currentTarget as HTMLSelectElement).value)}>
-						{#each ['gpu', 'machine'] as scope (scope)}
-							<optgroup label={tm(`graph.${scope as 'gpu' | 'machine'}`)}>
-								{#each RESIDENT_GRAPHS.filter((item) => item.scope === scope) as item (item.key)}<option value={item.key}>{tm(`graph.${item.key}`)}</option>{/each}
-							</optgroup>
-						{/each}
-					</SelectInput>
-				</div>
-			</div>
-			{#if mobile}
-				{@render viewOptions()}
-			{:else}
-				<details class="view-options">
-					<summary>{t('timeline.viewOptions')}</summary>
-					<div class="view-options-panel">{@render viewOptions()}</div>
-				</details>
-			{/if}
-		{/if}
-		{#if list}
-			<div class="view-switch" class:ms-auto={mobile}>
-				<ToggleGroup value={viewMode} options={[{ value: 'grid', label: t('timeline.gridView') }, { value: 'list', label: t('timeline.listView') }]} onchange={(value) => { viewMode = value; if (value === 'list') onlist?.(); }} ariaLabel={t('timeline.view')} />
-			</div>
-		{/if}
+{#snippet searchField()}
+	<TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} />
+{/snippet}
+
+{#snippet viewOptions()}
+	<div class="menu-field">
+		<label for="gpu-timeline-sort">{t('timeline.sort')}</label>
+		<SelectInput id="gpu-timeline-sort" bind:value={sort}>
+			<option value="hardware">{t('timeline.sortHardware')}</option>
+			{#each HARDWARE_SORT_KEYS as key}<option value={key}>{t(`timeline.hardware.${key}`)}</option>{/each}
+			<option value="name">{t('timeline.sortName')}</option>
+			<option value="bookings">{t('timeline.sortBookings')}</option>
+		</SelectInput>
+		<SelectInput ariaLabel={t('timeline.sortDirection')} bind:value={ascending}>
+			<option value="desc">{t('timeline.sortDescending')}</option>
+			<option value="asc">{t('timeline.sortAscending')}</option>
+		</SelectInput>
 	</div>
+	<label class="menu-check"><input type="checkbox" bind:checked={bookedOnly} />{t('timeline.bookedOnly')}</label>
+	<label class="menu-check"><input type="checkbox" bind:checked={compact} />{t('timeline.compact')}</label>
+{/snippet}
+
+{#snippet viewSwitch()}
+	{#if list}
+		<ToggleGroup value={viewMode} options={[{ value: 'grid', label: t('timeline.gridView') }, { value: 'list', label: t('timeline.listView') }]} onchange={(value) => { viewMode = value; if (value === 'list') onlist?.(); }} ariaLabel={t('timeline.view')} />
+	{/if}
+{/snippet}
+
+{#snippet moreMenu()}
+	{#if !mobile || onopenkeys || tutorial || refreshInterval}
+		<OverflowMenu class="timeline-menu">
+			{#snippet children(close)}
+				{#if !mobile}
+					{#if viewMode === 'grid'}
+						<div class="menu-folded menu-folded-zoom" role="group" aria-label={t('timeline.navigation')}>{@render zoomButtons()}</div>
+						<div class="menu-folded menu-folded-search">{@render searchField()}</div>
+						<div class="menu-folded menu-folded-graph"><div class="menu-field"><label for="gpu-timeline-graph-menu">{tm('graph.label')}</label>{@render graphSelect('gpu-timeline-graph-menu')}</div></div>
+						<div class="menu-section" role="group" aria-label={t('timeline.viewOptions')}>{@render viewOptions()}</div>
+					{/if}
+				{:else}
+					<Button variant="ghost" size="sm" onclick={() => { close(); mobileSheet = 'help'; }}>{t('timeline.mobileHelp')}</Button>
+				{/if}
+				{#if refreshInterval}<div class="menu-section"><div class="menu-field"><span aria-hidden="true">{tc('autoRefresh.label')}</span>{@render refreshInterval()}</div></div>{/if}
+				{#if onopenkeys}<Button variant="ghost" size="sm" onclick={() => { close(); onopenkeys?.(); }}>{t('keys.title')}</Button>{/if}
+				{#if tutorial}{@render tutorial()}{/if}
+			{/snippet}
+		</OverflowMenu>
+	{/if}
 {/snippet}
 
 <section aria-labelledby="gpu-timeline-title" class="min-w-0 space-y-2">
@@ -606,26 +621,32 @@
 			<div class="mobile-toolbar-actions">
 				<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
 				<Button variant="secondary" size="sm" onclick={() => (mobileSheet = 'filters')}>{tc('table.filters')}</Button>
-				<Button variant="secondary" size="sm" onclick={() => (mobileSheet = 'help')}>{t('timeline.mobileHelp')}</Button>
-				{#if quota}{@render quota()}{/if}
-				{@render registerButton()}
+				<div class="toolbar-end">
+					{@render registerButton()}
+					{@render moreMenu()}
+				</div>
 			</div>
 		</div>
 	{:else}
-	<div class="timeline-toolbar flex flex-nowrap items-center gap-2.5">
+	<div class="timeline-toolbar">
 		<h2 id="gpu-timeline-title" class="sr-only">{t('timeline.title')}</h2>
-		<div class="flex shrink-0 items-center gap-1" role="group" aria-label={t('timeline.navigation')}>
-			<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
-			{@render zoomButtons()}
-		</div>
-		{#if serverClockDisplay}{@render serverClockDisplay()}{/if}
-		<p class="toolbar-range text-sm font-medium tabular-nums text-ink-1">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
-		{@render filters()}
-		<div class="ms-auto flex shrink-0 items-center gap-2">
-			{#if quota}{@render quota()}{/if}
-			{@render registerButton()}
-			{#if refresh}{@render refresh()}{/if}
-			{#if onopenkeys}<Button variant="link" size="sm" onclick={onopenkeys}>{t('keys.title')}</Button>{/if}
+		<div class="toolbar-row">
+			<div class="toolbar-group" role="group" aria-label={t('timeline.navigation')}>
+				<Button variant="secondary" size="sm" onclick={navigateToday}>{t('timeline.today')}</Button>
+				{#if viewMode === 'grid'}<span class="toolbar-zoom">{@render zoomButtons()}</span>{/if}
+			</div>
+			{#if serverClockDisplay}{@render serverClockDisplay()}{/if}
+			<p class="toolbar-range">{timeFormat.format(firstShown)} ~ {timeFormat.format(lastShown)}</p>
+			{#if viewMode === 'grid'}
+				<div class="toolbar-search">{@render searchField()}</div>
+				<div class="toolbar-graph">{@render graphSelect('gpu-timeline-graph')}</div>
+			{/if}
+			{@render viewSwitch()}
+			<div class="toolbar-end">
+				{@render registerButton()}
+				{#if refresh}{@render refresh()}{/if}
+				{@render moreMenu()}
+			</div>
 		</div>
 	</div>
 	{/if}
@@ -738,11 +759,17 @@
 
 {#if mobileSheet === 'filters'}
 	<SlideOver open title={tc('table.filtersTitle')} onClose={() => (mobileSheet = null)}>
-		{@render filters()}
+		<div class="sheet-controls" role="group" aria-label={t('timeline.filters')}>
+			{#if viewMode === 'grid'}
+				{@render searchField()}
+				<div class="menu-field"><label for="gpu-timeline-graph">{tm('graph.label')}</label>{@render graphSelect('gpu-timeline-graph')}</div>
+				{@render viewOptions()}
+			{/if}
+			{@render viewSwitch()}
+		</div>
 		<div class="sheet-tools flex flex-wrap items-center gap-2" role="group" aria-label={t('timeline.navigation')}>
 			{@render zoomButtons()}
 			{#if refresh}{@render refresh()}{/if}
-			{#if onopenkeys}<Button variant="link" size="sm" onclick={() => { mobileSheet = null; onopenkeys?.(); }}>{t('keys.title')}</Button>{/if}
 		</div>
 	</SlideOver>
 {:else if mobileSheet === 'help'}
@@ -1004,37 +1031,39 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.mini-meter meter { width: 100%; min-width: 0; height: 0.5rem; }
-	.view-options { position: relative; }
-	.view-options summary {
-		display: flex;
-		align-items: center;
-		min-height: var(--control-height);
-		padding: 0.375rem 0.625rem;
-		border: 1px solid var(--color-line);
-		border-radius: var(--radius-md);
-		background: var(--color-surface-raised);
-		color: var(--color-ink-1);
-		font-size: var(--type-support);
-		font-weight: 500;
-		cursor: pointer;
+	/* One row of whole controls. The container, not the window, decides what moves into the menu:
+	   the period first, then zoom, search and the graph choice. Nothing here ever scrolls. */
+	.timeline-toolbar, .mobile-toolbar { container: gpu-toolbar / inline-size; position: relative; z-index: 9; }
+	.toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+	.toolbar-group, .toolbar-zoom { display: flex; flex: none; align-items: center; gap: 0.25rem; }
+	.toolbar-item { display: inline-flex; flex: none; }
+	.toolbar-end { display: flex; flex: none; align-items: center; gap: 0.5rem; margin-inline-start: auto; }
+	.toolbar-range { flex: none; color: var(--color-ink-1); font-size: var(--type-body); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.toolbar-search { flex: 1 1 11rem; min-width: 11rem; max-width: 18rem; }
+	.toolbar-search :global(input) { text-overflow: ellipsis; }
+	.toolbar-graph { flex: none; }
+	.toolbar-graph :global(select) { width: auto; }
+	.quota-badge { padding: 0.0625rem 0.375rem; border-radius: 999px; background: color-mix(in oklab, currentColor 16%, transparent); font-size: var(--type-support); font-variant-numeric: tabular-nums; }
+	.menu-section, .sheet-controls { display: flex; flex-direction: column; gap: 0.5rem; }
+	.menu-section { padding-block-end: 0.5rem; margin-block-end: 0.25rem; border-block-end: 1px solid var(--color-line); }
+	.menu-field { display: grid; grid-template-columns: minmax(6rem, auto) minmax(0, 1fr); align-items: center; gap: 0.5rem; color: var(--color-ink-2); font-size: var(--type-body); white-space: nowrap; }
+	.menu-field > :global(select:nth-of-type(2)) { grid-column: 2; }
+	.menu-check { display: flex; align-items: center; gap: 0.5rem; min-height: var(--control-height); color: var(--color-ink-1); font-size: var(--type-body); }
+	:global(.timeline-menu) { width: min(22rem, calc(100vw - 1rem)); }
+	.menu-folded { display: none; }
+	@container gpu-toolbar (width < 88rem) { .toolbar-range { display: none; } }
+	@container gpu-toolbar (width < 66rem) {
+		.toolbar-zoom { display: none; }
+		.menu-folded-zoom { display: flex; gap: 0.25rem; }
 	}
-	.view-options-panel {
-		position: absolute;
-		inset-inline-end: 0;
-		top: calc(100% + 0.25rem);
-		z-index: 9;
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-		width: max-content;
-		max-width: min(24rem, 90vw);
-		padding: 0.75rem;
-		border: 1px solid var(--color-line-2);
-		border-radius: var(--radius-lg);
-		background: var(--color-surface-raised);
-		box-shadow: var(--shadow-overlay-compact);
+	@container gpu-toolbar (width < 56rem) {
+		.toolbar-search { display: none; }
+		.menu-folded-search { display: block; }
 	}
-	:global(.register-pill) { border-radius: 999px; }
+	@container gpu-toolbar (width < 44rem) {
+		.toolbar-graph { display: none; }
+		.menu-folded-graph { display: block; }
+	}
 	.preview-tip {
 		position: fixed;
 		z-index: 5;
@@ -1140,15 +1169,6 @@
 		white-space: nowrap;
 		line-height: 1.75rem;
 	}
-	.timeline-toolbar { overflow-x: auto; }
-	/* Keeps the toolbar on one row on mid-width screens; the axis corner still names the date. */
-	@media (width < 104rem) {
-		.toolbar-range { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-	}
-	/* Beside the registration button the tutorial needs a second row on narrow screens, or both would scroll away. */
-	@media (width < 80rem) {
-		.timeline-toolbar { flex-wrap: wrap; }
-	}
 	@media (width < 48rem) {
 		.timeline-grid { --labels: 0px; grid-template-columns: var(--axis-width); }
 		.axis-label { display: none; }
@@ -1156,26 +1176,20 @@
 		.mobile-toolbar {
 			position: sticky;
 			top: 0; /* The dashboard scrollport already reserves the app header. */
-			z-index: 8;
 			padding-block: 0.375rem;
 			background: var(--color-surface-base);
 			border-bottom: 1px solid var(--color-line);
 		}
-		.mobile-toolbar-heading, .mobile-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+		.mobile-toolbar-heading, .mobile-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
 		.mobile-toolbar-heading { justify-content: space-between; margin-bottom: 0.25rem; padding-inline: 0.25rem; }
-		.mobile-toolbar-actions { justify-content: space-between; }
 		.mobile-toolbar-actions :global(button), .mobile-help :global(button), .mobile-cursor :global(button),
 		.sheet-tools :global(button), .sheet-controls :global(button), .sheet-controls :global(select), .sheet-controls :global(input[type=search]) {
 			min-height: var(--control-touch-height);
 			min-width: var(--control-touch-height);
 		}
-		.mobile-toolbar-actions :global(button) { white-space: normal; }
 		.mobile-cursor { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; color: var(--color-ink-2); font-size: var(--type-support); }
 		.mobile-help .touch-hint { display: block; }
-		.sheet-controls, .sheet-controls > div:not(.view-switch) { display: flex; flex-direction: column; align-items: stretch; }
-		.sheet-controls > div, .sheet-controls > div > div { width: 100%; min-width: 0; }
-		.sheet-controls label:has(input) { min-height: var(--control-touch-height); }
-		.sheet-controls .view-switch { margin: 0; }
+		.menu-check { min-height: var(--control-touch-height); }
 		.lane-label, .gpu-summary { width: var(--visible-width); border-right: 0; }
 		.lane-label { padding: 0; }
 		.lane-card { border: 0; border-radius: 0; padding: 0 0.625rem 0.375rem; }

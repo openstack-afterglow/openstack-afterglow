@@ -229,6 +229,7 @@ describe('GpuResidentTimeline', () => {
 		expect(within(blocks()[1]).getByText(t('timeline.otherReservation'))).toBeTruthy();
 		expect(blocks()[0].textContent).not.toContain('signed-in-reader');
 		expect(laneTrack('gpu-b')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: tc('actionMenu.more') }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: t('timeline.bookedOnly') }));
 		expect(screen.queryByRole('group', { name: t('timeline.lane', { name: 'gpu-b' }) })).toBeNull();
 		await fireEvent.input(screen.getByRole('searchbox', { name: t('timeline.search') }), { target: { value: 'gpu-b' } });
@@ -263,20 +264,42 @@ describe('GpuResidentTimeline', () => {
 		expect(blocks()).toHaveLength(3);
 	});
 
-	it('puts the tutorial right beside the registration button on every screen', () => {
+	it('keeps secondary actions in one menu and the registration button in the toolbar on every screen', async () => {
 		const tutorial = createRawSnippet(() => ({ render: () => '<b data-testid="tour">?</b>' }));
+		const refreshInterval = createRawSnippet(() => ({ render: () => '<i data-testid="interval">30</i>' }));
 		for (const mobile of [false, true]) {
 			viewport.current = mobile;
 			try {
-				mount({ tutorial });
-				const tour = screen.getAllByTestId('tour');
-				expect(tour).toHaveLength(1);
-				expect(tour[0].nextElementSibling?.getAttribute('data-tour')).toBe('gpu-booking-open');
+				const onopenkeys = vi.fn();
+				mount({ tutorial, refreshInterval, onopenkeys });
+				expect(document.querySelectorAll('[data-tour="gpu-booking-open"]')).toHaveLength(1);
+				expect(screen.queryByTestId('tour')).toBeNull();
+				expect(screen.queryByRole('button', { name: t('keys.title') })).toBeNull();
+				const more = screen.getByRole('button', { name: tc('actionMenu.more') });
+				await fireEvent.click(more);
+				const menu = within(screen.getByRole('group', { name: tc('actionMenu.options', { label: tc('actionMenu.more') }) }));
+				expect(menu.getByTestId('tour')).toBeTruthy();
+				expect(menu.getByTestId('interval')).toBeTruthy();
+				if (!mobile) expect(menu.getByRole('group', { name: t('timeline.viewOptions') })).toBeTruthy();
+				await fireEvent.click(menu.getByRole('button', { name: t('keys.title') }));
+				expect(onopenkeys).toHaveBeenCalledOnce();
+				expect(more.getAttribute('aria-expanded')).toBe('false');
 			} finally {
 				viewport.current = false;
 				document.body.replaceChildren();
 			}
 		}
+	});
+
+	it('shows the booking quota as a badge that the registration button describes', () => {
+		mount({ quota: { used: 4, limit: 4, next_release_at: null, next_available_at: null } });
+		const button = screen.getByRole('button', { name: t('reserve.title') });
+		expect(button.querySelector('[data-quota-level="full"]')?.textContent).toContain('4/4');
+		expect(button.title).toContain(t('quota.usage', { used: '4', limit: '4' }));
+		expect(button.title).toContain(t('quota.full'));
+		document.body.replaceChildren();
+		mount({ quota: null });
+		expect(screen.getByRole('button', { name: t('reserve.title') }).title).toBe(t('quota.unavailable'));
 	});
 
 	it('has no range or step buttons, and zooms with its own controls, keys and Ctrl and wheel', async () => {
