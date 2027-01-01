@@ -31,6 +31,7 @@ function serve(detail = host()) {
 		if (path === '/api/v1/admin/hypervisors') return [{ ...detail, name: 'compute-1' }];
 		if (path === '/api/v1/admin/hypervisors/hv-1') return detail;
 		if (path === '/api/v1/admin/gpu-hosts') return { aggregated_hosts: [], gpu_types: [] };
+		if (path === '/api/v1/admin/host-sensors') return { collected_at: null, sources: {}, hosts: [], guests: [] };
 		throw new Error(`Unexpected GET ${path}`);
 	});
 }
@@ -56,6 +57,7 @@ describe('admin hypervisor host controls', () => {
 		let detail = host();
 		serve(detail);
 		api.get.mockImplementation(async (path: string) => path === '/api/v1/admin/gpu-hosts' ? { aggregated_hosts: [], gpu_types: [] }
+			: path === '/api/v1/admin/host-sensors' ? { collected_at: null, sources: {}, hosts: [], guests: [] }
 			: path === '/api/v1/admin/hypervisors' ? [{ ...detail, name: 'compute-1' }] : detail);
 		api.put.mockImplementation(async () => { detail = host('up', 'enabled'); return { status: 'enabled', service_host: 'compute-1' }; });
 		const section = await openHost();
@@ -156,6 +158,7 @@ describe('admin hypervisor host controls', () => {
 				if (path === '/api/v1/admin/hypervisors') return [{ ...detail, name: 'compute-1' }];
 				if (path === '/api/v1/admin/hypervisors/hv-1') return detail;
 				if (path === '/api/v1/admin/gpu-hosts') return { aggregated_hosts: [], gpu_types: [] };
+				if (path === '/api/v1/admin/host-sensors') return { collected_at: null, sources: {}, hosts: [], guests: [] };
 				if (path.startsWith('/api/v1/admin/relocation-progress?')) return progress();
 				throw new Error(`Unexpected GET ${path}`);
 			});
@@ -184,6 +187,7 @@ describe('admin hypervisor host controls', () => {
 		api.get.mockImplementation(async (path: string) => {
 			if (path === '/api/v1/admin/hypervisors') return [{ ...detail, name: 'compute-1' }, other];
 			if (path === '/api/v1/admin/gpu-hosts') return { aggregated_hosts: [], gpu_types: [] };
+			if (path === '/api/v1/admin/host-sensors') return { collected_at: null, sources: {}, hosts: [], guests: [] };
 			if (path === '/api/v1/admin/hypervisors/hv-2') return other;
 			return detail;
 		});
@@ -211,6 +215,7 @@ describe('admin hypervisor host controls', () => {
 		api.get.mockImplementation(async (path: string) => {
 			if (path === '/api/v1/admin/hypervisors') return [first, second];
 			if (path === '/api/v1/admin/gpu-hosts') return { aggregated_hosts: [], gpu_types: [] };
+			if (path === '/api/v1/admin/host-sensors') return { collected_at: null, sources: {}, hosts: [], guests: [] };
 			return path.endsWith('hv-2') ? second : first;
 		});
 		const section = await openHost();

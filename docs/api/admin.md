@@ -303,6 +303,27 @@ Nova `nova-compute`와 hypervisor의 정확한 `host_ip`를 매핑하고, schedu
 
 하이퍼바이저 화면은 이 실측을 `hypervisors`·`gpu-hosts`의 할당과 호스트별 한 행으로 합칩니다. 대응 순서는 (1) `service_host`와 관측된 compute 이름, (2) 하이퍼바이저 이름, (3) `host_ip`와 관측 주소이며 대소문자만 무시합니다. 짧은 이름과 전체 도메인 이름을 추측으로 잇지 않고, 여러 하이퍼바이저가 공유하는 값은 어느 쪽에도 대응하지 않습니다. 대응하지 않는 compute 호스트는 이유와 함께 별도 행으로 남습니다. 스토리지 노드는 Nova heartbeat가 없으므로 "보고 없음"으로 표시합니다.
 
+## 호스트 온도와 GPU 실측 (`host-sensors`)
+
+UI: [하이퍼바이저](/admin/hypervisors). `GET /api/v1/admin/host-sensors`는 관리자 전용이며 `monitoring.prometheus_base_url`의 Prometheus에서만 측정값을 읽습니다. 모든 관리자가 snapshot 하나를 공유하고(`ttl_normal`, 만료 뒤 같은 시간 동안 이전 값을 응답하며 백그라운드 갱신), 한 번 수집할 때 호스트·VM 수와 무관하게 **Prometheus 쿼리 최대 11개와 Nova 서버 목록 조회 1회**를 사용합니다.
+
+응답은 `{collected_at, range_seconds:3600, step_seconds:60, sources:{temperature, gpu, instances}, hosts, guests}`입니다. `sources`가 `false`인 항목은 조회 실패이며 빈 목록을 "없음"으로 읽으면 안 됩니다. 측정 쿼리가 모두 실패하면 `503 prometheus_unavailable`입니다.
+
+- `hosts`: `instance_id` label이 없는 `node_hwmon_temp_celsius`(VM의 exporter는 이 label을 가짐). `address`는 scrape 주소, `name`은 `node_uname_info`의 nodename입니다. 화면은 주소, 이름 순으로 정확히 일치할 때만 행에 연결합니다.
+- `cpu`: 패키지 센서의 최고값. Intel은 `coretemp`의 `Package id N`(label이 없으면 `temp1`), AMD는 `k10temp`/`zenpower`의 `Tdie`(없으면 `Tctl`), ARM은 `cpu_thermal`입니다. 센서가 없으면 `null`이고 다른 칩으로 대신하지 않습니다.
+- `sensors`: 모든 칩의 현재값. 0°C 이하와 125°C 이상은 연결되지 않은 입력의 상수로 보고 `null`로 표시합니다.
+- `guests`: GPU flavor이거나 DCGM 값이 있는 서버. `host`는 Nova `hypervisor_hostname`, `gpu_count`는 flavor가 요청한 GPU 수, `gpus`는 실제로 측정된 GPU입니다. 측정된 GPU가 부족하면 `reason`을 채웁니다.
+
+| `reason` | 의미 |
+|---|---|
+| `stopped` | VM이 `ACTIVE`가 아님 |
+| `no_collector` | 설치기 등록이 없고 DCGM exporter 응답도 없음. VM 소유자가 `sudo afterglow-gpu`를 실행해야 함 |
+| `collector_down` | 설치기가 등록했지만 exporter가 응답하지 않음(보안 그룹·서비스 확인) |
+| `no_samples` | exporter는 응답하지만 해당 GPU 값이 없음 |
+| `unknown` | Prometheus에서 수집 상태를 읽지 못함 |
+
+Passthrough GPU는 `vfio-pci`에 묶여 호스트가 읽을 수 없습니다. 따라서 미할당 GPU와 수집기가 없는 VM의 GPU는 측정할 수 없고 추정값도 만들지 않습니다. 추이(`series`)는 1분 격자이며 누락된 시각은 `null`입니다. 외부·상주 GPU 서버는 이 화면의 대상이 아니며 [외부 서버](../external-servers.md)에서 봅니다.
+
 ---
 
 ## 인프라 토폴로지와 호스트 관측

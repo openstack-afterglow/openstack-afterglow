@@ -21,7 +21,7 @@ function measured(name: string, role: MonitoredHost['role'] = 'compute', address
 	} satisfies HostHealthSnapshot['hosts'][number];
 }
 const sources = (over: Partial<HostSources> = {}): HostSources => ({
-	allocation: 'current', allocationKnown: true, gpu: { data: null, failed: false, state: 'loading' }, observation: 'current', verified: true, ...over,
+	allocation: 'current', allocationKnown: true, gpu: { data: null, failed: false, state: 'loading' }, sensors: { data: null, state: 'loading' }, observation: 'current', verified: true, ...over,
 });
 
 describe('joining Nova hypervisors with observed hosts', () => {

@@ -1,5 +1,6 @@
 import type { AggregatedHost, GpuResponse } from '$lib/types/gpu';
 import type { HostMetricKey, MonitoredHost } from '$lib/types/hostHealth';
+import type { HostSensorsResponse } from '$lib/types/hostSensors';
 
 /** One Nova hypervisor: what the scheduler has assigned, never what the machine is using. */
 export interface HypervisorRow {
@@ -132,6 +133,8 @@ export interface HostSources {
 	/** Rows from the last successful Nova read are present, whatever the latest attempt returned. */
 	allocationKnown: boolean;
 	gpu: GpuSource & { state: SourceState };
+	/** Temperatures and guest GPU readings. `partial`: one of its reads failed; see `data.sources`. */
+	sensors: { data: HostSensorsResponse | null; state: SourceState };
 	observation: SourceState;
 	/** Observed within the last 30 seconds: only then may a reading or a healthy status be shown. */
 	verified: boolean;

@@ -1699,7 +1699,9 @@ Identity의 `/admin/application-credentials`와 `/admin/user-credentials`는 cal
 
 `host_health`는 opt-in lifecycle loop와 Redis lease로 10초마다 Nova inventory/관리자 설정의 node exporter를 probe한다. DNS 검증·연결 IP pinning·bounded raw response를 적용하고 실제 목적지 IP/port 변경·재시작·counter reset 뒤 rate baseline을 재설정한다. Hypervisors의 backend→exporter 도달성·Nova heartbeat·CPU/메모리/파일시스템/RX/TX history는 별개 근거다. Exporter 성공만으로 모든 호스트 간 통신이 정상이라고 선언하지 않는다. 파싱은 순수 Python이라 GIL을 쥐므로 lease를 가진 worker의 event loop가 10초마다 멈춘다(2026-12-13 c2: 같은 worker의 `/api/v1/monitoring/traffic/events` 503 원인). 대응은 네 가지다. `parse_metrics`는 읽는 시계열 12종만 추려(전체 샘플 수 상한 `MAX_SAMPLES`는 본문 전체에 유지) node_exporter의 평범한 줄은 직접 파싱하고, 이스케이프·exemplar·특이한 TYPE 선언이 있으면 `prometheus_client` 파서로 되돌아간다. `INLINE_PARSE_BYTES`(256KB) 이하 본문은 스레드 없이 event loop에서 호스트마다 양보하며 하나씩 파싱하고(CPU를 쓰는 스레드가 있으면 loop의 소켓 호출마다 GIL 대기가 쌓여 모든 요청이 느려진다), 더 큰 본문만 스레드 하나로 보낸다(probe는 `MAX_PARALLEL`개 병렬 유지). 소유자는 직전에 게시한 상태를 다음 baseline으로 재사용하고(Redis 디코딩은 lease를 얻은 첫 주기만), 게시용 JSON은 호스트별로 쪼개 만들며 이미 검증된 호스트를 스냅샷 모델로 다시 검증하지 않는다.
 
-관리자 하이퍼바이저 화면(`routes/admin/hypervisors`)은 세 읽기(`hypervisors`·`gpu-hosts`·`host-health`)를 호스트당 한 행의 `HostTable`로 합친다. `hostInventory.joinHosts`가 Nova `service.host` = 관측 compute 이름, 하이퍼바이저 이름, `host_ip` 순으로 정확히 일치할 때만 잇고(짧은 이름·FQDN 추측 없음, 공유된 값은 불일치) 한 출처에만 있는 호스트는 두 출처가 모두 응답한 뒤 이유를 붙여 남긴다. 각 출처는 독립적으로 도착·실패·만료하며(`SourceState`) 할당은 실패·만료 시 "이전 값"으로 남고 실측은 30초를 넘기거나 실패하면 값과 정상 신호를 숨긴다. 할당의 나이는 캐시 응답 시각이 아니라 backend의 `collected_at`으로 판단하고, Placement 조회에 실패한 호스트(`unread_hosts`)의 GPU는 0으로 세지 않는다. 할당·GPU는 화면의 자동 새로고침 주기, 실측은 `hostObservations`의 10초 주기를 쓰지만 제어는 하나이고 수동 새로고침은 셋을 모두 다시 읽는다. 첫 화면부터 직전 방문의 호스트 수(`localStorage` `admin-hypervisors.hostCount`)만큼 같은 높이의 행을 잡아 두어 출처가 어느 순서로 와도 표가 이동하지 않는다.
+관리자 하이퍼바이저 화면(`routes/admin/hypervisors`)은 네 읽기(`hypervisors`·`gpu-hosts`·`host-health`·`host-sensors`)를 호스트당 한 행의 `HostTable`로 합친다. `hostInventory.joinHosts`가 Nova `service.host` = 관측 compute 이름, 하이퍼바이저 이름, `host_ip` 순으로 정확히 일치할 때만 잇고(짧은 이름·FQDN 추측 없음, 공유된 값은 불일치) 한 출처에만 있는 호스트는 두 출처가 모두 응답한 뒤 이유를 붙여 남긴다. 각 출처는 독립적으로 도착·실패·만료하며(`SourceState`) 할당은 실패·만료 시 "이전 값"으로 남고 실측은 30초를 넘기거나 실패하면 값과 정상 신호를 숨긴다. 할당의 나이는 캐시 응답 시각이 아니라 backend의 `collected_at`으로 판단하고, Placement 조회에 실패한 호스트(`unread_hosts`)의 GPU는 0으로 세지 않는다. 할당·GPU는 화면의 자동 새로고침 주기, 실측은 `hostObservations`의 10초 주기를 쓰지만 제어는 하나이고 수동 새로고침은 셋을 모두 다시 읽는다. 첫 화면부터 직전 방문의 호스트 수(`localStorage` `admin-hypervisors.hostCount`)만큼 같은 높이의 행을 잡아 두어 출처가 어느 순서로 와도 표가 이동하지 않는다.
+
+`host_sensors.collect`(`GET /api/v1/admin/host-sensors`)는 온도와 GPU 실측을 기존 `prom_query`로 읽는다. `instance_id` label이 없는 `node_hwmon_temp_celsius`가 호스트 온도이고, `instance_id`가 있는 DCGM 시계열을 Nova 서버의 `hypervisor_hostname`으로 호스트에 잇는다(passthrough GPU는 vfio-pci에 묶여 호스트가 읽을 수 없다). 쿼리 수는 최대 11개로 호스트·VM 수와 무관하며 결과는 관리자 공유 snapshot(`afterglow:admin:host_sensors`, `cached_call_stale_while_revalidate`) 하나다. CPU 대표값은 패키지 센서의 최고값만 쓰고 다른 칩으로 대신하지 않는다. 측정되지 않은 GPU는 VM 상태·`up`·설치기 등록(`sd_targets._registered_instances`)으로 정한 `reason`을 갖고, Prometheus나 Nova의 부분 실패는 `sources`로 구분해 "수집기 없음"으로 바뀌지 않는다. SD는 설치 여부를 모른 채 모든 GPU flavor를 타깃으로 내보내므로 `up=0`만으로는 수집기 설치를 뜻하지 않는다. 화면은 이 snapshot이 5분을 넘기거나 실패하면 값을 숨긴다.
 
 `/admin/infrastructure-topology`는 per-host token을 가진 비특권 Linux `scripts/host_observer.py`의 NIC counter·route·neighbor·선택 LLDP 보고와 허용된 source→destination TCP probe를 받는다. 관측기는 verified HTTPS로 10초마다 보고하며 trace worker가 busy여도 peer probe를 계속한다. 별도 권한 경계의 BPF socket-filter collector는 등록 주소·검토된 physical NIC에서 헤더와 `skb->len`만 계수하고 bounded 파일로 observer에 전달한다. 서버는 uint64 문자열을 정수로 차감한 뒤 연속 표본만 rate로 투영한다. 공개 snapshot은 `hosts`, 방향별 `flows`, 독립된 `fabric`을 함께 반환하고 원본 flow counter·collector ID는 `host.observation`에서 제거한다. `linux_skb_header_counter`는 GRO/GSO·offload·관측 지점의 영향을 받는 Linux skb 관측이지 wire packet 수나 NIC 전체 traffic이 아니다. `snmp_if_mib`는 별도 lifecycle/Redis lease·설정 generation으로 수집하는 명시적 SNMPv3 authPriv 대상의 switch port RX/TX이며 host NIC 합계로 대체하지 않는다. Snapshot GET은 저장된 증거만 읽고 SNMP poll을 시작하지 않는다.
 
@@ -2842,9 +2844,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b6a683cc7a53224f86b1785deeafff1841dbf92c014007d85461ecb4b2b666fc",
-  "reviewed_at": "2026-12-31T21:36:02Z",
-  "summary": "ci: revert frontend tests to hosted runners (ARC runner lost communication, #217)"
+  "source_sha256": "247c66317f6426aba89ba7ce171ce86cb28aee33d480afa662cd5c70789751ee",
+  "reviewed_at": "2027-01-01T06:58:41Z",
+  "summary": "feat: admin host-sensors read (host temperatures, guest DCGM GPU readings) and hypervisor table columns"
 }
 ```
 <!-- architecture-review:end -->

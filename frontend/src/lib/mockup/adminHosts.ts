@@ -1,6 +1,7 @@
 import { ApiError } from '$lib/api/errors';
 import type { AggregatedHost, GpuDevice, GpuResponse } from '$lib/types/gpu';
 import type { HostHealthSnapshot, HostMetric, MonitoredHost } from '$lib/types/hostHealth';
+import type { GpuGuest, HostSensorsResponse, SensorHost, SensorPoint } from '$lib/types/hostSensors';
 import type { MockupProfileId } from './contracts';
 import { getMockupState } from './state';
 
@@ -41,6 +42,7 @@ export function mockAdminHosts(method: string, path: string, profile: MockupProf
 	if (path === ROOT) return HOSTS.map(listed);
 	if (path === '/api/v1/admin/gpu-hosts') return gpuHosts();
 	if (path === '/api/v1/admin/host-health') return hostHealth();
+	if (path === '/api/v1/admin/host-sensors') return hostSensors();
 	const item = path.match(/^\/api\/v1\/admin\/hypervisors\/([^/]+)$/);
 	if (!item) return undefined;
 	const host = HOSTS.find((row) => row.id === decodeURIComponent(item[1]));
@@ -129,5 +131,43 @@ function hostHealth(): HostHealthSnapshot {
 			observed('sample-storage-a', 'storage', '192.0.2.41', null, [11, 62, 57], 5, now),
 			unreachable,
 		],
+	};
+}
+
+/** One hour at the real endpoint's 1-minute grid. */
+function hour(base: number, swing: number, phase: number, now: number): SensorPoint[] {
+	const latest = Math.floor(now / 60_000) * 60;
+	return Array.from({ length: 61 }, (_, index) => {
+		const ts = latest - (60 - index) * 60;
+		return { ts, value: Math.round((base + swing * Math.sin(ts / 420 + phase)) * 10) / 10 };
+	});
+}
+
+function hostSensors(): HostSensorsResponse {
+	const now = Date.now();
+	const sensors = (name: string, address: string, base: number, phase: number): SensorHost => {
+		const series = hour(base, 4, phase, now);
+		const value = series.at(-1)!.value;
+		const reading = (chip: string, sensor: string, label: string | null, degrees: number | null, cpu_package = false) => ({ chip, chip_id: `sample_${chip}_0`, sensor, label, value: degrees, cpu_package });
+		return {
+			address, name, cpu: { value, packages: 1, series },
+			sensors: [reading('coretemp', 'temp1', 'Package id 0', value, true), reading('coretemp', 'temp2', 'Core 0', base - 3), reading('coretemp', 'temp3', 'Core 1', base - 5), reading('nvme', 'temp1', 'Composite', 41)],
+		};
+	};
+	const gpu = (index: number, base: number, load: number) => {
+		const temperature_series = hour(base, 3, index, now);
+		const utilization_series = hour(load, 6, index, now);
+		return { index: String(index), model: 'NVIDIA A10', temperature: temperature_series.at(-1)!.value, utilization: utilization_series.at(-1)!.value, temperature_series, utilization_series };
+	};
+	// Six allocated GPUs, as Placement reports: four measured and two in a server without a collector.
+	const guests: GpuGuest[] = [
+		{ id: 'mock-gpu-guest-a', name: 'sample-training', host: 'sample-hypervisor-gpu', status: 'ACTIVE', gpu_count: 4, gpus: [gpu(0, 71, 90), gpu(1, 68, 88), gpu(2, 66, 85), gpu(3, 52, 20)], reason: null },
+		{ id: 'mock-gpu-guest-b', name: 'sample-notebook', host: 'sample-hypervisor-gpu', status: 'ACTIVE', gpu_count: 2, gpus: [], reason: 'no_collector' },
+	];
+	return {
+		collected_at: new Date(now).toISOString(), range_seconds: 3600, step_seconds: 60,
+		sources: { temperature: true, gpu: true, instances: true },
+		hosts: [...HOSTS.map((host, index) => sensors(host.service_host, host.host_ip, 48 + index * 6, index)), sensors('sample-controller-1', '192.0.2.31', 44, 3), sensors('sample-controller-2', '192.0.2.32', 43, 4)],
+		guests,
 	};
 }

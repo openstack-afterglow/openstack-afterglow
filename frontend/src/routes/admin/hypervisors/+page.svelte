@@ -19,6 +19,7 @@
 	import type { HostRelocationResult, RelocationProgress } from '$lib/components/admin/hypervisors/HypervisorDetailPanel.svelte';
 	import HypervisorMigrateModal from '$lib/components/admin/hypervisors/HypervisorMigrateModal.svelte';
 	import type { GpuResponse } from '$lib/types/gpu';
+	import type { HostSensorsResponse } from '$lib/types/hostSensors';
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { hasValidRemovalReview, isVerifiedRemoval } from '$lib/components/admin/hypervisors/removal';
@@ -27,6 +28,8 @@
 	let hypervisors = $state<HypervisorRow[]>([]);
 	let gpuData = $state<GpuResponse | null>(null);
 	let gpuFailed = $state(false);
+	let sensorData = $state<HostSensorsResponse | null>(null);
+	let sensorsFailed = $state(false);
 	let hasLoaded = $state(false);
 	let refreshing = $state(true);
 	let manualRefresh = $state(false);
@@ -144,6 +147,8 @@
 			hypervisors = [];
 			gpuData = null;
 			gpuFailed = false;
+			sensorData = null;
+			sensorsFailed = false;
 			hasLoaded = false;
 			listFailed = false;
 			selectedInstanceId = null;
@@ -186,6 +191,9 @@
 				(data) => { if (current()) { gpuData = data; gpuFailed = false; } },
 				// The last inventory stays, marked as a previous value; an empty one would read as "no GPUs".
 				() => { if (current()) gpuFailed = true; }),
+			api.get<HostSensorsResponse>('/api/v1/admin/host-sensors', token, projectId, { refresh: fresh }).then(
+				(data) => { if (current()) { sensorData = data; sensorsFailed = false; } },
+				() => { if (current()) sensorsFailed = true; }),
 		]);
 		if (!current()) return false;
 		refreshing = false;
@@ -198,6 +206,7 @@
 	const tooOld = (value: string | null | undefined) => Boolean(value && clock - Date.parse(value) > ALLOCATION_STALE_MS);
 	const allocationState = $derived<SourceState>(listFailed ? 'failed' : !hasLoaded ? 'loading' : tooOld(allocationAt) ? 'stale' : 'current');
 	const gpuState = $derived<SourceState>(gpuFailed ? 'failed' : !gpuData ? 'loading' : tooOld(gpuData.collected_at) ? 'stale' : gpuData.unread_hosts?.length ? 'partial' : 'current');
+	const sensorState = $derived<SourceState>(sensorsFailed ? 'failed' : !sensorData ? 'loading' : tooOld(sensorData.collected_at) ? 'stale' : Object.values(sensorData.sources).includes(false) ? 'partial' : 'current');
 	const gpuTypes = $derived(gpuData?.gpu_types ?? []);
 
 	async function loadDetail(hvId: string, reset = true): Promise<boolean> {
@@ -392,6 +401,7 @@
 		allocation: allocationState,
 		allocationKnown: hasLoaded,
 		gpu: { data: gpuData, failed: gpuFailed, state: gpuState },
+		sensors: { data: sensorData, state: sensorState },
 		observation: observations.state,
 		verified: observations.verified,
 	});
@@ -433,7 +443,7 @@
 	</PageHeader>
 	{#if removalNotice}<Alert tone="success" title={t('hypervisors.page.removal.verifiedTitle')}>{removalNotice}</Alert>{/if}
 
-	<HostSourceStrip {sources} times={{ allocation: allocationAt, gpu: gpuData?.collected_at ?? null, observation: observations.snapshot?.collected_at ?? null }} snapshot={observations.snapshot} paused={!ar.active} />
+	<HostSourceStrip {sources} times={{ allocation: allocationAt, gpu: gpuData?.collected_at ?? null, observation: observations.snapshot?.collected_at ?? null, sensors: sensorData?.collected_at ?? null }} snapshot={observations.snapshot} paused={!ar.active} />
 	<!-- One line that scrolls sideways: GPU models that arrive later must not push the table down. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div class="gpu-totals" role="group" aria-label={t('hostTable.gpuTotals')} tabindex="0">
@@ -451,6 +461,7 @@
 			<p>{t('hostTable.explain')}</p>
 			<p>{t('hostHealth.evidence')}</p>
 			<p>{t('hostHealth.trendNote')}</p>
+			<p>{t('hostSensors.help')}</p>
 			<p>{t('hostHealth.cadence')}</p>
 		</div>
 	</details>

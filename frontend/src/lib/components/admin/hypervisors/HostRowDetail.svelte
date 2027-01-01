@@ -7,6 +7,7 @@
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import HostMetricCell from './HostMetricCell.svelte';
+	import HostSensorDetail from './HostSensorDetail.svelte';
 	import { observationTime } from './observationTime';
 	import { allocated, gpuFor, sendsHeartbeat, type HostRow, type HostSources } from './hostInventory';
 
@@ -80,6 +81,7 @@
 			{:else}<p>{t('hostHealth.unmeasured')}</p>{/if}
 		</section>
 	</div>
+	<HostSensorDetail {row} {sources} />
 	<p>{t('hostHealth.evidence')}</p>
 </div>
 
