@@ -144,7 +144,7 @@
 	"error.gpu_reservation_already_started": "শুরু হওয়া রিজার্ভেশন বাতিল করা যায় না। আগে শেষ করুন বিকল্প ব্যবহার করুন।",
 	"error.gpu_reservation_start_must_be_future": "শুরুর সময় ভবিষ্যতে হতে হবে।",
 	"error.gpu_reservation_start_too_far": "শুরুর সময় ১৪ দিনের মধ্যে হতে হবে।",
-	"error.gpu_reservation_time_step_invalid": "শুরু ও শেষ ১৫ মিনিটের ধাপে হতে হবে এবং অন্তত ১৫ মিনিটের ব্যবধান থাকতে হবে।",
+	"error.gpu_reservation_time_step_invalid": "শুরু ও শেষ ৫ মিনিটের ধাপে হতে হবে এবং অন্তত ৫ মিনিটের ব্যবধান থাকতে হবে।",
 	"error.gpu_reservation_project_write_required": "রিজার্ভ করতে এই প্রকল্পে লেখার অনুমতি লাগবে।",
 	"error.gpu_reservation_storage_unavailable": "রিজার্ভেশন সংরক্ষণ এখন অনুপলব্ধ। একটু পরে আবার চেষ্টা করুন।",
 	"error.gpu_reservation_policy_unavailable": "GPU নীতি যাচাই করা যায়নি, তাই রিজার্ভেশন হয়নি। একটু পরে আবার চেষ্টা করুন।",

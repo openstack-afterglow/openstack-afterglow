@@ -144,7 +144,7 @@
 	"error.gpu_reservation_already_started": "Uhifadhi uliokwisha kuanza hauwezi kughairiwa. Tumia kumaliza mapema.",
 	"error.gpu_reservation_start_must_be_future": "Wakati wa kuanza lazima uwe wa baadaye.",
 	"error.gpu_reservation_start_too_far": "Wakati wa kuanza lazima uwe ndani ya siku 14.",
-	"error.gpu_reservation_time_step_invalid": "Mwanzo na mwisho lazima ziwe kwa hatua za dakika 15, na zitofautiane angalau dakika 15.",
+	"error.gpu_reservation_time_step_invalid": "Mwanzo na mwisho lazima ziwe kwa hatua za dakika 5, na zitofautiane angalau dakika 5.",
 	"error.gpu_reservation_project_write_required": "Unahitaji ruhusa ya kuandika katika mradi huu ili kuhifadhi.",
 	"error.gpu_reservation_storage_unavailable": "Hifadhi ya uhifadhi haipatikani. Jaribu tena baadaye.",
 	"error.gpu_reservation_policy_unavailable": "Sera ya GPU haikuweza kukaguliwa, kwa hiyo uhifadhi haukufanyika. Jaribu tena baadaye.",

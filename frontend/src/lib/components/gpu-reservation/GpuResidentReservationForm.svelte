@@ -17,8 +17,8 @@
 	import type { GpuReservation, GpuSshKey, ResidentInstance } from '$lib/types/gpuReservation';
 	import type { Keypair } from '$lib/types/keypair';
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
-	import { nextQuarterHour,
-		HOUR_MS, MAX_HORIZON_MS, MAX_RESERVATION_MS, ceilQuarterHour, floorQuarterHour, isValidSshPublicKey, sshPort, onQuarterHour, quarterHourInvalid, snapLocalQuarterHour,
+	import { suggestedStart,
+		HOUR_MS, MAX_HORIZON_MS, MAX_RESERVATION_MS, RESERVATION_STEP_MS, ceilToStep, floorToStep, isValidSshPublicKey, sshPort, onReservationStep, reservationStepInvalid, snapLocalToStep,
 		residentMutationLevel, residentWindowConflict, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
 	import { fromLocalDateTime, toLocalDateTime } from '$lib/utils/instanceUsage';
@@ -115,10 +115,10 @@
 	const chosen = $derived(residents.find((row) => row.resident_id === residentId));
 	const startUnchanged = $derived(Boolean(editing && Date.parse(editing.starts_at) === start));
 	const earliestStart = $derived(needsLead(chosen) && !startUnchanged ? Math.ceil((now + leadMinutes * 60_000) / 60_000) * 60_000 : now);
-	const minStart = $derived(ceilQuarterHour(earliestStart));
+	const minStart = $derived(ceilToStep(earliestStart));
 	// An older booking off the grid must not be refused by the browser while its time stays as it is.
-	const startStep = $derived(startUnchanged && !onQuarterHour(start) ? 'any' : 900);
-	const endStep = $derived(Boolean(editing && Date.parse(editing.ends_at) === end) && !onQuarterHour(end) ? 'any' : 900);
+	const startStep = $derived(startUnchanged && !onReservationStep(start) ? 'any' : RESERVATION_STEP_MS / 1000);
+	const endStep = $derived(Boolean(editing && Date.parse(editing.ends_at) === end) && !onReservationStep(end) ? 'any' : RESERVATION_STEP_MS / 1000);
 	const candidateWindows = $derived(new Map(residents.flatMap((row) => {
 		if (row.status === 'removing' || periodError(now)) return [];
 		const from = automaticWindow && row.resident_id !== residentId ? defaultStart(row) : start;
@@ -135,7 +135,7 @@
 	function defaultStart(row?: ResidentInstance) {
 		const from = Date.parse(initial.start);
 		const earliest = now + leadMinutes * 60_000;
-		return needsLead(row) && from < earliest ? nextQuarterHour(earliest).getTime() : from;
+		return needsLead(row) && from < earliest ? suggestedStart(earliest).getTime() : from;
 	}
 
 	/** Adjust suggested times only, preserving the duration and any explicit calendar selection. */
@@ -164,8 +164,8 @@
 		}
 	});
 	const blocked = $derived(loading || saving);
-	const endMax = $derived(Number.isFinite(start) ? toLocalDateTime(new Date(floorQuarterHour(start + MAX_RESERVATION_MS)).toISOString()) : undefined);
-	const endMin = $derived(Number.isFinite(start) ? toLocalDateTime(new Date(ceilQuarterHour(start + 1)).toISOString()) : undefined);
+	const endMax = $derived(Number.isFinite(start) ? toLocalDateTime(new Date(floorToStep(start + MAX_RESERVATION_MS)).toISOString()) : undefined);
+	const endMin = $derived(Number.isFinite(start) ? toLocalDateTime(new Date(ceilToStep(start + 1)).toISOString()) : undefined);
 	const validationKey = $derived(windowError(now));
 	const keyChoices = $derived(keyOptions(keypairs, registeredKeys));
 	const keySource = $derived(chosenKeySource === 'github' || chosenKeySource === 'paste' ? chosenKeySource : keyChoices.length ? 'mine' : 'paste');
@@ -186,7 +186,7 @@
 		if (end - start > MAX_RESERVATION_MS) return 'reserve.maxDuration';
 		if (start < Math.floor(at / 60_000) * 60_000) return 'error.gpu_reservation_start_must_be_future';
 		if (start > at + MAX_HORIZON_MS) return 'error.gpu_reservation_start_too_far';
-		if (quarterHourInvalid(start, end, editing)) return 'error.gpu_reservation_time_step_invalid';
+		if (reservationStepInvalid(start, end, editing)) return 'error.gpu_reservation_time_step_invalid';
 		return null;
 	}
 
@@ -319,13 +319,13 @@
 			<div class="grid gap-4 sm:grid-cols-2">
 				<Field label={t('reserve.start')} for="gpu-resident-start" required={editable}>
 					<input id="gpu-resident-start" type="datetime-local" bind:value={startsLocal} oninput={() => { automaticWindow = false; }} class="booking-time"
-						step={startStep} onblur={() => { if (startStep !== 'any') startsLocal = snapLocalQuarterHour(startsLocal); }}
-						min={toLocalDateTime(new Date(minStart).toISOString())} max={toLocalDateTime(new Date(floorQuarterHour(now + MAX_HORIZON_MS)).toISOString())}
+						step={startStep} onblur={() => { if (startStep !== 'any') startsLocal = snapLocalToStep(startsLocal); }}
+						min={toLocalDateTime(new Date(minStart).toISOString())} max={toLocalDateTime(new Date(floorToStep(now + MAX_HORIZON_MS)).toISOString())}
 						aria-describedby={editable && validationKey ? 'gpu-resident-window-error' : undefined} disabled={!editable || blocked} />
 				</Field>
 				<Field label={t('reserve.end')} for="gpu-resident-end" required={editable}>
 					<input id="gpu-resident-end" type="datetime-local" bind:value={endsLocal} oninput={() => { automaticWindow = false; }} class="booking-time"
-						step={endStep} onblur={() => { if (endStep !== 'any') endsLocal = snapLocalQuarterHour(endsLocal); }}
+						step={endStep} onblur={() => { if (endStep !== 'any') endsLocal = snapLocalToStep(endsLocal); }}
 						min={endMin} max={endMax}
 						aria-describedby={editable && validationKey ? 'gpu-resident-window-error' : undefined} disabled={!editable || blocked} />
 				</Field>

@@ -16,7 +16,7 @@
 	import type { GpuReservation, HistoryLane, HistoryMetricKey, ResidentInstance } from '$lib/types/gpuReservation';
 	import type { FlavorOption } from '$lib/types/flavor';
 	import {
-		HOUR_MS, MAX_HORIZON_MS, QUARTER_HOUR_MS, defaultResidentSelection, residentWindowConflict, residentWindowTaken, selectResidentWindow,
+		HOUR_MS, MAX_HORIZON_MS, RESERVATION_STEP_MS, defaultResidentSelection, residentWindowConflict, residentWindowTaken, selectResidentWindow,
 		statusHoldsResidentWindow, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
 	import { compareHardware, HARDWARE_SORT_KEYS, type HardwareSortKey, vramSortValues, formatPercent, gpuIndexes, matchesTimelineSpec, timelineHourWidth, timelineTickSize, timelineZoomStart, timelineHistoryResolution, clampTimelineZoom, MAX_TIMELINE_ZOOM, MIN_TIMELINE_ZOOM, timelineTicks, blockWidths, MIN_BLOCK_PX, hiddenLead } from '$lib/utils/gpuTimeline';
@@ -91,8 +91,9 @@
 	/** Room beyond the first and the last moment, where the axis says why it ends. */
 	const EDGE = 144;
 	const DAY_MS = 24 * HOUR_MS;
-	/** From this width of an hour, a quarter is wide enough (20px) for its own faint guide. */
-	const QUARTER_GUIDE_HOUR_PX = 80;
+	/** Faint guides between the hours: the finest of these that stays 20px wide or more. */
+	const GUIDE_MINUTES = [RESERVATION_STEP_MS / 60_000, 15];
+	const GUIDE_MIN_PX = 20;
 	const HOLD_MS = 450;
 	const HOLD_SLIP_PX = 10;
 
@@ -131,6 +132,7 @@
 	let mobileZoom = $state(1);
 	const zoom = $derived(mobile ? mobileZoom : desktopZoom);
 	const hourWidth = $derived(baseHourWidth * zoom);
+	const guideWidth = $derived(GUIDE_MINUTES.map((minutes) => hourWidth * minutes / 60).find((width) => width >= GUIDE_MIN_PX));
 	const scale = $derived(hourWidth / HOUR_MS);
 	let zoomStart: number | null = null;
 	const tickSize = $derived(timelineTickSize(hourWidth));
@@ -462,7 +464,7 @@
 		if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > HOLD_SLIP_PX) endHold();
 		if (!drag) {
 			if (event.pointerType === 'touch') return;
-			const at = Math.floor(trackTime(event.currentTarget, event.clientX) / QUARTER_HOUR_MS) * QUARTER_HOUR_MS;
+			const at = Math.floor(trackTime(event.currentTarget, event.clientX) / RESERVATION_STEP_MS) * RESERVATION_STEP_MS;
 			preview = {
 				...target,
 				at,
@@ -473,8 +475,8 @@
 		}
 		if (event.pointerId !== drag.id) return;
 		const at = trackTime(event.currentTarget, event.clientX);
-		const earliest = Math.ceil(Date.now() / QUARTER_HOUR_MS);
-		const slot = (time: number) => Math.max(earliest, Math.round(time / QUARTER_HOUR_MS));
+		const earliest = Math.ceil(Date.now() / RESERVATION_STEP_MS);
+		const slot = (time: number) => Math.max(earliest, Math.round(time / RESERVATION_STEP_MS));
 		drag.selection = Math.abs(drag.anchorX - event.clientX) >= 8 && slot(at) !== slot(drag.anchor)
 			? selectResidentWindow(drag.anchor, at, Date.now(), true) : null;
 	}
@@ -661,9 +663,9 @@
 				</div>
 				<div class="backdrop" aria-hidden="true">
 					<span class="track-edge" style:left="0" style:width="{EDGE}px"></span>
-					{#if hourWidth >= QUARTER_GUIDE_HOUR_PX}
+					{#if guideWidth}
 						{@const from = Math.floor(drawnFrom / HOUR_MS) * HOUR_MS}
-						<span class="track-quarters" style:left="{x(from)}px" style:width="{(drawnTo - from) * scale}px" style:background-size="{hourWidth / 4}px 100%"></span>
+						<span class="track-guides" style:left="{x(from)}px" style:width="{(drawnTo - from) * scale}px" style:background-size="{guideWidth}px 100%"></span>
 					{/if}
 					{#each ticks as item (item.at)}<span class="track-line" class:track-major={item.major} style:left="{x(item.at)}px"></span>{/each}
 					<span class="track-future" style:left="{x(now)}px" style:right="{EDGE}px"></span>
@@ -962,7 +964,7 @@
 	.foreground { z-index: 2; }
 	.backdrop > *, .foreground > * { position: absolute; top: 0; bottom: 0; }
 	.track-line { width: 1px; background: color-mix(in oklab, var(--color-line) 70%, transparent); }
-	.track-quarters { background-image: linear-gradient(90deg, color-mix(in oklab, var(--color-line) 40%, transparent) 1px, transparent 1px); background-repeat: repeat-x; }
+	.track-guides { background-image: linear-gradient(90deg, color-mix(in oklab, var(--color-line) 40%, transparent) 1px, transparent 1px); background-repeat: repeat-x; }
 	.track-major { background: var(--color-line-2); }
 	.track-future { background: color-mix(in oklab, var(--color-surface-sunken) 55%, transparent); }
 	.track-edge { background: repeating-linear-gradient(135deg, var(--color-surface-sunken) 0 0.375rem, var(--color-line) 0.375rem 0.4375rem); }

@@ -55,7 +55,7 @@
 	import { t as tw } from '$lib/i18n/ns/vm-wizard';
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
 	import {
-		MAX_HORIZON_MS, MAX_RESERVATION_MS, canExtend, endsSoon, defaultResidentSelection, nextQuarterHour, reservationWindowInvalid, residentMutationLevel,
+		MAX_HORIZON_MS, MAX_RESERVATION_MS, RESERVATION_STEP_MS, canExtend, endsSoon, defaultResidentSelection, suggestedStart, reservationWindowInvalid, residentMutationLevel,
 		type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
 	import { bookingGpuLabels, bookingHistoryWindows, timelineHistoryResolution } from '$lib/utils/gpuTimeline';
@@ -136,7 +136,7 @@
 	}
 
 	// Only the form for instances created per booking uses this, and those are non-resident.
-	const firstStart = nextQuarterHour(Date.now() + 30 * 60_000);
+	const firstStart = suggestedStart(Date.now() + 30 * 60_000);
 	const firstEnd = new Date(firstStart.getTime() + 60 * 60 * 1000);
 	const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const HISTORY_DAYS = 120;
@@ -645,7 +645,7 @@
 		accessMode = keypairs.length && remembered?.source !== 'github' ? 'key' : 'github';
 		keyName = keypair?.name ?? keypairs[0]?.name ?? '';
 		githubUsername = remembered?.githubUsername ?? '';
-		const start = nextQuarterHour(Date.now() + leadMinutes * 60_000);
+		const start = suggestedStart(Date.now() + leadMinutes * 60_000);
 		startsLocal = toLocalDateTime(start.toISOString());
 		endsLocal = toLocalDateTime(new Date(start.getTime() + 60 * 60 * 1000).toISOString());
 	}
@@ -1126,10 +1126,10 @@
 
 					<div class="grid gap-5 xl:grid-cols-2">
 						<Field label={t('gpuReservation.start')} for="gpu-reservation-start" required>
-							<DateTimePicker id="gpu-reservation-start" minuteStep={15} value={startsLocal} min={toLocalDateTime(new Date(legacyMin).toISOString())} max={startMax} onchange={(value) => startsLocal = value} ariaLabel={t('gpuReservation.start')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
+							<DateTimePicker id="gpu-reservation-start" minuteStep={RESERVATION_STEP_MS / 60_000} value={startsLocal} min={toLocalDateTime(new Date(legacyMin).toISOString())} max={startMax} onchange={(value) => startsLocal = value} ariaLabel={t('gpuReservation.start')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
 						</Field>
 						<Field label={t('gpuReservation.end')} for="gpu-reservation-end" required>
-							<DateTimePicker id="gpu-reservation-end" minuteStep={15} value={endsLocal} min={startsLocal} max={endMax} onchange={(value) => endsLocal = value} ariaLabel={t('gpuReservation.end')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
+							<DateTimePicker id="gpu-reservation-end" minuteStep={RESERVATION_STEP_MS / 60_000} value={endsLocal} min={startsLocal} max={endMax} onchange={(value) => endsLocal = value} ariaLabel={t('gpuReservation.end')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
 						</Field>
 					</div>
 					{#if windowInvalid}<p id="gpu-reservation-window-error" role="alert" class="text-sm text-state-danger-text">{t('gpuReservation.durationError')}</p>{/if}

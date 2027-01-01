@@ -41,7 +41,7 @@ import GpuResidentReservationForm from '../GpuResidentReservationForm.svelte';
 import GpuResidentTimeline from '../GpuResidentTimeline.svelte';
 import GpuSshKeysDialog from '../GpuSshKeysDialog.svelte';
 
-const NOW = Math.floor(Date.now() / 900_000) * 900_000;
+const NOW = Math.floor(Date.now() / 300_000) * 300_000;
 const HOUR = 3_600_000;
 const iso = (offset: number) => new Date(NOW + offset).toISOString();
 
@@ -149,14 +149,14 @@ describe('GpuResidentTimeline', () => {
 	it('draws short back-to-back bookings at their exact width and widens only one with room', () => {
 		localStorage.setItem('afterglow.calendar.zoom.dense', '0.2');
 		try {
-			const quarter = HOUR / 4;
+			const step = HOUR / 12;
 			mount({
 				zoomUser: 'dense',
-				reservations: [4, 5, 40].map((slot) => reservation({
-					reservation_id: `q-${slot}`, starts_at: iso(slot * quarter), ends_at: iso((slot + 1) * quarter), status: 'reserved',
+				reservations: [12, 13, 120].map((slot) => reservation({
+					reservation_id: `q-${slot}`, starts_at: iso(slot * step), ends_at: iso((slot + 1) * step), status: 'reserved',
 				})),
 			});
-			const exact = timelineHourWidth(window.innerWidth - 570) * 0.2 / 4;
+			const exact = timelineHourWidth(window.innerWidth - 570) * 0.2 / 12;
 			const widths = blocks().map((block) => parseFloat(block.style.width));
 			expect(widths[0]).toBeCloseTo(exact, 3);
 			expect(parseFloat(blocks()[0].style.left) + widths[0]).toBeCloseTo(parseFloat(blocks()[1].style.left), 3);
@@ -166,6 +166,18 @@ describe('GpuResidentTimeline', () => {
 			expect(blocks()[0].getAttribute('aria-label')).toBeTruthy();
 		} finally {
 			localStorage.removeItem('afterglow.calendar.zoom.dense');
+		}
+	});
+
+	it.each([['1', 0], ['2', 4], ['6', 12]])('draws at zoom %s only guides with room (%i per hour)', (zoom, perHour) => {
+		localStorage.setItem('afterglow.calendar.zoom.guides', zoom);
+		try {
+			mount({ zoomUser: 'guides' });
+			const guides = document.querySelector<HTMLElement>('.track-guides');
+			if (!perHour) return expect(guides).toBeNull();
+			expect(parseFloat(guides!.style.backgroundSize)).toBeCloseTo(timelineHourWidth(window.innerWidth - 570) * Number(zoom) / perHour, 3);
+		} finally {
+			localStorage.removeItem('afterglow.calendar.zoom.guides');
 		}
 	});
 
@@ -373,14 +385,14 @@ describe('GpuResidentTimeline', () => {
 		expect(props.onregister).toHaveBeenLastCalledWith('lane-1', { ...defaultResidentSelection(NOW), gpuIndices: [1] });
 	});
 
-	it('opens the default next-quarter window without pointing at a time', async () => {
+	it('opens the default near window without pointing at a time', async () => {
 		mount({
 			onregister: (residentId: string) => openBooking(null, { ...defaultResidentSelection(NOW), residentId }),
 		});
 		await fireEvent.click(screen.getByRole('button', { name: t('reserve.title') }));
 		expect(screen.getByRole('dialog', { name: t('reserve.title') })).toBeTruthy();
 		const start = new Date(startInput().value);
-		expect(start.getMinutes() % 15).toBe(0);
+		expect(start.getMinutes() % 5).toBe(0);
 		expect(start.getTime()).toBeGreaterThan(NOW);
 		expect(new Date(endInput().value).getTime() - start.getTime()).toBe(24 * HOUR);
 	});
