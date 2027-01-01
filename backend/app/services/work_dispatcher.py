@@ -19,7 +19,7 @@ import secrets
 import socket
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar
 
@@ -667,8 +667,76 @@ def worker_experience_scope(context, operation_id=None):
             lease.experience_context, lease.experience_operation_id = previous
 
 
+class _Deadline:
+    """Shared by one piece of work and the tasks it starts. ``busy`` counts what must not be cancelled."""
+
+    __slots__ = ("busy", "overdue")
+
+    def __init__(self):
+        self.busy = 0
+        self.overdue = False
+
+
+_current_deadline: ContextVar[_Deadline | None] = ContextVar("background_work_deadline", default=None)
+
+
+@contextmanager
+def _uninterrupted():
+    """Cancelling an SDK call or a fence check gives up the lease of the whole role, so a deadline waits for them."""
+    deadline = _current_deadline.get()
+    if deadline is None:
+        yield
+        return
+    deadline.busy += 1
+    try:
+        yield
+    finally:
+        deadline.busy -= 1
+
+
+def _refuse_overdue() -> None:
+    deadline = _current_deadline.get()
+    if deadline is not None and deadline.overdue:
+        raise asyncio.CancelledError
+
+
+async def run_within[T](seconds: float, work: Coroutine[object, object, T], *, grace: float = 5.0) -> T:
+    """Run one part of a role for a limited time; raise TimeoutError only after it has really ended.
+
+    An SDK call that has started is never abandoned or cancelled: it ends by its own timeout, and no further one
+    starts. Anything else is cancelled, again after ``grace`` when its cleanup hangs too. The role keeps its lease.
+    """
+    deadline = _Deadline()
+    token = _current_deadline.set(deadline)
+    try:
+        task = asyncio.create_task(work)
+    finally:
+        _current_deadline.reset(token)
+    wait = seconds
+    try:
+        while not (await asyncio.wait({task}, timeout=wait))[0]:
+            deadline.overdue = True
+            if deadline.busy:
+                wait = min(grace, 1.0)
+            else:
+                task.cancel()
+                wait = grace
+    except BaseException:
+        task.cancel()
+        await drain_task(task)
+        raise
+    if deadline.overdue and task.cancelled():
+        raise TimeoutError
+    return task.result()
+
+
 async def checkpoint() -> None:
     """Fence new work, including cancellation deferred to deliver a completed ID."""
+    with _uninterrupted():
+        await _checkpoint()
+
+
+async def _checkpoint() -> None:
     if current_effective_deadline() == -math.inf:
         # A shielded diagnostic can hold an anyio scope's level cancellation until
         # its owner resumes; deliver it before another SDK mutation can start.
@@ -714,6 +782,12 @@ def _invoke(fn, args, kwargs):
 
 
 async def _run_sync(fn, args, kwargs, *, stage, experience=None):
+    _refuse_overdue()
+    with _uninterrupted():
+        return await _run_fenced(fn, args, kwargs, stage=stage, experience=experience)
+
+
+async def _run_fenced(fn, args, kwargs, *, stage, experience):
     from app.services.experience_context import (
         capture_experience_context,
         emit_experience,
@@ -827,16 +901,23 @@ async def run_native(fn, *args, experience=None, **kwargs):
 
 async def close_connection(conn) -> None:
     """Always close and drain, including after fence loss or cancellation."""
-    operation = asyncio.create_task(asyncio.to_thread(conn.close))
-    try:
-        await asyncio.shield(operation)
-    except asyncio.CancelledError:
-        await drain_task(operation)
-        raise
+    with _uninterrupted():
+        operation = asyncio.create_task(asyncio.to_thread(conn.close))
+        try:
+            await asyncio.shield(operation)
+        except asyncio.CancelledError:
+            await drain_task(operation)
+            raise
 
 
 async def open_connection(factory, *args, **kwargs):
     """Fence SDK acquisition and close any result not transferred to the caller."""
+    _refuse_overdue()
+    with _uninterrupted():
+        return await _open_connection(factory, args, kwargs)
+
+
+async def _open_connection(factory, args, kwargs):
     await checkpoint()
     operation = asyncio.create_task(asyncio.to_thread(_invoke, factory, args, kwargs))
     conn = None
