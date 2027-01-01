@@ -54,6 +54,8 @@
 <style>
 	.toggle-group {
 		display: inline-flex;
+		flex: none;
+		max-width: 100%;
 		align-items: center;
 		gap: 0.25rem;
 		padding: 0;
@@ -73,6 +75,7 @@
 		color: var(--color-ink-2);
 		font-weight: 500;
 		min-height: var(--control-height);
+		white-space: nowrap;
 		cursor: pointer;
 		transition: background var(--motion-duration-fast) var(--motion-ease-standard), color var(--motion-duration-fast) var(--motion-ease-standard), box-shadow var(--motion-duration-fast) var(--motion-ease-standard);
 	}

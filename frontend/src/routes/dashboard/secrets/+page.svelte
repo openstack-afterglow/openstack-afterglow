@@ -520,11 +520,11 @@
 				onManualRefresh={forceRefresh}
 			/>
 			{#if activeTab === 'secrets'}
-				<button data-tour="secrets-create-open" onclick={() => showCreateSecret = true} class="bg-surface-selected hover:bg-surface-selected text-ink-0 text-sm font-medium px-4 py-2 rounded-lg transition-colors">{t('secrets.actions.createSecret')}</button>
+				<Button dataTour="secrets-create-open" onclick={() => showCreateSecret = true}>{t('secrets.actions.createSecret')}</Button>
 			{:else if activeTab === 'containers'}
-				<button onclick={() => showCreateContainer = true} class="bg-surface-selected hover:bg-surface-selected text-ink-0 text-sm font-medium px-4 py-2 rounded-lg transition-colors">{t('secrets.actions.createContainer')}</button>
+				<Button onclick={() => showCreateContainer = true}>{t('secrets.actions.createContainer')}</Button>
 			{:else if activeTab === 'orders'}
-				<button onclick={() => showCreateOrder = true} class="bg-surface-selected hover:bg-surface-selected text-ink-0 text-sm font-medium px-4 py-2 rounded-lg transition-colors">{t('secrets.actions.createOrder')}</button>
+				<Button onclick={() => showCreateOrder = true}>{t('secrets.actions.createOrder')}</Button>
 			{/if}
 		{/snippet}
 	</PageHeader>

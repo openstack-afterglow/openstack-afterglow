@@ -95,6 +95,7 @@
 	"stepProgress.pending": "Pending",
 	"stepProgress.failed": "Failed",
 	"actionMenu.label": "Resource actions",
+	"actionMenu.more": "More",
 	"actionMenu.options": "{label} options",
 	"beta.description": "Turn on this beta feature in account settings to use it.",
 	"beta.openSettings": "Go to beta settings",

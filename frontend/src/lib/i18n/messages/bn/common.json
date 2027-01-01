@@ -95,6 +95,7 @@
 	"stepProgress.pending": "অপেক্ষমাণ",
 	"stepProgress.failed": "ব্যর্থ",
 	"actionMenu.label": "রিসোর্সের কাজের মেনু",
+	"actionMenu.more": "আরও",
 	"actionMenu.options": "{label}-এর বিকল্পসমূহ",
 	"beta.description": "এই বেটা ফিচারটি ব্যবহার করতে অ্যাকাউন্ট সেটিংসে এটি চালু করুন।",
 	"beta.openSettings": "বেটা সেটিংসে যান",

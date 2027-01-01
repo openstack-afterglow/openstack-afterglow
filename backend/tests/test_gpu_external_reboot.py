@@ -481,7 +481,7 @@ async def test_the_whole_life_of_a_server_sends_no_restart(lab, guest):  # noqa:
 
 @pytest.fixture(autouse=True)
 def _any_minute(monkeypatch):
-    """The booking starts "now"; the quarter-hour grid is tested in test_gpu_reservation_quarter_hour."""
+    """The booking starts "now"; the 5-minute grid is tested in test_gpu_reservation_step."""
     from app.services import gpu_reservations
 
     monkeypatch.setattr(gpu_reservations, "require_step", lambda *_: None)

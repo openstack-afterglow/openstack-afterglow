@@ -23,6 +23,16 @@ Rules 6–8 animate with the motion tokens; `prefers-reduced-motion` removes all
 
 Shared implementation owners: `PageShell`/`PageHeader`/`Tabs`/`ResourceToolbar` (rules 1–2), `ConsoleNavigation` (rules 6 and 8), `SlidePanel`/`SlideOver` with `lib/utils/insetPanel.ts` (rule 7).
 
+## Page header and toolbar controls
+
+Binding for every page header, `ResourceToolbar` and page-specific toolbar (owners: `PageHeader`, `ResourceToolbar`, `OverflowMenu`, `ActionMenu`).
+
+- **Never scroll, clip or break a label.** A header or toolbar has no `overflow: auto`. Every control keeps its text on one line and keeps its own width; a search field never gets narrower than 11rem. When a row is full, whole controls fold into the menu or wrap to the next row.
+- **One height, one shape.** Controls in one row share `--control-height` (`--control-touch-height` on phones and coarse pointers) and the shared `Button`, `SelectInput`, `TextInput`, `ToggleGroup` styles. No pill-shaped or hand-styled button among them.
+- **One menu for the rest.** Visible: what people use on every visit, the primary action, refresh. View settings, personal settings (SSH keys), help, rarely used actions and a refresh interval that does not fit go into the single `OverflowMenu` (더보기) at the end of the row; in `PageHeader` pass the `overflow` snippet. A count that belongs to an action is a badge inside its button, with the full sentence as its description.
+- **The container decides.** A toolbar that folds progressively is an inline-size query container; the same control appears in the menu at exactly the width where it leaves the row, so nothing becomes unreachable. Do not use the window width for this.
+- **Tutorials.** A control that a tutorial step points at stays in the row at every width. The tutorial start button stays beside the primary action, except in the GPU schedule toolbar and for a page's second tutorial, where it is in the menu.
+
 ## Product character & authority
 
 Afterglow is a dark-first cloud operations console: neutral graphite surfaces support dense operational work, warm orange identifies the single highest-priority affirmative action, and blue/purple remain reserved for data and semantic information. Light mode remaps the same semantic hierarchy; it is not a separate brand.
@@ -712,7 +722,7 @@ Public kinetic artwork may use the shared `motion-assemble` keyframe: an opaque 
 
 Credential management composes the existing PageShell, TableShell, Field, Modal, Alert and Button primitives. Application issuance names its fixed current user/project and selectable delegated roles; one-time secret and explicitly opened user blob never remain visible after closing or authority change. Destructive revocation requires confirmation. Provider denial, directory failure and empty results remain distinct.
 
-Hypervisor mini-graphs show measured node exporter CPU, memory, filesystem and RX/TX history beside timestamped backend reachability and Nova heartbeat; they never turn missing samples into zero. Infrastructure observation uses one radial workspace and one node/edge inspector, not separate network and peer maps. Controllers anchor the center, compute/storage occupy stable outer groups, and observed switches/ports and diagnostic nodes retain their own identities. The center is layout, not evidence that controllers route or carry every flow. Inventory, exporter reachability, heartbeat, NIC counters, directed host flows, LLDP, neighbor/route, directed TCP checks and outbound traceroute remain independent evidence.
+Hypervisor temperature and GPU columns follow the same cell shape (value, 22px trend): the CPU package is the only temperature headline, a GPU cell pairs the highest temperature with the average utilization and counts measured against allocated GPUs, and a GPU nobody can read shows its reason in words, never a zero or a dash. Hypervisor mini-graphs show measured node exporter CPU, memory, filesystem and RX/TX history beside timestamped backend reachability and Nova heartbeat; they never turn missing samples into zero. Infrastructure observation uses one radial workspace and one node/edge inspector, not separate network and peer maps. Controllers anchor the center, compute/storage occupy stable outer groups, and observed switches/ports and diagnostic nodes retain their own identities. The center is layout, not evidence that controllers route or carry every flow. Inventory, exporter reachability, heartbeat, NIC counters, directed host flows, LLDP, neighbor/route, directed TCP checks and outbound traceroute remain independent evidence.
 
 The flow and physical layers start visible; route, TCP probe and trace layers are opt-in overlays in the same viewport. A directed host edge is a `linux_skb_header_counter` observation: prefer fresh sender egress, otherwise fresh receiver ingress, explicitly label receiver-only evidence, and retain both endpoint families in the inspector. Distinct NICs stay separate; never sum sender plus receiver, interfaces, host flow plus NIC totals, or switch counters. Linux skb packets/bytes depend on GRO/GSO, offload and the selected observation point; they are not physical wire packet counts. Physical-link RX/TX comes from one qualified switch port's own `snmp_if_mib` measurement, not host totals; RX points into that port and TX away from it. An unresolved LLDP port, bond, bridge, virtual or unknown-physical join may retain diagnostic evidence, but cannot become a measured cable. Switch-to-port membership lines mean containment, not traffic.
 
@@ -937,7 +947,7 @@ Two owner-requested behaviors. They add to the Motion rules above and are the on
 
 ### HPC reservation clock
 
-The schedule toolbar shows compact, tabular server time with an explicit UTC suffix. The desktop toolbar stays on one row (it can scroll horizontally if localized controls need more room); on mobile, the clock sits beside the schedule title. The skew notice is outside the toolbar and is announced politely; the clock itself is not a live region.
+The schedule toolbar shows compact, tabular server time with an explicit UTC suffix. On mobile, the clock sits beside the schedule title. The skew notice is outside the toolbar and is announced politely; the clock itself is not a live region.
 
 ## Docs pages
 

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { formatNumber, formatStorage } from '$lib/utils/format';
 	import type { GpuDevice } from '$lib/types/gpu';
@@ -9,15 +8,9 @@
 	import RichText from '$lib/i18n/RichText.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
 	import TextInput from '$lib/components/ui/TextInput.svelte';
-	import StatusChip from '$lib/components/ui/StatusChip.svelte';
 	import HypervisorRemovalReview from './HypervisorRemovalReview.svelte';
 	import type { RemovalInspection, RemovalApproval, RemovalResult } from './removal';
-	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
-	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
-	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
-	import { createTableView } from '$lib/utils/tableView.svelte';
-	import { intlLocale } from '$lib/i18n/runtime.svelte';
-	import { t as tc } from '$lib/i18n/ns/common';
+	import HypervisorInstanceList, { type InstanceListState } from './HypervisorInstanceList.svelte';
 
 	export interface HypervisorDetail {
 		id: string;
@@ -150,18 +143,7 @@
 		onCheckRemoval: () => Promise<void>;
 		onRemove: (approval: RemovalApproval) => Promise<void>;
 	} = $props();
-	const serverView = createTableView<HypervisorServer>({
-		rows: () => detail?.servers ?? [],
-		locale: intlLocale,
-		columns: () => [
-			{ key: 'name', label: t('hypervisors.removal.name'), value: (server) => server.name || server.id },
-			{ key: 'id', label: t('hypervisors.removal.serverId'), value: (server) => server.id },
-			{ key: 'status', label: t('hypervisors.removal.status'), value: (server) => server.status },
-			{ key: 'domain', label: t('hypervisors.detail.domain'), value: (server) => server.domain_name || server.domain_id },
-			{ key: 'project', label: t('hypervisors.detail.project'), value: (server) => server.project_name || server.project_id || null },
-			{ key: 'flavor', label: t('hypervisors.detail.flavor'), value: (server) => server.flavor_display_name ?? (server.flavor_name || server.flavor_id || server.flavor || null) },
-		],
-	});
+	const instanceList = $state<InstanceListState>({ search: '', sort: null, filters: {} });
 
 	async function submitIntent() {
 		const current = intent;
@@ -179,17 +161,6 @@
 		lastOperationStatus = status;
 	});
 </script>
-
-{#snippet serverIdentity(server: HypervisorServer)}
-	<dl class="space-y-1 break-all text-xs text-ink-2">
-		<div><dt class="inline">{t('hypervisors.detail.domain')}: </dt><dd class="inline">{server.domain_name || server.domain_id || t('hypervisors.detail.unknownDomain')}{#if server.domain_name && server.domain_id} <span class="font-mono">({server.domain_id})</span>{/if}</dd></div>
-		<div><dt class="inline">{t('hypervisors.detail.project')}: </dt><dd class="inline">{server.project_name || server.project_id || t('hypervisors.detail.unknownOwner')}{#if server.project_name && server.project_id} <span class="font-mono">({server.project_id})</span>{/if}</dd></div>
-		<div><dt class="inline">{t('hypervisors.detail.flavor')}: </dt><dd class="inline">{server.flavor_display_name ?? (server.flavor_name || server.flavor_id || server.flavor || t('hypervisors.detail.unavailable'))}{#if server.flavor_name && server.flavor_id} <span class="font-mono">({server.flavor_id})</span>{/if}</dd></div>
-	</dl>
-	{#if server.owner_status && server.owner_status !== 'known'}
-		<p class="text-xs text-ink-2">{t(server.owner_status === 'deleted_project' ? 'hypervisors.detail.deletedProject' : server.owner_status === 'deleted_domain' ? 'hypervisors.detail.deletedDomain' : 'hypervisors.detail.unknownOwner')}</p>
-	{/if}
-{/snippet}
 
 <div class="w-full min-w-0 min-h-full bg-surface-canvas flex flex-col">
 	<div class="flex items-center justify-between px-4 py-3 border-b border-line">
@@ -388,72 +359,7 @@
 			<!-- VM 목록 -->
 				<div class="bg-surface-base border border-line rounded-xl p-4">
 					<h3 class="text-xs text-ink-2 uppercase tracking-wide mb-3">{t('hypervisors.detail.vmList', { count: detail.servers.length })}</h3>
-					{#if detail.servers.length}
-						<!-- Every VM on this host at a glance; the table below keeps filters, flavors and migration. -->
-						<ul class="mb-3 flex max-h-36 flex-wrap gap-2 overflow-auto rounded-md bg-surface-sunken p-2" data-testid="hypervisor-vm-chips" aria-label={t('hypervisors.detail.vmList', { count: detail.servers.length })}>
-							{#each detail.servers as vm (vm.id)}
-								<li class="max-w-full">
-									<button type="button" class="flex min-h-11 max-w-full flex-wrap items-center gap-2 rounded-md border border-line bg-surface-raised px-2 text-left disabled:text-ink-3"
-										disabled={!vm.project_id} onclick={() => { if (vm.project_id) onOpenDetail(vm.id, vm.project_id); }}>
-										<span class="break-all font-medium">{vm.name || vm.id}</span><span class="font-mono text-xs text-ink-2">{vm.id.slice(0, 8)}</span><StatusChip status={vm.status} />
-									</button>
-								</li>
-							{/each}
-						</ul>
-					{/if}
-					<TableControls view={serverView} class="lg:hidden" />
-					{#if serverView.rows.length === 0}<p class="py-3 text-xs text-ink-2">{detail.servers.length ? tc('table.noMatches') : t('hypervisors.removal.serversEmpty')}</p>{/if}
-					<ResponsiveTable>
-						{#snippet cards()}
-							{#each serverView.rows as s (s.id)}
-								<CompactResourceCard>
-									<div class="flex items-start justify-between gap-2"><button type="button" class="min-h-11 break-all text-left font-medium text-ink-0" disabled={!s.project_id} onclick={() => { if (s.project_id) onOpenDetail(s.id, s.project_id); }}>{s.name || s.id}</button><StatusChip status={s.status} /></div>
-									{@render serverIdentity(s)}
-									{#snippet actions()}{#if s.status === 'ACTIVE'}<Button variant="outline" size="sm" disabled={pending} onclick={() => onMigrate(s.id, s.name, 'live')}>{t('hypervisors.detail.move')}</Button>{:else if s.status === 'SHUTOFF'}<Button variant="outline" size="sm" disabled={pending} onclick={() => onMigrate(s.id, s.name, 'cold')}>{t('hypervisors.detail.move')}</Button>{/if}{/snippet}
-									{#snippet details()}<p class="break-all font-mono text-xs text-ink-2">{s.id}</p>{/snippet}
-								</CompactResourceCard>
-							{/each}
-						{/snippet}
-					<div class="min-w-0" role="table" aria-label={t('hypervisors.detail.vmList', { count: detail.servers.length })}>
-						<div role="row" class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto] items-start gap-2 border-b border-line py-2">
-							<div role="columnheader" class="min-w-0 space-y-1">
-								<TableColumnControl view={serverView} columnKey="name" />
-								<TableColumnControl view={serverView} columnKey="id" />
-								<TableColumnControl view={serverView} columnKey="flavor" />
-							</div>
-							<div role="columnheader" class="min-w-0 space-y-1">
-								<TableColumnControl view={serverView} columnKey="domain" />
-								<TableColumnControl view={serverView} columnKey="project" />
-							</div>
-							<div role="columnheader"><TableColumnControl view={serverView} columnKey="status" /></div>
-							<div role="columnheader"><span class="sr-only">{t('hypervisors.detail.move')}</span></div>
-						</div>
-						{#each serverView.rows as s (s.id)}
-							<div role="row" aria-label={`${s.name || s.id} (${s.id})`} class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto] items-start gap-2 border-b border-line/50 py-2 text-xs last:border-0">
-								<div role="cell" class="min-w-0 space-y-1 break-all text-ink-2">
-									<button type="button" disabled={!s.project_id} onclick={() => { if (s.project_id) onOpenDetail(s.id, s.project_id); }} class="min-h-11 w-full break-all text-left transition-colors hover:text-warm-text-hover">{s.name || s.id}</button>
-									<p class="font-mono">{s.id}</p>
-									<dl><div><dt>{t('hypervisors.detail.flavor')}</dt><dd>{s.flavor_display_name ?? (s.flavor_name || s.flavor_id || s.flavor || t('hypervisors.detail.unavailable'))}{#if s.flavor_name && s.flavor_id} <span class="font-mono">({s.flavor_id})</span>{/if}</dd></div></dl>
-								</div>
-								<div role="cell" class="min-w-0 space-y-1 break-all text-ink-2">
-									<dl class="space-y-1">
-										<div><dt>{t('hypervisors.detail.domain')}</dt><dd>{s.domain_name || s.domain_id || t('hypervisors.detail.unknownDomain')}{#if s.domain_name && s.domain_id} <span class="font-mono">({s.domain_id})</span>{/if}</dd></div>
-										<div><dt>{t('hypervisors.detail.project')}</dt><dd>{s.project_name || s.project_id || t('hypervisors.detail.unknownOwner')}{#if s.project_name && s.project_id} <span class="font-mono">({s.project_id})</span>{/if}</dd></div>
-									</dl>
-									{#if s.owner_status && s.owner_status !== 'known'}<p>{t(s.owner_status === 'deleted_project' ? 'hypervisors.detail.deletedProject' : s.owner_status === 'deleted_domain' ? 'hypervisors.detail.deletedDomain' : 'hypervisors.detail.unknownOwner')}</p>{/if}
-								</div>
-								<div role="cell"><StatusChip status={s.status} /></div>
-								<div role="cell">
-									{#if s.status === 'ACTIVE'}
-										<Button variant="outline" size="sm" disabled={pending} onclick={() => onMigrate(s.id, s.name, 'live')}>{t('hypervisors.detail.move')}</Button>
-									{:else if s.status === 'SHUTOFF'}
-										<Button variant="outline" size="sm" disabled={pending} onclick={() => onMigrate(s.id, s.name, 'cold')}>{t('hypervisors.detail.move')}</Button>
-									{/if}
-								</div>
-							</div>
-						{/each}
-					</div>
-					</ResponsiveTable>
+					<HypervisorInstanceList servers={detail.servers} view={instanceList} {pending} {onMigrate} {onOpenDetail} />
 				</div>
 		</div>
 	{/if}

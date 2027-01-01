@@ -281,6 +281,8 @@ const targets = {
 				"tests/test_admin_telemetry.py",
 				"tests/test_host_health.py",
 				"tests/test_host_health_config.py",
+				"tests/test_host_sensors.py",
+				"tests/test_host_providers.py",
 				"tests/test_monitoring_config.py",
 				"tests/test_host_observer.py",
 				"tests/test_infrastructure_topology.py",

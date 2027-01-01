@@ -303,6 +303,27 @@ Nova `nova-compute`와 hypervisor의 정확한 `host_ip`를 매핑하고, schedu
 
 하이퍼바이저 화면은 이 실측을 `hypervisors`·`gpu-hosts`의 할당과 호스트별 한 행으로 합칩니다. 대응 순서는 (1) `service_host`와 관측된 compute 이름, (2) 하이퍼바이저 이름, (3) `host_ip`와 관측 주소이며 대소문자만 무시합니다. 짧은 이름과 전체 도메인 이름을 추측으로 잇지 않고, 여러 하이퍼바이저가 공유하는 값은 어느 쪽에도 대응하지 않습니다. 대응하지 않는 compute 호스트는 이유와 함께 별도 행으로 남습니다. 스토리지 노드는 Nova heartbeat가 없으므로 "보고 없음"으로 표시합니다.
 
+## 호스트 온도와 GPU 실측 (`host-sensors`)
+
+UI: [하이퍼바이저](/admin/hypervisors). `GET /api/v1/admin/host-sensors`는 관리자 전용이며 `monitoring.prometheus_base_url`의 Prometheus에서만 측정값을 읽습니다. 모든 관리자가 snapshot 하나를 공유하고(`ttl_normal`, 만료 뒤 같은 시간 동안 이전 값을 응답하며 백그라운드 갱신), 한 번 수집할 때 호스트·VM 수와 무관하게 **Prometheus 쿼리 최대 11개와 Nova 서버 목록 조회 1회**를 사용합니다.
+
+응답은 `{collected_at, range_seconds:3600, step_seconds:60, sources:{temperature, gpu, instances}, hosts, guests}`입니다. `sources`가 `false`인 항목은 조회 실패이며 빈 목록을 "없음"으로 읽으면 안 됩니다. 측정 쿼리가 모두 실패하면 `503 prometheus_unavailable`입니다.
+
+- `hosts`: `instance_id` label이 없는 `node_hwmon_temp_celsius`(VM의 exporter는 이 label을 가짐). `address`는 scrape 주소, `name`은 `node_uname_info`의 nodename입니다. 화면은 주소, 이름 순으로 정확히 일치할 때만 행에 연결합니다.
+- `cpu`: 패키지 센서의 최고값. Intel은 `coretemp`의 `Package id N`(label이 없으면 `temp1`), AMD는 `k10temp`/`zenpower`의 `Tdie`(없으면 `Tctl`), ARM은 `cpu_thermal`입니다. 센서가 없으면 `null`이고 다른 칩으로 대신하지 않습니다.
+- `sensors`: 모든 칩의 현재값. 0°C 이하와 125°C 이상은 연결되지 않은 입력의 상수로 보고 `null`로 표시합니다.
+- `guests`: GPU flavor이거나 DCGM 값이 있는 서버. `host`는 Nova `hypervisor_hostname`, `gpu_count`는 flavor가 요청한 GPU 수, `gpus`는 실제로 측정된 GPU입니다. 측정된 GPU가 부족하면 `reason`을 채웁니다.
+
+| `reason` | 의미 |
+|---|---|
+| `stopped` | VM이 `ACTIVE`가 아님 |
+| `no_collector` | 설치기 등록이 없고 DCGM exporter 응답도 없음. VM 소유자가 `sudo afterglow-gpu`를 실행해야 함 |
+| `collector_down` | 설치기가 등록했지만 exporter가 응답하지 않음(보안 그룹·서비스 확인) |
+| `no_samples` | exporter는 응답하지만 해당 GPU 값이 없음 |
+| `unknown` | Prometheus에서 수집 상태를 읽지 못함 |
+
+Passthrough GPU는 `vfio-pci`에 묶여 호스트가 읽을 수 없습니다. 따라서 미할당 GPU와 수집기가 없는 VM의 GPU는 측정할 수 없고 추정값도 만들지 않습니다. 추이(`series`)는 1분 격자이며 누락된 시각은 `null`입니다. 외부·상주 GPU 서버는 이 화면의 대상이 아니며 [외부 서버](../external-servers.md)에서 봅니다.
+
 ---
 
 ## 인프라 토폴로지와 호스트 관측
@@ -543,6 +564,8 @@ UI: [로그인 모니터링](/admin/monitoring/logins).
 | `POST` | `/api/v1/admin/hypervisors/{hypervisor_id}/relocate` | `up/disabled`일 때 `{ "mode": "migrate" }`로 호스트 비우기, `down`일 때 원본 전원 차단·펜싱 확인 후 `{ "mode": "evacuate", "fenced": true }`로 대피 요청. 요청은 모든 인스턴스 페이지와 flavor·Placement 용량을 확인한 뒤 healthy/enabled 대상에 CPU·RAM·disk·GPU 잔여량을 누적 예약해 계획한다. GPU는 정확히 호환되는 빈 장치가 확인될 때만 배치한다. 부족하면 결정적 우선순위로 일부 VM을 건너뛰며 Nova 요청을 보내지 않는다. 결과는 인스턴스별 대상·요청/실패/건너뜀을 반환 |
 | `POST` | `/api/v1/admin/hypervisors/{hypervisor_id}/removal-check` | 캐시를 우회해 호스트 메타데이터·현재/보존 서버·이주·Placement tree를 점검. `{report, review_token, expires_at}`를 반환하고 모든 조건을 통과한 보고서에만 5분·1회용 승인 발급 |
 | `POST` | `/api/v1/admin/hypervisors/{hypervisor_id}/remove` | 보고서 검토·실제 `nova-compute` 중지 확인·정확한 호스트명·제거 사유를 받은 뒤 최신 상태를 재점검하고 검증한 Nova compute service 등록만 삭제. 삭제 접수와 검증 완료를 구분 |
+| `GET` | `/api/v1/admin/host-providers` | 시스템 관리자 전용. 기록된 호스트별 제공 조직 `hosts`, 도메인별 외부 GPU 서버 합계 `external_servers`, 선택할 수 있는 `domains`. `hosts`에 없는 호스트는 플랫폼 소유. 저장소 장애는 빈 목록이 아니라 `503 host_provider_storage_unavailable` |
+| `PUT` | `/api/v1/admin/hypervisors/{hypervisor_id}/provider` | 시스템 관리자 전용. 본문 `{ "provider_domain_id": "<domain id>" 또는 null, "reason": "선택" }`. `null`은 플랫폼 소유. 변경과 이력을 한 트랜잭션에 저장하며 할당량·배치·과금은 바꾸지 않음. 개인·계정 공용 도메인은 `403`. 설계: [조직 제공 호스트](../host-providers-design.md) |
 
 `state`(`up/down`)는 호스트 생존 상태, `status`(`enabled/disabled`)는 새 인스턴스 스케줄링 허용 여부로 독립입니다. 비우기는 정상 호스트에서 스케줄링을 먼저 비활성화한 뒤 실행하며, 기존 API의 `{ "mode": "migrate" }` 계약을 유지합니다. GPU가 아닌 ACTIVE VM은 라이브 마이그레이션을 요청하고 GPU 또는 SHUTOFF VM은 콜드 마이그레이션을 요청합니다. 라이브 대상 VM은 원본과 같은 CPU 모델의 대상을 먼저 고르고, 다른 모델만 남으면 콜드 마이그레이션으로 바꿉니다(결과 상세에 표시). `host-model` 게스트는 CPU 세대가 다른 호스트로 라이브 이동하면 전송 후 `guest CPU doesn't match specification`으로 실패하기 때문입니다. 대상별 vCPU·RAM·disk·정확히 일치하는 GPU 여유량을 예약하며, Placement에 `DISK_GB` 인벤토리가 없는 대상(공유·Ceph 스토리지)은 디스크로 제한하지 않고 이미지 없는 volume-backed 인스턴스는 루트 디스크 수요를 0으로 계산하되 flavor의 로컬 `ephemeral` 디스크는 항상 수요에 포함하며, GPU 장치가 없거나 수요를 판별할 수 없으면 이주/대피를 요청하지 않습니다. 리소스가 부족하면 GPU 작업을 먼저, 이어 ACTIVE 작업을 배치하고, 같은 우선순위에서는 최대 대상 capacity에 대한 정규화 footprint가 작은 VM부터 결정적으로 처리합니다. 요청 전 capacity는 snapshot이므로 다른 스케줄러와 경합할 수 있으며 Nova가 최종 배치를 거부할 수 있습니다. `down`만으로 호스트가 펜싱되었다고 판단할 수 없으므로, 대피 전 운영자가 원본의 전원 차단·격리를 반드시 확인해야 합니다. API의 `requested`는 Nova가 비동기 작업을 접수했다는 뜻이며 **이동 완료·복구 성공이 아닙니다**. 개별 VM의 상태와 목적지, cold migration의 `VERIFY_RESIZE` 확정 여부를 후속 확인하세요.
 

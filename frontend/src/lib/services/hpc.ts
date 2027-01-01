@@ -38,7 +38,7 @@ export const hpc: Record<'ko' | 'en', TutorialPage[]> = {
 		]},
 		{ slug: 'how-to', name: '예약하고 접속하기', summary: '일정에서 빈 시간을 골라 예약하고 접속 가능 상태가 되면 SSH 명령을 복사합니다.', sections: [
 			{ id: 'book', title: '예약 등록', steps: [
-				{ title: '서버와 시간 선택', text: ['등록 서버 일정표에서 빈 구간을 끌면 시작과 끝이 15분 단위로 맞춰집니다. 휴대폰에서는 빈 줄을 길게 누른 뒤 끕니다. 사용 등록 버튼으로도 양식을 열 수 있습니다. 예약의 시작·종료·연장은 화면과 API 모두 15분 단위이며 최소 15분, 최대 48시간입니다.'] },
+				{ title: '서버와 시간 선택', text: ['등록 서버 일정표에서 빈 구간을 끌면 시작과 끝이 5분 단위로 맞춰집니다. 휴대폰에서는 빈 줄을 길게 누른 뒤 끕니다. 사용 등록 버튼으로도 양식을 열 수 있습니다. 예약의 시작·종료·연장은 화면과 API 모두 5분 단위이며 최소 5분, 최대 48시간입니다.'] },
 				{ title: 'GPU와 접속 키 확인', text: ['양식에 GPU 선택이 표시되면 작업에 필요한 장치를 선택합니다. 접속 키 옵션에서 사용할 공개 키를 선택하고, 로컬에 대응하는 개인 키가 있는지 확인한 뒤 등록합니다. GitHub 사용자 이름 옵션을 쓰는 경우 키 확인으로 공개 키를 미리 볼 수 있습니다.'] },
 			]},
 			{ id: 'ssh', title: 'SSH로 접속', steps: [
@@ -68,7 +68,7 @@ export const hpc: Record<'ko' | 'en', TutorialPage[]> = {
 		]},
 		{ slug: 'how-to', name: 'Book and connect', summary: 'Pick a free time on the schedule, submit a booking and copy the SSH command when access is ready.', sections: [
 			{ id: 'book', title: 'Create a booking', steps: [
-				{ title: 'Choose a server and time', text: ['Drag across a free slot in the registered-server schedule to snap the start and end to 15-minute increments. On a phone, hold a free lane, then drag. You can also open the form with Register usage. Booking start, end and extension use 15-minute steps in both the console and the API, from 15 minutes up to 48 hours.'] },
+				{ title: 'Choose a server and time', text: ['Drag across a free slot in the registered-server schedule to snap the start and end to 5-minute increments. On a phone, hold a free lane, then drag. You can also open the form with Register usage. Booking start, end and extension use 5-minute steps in both the console and the API, from 5 minutes up to 48 hours.'] },
 				{ title: 'Check the GPU and SSH key', text: ['If the form offers a GPU choice, select the device needed for your workload. Choose your public-key option, confirm you have its matching private key locally and submit. With the GitHub username option, you can preview the public keys before booking.'] },
 			]},
 			{ id: 'ssh', title: 'Connect over SSH', steps: [

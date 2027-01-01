@@ -518,6 +518,8 @@ Application-owned table/div-grid 목록과 진단·chart 원본은 `ResponsiveTa
 
 공통 `SearchSelect`의 form option 검색도 동일한 `iu` compiler와 필드별 anchor/오류 계약을 사용한다. Column trigger의 활성 선택 수는 접근성 description으로 제공한다. Admin events의 native header adapter는 applied query의 해당 parameter만 수정하며 별도 기간/request/interaction 초안을 제출하지 않는다. 이는 기존 명시 form apply와 refresh의 applied-state 경계를 보존한다.
 
+페이지 머리글과 도구막대의 보조 동작은 `ui/OverflowMenu.svelte`(`ActionMenu`의 outline trigger) 하나에 둔다. `PageHeader.overflow` snippet이 이 메뉴를 그린다. `GpuResidentTimeline` 도구막대는 `gpu-toolbar` inline-size container이며, 기간 표시를 먼저 숨기고 확대·축소, 검색, 그래프 선택을 차례로 메뉴로 접는다. `AutoRefreshControl.part`는 새로고침 버튼과 주기 선택을 나눠 그린다. 폭별 측정은 `docs/ui-evidence/toolbar/measure.cjs`로 반복한다.
+
 목록 헤더는 `ResourceToolbar`의 regex 검색과 새로고침 label/action 하단 정렬·mobile wrapping을 공유한다. 상태·호스트·유형·수량·정렬의 표시 조건은 해당 table/div-grid 열 제목으로 이동하고 compact 카드는 동일 view control을 노출한다. 실제 authority domain/project·source·기간 경계는 유지하지만 old literal search나 데이터 열 필터를 disclosure로 검색 옆에 남기지 않는다. `controlsHidden`·footer 이전/다음 `Pagination`·기존 no-match/error와 native cursor continuation은 유지한다. 기존 튜토리얼과 새 이미지 튜토리얼은 페이지 최상단 생성·편집 작업 옆에 위치하며 read-only 이미지 안내는 upload를 실행하지 않는다. 운영 배포/실제 native inventory acceptance는 source·합성 browser 검증과 별개다.
 
 개요 후속 route refinement는 `ResponsiveTable embedded`·`Alert flat`을 사용량·프로젝트 멤버/소유권에 재사용하고 프로젝트/Floating IP 행을 divider로 평탄화한다. 프로젝트 설정 heading은 h2/h3 의미와 기존14px 크기를 함께 유지하며 선택은 neutral surface, usage/activity 정보는 ink-2를 사용한다. `TutorialStartButton`의 미시작 안내와 나중에 hint는 dialog/absolute overlay 대신 페이지 header의 normal flow에 남아 새로고침을 가리지 않는다. 기존 시작·상태 기록·mobile gating은 유지하고 banner glow만 neutral elevation으로 교체한다. Drover 설명의 whole-word 균형과 card header/action wrapping은 tablet overflow를 막는다. Source/local 시각·접근성 수정이며 API·권위·schema·서비스 topology에는 구조 영향이 없다.
@@ -902,7 +904,7 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 ### 고성능 컴퓨팅 예약(이전 GPU 예약)과 예약 기반 인스턴스
 
-**15분 단위 예약 (Unreleased):** 새로 정하는 시작·종료 시각은 15분 경계(분 00·15·30·45, 초 0)이고 최소 길이 15분, 최대 48시간이다. 서비스의 `require_step`(생성·수정)과 연장이 `422 gpu_reservation_time_step_invalid`로 거부하며 웹·MCP가 같은 검사를 쓴다. 저장된 시각을 그대로 두는 수정은 이전의 분 단위 예약도 허용한다. 연장 가능 시각(`latest_ends_at`)은 15분 경계로 내림한다. 겹침 판정은 반열림 구간이라 끝과 다음 시작이 같아도 충돌하지 않는다. 시작은 과거(1분 여유)일 수 없어 "지금"은 다음 15분 경계부터다. 온디맨드 전원 모드의 30분 선행 조건과 예약 개수 할당량은 그대로다. 워커는 30초 간격 pass에서 시작·종료를 처리하고 온디맨드 생성 준비는 시작 10분 전부터다.
+**5분 단위 예약 (Unreleased, 이전 15분):** 새로 정하는 시작·종료 시각은 5분 경계(분 00·05·…·55, 초 0)이고 최소 길이 5분, 최대 48시간이다. 서비스의 `require_step`(생성·수정)과 연장이 `422 gpu_reservation_time_step_invalid`로 거부하며 웹·MCP가 같은 검사를 쓴다. 저장된 시각을 그대로 두는 수정은 이전의 분 단위 예약도 허용한다. 연장 가능 시각(`latest_ends_at`)은 5분 경계로 내림한다. 겹침 판정은 반열림 구간이라 끝과 다음 시작이 같아도 충돌하지 않는다. 시작은 과거(1분 여유)일 수 없어 "지금"은 다음 5분 경계부터다. 폼이 제안하는 시작은 작성 중에 지나지 않도록 5분 이상 남은 첫 경계다. 온디맨드 전원 모드의 30분 선행 조건과 예약 개수 할당량은 그대로다. 상주·외부 서버의 시작·종료는 `access_loop`이 다음 경계 시각까지만 기다렸다가(최대 2초 간격 재조회) 처리한다. 온디맨드는 30초 간격 pass이며 생성 준비는 시작 10분 전부터다. 이때 `reserve_unlaunched_gpu_capacity`는 시작하는 예약 자신의 종료 이후에 시작하는 예약을 빼지 않는다. 그렇지 않으면 10분보다 짧은 연속 예약이 서로의 용량을 막는다. 앞 예약의 GPU 해제가 게스트에서 확인되지 않으면 다음 예약은 `waiting_capacity`로 기다리며, 그동안 짧은 예약은 `gpu_reservation_window_elapsed`로 끝날 수 있다.
 
 SQL149는 상주·외부 서버 예약의 SSH 유예 정책을 저장할 도메인별 테이블과 0–120분 제약을 추가한다. 스키마 추가 자체는 예약 접근이나 GPU 할당을 바꾸지 않는다.
 
@@ -962,6 +964,8 @@ Rootless Docker uses a separate advisory status on the same guest timer. On supp
 **상주 예약 접근 경계.** 예약 역할의 별도 `gpu_resident.access_loop`는 시작·종료·준비 시각과 2초 재조회 상한으로 깨어난다. 서버별로 종료를 먼저 처리하고 다른 서버와 병렬로 실행한다. 점검, resize, 패키지·볼륨 작업, VPN 동기화는 접근 루프를 막지 않는다. 준비는 만료된 계정과 root 소유 sshd 파일만 구성하고 키를 게시하지 않는다. 실제 부여는 예약 소유권·revision·서버 신원과 DB 예약 claim을 확인하며, 불명확한 응답은 같은 서버·계정으로 재시도한다. 이전 예약의 미회수 접근은 명시적 차단 사유다. 종료 검증에서 외부 UID의 GPU 사용만 남았으면 보고는 유지하지만 예약 할당은 반환한다.
 
 **상주 상태 관측.** 워커는 값이 바뀔 때만 `gpu_resident_instances`를 쓰므로 행만으로는 정상과 "한 시간째 아무도 보지 않음"을 구분할 수 없다. 워커는 점검을 마칠 때마다 `gpu_resident_status.record_check`로 시각을 공용 캐시(`afterglow:gpu-resident:check:<id>`, TTL 7일)에 남긴다. 캐시 실패는 워커를 멈추지 않으며, 기록이 없거나 5분보다 오래되면 정상으로 보고하지 않는다. migration은 없다. `GET …/resident-instances/status`(`require_domain_manager`)는 이 기록과 예약·크기 변경·볼륨·VPN 행을 합치고, `GET /gpu-reservations/{id}`는 본인 예약만 돌려준다. `gpu_resident_preflight`는 등록 전 조건을 읽기만 하며, 사설 전용은 등록과 같은 `gpu_management.check_request`로 판정한다.
+
+**상주 점검의 기한과 정체 감시 (source/local).** `resident_tick`은 외부 서버를 최대 8대까지 동시에 점검한다. OpenStack 인스턴스는 같은 프로젝트의 주소·포트·용량을 고르므로 지금처럼 하나씩 처리하며, 그 줄은 외부 서버와 함께 진행한다. 점검 한 건은 `work_dispatcher.run_within`의 기한 안에서 돈다(외부 서버 300초, OpenStack 인스턴스와 모든 제거·연결 해제 900초). 기한이 지나면 새 SDK 호출을 시작하지 않고, 이미 시작한 SDK 호출과 lease 확인은 끝날 때까지 기다린 뒤 나머지를 취소하며, 정리까지 멈추면 다시 취소한다. 그래서 역할 lease는 유지되고 같은 작업이 두 번 실행되지 않는다. 기한을 넘긴 서버는 300초 동안 건너뛰고 점검 시각을 남기지 않는다. 패스는 모든 점검이 실제로 끝난 뒤에만 끝나므로 볼륨·패키지 단계와 겹치지 않는다. `gpu_resident_ssh._capture`는 명령 제한 시간이 지나면 채널 종료 응답을 기다리지 않고 연결을 버린다. 역할 lease 갱신은 프로세스 생존만 증명하므로 `gpu_reservations._Watch`가 한 단계의 진행을 따로 본다. 5분이 넘으면 1분마다 error 로그와 `afterglow_gpu_worker_stalls_total{stage}`를 남기고, 30분이면 역할을 끝내 평소의 취소·drain·lease 반납 뒤 다시 배정되게 한다. 시작된 SDK thread가 돌아오지 않으면 이중 실행을 막기 위해 lease를 계속 보유한다. Migration과 설정 변경은 없다.
 
 **예약 서버 시계.** 인증된 `GET /api/v1/gpu-reservations/server-time`은 스케줄러 기준 UTC 시각을 `no-store`로 반환한다. 예약 화면은 짧은 왕복 지연을 보정하고 단조 시계로 초를 센다. 표시를 기기 벽시각으로 대체하지 않으며 기기 시각과 5초 초과 차이가 나면 도구 모음 외부에서 안내한다.
 
@@ -1699,7 +1703,13 @@ Identity의 `/admin/application-credentials`와 `/admin/user-credentials`는 cal
 
 `host_health`는 opt-in lifecycle loop와 Redis lease로 10초마다 Nova inventory/관리자 설정의 node exporter를 probe한다. DNS 검증·연결 IP pinning·bounded raw response를 적용하고 실제 목적지 IP/port 변경·재시작·counter reset 뒤 rate baseline을 재설정한다. Hypervisors의 backend→exporter 도달성·Nova heartbeat·CPU/메모리/파일시스템/RX/TX history는 별개 근거다. Exporter 성공만으로 모든 호스트 간 통신이 정상이라고 선언하지 않는다. 파싱은 순수 Python이라 GIL을 쥐므로 lease를 가진 worker의 event loop가 10초마다 멈춘다(2026-12-13 c2: 같은 worker의 `/api/v1/monitoring/traffic/events` 503 원인). 대응은 네 가지다. `parse_metrics`는 읽는 시계열 12종만 추려(전체 샘플 수 상한 `MAX_SAMPLES`는 본문 전체에 유지) node_exporter의 평범한 줄은 직접 파싱하고, 이스케이프·exemplar·특이한 TYPE 선언이 있으면 `prometheus_client` 파서로 되돌아간다. `INLINE_PARSE_BYTES`(256KB) 이하 본문은 스레드 없이 event loop에서 호스트마다 양보하며 하나씩 파싱하고(CPU를 쓰는 스레드가 있으면 loop의 소켓 호출마다 GIL 대기가 쌓여 모든 요청이 느려진다), 더 큰 본문만 스레드 하나로 보낸다(probe는 `MAX_PARALLEL`개 병렬 유지). 소유자는 직전에 게시한 상태를 다음 baseline으로 재사용하고(Redis 디코딩은 lease를 얻은 첫 주기만), 게시용 JSON은 호스트별로 쪼개 만들며 이미 검증된 호스트를 스냅샷 모델로 다시 검증하지 않는다.
 
-관리자 하이퍼바이저 화면(`routes/admin/hypervisors`)은 세 읽기(`hypervisors`·`gpu-hosts`·`host-health`)를 호스트당 한 행의 `HostTable`로 합친다. `hostInventory.joinHosts`가 Nova `service.host` = 관측 compute 이름, 하이퍼바이저 이름, `host_ip` 순으로 정확히 일치할 때만 잇고(짧은 이름·FQDN 추측 없음, 공유된 값은 불일치) 한 출처에만 있는 호스트는 두 출처가 모두 응답한 뒤 이유를 붙여 남긴다. 각 출처는 독립적으로 도착·실패·만료하며(`SourceState`) 할당은 실패·만료 시 "이전 값"으로 남고 실측은 30초를 넘기거나 실패하면 값과 정상 신호를 숨긴다. 할당의 나이는 캐시 응답 시각이 아니라 backend의 `collected_at`으로 판단하고, Placement 조회에 실패한 호스트(`unread_hosts`)의 GPU는 0으로 세지 않는다. 할당·GPU는 화면의 자동 새로고침 주기, 실측은 `hostObservations`의 10초 주기를 쓰지만 제어는 하나이고 수동 새로고침은 셋을 모두 다시 읽는다. 첫 화면부터 직전 방문의 호스트 수(`localStorage` `admin-hypervisors.hostCount`)만큼 같은 높이의 행을 잡아 두어 출처가 어느 순서로 와도 표가 이동하지 않는다.
+관리자 하이퍼바이저 화면(`routes/admin/hypervisors`)은 네 읽기(`hypervisors`·`gpu-hosts`·`host-health`·`host-sensors`)를 호스트당 한 행의 `HostTable`로 합친다. `hostInventory.joinHosts`가 Nova `service.host` = 관측 compute 이름, 하이퍼바이저 이름, `host_ip` 순으로 정확히 일치할 때만 잇고(짧은 이름·FQDN 추측 없음, 공유된 값은 불일치) 한 출처에만 있는 호스트는 두 출처가 모두 응답한 뒤 이유를 붙여 남긴다. 각 출처는 독립적으로 도착·실패·만료하며(`SourceState`) 할당은 실패·만료 시 "이전 값"으로 남고 실측은 30초를 넘기거나 실패하면 값과 정상 신호를 숨긴다. 할당의 나이는 캐시 응답 시각이 아니라 backend의 `collected_at`으로 판단하고, Placement 조회에 실패한 호스트(`unread_hosts`)의 GPU는 0으로 세지 않는다. 할당·GPU는 화면의 자동 새로고침 주기, 실측은 `hostObservations`의 10초 주기를 쓰지만 제어는 하나이고 수동 새로고침은 제공 조직을 포함한 다섯 읽기를 모두 다시 읽는다. 첫 화면부터 직전 방문의 호스트 수(`localStorage` `admin-hypervisors.hostCount`)만큼 같은 높이의 행을 잡아 두어 출처가 어느 순서로 와도 표가 이동하지 않는다.
+
+**Hypervisor instance list (source/local):** `admin/hypervisors/HypervisorInstanceList.svelte` is the only VM list of the hypervisor detail. It builds a `createTableView` over the loaded `servers`, with one regex search (name, ID, domain, project, status, flavor) and an icon-only `TableFilterSheet` (`iconTrigger`, `selectAll`; both default off, so other tables are unchanged). The list reflows by its container width. `HypervisorDetailPanel` owns the search, sort and filter state. No API or schema change.
+
+`host_sensors.collect`(`GET /api/v1/admin/host-sensors`)는 온도와 GPU 실측을 기존 `prom_query`로 읽는다. `instance_id` label이 없는 `node_hwmon_temp_celsius`가 호스트 온도이고, `instance_id`가 있는 DCGM 시계열을 Nova 서버의 `hypervisor_hostname`으로 호스트에 잇는다(passthrough GPU는 vfio-pci에 묶여 호스트가 읽을 수 없다). 쿼리 수는 최대 11개로 호스트·VM 수와 무관하며 결과는 관리자 공유 snapshot(`afterglow:admin:host_sensors`, `cached_call_stale_while_revalidate`) 하나다. CPU 대표값은 패키지 센서의 최고값만 쓰고 다른 칩으로 대신하지 않는다. 측정되지 않은 GPU는 VM 상태·`up`·설치기 등록(`sd_targets._registered_instances`)으로 정한 `reason`을 갖고, Prometheus나 Nova의 부분 실패는 `sources`로 구분해 "수집기 없음"으로 바뀌지 않는다. SD는 설치 여부를 모른 채 모든 GPU flavor를 타깃으로 내보내므로 `up=0`만으로는 수집기 설치를 뜻하지 않는다. 화면은 이 snapshot이 5분을 넘기거나 실패하면 값을 숨긴다.
+
+`services/host_providers.py`(SQL153)는 호스트를 제공한 조직을 기록한다. 행이 없거나 `provider_domain_id`가 NULL이면 플랫폼 소유이고, 변경과 `host_provider_changes` 이력은 한 트랜잭션이다. `GET /api/v1/admin/host-providers`와 `PUT /api/v1/admin/hypervisors/{id}/provider`는 시스템 관리자 전용이다. 외부 GPU 서버는 저장하지 않고 등록 도메인으로 센다. 화면은 `hostProviders.svelte.ts`가 별도로 읽어 Nova 행에 hypervisor ID로 붙이며, 읽기에 실패하면 "플랫폼"이 아니라 "확인 불가"로 표시한다. 기록만 하며 할당량·스케줄링·과금은 읽지 않는다. 이후 단계는 [`docs/host-providers-design.md`](docs/host-providers-design.md)의 제안이다.
 
 `/admin/infrastructure-topology`는 per-host token을 가진 비특권 Linux `scripts/host_observer.py`의 NIC counter·route·neighbor·선택 LLDP 보고와 허용된 source→destination TCP probe를 받는다. 관측기는 verified HTTPS로 10초마다 보고하며 trace worker가 busy여도 peer probe를 계속한다. 별도 권한 경계의 BPF socket-filter collector는 등록 주소·검토된 physical NIC에서 헤더와 `skb->len`만 계수하고 bounded 파일로 observer에 전달한다. 서버는 uint64 문자열을 정수로 차감한 뒤 연속 표본만 rate로 투영한다. 공개 snapshot은 `hosts`, 방향별 `flows`, 독립된 `fabric`을 함께 반환하고 원본 flow counter·collector ID는 `host.observation`에서 제거한다. `linux_skb_header_counter`는 GRO/GSO·offload·관측 지점의 영향을 받는 Linux skb 관측이지 wire packet 수나 NIC 전체 traffic이 아니다. `snmp_if_mib`는 별도 lifecycle/Redis lease·설정 generation으로 수집하는 명시적 SNMPv3 authPriv 대상의 switch port RX/TX이며 host NIC 합계로 대체하지 않는다. Snapshot GET은 저장된 증거만 읽고 SNMP poll을 시작하지 않는다.
 
@@ -2842,9 +2852,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b6a683cc7a53224f86b1785deeafff1841dbf92c014007d85461ecb4b2b666fc",
-  "reviewed_at": "2026-12-31T21:36:02Z",
-  "summary": "ci: revert frontend tests to hosted runners (ARC runner lost communication, #217)"
+  "source_sha256": "a085a1d211ca135e3216b8bf3f87ef12cde78b488579c5e4e63d5bf97d3460f2",
+  "reviewed_at": "2027-01-01T12:20:26Z",
+  "summary": "Release 1.58.49: host temperatures and providers, 5-minute bookings, toolbar, collection stall fix"
 }
 ```
 <!-- architecture-review:end -->

@@ -17,12 +17,19 @@
 	import HostCellPending from './HostCellPending.svelte';
 	import HostMetricCell from './HostMetricCell.svelte';
 	import HostRowDetail from './HostRowDetail.svelte';
+	import SensorReadingCell from './SensorReadingCell.svelte';
+	import { gpuSummary, sensorGap, sensorsOf, type GpuSummary } from './hostSensors';
+	import { sensorValue } from './sensorValue';
 	import HypervisorUsageBar from './HypervisorUsageBar.svelte';
+	import HostProviderBadge from './HostProviderBadge.svelte';
+	import type { HostProviders } from './hostProviders.svelte';
+	import { t as tp } from '$lib/i18n/ns/host-providers';
 	import { allocated, gpuFor, hostOverall, sendsHeartbeat, type HostRow, type HostSources, type HypervisorRow } from './hostInventory';
 
-	let { rows, sources, expectedRows, selectedId, onSelect }: {
+	let { rows, sources, providers, expectedRows, selectedId, onSelect }: {
 		rows: HostRow[];
 		sources: HostSources;
+		providers: HostProviders;
 		/** Rows to hold open while a source is loading, from the last visit. */
 		expectedRows: number;
 		selectedId: string | null;
@@ -30,8 +37,8 @@
 	} = $props();
 
 	const uid = $props.id();
-	/** Name, state, VMs, three allocated and three measured values. */
-	const COLUMN_WIDTHS = [17, 15.5, 8, 10, 10.5, 10.5, 8.75, 9.75, 10];
+	/** Name, state, VMs, three allocated and five measured values. */
+	const COLUMN_WIDTHS = [14.5, 12.5, 6, 8, 10.5, 8.5, 7.5, 7.5, 7.5, 8, 9.5];
 	const COLUMN_COUNT = COLUMN_WIDTHS.length;
 	const rowMetrics: HostMetricKey[] = ['cpu', 'memory', 'disk'];
 	const metricKeys: HostMetricKey[] = [...rowMetrics, 'network_rx', 'network_tx'];
@@ -58,11 +65,14 @@
 	const gpuModels = (row: HostRow) => gpuOf(row)?.host?.gpu_groups.map((group) => group.device_name) ?? [];
 	const vcpuOf = (row: HypervisorRow) => allocated(row.vcpus_used, row.vcpus_allowed, row.vcpus);
 	const ramOf = (row: HypervisorRow) => allocated(row.memory_used_mb, row.memory_allowed_mb, row.memory_size_mb);
+	const cpuTemperature = (row: HostRow) => sensorGap(sources, 'temperature') ? null : sensorsOf(row, sources.sensors.data)?.cpu?.value ?? null;
+	const gpuReadings = (row: HostRow) => sensorGap(sources, 'gpu') ? null : gpuSummary(row, sources);
 	const gib = (mb: number) => formatNumber(Math.round(mb / 1024));
 
 	const columns = $derived<TableColumn<HostRow>[]>([
 		{ key: 'name', label: t('hostHealth.host'), value: (row) => row.name, searchText: (row) => [row.address, row.allocation?.service_host, ...row.observations.flatMap((host) => [host.name, host.address])] },
 		{ key: 'role', label: t('hostTable.column.role'), sortable: false, value: (row) => row.roles.map((role) => t(`hostHealth.role.${role}`)).join(', '), filterValues: (row) => row.roles.map((role) => t(`hostHealth.role.${role}`)) },
+		{ key: 'provider', label: tp('hostProviders.label'), value: (row) => { const provider = row.allocation && providers.of(row.allocation.id); return provider && (provider.name ?? tp('hostProviders.platform')); }, searchText: (row) => [row.allocation && providers.of(row.allocation.id)?.domainId] },
 		{ key: 'overall', label: t('hostTable.column.overall'), value: (row) => { const state = hostOverall(row, sources); return state && t(`hostTable.overall.${state}`); } },
 		{ key: 'running_vms', label: t('hostTable.column.vms'), value: (row) => row.allocation?.running_vms, format: (value) => formatNumber(value as number) },
 		{ key: 'vcpus_used', label: t('hostTable.column.vcpu'), value: (row) => row.allocation && vcpuOf(row.allocation)?.used, format: (value) => formatNumber(value as number) },
@@ -73,6 +83,8 @@
 			value: (row) => metricReady(row) ? row.observation!.metrics[key].value : null,
 			format: (value) => key.startsWith('network') ? `${formatNumber(Math.round((value as number) / 1024))} KiB/s` : `${(value as number).toLocaleString(intlLocale(), { maximumFractionDigits: 1 })}%`,
 		})),
+		{ key: 'cpu_temperature', label: t('hostTable.column.cpu_temperature'), value: cpuTemperature, format: (value) => sensorValue(value as number, '°C') },
+		{ key: 'gpu_load', label: t('hostTable.column.gpu_load'), value: (row) => gpuReadings(row)?.hottest, format: (value) => sensorValue(value as number, '°C') },
 		{ key: 'state', label: t('hypervisors.connection.label'), value: (row) => row.allocation && t(row.allocation.state === 'up' ? 'hypervisors.connection.up' : 'hypervisors.connection.down') },
 		{ key: 'status', label: t('hypervisors.scheduling.label'), value: (row) => row.allocation && t(row.allocation.status === 'enabled' ? 'hypervisors.scheduling.enabled' : 'hypervisors.scheduling.disabled') },
 		{ key: 'probe', label: t('hostHealth.probe'), value: (row) => row.observations.length ? nodeText(row) : null },
@@ -173,6 +185,36 @@
 	{:else if awaits(row, 'observation')}<HostCellPending label={t('hostTable.pendingObservation')} {offset} />
 	{:else}<span class="block text-xs text-ink-2">{observationGap(row)}</span>{/if}
 {/snippet}
+{#snippet plain(text: string, note = '')}<span class="block text-xs text-ink-2">{text}</span>{#if note}<span class="sensor-note" title={note}>{note}</span>{/if}{/snippet}
+{#snippet temperatureCell(row: HostRow, offset: number)}
+	{@const gap = row === PENDING_ROW ? 'loading' : sensorGap(sources, 'temperature')}
+	{@const host = gap ? null : sensorsOf(row, sources.sensors.data)}
+	{#if gap === 'loading'}<HostCellPending label={t('hostSensors.pending')} {offset} />
+	{:else if gap}{@render plain(t(`hostTable.sourceState.${gap}`))}
+	{:else if !host?.sensors.length}{@render plain(t('hostSensors.noExporter'))}
+	{:else if !host.cpu}{@render plain(t('hostSensors.noCpuSensor'))}
+	{:else}<SensorReadingCell compact value={host.cpu.value} unit="°C" series={host.cpu.series} label={t('hostTable.column.cpu_temperature')} />{/if}
+{/snippet}
+{#snippet gpuMeasured(gpu: GpuSummary)}
+	{@const count = t('hostSensors.measured', { measured: gpu.measured, total: gpu.allocated })}
+	<div class="sensor-pair">
+		<SensorReadingCell compact value={gpu.hottest} unit="°C" series={gpu.temperatureSeries} label={t('hostSensors.hottest')} />
+		<SensorReadingCell compact value={gpu.utilization} unit="%" series={gpu.utilizationSeries} label={t('hostSensors.averageUtilization')} />
+	</div>
+	<span class="sensor-note" title={`${t('hostSensors.hottest')} · ${t('hostSensors.averageUtilization')} · ${count}`}>{count}</span>
+{/snippet}
+{#snippet gpuLoadCell(row: HostRow, offset: number)}
+	{@const gap = row === PENDING_ROW ? 'loading' : sensorGap(sources, 'gpu')}
+	{@const gpu = gap ? null : gpuSummary(row, sources)}
+	{#if !row.allocation}{@render noAllocation(row, offset)}
+	{:else if gap === 'loading'}<HostCellPending label={t('hostSensors.pending')} {offset} />
+	{:else if gap}{@render plain(t(`hostTable.sourceState.${gap}`))}
+	{:else if !gpu}{@render plain(t('hostTable.noGpu'))}
+	{:else if gpu.measured}{@render gpuMeasured(gpu)}
+	{:else if gpu.allocated}{@render plain(t('hostSensors.noData'), gpu.reasons.length ? gpu.reasons.map((reason) => t(`hostSensors.reason.${reason}`)).join(' · ') : t('hostSensors.unattributed'))}
+	{:else if gpu.free}{@render plain(t('hostSensors.idle'))}
+	{:else}{@render plain(t('hostTable.overall.unknown'))}{/if}
+{/snippet}
 {#snippet hostName(row: HostRow)}
 	{#if row === PENDING_ROW}<span class="host-name"><HostCellPending label="" /></span>
 	{:else if row.allocation}<button type="button" class="host-name" title={row.name} onclick={() => onSelect(row.allocation!.id)}>{row.name}</button>
@@ -180,7 +222,7 @@
 {/snippet}
 {#snippet identity(row: HostRow)}
 	{#if row === PENDING_ROW}<span class="host-role w-full"><HostCellPending label="" offset={2} /></span>
-	{:else}<span class="host-role" title={row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}>{row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}</span>
+	{:else}<span class="host-role" title={row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}>{#if row.allocation}<HostProviderBadge {providers} hostId={row.allocation.id} />{' · '}{/if}{row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}</span>
 	{#if row.gap}<span class="host-gap" title={t(`hostTable.gap.${row.gap}`)}>{t(`hostTable.gap.${row.gap}`)}</span>{:else}<span class="host-address" title={row.address}>{row.address ?? '—'}</span>{/if}{/if}
 {/snippet}
 {#snippet card(row: HostRow)}
@@ -196,6 +238,8 @@
 			</section>
 			<section><h3>{t('hostTable.section.observation')}</h3>
 				{#each rowMetrics as key, index (key)}<p>{t(`hostTable.column.${key}`)}</p><div class="host-card-value">{@render metricCell(row, key, index + 4)}</div>{/each}
+				<p>{t('hostTable.column.cpu_temperature')}</p><div class="host-card-value">{@render temperatureCell(row, 7)}</div>
+				<p>{t('hostTable.column.gpu_load')}</p><div class="host-card-value">{@render gpuLoadCell(row, 8)}</div>
 			</section>
 		</div>
 		{#snippet details()}{#if row !== PENDING_ROW}<HostRowDetail {row} {sources} {onSelect} />{/if}{/snippet}
@@ -218,8 +262,8 @@
 		<table aria-label={t('hostTable.title')} style="table-layout: fixed; min-width: 60rem;">
 			<colgroup>{#each COLUMN_WIDTHS as width, index (index)}<col style="width: {width}%" />{/each}</colgroup>
 			<thead><tr>
-				<th scope="col" aria-sort={view.direction('name')}><TableColumnControl {view} columnKey="name" /><TableColumnControl {view} columnKey="role" /></th>
-				{#each ['overall', 'running_vms', 'vcpus_used', 'memory_used_mb', 'gpu_used', ...rowMetrics] as key (key)}<TableColumnHeader {view} columnKey={key} />{/each}
+				<th scope="col" aria-sort={view.direction('name')}><TableColumnControl {view} columnKey="name" /><TableColumnControl {view} columnKey="role" /><TableColumnControl {view} columnKey="provider" /></th>
+				{#each ['overall', 'running_vms', 'vcpus_used', 'memory_used_mb', 'gpu_used', ...rowMetrics, 'cpu_temperature', 'gpu_load'] as key (key)}<TableColumnHeader {view} columnKey={key} />{/each}
 			</tr></thead>
 			<tbody>
 				{#each view.rows as row (row.key)}
@@ -237,6 +281,8 @@
 						<td>{@render ramCell(row)}</td>
 						<td>{@render gpuCell(row)}</td>
 						{#each rowMetrics as key, index (key)}<td class:measured-start={index === 0}>{@render metricCell(row, key, index + 4)}</td>{/each}
+						<td>{@render temperatureCell(row, 7)}</td>
+						<td>{@render gpuLoadCell(row, 8)}</td>
 					</tr>
 					{#if open}<tr class="host-detail" id={`${uid}-${row.key}`}><td colspan={COLUMN_COUNT}><HostRowDetail {row} {sources} {onSelect} /></td></tr>{/if}
 				{/each}
@@ -257,7 +303,7 @@
 	.host-table .host-row.host-row > td { height: 4.8125rem; padding: 0.375rem 0.5rem; vertical-align: top; overflow-wrap: anywhere; }
 	.host-table .host-detail.host-detail > td { height: auto; padding: 0.75rem 1rem 1rem 2.75rem; background: var(--color-surface-sunken); vertical-align: top; }
 	.host-table :global(thead th) { padding-inline: 0; vertical-align: bottom; }
-	/* Nine narrow columns: a filter button drops below its title instead of covering the next column. */
+	/* Eleven narrow columns: a filter button drops below its title instead of covering the next column. */
 	.host-table :global(thead .table-column-control) { flex-wrap: wrap; }
 	.host-table :global(thead .table-column-control > .btn) { min-width: 0; padding-inline: 0.25rem; }
 	.host-table :global(thead .column-label) { min-width: 0; overflow-wrap: anywhere; }
@@ -281,6 +327,8 @@
 	.signal-warning::before, .signal-warning .signal-text { color: var(--color-state-warning-text); }
 	.signal-danger::before, .signal-danger .signal-text { color: var(--color-state-danger-text); }
 	.signal-neutral::before, .signal-neutral .signal-text { color: var(--color-ink-2); }
+	.sensor-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem; }
+	.sensor-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 0.75rem; line-height: 1rem; color: var(--color-ink-2); }
 	.host-card-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
 	.host-card-values section { min-width: 0; }
 	/* Value, bar or trend, and note: every state of a value takes the same place. */

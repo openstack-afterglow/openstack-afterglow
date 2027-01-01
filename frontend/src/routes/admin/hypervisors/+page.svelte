@@ -8,6 +8,9 @@
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import HostTable from '$lib/components/admin/hypervisors/HostTable.svelte';
+	import HostProviderControl from '$lib/components/admin/hypervisors/HostProviderControl.svelte';
+	import HostProviderSummary from '$lib/components/admin/hypervisors/HostProviderSummary.svelte';
+	import { createHostProviders } from '$lib/components/admin/hypervisors/hostProviders.svelte';
 	import HostSourceStrip from '$lib/components/admin/hypervisors/HostSourceStrip.svelte';
 	import { createHostObservations } from '$lib/components/admin/hypervisors/hostObservations.svelte';
 	import { joinHosts, type HostSources, type HypervisorRow, type SourceState } from '$lib/components/admin/hypervisors/hostInventory';
@@ -19,6 +22,7 @@
 	import type { HostRelocationResult, RelocationProgress } from '$lib/components/admin/hypervisors/HypervisorDetailPanel.svelte';
 	import HypervisorMigrateModal from '$lib/components/admin/hypervisors/HypervisorMigrateModal.svelte';
 	import type { GpuResponse } from '$lib/types/gpu';
+	import type { HostSensorsResponse } from '$lib/types/hostSensors';
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { hasValidRemovalReview, isVerifiedRemoval } from '$lib/components/admin/hypervisors/removal';
@@ -27,6 +31,8 @@
 	let hypervisors = $state<HypervisorRow[]>([]);
 	let gpuData = $state<GpuResponse | null>(null);
 	let gpuFailed = $state(false);
+	let sensorData = $state<HostSensorsResponse | null>(null);
+	let sensorsFailed = $state(false);
 	let hasLoaded = $state(false);
 	let refreshing = $state(true);
 	let manualRefresh = $state(false);
@@ -144,6 +150,8 @@
 			hypervisors = [];
 			gpuData = null;
 			gpuFailed = false;
+			sensorData = null;
+			sensorsFailed = false;
 			hasLoaded = false;
 			listFailed = false;
 			selectedInstanceId = null;
@@ -186,6 +194,9 @@
 				(data) => { if (current()) { gpuData = data; gpuFailed = false; } },
 				// The last inventory stays, marked as a previous value; an empty one would read as "no GPUs".
 				() => { if (current()) gpuFailed = true; }),
+			api.get<HostSensorsResponse>('/api/v1/admin/host-sensors', token, projectId, { refresh: fresh }).then(
+				(data) => { if (current()) { sensorData = data; sensorsFailed = false; } },
+				() => { if (current()) sensorsFailed = true; }),
 		]);
 		if (!current()) return false;
 		refreshing = false;
@@ -198,6 +209,7 @@
 	const tooOld = (value: string | null | undefined) => Boolean(value && clock - Date.parse(value) > ALLOCATION_STALE_MS);
 	const allocationState = $derived<SourceState>(listFailed ? 'failed' : !hasLoaded ? 'loading' : tooOld(allocationAt) ? 'stale' : 'current');
 	const gpuState = $derived<SourceState>(gpuFailed ? 'failed' : !gpuData ? 'loading' : tooOld(gpuData.collected_at) ? 'stale' : gpuData.unread_hosts?.length ? 'partial' : 'current');
+	const sensorState = $derived<SourceState>(sensorsFailed ? 'failed' : !sensorData ? 'loading' : tooOld(sensorData.collected_at) ? 'stale' : Object.values(sensorData.sources).includes(false) ? 'partial' : 'current');
 	const gpuTypes = $derived(gpuData?.gpu_types ?? []);
 
 	async function loadDetail(hvId: string, reset = true): Promise<boolean> {
@@ -236,7 +248,7 @@
 		const hvId = selectedId;
 		if (manual) manualRefresh = true;
 		try {
-			const [listOk, detailOk] = await Promise.all([load(manual), hvId ? loadDetail(hvId, false) : Promise.resolve(true), manual ? observations.refresh() : undefined]);
+			const [listOk, detailOk] = await Promise.all([load(manual), hvId ? loadDetail(hvId, false) : Promise.resolve(true), manual ? observations.refresh() : undefined, providers.refresh(manual)]);
 			return listOk && detailOk;
 		} finally { if (manual) manualRefresh = false; }
 	}
@@ -387,11 +399,13 @@
 		intervalOptions: [15, 30, 60]
 	});
 
+	const providers = createHostProviders();
 	const observations = createHostObservations(() => ar.active);
 	const sources = $derived<HostSources>({
 		allocation: allocationState,
 		allocationKnown: hasLoaded,
 		gpu: { data: gpuData, failed: gpuFailed, state: gpuState },
+		sensors: { data: sensorData, state: sensorState },
 		observation: observations.state,
 		verified: observations.verified,
 	});
@@ -433,7 +447,7 @@
 	</PageHeader>
 	{#if removalNotice}<Alert tone="success" title={t('hypervisors.page.removal.verifiedTitle')}>{removalNotice}</Alert>{/if}
 
-	<HostSourceStrip {sources} times={{ allocation: allocationAt, gpu: gpuData?.collected_at ?? null, observation: observations.snapshot?.collected_at ?? null }} snapshot={observations.snapshot} paused={!ar.active} />
+	<HostSourceStrip {sources} times={{ allocation: allocationAt, gpu: gpuData?.collected_at ?? null, observation: observations.snapshot?.collected_at ?? null, sensors: sensorData?.collected_at ?? null }} snapshot={observations.snapshot} paused={!ar.active} />
 	<!-- One line that scrolls sideways: GPU models that arrive later must not push the table down. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div class="gpu-totals" role="group" aria-label={t('hostTable.gpuTotals')} tabindex="0">
@@ -445,23 +459,26 @@
 			{:else}{#if gpuState === 'current'}<span>{t('hostTable.gpuNone')}</span>{/if}{/each}
 		{:else}<span>{t(gpuFailed ? 'hostTable.sourceState.failed' : 'hostTable.sourceState.loading')}</span>{/if}
 	</div>
+	<HostProviderSummary {providers} {hypervisors} gpu={sources.gpu} ready={hasLoaded} />
 	<details class="host-help">
 		<summary>{t('hostTable.help')}</summary>
 		<div>
 			<p>{t('hostTable.explain')}</p>
 			<p>{t('hostHealth.evidence')}</p>
 			<p>{t('hostHealth.trendNote')}</p>
+			<p>{t('hostSensors.help')}</p>
 			<p>{t('hostHealth.cadence')}</p>
 		</div>
 	</details>
 	{#key scopeKey}
-		<HostTable rows={hosts} {sources} expectedRows={expectedHosts} {selectedId} onSelect={(id) => { if (!actionPending) void loadDetail(id); }} />
+		<HostTable rows={hosts} {sources} {providers} expectedRows={expectedHosts} {selectedId} onSelect={(id) => { if (!actionPending) void loadDetail(id); }} />
 	{/key}
 </div>
 
 {#if selectedId !== null}
 	{#key selectedId}
 	<SlidePanel onClose={closeHost} width="w-full md:w-[32rem] max-w-full" resizable={false} storageKey="slidePanel.admin-hypervisors.host-detail" ariaLabel={t('hypervisors.page.hostDetailLabel')}>
+	<HostProviderControl {providers} hostId={selectedId} />
 	<HypervisorDetailPanel
 		inspection={inspection}
 		removalResult={removalResult}

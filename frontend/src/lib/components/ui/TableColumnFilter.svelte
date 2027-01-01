@@ -13,12 +13,13 @@
 	 * The filter of one column, shared by the header popover and the mobile sheet. No checked value means
 	 * no filter; every click changes the rows at once. Only the value list scrolls.
 	 */
-	let { view, column, list = $bindable(null), layout = 'popover' }: {
+	let { view, column, list = $bindable(null), layout = 'popover', selectAll = false }: {
 		view: TableView<Row>;
 		column: TableColumn<Row>;
 		/** The scrolling value list, which the popover measures to choose its place. */
 		list?: HTMLDivElement | null;
 		layout?: 'popover' | 'sheet';
+		selectAll?: boolean;
 	} = $props();
 
 	/** Rows are added while scrolling, so a column with thousands of names opens as fast as one with ten. */
@@ -114,6 +115,9 @@
 	{/if}
 	<div class="filter-actions">
 		<span class="chosen-count" aria-live="polite">{chosen.length ? t('selection.count', { count: chosen.length }) : t('table.showingAll')}</span>
+		{#if selectAll && !query && column.filterMode !== 'single'}
+			<Button variant="ghost" size="xs" disabled={options.every((option) => chosen.includes(option.value))} onclick={() => view.setFilter(column.key, options.map((option) => option.value))}>{t('table.selectAll')}</Button>
+		{/if}
 		{#if query && !compiled.error && matches.length && column.filterMode !== 'single'}
 			<Button variant="ghost" size="xs" onclick={chooseMatches}>{t('table.selectMatches', { count: matches.length.toLocaleString(intlLocale()) })}</Button>
 		{/if}

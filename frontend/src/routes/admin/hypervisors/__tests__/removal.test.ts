@@ -81,6 +81,7 @@ function serve(first = host(), second = host('hv-2', 'compute-2')) {
 		if (path === '/api/v1/admin/hypervisors/hv-1') return inventory.first;
 		if (path === '/api/v1/admin/hypervisors/hv-2') return inventory.second;
 		if (path === '/api/v1/admin/gpu-hosts') return { aggregated_hosts: [], gpu_types: [] };
+		if (path === '/api/v1/admin/host-sensors') return { collected_at: null, sources: {}, hosts: [], guests: [] };
 		throw new Error(`Unexpected GET ${path}`);
 	});
 	api.post.mockImplementation(async (path: string) => {
@@ -373,6 +374,7 @@ describe('admin hypervisor reviewed removal safety', () => {
 			if (path === '/api/v1/admin/hypervisors') return [changed, inventory.second];
 			if (path === '/api/v1/admin/hypervisors/hv-1') return changed;
 			if (path === '/api/v1/admin/gpu-hosts') return { aggregated_hosts: [], gpu_types: [] };
+			if (path === '/api/v1/admin/host-sensors') return { collected_at: null, sources: {}, hosts: [], guests: [] };
 			throw new Error(`Unexpected GET ${path}`);
 		});
 		await backgroundRefresh();
@@ -484,6 +486,7 @@ describe('admin hypervisor reviewed removal safety', () => {
 			if (path === '/api/v1/admin/hypervisors/hv-1') return pending.promise;
 			if (path === '/api/v1/admin/hypervisors/hv-2') return inventory.second;
 			if (path === '/api/v1/admin/gpu-hosts') return { aggregated_hosts: [], gpu_types: [] };
+			if (path === '/api/v1/admin/host-sensors') return { collected_at: null, sources: {}, hosts: [], guests: [] };
 			throw new Error(`Unexpected GET ${path}`);
 		});
 		render(Page);

@@ -7,6 +7,33 @@
 
 ## [Unreleased]
 
+## [1.58.49] - 2027-01-01 (UTC)
+
+### Added
+
+- 관리자 **하이퍼바이저** 화면에 호스트 온도와 GPU 온도·사용률을 추가했습니다. 표에는 CPU 패키지 온도와 측정된 GPU의 최고 온도·평균 사용률을 최근 1시간 추이와 함께 표시하고, 펼친 행에는 나머지 온도 센서와 VM별 GPU 값을 표시합니다. GPU는 VM 전용이라 호스트가 읽을 수 없으므로 VM 안의 DCGM 수집기가 보낸 값만 쓰며, 값이 없는 GPU에는 이유(수집기 없음·응답 없음·VM 정지·미할당)를 적습니다.
+- The administrator **Hypervisors** page now shows host temperatures and GPU temperature and utilization. The table shows the CPU package temperature and the highest temperature and average utilization of the measured GPUs, each with the last hour's trend; the expanded row lists the other temperature sensors and each VM's GPUs. Hosts cannot read GPUs reserved for VMs, so only values from a DCGM collector inside the VM are used, and a GPU without data says why (no collector, no answer, VM stopped or unallocated).
+- 관리자 하이퍼바이저 화면에서 호스트를 제공한 조직을 기록하고 볼 수 있습니다. 목록 표시와 필터, 조직별 호스트·GPU 합계, 변경 이력을 지원합니다. 기본값은 플랫폼 소유이며 할당량·배치·과금은 바뀌지 않습니다. [설계](docs/host-providers-design.md)
+- Administrators can record and see which organization provided each host on the hypervisors page, with a filter, host and GPU totals per organization, and a change history. Hosts are platform-owned by default; quotas, scheduling and billing do not change.
+
+### Changed
+
+- 관리자 하이퍼바이저 상세의 VM 목록을 하나로 합쳤습니다. 위쪽 칩 목록을 없애고, 한 목록에서 도메인·프로젝트는 이름으로, 서버는 짧은 ID로 보여줍니다(전체 ID는 마우스를 올리거나 눌러 복사). 열마다 있던 정렬·필터 버튼 대신 설정 아이콘 하나와, 이름·ID·도메인·프로젝트·상태·Flavor를 함께 찾는 검색창 하나를 둡니다.
+- The VM list in the administrator hypervisor detail is now a single list. The chip list above it is gone; domains and projects show by name and servers by short ID, with full IDs on hover and copy. One settings icon replaces the per-column sort and filter buttons, and one search box matches name, ID, domain, project, status and flavor.
+- 고성능 컴퓨팅 예약 도구막대가 어떤 폭에서도 글자를 세로로 쪼개거나 스크롤하지 않습니다. 보기 설정·내 SSH 키·튜토리얼·새로고침 주기는 **더보기** 하나로 모으고, 예약 수는 **사용 등록** 버튼 안에 표시합니다. 좁아지면 확대·축소, 검색, 그래프 선택이 차례로 더보기에 들어갑니다.
+- 페이지 머리글과 도구막대의 버튼 높이를 통일했습니다. 볼륨 이전 받기·목록과 볼륨 복제 튜토리얼은 **더보기**로 옮겼습니다.
+- The GPU reservation toolbar no longer breaks labels into columns or scrolls at any width. View settings, My SSH keys, the tutorial and the refresh interval share one **More** menu, and the booking count sits inside **Register use**. As space shrinks, zoom, search and the graph choice move into the menu in turn.
+- Buttons in page headers and toolbars share one height. Volume transfer actions and the volume clone tutorial moved into **More**.
+- 고성능 컴퓨팅 예약의 시작·종료·연장을 15분이 아니라 5분 단위로 정합니다. 최소 5분, 최대 48시간이며 웹·API·MCP에 똑같이 적용됩니다. 예약 전후 SSH 접속 시간(기본 15분)은 그대로입니다. 폼의 기본 시작은 5~10분 뒤입니다.
+- High-performance computing bookings start, end and extend in 5-minute steps instead of 15. The shortest booking is 5 minutes and the longest 48 hours, in the console, the API and MCP alike. SSH access before and after a booking (15 minutes by default) is unchanged. The form suggests a start 5 to 10 minutes ahead.
+
+### Fixed
+
+- 온디맨드 예약이 10분보다 짧게 이어질 때, 뒤 예약의 몫 때문에 앞 예약이 시작하지 못하던 문제를 막았습니다.
+- An on-demand booking no longer fails to start because of bookings that begin only after it ends, which could happen with bookings in a row shorter than 10 minutes.
+- 상주·외부 GPU 서버 하나가 응답 없이 멈추면 **모든 서버의 지표 수집과 상태 점검이 백엔드를 다시 시작할 때까지 멈출 수 있던 문제**를 고쳤습니다. 끊긴 SSH 연결은 제한 시간에 정리하고, 서버마다 점검 기한을 두며, 외부 서버는 동시에 점검합니다. 점검이 오래 걸리면 로그와 `afterglow_gpu_worker_stalls_total` 지표에 남습니다.
+- One resident or external GPU server that went silent could **stop metric collection and status checks for every server until the backend was restarted**. A dead SSH connection is now dropped at its time limit, every check has a deadline, and external servers are checked side by side. Checks that take too long appear in the log and in the `afterglow_gpu_worker_stalls_total` metric.
+
 ## [1.58.48] - 2026-12-31 (UTC)
 
 ### Changed

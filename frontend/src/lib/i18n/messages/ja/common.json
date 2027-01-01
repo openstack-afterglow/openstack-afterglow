@@ -95,6 +95,7 @@
 	"stepProgress.pending": "待機",
 	"stepProgress.failed": "失敗",
 	"actionMenu.label": "リソース操作メニュー",
+	"actionMenu.more": "その他",
 	"actionMenu.options": "{label}のオプション",
 	"beta.description": "アカウント設定でこのベータ機能をオンにすると利用できます。",
 	"beta.openSettings": "ベータ設定へ移動",

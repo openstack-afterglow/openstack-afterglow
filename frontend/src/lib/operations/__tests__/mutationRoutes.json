@@ -497,6 +497,7 @@
 	"PUT /api/v1/admin/gpu-quotas/defaults",
 	"PUT /api/v1/admin/gpu-quotas/{project_id}",
 	"PUT /api/v1/admin/groups/{group_id}/users/{user_id}",
+	"PUT /api/v1/admin/hypervisors/{hypervisor_id}/provider",
 	"PUT /api/v1/admin/hypervisors/{hypervisor_id}/service",
 	"PUT /api/v1/admin/images/{image_id}/verification",
 	"PUT /api/v1/admin/instances/{instance_id}/usage-schedule",

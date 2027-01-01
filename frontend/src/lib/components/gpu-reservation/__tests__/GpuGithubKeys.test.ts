@@ -24,7 +24,7 @@ import GpuResidentReservationForm from '../GpuResidentReservationForm.svelte';
 import GpuSshKeysDialog from '../GpuSshKeysDialog.svelte';
 
 const HOUR = 3_600_000;
-const NOW = Math.floor(Date.now() / 900_000) * 900_000;
+const NOW = Math.floor(Date.now() / 300_000) * 300_000;
 const iso = (offset: number) => new Date(NOW + offset).toISOString();
 const PATH = '/api/v1/gpu-reservations/github-accounts';
 const accounts = { accounts: [{ id: 583231, login: 'OctoCat', verified_at: iso(-HOUR) }] };

@@ -785,7 +785,7 @@ def test_management_sources_are_explicit_canonical_ipv4_networks():
 
 @pytest.fixture(autouse=True)
 def _any_minute(monkeypatch):
-    """These bookings start "now"; the quarter-hour grid is tested in test_gpu_reservation_quarter_hour."""
+    """These bookings start "now"; the 5-minute grid is tested in test_gpu_reservation_step."""
     from app.services import gpu_reservations
 
     monkeypatch.setattr(gpu_reservations, "require_step", lambda *_: None)

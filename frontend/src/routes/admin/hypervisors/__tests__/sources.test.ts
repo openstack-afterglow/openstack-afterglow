@@ -18,15 +18,18 @@ vi.mock('$lib/utils/autoRefresh.svelte', () => ({
 		return { active: true, intervalSeconds: 30, intervalOptions: [15, 30, 60] };
 	},
 }));
+import type { HostSensorsResponse } from '$lib/types/hostSensors';
 import { auth } from '$lib/stores/auth';
 import { t } from '$lib/i18n/ns/admin-compute';
 import HostMetricCell from '$lib/components/admin/hypervisors/HostMetricCell.svelte';
+import { unbrokenTail } from '$lib/components/admin/hypervisors/hostSensors';
 import { continuousMetricTail } from '$lib/types/hostHealth';
 import Page from '../+page.svelte';
 
 const NOVA = '/api/v1/admin/hypervisors';
 const GPU = '/api/v1/admin/gpu-hosts';
 const HEALTH = '/api/v1/admin/host-health';
+const SENSORS = '/api/v1/admin/host-sensors';
 const admin = (userId = 'user-a', isSystemAdmin = true) => auth.set({ token: 'session', userId, projectId: 'project-a', isSystemAdmin } as never);
 
 function nova(id: string, name: string, service = name) {
@@ -53,6 +56,27 @@ const gpus = (over = {}) => ({
 	collected_at: new Date().toISOString(), unread_hosts: [], hosts: [], summary: {}, gpu_types: [{ device_name: 'A10', vendor: 'NVIDIA', total: 8, used: 6 }],
 	aggregated_hosts: [{ name: 'compute-1.example', gpus: [], gpu_groups: [{ device_name: 'A10', vendor_name: 'NVIDIA', total: 8, used: 6 }], gpu_total: 8, gpu_used: 6 }], ...over,
 });
+/** compute-1 owns 6 of its 8 GPUs: one is measured, five are in two servers without data. */
+const line = (...values: (number | null)[]) => values.map((value, index) => ({ ts: 60 * index, value }));
+const sensors = (over: Partial<HostSensorsResponse> = {}): HostSensorsResponse => ({
+	collected_at: new Date().toISOString(), range_seconds: 3600, step_seconds: 60, sources: { temperature: true, gpu: true, instances: true },
+	hosts: [
+		{
+			address: '10.0.0.99', name: 'compute-1', cpu: { value: 61, packages: 2, series: line(58, 60, 61) },
+			sensors: [
+				{ chip: 'coretemp', chip_id: 'platform_coretemp_0', sensor: 'temp1', label: 'Package id 0', value: 61, cpu_package: true },
+				{ chip: 'nvme', chip_id: 'nvme_nvme0', sensor: 'temp1', label: 'Composite', value: 43, cpu_package: false },
+				{ chip: 'asus', chip_id: 'asus', sensor: 'temp3', label: null, value: null, cpu_package: false },
+			],
+		},
+		{ address: '10.0.0.98', name: 'control-1', cpu: null, sensors: [{ chip: 'acpitz', chip_id: 'acpitz', sensor: 'temp1', label: null, value: 28, cpu_package: false }] },
+	],
+	guests: [
+		{ id: 'vm-a', name: 'train-a', host: 'compute-1.example', status: 'ACTIVE', gpu_count: 1, reason: null, gpus: [{ index: '0', model: 'NVIDIA A10', temperature: 72, utilization: 0, temperature_series: line(70, 72), utilization_series: line(5, 0) }] },
+		{ id: 'vm-b', name: 'train-b', host: 'compute-1.example', status: 'ACTIVE', gpu_count: 4, reason: 'no_collector', gpus: [] },
+		{ id: 'vm-c', name: 'elsewhere', host: 'compute-2', status: 'ACTIVE', gpu_count: 1, reason: 'stopped', gpus: [] },
+	], ...over,
+});
 const answers: Record<string, () => unknown> = {};
 const never = () => new Promise(() => {});
 const fail = () => Promise.reject(new Error('unavailable'));
@@ -68,7 +92,7 @@ const measuredArrives = () => waitFor(() => expect(cell('compute-1.example', CPU
 beforeEach(() => {
 	localStorage.clear();
 	viewport.desktop = true;
-	Object.assign(answers, { [NOVA]: () => [nova('hv-1', 'compute-1.example', 'compute-1')], [GPU]: () => gpus(), [HEALTH]: () => health() });
+	Object.assign(answers, { [NOVA]: () => [nova('hv-1', 'compute-1.example', 'compute-1')], [GPU]: () => gpus(), [HEALTH]: () => health(), [SENSORS]: () => sensors() });
 	get.mockReset();
 	get.mockImplementation(async (path: string) => answers[path]());
 	admin();
@@ -214,6 +238,73 @@ describe('a source that fails or stops updating', () => {
 	});
 });
 
+describe('temperatures and GPU readings', () => {
+	const [CPU_TEMPERATURE, GPU_LOAD] = [9, 10];
+	const expand = (name: string) => fireEvent.click(within(row(name)).getByRole('button', { expanded: false }));
+	const section = (key: 'temperature' | 'gpu') => screen.getByRole('region', { name: t(`hostSensors.section.${key}`) }).textContent!.replace(/\s+/g, ' ');
+
+	it('shows the CPU package headline and the GPUs of the servers on that host', async () => {
+		render(Page);
+		await waitFor(() => expect(cell('compute-1.example', CPU_TEMPERATURE)).toBe('61°C'));
+		// Zero utilization is a reading; the GPUs without data only lower the measured count.
+		expect(cell('compute-1.example', GPU_LOAD)).toBe(`72°C 0% ${t('hostSensors.measured', { measured: 1, total: 6 })}`);
+		expect(cell('control-1', CPU_TEMPERATURE)).toBe(t('hostSensors.noCpuSensor'));
+		expect(cell('control-1', GPU_LOAD)).toBe(t('hostTable.notApplicable'));
+		expect(cell('store-1', CPU_TEMPERATURE)).toBe(t('hostSensors.noExporter'));
+		expect(source('sensors')).toBe('current');
+	});
+
+	it('accounts for every GPU in the opened row', async () => {
+		render(Page);
+		await waitFor(() => expect(cell('compute-1.example', CPU_TEMPERATURE)).toBe('61°C'));
+		await expand('compute-1.example');
+		expect(section('temperature')).toMatch(/61°C.*58°C.*nvme Composite 43°C.*asus temp3 측정 없음/);
+		const gpu = section('gpu');
+		expect(gpu).toMatch(/train-aGPU 0 · NVIDIA A10.*72°C.*0%/);
+		expect(gpu).toContain(`train-b${t('hostSensors.noDataCount', { count: 4 })} · ${t('hostSensors.reason.no_collector')}`);
+		expect(gpu).toContain(`${t('hostSensors.noDataCount', { count: 1 })} · ${t('hostSensors.unattributed')}`);
+		expect(gpu).toContain(`${t('hostSensors.idleCount', { count: 2 })} · A10 2`);
+		expect(gpu).toContain(t('hostSensors.idleHelp'));
+		expect(gpu).not.toContain('elsewhere');
+	});
+
+	it('explains allocated GPUs without data and free GPUs in the table', async () => {
+		const all = sensors();
+		answers[SENSORS] = () => sensors({ guests: [all.guests[1]] });
+		render(Page);
+		await waitFor(() => expect(cell('compute-1.example', GPU_LOAD)).toBe(`${t('hostSensors.noData')}${t('hostSensors.reason.no_collector')}`));
+		answers[SENSORS] = () => sensors({ guests: [] });
+		answers[GPU] = () => gpus({ aggregated_hosts: [{ name: 'compute-1.example', gpus: [], gpu_groups: [], gpu_total: 8, gpu_used: 0 }] });
+		await refresh['admin-hypervisors']();
+		await waitFor(() => expect(cell('compute-1.example', GPU_LOAD)).toBe(t('hostSensors.idle')));
+	});
+
+	it('keeps temperatures when only the GPU read failed', async () => {
+		answers[SENSORS] = () => sensors({ sources: { temperature: true, gpu: false, instances: true } });
+		render(Page);
+		await waitFor(() => expect(source('sensors')).toBe('partial'));
+		await waitFor(() => expect(cell('compute-1.example', CPU_TEMPERATURE)).toBe('61°C'));
+		expect(cell('compute-1.example', GPU_LOAD)).toBe(t('hostTable.sourceState.failed'));
+	});
+
+	it.each([
+		['failed', fail],
+		['stale', () => sensors({ collected_at: new Date(Date.now() - 6 * 60_000).toISOString() })],
+	] as const)('hides readings of a %s source', async (state, answer) => {
+		answers[SENSORS] = answer;
+		render(Page);
+		await waitFor(() => expect(source('sensors')).toBe(state));
+		await waitFor(() => expect(cell('compute-1.example', CPU_TEMPERATURE)).toBe(t(`hostTable.sourceState.${state}`)));
+		expect(cell('compute-1.example', GPU_LOAD)).toBe(t(`hostTable.sourceState.${state}`));
+		expect(screen.queryByText('61°C')).toBeNull();
+	});
+
+	it('draws only the samples after the last gap', () => {
+		expect(unbrokenTail(line(50, 51, null, 53, 54))).toEqual([53, 54]);
+		expect(unbrokenTail(line(50, null))).toEqual([]);
+	});
+});
+
 describe('refreshing, filtering and details', () => {
 	it('keeps an open row and its element through refreshes of both sources', async () => {
 		render(Page);
@@ -245,7 +336,7 @@ describe('refreshing, filtering and details', () => {
 		await measuredArrives();
 		get.mockClear();
 		await fireEvent.click(screen.getByRole('button', { name: '지금 새로고침' }));
-		await waitFor(() => expect(get.mock.calls.map(([path]) => path).toSorted()).toEqual([GPU, HEALTH, NOVA]));
+		await waitFor(() => expect(get.mock.calls.map(([path]) => path).toSorted()).toEqual([GPU, HEALTH, SENSORS, '/api/v1/admin/host-providers', NOVA].toSorted()));
 		for (const call of get.mock.calls) expect(call[3]).toEqual({ refresh: true });
 	});
 
@@ -288,10 +379,10 @@ describe('refreshing, filtering and details', () => {
 		for (const card of held) {
 			expect(card.getAttribute('aria-hidden')).toBe('true');
 			expect(card.hasAttribute('inert')).toBe(true);
-			expect(parts(card)).toEqual([1, 1, 4, 6, 1]);
+			expect(parts(card)).toEqual([1, 1, 4, 8, 1]);
 			expect(card.textContent).not.toMatch(/\d/);
 		}
-		expect(real.querySelectorAll('article:not([data-host-placeholder] article) .host-card-value')).toHaveLength(6);
+		expect(real.querySelectorAll('article:not([data-host-placeholder] article) .host-card-value')).toHaveLength(8);
 	});
 
 	it('gives the phone cards the same values', async () => {

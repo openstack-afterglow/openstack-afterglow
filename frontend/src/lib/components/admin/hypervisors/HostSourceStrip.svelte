@@ -8,11 +8,11 @@
 
 	/**
 	 * One collection time and one state per source. The message area always holds the height of its resting text
-	 * and of three failed sources, so a source that fails, recovers or answers late never moves the table.
+	 * and of four failed sources, so a source that fails, recovers or answers late never moves the table.
 	 */
 	let { sources, times, snapshot, paused }: {
 		sources: HostSources;
-		times: { allocation: string | null; gpu: string | null; observation: string | null };
+		times: { allocation: string | null; gpu: string | null; observation: string | null; sensors: string | null };
 		snapshot: HostHealthSnapshot | null;
 		paused: boolean;
 	} = $props();
@@ -21,6 +21,7 @@
 		{ key: 'allocation', state: sources.allocation, time: times.allocation },
 		{ key: 'gpu', state: sources.gpu.state, time: times.gpu },
 		{ key: 'observation', state: sources.observation, time: times.observation },
+		{ key: 'sensors', state: sources.sensors.state, time: times.sensors },
 	] as const);
 	const valid = (value: string | null): value is string => Boolean(value && Number.isFinite(Date.parse(value)));
 	// The oldest collected source, so the time never claims the table is newer than its oldest part.
@@ -32,6 +33,9 @@
 		if (sources.allocation === 'stale') list.push({ key: 'allocation', text: t('hostTable.allocationStale') });
 		if (sources.gpu.state === 'failed') list.push({ key: 'gpu', text: t('hostTable.gpuFailed') });
 		if (sources.gpu.state === 'partial') list.push({ key: 'gpu', text: t('hostTable.gpuUnread', { hosts: (sources.gpu.data?.unread_hosts ?? []).join(', ') }) });
+		if (sources.sensors.state === 'failed') list.push({ key: 'sensors', text: t('hostSensors.sourceFailed') });
+		if (sources.sensors.state === 'partial') list.push({ key: 'sensors', text: t('hostSensors.sourcePartial') });
+		if (sources.sensors.state === 'stale') list.push({ key: 'sensors', text: t('hostSensors.sourceStale') });
 		if (sources.observation === 'failed') list.push({ key: 'observation', text: t('hostHealth.loadFailed') });
 		if (sources.observation === 'stale') list.push({ key: 'observation', text: `${t('hostHealth.stale')}${paused ? ` ${t('hostTable.paused')}` : ''}` });
 		if (sources.observation === 'disabled') list.push({ key: 'observation', text: t('hostHealth.disabled') });
@@ -39,7 +43,7 @@
 		else if (sources.observation === 'current' && snapshot && !snapshot.hosts.length) list.push({ key: 'collector', text: t('hostHealth.noHosts') });
 		return list;
 	});
-	const reserve = $derived([t('hypervisors.page.listRefreshFailed'), t('hostTable.allocationKept'), t('hostTable.gpuFailed'), t('hostHealth.loadFailed')].join(' '));
+	const reserve = $derived([t('hypervisors.page.listRefreshFailed'), t('hostTable.allocationKept'), t('hostTable.gpuFailed'), t('hostSensors.sourceFailed'), t('hostHealth.loadFailed')].join(' '));
 </script>
 
 <section class="host-sources" aria-label={t('hostTable.sources')}>
@@ -50,7 +54,7 @@
 	<ul>
 		{#each entries as entry (entry.key)}
 			<li data-source={entry.key} data-state={entry.state}>
-				<span>{t(`hostTable.source.${entry.key}`)}</span>
+				<span title={t(`hostTable.source.${entry.key}`)}>{t(`hostTable.source.${entry.key}`)}</span>
 				<Pill dot tone={tone(entry.state)}>{t(`hostTable.sourceState.${entry.state}`)}</Pill>
 				{#if entry.state !== 'current' && valid(entry.time)}<span class="tabular-nums" title={observationTime(entry.time)}>{observationTime(entry.time)}</span>{/if}
 			</li>
@@ -69,9 +73,9 @@
 	.host-sources { margin-bottom: 0.75rem; font-size: 0.75rem; line-height: 1.125rem; color: var(--color-ink-2); }
 	.host-sources-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1.25rem; min-height: var(--control-height); }
 	/* Equal columns: a state word that changes length moves nothing beside it. */
-	.host-sources ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.25rem 1.25rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
+	.host-sources ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.25rem 1.25rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
 	.host-sources li { display: flex; align-items: center; gap: 0.5rem; min-width: 0; min-height: 1.5rem; white-space: nowrap; }
-	.host-sources li > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.host-sources li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	.host-sources li :global(.pill) { font-size: 0.75rem; }
 	.host-sources-time { margin: 0; color: var(--color-ink-1); }
 	/* Both texts share one cell: the resting text keeps reserving its height while a problem is shown. */

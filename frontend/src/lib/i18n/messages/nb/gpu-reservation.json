@@ -144,7 +144,7 @@
 	"error.gpu_reservation_already_started": "En reservasjon som har startet kan ikke kanselleres. Bruk avslutt tidlig.",
 	"error.gpu_reservation_start_must_be_future": "Starttidspunktet må være i fremtiden.",
 	"error.gpu_reservation_start_too_far": "Starttidspunktet må være innen 14 dager.",
-	"error.gpu_reservation_time_step_invalid": "Start og slutt må være i steg på 15 minutter, med minst 15 minutter mellom.",
+	"error.gpu_reservation_time_step_invalid": "Start og slutt må være i steg på 5 minutter, med minst 5 minutter mellom.",
 	"error.gpu_reservation_project_write_required": "Du trenger skrivetilgang til dette prosjektet for å reservere.",
 	"error.gpu_reservation_storage_unavailable": "Reservasjonslageret er utilgjengelig. Prøv igjen om litt.",
 	"error.gpu_reservation_policy_unavailable": "GPU-policyen kunne ikke kontrolleres, så reservasjonen ble ikke gjort. Prøv igjen om litt.",

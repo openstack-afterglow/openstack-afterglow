@@ -41,7 +41,7 @@ import GpuResidentReservationForm from '../GpuResidentReservationForm.svelte';
 import GpuResidentTimeline from '../GpuResidentTimeline.svelte';
 import GpuSshKeysDialog from '../GpuSshKeysDialog.svelte';
 
-const NOW = Math.floor(Date.now() / 900_000) * 900_000;
+const NOW = Math.floor(Date.now() / 300_000) * 300_000;
 const HOUR = 3_600_000;
 const iso = (offset: number) => new Date(NOW + offset).toISOString();
 
@@ -149,14 +149,14 @@ describe('GpuResidentTimeline', () => {
 	it('draws short back-to-back bookings at their exact width and widens only one with room', () => {
 		localStorage.setItem('afterglow.calendar.zoom.dense', '0.2');
 		try {
-			const quarter = HOUR / 4;
+			const step = HOUR / 12;
 			mount({
 				zoomUser: 'dense',
-				reservations: [4, 5, 40].map((slot) => reservation({
-					reservation_id: `q-${slot}`, starts_at: iso(slot * quarter), ends_at: iso((slot + 1) * quarter), status: 'reserved',
+				reservations: [12, 13, 120].map((slot) => reservation({
+					reservation_id: `q-${slot}`, starts_at: iso(slot * step), ends_at: iso((slot + 1) * step), status: 'reserved',
 				})),
 			});
-			const exact = timelineHourWidth(window.innerWidth - 570) * 0.2 / 4;
+			const exact = timelineHourWidth(window.innerWidth - 570) * 0.2 / 12;
 			const widths = blocks().map((block) => parseFloat(block.style.width));
 			expect(widths[0]).toBeCloseTo(exact, 3);
 			expect(parseFloat(blocks()[0].style.left) + widths[0]).toBeCloseTo(parseFloat(blocks()[1].style.left), 3);
@@ -166,6 +166,18 @@ describe('GpuResidentTimeline', () => {
 			expect(blocks()[0].getAttribute('aria-label')).toBeTruthy();
 		} finally {
 			localStorage.removeItem('afterglow.calendar.zoom.dense');
+		}
+	});
+
+	it.each([['1', 0], ['2', 4], ['6', 12]])('draws at zoom %s only guides with room (%i per hour)', (zoom, perHour) => {
+		localStorage.setItem('afterglow.calendar.zoom.guides', zoom);
+		try {
+			mount({ zoomUser: 'guides' });
+			const guides = document.querySelector<HTMLElement>('.track-guides');
+			if (!perHour) return expect(guides).toBeNull();
+			expect(parseFloat(guides!.style.backgroundSize)).toBeCloseTo(timelineHourWidth(window.innerWidth - 570) * Number(zoom) / perHour, 3);
+		} finally {
+			localStorage.removeItem('afterglow.calendar.zoom.guides');
 		}
 	});
 
@@ -229,8 +241,10 @@ describe('GpuResidentTimeline', () => {
 		expect(within(blocks()[1]).getByText(t('timeline.otherReservation'))).toBeTruthy();
 		expect(blocks()[0].textContent).not.toContain('signed-in-reader');
 		expect(laneTrack('gpu-b')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: tc('actionMenu.more') }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: t('timeline.bookedOnly') }));
 		expect(screen.queryByRole('group', { name: t('timeline.lane', { name: 'gpu-b' }) })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: tc('actionMenu.more') }));
 		await fireEvent.input(screen.getByRole('searchbox', { name: t('timeline.search') }), { target: { value: 'gpu-b' } });
 		expect(screen.getByText(t('timeline.noMatches'))).toBeTruthy();
 	});
@@ -263,20 +277,42 @@ describe('GpuResidentTimeline', () => {
 		expect(blocks()).toHaveLength(3);
 	});
 
-	it('puts the tutorial right beside the registration button on every screen', () => {
+	it('keeps secondary actions in one menu and the registration button in the toolbar on every screen', async () => {
 		const tutorial = createRawSnippet(() => ({ render: () => '<b data-testid="tour">?</b>' }));
+		const refreshInterval = createRawSnippet(() => ({ render: () => '<i data-testid="interval">30</i>' }));
 		for (const mobile of [false, true]) {
 			viewport.current = mobile;
 			try {
-				mount({ tutorial });
-				const tour = screen.getAllByTestId('tour');
-				expect(tour).toHaveLength(1);
-				expect(tour[0].nextElementSibling?.getAttribute('data-tour')).toBe('gpu-booking-open');
+				const onopenkeys = vi.fn();
+				mount({ tutorial, refreshInterval, onopenkeys });
+				expect(document.querySelectorAll('[data-tour="gpu-booking-open"]')).toHaveLength(1);
+				expect(screen.queryByTestId('tour')).toBeNull();
+				expect(screen.queryByRole('button', { name: t('keys.title') })).toBeNull();
+				const more = screen.getByRole('button', { name: tc('actionMenu.more') });
+				await fireEvent.click(more);
+				const menu = within(screen.getByRole('group', { name: tc('actionMenu.options', { label: tc('actionMenu.more') }) }));
+				expect(menu.getByTestId('tour')).toBeTruthy();
+				expect(menu.getByTestId('interval')).toBeTruthy();
+				if (!mobile) expect(menu.getByRole('group', { name: t('timeline.viewOptions') })).toBeTruthy();
+				await fireEvent.click(menu.getByRole('button', { name: t('keys.title') }));
+				expect(onopenkeys).toHaveBeenCalledOnce();
+				expect(more.getAttribute('aria-expanded')).toBe('false');
 			} finally {
 				viewport.current = false;
 				document.body.replaceChildren();
 			}
 		}
+	});
+
+	it('shows the booking quota as a badge that the registration button describes', () => {
+		mount({ quota: { used: 4, limit: 4, next_release_at: null, next_available_at: null } });
+		const button = screen.getByRole('button', { name: t('reserve.title') });
+		expect(button.querySelector('[data-quota-level="full"]')?.textContent).toContain('4/4');
+		expect(button.title).toContain(t('quota.usage', { used: '4', limit: '4' }));
+		expect(button.title).toContain(t('quota.full'));
+		document.body.replaceChildren();
+		mount({ quota: null });
+		expect(screen.getByRole('button', { name: t('reserve.title') }).title).toBe(t('quota.unavailable'));
 	});
 
 	it('has no range or step buttons, and zooms with its own controls, keys and Ctrl and wheel', async () => {
@@ -373,14 +409,14 @@ describe('GpuResidentTimeline', () => {
 		expect(props.onregister).toHaveBeenLastCalledWith('lane-1', { ...defaultResidentSelection(NOW), gpuIndices: [1] });
 	});
 
-	it('opens the default next-quarter window without pointing at a time', async () => {
+	it('opens the default near window without pointing at a time', async () => {
 		mount({
 			onregister: (residentId: string) => openBooking(null, { ...defaultResidentSelection(NOW), residentId }),
 		});
 		await fireEvent.click(screen.getByRole('button', { name: t('reserve.title') }));
 		expect(screen.getByRole('dialog', { name: t('reserve.title') })).toBeTruthy();
 		const start = new Date(startInput().value);
-		expect(start.getMinutes() % 15).toBe(0);
+		expect(start.getMinutes() % 5).toBe(0);
 		expect(start.getTime()).toBeGreaterThan(NOW);
 		expect(new Date(endInput().value).getTime() - start.getTime()).toBe(24 * HOUR);
 	});
