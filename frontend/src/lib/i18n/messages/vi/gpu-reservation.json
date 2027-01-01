@@ -144,7 +144,7 @@
 	"error.gpu_reservation_already_started": "Không thể hủy lượt đặt đã bắt đầu. Hãy dùng kết thúc sớm.",
 	"error.gpu_reservation_start_must_be_future": "Thời điểm bắt đầu phải ở tương lai.",
 	"error.gpu_reservation_start_too_far": "Thời điểm bắt đầu phải trong vòng 14 ngày.",
-	"error.gpu_reservation_time_step_invalid": "Thời điểm bắt đầu và kết thúc phải theo bước 15 phút và cách nhau ít nhất 15 phút.",
+	"error.gpu_reservation_time_step_invalid": "Thời điểm bắt đầu và kết thúc phải theo bước 5 phút và cách nhau ít nhất 5 phút.",
 	"error.gpu_reservation_project_write_required": "Bạn cần quyền ghi trong dự án này để đặt chỗ.",
 	"error.gpu_reservation_storage_unavailable": "Không dùng được kho lưu lượt đặt. Hãy thử lại sau.",
 	"error.gpu_reservation_policy_unavailable": "Không kiểm tra được chính sách GPU nên chưa đặt được. Hãy thử lại sau.",

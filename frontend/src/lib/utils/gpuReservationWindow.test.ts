@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { extensionChoices, extensionEnd, isValidSshPublicKey, MAX_RESERVATION_MS, nextQuarterHour, reservationWindowInvalid, selectResidentWindow } from './gpuReservationWindow';
+import { extensionChoices, extensionEnd, isValidSshPublicKey, MAX_RESERVATION_MS, suggestedStart, reservationWindowInvalid, selectResidentWindow } from './gpuReservationWindow';
 import { toLocalDateTime } from './instanceUsage';
 
 const NOW = Date.parse('2026-12-09T03:07:00Z');
-// The booking times are on a quarter hour; NOW itself is not.
+// The booking times are on a 5-minute step; NOW itself is not.
 const local = (offsetMs: number) => toLocalDateTime(new Date(NOW - 7 * 60_000 + offsetMs).toISOString());
 const HOUR = 3_600_000;
 
@@ -19,19 +19,19 @@ describe('reservationWindowInvalid', () => {
 	});
 });
 
-describe('nextQuarterHour', () => {
-	it('rounds up to the next quarter and never returns the current minute', () => {
-		const next = nextQuarterHour(Date.parse('2026-12-09T03:15:00Z'));
-		expect(next.getMinutes() % 15).toBe(0);
-		expect(next.getTime()).toBeGreaterThan(Date.parse('2026-12-09T03:15:00Z'));
+describe('suggestedStart', () => {
+	it('is on a step, with at least one more step before it', () => {
+		const next = suggestedStart(Date.parse('2026-12-09T03:15:00Z'));
+		expect(next.getMinutes() % 5).toBe(0);
+		expect(next.getTime()).toBe(Date.parse('2026-12-09T03:20:00Z'));
 	});
 });
 
 describe('resident timeline selection', () => {
-	it('rounds a past start up to a non-past quarter and keeps a positive window', () => {
-		const expectedStart = Date.parse('2026-12-09T03:15:00Z');
+	it('rounds a past start up to a non-past step and keeps a positive window', () => {
+		const expectedStart = Date.parse('2026-12-09T03:10:00Z');
 		expect(selectResidentWindow(NOW - HOUR, NOW - 60_000, NOW, true)).toEqual({
-			start: expectedStart, end: expectedStart + 900_000,
+			start: expectedStart, end: expectedStart + 300_000,
 		});
 	});
 

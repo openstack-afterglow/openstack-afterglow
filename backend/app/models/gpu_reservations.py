@@ -20,18 +20,18 @@ _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 _REVISION = re.compile(r"^[0-9a-f]{32}$")
 MAX_RESERVATION_DURATION = timedelta(hours=48)
 MAX_RESERVATION_HORIZON = timedelta(days=14)
-# Bookings start and end on the quarter hour; this is also the shortest one. Every UTC offset in use is a
-# multiple of it, so a quarter hour in UTC is one on the local clock too.
-RESERVATION_STEP = timedelta(minutes=15)
-STARTS_AT_DESCRIPTION = "Start with a UTC offset, on a quarter hour (minute 00, 15, 30 or 45; seconds 0)."
+# Bookings start and end on a multiple of this; it is also the shortest one. Every UTC offset in use is a
+# multiple of it, so a step in UTC is one on the local clock too.
+RESERVATION_STEP = timedelta(minutes=5)
+STARTS_AT_DESCRIPTION = "Start with a UTC offset, on a 5-minute step (minute 00, 05, 10, ... 55; seconds 0)."
 ENDS_AT_DESCRIPTION = (
-    "End with a UTC offset, on a quarter hour; at least 15 minutes and at most 48 hours after the start. "
+    "End with a UTC offset, on a 5-minute step; at least 5 minutes and at most 48 hours after the start. "
     "A booking may start exactly when another one ends."
 )
 
 
 def floor_to_step(value: datetime) -> datetime:
-    """The last quarter hour at or before ``value``; naive values are UTC, as stored."""
+    """The last booking step at or before ``value``; naive values are UTC, as stored."""
     aware = value if value.tzinfo else value.replace(tzinfo=UTC)
     over = (aware - datetime(2000, 1, 1, tzinfo=UTC)) % RESERVATION_STEP
     return value - over

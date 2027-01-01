@@ -144,7 +144,7 @@
 	"error.gpu_reservation_already_started": "A reservation that already started cannot be cancelled. Use finish early instead.",
 	"error.gpu_reservation_start_must_be_future": "The start time must be in the future.",
 	"error.gpu_reservation_start_too_far": "The start time must be within 14 days.",
-	"error.gpu_reservation_time_step_invalid": "Start and end must be on 15-minute steps, at least 15 minutes apart.",
+	"error.gpu_reservation_time_step_invalid": "Start and end must be on 5-minute steps, at least 5 minutes apart.",
 	"error.gpu_reservation_project_write_required": "You need write access to this project to reserve.",
 	"error.gpu_reservation_storage_unavailable": "Reservation storage is unavailable. Try again shortly.",
 	"error.gpu_reservation_policy_unavailable": "The GPU policy could not be checked, so the reservation was not made. Try again shortly.",

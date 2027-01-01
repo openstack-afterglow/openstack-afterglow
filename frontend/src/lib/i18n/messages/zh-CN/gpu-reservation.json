@@ -144,7 +144,7 @@
 	"error.gpu_reservation_already_started": "已开始的预约无法取消，请使用提前结束。",
 	"error.gpu_reservation_start_must_be_future": "开始时间必须晚于当前时间。",
 	"error.gpu_reservation_start_too_far": "开始时间必须在 14 天以内。",
-	"error.gpu_reservation_time_step_invalid": "开始和结束时间须以 15 分钟为单位，且至少相隔 15 分钟。",
+	"error.gpu_reservation_time_step_invalid": "开始和结束时间须以 5 分钟为单位，且至少相隔 5 分钟。",
 	"error.gpu_reservation_project_write_required": "预约需要本项目的写入权限。",
 	"error.gpu_reservation_storage_unavailable": "预约存储暂不可用，请稍后重试。",
 	"error.gpu_reservation_policy_unavailable": "无法检查 GPU 策略，预约未成功。请稍后重试。",

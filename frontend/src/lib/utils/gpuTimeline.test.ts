@@ -138,22 +138,21 @@ it('keeps the pointer time stable through fractional zoom and selects readable t
 });
 
 describe('block widths', () => {
-	const QUARTER = 900_000;
 	// Desktop's narrowest hour, a wide desktop, and a sixth of a 320px and a 390px phone.
 	const hourWidths = [44, 56, 320 / 6, 390 / 6];
 	const zooms = [MIN_TIMELINE_ZOOM, 0.35, 0.5, 1, 2, MAX_TIMELINE_ZOOM];
-	// Twelve back-to-back quarters, a gap, then one quarter alone.
+	// Twelve back-to-back bookings of 5 minutes, a gap, then one alone.
 	const slots = [...Array.from({ length: 12 }, (_, index) => index), 40];
 
 	it.each(hourWidths.flatMap((hourWidth) => zooms.map((zoom) => [hourWidth, zoom] as const)))(
 		'never lets dense bookings overlap (hour %f px at zoom %f)', (hourWidth, zoom) => {
-			const quarter = (hourWidth * zoom) / 4;
-			const blocks = slots.map((slot) => ({ left: slot * quarter, width: quarter }));
+			const step = (hourWidth * zoom) / 12;
+			const blocks = slots.map((slot) => ({ left: slot * step, width: step }));
 			const widths = blockWidths(blocks, []);
 			blocks.slice(0, -1).forEach((block, index) => expect(block.left + widths[index]).toBeLessThanOrEqual(blocks[index + 1].left + 1e-9));
-			for (let index = 0; index < 11; index += 1) expect(widths[index]).toBeCloseTo(quarter, 9);
+			for (let index = 0; index < 11; index += 1) expect(widths[index]).toBeCloseTo(step, 9);
 			// Nothing follows the last one, and the gap is long enough for the one before it.
-			for (const index of [11, 12]) expect(widths[index]).toBeCloseTo(Math.max(quarter, MIN_BLOCK_PX), 9);
+			for (const index of [11, 12]) expect(widths[index]).toBeCloseTo(Math.max(step, MIN_BLOCK_PX), 9);
 		});
 
 	it('widens only up to the next block or boundary, in any order of the list', () => {
