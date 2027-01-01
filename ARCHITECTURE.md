@@ -2844,9 +2844,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "247c66317f6426aba89ba7ce171ce86cb28aee33d480afa662cd5c70789751ee",
-  "reviewed_at": "2027-01-01T06:58:41Z",
-  "summary": "feat: admin host-sensors read (host temperatures, guest DCGM GPU readings) and hypervisor table columns"
+  "source_sha256": "e2283b490f00bedcf3e879c6f11caf0bfd431383e6743c81adfe4c4a1f7cd2c9",
+  "reviewed_at": "2027-01-01T07:08:10Z",
+  "summary": "feat: admin host-sensors read (host temperatures, guest DCGM GPU readings), hypervisor table columns and release-note data"
 }
 ```
 <!-- architecture-review:end -->
