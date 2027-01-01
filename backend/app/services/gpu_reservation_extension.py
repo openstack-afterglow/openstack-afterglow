@@ -101,7 +101,7 @@ async def confirm(reservation_id: str, access_until: datetime) -> None:
 
 
 async def _latest_end(session, row: GpuReservation, claim: base._Claim | None, *, lock: bool) -> tuple[datetime, str]:
-    """The latest end that can be asked for, on a quarter hour, and what sets it (see ``_limit_end``)."""
+    """The latest end that can be asked for, on a booking step, and what sets it (see ``_limit_end``)."""
     latest, reason = await _limit_end(session, row, claim, lock=lock)
     return floor_to_step(latest), reason
 

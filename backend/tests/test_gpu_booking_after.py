@@ -142,6 +142,32 @@ async def test_without_proof_the_account_is_closed_at_once_and_the_gpu_is_not_ha
     assert await _tick(vm, END + minutes(1)) == [("revoke", first), ("grant", second)]
 
 
+async def test_bookings_of_five_minutes_follow_each_other_on_one_gpu(lane, vm):  # noqa: F811
+    """Login after a booking outlasts the whole next one; the GPU still goes on at each boundary."""
+    step = 5 / 60
+    people = [TOKEN, OTHER, {**TOKEN, "user_id": "user-third", "username": "third"}]
+    rows = [await _book(lane, who, start=START + i * minutes(5), hours=step) for i, who in enumerate(people)]
+    assert ("grant", rows[0]) in await _tick(vm, START)
+    assert await _tick(vm, START + minutes(5)) == [("post", rows[0]), ("grant", rows[1])]
+    assert await _tick(vm, START + minutes(10)) == [("post", rows[1]), ("grant", rows[2])]
+    for row, who in zip(rows[:2], people[:2], strict=True):
+        assert (await _window(row, START + minutes(11), who))[0]["phase"] == "post"
+    assert (await _row(rows[2])).status == "active"
+
+
+async def test_a_short_booking_is_lost_rather_than_started_on_a_gpu_without_proof(lane, vm):  # noqa: F811
+    first = await _book(lane)
+    second = await _book(lane, OTHER, start=END, hours=5 / 60)
+    await _tick(vm, START)
+    vm.exit_status = {"post": 75, "revoke": 75}
+    vm.guest_output["revoke"] = b""
+    for offset in range(6):
+        assert ("grant", second) not in await _tick(vm, END + minutes(offset))
+    row = await _row(second)
+    assert (row.status, row.last_error_code) == ("failed", "gpu_reservation_window_elapsed")
+    assert (await _row(first)).resource_released_at is None
+
+
 async def test_an_answer_that_does_not_name_the_account_is_no_proof(lane, vm, monkeypatch):  # noqa: F811
     first = await _book(lane)
     await _tick(vm, START)

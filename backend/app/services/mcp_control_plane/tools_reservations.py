@@ -478,7 +478,7 @@ ENTRIES = (
     _read(
         "availability_list",
         "List domain bookable resources and advisory whole-resource free windows (up to seven days). "
-        "Bookings use quarter hours; round a window start up and its end down.",
+        "Bookings use 5-minute steps; round a window start up and its end down.",
         Window,
         Availability,
         _availability,
@@ -499,15 +499,15 @@ ENTRIES = (
     ),
     _write(
         "create",
-        "Create a resident or on-demand high-performance computing booking. Start and end are on a quarter hour "
-        "(minute 00, 15, 30 or 45), at least 15 minutes apart and at most 48 hours. Supply a stable booking.reservation_id for retries.",
+        "Create a resident or on-demand high-performance computing booking. Start and end are on a 5-minute step "
+        "(minute 00, 05, 10, ... 55), at least 5 minutes apart and at most 48 hours. Supply a stable booking.reservation_id for retries.",
         Create,
         _create,
         _create_preview,
     ),
     _write(
         "extend",
-        "Extend your own active booking to a new end time on a quarter hour.",
+        "Extend your own active booking to a new end time on a 5-minute step.",
         Extend,
         _extend,
         _extend_preview,

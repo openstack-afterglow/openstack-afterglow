@@ -547,7 +547,7 @@ async def domain_mode(session, domain_id: str) -> str:
 
 
 def require_step(start: datetime, end: datetime, row: GpuReservation | None = None) -> None:
-    """Refuse times off the quarter-hour grid. A time that ``row`` already has stays valid: older bookings."""
+    """Refuse times off the 5-minute grid. A time that ``row`` already has stays valid: older bookings."""
     start, end = _db_time(start), _db_time(end)
     old = (row.starts_at, row.ends_at) if row is not None else (None, None)
     if (start, end) == old:
@@ -1784,6 +1784,7 @@ async def reserve_unlaunched_gpu_capacity(
 
     ``requested`` names what is asked for. While the bookings cannot be read a GPU is refused. CPU and memory are not:
     every instance needs them, and a booking is checked against the live pool again when it starts.
+    A booking that starts itself (``exclude_reservation_id``) does not give way to one that begins after its end.
     """
     gpus = {resource for resource in requested if snapshot.get("_resource_kinds", {}).get(resource) == "gpu"}
     resources = gpus | (requested.keys() & set(reservation_compute.RESOURCES))
@@ -1794,6 +1795,7 @@ async def reserve_unlaunched_gpu_capacity(
         if not is_db_available():
             raise HTTPException(503, "gpu_reservation_storage_unavailable")
         async with _storage() as session:
+            own = await session.get(GpuReservation, exclude_reservation_id) if exclude_reservation_id else None
             rows = (
                 (
                     await session.execute(
@@ -1809,6 +1811,7 @@ async def reserve_unlaunched_gpu_capacity(
                             GpuReservation.starts_at <= _db_time(clock + timedelta(minutes=10)),
                             GpuReservation.ends_at > _db_time(clock),
                             GpuReservation.reservation_id != (exclude_reservation_id or ""),
+                            GpuReservation.starts_at < own.ends_at if own is not None else true(),
                         )
                     )
                 )

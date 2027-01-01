@@ -2065,7 +2065,7 @@ async def test_only_a_non_resident_booking_has_to_start_a_lead_time_ahead(store,
     await _seed_mode(store)
     resident = await _seed_resident(store, name="always-on")
     sleeping = await _non_resident(store, name="sleeping", status="off")
-    soon = floor_to_step(datetime.now(UTC)) + timedelta(minutes=30)  # 15 to 30 minutes ahead
+    soon = floor_to_step(datetime.now(UTC)) + timedelta(minutes=30)  # 25 to 30 minutes ahead
     await gpu_resident.create_resident_reservation(object(), TOKEN, _request(resident.resident_id, start=soon))
     with pytest.raises(HTTPException, match="gpu_reservation_start_too_soon"):
         await gpu_resident.create_resident_reservation(object(), TOKEN, _request(sleeping.resident_id, start=soon))
@@ -2278,21 +2278,21 @@ async def test_deadlines_do_not_wait_for_slow_residents_or_other_servers(store, 
         await asyncio.gather(health_task, access_task, return_exceptions=True)
 
 
-async def test_bookings_of_a_quarter_hour_can_follow_each_other_without_a_gap(store):
+async def test_bookings_of_one_step_can_follow_each_other_without_a_gap(store):
     await _seed_mode(store)
     lane = await _seed_resident(store)
     start = floor_to_step(datetime.now(UTC)) + timedelta(hours=1)
-    quarter = timedelta(minutes=15)
-    for user, begin in [("user-1", start), ("user-2", start + quarter), ("user-3", start - quarter)]:
+    step = timedelta(minutes=5)
+    for user, begin in [("user-1", start), ("user-2", start + step), ("user-3", start - step)]:
         booked = await gpu_resident.create_resident_reservation(
-            None, {**TOKEN, "user_id": user, "username": user}, _request(lane.resident_id, start=begin, hours=0.25)
+            None, {**TOKEN, "user_id": user, "username": user}, _request(lane.resident_id, start=begin, hours=5 / 60)
         )
         assert booked["status"] == "scheduled"
     with pytest.raises(HTTPException, match="gpu_resident_window_taken"):
         await gpu_resident.create_resident_reservation(
-            None, {**TOKEN, "user_id": "user-4"}, _request(lane.resident_id, start=start, hours=0.25)
+            None, {**TOKEN, "user_id": "user-4"}, _request(lane.resident_id, start=start, hours=5 / 60)
         )
     with pytest.raises(HTTPException, match="gpu_reservation_time_step_invalid"):
         await gpu_resident.create_resident_reservation(
-            None, TOKEN, _request(lane.resident_id, start=start + timedelta(hours=1, minutes=10))
+            None, TOKEN, _request(lane.resident_id, start=start + timedelta(hours=1, minutes=7))
         )

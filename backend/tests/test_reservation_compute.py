@@ -124,7 +124,7 @@ def cloud(monkeypatch):
     monkeypatch.setattr(high_performance, "load_policy", AsyncMock(return_value=high_performance.DEFAULT))
     # These tests are about capacity and book from now on; the lead time has its own test below.
     monkeypatch.setattr(base, "require_lead", lambda *_: None)
-    # They also count in hours from now; the quarter-hour grid is tested in test_gpu_reservation_quarter_hour.
+    # They also count in hours from now; the 5-minute grid is tested in test_gpu_reservation_step.
     monkeypatch.setattr(base, "require_step", lambda *_: None)
     monkeypatch.setattr(extension, "on_step", lambda _: True)
     return state
@@ -353,6 +353,27 @@ async def test_starting_bookings_keep_cpu_and_memory_from_ordinary_instances(sto
     assert await base.reserve_unlaunched_gpu_capacity(live, {"CPU": 1}) == live
     with pytest.raises(compute_pools.ComputePoolUnavailable):
         await base.reserve_unlaunched_gpu_capacity(live, {"CPU": 1, GPU: 1})
+
+
+async def test_a_starting_booking_does_not_give_way_to_the_one_after_it(store, cloud, monkeypatch):
+    """Three bookings of five minutes in a row are all within the ten minutes in which a start is prepared."""
+    monkeypatch.setattr(base, "is_db_configured", lambda: True)
+    step = 5 / 60
+    first, second, third = [(await _book(start=i * step, hours=step))["reservation_id"] for i in range(3)]
+    live = {**cloud.pool, "project_id": PROJECT, "available": {"CPU": 16}, "project_available": {"CPU": 16}}
+
+    async def left(booking):
+        kept = await base.reserve_unlaunched_gpu_capacity(live, {"CPU": 16}, exclude_reservation_id=booking)
+        return kept["available"]["CPU"]
+
+    now = datetime.now(UTC)
+    monkeypatch.setattr(base, "_clock", lambda value=None: value or now)
+    assert await left(first) == 16
+    # A later one waits for an earlier one, and everybody else waits for all of them.
+    assert await left(second) == await left(third) == await left(None) == 0
+    # A booking at the same time still counts.
+    await _change(store, second, starts_at=(await base._read_reservation(first)).starts_at)
+    assert await left(first) == 0
 
 
 # ---------------------------------------------------------------------------
