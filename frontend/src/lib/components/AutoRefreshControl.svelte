@@ -11,6 +11,8 @@
 		intervalOptions?: readonly number[];
 		refreshing?: boolean;
 		onManualRefresh: () => void;
+		/** In a toolbar with a settings menu the button stays in the row and the interval moves into the menu. */
+		part?: 'all' | 'button' | 'interval';
 	}
 
 	let {
@@ -19,6 +21,7 @@
 		intervalOptions = [10, 15, 30, 60],
 		refreshing = false,
 		onManualRefresh,
+		part = 'all',
 	}: Props = $props();
 
 	const selectedInterval = $derived(active ? String(intervalSeconds) : 'off');
@@ -56,7 +59,18 @@
 	{/if}
 {/snippet}
 
-{#if mobileViewport.current}
+{#snippet interval()}
+	<SelectInput class="refresh-interval" value={selectedInterval} ariaLabel={t('autoRefresh.label')} onchange={(event) => handleChange((event.currentTarget as HTMLSelectElement).value)}>
+		<option value="off">{t('autoRefresh.off')}</option>
+		{#each options as seconds (seconds)}
+			<option value={String(seconds)}>{t('autoRefresh.seconds', { seconds })}</option>
+		{/each}
+	</SelectInput>
+{/snippet}
+
+{#if part === 'interval'}
+	{@render interval()}
+{:else if mobileViewport.current}
 	<!-- Mobile keeps the bound polling preference as-is and exposes only one explicit refresh. -->
 	<div class="auto-refresh-control mobile">
 		<Button
@@ -75,7 +89,7 @@
 	</div>
 {:else}
 	<!-- One split control: force refresh on the left, the polling interval attached to its right. -->
-	<div class="auto-refresh-control split">
+	<div class="auto-refresh-control" class:split={part === 'all'}>
 		<Button
 			type="button"
 			onclick={onManualRefresh}
@@ -89,12 +103,7 @@
 		>
 			<span class="refresh-glyph">{@render refreshGlyph()}</span>
 		</Button>
-		<SelectInput class="refresh-interval" value={selectedInterval} ariaLabel={t('autoRefresh.label')} onchange={(event) => handleChange((event.currentTarget as HTMLSelectElement).value)}>
-			<option value="off">{t('autoRefresh.off')}</option>
-			{#each options as seconds (seconds)}
-				<option value={String(seconds)}>{t('autoRefresh.seconds', { seconds })}</option>
-			{/each}
-		</SelectInput>
+		{#if part === 'all'}{@render interval()}{/if}
 	</div>
 {/if}
 

@@ -95,6 +95,7 @@
 	"stepProgress.pending": "Inasubiri",
 	"stepProgress.failed": "Imeshindwa",
 	"actionMenu.label": "Vitendo vya rasilimali",
+	"actionMenu.more": "Zaidi",
 	"actionMenu.options": "Chaguo za {label}",
 	"beta.description": "Washa kipengele hiki cha beta katika mipangilio ya akaunti ili ukitumie.",
 	"beta.openSettings": "Nenda kwenye mipangilio ya beta",

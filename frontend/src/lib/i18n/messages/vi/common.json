@@ -95,6 +95,7 @@
 	"stepProgress.pending": "Đang chờ",
 	"stepProgress.failed": "Thất bại",
 	"actionMenu.label": "Menu thao tác tài nguyên",
+	"actionMenu.more": "Thêm",
 	"actionMenu.options": "Tùy chọn {label}",
 	"beta.description": "Bật tính năng Beta này trong cài đặt tài khoản để sử dụng.",
 	"beta.openSettings": "Đi đến cài đặt Beta",

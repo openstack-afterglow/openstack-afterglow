@@ -1,17 +1,21 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
+  import OverflowMenu from './OverflowMenu.svelte';
+
   interface Props {
     breadcrumb: string;
     title: string;
     subtitle?: string;
     actions?: Snippet;
+    /** Secondary actions, behind one menu after `actions`. Call the given function before opening something else. */
+    overflow?: Snippet<[close: () => void]>;
     /** Short status (counts, scope) shown beside the title instead of on a row of its own. */
     meta?: Snippet;
     class?: string;
   }
 
-  let { breadcrumb, title, subtitle, actions, meta, class: className = '' }: Props = $props();
+  let { breadcrumb, title, subtitle, actions, overflow, meta, class: className = '' }: Props = $props();
 </script>
 
 <div class="page-header {className}">
@@ -25,9 +29,10 @@
       <p class="page-header-subtitle" title={subtitle}>{subtitle}</p>
     {/if}
   </div>
-  {#if actions}
+  {#if actions || overflow}
     <div class="page-header-actions">
-      {@render actions()}
+      {@render actions?.()}
+      {#if overflow}<OverflowMenu children={overflow} />{/if}
     </div>
   {/if}
 </div>
@@ -93,6 +98,13 @@
     justify-content: flex-end;
     gap: 0.5rem;
     margin-left: auto;
+  }
+  /* Controls keep their text on one line and share one height; a full row wraps whole controls. */
+  .page-header-actions > :global(button),
+  .page-header-actions > :global(a) { flex: none; min-height: var(--control-height); white-space: nowrap; }
+  @media (max-width: 767px), (pointer: coarse) {
+    .page-header-actions > :global(button),
+    .page-header-actions > :global(a) { min-height: var(--control-touch-height); }
   }
   @media (min-width: 768px) {
     .page-header-breadcrumb {
