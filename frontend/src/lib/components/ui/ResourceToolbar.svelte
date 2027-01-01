@@ -39,7 +39,6 @@
 		width: 100%;
 		min-width: 0;
 		max-width: 100%;
-		overflow-wrap: anywhere;
 		padding: 0.5rem;
 		border: 1px solid var(--color-line);
 		border-radius: var(--radius-lg);
@@ -56,6 +55,8 @@
 		min-width: 0;
 		max-width: 100%;
 	}
+	/* A control keeps its text on one line; the row wraps whole controls instead. */
+	.resource-toolbar :global(:is(button, summary)) { white-space: nowrap; }
 	.resource-toolbar-controls { flex: 1 1 14rem; }
 	.resource-toolbar-content,
 	.resource-toolbar-filters { flex: 1 1 12rem; }

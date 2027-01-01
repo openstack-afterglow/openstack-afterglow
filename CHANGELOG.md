@@ -18,6 +18,10 @@
 
 - 관리자 하이퍼바이저 상세의 VM 목록을 하나로 합쳤습니다. 위쪽 칩 목록을 없애고, 한 목록에서 도메인·프로젝트는 이름으로, 서버는 짧은 ID로 보여줍니다(전체 ID는 마우스를 올리거나 눌러 복사). 열마다 있던 정렬·필터 버튼 대신 설정 아이콘 하나와, 이름·ID·도메인·프로젝트·상태·Flavor를 함께 찾는 검색창 하나를 둡니다.
 - The VM list in the administrator hypervisor detail is now a single list. The chip list above it is gone; domains and projects show by name and servers by short ID, with full IDs on hover and copy. One settings icon replaces the per-column sort and filter buttons, and one search box matches name, ID, domain, project, status and flavor.
+- 고성능 컴퓨팅 예약 도구막대가 어떤 폭에서도 글자를 세로로 쪼개거나 스크롤하지 않습니다. 보기 설정·내 SSH 키·튜토리얼·새로고침 주기는 **더보기** 하나로 모으고, 예약 수는 **사용 등록** 버튼 안에 표시합니다. 좁아지면 확대·축소, 검색, 그래프 선택이 차례로 더보기에 들어갑니다.
+- 페이지 머리글과 도구막대의 버튼 높이를 통일했습니다. 볼륨 이전 받기·목록과 볼륨 복제 튜토리얼은 **더보기**로 옮겼습니다.
+- The GPU reservation toolbar no longer breaks labels into columns or scrolls at any width. View settings, My SSH keys, the tutorial and the refresh interval share one **More** menu, and the booking count sits inside **Register use**. As space shrinks, zoom, search and the graph choice move into the menu in turn.
+- Buttons in page headers and toolbars share one height. Volume transfer actions and the volume clone tutorial moved into **More**.
 
 ## [1.58.48] - 2026-12-31 (UTC)
 

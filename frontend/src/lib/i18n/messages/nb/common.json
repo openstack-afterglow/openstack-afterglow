@@ -95,6 +95,7 @@
 	"stepProgress.pending": "Venter",
 	"stepProgress.failed": "Mislyktes",
 	"actionMenu.label": "Ressurshandlinger",
+	"actionMenu.more": "Mer",
 	"actionMenu.options": "Alternativer for {label}",
 	"beta.description": "Slå på denne betafunksjonen i kontoinnstillingene for å bruke den.",
 	"beta.openSettings": "Gå til betainnstillinger",

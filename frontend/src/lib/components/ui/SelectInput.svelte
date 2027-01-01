@@ -46,6 +46,8 @@
 		padding: 0.375rem 0.75rem;
 		font-size: var(--type-body);
 		line-height: 1.4;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		transition: border-color var(--motion-duration-fast) var(--motion-ease-standard), box-shadow var(--motion-duration-fast) var(--motion-ease-standard), background var(--motion-duration-fast) var(--motion-ease-standard);
 	}
 	.control:focus-visible {

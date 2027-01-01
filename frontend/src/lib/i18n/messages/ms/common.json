@@ -95,6 +95,7 @@
 	"stepProgress.pending": "Menunggu",
 	"stepProgress.failed": "Gagal",
 	"actionMenu.label": "Tindakan sumber",
+	"actionMenu.more": "Lagi",
 	"actionMenu.options": "Pilihan {label}",
 	"beta.description": "Aktifkan ciri beta ini dalam tetapan akaun untuk menggunakannya.",
 	"beta.openSettings": "Pergi ke tetapan beta",

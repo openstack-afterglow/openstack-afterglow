@@ -24,6 +24,7 @@ export { default as FileIcon } from './FileIcon.svelte';
 export { default as FormModal } from './FormModal.svelte';
 export { default as HttpErrorState, httpErrorTitle } from './HttpErrorState.svelte';
 export { default as Modal } from './Modal.svelte';
+export { default as OverflowMenu } from './OverflowMenu.svelte';
 export { default as PageHeader } from './PageHeader.svelte';
 export { default as PageShell } from './PageShell.svelte';
 export { default as Pagination } from './Pagination.svelte';

@@ -929,11 +929,8 @@
 
 <PageShell class="space-y-5 pb-24" wide={resident && tab === 'reservations'}>
 	{#if settings}
-		<PageHeader breadcrumb={t('gpuReservation.breadcrumb')} title={t('gpuReservation.title')}>
+		<PageHeader breadcrumb={t('gpuReservation.breadcrumb')} title={t('gpuReservation.title')} overflow={!resident && $auth.token && $auth.projectId ? headerMenu : undefined}>
 			{#snippet actions()}
-				{#if !resident && $auth.token && $auth.projectId}
-					<Button variant="secondary" onclick={openPersonalKeys}>{tr('keys.title')}</Button>
-				{/if}
 				<GpuConnectionNotice />
 				{@render clockDisplay()}
 			{/snippet}
@@ -992,8 +989,9 @@
 			{flavors}
 			list={reservationList}
 			onlist={showBookingList}
-			refresh={refreshControl}
-			quota={quotaSummary}
+			refresh={refreshButton}
+			refreshInterval={refreshIntervalControl}
+			quota={bookingQuota}
 			tutorial={tutorialStart}
 			onopendetail={$authReady ? openResidentDetail : undefined}
 			onopenkeys={$auth.token && $auth.projectId ? openPersonalKeys : undefined}
@@ -1148,8 +1146,8 @@
 	{/if}
 </PageShell>
 
-{#snippet quotaSummary()}
-	<GpuBookingQuotaSummary quota={bookingQuota} />
+{#snippet headerMenu(close: () => void)}
+	<Button variant="ghost" onclick={() => { close(); openPersonalKeys(); }}>{tr('keys.title')}</Button>
 {/snippet}
 
 {#snippet tutorialStart()}
@@ -1158,6 +1156,14 @@
 
 {#snippet refreshControl()}
 	<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={loading || refreshing} onManualRefresh={() => void refreshNow()} />
+{/snippet}
+
+{#snippet refreshButton()}
+	<AutoRefreshControl part="button" bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} refreshing={loading || refreshing} onManualRefresh={() => void refreshNow()} />
+{/snippet}
+
+{#snippet refreshIntervalControl()}
+	<AutoRefreshControl part="interval" bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} onManualRefresh={() => void refreshNow()} />
 {/snippet}
 
 {#snippet reservationList()}
