@@ -1,0 +1,5 @@
+- [x] Shared `OverflowMenu`, outline trigger for `ActionMenu`, `PageHeader.overflow`, nowrap and height rules.
+- [x] GPU schedule toolbar: one row, container queries, quota badge, one menu.
+- [x] Volumes, security groups, secrets and Notion headers use the shared controls.
+- [x] Measure 360-2560 x 700 in Chromium with mock data (`docs/ui-evidence/toolbar/`).
+- [x] Tests, design rule, user guide and changelog.

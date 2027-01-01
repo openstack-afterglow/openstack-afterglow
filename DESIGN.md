@@ -23,6 +23,16 @@ Rules 6–8 animate with the motion tokens; `prefers-reduced-motion` removes all
 
 Shared implementation owners: `PageShell`/`PageHeader`/`Tabs`/`ResourceToolbar` (rules 1–2), `ConsoleNavigation` (rules 6 and 8), `SlidePanel`/`SlideOver` with `lib/utils/insetPanel.ts` (rule 7).
 
+## Page header and toolbar controls
+
+Binding for every page header, `ResourceToolbar` and page-specific toolbar (owners: `PageHeader`, `ResourceToolbar`, `OverflowMenu`, `ActionMenu`).
+
+- **Never scroll, clip or break a label.** A header or toolbar has no `overflow: auto`. Every control keeps its text on one line and keeps its own width; a search field never gets narrower than 11rem. When a row is full, whole controls fold into the menu or wrap to the next row.
+- **One height, one shape.** Controls in one row share `--control-height` (`--control-touch-height` on phones and coarse pointers) and the shared `Button`, `SelectInput`, `TextInput`, `ToggleGroup` styles. No pill-shaped or hand-styled button among them.
+- **One menu for the rest.** Visible: what people use on every visit, the primary action, refresh. View settings, personal settings (SSH keys), help, rarely used actions and a refresh interval that does not fit go into the single `OverflowMenu` (더보기) at the end of the row; in `PageHeader` pass the `overflow` snippet. A count that belongs to an action is a badge inside its button, with the full sentence as its description.
+- **The container decides.** A toolbar that folds progressively is an inline-size query container; the same control appears in the menu at exactly the width where it leaves the row, so nothing becomes unreachable. Do not use the window width for this.
+- **Tutorials.** A control that a tutorial step points at stays in the row at every width. The tutorial start button stays beside the primary action, except in the GPU schedule toolbar and for a page's second tutorial, where it is in the menu.
+
 ## Product character & authority
 
 Afterglow is a dark-first cloud operations console: neutral graphite surfaces support dense operational work, warm orange identifies the single highest-priority affirmative action, and blue/purple remain reserved for data and semantic information. Light mode remaps the same semantic hierarchy; it is not a separate brand.
@@ -937,7 +947,7 @@ Two owner-requested behaviors. They add to the Motion rules above and are the on
 
 ### HPC reservation clock
 
-The schedule toolbar shows compact, tabular server time with an explicit UTC suffix. The desktop toolbar stays on one row (it can scroll horizontally if localized controls need more room); on mobile, the clock sits beside the schedule title. The skew notice is outside the toolbar and is announced politely; the clock itself is not a live region.
+The schedule toolbar shows compact, tabular server time with an explicit UTC suffix. On mobile, the clock sits beside the schedule title. The skew notice is outside the toolbar and is announced politely; the clock itself is not a live region.
 
 ## Docs pages
 

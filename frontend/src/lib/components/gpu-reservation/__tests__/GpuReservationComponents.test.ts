@@ -232,6 +232,7 @@ describe('GpuResidentTimeline', () => {
 		await fireEvent.click(screen.getByRole('button', { name: tc('actionMenu.more') }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: t('timeline.bookedOnly') }));
 		expect(screen.queryByRole('group', { name: t('timeline.lane', { name: 'gpu-b' }) })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: tc('actionMenu.more') }));
 		await fireEvent.input(screen.getByRole('searchbox', { name: t('timeline.search') }), { target: { value: 'gpu-b' } });
 		expect(screen.getByText(t('timeline.noMatches'))).toBeTruthy();
 	});

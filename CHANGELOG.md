@@ -7,6 +7,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 고성능 컴퓨팅 예약 도구막대가 어떤 폭에서도 글자를 세로로 쪼개거나 스크롤하지 않습니다. 보기 설정·내 SSH 키·튜토리얼·새로고침 주기는 **더보기** 하나로 모으고, 예약 수는 **사용 등록** 버튼 안에 표시합니다. 좁아지면 확대·축소, 검색, 그래프 선택이 차례로 더보기에 들어갑니다.
+- 페이지 머리글과 도구막대의 버튼 높이를 통일했습니다. 볼륨 이전 받기·목록과 볼륨 복제 튜토리얼은 **더보기**로 옮겼습니다.
+- The GPU reservation toolbar no longer breaks labels into columns or scrolls at any width. View settings, My SSH keys, the tutorial and the refresh interval share one **More** menu, and the booking count sits inside **Register use**. As space shrinks, zoom, search and the graph choice move into the menu in turn.
+- Buttons in page headers and toolbars share one height. Volume transfer actions and the volume clone tutorial moved into **More**.
+
 ## [1.58.48] - 2026-12-31 (UTC)
 
 ### Changed

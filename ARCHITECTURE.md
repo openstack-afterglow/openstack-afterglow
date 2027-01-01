@@ -518,6 +518,8 @@ Application-owned table/div-grid 목록과 진단·chart 원본은 `ResponsiveTa
 
 공통 `SearchSelect`의 form option 검색도 동일한 `iu` compiler와 필드별 anchor/오류 계약을 사용한다. Column trigger의 활성 선택 수는 접근성 description으로 제공한다. Admin events의 native header adapter는 applied query의 해당 parameter만 수정하며 별도 기간/request/interaction 초안을 제출하지 않는다. 이는 기존 명시 form apply와 refresh의 applied-state 경계를 보존한다.
 
+페이지 머리글과 도구막대의 보조 동작은 `ui/OverflowMenu.svelte`(`ActionMenu`의 outline trigger) 하나에 둔다. `PageHeader.overflow` snippet이 이 메뉴를 그린다. `GpuResidentTimeline` 도구막대는 `gpu-toolbar` inline-size container이며, 기간 표시를 먼저 숨기고 확대·축소, 검색, 그래프 선택을 차례로 메뉴로 접는다. `AutoRefreshControl.part`는 새로고침 버튼과 주기 선택을 나눠 그린다. 폭별 측정은 `docs/ui-evidence/toolbar/measure.cjs`로 반복한다.
+
 목록 헤더는 `ResourceToolbar`의 regex 검색과 새로고침 label/action 하단 정렬·mobile wrapping을 공유한다. 상태·호스트·유형·수량·정렬의 표시 조건은 해당 table/div-grid 열 제목으로 이동하고 compact 카드는 동일 view control을 노출한다. 실제 authority domain/project·source·기간 경계는 유지하지만 old literal search나 데이터 열 필터를 disclosure로 검색 옆에 남기지 않는다. `controlsHidden`·footer 이전/다음 `Pagination`·기존 no-match/error와 native cursor continuation은 유지한다. 기존 튜토리얼과 새 이미지 튜토리얼은 페이지 최상단 생성·편집 작업 옆에 위치하며 read-only 이미지 안내는 upload를 실행하지 않는다. 운영 배포/실제 native inventory acceptance는 source·합성 browser 검증과 별개다.
 
 개요 후속 route refinement는 `ResponsiveTable embedded`·`Alert flat`을 사용량·프로젝트 멤버/소유권에 재사용하고 프로젝트/Floating IP 행을 divider로 평탄화한다. 프로젝트 설정 heading은 h2/h3 의미와 기존14px 크기를 함께 유지하며 선택은 neutral surface, usage/activity 정보는 ink-2를 사용한다. `TutorialStartButton`의 미시작 안내와 나중에 hint는 dialog/absolute overlay 대신 페이지 header의 normal flow에 남아 새로고침을 가리지 않는다. 기존 시작·상태 기록·mobile gating은 유지하고 banner glow만 neutral elevation으로 교체한다. Drover 설명의 whole-word 균형과 card header/action wrapping은 tablet overflow를 막는다. Source/local 시각·접근성 수정이며 API·권위·schema·서비스 topology에는 구조 영향이 없다.
@@ -2842,9 +2844,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b6a683cc7a53224f86b1785deeafff1841dbf92c014007d85461ecb4b2b666fc",
-  "reviewed_at": "2026-12-31T21:36:02Z",
-  "summary": "ci: revert frontend tests to hosted runners (ARC runner lost communication, #217)"
+  "source_sha256": "da2162cb6e3d55641df48d08d1f55a67092f2c39007f39c14d947a2bacb03470",
+  "reviewed_at": "2027-01-01T08:02:02Z",
+  "summary": "공유 머리글·도구막대의 OverflowMenu와 gpu-toolbar 컨테이너 접힘, 새로고침 버튼·주기 분리를 검토했다."
 }
 ```
 <!-- architecture-review:end -->

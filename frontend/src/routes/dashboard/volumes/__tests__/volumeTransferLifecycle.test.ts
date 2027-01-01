@@ -66,6 +66,7 @@ beforeEach(() => {
 describe('volume transfer inventory lifecycle', () => {
 	it('receives into an empty destination after exact lookup and origin review, then refreshes its inventory', async () => {
 		render(ListPage);
+		await fireEvent.click(screen.getByRole('button', { name: '더보기' }));
 		await fireEvent.click(screen.getByRole('button', { name: '볼륨 수신' }));
 		const dialog = screen.getByRole('dialog', { name: '볼륨 수신' });
 		expect(within(dialog).getByText('Destination project')).toBeTruthy();
@@ -102,6 +103,7 @@ describe('volume transfer inventory lifecycle', () => {
 	it('cancels its own pending transfer without requiring an existing volume row and refreshes the source', async () => {
 		pending = [issued];
 		render(ListPage);
+		await fireEvent.click(screen.getByRole('button', { name: '더보기' }));
 		await fireEvent.click(screen.getByRole('button', { name: '대기 중인 이전' }));
 		const dialog = screen.getByRole('dialog', { name: '대기 중인 이전' });
 		await fireEvent.click(await within(dialog).findByRole('button', { name: `이전 ${transferId} 취소` }));
