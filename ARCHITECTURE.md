@@ -1731,7 +1731,7 @@ Radial viewport는 rate polling에 재배치/자동 fit하지 않고 resize·명
 
 `traffic_analytics`는 backend middleware와 별도 writer 인증을 가진 SvelteKit reporter를 source별로 분리 집계한다. V2 event의 `schema_version:2`, `peer_ip`, `peer_verified`, `forwarded_for`는 원래 socket peer provenance를 전달하는 wire 경계이며 원본 client 주소를 신뢰하는 alias가 아니다. Backend의 rewrite 전 private ASGI extension과 frontend의 `TRAFFIC_ANALYTICS_PEER_IS_SOCKET`/`ADDRESS_HEADER` 경계가 각각 필요하고, analytics 전용 `backend_trusted_proxy_cidrs`·`frontend_trusted_proxy_cidrs`로 전체 bounded XFF를 검증한 뒤 오른쪽부터 trusted hop만 제거한다. 인증·rate-limit·Uvicorn proxy trust는 이 설정으로 바꾸지 않는다. 검증된 주소가 `cluster_cidrs`에 있을 때만 internal, 그 밖의 global 주소만 external, 나머지는 unknown이다. 외부 ingress 경유 여부·사설 주소·route category는 내부 판정의 대체 근거가 아니다.
 
-국가는 전체 IPv4/IPv6 DB-IP Country MMDB(`geoip_mmdb`)를 메모리 맵으로 오프라인 조회하며 runtime 외부 lookup/download·CSV fallback은 없다. Redis Lua는 source별 v2 UTC hourly counters·origin별 dimension/HLL·단기 UUID dedupe·TTL을 갱신하고 주소·XFF는 메모리의 국가/origin/HMAC 계산 뒤 저장하지 않는다. Snapshot은 `origin` filter, `origins`, route별 origin 수와 geo/origin unknown reasons·provider/version/attribution·classification coverage를 반환한다. 구 writer의 version 없는 `client_ip` event는 명시적 legacy ingress로만 수용해 주소를 무시하며, 기존 v1 bucket과 함께 `legacy_unclassified`로 남긴다. Backend-first wire 전환이 필요하고 과거 raw IP가 없으므로 MMDB/CIDR 변경으로 과거를 재분류하지 않는다. 현재 DB metadata도 과거 bucket의 dataset 증명이 아니다. Backend/frontend를 합쳐 요청·고유 방문자라고 주장하지 않는다. HTTP body bytes의 미측정은 null이고 로컬 Natural Earth 세계지도의 국가→서비스 위치 연결선은 논리적 access flow이지 인터넷 router 경로·물리 링크·host flow가 아니다.
+국가는 전체 IPv4/IPv6 DB-IP Country MMDB(`geoip_mmdb`)를 메모리 맵으로 오프라인 조회하며 runtime 외부 lookup/download·CSV fallback은 없다. Redis Lua는 source별 v2 UTC hourly counters·origin별 dimension/HLL·단기 UUID dedupe·TTL을 갱신하고 주소·XFF는 메모리의 국가/origin/HMAC 계산 뒤 저장하지 않는다. Redis가 잠시 끊기면 frontend event는 주소 없는 Lua 인자로 worker 메모리 큐(1,000개·120초)에서 기다렸다가 같은 UUID로 재전송되며, 5분 dedupe가 중복 집계를 막는다. Backend 요청 관측은 큐 없이 drop coverage로 남는다. 수집 endpoint는 활동 감사 DB 쓰기에서 제외한다. Snapshot은 `origin` filter, `origins`, route별 origin 수와 geo/origin unknown reasons·provider/version/attribution·classification coverage를 반환한다. 구 writer의 version 없는 `client_ip` event는 명시적 legacy ingress로만 수용해 주소를 무시하며, 기존 v1 bucket과 함께 `legacy_unclassified`로 남긴다. Backend-first wire 전환이 필요하고 과거 raw IP가 없으므로 MMDB/CIDR 변경으로 과거를 재분류하지 않는다. 현재 DB metadata도 과거 bucket의 dataset 증명이 아니다. Backend/frontend를 합쳐 요청·고유 방문자라고 주장하지 않는다. HTTP body bytes의 미측정은 null이고 로컬 Natural Earth 세계지도의 국가→서비스 위치 연결선은 논리적 access flow이지 인터넷 router 경로·물리 링크·host flow가 아니다.
 
 비국가 IP 대역은 동일 v2 hourly hash에 `n:<basis>:<kind>:<network>`와 origin별 차원으로 원자 집계하며 snapshot `networks`로 반환한다. RFC1918 IPv4는 고정/16, 다른 특수 목적 주소와 IPv6는 유한한 표준 CIDR로 묶으므로 host/site별 cardinality나 원문 IP 저장을 추가하지 않는다. 검증한 출발지(`resolved_client`)와 원본이 불명인 요청의 검증한 socket 상대(`socket_peer`)는 별도 행이다. 후자는 XFF·원본·cluster 소속을 추측하지 않으며 기존 unknown/XX·실패 사유를 유지한다. 대역은 XX의 부분 집계로 국가 지도에 넣거나 합계에 더하지 않는다. 과거 bucket은 소급 복원하지 않고 별도 network HLL은 없다. SQL/schema·설정·의존성·권한·서비스 topology는 바꾸지 않으며 frontend의 필수 networks DTO보다 backend reader를 먼저 전환한다.
 
@@ -2852,9 +2852,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a085a1d211ca135e3216b8bf3f87ef12cde78b488579c5e4e63d5bf97d3460f2",
-  "reviewed_at": "2027-01-01T12:20:26Z",
-  "summary": "Release 1.58.49: host temperatures and providers, 5-minute bookings, toolbar, collection stall fix"
+  "source_sha256": "5cefa27f3cbf66dc59611a967cae1310413c533db6f6942f90a23c0a03552fa4",
+  "reviewed_at": "2027-01-01T14:01:11Z",
+  "summary": "Traffic events wait in a bounded memory queue during short Redis outages; ingestion skips activity audit"
 }
 ```
 <!-- architecture-review:end -->

@@ -69,6 +69,8 @@ async def analytics(monkeypatch, tmp_path):
     service._pending_drops.clear()
     service._pending_drop_reasons.clear()
     service._failure_log_at.clear()
+    service._replay_queue.clear()
+    service._replay_task = None
     yield redis, settings
     keys = [key async for key in redis.scan_iter(match=prefix + ":*")]
     if keys:
@@ -76,6 +78,8 @@ async def analytics(monkeypatch, tmp_path):
     service._pending_drops.clear()
     service._pending_drop_reasons.clear()
     service._failure_log_at.clear()
+    service._replay_queue.clear()
+    service._replay_task = None
 
 
 def observation(**changes):
@@ -93,6 +97,32 @@ def observation(**changes):
     )
     values.update(changes)
     return TrafficEvent(**values)
+
+
+async def test_replay_after_a_lost_reply_counts_the_event_once(analytics, monkeypatch):
+    redis, _ = analytics
+    calls = 0
+
+    class LostReply:
+        async def eval(self, *args):
+            nonlocal calls
+            calls += 1
+            result = await redis.eval(*args)
+            if calls == 1:
+                raise TimeoutError
+            return result
+
+    async def lossy():
+        return LostReply()
+
+    monkeypatch.setattr(service, "_get_redis", lossy)
+    assert await service.record_event(observation(), "frontend")
+    await service._replay_task
+    assert calls == 2
+    monkeypatch.setattr(service, "_get_redis", _get_redis)
+    data = await service.snapshot("frontend", "24h")
+    assert data["totals"]["requests"] == 1
+    assert data["coverage"]["dropped_events"] == 0
 
 
 async def test_atomic_concurrent_count_dedupe_country_hll_and_privacy(analytics):
@@ -431,7 +461,7 @@ async def test_same_private_aggregation_range_does_not_expand_cluster_authority(
         assert selected["networks"][0]["requests"] == 1
 
 
-async def test_committed_but_unacknowledged_write_stays_partial_without_replay(analytics, monkeypatch):
+async def test_committed_but_unacknowledged_backend_write_stays_partial_without_replay(analytics, monkeypatch):
     redis, _ = analytics
     original = redis.eval
     calls = 0
@@ -441,7 +471,7 @@ async def test_committed_but_unacknowledged_write_stays_partial_without_replay(a
         raise ConnectionError("pre-existing unacknowledged loss")
 
     monkeypatch.setattr(service, "_get_redis", disconnected)
-    assert not await service.record_event(observation(), "frontend")
+    assert not await service.record_event(observation(), "backend")
     monkeypatch.setattr(service, "_get_redis", acquire)
 
     async def committed_then_disconnected(*args):
@@ -452,15 +482,15 @@ async def test_committed_but_unacknowledged_write_stays_partial_without_replay(a
 
     monkeypatch.setattr(redis, "eval", committed_then_disconnected)
     assert not await service.record_event(
-        observation(reporter_dropped_events=1, reporter_drop_reasons={"capacity": 1}), "frontend"
+        observation(reporter_dropped_events=1, reporter_drop_reasons={"capacity": 1}), "backend"
     )
     assert calls == 1
     monkeypatch.setattr(redis, "eval", original)
     assert await service.record_event(
         observation(reporter_dropped_events=2, reporter_drop_reasons={"capacity": 1, "timeout": 1}),
-        "frontend",
+        "backend",
     )
-    data = await service.snapshot("frontend", "24h")
+    data = await service.snapshot("backend", "24h")
     assert data["state"] == "partial"
     assert data["totals"]["requests"] == 2
     # The uncertain write committed the first pending loss. Its subsequent
@@ -473,7 +503,7 @@ async def test_committed_but_unacknowledged_write_stays_partial_without_replay(a
     assert "conservative failure evidence" in data["coverage"]["unique_method"]
     assert "private transport evidence" not in repr(data)
     for origin in ("internal", "external", "unknown"):
-        selected = await service.snapshot("frontend", "24h", origin)
+        selected = await service.snapshot("backend", "24h", origin)
         assert selected["coverage"]["drop_reasons"] == {"connection": 2, "timeout": 1}
         assert selected["coverage"]["reporter_drop_reasons"] == {"capacity": 2, "timeout": 1}
 

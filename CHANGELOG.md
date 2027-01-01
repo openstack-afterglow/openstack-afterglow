@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 백엔드와 Redis 사이 연결이 잠시 끊기면 **웹 트래픽 기록이 사라지고 `traffic/events`가 503을 반복하던 문제**를 고쳤습니다. 이제 기록을 메모리에 최대 2분 보관했다가 연결이 돌아오면 한 번씩만 집계합니다. 실패 응답이 감사 기록 저장을 기다리느라 수 초씩 늦어지지도 않습니다.
+- Web traffic records are no longer lost, and `traffic/events` no longer keeps returning 503, **when the backend briefly loses its connection to Redis**. Records wait in memory for up to two minutes and are counted exactly once when the connection returns. Failed replies also no longer wait several seconds for an audit record to be stored.
+
 ## [1.58.49] - 2027-01-01 (UTC)
 
 ### Added
