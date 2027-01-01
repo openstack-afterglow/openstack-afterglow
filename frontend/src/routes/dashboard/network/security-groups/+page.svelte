@@ -8,7 +8,7 @@
 	import { auth } from '$lib/stores/auth';
 	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { api, ApiError } from '$lib/api/client';
-	import { Card, ContentSlot } from '$lib/components/ui';
+	import { Button, Card, ContentSlot } from '$lib/components/ui';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -428,7 +428,7 @@
 		{#snippet actions()}
 			<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={groupsBusy && quotaBusy} onManualRefresh={forceRefresh} />
 			<TutorialStartButton tour="security-groups" compactOnMobile />
-			<button type="button" data-tour="security-groups-create-open" onclick={() => { showSgModal = true; sgCreateError = ''; }} disabled={!canCreateGroup} title={!canCreateGroup ? t('securityGroups.quotaUnavailable') : undefined} class="bg-action-warm hover:bg-action-warm-hover text-action-on-warm text-sm px-4 py-2 rounded-lg transition-colors disabled:opacity-50">{t('securityGroups.create')}</button>
+			<Button dataTour="security-groups-create-open" onclick={() => { showSgModal = true; sgCreateError = ''; }} disabled={!canCreateGroup} title={!canCreateGroup ? t('securityGroups.quotaUnavailable') : undefined}>{t('securityGroups.create')}</Button>
 		{/snippet}
 	</PageHeader>
 

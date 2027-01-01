@@ -4,6 +4,7 @@
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
   import { t } from '$lib/i18n/ns/volume';
+  import { t as tt } from '$lib/i18n/ns/tutorial';
   import { onDestroy, untrack } from 'svelte';
   import { auth, canWrite } from '$lib/stores/auth';
   import { api } from '$lib/api/client';
@@ -239,10 +240,12 @@
   <PageHeader breadcrumb={t('page.breadcrumb')} title={ctrl.loading || ctrl.error ? t('page.title') : t('page.titleWithCount', { title: t('page.title'), count: ctrl.volumes.length })}>
     {#snippet actions()}
       <TutorialStartButton tour="volume" />
-      <TutorialStartButton tour="volume-clone" compactOnMobile />
       <Button dataTour="volume-create-open" onclick={() => ctrl.showModal = true} variant="primary">{t('page.create')}</Button>
-      <Button variant="outline" disabled={!$canWrite} onclick={() => ctrl.openTransferModal('', '', 'receive')}>{t('transferModal.receiveTitle')}</Button>
-      <Button variant="outline" disabled={!$canWrite} onclick={() => ctrl.openTransferModal('', '', 'list')}>{t('transferModal.listTitle')}</Button>
+    {/snippet}
+    {#snippet overflow(close)}
+      <Button variant="ghost" disabled={!$canWrite} onclick={() => { close(); ctrl.openTransferModal('', '', 'receive'); }}>{t('transferModal.receiveTitle')}</Button>
+      <Button variant="ghost" disabled={!$canWrite} onclick={() => { close(); ctrl.openTransferModal('', '', 'list'); }}>{t('transferModal.listTitle')}</Button>
+      <TutorialStartButton tour="volume-clone" invite={false} label={`${tt('start.label')} · ${tt('tours.volumeClone.label')}`} />
     {/snippet}
   </PageHeader>
   <VolumeSummaryCards volumes={ctrl.volumes} volumesKnown={ctrl.volumesKnown} snapshots={ctrl.snapshots} quotas={ctrl.quotas} showSnapshots={$betaFeatures.volumeSnapshots} snapshotsKnown={ctrl.snapshotsKnown} backups={ctrl.backups} backupsKnown={ctrl.backupsKnown} />

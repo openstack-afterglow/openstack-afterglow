@@ -236,12 +236,9 @@
 <PageShell>
 	<PageHeader breadcrumb={t('notion.page.breadcrumb')} title={t('notion.page.title')} subtitle={t('notion.page.subtitle')}>
 		{#snippet actions()}
-			<button
-				onclick={() => { showAddForm = !showAddForm; }}
-				class="px-4 py-2 bg-action-warm hover:bg-action-warm-hover text-action-on-warm text-sm font-medium rounded-lg transition-colors"
-			>
+			<Button onclick={() => { showAddForm = !showAddForm; }}>
 				{showAddForm ? t('notion.actions.cancel') : t('notion.page.addConnection')}
-			</button>
+			</Button>
 		{/snippet}
 	</PageHeader>
 

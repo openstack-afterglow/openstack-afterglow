@@ -172,6 +172,7 @@ describe('project volume list sorting', () => {
 		await fireEvent.click(screen.getByRole('tab', { name: t('tabs.snapshotsUnknown') }));
 		expect(await screen.findByText(t('page.snapshotsUnavailable'))).toBeTruthy();
 		expect(screen.queryByText(t('snapshotListTable.empty'))).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: commonT('actionMenu.more') }));
 		expect(screen.getByRole('button', { name: t('transferModal.receiveTitle') })).toBeTruthy();
 		expect(screen.getByRole('button', { name: t('transferModal.listTitle') })).toBeTruthy();
 		expect(mocks.post).not.toHaveBeenCalled();
