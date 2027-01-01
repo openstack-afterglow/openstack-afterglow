@@ -1701,6 +1701,8 @@ Identity의 `/admin/application-credentials`와 `/admin/user-credentials`는 cal
 
 관리자 하이퍼바이저 화면(`routes/admin/hypervisors`)은 세 읽기(`hypervisors`·`gpu-hosts`·`host-health`)를 호스트당 한 행의 `HostTable`로 합친다. `hostInventory.joinHosts`가 Nova `service.host` = 관측 compute 이름, 하이퍼바이저 이름, `host_ip` 순으로 정확히 일치할 때만 잇고(짧은 이름·FQDN 추측 없음, 공유된 값은 불일치) 한 출처에만 있는 호스트는 두 출처가 모두 응답한 뒤 이유를 붙여 남긴다. 각 출처는 독립적으로 도착·실패·만료하며(`SourceState`) 할당은 실패·만료 시 "이전 값"으로 남고 실측은 30초를 넘기거나 실패하면 값과 정상 신호를 숨긴다. 할당의 나이는 캐시 응답 시각이 아니라 backend의 `collected_at`으로 판단하고, Placement 조회에 실패한 호스트(`unread_hosts`)의 GPU는 0으로 세지 않는다. 할당·GPU는 화면의 자동 새로고침 주기, 실측은 `hostObservations`의 10초 주기를 쓰지만 제어는 하나이고 수동 새로고침은 셋을 모두 다시 읽는다. 첫 화면부터 직전 방문의 호스트 수(`localStorage` `admin-hypervisors.hostCount`)만큼 같은 높이의 행을 잡아 두어 출처가 어느 순서로 와도 표가 이동하지 않는다.
 
+`services/host_providers.py`(SQL153)는 호스트를 제공한 조직을 기록한다. 행이 없거나 `provider_domain_id`가 NULL이면 플랫폼 소유이고, 변경과 `host_provider_changes` 이력은 한 트랜잭션이다. `GET /api/v1/admin/host-providers`와 `PUT /api/v1/admin/hypervisors/{id}/provider`는 시스템 관리자 전용이다. 외부 GPU 서버는 저장하지 않고 등록 도메인으로 센다. 화면은 `hostProviders.svelte.ts`가 별도로 읽어 Nova 행에 hypervisor ID로 붙이며, 읽기에 실패하면 "플랫폼"이 아니라 "확인 불가"로 표시한다. 기록만 하며 할당량·스케줄링·과금은 읽지 않는다. 이후 단계는 [`docs/host-providers-design.md`](docs/host-providers-design.md)의 제안이다.
+
 `/admin/infrastructure-topology`는 per-host token을 가진 비특권 Linux `scripts/host_observer.py`의 NIC counter·route·neighbor·선택 LLDP 보고와 허용된 source→destination TCP probe를 받는다. 관측기는 verified HTTPS로 10초마다 보고하며 trace worker가 busy여도 peer probe를 계속한다. 별도 권한 경계의 BPF socket-filter collector는 등록 주소·검토된 physical NIC에서 헤더와 `skb->len`만 계수하고 bounded 파일로 observer에 전달한다. 서버는 uint64 문자열을 정수로 차감한 뒤 연속 표본만 rate로 투영한다. 공개 snapshot은 `hosts`, 방향별 `flows`, 독립된 `fabric`을 함께 반환하고 원본 flow counter·collector ID는 `host.observation`에서 제거한다. `linux_skb_header_counter`는 GRO/GSO·offload·관측 지점의 영향을 받는 Linux skb 관측이지 wire packet 수나 NIC 전체 traffic이 아니다. `snmp_if_mib`는 별도 lifecycle/Redis lease·설정 generation으로 수집하는 명시적 SNMPv3 authPriv 대상의 switch port RX/TX이며 host NIC 합계로 대체하지 않는다. Snapshot GET은 저장된 증거만 읽고 SNMP poll을 시작하지 않는다.
 
 Flow handoff는 backend `Observation`과 같은 stable ifindex·유효한 nonzero unicast Ethernet MAC을 가진 physical NIC만 허용한다. Identity가 없는 행은 flow source만 error로 만들고 NIC counter·route·neighbor·LLDP 보고는 보존한다. 기존 observer subprocess는 shell 없이 고정 환경·새 session으로 실행하며 stdout/stderr의 byte 한도와 단일 monotonic deadline을 공유한다. Timeout의 부분 출력과 kill-before-reap를 유지하고, 이미 reap한 process-group ID에는 signal을 보내지 않는다. 이 lifecycle 코드는 양쪽 source에 이미 같아 재작성하지 않았다.
@@ -2842,9 +2844,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b6a683cc7a53224f86b1785deeafff1841dbf92c014007d85461ecb4b2b666fc",
-  "reviewed_at": "2026-12-31T21:36:02Z",
-  "summary": "ci: revert frontend tests to hosted runners (ARC runner lost communication, #217)"
+  "source_sha256": "e93fcd227c943a3f69012281500464b3c3736eba2d1800376444e55a8110f6fa",
+  "reviewed_at": "2027-01-01T07:59:32Z",
+  "summary": "feat: record which organization provided each compute host (SQL153, admin API, hypervisor page); no quota or billing effect"
 }
 ```
 <!-- architecture-review:end -->

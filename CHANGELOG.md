@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 관리자 하이퍼바이저 화면에서 호스트를 제공한 조직을 기록하고 볼 수 있습니다. 목록 표시와 필터, 조직별 호스트·GPU 합계, 변경 이력을 지원합니다. 기본값은 플랫폼 소유이며 할당량·배치·과금은 바뀌지 않습니다. [설계](docs/host-providers-design.md)
+- Administrators can record and see which organization provided each host on the hypervisors page, with a filter, host and GPU totals per organization, and a change history. Hosts are platform-owned by default; quotas, scheduling and billing do not change.
+
 ## [1.58.48] - 2026-12-31 (UTC)
 
 ### Changed
