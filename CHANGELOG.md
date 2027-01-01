@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 고성능 컴퓨팅 예약의 시작·종료·연장을 15분이 아니라 5분 단위로 정합니다. 최소 5분, 최대 48시간이며 웹·API·MCP에 똑같이 적용됩니다. 예약 전후 SSH 접속 시간(기본 15분)은 그대로입니다. 폼의 기본 시작은 5~10분 뒤입니다.
+- High-performance computing bookings start, end and extend in 5-minute steps instead of 15. The shortest booking is 5 minutes and the longest 48 hours, in the console, the API and MCP alike. SSH access before and after a booking (15 minutes by default) is unchanged. The form suggests a start 5 to 10 minutes ahead.
+
+### Fixed
+
+- 온디맨드 예약이 10분보다 짧게 이어질 때, 뒤 예약의 몫 때문에 앞 예약이 시작하지 못하던 문제를 막았습니다.
+- An on-demand booking no longer fails to start because of bookings that begin only after it ends, which could happen with bookings in a row shorter than 10 minutes.
+
 ## [1.58.48] - 2026-12-31 (UTC)
 
 ### Changed

@@ -18,7 +18,7 @@
 | `afterglow_reservation_key_add` (버전 4) | `reservation_id`, `key: {ssh_public_key \| key_id \| key_name \| github_username}` 중 하나, `idempotency_key` | 내 상주 예약(예정·활성)에 SSH 공개 키 추가. 결과의 `state`는 `scheduled`(접속이 열릴 때 설치)·`pending`(서버 확인 전, `error_code`에 마지막 실패 이유)·`applied` |
 | `afterglow_reservation_finish` (버전 5) | `reservation_id`, `idempotency_key` | 실행 중인 내 예약을 지금 끝내기(웹 ‘지금 끝내기’, `POST /gpu-reservations/{id}/finish`와 같은 서비스). 남은 시간은 반납하며 되돌릴 수 없음 |
 
-타임스탬프는 오프셋을 포함해야 합니다. 예약 시작·종료·연장 시각은 15분 경계(분 00·15·30·45)여야 하고 길이는 15분~48시간이며, 어기면 `gpu_reservation_time_step_invalid`로 거부합니다. 앞 예약의 종료 시각에 바로 시작할 수 있습니다. 조회는 `mcp:read`와 대상 프로젝트의 읽기 동의, 변경은 `mcp:write`와 대상 프로젝트의 생성/수정 동의 및 현재 쓰기 역할이 필요합니다. 변경 도구는 `confirmation`을 생략해 미리보기만 호출한 뒤, 사람이 승인하면 같은 인자와 `idempotency_key`에 반환된 `confirmation`을 추가하여 호출합니다. 미리보기가 바뀌면 다시 확인합니다. 실제 생성·연장·취소의 권한, 할당량, 시간 및 잠금은 웹과 같은 예약 서비스가 최종 검사합니다. 응답에는 개인 키, 비밀번호, 다른 사용자 예약 정보가 포함되지 않습니다.
+타임스탬프는 오프셋을 포함해야 합니다. 예약 시작·종료·연장 시각은 5분 경계(분 00·05·…·55)여야 하고 길이는 5분~48시간이며, 어기면 `gpu_reservation_time_step_invalid`로 거부합니다. 앞 예약의 종료 시각에 바로 시작할 수 있습니다. 조회는 `mcp:read`와 대상 프로젝트의 읽기 동의, 변경은 `mcp:write`와 대상 프로젝트의 생성/수정 동의 및 현재 쓰기 역할이 필요합니다. 변경 도구는 `confirmation`을 생략해 미리보기만 호출한 뒤, 사람이 승인하면 같은 인자와 `idempotency_key`에 반환된 `confirmation`을 추가하여 호출합니다. 미리보기가 바뀌면 다시 확인합니다. 실제 생성·연장·취소의 권한, 할당량, 시간 및 잠금은 웹과 같은 예약 서비스가 최종 검사합니다. 응답에는 개인 키, 비밀번호, 다른 사용자 예약 정보가 포함되지 않습니다.
 
 ## 지금 끝내기
 
