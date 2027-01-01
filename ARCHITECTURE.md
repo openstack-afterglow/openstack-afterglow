@@ -1703,7 +1703,7 @@ Identity의 `/admin/application-credentials`와 `/admin/user-credentials`는 cal
 
 `host_health`는 opt-in lifecycle loop와 Redis lease로 10초마다 Nova inventory/관리자 설정의 node exporter를 probe한다. DNS 검증·연결 IP pinning·bounded raw response를 적용하고 실제 목적지 IP/port 변경·재시작·counter reset 뒤 rate baseline을 재설정한다. Hypervisors의 backend→exporter 도달성·Nova heartbeat·CPU/메모리/파일시스템/RX/TX history는 별개 근거다. Exporter 성공만으로 모든 호스트 간 통신이 정상이라고 선언하지 않는다. 파싱은 순수 Python이라 GIL을 쥐므로 lease를 가진 worker의 event loop가 10초마다 멈춘다(2026-12-13 c2: 같은 worker의 `/api/v1/monitoring/traffic/events` 503 원인). 대응은 네 가지다. `parse_metrics`는 읽는 시계열 12종만 추려(전체 샘플 수 상한 `MAX_SAMPLES`는 본문 전체에 유지) node_exporter의 평범한 줄은 직접 파싱하고, 이스케이프·exemplar·특이한 TYPE 선언이 있으면 `prometheus_client` 파서로 되돌아간다. `INLINE_PARSE_BYTES`(256KB) 이하 본문은 스레드 없이 event loop에서 호스트마다 양보하며 하나씩 파싱하고(CPU를 쓰는 스레드가 있으면 loop의 소켓 호출마다 GIL 대기가 쌓여 모든 요청이 느려진다), 더 큰 본문만 스레드 하나로 보낸다(probe는 `MAX_PARALLEL`개 병렬 유지). 소유자는 직전에 게시한 상태를 다음 baseline으로 재사용하고(Redis 디코딩은 lease를 얻은 첫 주기만), 게시용 JSON은 호스트별로 쪼개 만들며 이미 검증된 호스트를 스냅샷 모델로 다시 검증하지 않는다.
 
-관리자 하이퍼바이저 화면(`routes/admin/hypervisors`)은 네 읽기(`hypervisors`·`gpu-hosts`·`host-health`·`host-sensors`)를 호스트당 한 행의 `HostTable`로 합친다. `hostInventory.joinHosts`가 Nova `service.host` = 관측 compute 이름, 하이퍼바이저 이름, `host_ip` 순으로 정확히 일치할 때만 잇고(짧은 이름·FQDN 추측 없음, 공유된 값은 불일치) 한 출처에만 있는 호스트는 두 출처가 모두 응답한 뒤 이유를 붙여 남긴다. 각 출처는 독립적으로 도착·실패·만료하며(`SourceState`) 할당은 실패·만료 시 "이전 값"으로 남고 실측은 30초를 넘기거나 실패하면 값과 정상 신호를 숨긴다. 할당의 나이는 캐시 응답 시각이 아니라 backend의 `collected_at`으로 판단하고, Placement 조회에 실패한 호스트(`unread_hosts`)의 GPU는 0으로 세지 않는다. 할당·GPU는 화면의 자동 새로고침 주기, 실측은 `hostObservations`의 10초 주기를 쓰지만 제어는 하나이고 수동 새로고침은 셋을 모두 다시 읽는다. 첫 화면부터 직전 방문의 호스트 수(`localStorage` `admin-hypervisors.hostCount`)만큼 같은 높이의 행을 잡아 두어 출처가 어느 순서로 와도 표가 이동하지 않는다.
+관리자 하이퍼바이저 화면(`routes/admin/hypervisors`)은 네 읽기(`hypervisors`·`gpu-hosts`·`host-health`·`host-sensors`)를 호스트당 한 행의 `HostTable`로 합친다. `hostInventory.joinHosts`가 Nova `service.host` = 관측 compute 이름, 하이퍼바이저 이름, `host_ip` 순으로 정확히 일치할 때만 잇고(짧은 이름·FQDN 추측 없음, 공유된 값은 불일치) 한 출처에만 있는 호스트는 두 출처가 모두 응답한 뒤 이유를 붙여 남긴다. 각 출처는 독립적으로 도착·실패·만료하며(`SourceState`) 할당은 실패·만료 시 "이전 값"으로 남고 실측은 30초를 넘기거나 실패하면 값과 정상 신호를 숨긴다. 할당의 나이는 캐시 응답 시각이 아니라 backend의 `collected_at`으로 판단하고, Placement 조회에 실패한 호스트(`unread_hosts`)의 GPU는 0으로 세지 않는다. 할당·GPU는 화면의 자동 새로고침 주기, 실측은 `hostObservations`의 10초 주기를 쓰지만 제어는 하나이고 수동 새로고침은 제공 조직을 포함한 다섯 읽기를 모두 다시 읽는다. 첫 화면부터 직전 방문의 호스트 수(`localStorage` `admin-hypervisors.hostCount`)만큼 같은 높이의 행을 잡아 두어 출처가 어느 순서로 와도 표가 이동하지 않는다.
 
 **Hypervisor instance list (source/local):** `admin/hypervisors/HypervisorInstanceList.svelte` is the only VM list of the hypervisor detail. It builds a `createTableView` over the loaded `servers`, with one regex search (name, ID, domain, project, status, flavor) and an icon-only `TableFilterSheet` (`iconTrigger`, `selectAll`; both default off, so other tables are unchanged). The list reflows by its container width. `HypervisorDetailPanel` owns the search, sort and filter state. No API or schema change.
 
@@ -2852,9 +2852,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e2283b490f00bedcf3e879c6f11caf0bfd431383e6743c81adfe4c4a1f7cd2c9",
-  "reviewed_at": "2027-01-01T07:08:10Z",
-  "summary": "feat: admin host-sensors read (host temperatures, guest DCGM GPU readings), hypervisor table columns and release-note data"
+  "source_sha256": "da6a2c3c886679d0698508f38bb671c4597eca874c1d7c2eb3f4182da2ac6fc1",
+  "reviewed_at": "2027-01-01T12:04:09Z",
+  "summary": "release 1.58.49 integration: host temperatures and GPU readings, single hypervisor VM list, host providers (SQL153), one toolbar overflow menu, 5-minute bookings, bounded resident collection"
 }
 ```
 <!-- architecture-review:end -->

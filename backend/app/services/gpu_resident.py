@@ -2284,7 +2284,7 @@ async def resident_tick(*, now: datetime | None = None) -> int:
     except BaseExceptionGroup as group:
         if group.subgroup(DispatcherUnavailable) is not None:
             raise DispatcherUnavailable("GPU resident lease lost") from group
-        raise group.exceptions[0] from None
+        raise group.exceptions[0] from group
     return processed
 
 

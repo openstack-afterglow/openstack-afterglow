@@ -111,8 +111,8 @@ from app.api.identity.admin_experience import router as admin_experience_router
 from app.api.identity.admin_flavors import router as admin_flavors_router
 from app.api.identity.admin_gpu import router as admin_gpu_router
 from app.api.identity.admin_host_health import router as admin_host_health_router
-from app.api.identity.admin_host_sensors import router as admin_host_sensors_router
 from app.api.identity.admin_host_providers import router as admin_host_providers_router
+from app.api.identity.admin_host_sensors import router as admin_host_sensors_router
 from app.api.identity.admin_identity import router as admin_identity_router
 from app.api.identity.admin_images import router as admin_images_router
 from app.api.identity.admin_infrastructure_topology import router as admin_infrastructure_topology_router

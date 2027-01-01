@@ -38,7 +38,7 @@
 
 	const uid = $props.id();
 	/** Name, state, VMs, three allocated and five measured values. */
-	const COLUMN_WIDTHS = [14.5, 13, 6, 8.5, 9, 9, 7.5, 7.5, 7.5, 8, 9.5];
+	const COLUMN_WIDTHS = [14.5, 12.5, 6, 8, 10.5, 8.5, 7.5, 7.5, 7.5, 8, 9.5];
 	const COLUMN_COUNT = COLUMN_WIDTHS.length;
 	const rowMetrics: HostMetricKey[] = ['cpu', 'memory', 'disk'];
 	const metricKeys: HostMetricKey[] = [...rowMetrics, 'network_rx', 'network_tx'];
