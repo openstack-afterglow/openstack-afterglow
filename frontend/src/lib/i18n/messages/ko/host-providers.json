@@ -1,0 +1,23 @@
+{
+	"hostProviders.label": "제공 조직",
+	"hostProviders.platform": "플랫폼",
+	"hostProviders.unknown": "제공 조직 확인 불가",
+	"hostProviders.loading": "제공 조직 불러오는 중",
+	"hostProviders.summary": "제공 조직별 현황",
+	"hostProviders.hosts": "호스트 {count}대",
+	"hostProviders.gpus": "GPU {used}/{total}",
+	"hostProviders.gpusUnknown": "GPU 확인 불가",
+	"hostProviders.external": "외부 서버 {servers}대 (GPU {gpus}개)",
+	"hostProviders.lastKnown": "이전 값",
+	"hostProviders.title": "장비 제공 조직",
+	"hostProviders.help": "이 호스트를 제공한 조직을 기록합니다. 할당량, 배치, 과금은 바뀌지 않습니다.",
+	"hostProviders.select": "제공 조직 선택",
+	"hostProviders.reason": "변경 사유",
+	"hostProviders.reasonHelp": "선택 사항이며 변경 이력에 남습니다.",
+	"hostProviders.save": "제공 조직 저장",
+	"hostProviders.saving": "저장 중",
+	"hostProviders.saved": "제공 조직을 저장했습니다.",
+	"hostProviders.failed": "제공 조직을 저장하지 못했습니다.",
+	"hostProviders.changedAt": "마지막 변경 {time}",
+	"hostProviders.domainsIncomplete": "일부 조직을 불러오지 못해 목록이 완전하지 않을 수 있습니다."
+}

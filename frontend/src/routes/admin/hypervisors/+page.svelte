@@ -8,6 +8,9 @@
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import HostTable from '$lib/components/admin/hypervisors/HostTable.svelte';
+	import HostProviderControl from '$lib/components/admin/hypervisors/HostProviderControl.svelte';
+	import HostProviderSummary from '$lib/components/admin/hypervisors/HostProviderSummary.svelte';
+	import { createHostProviders } from '$lib/components/admin/hypervisors/hostProviders.svelte';
 	import HostSourceStrip from '$lib/components/admin/hypervisors/HostSourceStrip.svelte';
 	import { createHostObservations } from '$lib/components/admin/hypervisors/hostObservations.svelte';
 	import { joinHosts, type HostSources, type HypervisorRow, type SourceState } from '$lib/components/admin/hypervisors/hostInventory';
@@ -236,7 +239,7 @@
 		const hvId = selectedId;
 		if (manual) manualRefresh = true;
 		try {
-			const [listOk, detailOk] = await Promise.all([load(manual), hvId ? loadDetail(hvId, false) : Promise.resolve(true), manual ? observations.refresh() : undefined]);
+			const [listOk, detailOk] = await Promise.all([load(manual), hvId ? loadDetail(hvId, false) : Promise.resolve(true), manual ? observations.refresh() : undefined, providers.refresh(manual)]);
 			return listOk && detailOk;
 		} finally { if (manual) manualRefresh = false; }
 	}
@@ -387,6 +390,7 @@
 		intervalOptions: [15, 30, 60]
 	});
 
+	const providers = createHostProviders();
 	const observations = createHostObservations(() => ar.active);
 	const sources = $derived<HostSources>({
 		allocation: allocationState,
@@ -445,6 +449,7 @@
 			{:else}{#if gpuState === 'current'}<span>{t('hostTable.gpuNone')}</span>{/if}{/each}
 		{:else}<span>{t(gpuFailed ? 'hostTable.sourceState.failed' : 'hostTable.sourceState.loading')}</span>{/if}
 	</div>
+	<HostProviderSummary {providers} {hypervisors} gpu={sources.gpu} ready={hasLoaded} />
 	<details class="host-help">
 		<summary>{t('hostTable.help')}</summary>
 		<div>
@@ -455,13 +460,14 @@
 		</div>
 	</details>
 	{#key scopeKey}
-		<HostTable rows={hosts} {sources} expectedRows={expectedHosts} {selectedId} onSelect={(id) => { if (!actionPending) void loadDetail(id); }} />
+		<HostTable rows={hosts} {sources} {providers} expectedRows={expectedHosts} {selectedId} onSelect={(id) => { if (!actionPending) void loadDetail(id); }} />
 	{/key}
 </div>
 
 {#if selectedId !== null}
 	{#key selectedId}
 	<SlidePanel onClose={closeHost} width="w-full md:w-[32rem] max-w-full" resizable={false} storageKey="slidePanel.admin-hypervisors.host-detail" ariaLabel={t('hypervisors.page.hostDetailLabel')}>
+	<HostProviderControl {providers} hostId={selectedId} />
 	<HypervisorDetailPanel
 		inspection={inspection}
 		removalResult={removalResult}

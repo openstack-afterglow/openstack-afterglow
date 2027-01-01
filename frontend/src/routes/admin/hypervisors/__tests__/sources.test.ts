@@ -245,7 +245,7 @@ describe('refreshing, filtering and details', () => {
 		await measuredArrives();
 		get.mockClear();
 		await fireEvent.click(screen.getByRole('button', { name: '지금 새로고침' }));
-		await waitFor(() => expect(get.mock.calls.map(([path]) => path).toSorted()).toEqual([GPU, HEALTH, NOVA]));
+		await waitFor(() => expect(get.mock.calls.map(([path]) => path).toSorted()).toEqual([GPU, HEALTH, '/api/v1/admin/host-providers', NOVA]));
 		for (const call of get.mock.calls) expect(call[3]).toEqual({ refresh: true });
 	});
 

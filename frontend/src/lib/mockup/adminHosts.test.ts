@@ -10,7 +10,7 @@ const read = <T>(path: string) => mockAdminHosts('GET', path, 'admin') as T;
 describe('tutorial hypervisor page data', () => {
 	it('opens the page and answers every read of it for the administrator profile only', () => {
 		expect(isMockupPathAllowed('admin', '/admin/hypervisors')).toBe(true);
-		for (const path of ['hypervisors', 'gpu-hosts', 'host-health']) {
+		for (const path of ['hypervisors', 'gpu-hosts', 'host-health', 'host-providers']) {
 			expect(read(`/api/v1/admin/${path}`)).toBeDefined();
 			expect(mockAdminHosts('GET', `/api/v1/admin/${path}`, 'on')).toBeUndefined();
 		}
