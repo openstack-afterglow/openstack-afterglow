@@ -963,6 +963,8 @@ Rootless Docker uses a separate advisory status on the same guest timer. On supp
 
 **상주 상태 관측.** 워커는 값이 바뀔 때만 `gpu_resident_instances`를 쓰므로 행만으로는 정상과 "한 시간째 아무도 보지 않음"을 구분할 수 없다. 워커는 점검을 마칠 때마다 `gpu_resident_status.record_check`로 시각을 공용 캐시(`afterglow:gpu-resident:check:<id>`, TTL 7일)에 남긴다. 캐시 실패는 워커를 멈추지 않으며, 기록이 없거나 5분보다 오래되면 정상으로 보고하지 않는다. migration은 없다. `GET …/resident-instances/status`(`require_domain_manager`)는 이 기록과 예약·크기 변경·볼륨·VPN 행을 합치고, `GET /gpu-reservations/{id}`는 본인 예약만 돌려준다. `gpu_resident_preflight`는 등록 전 조건을 읽기만 하며, 사설 전용은 등록과 같은 `gpu_management.check_request`로 판정한다.
 
+**상주 점검의 기한과 정체 감시 (source/local).** `resident_tick`은 외부 서버를 최대 8대까지 동시에 점검한다. OpenStack 인스턴스는 같은 프로젝트의 주소·포트·용량을 고르므로 지금처럼 하나씩 처리하며, 그 줄은 외부 서버와 함께 진행한다. 점검 한 건은 `work_dispatcher.run_within`의 기한 안에서 돈다(외부 서버 300초, OpenStack 인스턴스와 모든 제거·연결 해제 900초). 기한이 지나면 새 SDK 호출을 시작하지 않고, 이미 시작한 SDK 호출과 lease 확인은 끝날 때까지 기다린 뒤 나머지를 취소하며, 정리까지 멈추면 다시 취소한다. 그래서 역할 lease는 유지되고 같은 작업이 두 번 실행되지 않는다. 기한을 넘긴 서버는 300초 동안 건너뛰고 점검 시각을 남기지 않는다. 패스는 모든 점검이 실제로 끝난 뒤에만 끝나므로 볼륨·패키지 단계와 겹치지 않는다. `gpu_resident_ssh._capture`는 명령 제한 시간이 지나면 채널 종료 응답을 기다리지 않고 연결을 버린다. 역할 lease 갱신은 프로세스 생존만 증명하므로 `gpu_reservations._Watch`가 한 단계의 진행을 따로 본다. 5분이 넘으면 1분마다 error 로그와 `afterglow_gpu_worker_stalls_total{stage}`를 남기고, 30분이면 역할을 끝내 평소의 취소·drain·lease 반납 뒤 다시 배정되게 한다. 시작된 SDK thread가 돌아오지 않으면 이중 실행을 막기 위해 lease를 계속 보유한다. Migration과 설정 변경은 없다.
+
 **예약 서버 시계.** 인증된 `GET /api/v1/gpu-reservations/server-time`은 스케줄러 기준 UTC 시각을 `no-store`로 반환한다. 예약 화면은 짧은 왕복 지연을 보정하고 단조 시계로 초를 센다. 표시를 기기 벽시각으로 대체하지 않으며 기기 시각과 5초 초과 차이가 나면 도구 모음 외부에서 안내한다.
 
 **고성능 컴퓨팅 예약 화면.** `gpu-reservations/+page.svelte`가 `?tab=reservations|vpn|manage`를 소유한다. `settings.can_manage`를 받기 전에는 기본 탭만 있고, 볼 수 없는 탭은 `replaceState`로 기본 탭이 된다. `ReservationVpn`은 모든 탭에서 mount된 채 VPN 탭의 필요 여부(`relevance`)를 알린다. `stores/residentCreate.svelte.ts`가 마법사의 초안·단계 검증·차단 조건·제출을 소유하고 `create/ResidentCreatePanel.svelte`는 VM 마법사 부품으로 그리기만 한다. 부팅 디스크 보호는 이름과 디스크 단계의 `ResidentProtectionCreate`가 맡고, 동의와 할당량 확인이 끝난 선택만 생성 요청의 `protection`에 넣는다. 단계를 오가도 선택은 남고 프로젝트를 바꾸면 동의를 지운다. 관리 탭은 상태 목록, 제거 창(`ResidentRemoval`), 보호 개요(`ResidentProtectionOverview`), 패키지 작업(`ResidentPackages`)을 함께 보여 준다. 같은 요청은 같은 `resident_id`를 idempotency key로 재사용한다.
@@ -2842,9 +2844,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b6a683cc7a53224f86b1785deeafff1841dbf92c014007d85461ecb4b2b666fc",
-  "reviewed_at": "2026-12-31T21:36:02Z",
-  "summary": "ci: revert frontend tests to hosted runners (ARC runner lost communication, #217)"
+  "source_sha256": "9dc7567b12e34fc8389b4d8c96dd99a10fed92f9869475ef8fc469af58e30072",
+  "reviewed_at": "2027-01-01T09:07:07Z",
+  "summary": "Resident checks: per-server deadline that drains SDK calls, parallel external servers, SSH channel cleanup without an unbounded wait, and a progress watch over the GPU worker role; lease and guest command semantics unchanged"
 }
 ```
 <!-- architecture-review:end -->

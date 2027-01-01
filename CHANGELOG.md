@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 상주·외부 GPU 서버 하나가 응답 없이 멈추면 **모든 서버의 지표 수집과 상태 점검이 백엔드를 다시 시작할 때까지 멈출 수 있던 문제**를 고쳤습니다. 끊긴 SSH 연결은 제한 시간에 정리하고, 서버마다 점검 기한을 두며, 외부 서버는 동시에 점검합니다. 점검이 오래 걸리면 로그와 `afterglow_gpu_worker_stalls_total` 지표에 남습니다.
+- One resident or external GPU server that went silent could **stop metric collection and status checks for every server until the backend was restarted**. A dead SSH connection is now dropped at its time limit, every check has a deadline, and external servers are checked side by side. Checks that take too long appear in the log and in the `afterglow_gpu_worker_stalls_total` metric.
+
 ## [1.58.48] - 2026-12-31 (UTC)
 
 ### Changed

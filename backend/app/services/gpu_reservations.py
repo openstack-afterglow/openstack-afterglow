@@ -7,13 +7,15 @@ import hashlib
 import json
 import logging
 import secrets
-from contextlib import asynccontextmanager
+import time
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
+from prometheus_client import Counter
 from pydantic import ValidationError
 from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.dialects.mysql import insert as mysql_insert
@@ -51,6 +53,13 @@ _logger = logging.getLogger(__name__)
 _STORAGE_TIMEOUT_SECONDS = 15
 _PASS_SECONDS = 30.0  # between full passes of the scheduler
 _STEP_SECONDS = 5.0  # between steps of volume and package work
+_WATCH_SECONDS = 60.0
+_STALL_WARNING_SECONDS = 300.0
+# Far above every limit within a pass. The role then ends as in a normal handover and any controller takes it again.
+_STALL_END_SECONDS = 1800.0
+WORKER_STALLS = Counter(
+    "afterglow_gpu_worker_stalls_total", "GPU worker steps that took too long, per minute of delay", ["stage"]
+)
 _PAGE_LIMIT = 128
 _HELD = ("scheduled", "waiting_capacity", "checking", "preempting", "provisioning", "starting", "active", "unknown")
 _EDITABLE = ("scheduled", "waiting_capacity")
@@ -1717,13 +1726,45 @@ async def scheduler_tick(*, now: datetime | None = None) -> int:
     return processed
 
 
-async def _between_passes() -> None:
+class WorkerStalled(RuntimeError):
+    """One step of the worker does not end."""
+
+
+class _Watch:
+    """The renewed role lease proves that the process is alive; this notices that the worker loop makes no progress."""
+
+    def __init__(self):
+        self.stage: str | None = None
+        self.since = 0.0
+
+    @contextmanager
+    def step(self, stage: str):
+        self.stage, self.since = stage, time.monotonic()
+        try:
+            yield
+        finally:
+            self.stage = None
+
+    async def run(self) -> None:
+        while True:
+            await asyncio.sleep(_WATCH_SECONDS)
+            waited = time.monotonic() - self.since
+            if self.stage is None or waited < _STALL_WARNING_SECONDS:
+                continue
+            WORKER_STALLS.labels(stage=self.stage).inc()
+            _logger.error("GPU worker makes no progress (stage=%s, seconds=%.0f)", self.stage, waited)
+            if waited >= _STALL_END_SECONDS:
+                raise WorkerStalled(self.stage)
+
+
+async def _between_passes(watch: _Watch | None = None) -> None:
     """Wait for the next full pass. Volume and package work has many short steps and goes on meanwhile.
 
     It stays in this one task: a full pass and these steps never run at the same time.
     """
     from app.services import gpu_resident
 
+    watch = watch or _Watch()
     clock = asyncio.get_running_loop().time
     deadline = clock() + _PASS_SECONDS
     while (left := deadline - clock()) > 0:
@@ -1731,7 +1772,8 @@ async def _between_passes() -> None:
         if clock() >= deadline:
             return
         try:
-            await gpu_resident.resident_work_tick()
+            with watch.step("resident_work"):
+                await gpu_resident.resident_work_tick()
         except (asyncio.CancelledError, DispatcherUnavailable):
             raise
         except Exception:
@@ -1741,22 +1783,25 @@ async def _between_passes() -> None:
 async def scheduler_loop() -> None:
     from app.services import gpu_external_dcgm, gpu_resident
 
+    watch = _Watch()
     # All tasks inherit the same role lease. Slow provisioning and guest work cannot stall booking deadlines.
     try:
         async with asyncio.TaskGroup() as group:
+            group.create_task(watch.run())
             group.create_task(gpu_external_dcgm.worker_loop())
-            group.create_task(_scheduler_loop())
+            group.create_task(_scheduler_loop(watch))
             group.create_task(gpu_resident.access_loop())
             group.create_task(gpu_resident.vpn_loop())
     except* DispatcherUnavailable as lost:
         raise DispatcherUnavailable("GPU scheduler lease lost") from lost
 
 
-async def _scheduler_loop() -> None:
+async def _scheduler_loop(watch: _Watch) -> None:
     """Run from the distributed background-role coordinator; never mutate unrelated Nova servers."""
     while True:
         try:
-            await scheduler_tick()
+            with watch.step("reservations"):
+                await scheduler_tick()
         except (asyncio.CancelledError, DispatcherUnavailable):
             # A lost lease ends this role so the dispatcher can hand it to a live owner.
             raise
@@ -1765,12 +1810,13 @@ async def _scheduler_loop() -> None:
         try:
             from app.services import gpu_resident
 
-            await gpu_resident.resident_tick()
+            with watch.step("residents"):
+                await gpu_resident.resident_tick()
         except (asyncio.CancelledError, DispatcherUnavailable):
             raise
         except Exception:
             _logger.warning("GPU resident tick failed", exc_info=True)
-        await _between_passes()
+        await _between_passes(watch)
 
 
 async def reserve_unlaunched_gpu_capacity(

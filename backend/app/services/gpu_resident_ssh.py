@@ -260,19 +260,21 @@ async def _run(
 
 async def _capture(connection, command: str, stdin: str, limit: int) -> tuple[int, bytes]:
     """Read at most ``limit`` bytes; a guest that prints more is refused instead of filling our memory."""
-    async with connection.create_process(command, encoding=None, stderr=asyncssh.DEVNULL) as process:
-        with suppress(BrokenPipeError):  # A command that needs no input may be done before it is sent.
-            process.stdin.write(stdin.encode())
-            process.stdin.write_eof()
-        output = bytearray()
-        while chunk := await process.stdout.read(65536):
-            output += chunk
-            if len(output) > limit:
-                raise ValueError("guest output is too long")
-        await process.wait_closed()
-        if process.exit_status is None or process.exit_status < 0:
-            raise ValueError("guest command has no exit status")
-        return process.exit_status, bytes(output)
+    # Not as a context manager: leaving that waits until the guest confirms the end of the channel. After our time limit
+    # was spent nothing ends that wait when the guest or the path to it is gone. The caller drops the whole connection.
+    process = await connection.create_process(command, encoding=None, stderr=asyncssh.DEVNULL)
+    with suppress(BrokenPipeError):  # A command that needs no input may be done before it is sent.
+        process.stdin.write(stdin.encode())
+        process.stdin.write_eof()
+    output = bytearray()
+    while chunk := await process.stdout.read(65536):
+        output += chunk
+        if len(output) > limit:
+            raise ValueError("guest output is too long")
+    await process.wait_closed()
+    if process.exit_status is None or process.exit_status < 0:
+        raise ValueError("guest command has no exit status")
+    return process.exit_status, bytes(output)
 
 
 def root_script(script: str, *arguments: str) -> str:

@@ -11,6 +11,7 @@ import asyncio
 import logging
 import math
 import secrets
+import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -60,7 +61,13 @@ from app.services import (
     gpu_booking_access_window as access_window,
 )
 from app.services import gpu_reservations as base
-from app.services.work_dispatcher import DispatcherUnavailable, close_connection, open_connection, run_native
+from app.services.work_dispatcher import (
+    DispatcherUnavailable,
+    close_connection,
+    open_connection,
+    run_native,
+    run_within,
+)
 
 _logger = logging.getLogger(__name__)
 MAX_RESIDENT_INSTANCES = 32
@@ -70,6 +77,13 @@ _TIMELINE_CONCURRENCY = 8
 _PAGE_LIMIT = 128
 _ACCESS_RESCAN = 2.0
 _PREPARE_AHEAD = timedelta(seconds=60)
+# Servers outside of OpenStack share nothing, so one that answers slowly does not delay the others.
+_EXTERNAL_PARALLEL = 8
+# Above the sum of the limits of the single commands and calls: only something without a limit of its own gets here.
+_EXTERNAL_CHECK_SECONDS = 300.0
+_CHECK_SECONDS = 900.0  # Creation and removal, in OpenStack or of accounts, have many steps.
+_OVERDUE_RETRY_SECONDS = 300.0
+_overdue_until: dict[str, float] = {}
 _account_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
@@ -2201,24 +2215,76 @@ async def resident_tick(*, now: datetime | None = None) -> int:
             .scalars()
             .all()
         )
-    for resident in residents:
-        completed = False
-        try:
+
+    async def check(resident: GpuResidentInstance) -> None:
+        nonlocal processed
+        resident_id = resident.resident_id
+        if _overdue_until.get(resident_id, 0) > time.monotonic():
+            return  # Without a note: its last check grows old and managers see that.
+        _overdue_until.pop(resident_id, None)
+        skipped = completed = False
+
+        async def work() -> None:
+            nonlocal skipped, completed
             if resident.status not in gpu_resident_capabilities.LEAVING and not await space_policy.allows_deferred_work(
                 resident.domain_id
             ):
-                continue
+                skipped = True
+                return
             await _advance_resident(resident, clock)
             # The instance was looked at; a problem with its schedule below does not change that.
             completed = True
             if resident.status == "ready":
                 await gpu_resident_protection.settle(resident, clock)
+
+        short = gpu_resident_capabilities.is_external(resident) and (
+            resident.status not in gpu_resident_capabilities.LEAVING
+        )
+        limit = _EXTERNAL_CHECK_SECONDS if short else _CHECK_SECONDS
+        started = time.monotonic()
+        try:
+            await run_within(limit, work())
         except DispatcherUnavailable:
             raise
-        except Exception:
-            _logger.warning("GPU resident worker failed (resident=%s)", resident.resident_id, exc_info=True)
-        await gpu_resident_status.record_check(resident.resident_id, completed=completed)
+        except Exception as exc:
+            if isinstance(exc, TimeoutError) and time.monotonic() - started >= limit:
+                _overdue_until[resident_id] = time.monotonic() + _OVERDUE_RETRY_SECONDS
+                base.WORKER_STALLS.labels(stage="resident_check").inc()
+                _logger.error(
+                    "GPU resident check was stopped after %.0f seconds (resident=%s, status=%s)",
+                    time.monotonic() - started,
+                    resident_id,
+                    resident.status,
+                )
+            else:
+                _logger.warning("GPU resident worker failed (resident=%s)", resident_id, exc_info=True)
+        if skipped:
+            return
+        await gpu_resident_status.record_check(resident_id, completed=completed)
         processed += 1
+
+    slots = asyncio.Semaphore(_EXTERNAL_PARALLEL)
+
+    async def check_external(resident: GpuResidentInstance) -> None:
+        async with slots:
+            await check(resident)
+
+    async def check_cloud(rows: list[GpuResidentInstance]) -> None:
+        # One after the other: their steps choose from the same addresses, ports and capacity of a project.
+        for resident in rows:
+            await check(resident)
+
+    external = [row for row in residents if gpu_resident_capabilities.is_external(row)]
+    try:
+        # The pass ends only after every check has ended, so that package and volume steps never meet one.
+        async with asyncio.TaskGroup() as group:
+            group.create_task(check_cloud([row for row in residents if not gpu_resident_capabilities.is_external(row)]))
+            for row in external:
+                group.create_task(check_external(row))
+    except BaseExceptionGroup as group:
+        if group.subgroup(DispatcherUnavailable) is not None:
+            raise DispatcherUnavailable("GPU resident lease lost") from group
+        raise group.exceptions[0] from None
     return processed
 
 

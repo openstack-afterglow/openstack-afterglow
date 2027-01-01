@@ -124,7 +124,10 @@ async def test_lease_loss_during_the_short_steps_ends_the_loop(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_resident_tick_stops_at_lease_loss_but_survives_one_resident_failure(monkeypatch):
-    residents = [SimpleNamespace(resident_id=f"r{index}", domain_id="domain", status="ready") for index in range(3)]
+    residents = [
+        SimpleNamespace(resident_id=f"r{index}", domain_id="domain", status="ready", management="linked")
+        for index in range(3)
+    ]
     seen = []
 
     calls = iter([["domain"], residents])
