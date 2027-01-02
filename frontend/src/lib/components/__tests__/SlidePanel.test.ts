@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import SlidePanelWrapper from './_SlidePanelWrapper.svelte';
@@ -24,6 +24,30 @@ beforeEach(() => {
 });
 
 describe('SlidePanel', () => {
+	// jsdom is 1024px wide, where the pane pushes the page; the modal and scrim cases are narrower.
+	const width = window.innerWidth;
+	const resize = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, value });
+	beforeEach(() => resize(900));
+	afterEach(() => resize(width));
+
+	it('pushes the page from 1024px without a scrim and closes on a press on the page', async () => {
+		resize(1440);
+		const main = document.body.appendChild(document.createElement('main'));
+		main.id = 'main-content';
+		const row = main.appendChild(document.createElement('button'));
+		const onClose = vi.fn();
+		const view = render(SlidePanelWrapper, { onClose });
+		flushSync();
+		expect(screen.getByRole('dialog').classList.contains('app-panel-inset')).toBe(true);
+		expect(screen.queryByLabelText('패널 닫기')).toBeNull();
+		await fireEvent.click(screen.getByRole('dialog'));
+		expect(onClose).not.toHaveBeenCalled();
+		await fireEvent.click(row);
+		expect(onClose).toHaveBeenCalledOnce();
+		view.unmount();
+		main.remove();
+	});
+
 	it('role=dialog aria-modal=true로 렌더링', () => {
 		render(SlidePanelWrapper, { onClose: vi.fn() });
 		flushSync();
@@ -66,4 +90,30 @@ describe('SlidePanel', () => {
 		expect(screen.getByLabelText('패널 닫기 버튼')).toBeTruthy();
 	});
 
+	it('scrolls only the content, below a row with the title and the close button', () => {
+		const { container } = render(SlidePanelWrapper, { onClose: vi.fn(), title: '제목', content: '본문' });
+		flushSync();
+		const scrolling = [...container.querySelectorAll('[class*="overflow-y-auto"]')];
+		expect(scrolling).toEqual([container.querySelector('[data-slide-panel-body]')]);
+		expect(scrolling[0].textContent).toContain('본문');
+		const close = container.querySelector<HTMLElement>('[data-slide-panel-close]')!;
+		expect(scrolling[0].contains(close)).toBe(false);
+		expect(close.parentElement!.contains(screen.getByRole('heading', { name: '제목' }))).toBe(true);
+		// The close button gets the focus first; the actions of the title follow with Tab.
+		expect(close.compareDocumentPosition(screen.getByRole('heading', { name: '제목' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		// Out of the flow it could cover the content again.
+		expect(close.className).not.toMatch(/\b(?:sticky|absolute|fixed)\b/);
+	});
+
+	it('lays the close button over content that fills the panel only when asked to', async () => {
+		const view = render(SlidePanelWrapper, { onClose: vi.fn(), title: '제목', closePlacement: 'overlay' });
+		flushSync();
+		const close = view.container.querySelector<HTMLElement>('[data-slide-panel-close]')!;
+		expect(close.classList.contains('absolute')).toBe(true);
+		expect(screen.queryByRole('heading', { name: '제목' })).toBeNull();
+		close.focus();
+		await view.rerender({ closePlacement: 'flow' });
+		expect(screen.getByRole('heading', { name: '제목' })).toBeTruthy();
+		expect(document.activeElement).toBe(close);
+	});
 });

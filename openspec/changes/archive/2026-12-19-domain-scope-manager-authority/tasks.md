@@ -1,0 +1,9 @@
+- [x] Domain-scope manager sources, proof, last-manager guard and membership (`domain_projects`).
+- [x] Legacy Default manager migration and read-only projection in `_sync`; login fast path detects pending migration.
+- [x] Reject project-level `manager` grants (`manager_requires_domain_scope`).
+- [x] Grades, authority warm-up, `change_manager`, bootstrap and domain directory on domain scope.
+- [x] System-admin project owner designation API; domain owner and project owner controls in admin UI (9 locales).
+- [x] Backend tests updated and added. Clean-env focused suites and the full backend unit suite pass.
+- [x] Frontend vitest for changed components; `svelte-check` passes with 0 errors.
+- [x] ARCHITECTURE, API docs (admin, iam) and CHANGELOG updated.
+- [ ] NOT DONE: production deployment and observed migration on DMS Lab.

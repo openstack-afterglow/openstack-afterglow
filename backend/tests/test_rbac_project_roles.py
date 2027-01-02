@@ -1,6 +1,7 @@
-"""프로젝트 RBAC (역할별 권한 차이 및 reader 쓰기 차단) 테스트."""
+"""Project RBAC: current authority, stale token claims, and reader mutation gates."""
 
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
@@ -8,7 +9,47 @@ from httpx import ASGITransport, AsyncClient
 
 from app.api.deps import get_caller_project_permissions, get_os_conn, get_token_info, require_project_write
 from app.main import app
+from app.services import keystone
 from tests.conftest import make_token_info
+
+
+@pytest.fixture
+def project_authority(monkeypatch):
+    """Model provider role IDs, not permission responses or token-derived authority."""
+    state = SimpleNamespace(roles=["member"], project_id="test-project-123", failure=None)
+    catalog = [{"id": "role-" + name, "name": name} for name in ("admin", "manager", "member", "reader")]
+
+    def assignments(**query):
+        assert query == {"project": state.project_id, "effective": True}
+        if state.failure is not None:
+            raise state.failure
+        return [
+            {
+                "user": {"id": "test-user-123"},
+                "role": {"id": "role-" + name},
+                "scope": {"project": {"id": state.project_id}},
+            }
+            for name in state.roles
+        ]
+
+    state.assignments = MagicMock(side_effect=assignments)
+    ks = SimpleNamespace(
+        roles=SimpleNamespace(list=lambda: catalog),
+        inference_rules=SimpleNamespace(list_inference_roles=lambda: []),
+        role_assignments=SimpleNamespace(list=state.assignments),
+        projects=SimpleNamespace(
+            get=lambda project_id: SimpleNamespace(id=project_id, domain_id="default", enabled=True)
+        ),
+    )
+    monkeypatch.setattr(keystone, "_get_admin_ks_client", lambda: ks)
+
+    # These tests exercise current project-role authority. Native service action
+    # capabilities are a separate boundary and must not contact the real cloud.
+    async def unavailable_capabilities(service, token_info):
+        raise HTTPException(503, "synthetic native policy unavailable")
+
+    monkeypatch.setattr("app.services.service_proxy.get_policy_capabilities", unavailable_capabilities)
+    return state
 
 
 def test_require_project_write_direct():
@@ -40,27 +81,59 @@ def test_require_project_write_direct():
 
 
 @pytest.mark.asyncio
-async def test_get_caller_project_permissions_direct():
-    # reader
-    token_reader = make_token_info(roles=["reader"])
-    perms_reader = await get_caller_project_permissions(token_info=token_reader)
-    assert perms_reader["can_read"] is True
-    assert perms_reader["can_write"] is False
-    assert perms_reader["is_reader"] is True
-    assert perms_reader["is_system_admin"] is False
+@pytest.mark.parametrize("current_role,stale_role,can_write", [("reader", "member", False), ("member", "reader", True)])
+async def test_get_caller_project_permissions_direct(project_authority, current_role, stale_role, can_write):
+    project_authority.roles = [current_role]
+    info = make_token_info(roles=[stale_role])
+    permissions = await get_caller_project_permissions(token_info=info)
+    assert permissions["roles"] == [current_role]
+    assert permissions["can_read"] is True
+    assert permissions["can_write"] is can_write
+    assert permissions["is_reader"] is (not can_write)
+    assert permissions["is_system_admin"] is False
+    assert permissions["is_manager"] is False
+    assert permissions["is_owner"] is False
+    assert info["roles"] == [stale_role]
+    project_authority.assignments.assert_called_once_with(project=info["project_id"], effective=True)
 
-    # member
-    token_member = make_token_info(roles=["member"])
-    perms_member = await get_caller_project_permissions(token_info=token_member)
-    assert perms_member["can_read"] is True
-    assert perms_member["can_write"] is True
-    assert perms_member["is_reader"] is False
-    assert perms_member["is_system_admin"] is False
+
+@pytest.mark.asyncio
+async def test_permissions_resolve_explicit_target_not_token_project(project_authority):
+    project_authority.project_id = "target-project"
+    project_authority.roles = ["reader"]
+    info = make_token_info(roles=["admin"])
+    permissions = await get_caller_project_permissions(project_id="target-project", token_info=info)
+    assert permissions["project_id"] == "target-project"
+    assert permissions["can_write"] is False
+    project_authority.assignments.assert_called_once_with(project="target-project", effective=True)
+
+
+@pytest.mark.asyncio
+async def test_permissions_refresh_after_role_revocation(client, project_authority):
+    before = await client.get("/api/v1/projects/current/permissions")
+    assert before.status_code == 200
+    assert before.json()["can_write"] is True
+    project_authority.roles = ["reader"]
+    after = await client.get("/api/v1/projects/current/permissions")
+    assert after.status_code == 200
+    assert after.json()["roles"] == ["reader"]
+    assert after.json()["can_write"] is False
+    assert project_authority.assignments.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_permissions_provider_outage_never_falls_back_to_token(client, project_authority):
+    project_authority.failure = RuntimeError("synthetic authority outage")
+    response = await client.get("/api/v1/projects/current/permissions")
+    assert response.status_code == 503
+    assert "can_write" not in response.json()
+    project_authority.assignments.assert_called_once_with(project="test-project-123", effective=True)
 
 
 @pytest.fixture
-async def reader_client(mock_conn):
-    """reader 역할을 가진 AsyncClient."""
+async def reader_client(mock_conn, project_authority):
+    """Reader client with matching current provider authority."""
+    project_authority.roles = ["reader"]
 
     async def override_get_os_conn():
         yield mock_conn
@@ -92,7 +165,7 @@ async def test_api_get_current_permissions_reader(reader_client):
 
 
 @pytest.mark.asyncio
-async def test_api_get_current_permissions_member(client):
+async def test_api_get_current_permissions_member(client, project_authority):
     """GET /api/v1/projects/current/permissions endpoint member 테스트."""
     resp = await client.get("/api/v1/projects/current/permissions")
     assert resp.status_code == 200
@@ -173,3 +246,78 @@ async def test_api_instances_mutation_blocked_for_reader(reader_client):
     resp_start = await reader_client.post("/api/v1/instances/inst-123/start")
     assert resp_start.status_code == 403
     assert "읽기 전용" in resp_start.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_slow_native_policy_is_bounded_then_read_alone(client, project_authority, monkeypatch):
+    """A slow service no longer holds back the snapshot; the client re-reads just that service."""
+    import asyncio
+
+    from app.services import service_authorization, service_proxy
+
+    monkeypatch.setattr(
+        service_authorization,
+        "service_policy_availability",
+        lambda: {"lumen": True, "drover": False, "waygate": True, "palimpsest": False},
+    )
+    monkeypatch.setattr("app.api.deps.BROWSER_POLICY_TIMEOUT_SECONDS", 0.05)
+    release = asyncio.Event()
+
+    async def policy(service, token_info, *, timeout=None):
+        if service == "waygate":
+            await release.wait()
+        return {"capabilities": [f"{service}-inventory_reader"]}
+
+    monkeypatch.setattr(service_proxy, "get_policy_capabilities", policy)
+    first = (await client.get("/api/v1/projects/current/permissions")).json()
+    assert first["service_permissions"]["lumen"] == ["lumen-inventory_reader"]
+    assert first["service_permission_errors"]["waygate"] == "policy_timeout"
+    assert "lumen" not in first["service_permission_errors"]
+
+    release.set()
+    again = await client.get("/api/v1/projects/current/permissions", params={"services": "waygate"})
+    assert again.status_code == 200
+    assert again.json()["service_permissions"]["waygate"] == ["waygate-inventory_reader"]
+    assert "waygate" not in again.json()["service_permission_errors"]
+    unknown = await client.get("/api/v1/projects/current/permissions", params={"services": "waygate,nope"})
+    assert unknown.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_page_services_first_defers_other_policies_without_reading_them(client, project_authority, monkeypatch):
+    """The chat page reads only Lumen first; other configured services are deferred, not denied."""
+    from app.services import service_authorization, service_proxy
+
+    monkeypatch.setattr(
+        service_authorization,
+        "service_policy_availability",
+        lambda: {"lumen": True, "drover": True, "waygate": True, "palimpsest": False},
+    )
+    read = []
+
+    async def policy(service, token_info, *, timeout=None):
+        read.append(service)
+        return {"capabilities": [f"{service}-inventory_reader"]}
+
+    monkeypatch.setattr(service_proxy, "get_policy_capabilities", policy)
+    first = await client.get("/api/v1/projects/current/permissions", params={"first": "lumen"})
+    assert first.status_code == 200
+    body = first.json()
+    assert read == ["lumen"]
+    assert body["service_permissions"] == {"lumen": ["lumen-inventory_reader"]}
+    assert body["service_permission_errors"] == {
+        "drover": "policy_deferred",
+        "waygate": "policy_deferred",
+        "palimpsest": "service_disabled",
+    }
+
+    rest = (await client.get("/api/v1/projects/current/permissions", params={"services": "drover,waygate"})).json()
+    assert rest["service_permissions"] == {
+        "drover": ["drover-inventory_reader"],
+        "waygate": ["waygate-inventory_reader"],
+    }
+    assert "drover" not in rest["service_permission_errors"] and "waygate" not in rest["service_permission_errors"]
+
+    both = await client.get("/api/v1/projects/current/permissions", params={"first": "lumen", "services": "waygate"})
+    assert both.status_code == 422
+    assert (await client.get("/api/v1/projects/current/permissions", params={"first": "nope"})).status_code == 422

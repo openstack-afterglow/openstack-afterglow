@@ -1,0 +1,4 @@
+- [x] Display masked hints, monthly usage and last use without expanding rows.
+- [x] Verify strategy save, account and credential order, and weighted inputs.
+- [x] Keep credential authority fences, confirmations, and all existing management workflows.
+- [x] Verify localized copy, architecture checks, and desktop/mobile rendering.

@@ -13,12 +13,13 @@ from keystoneauth1 import exceptions as ks_exc
 from openstack import exceptions as os_exc
 
 from app.api.common.activity_recorder import rec
+from app.api.common.owner_check import native_resource_read_failure
 from app.api.deps import CacheMode, cache_mode, get_os_conn, get_token_info
 from app.services import cache
 from app.services.cache import invalidation, keys
 
 logger = logging.getLogger(__name__)
-from app.models.containers import (
+from app.models.clusters import (
     ClusterInfo,
     ClusterTemplateInfo,
     CreateClusterRequest,
@@ -115,8 +116,10 @@ async def get_cluster(
             enabled=cm.enabled,
             refresh=cm.refresh,
         )
-    except Exception:
-        raise HTTPException(status_code=404, detail="클러스터를 찾을 수 없습니다")
+    except Exception as exc:
+        raise native_resource_read_failure(
+            exc, not_found_detail="클러스터를 찾을 수 없습니다", unavailable_detail="클러스터 상태를 확인할 수 없습니다"
+        ) from exc
 
 
 @router.post("", response_model=ClusterInfo, status_code=201)

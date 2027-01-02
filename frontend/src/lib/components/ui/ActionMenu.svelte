@@ -8,6 +8,9 @@
     onclose: () => void;
     children: Snippet;
     buttonClass?: string;
+    /** `outline` matches the buttons and fields beside it in a toolbar; `plain` is for table rows. */
+    trigger?: 'plain' | 'outline';
+    menuClass?: string;
     ariaLabel?: string;
   }
 
@@ -17,6 +20,8 @@
     onclose,
     children,
     buttonClass = '',
+    trigger = 'plain',
+    menuClass = '',
     ariaLabel,
   }: Props = $props();
   const label = $derived(ariaLabel ?? t('actionMenu.label'));
@@ -36,22 +41,28 @@
     const gap = 4;
     const spaceBelow = window.innerHeight - rect.bottom;
     const openDown = spaceBelow >= menuHeight + gap || spaceBelow >= rect.top;
+    // Inside a query container some browsers place a fixed box against that container, not the window.
+    const frame = menuEl?.offsetParent;
+    const frameRect = frame?.getBoundingClientRect();
+    const originTop = frame && frameRect ? frameRect.top + frame.clientTop : 0;
+    const originLeft = frame && frameRect ? frameRect.left + frame.clientLeft : 0;
     pos = {
       top: Math.min(
         Math.max(margin, openDown ? rect.bottom + gap : rect.top - menuHeight - gap),
         Math.max(margin, window.innerHeight - menuHeight - margin),
-      ),
+      ) - originTop,
       left: Math.min(
         Math.max(margin, rect.right - menuWidth),
         Math.max(margin, window.innerWidth - menuWidth - margin),
-      ),
+      ) - originLeft,
     };
   }
 
   function firstEnabledAction(): HTMLElement | null {
-    return menuEl?.querySelector<HTMLElement>(
+    // Controls that a container query hides cannot take the focus.
+    return [...(menuEl?.querySelectorAll<HTMLElement>(
       'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ) ?? null;
+    ) ?? [])].find((element) => element.checkVisibility?.() ?? true) ?? null;
   }
 
   async function prepareOpen() {
@@ -70,6 +81,8 @@
   function handleMenuFocusOut(event: FocusEvent) {
     const next = event.relatedTarget;
     if (next instanceof Node && (menuEl?.contains(next) || triggerEl?.contains(next))) return;
+    // A guided-tour popover focuses itself while highlighting a menu item; keep the menu open for that step.
+    if (next instanceof Element && next.closest('.driver-popover')) return;
     onclose();
   }
 
@@ -129,7 +142,7 @@
   bind:this={triggerEl}
   type="button"
   onclick={handleTriggerClick}
-  class="action-trigger {buttonClass}"
+  class="action-trigger action-trigger-{trigger} {buttonClass}"
   aria-label={label}
   aria-expanded={open}
   aria-controls={menuId}
@@ -144,8 +157,9 @@
   <div
     bind:this={menuEl}
     id={menuId}
-    class="action-menu"
+    class="action-menu motion-pop {menuClass}"
     role="group"
+    tabindex="-1"
     aria-label={t('actionMenu.options', { label })}
     style:left={pos ? `${pos.left}px` : '-9999px'}
     style:top={pos ? `${pos.top}px` : '-9999px'}
@@ -159,8 +173,8 @@
 
 <style>
   .action-trigger {
-    width: 1.75rem;
-    height: 1.75rem;
+    width: var(--control-height);
+    height: var(--control-height);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -168,6 +182,10 @@
     color: var(--color-ink-2);
     background: transparent;
     transition: background var(--motion-duration-fast) var(--motion-ease-standard), color var(--motion-duration-fast) var(--motion-ease-standard);
+  }
+  .action-trigger-outline {
+    flex: none;
+    border: 1px solid var(--color-line-2);
   }
   .action-trigger:focus-visible {
     outline: none;
@@ -183,16 +201,20 @@
     position: fixed;
     z-index: var(--z-popover);
     min-width: 8.75rem;
+    max-width: calc(100vw - 1rem);
+    max-height: calc(100dvh - 1rem);
+    overflow-y: auto;
+    outline: none;
     padding-block: 0.25rem;
     border: 1px solid var(--color-line-2);
     border-radius: var(--radius-lg);
     background: var(--color-surface-raised);
     box-shadow: var(--shadow-popover);
   }
-  @media (pointer: coarse) {
+  @media (max-width: 767px), (pointer: coarse) {
     .action-trigger {
-      width: 2.75rem;
-      height: 2.75rem;
+      width: var(--control-touch-height);
+      height: var(--control-touch-height);
     }
   }
 </style>

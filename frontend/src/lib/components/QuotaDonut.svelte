@@ -1,27 +1,34 @@
 <script lang="ts">
-  import { t } from '$lib/i18n/ns/shared';
+  import { t } from '$lib/i18n/ns/common';
+  import BklitChart from '$lib/components/charts/BklitChart.svelte';
+  import { TONE_CSS_VAR, type DesignTone } from '$lib/design/tokens';
+  import { intlLocale } from '$lib/i18n/runtime.svelte';
 
   interface Props {
     label: string;
-    used: number;
-    limit: number;
+    used: number | null | undefined;
+    limit: number | null | undefined;
     unit?: string;
     size?: 'sm' | 'lg';
+    tone?: DesignTone;
   }
 
-  let { label, used, limit, unit = '', size = 'sm' }: Props = $props();
+  let { label, used, limit, unit = '', size = 'sm', tone: requestedTone }: Props = $props();
 
-  const r = $derived(size === 'lg' ? 44 : 28);
-  const circumference = $derived(2 * Math.PI * r);
-
-  const pct = $derived(limit > 0 ? Math.min(100, Math.round(used / limit * 100)) : 0);
-  const dashOffset = $derived(circumference - (pct / 100) * circumference);
-  const gradientId = $derived(
-    pct >= 100 ? 'donut-grad-danger'
-    : pct > 80 ? 'donut-grad-warning'
-    : 'donut-grad-accent'
+  const chartSize = $derived(size === 'lg' ? 112 : 64);
+  const hasUsed = $derived(used != null && Number.isFinite(used));
+  const zeroQuota = $derived(limit === 0 && hasUsed);
+  const bounded = $derived(limit != null && Number.isFinite(limit) && limit > 0 && hasUsed);
+  const rawPercent = $derived(bounded ? used! / limit! * 100 : null);
+  const observedPercent = $derived(rawPercent != null && Number.isFinite(rawPercent) ? rawPercent : null);
+  const visualPercent = $derived(observedPercent == null ? 0 : Math.max(0, Math.min(100, observedPercent)));
+  const tone = $derived(requestedTone ?? (zeroQuota && used! > 0 ? 'danger' : observedPercent == null ? 'neutral' : observedPercent >= 100 ? 'danger' : observedPercent > 80 ? 'warning' : 'accent'));
+  const displayPercent = $derived(observedPercent == null ? null : (observedPercent > 100 ? Math.ceil(observedPercent * 10) : Math.floor(observedPercent * 10)) / 10);
+  const percentText = $derived(displayPercent == null ? '—' : `${displayPercent.toLocaleString(intlLocale(), { maximumFractionDigits: 1 })}%`);
+  const valueText = $derived(
+    `${hasUsed ? fmt(used!) : t('quota.unknown')} / ${limit === -1 ? t('quota.unlimited') : limit != null && Number.isFinite(limit) ? fmt(limit) : t('quota.unknown')}`
   );
-  const textColor = 'var(--color-ink-0)';
+  const accessibleValue = $derived(observedPercent == null ? `${valueText}${zeroQuota && used! > 0 ? ` · ${t('quota.overLimit')}` : ''}` : `${valueText} · ${percentText}`);
 
   function fmt(v: number): string {
     if (v >= 1024 && unit === 'MB') return `${Math.round(v / 1024)}GB`;
@@ -30,57 +37,40 @@
   }
 </script>
 
-<div class="flex flex-col items-center gap-1">
-  <div class="relative {size === 'lg' ? 'w-28 h-28' : 'w-16 h-16'}">
-    <svg viewBox="0 0 {size === 'lg' ? '112 112' : '72 72'}" class="w-full h-full -rotate-90" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id="donut-grad-accent" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%"   stop-color="var(--color-accent)"/>
-          <stop offset="45%"  stop-color="var(--color-accent-2)"/>
-          <stop offset="100%" stop-color="var(--color-warm)"/>
-        </linearGradient>
-        <linearGradient id="donut-grad-warning" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%"   stop-color="var(--color-state-warning)"/>
-          <stop offset="100%" stop-color="var(--color-warm)"/>
-        </linearGradient>
-        <linearGradient id="donut-grad-danger" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%"   stop-color="var(--color-state-danger)"/>
-          <stop offset="100%" stop-color="var(--color-warm)"/>
-        </linearGradient>
-      </defs>
-      <!-- Background track -->
-      <circle
-        cx={size === 'lg' ? 56 : 36} cy={size === 'lg' ? 56 : 36} r={r}
-        fill="none"
-        stroke="var(--color-line-2)"
-        stroke-width={size === 'lg' ? 10 : 8}
-      />
-      <!-- Usage arc -->
-      <circle
-        cx={size === 'lg' ? 56 : 36} cy={size === 'lg' ? 56 : 36} r={r}
-        fill="none"
-        stroke="url(#{gradientId})"
-        stroke-width={size === 'lg' ? 10 : 8}
-        stroke-linecap="round"
-        stroke-dasharray={circumference}
-        stroke-dashoffset={dashOffset}
-        class="transition-all duration-700"
-      />
-    </svg>
+<div class="flex min-w-0 max-w-full flex-col items-center gap-1">
+  <div
+    class="relative {size === 'lg' ? 'w-28 h-28' : 'w-16 h-16'}"
+    data-tone={tone}
+    role={observedPercent == null ? 'group' : 'meter'}
+    aria-label={observedPercent == null ? `${label}: ${accessibleValue}` : label}
+    aria-valuemin={observedPercent == null ? undefined : Math.min(0, observedPercent)}
+    aria-valuemax={observedPercent == null ? undefined : Math.max(100, observedPercent)}
+    aria-valuenow={observedPercent ?? undefined}
+    aria-valuetext={observedPercent == null ? undefined : accessibleValue}
+  >
+    <BklitChart
+      spec={{
+        kind: 'ring',
+        value: visualPercent,
+        max: 100,
+        size: chartSize,
+        stroke: size === 'lg' ? 10 : 8,
+        color: TONE_CSS_VAR[tone],
+        track: 'var(--color-line-2)',
+      }}
+      height={chartSize}
+      width={chartSize}
+      decorative
+    />
     <div class="absolute inset-0 flex items-center justify-center">
-      <span class="{size === 'lg' ? 'text-base' : 'text-xs'} font-bold" style="color: {textColor}">{limit > 0 ? `${pct}%` : '-'}</span>
+      <span class="{size === 'lg' ? 'text-base' : 'text-xs'} font-semibold tabular-nums text-ink-0 text-center" aria-hidden="true">{percentText}</span>
     </div>
   </div>
-  <div class="text-center">
+  <div class="min-w-0 max-w-full text-center">
     <div class="{size === 'lg' ? 'text-sm' : 'text-xs'} text-ink-2 font-medium leading-tight">{label}</div>
-    <div class="{size === 'lg' ? 'text-sm' : 'text-xs'} text-ink-2 leading-tight">
-      {#if limit > 0}
-        {fmt(used)} / {fmt(limit)}
-      {:else if limit === -1}
-        {t('quotaDonut.usedOfUnlimited', { used: fmt(used) })}
-      {:else}
-        {fmt(used)}
-      {/if}
+    <div class="text-sm text-ink-2 leading-tight tabular-nums">
+      {valueText}
+      {#if zeroQuota && used! > 0}<span class="block text-[length:var(--type-support)]">{t('quota.overLimit')}</span>{/if}
     </div>
   </div>
 </div>

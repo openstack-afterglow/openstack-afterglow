@@ -1,0 +1,178 @@
+---
+# Header-only instance traffic counters on compute nodes. Separate from site.yml on purpose: nothing here runs
+# during deploy or reconfigure, and no container, Neutron, OVS or libvirt setting is touched.
+#
+#   ansible-playbook -i /etc/kolla/multinode -e @/etc/kolla/globals.yml -e @<protected vars> \
+#     deploy/kolla/traffic-agent.yml --limit <one compute> [-e afterglow_traffic_agent_action=install|off|remove]
+#
+# Protected vars: afterglow_traffic_agent_url (https), afterglow_traffic_agent_keys ({inventory_hostname: key}, the
+# same keys as [network_traffic].nodes), afterglow_traffic_agent_internal_cidrs, afterglow_traffic_agent_ca_file
+# (a path on the node outside /tmp and /home, which the unit hides).
+- name: Afterglow instance traffic agent
+  hosts: compute
+  gather_facts: false
+  become: true
+  serial: "{{ afterglow_traffic_agent_serial | default(1) }}"
+  max_fail_percentage: 0
+  vars:
+    afterglow_traffic_agent_action: install
+    afterglow_traffic_agent_source: "{{ playbook_dir }}/../../scripts/traffic_agent"
+    afterglow_traffic_agent_internal_cidrs: []
+    afterglow_traffic_agent_ca_file: ""
+    afterglow_traffic_agent_keys: {}
+  tasks:
+    - name: Check the requested action
+      ansible.builtin.assert:
+        that:
+          - ansible_limit is defined
+          - afterglow_traffic_agent_action in ['install', 'off', 'remove']
+        fail_msg: "Name the nodes with --limit and use the action install, off or remove."
+
+    - name: Install
+      when: afterglow_traffic_agent_action == 'install'
+      block:
+        - name: Check the node's key and the address of Afterglow
+          ansible.builtin.assert:
+            that:
+              - afterglow_traffic_agent_url | default('') is match('^https://')
+              - afterglow_traffic_agent_keys[inventory_hostname] | default('') is match('^[A-Za-z0-9_-]{32,256}$')
+            fail_msg: "afterglow_traffic_agent_url (https) and a key for this node are required."
+          no_log: true
+
+        - name: Create the unprivileged account
+          ansible.builtin.user:
+            name: afterglow-traffic
+            system: true
+            create_home: false
+            shell: /usr/sbin/nologin
+
+        - name: Create the directories
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+          loop: [/opt/afterglow-traffic, /etc/afterglow-traffic]
+
+        - name: Copy the agent and its kernel program
+          ansible.builtin.copy:
+            src: "{{ afterglow_traffic_agent_source }}/{{ item }}"
+            dest: "/opt/afterglow-traffic/{{ item }}"
+            owner: root
+            group: root
+            mode: "0644"
+          loop: [agent.py, bpf.py, tap_counter.json]
+          register: afterglow_traffic_agent_files
+
+        - name: Let this kernel verify the program without attaching it
+          ansible.builtin.command: /usr/bin/python3 -E -s /opt/afterglow-traffic/agent.py --check
+          changed_when: false
+
+        - name: Write the configuration
+          ansible.builtin.copy:
+            content: "{{ afterglow_traffic_agent_config | to_nice_json }}\n"
+            dest: /etc/afterglow-traffic/agent.json
+            owner: root
+            group: root
+            mode: "0644"
+          vars:
+            afterglow_traffic_agent_config: >-
+              {{ {'host_id': inventory_hostname, 'url': afterglow_traffic_agent_url,
+                  'internal_cidrs': afterglow_traffic_agent_internal_cidrs}
+                 | combine({'ca_file': afterglow_traffic_agent_ca_file} if afterglow_traffic_agent_ca_file else {}) }}
+          register: afterglow_traffic_agent_configuration
+
+        - name: Write the node key
+          ansible.builtin.copy:
+            content: "{{ afterglow_traffic_agent_keys[inventory_hostname] }}\n"
+            dest: /etc/afterglow-traffic/node-key
+            owner: root
+            group: root
+            mode: "0600"
+          no_log: true
+          register: afterglow_traffic_agent_key
+
+        - name: Install the unit
+          ansible.builtin.copy:
+            src: "{{ afterglow_traffic_agent_source }}/afterglow-traffic-agent.service"
+            dest: /etc/systemd/system/afterglow-traffic-agent.service
+            owner: root
+            group: root
+            mode: "0644"
+          register: afterglow_traffic_agent_unit
+
+        - name: Clear the off switch
+          ansible.builtin.file:
+            path: /etc/afterglow-traffic/off
+            state: absent
+
+        - name: Forget earlier start failures
+          ansible.builtin.command: systemctl reset-failed afterglow-traffic-agent
+          changed_when: false
+          failed_when: false
+
+        - name: Start the agent
+          ansible.builtin.systemd:
+            name: afterglow-traffic-agent
+            daemon_reload: true
+            enabled: true
+            state: >-
+              {{ 'restarted' if afterglow_traffic_agent_files is changed or afterglow_traffic_agent_configuration is changed
+                 or afterglow_traffic_agent_key is changed or afterglow_traffic_agent_unit is changed else 'started' }}
+
+        - name: Wait for one collection round
+          ansible.builtin.pause:
+            seconds: 15
+
+        - name: Read the state of the unit
+          ansible.builtin.command: systemctl is-active afterglow-traffic-agent
+          changed_when: false
+
+    - name: Switch off at once and keep the files
+      when: afterglow_traffic_agent_action == 'off'
+      block:
+        - name: Create the off switch
+          ansible.builtin.copy:
+            content: ""
+            dest: /etc/afterglow-traffic/off
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Stop the agent
+          ansible.builtin.systemd:
+            name: afterglow-traffic-agent
+            enabled: false
+            state: stopped
+
+    - name: Remove everything this playbook created
+      when: afterglow_traffic_agent_action == 'remove'
+      block:
+        - name: Stop the agent if it is installed
+          ansible.builtin.systemd:
+            name: afterglow-traffic-agent
+            enabled: false
+            state: stopped
+          register: afterglow_traffic_agent_stopped
+          failed_when:
+            - afterglow_traffic_agent_stopped is failed
+            - "'Could not find' not in afterglow_traffic_agent_stopped.msg | default('')"
+
+        - name: Remove the files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - /etc/systemd/system/afterglow-traffic-agent.service
+            - /opt/afterglow-traffic
+            - /etc/afterglow-traffic
+
+        - name: Reload systemd
+          ansible.builtin.systemd:
+            daemon_reload: true
+
+        - name: Remove the account
+          ansible.builtin.user:
+            name: afterglow-traffic
+            state: absent

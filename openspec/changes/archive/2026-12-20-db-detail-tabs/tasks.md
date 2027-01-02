@@ -1,0 +1,4 @@
+- [x] Split project, drawer and admin detail; preserve header, delete scope, category dependencies and backup tour target.
+- [x] Verify query/hash selection, permission checks, refresh, search and sorting. Targeted Vitest: 91 passed. Chrome mockup at 1440px and 390px: keyboard activation and Back; mobile tab strip scrolls without widening the page.
+- [x] Synchronize 1.57.1, nine locales, experience catalog, design and architecture.
+- [x] Follow-up: replace moved raw danger color classes with the shared danger-outline Button; run the visual debt guard.

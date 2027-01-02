@@ -1,10 +1,17 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
+ import { authDisplayContext } from '$lib/stores/authDisplayContext';
+ import { intlLocale } from '$lib/i18n/runtime.svelte';
+ import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+
+	import { t as tl } from '$lib/i18n/ns/common';
+	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/file-storage';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
@@ -32,7 +39,15 @@
 	const enabled = $derived($betaFeatures.fileStorageShareNetworks);
 	const shareNetworksEnabled = $derived($betaFeatures.fileStorageShareNetworks);
 	const selection = createResourceSelection();
-	const selectableIds = $derived(new Set(networks.map((network) => network.id)));
+ const columns = $derived<TableColumn<ShareNetwork>[]>([
+  { key: 'name', label: t('networkTable.name'), value: row => row.name, searchText: row => [row.id] },
+  { key: 'status', label: t('networkTable.status'), value: row => row.status },
+  { key: 'network', label: t('networkTable.networkId'), value: row => row.neutron_net_id },
+  { key: 'subnet', label: t('networkTable.subnetId'), value: row => row.neutron_subnet_id },
+  { key: 'created', label: t('networkTable.createdAt'), value: row => row.created_at },
+ ]);
+ const view = createTableView({ locale: intlLocale, rows: () => networks, columns: () => columns});
+ const selectableIds = $derived(new Set(view.rows.map((network) => network.id)));
 
 	function clearState() {
 		networks = [];
@@ -104,6 +119,7 @@
 
 	const bulkActions = $derived<BulkSelectionAction[]>([{ key: 'delete', label: t('actions.delete'), tone: 'danger', onAction: runBulkDelete }]);
 	const refresh = createCoalescedRefresh((force) => fetchNetworks(force ? { refresh: true } : undefined));
+	$effect(() => () => refresh.dispose());
 	async function forceRefresh() {
 		refreshing = true;
 		try {
@@ -136,13 +152,29 @@
 		const ids = selectableIds;
 		untrack(() => selection.retain(ids));
 	});
+ let viewOwner = '';
+ $effect(() => authDisplayContext.subscribe(({ key }) => {
+  if (viewOwner === key) return;
+  viewOwner = key;
+  untrack(() => { view.reset(); });
+ }));
 </script>
 
+{#snippet listPlaceholder()}
+	{#if loading}
+				<LoadingState variant="table" label={tl('state.loadingNamed', { name: t('networks.title') })} />
+	{:else if error}
+	<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
+	{:else if networks.length === 0}
+				<div class="text-center py-20 text-ink-2"><p class="text-lg">{t('networks.empty')}</p></div>
+	{/if}
+{/snippet}
+
 {#if !enabled}
-	<div class="p-4 md:p-8"><BetaFeatureGate title={t('networks.beta')} /></div>
+	<PageShell><BetaFeatureGate title={t('networks.beta')} /></PageShell>
 {:else}
 	<ShareNetworkCreateModal bind:open={showModal} {creating} {token} {projectId} onCreate={createNetwork} />
-	<div class="bulk-selection-page p-4 md:p-8">
+	<PageShell class="bulk-selection-page">
 		<PageHeader breadcrumb={t('networks.breadcrumb')} title={t('networks.title')}>
 			{#snippet actions()}
 				<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={refreshing || loading} onManualRefresh={forceRefresh} />
@@ -150,14 +182,10 @@
 			{/snippet}
 		</PageHeader>
 		<p class="text-sm text-ink-2 mb-6">{t('networks.description')}</p>
-		{#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
-		{#if loading}
-			<LoadingSkeleton variant="table" rows={4} />
-		{:else if networks.length === 0}
-			<div class="text-center py-20 text-ink-2"><p class="text-lg">{t('networks.empty')}</p></div>
-		{:else}
-			<ShareNetworkTable {networks} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteNetwork} />
+ <TableControls {view} class={networks.length === 0 ? '' : 'lg:hidden'} />
+
+		{#if error && view.rows.length > 0}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
+			<ShareNetworkTable placeholder={loading || error || networks.length === 0 ? listPlaceholder : undefined} networks={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteNetwork} />
 			<BulkSelectionOverlay count={selection.count} ariaLabel={t('networks.bulkActions')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />
-		{/if}
-	</div>
+	</PageShell>
 {/if}

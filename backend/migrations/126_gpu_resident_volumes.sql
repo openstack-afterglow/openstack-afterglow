@@ -1,0 +1,28 @@
+-- Dedicated data volumes and persisted worker intents for resident GPU VMs.
+CREATE TABLE IF NOT EXISTS gpu_resident_volumes (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    resident_id CHAR(36) NOT NULL,
+    domain_id VARCHAR(64) NOT NULL,
+    project_id VARCHAR(64) NOT NULL,
+    user_id VARCHAR(64) NOT NULL,
+    access_user VARCHAR(32) NOT NULL,
+    name VARCHAR(48) NOT NULL,
+    size_gb INT NOT NULL,
+    target_size_gb INT NULL,
+    volume_id CHAR(36) NULL,
+    fs_uuid CHAR(36) NOT NULL,
+    mount_path VARCHAR(128) NOT NULL,
+    operation VARCHAR(8) NOT NULL,
+    step VARCHAR(32) NOT NULL,
+    status VARCHAR(8) NOT NULL,
+    last_error_code VARCHAR(96) NULL,
+    revision INT NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    step_at DATETIME(6) NOT NULL,
+    CONSTRAINT fk_gpu_resident_volume_resident FOREIGN KEY (resident_id) REFERENCES gpu_resident_instances (resident_id),
+    CONSTRAINT uq_gpu_resident_volume_name UNIQUE (resident_id, user_id, name),
+    CONSTRAINT uq_gpu_resident_volume_native UNIQUE (volume_id),
+    INDEX idx_gpu_resident_volume_user (domain_id, user_id),
+    INDEX idx_gpu_resident_volume_work (status, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

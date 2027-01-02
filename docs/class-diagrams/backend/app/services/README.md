@@ -4,7 +4,7 @@
 
 ## 책임
 `backend/app/services`의 책임은 <<abstract>>, <<class>>, <<dataclass>>, <<protocol>>으로 표현되는 운영 타입 계약을 정의하는 것이다.
-이 문서는 34개 source type과 15개 정적 관계를 2개 Mermaid class diagram으로 나누어 보여준다.
+이 문서는 33개 source type과 15개 정적 관계를 2개 Mermaid class diagram으로 나누어 보여준다.
 
 ## 포함 파일
 - `backend/app/services/builder_vm.py`
@@ -24,7 +24,6 @@
 - `backend/app/services/swift.py`
 - `backend/app/services/tofu_runner.py`
 - `backend/app/services/worker_runtime.py`
-- `backend/app/services/zun.py`
 
 ## 다이어그램 1 — `backend/app/services/builder_vm.py::EphemeralBuilderVM` … `backend/app/services/worker_runtime.py::WorkerRuntimeAdapter`
 ```mermaid
@@ -308,10 +307,6 @@ class T_backend_app_services_worker_runtime_py_KubernetesWorkerRuntimeAdapter_87
   +__init__(config: KubernetesRuntimeConfig, client: AsyncClient | None): void
   +get_status(specs: Sequence~WorkerSpec~): WorkerRuntimeStatus
   +reconcile(desired: Sequence~WorkerDesired~, specs: Sequence~WorkerSpec~): WorkerRuntimeStatus
-}
-%% source-type: backend/app/services/zun.py::ZunServiceUnavailable
-class T_backend_app_services_zun_py_ZunServiceUnavailable_bf1fa41f4a93["ZunServiceUnavailable (backend/app/services/zun.py)"] {
-  <<class>>
 }
 %% reference-type: backend/app/services/worker_runtime.py::WorkerDesired
 class T_backend_app_services_worker_runtime_py_WorkerDesired_85aee2cffb9f["WorkerDesired (backend/app/services/worker_runtime.py)"] {

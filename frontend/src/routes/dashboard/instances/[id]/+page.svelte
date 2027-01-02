@@ -1,10 +1,16 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import PageShell from '$lib/components/ui/PageShell.svelte';
+	import { page } from '$app/state';
 	import InstanceDetailPanel from '$lib/components/InstanceDetailPanel.svelte';
+	import { onDestroy } from 'svelte';
+	import { pageUrlStore } from '$lib/utils/pageUrlStore';
+	import { invalidateInstanceDetailSelection } from '$lib/stores/instanceDetailController.svelte';
+	const unsubscribeSelection = pageUrlStore().subscribe(invalidateInstanceDetailSelection);
+	onDestroy(unsubscribeSelection);
 
-	const instanceId = $derived($page.params.id!);
+	const instanceId = $derived(page.params.id!);
 </script>
 
-<div class="max-w-4xl mx-auto">
+<PageShell>
 	<InstanceDetailPanel {instanceId} />
-</div>
+</PageShell>

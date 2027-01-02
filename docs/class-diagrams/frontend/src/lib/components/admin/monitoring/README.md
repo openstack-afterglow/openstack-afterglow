@@ -52,6 +52,6 @@ class T_frontend_src_lib_components_admin_monitoring_MonitoringSummaryTab_svelte
 | `object` | `{ hypervisors_total: number; hypervisors_up: number; vcpus_used: number; vcpus_total: number; memory_used_mb: number; memory_total_mb: number; running_vms: number; gpu_instances: number; instance_stats: { total: number; active: number; shutoff: number; error: number; other: number }; }` |
 | `object` | `{ volume_count: number; volume_by_status: Record<string, number>; total_gb: number; file_storage_count: number; volume_snapshot_count?: number; volume_backup_count?: number; share_snapshot_count?: number; image_count?: number; }` |
 | `object` | `{ network_count: number; router_count: number; router_active: number; floatingip_count: number; floatingip_active: number; port_count: number; subnet_count?: number; security_group_count?: number; load_balancer_count?: number; load_balancer_active?: number; }` |
-| `object` | `{ zun_count: number; k3s_count: number; k3s_active?: number; }` |
+| `object` | `{ k3s_count: number; k3s_active?: number; }` |
 | `object` | `{ database_instance_count: number; }` |
 | `object` | `{ user_count: number; project_count: number; }` |

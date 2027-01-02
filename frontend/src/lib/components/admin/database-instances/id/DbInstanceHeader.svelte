@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { t as tr } from '$lib/i18n/ns/database';
 	import type { DbInstance } from '$lib/types/database';
 
 	const statusColor: Record<string, string> = {
@@ -9,24 +8,10 @@
 		SHUTDOWN: 'text-ink-2'
 	};
 
-	let {
-		instance,
-		deleting,
-		onDelete,
-	}: {
-		instance: DbInstance;
-		deleting: boolean;
-		onDelete: () => void;
-	} = $props();
+	let { instance, fallbackName = '' }: { instance: DbInstance | null; fallbackName?: string } = $props();
 </script>
 
-<div class="flex items-start justify-between mb-6">
-	<div>
-		<h1 class="text-2xl font-bold text-ink-0">{instance.name}</h1>
-		<span class="text-xs font-medium {statusColor[instance.status] ?? 'text-ink-2'}">{instance.status}</span>
-	</div>
-	<button onclick={onDelete} disabled={deleting}
-		class="text-red-400 hover:text-red-300 disabled:text-ink-3 text-sm px-3 py-1.5 rounded border border-red-900 hover:border-red-700 transition-colors">
-		{deleting ? tr('state.deleting') : tr('actions.deleteInstance')}
-	</button>
+<div class="flex min-w-0 flex-wrap items-baseline gap-x-2">
+	<h1 class="min-w-0 [overflow-wrap:anywhere] text-lg font-semibold text-ink-0">{instance?.name ?? fallbackName}</h1>
+	{#if instance}<span class="text-xs font-medium {statusColor[instance.status] ?? 'text-ink-2'}">{instance.status}</span>{/if}
 </div>

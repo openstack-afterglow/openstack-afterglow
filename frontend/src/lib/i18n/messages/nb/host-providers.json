@@ -1,0 +1,23 @@
+{
+	"hostProviders.label": "Leverandør",
+	"hostProviders.platform": "Plattform",
+	"hostProviders.unknown": "Leverandør utilgjengelig",
+	"hostProviders.loading": "Laster leverandører",
+	"hostProviders.summary": "Verter per leverandør",
+	"hostProviders.hosts": "Verter: {count}",
+	"hostProviders.gpus": "GPU {used}/{total}",
+	"hostProviders.gpusUnknown": "GPU utilgjengelig",
+	"hostProviders.external": "Eksterne servere: {servers} (GPU-er: {gpus})",
+	"hostProviders.lastKnown": "Forrige verdi",
+	"hostProviders.title": "Maskinvareleverandør",
+	"hostProviders.help": "Registrerer hvilken organisasjon som stilte denne verten til rådighet. Kvoter, plassering og fakturering endres ikke.",
+	"hostProviders.select": "Velg leverandør",
+	"hostProviders.reason": "Årsak til endring",
+	"hostProviders.reasonHelp": "Valgfritt. Lagres i endringshistorikken.",
+	"hostProviders.save": "Lagre leverandør",
+	"hostProviders.saving": "Lagrer",
+	"hostProviders.saved": "Leverandøren er lagret.",
+	"hostProviders.failed": "Leverandøren kunne ikke lagres.",
+	"hostProviders.changedAt": "Sist endret {time}",
+	"hostProviders.domainsIncomplete": "Noen organisasjoner kunne ikke lastes, så listen kan være ufullstendig."
+}

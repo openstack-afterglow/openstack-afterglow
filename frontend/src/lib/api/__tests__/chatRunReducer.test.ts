@@ -16,6 +16,49 @@ function event(seq: number, type: string, payload: object, createdAt = at) {
 	});
 }
 
+describe('durable source and progress events', () => {
+	it('publishes registered sources before the final answer and deduplicates completed citation parts by ID', () => {
+		const citation = { type: 'citation', citation_id: 'c1', source_kind: 'web', url: 'https://example.org', title: 'Queried source' };
+		let state = reduceRunEvent(createRunViewState('run-1'), event(1, 'source.registered', { message_id: '42', citation }));
+		expect(state.sources).toEqual([citation]);
+		expect(state.parts).toEqual([]);
+		state = reduceRunEvent(state, event(2, 'message.created', { message_id: '42', role: 'assistant', parent_id: null }));
+		state = reduceRunEvent(state, event(3, 'part.completed', { message_id: '42', part_index: 0, part: citation }));
+		state = reduceRunEvent(state, event(4, 'message.created', { message_id: '43', role: 'assistant', parent_id: '42' }));
+		expect(state.sources).toEqual([citation]);
+	});
+	it('retains ordered factual tool progress after completion without turning it into reasoning', () => {
+		let state = reduceRunEvent(createRunViewState('run-1'), event(1, 'tool.call.started', { call_id: 't1', name: 'search', arguments: {} }));
+		state = reduceRunEvent(state, event(2, 'tool.call.progress', { call_id: 't1', name: 'search', text: 'Read 3 results' }));
+		state = reduceRunEvent(state, event(3, 'tool.call.progress', { call_id: 't1', name: 'search', text: 'Fetched selected page' }));
+		state = reduceRunEvent(state, event(4, 'tool.call.completed', { call_id: 't1', name: 'search', status: 'completed', content: [{ type: 'text', text: 'Result' }] }));
+		expect(state.tools.t1.progress).toEqual(['Read 3 results', 'Fetched selected page']);
+		expect(state.activity).toEqual([expect.objectContaining({ kind: 'tool', progress: ['Read 3 results', 'Fetched selected page'], status: 'completed' })]);
+		expect(state.activity.some((item) => item.kind === 'reasoning')).toBe(false);
+	});
+	it('rejects progress that cannot be attributed to an active matching call', () => {
+		expect(() => reduceRunEvent(createRunViewState('run-1'), event(1, 'tool.call.progress', { call_id: 'missing', name: 'search', text: 'Done' }))).toThrow('matching call');
+	});
+});
+
+	it('replays model fallback events as visible activity without marking them live', () => {
+		const state = reduceRunEvent(createRunViewState('run-1'), event(1, 'model_fallback', {
+			kind: 'model_fallback',
+			from_model_row_id: 4,
+			to_model_row_id: 7,
+			reason_code: 'rate_limited'
+		}));
+		expect(state.activity).toEqual([{
+			id: 'model_fallback:1',
+			kind: 'model_fallback',
+			seq: 1,
+			createdAt: at,
+			from_model_row_id: 4,
+			to_model_row_id: 7,
+			reason_code: 'rate_limited'
+		}]);
+	});
+
 describe('chat run reducer', () => {
 	it('accumulates ordered deltas and replaces them with canonical completed parts', () => {
 		let state = createRunViewState('run-1');
@@ -188,6 +231,7 @@ describe('chat run reducer', () => {
 		expect(state.runKind).toBe('compaction');
 		expect(state.messageId).toBeNull();
 		expect(state.context).toMatchObject({ phase: 'compacting', cause: 'manual', before_tokens: 8000 });
+		expect(state.startedAt).toBe('2026-07-21T00:00:00Z');
 		expect(state.activity).toEqual([expect.objectContaining({ kind: 'context', phase: 'compacting' })]);
 	});
 
@@ -195,7 +239,22 @@ describe('chat run reducer', () => {
 		const state = createRunViewState('run-1');
 		const started = { conversation_id: null, temp_thread_id: null, model_name: 'm', effective_features: {}, run_kind: 'completion' };
 		const afterStarted = reduceRunEvent(state, event(1, 'run.started', started));
+		expect(state.startedAt).toBeNull();
+		expect(afterStarted.startedAt).toBe('2026-07-21T00:00:00Z');
+		expect(afterStarted.activity).toEqual([]);
+		const repeatedStart = reduceRunEvent(afterStarted, { ...event(2, 'run.started', started), created_at: '2026-07-21T00:01:00Z' });
+		expect(repeatedStart.startedAt).toBe(afterStarted.startedAt);
 		expect(reduceRunEvent(afterStarted, event(1, 'run.started', started))).toBe(afterStarted);
 		expect(() => reduceRunEvent(afterStarted, event(3, 'run.started', started))).toThrow(Error);
 	});
+});
+
+it('retains native plugin output and progress instead of rejecting the live stream', () => {
+	const identity = { call_id: 'plugin-call', name: 'plugin__owned__inspect', source: 'plugin', category: 'Extension' };
+	let state = reduceRunEvent(createRunViewState('run-1'), event(1, 'tool.call.started', { ...identity, arguments: { target: 'dataset' } }));
+	state = reduceRunEvent(state, event(2, 'tool.call.progress', { call_id: identity.call_id, name: identity.name, text: 'Dataset received' }));
+	state = reduceRunEvent(state, event(3, 'tool.call.completed', { ...identity, status: 'completed', error_code: null, content: [{ type: 'text', text: 'Rows: 12' }] }));
+	expect(state.tools['plugin-call']).toMatchObject({ source: 'plugin', status: 'completed', progress: ['Dataset received'], content: [{ type: 'text', text: 'Rows: 12' }] });
+	expect(state.error).toBeNull();
+	expect(state.activity).toEqual([expect.objectContaining({ source: 'plugin', kind: 'tool', status: 'completed' })]);
 });

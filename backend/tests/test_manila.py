@@ -74,11 +74,17 @@ def test_create_access_rule_ip_with_metadata(mock_get_client):
     mock_get_client.return_value = client
 
     conn = MagicMock()
-    meta = {"root_squash": "True", "auth_flavor_list": ["sys"]}
-    create_access_rule(conn, "share-1", "10.0.0.1", "rw", "ip", metadata=meta)
+    meta = {
+        "root_squash": "True",
+        "auth_flavor_list": ["sys"],
+        "afterglow_instance_id": "11111111-2222-4333-8444-555555555555",
+    }
+    result = create_access_rule(conn, "share-1", "10.0.0.1", "rw", "ip", metadata=meta)
 
     posted_body = client.post.call_args[0][1]
     assert posted_body["allow_access"]["metadata"] == meta
+    assert result["id"] == "rule-id"
+    assert result["state"] == "new"
 
 
 @patch("app.services.manila.get_client")
@@ -97,8 +103,8 @@ def test_create_access_rule_ip_no_metadata_when_none(mock_get_client):
 
 
 @patch("app.services.manila.get_client")
-def test_create_access_rule_cephx_ignores_metadata(mock_get_client):
-    """CephX access rule 생성 시 metadata가 전달돼도 allow_access에 포함하지 않는다."""
+def test_create_access_rule_cephx_preserves_instance_ownership_metadata(mock_get_client):
+    """CephX grants must retain the same provider ownership marker as NFS grants."""
     from app.services.manila import create_access_rule
 
     client = MagicMock()
@@ -106,21 +112,76 @@ def test_create_access_rule_cephx_ignores_metadata(mock_get_client):
         "access": {
             "id": "cephx-rule-id",
             "access_type": "cephx",
-            "access_to": "client.test",
+            "access_to": "afterglow-safe-identity",
             "access_level": "rw",
             "state": "new",
         }
     }
-    # _get_access_key 폴링 우회
-    client.get.return_value = {"access_rules": [{"id": "cephx-rule-id", "access_key": "AQTEST=="}]}
+    client.get.return_value = {"access_list": [{"id": "cephx-rule-id", "access_key": "AQTEST=="}]}
     mock_get_client.return_value = client
 
     conn = MagicMock()
-    meta = {"root_squash": "True"}
-    create_access_rule(conn, "share-1", "client.test", "rw", "cephx", metadata=meta)
+    meta = {"afterglow_instance_id": "11111111-2222-4333-8444-555555555555"}
+    result = create_access_rule(conn, "share-1", "afterglow-safe-identity", "rw", "cephx", metadata=meta)
 
-    posted_body = client.post.call_args[0][1]
-    assert "metadata" not in posted_body["allow_access"]
+    client.post.assert_called_once_with(
+        "shares/share-1/action",
+        {
+            "allow_access": {
+                "access_type": "cephx",
+                "access_to": "afterglow-safe-identity",
+                "access_level": "rw",
+                "metadata": meta,
+            }
+        },
+        log_errors=False,
+    )
+    assert result["id"] == "cephx-rule-id"
+    assert result["access_key"] == "AQTEST=="
+    assert result["state"] == "new"
+
+
+@pytest.mark.parametrize("key", [None, "AVAILABLE_NOW=="])
+def test_create_ceph_grant_without_wait_preserves_state_and_never_polls_or_revokes(key):
+    from app.services.manila import create_access_rule
+
+    client = _make_manila_client_mock()
+    client.post.return_value["access"].update(access_type="cephx", access_key=key, state="new")
+    with (
+        patch("app.services.manila.get_client", return_value=client),
+        patch("app.services.manila._get_access_key") as get_key,
+        patch("app.services.manila._revoke_access_rule_raw") as revoke,
+    ):
+        result = create_access_rule(
+            MagicMock(),
+            "share-1",
+            "afterglow-safe-identity",
+            "rw",
+            "cephx",
+            wait_for_key=False,
+        )
+
+    assert result["state"] == "new"
+    assert result["access_key"] == key
+    get_key.assert_not_called()
+    revoke.assert_not_called()
+    client.get.assert_not_called()
+    assert client.post.call_args.kwargs == {"log_errors": False}
+
+
+@patch("app.services.manila.get_client")
+def test_revoke_access_rule_submits_exact_id_without_logging_provider_body(mock_get_client):
+    from app.services.manila import revoke_access_rule
+
+    client = MagicMock()
+    mock_get_client.return_value = client
+    revoke_access_rule(MagicMock(), "share-1", "exact-managed-rule")
+
+    client.post.assert_called_once_with(
+        "shares/share-1/action",
+        {"deny_access": {"access_id": "exact-managed-rule"}},
+        log_errors=False,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -264,28 +325,6 @@ def test_ensure_nfs_access_rule_root_squash_disabled(mock_create, mock_list):
     assert "root_squash" not in passed_meta
 
 
-@patch("app.services.manila.get_client")
-def test_list_access_rules_legacy_fallback_suppresses_error_logging(mock_get_client):
-    """legacy os-list-access fallback은 unsupported여도 ERROR 로그를 남기지 않는다."""
-    from app.services.manila import list_access_rules
-
-    client = MagicMock()
-    client.get.return_value = {"access_rules": []}
-    request = httpx.Request("POST", "https://manila.example.com/v2/proj/shares/share-1/action")
-    response = httpx.Response(
-        400,
-        request=request,
-        json={"badRequest": {"code": 400, "message": "There is no such action: os-list-access"}},
-    )
-    client.post.side_effect = httpx.HTTPStatusError("unsupported", request=request, response=response)
-    mock_get_client.return_value = client
-
-    result = list_access_rules(MagicMock(), "share-1")
-
-    assert result == []
-    client.post.assert_called_once_with("shares/share-1/action", {"os-list-access": {}}, log_errors=False)
-
-
 # ---------------------------------------------------------------------------
 # Settings — 새 config 필드 기본값
 # ---------------------------------------------------------------------------
@@ -321,7 +360,7 @@ def test_get_access_key_returns_on_first_hit():
     from app.services.manila import _get_access_key
 
     client = MagicMock()
-    client.get.return_value = {"access_rules": [{"id": "rule-1", "access_key": "AQTEST=="}]}
+    client.get.return_value = {"access_list": [{"id": "rule-1", "access_key": "AQTEST=="}]}
     key = _get_access_key(client, "share-1", "rule-1", timeout_seconds=30)
     assert key == "AQTEST=="
     assert client.get.call_count == 1
@@ -331,8 +370,8 @@ def test_get_access_key_retries_until_key_available():
     """처음 몇 회는 빈 key, 이후 채워지면 정상 반환한다."""
     from app.services.manila import _get_access_key
 
-    empty = {"access_rules": [{"id": "rule-1", "access_key": ""}]}
-    filled = {"access_rules": [{"id": "rule-1", "access_key": "AQfilled=="}]}
+    empty = {"access_list": [{"id": "rule-1", "access_key": ""}]}
+    filled = {"access_list": [{"id": "rule-1", "access_key": "AQfilled=="}]}
     client = MagicMock()
     client.get.side_effect = [empty, empty, filled]
 
@@ -348,7 +387,7 @@ def test_get_access_key_raises_on_timeout():
     from app.services.manila import _get_access_key
 
     client = MagicMock()
-    client.get.return_value = {"access_rules": [{"id": "rule-1", "access_key": ""}]}
+    client.get.return_value = {"access_list": [{"id": "rule-1", "access_key": ""}]}
 
     with patch("time.sleep"):
         try:
@@ -363,7 +402,7 @@ def test_get_access_key_respects_timeout_seconds():
     from app.services.manila import _get_access_key
 
     client = MagicMock()
-    client.get.return_value = {"access_rules": [{"id": "rule-1", "access_key": ""}]}
+    client.get.return_value = {"access_list": [{"id": "rule-1", "access_key": ""}]}
 
     with patch("time.sleep"):
         try:
@@ -467,3 +506,240 @@ def test_strict_file_storage_quota_keeps_unlimited_and_zero(mock_get_client):
             call("shares/detail"),
         ]
     )
+
+
+@patch("app.services.manila.get_client")
+def test_access_rule_list_trusts_modern_empty_without_legacy_action(mock_get_client):
+    from app.services.manila import list_access_rules
+
+    client = MagicMock()
+    mock_get_client.return_value = client
+    client.get.return_value = {"access_list": []}
+    client.post.side_effect = RuntimeError("legacy unsupported")
+    assert list_access_rules(MagicMock(), "share-1", strict=True) == []
+    assert list_access_rules(MagicMock(), "share-1") == []
+    client.post.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "response", [{}, {"access_list": None}, {"access_list": [{}]}, {"access_rules": [{"id": "rule-1"}]}]
+)
+@patch("app.services.manila.get_client")
+def test_strict_access_rule_list_rejects_incomplete_response(mock_get_client, response):
+    from app.services.manila import list_access_rules
+
+    client = MagicMock()
+    mock_get_client.return_value = client
+    client.get.return_value = response
+    with pytest.raises(ValueError):
+        list_access_rules(MagicMock(), "share-1", strict=True)
+    client.post.assert_not_called()
+
+
+@pytest.mark.parametrize("status", [401, 403, 409, 500, 503])
+@patch("app.services.manila.get_client")
+def test_exact_access_rule_get_propagates_non_not_found(mock_get_client, status):
+    from app.services.manila import get_access_rule
+
+    client = MagicMock()
+    mock_get_client.return_value = client
+    response = httpx.Response(status, request=httpx.Request("GET", "https://manila/share-access-rules/rule-1"))
+    client.get.side_effect = httpx.HTTPStatusError("provider failure", request=response.request, response=response)
+    with pytest.raises(httpx.HTTPStatusError):
+        get_access_rule(MagicMock(), "share-1", "rule-1")
+
+
+@patch("app.services.manila.get_client")
+def test_exact_access_rule_get_only_not_found_proves_absence(mock_get_client):
+    from app.services.manila import get_access_rule
+
+    client = MagicMock()
+    mock_get_client.return_value = client
+    response = httpx.Response(404, request=httpx.Request("GET", "https://manila/share-access-rules/rule-1"))
+    client.get.side_effect = httpx.HTTPStatusError("not found", request=response.request, response=response)
+    assert get_access_rule(MagicMock(), "share-1", "rule-1") is None
+
+
+@pytest.mark.parametrize("response", [{}, {"access": {}}, {"access": {"id": "rule-1", "share_id": "other"}}])
+@patch("app.services.manila.get_client")
+def test_exact_access_rule_get_rejects_incomplete_or_foreign(mock_get_client, response):
+    from app.services.manila import get_access_rule
+
+    client = MagicMock()
+    mock_get_client.return_value = client
+    client.get.return_value = response
+    with pytest.raises(ValueError):
+        get_access_rule(MagicMock(), "share-1", "rule-1")
+
+
+def test_share_access_rules_read_native_manila_access_list_envelope():
+    """Manila 2.45+ GET /share-access-rules returns `access_list`; strict readers must accept it."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from app.services import manila
+
+    rule = {
+        "id": "rule-1",
+        "share_id": "share-1",
+        "access_type": "cephx",
+        "access_to": "reader",
+        "access_level": "ro",
+        "state": "active",
+        "access_key": "AQnative==",
+    }
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            requests.append(("GET", self.path, self.headers["X-OpenStack-Manila-API-Version"]))
+            payload = json.dumps({"access_list": [rule]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_POST(self):
+            requests.append(("POST", self.path, None))
+            self.send_response(400)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = manila.ManilaClient(f"http://127.0.0.1:{server.server_port}/v2/project", "synthetic-token", "project")
+        with patch.object(manila, "get_client", return_value=client):
+            assert manila.list_access_rules(MagicMock(), "share-1", strict=True) == [rule]
+            assert manila.list_access_rules(MagicMock(), "share-1") == [rule]
+        assert manila._get_access_key(client, "share-1", "rule-1", timeout_seconds=3) == "AQnative=="
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+    assert {method for method, _, _ in requests} == {"GET"}
+    assert {version for _, _, version in requests} == {"2.65"}
+    assert all(path == "/v2/project/share-access-rules?share_id=share-1" for _, path, _ in requests)
+
+
+@pytest.fixture
+def native_manila_transport(monkeypatch):
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from types import SimpleNamespace
+    from urllib.parse import urlsplit
+
+    import openstack.connection
+    from keystoneauth1 import access, session
+    from keystoneauth1.identity.access import AccessInfoPlugin
+
+    observed = []
+    share = {"id": "share-native", "name": "Executor share", "size": 8, "status": "available", "share_proto": "CEPHFS"}
+    quotas = {"shares": {"limit": 4, "in_use": 1}, "gigabytes": {"limit": 32, "in_use": 8}}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            observed.append((path, self.headers.get("X-Auth-Token")))
+            if self.headers.get("X-Auth-Token") != "native-executor-token":
+                status, body = 401, {"error": "invalid token"}
+            elif path == "/v2/executor-project/shares/detail":
+                status, body = 200, {"shares": [share]}
+            elif path == "/v2/executor-project/quota-sets/personal-project/detail":
+                status, body = 200, {"quota_set": quotas}
+            else:
+                status, body = 404, {"error": "unknown Manila route"}
+            payload = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connections = []
+    monkeypatch.setattr("app.config.get_settings", lambda: SimpleNamespace(os_manila_endpoint=""))
+
+    def connect(*, scoped_endpoint=True, native_project="executor-project", metadata=True):
+        endpoint = f"http://127.0.0.1:{server.server_port}/v2"
+        if scoped_endpoint:
+            endpoint += "/executor-project"
+        token = {
+            "methods": ["password"],
+            "expires_at": "2036-10-22T00:00:00Z",
+            "issued_at": "2026-10-22T00:00:00Z",
+            "user": {"id": "executor", "name": "executor", "domain": {"id": "Default"}},
+            "roles": [{"id": "admin", "name": "admin"}],
+            "catalog": [
+                {
+                    "id": "manila",
+                    "type": "sharev2",
+                    "name": "manila",
+                    "endpoints": [
+                        {"id": "share-public", "interface": "public", "region": "RegionOne", "url": endpoint}
+                    ],
+                }
+            ],
+        }
+        if native_project is not None:
+            token["project"] = {"id": native_project, "name": "Executor", "domain": {"id": "Default"}}
+        auth = AccessInfoPlugin(access.create(body={"token": token}, auth_token="native-executor-token"))
+        conn = openstack.connection.Connection(session=session.Session(auth=auth))
+        conn._afterglow_project_id = "personal-project"
+        conn._afterglow_token = "native-executor-token"
+        if metadata:
+            conn._afterglow_authenticated_project_id = native_project
+        connections.append(conn)
+        return conn
+
+    try:
+        yield SimpleNamespace(connect=connect, observed=observed, quota=quotas)
+    finally:
+        for connection in connections:
+            connection.close()
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+
+
+@pytest.mark.parametrize("scoped_endpoint,metadata", [(True, True), (False, True), (True, False)])
+def test_manila_http_uses_authenticated_project_and_preserves_logical_quota_target(
+    native_manila_transport, scoped_endpoint, metadata
+):
+    from app.services import manila
+
+    native = native_manila_transport
+    conn = native.connect(scoped_endpoint=scoped_endpoint, metadata=metadata)
+    shares = manila.list_file_storages(conn, all_tenants=True)
+    assert [(share.id, share.name, share.size, share.share_proto) for share in shares] == [
+        ("share-native", "Executor share", 8, "CEPHFS")
+    ]
+    assert manila.get_file_storage_quota(conn, strict=True) == native.quota
+    assert native.observed == [
+        ("/v2/executor-project/shares/detail", "native-executor-token"),
+        ("/v2/executor-project/quota-sets/personal-project/detail", "native-executor-token"),
+    ]
+    assert conn._afterglow_project_id == "personal-project"
+
+
+@pytest.mark.parametrize("native_project", [None, ""])
+def test_manila_without_native_project_never_uses_logical_workspace(native_manila_transport, native_project):
+    from app.services import manila
+
+    native = native_manila_transport
+    conn = native.connect(scoped_endpoint=False, native_project=native_project, metadata=native_project is not None)
+    with pytest.raises(ValueError, match="authenticated project scope"):
+        manila.list_file_storages(conn)
+    assert native.observed == []

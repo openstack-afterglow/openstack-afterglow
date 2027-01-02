@@ -1,0 +1,11 @@
+- [x] 기존 근거 감사: observer interfaces/LLDP, SNMP fabric devices/ports/links, Neutron port binding·agent bridge_mappings. 실제 dms-controller1(읽기 전용): eno1/eno2 1G `master=ovs-system`, br-tenant/br-provider가 각 NIC MAC 상속, enp2s0 2.5G는 linux bridge mybr0, lldpctl 없음.
+- [x] Observer 선택 필드 `mtu`·`master`·sysfs `speed_mbps`, SNMP `ifHighSpeed`·`ifAlias` 수집(구버전 null 허용).
+- [x] 운영자 선언 케이블 저장소(migration 120, NIC당 1행)와 CRUD API, activity log before/after.
+- [x] `GET /api/v1/admin/physical-paths/{instances,networks,routers}/{id}`, `switches`, `switches/{id}`; LLDP·선언 일치/충돌, uplink 근거 강도(OVS bridge MAC 포함).
+- [x] pytest: 근거 순위, 미관측 호스트, 선언 일치/충돌, carriage, 라우터, 스위치 상세, 테넌트 403(상위 호출 0회), 호출 수 고정, OVS bridge MAC. PR1 #134 → dev `1f9531c79`(1.56.0), dev CI 성공.
+- [x] Frontend 컴포넌트 PortJack·PortStrip·PortPill·CableLink·DeviceChassis·PortLegend, 순수 projection(pathModel/ports)과 fixture 테스트.
+- [x] 인스턴스·네트워크·라우터 상세 관리자 전용 섹션(기본 접힘, 펼칠 때 요청 1회), 스위치 목록·선언 케이블 관리·스위치 상세, 인프라 토폴로지 inspector 포트 strip/케이블 끝 PortPill과 지도 포트 tag.
+- [x] i18n `physical-ports` 9개 로케일, experience catalog 재생성, 튜토리얼 admin fixture.
+- [x] 검증: vitest 전체(물리 경로 테스트 포함), svelte-check 0 errors, i18n check 0/0, 데스크톱 1440·390px 스크린샷과 CDP 레이아웃 측정(문서 가로 넘침 없음, 케이블 path 수 확인).
+- [x] 버전 1.57.0, CHANGELOG ko/en, ARCHITECTURE·DESIGN·API 문서. 운영 배포 제외.
+- 범위 밖·후속: VLAN membership SNMP(Q-BRIDGE-MIB) polling, 스위치 간 trunk의 VLAN 근거, 관리자 인스턴스 상세 튜토리얼 fixture.

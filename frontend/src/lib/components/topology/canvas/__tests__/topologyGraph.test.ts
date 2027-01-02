@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { allocateFlowDots, assignTenantColors, buildGraph, buildMemberEdges, edgeRate, edgeStyle, FLOW_DOT_BUDGET, FLOW_MIN_BPS, flowStreams, matchesQuery, relatedSet, switchThroughput, trunkIntensityBps } from '../topologyGraph';
+import { allocateFlowDots, assignTenantColors, buildGraph, buildMemberEdges, edgeRate, edgeStyle, FLOW_DOT_BUDGET, flowStreams, matchesQuery, relatedSet, switchThroughput, trunkIntensityBps } from '../topologyGraph';
 import { edgeIntensity, flowDotCount } from '../canvasHelpers';
 import { NO_TELEMETRY_STYLE } from '../canvasHelpers';
 import { autoLayout } from '../topologyLayout';
 import type { RouterNode, VmNode } from '../types';
-import { makeFixture, makeTraffic, mkInst, mkLb, OTHER, P } from './fixtures';
+import { makeFixture, makeTraffic, mkInst, mkLb, mkNet, OTHER, P } from './fixtures';
 
 const vm = (g: ReturnType<typeof buildGraph>, id: string): VmNode => {
 	const n = g.nodes.get(id);
@@ -33,13 +33,29 @@ describe('buildGraph 가시성 규칙(레인 뷰 컨트롤러와 동일)', () =>
 		expect(g.nodes.has('sw:net-other')).toBe(true);
 		expect(g.nodes.has('rtr-other')).toBe(true);
 		expect(g.nodes.has('vm-other-01')).toBe(true);
-		// 외부망 자체가 인터넷 경계를 나타내므로 상위 L3 코어 노드는 두지 않는다
+		// Each external network now has its own Internet uplink, never a shared synthetic L3 core.
 		expect(g.nodes.has('core')).toBe(false);
 		expect([...g.nodes.values()].map((n) => n.kind)).not.toContain('core');
 		// FIP 선은 코어가 아니라 외부망 스위치로 향한다
 		const fipTargets = new Set(g.edges.filter((e) => e.kind === 'fip').map((e) => e.to));
 		expect(fipTargets.size).toBeGreaterThan(0);
 		for (const t of fipTargets) expect(g.nodes.get(t)?.kind).toBe('switch');
+	});
+
+	it('creates exactly one distinct Internet and uplink for each external network, never for shared-only networks', () => {
+		const data = makeFixture();
+		data.networks.push(mkNet('net-public-2', 'public', '198.18.0.0/24', '198.18.0.1', { external: true }));
+		const graph = buildGraph(data, { projectId: P, showAll: false });
+		expect([...graph.nodes.values()].filter((node) => node.kind === 'internet').map((node) => node.id).sort()).toEqual(['internet:net-pub', 'internet:net-public-2']);
+		for (const netId of ['net-pub', 'net-public-2']) {
+			expect(graph.nodes.get('internet:' + netId)).toMatchObject({ kind: 'internet', netId, netIds: [netId] });
+			const edge = graph.edges.find((edge) => edge.kind === 'uplink' && edge.netId === netId)!;
+			expect(edge).toMatchObject({ from: 'internet:' + netId, to: 'sw:' + netId });
+			expect(edgeRate(edge, makeTraffic(), graph)).toBeNull();
+		}
+		expect(graph.nodes.has('internet:net-transit')).toBe(false);
+		for (const id of ['internet:net-pub', 'internet:net-public-2', 'sw:net-pub', 'sw:net-public-2']) expect(matchesQuery(graph, 'public')?.nodes.has(id)).toBe(true);
+		expect(matchesQuery(graph, '203.0.113.0/24')?.nodes.has('internet:net-pub')).toBe(true);
 	});
 
 	it('외부 네트워크가 없으면 FIP 엣지를 만들지 않는다', () => {
@@ -77,12 +93,16 @@ describe('buildGraph NIC 그룹화와 FIP', () => {
 		expect(node.nics[1]).toMatchObject({ label: 'eth1', portId: 'port-multi-b', rowIdx: 1 });
 		expect(node.rows).toBe(2);
 		expect(g.edges.filter((e) => e.kind === 'cable' && e.from === 'vm-multi')).toHaveLength(2);
+		const beforeKeys = new Map(node.nics.map((nic) => [nic.portId, nic.key]));
+		data.instances.find((inst) => inst.id === 'vm-multi')!.ip_addresses.reverse();
+		const reversed = vm(buildGraph(data, { projectId: P, showAll: false }), 'vm-multi');
+		for (const nic of reversed.nics) expect(nic.key).toBe(beforeKeys.get(nic.portId));
 	});
 
 	it('port_id 가 없으면 네트워크 단위로 묶고 network_id 가 없으면 이름+CIDR 로 해석한다', () => {
 		const data = makeFixture();
 		// 이름이 중복되는 두 네트워크: CIDR 로 구분해야 한다
-		data.networks.push({ ...data.networks[2], id: 'net-web-dup', subnet_details: [{ id: 'sn-web-dup', name: 'dup', cidr: '10.10.7.0/24', gateway_ip: '10.10.7.1', dhcp_enabled: true }] });
+		data.networks.push({ ...data.networks[2], id: 'net-web-dup', subnet_details: [{ id: 'sn-web-dup', name: 'dup', cidr: '10.10.7.0/24', ip_version: 4, gateway_ip: '10.10.7.1', dhcp_enabled: true }] });
 		data.instances.push({
 			id: 'vm-legacy', name: 'legacy', status: 'ACTIVE', project_id: P, network_names: ['web-net'],
 			ip_addresses: [
@@ -180,22 +200,24 @@ describe('buildGraph 라우터·LB', () => {
 describe('matchesQuery', () => {
 	const g = buildGraph(makeFixture(), { projectId: P, showAll: false });
 
-	it('빈 검색어는 null', () => {
-		expect(matchesQuery(g, '   ')).toBeNull();
+	it('treats only empty input as no condition and preserves meaningful regex whitespace', () => {
+		expect(matchesQuery(g, '')).toBeNull();
+		const data = makeFixture();
+		data.networks.find(network => network.id === 'net-web')!.name = 'web net';
+		const graph = buildGraph(data, { projectId: P, showAll: false });
+		expect(matchesQuery(graph, ' ')?.nets).toEqual(new Set(['net-web']));
 	});
 
-	it('CIDR 은 포함 검사로 VM·라우터·네트워크를 찾는다', () => {
-		const m = matchesQuery(g, '10.10.1.0/24')!;
-		expect(m.nets.has('net-web')).toBe(true);
-		expect(m.nodes.has('sw:net-web')).toBe(true);
-		expect(m.nodes.has('vm-web-01')).toBe(true);
-		expect(m.nodes.has('vm-db-01')).toBe(true);
-		expect(m.nodes.has('rtr-edge')).toBe(true);
-		expect(m.nodes.has('lb-web')).toBe(true);
-		expect(m.nodes.has('vm-app-01')).toBe(false);
+	it('matches explicit fields with anchored alternation and rejects invalid regex', () => {
+		const match = matchesQuery(g, '^(vm-web-01|lb-web)$')!;
+		expect(match.nodes).toEqual(new Set(['vm-web-01', 'lb-web']));
+		expect(matchesQuery(g, '[')).toEqual({ nodes: new Set(), nets: new Set() });
+		const cidr = matchesQuery(g, String.raw`^10\.10\.1\.0/24$`)!;
+		expect(cidr.nets).toEqual(new Set(['net-web']));
+		expect(cidr.nodes.has('vm-web-01')).toBe(false);
 	});
 
-	it('IP prefix 는 startsWith, FIP 도 포함한다', () => {
+	it('matches IP and floating IP fields with regex', () => {
 		const m = matchesQuery(g, '10.10.2.')!;
 		expect([...m.nodes].filter((id) => id.startsWith('vm-')).sort()).toEqual(['vm-app-01', 'vm-db-01']);
 		expect(matchesQuery(g, '203.0.113.10')!.nodes.has('vm-web-01')).toBe(true);
@@ -204,7 +226,6 @@ describe('matchesQuery', () => {
 	it('MAC 은 콜론 유무와 대소문자에 무관하게 찾는다', () => {
 		expect(matchesQuery(g, 'FA:16:3E:A1:00:11')!.nodes).toEqual(new Set(['vm-web-01']));
 		expect(matchesQuery(g, 'a10011')!.nodes).toEqual(new Set(['vm-web-01']));
-		expect(matchesQuery(g, 'a1-00')!.nodes.has('vm-web-01')).toBe(true);
 	});
 
 	it('이름은 VM·라우터·LB·스위치를 포함 검색하고 매칭 네트워크의 스위치를 포함한다', () => {
@@ -214,7 +235,7 @@ describe('matchesQuery', () => {
 		expect(m.nodes.has('sw:net-web')).toBe(true);
 		expect(m.nets.has('net-web')).toBe(true);
 		expect(matchesQuery(g, 'edge')!.nodes).toEqual(new Set(['rtr-edge']));
-		expect(matchesQuery(g, 'vSwitch-public')!.nodes).toEqual(new Set(['sw:net-pub']));
+		expect(matchesQuery(g, 'vSwitch-public')!.nodes).toEqual(new Set(['sw:net-pub', 'internet:net-pub']));
 	});
 });
 
@@ -235,7 +256,19 @@ describe('edgeRate / edgeStyle', () => {
 		const trunk = g.edges.find((e) => e.kind === 'trunk' && e.netId === 'net-web')!;
 		expect(edgeRate(trunk, t, g)).toEqual(t.networks['net-web']);
 		expect(edgeRate(g.edges.find((e) => e.kind === 'fip')!, t, g)).toBeNull();
+		expect(edgeRate(buildMemberEdges(g, 'lb-web')[0], t, g)).toBeNull();
 		expect(edgeRate(g.edges.find((e) => e.kind === 'lbvip')!, t, g)).toEqual({ rx_bps: 2.9e6, tx_bps: 2.7e6 });
+	});
+
+	it('never duplicates a measured sibling NIC rate onto an unobserved native port', () => {
+		const data = makeFixture();
+		data.instances.push(mkInst('vm-two-ports', 'two-ports', 'ACTIVE', [['net-web', '10.10.1.80', '00:00:80'], ['net-web', '10.10.1.81', '00:00:81']]));
+		const graph = buildGraph(data, { projectId: P, showAll: false });
+		const traffic = makeTraffic();
+		traffic.interfaces!['port-two-ports-eth0'] = { instance_id: 'vm-two-ports', network_id: 'net-web', mac_address: 'fa:16:3e:00:00:80', rx_bps: 12, tx_bps: 34 };
+		const cables = graph.edges.filter((edge) => edge.kind === 'cable' && edge.from === 'vm-two-ports');
+		expect(edgeRate(cables.find((edge) => edge.portId === 'port-two-ports-eth0')!, traffic, graph)).toMatchObject({ rx_bps: 12, tx_bps: 34 });
+		expect(edgeRate(cables.find((edge) => edge.portId === 'port-two-ports-eth1')!, traffic, graph)).toBeNull();
 	});
 
 	it('provider 트렁크는 provider 전체값을 복제하지 않고 라우터별 하위 네트워크만 합산한다', () => {
@@ -376,38 +409,47 @@ describe('assignTenantColors / relatedSet', () => {
 });
 
 
-describe('flowStreams — 내부 통신 vs 게이트웨이 방향', () => {
+describe('flowStreams — independent measured NIC directions', () => {
 	const g = buildGraph(makeFixture(), { projectId: P, showAll: false });
 	const cableTo = (netId: string) => ({ kind: 'cable' as const, netId });
 
-	it('격리 네트워크(라우터 없음)의 케이블은 tx·rx 를 양방향으로 흘린다', () => {
-		// net-lab 은 라우터가 붙지 않아 isolated 다 → 그 망 트래픽은 정의상 전부 내부 통신
+	it.each([false, true])('TX-only traffic moves instance → switch (isolated=%s)', (isolated) => {
+		expect(flowStreams(cableTo('net-web'), { rx_bps: 0, tx_bps: 9e6 }, isolated)).toEqual([
+			{ bps: 9e6, dir: true, internal: isolated },
+		]);
+	});
+
+	it.each([false, true])('RX-only traffic moves switch → instance (isolated=%s)', (isolated) => {
+		expect(flowStreams(cableTo('net-web'), { rx_bps: 4e6, tx_bps: 0 }, isolated)).toEqual([
+			{ bps: 4e6, dir: false, internal: isolated },
+		]);
+	});
+
+	it.each([false, true])('bidirectional traffic keeps each measured rate rather than a dominant direction (isolated=%s)', (isolated) => {
+		for (const rate of [{ rx_bps: 4e6, tx_bps: 9e6 }, { rx_bps: 9e6, tx_bps: 4e6 }]) {
+			expect(flowStreams(cableTo('net-web'), rate, isolated)).toEqual([
+				{ bps: rate.tx_bps, dir: true, internal: isolated },
+				{ bps: rate.rx_bps, dir: false, internal: isolated },
+			]);
+		}
+	});
+
+	it('router presence changes neither directions nor measured rates', () => {
 		expect(g.netById.get('net-lab')!.isolated).toBe(true);
-		const st = flowStreams(cableTo('net-lab'), { rx_bps: 4e6, tx_bps: 9e6 }, true);
-		expect(st).toHaveLength(2);
-		expect(st.every((x) => x.internal)).toBe(true);
-		expect(st.find((x) => x.dir)).toMatchObject({ bps: 9e6 });   // 인스턴스 → 스위치
-		expect(st.find((x) => !x.dir)).toMatchObject({ bps: 4e6 });  // 스위치 → 인스턴스
-	});
-
-	it('라우터가 있는 네트워크는 게이트웨이 방향 한 줄만 흘린다', () => {
 		expect(g.netById.get('net-web')!.isolated).toBe(false);
-		const st = flowStreams(cableTo('net-web'), { rx_bps: 4e6, tx_bps: 9e6 }, false);
-		expect(st).toHaveLength(1);
-		expect(st[0]).toMatchObject({ bps: 13e6, dir: true, internal: false });
-		// rx 가 더 크면 방향이 반대다
-		expect(flowStreams(cableTo('net-web'), { rx_bps: 9e6, tx_bps: 4e6 }, false)[0].dir).toBe(false);
+		const rate = { rx_bps: 12, tx_bps: 34 };
+		const isolated = flowStreams(cableTo('net-lab'), rate, g.netById.get('net-lab')!.isolated)
+			.map(({ bps, dir }) => ({ bps, dir }));
+		const routed = flowStreams(cableTo('net-web'), rate, g.netById.get('net-web')!.isolated)
+			.map(({ bps, dir }) => ({ bps, dir }));
+		expect(isolated).toEqual(routed);
+		expect(routed).toEqual([{ bps: 34, dir: true }, { bps: 12, dir: false }]);
 	});
 
-	it('트렁크는 격리 여부와 무관하게 항상 단일 방향이다(라우터↔스위치는 north-south)', () => {
-		const st = flowStreams({ kind: 'trunk', netId: 'net-lab' }, { rx_bps: 4e6, tx_bps: 9e6 }, true);
-		expect(st).toHaveLength(1);
-		expect(st[0].internal).toBe(false);
-		// 트렁크는 edgeStyle 과 같은 스칼라(switchThroughput)를 쓴다 — 합(13e6)이 아니다
-		expect(st[0].bps).toBe(switchThroughput({ rx_bps: 4e6, tx_bps: 9e6 }));
-		expect(st[0].bps).toBe(11e6);
-		// 상위 호출자가 계산한 값을 넘기면 그것을 쓴다(uplink 는 망별 합이라 다르다)
-		expect(flowStreams({ kind: 'trunk', netId: 'net-lab' }, { rx_bps: 4e6, tx_bps: 9e6 }, true, 20e6)[0].bps).toBe(20e6);
+	it.each(['trunk', 'fip', 'lbmember', 'lbvip'] as const)('%s does not animate NIC aggregates as measured link traffic', (kind) => {
+		for (const isolated of [false, true]) {
+			expect(flowStreams({ kind, netId: 'net-web' }, { rx_bps: 4e6, tx_bps: 9e6 }, isolated)).toEqual([]);
+		}
 	});
 
 	it('예산이 모자라면 잘라 그리지 않고 통째로 건너뛴다 — 잘린 개수는 빈도를 거짓으로 낮춘다', () => {
@@ -441,16 +483,45 @@ describe('flowStreams — 내부 통신 vs 게이트웨이 방향', () => {
 		for (const [i, a] of alloc.entries()) expect(a.n).toBe(flowDotCount(5e6, cands[i].len));
 	});
 
-	it('FLOW_MIN_BPS 미만 스트림은 버린다 — 한쪽만 미달이면 그쪽만 사라진다', () => {
-		expect(flowStreams(cableTo('net-lab'), { rx_bps: 10, tx_bps: 9e6 }, true)).toHaveLength(1);
-		expect(flowStreams(cableTo('net-lab'), { rx_bps: 10, tx_bps: 9e6 }, true)[0].dir).toBe(true);
-		expect(flowStreams(cableTo('net-lab'), { rx_bps: 10, tx_bps: 20 }, true)).toEqual([]);
-		// 합산이 문턱을 넘으면 게이트웨이 방향은 남는다
-		expect(flowStreams(cableTo('net-web'), { rx_bps: 6e4, tx_bps: 6e4 }, false)).toHaveLength(1);
-		expect(flowStreams(cableTo('net-web'), { rx_bps: 10, tx_bps: 20 }, false)).toEqual([]);
-		// 실환경 중간대(1e4~1e5)는 흐름이 **보여야** 한다 — 예전 문턱(1e5)에서는 NIC 43개 중 4개만 남았다
-		expect(flowStreams(cableTo('net-web'), { rx_bps: 1.5e4, tx_bps: 1e4 }, false)).toHaveLength(1);
-		expect(flowStreams(cableTo('net-lab'), { rx_bps: 5e4, tx_bps: 2e4 }, true)).toHaveLength(2);
-		expect(FLOW_MIN_BPS).toBe(1e4);
+	it.each([false, true])('low positive traffic remains eligible in both directions (isolated=%s)', (isolated) => {
+		expect(flowStreams(cableTo('net-web'), { rx_bps: 0.01, tx_bps: 1 }, isolated)).toEqual([
+			{ bps: 1, dir: true, internal: isolated },
+			{ bps: 0.01, dir: false, internal: isolated },
+		]);
+	});
+
+	it.each([false, true])('measured zero remains static (isolated=%s)', (isolated) => {
+		expect(flowStreams(cableTo('net-web'), { rx_bps: 0, tx_bps: 0 }, isolated)).toEqual([]);
+	});
+
+	it.each([NaN, Infinity, -Infinity, -1])('invalid rate %s never animates or suppresses the other measured direction', (invalid) => {
+		for (const isolated of [false, true]) {
+			expect(flowStreams(cableTo('net-web'), { rx_bps: invalid, tx_bps: invalid }, isolated)).toEqual([]);
+			expect(flowStreams(cableTo('net-web'), { rx_bps: invalid, tx_bps: 1 }, isolated)).toEqual([
+				{ bps: 1, dir: true, internal: isolated },
+			]);
+			expect(flowStreams(cableTo('net-web'), { rx_bps: 1, tx_bps: invalid }, isolated)).toEqual([
+				{ bps: 1, dir: false, internal: isolated },
+			]);
+		}
+	});
+
+	it('unknown native NIC telemetry stays static even when its network has an aggregate rate', () => {
+		const edge = g.edges.find((e) => e.kind === 'cable' && e.from === 'vm-web-03')!;
+		const traffic = makeTraffic();
+		expect(traffic.networks[edge.netId]).toBeDefined();
+		const rate = edgeRate(edge, traffic, g);
+		expect(rate).toBeNull();
+		expect(rate ? flowStreams(edge, rate, false) : []).toEqual([]);
+	});
+
+	it('both directions share the existing 60-dot global budget', () => {
+		const cands = Array.from({ length: 30 }, (_, i) => ({
+			key: `cable${i}`, netId: 'net-web', len: 400,
+			streams: flowStreams(cableTo('net-web'), { rx_bps: 2e6, tx_bps: 5e6 }, false),
+		}));
+		const alloc = allocateFlowDots(cands);
+		expect(alloc.reduce((n, a) => n + a.n, 0)).toBeLessThanOrEqual(60);
+		expect(alloc.filter((a) => a.key === 'cable0').map((a) => a.dir)).toEqual([true, false]);
 	});
 });

@@ -1,0 +1,23 @@
+{
+	"hostProviders.label": "Bên cung cấp",
+	"hostProviders.platform": "Nền tảng",
+	"hostProviders.unknown": "Không xác định được bên cung cấp",
+	"hostProviders.loading": "Đang tải bên cung cấp",
+	"hostProviders.summary": "Máy chủ theo bên cung cấp",
+	"hostProviders.hosts": "Máy chủ: {count}",
+	"hostProviders.gpus": "GPU {used}/{total}",
+	"hostProviders.gpusUnknown": "Không xác định được GPU",
+	"hostProviders.external": "Máy chủ ngoài: {servers} (GPU: {gpus})",
+	"hostProviders.lastKnown": "Giá trị trước đó",
+	"hostProviders.title": "Bên cung cấp phần cứng",
+	"hostProviders.help": "Ghi lại tổ chức đã cung cấp máy chủ này. Hạn mức, lập lịch và tính phí không thay đổi.",
+	"hostProviders.select": "Chọn bên cung cấp",
+	"hostProviders.reason": "Lý do thay đổi",
+	"hostProviders.reasonHelp": "Không bắt buộc. Được lưu trong lịch sử thay đổi.",
+	"hostProviders.save": "Lưu bên cung cấp",
+	"hostProviders.saving": "Đang lưu",
+	"hostProviders.saved": "Đã lưu bên cung cấp.",
+	"hostProviders.failed": "Không thể lưu bên cung cấp.",
+	"hostProviders.changedAt": "Thay đổi lần cuối {time}",
+	"hostProviders.domainsIncomplete": "Không tải được một số tổ chức nên danh sách có thể chưa đầy đủ."
+}

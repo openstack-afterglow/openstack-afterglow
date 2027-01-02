@@ -1,10 +1,13 @@
 <script lang="ts">
+	import TopologyFrame from '$lib/components/topology/TopologyFrame.svelte';
+	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/topology';
-	import { onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import { createAdminTopologyController } from '$lib/stores/adminTopologyController.svelte';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import Alert from '$lib/components/ui/Alert.svelte';
 	import GlobalTopology from '$lib/components/GlobalTopology.svelte';
 	import InstanceDetailPanel from '$lib/components/InstanceDetailPanel.svelte';
 	import RouterDetailPanel from '$lib/components/RouterDetailPanel.svelte';
@@ -13,13 +16,12 @@
 	import { projectNames } from '$lib/stores/projectNames';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import type { TopologyLoadBalancer } from '$lib/types/topology';
-	import ProjectFilter from '$lib/components/admin/topology/ProjectFilter.svelte';
 	import TopologyLegend from '$lib/components/admin/topology/TopologyLegend.svelte';
 	import TopologyLBPanel from '$lib/components/admin/topology/TopologyLBPanel.svelte';
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import ToggleGroup from '$lib/components/ui/ToggleGroup.svelte';
+	import TopologyWorkbench from '$lib/components/topology/workbench/TopologyWorkbench.svelte';
 	import TopologyCanvas from '$lib/components/topology/canvas/TopologyCanvas.svelte';
-	import CanvasLegend from '$lib/components/topology/canvas/CanvasLegend.svelte';
 	import TopologyNetworkPanel from '$lib/components/topology/canvas/TopologyNetworkPanel.svelte';
 	import { DEFAULT_TOPOLOGY_VIEW, isTopologyView, readTopologyView, writeTopologyView, type TopologyView } from '$lib/utils/topologyViewPreference';
 
@@ -37,11 +39,14 @@
 		token: () => $auth.token ?? undefined,
 		projectId: () => $auth.projectId ?? undefined,
 	});
+	onDestroy(ctrl.dispose);
+	const selectedLbSnapshot = $derived(ctrl.data?.load_balancers?.find((lb) => lb.id === ctrl.selectedLB?.id));
 
-	// 뷰 선택(레인 | 캔버스)은 localStorage 'topology.view' 에 저장한다. 기본은 캔버스.
+	// View preferences from the legacy default do not suppress the workbench.
 	let view = $state<TopologyView>(DEFAULT_TOPOLOGY_VIEW);
 	onMount(() => { view = readTopologyView(); });
 	const viewOptions = $derived([
+		{ value: 'workbench', label: t('bench.title') },
 		{ value: 'lane', label: t('topology.lane') },
 		{ value: 'canvas', label: t('topology.canvas') },
 	]);
@@ -102,12 +107,22 @@
 		const token = $auth.token ?? undefined;
 		const projectId = $auth.projectId ?? undefined;
 		projectNames.load(token, projectId);
-		document.addEventListener('click', ctrl.handleDocumentClick);
-		return () => document.removeEventListener('click', ctrl.handleDocumentClick);
 	});
 </script>
 
-<div class="p-4 md:p-6 max-w-screen-2xl mx-auto">
+{#snippet counts()}
+	{#if ctrl.data}
+		<span>{t('summary.networks', { count: ctrl.data.networks.length })}</span>
+		<span>{t('summary.routers', { count: ctrl.data.routers.length })}</span>
+		<span>{t('summary.instances', { count: ctrl.data.instances.length })}</span>
+		<span>{t('summary.floatingIps', { count: ctrl.data.floating_ips.length })}</span>
+		<span>{t('summary.loadBalancers', { count: (ctrl.data.load_balancers ?? []).length })}</span>
+		<span>{t('domain.ownershipOnly')}</span>
+	{/if}
+{/snippet}
+{#snippet laneLegend()}<TopologyLegend {isLight} />{/snippet}
+
+<PageShell fill>
 	<div data-tour="admin-network-header">
 	<PageHeader breadcrumb={t('topology.breadcrumb')} title={t('topology.title')}>
 		{#snippet actions()}
@@ -118,32 +133,42 @@
 				bind:intervalSeconds={ar.intervalSeconds}
 				intervalOptions={ar.intervalOptions}
 				refreshing={ctrl.loading || ctrl.refreshing}
-				onManualRefresh={ctrl.fetchTopology}
+				onManualRefresh={ar.refresh}
 			/>
 		{/snippet}
 	</PageHeader>
 	</div>
 
-	<!-- 프로젝트 필터 -->
-	<div class="flex gap-3 mb-4" data-tour="admin-network-filter">
-		<ProjectFilter bind:projectFilter={ctrl.projectFilter} bind:searchText={ctrl.projectSearchText} bind:dropdownOpen={ctrl.projectDropdownOpen} />
-	</div>
-
+<!-- 갱신 실패는 그려진 토폴로지를 내리지 않는다(다시 마운트되면 자동 갱신이 진입 모션을 재생한다) -->
 	{#if ctrl.error}
-		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm">
-			{ctrl.error}
-		</div>
-	{:else if ctrl.loading}
-		<LoadingSkeleton variant="card" rows={8} />
-	{:else if ctrl.data}
-		<div class="bg-surface-base border border-line rounded-lg p-6 mb-4" data-tour="admin-network-canvas">
-			<div data-tour="admin-network-ready">
-			{#if view === 'canvas'}
+		{#if ctrl.data}
+			<div role="status" class="mb-2 rounded-lg border border-state-danger/30 bg-state-danger/10 px-3 py-2 text-sm text-state-danger">{ctrl.error}</div>
+		{:else}
+			<Alert tone="danger" class="mb-2">{ctrl.error}</Alert>
+		{/if}
+	{/if}
+	<TopologyFrame summary={counts} legend={view === 'lane' && ctrl.data ? laneLegend : undefined} dataTour="admin-network-canvas" footerTour="admin-network-legend">
+		{#if ctrl.loading}
+			<LoadingState variant="surface" class="min-h-0" />
+		{:else if ctrl.data}
+			<div data-tour="admin-network-ready" class="flex min-h-0 flex-1 flex-col">
+			{#if view === 'workbench'}
+				<TopologyWorkbench data={ctrl.data} traffic={ctrl.traffic} admin={true} onrefresh={() => ctrl.fetchTopology(true)} ondetail={(node) => {
+					if (node.kind === 'instance') onSelectInstance(node.id);
+					else if (node.kind === 'network') onSelectNetwork(node.id);
+					else if (node.kind === 'router') onSelectRouter(node.id);
+					else if (node.kind === 'lb') {
+						const lb = ctrl.data?.load_balancers?.find(item => item.id === node.id);
+						if (lb) onSelectLoadBalancer(lb);
+					}
+				}} />
+			{:else if view === 'canvas'}
 				<TopologyCanvas
 					data={ctrl.data}
 					traffic={ctrl.traffic}
 					projectId={ctrl.projectFilter}
 					showAll={ctrl.projectFilter == null}
+					arrivalScope="admin"
 					selectedId={topologySelectedId}
 					adminView={true}
 					storageScope="admin"
@@ -158,37 +183,22 @@
 					traffic={ctrl.traffic}
 					projectId={ctrl.projectFilter}
 					showAll={ctrl.projectFilter == null}
+					arrivalScope="admin"
 					selectedId={topologySelectedId}
+					adminView={true}
 					{onSelectInstance}
 					{onSelectRouter}
 					{onSelectLoadBalancer}
 				/>
 			{/if}
 			</div>
-		</div>
-
-		<div data-tour="admin-network-legend">
-		{#if view === 'canvas'}
-			<CanvasLegend />
-		{:else}
-			<TopologyLegend {isLight} />
 		{/if}
-
-		<!-- 전체 요약 -->
-		<div class="mt-4 flex gap-6 text-xs text-ink-2 px-1">
-			<span>{t('summary.networks', { count: ctrl.data.networks.length })}</span>
-			<span>{t('summary.routers', { count: ctrl.data.routers.length })}</span>
-			<span>{t('summary.instances', { count: ctrl.data.instances.length })}</span>
-			<span>{t('summary.floatingIps', { count: ctrl.data.floating_ips.length })}</span>
-			<span>{t('summary.loadBalancers', { count: (ctrl.data.load_balancers ?? []).length })}</span>
-		</div>
-		</div>
-	{/if}
-</div>
+	</TopologyFrame>
+</PageShell>
 
 {#if ctrl.selectedInstanceId}
 	<SlidePanel onClose={() => ctrl.selectedInstanceId = null} ariaLabel={t('topology.instanceDetailLabel')}>
-		<InstanceDetailPanel instanceId={ctrl.selectedInstanceId} adminProjectId={ctrl.data?.instances.find((instance) => instance.id === ctrl.selectedInstanceId)?.project_id ?? null} onClose={() => ctrl.selectedInstanceId = null} showHost={true} />
+		<InstanceDetailPanel instanceId={ctrl.selectedInstanceId} adminMode={true} adminProjectId={ctrl.data?.instances.find((instance) => instance.id === ctrl.selectedInstanceId)?.project_id ?? null} onClose={() => ctrl.selectedInstanceId = null} showHost={true} />
 	</SlidePanel>
 {/if}
 
@@ -198,9 +208,9 @@
 	</SlidePanel>
 {/if}
 
-{#if ctrl.selectedLB}
+{#if selectedLbSnapshot}
 	<SlidePanel onClose={() => ctrl.selectedLB = null} ariaLabel={t('topology.loadBalancerDetailLabel')} width="w-full md:w-[60vw] max-w-2xl">
-		<TopologyLBPanel lb={ctrl.selectedLB} onClose={() => ctrl.selectedLB = null} />
+		<TopologyLBPanel lb={selectedLbSnapshot} autoRefresh={ar.active && !ctrl.refreshing} onClose={() => ctrl.selectedLB = null} />
 	</SlidePanel>
 {/if}
 

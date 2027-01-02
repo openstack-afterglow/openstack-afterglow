@@ -1,10 +1,15 @@
 <script lang="ts">
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/chat-settings';
+	import { serviceCapabilities } from '$lib/stores/servicePermissions';
+	import LumenPermissionNotice from './LumenPermissionNotice.svelte';
 	import RichText from '$lib/i18n/RichText.svelte';
 	import { untrack } from 'svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import CreateProjectDialog from './CreateProjectDialog.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+	import { compileRegexSearch, matchesRegexSearch } from '$lib/utils/regexSearch';
 	import {
 		buildWorkspacePayload,
 		countConversationsInWorkspace,
@@ -60,21 +65,15 @@
 	const selected = $derived(workspaces.find((w) => w.id === selectedId) ?? null);
 
 	$effect(() => {
-		if (initialWorkspaceId === null) return;
 		selectedId = initialWorkspaceId;
-		mode = 'detail';
+		mode = initialWorkspaceId === null ? 'grid' : 'detail';
 	});
-	const canSubmit = $derived(form.name.trim().length > 0 && !saving);
+	const canSubmit = $derived($serviceCapabilities('lumen-chat_user') && form.name.trim().length > 0 && !saving);
 
-	const filtered = $derived.by(() => {
-		const q = query.trim().toLowerCase();
-		if (!q) return workspaces;
-		return workspaces.filter(
-			(w) =>
-				w.name.toLowerCase().includes(q) ||
-				(w.description ?? '').toLowerCase().includes(q)
-		);
-	});
+	const compiledQuery = $derived(compileRegexSearch(query));
+	const filtered = $derived(workspaces.filter((workspace) =>
+		matchesRegexSearch(compiledQuery, [workspace.name, String(workspace.id), workspace.description ?? ''])
+	));
 
 	// 상세로 진입할 때 폼을 대상 프로젝트로 초기화한다.
 	// 목록(workspaces)이 갱신돼도 편집 중 폼을 덮어쓰지 않도록 selectedId/mode 만 추적하고
@@ -104,12 +103,14 @@
 		mode = 'detail';
 	}
 	function openCreate() {
+		if (!$serviceCapabilities('lumen-chat_user')) return;
 		createDialogOpen = true;
 	}
 	function closeCreate() {
 		createDialogOpen = false;
 	}
 	async function createProject(name: string): Promise<boolean> {
+		if (!$serviceCapabilities('lumen-chat_user')) return false;
 		return onCreate({ name });
 	}
 	function backToGrid() {
@@ -132,6 +133,7 @@
 	}
 
 	async function removeSelected() {
+		if (!$serviceCapabilities('lumen-history_editor')) return;
 		if (!selected) return;
 		const ok = await onDelete(selected);
 		if (ok) backToGrid();
@@ -139,15 +141,13 @@
 </script>
 
 <div class="projects">
+	<LumenPermissionNotice leaves={['lumen-chat_user', 'lumen-history_editor']} />
 	{#if mode === 'grid'}
 		<header class="head">
 			<h1 class="title">{t('projects.title')}</h1>
 			<div class="head-actions">
-				<div class="search">
-					<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" stroke-linecap="round" /></svg>
-					<input type="text" placeholder={t('projects.search')} bind:value={query} />
-				</div>
-				<Button variant="accent" size="sm" onclick={openCreate}>{t('projects.newProject')}</Button>
+				<RegexSearch id="chat-project-search" bind:value={query} label={t('projects.search')} class="min-w-0 flex-1" />
+				<Button variant="accent" size="sm" disabled={!$serviceCapabilities('lumen-chat_user')} onclick={openCreate}>{t('projects.newProject')}</Button>
 			</div>
 		</header>
 
@@ -158,7 +158,7 @@
 				description={t('projects.empty.description')}
 			>
 				{#snippet cta()}
-					<Button variant="accent" size="sm" onclick={openCreate}>{t('projects.empty.create')}</Button>
+					<Button variant="accent" size="sm" disabled={!$serviceCapabilities('lumen-chat_user')} onclick={openCreate}>{t('projects.empty.create')}</Button>
 				{/snippet}
 			</EmptyState>
 		{:else if filtered.length === 0}
@@ -191,7 +191,7 @@
 			</button>
 			<h1 class="title truncate">{selected.name}</h1>
 			<div class="head-actions">
-				<Button variant="accent" size="sm" onclick={() => onNewInProject(selected.id)}>
+				<Button variant="accent" size="sm" disabled={!$serviceCapabilities('lumen-chat_user')} onclick={() => onNewInProject(selected.id)}>
 					{t('projects.newChat')}
 				</Button>
 			</div>
@@ -210,7 +210,7 @@
 					{@render fields()}
 					<div class="form-actions">
 						<Button variant="accent" type="submit" disabled={!canSubmit}>
-							{saving ? t('projects.saving') : t('projects.saveChanges')}
+							{#if saving}<LoadingState variant="control" label={t('projects.saving')} />{:else}{t('projects.saveChanges')}{/if}
 						</Button>
 					</div>
 				</form>
@@ -230,6 +230,7 @@
 								<button
 									type="button"
 									class="conv-unassign"
+									disabled={!$serviceCapabilities('lumen-chat_user')}
 									onclick={() => onAssign(conv, null)}
 									title={t('projects.unassign')}
 									aria-label={t('projects.unassign')}
@@ -250,7 +251,7 @@
 								const id = e.currentTarget.value;
 								if (!id) return;
 								const conv = conversations.find((c) => c.id === id);
-								if (conv && selected) onAssign(conv, selected.id);
+								if ($serviceCapabilities('lumen-chat_user') && conv && selected) onAssign(conv, selected.id);
 								e.currentTarget.value = '';
 							}}
 						>
@@ -264,7 +265,7 @@
 			</section>
 
 			<section class="block">
-				<Button variant="danger-outline" size="sm" onclick={removeSelected}>{t('projects.delete')}</Button>
+				<Button variant="danger-outline" size="sm" disabled={!$serviceCapabilities('lumen-history_editor')} onclick={removeSelected}>{t('projects.delete')}</Button>
 				<p class="muted danger-hint">{t('projects.deleteHint')}</p>
 			</section>
 		</div>
@@ -313,6 +314,7 @@
 	}
 	.head {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.6rem;
 		padding: 1.1rem 1.4rem;
@@ -332,30 +334,11 @@
 	.head-actions {
 		margin-left: auto;
 		display: flex;
+		flex-wrap: wrap;
+		min-width: 0;
+		flex: 1;
 		align-items: center;
 		gap: 0.6rem;
-	}
-	.search {
-		display: flex;
-		align-items: center;
-		gap: 0.45rem;
-		padding: 0.4rem 0.6rem;
-		border-radius: 0.55rem;
-		border: 1px solid var(--color-line);
-		background: var(--color-surface-raised);
-		color: var(--color-ink-2);
-	}
-	.search input {
-		flex: 1;
-		border: none;
-		outline: none;
-		background: transparent;
-		color: var(--color-ink-1);
-		font-size: 0.8125rem;
-		min-width: 8rem;
-	}
-	.search input::placeholder {
-		color: var(--color-ink-3);
 	}
 	.back {
 		display: inline-flex;
@@ -393,6 +376,10 @@
 		text-align: left;
 		cursor: pointer;
 		transition: border-color 0.15s, background 0.15s;
+	}
+	:global(:root.light) .card,
+	:global(:root.light) .conv-row {
+		border-color: var(--color-line-2);
 	}
 	.card:hover {
 		border-color: var(--color-line-2);
@@ -432,7 +419,7 @@
 		margin-top: 0.2rem;
 	}
 	.badge {
-		font-size: 0.68rem;
+		font-size: 0.6875rem;
 		font-weight: 550;
 		padding: 0.12rem 0.45rem;
 		border-radius: 999px;

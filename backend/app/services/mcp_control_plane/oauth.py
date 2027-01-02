@@ -60,7 +60,8 @@ def canonical_mcp_resource_url(value: str, *, production: bool) -> str:
         raise McpOAuthError("MCP requires an HTTPS public URL in production")
     if parsed.scheme not in {"https", "http"}:
         raise McpOAuthError("MCP public URL must use HTTP or HTTPS")
-    path = parsed.path.rstrip("/") or "/api/v1/mcp"
+    # An explicit URL is the exact resource; a bare origin is served at the origin root.
+    path = parsed.path.rstrip("/")
     return urlunsplit((parsed.scheme.lower(), parsed.netloc.lower(), path, "", ""))
 
 
@@ -85,9 +86,11 @@ def oauth_urls(public_api_base: str, *, public_mcp_url: str = "", production: bo
 
 
 def require_exact_resource(value: str | None, urls: McpOAuthUrls) -> str:
-    if value != urls.resource:
+    # RFC 3986 makes an empty HTTP(S) path equivalent to "/"; WHATWG URL clients
+    # serialize an origin-root resource with the trailing slash.
+    if value != urls.resource and not (urlsplit(urls.resource).path == "" and value == f"{urls.resource}/"):
         raise McpOAuthError("resource must exactly match this MCP server")
-    return value
+    return urls.resource
 
 
 def validate_scopes(raw_scope: str | list[str] | tuple[str, ...]) -> tuple[str, ...]:
@@ -99,7 +102,9 @@ def validate_scopes(raw_scope: str | list[str] | tuple[str, ...]) -> tuple[str, 
 
 
 def _is_loopback_http(parsed) -> bool:
-    return parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1"}
+    # MCP clients (Claude Code, Hermes) register http://localhost:<port>/callback; RFC 8252
+    # prefers IP literals but the MCP authorization spec explicitly allows localhost.
+    return parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1", "localhost"}
 
 
 def validate_redirect_uri(value: str) -> str:
@@ -113,7 +118,7 @@ def validate_redirect_uri(value: str) -> str:
         return value
     if _is_loopback_http(parsed):
         return value
-    raise McpOAuthError("redirect URI must use HTTPS or an IP-literal loopback HTTP address")
+    raise McpOAuthError("redirect URI must use HTTPS or a loopback HTTP address (localhost, 127.0.0.1 or ::1)")
 
 
 def redirect_uri_matches(registered: str, requested: str) -> bool:

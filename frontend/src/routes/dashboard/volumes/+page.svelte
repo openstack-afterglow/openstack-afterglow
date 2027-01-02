@@ -1,7 +1,12 @@
 <script lang="ts">
+  import { t as tl } from '$lib/i18n/ns/common';
+	import TableControls from '$lib/components/ui/TableControls.svelte';
+ import { authDisplayContext } from '$lib/stores/authDisplayContext';
+ import { intlLocale } from '$lib/i18n/runtime.svelte';
   import { t } from '$lib/i18n/ns/volume';
-  import { untrack } from 'svelte';
-  import { auth } from '$lib/stores/auth';
+  import { t as tt } from '$lib/i18n/ns/tutorial';
+  import { onDestroy, untrack } from 'svelte';
+  import { auth, canWrite } from '$lib/stores/auth';
   import { api } from '$lib/api/client';
   import { confirmDialog } from '$lib/stores/confirm.svelte';
   import { toast } from '$lib/stores/toast';
@@ -16,30 +21,99 @@
   import SnapshotListTable from '$lib/components/volume/SnapshotListTable.svelte';
   import SlidePanel from '$lib/components/SlidePanel.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+  import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+  import { isVolumeTransition, readVolumeForRefresh } from '$lib/utils/volumeRefresh';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import { Alert, Button, PageHeader, PageShell, ResourceToolbar } from '$lib/components/ui';
   import VolumesTabs from '$lib/components/volume/VolumesTabs.svelte';
-  import VolumesLoadingState from '$lib/components/volume/VolumesLoadingState.svelte';
+	import TableState from '$lib/components/ui/TableState.svelte';
   import VolumesEmptyState from '$lib/components/volume/VolumesEmptyState.svelte';
   import VolumesModalStack from '$lib/components/volume/VolumesModalStack.svelte';
   import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
   import { betaFeatures } from '$lib/stores/betaFeatures';
+  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+  import type { Volume, VolumeSnapshot } from '$lib/types/volume';
+  import { sortResources } from '$lib/utils/resourceSort';
+  import { page } from '$app/state';
+  import { goto } from '$app/navigation';
+  import Field from '$lib/components/ui/Field.svelte';
+  import SelectInput from '$lib/components/ui/SelectInput.svelte';
+  import Pagination from '$lib/components/ui/Pagination.svelte';
+  import { getStatusLabel } from '$lib/config/statusColors';
 
   const ctrl = createVolumesController({
     token: () => $auth.token ?? undefined,
     projectId: () => $auth.projectId ?? undefined,
+    owner: () => $authDisplayContext.key,
     volumeSnapshotsEnabled: () => $betaFeatures.volumeSnapshots,
   });
+  onDestroy(() => ctrl.destroy());
   const volumeSelection = createResourceSelection();
   const snapshotSelection = createResourceSelection();
   let bulkBusy = $state(false);
-  const selectableVolumeIds = $derived(new Set(ctrl.volumes.filter((volume) => volume.attachments.length === 0).map((volume) => volume.id)));
-  const selectableSnapshotIds = $derived(new Set(ctrl.snapshots.map((snapshot) => snapshot.id)));
+  let cloneTarget = $state<Volume | null>(null);
+  let pageSize = $state(20);
+  let currentPage = $state(1);
+  let pageRevision = $state(0);
+  const volumeColumns = $derived<TableColumn<Volume>[]>([
+    { key: 'name', label: t('listTable.name'), value: row => row.name, searchText: row => [row.id] },
+    { key: 'size', label: t('listTable.size'), value: row => row.size },
+    { key: 'type', label: t('listTable.type'), value: row => row.volume_type },
+    { key: 'status', label: t('listTable.status'), value: row => row.status, format: value => getStatusLabel(String(value), 'volume') },
+    { key: 'attachments', label: t('listTable.attachments'), value: row => row.attachments.length },
+    { key: 'bootable', label: t('listTable.boot'), value: row => row.bootable },
+  ]);
+  const snapshotColumns = $derived<TableColumn<VolumeSnapshot>[]>([
+    { key: 'name', label: t('snapshotListTable.name'), value: row => row.name, searchText: row => [row.id] },
+    { key: 'volume', label: t('snapshotListTable.sourceVolume'), value: row => row.volume_id },
+    { key: 'size', label: t('snapshotListTable.size'), value: row => row.size },
+    { key: 'created', label: t('snapshotListTable.created'), value: row => row.created_at },
+    { key: 'status', label: t('snapshotListTable.status'), value: row => row.status },
+  ]);
+  const volumeView = createTableView({ locale: intlLocale, rows: () => sortResources(ctrl.volumes, 'created_desc'), columns: () => volumeColumns});
+  const snapshotView = createTableView({ locale: intlLocale, rows: () => ctrl.snapshots, columns: () => snapshotColumns});
+  const sortedVolumes = $derived(volumeView.rows);
+  const pageVolumes = $derived(sortedVolumes.slice((currentPage - 1) * pageSize, currentPage * pageSize));
+  const pageSnapshots = $derived(snapshotView.rows.slice((currentPage - 1) * pageSize, currentPage * pageSize));
+  const resultCount = $derived(ctrl.tab === 'volumes' ? sortedVolumes.length : snapshotView.rows.length);
+  const selectableVolumeIds = $derived(new Set(pageVolumes.filter((volume) => volume.attachments.length === 0).map((volume) => volume.id)));
+  const selectableSnapshotIds = $derived(new Set(pageSnapshots.map((snapshot) => snapshot.id)));
 
-  function retainSelections() {
-    volumeSelection.retain(ctrl.volumes.map((volume) => volume.id));
-    snapshotSelection.retain(ctrl.snapshots.map((snapshot) => snapshot.id));
+  function setPage(next: number) {
+    if (currentPage === next) return;
+    currentPage = next;
+    pageRevision += 1;
   }
+
+  function resetListPage() {
+    setPage(1);
+    volumeSelection.clear();
+    snapshotSelection.clear();
+    ctrl.openActionMenu = null;
+    ctrl.openSnapshotActionMenu = null;
+  }
+
+  function changeTab(tab: 'volumes' | 'snapshots') {
+    ctrl.tab = tab;
+    const url = new URL(page.url.href);
+    if (tab === 'snapshots') url.searchParams.set('tab', tab);
+    else url.searchParams.delete('tab');
+    void goto(url, { reset: false });
+  }
+
+  $effect(() => {
+    const requested = page.url.searchParams.get('tab');
+    ctrl.tab = requested === 'snapshots' && $betaFeatures.volumeSnapshots ? 'snapshots' : 'volumes';
+    untrack(resetListPage);
+  });
+  $effect(() => { volumeView.sort; volumeView.filters; snapshotView.sort; snapshotView.filters;
+    untrack(resetListPage);
+  });
+  $effect(() => {
+    const lastPage = Math.max(1, Math.ceil(resultCount / pageSize));
+    if (currentPage > lastPage) setPage(lastPage);
+  });
+
 
   async function runBulkDelete(kind: 'volume' | 'snapshot') {
     const selection = kind === 'volume' ? volumeSelection : snapshotSelection;
@@ -82,33 +156,48 @@
     { key: 'delete', label: t('page.delete'), tone: 'danger', disabled: [...snapshotSelection.ids].every((id) => !selectableSnapshotIds.has(id)), onAction: () => runBulkDelete('snapshot') },
   ]);
 
-  const ar = createAutoRefresh(() => ctrl.fetchAll(), {
+  const ar = createAutoRefresh((force) => ctrl.fetchAll(force, !force), {
     storageKey: 'dashboard-volumes',
     invokeOnMount: false,
     defaultActive: true,
     defaultInterval: 10,
     intervalOptions: [10, 15, 30, 60],
   });
+  createTargetedRefresh({
+    enabled: () => ar.active && $authDisplayContext.ready && ctrl.tab === 'volumes'
+      && !ctrl.loading && !ctrl.error && !ctrl.volumeReadPending,
+    scope: () => JSON.stringify([$authDisplayContext.key, ctrl.volumesRequestSeq, ctrl.tab, pageRevision,
+      pageSize, volumeView.sort, volumeView.filters]),
+    targets: () => pageVolumes.filter(volume => isVolumeTransition(volume.status)).map(volume => volume.id),
+    read: (id, signal) => readVolumeForRefresh(id, $auth.token ?? undefined, $auth.projectId ?? undefined, signal),
+    apply: ctrl.applyVolumeObservation,
+  });
   $effect(() => {
-    const volumeIds = ctrl.volumes.map((volume) => volume.id);
-    const snapshotIds = ctrl.snapshots.map((snapshot) => snapshot.id);
+    const volumeIds = pageVolumes.map((volume) => volume.id);
+    const snapshotIds = pageSnapshots.map((snapshot) => snapshot.id);
     untrack(() => {
       volumeSelection.retain(volumeIds);
       snapshotSelection.retain(snapshotIds);
     });
   });
 
-  let lastProjectId: string | null | undefined;
+  let lastOwner = '';
+  let lastToken: string | null | undefined;
   $effect(() => {
-    const projectId = $auth.projectId;
+    const { key, ready, project } = $authDisplayContext;
+    const token = $auth.token;
+    if (key === lastOwner && token === lastToken) return;
     untrack(() => {
-      volumeSelection.clear();
-      snapshotSelection.clear();
-      if (lastProjectId !== undefined && lastProjectId !== projectId) ctrl.resetProjectScope();
-      lastProjectId = projectId;
-      if (!projectId) return;
-      ctrl.loading = true;
-      void ctrl.fetchAll();
+      if (lastOwner !== key) {
+        volumeSelection.clear();
+        snapshotSelection.clear();
+        if (lastOwner) ctrl.resetProjectScope();
+      }
+      lastOwner = key;
+      lastToken = token;
+      if (!ready || !project) return;
+      if (!ctrl.volumesKnown && !ctrl.error) ctrl.loading = true;
+      ctrl.fetchAll();
     });
   });
 
@@ -121,70 +210,96 @@
       else volumeSelection.clear();
     });
   });
+ let viewOwner = '';
+ $effect(() => authDisplayContext.subscribe(({ key }) => {
+  if (viewOwner === key) return;
+  viewOwner = key;
+  untrack(() => { volumeView.reset(); snapshotView.reset(); });
+ }));
 </script>
 
 <svelte:window
   onkeydown={(e) => { if (e.key === 'Escape' && ctrl.selectedVolumeId) ctrl.closeVolumePanel(); }}
 />
 
-<VolumeCreateModal bind:open={ctrl.showModal} onCreated={() => ctrl.fetchVolumes()} />
+<VolumeCreateModal bind:open={ctrl.showModal} onCreated={(context, createdVolumeId) => ctrl.fetchVolumes(false, context, createdVolumeId)} />
+
+{#snippet volumeState()}
+  {#if ctrl.loading || ctrl.error || ctrl.volumes.length}
+    <TableState loading={ctrl.loading} error={ctrl.error} total={ctrl.volumes.length} empty="" label={tl('state.loadingNamed', { name: t('page.title') })} />
+  {:else}<VolumesEmptyState onCreate={() => ctrl.showModal = true} />{/if}
+{/snippet}
+
+{#snippet snapshotState()}
+  <TableState loading={ctrl.snapshotsLoading || !ctrl.snapshotsKnown && !ctrl.snapshotsError} error={ctrl.snapshotsError} total={ctrl.snapshots.length} empty={t('snapshotListTable.empty')} label={tl('state.loadingNamed', { name: t('snapshotsPage.title') })}>
+    {#snippet actions()}{#if ctrl.snapshotsError}<Button variant="outline" onclick={() => ctrl.fetchSnapshots(true)}>{t('page.retry')}</Button>{/if}{/snippet}
+  </TableState>
+{/snippet}
 
 <PageShell class="bulk-selection-page space-y-4">
-  <PageHeader breadcrumb={t('page.breadcrumb')} title={t('page.title')}>
-    {#snippet actions()}
-      <Button dataTour="volume-create-open" onclick={() => ctrl.showModal = true} variant="primary">{t('page.create')}</Button>
-    {/snippet}
-  </PageHeader>
-  <ResourceToolbar label={t('page.toolbar')}>
+  <PageHeader breadcrumb={t('page.breadcrumb')} title={ctrl.loading || ctrl.error ? t('page.title') : t('page.titleWithCount', { title: t('page.title'), count: ctrl.volumes.length })}>
     {#snippet actions()}
       <TutorialStartButton tour="volume" />
+      <Button dataTour="volume-create-open" onclick={() => ctrl.showModal = true} variant="primary">{t('page.create')}</Button>
+    {/snippet}
+    {#snippet overflow(close)}
+      <Button variant="ghost" disabled={!$canWrite} onclick={() => { close(); ctrl.openTransferModal('', '', 'receive'); }}>{t('transferModal.receiveTitle')}</Button>
+      <Button variant="ghost" disabled={!$canWrite} onclick={() => { close(); ctrl.openTransferModal('', '', 'list'); }}>{t('transferModal.listTitle')}</Button>
+      <TutorialStartButton tour="volume-clone" invite={false} label={`${tt('start.label')} · ${tt('tours.volumeClone.label')}`} />
+    {/snippet}
+  </PageHeader>
+  <VolumeSummaryCards volumes={ctrl.volumes} volumesKnown={ctrl.volumesKnown} snapshots={ctrl.snapshots} quotas={ctrl.quotas} showSnapshots={$betaFeatures.volumeSnapshots} snapshotsKnown={ctrl.snapshotsKnown} backups={ctrl.backups} backupsKnown={ctrl.backupsKnown} />
+  {#if $betaFeatures.volumeSnapshots}<VolumesTabs tab={ctrl.tab} onChange={changeTab} volumeCount={ctrl.volumesKnown ? ctrl.volumes.length : null} snapshotCount={ctrl.snapshotsKnown ? ctrl.snapshots.length : null} />{/if}
+  <ResourceToolbar label={t('page.toolbar')}>
+    {#snippet filters()}
+      {#if ctrl.tab === 'volumes'}
+        <TableControls view={volumeView} class="lg:hidden" />
+      {:else}
+        <TableControls view={snapshotView} class="lg:hidden" />
+      {/if}
+    {/snippet}
+    {#snippet actions()}
       <AutoRefreshControl
         bind:active={ar.active}
         bind:intervalSeconds={ar.intervalSeconds}
         intervalOptions={ar.intervalOptions}
         refreshing={ctrl.refreshing}
-        onManualRefresh={() => ctrl.fetchAll()}
+        onManualRefresh={ar.refresh}
       />
     {/snippet}
   </ResourceToolbar>
 
-  {#if ctrl.error}<Alert tone="danger">{ctrl.error}</Alert>{/if}
-
-  {#if ctrl.loading}
-    <VolumesLoadingState />
-  {:else if ctrl.volumes.length === 0}
-    <VolumesEmptyState onCreate={() => ctrl.showModal = true} />
-  {:else}
-    <VolumeSummaryCards volumes={ctrl.volumes} snapshots={ctrl.snapshots} quotas={ctrl.quotas} showSnapshots={$betaFeatures.volumeSnapshots} />
-    <VolumesTabs bind:tab={ctrl.tab} volumeCount={ctrl.volumes.length} snapshotCount={ctrl.snapshots.length} showSnapshots={$betaFeatures.volumeSnapshots} />
+  {#if ctrl.error && (ctrl.tab !== 'volumes' || ctrl.volumes.length)}<Alert tone="danger">{ctrl.error}</Alert>{/if}
+  {#if ctrl.quotasError}<Alert tone="warning">{ctrl.quotasError}</Alert>{/if}
 
     {#if ctrl.tab === 'volumes'}
-      <div id="volume-resource-panel" role="tabpanel" aria-labelledby="volume-resource-tabs-volumes" tabindex="0" data-tour="volume-list">
+      <div id="volume-resource-panel" {...($betaFeatures.volumeSnapshots ? { role: 'tabpanel', 'aria-labelledby': 'volume-resource-tabs-volumes', tabindex: 0 } : {})} data-tour={ctrl.loading ? undefined : 'volume-list'}>
       <VolumeListTable
-        volumes={ctrl.volumes}
+        placeholder={volumeState}
+        volumes={pageVolumes}
+        loading={ctrl.loading}
+        view={volumeView}
         selectedVolumeId={ctrl.selectedVolumeId}
         deleting={ctrl.deleting}
-        autoBackupConfigs={ctrl.autoBackupConfigs}
-        autoBackupToggling={ctrl.autoBackupToggling}
         openActionMenu={ctrl.openActionMenu}
         selectedIds={volumeSelection.ids}
         selectableIds={selectableVolumeIds}
         selectionDisabled={bulkBusy}
         onToggleSelect={(id) => volumeSelection.toggle(id)}
         onToggleAll={() => volumeSelection.toggleAll(selectableVolumeIds)}
-        isSystemAdmin={!!$auth.isSystemAdmin}
+        isSystemAdmin={false}
         onOpenDetail={ctrl.openVolumePanel}
         onActionMenuOpen={(id) => (ctrl.openActionMenu = id)}
         onActionMenuClose={() => (ctrl.openActionMenu = null)}
         onRename={(vol) => (ctrl.renameTargetVol = vol)}
         onBoot={ctrl.bootFromVolume}
         onExtend={(vol) => (ctrl.extendTargetVol = vol)}
+        onClone={(vol) => (cloneTarget = vol)}
         onBackup={(vol) => (ctrl.backupTargetVol = vol)}
         onSnapshot={(vol) => (ctrl.snapshotTargetVol = vol)}
         onTransfer={ctrl.openTransferModal}
         onForceDelete={ctrl.forceDeleteVolume}
         onDelete={ctrl.deleteVolume}
-        onToggleAutoBackup={ctrl.toggleAutoBackup}
         volumeSnapshotsEnabled={$betaFeatures.volumeSnapshots}
       />
       <BulkSelectionOverlay
@@ -205,7 +320,10 @@
         onClear={() => snapshotSelection.clear()}
       />
       <SnapshotListTable
-        snapshots={ctrl.snapshots}
+        placeholder={snapshotState}
+        snapshots={pageSnapshots}
+        loading={ctrl.snapshotsLoading}
+        view={snapshotView}
         deleting={ctrl.deleting}
         selectedIds={snapshotSelection.ids}
         selectableIds={selectableSnapshotIds}
@@ -219,7 +337,12 @@
       />
       </div>
     {/if}
-  {/if}
+    {#if ctrl.tab === 'volumes' ? ctrl.volumesKnown : ctrl.snapshotsKnown}
+    <footer class="flex flex-wrap items-end justify-between gap-3" data-testid="project-volume-footer">
+      <Field label={t('page.pageSize')} for="project-volume-page-size"><SelectInput id="project-volume-page-size" value={String(pageSize)} onchange={(event) => { pageSize = Number((event.target as HTMLSelectElement).value); resetListPage(); }}>{#each [10, 20, 30] as size}<option value={String(size)}>{size}</option>{/each}</SelectInput></Field>
+      <Pagination class="!mt-0" page={currentPage} totalPages={Math.max(1, Math.ceil(resultCount / pageSize))} hasPrev={currentPage > 1} hasNext={currentPage * pageSize < resultCount} note={t('page.resultCount', { filtered: resultCount, total: ctrl.tab === 'volumes' ? ctrl.volumes.length : ctrl.snapshots.length })} onPrev={() => { setPage(currentPage - 1); volumeSelection.clear(); snapshotSelection.clear(); }} onNext={() => { setPage(currentPage + 1); volumeSelection.clear(); snapshotSelection.clear(); }} />
+    </footer>
+    {/if}
 </PageShell>
 
 {#if ctrl.selectedVolumeId}
@@ -239,14 +362,20 @@
   transferVolumeId={ctrl.transferVolumeId}
   transferVolumeName={ctrl.transferVolumeName}
   showTransfer={ctrl.showTransferModal}
+  transferMode={ctrl.transferMode}
   extendTarget={ctrl.extendTargetVol}
+  {cloneTarget}
+  projectId={$auth.projectId ?? undefined}
   backupTarget={ctrl.backupTargetVol}
   snapshotTarget={ctrl.snapshotTargetVol}
   renameTarget={ctrl.renameTargetVol}
   onCloseTransfer={() => ctrl.showTransferModal = false}
+  onTransferChanged={() => { void ctrl.fetchVolumes(true); ctrl.refreshSelectedDetail(); }}
   onTransferred={() => { ctrl.fetchVolumes(); ctrl.showTransferModal = false; }}
   onCloseExtend={() => ctrl.extendTargetVol = null}
   onExtendSuccess={() => { ctrl.extendTargetVol = null; ctrl.fetchVolumes(true); ctrl.refreshSelectedDetail(); }}
+  onCloseClone={() => cloneTarget = null}
+  onCloned={() => { cloneTarget = null; void ctrl.fetchVolumes(true); }}
   onCloseBackup={() => ctrl.backupTargetVol = null}
   onCloseSnapshot={() => ctrl.snapshotTargetVol = null}
   onSnapshotSuccess={() => { ctrl.snapshotTargetVol = null; ctrl.fetchSnapshots(); ctrl.refreshSelectedDetail(); }}

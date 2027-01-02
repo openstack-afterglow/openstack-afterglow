@@ -1,0 +1,4 @@
+- [x] Distinguish a Nova VM-state conflict on the schedule POST from an ambiguous mutation; back off for 24h per scoped instance, observed state and revision.
+- [x] Preserve native markers and action/volume readbacks: offload satisfies shelving, not deletion. Warn on a refused delete marker. Never unshelve or force-delete to work around the conflict.
+- [x] Cover repeated ticks, state change, expiry of backoff, non-state conflict and shelve readback with the SDK over loopback HTTP; retain 1.55.18 deleted-instance governance coverage.
+- [x] Update bilingual changelog, API and architecture docs; synchronize version files. No deployment or database migration.

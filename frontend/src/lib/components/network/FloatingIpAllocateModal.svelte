@@ -2,15 +2,16 @@
 	import { t } from '$lib/i18n/ns/network-resources';
 	import RichText from '$lib/i18n/RichText.svelte';
 	import { api, ApiError } from '$lib/api/client';
-	import type { Network } from '$lib/types/networks';
+	import type { FloatingIp, Network } from '$lib/types/networks';
 	import { dialogFocus } from '$lib/utils/dialogFocus';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 
 	interface Props {
 		open: boolean;
 		networks: Network[];
 		token?: string;
 		projectId?: string;
-		onAllocated?: () => void;
+		onAllocated?: (created: FloatingIp) => void;
 		onClose?: () => void;
 	}
 
@@ -48,14 +49,14 @@
 		allocating = true;
 		allocError = '';
 		try {
-			await api.post(
+			const created = await api.post<FloatingIp>(
 				'/api/v1/networks/floating-ips',
 				{ floating_network_id: selectedNetworkId },
 				token,
 				projectId
 			);
 			close();
-			onAllocated?.();
+			onAllocated?.(created);
 		} catch (e) {
 			allocError = e instanceof ApiError ? e.message : t('network.floatingIp.allocateFailed');
 		} finally {
@@ -69,14 +70,15 @@
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		use:dialogFocus={{ enabled: true, onEscape: () => close() }}
-		class="fixed inset-0 bg-surface-scrim/60 flex items-center justify-center z-50"
+		class="motion-fade fixed inset-0 bg-surface-scrim/60 flex items-center justify-center z-50"
 		onclick={close}
 		role="dialog"
 		aria-modal="true"
 		tabindex="-1"
 	>
 		<div
-			class="bg-surface-base border border-line-2 rounded-xl p-6 w-full max-w-sm mx-4 shadow-[var(--shadow-restraint)]"
+			data-tour="floating-ips-allocate-form"
+			class="motion-pop bg-surface-base border border-line-2 rounded-xl p-6 w-full max-w-sm mx-4 shadow-[var(--shadow-restraint)]"
 			onclick={(e) => e.stopPropagation()}
 			role="none"
 		>
@@ -116,10 +118,12 @@
 					class="px-4 py-2 text-sm text-ink-2 hover:text-ink-0 transition-colors"
 				>{t('network.actions.cancel')}</button>
 				<button
+					data-tour="floating-ips-allocate-submit"
 					onclick={allocate}
 					disabled={allocating || externalNetworks.length === 0}
-					class="px-5 py-2 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected disabled:text-ink-3 text-action-on-warm text-sm font-medium rounded-lg transition-colors"
-				>{allocating ? t('network.floatingIp.allocating') : t('network.floatingIp.allocate')}</button>
+					aria-busy={allocating}
+					class="inline-flex items-center gap-1.5 px-5 py-2 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected disabled:text-ink-3 text-action-on-warm text-sm font-medium rounded-lg transition-colors"
+				>{#if allocating}<LoadingState variant="control" label="" />{/if}{allocating ? t('network.floatingIp.allocating') : t('network.floatingIp.allocate')}</button>
 			</div>
 		</div>
 	</div>

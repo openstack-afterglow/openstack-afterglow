@@ -1,5 +1,6 @@
 import { get, writable } from 'svelte/store';
 import { ApiError, api } from '$lib/api/client';
+import { blobBytes } from '$lib/utils/blobBytes';
 import { t } from '$lib/i18n/ns/object-storage';
 
 export type UploadKind = 'object' | 'image';
@@ -16,6 +17,8 @@ export interface UploadJob {
 	startTime: number;
 	error?: string;
 	sha256?: string;
+	/** 서버가 만든 리소스 ID (이미지 업로드). */
+	resourceId?: string;
 	abort?: () => void;
 	onComplete?: (job: UploadJob) => void;
 }
@@ -24,6 +27,8 @@ export interface UploadJob {
 export const CLIENT_HASH_MAX_BYTES = 256 * 1024 * 1024;
 
 interface UploadResponse {
+	/** 이미지 업로드 응답의 Glance ID. */
+	id?: string;
 	success: boolean;
 	name: string;
 	bytes: number;
@@ -33,19 +38,8 @@ interface UploadResponse {
 	detected_content_type?: string;
 }
 
-/** Blob.arrayBuffer 가 없는 런타임(구형 Safari, jsdom)에서도 바이트를 읽는다. */
-function fileBytes(file: File): Promise<ArrayBuffer> {
-	if (typeof file.arrayBuffer === 'function') return file.arrayBuffer();
-	const { promise, resolve, reject } = Promise.withResolvers<ArrayBuffer>();
-	const reader = new FileReader();
-	reader.onload = () => resolve(reader.result as ArrayBuffer);
-	reader.onerror = () => reject(reader.error ?? new Error(t('uploadQueue.readFailed')));
-	reader.readAsArrayBuffer(file);
-	return promise;
-}
-
 async function sha256Hex(file: File): Promise<string> {
-	const digest = await crypto.subtle.digest('SHA-256', await fileBytes(file));
+	const digest = await crypto.subtle.digest('SHA-256', await blobBytes(file, t('uploadQueue.readFailed')));
 	return Array.from(new Uint8Array(digest))
 		.map((b) => b.toString(16).padStart(2, '0'))
 		.join('');
@@ -125,7 +119,7 @@ function enqueue(
 		_patch(id, { abort });
 		return promise;
 	})()
-		.then((res) => _patch(id, { loaded: file.size, status: 'success', sha256: res?.sha256 }, true))
+		.then((res) => _patch(id, { loaded: file.size, status: 'success', sha256: res?.sha256, resourceId: res?.id }, true))
 		.catch((e: unknown) => {
 			// DOMException 은 환경에 따라 Error 를 상속하지 않으므로 name/message 로 판정한다.
 			const named = typeof e === 'object' && e !== null ? e : {};

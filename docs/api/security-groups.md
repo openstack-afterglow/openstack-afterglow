@@ -53,6 +53,7 @@ Neutron 보안 그룹과 규칙을 관리합니다. 인스턴스의 네트워크
     "id": "uuid-string",
     "name": "default",
     "description": "Default security group",
+    "waygate_managed": false,
     "rules": [
       {
         "id": "uuid-string",
@@ -69,7 +70,7 @@ Neutron 보안 그룹과 규칙을 관리합니다. 인스턴스의 네트워크
 ]
 ```
 
-규칙에는 `remote_group_id`가 포함됩니다. CIDR 규칙이면 `null`, 보안 그룹 대상 규칙이면 현재 지정된 그룹의 UUID입니다. 화면에는 해당 프로젝트 그룹의 이름과 UUID를 함께 표시합니다.
+규칙에는 `remote_group_id`가 포함됩니다. CIDR 규칙이면 `null`, 보안 그룹 대상 규칙이면 현재 지정된 그룹의 UUID입니다. 화면에는 해당 프로젝트 그룹의 이름과 UUID를 함께 표시합니다. `waygate_managed`는 이름이 `afterglow-waygate-`로 시작하는 Waygate 관리 그룹이면 true이며 생성 응답에도 포함됩니다([Waygate 보안그룹 잠금](#waygate-보안그룹-잠금)).
 
 ### GET /api/v1/security-groups/quota
 
@@ -120,12 +121,26 @@ Neutron 보안 그룹과 규칙을 관리합니다. 인스턴스의 네트워크
 
 **응답**: `204 No Content`
 
+### Waygate 보안그룹 잠금
+
+이름이 `afterglow-waygate-`로 시작하는 그룹은 Waygate 게이트웨이 VM용으로 예약되어 있습니다. Waygate가 이름으로 그룹을 재사용하므로 다음 프로젝트 경로는 Neutron 호출 전에 `409`로 거부합니다.
+
+- `POST /api/v1/security-groups`에서 이 prefix 이름으로 생성(사용자가 만든 유사 그룹이 임의 규칙과 함께 채택되는 것을 방지)
+- `DELETE /api/v1/security-groups/{sg_id}`
+- `POST /api/v1/security-groups/{sg_id}/rules`, `DELETE /api/v1/security-groups/{sg_id}/rules/{rule_id}`
+
+```json
+{"detail":{"code":"waygate_managed_resource","message":"This resource is managed by Waygate; change it through Waygate"}}
+```
+
+조회 경로와 일반 그룹의 변경은 영향을 받지 않습니다. 시스템 관리자 `/api/v1/admin/*` 경로는 잠그지 않으며 Afterglow 밖의 native OpenStack API 직접 호출도 범위 밖입니다. 게이트웨이 VM 자체의 잠금은 [인스턴스 API](instances.md#14-waygate-게이트웨이-vm-잠금)를 참조하세요.
+
 ---
 
 ## 2. 보안 그룹 규칙
 
 ![보안 그룹 규칙 상세](../../assets/security-group-detail.png)
-*규칙 목록의 IP 버전 열은 각 규칙의 `ethertype`(`IPv4`/`IPv6`)을 표시하고 표 안에서 규칙을 추가·제거합니다. Neutron은 포트·대상 등 규칙 필드의 직접 수정을 제공하지 않으므로 편집은 기존 값을 복사한 뒤 명시적으로 제거하고 새 규칙을 만드는 흐름이며, 두 요청 사이 정책이 바뀔 수 있습니다.*
+*규칙 목록의 IP 버전 열은 각 규칙의 `ethertype`(`IPv4`/`IPv6`)을 표시하고 표 안에서 규칙을 추가·제거합니다. Neutron은 포트·대상 등 규칙 필드의 직접 수정을 제공하지 않으므로 화면의 `수정`은 선택 행 아래 `저장`/`취소` 폼에서 아래 POST·DELETE를 조합합니다. 쿼터 여유가 있으면 새 규칙을 먼저 만든 뒤 기존 규칙을 제거하고, 쿼터가 가득 찬 경우에만 기존 규칙을 먼저 제거한 뒤 생성 실패 시 복원을 시도합니다. 원자적 교체가 아니므로 두 요청 사이 정책이 겹치거나 달라질 수 있습니다.*
 
 ### 엔드포인트 목록
 

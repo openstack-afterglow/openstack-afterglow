@@ -1,15 +1,20 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/drover';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api } from '$lib/api/client';
+	import { ApiError } from '$lib/api/errors';
 	import type { StampedeStatus } from '$lib/types/k3s';
 	import { useK3sClusterDetailController } from '$lib/stores/k3sClusterDetailController.svelte';
 
 	const s = useK3sClusterDetailController();
 	const token = $derived($auth.token ?? undefined);
-	const projectId = $derived($auth.projectId ?? undefined);
+	const projectId = $derived(s.projectId);
 	const clusterId = $derived(s.cluster?.id ?? '');
 
 	interface StampedeEvent {
@@ -23,29 +28,60 @@
 
 	let events = $state<StampedeEvent[]>([]);
 	let status = $state<StampedeStatus | null>(null);
-	let loading = $state(false);
-	let error = $state('');
+	let statusLoading = $state(false);
+	let eventsLoading = $state(false);
+	let statusError = $state('');
+	let eventsError = $state('');
+	const loading = $derived(statusLoading || eventsLoading);
+	let revision = 0;
 
 	$effect(() => {
-		if (clusterId) untrack(() => void load());
+		const cluster = clusterId;
+		untrack(() => {
+			status = null;
+			events = [];
+			if (cluster) load();
+			else revision++;
+		});
+		return () => { revision++; };
 	});
 
-	async function load() {
-		loading = true;
-		error = '';
+	/** Node groups and events settle on their own; a failed refresh keeps the last read of that part. */
+	function load() {
+		const pending = ++revision;
+		void loadStatus(pending);
+		void loadEvents(pending);
+	}
+	async function loadStatus(pending: number) {
+		statusLoading = true;
+		statusError = '';
 		try {
-			const [nextStatus, nextEvents] = await Promise.all([
-				api.get<StampedeStatus>(`/api/v1/k3s/clusters/${clusterId}/stampede`, token, projectId),
-				api.get<StampedeEvent[]>(`/api/v1/k3s/clusters/${clusterId}/stampede/events?limit=100`, token, projectId),
-			]);
-			status = nextStatus;
-			events = nextEvents;
-		} catch {
-			error = t('stampede.loadFailed');
-			events = [];
+			const next = await api.get<StampedeStatus>(`/api/v1/k3s/clusters/${clusterId}/stampede`, token, projectId);
+			if (pending === revision) status = next;
+		} catch (cause) {
+			if (pending !== revision) return;
+			if (accessLost(cause)) status = null;
+			statusError = t('stampede.loadFailed');
 		} finally {
-			loading = false;
+			if (pending === revision) statusLoading = false;
 		}
+	}
+	async function loadEvents(pending: number) {
+		eventsLoading = true;
+		eventsError = '';
+		try {
+			const next = await api.get<StampedeEvent[]>(`/api/v1/k3s/clusters/${clusterId}/stampede/events?limit=100`, token, projectId);
+			if (pending === revision) events = next;
+		} catch (cause) {
+			if (pending !== revision) return;
+			if (accessLost(cause)) events = [];
+			eventsError = t('stampede.loadFailed');
+		} finally {
+			if (pending === revision) eventsLoading = false;
+		}
+	}
+	function accessLost(cause: unknown): boolean {
+		return cause instanceof ApiError && [401, 403, 404].includes(cause.status);
 	}
 
 	function formatResource(value: unknown, kind: 'cpu' | 'memory' | 'gpu'): string {
@@ -108,12 +144,31 @@
 		}
 		return '';
 	}
+	const tableState = s.tableState('stampede-events');
+	const columns = $derived<TableColumn<StampedeEvent>[]>([
+		{ key: 'action', label: tc('table.type'), value: row => row.action },
+		{ key: 'status', label: tc('table.status'), value: row => row.status },
+		{ key: 'nodegroup', label: tc('table.source'), value: row => row.nodegroup_id },
+		{ key: 'created_at', label: t('nodes.createdAt'), value: row => row.created_at ? Date.parse(row.created_at) : null },
+		{ key: 'description', label: tc('table.description'), value: row => extraSummary(row.action, row.extra) || null },
+	]);
+	const view = createTableView({ rows: () => events, columns: () => columns, state: tableState.state });
+	const nodegroupState = s.tableState('stampede-nodegroups');
+	const nodegroupColumns = $derived<TableColumn<StampedeStatus['nodegroups'][number]>[]>([
+		{ key: 'name', label: tc('table.name'), value: row => row.name },
+		{ key: 'id', label: 'ID', value: row => row.id },
+		{ key: 'role', label: tc('table.type'), value: row => row.role },
+	]);
+	const nodegroupView = createTableView({ rows: () => status?.nodegroups ?? [], columns: () => nodegroupColumns, state: nodegroupState.state });
 </script>
 
 <div class="bg-surface-base border border-line rounded-xl p-4">
+	<TableControls view={nodegroupView} compact />
+	{#if statusLoading && !status}<LoadingState variant="control" label={t('stampede.fetching')} class="mb-4 py-2 text-xs" />{/if}
+	{#if statusError}<div class="mb-4 text-xs text-state-danger-text" role="alert">{statusError}</div>{/if}
 	{#if status?.nodegroups?.length}
 		<div class="grid gap-2 mb-4 md:grid-cols-2">
-			{#each status.nodegroups as ng (ng.id)}
+			{#each nodegroupView.rows as ng (ng.id)}
 				<div class="rounded-lg border border-line bg-surface-canvas/40 p-3">
 					<div class="flex items-center justify-between gap-2">
 						<div class="text-sm font-medium text-ink-1">{ng.name}</div>
@@ -122,7 +177,7 @@
 								<span class="rounded border border-emerald-700/50 bg-emerald-900/30 px-1.5 py-0.5 text-xs text-emerald-300">GPU</span>
 							{/if}
 							{#if ng.in_flight}
-								<span class="rounded border border-action-warm/50 bg-surface-selected/30 px-1.5 py-0.5 text-xs text-warm-text">{t('stampede.inFlight', { count: ng.in_flight })}</span>
+								<LoadingState variant="control" label={t('stampede.inFlight', { count: ng.in_flight })} class="text-xs" />
 							{/if}
 						</div>
 					</div>
@@ -158,14 +213,17 @@
 		<h3 class="text-xs text-ink-2 uppercase tracking-wide">{t('stampede.title')}</h3>
 		<button onclick={load} disabled={loading}
 			class="text-xs text-ink-2 hover:text-ink-2 transition-colors disabled:opacity-50">
-			{loading ? t('stampede.loading') : t('stampede.refresh')}
+			{#if loading}<LoadingState variant="control" label={t('stampede.loading')} />{:else}{t('stampede.refresh')}{/if}
 		</button>
 	</div>
 
-	{#if error}
-		<div class="text-xs text-red-400 py-2">{error}</div>
-	{:else if loading && events.length === 0}
-		<div class="text-xs text-ink-2 py-2">{t('stampede.fetching')}</div>
+	<TableControls {view} compact />
+	<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
+	{#if eventsError}<div class="py-2 text-xs text-state-danger-text" role="alert">{eventsError}</div>{/if}
+	{#if eventsError && events.length === 0}
+		<!-- The error above is the state of this list. -->
+	{:else if eventsLoading && events.length === 0}
+		<LoadingState variant="control" label={t('stampede.fetching')} class="py-2 text-xs" />
 	{:else if events.length === 0}
 		<div class="text-xs text-ink-2 py-4 text-center">
 			<div class="text-2xl mb-2">⚡</div>
@@ -174,7 +232,7 @@
 		</div>
 	{:else}
 		<div class="space-y-0.5">
-			{#each events as ev (ev.id)}
+			{#each view.rows as ev (ev.id)}
 				<div class="flex items-start gap-3 py-2 border-b border-line/60 last:border-b-0">
 					<span class="text-sm mt-0.5 {actionColor(ev.action, ev.status)} w-4 text-center flex-shrink-0">
 						{actionIcon(ev.action)}

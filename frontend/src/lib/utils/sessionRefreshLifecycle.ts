@@ -1,6 +1,5 @@
 export interface SessionRefreshState {
 	token: string | null;
-	refreshToken: string | null;
 	accessExpiresAt: number | null;
 	isMock: boolean;
 	isLoggingOut: boolean;
@@ -8,7 +7,7 @@ export interface SessionRefreshState {
 
 interface SessionRefreshLifecycleOptions {
 	getSession: () => SessionRefreshState;
-	refreshSession: () => Promise<string | null>;
+	refreshSession: (options: { proactive: true }) => Promise<string | null>;
 }
 
 const REFRESH_LEEWAY_SECONDS = 120;
@@ -29,14 +28,13 @@ export function startSessionRefreshLifecycle({
 			session.isMock ||
 			session.isLoggingOut ||
 			!session.token ||
-			!session.refreshToken ||
 			session.accessExpiresAt == null ||
 			session.accessExpiresAt > Math.floor(Date.now() / 1000) + REFRESH_LEEWAY_SECONDS
 		) {
 			return;
 		}
 
-		void refreshSession().catch(() => {
+		void refreshSession({ proactive: true }).catch(() => {
 			// The shared refresh coordinator publishes recovery UI or clears terminal auth.
 		});
 	};
@@ -47,11 +45,16 @@ export function startSessionRefreshLifecycle({
 
 	refreshIfExpiring();
 	window.addEventListener('focus', refreshIfExpiring);
+	// BFCache restores do not remount the app, and reconnects need not focus it.
+	window.addEventListener('pageshow', refreshIfExpiring);
+	window.addEventListener('online', refreshIfExpiring);
 	document.addEventListener('visibilitychange', onVisibilityChange);
 	const interval = window.setInterval(refreshIfExpiring, REFRESH_INTERVAL_MS);
 
 	return () => {
 		window.removeEventListener('focus', refreshIfExpiring);
+		window.removeEventListener('pageshow', refreshIfExpiring);
+		window.removeEventListener('online', refreshIfExpiring);
 		document.removeEventListener('visibilitychange', onVisibilityChange);
 		window.clearInterval(interval);
 	};

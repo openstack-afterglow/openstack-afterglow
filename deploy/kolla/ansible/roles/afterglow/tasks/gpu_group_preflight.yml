@@ -1,0 +1,133 @@
+---
+# Read-only. Reports whether each Nova-approved GPU's IOMMU group stays viable for VFIO when only
+# the GPU function is passed through (audio companion alias removed): every endpoint group-mate
+# must be on vfio-pci or unbound now AND covered by the vfio-pci.ids the host booted with.
+- name: Report whether GPU IOMMU groups allow GPU-only passthrough
+  when: afterglow_gpu_group_preflight | bool
+  block:
+    - name: Resolve Kolla and Nova PCI device specifications
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ role_path }}/files/resolve_nova_pci_specs.py"
+          - "{{ node_custom_config | default('/etc/kolla/config') }}"
+          - "{{ inventory_hostname }}"
+        stdin: "{{ nova_pci_passthrough_whitelist | default([]) | to_json }}"
+      delegate_to: localhost
+      become: false
+      register: afterglow_preflight_specs
+      changed_when: false
+      check_mode: false
+
+    - name: Report a host without a Nova GPU allow-list as having no verdict
+      ansible.builtin.set_fact:
+        afterglow_gpu_group_report:
+          host: "{{ inventory_hostname }}"
+          generated_at: "{{ now(utc=true).strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+          ready: null
+          reason: no_nova_gpu
+          gpus: []
+          models: {}
+          boot_vfio_ids: []
+      when: (afterglow_preflight_specs.stdout | from_json | length) == 0
+
+    - name: Evaluate the GPU IOMMU groups
+      when: (afterglow_preflight_specs.stdout | from_json | length) > 0
+      block:
+        - name: Copy Nova PCI specifications to a private temporary file
+          ansible.builtin.copy:
+            content: "{{ afterglow_preflight_specs.stdout }}"
+            dest: /run/afterglow-preflight-specs.json
+            owner: root
+            group: root
+            mode: "0600"
+          check_mode: false
+          changed_when: false
+
+        - name: Copy GPU PCI discovery helper
+          ansible.builtin.copy:
+            src: "{{ role_path }}/files/discover_gpu_pci_functions.py"
+            dest: /run/afterglow-discover-gpu-pci-functions.py
+            owner: root
+            group: root
+            mode: "0700"
+          check_mode: false
+          changed_when: false
+
+        - name: Copy GPU group preflight helper
+          ansible.builtin.copy:
+            src: "{{ role_path }}/files/gpu_group_preflight.py"
+            dest: /run/afterglow-gpu-group-preflight.py
+            owner: root
+            group: root
+            mode: "0700"
+          check_mode: false
+          changed_when: false
+
+        - name: Run the GPU group preflight
+          ansible.builtin.command:
+            argv:
+              - python3
+              - /run/afterglow-gpu-group-preflight.py
+              - --specs
+              - /run/afterglow-preflight-specs.json
+              - --discovery
+              - /run/afterglow-discover-gpu-pci-functions.py
+              - --host
+              - "{{ inventory_hostname }}"
+          register: afterglow_gpu_group_preflight_run
+          changed_when: false
+          check_mode: false
+          failed_when: afterglow_gpu_group_preflight_run.rc not in [0, 3]
+
+        - name: Store the preflight verdict
+          ansible.builtin.set_fact:
+            afterglow_gpu_group_report: "{{ afterglow_gpu_group_preflight_run.stdout | from_json }}"
+      always:
+        - name: Remove temporary Nova PCI specifications
+          ansible.builtin.file:
+            path: /run/afterglow-preflight-specs.json
+            state: absent
+          check_mode: false
+          changed_when: false
+
+        - name: Remove temporary GPU discovery helper
+          ansible.builtin.file:
+            path: /run/afterglow-discover-gpu-pci-functions.py
+            state: absent
+          check_mode: false
+          changed_when: false
+
+        - name: Remove temporary GPU group preflight helper
+          ansible.builtin.file:
+            path: /run/afterglow-gpu-group-preflight.py
+            state: absent
+          check_mode: false
+          changed_when: false
+
+    - name: Save the verdict on the controller for the flavor tool
+      ansible.builtin.copy:
+        content: "{{ afterglow_gpu_group_report | to_nice_json }}"
+        dest: "{{ afterglow_gpu_group_preflight_report_dir }}/{{ inventory_hostname }}.json"
+        mode: "0644"
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+      when: afterglow_gpu_group_preflight_report_dir | length > 0
+
+    - name: Show the GPU-only passthrough verdict
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: GPU-only passthrough ready={{ afterglow_gpu_group_report.ready }}
+          models={{ afterglow_gpu_group_report.models }}
+          reasons={{ afterglow_gpu_group_report.gpus | map(attribute='reasons') | list }}
+
+    - name: Require a ready host when requested
+      ansible.builtin.assert:
+        that:
+          - afterglow_gpu_group_report.ready is not false
+        fail_msg: >-
+          {{ inventory_hostname }} cannot pass a GPU through without its audio function:
+          {{ afterglow_gpu_group_report.gpus | map(attribute='reasons') | list }}
+      when: afterglow_gpu_group_preflight_require_ready | bool

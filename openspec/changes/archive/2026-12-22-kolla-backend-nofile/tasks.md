@@ -1,0 +1,5 @@
+- [x] Inspect actual container module and supported ulimit syntax.
+- [x] Set fixed backend-only nofile soft/hard 65536 in the common start task.
+- [x] Cover scope and lifecycle contract with tests.
+- [x] Document role installation, service interruption and runtime verification.
+- [x] No production changes; deployment and live verification are separate work.

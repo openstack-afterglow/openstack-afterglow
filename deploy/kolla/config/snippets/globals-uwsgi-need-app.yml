@@ -1,0 +1,10 @@
+# Append to /etc/kolla/globals.yml on the deployment host.
+#
+# Kolla's service-uwsgi-config template has no operator hook, but it renders each entry of this
+# dict as one `env = KEY=VALUE` line in every uwsgi ini. The embedded newline therefore adds a
+# `need-app = true` option to [uwsgi]: uWSGI exits when the WSGI app cannot be loaded (for
+# example the database is unreachable at container start) and systemd restarts the container,
+# instead of the workers serving HTTP 500 forever. Glance sets its own value and is not covered.
+# Pair it with config/systemd/10-afterglow-need-app-retry.conf.
+service_uwsgi_config_env:
+  AFTERGLOW_UWSGI_NEED_APP: "1\nneed-app = true"

@@ -2,6 +2,7 @@
 	import { t } from '$lib/i18n/ns/topology';
 	import { formatBps } from './topologyHelpers.ts';
 	import type { TopologyTraffic } from './types.ts';
+	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	let {
 		searchTerm = $bindable(''),
@@ -16,16 +17,8 @@
 	} = $props();
 </script>
 
-<div class="flex items-center gap-3 mb-4 flex-wrap">
-	<input
-		type="text"
-		placeholder={t('header.search')}
-		bind:value={searchTerm}
-		class="text-xs px-3 py-1.5 rounded-lg focus:outline-none focus:border-action-warm w-52
-			{isLight
-				? 'bg-gray-100 border border-gray-300 text-gray-900 placeholder-ink-3'
-				: 'bg-surface-sunken border border-line-2 text-ink-1 placeholder-ink-3'}"
-	/>
+<div class="flex items-center gap-x-3 gap-y-1 flex-wrap">
+	<RegexSearch id="topology-lane-search" bind:value={searchTerm} label={t('toolbar.searchLabel')} placeholder={t('header.search')} class="topology-search min-w-0 flex-1" />
 	{#if traffic?.interfaces || traffic?.ts}
 		<div class="ml-auto flex items-center gap-3 text-xs"
 		     style="color: {isLight ? '#6b7280' : '#9ca3af'}">
@@ -37,11 +30,21 @@
 				</div>
 			{/if}
 			{#if traffic?.ts}
-				<div class="flex items-center gap-1.5">
-					<span class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"></span>
-					Live
-				</div>
+				<span class="text-xs text-ink-2">{t('header.live')}</span>
 			{/if}
 		</div>
 	{/if}
 </div>
+
+<style>
+	:global(.field.topology-search) { gap: 0; flex: 1 1 12rem; max-width: 28rem; }
+	:global(.field.topology-search .field-label),
+	:global(.field.topology-search .field-help) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+</style>

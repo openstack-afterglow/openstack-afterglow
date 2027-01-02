@@ -7,11 +7,12 @@ export interface PublicSiteConfig {
 	favicon_path: string;
 	refresh_interval_ms: number;
 	mcp_url?: string;
+	experience_enabled?: boolean;
+	lumen_installer_configured?: boolean;
+	lumen_external_url?: string;
 	services: {
 		magnum: boolean;
 		manila: boolean;
-		zun: boolean;
-		cloud_shell: boolean;
 		k3s: boolean;
 		trove: boolean;
 		swift: boolean;
@@ -19,12 +20,15 @@ export interface PublicSiteConfig {
 		waygate: boolean;
 		chat: boolean;
 		mcp: boolean;
+		/** `[network_traffic].enabled`. Absent or false hides every entry point of the instance traffic pages. */
+		network_traffic?: boolean;
 	};
 	runtime: {
 		api_base: string;
 		s3_base: string;
 		grafana_base: string;
+		/** Where Grafana sends a browser without a session. Its redirects pass through the frame too. */
+		grafana_sign_in_base?: string;
 		librechat_base: string;
-		gitlab_base: string;
 	};
 }

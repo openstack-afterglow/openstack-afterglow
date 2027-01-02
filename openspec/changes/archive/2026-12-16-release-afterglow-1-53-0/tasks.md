@@ -1,0 +1,4 @@
+- [x] `first=` on current permissions with pytest.
+- [x] Store page-first read and deferred merge with vitest.
+- [x] docs/api/projects.md, ARCHITECTURE, CHANGELOG, version.
+- [x] `npm run test:gate`; rollout and production measurement.

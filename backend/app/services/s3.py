@@ -12,15 +12,18 @@ import logging
 _logger = logging.getLogger(__name__)
 
 
-def get_user_s3_client(token: str, user_id: str, project_id: str):
-    """Keystone EC2 credentials → boto3 S3 client (SigV4, path addressing)."""
+def get_user_s3_client(token: str, user_id: str, project_id: str, web_issued):
+    """Keystone EC2 credentials → boto3 S3 client (SigV4, path addressing).
+
+    ``web_issued`` comes from ``own_access_keys.reader``.
+    """
     import boto3
     import boto3.session
 
     from app.config import get_settings
     from app.services.keystone import ensure_ec2_credentials
 
-    creds = ensure_ec2_credentials(token, user_id, project_id)
+    creds = ensure_ec2_credentials(token, user_id, project_id, web_issued)
     settings = get_settings()
     # boto3 1.36+ 기본 동작은 모든 요청에 CRC32 등 추가 checksum 을 계산하는데,
     # Ceph RGW 가 이 헤더를 SHA256 hash 로 오해해 XAmzContentSHA256Mismatch 로

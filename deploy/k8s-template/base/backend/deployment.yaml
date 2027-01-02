@@ -26,6 +26,35 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      # Read-only verification gates every replica; only the singleton Job runs DDL.
+      initContainers:
+        - name: schema-bootstrap
+          image: ghcr.io/openstack-afterglow/afterglow-api:latest
+          imagePullPolicy: Always
+          command: ["python", "-m", "scripts.bootstrap_schema", "--if-configured", "--verify-only"]
+          env:
+            - name: AFTERGLOW_ENV
+              value: "production"
+            - name: REDIS_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: afterglow-config
+                  key: APP_REDIS_URL
+          envFrom:
+            - secretRef:
+                name: afterglow-secrets
+          volumeMounts:
+            - name: afterglow-config-volume
+              mountPath: /app/afterglow.conf
+              subPath: afterglow.conf
+              readOnly: true
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "1"
+            limits:
+              memory: "2Gi"
+              cpu: "4"
       containers:
         - name: backend
           image: ghcr.io/openstack-afterglow/afterglow-api:latest
@@ -33,7 +62,8 @@ spec:
           command:
             [
               "uvicorn",
-              "app.main:app",
+              "app.middleware.traffic_address:create_app",
+              "--factory",
               "--host",
               "0.0.0.0",
               "--port",
@@ -46,12 +76,18 @@ spec:
               "uvloop",
               "--http",
               "httptools",
+              "--no-proxy-headers",
             ]
           ports:
             - containerPort: 8000
           env:
             - name: AFTERGLOW_ENV
               value: "production"
+            - name: FORWARDED_ALLOW_IPS
+              valueFrom:
+                configMapKeyRef:
+                  name: afterglow-config
+                  key: FORWARDED_ALLOW_IPS
             - name: REDIS_URL
               valueFrom:
                 configMapKeyRef:
@@ -67,26 +103,63 @@ spec:
                 secretKeyRef:
                   name: afterglow-secrets
                   key: SECRET_KEY
-            - name: GITLAB_OIDC_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: afterglow-secrets
-                  key: GITLAB_OIDC_CLIENT_SECRET
             - name: K3S_KUBECONFIG_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:
                   name: afterglow-secrets
                   key: K3S_KUBECONFIG_ENCRYPTION_KEY
+            - name: SERVICE_LUMEN_INGRESS_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: SERVICE_LUMEN_INGRESS_SECRET
+                  optional: true
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: afterglow-secrets
                   key: DATABASE_URL
+            - name: SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: SMTP_PASSWORD
+                  optional: true
+            - name: IMAP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: IMAP_PASSWORD
+                  optional: true
             - name: PROMETHEUS_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: afterglow-secrets
                   key: PROMETHEUS_PASSWORD
+            - name: MONITORING_INFRASTRUCTURE_TOPOLOGY_OBSERVERS
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: MONITORING_INFRASTRUCTURE_TOPOLOGY_OBSERVERS
+                  optional: true
+            - name: MONITORING_INFRASTRUCTURE_FABRIC__TARGETS
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: MONITORING_INFRASTRUCTURE_FABRIC__TARGETS
+                  optional: true
+            - name: TRAFFIC_ANALYTICS__HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: TRAFFIC_ANALYTICS__HMAC_KEY
+                  optional: true
+            - name: TRAFFIC_ANALYTICS__FRONTEND_INGEST_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: TRAFFIC_ANALYTICS__FRONTEND_INGEST_KEY
+                  optional: true
           volumeMounts:
             - name: afterglow-config-volume
               mountPath: /app/afterglow.conf

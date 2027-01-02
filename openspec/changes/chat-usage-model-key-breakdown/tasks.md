@@ -1,0 +1,7 @@
+- [x] Lumen 모델별 합계와 source/model/API key 시간 버킷 집계 제공
+- [x] Self/domain scope와 domain key-label masking 검증
+- [x] Afterglow 기간·버킷·그룹 필터와 모델·키 집계 표시 구현
+- [x] 모든 chat-settings locale에 사용량 신규 문구 추가
+- [x] Lumen·Afterglow API 문서와 architecture map 갱신
+- [x] Lumen/Afterglow targeted tests·i18n check 실행; svelte-check 진단 기록
+- [ ] 1365px 및 390px 브라우저 QA — local route redirects to login; authenticated session unavailable

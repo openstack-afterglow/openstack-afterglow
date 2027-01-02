@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { writable } from 'svelte/store';
 import type { StampedeStatus } from '$lib/types/k3s';
 
 const mocks = vi.hoisted(() => ({
 	apiGet: vi.fn(),
 	controller: {
+		tableState: () => ({ search: '', state: { sort: null, filters: {} } }),
+		projectId: 'resource-project',
 		cluster: { id: 'cluster-1', status: 'ACTIVE' },
 	},
 }));
@@ -85,8 +87,8 @@ describe('K3sStampedeTab', () => {
 		expect(await screen.findByText('gpu-workers')).toBeTruthy();
 		await waitFor(() => {
 			expect(mocks.apiGet.mock.calls).toEqual([
-				['/api/v1/k3s/clusters/cluster-1/stampede', 'test-token', 'test-project'],
-				['/api/v1/k3s/clusters/cluster-1/stampede/events?limit=100', 'test-token', 'test-project'],
+				['/api/v1/k3s/clusters/cluster-1/stampede', 'test-token', 'resource-project'],
+				['/api/v1/k3s/clusters/cluster-1/stampede/events?limit=100', 'test-token', 'resource-project'],
 			]);
 		});
 
@@ -122,5 +124,23 @@ describe('K3sStampedeTab', () => {
 		await Promise.resolve();
 
 		expect(mocks.apiGet).toHaveBeenCalledTimes(2);
+	});
+
+	it('shows events while status is pending and keeps them when a refresh fails', async () => {
+		let release!: (value: StampedeStatus) => void;
+		mocks.apiGet
+			.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }))
+			.mockResolvedValueOnce(stampedeEvents);
+		render(K3sStampedeTab);
+		expect(await screen.findByText('gpu_quota — ml/trainer')).toBeTruthy();
+		expect(screen.queryByText('gpu-workers')).toBeNull();
+		release(stampedeStatus);
+		expect(await screen.findByText('gpu-workers')).toBeTruthy();
+
+		mocks.apiGet.mockRejectedValue(new Error('offline'));
+		await fireEvent.click(screen.getByRole('button', { name: '새로고침' }));
+		await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+		expect(screen.getByText('gpu-workers')).toBeTruthy();
+		expect(screen.getByText('gpu_quota — ml/trainer')).toBeTruthy();
 	});
 });

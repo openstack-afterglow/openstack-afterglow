@@ -1,0 +1,3 @@
+- [x] Mobile timeline, filters, notice and help.
+- [x] Mobile booking sheet and compact device checklist.
+- [x] Localize, verify the affected paths, document and stamp the source. Full gate limitations are recorded in verification.md.

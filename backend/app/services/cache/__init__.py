@@ -74,6 +74,9 @@ class _Flight:
     task: asyncio.Task[Any] | None = None
     io: asyncio.Task[Any] | None = None
     valid: bool = True
+    refreshing: bool = False
+    # Set when the value outlives its freshness: the "<key>:fresh" marker is stored for this long.
+    fresh_ttl: int | None = None
 
 
 _inflight: dict[tuple[int, str], _Flight] = {}
@@ -150,9 +153,13 @@ async def _load_and_store(
 
     if flight.valid:
         try:
-            payload = json.dumps(_make_serializable(result))
+            payload = json.dumps(_make_serializable(result), ensure_ascii=False, separators=(",", ":"))
             flight.io = asyncio.create_task(backend.set(key, payload, ttl))
             await flight.io
+            if flight.fresh_ttl is not None and flight.valid:
+                # The marker is written last: a value without it is stale, never the reverse.
+                flight.io = asyncio.create_task(backend.set(_fresh_key(key), "1", flight.fresh_ttl))
+                await flight.io
         except Exception as e:
             metrics.increment("cache.error")
             logger.warning("캐시 쓰기 실패 (%s): %s", key, e)
@@ -201,6 +208,126 @@ def _track_flight(flight_key: tuple[int, str], flight: _Flight, task: asyncio.Ta
     task.add_done_callback(_clear_flight)
 
 
+@dataclass(frozen=True)
+class _StaleWhileRevalidate:
+    """A value outlives its freshness by ``stale_ttl``; ``background`` renews it without a caller."""
+
+    stale_ttl: int
+    background: Callable[[], Any]
+
+
+def _fresh_key(key: str) -> str:
+    return f"{key}:fresh"
+
+
+async def _is_fresh(backend: Cache, key: str) -> bool:
+    # A marker that cannot be read must not start a refresh storm against the origin.
+    try:
+        return await backend.get(_fresh_key(key)) is not None
+    except Exception as e:
+        metrics.increment("cache.error")
+        logger.warning("캐시 신선도 읽기 실패 (%s): %s", key, e)
+        return True
+
+
+def _start_background_refresh(
+    backend: Cache,
+    loop: asyncio.AbstractEventLoop,
+    flight_key: tuple[int, str],
+    key: str,
+    ttl: int,
+    swr: _StaleWhileRevalidate,
+) -> None:
+    """Renew a stale value once per process and key; an existing flight already is that renewal."""
+    if flight_key in _inflight:
+        metrics.increment("cache.coalesced")
+        return
+    flight = _Flight(backend, key, fresh_ttl=ttl)
+    task = loop.create_task(_load_and_store(backend, key, ttl + swr.stale_ttl, swr.background, flight))
+    _track_flight(flight_key, flight, task)
+    metrics.increment("cache.background_refresh")
+
+    def _report(done: asyncio.Task[Any]) -> None:
+        if done.cancelled():
+            return
+        error = done.exception()
+        if error is not None:
+            metrics.increment("cache.background_error")
+            logger.warning("캐시 백그라운드 갱신 실패 (%s)", key, exc_info=error)
+
+    task.add_done_callback(_report)
+
+
+async def _cached_call(
+    key: str,
+    ttl: int,
+    fn: Callable[[], Any],
+    *,
+    refresh: bool,
+    enabled: bool,
+    swr: _StaleWhileRevalidate | None,
+) -> Any:
+    if not enabled:
+        metrics.increment("cache.disabled")
+        if asyncio.iscoroutinefunction(fn):
+            return await fn()
+        return await asyncio.to_thread(fn)
+
+    backend = _get_backend()
+    loop = asyncio.get_running_loop()
+    flight_key = (id(loop), key)
+    stored_ttl = ttl + swr.stale_ttl if swr is not None else ttl
+    fresh_ttl = ttl if swr is not None else None
+
+    if refresh:
+        flight = _inflight.get(flight_key)
+        if flight is not None and flight.refreshing and flight.task is not None and not flight.task.done():
+            metrics.increment("cache.coalesced")
+            return await asyncio.shield(flight.task)
+        flight = flight or _Flight(backend, key)
+        flight.refreshing = True
+        flight.fresh_ttl = fresh_ttl
+        task = loop.create_task(_refresh_after(backend, key, stored_ttl, fn, flight.task, flight))
+        _track_flight(flight_key, flight, task)
+        return await asyncio.shield(task)
+
+    # 1) 캐시 hit 시도
+    try:
+        cached = await backend.get(key)
+        if cached is not None:
+            try:
+                value = json.loads(cached)
+            except (TypeError, ValueError) as e:
+                # 손상된 캐시: 메트릭만 올리고 fn 으로 폴백
+                metrics.increment("cache.error")
+                logger.warning("캐시 JSON 디코드 실패 (%s): %s", key, e)
+            else:
+                if swr is None or await _is_fresh(backend, key):
+                    metrics.increment("cache.hit")
+                else:
+                    # Past its freshness but inside the grace period: answer now, renew behind the caller.
+                    metrics.increment("cache.stale")
+                    _start_background_refresh(backend, loop, flight_key, key, ttl, swr)
+                return value
+    except Exception as e:
+        metrics.increment("cache.error")
+        logger.warning("캐시 읽기 실패 (%s): %s", key, e)
+
+    # 2) 캐시 미스 — 같은 프로세스/이벤트 루프의 동일 키 조회를 single-flight로 합친다.
+    # Redis cache가 동시에 만료될 때 Keystone/OpenStack origin 호출이 요청 수만큼
+    # 증폭되지 않도록 하되, 한 호출자의 취소가 공유 origin 작업을 취소하지 않게 한다.
+    flight = _inflight.get(flight_key)
+    if flight is None:
+        flight = _Flight(backend, key, fresh_ttl=fresh_ttl)
+        task = loop.create_task(_load_and_store(backend, key, stored_ttl, fn, flight))
+        _track_flight(flight_key, flight, task)
+    else:
+        metrics.increment("cache.coalesced")
+        task = flight.task
+
+    return await asyncio.shield(task)
+
+
 async def cached_call(
     key: str,
     ttl: int,
@@ -213,54 +340,39 @@ async def cached_call(
 
     fn 이 동기 함수인 경우 asyncio.to_thread 로 실행한다.
     Redis 연결 실패 시 캐시 없이 fn 을 직접 실행한다 (silent fail).
-    refresh=True 이면 진행 중인 동일 key 작업 뒤에 fn 을 강제 실행하고 새 값을 최종 저장한다.
+    refresh=True 는 이전 일반 miss 뒤 한 번 강제 재조회하며 동시 refresh는 그 작업을 공유한다.
     enabled=False 이면 캐시 read/write 를 모두 건너뛰고 fn 만 실행한다
     (인프라 캐시 — 토큰 검증, prewarm 등은 enabled 를 생략해 기본 True 유지).
     """
-    if not enabled:
-        metrics.increment("cache.disabled")
-        if asyncio.iscoroutinefunction(fn):
-            return await fn()
-        return await asyncio.to_thread(fn)
+    return await _cached_call(key, ttl, fn, refresh=refresh, enabled=enabled, swr=None)
 
-    backend = _get_backend()
-    loop = asyncio.get_running_loop()
-    flight_key = (id(loop), key)
 
-    if refresh:
-        flight = _inflight.get(flight_key) or _Flight(backend, key)
-        task = loop.create_task(_refresh_after(backend, key, ttl, fn, flight.task, flight))
-        _track_flight(flight_key, flight, task)
-        return await asyncio.shield(task)
+async def cached_call_stale_while_revalidate(
+    key: str,
+    ttl: int,
+    fn: Callable[[], Any],
+    *,
+    background: Callable[[], Any],
+    stale_ttl: int,
+    refresh: bool = False,
+    enabled: bool = True,
+) -> Any:
+    """``cached_call`` whose value is served for ``stale_ttl`` more seconds while it is renewed.
 
-    # 1) 캐시 hit 시도
-    try:
-        cached = await backend.get(key)
-        if cached is not None:
-            metrics.increment("cache.hit")
-            try:
-                return json.loads(cached)
-            except (TypeError, ValueError) as e:
-                # 손상된 캐시: 메트릭만 올리고 fn 으로 폴백
-                metrics.increment("cache.error")
-                logger.warning("캐시 JSON 디코드 실패 (%s): %s", key, e)
-    except Exception as e:
-        metrics.increment("cache.error")
-        logger.warning("캐시 읽기 실패 (%s): %s", key, e)
-
-    # 2) 캐시 미스 — 같은 프로세스/이벤트 루프의 동일 키 조회를 single-flight로 합친다.
-    # Redis cache가 동시에 만료될 때 Keystone/OpenStack origin 호출이 요청 수만큼
-    # 증폭되지 않도록 하되, 한 호출자의 취소가 공유 origin 작업을 취소하지 않게 한다.
-    flight = _inflight.get(flight_key)
-    if flight is None:
-        flight = _Flight(backend, key)
-        task = loop.create_task(_load_and_store(backend, key, ttl, fn, flight))
-        _track_flight(flight_key, flight, task)
-    else:
-        metrics.increment("cache.coalesced")
-        task = flight.task
-
-    return await asyncio.shield(task)
+    Only for snapshots that every caller shares, whose origin is slow and that tolerate
+    ``ttl + stale_ttl`` seconds of age. After ``ttl`` the stored value is returned at once and one
+    process-local ``background`` call renews it; ``background`` must obtain its own provider
+    connection because the caller's is closed when its request ends. A miss, ``refresh=True`` and
+    ``invalidate()`` behave as in ``cached_call``: nothing stale is served afterwards.
+    """
+    return await _cached_call(
+        key,
+        ttl,
+        fn,
+        refresh=refresh,
+        enabled=enabled,
+        swr=_StaleWhileRevalidate(stale_ttl=stale_ttl, background=background),
+    )
 
 
 async def invalidate(pattern: str) -> None:
@@ -328,7 +440,7 @@ async def write_through(key: str, ttl: int, value: Any) -> None:
     """
     backend = _get_backend()
     try:
-        payload = json.dumps(_make_serializable(value))
+        payload = json.dumps(_make_serializable(value), ensure_ascii=False, separators=(",", ":"))
         await backend.set(key, payload, ttl)
         metrics.increment("cache.write_through")
     except Exception as e:
@@ -390,7 +502,7 @@ async def patch_list(
                 serialized = _make_serializable(update)
                 items = [serialized if matcher(item) else item for item in items]
 
-        payload = json.dumps(items)
+        payload = json.dumps(items, ensure_ascii=False, separators=(",", ":"))
         await backend.set(key, payload, ttl)
         metrics.increment("cache.patch_list")
     except Exception as e:

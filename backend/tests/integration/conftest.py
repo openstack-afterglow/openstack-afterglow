@@ -24,8 +24,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Cookies
 
+from app.api.identity.auth import REFRESH_COOKIE
 from app.config import get_settings
 
 # 환경변수는 루트 tests/conftest.py에서 설정됨
@@ -82,6 +83,11 @@ class RedactedCredentials(RedactedMapping):
     """Credential-specific redacted mapping."""
 
 
+def password_login_payload(credentials: dict[str, str]) -> RedactedCredentials:
+    """Project native SDK credentials onto the domain-free browser login API."""
+    return RedactedCredentials({key: credentials[key] for key in ("username", "password")})
+
+
 class RedactedSecret(str):
     """String-compatible secret value with a traceback-safe representation."""
 
@@ -101,6 +107,7 @@ class IntegrationAuthSession:
     credentials: dict[str, str]
     label: str
     token_data: dict[str, Any] | None = None
+    _cookies: Cookies = field(default_factory=Cookies)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def __repr__(self) -> str:
@@ -121,24 +128,79 @@ class IntegrationAuthSession:
             return RedactedMapping(self.token_data)
 
     async def _login_locked(self) -> None:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            resp = await ac.post("/api/v1/auth/login", json=self.credentials)
-        assert resp.status_code == 200, f"{self.label} 로그인 실패 (HTTP {resp.status_code})"
-        self.token_data = resp.json()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as ac:
+            resp = await ac.post("/api/v1/auth/login", json=password_login_payload(self.credentials))
+            assert resp.status_code == 200, f"{self.label} 로그인 실패 (HTTP {resp.status_code})"
+            data = resp.json()
+            assert data["identity_domain_name"] == "Accounts", "Live human credentials must belong to native Accounts"
+            # Native project/domain settings remain explicit live-test workspace
+            # targets, never password-login authority or a fallback on failure.
+            if self.credentials.get("project_name"):
+                headers = {"Authorization": f"Bearer {data['token']}"}
+                domains = await ac.get("/api/v1/auth/domains", headers=headers)
+                assert domains.status_code == 200, f"{self.label} domain directory failed (HTTP {domains.status_code})"
+                matches = [
+                    domain
+                    for domain in domains.json()
+                    if self.credentials["domain_name"] in (domain["id"], domain["name"])
+                ]
+                assert len(matches) == 1, f"{self.label} requires one accessible configured workspace domain"
+                domain_id = matches[0]["id"]
+                workspace = await ac.get("/api/v1/auth/workspaces", params={"domain_id": domain_id}, headers=headers)
+                assert workspace.status_code == 200, (
+                    f"{self.label} workspace directory failed (HTTP {workspace.status_code})"
+                )
+                assert workspace.json()["domain"]["id"] == domain_id
+                projects = [
+                    project
+                    for project in workspace.json()["projects"]
+                    if project["name"] == self.credentials["project_name"]
+                ]
+                assert len(projects) == 1, f"{self.label} requires one accessible configured workspace project"
+                selected = await ac.post(
+                    "/api/v1/auth/token/workspace",
+                    json={"domain_id": domain_id, "project_id": projects[0]["id"]},
+                    headers=headers,
+                )
+                assert selected.status_code == 200, (
+                    f"{self.label} workspace selection failed (HTTP {selected.status_code})"
+                )
+                scoped = selected.json()
+                assert (scoped["domain_id"], scoped["project_id"]) == (domain_id, projects[0]["id"])
+                assert (scoped["user_id"], scoped["identity_domain_id"]) == (
+                    data["user_id"],
+                    data["identity_domain_id"],
+                )
+                # Workspace selection can preserve a system administrator's
+                # original native connection scope. Core OpenStack live tests
+                # require an actual user project token, not logical authority.
+                native = await ac.post(
+                    "/api/v1/auth/token/project",
+                    json={"project_id": projects[0]["id"]},
+                    headers={"Authorization": f"Bearer {scoped['token']}"},
+                )
+                assert native.status_code == 200, (
+                    f"{self.label} native project rescope failed (HTTP {native.status_code})"
+                )
+                data = native.json()
+                assert (data["domain_id"], data["project_id"]) == (domain_id, projects[0]["id"])
+                assert (data["user_id"], data["identity_domain_id"]) == (
+                    scoped["user_id"],
+                    scoped["identity_domain_id"],
+                )
+            self._cookies = ac.cookies
+            self.token_data = data
 
     async def _refresh_locked(self) -> bool:
-        if not self.token_data or not self.token_data.get("refresh_token"):
+        if REFRESH_COOKIE not in self._cookies:
             return False
 
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            resp = await ac.post(
-                "/api/v1/auth/refresh",
-                json={"refresh_token": self.token_data["refresh_token"]},
-            )
-        if resp.status_code != 200:
-            return False
-
-        self.token_data = resp.json()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test", cookies=self._cookies) as ac:
+            resp = await ac.post("/api/v1/auth/refresh")
+            if resp.status_code != 200:
+                return False
+            self._cookies = ac.cookies
+            self.token_data = resp.json()
         return True
 
 
@@ -471,6 +533,30 @@ async def anon_client():
         timeout=30,
     ) as ac:
         yield ac
+
+
+async def _caller_domain_id(client):
+    """Resolve the caller's authoritative domain ID, not a display name."""
+    response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 200, response.text
+    domain_id = response.json()["domain_id"]
+    assert isinstance(domain_id, str) and domain_id
+    return domain_id
+
+
+@pytest.fixture(scope="session")
+async def selected_domain_id(client):
+    return await _caller_domain_id(client)
+
+
+@pytest.fixture(scope="session")
+async def regular_user_domain_id(user_client):
+    return await _caller_domain_id(user_client)
+
+
+@pytest.fixture(scope="session")
+async def admin_user_domain_id(admin_user_client):
+    return await _caller_domain_id(admin_user_client)
 
 
 # ---------------------------------------------------------------------------

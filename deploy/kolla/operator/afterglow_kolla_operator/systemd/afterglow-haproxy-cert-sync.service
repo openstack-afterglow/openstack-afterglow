@@ -1,0 +1,11 @@
+[Unit]
+Description=Push the renewed external TLS certificate to Kolla HAProxy (graceful reload)
+Documentation=file:///etc/kolla/.venv/share/afterglow/kolla/operator/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/etc/kolla/.venv/bin/python /usr/local/libexec/afterglow/haproxy_cert_sync.py
+TimeoutStartSec=15min
+UMask=0077

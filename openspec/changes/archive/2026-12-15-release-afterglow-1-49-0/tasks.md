@@ -1,0 +1,6 @@
+- [x] Unified voice-model picker and kind-driven workspace in `AudioStudio.svelte`.
+- [x] `RealtimeVoice` controlled by the studio's selected model.
+- [x] i18n keys in 9 locales; obsolete keys removed.
+- [x] Vitest: AudioStudio and RealtimeVoice suites updated (one picker, lock while recording, legacy query, empty-kind fallback, model change).
+- [x] DESIGN.md, ARCHITECTURE.md, CHANGELOG, version.
+- [x] `npm run test:gate`; production UI check after rollout.

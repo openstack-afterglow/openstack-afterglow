@@ -2,7 +2,6 @@
 
 _ROUTERS = {
     "clusters_router": ".clusters",
-    "containers_router": ".containers",
 }
 
 

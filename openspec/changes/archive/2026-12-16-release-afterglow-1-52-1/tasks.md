@@ -1,0 +1,5 @@
+- [x] Warm opt-in for bundle sections; ChatPanel warms agents/workspaces.
+- [x] Fence chat run create/cancel.
+- [x] Vitest for both.
+- [x] ARCHITECTURE, CHANGELOG, version.
+- [x] `npm run test:gate`; rollout.

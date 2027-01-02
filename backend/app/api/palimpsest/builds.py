@@ -23,7 +23,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.api.deps import get_os_conn, require_admin
+from app.api.deps import get_os_conn, get_token_info, require_admin
 from app.api.union.layer_ops import DockerfileConsumerRequest
 from app.services.dockerfile_import import (
     DockerfileImportError,
@@ -171,8 +171,12 @@ def _fetch_public_dockerfile(url: str) -> bytes:
 async def build_from_inline_dockerfile(
     req: InlineDockerfileBuildRequest,
     conn=Depends(get_os_conn),
+    principal: dict = Depends(get_token_info),
 ) -> dict[str, Any]:
     """Build or reuse a Dockerfile chain and optionally launch its SSH VM."""
+    if req.consumer is not None:
+        req.consumer.require_immediate_transport()
+
     try:
         plan = await prepare_inline_dockerfile_import(
             conn,
@@ -187,7 +191,9 @@ async def build_from_inline_dockerfile(
 
     try:
         consumer_spec = (
-            await prepare_import_consumer(conn, req.consumer, profile_name=plan.profile_name) if req.consumer else None
+            await prepare_import_consumer(conn, req.consumer, profile_name=plan.profile_name, principal=principal)
+            if req.consumer
+            else None
         )
     except (DockerfileImportError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

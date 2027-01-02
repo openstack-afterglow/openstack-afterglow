@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { siteConfig } from '$lib/config/site';
 	import { resolveLandingLogoPath } from '$lib/config/brandAssets';
 	import { resolvedTheme } from '$lib/stores/theme';
@@ -12,7 +12,7 @@
 	onMount(() => {
 		themeReady = true;
 	});
-	const consoleHref = $derived($page.data.mockup?.active ? $page.data.mockup.homePath : ($isLoggedIn ? ($auth.projectId ? '/dashboard' : '/select-project') : '/login'));
+	const consoleHref = $derived(page.data.mockup?.active ? page.data.mockup.homePath : ($isLoggedIn ? ($auth.projectId ? '/dashboard' : '/select-project') : '/login'));
 	const landingLogoPath = $derived(resolveLandingLogoPath($siteConfig, themeReady ? $resolvedTheme : 'dark'));
 </script>
 

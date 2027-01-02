@@ -7,7 +7,7 @@ import hmac
 import json
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Literal
 from uuid import uuid4
@@ -16,14 +16,30 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.database import get_session_factory
-from app.models.mcp_authority import McpLumenSelection, McpToolInvocation
-from app.services.mcp_control_plane.authentication import McpPrincipal
-from app.services.mcp_control_plane.authority import McpAuthorityError, _as_utc, _lock_grant, _now, lock_owner
+from app.models.mcp_authority import McpToolInvocation
+from app.services.mcp_control_plane.authentication import McpAuthenticationError, McpPrincipal, lock_principal_grant
+from app.services.mcp_control_plane.authority import (
+    MCP_WRITE_OPERATIONS,
+    McpAuthorityError,
+    McpGrantStateError,
+    _as_utc,
+    _now,
+    grant_is_expired,
+    lock_owner,
+)
 from app.services.mcp_control_plane.registry import REGISTRY_VERSION, RegistryEntry
 
 
 class McpInvocationError(RuntimeError):
     """The ledger is unavailable or a call cannot cross its durable boundary."""
+
+
+class McpMutationAuthorizationDenied(McpInvocationError):
+    """Authority definitively denied before the durable send boundary changed."""
+
+
+class McpMutationPreDispatchExpired(McpInvocationError):
+    """A never-authorized expired claim was durably committed as failed."""
 
 
 _IDEMPOTENCY_KEY_RE = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
@@ -64,6 +80,15 @@ def canonical_arguments_hash(arguments: object) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
+def canonical_target_arguments(principal: McpPrincipal, arguments: object) -> dict:
+    if not isinstance(arguments, dict):
+        raise McpInvocationError("MCP domain arguments must be an object")
+    supplied = arguments.get("project_id")
+    if supplied is not None and supplied != principal.project_id:
+        raise McpInvocationError("MCP argument target differs from the authorized project")
+    return {**arguments, "project_id": principal.project_id}
+
+
 def validate_idempotency_key(value: object) -> str:
     if not isinstance(value, str) or not _IDEMPOTENCY_KEY_RE.fullmatch(value):
         raise McpInvocationError("MCP mutation idempotency_key is invalid")
@@ -73,29 +98,11 @@ def validate_idempotency_key(value: object) -> str:
 def _validate_active_write_grant(grant, principal: McpPrincipal) -> None:
     if (
         grant.status != "active"
-        or _as_utc(grant.expires_at) <= _now()
+        or grant_is_expired(grant)
         or grant.credential_epoch != principal.credential_epoch
         or "mcp:write" not in principal.scopes
     ):
         raise McpInvocationError("MCP grant changed before mutation dispatch")
-
-
-async def _validate_lumen_selection(session, principal: McpPrincipal, *, owner_lock, source: str) -> None:
-    if source != "lumen":
-        return
-    selection = await session.get(
-        McpLumenSelection,
-        {"owner_user_id": principal.user_id, "owner_project_id": principal.project_id},
-        with_for_update=True,
-    )
-    if (
-        principal.source != "lumen"
-        or principal.selection_generation is None
-        or selection is None
-        or selection.grant_id != principal.grant_id
-        or owner_lock.lumen_selection_generation != principal.selection_generation
-    ):
-        raise McpInvocationError("Lumen delegated MCP selection changed before dispatch")
 
 
 def _decode_replay_result(row: McpToolInvocation) -> dict:
@@ -118,26 +125,47 @@ async def claim_mutation(
     idempotency_key: object,
     source: Literal["mcp", "lumen"] = "mcp",
 ) -> MutationClaim:
+    """Observe only a committed claim; never rebind a replayed invocation."""
+    claim = await _claim_mutation(
+        principal, entry=entry, arguments=arguments, idempotency_key=idempotency_key, source=source
+    )
+    if claim.state == "claimed":
+        from app.services.experience_context import (
+            bind_experience_operation,
+            capture_experience_context,
+            emit_experience,
+        )
+
+        context = capture_experience_context(feature="mcp", action="submit", component="page")
+        if context is not None:
+            context = {**context, "actor": {"user_id": principal.user_id, "project_id": principal.anchor_project_id}}
+        await bind_experience_operation(context, "mcp_invocation", claim.invocation_id)
+        await emit_experience(
+            context, "operation.accepted", stage="mcp.admission", status="accepted", operation_id=claim.invocation_id
+        )
+    return claim
+
+
+async def _claim_mutation(
+    principal: McpPrincipal,
+    *,
+    entry: RegistryEntry,
+    arguments: object,
+    idempotency_key: object,
+    source: Literal["mcp", "lumen"] = "mcp",
+) -> MutationClaim:
     """Claim one key under the grant lock; all stale claims become non-retryable."""
     invocation_source = _invocation_source(source)
     if entry.effect != "external_mutation":
         raise McpInvocationError("MCP entry is not a mutation")
     key = validate_idempotency_key(idempotency_key)
-    arguments_hash = canonical_arguments_hash(arguments)
+    arguments_hash = canonical_arguments_hash(canonical_target_arguments(principal, arguments))
     now = _now()
     try:
         async with _factory()() as session, session.begin():
-            owner_lock = await lock_owner(
-                session, owner_user_id=principal.user_id, owner_project_id=principal.project_id
-            )
-            grant = await _lock_grant(
-                session,
-                grant_id=principal.grant_id,
-                owner_user_id=principal.user_id,
-                owner_project_id=principal.project_id,
-            )
+            checked = replace(principal, oauth_admitted_invocation_id=None)
+            grant = await lock_principal_grant(session, checked, operation=entry.operation)
             _validate_active_write_grant(grant, principal)
-            await _validate_lumen_selection(session, principal, owner_lock=owner_lock, source=invocation_source)
             existing = await session.scalar(
                 select(McpToolInvocation)
                 .where(
@@ -149,6 +177,23 @@ async def claim_mutation(
                 .with_for_update()
             )
             if existing is None:
+                # A different key must not turn an unresolved identical operation
+                # into a second provider dispatch. The grant lock serializes claims.
+                unresolved = await session.scalar(
+                    select(McpToolInvocation)
+                    .where(
+                        McpToolInvocation.grant_id == principal.grant_id,
+                        McpToolInvocation.source == invocation_source,
+                        McpToolInvocation.tool_name == entry.name,
+                        McpToolInvocation.arguments_hash == arguments_hash,
+                        McpToolInvocation.idempotency_key.is_not(None),
+                        McpToolInvocation.status.in_(("claimed", "dispatch_authorized", "unknown")),
+                    )
+                    .limit(1)
+                    .with_for_update()
+                )
+                if unresolved is not None:
+                    raise McpInvocationError("MCP mutation has an unresolved outcome; do not retry with a new key")
                 invocation_id = str(uuid4())
                 session.add(
                     McpToolInvocation(
@@ -202,7 +247,7 @@ async def fail_pre_dispatch(
     invocation_source = _invocation_source(source)
     try:
         async with _factory()() as session, session.begin():
-            await lock_owner(session, owner_user_id=principal.user_id, owner_project_id=principal.project_id)
+            await lock_owner(session, owner_user_id=principal.user_id, owner_project_id=principal.anchor_project_id)
             invocation = await session.scalar(
                 select(McpToolInvocation)
                 .where(
@@ -224,24 +269,26 @@ async def fail_pre_dispatch(
 
 
 async def authorize_mutation_dispatch(
-    principal: McpPrincipal, *, invocation_id: str, source: Literal["mcp", "lumen"] = "mcp"
-) -> None:
-    """Cross the no-retry send boundary only while the current grant remains valid."""
+    principal: McpPrincipal,
+    *,
+    invocation_id: str,
+    operation: str,
+    source: Literal["mcp", "lumen"] = "mcp",
+) -> McpPrincipal:
+    """Cross the no-retry send boundary only while the current grant still allows ``operation``."""
     invocation_source = _invocation_source(source)
-    now = _now()
+    if operation not in MCP_WRITE_OPERATIONS:
+        raise McpInvocationError("MCP mutation operation is invalid")
+    expired_before_dispatch = False
     try:
         async with _factory()() as session, session.begin():
-            owner_lock = await lock_owner(
-                session, owner_user_id=principal.user_id, owner_project_id=principal.project_id
-            )
-            grant = await _lock_grant(
-                session,
-                grant_id=principal.grant_id,
-                owner_user_id=principal.user_id,
-                owner_project_id=principal.project_id,
-            )
-            _validate_active_write_grant(grant, principal)
-            await _validate_lumen_selection(session, principal, owner_lock=owner_lock, source=invocation_source)
+            try:
+                # An earlier admission receipt cannot authorize a new send.
+                checked = replace(principal, oauth_admitted_invocation_id=None)
+                grant = await lock_principal_grant(session, checked, operation=operation)
+                _validate_active_write_grant(grant, checked)
+            except (McpAuthenticationError, McpGrantStateError, McpInvocationError) as exc:
+                raise McpMutationAuthorizationDenied("MCP mutation authority denied before authorization") from exc
             invocation = await session.scalar(
                 select(McpToolInvocation)
                 .where(
@@ -251,20 +298,31 @@ async def authorize_mutation_dispatch(
                 )
                 .with_for_update()
             )
+            now = _now()
             if (
                 invocation is None
                 or invocation.status != "claimed"
-                or invocation.lease_expires_at is None
-                or _as_utc(invocation.lease_expires_at) <= now
+                or invocation.sent_at is not None
+                or invocation.dispatch_authorized_at is not None
             ):
-                if invocation is not None and invocation.status == "claimed":
-                    invocation.status = "unknown"
-                    invocation.lease_expires_at = None
                 raise McpInvocationError("MCP mutation is no longer dispatchable")
-            invocation.status = "dispatch_authorized"
-            invocation.dispatch_authorized_at = now
-            invocation.lease_expires_at = mutation_lease_expiry()
-            invocation.sent_at = now
+            if invocation.lease_expires_at is None or _as_utc(invocation.lease_expires_at) <= now:
+                invocation.status = "failed"
+                invocation.lease_expires_at = None
+                invocation.error = "MCP mutation preview lease expired before dispatch authorization"
+                expired_before_dispatch = True
+            else:
+                invocation.status = "dispatch_authorized"
+                invocation.dispatch_authorized_at = now
+                invocation.lease_expires_at = mutation_lease_expiry()
+                invocation.sent_at = now
+        # Raise only after the transaction commits. A failed/ambiguous commit
+        # must not masquerade as proof that the terminal record was persisted.
+        if expired_before_dispatch:
+            raise McpMutationPreDispatchExpired("MCP mutation expired before dispatch authorization")
+        return (
+            replace(principal, oauth_admitted_invocation_id=invocation_id) if principal.source == "oauth" else principal
+        )
     except (McpAuthorityError, McpInvocationError):
         raise
     except Exception as exc:
@@ -295,7 +353,7 @@ async def complete_mutation(
             raise McpInvocationError("MCP mutation result exceeds the replay limit")
     try:
         async with _factory()() as session, session.begin():
-            await lock_owner(session, owner_user_id=principal.user_id, owner_project_id=principal.project_id)
+            await lock_owner(session, owner_user_id=principal.user_id, owner_project_id=principal.anchor_project_id)
             invocation = await session.scalar(
                 select(McpToolInvocation)
                 .where(
@@ -318,6 +376,19 @@ async def complete_mutation(
         raise
     except Exception as exc:
         raise McpInvocationError("MCP mutation completion is unavailable") from exc
+    from app.services.experience_context import capture_experience_context, emit_experience
+
+    context = capture_experience_context(feature="mcp", action="submit", component="page")
+    if context is not None:
+        context = {**context, "actor": {"user_id": principal.user_id, "project_id": principal.anchor_project_id}}
+    await emit_experience(
+        context,
+        "stage.completed",
+        stage="mcp.dispatch",
+        status="accepted" if result is not None else "outcome_unknown",
+        operation_id=invocation_id,
+        reason=None if result is not None else "unknown",
+    )
 
 
 def _factory() -> async_sessionmaker:
@@ -341,34 +412,35 @@ async def record_read_invocation(
     if entry.effect != "read" or status not in {"succeeded", "failed"}:
         raise McpInvocationError("read invocation audit state is invalid")
     now = _now()
+    invocation_id = str(uuid4())
     try:
         async with _factory()() as session, session.begin():
-            owner_lock = await lock_owner(
-                session, owner_user_id=principal.user_id, owner_project_id=principal.project_id
-            )
-            grant = await _lock_grant(
-                session,
-                grant_id=principal.grant_id,
-                owner_user_id=principal.user_id,
-                owner_project_id=principal.project_id,
-            )
-            if grant.status != "active" or grant.credential_epoch != principal.credential_epoch:
-                raise McpInvocationError("MCP grant changed before invocation audit")
-            await _validate_lumen_selection(session, principal, owner_lock=owner_lock, source=invocation_source)
+            await lock_principal_grant(session, principal)
             session.add(
                 McpToolInvocation(
-                    id=str(uuid4()),
+                    id=invocation_id,
                     grant_id=principal.grant_id,
                     source=invocation_source,
                     tool_name=entry.name,
                     idempotency_key=None,
-                    arguments_hash=canonical_arguments_hash(arguments),
+                    arguments_hash=canonical_arguments_hash(canonical_target_arguments(principal, arguments)),
                     registry_version=REGISTRY_VERSION,
                     status=status,
                     error=(error or "")[:1024] or None,
                     created_at=now,
                 )
             )
+        from app.services.experience_context import (
+            bind_experience_operation,
+            capture_experience_context,
+            emit_experience,
+        )
+
+        context = capture_experience_context(feature="mcp", action="inspect", component="page")
+        if context is not None:
+            context = {**context, "actor": {"user_id": principal.user_id, "project_id": principal.anchor_project_id}}
+        await bind_experience_operation(context, "mcp_invocation", invocation_id)
+        await emit_experience(context, "stage.completed", stage="readback", status=status, operation_id=invocation_id)
     except (McpAuthorityError, McpInvocationError):
         raise
     except Exception as exc:

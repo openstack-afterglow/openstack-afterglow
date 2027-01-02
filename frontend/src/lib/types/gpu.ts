@@ -54,6 +54,10 @@ export interface GpuCatalogDevice {
 }
 
 export interface GpuResponse {
+	/** When the backend read Placement; the response may be served from cache. */
+	collected_at?: string;
+	/** Hosts whose inventory could not be read: their GPU count is unknown, not zero. */
+	unread_hosts?: string[];
 	hosts: GpuHost[];
 	aggregated_hosts: AggregatedHost[];
 	summary: {

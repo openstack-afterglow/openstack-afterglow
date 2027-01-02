@@ -1,92 +1,54 @@
 <script lang="ts">
+	import AnimatedNumber from '../ui/AnimatedNumber.svelte';
+	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t } from '$lib/i18n/ns/volume';
-	import type { Snapshot, Volume } from '$lib/types/volume';
+	import type { Snapshot, Volume, VolumeBackup } from '$lib/types/volume';
 
 	interface QuotaItem { limit: number; in_use: number; }
 	interface VolumeQuotas { storage: { volumes: QuotaItem; gigabytes: QuotaItem; }; }
 
 	let {
 		volumes,
+		volumesKnown = true,
 		snapshots,
 		quotas,
 		showSnapshots = true,
+		snapshotsKnown = true,
+		backups = null,
+		backupsKnown = true,
 	}: {
 		volumes: Volume[];
+		volumesKnown?: boolean;
 		snapshots: Snapshot[];
 		quotas: VolumeQuotas | null;
 		showSnapshots?: boolean;
+		snapshotsKnown?: boolean;
+		/** null hides the backup figures (page without a backup inventory). */
+		backups?: VolumeBackup[] | null;
+		backupsKnown?: boolean;
 	} = $props();
 
 	let totalGb = $derived(volumes.reduce((s, v) => s + v.size, 0));
 	let attachedCount = $derived(volumes.filter((v) => v.attachments.length > 0).length);
-	let recentSnapshots = $derived(
-		snapshots.filter((s) => {
-			if (!s.created_at) return false;
-			return Date.now() - new Date(s.created_at).getTime() < 86400000;
-		}),
-	);
+	// Cinder reports a snapshot/backup size as the source volume size, not the space it consumes.
+	let snapshotGb = $derived(snapshots.reduce((s, v) => s + v.size, 0));
+	let backupGb = $derived((backups ?? []).reduce((s, v) => s + v.size, 0));
+
+	const number = (value: number) => value.toLocaleString(intlLocale());
 </script>
 
-<div class={`grid ${showSnapshots ? 'grid-cols-3' : 'grid-cols-2'} gap-3.5 mb-5`}>
-	<!-- 총 할당 용량 -->
-	<div class="bg-surface-base border border-line rounded-lg p-5">
-		<div class="text-xs uppercase tracking-wider text-ink-2 font-medium mb-2">{t('summaryCards.allocatedStorage')}</div>
-		<div class="text-[26px] font-bold text-ink-0 leading-none mb-1">
-			{totalGb}
-			{#if quotas?.storage.gigabytes.limit && quotas.storage.gigabytes.limit > 0}
-				<span class="text-sm font-normal text-ink-2">/ {quotas.storage.gigabytes.limit} GB</span>
-			{:else if quotas?.storage.gigabytes.limit === -1}
-				<span class="text-sm font-normal text-ink-2">{t('summaryCards.unlimitedStorage')}</span>
-			{:else}
-				<span class="text-sm font-normal text-ink-2">GB</span>
-			{/if}
-		</div>
-		<div class="text-xs text-ink-2 mb-3">
-			{#if quotas?.storage.gigabytes.limit && quotas.storage.gigabytes.limit > 0}
-				{t('summaryCards.storageUsage', { percent: Math.round(totalGb / quotas.storage.gigabytes.limit * 100) })}
-			{:else}
-				&nbsp;
-			{/if}
-		</div>
-		<div class="h-1.5 bg-surface-sunken rounded-full overflow-hidden">
-			{#if quotas?.storage.gigabytes.limit && quotas.storage.gigabytes.limit > 0}
-				{@const vpct = totalGb / quotas.storage.gigabytes.limit * 100}
-				<div class="h-full rounded-full transition-all" style="width: {Math.min(100, Math.round(vpct))}%; background: {vpct >= 95 ? 'var(--gradient-usage-danger)' : vpct >= 80 ? 'var(--gradient-usage-warning)' : 'var(--gradient-usage)'}"></div>
-			{/if}
-		</div>
-	</div>
-	<!-- 볼륨 개수 -->
-	<div class="bg-surface-base border border-line rounded-lg p-5">
-		<div class="text-xs uppercase tracking-wider text-ink-2 font-medium mb-2">{t('summaryCards.volumes')}</div>
-		<div class="text-[26px] font-bold text-ink-0 leading-none mb-1">
-			{volumes.length}
-			{#if quotas?.storage.volumes.limit && quotas.storage.volumes.limit > 0}
-				<span class="text-sm font-normal text-ink-2">/ {quotas.storage.volumes.limit}</span>
-			{:else if quotas?.storage.volumes.limit === -1}
-				<span class="text-sm font-normal text-ink-2">{t('summaryCards.unlimitedVolumes')}</span>
-			{/if}
-		</div>
-		<div class="text-xs text-ink-2 mb-3">
-			{#if quotas?.storage.volumes.limit && quotas.storage.volumes.limit > 0}
-				{t('summaryCards.volumeUsage', { percent: Math.round(volumes.length / quotas.storage.volumes.limit * 100) })}
-			{:else}
-				&nbsp;
-			{/if}
-		</div>
-		<div class="h-1.5 bg-surface-sunken rounded-full overflow-hidden">
-			{#if quotas?.storage.volumes.limit && quotas.storage.volumes.limit > 0}
-				{@const cpct = volumes.length / quotas.storage.volumes.limit * 100}
-				<div class="h-full rounded-full transition-all" style="width: {Math.min(100, Math.round(cpct))}%; background: {cpct >= 95 ? 'var(--gradient-usage-danger)' : cpct >= 80 ? 'var(--gradient-usage-warning)' : 'var(--gradient-usage)'}"></div>
-			{/if}
-		</div>
-		<div class="text-xs text-ink-2 mt-2">{t('summaryCards.attachedCount', { count: attachedCount })}</div>
-	</div>
+<section class="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-surface-base px-4 py-3 text-sm" aria-label={t('page.provisioned')}>
+	<p class="text-ink-2">{t('page.provisioned')} <strong class="font-medium tabular-nums text-ink-0">{#if volumesKnown}<AnimatedNumber value={totalGb} format={number} /> GiB{:else}—{/if}</strong></p>
+	<p class="text-ink-2">{t('summaryCards.volumes')} <strong class="font-medium tabular-nums text-ink-0">{#if volumesKnown}<AnimatedNumber value={volumes.length} format={number} />{:else}—{/if}</strong></p>
+	<p class="text-ink-2">{#if volumesKnown}<AnimatedNumber value={attachedCount} format={(count) => t('summaryCards.attachedCount', { count })} />{:else}—{/if}</p>
+	<p class="text-ink-2">{t('page.storageLimit')} <strong class="font-medium tabular-nums text-ink-0">{#if quotas === null}—{:else if quotas.storage.gigabytes.limit === -1}{t('summaryCards.unlimitedStorage')}{:else}<AnimatedNumber value={quotas.storage.gigabytes.limit} format={number} /> GiB{/if}</strong></p>
 	{#if showSnapshots}
-		<!-- 스냅샷 -->
-		<div class="bg-surface-base border border-line rounded-lg p-5">
-			<div class="text-xs uppercase tracking-wider text-ink-2 font-medium mb-2">{t('summaryCards.snapshots')}</div>
-			<div class="text-[26px] font-bold text-ink-0 leading-none mb-1">{snapshots.length}</div>
-			<div class="text-xs text-ink-2">{t('summaryCards.recentSnapshots', { count: recentSnapshots.length })}</div>
-		</div>
+		<p class="text-ink-2">{t('summaryCards.snapshots')} <strong class="font-medium tabular-nums text-ink-0">{#if snapshotsKnown}<AnimatedNumber value={snapshots.length} format={number} />{:else}—{/if}</strong></p>
+		<p class="text-ink-2" title={t('summaryCards.capacityHelp')}>{t('summaryCards.snapshotCapacity')} <strong class="font-medium tabular-nums text-ink-0">{#if snapshotsKnown}<AnimatedNumber value={snapshotGb} format={number} /> GiB{:else}—{/if}</strong></p>
 	{/if}
-</div>
+	{#if backups !== null}
+		<p class="text-ink-2">{t('summaryCards.backups')} <strong class="font-medium tabular-nums text-ink-0">{#if backupsKnown}<AnimatedNumber value={backups.length} format={number} />{:else}—{/if}</strong></p>
+		<p class="text-ink-2" title={t('summaryCards.capacityHelp')}>{t('summaryCards.backupCapacity')} <strong class="font-medium tabular-nums text-ink-0">{#if backupsKnown}<AnimatedNumber value={backupGb} format={number} /> GiB{:else}—{/if}</strong></p>
+	{/if}
+</section>
+

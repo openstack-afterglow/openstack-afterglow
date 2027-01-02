@@ -1,0 +1,23 @@
+{
+	"hostProviders.label": "提供組織",
+	"hostProviders.platform": "プラットフォーム",
+	"hostProviders.unknown": "提供組織を確認できません",
+	"hostProviders.loading": "提供組織を読み込み中",
+	"hostProviders.summary": "提供組織別の状況",
+	"hostProviders.hosts": "ホスト {count} 台",
+	"hostProviders.gpus": "GPU {used}/{total}",
+	"hostProviders.gpusUnknown": "GPU を確認できません",
+	"hostProviders.external": "外部サーバー {servers} 台 (GPU {gpus} 基)",
+	"hostProviders.lastKnown": "以前の値",
+	"hostProviders.title": "機器の提供組織",
+	"hostProviders.help": "このホストを提供した組織を記録します。クォータ、配置、課金は変わりません。",
+	"hostProviders.select": "提供組織を選択",
+	"hostProviders.reason": "変更理由",
+	"hostProviders.reasonHelp": "任意です。変更履歴に残ります。",
+	"hostProviders.save": "提供組織を保存",
+	"hostProviders.saving": "保存中",
+	"hostProviders.saved": "提供組織を保存しました。",
+	"hostProviders.failed": "提供組織を保存できませんでした。",
+	"hostProviders.changedAt": "最終変更 {time}",
+	"hostProviders.domainsIncomplete": "一部の組織を読み込めなかったため、一覧が不完全な可能性があります。"
+}

@@ -22,8 +22,6 @@ router = APIRouter()
 class SiteServicesResponse(BaseModel):
     magnum: bool
     manila: bool
-    zun: bool
-    cloud_shell: bool
     k3s: bool
     trove: bool
     swift: bool
@@ -32,6 +30,7 @@ class SiteServicesResponse(BaseModel):
     chat: bool
     mcp: bool
     palimpsest: bool
+    network_traffic: bool = False
 
 
 class PublicSiteConfigResponse(BaseModel):
@@ -43,6 +42,9 @@ class PublicSiteConfigResponse(BaseModel):
     favicon_path: str
     services: SiteServicesResponse
     mcp_url: str = ""
+    experience_enabled: bool = False
+    lumen_installer_configured: bool = False
+    lumen_external_url: str = ""
 
 
 class BrandingSlotResponse(BaseModel):

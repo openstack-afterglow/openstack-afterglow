@@ -1,0 +1,119 @@
+---
+- name: Provision or verify two operator-managed Lumen PostgreSQL 16 standbys
+  hosts: lumen_postgres_standbys
+  gather_facts: false
+  become: true
+  strategy: linear
+  any_errors_fatal: true
+  tasks:
+    - name: Require the entire two-host inventory group
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - groups['lumen_postgres_standbys'] | length == 2
+          - (ansible_play_hosts_all | sort) == (groups['lumen_postgres_standbys'] | sort)
+        fail_msg: Select both and only the two hosts in lumen_postgres_standbys. Check mode is not supported.
+      run_once: true
+
+    - name: Require one primary specification shared by both targets
+      ansible.builtin.assert:
+        that:
+          - >-
+            (ansible_play_hosts_all | map('extract', hostvars, item) | list | unique(case_sensitive=true) | length) == 1
+        fail_msg: Supply the same primary endpoint, identity, inventory host, container, and image to both targets.
+      loop:
+        - lumen_standby_primary_host
+        - lumen_standby_primary_port
+        - lumen_standby_primary_system_id
+        - lumen_standby_primary_inventory_host
+        - lumen_standby_primary_container
+        - lumen_standby_primary_admin_user
+        - lumen_standby_primary_database
+        - lumen_standby_image
+      run_once: true
+
+    - name: Require an explicit primary Docker container on a distinct inventory host
+      ansible.builtin.assert:
+        that:
+          - lumen_standby_primary_inventory_host in groups['all']
+          - lumen_standby_primary_inventory_host not in groups['lumen_postgres_standbys']
+          - lumen_standby_primary_container is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')
+          - lumen_standby_primary_admin_user is match('^[a-z][a-z0-9_]{0,62}$')
+          - lumen_standby_primary_database is match('^[a-z][a-z0-9_]{0,62}$')
+          - (lumen_standby_primary_system_id | string) is match('^[1-9][0-9]{0,19}$')
+        fail_msg: Supply a distinct primary inventory host and valid Docker container, database, role, and system identifier.
+      run_once: true
+
+    - name: Read the standby machine identity
+      ansible.builtin.slurp:
+        src: /etc/machine-id
+      register: standby_machine_id
+      no_log: true
+
+    - name: Read the primary machine identity
+      ansible.builtin.slurp:
+        src: /etc/machine-id
+      delegate_to: "{{ lumen_standby_primary_inventory_host }}"
+      register: primary_machine_id
+      run_once: true
+      no_log: true
+
+    - name: Refuse duplicate machines and aliases to the primary
+      ansible.builtin.assert:
+        that:
+          - machine_ids | unique | length == 3
+          - machine_ids | select('match', '^[0-9a-f]{32}$') | list | length == 3
+        fail_msg: The primary and both standbys must be distinct Linux machines with valid machine IDs.
+      vars:
+        machine_ids: >-
+          {{ ((ansible_play_hosts_all | map('extract', hostvars, ['standby_machine_id', 'content']) | list)
+              + [primary_machine_id.content]) | map('b64decode') | map('trim') | list }}
+      run_once: true
+
+    - name: Read the expected primary recovery settings and require asynchronous replication
+      ansible.builtin.import_tasks: primary-guard.yml
+
+    - name: Freeze the primary recovery settings for this execution
+      ansible.builtin.set_fact:
+        lumen_standby_observed_primary: "{{ standby_primary_check.stdout }}"
+        lumen_standby_observed_settings: "{{ standby_primary_check.stdout_lines[0].split('|', 1)[1] }}"
+      run_once: true
+
+    - name: Validate both targets and authenticate to the exact primary before writing
+      lumen_postgres_standby:
+        phase: preflight
+        <<: &standby_inputs
+          primary_host: "{{ lumen_standby_primary_host | mandatory }}"
+          primary_port: "{{ lumen_standby_primary_port | mandatory }}"
+          primary_system_id: "{{ lumen_standby_primary_system_id | mandatory }}"
+          primary_settings: "{{ lumen_standby_observed_settings }}"
+          primary_admin_user: "{{ lumen_standby_primary_admin_user | mandatory }}"
+          primary_database: "{{ lumen_standby_primary_database | mandatory }}"
+          image: "{{ lumen_standby_image | mandatory }}"
+          credential_dir: "{{ lumen_standby_credential_dir | mandatory }}"
+          target: "{{ inventory_hostname }}"
+
+    - name: Require the primary recovery settings to remain unchanged before seeding
+      ansible.builtin.import_tasks: primary-guard.yml
+
+    - name: Clone only to an absent standby volume; leave new containers stopped
+      lumen_postgres_standby:
+        phase: seed
+        <<: *standby_inputs
+      register: standby_seed
+
+    - name: Confirm the primary is still asynchronous immediately before starting new standbys
+      ansible.builtin.import_tasks: primary-guard.yml
+
+    - name: Start and verify only replicas created by this execution
+      lumen_postgres_standby:
+        phase: start
+        creation_token: "{{ standby_seed.creation_token }}"
+        container_id: "{{ standby_seed.container_id }}"
+        <<: *standby_inputs
+      when: standby_seed.changed
+
+    - name: Verify both named receivers are streaming asynchronously over TLS from the primary
+      ansible.builtin.import_tasks: primary-guard.yml
+      vars:
+        lumen_standby_verify_receivers: true

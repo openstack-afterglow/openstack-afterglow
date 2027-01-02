@@ -119,9 +119,9 @@ Returns the details of a specific file storage. Verifies ownership.
 
 Creates a new Manila share. **Rate limit: 5/min**
 
-When `share_type`/`share_network_id` are omitted, the config file defaults apply. The default share type differs by protocol — `NFS` uses `os_manila_nfs_share_type`, otherwise `os_manila_share_type`.
+When `share_type` is omitted, the admin resource policy's default share type applies — `manila.nfs_share_type` for `NFS`, otherwise `manila.cephfs_share_type`. If that policy is not configured the request fails with `503 file_storage_share_type_policy_unconfigured`. An explicit `share_type` must be a tenant share type allowed by that protocol's policy, otherwise `422`.
 
-For NFS shares, `share_network_id` is sent to Manila only when the selected share type has `DHSS=True`. It is omitted for `DHSS=False`; if the share type's DHSS mode cannot be determined, creation fails before allocating a share.
+A share network is required only for NFS on a share type with `DHSS=True`; a missing or unusable `share_network_id` is then `422`. A `DHSS=False` NFS type (for example CephFS exported through NFS-Ganesha) is created without a share network and any supplied value is not sent to Manila. CephFS does not use a share network.
 
 **Request body** — `CreateFileStorageRequest`
 
@@ -140,12 +140,12 @@ For NFS shares, `share_network_id` is sent to Manila only when the selected shar
 |-------|------|----------|------------|-------------|
 | `name` | string | Yes | 1–255 chars | Share name |
 | `size_gb` | integer | Yes | 1–16384 | Size (GB) |
-| `share_type` | string | No | max 255 chars | Manila share type. Default: config file |
-| `share_network_id` | string | No | | Share network UUID. Default: config file |
+| `share_type` | string | No | max 255 chars | Manila share type ID or name. Default: per-protocol resource policy |
+| `share_network_id` | string | No | | Share network UUID. Required only for `DHSS=True` NFS types |
 | `metadata` | object | No | | Metadata |
 | `share_proto` | string | No | `CEPHFS` \| `NFS` | Protocol (default: `CEPHFS`) |
 
-**Response (201 Created)** — `FileStorageInfo` object
+**Response (201 Created)** — `FileStorageInfo` object. The mount paths (`export_locations`, `nfs_export_location`) are merged from the Manila sub-resource and included in the create response too.
 
 **Errors**
 
@@ -153,9 +153,10 @@ For NFS shares, `share_network_id` is sent to Manila only when the selected shar
 |--------|-------|
 | `4xx` | Manila API responded with 4xx (status code and message passed through) |
 | `409` | Manila polling error (error status, capabilities filter failure, etc. — failure reason exposed) |
-| `422` | Request body validation failure |
+| `422` | Request body validation failure, share type outside the protocol policy, missing or unusable share network for `DHSS=True` NFS |
 | `429` | Per-minute creation limit exceeded |
 | `502` | Manila API 5xx (external service failure) |
+| `503` | Default share type policy not configured when `share_type` is omitted (`file_storage_share_type_policy_unconfigured`) or the policy store is unavailable (`resource_policy_unavailable`) |
 | `500` | Other creation failure |
 
 ### DELETE /api/v1/file-storage/{file_storage_id}

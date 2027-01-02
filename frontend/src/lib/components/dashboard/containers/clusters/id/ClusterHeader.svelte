@@ -1,6 +1,5 @@
 <script lang="ts">
   import { t } from '$lib/i18n/ns/containers-shell';
-  import { goto } from '$app/navigation';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import type { Cluster } from '$lib/types/cluster';
   import type { AutoRefreshController } from '$lib/utils/autoRefresh.svelte';
@@ -19,10 +18,6 @@
     onDelete: () => void;
   } = $props();
 </script>
-
-<div class="flex items-center gap-3 mb-6">
-  <button onclick={() => goto('/dashboard/containers/clusters')} class="text-ink-2 hover:text-ink-0 transition-colors text-sm">{t('clusters.header.backToList')}</button>
-</div>
 
 <div class="flex items-start justify-between mb-4">
   <div>

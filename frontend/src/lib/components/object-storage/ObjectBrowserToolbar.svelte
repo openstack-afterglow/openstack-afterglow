@@ -1,7 +1,9 @@
 <script lang="ts">
+ import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { useObjectBrowser } from '$lib/stores/objectBrowser.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
-	import { ToggleGroup } from '$lib/components/ui';
+	import { Button, Field, ResourceToolbar, SelectInput, TextInput, ToggleGroup } from '$lib/components/ui';
 	import type { ObjectView } from '$lib/utils/objectViewPreference';
 	import { t } from '$lib/i18n/ns/object-storage';
 
@@ -9,85 +11,66 @@
 	interface Props { ar: ArState; onManualRefresh: () => void; }
 	let { ar, onManualRefresh }: Props = $props();
 
+	const componentId = $props.id();
 	const s = useObjectBrowser();
+	let filtersOpen = $state(false);
 </script>
 
-<div class="flex items-center gap-2 mb-4 flex-wrap">
-	<div class="relative flex-1 min-w-[200px] max-w-xs">
-		<svg class="w-4 h-4 text-ink-2 absolute left-3 top-1/2 -translate-y-1/2" viewBox="0 0 20 20" fill="currentColor">
-			<path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd"/>
-		</svg>
-		<input
-			type="text"
-			bind:value={s.filterText}
-			placeholder={t('browserToolbar.filter')}
-			class="w-full bg-surface-sunken border border-line-2 rounded-lg pl-9 pr-3 py-1.5 text-sm text-ink-0 focus:outline-none focus:border-indigo-500 placeholder-ink-3"
-		/>
-	</div>
-
-	{#if s.mode === 'user' && s.filterText.trim()}
-		<select
-			bind:value={s.searchScope}
-			title={t('browserToolbar.searchScope')}
-			class="text-xs text-ink-2 bg-surface-sunken border border-line-2 rounded-lg px-2 py-1.5 focus:outline-none focus:border-indigo-500"
-		>
-			<option value="current">{t('browserToolbar.currentFolder')}</option>
-			{#if s.viewMode === 'list'}
-				<option value="expanded">{t('browserToolbar.expandedTree')}</option>
-			{/if}
-			<option value="all">{t('browserToolbar.allBuckets')}</option>
-		</select>
-		{#if s.searchScope === 'all' && s.allObjectsLoading}
-			<span class="text-xs text-ink-2">{t('browserToolbar.indexing')}</span>
-		{/if}
-	{/if}
-
-	{#if s.mode === 'user'}
-		<ToggleGroup
-			size="xs"
-			ariaLabel={t('browserToolbar.viewLabel')}
-			value={s.viewMode}
-			options={[
-				{ value: 'grid', label: t('browserToolbar.grid') },
-				{ value: 'list', label: t('browserToolbar.list') },
-			]}
-			onchange={(v) => { s.viewMode = v as ObjectView; }}
-		/>
-	{/if}
-
-	<button
-		onclick={() => s.toggleSort('name')}
-		class="text-xs text-ink-2 hover:text-ink-0 px-3 py-1.5 rounded border border-line-2 hover:border-line-2 transition-colors"
-	>{t('browserToolbar.nameSort', { icon: s.sortIcon('name') })}</button>
-
-	<div class="flex-1"></div>
-
-	{#if s.prefix}
-		<button
-			onclick={() => {
+<ResourceToolbar label={t('browserToolbar.filter')} class="mb-2">
+	{#snippet actions()}
+		<Button variant={s.filterText ? 'secondary' : 'ghost'} size="icon" ariaLabel={t('browserToolbar.filter')} title={t('browserToolbar.filter')} ariaExpanded={filtersOpen} onclick={() => { filtersOpen = !filtersOpen; }}>
+			<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m21 21-4.35-4.35m1.35-5.65a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z" stroke-width="2" stroke-linecap="round" /></svg>
+		</Button>
+		{#if s.prefix}
+			<Button variant="outline" size="sm" class="max-w-full !whitespace-normal" onclick={() => {
 				const parts = s.prefix.replace(/\/$/, '').split('/');
 				parts.pop();
 				s.navigatePrefix(parts.length ? parts.join('/') + '/' : '');
-			}}
-			class="text-xs text-ink-2 hover:text-ink-0 transition-colors px-3 py-1.5 rounded border border-line-2 hover:border-line-2"
-		>{t('browserToolbar.parent')}</button>
-	{/if}
+			}}>{t('browserToolbar.parent')}</Button>
+		{/if}
+		<Button variant="outline" size="sm" ariaLabel={t('browserToolbar.newFolder')} title={t('browserToolbar.newFolder')} class="max-w-full !whitespace-normal" onclick={() => { s.showNewDir = true; s.newDirName = ''; }}><svg class="size-4 md:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3Zm9 5v6m-3-3h6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg><span class="hidden md:inline">{t('browserToolbar.newFolder')}</span></Button>
+		<Button variant="primary" size="sm" class="max-w-full !whitespace-normal" onclick={() => { s.showUpload = true; }}>{t('browserToolbar.upload')}</Button>
+		<AutoRefreshControl
+			bind:active={ar.active}
+			bind:intervalSeconds={ar.intervalSeconds}
+			intervalOptions={ar.intervalOptions}
+			refreshing={s.loading}
+			{onManualRefresh}
+		/>
+	{/snippet}
+</ResourceToolbar>
 
-	<button
-		onclick={() => { s.showNewDir = true; s.newDirName = ''; }}
-		class="text-xs text-ink-2 hover:text-ink-0 bg-surface-sunken hover:bg-surface-selected transition-colors px-3 py-1.5 rounded border border-line-2"
-	>{t('browserToolbar.newFolder')}</button>
-
-	<button
-		onclick={() => { s.showUpload = true; }}
-		class="text-xs text-ink-0 bg-indigo-600 hover:bg-indigo-500 transition-colors px-3 py-1.5 rounded border border-indigo-500"
-	>{t('browserToolbar.upload')}</button>
-
-	<AutoRefreshControl
-		bind:active={ar.active}
-		bind:intervalSeconds={ar.intervalSeconds}
-		intervalOptions={ar.intervalOptions}
-		refreshing={s.loading}
-		{onManualRefresh}
-	/>
-</div>
+{#if filtersOpen}
+	<div class="mb-2 flex min-w-0 flex-wrap items-end gap-2 rounded-lg border border-line bg-surface-base p-2">
+		<Field label={t('browserToolbar.filter')} for={`${componentId}-filter`} class="min-w-0 w-full md:w-auto">
+			<TextInput id={`${componentId}-filter`} type="search" bind:value={s.filterText} />
+		</Field>
+		{#if s.mode === 'user' && s.filterText.length > 0}
+			<Field label={t('browserToolbar.searchScope')} for={`${componentId}-scope`} class="min-w-0 max-w-full w-full md:w-auto">
+				<SelectInput id={`${componentId}-scope`} bind:value={() => s.searchScope, (value) => s.searchScope = value as 'current' | 'expanded' | 'all'}>
+					<option value="current">{t('browserToolbar.currentFolder')}</option>
+					{#if s.viewMode === 'list'}
+						<option value="expanded">{t('browserToolbar.expandedTree')}</option>
+					{/if}
+					<option value="all">{t('browserToolbar.allBuckets')}</option>
+				</SelectInput>
+			</Field>
+			{#if s.searchScope === 'all' && s.allObjectsLoading}
+				<LoadingState variant="inline" label={t('browserToolbar.indexing')} class="text-xs" />
+			{/if}
+		{/if}
+		{#if s.mode === 'user'}
+			<ToggleGroup
+				size="xs"
+				ariaLabel={t('browserToolbar.viewLabel')}
+				value={s.viewMode}
+				options={[
+					{ value: 'grid', label: t('browserToolbar.grid') },
+					{ value: 'list', label: t('browserToolbar.list') },
+				]}
+				onchange={(v) => { s.viewMode = v as ObjectView; }}
+			/>
+		{/if}
+		<TableViewControls view={s.view} class={(s.mode === 'user' && s.viewMode === 'grid') ? '' : 'lg:hidden'} />
+	</div>
+{/if}

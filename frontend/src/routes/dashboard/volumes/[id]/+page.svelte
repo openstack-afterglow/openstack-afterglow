@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import PageShell from '$lib/components/ui/PageShell.svelte';
+	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import VolumeDetailPanel from '$lib/components/VolumeDetailPanel.svelte';
 
-	const volumeId = $derived($page.params.id ?? '');
+	const volumeId = $derived(page.params.id ?? '');
 </script>
 
-<div class="max-w-4xl mx-auto">
+<PageShell>
 	<VolumeDetailPanel {volumeId} onDeleted={() => goto('/dashboard/volumes')} />
-</div>
+</PageShell>

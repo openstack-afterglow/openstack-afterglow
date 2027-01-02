@@ -42,14 +42,6 @@ export const ORCHESTRATION_COLUMNS: ServiceColumn[] = [
 	{ type: 'updated', label: 'Updated' },
 ];
 
-export const CONTAINER_COLUMNS: ServiceColumn[] = [
-	{ type: 'binary', label: 'Binary' },
-	{ type: 'host', label: 'Host' },
-	{ type: 'zone', label: 'Zone' },
-	{ type: 'status', label: 'Status' },
-	{ type: 'state', label: 'State' },
-	{ type: 'updated', label: 'Updated' },
-];
 
 export const CONTAINER_INFRA_COLUMNS: ServiceColumn[] = [
 	{ type: 'binary', label: 'Binary' },

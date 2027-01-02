@@ -14,15 +14,6 @@ describe('chat run status style', () => {
 		expect(getStatusStyle('expired')).toMatchObject({ tone: 'neutral' });
 	});
 
-	it('maps Cloud Shell phases to semantic tones', () => {
-		expect(getStatusStyle('cloud_shell_preparing')).toMatchObject({ tone: 'warning', pulse: true });
-		expect(getStatusStyle('cloud_shell_authorizing')).toMatchObject({ tone: 'info', pulse: true });
-		expect(getStatusStyle('cloud_shell_ready')).toMatchObject({ tone: 'success' });
-		expect(getStatusStyle('cloud_shell_ending')).toMatchObject({ tone: 'warning', pulse: true });
-		expect(getStatusStyle('cloud_shell_closed')).toMatchObject({ tone: 'neutral' });
-		expect(getStatusStyle('cloud_shell_error')).toMatchObject({ tone: 'danger' });
-	});
-
 	it('maps every Palimpsest export state to an explicit semantic style', () => {
 		expect(getStatusStyle('queued')).toMatchObject({ tone: 'neutral' });
 		expect(getStatusStyle('downloading')).toMatchObject({ tone: 'info', pulse: true });

@@ -1,3 +1,6 @@
+{{- if and .Values.trafficAnalytics.geoipExistingClaim (ne .Values.trafficAnalytics.geoipMmdb "/etc/afterglow/geoip/country.mmdb") }}
+{{- fail "trafficAnalytics.geoipExistingClaim requires geoipMmdb=/etc/afterglow/geoip/country.mmdb" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -29,13 +32,16 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        {{- include "afterglow.schemaContainer" (dict "image" .Values.image.backend "resources" .Values.resources.backend "verifyOnly" true) | nindent 8 }}
       containers:
         - name: backend
           image: {{ .Values.image.backend.repository }}:{{ .Values.image.backend.tag }}
           imagePullPolicy: {{ .Values.image.backend.pullPolicy }}
           command:
             - "uvicorn"
-            - "app.main:app"
+            - "app.middleware.traffic_address:create_app"
+            - "--factory"
             - "--host"
             - "0.0.0.0"
             - "--port"
@@ -48,11 +54,14 @@ spec:
             - "uvloop"
             - "--http"
             - "httptools"
+            - "--no-proxy-headers"
           ports:
             - containerPort: 8000
           env:
             - name: AFTERGLOW_ENV
               value: "production"
+            - name: FORWARDED_ALLOW_IPS
+              value: {{ .Values.app.trustedProxies | quote }}
             - name: REDIS_URL
               valueFrom:
                 configMapKeyRef:
@@ -68,16 +77,19 @@ spec:
                 secretKeyRef:
                   name: afterglow-secrets
                   key: SECRET_KEY
-            - name: GITLAB_OIDC_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: afterglow-secrets
-                  key: GITLAB_OIDC_CLIENT_SECRET
             - name: K3S_KUBECONFIG_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:
                   name: afterglow-secrets
                   key: K3S_KUBECONFIG_ENCRYPTION_KEY
+            {{- range $key := list "K3S_GPU_ADMISSION_TOKEN" "LUMEN_MCP_SERVICE_TOKEN" "SERVICE_LUMEN_INGRESS_SECRET" "MONITORING_SD_TOKEN" "NOTION_CONFIG_ENCRYPTION_KEY" "SMTP_PASSWORD" "IMAP_PASSWORD" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: {{ $key }}
+                  optional: true
+            {{- end }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -88,6 +100,38 @@ spec:
                 secretKeyRef:
                   name: afterglow-secrets
                   key: PROMETHEUS_PASSWORD
+            - name: MONITORING_INFRASTRUCTURE_TOPOLOGY_OBSERVERS
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: MONITORING_INFRASTRUCTURE_TOPOLOGY_OBSERVERS
+                  optional: true
+            - name: MONITORING_INFRASTRUCTURE_FABRIC__TARGETS
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: MONITORING_INFRASTRUCTURE_FABRIC__TARGETS
+                  optional: true
+            - name: TRAFFIC_ANALYTICS__HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: TRAFFIC_ANALYTICS__HMAC_KEY
+                  optional: true
+            - name: TRAFFIC_ANALYTICS__FRONTEND_INGEST_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: TRAFFIC_ANALYTICS__FRONTEND_INGEST_KEY
+                  optional: true
+            {{- range .Values.auth.providerKeys }}
+            - name: {{ printf "AUTH__PROVIDERS__%s__CLIENT_SECRET" (upper .) }}
+              valueFrom:
+                secretKeyRef:
+                  name: afterglow-secrets
+                  key: {{ printf "AUTH__PROVIDERS__%s__CLIENT_SECRET" (upper .) }}
+                  optional: true
+            {{- end }}
           volumeMounts:
             - name: afterglow-config-volume
               mountPath: /app/afterglow.conf
@@ -106,13 +150,18 @@ spec:
               mountPath: /etc/ceph/ceph.client.afterglow-rbd.keyring
               subPath: ceph.client.afterglow-rbd.keyring
               readOnly: true
+            {{- if .Values.trafficAnalytics.geoipExistingClaim }}
+            - name: traffic-country-mmdb
+              mountPath: /etc/afterglow/geoip
+              readOnly: true
+            {{- end }}
             - name: app-logs
               mountPath: /app/logs
           # startupProbe: 노드 I/O 저하 시 import가 10분+ 걸릴 수 있어 20분까지 허용
           # (2026-06-12 워커 재부팅 장애: 5분 한도로 backend 크래시루프 발생)
           startupProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: 8000
             initialDelaySeconds: 10
             periodSeconds: 5
@@ -120,7 +169,7 @@ spec:
             timeoutSeconds: 10
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: 8000
             initialDelaySeconds: 15
             periodSeconds: 30
@@ -128,7 +177,7 @@ spec:
             timeoutSeconds: 5
           readinessProbe:
             httpGet:
-              path: /api/health
+              path: /api/v1/health
               port: 8000
             periodSeconds: 5
             failureThreshold: 2
@@ -164,5 +213,11 @@ spec:
               - key: CEPH_RBD_KEYRING
                 path: ceph.client.afterglow-rbd.keyring
             defaultMode: 0400
+        {{- if .Values.trafficAnalytics.geoipExistingClaim }}
+        - name: traffic-country-mmdb
+          persistentVolumeClaim:
+            claimName: {{ .Values.trafficAnalytics.geoipExistingClaim | quote }}
+            readOnly: true
+        {{- end }}
         - name: app-logs
           emptyDir: {}

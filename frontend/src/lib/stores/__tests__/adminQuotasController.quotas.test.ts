@@ -82,6 +82,7 @@ describe('adminQuotasController quotas management', () => {
 			{
 				share_gigabytes: 500,
 				share_snapshots: 15,
+				expected: { share_gigabytes: 200 },
 			},
 			'token-1',
 			'admin-proj',
@@ -108,7 +109,7 @@ describe('adminQuotasController quotas management', () => {
 
 		expect(mocks.put).toHaveBeenCalledWith(
 			'/api/v1/admin/quotas/target-p1',
-			{ snapshots: 25 },
+			{ snapshots: 25, expected: { snapshots: 10 } },
 			'token-1',
 			'admin-proj',
 		);

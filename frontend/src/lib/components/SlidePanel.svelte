@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { fly, fade } from 'svelte/transition';
+  import { onMount, untrack } from 'svelte';
   import type { Snippet } from 'svelte';
-  import { MOTION_DURATION_MS } from '$lib/design/tokens';
   import { dialogFocus } from '$lib/utils/dialogFocus';
   import { motionDuration } from '$lib/utils/motion';
   import { t } from '$lib/i18n/ns/shared';
+  import { sidebarExpanded } from '$lib/stores/sidebar';
+  import { closeOnPagePress, createInsetPanel, type InsetPlan } from '$lib/utils/insetPanel';
 
   interface Props {
     onClose: () => void;
@@ -15,6 +15,10 @@
     dataTour?: string;
     ariaLabel?: string;
     labelledBy?: string;
+    /** `flow` gives the button a row above the content; `overlay` lays it over content that fills the panel. */
+    closePlacement?: 'flow' | 'overlay';
+    /** Title and actions in the row of the close button. They stay in place while the content scrolls. */
+    header?: Snippet;
     children: Snippet;
   }
 
@@ -26,6 +30,8 @@
     dataTour,
     ariaLabel,
     labelledBy,
+    closePlacement = 'flow',
+    header,
     children,
   }: Props = $props();
 
@@ -35,6 +41,9 @@
   let panelEl = $state<HTMLElement | null>(null);
   let isDesktop = $state<boolean>(true);
   let viewportWidth = $state(typeof window === 'undefined' ? 0 : window.innerWidth);
+  let frameEl = $state<HTMLElement | null>(null);
+  let plan = $state<InsetPlan>({ inset: false, width: 0, fold: false });
+  const insetPane = createInsetPanel();
   function sidebarWidthPixels(): number {
     const root = getComputedStyle(document.documentElement);
     const value = root.getPropertyValue('--app-sidebar-offset').trim();
@@ -44,6 +53,8 @@
   }
 
   function maxPanelWidth(): number {
+    // A pushing pane may grow until the page reaches its minimum beside the folded rail.
+    if (plan.inset) return Math.max(MIN_PX, viewportWidth - (sidebarWidthPixels() ? 68 : 0) - 576);
     return Math.max(MIN_PX, viewportWidth - sidebarWidthPixels());
   }
 
@@ -73,9 +84,35 @@
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     queueMicrotask(() => panelEl?.querySelector<HTMLElement>('[data-slide-panel-close]')?.focus());
     return () => {
-      if (opener?.isConnected && !opener.inert) opener.focus();
+      if (opener?.isConnected && !opener.inert) opener.focus({ preventScroll: true });
     };
   });
+
+  $effect(() => {
+    const viewport = viewportWidth;
+    const preferred = widthPx;
+    void $sidebarExpanded;
+    untrack(() => {
+      const next = insetPane.plan(viewport, preferred);
+      if (next.inset !== plan.inset || next.width !== plan.width || next.fold !== plan.fold) plan = next;
+    });
+  });
+  $effect(() => {
+    const panel = panelEl;
+    if (!panel || !plan.inset) {
+      insetPane.reserve(0);
+      return;
+    }
+    const measure = () => insetPane.reserve(panel.offsetWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  });
+  $effect(() => {
+    if (frameEl && plan.inset) return closeOnPagePress(frameEl, onClose);
+  });
+  onMount(() => () => insetPane.release());
 
   // 마운트 시 저장된 폭 복원
   $effect(() => {
@@ -122,10 +159,13 @@
   }
 </script>
 
-<!-- Mobile covers the viewport; tablet/desktop preserve shared header/sidebar offsets. -->
+<!-- Phones get a full sheet, tablets an overlay; from 1024px the pane is inset and pushes the page. -->
 <div
+  bind:this={frameEl}
   use:dialogFocus={{ enabled: !isDesktop, onEscape: onClose, initialFocus: '[data-slide-panel-close]' }}
   class="app-panel-frame fixed z-[var(--z-modal)] flex justify-end md:z-[var(--z-panel)]"
+  class:app-panel-inset={plan.inset}
+  style:width={plan.inset ? `${plan.width}px` : undefined}
   role="dialog"
   aria-modal={isDesktop ? undefined : 'true'}
   aria-label={labelledBy ? undefined : ariaLabel}
@@ -135,28 +175,33 @@
   }}
   tabindex="-1"
 >
-  <button
-    type="button"
-    class="absolute inset-0 cursor-default bg-surface-scrim-soft"
-    transition:fade={{ duration: motionDuration(MOTION_DURATION_MS.base) }}
-    onclick={onClose}
-    aria-label={t('slidePanel.closeOverlay')}
-    tabindex={isDesktop ? -1 : 0}
-  ></button>
+  {#if !plan.inset}
+    <button
+      type="button"
+      class="motion-fade absolute inset-0 cursor-default bg-surface-scrim-soft"
+      onclick={onClose}
+      aria-label={t('slidePanel.closeOverlay')}
+      tabindex={isDesktop ? -1 : 0}
+    ></button>
+  {/if}
   <div
     bind:this={panelEl}
     data-tour={dataTour}
-    class="@container/panel relative h-full min-w-0 overflow-y-auto border-l border-line bg-surface-raised shadow-[var(--shadow-restraint)] {width}"
+    class="motion-enter @container/panel relative flex h-full min-w-0 flex-col border-line bg-surface-raised [--motion-enter-offset:0rem] [--motion-enter-x:1.5rem] {plan.inset ? 'overflow-hidden rounded-xl border' : 'border-l shadow-[var(--shadow-restraint)]'} {width}"
     style={isDesktop && widthPx !== null ? `width: ${widthPx}px; max-width: 100%` : ''}
-    transition:fly={{ x: 400, duration: motionDuration(MOTION_DURATION_MS.panel), opacity: 1 }}
   >
-    <button
-      type="button"
-      data-slide-panel-close
-      class="sticky right-3 top-3 z-20 ml-auto mr-3 mt-3 flex size-9 items-center justify-center rounded-md border border-line bg-surface-raised text-ink-2 transition-colors hover:bg-surface-sunken hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-      onclick={onClose}
-      aria-label={t('slidePanel.closeButton')}
-    >×</button>
+    <!-- One button for both placements, so that it keeps the focus when the placement changes. It is shown at the
+         end of the row and stays first in the tab order. -->
+    <div class={closePlacement === 'overlay' ? '' : `flex flex-none items-center justify-end gap-3 px-3 ${header ? 'min-h-14 border-b border-line py-2 pl-4 md:pl-8' : 'pb-1 pt-2'}`}>
+      <button
+        type="button"
+        data-slide-panel-close
+        class="flex flex-none items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-surface-selected hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] {closePlacement === 'overlay' ? 'absolute right-3 top-3 z-20 size-11' : 'order-last size-9 border border-line'}"
+        onclick={onClose}
+        aria-label={t('slidePanel.closeButton')}
+      >×</button>
+      {#if header && closePlacement === 'flow'}<div class="min-w-0 flex-1">{@render header()}</div>{/if}
+    </div>
     {#if resizable && isDesktop}
       <!-- 폭 조정 핸들: 태블릿/데스크톱에서만 노출, 더블클릭으로 기본값 리셋 -->
       <div
@@ -166,6 +211,7 @@
         ondblclick={onHandleDblClick}
       ></div>
     {/if}
-    {@render children()}
+    <!-- The only scroll area. Content that has its own (a wizard with a footer) fills it with `h-full`. -->
+    <div data-slide-panel-body class="min-h-0 flex-1 overflow-y-auto overscroll-contain">{@render children()}</div>
   </div>
 </div>

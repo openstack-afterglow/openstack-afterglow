@@ -1,24 +1,37 @@
 import { api, ApiError } from '$lib/api/client';
 import { t } from '$lib/i18n/ns/admin-system';
+import { domainsApi, domainPath } from '$lib/api/domains';
+import type { AdminDomain } from '$lib/api/domains';
+import { t as td } from '$lib/i18n/ns/domain-admin';
+import { mailDispatchFailure } from '$lib/api/email';
+import { t as tm } from '$lib/i18n/ns/admin-email';
+import { beginExperienceAction, beginExperienceLoad, experienceState, experienceApplied, experienceDiscarded, type ExperienceContext } from '$lib/utils/experience';
+
 import type {
 	AnnouncementAdmin,
 	AnnouncementCreatePayload,
 	AnnouncementOptions,
 } from '$lib/types/announcements';
+export type AnnouncementCreateResult = { status: 'ok' | 'invalid' | 'rejected' | 'indeterminate' };
 
 export interface AdminAnnouncementsControllerOpts {
 	token: () => string | undefined;
 	projectId: () => string | undefined;
+	ownerKey?: () => string;
+	ownerEpoch?: () => number;
+	allowed?: () => boolean;
 }
 
 interface PickerUser {
 	id: string;
 	name: string;
+	domain_id: string;
 }
 
 interface PickerProject {
 	id: string;
 	name: string;
+	domain_id: string;
 }
 
 export function createAdminAnnouncementsController(opts: AdminAnnouncementsControllerOpts) {
@@ -34,9 +47,19 @@ export function createAdminAnnouncementsController(opts: AdminAnnouncementsContr
 	let usersError = $state('');
 	let projectsLoading = $state(false);
 	let projectsError = $state('');
+	let domains = $state<AdminDomain[]>([]);
+	let domainId = $state('');
+	let domainsError = $state('');
+	let domainsLoading = $state(false);
+	let usersGeneration = 0;
+	let projectsGeneration = 0;
+	let disposed = false;
+	let domainsGeneration = 0;
+	let loadGeneration = 0;
 
 	let creating = $state(false);
 	let createError = $state('');
+	let emailOperation = $state<AnnouncementAdmin['email_operation']>(null);
 
 	let togglingId = $state<number | null>(null);
 
@@ -46,102 +69,230 @@ export function createAdminAnnouncementsController(opts: AdminAnnouncementsContr
 
 	const tok = opts.token;
 	const pid = opts.projectId;
+	const ownerStamp = () => JSON.stringify([opts.ownerKey?.() ?? tok(), pid(), opts.ownerEpoch?.() ?? 0]);
+	const allowed = () => !disposed && (opts.allowed?.() ?? true);
 
-	async function load() {
+	function invalidateOwner() {
+		loadGeneration++; domainsGeneration++; usersGeneration++; projectsGeneration++;
+		announcements = []; allUsers = []; allProjects = []; domains = []; domainId = '';
+		loading = false; refreshing = false; domainsLoading = false; usersLoading = false; projectsLoading = false;
+		error = ''; domainsError = ''; usersError = ''; projectsError = ''; createError = '';
+		creating = false; togglingId = null; deleting = false; deleteTarget = null; deleteError = '';
+		emailOperation = null;
+	}
+
+	async function load(owner?: () => boolean) {
+		await loadWithExperience(owner);
+	}
+
+	async function loadWithExperience(owner?: () => boolean, inherited?: ExperienceContext) {
+		const generation = ++loadGeneration, token = tok(), projectId = pid(), stamp = ownerStamp();
+		const current = () => allowed() && generation === loadGeneration && stamp === ownerStamp();
+		const experience = inherited ?? beginExperienceLoad('admin', 'resource.list');
+		const request = experience ? api.withExperience(experience) : api;
+		const owns = () => current() && (!owner || owner());
+		if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
+		experienceState(experience, 'loading');
 		if (announcements.length === 0) loading = true;
 		else refreshing = true;
 		error = '';
 		try {
-			announcements = await api.get<AnnouncementAdmin[]>('/api/v1/admin/announcements', tok(), pid());
+			const rows = await request.get<AnnouncementAdmin[]>('/api/v1/admin/announcements', token, projectId);
+			if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
+			announcements = rows;
+			experienceState(experience, rows.length ? 'ready' : 'empty');
+			void experienceApplied(experience, {}, owns);
 		} catch (e) {
-			error = e instanceof ApiError ? e.message : t('announcements.error.loadFailed');
+			if (owns()) { error = e instanceof ApiError ? e.message : t('announcements.error.loadFailed'); experienceState(experience, 'error'); void experienceApplied(experience, {}, owns); }
+			else experienceDiscarded(experience, 'stale');
 		} finally {
-			loading = false;
-			refreshing = false;
+			if (current()) { loading = false; refreshing = false; }
 		}
 	}
 
 	async function loadOptions() {
 		if (options) return;
+		const experience = beginExperienceLoad('admin', 'page');
+		experienceState(experience, 'loading');
 		try {
-			options = await api.get<AnnouncementOptions>('/api/v1/admin/announcements/meta/options', tok(), pid());
+			options = await (experience ? api.withExperience(experience) : api).get<AnnouncementOptions>('/api/v1/admin/announcements/meta/options', tok(), pid());
+			experienceState(experience, options ? 'ready' : 'disabled');
+			void experienceApplied(experience);
 		} catch {
 			// 실패해도 폼은 하드코딩된 fallback 없이 비활성 유지 — 재시도는 다음 open에서.
+			experienceState(experience, 'error');
 		}
 	}
 
-	async function loadUsers() {
-		if (allUsers.length > 0 || usersLoading) return;
-		usersLoading = true;
-		usersError = '';
+	async function loadDomains() {
+		const generation = ++domainsGeneration;
+		const token = tok(), projectId = pid(), stamp = ownerStamp();
+		const experience = beginExperienceLoad('iam', 'resource.list');
+		const owns = () => allowed() && generation === domainsGeneration && stamp === ownerStamp();
+		experienceState(experience, 'loading');
+		domains = [];
+		domainsLoading = true; domainsError = '';
 		try {
-			const res = await api.get<{ items: PickerUser[] }>('/api/v1/admin/users?limit=100', tok(), pid());
-			allUsers = res.items;
-		} catch {
-			usersError = t('announcements.error.usersLoadFailed');
-		} finally {
-			usersLoading = false;
-		}
+			const response = experience ? await domainsApi.list({ token, projectId }, { experience }) : await domainsApi.list({ token, projectId });
+			if (owns()) { domains = response.items; experienceState(experience, domains.length ? 'ready' : 'empty'); void experienceApplied(experience, {}, owns); }
+			else experienceDiscarded(experience, 'stale');
+		} catch (e) {
+			if (!disposed && generation === domainsGeneration) {
+				domainsError = e instanceof ApiError ? e.message : td('scope.loadFailed');
+				experienceState(experience, 'error');
+				void experienceApplied(experience, {}, () => !disposed && generation === domainsGeneration);
+			} else experienceDiscarded(experience, 'stale');
+		} finally { if (!disposed && generation === domainsGeneration) domainsLoading = false; }
 	}
+	function selectDomain(value: string, target: 'user' | 'project' = 'user') {
+		const experience = beginExperienceAction('iam', 'select', 'resource.list');
+		usersGeneration += 1; projectsGeneration += 1;
+		domainId = domains.some(domain => domain.id === value) ? value : '';
+		allUsers = []; usersError = ''; usersLoading = false;
+		allProjects = []; projectsError = ''; projectsLoading = false;
+		creating = false; createError = '';
+		void experienceApplied(experience);
+		if (domainId) { if (target === 'project') void loadProjectsWithExperience(experience); else void loadUsersWithExperience(experience); }
+	}
+	async function loadUsers() {
+		await loadUsersWithExperience();
+	}
+
+	async function loadUsersWithExperience(inherited?: ExperienceContext) {
+		if (!domainId || usersLoading || disposed) return;
+		const generation = ++usersGeneration;
+		const selectedDomain = domainId, token = tok(), projectId = pid(), stamp = ownerStamp();
+		const owns = () => allowed() && generation === usersGeneration && selectedDomain === domainId && stamp === ownerStamp();
+		const experience = inherited ?? beginExperienceLoad('iam', 'resource.list');
+		const request = experience ? api.withExperience(experience) : api;
+		experienceState(experience, 'loading');
+		usersLoading = true; usersError = ''; allUsers = [];
+		try {
+			let marker: string | null = null;
+			const collected: PickerUser[] = [], seen = new Set<string>();
+			do {
+				const path = domainPath(`/api/v1/admin/users?limit=100${marker ? `&marker=${encodeURIComponent(marker)}` : ''}`, selectedDomain);
+				const response: { items: PickerUser[]; next_marker: string | null } = await request.get(path, token, projectId);
+				if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
+				if (response.items.some(user => user.domain_id !== selectedDomain)) throw new Error(td('scope.invalid'));
+				collected.push(...response.items);
+				marker = response.next_marker;
+				if (marker && seen.has(marker)) throw new Error(td('scope.invalid'));
+				if (marker) seen.add(marker);
+			} while (marker);
+			if (owns()) { allUsers = collected; experienceState(experience, collected.length ? 'ready' : 'empty'); void experienceApplied(experience, {}, owns); }
+			else experienceDiscarded(experience, 'stale');
+		} catch (e) {
+			if (owns()) { usersError = e instanceof ApiError ? e.message : t('announcements.error.usersLoadFailed'); experienceState(experience, 'error'); void experienceApplied(experience, {}, owns); }
+			else experienceDiscarded(experience, 'stale');
+		} finally { if (owns()) usersLoading = false; }
+	}
+	function dispose() { disposed = true; usersGeneration += 1; projectsGeneration += 1; domainsGeneration += 1; allUsers = []; allProjects = []; }
 
 	async function loadProjects() {
-		if (allProjects.length > 0 || projectsLoading) return;
-		projectsLoading = true;
-		projectsError = '';
-		try {
-			allProjects = await api.get<PickerProject[]>('/api/v1/admin/projects/names', tok(), pid());
-		} catch {
-			projectsError = t('announcements.error.projectsLoadFailed');
-		} finally {
-			projectsLoading = false;
-		}
+		await loadProjectsWithExperience();
 	}
 
-	async function create(payload: AnnouncementCreatePayload): Promise<boolean> {
+	async function loadProjectsWithExperience(inherited?: ExperienceContext) {
+		if (!domainId || projectsLoading || disposed) return;
+		const selectedDomain = domainId, token = tok(), projectId = pid(), generation = ++projectsGeneration, stamp = ownerStamp();
+		const owns = () => allowed() && selectedDomain === domainId && generation === projectsGeneration && stamp === ownerStamp();
+		const experience = inherited ?? beginExperienceLoad('iam', 'resource.list');
+		const request = experience ? api.withExperience(experience) : api;
+		experienceState(experience, 'loading');
+		projectsLoading = true; projectsError = ''; allProjects = [];
+		try {
+			const rows = await request.get<PickerProject[]>(domainPath('/api/v1/admin/projects/names', selectedDomain), token, projectId);
+			if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
+			if (rows.some(project => project.domain_id !== selectedDomain)) throw new Error(td('scope.invalid'));
+			allProjects = rows;
+			experienceState(experience, rows.length ? 'ready' : 'empty');
+			void experienceApplied(experience, {}, owns);
+		} catch (error) {
+			if (owns()) { projectsError = error instanceof ApiError ? error.message : t('announcements.error.projectsLoadFailed'); experienceState(experience, 'error'); void experienceApplied(experience, {}, owns); }
+			else experienceDiscarded(experience, 'stale');
+		} finally { if (owns()) projectsLoading = false; }
+	}
+
+	async function create(payload: AnnouncementCreatePayload): Promise<AnnouncementCreateResult> {
+		const selectedDomain = domainId, token = tok(), projectId = pid(), generation = usersGeneration, projectGeneration = projectsGeneration, stamp = ownerStamp();
+		const owns = () => allowed() && stamp === ownerStamp() && selectedDomain === domainId && generation === usersGeneration && projectGeneration === projectsGeneration;
+		if (!owns() || creating || deleting || togglingId !== null) return { status: 'invalid' };
+		if ((payload.target_type === 'user' && (!domainId || usersLoading || usersError || !allUsers.some(user => user.id === payload.target_id)))
+			|| (payload.target_type === 'project' && (!domainId || projectsLoading || projectsError || !allProjects.some(project => project.id === payload.target_id && project.domain_id === domainId)))) {
+			createError = td('scope.required');
+			return { status: 'invalid' };
+		}
+		const experience = beginExperienceAction('admin', 'create', 'resource.list');
+		const request = experience ? api.withExperience(experience) : api;
+		experienceState(experience, 'loading');
 		creating = true;
 		createError = '';
 		try {
-			await api.post('/api/v1/admin/announcements', payload, tok(), pid());
-			await load();
-			return true;
+			const created = await request.post<AnnouncementAdmin>('/api/v1/admin/announcements', payload, token, projectId, { cache: 'no-store', replayOnUnauthorized: false });
+			if (owns()) { emailOperation = created?.email_operation ?? null; void experienceApplied(experience, {}, owns); }
+			if (!owns()) { experienceDiscarded(experience, 'stale'); return { status: 'invalid' }; }
+			await loadWithExperience(owns, experience);
+			if (!owns()) experienceDiscarded(experience, 'stale');
+			return { status: owns() ? 'ok' : 'invalid' };
 		} catch (e) {
-			createError = e instanceof ApiError ? e.message : t('announcements.error.createFailed');
-			return false;
+			const failure = mailDispatchFailure(e);
+			if (owns()) { createError = `${tm(failure.message)}${failure.code ? ` (${failure.code})` : ''}`; experienceState(experience, 'error'); void experienceApplied(experience, {}, owns); }
+			else experienceDiscarded(experience, 'stale');
+			return { status: failure.status };
 		} finally {
-			creating = false;
+			if (owns()) creating = false;
 		}
 	}
 
 	async function toggleActive(target: AnnouncementAdmin): Promise<void> {
+		if (!allowed() || creating || deleting || togglingId !== null) return;
+		const stamp = ownerStamp(), token = tok(), projectId = pid();
+		const owns = () => allowed() && stamp === ownerStamp();
+		const experience = beginExperienceAction('admin', 'update', 'resource.list');
+		const request = experience ? api.withExperience(experience) : api;
+		experienceState(experience, 'loading');
 		togglingId = target.id;
 		error = '';
 		try {
-			await api.patch(`/api/v1/admin/announcements/${target.id}`, { is_active: !target.is_active }, tok(), pid());
-			await load();
+			await request.patch(`/api/v1/admin/announcements/${target.id}`, { is_active: !target.is_active }, token, projectId, { replayOnUnauthorized: false });
+			if (owns()) await loadWithExperience(owns, experience);
+			else experienceDiscarded(experience, 'scope_changed');
 		} catch (e) {
-			error = e instanceof ApiError ? e.message : t('announcements.error.toggleFailed');
+			if (owns()) { error = e instanceof ApiError ? e.message : t('announcements.error.toggleFailed'); experienceState(experience, 'error'); void experienceApplied(experience, {}, owns); }
+			else experienceDiscarded(experience, 'scope_changed');
 		} finally {
-			togglingId = null;
+			if (owns()) togglingId = null;
 		}
 	}
 
 	async function confirmDelete(): Promise<void> {
-		if (!deleteTarget) return;
+		if (!deleteTarget || !allowed() || creating || deleting || togglingId !== null) return;
+		const stamp = ownerStamp(), token = tok(), projectId = pid(), target = deleteTarget;
+		const owns = () => allowed() && stamp === ownerStamp();
+		const experience = beginExperienceAction('admin', 'delete', 'resource.list');
+		const request = experience ? api.withExperience(experience) : api;
+		experienceState(experience, 'loading');
 		deleting = true;
 		deleteError = '';
 		try {
-			await api.delete(`/api/v1/admin/announcements/${deleteTarget.id}`, tok(), pid());
+			await request.delete(`/api/v1/admin/announcements/${target.id}`, token, projectId, { replayOnUnauthorized: false });
+			if (!owns()) { experienceDiscarded(experience, 'scope_changed'); return; }
 			deleteTarget = null;
-			await load();
+			void experienceApplied(experience, {}, owns);
+			await loadWithExperience(owns, experience);
 		} catch (e) {
-			deleteError = e instanceof ApiError ? e.message : t('announcements.error.deleteFailed');
+			if (owns()) { deleteError = e instanceof ApiError ? e.message : t('announcements.error.deleteFailed'); experienceState(experience, 'error'); void experienceApplied(experience, {}, owns); }
+			else experienceDiscarded(experience, 'scope_changed');
 		} finally {
-			deleting = false;
+			if (owns()) deleting = false;
 		}
 	}
 
 	return {
 		get announcements() { return announcements; },
+		get emailOperation() { return emailOperation; },
+		invalidateOwner,
 		get loading() { return loading; },
 		get refreshing() { return refreshing; },
 		get error() { return error; },
@@ -152,6 +303,9 @@ export function createAdminAnnouncementsController(opts: AdminAnnouncementsContr
 		get usersError() { return usersError; },
 		get projectsLoading() { return projectsLoading; },
 		get projectsError() { return projectsError; },
+		get domains() { return domains; }, get domainId() { return domainId; },
+		get domainsError() { return domainsError; }, get domainsLoading() { return domainsLoading; },
+		loadDomains, selectDomain, dispose,
 		get creating() { return creating; },
 		get createError() { return createError; },
 		set createError(v: string) { createError = v; },

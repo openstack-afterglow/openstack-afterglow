@@ -39,7 +39,6 @@ async def test_all_administrator_tour_ids_are_whitelisted():
         "admin-library",
         "admin-waygate",
         "admin-network",
-        "admin-containers",
         "admin-key-manager",
         "admin-monitoring",
         "admin-system",

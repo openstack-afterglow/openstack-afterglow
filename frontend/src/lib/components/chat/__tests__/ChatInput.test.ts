@@ -1,5 +1,7 @@
+import { grantLumen, pendingLumen } from './lumenPermissionFixture';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
 
 vi.mock('$lib/api/chatAttachments', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('$lib/api/chatAttachments')>();
@@ -7,10 +9,13 @@ vi.mock('$lib/api/chatAttachments', async (importOriginal) => {
 });
 
 import ChatInput from '../ChatInput.svelte';
-import { uploadChatAttachment } from '$lib/api/chatAttachments';
+import { uploadChatAttachment, type AttachmentRef } from '$lib/api/chatAttachments';
+import { siteConfig } from '$lib/config/site';
+import type { CloudToolsCatalogue } from '$lib/api/chatContracts';
 
 beforeEach(() => {
 	vi.mocked(uploadChatAttachment).mockReset();
+	siteConfig.update((config) => ({ ...config, services: { ...config.services, mcp: false } }));
 	vi.stubGlobal('matchMedia', (query: string) => ({
 		matches: query.includes('min-width: 768px') || query.includes('prefers-reduced-motion'),
 		media: query,
@@ -25,6 +30,28 @@ beforeEach(() => {
 });
 
 describe('ChatInput native Search', () => {
+	it('announces permission loading once and replaces it with one settled error without enabling send', async () => {
+		pendingLumen();
+		const view = render(ChatInput, { value: 'Keep this draft', onSend: vi.fn(), onStop: vi.fn() });
+		expect(view.getAllByRole('status')).toHaveLength(1);
+		expect((view.getByRole('button', { name: '전송' }) as HTMLButtonElement).disabled).toBe(true);
+		pendingLumen('Permission service unavailable');
+		await waitFor(() => expect(view.getAllByRole('alert')).toHaveLength(1));
+		expect(view.queryByRole('status')).toBeNull();
+		expect((view.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Keep this draft');
+		expect((view.getByRole('button', { name: '전송' }) as HTMLButtonElement).disabled).toBe(true);
+		grantLumen('lumen-chat_user');
+		await waitFor(() => expect(view.queryByRole('alert')).toBeNull());
+		expect((view.getByRole('button', { name: '전송' }) as HTMLButtonElement).disabled).toBe(false);
+	});
+	it('blocks persistent image uploads and tool selection for chat-only grants', async () => {
+		grantLumen('lumen-chat_user');
+		const view = render(ChatInput, { value: '', onSend: vi.fn(), onStop: vi.fn(), modelCaps: { vision: true, tool_call: true }, availableTools: [{ id: 1, name: 'Privileged tool' }] });
+		const file = new File(['image'], 'photo.png', { type: 'image/png' });
+		await fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: { files: [file] } });
+		expect(uploadChatAttachment).not.toHaveBeenCalled();
+		expect(view.queryByRole('menuitemcheckbox', { name: 'Privileged tool' })).toBeNull();
+	});
 	const props = { value: '', onSend: vi.fn(), onStop: vi.fn() };
 	const nativeSearch = {
 		web_search: true,
@@ -69,13 +96,10 @@ describe('ChatInput native Search', () => {
 });
 
 describe('ChatInput attachments', () => {
-	it('marks a scanned image ready instead of leaving the composer upload-blocked', async () => {
-		vi.mocked(uploadChatAttachment).mockResolvedValue({
-			id: 'asset-clean',
-			mime_type: 'image/png',
-			name: 'clean.png'
-		});
-		const { container } = render(ChatInput, {
+	it('labels an image upload until the scanned asset is ready', async () => {
+		const upload = Promise.withResolvers<AttachmentRef>();
+		vi.mocked(uploadChatAttachment).mockReturnValue(upload.promise);
+		const { container, getByRole, queryByRole } = render(ChatInput, {
 			value: '',
 			modelCaps: { vision: true },
 			onSend: vi.fn(),
@@ -88,10 +112,12 @@ describe('ChatInput attachments', () => {
 
 		await fireEvent.change(input!);
 
-		await waitFor(() => expect(container.querySelector('.chip.uploading')).toBeNull());
-		expect(container.querySelector<HTMLImageElement>('.chip img')?.alt).toBe('clean.png');
+		expect(getByRole('status')).toBeTruthy();
+		expect(getByRole('img', { name: 'clean.png' }).closest('[aria-busy="true"]')).not.toBeNull();
+		upload.resolve({ id: 'asset-clean', mime_type: 'image/png', name: 'clean.png' });
+		await waitFor(() => expect(queryByRole('status')).toBeNull());
+		expect(getByRole('img', { name: 'clean.png' }).closest('[aria-busy="true"]')).toBeNull();
 	});
-
 	it('explains when the scanned asset pipeline is unavailable', () => {
 		const { container } = render(ChatInput, {
 			value: '',
@@ -115,6 +141,23 @@ describe('ChatInput attachments', () => {
 });
 
 describe('ChatInput compact context meter', () => {
+	it('distinguishes context lookup, automatic compaction and lookup failure', async () => {
+		const view = render(ChatInput, {
+			value: '',
+			hasContextScope: true,
+			contextLoading: true,
+			onSend: vi.fn(),
+			onStop: vi.fn()
+		});
+		expect(view.getByText('컨텍스트 확인 중')).toBeTruthy();
+		await view.rerender({ contextLoading: false, contextPhase: 'compacting', contextCause: 'automatic' });
+		expect(view.queryByText('컨텍스트 확인 중')).toBeNull();
+		expect(view.getByText('컨텍스트 자동 압축 중')).toBeTruthy();
+		await view.rerender({ contextPhase: 'failed', contextError: '조회 실패' });
+		expect(view.queryByText('컨텍스트 자동 압축 중')).toBeNull();
+		expect(view.getByText('컨텍스트 조회 실패')).toBeTruthy();
+	});
+
 	it('keeps measured context use inside the composer controls', async () => {
 		const view = render(ChatInput, {
 			value: '',
@@ -208,7 +251,8 @@ describe('ChatInput compact context meter', () => {
 				{ id: 'mcp_tools', tokens: null, measurement: 'unknown' as const, count: null, included: false, items: ['Preloaded MCP'] }
 			]
 		} } });
-		expect(view.queryByRole('meter')).toBeNull();
+		expect(view.queryByRole('meter', { name: '컨텍스트 입력 예산 사용률' })).toBeNull();
+		expect(view.getByRole('meter', { name: '전체 컨텍스트 대비 확인된 입력 일부' }).getAttribute('aria-valuenow')).toBe('25');
 		expect(view.getByText('남은 입력 용량').parentElement?.textContent).not.toContain('9,000');
 	});
 
@@ -426,6 +470,20 @@ describe('ChatInput shortcuts', () => {
 	});
 });
 
+describe('ChatInput response generation', () => {
+	it('labels in-flight generation and preserves the stop action until it completes', async () => {
+		const onStop = vi.fn();
+		const view = render(ChatInput, { value: '', streaming: true, onSend: vi.fn(), onStop });
+		expect(view.getByRole('status').textContent?.trim()).toBe('응답 생성 중');
+		await fireEvent.click(view.getByRole('button', { name: '생성 중단' }));
+		expect(onStop).toHaveBeenCalledOnce();
+		await view.rerender({ streaming: false });
+		expect(view.queryByRole('status')).toBeNull();
+		expect(view.queryByRole('button', { name: '생성 중단' })).toBeNull();
+		expect(view.getByRole('button', { name: '전송' })).toBeTruthy();
+	});
+});
+
 describe('ChatInput send-only suspension', () => {
 	it('keeps editing and attachments available while preventing both Enter and button sends', async () => {
 		const onSend = vi.fn();
@@ -450,5 +508,153 @@ describe('ChatInput send-only suspension', () => {
 		await view.rerender({ sendDisabled: false });
 		await fireEvent.keyDown(textarea, { key: 'Enter' });
 		expect(onSend).toHaveBeenCalledOnce();
+	});
+});
+
+describe('ChatInput built-in cloud tools', () => {
+	const cloudTools: CloudToolsCatalogue = {
+		enabled: true, access_level: 'read', project_id: 'project-1', project_name: 'Research',
+		tool_count: 12, source: 'lumen', allowed_projects: [{ id: 'project-1', name: 'Research' }], selection_name: null,
+	};
+	const props = { value: '', projectId: 'project-1', modelCaps: { tool_call: true }, cloudTools, onSend: vi.fn(), onStop: vi.fn() };
+
+	it('shows an informational built-in item with zero custom tools and MCP servers', async () => {
+		siteConfig.update((config) => ({ ...config, services: { ...config.services, mcp: true } }));
+		const view = render(ChatInput, props);
+		await fireEvent.click(view.getByRole('button', { name: '추가' }));
+		const item = view.getByRole('menuitem', { name: '클라우드 리소스' });
+		expect(item.getAttribute('aria-disabled')).toBe('true');
+		expect(item.textContent).toContain('Research (project-1)');
+		expect(view.queryAllByRole('menuitemcheckbox')).toHaveLength(0);
+		expect(item.querySelector('button')).toBeNull();
+	});
+
+	it('renders selected manage access and saved projects from API metadata', async () => {
+		siteConfig.update((config) => ({ ...config, services: { ...config.services, mcp: true } }));
+		const view = render(ChatInput, { ...props, cloudTools: { ...cloudTools, source: 'personal_token', access_level: 'manage', selection_name: 'Operations key', allowed_projects: [{ id: 'project-2', name: 'Production' }] } });
+		await fireEvent.click(view.getByRole('button', { name: '추가' }));
+		const item = view.getByRole('menuitem', { name: '클라우드 리소스' });
+		expect(item.textContent).toContain('Operations key');
+		expect(item.querySelector('.chip')?.textContent).toContain('관리');
+		expect(item.textContent).toContain('Production (project-2)');
+		expect(item.textContent).not.toContain('Research (project-1)');
+		expect(item.textContent).not.toContain('현재 프로젝트 · 읽기 전용');
+	});
+
+	it('requires MCP configuration, model tool calls, Lumen tools permission and current API scope', async () => {
+		const view = render(ChatInput, props);
+		expect((view.getByRole('button', { name: '추가' }) as HTMLButtonElement).disabled).toBe(true);
+		siteConfig.update((config) => ({ ...config, services: { ...config.services, mcp: true } }));
+		await view.rerender({ modelCaps: { tool_call: false } });
+		expect((view.getByRole('button', { name: '추가' }) as HTMLButtonElement).disabled).toBe(true);
+		await view.rerender({ modelCaps: { tool_call: true }, cloudTools: { ...cloudTools, enabled: false } });
+		expect((view.getByRole('button', { name: '추가' }) as HTMLButtonElement).disabled).toBe(true);
+		await view.rerender({ cloudTools, projectId: 'project-2' });
+		expect((view.getByRole('button', { name: '추가' }) as HTMLButtonElement).disabled).toBe(true);
+		await view.rerender({ projectId: 'project-1' });
+		grantLumen('lumen-chat_user');
+		await waitFor(() => expect((view.getByRole('button', { name: '추가' }) as HTMLButtonElement).disabled).toBe(true));
+	});
+});
+
+describe('ChatInput bounded tools popup', () => {
+	it('bounds a long menu to measured header/trigger boxes and updates viewport and composer geometry', async () => {
+		const originalRect = HTMLElement.prototype.getBoundingClientRect;
+		const originalObserver = globalThis.ResizeObserver;
+		const viewportDescriptor = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+		const viewport = Object.assign(new EventTarget(), { offsetTop: 0, height: 844 });
+		Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+		const viewportRemoval = vi.spyOn(viewport, 'removeEventListener');
+		const windowRemoval = vi.spyOn(window, 'removeEventListener');
+		const observers: ObservedResize[] = [];
+		class ObservedResize {
+			targets: Element[] = [];
+			disconnect = vi.fn();
+			constructor(public callback: ResizeObserverCallback) { observers.push(this); }
+			observe(target: Element) { this.targets.push(target); }
+		}
+		vi.stubGlobal('ResizeObserver', ObservedResize);
+		const header = document.createElement('header');
+		header.className = 'console-header';
+		const margins = document.createElement('style');
+		margins.textContent = '.plus-menu { margin-top: 5.6px !important; margin-bottom: 5.6px !important; }';
+		document.body.append(header, margins);
+		let anchor = new DOMRect(16, 452.44, 44, 44);
+		const headerBox = new DOMRect(0, 0, 390, 48);
+		const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this === header) return headerBox;
+			if (this.matches('.tool-shell[aria-haspopup="menu"]')) return anchor;
+			return originalRect.call(this);
+		});
+		const view = render(ChatInput, {
+			value: '', modelCaps: { tool_call: true },
+			availableTools: Array.from({ length: 40 }, (_, id) => ({ id, name: `Long tool ${id}` })),
+			onSend: vi.fn(), onStop: vi.fn()
+		});
+		try {
+			const trigger = view.getByRole('button', { name: '추가' });
+			await fireEvent.click(trigger);
+			const menu = view.getByRole('menu') as HTMLDivElement;
+			const menuObserver = observers.find(observer => observer.targets.includes(menu))!;
+			expect(menuObserver.targets).toContain(view.container.querySelector('.composer'));
+			expect(menu.dataset.placement).toBe('above');
+			expect(menu.style.getPropertyValue('--composer-menu-height')).toBe('398px');
+			expect(anchor.top - 5.6 - 398).toBeGreaterThanOrEqual(headerBox.bottom);
+			expect(menu.getAttribute('tabindex')).toBe('-1');
+
+			// Below is preferred only when it has more usable space.
+			viewport.height = 600;
+			anchor = new DOMRect(16, 180, 44, 44);
+			window.dispatchEvent(new Event('resize'));
+			await tick();
+			expect(menu.dataset.placement).toBe('below');
+			expect(menu.style.getPropertyValue('--composer-menu-height')).toBe('370px');
+			expect(anchor.bottom + 5.6 + 370).toBeLessThanOrEqual(viewport.height);
+
+			// A warning/selection resize can move the composer without a viewport event.
+			anchor = new DOMRect(16, 380, 44, 44);
+			menuObserver.callback([], menuObserver as unknown as ResizeObserver);
+			await tick();
+			expect(menu.dataset.placement).toBe('above');
+			expect(menu.style.getPropertyValue('--composer-menu-height')).toBe('326px');
+			expect(anchor.top - 5.6 - 326).toBeGreaterThanOrEqual(headerBox.bottom);
+
+			viewport.offsetTop = 100;
+			viewport.height = 400;
+			viewport.dispatchEvent(new Event('scroll'));
+			await tick();
+			expect(menu.style.getPropertyValue('--composer-menu-height')).toBe('274px');
+			expect(anchor.top - 5.6 - 274).toBeGreaterThanOrEqual(viewport.offsetTop);
+			viewport.height = 120;
+			anchor = new DOMRect(16, 120, 44, 44);
+			viewport.dispatchEvent(new Event('resize'));
+			await tick();
+			expect(menu.dataset.placement).toBe('below');
+			expect(menu.style.getPropertyValue('--composer-menu-height')).toBe('50px');
+			expect(anchor.bottom + 5.6 + 50).toBeLessThanOrEqual(viewport.offsetTop + viewport.height);
+
+			await fireEvent.keyDown(menu, { key: 'Escape' });
+			expect(view.queryByRole('menu')).toBeNull();
+			expect(document.activeElement).toBe(trigger);
+			expect(menuObserver.disconnect).toHaveBeenCalledOnce();
+			expect(viewportRemoval).toHaveBeenCalledWith('resize', expect.any(Function));
+			expect(viewportRemoval).toHaveBeenCalledWith('scroll', expect.any(Function));
+			expect(windowRemoval).toHaveBeenCalledWith('resize', expect.any(Function));
+			expect(windowRemoval).toHaveBeenCalledWith('scroll', expect.any(Function), true);
+			const closedHeight = menu.style.getPropertyValue('--composer-menu-height');
+			anchor = new DOMRect(16, 400, 44, 44);
+			viewport.dispatchEvent(new Event('resize'));
+			expect(menu.style.getPropertyValue('--composer-menu-height')).toBe(closedHeight);
+		} finally {
+			view.unmount();
+			rects.mockRestore();
+			viewportRemoval.mockRestore();
+			windowRemoval.mockRestore();
+			vi.stubGlobal('ResizeObserver', originalObserver);
+			if (viewportDescriptor) Object.defineProperty(window, 'visualViewport', viewportDescriptor);
+			else Reflect.deleteProperty(window, 'visualViewport');
+			header.remove();
+			margins.remove();
+		}
 	});
 });

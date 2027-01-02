@@ -14,10 +14,16 @@
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { experiencePresentation } from '$lib/utils/experiencePresentation';
+	import type { ExperienceContext } from '$lib/utils/experience';
+	import type { ExperienceMessageMetadata } from '$lib/i18n/experienceMessages';
 	interface Props {
+		experience?: ExperienceContext;
+		experienceMessage?: ExperienceMessageMetadata;
 		variant?: ButtonVariant;
 		size?: ButtonSize;
 		type?: 'button' | 'submit' | 'reset';
+		form?: string;
 		disabled?: boolean;
 		onclick?: (e: MouseEvent) => void;
 		onintent?: () => void;
@@ -27,6 +33,7 @@
 		ariaLabel?: string;
 		ariaPressed?: boolean;
 		ariaExpanded?: boolean;
+		ariaBusy?: boolean;
 		title?: string;
 		dataTour?: string;
 		class?: string;
@@ -34,9 +41,12 @@
 	}
 
 	let {
+		experience,
+		experienceMessage,
 		variant = 'primary',
 		size = 'md',
 		type = 'button',
+		form,
 		disabled = false,
 		onclick,
 		onintent,
@@ -46,6 +56,7 @@
 		ariaLabel,
 		ariaPressed,
 		ariaExpanded,
+		ariaBusy,
 		title,
 		dataTour,
 		class: className = '',
@@ -69,11 +80,13 @@
 
 {#if href}
 	<a
+		use:experiencePresentation={{ context: experience, message: experienceMessage, state: disabled ? 'disabled' : ariaBusy ? 'loading' : 'ready' }}
 		href={disabled ? undefined : href}
 		{target}
 		rel={anchorRel}
 		aria-label={ariaLabel}
 		aria-disabled={disabled}
+		aria-busy={ariaBusy}
 		tabindex={disabled ? -1 : undefined}
 		data-tour={dataTour}
 		{title}
@@ -85,7 +98,7 @@
 		{@render children()}
 	</a>
 {:else}
-	<button {type} {disabled} aria-label={ariaLabel} aria-pressed={ariaPressed} aria-expanded={ariaExpanded} data-tour={dataTour} {title} {onclick} onpointerenter={handleIntent} onfocus={handleIntent} class="btn btn-{variant} btn-{size} {className}">
+	<button use:experiencePresentation={{ context: experience, message: experienceMessage, state: disabled ? 'disabled' : ariaBusy ? 'loading' : 'ready' }} {type} {form} {disabled} aria-label={ariaLabel} aria-pressed={ariaPressed} aria-expanded={ariaExpanded} aria-busy={ariaBusy} data-tour={dataTour} {title} {onclick} onpointerenter={handleIntent} onfocus={handleIntent} class="btn btn-{variant} btn-{size} {className}">
 		{@render children()}
 	</button>
 {/if}
@@ -97,7 +110,8 @@
 		justify-content: center;
 		gap: 0.375rem;
 		border-radius: var(--radius-md);
-		font-size: 0.8125rem;
+		min-height: var(--control-height);
+		font-size: var(--type-body);
 		font-weight: 500;
 		line-height: 1.2;
 		transition:
@@ -129,11 +143,15 @@
 		filter: none;
 	}
 
-	.btn-xs { padding: 0.1875rem 0.5rem; font-size: 0.6875rem; }
-	.btn-sm { padding: 0.25rem 0.625rem; font-size: 0.75rem; }
-	.btn-md { padding: 0.4375rem 0.875rem; font-size: 0.8125rem; }
-	.btn-lg { padding: 0.625rem 1.25rem; font-size: 0.875rem; }
-	.btn-icon { width: 2rem; height: 2rem; padding: 0; font-size: 0.8125rem; }
+	.btn-xs { padding: 0.25rem 0.5rem; font-size: var(--type-support); }
+	.btn-sm { padding: 0.375rem 0.625rem; font-size: var(--type-support); }
+	.btn-md { padding: 0.4375rem 0.875rem; }
+	.btn-lg { padding: 0.625rem 1.25rem; }
+	.btn-icon { width: var(--control-height); height: var(--control-height); padding: 0; }
+	@media (max-width: 767px), (pointer: coarse) {
+		.btn { min-height: var(--control-touch-height); }
+		.btn-icon { width: var(--control-touch-height); height: var(--control-touch-height); }
+	}
 
 	.btn-primary {
 		background: var(--color-warm);

@@ -1,4 +1,5 @@
 {
+	"tabs.overview": "개요",
 	"actions.cancel": "취소",
 	"actions.createBackup": "+ 백업 생성",
 	"form.description": "설명 (선택)",
@@ -25,6 +26,8 @@
 	"actions.create": "생성",
 	"databases.empty": "데이터베이스가 없습니다",
 	"state.deleting": "삭제 중...",
+	"state.restarting": "재시작 중…",
+	"connection.detaching": "연결 해제 중…",
 	"actions.deleteInstance": "인스턴스 삭제",
 	"labels.datastore": "데이터스토어",
 	"labels.volumeSize": "볼륨 크기",

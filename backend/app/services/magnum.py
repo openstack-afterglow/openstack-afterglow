@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import openstack
 
-from app.models.containers import ClusterInfo, ClusterTemplateInfo
+from app.models.clusters import ClusterInfo, ClusterTemplateInfo
 
 
 def list_cluster_templates(conn: openstack.connection.Connection) -> list[ClusterTemplateInfo]:

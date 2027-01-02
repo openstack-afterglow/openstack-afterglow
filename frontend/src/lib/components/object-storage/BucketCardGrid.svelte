@@ -1,8 +1,12 @@
 <script lang="ts">
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/object-storage';
 	import type { SwiftContainer } from '$lib/types/objectStorage';
 	import { formatStorage } from '$lib/utils/format';
 	import SelectionCheckbox from '$lib/components/ui/SelectionCheckbox.svelte';
+	import { createArrivals } from './arrivals';
+ import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+ import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 
 	let {
 		containers,
@@ -11,7 +15,9 @@
 		selectedIds,
 		selectionDisabled = false,
 		onToggleSelect,
+		highlightName = null,
 		onDelete,
+		arrivals = createArrivals(),
 	}: {
 		containers: SwiftContainer[];
 		deleting: string | null;
@@ -20,12 +26,25 @@
 		selectionDisabled?: boolean;
 		onToggleSelect: (name: string) => void;
 		onDelete: (name: string) => Promise<void>;
+		highlightName?: string | null;
+		arrivals?: ReturnType<typeof createArrivals>;
 	} = $props();
+
 </script>
 
+<ResponsiveTable>
+ {#snippet cards()}
+  {#each containers as c (c.name)}<CompactResourceCard selected={selectedIds.has(c.name)}><div class="flex items-start gap-2"><SelectionCheckbox checked={selectedIds.has(c.name)} disabled={selectionDisabled} ariaLabel={t('views.bucketCardGrid.select', { name: c.name })} onclick={() => onToggleSelect(c.name)} /><a href="/dashboard/object-storage/buckets/{encodeURIComponent(c.name)}" class="min-w-0 text-sm font-medium break-all">{c.name}</a></div><p class="text-xs text-ink-2">{t('views.bucketCardGrid.objectCount', { count: c.count })} · {formatStorage(c.bytes / 1_000_000_000)}</p>{#snippet actions()}<a href="/dashboard/object-storage/buckets/{encodeURIComponent(c.name)}" class="text-xs text-warm-text">{t('views.bucketCardGrid.details')}</a><button data-tour={highlightName === c.name ? 'object-storage-delete' : undefined} onclick={() => onDelete(c.name)} disabled={deleting === c.name || selectionDisabled} class="text-xs text-state-danger-text disabled:text-ink-3">{#if deleting === c.name}<LoadingState variant="control" label="" />{/if}{deleting === c.name ? t('views.bucketCardGrid.deleting') : t('views.bucketCardGrid.delete')}</button>{/snippet}</CompactResourceCard>{/each}
+ {/snippet}
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
 	{#each containers as c (c.name)}
-		<article class="resource-selection-surface bg-surface-base border border-line rounded-lg p-5" data-selected={selectedIds.has(c.name)}>
+		{@const order = arrivals.next(c.name)}
+		<article
+			class="resource-selection-surface bg-surface-base border border-line rounded-lg p-5"
+			class:motion-enter={order !== null}
+			style:--motion-index={order}
+			data-selected={selectedIds.has(c.name)}
+		>
 			<div class="flex items-center gap-2.5 mb-3">
 				<SelectionCheckbox
 					checked={selectedIds.has(c.name)}
@@ -59,11 +78,13 @@
 					class="text-xs text-warm-text hover:text-warm-text-hover transition-colors"
 				>{t('views.bucketCardGrid.details')}</a>
 				<button
+					data-tour={highlightName === c.name ? 'object-storage-delete' : undefined}
 					onclick={() => onDelete(c.name)}
 					disabled={deleting === c.name || selectionDisabled}
 					class="text-xs text-red-400 hover:text-red-300 disabled:text-ink-3 transition-colors"
-				>{deleting === c.name ? t('views.bucketCardGrid.deleting') : t('views.bucketCardGrid.delete')}</button>
+				>{#if deleting === c.name}<LoadingState variant="control" label="" />{/if}{deleting === c.name ? t('views.bucketCardGrid.deleting') : t('views.bucketCardGrid.delete')}</button>
 			</div>
 		</article>
 	{/each}
 </div>
+</ResponsiveTable>

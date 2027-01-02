@@ -1,0 +1,6 @@
+- [x] Bounded per-service policy wait and `services=` follow-up on the permissions endpoints, with pytest.
+- [x] Concurrent role and policy reads.
+- [x] Permission store follow-up merge, with vitest.
+- [x] `criticalBootPending` deferral for chrome reads, with vitest.
+- [x] Docs (`docs/api/projects.md`, ARCHITECTURE), CHANGELOG, version 1.48.0.
+- [x] `npm run test:gate`; production before/after waterfall.

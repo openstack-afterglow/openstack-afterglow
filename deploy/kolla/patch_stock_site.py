@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install or remove the exact Afterglow import in Kolla's stock site.yml."""
+"""Install or remove exact Afterglow imports in Kolla stock playbooks."""
 
 from __future__ import annotations
 
@@ -9,49 +9,57 @@ import stat
 import sys
 from pathlib import Path
 
-BEGIN = "# BEGIN openstack-afterglow plugin"
-END = "# END openstack-afterglow plugin"
-BLOCK = f"{BEGIN}\n- import_playbook: afterglow-site.yml\n{END}\n"
+SITE_MARKERS = ("# BEGIN openstack-afterglow plugin", "# END openstack-afterglow plugin")
+SITE_IMPORT = "afterglow-site.yml"
+HOST_MARKERS = (
+    "# BEGIN openstack-afterglow host bootstrap",
+    "# END openstack-afterglow host bootstrap",
+)
+HOST_IMPORT = "afterglow-host-bootstrap.yml"
 
 
 def fail(message: str) -> None:
     raise RuntimeError(message)
 
-def managed_block_bounds(original: str) -> tuple[int, int]:
-    start = original.index(BEGIN)
-    end = original.index(END)
-    if end < start:
+
+def managed_block_bounds(original: str, begin: str, end: str) -> tuple[int, int]:
+    start = original.index(begin)
+    end_offset = original.index(end)
+    if end_offset < start:
         fail("managed marker is malformed")
-    finish = end + len(END)
+    finish = end_offset + len(end)
     if original[finish : finish + 1] == "\n":
         finish += 1
     return start, finish
 
 
-def patch(path: Path, action: str) -> None:
+def patch(path: Path, action: str, *, host_bootstrap: bool = False) -> None:
+    begin, end = HOST_MARKERS if host_bootstrap else SITE_MARKERS
+    import_name = HOST_IMPORT if host_bootstrap else SITE_IMPORT
+    block = f"{begin}\n- import_playbook: {import_name}\n{end}\n"
     try:
         original = path.read_text(encoding="utf-8")
         original_stat = path.stat()
     except OSError as error:
         fail(f"cannot read {path}: {error}")
 
-    begin_count = original.count(BEGIN)
-    end_count = original.count(END)
+    begin_count = original.count(begin)
+    end_count = original.count(end)
     if begin_count != end_count or begin_count > 1:
         fail(f"managed marker in {path} is malformed")
 
     if action == "install":
         if begin_count:
-            start, finish = managed_block_bounds(original)
-            if original[start:finish] != BLOCK:
+            start, finish = managed_block_bounds(original, begin, end)
+            if original[start:finish] != block:
                 fail(f"managed block in {path} does not match the expected content")
             return
-        updated = original.rstrip() + "\n\n" + BLOCK
+        updated = original.rstrip() + "\n\n" + block
     else:
         if not begin_count:
             return
-        start, finish = managed_block_bounds(original)
-        if original[start:finish] != BLOCK:
+        start, finish = managed_block_bounds(original, begin, end)
+        if original[start:finish] != block:
             fail(f"managed block in {path} does not match the expected content")
         updated = (original[:start].rstrip() + "\n" + original[finish:].lstrip("\n")).rstrip() + "\n"
 
@@ -69,10 +77,11 @@ def patch(path: Path, action: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("install", "remove"))
-    parser.add_argument("site_path", type=Path)
+    parser.add_argument("playbook_path", type=Path)
+    parser.add_argument("--host-bootstrap", action="store_true")
     args = parser.parse_args()
     try:
-        patch(args.site_path, args.action)
+        patch(args.playbook_path, args.action, host_bootstrap=args.host_bootstrap)
     except RuntimeError as error:
         print(error, file=sys.stderr)
         return 1
@@ -81,3 +90,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

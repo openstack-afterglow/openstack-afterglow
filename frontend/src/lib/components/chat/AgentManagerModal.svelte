@@ -1,6 +1,11 @@
 <script lang="ts">
-	import { auth } from '$lib/stores/auth';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { onDestroy, untrack } from 'svelte';
+	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
+	import { chatDomainScope } from '$lib/stores/chatDomainScope';
 	import { api, ApiError } from '$lib/api/client';
+	import { serviceCapabilities, serviceDenials } from '$lib/stores/servicePermissions';
+	import LumenPermissionNotice from './LumenPermissionNotice.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { toast } from '$lib/stores/toast';
 	import Modal from '$lib/components/ui/Modal.svelte';
@@ -16,6 +21,7 @@
 		type AgentForm
 	} from '$lib/api/chatAgents';
 	import type { AvailableModel } from '$lib/api/chatTree';
+	import { resolveCatalogModel } from '$lib/api/modelCatalog';
 	import { t } from '$lib/i18n/ns/chat-studio';
 
 	interface Props {
@@ -33,82 +39,125 @@
 	let mcps = $state<AgentExtension[]>([]);
 	let tools = $state<AgentExtension[]>([]);
 	let loading = $state(true);
+	let loadedAgentScope = $state(-1);
+	const agentScope = $derived($chatDomainScope.revision);
+	let loadGeneration = 0;
+	let destroyed = false;
+	onDestroy(() => { destroyed = true; });
 	let mode = $state<'list' | 'form'>('list');
 	let editingId = $state<number | null>(null);
 	let form = $state<AgentForm>(emptyAgentForm());
 	let saving = $state(false);
 
 	async function load() {
-		if (!token) return;
+		if (!token || !projectId || !$authReady || $projectSwitching || !$chatDomainScope.key) return;
+		const requestScope = agentScope;
+		const request = ++loadGeneration;
+		const current = () => !destroyed && requestScope === agentScope && request === loadGeneration;
+		const includePrivate = $serviceCapabilities('lumen-agents_editor');
 		loading = true;
 		try {
 			const [ags, ms, ts] = await Promise.all([
-				api.get<Agent[]>('/api/v1/chat/agents', token, projectId),
+				api.get<Agent[]>(`/api/v1/chat/agents${includePrivate ? '?include_private=true' : ''}`, token, projectId),
 				api.get<AgentExtension[]>('/api/v1/chat/mcp-servers', token, projectId),
 				api.get<AgentExtension[]>('/api/v1/chat/custom-tools', token, projectId)
 			]);
+			if (!current() || (includePrivate && $serviceDenials('lumen-agents_editor'))) return;
 			agents = ags;
 			mcps = ms;
 			tools = ts;
+			loadedAgentScope = requestScope;
 		} catch {
-			toast.error(t('agentManager.loadFailed'));
+			if (current()) toast.error(t('agentManager.loadFailed'));
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
-	// 모달이 열릴 때 로드하고 목록 뷰로 초기화
+	let openScope = -1;
+	let includedPrivate = false;
 	$effect(() => {
-		if (open) {
-			mode = 'list';
-			editingId = null;
+		const ready = $authReady && !$projectSwitching;
+		const scope = agentScope;
+		const granted = $serviceCapabilities('lumen-agents_editor');
+		const denied = $serviceDenials('lumen-agents_editor');
+		if (!open) { openScope = -1; return; }
+		if (!ready) return;
+		untrack(() => {
+			if (openScope !== scope) {
+				openScope = scope;
+				mode = 'list';
+				editingId = null;
+				form = emptyAgentForm();
+				agents = []; mcps = []; tools = []; saving = false;
+			} else if (!(granted && !includedPrivate) && !(denied && includedPrivate)) return;
+			if (denied) { agents = []; mode = 'list'; editingId = null; form = emptyAgentForm(); }
+			includedPrivate = granted;
 			void load();
-		}
+		});
 	});
 
 	function startCreate() {
+		if (!$serviceCapabilities('lumen-agents_editor')) return;
 		form = emptyAgentForm();
 		editingId = null;
 		mode = 'form';
 	}
 	function startEdit(a: Agent) {
+		if (!$serviceCapabilities('lumen-agents_editor')) return;
 		form = agentToForm(a);
 		editingId = a.id;
 		mode = 'form';
 	}
 
 	async function submit() {
-		if (!token) return;
+		if (!$serviceCapabilities('lumen-agents_editor')) return;
+		if (!token || !projectId || !$authReady || $projectSwitching) return;
+		const requestScope = agentScope;
+		const current = () => !destroyed && requestScope === agentScope;
 		saving = true;
 		try {
-			const payload = buildAgentPayload(form);
+			const selected = resolveCatalogModel(models, form.model_row_id, form.model_name);
+			const payload = buildAgentPayload(selected ? { ...form, model_name: selected.model_name, model_row_id: selected.id } : form);
+			if (editingId !== null && !selected && form.model_row_id !== null) {
+				// Preserve an unavailable or ambiguous legacy pin when editing unrelated fields.
+				delete payload.model_name;
+				delete payload.model_row_id;
+			}
 			if (editingId !== null) {
 				await api.patch(`/api/v1/chat/agents/${editingId}`, payload, token, projectId);
+				if (!current()) return;
 				toast.success(t('agentManager.updated'));
 			} else {
 				await api.post('/api/v1/chat/agents', payload, token, projectId);
+				if (!current()) return;
 				toast.success(t('agentManager.created'));
 			}
 			mode = 'list';
 			await load();
-			onChanged?.();
+			if (current()) onChanged?.();
 		} catch (e) {
-			toast.error(e instanceof ApiError ? e.message : t('agentManager.saveFailed'));
+			if (current()) toast.error(e instanceof ApiError ? e.message : t('agentManager.saveFailed'));
 		} finally {
-			saving = false;
+			if (current()) saving = false;
 		}
 	}
 
 	async function remove(a: Agent) {
 		if (!token) return;
+		const requestScope = agentScope;
+		const current = () => !destroyed && requestScope === agentScope;
 		if (!(await confirmDialog(t('agentManager.deleteConfirm', { name: a.name })))) return;
+		if (!current() || !$authReady || $projectSwitching || !$serviceCapabilities('lumen-resources_admin')) return;
 		try {
 			await api.delete(`/api/v1/chat/agents/${a.id}`, token, projectId);
+			if (!current()) return;
 			await load();
+			if (!current()) return;
 			onChanged?.();
 			toast.success(t('agentManager.deleted'));
 		} catch {
-			toast.error(t('agentManager.deleteFailed'));
+			if (current()) toast.error(t('agentManager.deleteFailed'));
 		}
 	}
 </script>
@@ -132,6 +181,7 @@
 		</header>
 
 		<div class="body">
+			<LumenPermissionNotice leaves={['lumen-agents_editor', 'lumen-resources_admin']} />
 			{#if mode === 'form'}
 				<AgentBuilderForm
 					bind:form
@@ -139,16 +189,18 @@
 					{mcps}
 					{tools}
 					editing={editingId !== null}
-					{saving}
+					saving={saving}
+					disabled={!$serviceCapabilities('lumen-agents_editor')}
 					onSubmit={submit}
 					onCancel={() => (mode = 'list')}
 				/>
-			{:else if loading}
-				<p class="muted">{t('agentManager.loading')}</p>
+			{:else if loading && loadedAgentScope !== agentScope}
+				<LoadingState label={t('agentManager.loading')} />
 			{:else}
+				{#if loading}<LoadingState variant="inline" label={t('agentManager.loading')} />{/if}
 				<div class="list-head">
 					<span class="muted">{t('agentManager.count', { count: agents.length })}</span>
-					<Button variant="accent" size="sm" onclick={startCreate}>{t('agentManager.create')}</Button>
+					<Button variant="accent" size="sm" disabled={!$serviceCapabilities('lumen-agents_editor')} onclick={startCreate}>{t('agentManager.create')}</Button>
 				</div>
 				{#if agents.length === 0}
 					<div class="empty-box">
@@ -176,10 +228,10 @@
 									{#if a.description}<div class="desc truncate">{a.description}</div>{/if}
 								</div>
 								<div class="card-actions">
-									<button type="button" class="act" onclick={() => startEdit(a)} title={t('agentManager.edit')} aria-label={t('agentManager.edit')}>
+									<button type="button" class="act" disabled={!$serviceCapabilities('lumen-agents_editor')} onclick={() => startEdit(a)} title={t('agentManager.edit')} aria-label={t('agentManager.edit')}>
 										<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" stroke-linecap="round" stroke-linejoin="round" /></svg>
 									</button>
-									<button type="button" class="act danger" onclick={() => remove(a)} title={t('agentManager.delete')} aria-label={t('agentManager.delete')}>
+									<button type="button" class="act danger" disabled={!$serviceCapabilities('lumen-resources_admin')} onclick={() => remove(a)} title={t('agentManager.delete')} aria-label={t('agentManager.delete')}>
 										<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13" stroke-linecap="round" stroke-linejoin="round" /></svg>
 									</button>
 								</div>
@@ -312,7 +364,7 @@
 	}
 	.vis-badge {
 		flex-shrink: 0;
-		font-size: 0.68rem;
+		font-size: 0.6875rem;
 		padding: 0.1rem 0.4rem;
 		border-radius: 999px;
 		background: color-mix(in oklab, var(--color-accent) 14%, transparent);

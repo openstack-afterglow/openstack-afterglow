@@ -4,12 +4,21 @@ export interface Volume {
   status: string;
   size: number;
   volume_type: string | null;
+  /** Whether several instances may attach it at once; null when Cinder does not say. */
+  multiattach?: boolean | null;
   attachments: Record<string, unknown>[];
   bootable?: boolean;
   volume_image_metadata?: Record<string, string> | null;
+  created_at?: string | null;
 }
 
-export interface VolumeBackup {
+export interface RecoveryPointIdentity {
+  user_id?: string | null;
+  origin?: 'auto' | 'manual';
+  auto_tier?: 'daily' | 'weekly' | 'monthly' | null;
+}
+
+export interface VolumeBackup extends RecoveryPointIdentity {
   id: string;
   name: string;
   description: string | null;
@@ -31,7 +40,7 @@ export interface Snapshot {
   created_at: string | null;
 }
 
-export interface VolumeSnapshot {
+export interface VolumeSnapshot extends RecoveryPointIdentity {
   id: string;
   name: string;
   status: string;
@@ -48,9 +57,13 @@ export interface AdminVolume {
   status: string;
   size: number;
   project_id: string | null;
+  volume_type: string | null;
+  domain_id: string | null;
+  domain_name: string | null;
+  owner_status: AdminVolumeOwnerStatus;
   created_at: string | null;
   bootable?: boolean;
-  project_name?: string;
+  project_name: string | null;
 }
 
 export interface AdminVolumeStatusCount {
@@ -58,9 +71,32 @@ export interface AdminVolumeStatusCount {
   count: number;
 }
 
+export type AdminVolumeOwnerStatus = 'known' | 'deleted_project' | 'unknown_owner' | 'deleted_domain';
+
+export interface AdminVolumeDomainSummary {
+  domain_id: string | null;
+  domain_name: string | null;
+  owner_status: AdminVolumeOwnerStatus;
+  project_ids: string[];
+  volumes: number;
+  volume_gb: number;
+  attached_volumes: number;
+  attached_gb: number;
+  available_volumes: number;
+  available_gb: number;
+}
+
 export interface AdminVolumeStatusSummary {
   total: number;
   statuses: AdminVolumeStatusCount[];
+  total_gb: number;
+  attached_count: number;
+  attached_gb: number;
+  available_count: number;
+  available_gb: number;
+  domains: AdminVolumeDomainSummary[];
+  filtered_total: number;
+  filtered_gb: number;
 }
 
 export interface AdminVolumeDetail {
@@ -88,6 +124,9 @@ export type VolumeDeleteRootCause =
   | 'authorization_denied'
   | 'dependency_unknown'
   | 'deleting_in_progress'
+  | 'creation_in_progress'
+  | 'creation_stalled'
+  | 'creation_active_watcher'
   | 'backend_lookup_unknown'
   | 'backend_inconsistent'
   | 'backend_present_consistent'
@@ -98,6 +137,7 @@ export type VolumeDeleteRootCause =
   | 'not_recoverable_status';
 
 export type VolumeDeleteRecoveryStatus =
+  | 'state_reset'
   | 'deleted'
   | 'already_deleted'
   | 'delete_submitted'
@@ -108,6 +148,7 @@ export type VolumeDeleteRecoveryStatus =
 
 export type VolumeDeleteRecoveryAction =
   | 'diagnose'
+  | 'reset_state'
   | 'restore_name_mapping'
   | 'verify_name_mapping'
   | 'recheck_state'
@@ -192,6 +233,8 @@ export interface VolumeDeleteDiagnostic {
   size_gb: number | null;
   backend_host: string | null;
   updated_at: string | null;
+  creation_age_seconds?: number | null;
+  owner_service_hint?: 'palimpsest' | 'afterglow' | null;
   attachments: Record<string, unknown>[];
   dependencies: VolumeDeleteDependency[];
   messages: VolumeDeleteMessage[];
@@ -216,8 +259,11 @@ export interface VolumeDeleteRecoveryResult {
   status: VolumeDeleteRecoveryStatus;
   verified_deleted: boolean;
   final_status: string | null;
+  previous_status?: string | null;
   backend_verification: 'verified' | 'unavailable' | 'residue' | 'unknown';
   quota_verification: 'verified' | 'mismatch' | 'unavailable';
   diagnostic: VolumeDeleteDiagnostic;
   steps: VolumeDeleteRecoveryStep[];
 }
+
+export type VolumeDeleteRecoveryMode = 'recover' | 'force_delete';

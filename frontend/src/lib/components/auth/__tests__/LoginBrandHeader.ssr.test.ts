@@ -16,17 +16,16 @@ const baseConfig: PublicSiteConfig = {
 	logo_light_path: '/brand/light-slot.png',
 	favicon_path: '/favicon.svg',
 	refresh_interval_ms: 5000,
-	services: { magnum: false, manila: false, zun: false, cloud_shell: false, k3s: false, trove: false, swift: false, barbican: false, waygate: false, chat: false, mcp: false },
+	services: { magnum: false, manila: false, k3s: false, trove: false, swift: false, barbican: false, waygate: false, chat: false, mcp: false },
 	runtime: {
 		api_base: '',
 		s3_base: '',
 		grafana_base: '',
 		librechat_base: '',
-		gitlab_base: '',
 	},
 };
 
-vi.mock('$app/environment', () => ({ browser: false, dev: false, building: false, version: 'test' }));
+vi.mock('$app/env', () => ({ browser: false, dev: false, building: false, version: 'test' }));
 vi.mock('svelte', async () => {
 	const actual = await vi.importActual<SvelteModule>('svelte');
 	return { ...actual, onMount: vi.fn() };

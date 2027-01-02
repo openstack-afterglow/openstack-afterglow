@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Promote package-owned Kolla roles from immutable sibling release tags.
+"""Promote Git-sourced Kolla roles from immutable sibling release tags.
 
 The operator is intentionally not a live "latest" consumer.  A release tag can
 advance the committed operator manifest only through this tool, which resolves
@@ -28,9 +28,8 @@ SERVICES: dict[str, Service] = {
     "drover": Service("drover", "https://github.com/openstack-afterglow/drover.git"),
     "lumen": Service("lumen", "https://github.com/openstack-afterglow/lumen.git"),
     "waygate": Service("waygate", "https://github.com/openstack-afterglow/waygate.git"),
-    "palimpsest": Service("palimpsest-client", "https://github.com/openstack-afterglow/palimpsest.git"),
 }
-TAG_RE = re.compile(r"^v(?P<major>0|[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)\.(?P<patch>0|[1-9][0-9]*)$")
+TAG_RE = re.compile(r"^v?(?P<major>0|[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)\.(?P<patch>0|[1-9][0-9]*)$")
 
 
 class PromotionError(RuntimeError):
@@ -40,7 +39,7 @@ class PromotionError(RuntimeError):
 def tag_version(tag: str) -> tuple[int, int, int]:
     match = TAG_RE.fullmatch(tag)
     if not match:
-        raise PromotionError(f"release tag must be stable vX.Y.Z, got {tag!r}")
+        raise PromotionError(f"release tag must be stable X.Y.Z (historical vX.Y.Z is accepted), got {tag!r}")
     return tuple(int(match.group(name)) for name in ("major", "minor", "patch"))
 
 
@@ -52,12 +51,14 @@ def select_tag(current_version: str, configured_tag: str | None, available_tags:
     package never downgrade an operator environment.
     """
 
-    current = tag_version(f"v{current_version}")
+    current = tag_version(current_version)
     candidates = [tag for tag in available_tags if tag_version(tag) >= current]
     if not candidates:
         return None
-    selected = max(candidates, key=tag_version)
-    return None if selected == configured_tag else selected
+    selected = max(candidates, key=lambda tag: (tag_version(tag), not tag.startswith("v")))
+    if configured_tag in candidates and tag_version(configured_tag) == tag_version(selected):
+        return None
+    return selected
 
 
 def run(*args: str, cwd: Path) -> str:
@@ -88,7 +89,7 @@ def lock_version(operator_dir: Path, distribution: str) -> str:
     version = entry.get("version")
     if not isinstance(version, str):
         raise PromotionError(f"lock entry for {distribution!r} has no version")
-    tag_version(f"v{version}")
+    tag_version(version)
     return version
 
 
@@ -110,20 +111,30 @@ def configured_tag(operator_dir: Path, distribution: str) -> str | None:
 
 
 def remote_tags(service: Service, root: Path) -> list[str]:
-    output = run("git", "ls-remote", "--tags", "--refs", service.repository, "refs/tags/v*", cwd=root)
-    tags: list[str] = []
+    output = run("git", "ls-remote", "--tags", service.repository, "refs/tags/[0-9]*", "refs/tags/v*", cwd=root)
+    tags: dict[str, str] = {}
+    peeled: dict[str, str] = {}
     for line in output.splitlines():
-        try:
-            _, ref = line.split("\t", 1)
-        except ValueError as exc:
-            raise PromotionError(f"malformed tag reference from {service.repository}") from exc
-        tag = ref.removeprefix("refs/tags/")
+        match = re.fullmatch(r"([0-9a-f]{40}|[0-9a-f]{64})\trefs/tags/(.+)", line)
+        if not match:
+            raise PromotionError(f"malformed tag reference from {service.repository}")
+        object_id, tag = match.groups()
+        annotated = tag.endswith("^{}")
+        if annotated:
+            tag = tag.removesuffix("^{}")
         try:
             tag_version(tag)
         except PromotionError:
             continue
-        tags.append(tag)
-    return tags
+        (peeled if annotated else tags)[tag] = object_id
+    versions: dict[tuple[int, int, int], tuple[str, str]] = {}
+    for tag, object_id in tags.items():
+        version = tag_version(tag)
+        commit = peeled.get(tag, object_id)
+        if version in versions and versions[version][1] != commit:
+            raise PromotionError(f"conflicting release tags {versions[version][0]} and {tag} in {service.repository}")
+        versions[version] = (tag, commit)
+    return list(tags)
 
 
 def verify_tag_source(operator_dir: Path, service_name: str, service: Service) -> None:
@@ -184,7 +195,7 @@ def main() -> int:
     if args.check:
         for name, service in SERVICES.items():
             verify_tag_source(operator_dir, name, service)
-        print("all package-owned Kolla roles resolve from immutable release tags")
+        print("all Git-sourced Kolla roles resolve from immutable release tags")
         return 0
     promote(operator_dir, list(SERVICES))
     return 0

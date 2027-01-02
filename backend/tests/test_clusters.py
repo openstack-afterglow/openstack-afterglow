@@ -6,7 +6,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.main import app
-from app.models.containers import ClusterInfo, ClusterTemplateInfo
+from app.models.clusters import ClusterInfo, ClusterTemplateInfo
 
 
 def _make_cluster():

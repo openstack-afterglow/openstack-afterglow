@@ -1,4 +1,5 @@
 {
+	"tabs.overview": "概要",
 	"actions.cancel": "キャンセル",
 	"actions.createBackup": "+ バックアップを作成",
 	"form.description": "説明（任意）",
@@ -25,6 +26,8 @@
 	"actions.create": "作成",
 	"databases.empty": "データベースがありません",
 	"state.deleting": "削除中...",
+	"state.restarting": "再起動中…",
+	"connection.detaching": "接続を解除中…",
 	"actions.deleteInstance": "インスタンスを削除",
 	"labels.datastore": "データストア",
 	"labels.volumeSize": "ボリュームサイズ",

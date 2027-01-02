@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ApiError } from '../client';
+import { secondFactorRequest } from '../secondFactor';
 
 // fetch mock
 const mockFetch = vi.fn();
@@ -57,5 +58,18 @@ describe('API Client — 보안 테스트', () => {
     await api.get('/api/v1/test', 'tok', 'proj');
 
     expect(abortSpy).toHaveBeenCalledWith(30_000);
+  });
+
+  it.each([
+    [401, { detail: 'demo-first', code: 'second_factor_required', second_factor_ticket: 'demo-first' }, 'secondFactorTicket', 'demo-first'],
+    [403, { detail: { code: 'second_factor_invalid', second_factor_ticket: 'demo-next' } }, 'secondFactorTicket', 'demo-next'],
+    [403, { detail: 'demo-enrol', code: 'second_factor_enrolment_required', enrolment_ticket: 'demo-enrol' }, 'enrolmentTicket', 'demo-enrol'],
+  ] as const)('keeps second-factor tickets out of serialized %s errors', async (status, data, field, ticket) => {
+    const { api } = await import('../client');
+    mockFetch.mockResolvedValueOnce(new Response(JSON.stringify(data), { status }));
+    const cause = await api.post('/api/v1/auth/providers/second-factor', {}, undefined, undefined, secondFactorRequest).catch(error => error);
+    expect(cause).toMatchObject({ status, [field]: ticket });
+    expect(String(cause)).not.toContain(ticket);
+    expect(JSON.stringify(cause)).not.toContain(ticket);
   });
 });

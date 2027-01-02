@@ -1,0 +1,31 @@
+-- Separate ownership transfer journal; never consumed by SQL126 workers.
+CREATE TABLE IF NOT EXISTS gpu_resident_volume_loans (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    resident_id CHAR(36) NOT NULL,
+    reservation_id CHAR(36) NOT NULL,
+    domain_id VARCHAR(64) NOT NULL,
+    project_id VARCHAR(64) NOT NULL,
+    source_project_id VARCHAR(64) NOT NULL,
+    user_id VARCHAR(64) NOT NULL,
+    access_user VARCHAR(32) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    size_gb INT NOT NULL,
+    volume_id CHAR(36) NOT NULL,
+    active_volume_id CHAR(36) NULL,
+    mount_path VARCHAR(128) NOT NULL,
+    step VARCHAR(32) NOT NULL,
+    release_requested BOOL NOT NULL,
+    transfer_id CHAR(36) NULL,
+    transfer_ciphertext VARCHAR(512) NULL,
+    last_error_code VARCHAR(96) NULL,
+    attempts INT NOT NULL,
+    revision INT NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    step_at DATETIME(6) NOT NULL,
+    next_at DATETIME(6) NOT NULL,
+    CONSTRAINT fk_gpu_volume_loan_resident FOREIGN KEY (resident_id)
+        REFERENCES gpu_resident_instances (resident_id) ON DELETE CASCADE,
+    CONSTRAINT uq_gpu_volume_loan_active UNIQUE (active_volume_id),
+    INDEX idx_gpu_volume_loan_resident (resident_id, user_id, source_project_id),
+    INDEX idx_gpu_volume_loan_work (next_at, step)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

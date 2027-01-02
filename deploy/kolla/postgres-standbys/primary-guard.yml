@@ -1,0 +1,74 @@
+---
+- name: Check the designated primary, TLS paths, WAL retention, tablespaces, and replication mode
+  ansible.builtin.command:
+    strip_empty_ends: false
+    argv:
+      - /usr/bin/env
+      - -i
+      - PATH=/usr/local/bin:/usr/bin:/bin
+      - DOCKER_CONFIG=/dev/null
+      - timeout
+      - --kill-after=2s
+      - 15s
+      - docker
+      - --host=unix:///var/run/docker.sock
+      - exec
+      - --user=999:999
+      - --env
+      - PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000
+      - --env
+      - PGCONNECT_TIMEOUT=5
+      - "{{ lumen_standby_primary_container }}"
+      - psql
+      - -XAtw
+      - --set=ON_ERROR_STOP=1
+      - --host=/var/run/postgresql
+      - "--port={{ lumen_standby_primary_port }}"
+      - "--username={{ lumen_standby_primary_admin_user }}"
+      - "--dbname={{ lumen_standby_primary_database }}"
+      - --command
+      - >-
+        SELECT concat_ws('|', system_identifier,
+          current_setting('max_connections'), current_setting('max_worker_processes'),
+          current_setting('max_wal_senders'), current_setting('max_prepared_transactions'),
+          current_setting('max_locks_per_transaction'))
+        FROM pg_control_system()
+        WHERE NOT pg_is_in_recovery()
+          AND current_setting('is_superuser') = 'on'
+          AND has_table_privilege('pg_catalog.pg_stat_replication', 'SELECT')
+          AND has_table_privilege('pg_catalog.pg_stat_ssl', 'SELECT')
+          AND current_setting('synchronous_standby_names') = ''
+          AND pg_size_bytes(current_setting('wal_keep_size')) >= 1073741824
+          AND current_setting('ssl') = 'on'
+          AND current_setting('ssl_key_file') = 'lumen-ha-tls/server.key'
+          AND current_setting('ssl_cert_file') = 'lumen-ha-tls/server.crt'
+          AND NOT EXISTS (SELECT 1 FROM pg_tablespace WHERE spcname NOT IN ('pg_default', 'pg_global'))
+        {% if lumen_standby_verify_receivers | default(false) %}
+          AND 2 = (
+            SELECT count(*) FROM (
+              SELECT r.application_name
+              FROM pg_stat_replication r LEFT JOIN pg_stat_ssl s USING (pid)
+              WHERE r.application_name IN (
+                {%- for name in ansible_play_hosts_all %}
+                'lumen-standby-{{ (name | hash('sha256'))[:24] }}'{{ ',' if not loop.last else '' }}
+                {%- endfor %}
+              )
+              GROUP BY r.application_name
+              HAVING count(*) = 1 AND bool_and(
+                (r.usename = 'lumen_ha_replicator' AND r.state = 'streaming' AND r.sync_state = 'async' AND s.ssl) IS TRUE
+              )
+            ) AS verified_receivers
+          )
+        {% endif %}
+  delegate_to: "{{ lumen_standby_primary_inventory_host }}"
+  run_once: true
+  register: standby_primary_check
+  changed_when: false
+  failed_when: >-
+    standby_primary_check.rc != 0 or
+    standby_primary_check.stdout_lines | length != 1 or
+    standby_primary_check.stdout_lines[0] is not match(
+      '^' ~ (lumen_standby_primary_system_id | string | regex_escape) ~ '([|][0-9]+){5}$')
+    or (lumen_standby_observed_primary is defined and
+        standby_primary_check.stdout != lumen_standby_observed_primary)
+  no_log: true

@@ -113,41 +113,54 @@
 		align-items: center;
 		gap: 0.25rem;
 		overflow-x: auto;
-		border-bottom: 1px solid var(--color-line);
+		overflow-y: hidden;
+		/* An inset rule instead of a border: tabs overlapping a border overflow the strip vertically. */
+		box-shadow: inset 0 -1px var(--color-line);
 		scrollbar-width: thin;
 	}
 	button {
-		min-height: 2.5rem;
-		margin-bottom: -1px;
+		position: relative;
+		min-height: var(--control-height);
 		padding: 0.5rem 0.75rem;
 		border-bottom: 2px solid transparent;
 		color: var(--color-ink-2);
-		font-size: 0.8125rem;
+		font-size: var(--type-body);
 		font-weight: 500;
 		white-space: nowrap;
 		transition: color var(--motion-duration-fast) var(--motion-ease-standard), background var(--motion-duration-fast) var(--motion-ease-standard), border-color var(--motion-duration-fast) var(--motion-ease-standard);
 	}
+	button::after {
+		content: '';
+		position: absolute;
+		inset-inline: 0;
+		bottom: -2px;
+		height: 2px;
+		background: var(--color-ink-1);
+		transform: scaleX(0);
+		transform-origin: center;
+		transition: transform var(--motion-duration-base) var(--motion-ease-emphasized);
+	}
+	button[aria-selected='true']::after { transform: scaleX(1); }
 	button:hover:not(:disabled) {
 		color: var(--color-ink-0);
 		background: var(--color-surface-selected);
 	}
 	button[aria-selected='true'] {
-		border-color: var(--color-action-warm);
 		color: var(--color-ink-0);
 	}
 	button:focus-visible {
 		position: relative;
 		z-index: 1;
 		border-radius: var(--radius-md) var(--radius-md) 0 0;
-		outline: none;
-		box-shadow: var(--focus-ring);
+		outline: 2px solid var(--color-line-2);
+		outline-offset: -2px;
 	}
 	button:disabled {
 		cursor: not-allowed;
 		color: var(--color-ink-3);
 		opacity: 0.55;
 	}
-	@media (pointer: coarse) {
-		button { min-height: 2.75rem; }
+	@media (max-width: 767px), (pointer: coarse) {
+		button { min-height: var(--control-touch-height); }
 	}
 </style>

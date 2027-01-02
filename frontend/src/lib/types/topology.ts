@@ -2,6 +2,7 @@ import type { FloatingIpInfo } from '$lib/types/networks';
 
 export interface SubnetDetail {
 	id: string; name: string; cidr: string;
+	ip_version: number;
 	gateway_ip: string | null; dhcp_enabled: boolean;
 }
 export interface TopologyNetwork {
@@ -14,6 +15,10 @@ export interface TopologyNetwork {
 	provider_network_type?: string | null;
 	provider_segmentation_id?: number | null;
 	provider_physical_network?: string | null;
+	project_name?: string | null;
+	domain_id?: string | null;
+	domain_name?: string | null;
+	owner_status?: 'known' | 'unknown_owner' | 'deleted_project' | 'deleted_domain';
 }
 export interface TopologyRouterRoute {
 	destination: string;
@@ -67,12 +72,21 @@ export interface TopologyLoadBalancer {
 	listeners: TopologyLBListener[];
 	members: TopologyLBMember[];
 }
+/** 응답에 나온 프로젝트의 이름과 소속 도메인. 관리자 응답 전용. */
+export interface TopologyOwner {
+	project_id: string;
+	project_name?: string | null;
+	domain_id?: string | null;
+	domain_name?: string | null;
+	owner_status?: TopologyNetwork['owner_status'];
+}
 export interface TopologyData {
 	networks: TopologyNetwork[];
 	routers: TopologyRouter[];
 	instances: TopologyInstance[];
 	floating_ips: FloatingIpInfo[];
 	load_balancers?: TopologyLoadBalancer[];
+	owners?: TopologyOwner[];
 }
 export interface TrafficRate { rx_bps: number; tx_bps: number; }
 export interface TopologyTrafficInterface {

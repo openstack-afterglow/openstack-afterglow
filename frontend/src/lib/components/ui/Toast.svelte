@@ -1,17 +1,25 @@
 <script lang="ts">
 	import { toast } from '$lib/stores/toast';
 	import { t } from '$lib/i18n/ns/common';
+	import { enter, fadeMotion, reflow } from '$lib/utils/motion';
+	import { experiencePresentation } from '$lib/utils/experiencePresentation';
 </script>
 
+<!-- One column: transient toasts, then the notices a page keeps open (NoticeToasts). -->
+<div class="fixed top-16 right-4 z-[var(--z-toast)] flex flex-col gap-2 w-96 max-w-[calc(100vw_-_2rem)] pointer-events-none">
 {#if $toast.length > 0}
 <div
-	class="fixed top-16 right-4 z-[var(--z-toast)] flex flex-col gap-2 w-80 pointer-events-none"
+	class="flex flex-col gap-2"
 	role="region"
 	aria-label={t('toast.region')}
 >
 	{#each $toast as item (item.id)}
 		<div
+			use:experiencePresentation={{ context: item.experience?.context, message: item.experience?.message }}
 			class="toast-item toast-{item.type} flex items-start gap-3 px-4 py-3 rounded-xl border text-sm shadow-[var(--shadow-overlay-compact)] pointer-events-auto"
+			in:enter|global={{ x: 24, y: 0 }}
+			out:fadeMotion|global
+			animate:reflow
 			role={item.type === 'error' ? 'alert' : 'status'}
 			aria-live={item.type === 'error' ? 'assertive' : 'polite'}
 			aria-atomic="true"
@@ -20,7 +28,7 @@
 			onfocusin={() => toast.pause(item.id, 'focus')}
 			onfocusout={() => toast.resume(item.id, 'focus')}
 		>
-			<span class="toast-icon flex-shrink-0 font-bold text-base leading-none mt-0.5" aria-hidden="true">
+			<span class="toast-icon motion-pop flex-shrink-0 font-bold text-base leading-none mt-0.5" aria-hidden="true">
 				{#if item.type === 'success'}✓{:else if item.type === 'error'}✕{:else if item.type === 'warning'}⚠{:else}ℹ{/if}
 			</span>
 			<div class="flex-1 min-w-0">
@@ -41,6 +49,8 @@
 	{/each}
 </div>
 {/if}
+<div id="toast-notices" class="contents"></div>
+</div>
 
 <style>
 	.toast-item {

@@ -1,0 +1,5 @@
+- [x] Version bump 1.54.0 and CHANGELOG
+- [x] Gate (`npm run test:gate`)
+- [x] Annotated tag, push to dev, images built
+- [x] Kolla pin roll c1, c3, c2; health and chat measurement
+- [x] Archive change, GitHub Release

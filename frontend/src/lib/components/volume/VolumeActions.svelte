@@ -6,11 +6,13 @@
   import { bootFromVolume } from '$lib/stores/volumesController.svelte';
   import ActionMenu from '$lib/components/ui/ActionMenu.svelte';
   import Button from '$lib/components/ui/Button.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import VolumeOperationItems from '$lib/components/volume/VolumeOperationItems.svelte';
   import type { Volume } from '$lib/types/volume';
 
-  let { onExtend, onBackup, onSnapshot, onTransfer }: {
+  let { onExtend, onClone, onBackup, onSnapshot, onTransfer }: {
     onExtend: (volume: Volume) => void;
+    onClone: (volume: Volume) => void;
     onBackup: (volume: Volume) => void;
     onSnapshot: (volume: Volume) => void;
     onTransfer: (volume: Volume) => void;
@@ -28,21 +30,20 @@
 </script>
 
 <div class="flex items-center gap-2 flex-wrap" aria-label={t('volumeActions.actions')}>
-  <Button onclick={() => s.openRenameModal()} size="sm" variant="secondary">{t('volumeActions.rename')}</Button>
   {#if s.volume!.status === 'available'}
     <Button onclick={() => s.openAttachModal()} size="sm">{t('volumeActions.attach')}</Button>
   {/if}
   <Button onclick={() => s.deleteVolume()} disabled={!s.canDelete} size="sm" variant="danger-outline" title={s.volume!.attachments.length > 0 ? t('volumeActions.attachedDeleteUnavailable') : undefined}>
-    {s.deleting ? t('volumeActions.deleting') : t('volumeActions.delete')}
+    {#if s.deleting}<LoadingState variant="control" label="" />{/if}{s.deleting ? t('volumeActions.deleting') : t('volumeActions.delete')}
   </Button>
   <span class="text-sm text-ink-2">{t('volumeActions.actions')}</span>
   <ActionMenu open={menuOpen} onopen={() => menuOpen = true} onclose={() => menuOpen = false} ariaLabel={t('volumeActions.namedActions', { name: s.volume!.name || s.volume!.id })}>
     <VolumeOperationItems
       volume={s.volume!}
       onclose={() => menuOpen = false}
-      onRename={() => s.openRenameModal()}
       onBoot={bootFromVolume}
       {onExtend}
+      {onClone}
       {onBackup}
       {onSnapshot}
       {onTransfer}
