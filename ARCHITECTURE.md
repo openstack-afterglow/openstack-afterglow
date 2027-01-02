@@ -2852,9 +2852,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "4efce5f7ca9b8d51aa4c27497ff41fcd5f2bacc783294f112428a1eb0f374830",
-  "reviewed_at": "2027-01-01T15:04:13Z",
-  "summary": "관리자 동시 요청의 인증 대기 제거, 예약 시계의 인증 재사용, 외부 서버 점검 동시성 3과 단계별 시간 기록을 source와 대조"
+  "source_sha256": "3448da67f436e09485ac0c6ff1c7691c5097c64ce0f127460d21687d585a43a8",
+  "reviewed_at": "2027-01-02T06:31:09Z",
+  "summary": "Release 1.58.50: administrator request latency, traffic replay"
 }
 ```
 <!-- architecture-review:end -->
