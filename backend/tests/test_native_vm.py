@@ -14,6 +14,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from tests.python_script import python_head
+
 _PATH = Path(__file__).resolve().parents[1] / "scripts" / "native_vm.py"
 _SPEC = importlib.util.spec_from_file_location("native_vm", _PATH)
 assert _SPEC and _SPEC.loader
@@ -52,8 +54,7 @@ def test_partial_system_tables_are_not_adopted(tmp_path, partial):
 def test_failed_installer_keeps_partial_state_and_refuses_retry(tmp_path, monkeypatch):
     installer = tmp_path / "mariadb-install-db"
     installer.write_text(
-        f"#!{sys.executable}\n"
-        "import pathlib, sys\n"
+        python_head() + "import pathlib, sys\n"
         "directory = pathlib.Path(next(arg.split('=', 1)[1] for arg in sys.argv if arg.startswith('--datadir=')))\n"
         "(directory / 'mysql').mkdir()\n"
         "sys.exit(7)\n"

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import random
 import re
 from pathlib import Path
 
@@ -97,7 +98,7 @@ async def worker_loop() -> None:
             raise
         except Exception:
             LOG.exception("External DCGM installation cycle failed")
-        await asyncio.sleep(15)
+        await asyncio.sleep(random.uniform(13, 17))
 
 
 # DCGM's older gauges and their newer SI equivalents; apply the same units as resident Prometheus history.

@@ -20,6 +20,7 @@ from app.services import (
     gpu_resident_ssh,
     gpu_resident_status,
     work_dispatcher,
+    worker_phases,
 )
 from tests.test_gpu_external_servers import Server, add, lab  # noqa: F401 — lab is a fixture
 from tests.test_gpu_management import NOW, env, read, register  # noqa: F401 — env is a fixture
@@ -205,8 +206,22 @@ async def test_external_servers_are_checked_together_up_to_a_limit(fleet, monkey
 
     monkeypatch.setattr(gpu_resident, "_advance_resident", advance)
     monkeypatch.setattr(gpu_resident, "_EXTERNAL_PARALLEL", 3)
+    monkeypatch.setattr(gpu_resident, "_EXTERNAL_SPREAD_SECONDS", 0)
     assert await gpu_resident.resident_tick(now=NOW) == 4
     assert max(most) == 3 and len(most) == 4
+
+
+async def test_a_pass_reports_how_long_its_parts_took(fleet, monkeypatch, caplog):
+    async def advance(row, _now):
+        with worker_phases.phase("ssh_connect"):
+            await asyncio.sleep(0)
+
+    monkeypatch.setattr(gpu_resident, "_advance_resident", advance)
+    with caplog.at_level("INFO", logger="app.services.gpu_resident"):
+        assert await gpu_resident.resident_tick(now=NOW) == 4
+    assert "GPU resident pass: 4 checks" in caplog.text
+    assert "check_external=4x" in caplog.text and "ssh_connect=4x" in caplog.text
+    assert gpu_resident._EXTERNAL_PARALLEL <= 3
 
 
 async def test_instances_of_openstack_are_still_advanced_one_by_one(env, monkeypatch):  # noqa: F811

@@ -39,10 +39,14 @@ def settings(monkeypatch):
     service._pending_drops.clear()
     service._pending_drop_reasons.clear()
     service._failure_log_at.clear()
+    service._replay_queue.clear()
+    service._replay_task = None
     yield settings
     service._pending_drops.clear()
     service._pending_drop_reasons.clear()
     service._failure_log_at.clear()
+    service._replay_queue.clear()
+    service._replay_task = None
 
 
 def event(**changes):
@@ -199,6 +203,92 @@ async def test_duplicate_restores_detached_drops_until_a_new_acceptance(settings
     assert measures["drop_reason_connection"] == 3 and measures["drop_reason_capacity"] == 1
     assert service._pending_drops["frontend"] == 0
     assert not service._pending_drop_reasons.get("frontend")
+
+
+def _measures(call):
+    args = call.args
+    return json.loads(args[args[1] + 6])
+
+
+async def test_short_outage_queues_frontend_events_and_replays_each_once(settings, monkeypatch):
+    monkeypatch.setattr(service, "REPLAY_MAX_DELAY", 0.01)
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(service.asyncio, "sleep", lambda delay: real_sleep(0))
+    service._pending_drops["frontend"] = 2
+    service._pending_drop_reasons["frontend"]["connection"] = 2
+    # The first write commits but its reply is lost, so its replay is a duplicate.
+    redis = SimpleNamespace(eval=AsyncMock(side_effect=[RedisTimeoutError(), ConnectionError(), 0, 1]))
+    monkeypatch.setattr(service, "_get_redis", AsyncMock(return_value=redis))
+    first, second = event(peer_ip="8.8.8.8", forwarded_for="9.9.9.9"), event()
+    assert await service.record_event(first, "frontend")
+    assert redis.eval.await_count == 1
+    assert await service.record_event(second, "frontend")
+    assert redis.eval.await_count == 1  # A known outage does not cost the next caller its budget.
+    assert "8.8.8.8" not in repr(service._replay_queue) and "9.9.9.9" not in repr(service._replay_queue)
+    await service._replay_task
+    calls = redis.eval.await_args_list
+    ids = [call.args[call.args[1] + 2] for call in calls]
+    assert ids == [str(first.id)] * 3 + [str(second.id)]
+    assert [_measures(call)["dropped_events"] for call in calls] == [2, 2, 2, 0]
+    assert not service._replay_queue
+    assert service._pending_drops["frontend"] == 0  # Committed with the first write, never counted again.
+
+
+async def test_replay_is_bounded_in_size_and_age_and_reports_loss(settings, monkeypatch):
+    monkeypatch.setattr(service, "REPLAY_LIMIT", 1)
+    redis = SimpleNamespace(eval=AsyncMock(side_effect=ConnectionError()))
+    monkeypatch.setattr(service, "_get_redis", AsyncMock(return_value=redis))
+    assert await service.record_event(event(), "frontend")
+    assert not await service.record_event(event(), "frontend")
+    assert dict(service._pending_drop_reasons["frontend"]) == {"capacity": 1}
+    service._replay_queue[0].queued_at -= service.REPLAY_MAX_AGE + 1
+    await service._replay_task
+    assert not service._replay_queue
+    assert service._pending_drops["frontend"] == 2
+    # Dedupe shards outlive the oldest replay.
+    assert service.REPLAY_MAX_AGE + service.REPLAY_TIMEOUT + service.REPLAY_MAX_DELAY < 300
+
+
+@pytest.mark.parametrize("result,lost", [(-1, {"capacity": 1}), (ResponseError("NEVER-ECHO"), {"rejected": 1})])
+async def test_replay_does_not_repeat_a_refused_write(settings, monkeypatch, result, lost):
+    redis = SimpleNamespace(eval=AsyncMock(side_effect=[RedisTimeoutError(), result]))
+    monkeypatch.setattr(service, "_get_redis", AsyncMock(return_value=redis))
+    assert await service.record_event(event(), "frontend")
+    await service._replay_task
+    assert redis.eval.await_count == 2 and not service._replay_queue
+    assert dict(service._pending_drop_reasons["frontend"]) == lost
+
+
+async def test_queued_duplicate_of_another_delivery_returns_its_drops(settings, monkeypatch):
+    redis = SimpleNamespace(eval=AsyncMock(side_effect=[RedisTimeoutError(), 1, 0]))
+    monkeypatch.setattr(service, "_get_redis", AsyncMock(return_value=redis))
+    same = event()
+    assert await service.record_event(same, "frontend")
+    service._pending_drops["frontend"] = 3
+    service._pending_drop_reasons["frontend"]["timeout"] = 3
+    assert await service.record_event(same, "frontend")
+    await service._replay_task
+    assert service._pending_drops["frontend"] == 3
+    assert service._pending_drop_reasons["frontend"]["timeout"] == 3
+
+
+async def test_ingest_accepts_an_event_during_a_short_outage(settings, monkeypatch):
+    app = FastAPI()
+    app.include_router(api.ingest_router, prefix="/ingest")
+
+    async def hang(*args):
+        await asyncio.Event().wait()
+
+    hanging = SimpleNamespace(eval=hang)
+    monkeypatch.setattr(service, "_get_redis", AsyncMock(return_value=hanging))
+    monkeypatch.setattr(service, "WRITE_TIMEOUT", 0.01)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/ingest/events", headers={"Authorization": "Bearer " + "f" * 32}, json=event().model_dump(mode="json")
+        )
+    assert response.status_code == 200 and response.json() == {"accepted": True}
+    assert len(service._replay_queue) == 1
+    service._replay_task.cancel()
 
 
 async def test_cancelled_write_restores_coverage_and_propagates(settings, monkeypatch):

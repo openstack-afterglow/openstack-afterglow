@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.python_script import python_head
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
@@ -128,7 +130,7 @@ def _run_procedure(tmp_path, *, fail_at="", mutate=None, backend_image=None):
     binaries.mkdir()
     for name in ("kubectl", "documented-python"):
         executable = binaries / name
-        executable.write_text(_COMMAND_DOUBLE.replace("#!PYTHON", f"#!{sys.executable}", 1))
+        executable.write_text(_COMMAND_DOUBLE.replace("#!PYTHON\n", python_head(), 1))
         executable.chmod(0o700)
     events_path = tmp_path / "events.jsonl"
     canary = "synthetic-db-password-never-print"

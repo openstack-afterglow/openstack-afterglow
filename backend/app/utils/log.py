@@ -274,6 +274,7 @@ WARNING_LOG_NAMESPACES = (
     "aiosqlite",
     "asyncio",
     "stevedore",
+    "asyncssh",  # Its INFO lines hold whole guest commands, ten lines or more for each connection.
 )
 
 

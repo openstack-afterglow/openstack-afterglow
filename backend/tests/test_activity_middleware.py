@@ -333,6 +333,24 @@ async def test_auto_log_records_authentication_outside_resource_allowlist():
 
 
 @pytest.mark.asyncio
+async def test_failed_traffic_ingestion_does_not_wait_for_the_audit_store():
+    req = _make_request("POST", "/api/v1/monitoring/traffic/events", {})
+
+    async def call_next(r):
+        return JSONResponse(None, status_code=503)
+
+    with (
+        patch.object(_main_module, "_record_activity", new=AsyncMock()) as single,
+        patch.object(_main_module, "_record_request_observations", new=AsyncMock()) as batch,
+    ):
+        response = await activity_audit_middleware(req, call_next)
+
+    assert response.status_code == 503
+    single.assert_not_awaited()
+    batch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_auto_log_delete_action():
     """삭제 이력을 리소스 유형과 함께 검색할 수 있다."""
     req = _make_request("DELETE", "/api/v1/keypairs/key-xyz", _DEFAULT_TOKEN_INFO)

@@ -16,6 +16,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.python_script import python_head
+
 ENTRYPOINT = Path(__file__).resolve().parents[2] / "scripts" / "setup.sh"
 SHA = "1234567890abcdef1234567890abcdef12345678"
 API = "https://api.github.com/repos/openstack-afterglow/openstack-afterglow/commits/"
@@ -93,7 +95,7 @@ def shell_case(tmp_path):
     (bin_dir / "python3").symlink_to(sys.executable)
     (bin_dir / "rm").symlink_to(rm)
     curl = bin_dir / "curl"
-    curl.write_text(f"#!{sys.executable}\n" + FAKE_CURL, encoding="utf-8")
+    curl.write_text(python_head() + FAKE_CURL, encoding="utf-8")
     curl.chmod(0o700)
     caller = tmp_path / "caller directory"
     caller.mkdir()

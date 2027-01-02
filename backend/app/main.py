@@ -609,6 +609,8 @@ async def activity_audit_middleware(request: Request, call_next):
     No body, raw URL, response payload or exception message enters this channel.
     Successful uncorrelated polling is excluded; all API failures remain visible.
     Browser collection itself is excluded, including its errors, to avoid recursion.
+    Traffic ingestion is excluded too: its failures are in the log and drop coverage, and
+    waiting for an audit insert during an outage held replies past the reporter deadline.
     """
     from uuid import uuid4
 
@@ -620,6 +622,7 @@ async def activity_audit_middleware(request: Request, call_next):
         "/api/v1/activity/interactions",
         "/api/v1/activity/experience-events",
         "/api/v1/activity/experience-contract",
+        "/api/v1/monitoring/traffic/events",
         "/api/v1/admin/experiences",
         "/api/v1/admin/experiences/export",
         "/api/v1/admin/experiences/segments",

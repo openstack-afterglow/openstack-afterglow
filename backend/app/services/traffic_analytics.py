@@ -3,6 +3,10 @@
 The only short-lived identifiers are random event UUIDs for exact ingest retry dedupe
 (minute shards expire five minutes after their last write, max 10,000/minute/source).
 All metrics updates, TTL, HLL and dedupe happen in one Redis Lua invocation.
+
+Frontend events that meet a short Redis outage wait in a bounded per-worker memory
+queue, already reduced to Lua arguments (no address), and are replayed under the same
+event UUID. The dedupe shards make that replay exact even if the first write committed.
 """
 
 import asyncio
@@ -11,7 +15,8 @@ import hmac
 import ipaddress
 import logging
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
+from dataclasses import dataclass
 from typing import Literal
 
 from redis.exceptions import (
@@ -104,6 +109,15 @@ DROP_REASONS = ("timeout", "connection", "capacity", "rejected", "unknown")
 _pending_drop_reasons: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
 logger = logging.getLogger(__name__)
 _failure_log_at: dict[tuple[str, str, str], float] = {}
+
+WRITE_TIMEOUT = 0.25
+# Replays have no waiting caller, and a reconnect may need Sentinel discovery first.
+REPLAY_TIMEOUT = 2.0
+# Must stay well below the five-minute dedupe window that makes a replay exact.
+REPLAY_MAX_AGE = 120.0
+REPLAY_LIMIT = 1000
+REPLAY_MAX_DELAY = 5.0
+_TRANSIENT = frozenset({"timeout", "connection"})
 
 
 def _log_failure(source: Source, stage: Literal["redis_acquire", "aggregate"], reason: str, started: float):
@@ -255,8 +269,91 @@ def bucket_keys(source: Source, hour: int, version: int = 2) -> tuple[str, str]:
     return root + ":counts", root + ":visitors"
 
 
+@dataclass
+class _Write:
+    """One prepared aggregate write: finite labels, counters and an HMAC, never an address."""
+
+    source: Source
+    keys: tuple[str, str, str]
+    args: tuple
+    drops: int
+    drop_reasons: dict[str, int]
+    queued_at: float
+    attempted: bool = False
+
+
+_replay_queue: deque[_Write] = deque()
+_replay_task: asyncio.Task | None = None
+
+
+async def _aggregate(redis, write: _Write) -> int:
+    counts, visitors, origin_visitors = write.keys
+    # Dedupe shards follow the time of this attempt, not of the event.
+    minute = int(time.time()) // 60
+    root = f"{KEY_PREFIX}:{write.source}"
+    keys = [counts, visitors, f"{root}:dedupe:{minute}", f"{root}:coverage"]
+    keys.extend(f"{root}:dedupe:{minute - offset}" for offset in range(1, 6))
+    keys.append(origin_visitors)
+    return int(await redis.eval(AGGREGATE_LUA, len(keys), *keys, *write.args))
+
+
+def _enqueue(write: _Write) -> bool:
+    global _replay_task
+    if len(_replay_queue) >= REPLAY_LIMIT:
+        return False
+    _replay_queue.append(write)
+    if _replay_task is None or _replay_task.done():
+        _replay_task = asyncio.create_task(_replay())
+    return True
+
+
+def _return_drops(write: _Write, reason: str | None = None):
+    """Hand the drops a write carried back to coverage, plus the write itself if it is lost."""
+    _pending_drops[write.source] += write.drops + int(reason is not None)
+    for key, count in write.drop_reasons.items():
+        _pending_drop_reasons[write.source][key] += count
+    if reason is not None:
+        _pending_drop_reasons[write.source][reason] += 1
+
+
+async def _replay():
+    """Deliver queued writes in order until the queue is empty; one task per worker."""
+    delay = 0.5
+    reason = "timeout"
+    while _replay_queue:
+        write = _replay_queue[0]
+        if time.monotonic() - write.queued_at > REPLAY_MAX_AGE:
+            _replay_queue.popleft()
+            _return_drops(write, reason)
+            continue
+        attempted, write.attempted = write.attempted, True
+        started = time.monotonic()
+        try:
+            async with asyncio.timeout(REPLAY_TIMEOUT):
+                result = await _aggregate(await _get_redis(), write)
+        except Exception as error:
+            reason = _failure_reason(error)
+            _log_failure(write.source, "aggregate", reason, started)
+            if reason in _TRANSIENT:
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, REPLAY_MAX_DELAY)
+            else:
+                _replay_queue.popleft()
+                _return_drops(write, reason)
+            continue
+        _replay_queue.popleft()
+        delay = 0.5
+        if result == 0 and not attempted:
+            _return_drops(write)  # Another delivery of this event won; it did not carry these drops.
+        elif result not in (0, 1):
+            _return_drops(write, "capacity" if result == -1 else "rejected")
+
+
 async def record_event(event: TrafficEvent | LegacyTrafficEvent, source: Source) -> bool:
-    """Fail open for callers, with recovered/drop coverage; never log event payloads."""
+    """Fail open for callers, with recovered/drop coverage; never log event payloads.
+
+    True means aggregated or, for the frontend during a short Redis outage, queued for replay.
+    """
     settings = get_settings().traffic_analytics
     if not settings.enabled:
         return False
@@ -266,6 +363,7 @@ async def record_event(event: TrafficEvent | LegacyTrafficEvent, source: Source)
     pending_reasons = _pending_drop_reasons.pop(source, {})
     failure_stage: Literal["redis_acquire", "aggregate"] | None = None
     write_started = 0.0
+    write: _Write | None = None
 
     def restore(reason: str | None = None):
         _pending_drops[source] += pending + int(reason is not None)
@@ -334,20 +432,11 @@ async def record_event(event: TrafficEvent | LegacyTrafficEvent, source: Source)
         if origin_reason != "classified":
             measures["origin_reason_" + origin_reason] = 1
         counts, visitors = bucket_keys(source, hour)
-        minute = int(time.time()) // 60
-        keys = [counts, visitors, f"{KEY_PREFIX}:{source}:dedupe:{minute}", f"{KEY_PREFIX}:{source}:coverage"]
-        keys.extend(f"{KEY_PREFIX}:{source}:dedupe:{minute - offset}" for offset in range(1, 6))
-        keys.append(visitors + ":" + origin)
         expiry = hour * 3600 + settings.retention_days * 86400
-        write_started = time.monotonic()
-        failure_stage = "redis_acquire"
-        async with asyncio.timeout(0.25):
-            redis = await _get_redis()
-            failure_stage = "aggregate"
-            result = await redis.eval(
-                AGGREGATE_LUA,
-                len(keys),
-                *keys,
+        write = _Write(
+            source=source,
+            keys=(counts, visitors, visitors + ":" + origin),
+            args=(
                 str(event.id),
                 expiry,
                 country,
@@ -358,7 +447,23 @@ async def record_event(event: TrafficEvent | LegacyTrafficEvent, source: Source)
                 event.at,
                 origin,
                 f"n:{network_basis}:{network[1]}:{network[0]}" if network is not None else "",
-            )
+            ),
+            drops=pending,
+            drop_reasons=pending_reasons,
+            queued_at=time.monotonic(),
+        )
+        write_started = time.monotonic()
+        if source == "frontend" and _replay_queue:
+            # Redis is already known to be failing: do not spend the caller's budget on it.
+            if _enqueue(write):
+                return True
+            restore("capacity")
+            return False
+        failure_stage = "redis_acquire"
+        async with asyncio.timeout(WRITE_TIMEOUT):
+            redis = await _get_redis()
+            failure_stage = "aggregate"
+            result = await _aggregate(redis, write)
         if int(result) == 1:
             return True
         if int(result) == 0:
@@ -372,7 +477,14 @@ async def record_event(event: TrafficEvent | LegacyTrafficEvent, source: Source)
         restore("unknown")
         raise
     except Exception as error:
-        restore(_failure_reason(error))
+        reason = _failure_reason(error)
+        if write is not None and source == "frontend" and reason in _TRANSIENT:
+            # The write may have committed, so its detached drops travel with it.
+            write.attempted = True
+            if _enqueue(write):
+                _log_failure(source, failure_stage or "aggregate", reason, write_started)
+                return True
+        restore(reason)
         return False
 
 
@@ -453,7 +565,7 @@ async def snapshot(source: Source, period: str, origin: OriginFilter = "all") ->
             "legacy_unclassified_requests": None,
             "classification_policy": "Only configured cluster CIDRs are internal. Global noncluster addresses are external; other or unverified addresses are unknown. Original socket provenance and exact right-to-left trusted proxy CIDRs are required. Legacy writers/buckets cannot be reclassified. Current DB metadata is not historical dataset attribution; replacing DBs/CIDRs affects only new events. Coverage timestamps describe the selected source, not the origin filter.",
             "site_country": settings.site_country or None,
-            "unique_method": "IP-derived HMAC + Redis HyperLogLog (~0.81% standard error); not people. NAT/shared IPs undercount; changing IPs overcount. Source estimates are independent. No tracking cookie, user agent, body, token, URL/query or raw IP retained. Legacy identities retain their original method. Backend and reporter drops/reasons are conservative failure evidence, not exact lost-request or failed-attempt counts: a timeout/disconnect may follow a committed write, and carrying its prior loss coverage forward can count that evidence again. Never subtract drops from requests or retry writes. Finite reason counters describe recovered evidence and this worker's pending failures only; old losses may have no reason. Lost/restarted workers and disconnected reporters are not knowable.",
+            "unique_method": "IP-derived HMAC + Redis HyperLogLog (~0.81% standard error); not people. NAT/shared IPs undercount; changing IPs overcount. Source estimates are independent. No tracking cookie, user agent, body, token, URL/query or raw IP retained. Legacy identities retain their original method. Backend and reporter drops/reasons are conservative failure evidence, not exact lost-request or failed-attempt counts: a timeout/disconnect may follow a committed write, and carrying its prior loss coverage forward can count that evidence again. Never subtract drops from requests. Only frontend events are retried, under the same event UUID while its dedupe record lives; each is counted once. Finite reason counters describe recovered evidence and this worker's pending failures only; old losses may have no reason. Lost/restarted workers and disconnected reporters are not knowable.",
             "dropped_events": None,
             "reporter_dropped_events": None,
             "drop_reasons": dict(_pending_drop_reasons[source]),

@@ -18,6 +18,8 @@ Scope of the reuse, and what stays fresh:
   and membership changes may take up to ``TTL_SECONDS`` to reach a read.
 - Results live only in this worker's memory (never Redis: they carry native tokens) and
   are copied in and out, so no request can change another request's principal.
+- The one exception is the reservation clock (``CLOCK_PATH``): it returns nothing but the UTC time, so it
+  may use a result of up to ``CLOCK_TTL_SECONDS``, also of a system administrator. No other route reads it.
 - Concurrent misses for one key share the leader's authentication; a failed leader
   makes each follower authenticate on its own.
 """
@@ -32,10 +34,17 @@ import re
 import time
 
 TTL_SECONDS = 3.0
+# The reservation clock answers with the UTC time only, so it may use an older result of any GET of the same session.
+# The session, its login policy and the space rule are still checked on every call.
+CLOCK_PATH = "/api/v1/gpu-reservations/server-time"
+CLOCK_TTL_SECONDS = 60.0
+# How long requests of a session whose result is never shared (a system administrator) do not wait for each other.
+_UNSHARED_SECONDS = 60.0
 _MAX_ENTRIES = 2048
 
 _entries: dict[str, tuple[float, tuple[dict, dict]]] = {}
 _leaders: dict[str, asyncio.Future] = {}
+_unshared: dict[str, float] = {}
 # Own reference so tests can move this module's clock without moving the event loop's.
 _clock = time.monotonic
 
@@ -73,6 +82,39 @@ def reusable(principal: dict) -> bool:
     )
 
 
+def clock_key(key: str) -> str:
+    """Results under this key are read by ``CLOCK_PATH`` alone."""
+    return f"clock:{key}"
+
+
+def clock_usable(principal: dict) -> bool:
+    return not any(name.startswith("_") for name in principal)
+
+
+def unshared(key: str) -> bool:
+    """Whether waiting for another request of this key is known to be of no use."""
+    until = _unshared.get(key)
+    if until is None:
+        return False
+    if until <= _clock():
+        _unshared.pop(key, None)
+        return False
+    return True
+
+
+def step_aside(key: str | None) -> None:
+    """This result will not be shared: let the requests that wait for it start at once, and later ones not wait.
+
+    Waiting first and then reading everything again made them take twice as long as necessary.
+    """
+    if key is None:
+        return
+    if len(_unshared) >= _MAX_ENTRIES:
+        del _unshared[next(iter(_unshared))]
+    _unshared[key] = _clock() + _UNSHARED_SECONDS
+    finish(key, False)
+
+
 def policy_identity(info: dict, context: dict) -> dict:
     """The identity a fresh request gave the login policy, minus native tokens.
 
@@ -93,14 +135,14 @@ def lookup(key: str) -> tuple[dict, dict] | None:
     return copy.deepcopy(result)
 
 
-def store(key: str, principal: dict, identity: dict) -> None:
+def store(key: str, principal: dict, identity: dict, ttl: float | None = None) -> None:
     now = _clock()
     if len(_entries) >= _MAX_ENTRIES:
         for stale in [k for k, (expires_at, _) in _entries.items() if expires_at <= now]:
             del _entries[stale]
         while len(_entries) >= _MAX_ENTRIES:
             del _entries[next(iter(_entries))]
-    _entries[key] = (now + TTL_SECONDS, copy.deepcopy((principal, identity)))
+    _entries[key] = (now + (TTL_SECONDS if ttl is None else ttl), copy.deepcopy((principal, identity)))
 
 
 def leader(key: str) -> asyncio.Future | None:
@@ -154,6 +196,7 @@ async def session_still_valid(bearer: str, principal: dict, identity: dict) -> b
 
 def clear() -> None:
     _entries.clear()
+    _unshared.clear()
     for future in _leaders.values():
         if not future.done():
             future.set_result(False)

@@ -212,3 +212,57 @@ async def test_the_cached_policy_identity_satisfies_the_real_login_policy(monkey
     await _enforce_session_policy({"auth_method": "password", "identity_domain_id": "accounts"}, identity)
     assert checked == ["domain-1"]
     assert not any("token" in key for key in identity)
+
+
+@pytest.mark.asyncio
+async def test_administrator_requests_do_not_wait_for_each_other(fresh, monkeypatch):
+    """A result that is never shared: whoever waited for it had to read everything again afterwards."""
+    running, most, known = 0, [], asyncio.Event()
+
+    async def resolve(request, bearer, x_project_id, *, operation=None, **_):
+        nonlocal running
+        running += 1
+        most.append(running)
+        # What the real resolution does as soon as it knows the administrator.
+        auth_reuse.step_aside(getattr(request.state, "_auth_reuse_key", None))
+        if running == 4:
+            known.set()
+        await asyncio.wait_for(known.wait(), 2)
+        running -= 1
+        return _principal(is_system_admin=True)
+
+    monkeypatch.setattr(deps, "_resolve_jwt_token_info", resolve)
+    results = await asyncio.gather(*(_resolve(_request(), bearer="admin-jwt") for _ in range(4)))
+    assert max(most) == 4
+    assert [reused for _, reused in results] == [False] * 4
+
+
+@pytest.mark.asyncio
+async def test_a_session_is_shared_again_after_a_minute(fresh, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(auth_reuse, "_clock", lambda: now[0])
+    auth_reuse.step_aside("key")
+    assert auth_reuse.unshared("key")
+    now[0] += 61
+    assert not auth_reuse.unshared("key")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bearer", ["jwt", "admin-jwt"])
+async def test_the_clock_uses_an_older_result_and_no_other_route_does(fresh, monkeypatch, bearer):
+    calls, session = fresh
+    now = [1000.0]
+    monkeypatch.setattr(auth_reuse, "_clock", lambda: now[0])
+    await _resolve(_request(path="/api/v1/gpu-reservations"), bearer=bearer)
+    now[0] += 30
+    clock = _request(path=auth_reuse.CLOCK_PATH)
+    assert (await _resolve(clock, bearer=bearer))[1] is True
+    assert len(calls) == 1
+    assert (await _resolve(_request(path="/api/v1/gpu-reservations"), bearer=bearer))[1] is False
+    assert len(calls) == 2
+    now[0] += auth_reuse.CLOCK_TTL_SECONDS + 1
+    assert (await _resolve(clock, bearer=bearer))[1] is False
+    # Logging out still takes effect at once.
+    session.clear()
+    await _resolve(clock, bearer=bearer)
+    assert len(calls) == 4
